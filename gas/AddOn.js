@@ -425,7 +425,7 @@ function onCalendarEventOpen(e) {
     if (!core) {
       console.log('[Auto-Gifter] Error: CoreEngine is not loaded.');
       if (_obs) _obs.log('ERROR', 'AddOn:onCalendarEventOpen', 'CoreEngine is not loaded.');
-      return buildEmptyCard("Auto-Gifter Core Engine is not loaded.");
+      return buildEmptyCard("Yearly Core Engine is not loaded.");
     }
 
     var classification = core.classifyEvent(title, notes);
@@ -451,7 +451,7 @@ function onCalendarEventOpen(e) {
     if (_obs) {
       _obs.log('ERROR', 'AddOn:onCalendarEventOpen', (err && err.message) || String(err), { durationMs: new Date().getTime() - start }, err);
     }
-    return buildEmptyCard("Auto-Gifter: " + (err && err.message ? err.message : String(err)));
+    return buildEmptyCard("Yearly: " + (err && err.message ? err.message : String(err)));
   }
 }
 
