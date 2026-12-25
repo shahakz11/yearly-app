@@ -60,9 +60,11 @@ jobs:
             dry_run="${INPUT_DRY_RUN:-true}"
           fi
 
-          echo "mode=${mode}" >> "${GITHUB_OUTPUT}"
-          echo "dry_run=${dry_run}" >> "${GITHUB_OUTPUT}"
-          echo "has_admin_token=${HAS_ADMIN_TOKEN}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "mode=${mode}"
+            echo "dry_run=${dry_run}"
+            echo "has_admin_token=${HAS_ADMIN_TOKEN}"
+          } >> "${GITHUB_OUTPUT}"
 
           if [[ "${HAS_ADMIN_TOKEN}" != "true" ]]; then
             echo "::warning::ADMIN_RULESET_TOKEN secret is not configured. Configure a fine-grained PAT with Repository Administration (Read and write) permission as repository secret ADMIN_RULESET_TOKEN to enable automated ruleset drift audits and syncing."

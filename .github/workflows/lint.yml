@@ -62,7 +62,7 @@ jobs:
       - name: Validate YAML syntax
         run: |
           python3 - <<'EOF'
-          import pathlib, sys, yaml
+          import pathlib, yaml
           files = list(pathlib.Path(".github").rglob("*.yml")) + list(pathlib.Path(".github").rglob("*.yaml"))
           pc = pathlib.Path(".pre-commit-config.yaml")
           if pc.exists():
