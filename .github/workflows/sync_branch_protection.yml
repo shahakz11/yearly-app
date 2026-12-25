@@ -1,0 +1,219 @@
+name: Sync Branch Protection
+
+on:
+  schedule:
+    # Daily read-only drift audit at 06:00 UTC
+    - cron: "0 6 * * *"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/rulesets/**"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Operation mode: read-only drift audit or apply ruleset changes"
+        type: choice
+        required: true
+        default: audit
+        options:
+          - audit
+          - apply
+      dry_run:
+        description: "When mode=apply, preview changes without modifying GitHub rulesets"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-branch-protection
+  cancel-in-progress: false
+
+jobs:
+  sync-ruleset:
+    name: Audit / Sync Main Branch Protection Ruleset
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine execution mode and token availability
+        id: config
+        env:
+          HAS_ADMIN_TOKEN: ${{ secrets.ADMIN_RULESET_TOKEN != '' }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" == "schedule" ]]; then
+            mode="audit"
+            dry_run="true"
+          elif [[ "${EVENT_NAME}" == "push" ]]; then
+            mode="apply"
+            dry_run="false"
+          else
+            mode="${INPUT_MODE:-audit}"
+            dry_run="${INPUT_DRY_RUN:-true}"
+          fi
+
+          echo "mode=${mode}" >> "${GITHUB_OUTPUT}"
+          echo "dry_run=${dry_run}" >> "${GITHUB_OUTPUT}"
+          echo "has_admin_token=${HAS_ADMIN_TOKEN}" >> "${GITHUB_OUTPUT}"
+
+          if [[ "${HAS_ADMIN_TOKEN}" != "true" ]]; then
+            echo "::warning::ADMIN_RULESET_TOKEN secret is not configured. Configure a fine-grained PAT with Repository Administration (Read and write) permission as repository secret ADMIN_RULESET_TOKEN to enable automated ruleset drift audits and syncing."
+          fi
+
+      - name: Audit or sync GitHub repository ruleset
+        if: steps.config.outputs.has_admin_token == 'true'
+        uses: actions/github-script@v7
+        env:
+          RULESET_PATH: .github/rulesets/main-branch-protection.json
+          SYNC_MODE: ${{ steps.config.outputs.mode }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        with:
+          github-token: ${{ secrets.ADMIN_RULESET_TOKEN }}
+          script: |
+            const fs = require('node:fs');
+            const { owner, repo } = context.repo;
+            const rulesetPath = process.env.RULESET_PATH;
+            const mode = process.env.SYNC_MODE;
+            const dryRun = process.env.DRY_RUN === 'true';
+
+            const desired = JSON.parse(fs.readFileSync(rulesetPath, 'utf8'));
+
+            function normalizeRules(rules) {
+              return [...(rules || [])]
+                .map((r) => {
+                  const base = { type: r.type };
+                  if (r.parameters) {
+                    const params = { ...r.parameters };
+                    if (Array.isArray(params.required_status_checks)) {
+                      params.required_status_checks = [...params.required_status_checks]
+                        .map((c) => ({ context: c.context }))
+                        .sort((a, b) => a.context.localeCompare(b.context));
+                    }
+                    base.parameters = Object.keys(params)
+                      .sort()
+                      .reduce((acc, k) => {
+                        acc[k] = params[k];
+                        return acc;
+                      }, {});
+                  }
+                  return base;
+                })
+                .sort((a, b) => a.type.localeCompare(b.type));
+            }
+
+            function projectComparable(rs, desiredTemplate) {
+              const desiredRuleParamsByType = new Map(
+                (desiredTemplate.rules || []).map((r) => [r.type, r.parameters ? Object.keys(r.parameters) : []])
+              );
+              const filteredRules = (rs.rules || []).map((r) => {
+                if (!r.parameters || !desiredRuleParamsByType.has(r.type)) return r;
+                const allowedKeys = desiredRuleParamsByType.get(r.type);
+                const projectedParams = {};
+                for (const k of allowedKeys) {
+                  if (Object.prototype.hasOwnProperty.call(r.parameters, k)) {
+                    projectedParams[k] = r.parameters[k];
+                  }
+                }
+                return { type: r.type, parameters: projectedParams };
+              });
+
+              return {
+                name: rs.name,
+                target: rs.target,
+                enforcement: rs.enforcement,
+                bypass_actors: rs.bypass_actors || [],
+                conditions: {
+                  ref_name: {
+                    include: [...(rs.conditions?.ref_name?.include || [])].sort(),
+                    exclude: [...(rs.conditions?.ref_name?.exclude || [])].sort(),
+                  },
+                },
+                rules: normalizeRules(filteredRules),
+              };
+            }
+
+            const { data: existingList } = await github.request('GET /repos/{owner}/{repo}/rulesets', {
+              owner,
+              repo,
+              includes_parents: false,
+            });
+
+            const existingMeta = existingList.find((r) => r.name === desired.name);
+            let liveComparable = null;
+
+            if (existingMeta) {
+              const { data: liveFull } = await github.request(
+                'GET /repos/{owner}/{repo}/rulesets/{ruleset_id}',
+                { owner, repo, ruleset_id: existingMeta.id }
+              );
+              liveComparable = projectComparable(liveFull, desired);
+            }
+
+            const desiredComparable = projectComparable(desired, desired);
+            const desiredJson = JSON.stringify(desiredComparable, null, 2);
+            const liveJson = liveComparable ? JSON.stringify(liveComparable, null, 2) : null;
+            const hasDrift = liveJson !== desiredJson;
+
+            if (!hasDrift) {
+              core.info(`No drift detected: live ruleset '${desired.name}' matches ${rulesetPath}.`);
+              await core.summary
+                .addHeading('Branch Protection Ruleset Audit')
+                .addRaw(`Ruleset \`${desired.name}\` is **in sync** with \`${rulesetPath}\`.\n`)
+                .write();
+              return;
+            }
+
+            const driftDetails = existingMeta
+              ? `Live ruleset \`${desired.name}\` (id: ${existingMeta.id}) differs from \`${rulesetPath}\`.`
+              : `Ruleset \`${desired.name}\` does not exist on GitHub yet.`;
+
+            if (mode === 'audit') {
+              core.warning(`Drift detected: ${driftDetails}`);
+              await core.summary
+                .addHeading('Branch Protection Drift Detected')
+                .addRaw(`${driftDetails}\n\nRun this workflow manually with \`mode=apply\` and \`dry_run=false\` to reconcile.\n`)
+                .addCodeBlock(desiredJson, 'json')
+                .write();
+              core.setFailed(`Branch protection ruleset drift detected: ${driftDetails}`);
+              return;
+            }
+
+            if (dryRun) {
+              core.info(`[dry-run] ${driftDetails}`);
+              await core.summary
+                .addHeading('Branch Protection Sync (Dry-Run)')
+                .addRaw(`${driftDetails}\n\nDry-run enabled; no changes were applied.\n`)
+                .addCodeBlock(desiredJson, 'json')
+                .write();
+              return;
+            }
+
+            if (existingMeta) {
+              await github.request('PUT /repos/{owner}/{repo}/rulesets/{ruleset_id}', {
+                owner,
+                repo,
+                ruleset_id: existingMeta.id,
+                ...desired,
+              });
+              core.info(`Updated ruleset '${desired.name}' (id: ${existingMeta.id}).`);
+            } else {
+              const { data: created } = await github.request('POST /repos/{owner}/{repo}/rulesets', {
+                owner,
+                repo,
+                ...desired,
+              });
+              core.info(`Created ruleset '${desired.name}' (id: ${created.id}).`);
+            }
+
+            await core.summary
+              .addHeading('Branch Protection Ruleset Synced')
+              .addRaw(`Successfully synced ruleset \`${desired.name}\` from \`${rulesetPath}\`.\n`)
+              .write();

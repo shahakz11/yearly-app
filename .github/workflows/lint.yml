@@ -1,0 +1,133 @@
+name: Lint
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  typecheck:
+    name: TypeScript Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run tsc --noEmit
+        run: npm run typecheck
+
+  repo-hygiene:
+    name: Repo Hygiene & Manifest Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate JSON, manifests, JS syntax & CoreEngine parity
+        run: npm run lint:hygiene
+
+  actionlint:
+    name: GitHub Actions & YAML Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate YAML syntax
+        run: |
+          python3 - <<'EOF'
+          import pathlib, sys, yaml
+          files = list(pathlib.Path(".github").rglob("*.yml")) + list(pathlib.Path(".github").rglob("*.yaml"))
+          pc = pathlib.Path(".pre-commit-config.yaml")
+          if pc.exists():
+              files.append(pc)
+          for path in sorted(files):
+              with path.open("r", encoding="utf-8") as f:
+                  yaml.safe_load(f)
+              print(f"✓ YAML valid: {path}")
+          EOF
+
+      - name: Install actionlint
+        run: |
+          set -euo pipefail
+          curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash \
+            | bash -s -- 1.7.7 "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+
+      - name: Run actionlint on all workflow files
+        run: actionlint -color
+
+  pre-commit:
+    name: Pre-commit Hygiene Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run pre-commit hooks
+        uses: pre-commit/action@v3.0.1
+
+  lint-gate:
+    name: Lint Gate (All Checks)
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - typecheck
+      - repo-hygiene
+      - actionlint
+      - pre-commit
+    steps:
+      - name: Evaluate all lint job results
+        env:
+          RESULT_TYPECHECK: ${{ needs.typecheck.result }}
+          RESULT_HYGIENE: ${{ needs.repo-hygiene.result }}
+          RESULT_ACTIONLINT: ${{ needs.actionlint.result }}
+          RESULT_PRECOMMIT: ${{ needs.pre-commit.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for pair in \
+            "typecheck:${RESULT_TYPECHECK}" \
+            "repo-hygiene:${RESULT_HYGIENE}" \
+            "actionlint:${RESULT_ACTIONLINT}" \
+            "pre-commit:${RESULT_PRECOMMIT}"; do
+            job="${pair%%:*}"
+            res="${pair#*:}"
+            echo "Job ${job}: ${res}"
+            if [[ "${res}" != "success" ]]; then
+              echo "::error::Required Lint job '${job}' did not succeed (result: ${res})."
+              failed=1
+            fi
+          done
+          exit "${failed}"
