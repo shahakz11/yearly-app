@@ -1,0 +1,172 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test-shared:
+    name: Shared & Core Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run shared & src unit tests
+        run: npm run test:shared
+
+  test-extension:
+    name: Chrome Extension Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run extension test suite
+        run: npm run test:extension
+
+      - name: Package Chrome extension dry-run
+        run: npm run package:extension
+
+  test-gas:
+    name: Google Apps Script Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run GAS integration & observability tests
+        run: npm run test:gas
+
+  test-e2e:
+    name: E2E Test Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run E2E tests (Tiers 1-5)
+        run: npm run test:e2e
+
+  verify-docs:
+    name: Docs Website Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify docs/ site, links, CNAME & disclosures
+        run: npm run verify:docs
+
+  typecheck:
+    name: TypeScript Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run TypeScript compiler check
+        run: npm run typecheck
+
+  ci-gate:
+    name: CI Gate (All Tests & Builds)
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - test-shared
+      - test-extension
+      - test-gas
+      - test-e2e
+      - verify-docs
+      - typecheck
+    steps:
+      - name: Evaluate all CI job results
+        env:
+          RESULT_SHARED: ${{ needs.test-shared.result }}
+          RESULT_EXTENSION: ${{ needs.test-extension.result }}
+          RESULT_GAS: ${{ needs.test-gas.result }}
+          RESULT_E2E: ${{ needs.test-e2e.result }}
+          RESULT_DOCS: ${{ needs.verify-docs.result }}
+          RESULT_TYPECHECK: ${{ needs.typecheck.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for pair in \
+            "test-shared:${RESULT_SHARED}" \
+            "test-extension:${RESULT_EXTENSION}" \
+            "test-gas:${RESULT_GAS}" \
+            "test-e2e:${RESULT_E2E}" \
+            "verify-docs:${RESULT_DOCS}" \
+            "typecheck:${RESULT_TYPECHECK}"; do
+            job="${pair%%:*}"
+            res="${pair#*:}"
+            echo "Job ${job}: ${res}"
+            if [[ "${res}" != "success" ]]; then
+              echo "::error::Required CI job '${job}' did not succeed (result: ${res})."
+              failed=1
+            fi
+          done
+          exit "${failed}"

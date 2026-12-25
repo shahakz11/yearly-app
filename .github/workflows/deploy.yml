@@ -1,0 +1,276 @@
+name: Deploy
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('deploy-pr-{0}', github.event.pull_request.number) || 'deploy-production' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify-pages-bundle:
+    name: Verify GitHub Pages Bundle (docs/)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify docs/ static site & CNAME
+        run: |
+          set -euo pipefail
+          test -f docs/index.html
+          test -f docs/CNAME
+          test -f docs/.nojekyll
+          npm run verify:docs
+
+  verify-extension-package:
+    name: Verify Chrome Extension Package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Package & verify Chrome extension zip + checksum
+        run: npm run package:extension
+
+      - name: Upload verified extension package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yearly-extension-verify-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/yearly-extension-v*.zip*
+          retention-days: 7
+
+  verify-gas-bundle:
+    name: Verify Google Apps Script Bundle (gas/)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate GAS manifest, clasp config & JS syntax
+        run: |
+          set -euo pipefail
+          test -f .clasp.json
+          test -f gas/appsscript.json
+          npm run lint:hygiene
+
+  deploy-pr-verification-gate:
+    name: Deploy PR Verification Gate
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - verify-pages-bundle
+      - verify-extension-package
+      - verify-gas-bundle
+    steps:
+      - name: Evaluate all deploy verification jobs
+        env:
+          RESULT_PAGES: ${{ needs.verify-pages-bundle.result }}
+          RESULT_EXT: ${{ needs.verify-extension-package.result }}
+          RESULT_GAS: ${{ needs.verify-gas-bundle.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for pair in \
+            "verify-pages-bundle:${RESULT_PAGES}" \
+            "verify-extension-package:${RESULT_EXT}" \
+            "verify-gas-bundle:${RESULT_GAS}"; do
+            job="${pair%%:*}"
+            res="${pair#*:}"
+            echo "Job ${job}: ${res}"
+            if [[ "${res}" != "success" ]]; then
+              echo "::error::Deploy verification job '${job}' did not succeed (result: ${res})."
+              failed=1
+            fi
+          done
+          exit "${failed}"
+
+  ci-gate:
+    name: Production Gate — CI
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/ci.yml
+
+  lint-gate:
+    name: Production Gate — Lint
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/lint.yml
+
+  deploy-pages:
+    name: Deploy GitHub Pages (yearly.click)
+    runs-on: ubuntu-latest
+    needs:
+      - ci-gate
+      - lint-gate
+      - deploy-pr-verification-gate
+    if: >-
+      github.event_name != 'pull_request' &&
+      needs.ci-gate.result == 'success' &&
+      needs.lint-gate.result == 'success' &&
+      needs.deploy-pr-verification-gate.result == 'success'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./docs
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  deploy-extension:
+    name: Package & Publish Chrome Extension
+    runs-on: ubuntu-latest
+    needs:
+      - ci-gate
+      - lint-gate
+      - deploy-pr-verification-gate
+    if: >-
+      github.event_name != 'pull_request' &&
+      needs.ci-gate.result == 'success' &&
+      needs.lint-gate.result == 'success' &&
+      needs.deploy-pr-verification-gate.result == 'success'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Package Chrome extension & SHA-256 checksum
+        run: npm run package:extension
+
+      - name: Upload production extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yearly-extension-release-${{ github.sha }}
+          path: dist/yearly-extension-v*.zip*
+          retention-days: 30
+
+      - name: Publish to Chrome Web Store (optional)
+        env:
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CWS_CLIENT_ID}" || -z "${CWS_CLIENT_SECRET}" || -z "${CWS_REFRESH_TOKEN}" || -z "${CWS_EXTENSION_ID}" ]]; then
+            echo "::notice::Skipping Chrome Web Store publish: set CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN, and CWS_EXTENSION_ID secrets to enable automated CWS publishing. The packaged zip + SHA-256 checksum was still uploaded as a workflow artifact."
+            exit 0
+          fi
+
+          shopt -s nullglob
+          zip_files=(dist/yearly-extension-v*.zip)
+          if [[ ${#zip_files[@]} -eq 0 ]]; then
+            echo "::error::No packaged extension zip found under dist/."
+            exit 1
+          fi
+          ZIP_FILE="${zip_files[0]}"
+          ACCESS_TOKEN="$(curl -sSf -X POST "https://oauth2.googleapis.com/token" \
+            -d "client_id=${CWS_CLIENT_ID}" \
+            -d "client_secret=${CWS_CLIENT_SECRET}" \
+            -d "refresh_token=${CWS_REFRESH_TOKEN}" \
+            -d "grant_type=refresh_token" | jq -r '.access_token')"
+
+          if [[ -z "${ACCESS_TOKEN}" || "${ACCESS_TOKEN}" == "null" ]]; then
+            echo "::error::Failed to obtain Chrome Web Store OAuth access token."
+            exit 1
+          fi
+
+          echo "Uploading ${ZIP_FILE} to Chrome Web Store item ${CWS_EXTENSION_ID}..."
+          UPLOAD_RESP="$(curl -sSf -X PUT \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            -H "x-goog-api-version: 2" \
+            -T "${ZIP_FILE}" \
+            "https://www.googleapis.com/upload/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}")"
+          echo "Upload response: ${UPLOAD_RESP}"
+
+          UPLOAD_STATE="$(echo "${UPLOAD_RESP}" | jq -r '.uploadState // empty')"
+          if [[ "${UPLOAD_STATE}" != "SUCCESS" ]]; then
+            echo "::error::Chrome Web Store upload failed: ${UPLOAD_RESP}"
+            exit 1
+          fi
+
+          echo "Publishing Chrome Web Store item ${CWS_EXTENSION_ID}..."
+          curl -sSf -X POST \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            -H "x-goog-api-version: 2" \
+            -H "Content-Length: 0" \
+            "https://www.googleapis.com/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}/publish"
+
+  deploy-gas:
+    name: Deploy Google Apps Script (clasp)
+    runs-on: ubuntu-latest
+    needs:
+      - ci-gate
+      - lint-gate
+      - deploy-pr-verification-gate
+    if: >-
+      github.event_name != 'pull_request' &&
+      needs.ci-gate.result == 'success' &&
+      needs.lint-gate.result == 'success' &&
+      needs.deploy-pr-verification-gate.result == 'success'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Push & Deploy via clasp (optional)
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLASPRC_JSON}" ]]; then
+            echo "::notice::Skipping Google Apps Script deployment: set the CLASPRC_JSON repository secret (contents of ~/.clasprc.json from 'npm run gas:login') to enable automated clasp deploys."
+            exit 0
+          fi
+
+          npm ci --no-audit --no-fund
+          printf '%s' "${CLASPRC_JSON}" > "${HOME}/.clasprc.json"
+          chmod 600 "${HOME}/.clasprc.json"
+          trap 'rm -f "${HOME}/.clasprc.json"' EXIT
+          npm run gas:ship
