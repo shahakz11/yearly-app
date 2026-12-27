@@ -60,6 +60,7 @@ REQUIRED_FILES = [
     "privacy.html",
     "terms.html",
     "support.html",
+    "quiz/index.html",
     "CNAME",
 ]
 
@@ -68,13 +69,20 @@ PAGES_TO_VERIFY = [
     "privacy.html",
     "terms.html",
     "support.html",
+    "quiz/index.html",
 ]
 
 VIEWPORTS = [
     {"name": "mobile", "width": 375, "height": 667},
     {"name": "tablet", "width": 768, "height": 1024},
+    {"name": "lg", "width": 1024, "height": 768},
     {"name": "desktop", "width": 1280, "height": 800},
 ]
+
+TITLE_MIN_LEN = 30
+TITLE_MAX_LEN = 60
+DESCRIPTION_MIN_LEN = 120
+DESCRIPTION_MAX_LEN = 160
 
 # Legal verbatim specifications
 GOOGLE_LIMITED_USE_POLICY_URL = "https://developers.google.com/terms/api-services-user-data-policy"
@@ -285,12 +293,13 @@ class WebsiteVerifier:
     # CHECK 4: Internal Link & Anchor Integrity (0 Broken Links)
     # =========================================================================
     def check_link_integrity(self):
-        print("\n[CHECK 4] Internal Link & Anchor Integrity Across All 4 Pages")
+        print(f"\n[CHECK 4] Internal Link & Anchor Integrity Across All {len(PAGES_TO_VERIFY)} Pages")
+        docs_root = self.docs_dir.resolve()
         parsed_soups = {}
 
         # Pre-load soups for fast target anchor inspection
         for page_name in PAGES_TO_VERIFY:
-            page_path = self.docs_dir / page_name
+            page_path = docs_root / page_name
             if page_path.is_file():
                 try:
                     parsed_soups[page_name] = BeautifulSoup(
@@ -334,30 +343,36 @@ class WebsiteVerifier:
                             )
                     continue
 
-                # Handle relative page link (with optional anchor)
-                # Examples: 'privacy.html', './terms.html', '/support.html', 'privacy.html#google-limited-use'
+                # Handle root-relative and relative page links (with optional anchor)
+                # Examples: '/', '/#how-it-works', '/quiz/', 'quiz/', '../support.html', 'privacy.html#google-limited-use'
                 parsed_url = urlparse(href)
                 raw_path = parsed_url.path
-                if raw_path.startswith("./"):
-                    clean_path = raw_path[2:]
-                elif raw_path.startswith("/"):
-                    clean_path = raw_path[1:]
-                else:
-                    clean_path = raw_path
-
                 target_anchor = parsed_url.fragment
 
-                if clean_path in ("", "index.html"):
-                    if not clean_path and target_anchor:
-                        target_file_name = source_page
-                    else:
-                        target_file_name = "index.html"
+                if raw_path.startswith("/"):
+                    clean_path = raw_path.lstrip("/")
+                    target_file_path = (docs_root / (clean_path or "index.html")).resolve()
                 else:
-                    target_file_name = clean_path
+                    source_dir = (docs_root / source_page).parent
+                    if raw_path in ("", "."):
+                        target_file_path = (docs_root / source_page).resolve()
+                    else:
+                        target_file_path = (source_dir / raw_path).resolve()
 
-                target_file_path = (self.docs_dir / target_file_name).resolve()
+                if target_file_path.is_dir():
+                    target_file_path = (target_file_path / "index.html").resolve()
 
                 # Verify file exists within docs directory
+                try:
+                    target_file_name = target_file_path.relative_to(docs_root).as_posix()
+                except ValueError:
+                    broken_on_page += 1
+                    self.record_fail(
+                        f"{source_page}: link escapes docs/ root '{href}'",
+                        f"Resolved path {target_file_path} is outside {docs_root}",
+                    )
+                    continue
+
                 if not target_file_path.is_file():
                     broken_on_page += 1
                     self.record_fail(
@@ -391,6 +406,78 @@ class WebsiteVerifier:
 
             if broken_on_page == 0:
                 self.record_pass(f"{source_page}: All {link_count} links & anchors verified intact")
+
+    # =========================================================================
+    # CHECK 4B: Page Metadata, Canonical Home Links & Quiz Navigation
+    # =========================================================================
+    def check_metadata_and_canonical_links(self):
+        print(f"\n[CHECK 4B] Page Metadata, Canonical '/' Links & Quiz Navigation Across All {len(PAGES_TO_VERIFY)} Pages")
+        for page_name in PAGES_TO_VERIFY:
+            page_path = self.docs_dir / page_name
+            if not page_path.is_file():
+                self.record_fail(f"{page_name} metadata", f"File does not exist: docs/{page_name}")
+                continue
+
+            try:
+                soup = BeautifulSoup(page_path.read_text(encoding="utf-8"), "html.parser")
+            except Exception as e:
+                self.record_fail(f"{page_name} metadata parse", str(e))
+                continue
+
+            # Title length check (30-60 chars)
+            title_tag = soup.find("title")
+            title_text = normalize_text(title_tag.get_text()) if title_tag else ""
+            if TITLE_MIN_LEN <= len(title_text) <= TITLE_MAX_LEN:
+                self.record_pass(f"{page_name}: <title> length OK ({len(title_text)} chars)")
+            else:
+                self.record_fail(
+                    f"{page_name}: <title> length out of range",
+                    f"Got {len(title_text)} chars ('{title_text}'); expected {TITLE_MIN_LEN}-{TITLE_MAX_LEN} chars",
+                )
+
+            # Meta description length check (120-160 chars)
+            desc_tag = soup.find("meta", attrs={"name": re.compile(r"^description$", re.I)})
+            desc_text = normalize_text(desc_tag.get("content", "")) if desc_tag else ""
+            if DESCRIPTION_MIN_LEN <= len(desc_text) <= DESCRIPTION_MAX_LEN:
+                self.record_pass(f"{page_name}: meta description length OK ({len(desc_text)} chars)")
+            else:
+                self.record_fail(
+                    f"{page_name}: meta description length out of range",
+                    f"Got {len(desc_text)} chars; expected {DESCRIPTION_MIN_LEN}-{DESCRIPTION_MAX_LEN} chars",
+                )
+
+            # Canonical '/' home links (no internal index.html references)
+            hrefs = [a.get("href", "").strip() for a in soup.find_all("a", href=True)]
+            non_canonical = [
+                h for h in hrefs
+                if not h.startswith(("http://", "https://", "//", "mailto:", "tel:", "javascript:"))
+                and urlparse(h).path.rstrip("/").endswith("index.html")
+            ]
+            if not non_canonical:
+                self.record_pass(f"{page_name}: Zero non-canonical index.html internal links")
+            else:
+                self.record_fail(
+                    f"{page_name}: non-canonical index.html link(s) found",
+                    f"Replace with '/' or '/#...': {non_canonical[:5]}",
+                )
+
+            if page_name != "index.html":
+                if "/" in hrefs:
+                    self.record_pass(f"{page_name}: Canonical '/' home link present")
+                else:
+                    self.record_fail(
+                        f"{page_name}: missing canonical '/' home link",
+                        "Expected at least one <a href=\"/\"> link",
+                    )
+
+            if page_name != "quiz/index.html":
+                if any(h in ("/quiz/", "quiz/") for h in hrefs):
+                    self.record_pass(f"{page_name}: Memory Quiz (/quiz/) link present in navigation")
+                else:
+                    self.record_fail(
+                        f"{page_name}: missing /quiz/ navigation link",
+                        "Expected at least one link to '/quiz/' or 'quiz/'",
+                    )
 
     # =========================================================================
     # CHECK 5: Playwright Multi-Viewport Responsive & Overflow Audit
@@ -552,6 +639,7 @@ class WebsiteVerifier:
         self.check_cname_content()
         self.check_legal_disclosures()
         self.check_link_integrity()
+        self.check_metadata_and_canonical_links()
         self.check_responsive_layout()
 
         elapsed = time.time() - start_time
@@ -588,10 +676,11 @@ def run_self_test() -> int:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Privacy Policy | Yearly</title>
+  <title>Privacy Policy — Yearly for Google Calendar</title>
+  <meta name="description" content="Privacy Policy for Yearly, the Google Calendar gifting assistant. Learn how we protect your data under Google Limited Use, GDPR, and CCPA.">
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
-  <nav><a href="index.html">Home</a> | <a href="terms.html">Terms</a> | <a href="support.html">Support</a></nav>
+  <nav><a href="/">Home</a> | <a href="/#how-it-works">How It Works</a> | <a href="/quiz/">Memory Quiz</a> | <a href="terms.html">Terms</a> | <a href="support.html">Support</a></nav>
   <h1>Privacy Policy</h1>
   <div id="google-limited-use">
     <h3>Google API Services User Data Policy Compliance</h3>
@@ -619,10 +708,11 @@ def run_self_test() -> int:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Terms of Service | Yearly</title>
+  <title>Terms of Service — Yearly for Google Calendar</title>
+  <meta name="description" content="Terms of Service for Yearly, the Google Calendar gifting assistant. Review usage terms, FTC affiliate disclosures, and FloristOne fulfillment.">
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
-  <nav><a href="index.html">Home</a> | <a href="privacy.html">Privacy</a> | <a href="support.html">Support</a></nav>
+  <nav><a href="/">Home</a> | <a href="/quiz/">Memory Quiz</a> | <a href="privacy.html">Privacy</a> | <a href="support.html">Support</a></nav>
   <h1>Terms of Service</h1>
   <div id="disclosure">
     <h3>Affiliate and Commercial Disclosure (FTC 16 CFR Part 255)</h3>
@@ -640,12 +730,32 @@ def run_self_test() -> int:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Support &amp; FAQ | Yearly</title>
+  <title>Support &amp; FAQ — Yearly for Google Calendar</title>
+  <meta name="description" content="Yearly Help Center with 12 FAQs on Google Calendar permissions, FloristOne bouquet checkout, and privacy protections. Contact support@yearly.click.">
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
-  <nav><a href="index.html">Home</a> | <a href="privacy.html">Privacy</a> | <a href="terms.html">Terms</a></nav>
+  <nav><a href="/">Home</a> | <a href="/quiz/">Memory Quiz</a> | <a href="privacy.html">Privacy</a> | <a href="terms.html">Terms</a></nav>
   <h1>Support &amp; FAQ</h1>
   <p id="contact">For inquiries, contact support@yearly.click</p>
+</body>
+</html>""",
+            encoding="utf-8",
+        )
+
+        # quiz/index.html fixture
+        (tmp_dir / "quiz").mkdir(parents=True, exist_ok=True)
+        (tmp_dir / "quiz" / "index.html").write_text(
+            """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Milestone Memory Quiz — Yearly for Google Calendar</title>
+  <meta name="description" content="Take the 60-second Milestone Memory Quiz to test your birthday recall, diagnose panic risk, and see if your Google Calendar reminders are ready.">
+</head>
+<body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
+  <nav><a href="/">Home</a> | <a href="/#how-it-works">How It Works</a> | <a href="../support.html">Support</a></nav>
+  <h1>Milestone Memory Quiz</h1>
 </body>
 </html>""",
             encoding="utf-8",
@@ -658,16 +768,19 @@ def run_self_test() -> int:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Yearly - Never miss a milestone</title>
+  <title>Yearly — Birthday Reminders &amp; Gifts for Google Calendar</title>
+  <meta name="description" content="Never forget a birthday or anniversary. Yearly adds smart milestone reminders to Google Calendar and lets you send curated flower bouquets in one click.">
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
   <nav>
+    <a href="/">Home</a> |
+    <a href="quiz/">Memory Quiz</a> |
     <a href="privacy.html#google-limited-use">Privacy Policy</a> |
     <a href="terms.html#disclosure">Terms</a> |
     <a href="support.html#contact">Support</a>
   </nav>
   <h1>Yearly</h1>
-  <p>Never miss a milestone. Thoughtful gifts in one click.</p>
+  <section id="how-it-works"><p>Never miss a milestone. Thoughtful gifts in one click.</p></section>
 </body>
 </html>""",
             encoding="utf-8",
