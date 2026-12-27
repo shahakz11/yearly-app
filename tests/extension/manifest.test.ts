@@ -18,7 +18,9 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
   it('defines valid name, version, and description', () => {
     expect(manifest.name).toBe('Yearly');
     expect(typeof manifest.version).toBe('string');
-    expect(manifest.version.length).toBeGreaterThan(0);
+    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
+    const [major, minor, patch] = manifest.version.split('.').map((n: string) => Number.parseInt(n, 10));
+    expect(major > 1 || (major === 1 && (minor > 0 || patch >= 7))).toBe(true);
     expect(typeof manifest.description).toBe('string');
   });
 

@@ -5,8 +5,8 @@
  * - Captures unhandled runtime errors, rejection events, and custom error boundaries.
  * - Measures DOM injection latency and asynchronous task performance.
  * - Buffers structured logs in chrome.storage.local (capped to last 200 events).
- * - Periodically flushes error batches to the GAS WebApp telemetry endpoint if available.
- * - Provides export functionality for local diagnostic JSON downloads.
+ * - Keeps all diagnostic logs strictly local (no automatic remote telemetry POSTs).
+ * - Provides export functionality for user-initiated local diagnostic JSON downloads.
  */
 
 (function (global) {
@@ -156,32 +156,16 @@
     }
 
     return new Promise(function (resolve) {
-      storage.get([LOGS_STORAGE_KEY, 'autogifter_gas_webapp_url'], function (res) {
+      storage.get([LOGS_STORAGE_KEY], function (res) {
         var existing = (res && res[LOGS_STORAGE_KEY]) || [];
         var combined = existing.concat(batch).slice(-MAX_STORED_LOGS);
         var update = {};
         update[LOGS_STORAGE_KEY] = combined;
 
         storage.set(update, function () {
-          var webappUrl = res && res.autogifter_gas_webapp_url;
-          var criticalOrErrors = batch.filter(function (b) { return b.severity === 'ERROR' || b.severity === 'CRITICAL'; });
-
-          // If GAS WebApp is configured and we have errors, flush to GAS
-          if (webappUrl && criticalOrErrors.length > 0 && typeof fetch !== 'undefined') {
-            try {
-              fetch(webappUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  action: 'telemetry',
-                  logs: criticalOrErrors
-                })
-              }).catch(function (netErr) {
-                console.warn('[Auto-Gifter Telemetry] Remote flush note:', netErr);
-              });
-            } catch (_) {}
-          }
-
+          // Diagnostic logs remain strictly local in chrome.storage.local and are never
+          // automatically transmitted to external servers. Users may manually export
+          // diagnostics via exportDiagnosticsJson() if needed for support.
           isFlushing = false;
           resolve();
         });

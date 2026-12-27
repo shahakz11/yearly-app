@@ -102,4 +102,23 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
     expect(parsed.logCount).toBeGreaterThan(0);
     expect(Array.isArray(parsed.logs)).toBe(true);
   });
+
+  it('keeps ERROR and CRITICAL logs strictly local and never POSTs to remote endpoints', async () => {
+    const fetchMock = jest.fn();
+    (global as any).fetch = fetchMock;
+    mockStorageStore.autogifter_gas_webapp_url = 'https://script.google.com/macros/s/example/exec';
+
+    try {
+      Telemetry.log('ERROR', 'Storage', 'Simulated local error');
+      Telemetry.log('CRITICAL', 'Auth', 'Simulated critical error');
+      await Telemetry.flush();
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      const stored = await Telemetry.getStoredLogs();
+      expect(stored.some((entry: any) => entry.severity === 'ERROR')).toBe(true);
+      expect(stored.some((entry: any) => entry.severity === 'CRITICAL')).toBe(true);
+    } finally {
+      delete (global as any).fetch;
+    }
+  });
 });

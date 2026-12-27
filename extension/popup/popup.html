@@ -79,6 +79,10 @@
 
     <!-- Celebrations Container -->
     <main id="celebrationsContainer" class="celebrations-container">
+      <div class="celebrations-summary" style="display:flex;justify-content:space-between;align-items:center;padding:4px 2px 8px 2px;font-size:12px;color:#475569;font-weight:600;">
+        <span>Upcoming Celebrations</span>
+        <span id="celebrationCount" class="celebration-count" data-testid="celebration-count" style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:12px;font-size:11px;">0</span>
+      </div>
       <div id="loadingIndicator" class="loading-state hidden">
         <div class="spinner"></div>
         <span>Scanning upcoming celebrations...</span>
@@ -86,6 +90,13 @@
       <div id="celebrationsList" class="celebrations-list"></div>
       <div id="loadMoreContainer" class="load-more-container hidden">
         <button id="loadMoreBtn" class="btn btn-load-more">📅 Load More Celebrations</button>
+      </div>
+      <div id="welcomeCard" class="welcome-card hidden">
+        <div class="welcome-icon">🌸</div>
+        <h2 class="welcome-title">Welcome to Yearly</h2>
+        <p class="welcome-desc">Connect your Google Calendar to automatically discover birthdays, anniversaries, and prepare gift reminders.</p>
+        <button id="connectCalendarBtn" class="btn btn-connect">🗓️ Connect Google Calendar &amp; Sync</button>
+        <p class="welcome-hint">🔒 1-click Google sign-in. Syncs &amp; opens calendar automatically.</p>
       </div>
       <div id="emptyState" class="empty-state hidden">
         <span class="empty-icon">📅</span>

@@ -69,6 +69,57 @@ if (!fs.existsSync(extManifestPath)) {
     pass(`extension/manifest.json is MV3 (v${manifest.version})`);
   }
 
+  const versionMatch = typeof manifest.version === 'string' && /^(\d+)\.(\d+)\.(\d+)$/.exec(manifest.version);
+  if (!versionMatch) {
+    fail(`extension/manifest.json version '${manifest.version}' must be X.Y.Z semver`);
+  } else {
+    const [, maj, min, pat] = versionMatch.map((n) => Number.parseInt(n, 10));
+    const isAboveLive106 = maj > 1 || (maj === 1 && (min > 0 || pat >= 7));
+    if (!isAboveLive106) {
+      fail(`extension/manifest.json version ${manifest.version} must be >= 1.0.7 (above live CWS 1.0.6)`);
+    } else {
+      pass(`extension/manifest.json version ${manifest.version} is monotonically >= 1.0.7`);
+    }
+  }
+
+  // Block stale ZIP archives committed in repository root
+  const rootZipFiles = fs
+    .readdirSync(ROOT_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.zip'))
+    .map((entry) => entry.name);
+  if (rootZipFiles.length > 0) {
+    fail(
+      `Stale root ZIP archive(s) found in repository root: ${rootZipFiles.join(', ')} — remove them and build via 'npm run package:extension' into dist/`,
+    );
+  } else {
+    pass('No stale ZIP archives in repository root');
+  }
+
+  // Enforce extension privacy & secret guardrails
+  const telemetryPath = path.join(ROOT_DIR, 'extension', 'core', 'telemetry.js');
+  if (fs.existsSync(telemetryPath)) {
+    const telemetrySrc = fs.readFileSync(telemetryPath, 'utf8');
+    if (/\bfetch\s*\(/.test(telemetrySrc)) {
+      fail('extension/core/telemetry.js must not perform automatic remote fetch() POSTs');
+    } else {
+      pass('extension/core/telemetry.js is strictly local-only (no remote fetch POSTs)');
+    }
+  }
+
+  const extJsFiles = walkFiles(path.join(ROOT_DIR, 'extension'), (_full, name) => name.endsWith('.js'));
+  const secretOrTrackerHits = [];
+  for (const extFile of extJsFiles) {
+    const src = fs.readFileSync(extFile, 'utf8');
+    if (/GA_API_SECRET|google-analytics\.com\/mp\/collect/.test(src)) {
+      secretOrTrackerHits.push(path.relative(ROOT_DIR, extFile));
+    }
+  }
+  if (secretOrTrackerHits.length > 0) {
+    fail(`Embedded analytics secret or GA4 tracker detected in: ${secretOrTrackerHits.join(', ')}`);
+  } else {
+    pass(`No embedded analytics secrets or GA4 trackers in extension/ (${extJsFiles.length} JS files scanned)`);
+  }
+
   const referencedPaths = [];
   if (manifest.background?.service_worker) referencedPaths.push(manifest.background.service_worker);
   if (manifest.action?.default_popup) referencedPaths.push(manifest.action.default_popup);

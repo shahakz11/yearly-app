@@ -1,6 +1,6 @@
 # Yearly Chrome Extension (MV3) Manual QA Checklist
 
-**Version:** 1.0.2  
+**Version:** 1.0.7  
 **Date:** [YYYY-MM-DD]  
 **Tester:** [Tester Name / Handle]  
 **Environment:** Chrome [Version] | OS: macOS / Windows / Linux | Calendar: Personal Gmail / Workspace  
