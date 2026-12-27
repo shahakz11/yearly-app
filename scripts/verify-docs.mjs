@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkDocsParity } from './verify-docs-parity.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -215,6 +216,15 @@ for (const [page, data] of pageCache.entries()) {
   if (brokenOnPage === 0) {
     pass(`docs/${page}: all ${data.hrefs.length} links & anchors verified`);
   }
+}
+
+// 6. Content, FAQ JSON-LD & tracking disclosure parity
+const parityResult = checkDocsParity(DOCS_DIR);
+for (const msg of parityResult.passes) {
+  pass(msg);
+}
+for (const msg of parityResult.failures) {
+  fail(msg);
 }
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

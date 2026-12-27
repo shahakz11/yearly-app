@@ -1,0 +1,334 @@
+#!/usr/bin/env node
+/**
+ * Verifies public documentation parity across docs/ (yearly.click):
+ *  1. Verbatim FAQPage JSON-LD parity against visible <details> panels
+ *  2. Google Ads gtag.js & gtag_report_conversion disclosure alignment in docs/privacy.html
+ *  3. Rejection of banned obsolete terms (CelebrationLog, Google Sheets, Gemini, legacy gift card brands, 15,000 florists, stale daily triggers)
+ *  4. Cross-page reminder cadence alignment (14d, 7d, 3d, 1d defaulting to 7d and 3d; weekly 30-day sync)
+ *
+ * Zero external dependencies — runs cleanly in Node.js >= 18.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_DOCS_DIR = path.resolve(__dirname, '..', 'docs');
+
+export const PUBLIC_HTML_PAGES = [
+  'index.html',
+  'support.html',
+  'privacy.html',
+  'terms.html',
+  'quiz/index.html',
+];
+
+export const BANNED_TERMS = [
+  { name: 'CelebrationLog', pattern: /\bCelebrationLog\b/i },
+  { name: 'Google Sheets', pattern: /\bGoogle\s+Sheets?\b/i },
+  { name: 'Gemini API', pattern: /\bGemini\b/i },
+  { name: 'generativelanguage endpoint', pattern: /generativelanguage/i },
+  { name: 'AI greeting claim', pattern: /\bAI\s+greeting/i },
+  { name: 'Amazon gift card brand', pattern: /\bAmazon\b/i },
+  { name: 'DoorDash gift card brand', pattern: /\bDoorDash\b/i },
+  { name: 'Starbucks gift card brand', pattern: /\bStarbucks\b/i },
+  { name: 'Target gift card brand', pattern: /\bTarget\b/i },
+  { name: 'Unverified 15,000 florists claim', pattern: /15,000[^.\n]*florist/i },
+  { name: 'Stale daily background trigger', pattern: /\b(?:scheduled\s+)?daily\s+(?:background\s+)?trigger\b/i },
+  { name: 'Stale 14-30 day range', pattern: /\b14[–-]30\b/ },
+];
+
+export function decodeHtmlEntities(text) {
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&ldquo;|&rdquo;|&quot;/gi, '"')
+    .replace(/&lsquo;|&rsquo;|&#39;|&apos;/gi, "'")
+    .replace(/&ndash;/gi, '–')
+    .replace(/&mdash;/gi, '—')
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'");
+}
+
+export function normalizePlainText(text) {
+  return decodeHtmlEntities(String(text || ''))
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.:;?!])/g, '$1')
+    .trim();
+}
+
+export function normalizeHtmlText(html) {
+  const withoutNonVisible = String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ');
+
+  // Remove inline formatting tags without inserting extra spaces around punctuation
+  const withoutInlineTags = withoutNonVisible.replace(
+    /<\/?(?:a|strong|b|em|i|code|span|small|mark|u|sub|sup)\b[^>]*>/gi,
+    '',
+  );
+
+  // Replace remaining structural/block tags with spaces
+  const stripped = withoutInlineTags.replace(/<[^>]+>/g, ' ');
+  return normalizePlainText(stripped);
+}
+
+export function extractJsonLdBlocks(html) {
+  const blocks = [];
+  const re = /<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let match;
+  while ((match = re.exec(html)) !== null) {
+    blocks.push(match[1].trim());
+  }
+  return blocks;
+}
+
+export function extractJsonLdFaqEntries(html) {
+  const entries = [];
+  const blocks = extractJsonLdBlocks(html);
+  for (const raw of blocks) {
+    const parsed = JSON.parse(raw);
+    const nodes = Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
+    for (const node of nodes) {
+      if (node && node['@type'] === 'FAQPage' && Array.isArray(node.mainEntity)) {
+        for (const item of node.mainEntity) {
+          if (item && item['@type'] === 'Question') {
+            entries.push({
+              question: normalizePlainText(item.name || ''),
+              answer: normalizePlainText(item.acceptedAnswer?.text || ''),
+            });
+          }
+        }
+      }
+    }
+  }
+  return entries;
+}
+
+export function extractFaqDetails(html) {
+  const items = [];
+  const detailsRe = /<details\b[^>]*>([\s\S]*?)<\/details>/gi;
+  let match;
+  while ((match = detailsRe.exec(html)) !== null) {
+    const inner = match[1];
+    const summaryMatch = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(inner);
+    if (!summaryMatch) continue;
+
+    const rawSummary = normalizeHtmlText(summaryMatch[1])
+      .replace(/^\d+\.\s*/, '')
+      .replace(/\s*[▼▾▲▴]\s*$/, '')
+      .trim();
+
+    const answerHtml = inner.replace(summaryMatch[0], '');
+    const answerText = normalizeHtmlText(answerHtml);
+
+    items.push({
+      question: rawSummary,
+      answer: answerText,
+    });
+  }
+  return items;
+}
+
+export function extractGtagIds(html) {
+  const ids = new Set();
+  const srcRe = /googletagmanager\.com\/gtag\/js\?[^"'<>]*\bid=([A-Z0-9-]+)/gi;
+  let m;
+  while ((m = srcRe.exec(html)) !== null) {
+    ids.add(m[1]);
+  }
+  const configRe = /gtag\(\s*['"]config['"]\s*,\s*['"]([A-Z0-9-]+)['"]\s*\)/gi;
+  while ((m = configRe.exec(html)) !== null) {
+    ids.add(m[1]);
+  }
+  return [...ids];
+}
+
+export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
+  const passes = [];
+  const failures = [];
+
+  const pass = (msg) => passes.push(msg);
+  const fail = (msg) => failures.push(msg);
+
+  const pageContents = new Map();
+  for (const relPath of PUBLIC_HTML_PAGES) {
+    const fullPath = path.join(docsDir, relPath);
+    if (!fs.existsSync(fullPath)) {
+      fail(`Missing public HTML page: docs/${relPath}`);
+      continue;
+    }
+    pageContents.set(relPath, fs.readFileSync(fullPath, 'utf8'));
+  }
+
+  // 1. Verbatim FAQPage JSON-LD parity (support.html = 12, index.html = 4)
+  const faqTargets = [
+    { page: 'support.html', expectedCount: 12 },
+    { page: 'index.html', expectedCount: 4 },
+  ];
+
+  for (const { page, expectedCount } of faqTargets) {
+    const html = pageContents.get(page);
+    if (!html) continue;
+
+    let jsonLdEntries;
+    try {
+      jsonLdEntries = extractJsonLdFaqEntries(html);
+    } catch (err) {
+      fail(`docs/${page}: invalid JSON-LD (${err.message})`);
+      continue;
+    }
+
+    const visibleEntries = extractFaqDetails(html);
+    if (jsonLdEntries.length !== expectedCount) {
+      fail(`docs/${page}: expected ${expectedCount} FAQPage JSON-LD questions, found ${jsonLdEntries.length}`);
+    }
+    if (visibleEntries.length !== expectedCount) {
+      fail(`docs/${page}: expected ${expectedCount} visible <details> FAQ panels, found ${visibleEntries.length}`);
+    }
+
+    const pairCount = Math.min(jsonLdEntries.length, visibleEntries.length);
+    let mismatches = 0;
+    for (let i = 0; i < pairCount; i += 1) {
+      const idx = i + 1;
+      const schemaItem = jsonLdEntries[i];
+      const domItem = visibleEntries[i];
+
+      if (schemaItem.question !== domItem.question) {
+        mismatches += 1;
+        fail(
+          `docs/${page} FAQ Q${idx} question mismatch:\n    JSON-LD: ${schemaItem.question}\n    Visible: ${domItem.question}`,
+        );
+      }
+      if (schemaItem.answer !== domItem.answer) {
+        mismatches += 1;
+        fail(
+          `docs/${page} FAQ Q${idx} answer mismatch:\n    JSON-LD: ${schemaItem.answer}\n    Visible: ${domItem.answer}`,
+        );
+      }
+    }
+
+    if (
+      mismatches === 0 &&
+      jsonLdEntries.length === expectedCount &&
+      visibleEntries.length === expectedCount
+    ) {
+      pass(`docs/${page}: all ${expectedCount} FAQPage JSON-LD entries match visible <details> verbatim`);
+    }
+  }
+
+  // 2. gtag.js & conversion tracking disclosure alignment
+  const activeTagMap = new Map();
+  let usesConversionHelper = false;
+  for (const [page, html] of pageContents.entries()) {
+    const ids = extractGtagIds(html);
+    for (const id of ids) {
+      if (!activeTagMap.has(id)) activeTagMap.set(id, []);
+      activeTagMap.get(id).push(page);
+    }
+    if (/\bgtag_report_conversion\b/.test(html) && page !== 'privacy.html') {
+      usesConversionHelper = true;
+    }
+  }
+
+  const privacyHtml = pageContents.get('privacy.html') || '';
+  const privacyText = normalizeHtmlText(privacyHtml);
+
+  if (activeTagMap.size > 0) {
+    for (const [tagId, pages] of activeTagMap.entries()) {
+      if (privacyText.includes(tagId)) {
+        pass(`docs/privacy.html discloses active gtag.js ID ${tagId} (used on ${pages.join(', ')})`);
+      } else {
+        fail(`docs/privacy.html does not disclose active gtag.js ID ${tagId} found on ${pages.join(', ')}`);
+      }
+    }
+
+    if (privacyText.includes('gtag.js')) {
+      pass('docs/privacy.html explicitly discloses gtag.js');
+    } else {
+      fail('docs/privacy.html missing explicit gtag.js disclosure while gtag.js is active on public pages');
+    }
+
+    if (usesConversionHelper) {
+      if (privacyText.includes('gtag_report_conversion')) {
+        pass('docs/privacy.html explicitly discloses gtag_report_conversion');
+      } else {
+        fail('docs/privacy.html missing disclosure for gtag_report_conversion');
+      }
+    }
+
+    const contradictoryZeroTrackingRe =
+      /no\s+[^.]*third-party\s+tracking\s+pixels\s+exist\s+within\s+our\s+client\s+extensions\s+or\s+web\s+pages/i;
+    if (contradictoryZeroTrackingRe.test(privacyText)) {
+      fail('docs/privacy.html still contains contradictory zero-tracking-pixels-on-web-pages claim');
+    } else {
+      pass('docs/privacy.html contains no contradictory zero-tracking-pixels claim for web pages');
+    }
+  }
+
+  // 3. Banned obsolete terms across all 5 public HTML pages (visible text + JSON-LD)
+  for (const [page, html] of pageContents.entries()) {
+    const visibleText = normalizeHtmlText(html);
+    const jsonLdText = extractJsonLdBlocks(html).join(' ');
+    const combinedText = `${visibleText}\n${jsonLdText}`;
+
+    let pageHits = 0;
+    for (const { name, pattern } of BANNED_TERMS) {
+      if (pattern.test(combinedText)) {
+        pageHits += 1;
+        fail(`docs/${page}: contains banned obsolete term (${name})`);
+      }
+    }
+    if (pageHits === 0) {
+      pass(`docs/${page}: zero banned obsolete terms found`);
+    }
+  }
+
+  // 4. Cross-page reminder cadence consistency (14d, 7d, 3d, 1d; defaulting to 7d and 3d; weekly 30-day sync)
+  for (const [page, html] of pageContents.entries()) {
+    const text = normalizeHtmlText(html);
+    const hasOptions = /\b14d\b/i.test(text) && /\b7d\b/i.test(text) && /\b3d\b/i.test(text) && /\b1d\b/i.test(text);
+    const hasDefaults = /defaulting\s+to\s+7d\s+and\s+3d/i.test(text);
+    const hasWeekly30 = /weekly/i.test(text) && /\b30(?:-day|\s+calendar\s+days|\s+days)\b/i.test(text);
+
+    if (hasOptions && hasDefaults && hasWeekly30) {
+      pass(`docs/${page}: reminder cadence aligned (14d/7d/3d/1d, defaulting to 7d and 3d, weekly 30-day sync)`);
+    } else {
+      const missing = [];
+      if (!hasOptions) missing.push('14d/7d/3d/1d options');
+      if (!hasDefaults) missing.push('defaulting to 7d and 3d');
+      if (!hasWeekly30) missing.push('weekly 30-day sync');
+      fail(`docs/${page}: missing standardized reminder cadence details (${missing.join(', ')})`);
+    }
+  }
+
+  return { passes, failures };
+}
+
+function runCli() {
+  const args = process.argv.slice(2);
+  let docsDir = DEFAULT_DOCS_DIR;
+  const dirFlagIdx = args.indexOf('--docs-dir');
+  if (dirFlagIdx !== -1 && args[dirFlagIdx + 1]) {
+    docsDir = path.resolve(args[dirFlagIdx + 1]);
+  }
+
+  console.log(`=== Verifying docs/ Content & FAQ Schema Parity (${docsDir}) ===`);
+  const { passes, failures } = checkDocsParity(docsDir);
+  for (const msg of passes) console.log(`  ✓ ${msg}`);
+  for (const msg of failures) console.error(`  ✗ ${msg}`);
+  console.log(`\nParity Summary: ${passes.length} passed, ${failures.length} failed.`);
+  if (failures.length > 0) {
+    process.exit(1);
+  }
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  runCli();
+}
