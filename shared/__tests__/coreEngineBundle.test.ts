@@ -81,4 +81,32 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     expect(inspection.isHybrid).toBe(true);
     expect(inspection.userNotes).toBe('User note: Prefers red roses');
   });
+
+  it('should use HTTPS for all FloristOne catalog detailUrl, cartUrl, and buildGiftUrl links', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const extCoreSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../extension/core/CoreEngine.js'),
+      'utf-8'
+    );
+    expect(extCoreSrc).not.toContain('http://www.floristone.com/');
+
+    const fullCatalog = AutoGifterCore.getFullCatalog();
+    const occasions = Object.keys(fullCatalog);
+    expect(occasions.length).toBeGreaterThan(0);
+
+    for (const occasion of occasions) {
+      for (const item of fullCatalog[occasion]) {
+        expect(item.detailUrl.startsWith('https://www.floristone.com/detail.cfm?')).toBe(true);
+        expect(item.cartUrl.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
+        expect(item.detailUrl).toContain('affiliateid=2026097209');
+        expect(item.cartUrl).toContain('affiliateid=2026097209');
+      }
+    }
+
+    const cartUrl = AutoGifterCore.buildGiftUrl('B07');
+    expect(cartUrl).toBe(
+      'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209'
+    );
+  });
 });

@@ -75,8 +75,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B07_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B07_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B07_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -88,8 +88,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B08_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B08_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B08_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -101,8 +101,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B11_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B11_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B11_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -114,8 +114,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B19-4387_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B19-4387_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B19-4387_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
       "category": "Roses"
     },
     {
@@ -127,8 +127,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B2-4957_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B2-4957_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B2-4957_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     }
   ],
@@ -142,8 +142,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B08_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B08_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B08_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -155,8 +155,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B11_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B11_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B11_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -168,8 +168,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B19-4387_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B19-4387_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B19-4387_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
       "category": "Roses"
     },
     {
@@ -181,8 +181,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B2-4957_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B2-4957_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B2-4957_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -194,8 +194,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B2-5123_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B2-5123_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B2-5123_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B2-5123&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B2-5123&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B2-5123&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B2-5123&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     }
   ],
@@ -209,8 +209,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B19-4387_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B19-4387_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B19-4387_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
       "category": "Roses"
     },
     {
@@ -222,8 +222,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B20-4970_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B20-4970_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B20-4970_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -235,8 +235,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B21-4968_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B21-4968_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B21-4968_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -248,8 +248,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B21-5145_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B21-5145_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B21-5145_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B21-5145&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B21-5145&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B21-5145&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B21-5145&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -261,8 +261,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B22-5150_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B22-5150_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B22-5150_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B22-5150&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B22-5150&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B22-5150&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B22-5150&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     }
   ],
@@ -276,8 +276,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B10-4368_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B10-4368_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B10-4368_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B10-4368&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B10-4368&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B10-4368&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B10-4368&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -289,8 +289,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B10-4962_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B10-4962_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B10-4962_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B10-4962&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B10-4962&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B10-4962&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B10-4962&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -302,8 +302,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B10-5139_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B10-5139_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B10-5139_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B10-5139&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B10-5139&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B10-5139&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B10-5139&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -315,8 +315,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B11-5132_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B11-5132_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B11-5132_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B11-5132&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B11-5132&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B11-5132&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B11-5132&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -328,8 +328,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B12-5135_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B12-5135_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B12-5135_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B12-5135&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B12-5135&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B12-5135&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B12-5135&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     }
   ],
@@ -343,8 +343,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B07_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B07_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B07_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -356,8 +356,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B08_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B08_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B08_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -369,8 +369,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B11_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B11_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B11_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -382,8 +382,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B14_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B14_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B14_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B14&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B14&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B14&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B14&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -395,8 +395,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B19-4387_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B19-4387_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B19-4387_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B19-4387&source_id=aff&affiliateid=2026097209",
       "category": "Roses"
     }
   ],
@@ -410,8 +410,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B08_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B08_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B08_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -423,8 +423,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B21-5205_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B21-5205_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B21-5205_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B21-5205&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B21-5205&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B21-5205&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B21-5205&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -436,8 +436,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B25-4126_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B25-4126_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B25-4126_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B25-4126&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B25-4126&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B25-4126&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B25-4126&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -449,8 +449,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/C13-5036_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/C13-5036_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/C13-5036_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=C13-5036&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=C13-5036&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=C13-5036&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=C13-5036&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -462,8 +462,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/C15C-4972_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/C15C-4972_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/C15C-4972_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=C15C-4972&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=C15C-4972&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=C15C-4972&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=C15C-4972&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     }
   ],
@@ -477,8 +477,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B07_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B07_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B07_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -490,8 +490,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B2-4957_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B2-4957_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B2-4957_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -503,8 +503,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B2-5123_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B2-5123_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B2-5123_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B2-5123&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B2-5123&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B2-5123&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B2-5123&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -516,8 +516,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B20-4970_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B20-4970_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B20-4970_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -529,8 +529,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B21-4968_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B21-4968_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B21-4968_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     }
   ],
@@ -544,8 +544,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B08_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B08_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B08_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -557,8 +557,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B14_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B14_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B14_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B14&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B14&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B14&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B14&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -570,8 +570,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B2-4957_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B2-4957_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B2-4957_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B2-4957&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -583,8 +583,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B20-4970_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B20-4970_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B20-4970_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B20-4970&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -596,8 +596,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B21-4968_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B21-4968_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B21-4968_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B21-4968&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     }
   ],
@@ -611,8 +611,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B30-4341_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B30-4341_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B30-4341_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B30-4341&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B30-4341&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B30-4341&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B30-4341&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -624,8 +624,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B30-4433_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B30-4433_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B30-4433_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B30-4433&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B30-4433&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B30-4433&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B30-4433&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -637,8 +637,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B30-4434_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B30-4434_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B30-4434_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B30-4434&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B30-4434&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B30-4434&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B30-4434&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -650,8 +650,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/C15-4790_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/C15-4790_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/C15-4790_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=C15-4790&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=C15-4790&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=C15-4790&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=C15-4790&source_id=aff&affiliateid=2026097209",
       "category": "Funeral - Table Arrangements"
     },
     {
@@ -663,8 +663,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/C2-5229_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/C2-5229_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/C2-5229_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=C2-5229&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=C2-5229&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=C2-5229&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=C2-5229&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     }
   ],
@@ -678,8 +678,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B07_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B07_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B07_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -691,8 +691,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B08_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B08_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B08_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B08&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -704,8 +704,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B10-4368_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B10-4368_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B10-4368_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B10-4368&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B10-4368&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B10-4368&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B10-4368&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -717,8 +717,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B10-4962_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B10-4962_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B10-4962_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B10-4962&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B10-4962&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B10-4962&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B10-4962&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -730,8 +730,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B10-5139_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B10-5139_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B10-5139_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B10-5139&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B10-5139&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B10-5139&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B10-5139&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -743,8 +743,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B11_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B11_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B11_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B11&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -756,8 +756,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B11-5132_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B11-5132_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B11-5132_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B11-5132&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B11-5132&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B11-5132&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B11-5132&source_id=aff&affiliateid=2026097209",
       "category": "Vase Arrangements"
     },
     {
@@ -769,8 +769,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B12-5135_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B12-5135_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B12-5135_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B12-5135&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B12-5135&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B12-5135&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B12-5135&source_id=aff&affiliateid=2026097209",
       "category": "Centerpieces"
     },
     {
@@ -782,8 +782,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B11-3601_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B11-3601_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B13-3601_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B13-3601&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B13-3601&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B13-3601&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B13-3601&source_id=aff&affiliateid=2026097209",
       "category": "Plants"
     },
     {
@@ -795,8 +795,8 @@
       "thumbnailImage": "https://cdn.floristone.com/small/B11-3602_t1.jpg",
       "detailImage": "https://cdn.floristone.com/large/B11-3602_d1.jpg",
       "extraLargeImage": "https://cdn.floristone.com/hi-res/B13-3602_h1.jpg",
-      "detailUrl": "http://www.floristone.com/detail.cfm?dcode=B13-3602&source_id=aff&affiliateid=2026097209",
-      "cartUrl": "http://www.floristone.com/cart.cfm?dcode=B13-3602&source_id=aff&affiliateid=2026097209",
+      "detailUrl": "https://www.floristone.com/detail.cfm?dcode=B13-3602&source_id=aff&affiliateid=2026097209",
+      "cartUrl": "https://www.floristone.com/cart.cfm?dcode=B13-3602&source_id=aff&affiliateid=2026097209",
       "category": "Plants"
     }
   ]
@@ -1238,7 +1238,7 @@
 
     if (isFloristCode || isKnownItem) {
       var affId = affiliateId || FLORIST_ONE_AFFILIATE_ID;
-      return "http://www.floristone.com/cart.cfm?dcode=" + encodeURIComponent(code) + "&source_id=aff&affiliateid=" + encodeURIComponent(affId);
+      return "https://www.floristone.com/cart.cfm?dcode=" + encodeURIComponent(code) + "&source_id=aff&affiliateid=" + encodeURIComponent(affId);
     }
 
     return "";
