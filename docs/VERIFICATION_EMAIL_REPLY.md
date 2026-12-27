@@ -4,6 +4,18 @@
 
 ---
 
+### Pre-Send Demo Video Verification Checklist (Complete Before Sending)
+
+> **Manual release step:** Record and upload the unlisted YouTube demo video, replace the placeholder URL in Section 2 (`DEMO VIDEO`) of the email body below, and verify every item before replying to Google:
+
+- [ ] **Browser URL bar visibility**: The full browser address bar is visible and uncropped throughout the OAuth authorization and consent steps.
+- [ ] **Client ID display**: The exact OAuth Client ID (`client_id=729862306327-1dv5iditp4p2h794unngha535ph7g3uv.apps.googleusercontent.com`) is clearly legible in the browser URL bar during the consent flow, and the timestamp noted in the email matches the uploaded video.
+- [ ] **Full OAuth consent flow**: The recording captures the complete consent screen showing the **Yearly** app name and all 9 requested Google Calendar™, Identity, and Apps Script scopes being reviewed and granted without cuts.
+- [ ] **Live calendar enrichment**: The video demonstrates the Yearly Google Workspace™ Add-on detecting a milestone celebration in Google Calendar™, displaying curated FloristOne bouquets, configuring reminder alerts, and enriching the live calendar event notes.
+- [ ] **Unlisted/Public playback check**: The placeholder `[INSERT YOUR UNLISTED YOUTUBE LINK HERE]` has been replaced with the final YouTube URL, and the video plays cleanly in an incognito window (not set to Private).
+
+---
+
 ### Email Body (Copy & Paste to Google)
 
 ```text
