@@ -1,12 +1,11 @@
+import fs from 'fs';
+import path from 'path';
 import {
   setupGasGlobals,
   resetGasGlobals,
-  MockCalendarApp,
-  MockCalendar,
-  MockSpreadsheetApp,
+  MockCalendarAdvancedService,
   MockPropertiesService,
-  MockScriptApp,
-  MockCalendarEvent
+  MockScriptApp
 } from './mocks/GasMocks';
 
 // Setup GAS globals before requiring GAS source modules
@@ -14,10 +13,9 @@ setupGasGlobals();
 
 const AutoGifterCore = require('../CoreEngine');
 const AddOn = require('../AddOn');
-const SheetsLogger = require('../SheetsLogger');
 const WebApp = require('../WebApp');
 
-describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () => {
+describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service', () => {
   beforeEach(() => {
     resetGasGlobals();
     // Ensure AutoGifterCore is available globally as in GAS runtime
@@ -25,28 +23,85 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
   });
 
   // =========================================================================
-  // 1. Manifest & Bundle Sanity
+  // 1. Manifest & Least-Privilege Compliance
   // =========================================================================
-  describe('1. Manifest & Universal Engine Bundle', () => {
-    it('appsscript.json has valid Calendar Add-on configuration and scopes', () => {
+  describe('1. Manifest, Least-Privilege Compliance & Universal Engine Bundle', () => {
+    it('appsscript.json enables Calendar Advanced Service and declares least-privilege scopes, prefixes, universalActions, and whitelist', () => {
       const manifest = require('../appsscript.json');
       expect(manifest.runtimeVersion).toBe('V8');
-      expect(manifest.addOns).toBeDefined();
-      expect(manifest.addOns.calendar).toBeDefined();
-      expect(manifest.addOns.calendar.currentEventAccess).toBe('READ_WRITE');
-      expect(manifest.addOns.calendar.eventOpenTrigger.runFunction).toBe('onCalendarEventOpen');
 
+      // Calendar Advanced Service enabled
+      expect(manifest.dependencies).toBeDefined();
+      expect(manifest.dependencies.enabledAdvancedServices).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            userSymbol: 'Calendar',
+            version: 'v3',
+            serviceId: 'calendar'
+          })
+        ])
+      );
+
+      // Exact least-privilege OAuth scopes
       const expectedScopes = [
-        'https://www.googleapis.com/auth/calendar',
         'https://www.googleapis.com/auth/calendar.events',
-        'https://www.googleapis.com/auth/script.external_request',
         'https://www.googleapis.com/auth/calendar.addons.execute',
         'https://www.googleapis.com/auth/calendar.addons.current.event.read',
-        'https://www.googleapis.com/auth/calendar.addons.current.event.write'
+        'https://www.googleapis.com/auth/calendar.addons.current.event.write',
+        'https://www.googleapis.com/auth/script.external_request',
+        'https://www.googleapis.com/auth/script.scriptapp'
       ];
+      expect(manifest.oauthScopes).toHaveLength(expectedScopes.length);
       expectedScopes.forEach(scope => {
         expect(manifest.oauthScopes).toContain(scope);
       });
+
+      // Pruned broad/unused scopes must not be present
+      expect(manifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/calendar');
+      expect(manifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/userinfo.profile');
+      expect(manifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/userinfo.email');
+
+      // urlFetchWhitelist contains only active webhook domains
+      expect(manifest.urlFetchWhitelist).toEqual([
+        'https://chat.googleapis.com/',
+        'https://discord.com/api/webhooks/',
+        'https://hooks.slack.com/',
+        'https://ntfy.sh/'
+      ]);
+
+      // Add-on common configuration: openLinkUrlPrefixes & universalActions
+      expect(manifest.addOns).toBeDefined();
+      expect(manifest.addOns.common.openLinkUrlPrefixes).toEqual(
+        expect.arrayContaining([
+          'https://www.floristone.com/',
+          'https://floristone.com/',
+          'https://yearly.click/'
+        ])
+      );
+      expect(manifest.addOns.common.universalActions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ label: 'Privacy Policy', openLink: 'https://yearly.click/privacy.html' }),
+          expect.objectContaining({ label: 'Terms of Service', openLink: 'https://yearly.click/terms.html' }),
+          expect.objectContaining({ label: 'Support', openLink: 'https://yearly.click/support.html' })
+        ])
+      );
+
+      expect(manifest.addOns.calendar).toBeDefined();
+      expect(manifest.addOns.calendar.currentEventAccess).toBe('READ_WRITE');
+      expect(manifest.addOns.calendar.eventOpenTrigger.runFunction).toBe('onCalendarEventOpen');
+    });
+
+    it('no active file in gas/ calls CalendarApp, SpreadsheetApp, or MailApp', () => {
+      const gasDir = path.resolve(__dirname, '..');
+      const gasFiles = fs.readdirSync(gasDir).filter(f => f.endsWith('.js'));
+      expect(gasFiles.length).toBeGreaterThan(0);
+
+      for (const file of gasFiles) {
+        const content = fs.readFileSync(path.join(gasDir, file), 'utf8');
+        expect(content).not.toMatch(/\bCalendarApp\b/);
+        expect(content).not.toMatch(/\bSpreadsheetApp\b/);
+        expect(content).not.toMatch(/\bMailApp\b/);
+      }
     });
 
     it('gas/CoreEngine.js exposes universal core engine API', () => {
@@ -60,15 +115,17 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
   });
 
   // =========================================================================
-  // 2. CardService Sidebar Card Builder (Requirement R2)
+  // 2. CardService Sidebar Card Builder (AddOn.js)
   // =========================================================================
   describe('2. CardService Sidebar Card Builder (AddOn.js)', () => {
-    it('renders celebration card with status, brand chips, greeting TextInput, and WhatsApp link for birthday', () => {
-      const now = new Date('2026-10-01T10:00:00Z');
-      const endTime = new Date('2026-10-01T11:00:00Z');
-      const cal = MockCalendarApp.getDefaultCalendar();
-      const event = new MockCalendarEvent('evt_sarah_bday', "Sarah's Birthday 🎂", now, endTime, 'Remember to celebrate!');
-      cal.addEvent(event);
+    it('renders celebration card and enriches event with reminders and FloristOne links via Calendar.Events.patch', () => {
+      const event = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_sarah_bday',
+        summary: "Sarah's Birthday 🎂",
+        description: 'Remember to celebrate!',
+        start: { date: '2026-10-01' },
+        end: { date: '2026-10-02' }
+      });
 
       const triggerEvent = {
         calendar: {
@@ -83,10 +140,16 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
       expect(card.header.title).toMatch(/Auto-Gifter|Yearly/);
       expect(card.header.subtitle).toContain("Sarah's Celebration");
 
-      // Verify automatic calendar enrichment
-      expect(event.getDescription()).toContain('FloristOne Flower Delivery');
-      expect(event.getDescription()).toContain('affiliateid=2026097209');
-      expect(event.getPopupReminders()).toEqual([9420, 3660]);
+      // Verify automatic calendar enrichment via Calendar Advanced Service
+      expect(event.description).toContain('FloristOne Flower Delivery');
+      expect(event.description).toContain('affiliateid=2026097209');
+      expect(event.reminders).toEqual({
+        useDefault: false,
+        overrides: [
+          { method: 'popup', minutes: 9420 },
+          { method: 'popup', minutes: 3660 }
+        ]
+      });
 
       // Verify sections
       expect(card.sections.length).toBeGreaterThanOrEqual(2);
@@ -102,10 +165,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
     });
 
     it('renders celebration card for anniversary event', () => {
-      const now = new Date('2026-10-05T12:00:00Z');
-      const cal = MockCalendarApp.getDefaultCalendar();
-      const event = new MockCalendarEvent('evt_anniv', 'Wedding Anniversary 💍', now, now);
-      cal.addEvent(event);
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_anniv',
+        summary: 'Wedding Anniversary 💍',
+        start: { date: '2026-10-05' },
+        end: { date: '2026-10-06' }
+      });
 
       const card = AddOn.onCalendarEventOpen({ calendar: { id: 'evt_anniv' } });
       expect(card.type).toBe('Card');
@@ -114,10 +179,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
     });
 
     it('renders clean non-intrusive card when opened event is not a celebration', () => {
-      const now = new Date('2026-10-02T09:00:00Z');
-      const cal = MockCalendarApp.getDefaultCalendar();
-      const event = new MockCalendarEvent('evt_standup', 'Team Standup', now, now);
-      cal.addEvent(event);
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_standup',
+        summary: 'Team Standup',
+        start: { dateTime: '2026-10-02T09:00:00Z' },
+        end: { dateTime: '2026-10-02T09:30:00Z' }
+      });
 
       const card = AddOn.onCalendarEventOpen({ calendar: { id: 'evt_standup' } });
       expect(card.type).toBe('Card');
@@ -145,18 +212,52 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
       expect(card.sections[0].header).toBe('Ready to Celebrate');
     });
 
-    it('handles onSyncAllCelebrations and returns sync summary card', () => {
-      const cal = MockCalendarApp.getDefaultCalendar();
-      const bday = new Date('2026-10-12T10:00:00Z');
-      cal.addEvent(new MockCalendarEvent('evt_sync_test', "Daniel's Birthday 🎂", bday, bday));
+    it('handles onSyncAllCelebrations, installs weekly trigger, and returns sync summary card', () => {
+      const future = new Date(Date.now() + 5 * 86400000);
+      const yyyy = future.getFullYear();
+      const mm = String(future.getMonth() + 1).padStart(2, '0');
+      const dd = String(future.getDate()).padStart(2, '0');
+      const nextDay = new Date(yyyy, future.getMonth(), future.getDate() + 1);
+      const endStr = `${nextDay.getFullYear()}-${String(nextDay.getMonth() + 1).padStart(2, '0')}-${String(nextDay.getDate()).padStart(2, '0')}`;
+
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_sync_test',
+        summary: "Daniel's Birthday 🎂",
+        start: { date: `${yyyy}-${mm}-${dd}` },
+        end: { date: endStr }
+      });
 
       const card = AddOn.onSyncAllCelebrations({});
       expect(card.type).toBe('Card');
       expect(card.header.subtitle).toBe('Calendar Sync Complete');
       expect(card.sections[0].widgets[0].text).toContain('Celebrations Enriched');
+      expect(evt.description).toContain('FloristOne Flower Delivery');
+
+      const triggers = MockScriptApp.getProjectTriggers();
+      expect(triggers.some(t => t.getHandlerFunction() === 'autoSyncWeeklyTrigger')).toBe(true);
     });
 
-    it('handles action callbacks onRegenerateGreeting and onManualMarkSent', () => {
+    it('autoSyncWeeklyTrigger scans and enriches upcoming celebrations in background', () => {
+      const future = new Date(Date.now() + 7 * 86400000);
+      const yyyy = future.getFullYear();
+      const mm = String(future.getMonth() + 1).padStart(2, '0');
+      const dd = String(future.getDate()).padStart(2, '0');
+      const nextDay = new Date(yyyy, future.getMonth(), future.getDate() + 1);
+      const endStr = `${nextDay.getFullYear()}-${String(nextDay.getMonth() + 1).padStart(2, '0')}-${String(nextDay.getDate()).padStart(2, '0')}`;
+
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_weekly_bg',
+        summary: "Maya's Birthday 🎂",
+        start: { date: `${yyyy}-${mm}-${dd}` },
+        end: { date: endStr }
+      });
+
+      AddOn.autoSyncWeeklyTrigger();
+      expect(evt.description).toContain('FloristOne Flower Delivery');
+      expect(evt.reminders?.overrides?.length).toBe(2);
+    });
+
+    it('handles action callbacks onRegenerateGreeting, onManualMarkSent, and onSaveAddonSettings', () => {
       const regResp = AddOn.onRegenerateGreeting({
         parameters: { recipientName: 'Sarah', celebrationType: 'birthday' }
       });
@@ -167,189 +268,20 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
         parameters: { eventId: 'evt_sarah_1', recipientName: 'Sarah', celebrationType: 'birthday' }
       });
       expect(markResp.type).toBe('ActionResponse');
-      expect(markResp.notification.text).toContain('CelebrationLog');
+      expect(markResp.notification.text).toContain('Sarah');
+
+      const saveResp = AddOn.onSaveAddonSettings({
+        formInputs: { reminders: ['14', '3'] }
+      });
+      expect(saveResp.type).toBe('ActionResponse');
+      expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe('[14,3]');
     });
   });
 
   // =========================================================================
-  // 3. Google Sheets Persistence & Daily Scanner (Requirements R2 & R4)
+  // 3. Headless Web App JSON API (WebApp.js)
   // =========================================================================
-  describe('3. Google Sheets Persistence & Daily Scanner (SheetsLogger.js)', () => {
-    it('auto-provisions CelebrationLog sheet with 9 standard columns', () => {
-      const sheet = SheetsLogger.getOrCreateCelebrationSheet();
-      expect(sheet).toBeDefined();
-      expect(sheet.getName()).toBe('CelebrationLog');
-      expect(sheet.getLastRow()).toBe(1);
-
-      const headerValues = sheet.getRange(1, 1, 1, 9).getValues()[0];
-      expect(headerValues).toEqual([
-        'Date',
-        'Recipient Name',
-        'Event Type',
-        'Gift Sent',
-        'Greeting Used',
-        'Brand Chosen',
-        'Amount',
-        'Event ID',
-        'Last Updated'
-      ]);
-
-      // Re-invoking reuses the existing spreadsheet and sheet
-      const userProps = MockPropertiesService.getUserProperties();
-      const savedId = userProps.getProperty('AUTOGIFTER_SPREADSHEET_ID');
-      expect(savedId).toBeTruthy();
-
-      const sheetAgain = SheetsLogger.getOrCreateCelebrationSheet();
-      expect(sheetAgain.getLastRow()).toBe(1);
-    });
-
-    it('scans next 14 days, logs upcoming celebrations, and deduplicates across scans', () => {
-      const baseDate = new Date('2026-10-01T08:00:00Z');
-      const cal = MockCalendarApp.getDefaultCalendar();
-
-      // Day +2: Sarah's Birthday (within 14 days)
-      const dateSarah = new Date('2026-10-03T10:00:00Z');
-      cal.addEvent(new MockCalendarEvent('evt_sarah_bday', "Sarah's Birthday 🎂", dateSarah, dateSarah));
-
-      // Day +6: Maya & Dave's Anniversary (within 14 days)
-      const dateMaya = new Date('2026-10-07T14:00:00Z');
-      cal.addEvent(new MockCalendarEvent('evt_maya_anniv', "Maya & Dave's Anniversary 💍", dateMaya, dateMaya));
-
-      // Day +4: Doctor Appointment (non-celebration, should be skipped)
-      const dateDoc = new Date('2026-10-05T09:00:00Z');
-      cal.addEvent(new MockCalendarEvent('evt_doctor', 'Doctor Appointment', dateDoc, dateDoc));
-
-      // Day +20: Mom's Birthday (outside 14-day window, should be skipped)
-      const dateMom = new Date('2026-10-21T10:00:00Z');
-      cal.addEvent(new MockCalendarEvent('evt_mom_future', "Mom's Birthday 🎂", dateMom, dateMom));
-
-      // First Scan
-      const scanResult1 = SheetsLogger.dailyCelebrationScan(baseDate);
-      expect(scanResult1.scannedEvents).toBe(3); // 3 events inside 14-day window
-      expect(scanResult1.newCelebrationsLogged).toBe(2);
-      expect(scanResult1.existingCelebrationsRetained).toBe(0);
-
-      const sheet = SheetsLogger.getOrCreateCelebrationSheet();
-      expect(sheet.getLastRow()).toBe(3); // 1 header + 2 celebrations
-
-      const rows = sheet.getDataRange().getValues();
-      // Row 1: Sarah
-      expect(rows[1][0]).toBe('2026-10-03');
-      expect(rows[1][1]).toBe('Sarah');
-      expect(rows[1][2]).toBe('birthday');
-      expect(rows[1][3]).toBe(false); // Gift Sent = false
-      expect(rows[1][4]).toContain('Sarah');
-      expect(rows[1][7]).toBe('evt_sarah_bday');
-
-      // Row 2: Maya & Dave
-      expect(rows[2][0]).toBe('2026-10-07');
-      expect(rows[2][1]).toBe('Maya & Dave');
-      expect(rows[2][2]).toBe('anniversary');
-      expect(rows[2][3]).toBe(false);
-      expect(rows[2][7]).toBe('evt_maya_anniv');
-
-      // Second Scan (Deduplication Check)
-      const scanResult2 = SheetsLogger.dailyCelebrationScan(baseDate);
-      expect(scanResult2.newCelebrationsLogged).toBe(0);
-      expect(scanResult2.existingCelebrationsRetained).toBe(2);
-      expect(sheet.getLastRow()).toBe(3); // NO duplicate rows added
-    });
-
-    it('logGiftSent updates existing row with Gift Sent = TRUE, brand, and amount', () => {
-      const baseDate = new Date('2026-10-01T08:00:00Z');
-      const cal = MockCalendarApp.getDefaultCalendar();
-      const dateSarah = new Date('2026-10-03T10:00:00Z');
-      cal.addEvent(new MockCalendarEvent('evt_sarah_bday', "Sarah's Birthday 🎂", dateSarah, dateSarah));
-
-      SheetsLogger.dailyCelebrationScan(baseDate);
-
-      // Log gift send for Sarah
-      const logRes = SheetsLogger.logGiftSent({
-        eventId: 'evt_sarah_bday',
-        brandChosen: 'Starbucks',
-        amount: 25,
-        recipientName: 'Sarah',
-        greetingUsed: 'Enjoy your coffee, Sarah!'
-      });
-
-      expect(logRes.success).toBe(true);
-      expect(logRes.action).toBe('updated');
-      expect(logRes.row).toBe(2);
-
-      const sheet = SheetsLogger.getOrCreateCelebrationSheet();
-      const updatedRow = sheet.getRange(2, 1, 1, 9).getValues()[0];
-      expect(updatedRow[3]).toBe(true); // Col D: Gift Sent = true
-      expect(updatedRow[4]).toBe('Enjoy your coffee, Sarah!'); // Col E: Greeting Used
-      expect(updatedRow[5]).toBe('Starbucks'); // Col F: Brand Chosen
-      expect(updatedRow[6]).toBe(25); // Col G: Amount
-      expect(updatedRow[8]).toBeTruthy(); // Col I: Last Updated
-
-      // Running dailyCelebrationScan again preserves Gift Sent = true
-      SheetsLogger.dailyCelebrationScan(baseDate);
-      const rowAfterScan = sheet.getRange(2, 1, 1, 9).getValues()[0];
-      expect(rowAfterScan[3]).toBe(true);
-      expect(rowAfterScan[5]).toBe('Starbucks');
-    });
-
-    it('logGiftSent appends new row when eventId was not pre-logged', () => {
-      const logRes = SheetsLogger.logGiftSent(
-        'evt_unlogged_123',
-        'DoorDash',
-        50,
-        'Alex',
-        '2026-10-10',
-        'Have a great meal Alex!'
-      );
-
-      expect(logRes.success).toBe(true);
-      expect(logRes.action).toBe('inserted');
-
-      const sheet = SheetsLogger.getOrCreateCelebrationSheet();
-      const alexRow = sheet.getRange(logRes.row, 1, 1, 9).getValues()[0];
-      expect(alexRow[1]).toBe('Alex');
-      expect(alexRow[3]).toBe(true);
-      expect(alexRow[5]).toBe('DoorDash');
-      expect(alexRow[6]).toBe(50);
-      expect(alexRow[7]).toBe('evt_unlogged_123');
-    });
-
-    it('getCelebrationHistory returns formatted objects from sheet', () => {
-      SheetsLogger.logGiftSent({
-        eventId: 'evt_hist_1',
-        brandChosen: 'Amazon',
-        amount: 100,
-        recipientName: 'Taylor',
-        date: '2026-10-15',
-        greetingUsed: 'Happy Birthday Taylor!'
-      });
-
-      const history = SheetsLogger.getCelebrationHistory();
-      expect(history.length).toBeGreaterThanOrEqual(1);
-      const entry = history.find((h: any) => h.eventId === 'evt_hist_1');
-      expect(entry).toBeDefined();
-      expect(entry.recipientName).toBe('Taylor');
-      expect(entry.brandChosen).toBe('Amazon');
-      expect(entry.amount).toBe(100);
-      expect(entry.giftSent).toBe(true);
-    });
-
-    it('installDailyTrigger installs daily 8am trigger and prevents duplicate triggers', () => {
-      SheetsLogger.installDailyTrigger();
-      let triggers = MockScriptApp.getProjectTriggers();
-      expect(triggers.length).toBe(1);
-      expect(triggers[0].getHandlerFunction()).toBe('dailyCelebrationScan');
-
-      // Calling again replaces existing trigger
-      SheetsLogger.installDailyTrigger();
-      triggers = MockScriptApp.getProjectTriggers();
-      expect(triggers.length).toBe(1);
-    });
-  });
-
-  // =========================================================================
-  // 4. Headless Web App JSON API (Requirement R2)
-  // =========================================================================
-  describe('4. Headless Web App JSON API (WebApp.js)', () => {
+  describe('3. Headless Web App JSON API (WebApp.js)', () => {
     it('doGet(?action=ping) returns service status', () => {
       const resp = WebApp.doGet({ parameter: { action: 'ping' } });
       expect(resp.getMimeType()).toBe('application/json');
@@ -379,10 +311,14 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
       });
     });
 
-    it('doGet(?action=events&days=14) scans calendar and returns upcoming celebrations', () => {
-      const cal = MockCalendarApp.getDefaultCalendar();
+    it('doGet(?action=events&days=14) scans calendar via Calendar.Events.list and returns upcoming celebrations', () => {
       const bday = new Date(Date.now() + 3 * 86400000);
-      cal.addEvent(new MockCalendarEvent('evt_claire', "Claire's Birthday 🎂", bday, bday));
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_claire',
+        summary: "Claire's Birthday 🎂",
+        start: { dateTime: bday.toISOString() },
+        end: { dateTime: new Date(bday.getTime() + 3600000).toISOString() }
+      });
 
       const resp = WebApp.doGet({ parameter: { action: 'events', days: '14' } });
       const data = JSON.parse(resp.getContent());
@@ -399,9 +335,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
     });
 
     it('doGet(?action=sync_all&days=90) batch enriches all upcoming celebrations', () => {
-      const cal = MockCalendarApp.getDefaultCalendar();
       const futureDate = new Date(Date.now() + 5 * 86400000);
-      cal.addEvent(new MockCalendarEvent('evt_sync_web', "Emma's Birthday 🎂", futureDate, futureDate));
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_sync_web',
+        summary: "Emma's Birthday 🎂",
+        start: { dateTime: futureDate.toISOString() },
+        end: { dateTime: new Date(futureDate.getTime() + 3600000).toISOString() }
+      });
 
       const resp = WebApp.doGet({ parameter: { action: 'sync_all', days: '90' } });
       const data = JSON.parse(resp.getContent());
@@ -409,68 +349,41 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
       expect(data.sync).toBeDefined();
       expect(data.sync.scanned).toBeGreaterThanOrEqual(1);
       expect(data.sync.enriched).toBeGreaterThanOrEqual(1);
+      expect(evt.description).toContain('FloristOne Flower Delivery');
     });
 
-    it('doGet(?action=log_gift) updates CelebrationLog sheet and returns status', () => {
-      const resp = WebApp.doGet({
+    it('doGet(?action=log_gift) and doPost(action=log_gift) return zero-database response without calling SheetsLogger', () => {
+      const getResp = WebApp.doGet({
         parameter: {
           action: 'log_gift',
           eventId: 'evt_web_1',
-          recipient: 'Oliver',
-          brand: 'Target',
-          amount: '50',
-          date: '2026-10-08',
-          greeting: 'Happy Birthday Oliver!'
+          recipient: 'Oliver'
         }
       });
+      const getData = JSON.parse(getResp.getContent());
+      expect(getData.status).toBe('ok');
+      expect(getData.logged).toBe(false);
 
-      const data = JSON.parse(resp.getContent());
-      expect(data.status).toBe('ok');
-      expect(data.logged).toBe(true);
-      expect(data.result.success).toBe(true);
-
-      const history = SheetsLogger.getCelebrationHistory();
-      const entry = history.find((h: any) => h.eventId === 'evt_web_1');
-      expect(entry).toBeDefined();
-      expect(entry.recipientName).toBe('Oliver');
-      expect(entry.brandChosen).toBe('Target');
-      expect(entry.amount).toBe(50);
-    });
-
-    it('doPost handles JSON body for action=log_gift', () => {
-      const postPayload = {
-        action: 'log_gift',
-        eventId: 'evt_post_2',
-        recipientName: 'Sophia',
-        brandChosen: 'DoorDash',
-        amount: 25,
-        date: '2026-10-12',
-        greetingUsed: 'Enjoy dinner Sophia!'
-      };
-
-      const resp = WebApp.doPost({
+      const postResp = WebApp.doPost({
         postData: {
-          contents: JSON.stringify(postPayload)
+          contents: JSON.stringify({
+            action: 'log_gift',
+            eventId: 'evt_post_2',
+            recipientName: 'Sophia'
+          })
         }
       });
-
-      const data = JSON.parse(resp.getContent());
-      expect(data.status).toBe('ok');
-      expect(data.logged).toBe(true);
-
-      const history = SheetsLogger.getCelebrationHistory();
-      const entry = history.find((h: any) => h.eventId === 'evt_post_2');
-      expect(entry).toBeDefined();
-      expect(entry.recipientName).toBe('Sophia');
-      expect(entry.brandChosen).toBe('DoorDash');
-      expect(entry.amount).toBe(25);
+      const postData = JSON.parse(postResp.getContent());
+      expect(postData.status).toBe('ok');
+      expect(postData.logged).toBe(false);
     });
 
-    it('doGet(?action=history) returns audit log history', () => {
+    it('doGet(?action=history) returns empty history array in zero-database mode', () => {
       const resp = WebApp.doGet({ parameter: { action: 'history' } });
       const data = JSON.parse(resp.getContent());
       expect(data.status).toBe('ok');
       expect(Array.isArray(data.history)).toBe(true);
+      expect(data.history).toHaveLength(0);
     });
 
     it('returns error for unknown actions', () => {
@@ -482,18 +395,23 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
   });
 
   // =========================================================================
-  // 6. Observance Calendar Date Accuracy & Holiday Scanning
+  // 4. Observance Calendar Date Accuracy & Holiday Scanning
   // =========================================================================
-  describe('6. Observance Calendar Date Accuracy & Holiday Scanning', () => {
-    it('creates bridged celebration event on the EXACT date (not off by one day) for New Year\'s Eve and Day', () => {
-      // Setup read-only Observance calendar
-      const obsCal = new MockCalendar('en.usa#holiday@group.v.calendar.google.com', 'Holidays in United States', false);
-      MockCalendarApp.setCalendar('en.usa#holiday@group.v.calendar.google.com', obsCal);
+  describe('4. Observance Calendar Date Accuracy & Holiday Scanning', () => {
+    it('creates bridged celebration event on the EXACT date (not off by one day) for New Year\'s Eve', () => {
+      MockCalendarAdvancedService.addCalendar({
+        id: 'en.usa#holiday@group.v.calendar.google.com',
+        summary: 'Holidays in United States',
+        accessRole: 'reader'
+      });
 
-      const nyeDate = new Date('2026-12-31T00:00:00Z');
-      const nyeEnd = new Date('2027-01-01T00:00:00Z');
-      const nyeEvent = new MockCalendarEvent('evt_nye_2026', "New Year's Eve", nyeDate, nyeEnd, 'Holiday observance', true);
-      obsCal.addEvent(nyeEvent);
+      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
+        id: 'evt_nye_2026',
+        summary: "New Year's Eve",
+        description: 'Holiday observance',
+        start: { date: '2026-12-31' },
+        end: { date: '2027-01-01' }
+      });
 
       const triggerEvent = {
         calendar: {
@@ -506,53 +424,59 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Sheets Persistence', () =
       expect(card).toBeDefined();
 
       // Verify the bridged event on primary calendar
-      const primaryCal = MockCalendarApp.getDefaultCalendar();
-      const searchDayStart = new Date(2026, 11, 31, 0, 0, 0);
-      const searchDayEnd = new Date(2026, 11, 31, 23, 59, 59);
-      const createdEvents = primaryCal.getEvents(searchDayStart, searchDayEnd);
-
-      expect(createdEvents.length).toBeGreaterThanOrEqual(1);
-      const bridgedNye = createdEvents[0];
-      expect(bridgedNye.getTitle()).toContain("New Year's Eve");
-      // Check start date day/month/year
-      const createdStart = bridgedNye.getStartTime();
-      expect(createdStart.getFullYear()).toBe(2026);
-      expect(createdStart.getMonth()).toBe(11); // December
-      expect(createdStart.getDate()).toBe(31); // 31st, NOT 30th!
-      expect(bridgedNye.getDescription()).toContain('FloristOne Flower Delivery');
+      const primaryEvents = MockCalendarAdvancedService.getEventsForCalendar('primary');
+      expect(primaryEvents.length).toBeGreaterThanOrEqual(1);
+      const bridgedNye = primaryEvents[0];
+      expect(bridgedNye.summary).toContain("New Year's Eve");
+      expect(bridgedNye.start.date).toBe('2026-12-31'); // Exact 31st, NOT 30th!
+      expect(bridgedNye.end.date).toBe('2027-01-01');
+      expect(bridgedNye.description).toContain('FloristOne Flower Delivery');
+      expect(bridgedNye.reminders?.overrides?.length).toBe(2);
     });
 
     it('scans observance and holiday calendars during onSyncAllCelebrations and bridges Mother\'s Day & Father\'s Day', () => {
-      const holidayCal = new MockCalendar('es.spain#holiday@group.v.calendar.google.com', 'Festivos en España', false);
-      MockCalendarApp.setCalendar('es.spain#holiday@group.v.calendar.google.com', holidayCal);
+      MockCalendarAdvancedService.addCalendar({
+        id: 'es.spain#holiday@group.v.calendar.google.com',
+        summary: 'Festivos en España',
+        accessRole: 'reader'
+      });
 
       const now = new Date();
+      const fmt = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
       const mothersDayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5);
       const mothersDayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 6);
-      const mEvent = new MockCalendarEvent('evt_mothers_day', "Día de la Madre", mothersDayDate, mothersDayEnd, 'Observance', true);
-      holidayCal.addEvent(mEvent);
+      MockCalendarAdvancedService.addEvent('es.spain#holiday@group.v.calendar.google.com', {
+        id: 'evt_mothers_day',
+        summary: 'Día de la Madre',
+        description: 'Observance',
+        start: { date: fmt(mothersDayDate) },
+        end: { date: fmt(mothersDayEnd) }
+      });
 
       const fathersDayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 10);
       const fathersDayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 11);
-      const fEvent = new MockCalendarEvent('evt_fathers_day', "Father's Day", fathersDayDate, fathersDayEnd, 'Observance', true);
-      holidayCal.addEvent(fEvent);
+      MockCalendarAdvancedService.addEvent('es.spain#holiday@group.v.calendar.google.com', {
+        id: 'evt_fathers_day',
+        summary: "Father's Day",
+        description: 'Observance',
+        start: { date: fmt(fathersDayDate) },
+        end: { date: fmt(fathersDayEnd) }
+      });
 
       const resp = AddOn.onSyncAllCelebrations({});
       expect(resp).toBeDefined();
 
-      // Check that events were bridged to primary calendar
-      const primaryCal = MockCalendarApp.getDefaultCalendar();
-      const mSearchStart = new Date(mothersDayDate.getFullYear(), mothersDayDate.getMonth(), mothersDayDate.getDate(), 0, 0, 0);
-      const mSearchEnd = new Date(mothersDayDate.getFullYear(), mothersDayDate.getMonth(), mothersDayDate.getDate(), 23, 59, 59);
-      const mBridged = primaryCal.getEvents(mSearchStart, mSearchEnd);
-      expect(mBridged.length).toBeGreaterThanOrEqual(1);
-      expect(mBridged[0].getTitle()).toContain('Día de la Madre');
+      // Check that events were bridged to primary calendar with exact dates
+      const primaryEvents = MockCalendarAdvancedService.getEventsForCalendar('primary');
+      const mBridged = primaryEvents.find(e => e.summary.includes('Día de la Madre'));
+      expect(mBridged).toBeDefined();
+      expect(mBridged?.start.date).toBe(fmt(mothersDayDate));
 
-      const fSearchStart = new Date(fathersDayDate.getFullYear(), fathersDayDate.getMonth(), fathersDayDate.getDate(), 0, 0, 0);
-      const fSearchEnd = new Date(fathersDayDate.getFullYear(), fathersDayDate.getMonth(), fathersDayDate.getDate(), 23, 59, 59);
-      const fBridged = primaryCal.getEvents(fSearchStart, fSearchEnd);
-      expect(fBridged.length).toBeGreaterThanOrEqual(1);
-      expect(fBridged[0].getTitle()).toContain("Father's Day");
+      const fBridged = primaryEvents.find(e => e.summary.includes("Father's Day"));
+      expect(fBridged).toBeDefined();
+      expect(fBridged?.start.date).toBe(fmt(fathersDayDate));
     });
   });
 });

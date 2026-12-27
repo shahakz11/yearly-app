@@ -1,7 +1,13 @@
 {
   "timeZone": "Etc/UTC",
   "dependencies": {
-    "enabledAdvancedServices": []
+    "enabledAdvancedServices": [
+      {
+        "userSymbol": "Calendar",
+        "version": "v3",
+        "serviceId": "calendar"
+      }
+    ]
   },
   "exceptionLogging": "STACKDRIVER",
   "runtimeVersion": "V8",
@@ -10,22 +16,12 @@
     "executeAs": "USER_DEPLOYING"
   },
   "urlFetchWhitelist": [
-    "https://api.whatsapp.com/",
-    "https://script.google.com/",
-    "https://script.googleusercontent.com/",
-    "https://generativelanguage.googleapis.com/",
-    "https://www.floristone.com/",
-    "https://cdn.floristone.com/",
-    "https://floristone.com/",
-    "https://media.floristone.com/",
-    "https://images.floristone.com/",
-    "https://yearly.click/",
-    "https://img.icons8.com/"
+    "https://chat.googleapis.com/",
+    "https://discord.com/api/webhooks/",
+    "https://hooks.slack.com/",
+    "https://ntfy.sh/"
   ],
   "oauthScopes": [
-    "https://www.googleapis.com/auth/userinfo.email",
-    "https://www.googleapis.com/auth/userinfo.profile",
-    "https://www.googleapis.com/auth/calendar",
     "https://www.googleapis.com/auth/calendar.events",
     "https://www.googleapis.com/auth/calendar.addons.execute",
     "https://www.googleapis.com/auth/calendar.addons.current.event.read",
@@ -41,6 +37,25 @@
         "primaryColor": "#FF3008",
         "secondaryColor": "#006241"
       },
+      "openLinkUrlPrefixes": [
+        "https://www.floristone.com/",
+        "https://floristone.com/",
+        "https://yearly.click/"
+      ],
+      "universalActions": [
+        {
+          "label": "Privacy Policy",
+          "openLink": "https://yearly.click/privacy.html"
+        },
+        {
+          "label": "Terms of Service",
+          "openLink": "https://yearly.click/terms.html"
+        },
+        {
+          "label": "Support",
+          "openLink": "https://yearly.click/support.html"
+        }
+      ],
       "homepageTrigger": {
         "runFunction": "onCalendarHomepage",
         "enabled": true

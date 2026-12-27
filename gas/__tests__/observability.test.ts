@@ -1,22 +1,17 @@
 import {
   setupGasGlobals,
   resetGasGlobals,
-  MockUrlFetchApp,
-  MockPropertiesService,
-  MockSpreadsheetApp,
-  MockCalendarApp,
-  MockCalendarEvent
+  MockUrlFetchApp
 } from './mocks/GasMocks';
 
 setupGasGlobals();
 
 const Observability = require('../Observability');
-const SheetsLogger = require('../SheetsLogger');
 const AddOn = require('../AddOn');
 const WebApp = require('../WebApp');
 const AutoGifterCore = require('../CoreEngine');
 
-describe('Observability & Google Chat Alerting Suite (gas/Observability.js & gas/SheetsLogger.js)', () => {
+describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => {
   beforeEach(() => {
     resetGasGlobals();
     (global as any).AutoGifterCore = AutoGifterCore;
@@ -47,14 +42,40 @@ describe('Observability & Google Chat Alerting Suite (gas/Observability.js & gas
     });
   });
 
-  describe('2. Google Chat Webhook Dispatcher', () => {
-    it('saves and retrieves Google Chat webhook URL via PropertiesService', () => {
+  describe('2. Whitelisted Webhook Dispatcher (No MailApp Fallback)', () => {
+    it('saves and retrieves webhook URL via PropertiesService', () => {
       const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
       Observability.setWebhookUrl(testWebhook);
       expect(Observability.getWebhookUrl()).toBe(testWebhook);
     });
 
-    it('dispatches rich Card v2 webhook on ERROR and CRITICAL events when URL is configured', () => {
+    it('returns false without calling UrlFetchApp or MailApp when no webhook URL is configured', () => {
+      expect(Observability.sendEmailAlert).toBeUndefined();
+      const ok = Observability.sendWebhookAlert({
+        traceId: 'tr_none',
+        timestamp: new Date().toISOString(),
+        severity: 'ERROR',
+        component: 'Test',
+        message: 'No webhook configured'
+      });
+      expect(ok).toBe(false);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
+    });
+
+    it('rejects webhook URLs outside urlFetchWhitelist', () => {
+      Observability.setWebhookUrl('https://evil.example.com/hook');
+      const ok = Observability.sendWebhookAlert({
+        traceId: 'tr_blocked',
+        timestamp: new Date().toISOString(),
+        severity: 'ERROR',
+        component: 'Test',
+        message: 'Should be blocked'
+      });
+      expect(ok).toBe(false);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
+    });
+
+    it('dispatches rich Card v2 webhook on ERROR and CRITICAL events when Google Chat URL is configured', () => {
       const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
       Observability.setWebhookUrl(testWebhook);
 
@@ -72,6 +93,29 @@ describe('Observability & Google Chat Alerting Suite (gas/Observability.js & gas
       expect(parsedBody.cardsV2[0].card.header.subtitle).toBe('gas_addon');
     });
 
+    it('supports whitelisted Discord, Slack, and ntfy.sh webhook URLs', () => {
+      const urls = [
+        'https://discord.com/api/webhooks/12345/abcdef',
+        'https://hooks.slack.com/services/T00/B00/XXX',
+        'https://ntfy.sh/yearly-alerts'
+      ];
+
+      for (const url of urls) {
+        MockUrlFetchApp.reset();
+        Observability.setWebhookUrl(url);
+        const ok = Observability.sendWebhookAlert({
+          traceId: 'tr_multi',
+          timestamp: new Date().toISOString(),
+          severity: 'CRITICAL',
+          component: 'Scanner',
+          message: 'Alert test'
+        });
+        expect(ok).toBe(true);
+        expect(MockUrlFetchApp.requests.length).toBe(1);
+        expect(MockUrlFetchApp.requests[0].url).toBe(url);
+      }
+    });
+
     it('sendTestAlert sends test card and returns success status', () => {
       const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
       const outcome = Observability.sendTestAlert(testWebhook);
@@ -80,33 +124,7 @@ describe('Observability & Google Chat Alerting Suite (gas/Observability.js & gas
     });
   });
 
-  describe('3. SheetsLogger _SystemHealthLog Persistence', () => {
-    it('provisions _SystemHealthLog sheet and records log entries', () => {
-      const healthSheet = SheetsLogger.getOrCreateHealthSheet();
-      expect(healthSheet).toBeDefined();
-      expect(healthSheet.getName()).toBe('_SystemHealthLog');
-
-      const entry = {
-        traceId: 'tr_test1',
-        timestamp: new Date().toISOString(),
-        surface: 'gas_addon',
-        severity: 'INFO',
-        component: 'SyncService',
-        message: 'Sync completed for 10 events',
-        durationMs: 120
-      };
-
-      const recorded = SheetsLogger.recordHealthLog(entry);
-      expect(recorded).toBe(true);
-
-      const logs = SheetsLogger.getHealthLogs(10);
-      expect(logs.length).toBeGreaterThan(0);
-      expect(logs[0].traceId).toBe('tr_test1');
-      expect(logs[0].component).toBe('SyncService');
-    });
-  });
-
-  describe('4. Google Workspace AddOn Settings & Actions Integration', () => {
+  describe('3. Google Workspace AddOn Settings & Actions Integration', () => {
     it('creates health & alert section in AddOn settings card', () => {
       const section = AddOn.createHealthAndAlertSettingsSection();
       expect(section).toBeDefined();
@@ -128,21 +146,16 @@ describe('Observability & Google Chat Alerting Suite (gas/Observability.js & gas
       expect(MockUrlFetchApp.requests.length).toBe(1);
     });
 
-    it('onViewHealthLogsCard renders recent health logs card', () => {
-      SheetsLogger.recordHealthLog({
-        traceId: 'tr_view_test',
-        severity: 'ERROR',
-        component: 'CalendarEventOpen',
-        message: 'Test failure log'
-      });
-
+    it('onViewHealthLogsCard renders Cloud Logging diagnostics card without SheetsLogger', () => {
       const card = AddOn.onViewHealthLogsCard({});
       expect(card).toBeDefined();
+      expect(card.type).toBe('Card');
+      expect(card.sections[0].header).toContain('Cloud Logging');
     });
   });
 
-  describe('5. WebApp Telemetry & Diagnostic Endpoints', () => {
-    it('doPost handles action=telemetry and records batch logs from Chrome Extension', () => {
+  describe('4. WebApp Telemetry & Diagnostic Endpoints', () => {
+    it('doPost handles action=telemetry and logs batch entries', () => {
       const telemetryBatch = {
         action: 'telemetry',
         logs: [
@@ -174,14 +187,7 @@ describe('Observability & Google Chat Alerting Suite (gas/Observability.js & gas
       expect(body.received).toBe(2);
     });
 
-    it('doGet returns health logs with action=health_logs', () => {
-      SheetsLogger.recordHealthLog({
-        traceId: 'tr_get_test',
-        severity: 'INFO',
-        component: 'HealthEndpointTest',
-        message: 'Health log check'
-      });
-
+    it('doGet returns empty logs array with action=health_logs in zero-database mode', () => {
       const getEvent = {
         parameter: {
           action: 'health_logs',
@@ -194,7 +200,7 @@ describe('Observability & Google Chat Alerting Suite (gas/Observability.js & gas
       const body = JSON.parse(resp.getContent());
       expect(body.status).toBe('ok');
       expect(Array.isArray(body.logs)).toBe(true);
-      expect(body.logs.length).toBeGreaterThan(0);
+      expect(body.logs).toHaveLength(0);
     });
   });
 });

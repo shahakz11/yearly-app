@@ -695,6 +695,170 @@ export class MockCalendarApp {
 }
 
 // ==========================================
+// 2b. Calendar Advanced Service (v3) Mocks
+// ==========================================
+
+export interface MockV3Event {
+  id: string;
+  summary: string;
+  description?: string;
+  start: { date?: string; dateTime?: string; timeZone?: string };
+  end: { date?: string; dateTime?: string; timeZone?: string };
+  recurringEventId?: string;
+  reminders?: {
+    useDefault: boolean;
+    overrides?: Array<{ method: string; minutes: number }>;
+  };
+}
+
+export interface MockV3CalendarListEntry {
+  id: string;
+  summary: string;
+  primary?: boolean;
+  accessRole: 'owner' | 'writer' | 'reader' | 'freeBusyReader';
+  timeZone?: string;
+}
+
+function parseV3DateToMs(field: { date?: string; dateTime?: string } | undefined, isEnd = false): number {
+  if (!field) return 0;
+  if (field.dateTime) {
+    return new Date(field.dateTime).getTime();
+  }
+  if (field.date) {
+    const parts = field.date.split('-').map(Number);
+    if (parts.length === 3) {
+      // Local midnight for start, or local midnight for exclusive end date
+      return new Date(parts[0], parts[1] - 1, parts[2], isEnd ? 0 : 0, 0, 0).getTime();
+    }
+  }
+  return 0;
+}
+
+export class MockCalendarAdvancedService {
+  private static calendars = new Map<string, MockV3CalendarListEntry>([
+    ['primary', { id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner', timeZone: 'America/New_York' }]
+  ]);
+  private static eventsByCalendar = new Map<string, MockV3Event[]>([
+    ['primary', []]
+  ]);
+
+  static addCalendar(entry: MockV3CalendarListEntry) {
+    MockCalendarAdvancedService.calendars.set(entry.id, entry);
+    if (!MockCalendarAdvancedService.eventsByCalendar.has(entry.id)) {
+      MockCalendarAdvancedService.eventsByCalendar.set(entry.id, []);
+    }
+    return entry;
+  }
+
+  static addEvent(calendarId: string, event: MockV3Event) {
+    if (!MockCalendarAdvancedService.calendars.has(calendarId)) {
+      const isReadOnly = calendarId.includes('holiday') || calendarId.includes('contacts') || calendarId.includes('group.v.calendar');
+      MockCalendarAdvancedService.addCalendar({
+        id: calendarId,
+        summary: 'Calendar ' + calendarId,
+        primary: calendarId === 'primary',
+        accessRole: isReadOnly ? 'reader' : 'owner',
+        timeZone: 'America/New_York'
+      });
+    }
+    const list = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
+    list.push(event);
+    MockCalendarAdvancedService.eventsByCalendar.set(calendarId, list);
+    return event;
+  }
+
+  static getEventsForCalendar(calendarId: string): MockV3Event[] {
+    return MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
+  }
+
+  static CalendarList = {
+    list(_optionalArgs?: any) {
+      return {
+        items: Array.from(MockCalendarAdvancedService.calendars.values())
+      };
+    },
+    get(calendarId: string) {
+      const cal = MockCalendarAdvancedService.calendars.get(calendarId);
+      if (!cal) {
+        throw new Error(`Calendar ${calendarId} not found`);
+      }
+      return cal;
+    }
+  };
+
+  static Events = {
+    get(calendarId: string, eventId: string) {
+      const events = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
+      const found = events.find(e => e.id === eventId);
+      if (!found) {
+        throw new Error(`Event ${eventId} not found in calendar ${calendarId}`);
+      }
+      return found;
+    },
+    list(calendarId: string, optionalArgs?: { timeMin?: string; timeMax?: string; singleEvents?: boolean; orderBy?: string }) {
+      const events = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
+      const minMs = optionalArgs && optionalArgs.timeMin ? new Date(optionalArgs.timeMin).getTime() : -Infinity;
+      const maxMs = optionalArgs && optionalArgs.timeMax ? new Date(optionalArgs.timeMax).getTime() : Infinity;
+      const filtered = events.filter(e => {
+        const eStart = parseV3DateToMs(e.start, false);
+        const eEnd = parseV3DateToMs(e.end, true) || eStart;
+        return eStart <= maxMs && eEnd >= minMs;
+      });
+      return { items: filtered };
+    },
+    patch(resource: Partial<MockV3Event>, calendarId: string, eventId: string) {
+      const cal = MockCalendarAdvancedService.calendars.get(calendarId);
+      if (cal && cal.accessRole !== 'owner' && cal.accessRole !== 'writer') {
+        throw new Error(`Calendar ${calendarId} is read-only`);
+      }
+      const events = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
+      const target = events.find(e => e.id === eventId);
+      if (!target) {
+        throw new Error(`Event ${eventId} not found in calendar ${calendarId}`);
+      }
+      if (resource.summary !== undefined) target.summary = resource.summary;
+      if (resource.description !== undefined) target.description = resource.description;
+      if (resource.start !== undefined) target.start = resource.start;
+      if (resource.end !== undefined) target.end = resource.end;
+      if (resource.reminders !== undefined) target.reminders = resource.reminders;
+      return target;
+    },
+    update(resource: MockV3Event, calendarId: string, eventId: string) {
+      return MockCalendarAdvancedService.Events.patch(resource, calendarId, eventId);
+    },
+    insert(resource: Partial<MockV3Event>, calendarId: string) {
+      const cal = MockCalendarAdvancedService.calendars.get(calendarId);
+      if (cal && cal.accessRole !== 'owner' && cal.accessRole !== 'writer') {
+        throw new Error(`Calendar ${calendarId} is read-only`);
+      }
+      const created: MockV3Event = {
+        id: resource.id || ('evt_v3_' + Math.random().toString(36).substring(2, 9)),
+        summary: resource.summary || '',
+        description: resource.description || '',
+        start: resource.start || { date: new Date().toISOString().split('T')[0] },
+        end: resource.end || { date: new Date().toISOString().split('T')[0] },
+        reminders: resource.reminders
+      };
+      MockCalendarAdvancedService.addEvent(calendarId, created);
+      return created;
+    }
+  };
+
+  static reset() {
+    MockCalendarAdvancedService.calendars.clear();
+    MockCalendarAdvancedService.calendars.set('primary', {
+      id: 'primary',
+      summary: 'Primary Calendar',
+      primary: true,
+      accessRole: 'owner',
+      timeZone: 'America/New_York'
+    });
+    MockCalendarAdvancedService.eventsByCalendar.clear();
+    MockCalendarAdvancedService.eventsByCalendar.set('primary', []);
+  }
+}
+
+// ==========================================
 // 3. SpreadsheetApp Mocks
 // ==========================================
 
@@ -1113,8 +1277,7 @@ export class MockUtilities {
 
 export function setupGasGlobals() {
   (global as any).CardService = MockCardService;
-  (global as any).CalendarApp = MockCalendarApp;
-  (global as any).SpreadsheetApp = MockSpreadsheetApp;
+  (global as any).Calendar = MockCalendarAdvancedService;
   (global as any).PropertiesService = MockPropertiesService;
   (global as any).ContentService = MockContentService;
   (global as any).ScriptApp = MockScriptApp;
@@ -1123,8 +1286,7 @@ export function setupGasGlobals() {
 }
 
 export function resetGasGlobals() {
-  MockCalendarApp.reset();
-  MockSpreadsheetApp.reset();
+  MockCalendarAdvancedService.reset();
   MockPropertiesService.reset();
   MockScriptApp.reset();
   MockUrlFetchApp.reset();

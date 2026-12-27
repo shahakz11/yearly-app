@@ -11,17 +11,11 @@
  * - doPost(e): Accepts JSON payload for action=log_gift
  */
 
-/* global ContentService, CalendarApp */
+/* global ContentService, Calendar, PropertiesService */
 
 var _core = (typeof AutoGifterCore !== 'undefined')
   ? AutoGifterCore
   : (typeof require !== 'undefined' ? require('./CoreEngine') : null);
-
-var _sheets = (typeof logGiftSent === 'function' && typeof getCelebrationHistory === 'function')
-  ? { logGiftSent: logGiftSent, getCelebrationHistory: getCelebrationHistory, getHealthLogs: (typeof getHealthLogs === 'function' ? getHealthLogs : null) }
-  : (typeof require !== 'undefined' ? (function() {
-      try { return require('./SheetsLogger'); } catch (_) { return null; }
-    })() : null);
 
 var _obs = (typeof Observability !== 'undefined')
   ? Observability
@@ -41,7 +35,6 @@ function doGet(e) {
     var action = params.action || 'ping';
 
     var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-    var sheets = _sheets || (typeof require !== 'undefined' ? require('./SheetsLogger') : null);
 
     switch (action) {
       case 'ping':
@@ -137,41 +130,26 @@ function doGet(e) {
       }
 
       case 'log_gift': {
-        var logParams = {
-          eventId: params.eventId,
-          recipientName: params.recipientName || params.recipient,
-          eventType: params.eventType,
-          brandChosen: params.brandChosen || params.brand,
-          amount: params.amount,
-          date: params.date,
-          greetingUsed: params.greetingUsed || params.greeting
-        };
-
-        var result = sheets && sheets.logGiftSent ? sheets.logGiftSent(logParams) : { success: false, error: 'SheetsLogger unavailable' };
         return jsonResponse({
           status: 'ok',
-          logged: true,
-          result: result
+          logged: false,
+          message: 'Google Sheets logging is disabled (least-privilege zero-database mode).'
         });
       }
 
       case 'history': {
-        var history = sheets && sheets.getCelebrationHistory ? sheets.getCelebrationHistory() : [];
         return jsonResponse({
           status: 'ok',
-          count: history.length,
-          history: history
+          count: 0,
+          history: []
         });
       }
 
       case 'health_logs': {
-        var limit = parseInt(params.limit || '50', 10);
-        if (isNaN(limit) || limit <= 0) limit = 50;
-        var healthLogs = sheets && sheets.getHealthLogs ? sheets.getHealthLogs(limit) : [];
         return jsonResponse({
           status: 'ok',
-          count: healthLogs.length,
-          logs: healthLogs
+          count: 0,
+          logs: []
         });
       }
 
@@ -218,7 +196,6 @@ function doPost(e) {
     }
 
     var action = payload.action || ((e && e.parameter && e.parameter.action) || 'log_gift');
-    var sheets = _sheets || (typeof require !== 'undefined' ? require('./SheetsLogger') : null);
 
     if (action === 'telemetry') {
       var logs = payload.logs || [];
@@ -266,21 +243,10 @@ function doPost(e) {
     }
 
     if (action === 'log_gift') {
-      var logParams = {
-        eventId: payload.eventId,
-        recipientName: payload.recipientName || payload.recipient,
-        eventType: payload.eventType,
-        brandChosen: payload.brandChosen || payload.brand,
-        amount: payload.amount,
-        date: payload.date,
-        greetingUsed: payload.greetingUsed || payload.greeting
-      };
-
-      var result = sheets && sheets.logGiftSent ? sheets.logGiftSent(logParams) : { success: false, error: 'SheetsLogger unavailable' };
       return jsonResponse({
         status: 'ok',
-        logged: true,
-        result: result
+        logged: false,
+        message: 'Google Sheets logging is disabled (least-privilege zero-database mode).'
       });
     }
 
@@ -324,27 +290,123 @@ function saveUserReminderSettings(reminders) {
 }
 
 /**
- * Batch scans and enriches all upcoming celebrations in the calendar.
- *
- * @param {number} [days=30]
- * @return {Object}
+ * Pads a number to 2 digits for YYYY-MM-DD formatting.
  */
+function webPad2(n) {
+  return n < 10 ? '0' + n : String(n);
+}
+
 /**
- * Calculates reminder minutes before an event so alerts trigger at 11:00 AM local time.
+ * Formats year, 0-indexed month, and day into YYYY-MM-DD.
+ */
+function webFormatDateYMD(year, monthZeroIndexed, day) {
+  return year + '-' + webPad2(monthZeroIndexed + 1) + '-' + webPad2(day);
+}
+
+/**
+ * Returns true if a Calendar API v3 event is an all-day event.
+ */
+function webIsAllDayEvent(event) {
+  return Boolean(event && event.start && event.start.date && !event.start.dateTime);
+}
+
+/**
+ * Extracts a safe local Date from a Calendar API v3 event's start field.
+ */
+function webGetEventStartDate(event) {
+  if (event && event.start) {
+    if (event.start.date) {
+      var parts = String(event.start.date).split('-');
+      if (parts.length === 3) {
+        return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+      }
+    }
+    if (event.start.dateTime) {
+      var parsed = new Date(event.start.dateTime);
+      if (!isNaN(parsed.getTime())) return parsed;
+    }
+  }
+  return new Date();
+}
+
+/**
+ * Extracts YYYY-MM-DD from a Calendar API v3 event.
+ */
+function webGetEventDateString(event) {
+  if (event && event.start && event.start.date) {
+    return String(event.start.date).slice(0, 10);
+  }
+  var d = webGetEventStartDate(event);
+  try {
+    return d.toISOString().split('T')[0];
+  } catch (_) {
+    return String(d).slice(0, 10);
+  }
+}
+
+/**
+ * Extracts the end Date from a Calendar API v3 event.
+ */
+function webGetEventEndDate(event, fallbackStart) {
+  if (event && event.end) {
+    if (event.end.dateTime) {
+      var parsed = new Date(event.end.dateTime);
+      if (!isNaN(parsed.getTime())) return parsed;
+    }
+    if (event.end.date) {
+      var parts = String(event.end.date).split('-');
+      if (parts.length === 3) {
+        return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+      }
+    }
+  }
+  var base = fallbackStart || webGetEventStartDate(event);
+  return new Date(base.getTime() + 3600000);
+}
+
+/**
+ * Lists all events in a calendar within [startDate, endDate] via Calendar.Events.list.
+ */
+function webListEventsInRange(calendarId, startDate, endDate) {
+  var items = [];
+  if (typeof Calendar === 'undefined' || !Calendar.Events || typeof Calendar.Events.list !== 'function') {
+    return items;
+  }
+  var pageToken = null;
+  do {
+    var args = {
+      timeMin: startDate.toISOString(),
+      timeMax: endDate.toISOString(),
+      singleEvents: true,
+      orderBy: 'startTime'
+    };
+    if (pageToken) args.pageToken = pageToken;
+    var resp = Calendar.Events.list(calendarId, args);
+    if (resp && Array.isArray(resp.items)) {
+      for (var i = 0; i < resp.items.length; i++) {
+        items.push(resp.items[i]);
+      }
+    }
+    pageToken = resp && resp.nextPageToken ? resp.nextPageToken : null;
+  } while (pageToken);
+  return items;
+}
+
+/**
+ * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at 11:00 AM local time.
  */
 function getReminderMinutesFor11Am(event, days) {
   var d = Number(days);
   if (isNaN(d) || d <= 0) d = 1;
 
-  var isAllDay = (event && typeof event.isAllDayEvent === 'function') ? event.isAllDayEvent() : true;
-  if (isAllDay) {
+  if (webIsAllDayEvent(event)) {
     return (d * 24 - 11) * 60;
   }
 
-  if (event && typeof event.getStartTime === 'function') {
+  if (event && event.start && event.start.dateTime) {
     try {
-      var st = event.getStartTime();
-      if (st && typeof st.getHours === 'function') {
+      var st = new Date(event.start.dateTime);
+      if (!isNaN(st.getTime())) {
         var eventHour = st.getHours();
         var eventMin = st.getMinutes();
         var totalMinutes = (d * 24 * 60) + (eventHour * 60 + eventMin) - (11 * 60);
@@ -357,9 +419,30 @@ function getReminderMinutesFor11Am(event, days) {
 }
 
 /**
- * Batch scans and enriches all upcoming celebrations in the calendar.
+ * Builds Calendar API v3 reminders payload for a list of reminder days.
+ */
+function webBuildRemindersPayload(event, reminders) {
+  var overrides = [];
+  for (var r = 0; r < reminders.length; r++) {
+    var rDays = Number(reminders[r]);
+    if (!isNaN(rDays) && rDays > 0) {
+      overrides.push({
+        method: 'popup',
+        minutes: getReminderMinutesFor11Am(event, rDays)
+      });
+    }
+  }
+  return {
+    useDefault: false,
+    overrides: overrides
+  };
+}
+
+/**
+ * Batch scans and enriches all upcoming celebrations in the calendar via Calendar Advanced Service.
  *
  * @param {number} [days=30]
+ * @param {number[]} [reminderDays]
  * @return {Object}
  */
 function syncAllCelebrations(days, reminderDays) {
@@ -371,48 +454,67 @@ function syncAllCelebrations(days, reminderDays) {
 
   console.log('[Auto-Gifter WebApp] syncAllCelebrations started for ' + d + ' days (' + startDate.toISOString() + ' to ' + future.toISOString() + ') with reminders: ' + JSON.stringify(reminders));
 
-  if (typeof CalendarApp === 'undefined') {
-    console.error('[Auto-Gifter WebApp] CalendarApp not defined');
+  if (typeof Calendar === 'undefined' || !Calendar.Events) {
+    console.error('[Auto-Gifter WebApp] Calendar Advanced Service not defined');
     return { scanned: 0, enriched: 0, events: [] };
   }
 
   var cals = [];
   var seenIds = {};
-  var def = CalendarApp.getDefaultCalendar();
-  if (def) {
-    cals.push(def);
-    var defId = (def.getId ? def.getId() : 'primary').toLowerCase();
-    seenIds[defId] = true;
-  }
-
+  var allCals = [];
   try {
-    var allCals = (typeof CalendarApp.getAllCalendars === 'function')
-      ? CalendarApp.getAllCalendars()
-      : ((typeof CalendarApp.getAllOwnedCalendars === 'function') ? CalendarApp.getAllOwnedCalendars() : []);
-    for (var k = 0; k < allCals.length; k++) {
-      var aCal = allCals[k];
-      if (!aCal) continue;
-      var aId = (aCal.getId ? aCal.getId() : '').toLowerCase();
-      if (aId && seenIds[aId]) continue;
-
-      var cName = (aCal.getName ? aCal.getName() : '').toLowerCase();
-      var isOwned = (typeof aCal.isOwnedByMe === 'function') ? aCal.isOwnedByMe() : false;
-      var isHolidayOrObservance = aId.indexOf('holiday') !== -1 ||
-                                  aId.indexOf('group.v.calendar.google.com') !== -1 ||
-                                  cName.indexOf('holiday') !== -1 ||
-                                  cName.indexOf('observance') !== -1 ||
-                                  cName.indexOf('festivo') !== -1 ||
-                                  cName.indexOf('feriado') !== -1 ||
-                                  cName.indexOf('dia') !== -1;
-      var isContacts = aId.indexOf('contacts') !== -1 || cName.indexOf('birthday') !== -1 || cName.indexOf('cumpleaño') !== -1;
-
-      if (isOwned || isHolidayOrObservance || isContacts) {
-        cals.push(aCal);
-        if (aId) seenIds[aId] = true;
-      }
+    if (Calendar.CalendarList && typeof Calendar.CalendarList.list === 'function') {
+      var pageToken = null;
+      do {
+        var listResp = Calendar.CalendarList.list(pageToken ? { pageToken: pageToken } : {});
+        if (listResp && Array.isArray(listResp.items)) {
+          for (var ci = 0; ci < listResp.items.length; ci++) {
+            allCals.push(listResp.items[ci]);
+          }
+        }
+        pageToken = listResp && listResp.nextPageToken ? listResp.nextPageToken : null;
+      } while (pageToken);
     }
   } catch (err) {
     console.log('[Auto-Gifter WebApp] Note fetching all calendars: ' + err);
+  }
+
+  var primaryAdded = false;
+  for (var pi = 0; pi < allCals.length; pi++) {
+    if (allCals[pi] && (allCals[pi].primary || allCals[pi].id === 'primary')) {
+      cals.push(allCals[pi]);
+      seenIds['primary'] = true;
+      if (allCals[pi].id) seenIds[String(allCals[pi].id).toLowerCase()] = true;
+      primaryAdded = true;
+      break;
+    }
+  }
+  if (!primaryAdded) {
+    cals.push({ id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner' });
+    seenIds['primary'] = true;
+  }
+
+  for (var k = 0; k < allCals.length; k++) {
+    var aCal = allCals[k];
+    if (!aCal || !aCal.id) continue;
+    var aId = String(aCal.id).toLowerCase();
+    if (seenIds[aId]) continue;
+
+    var cName = String(aCal.summary || '').toLowerCase();
+    var isOwned = aCal.accessRole === 'owner';
+    var isHolidayOrObservance = aId.indexOf('holiday') !== -1 ||
+                                aId.indexOf('group.v.calendar.google.com') !== -1 ||
+                                cName.indexOf('holiday') !== -1 ||
+                                cName.indexOf('observance') !== -1 ||
+                                cName.indexOf('festivo') !== -1 ||
+                                cName.indexOf('feriado') !== -1 ||
+                                cName.indexOf('dia') !== -1;
+    var isContacts = aId.indexOf('contacts') !== -1 || cName.indexOf('birthday') !== -1 || cName.indexOf('cumpleaño') !== -1;
+
+    if (isOwned || isHolidayOrObservance || isContacts) {
+      cals.push(aCal);
+      seenIds[aId] = true;
+    }
   }
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
@@ -428,10 +530,16 @@ function syncAllCelebrations(days, reminderDays) {
     var cal = cals[c];
     if (!cal) continue;
 
-    var calName = cal.getName ? cal.getName() : 'Primary Calendar';
+    var calId = cal.primary ? 'primary' : (cal.id || 'primary');
+    var calName = cal.summary || 'Primary Calendar';
+    var isReadOnly = (cal.accessRole && cal.accessRole !== 'owner' && cal.accessRole !== 'writer') ||
+      String(calId).toLowerCase().indexOf('contacts') !== -1 ||
+      String(calId).toLowerCase().indexOf('group.v.calendar.google.com') !== -1 ||
+      String(calId).toLowerCase().indexOf('holiday') !== -1;
+
     var events = [];
     try {
-      events = cal.getEvents(startDate, future) || [];
+      events = webListEventsInRange(calId, startDate, future);
     } catch (err) {
       console.log('[Auto-Gifter WebApp] Error getting events from ' + calName + ': ' + err);
       continue;
@@ -440,16 +548,16 @@ function syncAllCelebrations(days, reminderDays) {
 
     for (var i = 0; i < events.length; i++) {
       var event = events[i];
-      var eventId = event.getId ? event.getId() : ('evt_' + c + '_' + i);
+      var eventId = event.id || ('evt_' + c + '_' + i);
       if (processedIds[eventId]) continue;
       processedIds[eventId] = true;
 
-      var title = event.getTitle ? event.getTitle() : '';
-      var notes = event.getDescription ? event.getDescription() : '';
+      var title = event.summary || '';
+      var notes = event.description || '';
 
       var classification = core ? core.classifyEvent(title, notes) : null;
       if (classification && classification.isCelebration) {
-        var startTime = typeof event.getStartTime === 'function' ? event.getStartTime() : new Date();
+        var startTime = webGetEventStartDate(event);
         var isAlreadyEnriched = notes &&
           notes.indexOf('<a href="https://www.floristone.com') !== -1 &&
           notes.indexOf('🔔 Reminder') === -1 &&
@@ -459,11 +567,14 @@ function syncAllCelebrations(days, reminderDays) {
 
         matchedCelebrations.push({
           event: event,
+          calId: calId,
+          isReadOnly: isReadOnly,
           eventId: eventId,
           title: title,
           notes: notes,
           classification: classification,
           startTime: startTime,
+          dateStr: webGetEventDateString(event),
           isAlreadyEnriched: isAlreadyEnriched
         });
       }
@@ -480,12 +591,18 @@ function syncAllCelebrations(days, reminderDays) {
   for (var m = 0; m < matchedCelebrations.length; m++) {
     var item = matchedCelebrations[m];
     var timeElapsed = Date.now() - scanStartTime;
+    var remindersPayload = webBuildRemindersPayload(item.event, reminders);
 
-    // 1. Always ensure reminders match user's active settings at 11:00 AM (fast check)
-    try {
-      if (typeof item.event.getPopupReminders === 'function') {
-        var currentMins = item.event.getPopupReminders() || [];
-        var targetMins = reminders.map(function (d) { return getReminderMinutesFor11Am(item.event, d); });
+    // 1. Always ensure reminders match user's active settings at 11:00 AM on editable events
+    if (!item.isReadOnly && typeof Calendar.Events.patch === 'function') {
+      try {
+        var currentOverrides = (item.event.reminders && item.event.reminders.useDefault === false && Array.isArray(item.event.reminders.overrides))
+          ? item.event.reminders.overrides
+          : [];
+        var currentMins = currentOverrides
+          .filter(function (o) { return o && o.method === 'popup'; })
+          .map(function (o) { return o.minutes; });
+        var targetMins = remindersPayload.overrides.map(function (o) { return o.minutes; });
         var matches = currentMins.length === targetMins.length;
         if (matches) {
           for (var ti = 0; ti < targetMins.length; ti++) {
@@ -496,20 +613,11 @@ function syncAllCelebrations(days, reminderDays) {
           }
         }
         if (!matches) {
-          if (typeof item.event.removeAllReminders === 'function') {
-            item.event.removeAllReminders();
-          }
-          if (typeof item.event.addPopupReminder === 'function') {
-            for (var r = 0; r < reminders.length; r++) {
-              var rDays = Number(reminders[r]);
-              if (!isNaN(rDays) && rDays > 0) {
-                item.event.addPopupReminder(getReminderMinutesFor11Am(item.event, rDays));
-              }
-            }
-          }
+          Calendar.Events.patch({ reminders: remindersPayload }, item.calId, item.eventId);
+          item.event.reminders = remindersPayload;
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
 
     // 2. Enriched Description (under batch limit and time budget)
     if (!item.isAlreadyEnriched && newlyEnrichedCount < 15 && timeElapsed < 22000) {
@@ -524,96 +632,105 @@ function syncAllCelebrations(days, reminderDays) {
         });
 
         var descUpdated = false;
-        if (typeof item.event.setDescription === 'function') {
+        if (!item.isReadOnly && typeof Calendar.Events.patch === 'function') {
           try {
-            item.event.setDescription(desc);
+            Calendar.Events.patch({
+              description: desc,
+              reminders: remindersPayload
+            }, item.calId, item.eventId);
+            item.event.description = desc;
             newlyEnrichedCount++;
             descUpdated = true;
           } catch (_) {}
-        }
-        if (typeof item.event.isRecurringEvent === 'function' && item.event.isRecurringEvent() && typeof item.event.getEventSeries === 'function') {
-          try {
-            var series = item.event.getEventSeries();
-            if (series && typeof series.setDescription === 'function') {
-              series.setDescription(desc);
+
+          if (item.event.recurringEventId && item.event.recurringEventId !== item.eventId) {
+            try {
+              Calendar.Events.patch({
+                description: desc,
+                reminders: remindersPayload
+              }, item.calId, item.event.recurringEventId);
               descUpdated = true;
-            }
-          } catch (_) {}
+            } catch (_) {}
+          }
         }
 
-        // Fallback for read-only events
-        if (!descUpdated && typeof CalendarApp !== 'undefined') {
+        // Fallback for read-only events: bridge to primary editable calendar
+        if (!descUpdated) {
           try {
-            var primaryCal = CalendarApp.getDefaultCalendar();
-            if (primaryCal) {
-              var isAllDay = typeof item.event.isAllDayEvent === 'function' ? item.event.isAllDayEvent() : true;
-              var celebrationType = item.classification.celebrationType || 'birthday';
-              var celebrationEmoji = (core && typeof core.getCelebrationEmoji === 'function')
-                ? core.getCelebrationEmoji(celebrationType)
-                : '🎂';
-              var rawTitle = item.title ? item.title.trim() : '';
-              var celebrantTitle;
-              if (rawTitle && (/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(rawTitle))) {
-                celebrantTitle = rawTitle;
-              } else if (celebrationType === 'birthday' && item.classification.recipientName) {
-                celebrantTitle = celebrationEmoji + " " + item.classification.recipientName;
-              } else if (rawTitle) {
-                celebrantTitle = celebrationEmoji + " " + rawTitle;
+            var isAllDay = webIsAllDayEvent(item.event);
+            var celebrationType = item.classification.celebrationType || 'birthday';
+            var celebrationEmoji = (core && typeof core.getCelebrationEmoji === 'function')
+              ? core.getCelebrationEmoji(celebrationType)
+              : '🎂';
+            var rawTitle = item.title ? item.title.trim() : '';
+            var celebrantTitle;
+            if (rawTitle && (/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(rawTitle))) {
+              celebrantTitle = rawTitle;
+            } else if (celebrationType === 'birthday' && item.classification.recipientName) {
+              celebrantTitle = celebrationEmoji + " " + item.classification.recipientName;
+            } else if (rawTitle) {
+              celebrantTitle = celebrationEmoji + " " + rawTitle;
+            } else {
+              celebrantTitle = celebrationEmoji + " " + (item.classification.recipientName || "Celebration");
+            }
+
+            var startTimeObj = item.startTime || new Date();
+            var eventYear = startTimeObj.getFullYear();
+            var eventMonth = startTimeObj.getMonth();
+            var eventDay = startTimeObj.getDate();
+
+            var searchStart = new Date(eventYear, eventMonth, eventDay, 0, 0, 0);
+            var searchEnd = new Date(eventYear, eventMonth, eventDay, 23, 59, 59);
+            var peEvents = webListEventsInRange('primary', searchStart, searchEnd);
+            var found = null;
+            var searchName = (item.classification.recipientName || '').toLowerCase();
+            var cleanTitleWithoutEmoji = rawTitle.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').toLowerCase();
+
+            for (var p = 0; p < peEvents.length; p++) {
+              var pEvt = peEvents[p];
+              if (pEvt.id !== item.eventId) {
+                var pTitle = (pEvt.summary || '').toLowerCase();
+                var pDesc = (pEvt.description || '');
+                if ((searchName && pTitle.indexOf(searchName) !== -1) ||
+                    (cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1) ||
+                    (pDesc.indexOf('FloristOne') !== -1 && (searchName && pDesc.indexOf(searchName) !== -1 || cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1))) {
+                  found = pEvt;
+                  break;
+                }
+              }
+            }
+            if (found && typeof Calendar.Events.patch === 'function') {
+              Calendar.Events.patch({
+                description: desc,
+                reminders: webBuildRemindersPayload(found, reminders)
+              }, 'primary', found.id);
+              newlyEnrichedCount++;
+            } else if (typeof Calendar.Events.insert === 'function') {
+              var newResource;
+              if (isAllDay) {
+                var sDateStr = webFormatDateYMD(eventYear, eventMonth, eventDay);
+                var nextD = new Date(eventYear, eventMonth, eventDay + 1, 12, 0, 0);
+                var eDateStr = webFormatDateYMD(nextD.getFullYear(), nextD.getMonth(), nextD.getDate());
+                newResource = {
+                  summary: celebrantTitle,
+                  description: desc,
+                  start: { date: sDateStr },
+                  end: { date: eDateStr },
+                  reminders: remindersPayload
+                };
               } else {
-                celebrantTitle = celebrationEmoji + " " + (item.classification.recipientName || "Celebration");
+                var endTime = webGetEventEndDate(item.event, item.startTime);
+                newResource = {
+                  summary: celebrantTitle,
+                  description: desc,
+                  start: { dateTime: item.startTime.toISOString() },
+                  end: { dateTime: endTime.toISOString() },
+                  reminders: remindersPayload
+                };
               }
-
-              var startTimeObj = (typeof item.event.getAllDayStartDate === 'function')
-                ? item.event.getAllDayStartDate()
-                : (item.startTime || new Date());
-              var eventYear = startTimeObj.getFullYear();
-              var eventMonth = startTimeObj.getMonth();
-              var eventDay = startTimeObj.getDate();
-
-              var middayDate = new Date(eventYear, eventMonth, eventDay, 12, 0, 0);
-              var searchStart = new Date(eventYear, eventMonth, eventDay, 0, 0, 0);
-              var searchEnd = new Date(eventYear, eventMonth, eventDay, 23, 59, 59);
-              var peEvents = primaryCal.getEvents(searchStart, searchEnd) || [];
-              var found = null;
-              var searchName = (item.classification.recipientName || '').toLowerCase();
-              var cleanTitleWithoutEmoji = rawTitle.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').toLowerCase();
-
-              for (var p = 0; p < peEvents.length; p++) {
-                var pEvt = peEvents[p];
-                if (pEvt.getId() !== item.event.getId()) {
-                  var pTitle = (pEvt.getTitle ? pEvt.getTitle() : '').toLowerCase();
-                  var pDesc = (pEvt.getDescription ? pEvt.getDescription() : '');
-                  if ((searchName && pTitle.indexOf(searchName) !== -1) ||
-                      (cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1) ||
-                      (pDesc.indexOf('FloristOne') !== -1 && (searchName && pDesc.indexOf(searchName) !== -1 || cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1))) {
-                    found = pEvt;
-                    break;
-                  }
-                }
-              }
-              if (found) {
-                try { if (found.removeAllReminders) found.removeAllReminders(); } catch (_) {}
-                for (var r1 = 0; r1 < reminders.length; r1++) {
-                  var rd1 = Number(reminders[r1]);
-                  if (!isNaN(rd1) && rd1 > 0 && found.addPopupReminder) found.addPopupReminder(getReminderMinutesFor11Am(found, rd1));
-                }
-                found.setDescription(desc);
+              var newCreated = Calendar.Events.insert(newResource, 'primary');
+              if (newCreated) {
                 newlyEnrichedCount++;
-              } else {
-                var newCreated;
-                if (isAllDay) {
-                  newCreated = primaryCal.createAllDayEvent(celebrantTitle, middayDate, { description: desc });
-                } else {
-                  var endTime = typeof item.event.getEndTime === 'function' ? item.event.getEndTime() : new Date(item.startTime.getTime() + 3600000);
-                  newCreated = primaryCal.createEvent(celebrantTitle, item.startTime, endTime, { description: desc });
-                }
-                if (newCreated) {
-                  for (var r2 = 0; r2 < reminders.length; r2++) {
-                    var rd2 = Number(reminders[r2]);
-                    if (!isNaN(rd2) && rd2 > 0 && newCreated.addPopupReminder) newCreated.addPopupReminder(getReminderMinutesFor11Am(newCreated, rd2));
-                  }
-                  newlyEnrichedCount++;
-                }
               }
             }
           } catch (_) {}
@@ -623,21 +740,12 @@ function syncAllCelebrations(days, reminderDays) {
       }
     }
 
-    var dateStr = 'Upcoming';
-    if (item.startTime) {
-      try {
-        dateStr = item.startTime.toISOString().split('T')[0];
-      } catch (_) {
-        dateStr = String(item.startTime);
-      }
-    }
-
     enrichedList.push({
       id: item.eventId,
       title: item.title,
       recipientName: item.classification.recipientName || 'Friend',
       celebrationType: item.classification.celebrationType || 'birthday',
-      date: dateStr,
+      date: item.dateStr || 'Upcoming',
       status: item.isAlreadyEnriched ? 'Active' : 'Enriched'
     });
   }
@@ -652,7 +760,7 @@ function syncAllCelebrations(days, reminderDays) {
 }
 
 /**
- * Helper to retrieve upcoming celebrations in the next N days.
+ * Helper to retrieve upcoming celebrations in the next N days via Calendar.Events.list.
  *
  * @param {number} [days=14]
  * @param {Date} [customNow]
@@ -663,22 +771,17 @@ function getUpcomingCelebrations(days, customNow) {
   var now = customNow instanceof Date ? customNow : new Date();
   var future = new Date(now.getTime() + d * 24 * 60 * 60 * 1000);
 
-  if (typeof CalendarApp === 'undefined') {
+  if (typeof Calendar === 'undefined' || !Calendar.Events) {
     return [];
   }
 
-  var cal = CalendarApp.getDefaultCalendar();
-  if (!cal) {
-    return [];
-  }
-
-  var events = cal.getEvents(now, future) || [];
+  var events = webListEventsInRange('primary', now, future);
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var celebrations = [];
 
   events.forEach(function (event) {
-    var title = event.getTitle ? event.getTitle() : '';
-    var notes = event.getDescription ? event.getDescription() : '';
+    var title = event.summary || '';
+    var notes = event.description || '';
 
     var classification = core ? core.classifyEvent(title, notes) : null;
     if (!classification || !classification.isCelebration) {
@@ -687,13 +790,8 @@ function getUpcomingCelebrations(days, customNow) {
 
     var recipientName = classification.recipientName || 'Friend';
     var celebrationType = classification.celebrationType || 'birthday';
-    var startTime = event.getStartTime ? event.getStartTime() : now;
-    var dateStr = '';
-    try {
-      dateStr = startTime.toISOString().split('T')[0];
-    } catch (_) {
-      dateStr = String(startTime).slice(0, 10);
-    }
+    var startTime = webGetEventStartDate(event);
+    var dateStr = webGetEventDateString(event);
 
     var daysUntil = Math.max(0, Math.round((startTime.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
 
@@ -708,7 +806,7 @@ function getUpcomingCelebrations(days, customNow) {
     var defaultGiftUrl = (bestsellers.length > 0 && bestsellers[0].cartUrl) ? bestsellers[0].cartUrl : '';
 
     celebrations.push({
-      id: event.getId ? event.getId() : ('event_' + celebrations.length),
+      id: event.id || ('event_' + celebrations.length),
       title: title,
       date: dateStr,
       eventDate: dateStr,
