@@ -218,6 +218,7 @@
     }
 
     chip.setAttribute('data-autogifter-injected', 'true');
+    chip.setAttribute('data-yearly-badge', 'true');
     targetEl.setAttribute('data-autogifter-title', 'true');
 
     return badge;
@@ -247,7 +248,7 @@
 
       for (var i = 0; i < chips.length; i++) {
         var chip = chips[i];
-        if (chip.querySelector('.autogifter-badge')) {
+        if (chip.querySelector('.autogifter-badge') || chip.getAttribute('data-autogifter-injected') === 'true' || chip.getAttribute('data-yearly-badge') === 'true') {
           continue;
         }
 

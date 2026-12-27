@@ -2,8 +2,7 @@
  * Auto-Gifter Popup Controller
  *
  * Manages the toolbar popup UI: fetches upcoming celebrations,
- * handles gift brand/amount selection, generates live greetings,
- * triggers 1-tap WhatsApp sharing, and configures extension settings.
+ * renders curated FloristOne flower and gift links, and configures reminder settings.
  */
 (function (root, factory) {
   if (typeof exports === 'object' && typeof module !== 'undefined') {
@@ -164,21 +163,36 @@
   var PAGE_SIZE = 8;
   var currentLimit = PAGE_SIZE;
   var loadedCelebrations = [];
+  var isGoogleAuthorized = false;
 
   function renderCelebrationsPage() {
     var celebrationsList = document.getElementById('celebrationsList');
     var emptyState = document.getElementById('emptyState');
+    var welcomeCard = document.getElementById('welcomeCard');
+    var celebrationCount = document.getElementById('celebrationCount');
     var loadMoreContainer = document.getElementById('loadMoreContainer');
     var loadMoreBtn = document.getElementById('loadMoreBtn');
+
+    if (celebrationCount) {
+      celebrationCount.textContent = String((loadedCelebrations && loadedCelebrations.length) || 0);
+    }
 
     if (celebrationsList) celebrationsList.innerHTML = '';
 
     if (!loadedCelebrations || loadedCelebrations.length === 0) {
+      if (welcomeCard) {
+        if (!isGoogleAuthorized) {
+          welcomeCard.classList.remove('hidden');
+        } else {
+          welcomeCard.classList.add('hidden');
+        }
+      }
       if (emptyState) emptyState.classList.remove('hidden');
       if (loadMoreContainer) loadMoreContainer.classList.add('hidden');
       return;
     }
 
+    if (welcomeCard) welcomeCard.classList.add('hidden');
     if (emptyState) emptyState.classList.add('hidden');
 
     var toDisplay = loadedCelebrations.slice(0, currentLimit);
@@ -390,10 +404,17 @@
       });
     }
 
+    var connectCalendarBtn = document.getElementById('connectCalendarBtn');
+    if (connectCalendarBtn) {
+      connectCalendarBtn.addEventListener('click', function () {
+        handleSyncAllEvents(true, true);
+      });
+    }
+
     var syncAllEventsBtn = document.getElementById('syncAllEventsBtn');
     if (syncAllEventsBtn) {
       syncAllEventsBtn.addEventListener('click', function () {
-        handleSyncAllEvents();
+        handleSyncAllEvents(true, true);
       });
     }
   }
@@ -419,10 +440,14 @@
     }
   }
 
-  async function handleSyncAllEvents() {
+  async function handleSyncAllEvents(isInteractive, shouldOpenCalendar) {
     var storage = getStorage();
     var syncBtn = document.getElementById('syncAllEventsBtn');
+    var connectBtn = document.getElementById('connectCalendarBtn');
     var syncFeedback = document.getElementById('syncFeedback');
+
+    var interactive = isInteractive !== false;
+    var openCal = shouldOpenCalendar !== false;
 
     if (syncFeedback) {
       syncFeedback.className = 'sync-feedback info';
@@ -430,6 +455,7 @@
       syncFeedback.classList.remove('hidden');
     }
     if (syncBtn) syncBtn.disabled = true;
+    if (connectBtn) connectBtn.disabled = true;
 
     // Start animated progress
     var currentPct = 5;
@@ -449,14 +475,45 @@
     }, 400);
 
     try {
-      var res = await storage.syncAllCelebrations(30);
+      var res = null;
+
+      // Primary: Delegate to Background Service Worker (continues running even if popup closes during OAuth consent)
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+        try {
+          res = await new Promise(function (resolve) {
+            chrome.runtime.sendMessage(
+              { action: 'trigger_sync', interactive: interactive, openCalendar: openCal },
+              function (response) {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  resolve(null);
+                } else {
+                  resolve(response);
+                }
+              }
+            );
+          });
+        } catch (_) {
+          res = null;
+        }
+      }
+
+      // Secondary: Fallback to direct client-side storage sync if background worker was unreachable
+      if (!res || !res.ok) {
+        if (!res || (res.error && res.error.indexOf('Could not establish connection') !== -1)) {
+          res = await storage.syncAllCelebrations(30);
+        }
+      }
+
       clearInterval(progressInterval);
 
-      if (res.ok) {
+      if (res && res.ok) {
+        isGoogleAuthorized = true;
+        try {
+          await storage.saveSettings({ hasConnectedCalendar: true });
+        } catch (_) {}
         updateSyncProgress(100, '✨ Sync complete!');
         var syncEvents = (res.data && res.data.sync && res.data.sync.events) || [];
         var enrichedCount = (res.data && res.data.sync && res.data.sync.enriched) || syncEvents.length;
-        var scannedCount = (res.data && res.data.sync && res.data.sync.scanned) || syncEvents.length;
         loadedCelebrations = syncEvents;
         renderCelebrationsPage();
 
@@ -485,21 +542,24 @@
       } else {
         clearInterval(progressInterval);
         hideSyncProgress();
+        var syncErrText = (res && res.error) || 'Make sure Google Calendar is open in a tab.';
         if (syncFeedback) {
           syncFeedback.className = 'sync-feedback error';
-          syncFeedback.textContent = 'Sync issue: ' + (res.error || 'Make sure Google Calendar is open in a tab.');
+          syncFeedback.textContent = 'Sync issue: ' + syncErrText;
         }
       }
     } catch (err) {
       clearInterval(progressInterval);
       hideSyncProgress();
+      var caughtErrText = err.message || String(err);
       if (syncFeedback) {
         syncFeedback.className = 'sync-feedback error';
-        syncFeedback.textContent = 'Error: ' + (err.message || String(err));
+        syncFeedback.textContent = 'Error: ' + caughtErrText;
       }
     } finally {
       clearInterval(progressInterval);
       if (syncBtn) syncBtn.disabled = false;
+      if (connectBtn) connectBtn.disabled = false;
     }
   }
 
@@ -534,7 +594,30 @@
     }
 
     setupDrawerEvents();
+
+    // Check if user previously connected calendar
+    var hasConnected = !!(settings && settings.hasConnectedCalendar);
+    isGoogleAuthorized = hasConnected;
+
     await refreshCelebrations();
+
+    // If previously connected and empty, auto-sync silently without requiring another click
+    if (hasConnected && (!loadedCelebrations || loadedCelebrations.length === 0)) {
+      handleSyncAllEvents(false, false);
+    }
+  }
+
+  // Real-time synchronization when background service worker completes a sync
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener(function (changes, areaName) {
+      if (areaName === 'local') {
+        var changeEntry = changes.autogifter_cached_celebrations || changes.cachedCelebrations;
+        if (changeEntry && Array.isArray(changeEntry.newValue)) {
+          loadedCelebrations = changeEntry.newValue;
+          renderCelebrationsPage();
+        }
+      }
+    });
   }
 
   if (typeof document !== 'undefined') {

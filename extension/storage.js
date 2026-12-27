@@ -29,7 +29,7 @@
     if (runtimeId && OAUTH_CLIENT_MAP[runtimeId]) {
       return OAUTH_CLIENT_MAP[runtimeId];
     }
-    return '729862306327-jfbak715o5bep9nhsd19uiqt3135raqf.apps.googleusercontent.com';
+    return '729862306327-an80jd949sgt4j0crmleunlhm024ffd6.apps.googleusercontent.com';
   }
 
   function getCoreEngine() {
@@ -175,7 +175,7 @@
       }
 
       if (chrome.storage.local) {
-        chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId'], function (res) {
+        chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar'], function (res) {
           if (!chrome.runtime || !chrome.runtime.lastError) {
             localData = res || null;
           }
@@ -187,7 +187,7 @@
       }
 
       if (chrome.storage.sync) {
-        chrome.storage.sync.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId'], function (res) {
+        chrome.storage.sync.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar'], function (res) {
           if (!chrome.runtime || !chrome.runtime.lastError) {
             syncData = res || null;
           }
@@ -491,27 +491,85 @@
       var maxDate = new Date(now.getTime() + (syncDays * 24 * 60 * 60 * 1000));
       var timeMax = maxDate.toISOString();
 
-      var apiUrl = 'https://www.googleapis.com/calendar/v3/calendars/primary/events?' +
-        'singleEvents=true&orderBy=startTime&maxResults=250' +
-        '&timeMin=' + encodeURIComponent(timeMin) +
-        '&timeMax=' + encodeURIComponent(timeMax);
-
-      var response = await fetch(apiUrl, {
-        headers: {
-          'Authorization': 'Bearer ' + token,
-          'Accept': 'application/json'
+      var calendarIds = ['primary'];
+      try {
+        var calListUrl = 'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader';
+        var calListResp = await fetch(calListUrl, {
+          headers: {
+            'Authorization': 'Bearer ' + token,
+            'Accept': 'application/json'
+          }
+        });
+        if (calListResp.ok) {
+          var calListData = await calListResp.json();
+          if (calListData && Array.isArray(calListData.items) && calListData.items.length > 0) {
+            var fetchedIds = [];
+            var seenCalIds = {};
+            for (var cIdx = 0; cIdx < calListData.items.length; cIdx++) {
+              var cItem = calListData.items[cIdx];
+              var cId = cItem && cItem.id ? cItem.id : '';
+              if (cId && !seenCalIds[cId.toLowerCase()]) {
+                seenCalIds[cId.toLowerCase()] = true;
+                fetchedIds.push(cId);
+              }
+            }
+            if (fetchedIds.length > 0) {
+              calendarIds = fetchedIds;
+            }
+          }
         }
-      });
-
-      if (!response.ok) {
-        if (response.status === 401 && chrome.identity && chrome.identity.removeCachedAuthToken) {
-          chrome.identity.removeCachedAuthToken({ token: token }, function () {});
-        }
-        return { ok: false, error: 'Google Calendar API error (HTTP ' + response.status + ')' };
+      } catch (listErr) {
+        console.warn('[Yearly] calendarList fetch note:', listErr);
       }
 
-      var data = await response.json();
-      var items = (data && data.items) || [];
+      var items = [];
+      var primaryFailed = false;
+
+      for (var calIndex = 0; calIndex < calendarIds.length; calIndex++) {
+        var targetCalId = calendarIds[calIndex];
+        var apiUrl = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(targetCalId) + '/events?' +
+          'singleEvents=true&orderBy=startTime&maxResults=250' +
+          '&timeMin=' + encodeURIComponent(timeMin) +
+          '&timeMax=' + encodeURIComponent(timeMax);
+
+        try {
+          var response = await fetch(apiUrl, {
+            headers: {
+              'Authorization': 'Bearer ' + token,
+              'Accept': 'application/json'
+            }
+          });
+
+          if (!response.ok) {
+            if (response.status === 401 && chrome.identity && chrome.identity.removeCachedAuthToken) {
+              chrome.identity.removeCachedAuthToken({ token: token }, function () {});
+            }
+            if (targetCalId === 'primary') {
+              primaryFailed = true;
+              if (calendarIds.length === 1) {
+                return { ok: false, error: 'Google Calendar API error (HTTP ' + response.status + ')' };
+              }
+            }
+            continue;
+          }
+
+          var data = await response.json();
+          var calItems = (data && data.items) || [];
+          for (var itemIdx = 0; itemIdx < calItems.length; itemIdx++) {
+            var curItem = calItems[itemIdx];
+            if (curItem) {
+              curItem._calendarId = targetCalId;
+              items.push(curItem);
+            }
+          }
+        } catch (fetchErr) {
+          console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
+        }
+      }
+
+      if (items.length === 0 && primaryFailed) {
+        return { ok: false, error: 'Google Calendar API error' };
+      }
       var core = getCoreEngine();
       var celebrations = [];
       var seenKeys = {};
@@ -577,7 +635,8 @@
                 affiliateId: floristAffiliateId
               });
 
-              var patchUrl = 'https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(item.id);
+              var eventCalId = item._calendarId || 'primary';
+              var patchUrl = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(eventCalId) + '/events/' + encodeURIComponent(item.id);
               await fetch(patchUrl, {
                 method: 'PATCH',
                 headers: {
