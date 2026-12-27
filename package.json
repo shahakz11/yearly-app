@@ -13,6 +13,7 @@
     "test:e2e": "jest --runInBand tests/e2e",
     "typecheck": "tsc --noEmit",
     "verify:docs": "node scripts/verify-docs.mjs",
+    "verify:docs:parity": "node scripts/verify-docs-parity.mjs",
     "lint:hygiene": "node scripts/verify-repo-hygiene.mjs",
     "package:extension": "node scripts/package-extension.mjs",
     "gas:login": "npx @google/clasp login",
