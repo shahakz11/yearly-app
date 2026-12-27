@@ -91,51 +91,8 @@
   }
   </script>
 
-  <!-- Tailwind Play CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['"Plus Jakarta Sans"', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
-          },
-          colors: {
-            rose: {
-              50: '#fff1f2',
-              100: '#ffe4e6',
-              200: '#fecdd3',
-              500: '#f43f5e',
-              600: '#e11d48',
-              700: '#be123c',
-              800: '#9f1239',
-              900: '#881337',
-            },
-            indigo: {
-              50: '#eef2ff',
-              100: '#e0e7ff',
-              600: '#4f46e5',
-              700: '#4338ca',
-            }
-          },
-          keyframes: {
-            pulseGlow: {
-              '0%, 100%': { transform: 'scale(1)', opacity: '0.6' },
-              '50%': { transform: 'scale(1.05)', opacity: '0.9' },
-            },
-            fadeIn: {
-              '0%': { opacity: '0', transform: 'translateY(8px)' },
-              '100%': { opacity: '1', transform: 'translateY(0)' },
-            }
-          },
-          animation: {
-            'pulse-slow': 'pulseGlow 6s ease-in-out infinite',
-            'fade-in': 'fadeIn 0.35s ease-out forwards',
-          }
-        }
-      }
-    }
-  </script>
+  <!-- Compiled Tailwind CSS -->
+  <link rel="stylesheet" href="../assets/styles.css">
 
   <style>
     html, body {
@@ -187,7 +144,7 @@
     <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
       <!-- Logo -->
       <a href="../index.html" class="flex items-center gap-2.5 group transition" title="Yearly Home">
-        <img src="../assets/icon-128.png" alt="Yearly Logo" class="w-8 h-8 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain" />
+        <img src="../assets/icon-128.png" alt="Yearly Logo" width="32" height="32" class="w-8 h-8 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain" />
         <div class="flex flex-col">
           <div class="flex items-center gap-1.5">
             <span class="font-extrabold text-lg text-slate-900 tracking-tight">Yearly</span>
@@ -213,8 +170,20 @@
   </header>
 
   <!-- Main Quiz Container -->
-  <main class="flex-grow flex items-center justify-center py-8 sm:py-12 px-4 sm:px-6">
+  <main class="flex-grow py-8 sm:py-12 px-4 sm:px-6 space-y-12 sm:space-y-16">
     <div class="w-full max-w-2xl mx-auto">
+
+      <noscript>
+        <div class="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-5 text-left text-amber-950 shadow-xs">
+          <p class="font-bold text-sm sm:text-base mb-1">JavaScript is required for interactive quiz scoring</p>
+          <p class="text-xs sm:text-sm text-amber-900 leading-relaxed mb-3">
+            Enable JavaScript to answer the 6 interactive questions and calculate your live Milestone Memory score. You can still read the full breakdown of quiz topics, result tiers, and FAQs below, or visit Yearly directly to automate your Google Calendar™ birthday and anniversary reminders.
+          </p>
+          <a href="../index.html" class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-xl transition">
+            Visit Yearly.click →
+          </a>
+        </div>
+      </noscript>
 
       <!-- ========================================== -->
       <!-- SCREEN 0: INTRO SCREEN                    -->
@@ -291,7 +260,7 @@
         <div id="question-wrapper" class="min-h-[280px] flex flex-col justify-between">
           <div>
             <h2 id="question-title" class="text-xl sm:text-2xl font-bold text-slate-900 leading-snug mb-6">
-              <!-- Injected by JavaScript -->
+              Milestone Memory Assessment Question
             </h2>
 
             <!-- Options Container -->
@@ -374,7 +343,7 @@
             <div class="text-center sm:text-left space-y-2">
               <div class="text-xs font-bold text-slate-400 uppercase tracking-widest" id="result-tier-label">Diagnostic Diagnosis</div>
               <h2 id="result-tier-title" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight">
-                <!-- Title (JS) -->
+                Your Milestone Memory Tier
               </h2>
               <p id="result-tier-tagline" class="text-sm sm:text-base font-semibold text-rose-600">
                 <!-- Tagline (JS) -->
@@ -384,7 +353,7 @@
 
           <!-- Diagnostic Insight Description -->
           <div class="space-y-4 mb-8">
-            <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider">The Clinical Breakdown</h4>
+            <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">The Clinical Breakdown</h3>
             <p id="result-tier-description" class="text-sm sm:text-base text-slate-700 leading-relaxed bg-slate-50 p-4 sm:p-5 rounded-2xl border border-slate-100">
               <!-- Injected by JavaScript -->
             </p>
@@ -518,6 +487,146 @@
       </section>
 
     </div>
+
+    <!-- ========================================== -->
+    <!-- STATIC CRAWLABLE QUIZ OVERVIEW & FAQ       -->
+    <!-- ========================================== -->
+    <section id="quiz-overview" class="w-full max-w-4xl mx-auto space-y-10" aria-labelledby="quiz-overview-heading">
+      <!-- What the Quiz Measures: 6 Diagnostic Dimensions -->
+      <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-10 space-y-6">
+        <div class="space-y-2">
+          <p class="text-xs font-bold text-rose-600 uppercase tracking-widest">Assessment Guide</p>
+          <h2 id="quiz-overview-heading" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            What the Milestone Memory Test Measures
+          </h2>
+          <p class="text-sm sm:text-base text-slate-600 leading-relaxed">
+            The Milestone Memory Quiz is a 6-question self-assessment calibrated from 0 to 24 points. Each question evaluates a real-world habit behind remembering birthdays, anniversaries, and personal celebrations so you can see where your calendar workflow is strong and where last-minute panic sneaks in.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
+            <h3 class="text-sm font-bold text-slate-900">1. Recall Timing</h3>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Measures whether you notice a close friend's birthday two weeks ahead or only when social media recaps appear late at night.
+            </p>
+          </article>
+          <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
+            <h3 class="text-sm font-bold text-slate-900">2. Date Precision</h3>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Checks how confidently you recall exact birthdates for your partner, parents, or closest friends without looking at a phone.
+            </p>
+          </article>
+          <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
+            <h3 class="text-sm font-bold text-slate-900">3. Panic Quotient</h3>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Quantifies how frequently you scramble at 9:00 PM the evening before an anniversary or birthday trying to find a thoughtful gift.
+            </p>
+          </article>
+          <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
+            <h3 class="text-sm font-bold text-slate-900">4. Tracking Architecture</h3>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Compares automated Google Calendar™ reminders (14d, 7d, 3d, and 1d early; defaulting to 7d and 3d) against sticky notes, group chats, and luck.
+            </p>
+          </article>
+          <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
+            <h3 class="text-sm font-bold text-slate-900">5. Gift Preparedness</h3>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Evaluates whether you keep curated gift ideas ready year-round or default to generic convenience store cards under pressure.
+            </p>
+          </article>
+          <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
+            <h3 class="text-sm font-bold text-slate-900">6. Nightmare Scenario</h3>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Identifies your biggest milestone anxiety—from forgetting a partner's anniversary to sending a hurried late-day text.
+            </p>
+          </article>
+        </div>
+      </div>
+
+      <!-- The 4 Result Tiers -->
+      <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-10 space-y-6">
+        <div class="space-y-2">
+          <p class="text-xs font-bold text-indigo-600 uppercase tracking-widest">Score Breakdown</p>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            The 4 Milestone Memory Result Tiers
+          </h2>
+          <p class="text-sm sm:text-base text-slate-600 leading-relaxed">
+            Your answers convert into a percentage score and assign one of four diagnostic profiles, each paired with a Panic Probability, Gifting Readiness rating, and Recall Autonomy estimate.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <article class="p-5 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-2">
+            <div class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+              80%–100% • Top 4%
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900">The Milestone Master</h3>
+            <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
+              Proactive and prepared with only a 5% panic probability. Even organized planners benefit from automated calendar alerts during busy travel or deadline weeks.
+            </p>
+          </article>
+          <article class="p-5 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-2">
+            <div class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
+              50%–79% • Close Call Zone
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900">The Dangerously Close Improviser</h3>
+            <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
+              You care deeply and usually pull through, but 48% panic probability and last-minute heroics mean one hectic week can turn a close call into a missed date.
+            </p>
+          </article>
+          <article class="p-5 rounded-2xl bg-orange-50/60 border border-orange-200 space-y-2">
+            <div class="inline-flex items-center gap-1.5 text-xs font-bold text-orange-800 bg-orange-100 px-2.5 py-0.5 rounded-full">
+              20%–49% • High Stress Zone
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900">The Last-Minute Scrambler</h3>
+            <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
+              At 76% panic probability, late apology texts and quick drugstore runs have become routine because human memory was not built to juggle dozens of annual dates.
+            </p>
+          </article>
+          <article class="p-5 rounded-2xl bg-rose-50/60 border border-rose-200 space-y-2">
+            <div class="inline-flex items-center gap-1.5 text-xs font-bold text-rose-800 bg-rose-100 px-2.5 py-0.5 rounded-full">
+              0%–19% • Code Red
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900">The Milestone Amnesiac</h3>
+            <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
+              With 99% panic probability, relying on memory alone puts important relationships at risk. Automating reminders directly inside Google Calendar™ removes the guesswork.
+            </p>
+          </article>
+        </div>
+      </div>
+
+      <!-- Frequently Asked Questions About Yearly -->
+      <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-10 space-y-6">
+        <div class="space-y-2">
+          <p class="text-xs font-bold text-rose-600 uppercase tracking-widest">Common Questions</p>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            How Yearly Helps You Never Miss a Birthday or Anniversary
+          </h2>
+        </div>
+
+        <div class="space-y-4">
+          <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+            <h3 class="text-base font-bold text-slate-900">How does Yearly prevent forgotten milestones in Google Calendar™?</h3>
+            <p class="text-sm text-slate-600 leading-relaxed">
+              Yearly integrates directly with Google Calendar™ through our free Google Chrome™ Extension and native Google Workspace™ Add-on. A weekly 30-day calendar sync automatically detects upcoming birthdays and anniversaries and applies customizable reminder alerts (14d, 7d, 3d, and 1d early; defaulting to 7d and 3d) alongside curated FloristOne flower bouquet recommendations for US &amp; Canada delivery.
+            </p>
+          </div>
+          <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+            <h3 class="text-base font-bold text-slate-900">Is my quiz score or calendar information private?</h3>
+            <p class="text-sm text-slate-600 leading-relaxed">
+              Yes. Quiz scoring runs entirely in your browser without storing answers on any server. Yearly uses a local-first, zero-centralized-database architecture compliant with the Google API Services™ User Data Policy, so your calendar events stay under your control.
+            </p>
+          </div>
+          <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+            <h3 class="text-base font-bold text-slate-900">Is Yearly free to install and use?</h3>
+            <p class="text-sm text-slate-600 leading-relaxed">
+              Yes, Yearly is completely free with no subscriptions or hidden markups. You only pay standard merchant prices if you choose to send a local florist bouquet through FloristOne. Explore full details on <a href="../index.html" class="text-rose-600 font-semibold hover:underline">Yearly.click</a> or review our <a href="../support.html" class="text-rose-600 font-semibold hover:underline">Support &amp; FAQ Center</a>.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Toast Notification -->
@@ -533,7 +642,7 @@
     <div class="max-w-5xl mx-auto px-4 sm:px-6">
       <div class="flex flex-col sm:flex-row items-center justify-between gap-6 pb-8 border-b border-slate-800 text-xs">
         <div class="flex items-center gap-2.5">
-          <img src="../assets/icon-128.png" alt="Yearly Logo" class="w-7 h-7 rounded-lg object-contain" />
+          <img src="../assets/icon-128.png" alt="Yearly Logo" width="28" height="28" loading="lazy" class="w-7 h-7 rounded-lg object-contain" />
           <span class="font-bold text-base text-white">Yearly</span>
           <span class="text-slate-500">— Never miss a milestone.</span>
         </div>
