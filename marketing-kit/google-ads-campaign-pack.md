@@ -37,7 +37,8 @@ Operating Google Ads on a hyper-lean budget of **$2.15/day** ($15.00/week) requi
 ### Strategic Positioning
 Targeting users who suffer from milestone forgetfulness, cognitive overload, or are proactively searching for ways to automate birthday and anniversary notifications in Google Calendar.
 
-* **Landing Page:** `https://yearly.click`
+* **Landing Page:** `https://yearly.click/google-calendar-birthday-reminders/`
+* **Secondary Guide (Emotional Trigger Queries):** `https://yearly.click/how-to-never-forget-birthdays/`
 * **Display Path 1:** `Calendar` (8/15 chars)
 * **Display Path 2:** `Reminders` (9/15 chars)
 
@@ -134,7 +135,7 @@ Every headline and description below has been strictly validated to be **≤ 30 
 ### Strategic Positioning
 Targeting high-commercial-intent desktop users who want to send fresh flowers, roses, and bouquets effortlessly without opening dozens of florist tabs, typing lengthy shipping forms, or navigating complex checkouts.
 
-* **Landing Page:** `https://yearly.click`
+* **Landing Page:** `https://yearly.click/send-flowers-from-google-calendar/`
 * **Display Path 1:** `Calendar` (8/15 chars)
 * **Display Path 2:** `Gifting` (7/15 chars)
 
@@ -473,10 +474,10 @@ Google's onboarding interface is designed to push advertisers into automated "Sm
 
 ### Step 6: Enter Keywords & Build Responsive Search Ads
 1. Copy the keywords for **Ad Group 1: Birthday & Anniversary Reminders** from Section 2 into the keyword box.
-2. Enter Final URL: `https://yearly.click`.
+2. Enter Final URL: `https://yearly.click/google-calendar-birthday-reminders/`.
 3. Display paths: `Calendar` / `Reminders`.
 4. Paste the 15 Headlines and 4 Descriptions for RSA 1 from Section 2.
-5. Create **Ad Group 2: Gifting From Calendar**, paste its keywords, display paths (`Calendar` / `Gifting`), and RSA 2 copy.
+5. Create **Ad Group 2: Gifting From Calendar**, enter Final URL `https://yearly.click/send-flowers-from-google-calendar/`, paste its keywords, display paths (`Calendar` / `Gifting`), and RSA 2 copy.
 6. Click **Next**.
 
 ### Step 7: Attach Ad Assets
