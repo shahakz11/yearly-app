@@ -1,0 +1,162 @@
+name: Auto-Update PRs
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview qualifying PRs without updating branches"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: auto-update-prs
+  cancel-in-progress: false
+
+jobs:
+  update-open-prs:
+    name: Update Open Auto-Merge / Auto-Update PRs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR_AUTO_UPDATE_TOKEN configuration
+        id: token-check
+        env:
+          HAS_TOKEN: ${{ secrets.PR_AUTO_UPDATE_TOKEN != '' }}
+        run: |
+          if [[ "${HAS_TOKEN}" != "true" ]]; then
+            echo "::warning::PR_AUTO_UPDATE_TOKEN secret is not configured. Skipping automatic PR branch updates. Configure a fine-grained PAT with Contents (Read and write) and Pull requests (Read and write) permissions as repository secret PR_AUTO_UPDATE_TOKEN so branch updates re-trigger CI workflows."
+            echo "configured=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "configured=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Update qualifying PR branches against main
+        if: steps.token-check.outputs.configured == 'true'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.PR_AUTO_UPDATE_TOKEN }}
+          script: |
+            const { owner, repo } = context.repo;
+            const dryRun = context.payload.inputs?.dry_run === true || context.payload.inputs?.dry_run === 'true';
+
+            const query = `
+              query($owner: String!, $repo: String!, $cursor: String) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequests(
+                    first: 50,
+                    after: $cursor,
+                    states: OPEN,
+                    baseRefName: "main"
+                  ) {
+                    pageInfo {
+                      hasNextPage
+                      endCursor
+                    }
+                    nodes {
+                      number
+                      title
+                      isDraft
+                      mergeStateStatus
+                      headRefName
+                      headRefOid
+                      autoMergeRequest {
+                        enabledAt
+                      }
+                      labels(first: 25) {
+                        nodes {
+                          name
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            `;
+
+            const qualifying = [];
+            let cursor = null;
+            let hasNextPage = true;
+
+            while (hasNextPage) {
+              const data = await github.graphql(query, { owner, repo, cursor });
+              const prs = data.repository.pullRequests;
+              for (const pr of prs.nodes) {
+                if (pr.isDraft) {
+                  core.info(`Skipping draft PR #${pr.number}`);
+                  continue;
+                }
+                const hasAutoMerge = Boolean(pr.autoMergeRequest);
+                const hasAutoUpdateLabel = (pr.labels?.nodes || []).some(
+                  (label) => label.name.toLowerCase() === 'auto-update'
+                );
+                if (!hasAutoMerge && !hasAutoUpdateLabel) {
+                  continue;
+                }
+                if (pr.mergeStateStatus !== 'BEHIND') {
+                  core.info(`PR #${pr.number} is not behind main (mergeStateStatus=${pr.mergeStateStatus}); skipping.`);
+                  continue;
+                }
+                qualifying.push({
+                  number: pr.number,
+                  headRefName: pr.headRefName,
+                  headRefOid: pr.headRefOid,
+                  reason: hasAutoMerge ? 'auto-merge enabled' : 'auto-update label',
+                });
+              }
+              hasNextPage = prs.pageInfo.hasNextPage;
+              cursor = prs.pageInfo.endCursor;
+            }
+
+            if (qualifying.length === 0) {
+              core.info('No open, non-draft PRs targeting main need a branch update.');
+              return;
+            }
+
+            const summaryRows = [];
+            for (const pr of qualifying) {
+              if (dryRun) {
+                core.info(`[dry-run] Would update PR #${pr.number} (${pr.headRefName}, ${pr.reason})`);
+                summaryRows.push(`| #${pr.number} | ${pr.reason} | Dry-run (skipped) |`);
+                continue;
+              }
+
+              try {
+                await github.rest.pulls.updateBranch({
+                  owner,
+                  repo,
+                  pull_number: pr.number,
+                  expected_head_sha: pr.headRefOid,
+                });
+                core.info(`Updated PR #${pr.number} (${pr.reason}).`);
+                summaryRows.push(`| #${pr.number} | ${pr.reason} | Updated |`);
+              } catch (err) {
+                const status = err.status || err.response?.status;
+                if (status === 403) {
+                  core.warning(
+                    `Skipping PR #${pr.number}: HTTP 403 from GitHub API (the PR likely modifies .github/workflows/* and PR_AUTO_UPDATE_TOKEN lacks the 'workflows' scope).`
+                  );
+                  summaryRows.push(`| #${pr.number} | ${pr.reason} | Skipped (HTTP 403 — workflow file or token scope) |`);
+                } else if (status === 422) {
+                  core.warning(
+                    `Skipping PR #${pr.number}: HTTP 422 (${err.message || 'merge conflict or already up to date'}).`
+                  );
+                  summaryRows.push(`| #${pr.number} | ${pr.reason} | Skipped (HTTP 422 — conflict or already current) |`);
+                } else {
+                  throw err;
+                }
+              }
+            }
+
+            await core.summary
+              .addHeading('Auto-Update PRs Summary')
+              .addRaw(
+                `| PR | Trigger | Result |\n| --- | --- | --- |\n${summaryRows.join('\n')}\n`
+              )
+              .write();
