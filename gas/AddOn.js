@@ -8,10 +8,9 @@
  * - Shows Top 5 FloristOne flower bouquets with direct cart links
  * - Shows Gift Brand chips ($15, $25, $50, $100)
  * - Renders personalized greeting with 1-tap WhatsApp and Email deep-links
- * - Logs sent gifts to Google Sheet (CelebrationLog)
  */
 
-/* global CardService, CalendarApp, PropertiesService, SpreadsheetApp */
+/* global CardService, Calendar, PropertiesService, ScriptApp */
 
 var _core = (typeof AutoGifterCore !== 'undefined')
   ? AutoGifterCore
@@ -24,79 +23,258 @@ var _obs = (typeof Observability !== 'undefined')
     })() : null);
 
 /**
- * Helper to reliably resolve a CalendarEvent or CalendarEventSeries across ID formats.
+ * Pads a number to 2 digits for YYYY-MM-DD formatting.
  *
- * @param {GoogleAppsScript.Calendar.Calendar} cal
- * @param {string} eventId
- * @return {GoogleAppsScript.Calendar.CalendarEvent | GoogleAppsScript.Calendar.CalendarEventSeries | null}
+ * @param {number} n
+ * @return {string}
  */
-function findCalendarEvent(cal, eventId) {
-  if (!eventId) return null;
-  var event = null;
+function pad2(n) {
+  return n < 10 ? '0' + n : String(n);
+}
 
-  var calsToTry = [];
-  if (cal) calsToTry.push(cal);
-  if (typeof CalendarApp !== 'undefined') {
-    var def = CalendarApp.getDefaultCalendar();
-    if (def && calsToTry.indexOf(def) === -1) calsToTry.push(def);
-    try {
-      if (typeof CalendarApp.getAllCalendars === 'function') {
-        var allCals = CalendarApp.getAllCalendars() || [];
-        for (var a = 0; a < allCals.length; a++) {
-          if (allCals[a] && calsToTry.indexOf(allCals[a]) === -1) {
-            calsToTry.push(allCals[a]);
-          }
+/**
+ * Formats year, 0-indexed month, and day into YYYY-MM-DD.
+ *
+ * @param {number} year
+ * @param {number} monthZeroIndexed
+ * @param {number} day
+ * @return {string}
+ */
+function formatDateYMD(year, monthZeroIndexed, day) {
+  return year + '-' + pad2(monthZeroIndexed + 1) + '-' + pad2(day);
+}
+
+/**
+ * Returns true if a Calendar API v3 event is an all-day event.
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @return {boolean}
+ */
+function isAllDayV3Event(event) {
+  return Boolean(event && event.start && event.start.date && !event.start.dateTime);
+}
+
+/**
+ * Extracts a safe local Date from a Calendar API v3 event's start field.
+ * For all-day events (`start.date` = YYYY-MM-DD), constructs local noon so
+ * date components are timezone-invariant.
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @return {Date}
+ */
+function getV3EventStartDate(event) {
+  if (event && event.start) {
+    if (event.start.date) {
+      var parts = String(event.start.date).split('-');
+      if (parts.length === 3) {
+        return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+      }
+    }
+    if (event.start.dateTime) {
+      var parsed = new Date(event.start.dateTime);
+      if (!isNaN(parsed.getTime())) return parsed;
+    }
+  }
+  return new Date();
+}
+
+/**
+ * Extracts a YYYY-MM-DD date string from a Calendar API v3 event.
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @return {string}
+ */
+function getV3EventDateString(event) {
+  if (event && event.start && event.start.date) {
+    return String(event.start.date).slice(0, 10);
+  }
+  var d = getV3EventStartDate(event);
+  try {
+    return d.toISOString().split('T')[0];
+  } catch (_) {
+    return 'Upcoming';
+  }
+}
+
+/**
+ * Extracts the end Date from a Calendar API v3 event.
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @param {Date} fallbackStart
+ * @return {Date}
+ */
+function getV3EventEndDate(event, fallbackStart) {
+  if (event && event.end) {
+    if (event.end.dateTime) {
+      var parsed = new Date(event.end.dateTime);
+      if (!isNaN(parsed.getTime())) return parsed;
+    }
+    if (event.end.date) {
+      var parts = String(event.end.date).split('-');
+      if (parts.length === 3) {
+        return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+      }
+    }
+  }
+  var base = fallbackStart || getV3EventStartDate(event);
+  return new Date(base.getTime() + 3600000);
+}
+
+/**
+ * Lists all CalendarList entries via Calendar Advanced Service with pagination.
+ * Falls back gracefully if CalendarList is unavailable.
+ *
+ * @return {Array<Object>}
+ */
+function listAllCalendarListEntries() {
+  var entries = [];
+  if (typeof Calendar === 'undefined' || !Calendar.CalendarList || typeof Calendar.CalendarList.list !== 'function') {
+    return entries;
+  }
+  try {
+    var pageToken = null;
+    do {
+      var args = pageToken ? { pageToken: pageToken } : {};
+      var resp = Calendar.CalendarList.list(args);
+      if (resp && Array.isArray(resp.items)) {
+        for (var i = 0; i < resp.items.length; i++) {
+          entries.push(resp.items[i]);
         }
       }
-    } catch (_) {}
+      pageToken = resp && resp.nextPageToken ? resp.nextPageToken : null;
+    } while (pageToken);
+  } catch (err) {
+    console.log('[Auto-Gifter] Note listing CalendarList entries: ' + err);
+  }
+  return entries;
+}
+
+/**
+ * Lists all events in a calendar within [startDate, endDate] via Calendar.Events.list.
+ *
+ * @param {string} calendarId
+ * @param {Date} startDate
+ * @param {Date} endDate
+ * @return {Array<Object>}
+ */
+function listEventsInRange(calendarId, startDate, endDate) {
+  var items = [];
+  if (typeof Calendar === 'undefined' || !Calendar.Events || typeof Calendar.Events.list !== 'function') {
+    return items;
+  }
+  var pageToken = null;
+  do {
+    var args = {
+      timeMin: startDate.toISOString(),
+      timeMax: endDate.toISOString(),
+      singleEvents: true,
+      orderBy: 'startTime'
+    };
+    if (pageToken) {
+      args.pageToken = pageToken;
+    }
+    var resp = Calendar.Events.list(calendarId, args);
+    if (resp && Array.isArray(resp.items)) {
+      for (var i = 0; i < resp.items.length; i++) {
+        items.push(resp.items[i]);
+      }
+    }
+    pageToken = resp && resp.nextPageToken ? resp.nextPageToken : null;
+  } while (pageToken);
+  return items;
+}
+
+/**
+ * Determines whether a CalendarList entry / calendarId represents a read-only calendar.
+ *
+ * @param {Object|null} calEntry CalendarListEntry
+ * @param {string} calendarId
+ * @return {boolean}
+ */
+function isCalendarReadOnly(calEntry, calendarId) {
+  if (calEntry && calEntry.accessRole) {
+    if (calEntry.accessRole !== 'owner' && calEntry.accessRole !== 'writer') {
+      return true;
+    }
+  }
+  var cId = String(calendarId || (calEntry && calEntry.id) || '').toLowerCase();
+  if (cId.indexOf('contacts') !== -1 || cId.indexOf('group.v.calendar.google.com') !== -1 || cId.indexOf('holiday') !== -1) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Helper to reliably resolve a Calendar API v3 Event across ID formats and calendars.
+ *
+ * @param {string|Object} calendarIdOrEntry
+ * @param {string} eventId
+ * @return {Object|null} Event resource (with `_calendarId` and `_calendar` metadata attached) or null
+ */
+function findCalendarEvent(calendarIdOrEntry, eventId) {
+  if (!eventId) return null;
+  if (typeof Calendar === 'undefined' || !Calendar.Events || typeof Calendar.Events.get !== 'function') {
+    return null;
+  }
+
+  var initialCalId = typeof calendarIdOrEntry === 'string'
+    ? calendarIdOrEntry
+    : (calendarIdOrEntry && calendarIdOrEntry.id ? calendarIdOrEntry.id : 'primary');
+
+  var calIdsToTry = [];
+  var calEntryMap = {};
+
+  function addCalCandidate(id, entry) {
+    if (!id) return;
+    if (calIdsToTry.indexOf(id) === -1) {
+      calIdsToTry.push(id);
+    }
+    if (entry && !calEntryMap[id]) {
+      calEntryMap[id] = entry;
+    }
+  }
+
+  addCalCandidate(initialCalId, typeof calendarIdOrEntry === 'object' ? calendarIdOrEntry : null);
+  addCalCandidate('primary', null);
+
+  var allEntries = listAllCalendarListEntries();
+  for (var a = 0; a < allEntries.length; a++) {
+    if (allEntries[a] && allEntries[a].id) {
+      addCalCandidate(allEntries[a].id, allEntries[a]);
+      if (allEntries[a].primary && !calEntryMap['primary']) {
+        calEntryMap['primary'] = allEntries[a];
+      }
+    }
   }
 
   // Clean and prepare variations of the ID
   var idsToTry = [eventId];
-  if (eventId.indexOf('@google.com') === -1) {
-    idsToTry.push(eventId + '@google.com');
-  } else {
+  if (eventId.indexOf('@google.com') !== -1) {
     idsToTry.push(eventId.replace(/@google\.com$/, ''));
   }
 
-  // If recurring instance ID (e.g. contains recurrence timestamp or underscore), try base ID
+  // If recurring instance ID (e.g. contains recurrence timestamp or underscore), also try base ID
   if (eventId.indexOf('_') !== -1) {
     var baseId = eventId.split('_')[0];
-    idsToTry.push(baseId);
-    if (baseId.indexOf('@google.com') === -1) {
-      idsToTry.push(baseId + '@google.com');
+    if (idsToTry.indexOf(baseId) === -1) {
+      idsToTry.push(baseId);
     }
   }
 
-  for (var i = 0; i < calsToTry.length; i++) {
-    var c = calsToTry[i];
-    if (!c) continue;
-
+  for (var i = 0; i < calIdsToTry.length; i++) {
+    var calId = calIdsToTry[i];
     for (var j = 0; j < idsToTry.length; j++) {
       var candidateId = idsToTry[j];
-
-      // 1. Direct getEventById
       try {
-        event = c.getEventById(candidateId);
+        var event = Calendar.Events.get(calId, candidateId);
         if (event) {
-          console.log('[Auto-Gifter] Found event by ID: ' + candidateId);
+          console.log('[Auto-Gifter] Found event by ID: ' + candidateId + ' in calendar: ' + calId);
+          event._calendarId = calId;
+          event._calendar = calEntryMap[calId] || null;
           return event;
         }
       } catch (err) {
-        console.log('[Auto-Gifter] getEventById note: ' + err);
-      }
-
-      // 2. Try getEventSeriesById
-      try {
-        if (typeof c.getEventSeriesById === 'function') {
-          var series = c.getEventSeriesById(candidateId);
-          if (series) {
-            console.log('[Auto-Gifter] Found event series by ID: ' + candidateId);
-            return series;
-          }
-        }
-      } catch (err) {
-        console.log('[Auto-Gifter] getEventSeriesById note: ' + err);
+        console.log('[Auto-Gifter] Calendar.Events.get note (' + calId + '/' + candidateId + '): ' + err);
       }
     }
   }
@@ -133,22 +311,21 @@ function saveUserReminderSettings(reminders) {
 }
 
 /**
- * Calculates reminder minutes before an event so alerts trigger at 11:00 AM local time.
+ * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at 11:00 AM local time.
  */
 function getReminderMinutesFor11Am(event, days) {
   var d = Number(days);
   if (isNaN(d) || d <= 0) d = 1;
 
-  var isAllDay = (event && typeof event.isAllDayEvent === 'function') ? event.isAllDayEvent() : true;
-  if (isAllDay) {
+  if (isAllDayV3Event(event)) {
     // For all-day events starting at 00:00 midnight, 11:00 AM on d-days before is (d * 24 - 11) * 60 minutes
     return (d * 24 - 11) * 60;
   }
 
-  if (event && typeof event.getStartTime === 'function') {
+  if (event && event.start && event.start.dateTime) {
     try {
-      var st = event.getStartTime();
-      if (st && typeof st.getHours === 'function') {
+      var st = new Date(event.start.dateTime);
+      if (!isNaN(st.getTime())) {
         var eventHour = st.getHours();
         var eventMin = st.getMinutes();
         var totalMinutes = (d * 24 * 60) + (eventHour * 60 + eventMin) - (11 * 60);
@@ -161,61 +338,82 @@ function getReminderMinutesFor11Am(event, days) {
 }
 
 /**
- * Helper to apply popup reminders for specified days before an event at 11:00 AM,
- * clearing out previous/stale reminders first.
+ * Builds the Calendar API v3 reminders object for configured reminder days.
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @param {number[]} reminders
+ * @return {Object} { useDefault: false, overrides: Array<{ method: 'popup', minutes: number }> }
  */
-function applyPopupReminders(event, reminders) {
-  if (!event || typeof event.addPopupReminder !== 'function') return;
+function buildPopupRemindersPayload(event, reminders) {
   var list = Array.isArray(reminders) && reminders.length > 0 ? reminders : [7, 3];
-
-  // Quick check: if reminders already match target minutes, avoid redundant slow API calls
-  try {
-    if (typeof event.getPopupReminders === 'function') {
-      var currentMins = event.getPopupReminders() || [];
-      var targetMins = list.map(function (d) { return getReminderMinutesFor11Am(event, d); });
-      if (currentMins.length === targetMins.length) {
-        var allMatch = true;
-        for (var m = 0; m < targetMins.length; m++) {
-          if (currentMins.indexOf(targetMins[m]) === -1) {
-            allMatch = false;
-            break;
-          }
-        }
-        if (allMatch) return;
-      }
-    }
-  } catch (_) {}
-
-  // 1. Clear pre-existing/default reminders so only configured alerts apply
-  try {
-    if (typeof event.removeAllReminders === 'function') {
-      event.removeAllReminders();
-      console.log('[Auto-Gifter] Cleared pre-existing event reminders.');
-    }
-  } catch (err) {
-    console.log('[Auto-Gifter] Note removing existing reminders: ' + err);
-  }
-
-  // 2. Schedule user's configured reminders at 11:00 AM
+  var overrides = [];
   for (var i = 0; i < list.length; i++) {
     var days = Number(list[i]);
     if (!isNaN(days) && days > 0) {
-      var mins = getReminderMinutesFor11Am(event, days);
-      try {
-        event.addPopupReminder(mins);
-        console.log('[Auto-Gifter] Scheduled ' + days + '-day 11:00 AM popup reminder (' + mins + ' min).');
-      } catch (err) {
-        console.log('[Auto-Gifter] Reminder note for ' + days + 'd: ' + err);
-      }
+      overrides.push({
+        method: 'popup',
+        minutes: getReminderMinutesFor11Am(event, days)
+      });
     }
+  }
+  return {
+    useDefault: false,
+    overrides: overrides
+  };
+}
+
+/**
+ * Returns true if the event's existing popup reminders already match the target reminder days.
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @param {number[]} reminders
+ * @return {boolean}
+ */
+function remindersAlreadyMatch(event, reminders) {
+  var list = Array.isArray(reminders) && reminders.length > 0 ? reminders : [7, 3];
+  if (!event || !event.reminders || event.reminders.useDefault !== false || !Array.isArray(event.reminders.overrides)) {
+    return false;
+  }
+  var currentMins = event.reminders.overrides
+    .filter(function (o) { return o && o.method === 'popup' && typeof o.minutes === 'number'; })
+    .map(function (o) { return o.minutes; });
+  var targetMins = list.map(function (d) { return getReminderMinutesFor11Am(event, d); });
+  if (currentMins.length !== targetMins.length) return false;
+  for (var m = 0; m < targetMins.length; m++) {
+    if (currentMins.indexOf(targetMins[m]) === -1) return false;
+  }
+  return true;
+}
+
+/**
+ * Helper to apply popup reminders for specified days before an event at 11:00 AM
+ * via Calendar.Events.patch, skipping redundant API calls when already matching.
+ */
+function applyPopupReminders(event, reminders, calendarId) {
+  if (!event || !event.id) return;
+  if (typeof Calendar === 'undefined' || !Calendar.Events || typeof Calendar.Events.patch !== 'function') return;
+
+  var list = Array.isArray(reminders) && reminders.length > 0 ? reminders : [7, 3];
+  if (remindersAlreadyMatch(event, list)) return;
+
+  var targetCalId = calendarId || event._calendarId || 'primary';
+  var remindersPayload = buildPopupRemindersPayload(event, list);
+
+  try {
+    Calendar.Events.patch({ reminders: remindersPayload }, targetCalId, event.id);
+    event.reminders = remindersPayload;
+    console.log('[Auto-Gifter] Applied popup reminders (' + remindersPayload.overrides.map(function (o) { return o.minutes + 'm'; }).join(', ') + ') on ' + event.id);
+  } catch (err) {
+    console.log('[Auto-Gifter] Note applying popup reminders: ' + err);
   }
 }
 
 /**
- * Helper to safely enrich event description and schedule reminders with rich logging.
+ * Helper to safely enrich event description and schedule reminders via Calendar Advanced Service.
  */
 function enrichCalendarEvent(event, cal, calendarId, eventId, classification, existingNotes, core, customReminders) {
   if (!event || !classification || !core) return false;
+  if (typeof Calendar === 'undefined' || !Calendar.Events) return false;
   var success = false;
 
   var recipientName = classification.recipientName || 'Friend';
@@ -225,17 +423,9 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
     ? customReminders
     : getUserReminderSettings();
 
-  // Check if calendar is a read-only system calendar (e.g. Google Contacts Birthdays / Holidays)
-  var isReadOnly = false;
-  try {
-    if (cal && typeof cal.isOwnedByMe === 'function') {
-      isReadOnly = !cal.isOwnedByMe();
-    }
-    var cId = (calendarId || (cal && cal.getId ? cal.getId() : '')).toLowerCase();
-    if (cId.indexOf('contacts') !== -1 || cId.indexOf('group.v.calendar.google.com') !== -1 || cId.indexOf('holiday') !== -1) {
-      isReadOnly = true;
-    }
-  } catch (_) {}
+  var targetCalId = calendarId || event._calendarId || (cal && cal.id) || 'primary';
+  var targetEventId = event.id || eventId;
+  var isReadOnly = isCalendarReadOnly(cal || event._calendar, targetCalId);
 
   // 1. Build rich description with Top 5 FloristOne bouquets & browse all link
   var enrichedDescription = core.buildEnrichedEventDescription({
@@ -246,125 +436,124 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
     reminders: reminderDays
   });
 
-  if (!isReadOnly) {
-    // 2. Set reminders (clearing out old ones first) on owned editable event
-    applyPopupReminders(event, reminderDays);
+  var remindersPayload = buildPopupRemindersPayload(event, reminderDays);
 
-    // 3. Update description on event instance
+  if (!isReadOnly && targetEventId && typeof Calendar.Events.patch === 'function') {
+    // 2. Patch description and popup reminders on owned/editable event
     try {
-      if (typeof event.setDescription === 'function') {
-        event.setDescription(enrichedDescription);
-        console.log('[Auto-Gifter] event.setDescription() applied successfully on owned event! (length: ' + enrichedDescription.length + ' chars)');
-        success = true;
-      }
+      Calendar.Events.patch({
+        description: enrichedDescription,
+        reminders: remindersPayload
+      }, targetCalId, targetEventId);
+      event.description = enrichedDescription;
+      event.reminders = remindersPayload;
+      console.log('[Auto-Gifter] Calendar.Events.patch() applied successfully on owned event! (length: ' + enrichedDescription.length + ' chars)');
+      success = true;
     } catch (err) {
       console.log('[Auto-Gifter] Note updating event directly: ' + err);
     }
 
-    // 4. Update recurring series if applicable
-    try {
-      if (typeof event.isRecurringEvent === 'function' && event.isRecurringEvent() && typeof event.getEventSeries === 'function') {
-        var series = event.getEventSeries();
-        if (series && typeof series.setDescription === 'function') {
-          series.setDescription(enrichedDescription);
-          console.log('[Auto-Gifter] Recurring series description updated.');
-          success = true;
-        }
+    // 3. Update recurring master event if applicable
+    if (event.recurringEventId && event.recurringEventId !== targetEventId) {
+      try {
+        Calendar.Events.patch({
+          description: enrichedDescription,
+          reminders: remindersPayload
+        }, targetCalId, event.recurringEventId);
+        console.log('[Auto-Gifter] Recurring series description updated.');
+        success = true;
+      } catch (err) {
+        console.log('[Auto-Gifter] Recurring series note: ' + err);
       }
-    } catch (err) {
-      console.log('[Auto-Gifter] Recurring series note: ' + err);
     }
   } else {
-    console.log('[Auto-Gifter] Read-only system event detected ("' + (event.getTitle ? event.getTitle() : recipientName) + '"). Bridging to primary editable celebration...');
+    console.log('[Auto-Gifter] Read-only system event detected ("' + (event.summary || recipientName) + '"). Bridging to primary editable celebration...');
   }
 
-  // 5. If event is read-only (Google Contacts Birthdays / Observances / Subscribed Calendars) or direct update failed,
+  // 4. If event is read-only (Google Contacts Birthdays / Observances / Subscribed Calendars) or direct update failed,
   // automatically create / update an editable companion celebration event on the user's primary calendar so they get popup alerts & gift links!
-  if (!success && typeof CalendarApp !== 'undefined') {
+  if (!success) {
     try {
-      var primaryCal = CalendarApp.getDefaultCalendar();
-      if (primaryCal) {
-        var startTime = (typeof event.getAllDayStartDate === 'function')
-          ? event.getAllDayStartDate()
-          : (typeof event.getStartTime === 'function' ? event.getStartTime() : new Date());
-        var isAllDay = typeof event.isAllDayEvent === 'function' ? event.isAllDayEvent() : true;
+      var isAllDay = isAllDayV3Event(event);
+      var startTime = getV3EventStartDate(event);
+      var celebrationEmoji = (core && typeof core.getCelebrationEmoji === 'function')
+        ? core.getCelebrationEmoji(celebrationType)
+        : '🎂';
 
-        var celebrationType = classification.celebrationType || 'birthday';
-        var celebrationEmoji = (core && typeof core.getCelebrationEmoji === 'function')
-          ? core.getCelebrationEmoji(celebrationType)
-          : '🎂';
+      var rawTitle = event.summary ? String(event.summary).trim() : '';
+      var celebrantTitle;
+      if (rawTitle && (/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(rawTitle))) {
+        celebrantTitle = rawTitle;
+      } else if (celebrationType === 'birthday' && classification.recipientName) {
+        celebrantTitle = celebrationEmoji + " " + classification.recipientName;
+      } else if (rawTitle) {
+        celebrantTitle = celebrationEmoji + " " + rawTitle;
+      } else {
+        celebrantTitle = celebrationEmoji + " " + (classification.recipientName || "Celebration");
+      }
 
-        var rawTitle = event.getTitle ? event.getTitle().trim() : '';
-        var celebrantTitle;
-        if (rawTitle && (/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(rawTitle))) {
-          celebrantTitle = rawTitle;
-        } else if (celebrationType === 'birthday' && classification.recipientName) {
-          celebrantTitle = celebrationEmoji + " " + classification.recipientName;
-        } else if (rawTitle) {
-          celebrantTitle = celebrationEmoji + " " + rawTitle;
-        } else {
-          celebrantTitle = celebrationEmoji + " " + (classification.recipientName || "Celebration");
-        }
+      var eventYear = startTime.getFullYear();
+      var eventMonth = startTime.getMonth();
+      var eventDay = startTime.getDate();
 
-        // To prevent timezone offset shifts (e.g. UTC-5 placing UTC 00:00 events on the previous day),
-        // we use noon (12:00:00) so the date is invariant across all world timezones.
-        var eventYear, eventMonth, eventDay;
-        if (startTime) {
-          eventYear = startTime.getFullYear();
-          eventMonth = startTime.getMonth();
-          eventDay = startTime.getDate();
-        } else {
-          var nowD = new Date();
-          eventYear = nowD.getFullYear();
-          eventMonth = nowD.getMonth();
-          eventDay = nowD.getDate();
-        }
+      var searchStart = new Date(eventYear, eventMonth, eventDay, 0, 0, 0);
+      var searchEnd = new Date(eventYear, eventMonth, eventDay, 23, 59, 59);
+      var existingPrimaryEvents = listEventsInRange('primary', searchStart, searchEnd);
+      var targetEvent = null;
 
-        var middayDate = new Date(eventYear, eventMonth, eventDay, 12, 0, 0);
-        var searchStart = new Date(eventYear, eventMonth, eventDay, 0, 0, 0);
-        var searchEnd = new Date(eventYear, eventMonth, eventDay, 23, 59, 59);
-        var existingPrimaryEvents = primaryCal.getEvents(searchStart, searchEnd) || [];
-        var targetEvent = null;
+      var searchName = (classification.recipientName || '').toLowerCase();
+      var cleanTitleWithoutEmoji = rawTitle.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').toLowerCase();
 
-        var searchName = (classification.recipientName || '').toLowerCase();
-        var cleanTitleWithoutEmoji = rawTitle.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').toLowerCase();
-
-        for (var k = 0; k < existingPrimaryEvents.length; k++) {
-          var pe = existingPrimaryEvents[k];
-          var pTitle = (pe.getTitle ? pe.getTitle() : '').toLowerCase();
-          var pDesc = (pe.getDescription ? pe.getDescription() : '');
-          if (pe.getId() !== event.getId()) {
-            if ((searchName && pTitle.indexOf(searchName) !== -1) ||
-                (cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1) ||
-                (pDesc.indexOf('FloristOne') !== -1 && (searchName && pDesc.indexOf(searchName) !== -1 || cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1))) {
-              targetEvent = pe;
-              break;
-            }
+      for (var k = 0; k < existingPrimaryEvents.length; k++) {
+        var pe = existingPrimaryEvents[k];
+        var pTitle = (pe.summary || '').toLowerCase();
+        var pDesc = (pe.description || '');
+        if (pe.id !== event.id) {
+          if ((searchName && pTitle.indexOf(searchName) !== -1) ||
+              (cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1) ||
+              (pDesc.indexOf('FloristOne') !== -1 && (searchName && pDesc.indexOf(searchName) !== -1 || cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1))) {
+            targetEvent = pe;
+            break;
           }
         }
+      }
 
-        if (targetEvent) {
-          applyPopupReminders(targetEvent, reminderDays);
-          targetEvent.setDescription(enrichedDescription);
-          console.log('[Auto-Gifter] Enriched existing editable celebration event on primary calendar for ' + (classification.recipientName || rawTitle));
+      if (targetEvent && typeof Calendar.Events.patch === 'function') {
+        var targetReminders = buildPopupRemindersPayload(targetEvent, reminderDays);
+        Calendar.Events.patch({
+          description: enrichedDescription,
+          reminders: targetReminders
+        }, 'primary', targetEvent.id);
+        console.log('[Auto-Gifter] Enriched existing editable celebration event on primary calendar for ' + (classification.recipientName || rawTitle));
+        success = true;
+      } else if (typeof Calendar.Events.insert === 'function') {
+        var newEventResource;
+        if (isAllDay) {
+          var startDateStr = formatDateYMD(eventYear, eventMonth, eventDay);
+          var nextDay = new Date(eventYear, eventMonth, eventDay + 1, 12, 0, 0);
+          var endDateStr = formatDateYMD(nextDay.getFullYear(), nextDay.getMonth(), nextDay.getDate());
+          newEventResource = {
+            summary: celebrantTitle,
+            description: enrichedDescription,
+            start: { date: startDateStr },
+            end: { date: endDateStr },
+            reminders: remindersPayload
+          };
+        } else {
+          var endTime = getV3EventEndDate(event, startTime);
+          newEventResource = {
+            summary: celebrantTitle,
+            description: enrichedDescription,
+            start: { dateTime: startTime.toISOString() },
+            end: { dateTime: endTime.toISOString() },
+            reminders: remindersPayload
+          };
+        }
+
+        var created = Calendar.Events.insert(newEventResource, 'primary');
+        if (created) {
+          console.log('[Auto-Gifter] Created new enriched celebration on primary calendar with ' + reminderDays.join(',') + 'd reminders for ' + (classification.recipientName || rawTitle));
           success = true;
-        } else {
-          var created;
-          if (isAllDay) {
-            created = primaryCal.createAllDayEvent(celebrantTitle, middayDate, {
-              description: enrichedDescription
-            });
-          } else {
-            var endTime = typeof event.getEndTime === 'function' ? event.getEndTime() : new Date(startTime.getTime() + 3600000);
-            created = primaryCal.createEvent(celebrantTitle, startTime, endTime, {
-              description: enrichedDescription
-            });
-          }
-          if (created) {
-            applyPopupReminders(created, reminderDays);
-            console.log('[Auto-Gifter] Created new enriched celebration on primary calendar with ' + reminderDays.join(',') + 'd reminders for ' + (classification.recipientName || rawTitle));
-            success = true;
-          }
         }
       }
     } catch (bridgeErr) {
@@ -398,26 +587,16 @@ function onCalendarEventOpen(e) {
       return buildEmptyCard("No calendar event selected.");
     }
 
-    var cal = null;
-    if (typeof CalendarApp !== 'undefined') {
-      try {
-        cal = CalendarApp.getCalendarById(calendarId);
-      } catch (_) {
-        cal = null;
-      }
-      if (!cal) {
-        cal = CalendarApp.getDefaultCalendar();
-      }
-    }
-
-    var event = findCalendarEvent(cal, eventId);
+    var event = findCalendarEvent(calendarId, eventId);
     if (!event) {
       console.log('[Auto-Gifter] Event could not be loaded for ID: ' + eventId);
       return buildEmptyCard("Calendar event could not be found or loaded.");
     }
 
-    var title = event.getTitle ? event.getTitle() : '';
-    var notes = event.getDescription ? event.getDescription() : '';
+    var resolvedCalId = event._calendarId || calendarId;
+    var resolvedCal = event._calendar || null;
+    var title = event.summary || '';
+    var notes = event.description || '';
 
     console.log('[Auto-Gifter] Loaded Event: "' + title + '", Notes length: ' + notes.length);
 
@@ -434,8 +613,8 @@ function onCalendarEventOpen(e) {
     var card;
     if (classification.isCelebration) {
       // Automatically enrich calendar event with reminders and Top 5 FloristOne bouquets
-      enrichCalendarEvent(event, cal, calendarId, eventId, classification, notes, core);
-      card = buildCelebrationCard(event, classification, core, calendarId, eventId);
+      enrichCalendarEvent(event, resolvedCal, resolvedCalId, event.id || eventId, classification, notes, core);
+      card = buildCelebrationCard(event, classification, core, resolvedCalId, event.id || eventId);
     } else {
       card = buildNonCelebrationCard(event, classification);
     }
@@ -677,40 +856,19 @@ function onSaveAndTestChatWebhook(e) {
 }
 
 /**
- * Action callback to view recent system health and trace logs in CardService.
+ * Action callback to view system health diagnostics info in CardService.
  */
 function onViewHealthLogsCard(e) {
-  var sheets = typeof getHealthLogs === 'function' ? { getHealthLogs: getHealthLogs } : null;
-  if (!sheets && typeof require !== 'undefined') {
-    try {
-      sheets = require('./SheetsLogger');
-    } catch (_) {}
-  }
-
-  var logs = (sheets && typeof sheets.getHealthLogs === 'function') ? sheets.getHealthLogs(10) : [];
-
   var card = CardService.newCardBuilder()
     .setHeader(buildCardHeader("Yearly 📊", "System Health & Diagnostic Logs"));
 
   var section = CardService.newCardSection()
-    .setHeader("Recent Activity (Last 10 Logs)");
+    .setHeader("Cloud Logging (Stackdriver)");
 
-  if (logs.length === 0) {
-    section.addWidget(CardService.newDecoratedText()
-      .setText("No log records found.")
-      .setBottomLabel("Run calendar sync or enrichment to generate telemetry entries."));
-  } else {
-    for (var i = 0; i < logs.length; i++) {
-      var l = logs[i];
-      var emoji = l.severity === 'CRITICAL' ? '🔴' : (l.severity === 'ERROR' ? '⚠️' : (l.severity === 'WARN' ? '🟡' : '🟢'));
-      var dur = (l.durationMs !== undefined && l.durationMs !== '') ? ' (' + l.durationMs + 'ms)' : '';
-      section.addWidget(CardService.newDecoratedText()
-        .setTopLabel((l.timestamp ? String(l.timestamp).slice(0, 19).replace('T', ' ') : '') + ' • ' + (l.surface || 'gas'))
-        .setText("<b>" + emoji + " [" + (l.severity || 'INFO') + "] " + (l.component || 'System') + "</b>" + dur)
-        .setBottomLabel(l.message || 'No description')
-        .setWrapText(true));
-    }
-  }
+  section.addWidget(CardService.newDecoratedText()
+    .setText("Diagnostic logs are recorded in Google Cloud Logging.")
+    .setBottomLabel("Yearly operates in least-privilege zero-database mode without Google Sheets access.")
+    .setWrapText(true));
 
   card.addSection(section);
   return card.build();
@@ -848,19 +1006,7 @@ function onEnrichCalendarEvent(e) {
       .build();
   }
 
-  var cal = null;
-  if (typeof CalendarApp !== 'undefined') {
-    try {
-      cal = CalendarApp.getCalendarById(calendarId);
-    } catch (_) {
-      cal = null;
-    }
-    if (!cal) {
-      cal = CalendarApp.getDefaultCalendar();
-    }
-  }
-
-  var event = findCalendarEvent(cal, eventId);
+  var event = findCalendarEvent(calendarId, eventId);
   if (!event) {
     return CardService.newActionResponseBuilder()
       .setNotification(CardService.newNotification().setText("Event not found."))
@@ -881,8 +1027,10 @@ function onEnrichCalendarEvent(e) {
     occasionCategory: occasionCategory
   };
 
-  var existingNotes = event.getDescription ? event.getDescription() : '';
-  enrichCalendarEvent(event, cal, calendarId, eventId, classification, existingNotes, core);
+  var resolvedCalId = event._calendarId || calendarId;
+  var resolvedCal = event._calendar || null;
+  var existingNotes = event.description || '';
+  enrichCalendarEvent(event, resolvedCal, resolvedCalId, event.id || eventId, classification, existingNotes, core);
 
   return CardService.newActionResponseBuilder()
     .setNotification(CardService.newNotification()
@@ -893,12 +1041,12 @@ function onEnrichCalendarEvent(e) {
 /**
  * Builds non-celebration fallback card.
  *
- * @param {Object} event Calendar event object
+ * @param {Object} event Calendar v3 event resource
  * @param {Object} classification Classification result from AutoGifterCore
  * @return {CardService.Card}
  */
 function buildNonCelebrationCard(event, classification) {
-  var title = event.getTitle ? event.getTitle() : "Event";
+  var title = (event && event.summary) ? event.summary : "Event";
   var card = CardService.newCardBuilder()
     .setHeader(buildCardHeader("Yearly 🎁", "No Celebration Detected"));
 
@@ -954,88 +1102,68 @@ function onRegenerateGreeting(e) {
 }
 
 /**
- * CardService action callback to manually mark a gift as sent in Google Sheets.
+ * CardService action callback to manually acknowledge a gift as sent.
  */
 function onManualMarkSent(e) {
   var params = (e && e.parameters) || {};
-  var eventId = params.eventId;
   var recipientName = params.recipientName || "Friend";
-  var celebrationType = params.celebrationType || "birthday";
-  var eventDate = params.eventDate || new Date().toISOString().split('T')[0];
-  var greeting = params.greeting || "";
-
-  var logger = typeof logGiftSent === 'function' ? logGiftSent : null;
-  if (!logger && typeof require !== 'undefined') {
-    try {
-      var sheetsModule = require('./SheetsLogger');
-      logger = sheetsModule.logGiftSent;
-    } catch (_) {}
-  }
-
-  if (logger) {
-    logger({
-      eventId: eventId,
-      recipientName: recipientName,
-      eventType: celebrationType,
-      brandChosen: "FloristOne",
-      amount: 79.95,
-      date: eventDate,
-      greetingUsed: greeting
-    });
-  }
 
   return CardService.newActionResponseBuilder()
     .setNotification(CardService.newNotification()
-      .setText("Saved to CelebrationLog Google Sheet!"))
+      .setText("Marked gift for " + recipientName + " as sent!"))
     .build();
 }
 
 /**
- * Retrieves all relevant calendars to scan (primary, owned, contacts birthdays, holiday / observance calendars).
- * @return {GoogleAppsScript.Calendar.Calendar[]}
+ * Retrieves all relevant calendars to scan (primary, owned, contacts birthdays, holiday / observance calendars)
+ * using Calendar.CalendarList.
+ *
+ * @return {Array<Object>} CalendarListEntry objects
  */
 function getCalendarsToScan() {
   var cals = [];
   var seenIds = {};
-  if (typeof CalendarApp === 'undefined') return cals;
+  if (typeof Calendar === 'undefined' || !Calendar.Events) return cals;
 
-  try {
-    var def = CalendarApp.getDefaultCalendar();
-    if (def) {
-      cals.push(def);
-      var defId = (def.getId ? def.getId() : 'primary').toLowerCase();
-      seenIds[defId] = true;
+  var all = listAllCalendarListEntries();
+  var primaryAdded = false;
+
+  for (var p = 0; p < all.length; p++) {
+    if (all[p] && (all[p].primary || all[p].id === 'primary')) {
+      cals.push(all[p]);
+      seenIds['primary'] = true;
+      if (all[p].id) seenIds[String(all[p].id).toLowerCase()] = true;
+      primaryAdded = true;
+      break;
     }
-  } catch (_) {}
+  }
 
-  try {
-    if (typeof CalendarApp.getAllCalendars === 'function') {
-      var all = CalendarApp.getAllCalendars() || [];
-      for (var k = 0; k < all.length; k++) {
-        var aCal = all[k];
-        if (!aCal) continue;
-        var aId = (aCal.getId ? aCal.getId() : '').toLowerCase();
-        if (aId && seenIds[aId]) continue;
+  if (!primaryAdded) {
+    cals.push({ id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner' });
+    seenIds['primary'] = true;
+  }
 
-        var cName = (aCal.getName ? aCal.getName() : '').toLowerCase();
-        var isOwned = (typeof aCal.isOwnedByMe === 'function') ? aCal.isOwnedByMe() : false;
-        var isHolidayOrObservance = aId.indexOf('holiday') !== -1 ||
-                                    aId.indexOf('group.v.calendar.google.com') !== -1 ||
-                                    cName.indexOf('holiday') !== -1 ||
-                                    cName.indexOf('observance') !== -1 ||
-                                    cName.indexOf('festivo') !== -1 ||
-                                    cName.indexOf('feriado') !== -1 ||
-                                    cName.indexOf('dia') !== -1;
-        var isContacts = aId.indexOf('contacts') !== -1 || cName.indexOf('birthday') !== -1 || cName.indexOf('cumpleaño') !== -1;
+  for (var k = 0; k < all.length; k++) {
+    var aCal = all[k];
+    if (!aCal || !aCal.id) continue;
+    var aId = String(aCal.id).toLowerCase();
+    if (seenIds[aId]) continue;
 
-        if (isOwned || isHolidayOrObservance || isContacts) {
-          cals.push(aCal);
-          if (aId) seenIds[aId] = true;
-        }
-      }
+    var cName = String(aCal.summary || '').toLowerCase();
+    var isOwned = aCal.accessRole === 'owner';
+    var isHolidayOrObservance = aId.indexOf('holiday') !== -1 ||
+                                aId.indexOf('group.v.calendar.google.com') !== -1 ||
+                                cName.indexOf('holiday') !== -1 ||
+                                cName.indexOf('observance') !== -1 ||
+                                cName.indexOf('festivo') !== -1 ||
+                                cName.indexOf('feriado') !== -1 ||
+                                cName.indexOf('dia') !== -1;
+    var isContacts = aId.indexOf('contacts') !== -1 || cName.indexOf('birthday') !== -1 || cName.indexOf('cumpleaño') !== -1;
+
+    if (isOwned || isHolidayOrObservance || isContacts) {
+      cals.push(aCal);
+      seenIds[aId] = true;
     }
-  } catch (err) {
-    console.log('[Auto-Gifter] Note fetching all calendars: ' + err);
   }
 
   return cals;
@@ -1057,8 +1185,8 @@ function onSyncAllCelebrations(e) {
       .build();
   }
 
-  if (typeof CalendarApp === 'undefined') {
-    console.log('[Auto-Gifter] CalendarApp not available.');
+  if (typeof Calendar === 'undefined' || !Calendar.Events) {
+    console.log('[Auto-Gifter] Calendar Advanced Service not available.');
     return CardService.newActionResponseBuilder()
       .setNotification(CardService.newNotification().setText("Calendar service unavailable."))
       .build();
@@ -1067,7 +1195,6 @@ function onSyncAllCelebrations(e) {
   // Retrieve primary and relevant celebration / observance calendars
   var cals = getCalendarsToScan();
 
-  // 365 days window from start of day so all birthdays and celebrations across the full year are captured
   var now = new Date();
   var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -1081,10 +1208,11 @@ function onSyncAllCelebrations(e) {
     var cal = cals[c];
     if (!cal) continue;
 
-    var calName = cal.getName ? cal.getName() : 'Primary Calendar';
+    var calId = cal.primary ? 'primary' : (cal.id || 'primary');
+    var calName = cal.summary || 'Primary Calendar';
     var events = [];
     try {
-      events = cal.getEvents(startDate, future) || [];
+      events = listEventsInRange(calId, startDate, future);
     } catch (err) {
       console.log('[Auto-Gifter] Error fetching events from ' + calName + ': ' + err);
       continue;
@@ -1093,16 +1221,16 @@ function onSyncAllCelebrations(e) {
 
     for (var i = 0; i < events.length; i++) {
       var event = events[i];
-      var eventId = event.getId ? event.getId() : ('evt_' + c + '_' + i);
+      var eventId = event.id || ('evt_' + c + '_' + i);
       if (processedIds[eventId]) continue;
       processedIds[eventId] = true;
 
-      var title = event.getTitle ? event.getTitle() : '';
-      var notes = event.getDescription ? event.getDescription() : '';
+      var title = event.summary || '';
+      var notes = event.description || '';
 
       var classification = core.classifyEvent(title, notes);
       if (classification && classification.isCelebration) {
-        var startTime = typeof event.getStartTime === 'function' ? event.getStartTime() : new Date();
+        var startTime = getV3EventStartDate(event);
         var isAlreadyEnriched = notes &&
           notes.indexOf('<a href="https://www.floristone.com') !== -1 &&
           notes.indexOf('🔔 Reminder') === -1 &&
@@ -1112,12 +1240,13 @@ function onSyncAllCelebrations(e) {
         matchedItems.push({
           event: event,
           cal: cal,
-          calId: cal.getId ? cal.getId() : 'primary',
+          calId: calId,
           eventId: eventId,
           classification: classification,
           notes: notes,
           title: title,
           startTime: startTime,
+          dateStr: getV3EventDateString(event),
           isAlreadyEnriched: isAlreadyEnriched
         });
       }
@@ -1141,10 +1270,12 @@ function onSyncAllCelebrations(e) {
   for (var m = 0; m < matchedItems.length; m++) {
     var item = matchedItems[m];
 
-    // Always ensure reminders match user's active settings (0ms if already matching)
-    try {
-      applyPopupReminders(item.event, userReminders);
-    } catch (_) {}
+    // Always ensure reminders match user's active settings on editable calendars (0ms if already matching)
+    if (!isCalendarReadOnly(item.cal, item.calId)) {
+      try {
+        applyPopupReminders(item.event, userReminders, item.calId);
+      } catch (_) {}
+    }
 
     // Time budget: guarantee completion under 4 seconds to avoid Google AddOn timeout
     var timeElapsed = Date.now() - scanStartTime;
@@ -1157,20 +1288,11 @@ function onSyncAllCelebrations(e) {
       }
     }
 
-    var eventDateStr = "Upcoming";
-    if (item.startTime) {
-      try {
-        eventDateStr = item.startTime.toISOString().split('T')[0];
-      } catch (_) {
-        eventDateStr = String(item.startTime);
-      }
-    }
-
     enrichedDetails.push({
       title: item.title,
       recipient: item.classification.recipientName || 'Friend',
       type: item.classification.celebrationType || 'birthday',
-      date: eventDateStr,
+      date: item.dateStr || 'Upcoming',
       status: item.isAlreadyEnriched ? 'Active' : 'Enriched'
     });
   }
@@ -1253,7 +1375,7 @@ function ensureWeeklyTriggerInstalled() {
 function autoSyncWeeklyTrigger() {
   console.log('[Auto-Gifter] === autoSyncWeeklyTrigger background run started ===');
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  if (!core || typeof CalendarApp === 'undefined') return;
+  if (!core || typeof Calendar === 'undefined' || !Calendar.Events) return;
 
   var userReminders = getUserReminderSettings();
   var cals = getCalendarsToScan();
@@ -1270,9 +1392,10 @@ function autoSyncWeeklyTrigger() {
     var cal = cals[c];
     if (!cal) continue;
 
+    var calId = cal.primary ? 'primary' : (cal.id || 'primary');
     var events = [];
     try {
-      events = cal.getEvents(startDate, future) || [];
+      events = listEventsInRange(calId, startDate, future);
     } catch (_) {
       continue;
     }
@@ -1280,16 +1403,15 @@ function autoSyncWeeklyTrigger() {
 
     for (var i = 0; i < events.length; i++) {
       var event = events[i];
-      var eventId = event.getId ? event.getId() : ('evt_' + c + '_' + i);
+      var eventId = event.id || ('evt_' + c + '_' + i);
       if (processedIds[eventId]) continue;
       processedIds[eventId] = true;
 
-      var title = event.getTitle ? event.getTitle() : '';
-      var notes = event.getDescription ? event.getDescription() : '';
+      var title = event.summary || '';
+      var notes = event.description || '';
 
       var classification = core.classifyEvent(title, notes);
       if (classification && classification.isCelebration) {
-        var calId = cal.getId ? cal.getId() : 'primary';
         try {
           var ok = enrichCalendarEvent(event, cal, calId, eventId, classification, notes, core, userReminders);
           if (ok) totalEnriched++;
@@ -1320,45 +1442,47 @@ function testEnrichmentInEditor() {
   }
   console.log('✓ CoreEngine loaded. Affiliate ID: 2026097209');
 
-  if (typeof CalendarApp === 'undefined') {
-    console.error('❌ ERROR: CalendarApp service is unavailable.');
+  if (typeof Calendar === 'undefined' || !Calendar.Events) {
+    console.error('❌ ERROR: Calendar Advanced Service is unavailable.');
     return;
   }
 
-  var def = CalendarApp.getDefaultCalendar();
-  if (!def) {
-    console.error('❌ ERROR: Default Calendar not found.');
-    return;
-  }
-  console.log('✓ Default Calendar name: ' + def.getName() + ' (ID: ' + def.getId() + ')');
+  var primaryCal = { id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner' };
+  try {
+    if (Calendar.CalendarList && typeof Calendar.CalendarList.get === 'function') {
+      var fetched = Calendar.CalendarList.get('primary');
+      if (fetched) primaryCal = fetched;
+    }
+  } catch (_) {}
+  console.log('✓ Default Calendar name: ' + (primaryCal.summary || 'Primary Calendar') + ' (ID: ' + (primaryCal.id || 'primary') + ')');
 
   var now = new Date();
   var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
   console.log('✓ Scanning range: ' + startDate.toDateString() + ' to ' + future.toDateString());
 
-  var events = def.getEvents(startDate, future) || [];
+  var events = listEventsInRange('primary', startDate, future);
   console.log('✓ Total events found in primary calendar: ' + events.length);
 
   var enrichedCount = 0;
   for (var i = 0; i < events.length; i++) {
     var event = events[i];
-    var title = event.getTitle();
-    var notes = event.getDescription();
+    var title = event.summary || '';
+    var notes = event.description || '';
     var classification = core.classifyEvent(title, notes);
 
     if (classification && classification.isCelebration) {
       console.log('\n----------------------------------------------------');
       console.log('🎉 MATCHED CELEBRATION #' + (enrichedCount + 1));
       console.log('   Title: ' + title);
-      console.log('   Start Date: ' + event.getStartTime());
+      console.log('   Start Date: ' + getV3EventDateString(event));
       console.log('   Celebrant: ' + classification.recipientName);
       console.log('   Occasion: ' + classification.celebrationType);
       console.log('   Current notes length: ' + (notes ? notes.length : 0));
 
-      var ok = enrichCalendarEvent(event, def, def.getId(), event.getId(), classification, notes, core);
+      var ok = enrichCalendarEvent(event, primaryCal, 'primary', event.id, classification, notes, core);
       console.log('   Enrichment status: ' + (ok ? '✅ SUCCESS' : '❌ FAILED'));
-      console.log('   New notes preview:\n' + event.getDescription().slice(0, 300) + '...\n');
+      console.log('   New notes preview:\n' + (event.description || '').slice(0, 300) + '...\n');
       enrichedCount++;
     }
   }

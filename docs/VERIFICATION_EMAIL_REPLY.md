@@ -10,7 +10,7 @@
 
 - [ ] **Browser URL bar visibility**: The full browser address bar is visible and uncropped throughout the OAuth authorization and consent steps.
 - [ ] **Client ID display**: The exact OAuth Client ID (`client_id=729862306327-1dv5iditp4p2h794unngha535ph7g3uv.apps.googleusercontent.com`) is clearly legible in the browser URL bar during the consent flow, and the timestamp noted in the email matches the uploaded video.
-- [ ] **Full OAuth consent flow**: The recording captures the complete consent screen showing the **Yearly** app name and all 9 requested Google Calendar™, Identity, and Apps Script scopes being reviewed and granted without cuts.
+- [ ] **Full OAuth consent flow**: The recording captures the complete consent screen showing the **Yearly** app name and all 6 requested Google Calendar™ and Apps Script scopes being reviewed and granted without cuts.
 - [ ] **Live calendar enrichment**: The video demonstrates the Yearly Google Workspace™ Add-on detecting a milestone celebration in Google Calendar™, displaying curated FloristOne bouquets, configuring reminder alerts, and enriching the live calendar event notes.
 - [ ] **Unlisted/Public playback check**: The placeholder `[INSERT YOUR UNLISTED YOUTUBE LINK HERE]` has been replaced with the final YouTube URL, and the video plays cleanly in an incognito window (not set to Private).
 
@@ -33,15 +33,15 @@ Below is our detailed response addressing every section of your evaluation crite
 ----------------------------------------------------------------------
 1. SCOPE CONFIGURATION & LEAST PRIVILEGE AUDIT
 ----------------------------------------------------------------------
-We audited our application and trimmed our requested scopes to the absolute minimum necessary to execute our core user-facing features. We have removed the Google Sheets (spreadsheets) scope entirely.
+We audited our application and trimmed our requested scopes to the absolute minimum necessary to execute our core user-facing features. We migrated from `CalendarApp` to the Calendar Advanced Service (`Calendar.Events` and `Calendar.CalendarList`) and removed the broad `calendar`, `userinfo.email`, `userinfo.profile`, and Google Sheets (`spreadsheets`) scopes entirely.
 
-Our trimmed, active OAuth scopes are:
+Our trimmed, active OAuth scopes (6 total) are:
 1. https://www.googleapis.com/auth/calendar.addons.current.event.read
    - Feature: Reads title and date of the currently open calendar event to detect milestone keywords (e.g., birthdays, anniversaries).
-   - Justification: Essential for the contextual Add-on card when inspecting a celebration. Narrower scopes do not exist in Workspace Add-on event handlers.
+   - Justification: Essential for the contextual Add-on card (`onCalendarEventOpen`) when inspecting a celebration. Narrower scopes do not exist in Workspace Add-on event handlers.
 
 2. https://www.googleapis.com/auth/calendar.addons.current.event.write
-   - Feature: Allows the user to enrich an event description with floral delivery links and custom reminders.
+   - Feature: Allows the Add-on to enrich an event description with curated FloristOne bouquet links (from our bundled catalog) and custom reminders.
    - Justification: Required to write back bouquet recommendations and reminder alarms to the specific event upon user action.
 
 3. https://www.googleapis.com/auth/calendar.addons.execute
@@ -49,21 +49,15 @@ Our trimmed, active OAuth scopes are:
    - Justification: Required core structural scope for any Google Workspace Calendar Add-on.
 
 4. https://www.googleapis.com/auth/calendar.events
-   - Feature: Automated background scan across upcoming 14–30 days for milestone reminders.
-   - Justification: Required during scheduled background triggers when no specific event card is actively open in the UI.
+   - Feature: Calendar Advanced Service (`Calendar.Events` / `Calendar.CalendarList`) access for event lookup, popup reminder configuration, read-only holiday/observance bridging, and automated weekly background scans (`autoSyncWeeklyTrigger`) across the next 30 days.
+   - Justification: Required for event-level access and scheduled background triggers when no specific event card is actively open in the UI. Replaces the broader `https://www.googleapis.com/auth/calendar` scope.
 
-5. https://www.googleapis.com/auth/calendar
-   - Feature: CalendarApp service access for setting event popup alerts and notifications.
-   - Justification: Required by Apps Script Calendar service to manage reminder alarms.
+5. https://www.googleapis.com/auth/script.external_request
+   - Feature: Optional operational error/critical alert webhooks in `Observability.js` via `UrlFetchApp.fetch`, restricted via `urlFetchWhitelist` to `chat.googleapis.com`, `discord.com/api/webhooks`, `hooks.slack.com`, and `ntfy.sh`.
+   - Justification: Allows users who configure an alert webhook URL in settings to receive operational error alerts. (FloristOne links are opened directly via `CardService.newOpenLink()` permitted by `openLinkUrlPrefixes`, not via `UrlFetchApp`.)
 
-6. https://www.googleapis.com/auth/userinfo.email & https://www.googleapis.com/auth/userinfo.profile
-   - Feature: User identification and personalized greeting name display in the Add-on sidebar.
-
-7. https://www.googleapis.com/auth/script.external_request
-   - Feature: Queries FloristOne API via UrlFetchApp to display real-time flower bouquet catalog pricing and photos.
-
-8. https://www.googleapis.com/auth/script.scriptapp
-   - Feature: Installs and manages the automated background trigger for weekly reminder refreshes.
+6. https://www.googleapis.com/auth/script.scriptapp
+   - Feature: Installs and manages the automated weekly background trigger (`autoSyncWeeklyTrigger`) for reminder refreshes.
 
 ----------------------------------------------------------------------
 2. DEMO VIDEO

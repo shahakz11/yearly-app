@@ -1,22 +1,39 @@
 /**
- * Auto-Gifter Observability & Google Chat Alert Engine (Google Apps Script & Node.js compatible)
+ * Auto-Gifter Observability & Webhook Alert Engine (Google Apps Script & Node.js compatible)
  *
  * Responsibilities:
  * - Structured logging with severity levels (DEBUG, INFO, WARN, ERROR, CRITICAL).
- * - Execution duration measurement (measure / measureAsync).
- * - Dispatching rich Google Chat Cards v2 webhook alerts on ERROR and CRITICAL events.
- * - Integration with Google Cloud Logging and Google Sheets _SystemHealthLog.
+ * - Execution duration measurement (measure).
+ * - Dispatching rich webhook alerts (Google Chat, Discord, Slack, ntfy.sh) on ERROR and CRITICAL events.
+ * - Integration with Google Cloud Logging (Stackdriver).
  */
 
 /* global Utilities, PropertiesService, UrlFetchApp, console */
 
-var _sheetsModule = (typeof recordHealthLog === 'function')
-  ? { recordHealthLog: recordHealthLog, getHealthLogs: getHealthLogs }
-  : (typeof require !== 'undefined' ? (function() {
-      try { return require('./SheetsLogger'); } catch (_) { return null; }
-    })() : null);
-
 var WEBHOOK_PROP_KEY = 'AUTOGIFTER_GCHAT_WEBHOOK';
+var ALLOWED_WEBHOOK_PREFIXES = [
+  'https://chat.googleapis.com/',
+  'https://discord.com/api/webhooks/',
+  'https://hooks.slack.com/',
+  'https://ntfy.sh/'
+];
+
+/**
+ * Checks whether a webhook URL matches the manifest urlFetchWhitelist prefixes.
+ *
+ * @param {string} url
+ * @return {boolean}
+ */
+function isAllowedWebhookUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  var lower = url.trim().toLowerCase();
+  for (var i = 0; i < ALLOWED_WEBHOOK_PREFIXES.length; i++) {
+    if (lower.indexOf(ALLOWED_WEBHOOK_PREFIXES[i]) === 0) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Retrieves the configured Google Chat Webhook URL from User or Script Properties.
@@ -79,8 +96,7 @@ function generateTraceId() {
 }
 
 /**
- * Formats and sends a rich alert to Webhooks (Google Chat, Discord, Slack, ntfy.sh)
- * or native Gmail email on personal Google accounts.
+ * Formats and sends a rich alert to whitelisted Webhooks (Google Chat, Discord, Slack, ntfy.sh).
  *
  * @param {Object} entry Telemetry log entry
  * @return {boolean} Success status
@@ -90,9 +106,8 @@ function sendWebhookAlert(entry) {
   var isCritical = entry.severity === 'CRITICAL';
   var statusEmoji = isCritical ? '🔴 CRITICAL' : '⚠️ ERROR';
 
-  // If no webhook URL is configured or user prefers email, dispatch via native Gmail for personal accounts
-  if (!webhookUrl) {
-    return sendEmailAlert(entry);
+  if (!webhookUrl || !isAllowedWebhookUrl(webhookUrl)) {
+    return false;
   }
 
   if (typeof UrlFetchApp === 'undefined') {
@@ -222,50 +237,6 @@ function sendWebhookAlert(entry) {
   }
 }
 
-/**
- * Dispatches an error alert via native Gmail for personal Google accounts.
- *
- * @param {Object} entry
- * @return {boolean}
- */
-function sendEmailAlert(entry) {
-  try {
-    var recipient = null;
-    if (typeof Session !== 'undefined' && Session.getActiveUser && Session.getActiveUser().getEmail) {
-      recipient = Session.getActiveUser().getEmail();
-    }
-    if (!recipient && typeof PropertiesService !== 'undefined') {
-      recipient = PropertiesService.getUserProperties().getProperty('AUTOGIFTER_ALERT_EMAIL');
-    }
-    if (!recipient || recipient.indexOf('@') === -1) {
-      return false;
-    }
-
-    var isCritical = entry.severity === 'CRITICAL';
-    var subject = (isCritical ? '🔴 [CRITICAL]' : '⚠️ [ERROR]') + ' Auto-Gifter Alert: ' + (entry.component || 'System');
-    var htmlBody = '<div style="font-family: Arial, sans-serif; padding: 16px; border: 1px solid #e5e7eb; border-radius: 8px;">' +
-      '<h2 style="color: ' + (isCritical ? '#dc2626' : '#ea580c') + '; margin-top: 0;">Auto-Gifter Alert: ' + entry.severity + '</h2>' +
-      '<p><b>Component:</b> ' + sanitizeForChat(entry.component || 'System') + '</p>' +
-      '<p><b>Message:</b> ' + sanitizeForChat(entry.message || 'Error occurred') + '</p>' +
-      '<p><b>Trace ID:</b> <code>' + entry.traceId + '</code></p>' +
-      '<p><b>Timestamp:</b> ' + entry.timestamp + '</p>' +
-      (entry.error && entry.error.stack ? '<pre style="background: #f3f4f6; padding: 8px; border-radius: 4px; overflow-x: auto;">' + sanitizeForChat(entry.error.stack) + '</pre>' : '') +
-      '</div>';
-
-    if (typeof MailApp !== 'undefined' && MailApp.sendEmail) {
-      MailApp.sendEmail({
-        to: recipient,
-        subject: subject,
-        htmlBody: htmlBody
-      });
-      return true;
-    }
-  } catch (e) {
-    console.warn('[Observability] Email alert note: ' + e);
-  }
-  return false;
-}
-
 var sendGoogleChatAlert = sendWebhookAlert;
 
 /**
@@ -312,15 +283,7 @@ function log(severity, component, message, meta, error, surface) {
     console.log(logPayload);
   }
 
-  // 2. Persist to Google Sheet _SystemHealthLog tab if available
-  try {
-    var sheets = _sheetsModule || (typeof recordHealthLog === 'function' ? { recordHealthLog: recordHealthLog } : null);
-    if (sheets && typeof sheets.recordHealthLog === 'function') {
-      sheets.recordHealthLog(entry);
-    }
-  } catch (_) {}
-
-  // 3. Dispatch Google Chat alert for ERROR or CRITICAL
+  // 2. Dispatch webhook alert for ERROR or CRITICAL
   if (severity === 'ERROR' || severity === 'CRITICAL') {
     try {
       sendGoogleChatAlert(entry);
@@ -392,9 +355,9 @@ var Observability = {
   measure: measure,
   getWebhookUrl: getWebhookUrl,
   setWebhookUrl: setWebhookUrl,
+  isAllowedWebhookUrl: isAllowedWebhookUrl,
   sendWebhookAlert: sendWebhookAlert,
   sendGoogleChatAlert: sendGoogleChatAlert,
-  sendEmailAlert: sendEmailAlert,
   sendTestAlert: sendTestAlert
 };
 
