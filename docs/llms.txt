@@ -1,0 +1,29 @@
+# Yearly
+
+> Yearly (Yearly for Google Calendar) is a free Google Calendar assistant available as a Google Chrome Extension and a Google Workspace Add-on. It detects birthdays, anniversaries, and milestones in your calendar, schedules customizable advance reminder alerts, generates local personalized greetings, and offers 1-click curated flower bouquet gifting fulfilled by FloristOne across the United States and Canada.
+
+## Key Facts
+
+- **Canonical Name**: Yearly for Google Calendar
+- **Website**: https://yearly.click/
+- **Pricing**: Free to install and use (no subscriptions or hidden fees; optional flower purchases are billed at standard FloristOne retail prices)
+- **Chrome Extension Version**: 1.0.7 (Manifest V3)
+- **Chrome Web Store**: https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn
+- **Google Workspace Marketplace**: https://workspace.google.com/marketplace/app/yearly/729862306327 (Add-on currently under Marketplace review)
+- **Source Repository**: https://github.com/shahakz11/yearly-app
+- **Flower Delivery Coverage**: United States and Canada (hand-arranged and delivered by local florists via FloristOne)
+- **Reminder Cadence**: Customizable popup alerts at 14d, 7d, 3d, and 1d before milestones (defaulting to 7d and 3d), refreshed via a weekly 30-day background sync
+- **Privacy Architecture**: Local-first, zero-centralized-database architecture compliant with the Google API Services User Data Policy (Limited Use), GDPR, and CCPA/CPRA
+- **Support Contact**: support@yearly.click
+
+## Public Pages
+
+- [Homepage](https://yearly.click/): Product overview, 3-step workflow, curated FloristOne bouquets, Chrome Extension vs. Google Workspace Add-on comparison, and quick FAQ.
+- [Milestone Memory Quiz](https://yearly.click/quiz/): Interactive 6-question diagnostic quiz evaluating birthday and anniversary recall and milestone panic risk.
+- [Support & FAQ](https://yearly.click/support.html): Comprehensive Help Center with 12 FAQs covering Google Calendar permissions, FloristOne checkout and delivery guarantees, and privacy controls.
+- [Privacy Policy](https://yearly.click/privacy.html): Official Privacy Policy, Google API Services User Data Policy (Limited Use) disclosure, OAuth scope explanations, and GDPR/CCPA rights.
+- [Terms of Service](https://yearly.click/terms.html): Terms of use, FTC 16 CFR Part 255 affiliate disclosure, and FloristOne merchant fulfillment terms.
+
+## Full Documentation
+
+- [Expanded AI Reference (llms-full.txt)](https://yearly.click/llms-full.txt): Complete plain-text product documentation, feature specifications, platform comparison, OAuth scopes, privacy commitments, and full FAQ answers.
