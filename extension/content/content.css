@@ -186,10 +186,67 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  gap: 12px;
+  gap: 10px;
   overflow-y: auto;
   overflow-x: hidden;
   padding-right: 6px;
+}
+
+.autogifter-greeting-section {
+  flex: 0 0 auto;
+  overflow: visible;
+  margin-top: 10px;
+  margin-bottom: 10px;
+}
+
+.autogifter-greeting-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.autogifter-greeting-header .autogifter-section-label {
+  margin-bottom: 0;
+}
+
+.autogifter-btn-regenerate {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.autogifter-btn-regenerate:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.autogifter-greeting-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #0f172a;
+  background: #f8fafc;
+  resize: none;
+}
+
+.autogifter-greeting-input:focus {
+  outline: none;
+  border-color: #e11d48;
+  background: #ffffff;
 }
 
 .autogifter-bouquets-list::-webkit-scrollbar {
@@ -678,11 +735,29 @@
   .autogifter-modal-card {
     padding: 16px 14px;
     border-radius: 14px;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .autogifter-section {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .autogifter-partners-list,
+  .autogifter-bouquets-list {
+    flex: 0 0 auto;
+    overflow-y: visible;
+    overflow-x: hidden;
   }
 
   .autogifter-modal-close {
-    top: 10px;
-    right: 10px;
+    position: sticky;
+    top: 0;
+    right: auto;
+    align-self: flex-end;
+    flex-shrink: 0;
+    margin-bottom: -30px;
   }
 
   .autogifter-modal-header {
@@ -777,9 +852,27 @@
     line-height: 1.3;
     overflow-wrap: anywhere;
   }
+
+  .autogifter-greeting-section {
+    margin-top: 8px;
+    margin-bottom: 8px;
+  }
+
+  .autogifter-share-row {
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .autogifter-btn-whatsapp,
+  .autogifter-btn-email {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
+  }
 }
 
-/* 6. Short Viewport Compaction (e.g. 320x256 / 400% zoom) */
+/* 6. Short Viewport Compaction (e.g. 640x400, 320x256 / 400% zoom) */
 @media (max-height: 420px) {
   .autogifter-modal-backdrop {
     --ag-modal-gutter: 8px;
@@ -787,11 +880,39 @@
 
   .autogifter-modal-card {
     padding: 12px 14px;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .autogifter-section {
+    flex: 0 0 auto;
+    overflow: visible;
+    margin-bottom: 8px;
+  }
+
+  .autogifter-partners-list,
+  .autogifter-bouquets-list {
+    flex: 0 0 auto;
+    overflow-y: visible;
+    overflow-x: hidden;
   }
 
   .autogifter-modal-close {
-    top: 8px;
-    right: 8px;
+    position: sticky;
+    top: 0;
+    right: auto;
+    align-self: flex-end;
+    flex-shrink: 0;
+    margin-bottom: -30px;
+  }
+
+  .autogifter-greeting-section {
+    margin-top: 6px;
+    margin-bottom: 6px;
+  }
+
+  .autogifter-share-row {
+    margin-top: 8px;
   }
 
   .autogifter-modal-header {
