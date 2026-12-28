@@ -7,9 +7,11 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
 
   beforeEach(() => {
     env = setupMockEnvironment();
-    // Load CoreEngine into mock global scope
+    // Load CoreEngine and dialogController into mock global scope
     core = require('../../extension/core/CoreEngine.js');
     (global as any).AutoGifterCore = core;
+    delete require.cache[require.resolve('../../extension/content/dialogController.js')];
+    (global as any).AutoGifterDialogController = require('../../extension/content/dialogController.js');
     // Load content script
     delete require.cache[require.resolve('../../extension/content/content.js')];
     content = require('../../extension/content/content.js');
@@ -323,5 +325,204 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     } finally {
       delete (global as any).AutoGifterTelemetry;
     }
+  });
+
+  it('opens #autogifter-modal as a native <dialog> with ARIA labelling and moves focus inside on keyboard activation', () => {
+    const { birthdayChip } = createCalendarGrid();
+    content.scanAndInjectBadges(env.document.body);
+
+    const badge = birthdayChip.querySelector('.autogifter-badge')!;
+    badge.focus();
+    expect(env.document.activeElement).toBe(badge);
+
+    const enterEvt = new MockEvent('keydown', { key: 'Enter', bubbles: true });
+    badge.dispatchEvent(enterEvt);
+
+    const modal = env.document.getElementById('autogifter-modal');
+    expect(modal).not.toBeNull();
+    expect(modal?.tagName).toBe('DIALOG');
+    expect(modal?.open).toBe(true);
+    expect(modal?.showModalCalled).toBe(true);
+    expect(modal?.getAttribute('aria-labelledby')).toBe('autogifter-modal-title');
+    expect(modal?.getAttribute('aria-describedby')).toBe('autogifter-modal-subtitle');
+    expect(env.document.getElementById('autogifter-modal-title')).not.toBeNull();
+    expect(env.document.getElementById('autogifter-modal-subtitle')).not.toBeNull();
+
+    // Focus should be placed inside the modal (on close button)
+    const closeBtn = modal?.querySelector('.autogifter-modal-close');
+    expect(env.document.activeElement).toBe(closeBtn);
+    expect(modal?.contains(env.document.activeElement)).toBe(true);
+  });
+
+  it('traps Tab and Shift+Tab focus inside #autogifter-modal and isolates keys from Google Calendar', () => {
+    const { birthdayChip } = createCalendarGrid();
+    content.scanAndInjectBadges(env.document.body);
+
+    let calendarKeydownFired = false;
+    env.document.body.addEventListener('keydown', () => {
+      calendarKeydownFired = true;
+    });
+
+    const badge = birthdayChip.querySelector('.autogifter-badge')!;
+    badge.focus();
+    badge.dispatchEvent(new MockEvent('keydown', { key: ' ', bubbles: true }));
+
+    const modal = env.document.getElementById('autogifter-modal')!;
+    const closeBtn = modal.querySelector('.autogifter-modal-close')!;
+    const browseLink = modal.querySelector('.autogifter-browse-all-link')!;
+    const toggles = modal.querySelectorAll('.autogifter-bouquet-toggle');
+
+    expect(env.document.activeElement).toBe(closeBtn);
+
+    // Shift+Tab from first focusable element wraps to last focusable element (browseLink)
+    const shiftTabEvt = new MockEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true });
+    closeBtn.dispatchEvent(shiftTabEvt);
+    expect(shiftTabEvt.defaultPrevented).toBe(true);
+    expect(shiftTabEvt.propagationStopped).toBe(true);
+    expect(env.document.activeElement).toBe(browseLink);
+
+    // Tab from last focusable element wraps back to first focusable element (closeBtn)
+    const wrapTabEvt = new MockEvent('keydown', { key: 'Tab', bubbles: true });
+    browseLink.dispatchEvent(wrapTabEvt);
+    expect(wrapTabEvt.defaultPrevented).toBe(true);
+    expect(wrapTabEvt.propagationStopped).toBe(true);
+    expect(env.document.activeElement).toBe(closeBtn);
+
+    // Tab from closeBtn advances to first bouquet toggle button
+    const nextTabEvt = new MockEvent('keydown', { key: 'Tab', bubbles: true });
+    closeBtn.dispatchEvent(nextTabEvt);
+    expect(env.document.activeElement).toBe(toggles[0]);
+
+    expect(calendarKeydownFired).toBe(false);
+  });
+
+  it('dismisses #autogifter-modal on Escape, close button, and backdrop click while restoring focus to badge', () => {
+    const { birthdayChip } = createCalendarGrid();
+    content.scanAndInjectBadges(env.document.body);
+    const badge = birthdayChip.querySelector('.autogifter-badge')!;
+
+    // 1. Escape dismissal
+    badge.focus();
+    badge.click();
+    let modal = env.document.getElementById('autogifter-modal')!;
+    expect(modal).not.toBeNull();
+
+    const escEvt = new MockEvent('keydown', { key: 'Escape', bubbles: true });
+    modal.dispatchEvent(escEvt);
+    expect(escEvt.defaultPrevented).toBe(true);
+    expect(escEvt.propagationStopped).toBe(true);
+    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    expect(env.document.activeElement).toBe(badge);
+
+    // 2. Close button dismissal
+    badge.click();
+    modal = env.document.getElementById('autogifter-modal')!;
+    const closeBtn = modal.querySelector('.autogifter-modal-close')!;
+    closeBtn.click();
+    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    expect(env.document.activeElement).toBe(badge);
+
+    // 3. Backdrop click dismissal (clicking dialog element directly)
+    badge.click();
+    modal = env.document.getElementById('autogifter-modal')!;
+    modal.click();
+    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    expect(env.document.activeElement).toBe(badge);
+  });
+
+  it('supports fallback focus-trap and Escape exit when HTMLDialogElement.prototype.showModal is absent', () => {
+    const controllerLib = require('../../extension/content/dialogController.js');
+    const trigger = env.document.createElement('button');
+    env.document.body.appendChild(trigger);
+    trigger.focus();
+
+    const dialog = env.document.createElement('dialog');
+    (dialog as any).showModal = undefined;
+    (dialog as any).close = undefined;
+
+    const btn1 = env.document.createElement('button');
+    const btn2 = env.document.createElement('button');
+    dialog.appendChild(btn1);
+    dialog.appendChild(btn2);
+    env.document.body.appendChild(dialog);
+
+    let closedCallbackFired = false;
+    const ctrl = controllerLib.createDialogController(dialog, {
+      triggerElement: trigger,
+      onClose: () => {
+        closedCallbackFired = true;
+      }
+    });
+    ctrl.open();
+
+    expect(ctrl.isUsingFallback()).toBe(true);
+    expect(dialog.getAttribute('role')).toBe('dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.getAttribute('open')).toBe('');
+    expect(env.document.activeElement).toBe(btn1);
+
+    // Tab cycles btn1 -> btn2 -> btn1
+    btn1.dispatchEvent(new MockEvent('keydown', { key: 'Tab', bubbles: true }));
+    expect(env.document.activeElement).toBe(btn2);
+    btn2.dispatchEvent(new MockEvent('keydown', { key: 'Tab', bubbles: true }));
+    expect(env.document.activeElement).toBe(btn1);
+
+    // Escape exits fallback dialog without trapping the user and restores focus
+    btn1.dispatchEvent(new MockEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(closedCallbackFired).toBe(true);
+    expect(ctrl.isOpen()).toBe(false);
+    expect(dialog.getAttribute('open')).toBeNull();
+    expect(env.document.activeElement).toBe(trigger);
+  });
+
+  it('exposes semantic bouquet disclosure buttons with aria-expanded, aria-controls, chevron, and no nested links', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday"
+    });
+
+    const cards = modal.querySelectorAll('.autogifter-bouquet-card');
+    const toggles = modal.querySelectorAll('.autogifter-bouquet-toggle');
+    expect(toggles.length).toBe(cards.length);
+    expect(toggles.length).toBeGreaterThanOrEqual(2);
+
+    // Verify semantics and non-nesting on every bouquet card
+    toggles.forEach((toggle: MockElement, idx: number) => {
+      expect(toggle.tagName).toBe('BUTTON');
+      expect(toggle.type).toBe('button');
+      expect(toggle.getAttribute('aria-expanded')).toBe(idx === 0 ? 'true' : 'false');
+
+      const controlsId = toggle.getAttribute('aria-controls');
+      expect(controlsId).toBeTruthy();
+      const panel = env.document.getElementById(controlsId!);
+      expect(panel).not.toBeNull();
+      expect(panel?.classList.contains('autogifter-bouquet-desc')).toBe(true);
+
+      const chevron = toggle.querySelector('.autogifter-bouquet-chevron');
+      expect(chevron).not.toBeNull();
+      expect(chevron?.getAttribute('aria-hidden')).toBe('true');
+
+      // No <a> element may be nested inside a <button>
+      expect(toggle.querySelectorAll('a').length).toBe(0);
+    });
+
+    // Verify no <a> is nested inside any <button> or [role="button"] anywhere in modal
+    const buttons = modal.querySelectorAll('button, [role="button"]');
+    buttons.forEach((btn: MockElement) => {
+      expect(btn.querySelectorAll('a').length).toBe(0);
+    });
+
+    // Clicking second toggle expands second card and collapses first
+    toggles[1].click();
+    expect(cards[0].classList.contains('active')).toBe(false);
+    expect(cards[1].classList.contains('active')).toBe(true);
+    expect(toggles[0].getAttribute('aria-expanded')).toBe('false');
+    expect(toggles[1].getAttribute('aria-expanded')).toBe('true');
+
+    // Clicking active second toggle collapses it
+    toggles[1].click();
+    expect(cards[1].classList.contains('active')).toBe(false);
+    expect(toggles[1].getAttribute('aria-expanded')).toBe('false');
   });
 });

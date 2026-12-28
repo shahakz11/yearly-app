@@ -52,11 +52,15 @@ export class MockEvent {
   public target: any = null;
   public currentTarget: any = null;
   public key?: string;
+  public shiftKey = false;
 
-  constructor(type: string, init?: { key?: string; bubbles?: boolean }) {
+  constructor(type: string, init?: { key?: string; shiftKey?: boolean; bubbles?: boolean }) {
     this.type = type;
     if (init && init.key !== undefined) {
       this.key = init.key;
+    }
+    if (init && init.shiftKey !== undefined) {
+      this.shiftKey = Boolean(init.shiftKey);
     }
   }
 
@@ -86,6 +90,10 @@ export class MockElement {
   public target: string = '';
   public rel: string = '';
   public title: string = '';
+  public open: boolean = false;
+  public disabled: boolean = false;
+  public showModalCalled: boolean = false;
+  public ownerDocument: MockDocument | null = null;
 
   public style: Record<string, string> = {};
 
@@ -196,7 +204,9 @@ export class MockElement {
   }
 
   public dispatchEvent(event: MockEvent): boolean {
-    event.target = this;
+    if (!event.target) {
+      event.target = this;
+    }
     event.currentTarget = this;
     const handlers = this.listeners[event.type] || [];
     for (const h of handlers) {
@@ -212,6 +222,40 @@ export class MockElement {
   public click(): boolean {
     const evt = new MockEvent('click', { bubbles: true });
     return this.dispatchEvent(evt);
+  }
+
+  public focus(): void {
+    const doc = this.ownerDocument || (global as any).document;
+    if (doc) {
+      doc.activeElement = this;
+    }
+  }
+
+  public blur(): void {
+    const doc = this.ownerDocument || (global as any).document;
+    if (doc && doc.activeElement === this) {
+      doc.activeElement = doc.body || null;
+    }
+  }
+
+  public showModal(): void {
+    this.open = true;
+    this.showModalCalled = true;
+    this.setAttribute('open', '');
+  }
+
+  public close(): void {
+    this.open = false;
+    this.removeAttribute('open');
+  }
+
+  public contains(node: MockElement | null): boolean {
+    let current = node;
+    while (current) {
+      if (current === this) return true;
+      current = current.parentNode;
+    }
+    return false;
   }
 
   private matchesSelector(selector: string): boolean {
@@ -288,17 +332,22 @@ export class MockElement {
 
 export class MockDocument extends MockElement {
   public body: MockElement;
+  public activeElement: MockElement | null = null;
   public readyState: string = 'complete';
 
   constructor() {
     super('#document');
     this.body = new MockElement('body');
     this.body.parentNode = this;
+    this.body.ownerDocument = this;
+    this.activeElement = this.body;
     this.children.push(this.body);
   }
 
   public createElement(tagName: string): MockElement {
-    return new MockElement(tagName);
+    const el = new MockElement(tagName);
+    el.ownerDocument = this;
+    return el;
   }
 
   public getElementById(id: string): MockElement | null {
