@@ -419,9 +419,11 @@
   var PAGE_SIZE = 8;
   var currentLimit = PAGE_SIZE;
   var loadedCelebrations = [];
+  var renderedCount = 0;
+  var renderedCelebrationsRef = null;
   var isGoogleAuthorized = false;
 
-  function renderCelebrationsPage() {
+  function renderCelebrationsPage(appendOnly) {
     var celebrationsList = document.getElementById('celebrationsList');
     var emptyState = document.getElementById('emptyState');
     var welcomeCard = document.getElementById('welcomeCard');
@@ -433,9 +435,10 @@
       celebrationCount.textContent = String((loadedCelebrations && loadedCelebrations.length) || 0);
     }
 
-    if (celebrationsList) celebrationsList.innerHTML = '';
-
     if (!loadedCelebrations || loadedCelebrations.length === 0) {
+      if (celebrationsList) celebrationsList.innerHTML = '';
+      renderedCount = 0;
+      renderedCelebrationsRef = loadedCelebrations || [];
       if (welcomeCard) {
         if (!isGoogleAuthorized) {
           welcomeCard.classList.remove('hidden');
@@ -448,15 +451,39 @@
       return;
     }
 
+    var shouldAppend = Boolean(
+      appendOnly &&
+      celebrationsList &&
+      celebrationsList.children &&
+      celebrationsList.children.length === renderedCount
+    );
+
+    if (!shouldAppend) {
+      if (celebrationsList) celebrationsList.innerHTML = '';
+      renderedCount = 0;
+    }
+
     if (welcomeCard) welcomeCard.classList.add('hidden');
     if (emptyState) emptyState.classList.add('hidden');
 
-    var toDisplay = loadedCelebrations.slice(0, currentLimit);
-    if (celebrationsList) {
-      toDisplay.forEach(function (item) {
-        renderCelebrationCard(item, celebrationsList);
-      });
+    var startIndex = shouldAppend ? renderedCount : 0;
+    var toDisplay = loadedCelebrations.slice(startIndex, currentLimit);
+    if (celebrationsList && toDisplay.length > 0) {
+      if (typeof document.createDocumentFragment === 'function') {
+        var fragment = document.createDocumentFragment();
+        toDisplay.forEach(function (item) {
+          renderCelebrationCard(item, fragment);
+        });
+        celebrationsList.appendChild(fragment);
+      } else {
+        toDisplay.forEach(function (item) {
+          renderCelebrationCard(item, celebrationsList);
+        });
+      }
     }
+
+    renderedCount = startIndex + toDisplay.length;
+    renderedCelebrationsRef = loadedCelebrations;
 
     if (loadMoreContainer && loadMoreBtn) {
       if (loadedCelebrations.length > currentLimit) {
@@ -496,8 +523,23 @@
 
     if (loadingIndicator) loadingIndicator.classList.add('hidden');
 
-    loadedCelebrations = result.celebrations || [];
-    renderCelebrationsPage();
+    var nextCelebrations = result.celebrations || [];
+    loadedCelebrations = nextCelebrations;
+
+    var celebrationsList = document.getElementById('celebrationsList');
+    var hasRenderedSameList = Boolean(
+      !forceRefresh &&
+      !customFetcher &&
+      nextCelebrations.length > 0 &&
+      nextCelebrations === renderedCelebrationsRef &&
+      celebrationsList &&
+      celebrationsList.children &&
+      celebrationsList.children.length === renderedCount
+    );
+
+    if (!hasRenderedSameList) {
+      renderCelebrationsPage();
+    }
 
     return result;
   }
@@ -650,7 +692,9 @@
             if (feedbackBox) {
               feedbackBox.className = data.status === 'ok' ? 'feedback-box success' : 'feedback-box error';
               feedbackBox.style.display = 'block';
-              feedbackBox.textContent = data.message || 'Alert sent to Google Chat!';
+              feedbackBox.textContent = data.status === 'ok'
+                ? (data.message || 'Alert sent to Google Chat!')
+                : (data.message || data.error || 'Failed to send test alert.');
             }
           } else {
             var res = await fetch(webhookUrl, {
@@ -682,7 +726,7 @@
     if (loadMoreBtn) {
       loadMoreBtn.addEventListener('click', function () {
         currentLimit += PAGE_SIZE;
-        renderCelebrationsPage();
+        renderCelebrationsPage(true);
       });
     }
 

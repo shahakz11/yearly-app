@@ -108,18 +108,14 @@ Auto-gifter/
 │   ├── storage.js                # chrome.storage.sync abstraction with demo fallback
 │   ├── fixtures/
 │   │   └── demoCelebrations.json # Offline demo data for instant evaluation
-│   └── __tests__/                # Extension unit & JSDOM tests
 ├── tests/
-│   └── e2e/                      # Opaque-box E2E test suite (Tiers 1-5)
-│       ├── harness/              # In-memory GAS, Calendar DOM, and Storage simulators
-│       ├── fixtures/             # Synthetic calendar fixtures
-│       └── __tests__/
-│           ├── tier1_feature.test.ts      # Tier 1: Feature isolation tests
-│           ├── tier2_boundary.test.ts     # Tier 2: Boundary & adversarial cases
-│           ├── tier3_combination.test.ts # Tier 3: Cross-feature combinations
-│           ├── tier4_realworld.test.ts   # Tier 4: Real-world scenarios & 60s demo
-│           ├── tier5_adversarial.test.ts # Tier 5: Adversarial hardening & parity
-│           └── e2e_runner.test.ts        # Master Acceptance Runner
+│   └── extension/                # Chrome extension unit & integration tests
+│       ├── background.test.ts    # Service worker tests
+│       ├── content.test.ts       # Calendar DOM badge & modal tests
+│       ├── manifest.test.ts      # Manifest V3 compliance tests
+│       ├── popup.test.ts         # Toolbar popup UI & flow tests
+│       ├── storage.test.ts       # Storage & offline demo fallback tests
+│       └── telemetry.test.ts     # Local-only telemetry guardrail tests
 ├── DEMO_GUIDE.md                 # 60-second zero-install evaluation guide
 └── README.md                     # Comprehensive project documentation
 ```
@@ -129,7 +125,7 @@ Auto-gifter/
 ## 3. Quickstart & Verification
 
 ### Prerequisites
-- Node.js (v18.0.0 or higher)
+- Node.js (v20.5.0 or higher, v22 LTS recommended via .nvmrc)
 - npm (v9.0.0 or higher)
 
 ### Installation
@@ -144,17 +140,23 @@ npm install
 
 ### Running Tests
 ```bash
-# Run full repository test suite (Unit + Integration + E2E)
+# Run full repository test suite
 npm test
 
 # Run TypeScript type check
 npx tsc --noEmit
 
-# Run only E2E test suite (Tiers 1-5)
-npx jest tests/e2e
+# Run shared core & cross-surface parity tests
+npm run test:shared
 
-# Run Tier 5 Adversarial & Cross-Surface Parity tests
-npx jest tests/e2e/__tests__/tier5_adversarial.test.ts
+# Run CoreEngine adversarial & cross-surface parity tests
+npx jest shared/__tests__/coreEngineParity.test.ts
+
+# Run Chrome extension tests
+npm run test:extension
+
+# Run Google Apps Script integration tests
+npm run test:gas
 ```
 
 ---
@@ -251,17 +253,13 @@ All detected celebrations and sent gifts are recorded in a linked Google Sheet n
 
 ## 7. Verification & Test Architecture
 
-The repository enforces test-driven quality across 5 comprehensive tiers:
+The repository verifies production code directly across three active test suites:
 
-| Tier | Focus | Scope | Suites | Tests |
-|---|---|---|:---:|:---:|
-| **Tier 1: Feature Coverage** | Happy-path isolation | Catalog, Classifier, Greetings, WhatsApp, DOM injection | 1 | 47 |
-| **Tier 2: Boundary & Corner Cases** | Adversarial inputs | Whitespace, diacritics, stop-words, negative filtering, amount bounds | 1 | 43 |
-| **Tier 3: Combinations & Pipelines** | Cross-feature flows | Detection → Greeting → Brand → WhatsApp → Sheet Pipeline | 1 | 10 |
-| **Tier 4: Real-World Scenarios** | Complete workflows | 60-Second Demo Lifecycle, 10-event busy week, daily cron scan | 1 | 6 |
-| **Tier 5: Adversarial Hardening** | Complex edge cases | Zero-width chars, bracketed tags, multi-line notes, cross-surface parity | 1 | 29 |
-| **Master Acceptance Runner** | Acceptance Criteria | Direct verification of all requirements in ORIGINAL_REQUEST.md | 1 | 10 |
-| **Total Test Suite** | Full End-to-End Suite | Hermetic, zero external network dependencies | **6** | **145** |
+| Suite | Location | Scope | Command |
+|---|---|---|---|
+| **Shared & Core Engine** | `shared/__tests__/` | Classifier, catalog, greetings, WhatsApp links, bundle contract, adversarial inputs, and cross-surface `CoreEngine.js` parity | `npm run test:shared` |
+| **Chrome Extension** | `tests/extension/` | Manifest V3 compliance, content script badge injection, popup flows, storage, background service worker, and local telemetry | `npm run test:extension` |
+| **Google Apps Script** | `gas/__tests__/` | Hermetic GAS integration, CardService flows, Sheets logging, and observability | `npm run test:gas` |
 
 Run the complete test suite at any time:
 ```bash
