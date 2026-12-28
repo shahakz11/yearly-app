@@ -67,6 +67,92 @@
     return entry;
   }
 
+  function sanitizeTelemetryToken(value, fallback) {
+    if (value === undefined || value === null) return fallback || '';
+    var cleaned = String(value)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 64);
+    return cleaned || (fallback || '');
+  }
+
+  /**
+   * Privacy-safe outbound affiliate click logger.
+   * Strictly allowlists non-PII attribution fields (timestamp, surface, occasion, slot, actionType, sku).
+   * Never records recipient names, calendar event titles, email addresses, or event IDs.
+   * Flushes asynchronously so it never blocks or cancels native link navigation.
+   */
+  function logOutboundClick(details) {
+    var d = (details && typeof details === 'object') ? details : {};
+    var defaultSurface = (typeof window !== 'undefined' && window.location && window.location.href.indexOf('calendar.google.com') !== -1)
+      ? 'ext_modal'
+      : 'ext_popup';
+
+    var surface = sanitizeTelemetryToken(d.surface, defaultSurface);
+    var occasion = sanitizeTelemetryToken(String(d.occasion || 'general').toLowerCase(), 'general');
+    var rawSlot = (typeof d.slot === 'number' && isFinite(d.slot))
+      ? ('slot' + Math.max(1, Math.floor(d.slot)))
+      : String(d.slot || 'unknown').toLowerCase();
+    var slot = sanitizeTelemetryToken(rawSlot, 'unknown');
+    var actionType = sanitizeTelemetryToken(String(d.actionType || 'order').toLowerCase(), 'order');
+    var sku = (d.sku !== undefined && d.sku !== null && String(d.sku).trim() !== '')
+      ? (sanitizeTelemetryToken(String(d.sku), '') || null)
+      : null;
+
+    var clickMeta = {
+      eventType: 'outbound_click',
+      surface: surface,
+      occasion: occasion,
+      slot: slot,
+      actionType: actionType,
+      sku: sku
+    };
+
+    var entry = log('INFO', 'AffiliateClick', 'outbound_click', clickMeta, null, surface);
+
+    // Asynchronously persist click without blocking native link navigation
+    try {
+      Promise.resolve().then(function () {
+        return flush();
+      }).catch(function () {});
+    } catch (_) {}
+
+    return entry;
+  }
+
+  function summarizeOutboundClicks(logs) {
+    var list = Array.isArray(logs) ? logs : [];
+    var summary = {
+      total: 0,
+      bySurface: {},
+      byOccasion: {},
+      bySlot: {},
+      byGroup: {}
+    };
+
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      if (!entry) continue;
+      var meta = entry.meta || {};
+      var isClick = entry.component === 'AffiliateClick' || meta.eventType === 'outbound_click';
+      if (!isClick) continue;
+
+      var surface = sanitizeTelemetryToken(meta.surface || entry.surface, 'unknown');
+      var occasion = sanitizeTelemetryToken(meta.occasion, 'general');
+      var slot = sanitizeTelemetryToken(meta.slot, 'unknown');
+      var groupKey = surface + '__' + occasion + '__' + slot;
+
+      summary.total += 1;
+      summary.bySurface[surface] = (summary.bySurface[surface] || 0) + 1;
+      summary.byOccasion[occasion] = (summary.byOccasion[occasion] || 0) + 1;
+      summary.bySlot[slot] = (summary.bySlot[slot] || 0) + 1;
+      summary.byGroup[groupKey] = (summary.byGroup[groupKey] || 0) + 1;
+    }
+
+    return summary;
+  }
+
   function captureError(component, error, meta) {
     return log('ERROR', component, (error && error.message) || String(error), meta, error);
   }
@@ -167,14 +253,20 @@
           // automatically transmitted to external servers. Users may manually export
           // diagnostics via exportDiagnosticsJson() if needed for support.
           isFlushing = false;
-          resolve();
+          if (inMemoryBuffer.length > 0) {
+            flush().then(resolve);
+          } else {
+            resolve();
+          }
         });
       });
     });
   }
 
   function exportDiagnosticsJson() {
-    return getStoredLogs().then(function (logs) {
+    return flush().then(function () {
+      return getStoredLogs();
+    }).then(function (logs) {
       var dump = {
         exportedAt: new Date().toISOString(),
         environment: {
@@ -182,6 +274,7 @@
           url: (typeof window !== 'undefined' && window.location && window.location.href) || 'unknown'
         },
         logCount: logs.length,
+        outboundClicks: summarizeOutboundClicks(logs),
         logs: logs
       };
       return JSON.stringify(dump, null, 2);
@@ -208,6 +301,8 @@
 
   var Telemetry = {
     log: log,
+    logOutboundClick: logOutboundClick,
+    summarizeOutboundClicks: summarizeOutboundClicks,
     captureError: captureError,
     measure: measure,
     measureAsync: measureAsync,

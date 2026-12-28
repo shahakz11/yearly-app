@@ -576,7 +576,7 @@
 
       var settings = await getSettings();
       var activeReminders = Array.isArray(settings.reminders) && settings.reminders.length > 0 ? settings.reminders : [7, 3];
-      var floristAffiliateId = settings.floristAffiliateId || '2026097209';
+      var floristAffiliateId = settings.floristAffiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
 
       for (var i = 0; i < items.length; i++) {
         var item = items[i];
@@ -632,7 +632,8 @@
                 recipientName: rName,
                 celebrationType: cType,
                 existingNotes: description,
-                affiliateId: floristAffiliateId
+                affiliateId: floristAffiliateId,
+                surface: 'cal_desc'
               });
 
               var eventCalId = item._calendarId || 'primary';

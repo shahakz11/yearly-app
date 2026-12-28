@@ -258,4 +258,70 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(responseData.count).toBe(2);
     expect(responseData.celebrations.length).toBe(2);
   });
+
+  it('attaches HTTPS sub_id attribution, honors custom affiliateId, and logs PII-free click telemetry on modal links', () => {
+    const loggedClicks: any[] = [];
+    (global as any).AutoGifterTelemetry = {
+      logOutboundClick: jest.fn((payload: any) => {
+        loggedClicks.push(payload);
+      })
+    };
+
+    try {
+      const modal = content.openGiftModal({
+        recipientName: 'Sarah Connor',
+        celebrationType: 'anniversary',
+        rawTitle: "Sarah Connor's Anniversary",
+        affiliateId: '777888999'
+      });
+
+      const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
+      expect(orderLinks.length).toBeGreaterThanOrEqual(2);
+
+      const firstHref = orderLinks[0].getAttribute('href') || '';
+      expect(firstHref.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
+      expect(firstHref).toContain('affiliateid=777888999');
+      expect(firstHref).toContain('sub_id=ext_modal__anniversary__slot1');
+
+      const secondHref = orderLinks[1].getAttribute('href') || '';
+      expect(secondHref).toContain('sub_id=ext_modal__anniversary__slot2');
+
+      const browseLink = modal?.querySelector('.autogifter-browse-all-link');
+      const browseHref = browseLink?.getAttribute('href') || '';
+      expect(browseHref).toBe(
+        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=777888999&sub_id=ext_modal__anniversary__browse'
+      );
+
+      // Click order link: stops propagation, does NOT cancel navigation, logs zero-PII click
+      const orderEvt = new MockEvent('click', { bubbles: true });
+      orderLinks[0].dispatchEvent(orderEvt);
+      expect(orderEvt.propagationStopped).toBe(true);
+      expect(orderEvt.defaultPrevented).toBe(false);
+
+      // Click browse link
+      const browseEvt = new MockEvent('click', { bubbles: true });
+      browseLink?.dispatchEvent(browseEvt);
+      expect(browseEvt.propagationStopped).toBe(true);
+      expect(browseEvt.defaultPrevented).toBe(false);
+
+      expect(loggedClicks).toHaveLength(2);
+      expect(loggedClicks[0]).toMatchObject({
+        surface: 'ext_modal',
+        occasion: 'anniversary',
+        slot: 'slot1',
+        actionType: 'order'
+      });
+      expect(loggedClicks[0].sku).toBeTruthy();
+      expect(loggedClicks[1]).toEqual({
+        surface: 'ext_modal',
+        occasion: 'anniversary',
+        slot: 'browse',
+        actionType: 'browse',
+        sku: null
+      });
+      expect(JSON.stringify(loggedClicks)).not.toContain('Sarah');
+    } finally {
+      delete (global as any).AutoGifterTelemetry;
+    }
+  });
 });
