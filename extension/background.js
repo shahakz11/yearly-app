@@ -13,6 +13,80 @@ try {
 }
 
 var ALARM_NAME = 'yearly_periodic_sync';
+var SYNC_LOCK_KEY = 'yearly_sync_lock';
+var SYNC_LOCK_STALE_MS = 2 * 60 * 1000;
+var localSyncLockHeld = false;
+
+function acquireSyncLock() {
+  if (localSyncLockHeld) {
+    return Promise.resolve(null);
+  }
+  localSyncLockHeld = true;
+
+  var lockId = 'lock-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+
+  if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.session || !chrome.storage.session.get || !chrome.storage.session.set) {
+    return Promise.resolve(lockId);
+  }
+
+  return new Promise(function (resolve) {
+    try {
+      chrome.storage.session.get([SYNC_LOCK_KEY], function (res) {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          console.warn('[Yearly Background] Failed to read sync lock:', chrome.runtime.lastError.message);
+          resolve(lockId);
+          return;
+        }
+
+        var existing = res && res[SYNC_LOCK_KEY];
+        var now = Date.now();
+        if (existing && typeof existing.lockedAt === 'number' && (now - existing.lockedAt) < SYNC_LOCK_STALE_MS) {
+          localSyncLockHeld = false;
+          resolve(null);
+          return;
+        }
+
+        var payload = {};
+        payload[SYNC_LOCK_KEY] = {
+          lockedAt: now,
+          lockId: lockId
+        };
+
+        chrome.storage.session.set(payload, function () {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            console.warn('[Yearly Background] Failed to set sync lock:', chrome.runtime.lastError.message);
+          }
+          resolve(lockId);
+        });
+      });
+    } catch (err) {
+      console.warn('[Yearly Background] Sync lock acquire error:', err);
+      resolve(lockId);
+    }
+  });
+}
+
+function releaseSyncLock() {
+  localSyncLockHeld = false;
+
+  if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.session || !chrome.storage.session.remove) {
+    return Promise.resolve();
+  }
+
+  return new Promise(function (resolve) {
+    try {
+      chrome.storage.session.remove([SYNC_LOCK_KEY], function () {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          console.warn('[Yearly Background] Failed to release sync lock:', chrome.runtime.lastError.message);
+        }
+        resolve();
+      });
+    } catch (err) {
+      console.warn('[Yearly Background] Sync lock release error:', err);
+      resolve();
+    }
+  });
+}
 
 /**
  * Focuses an existing Google Calendar tab or opens a new tab.
@@ -56,6 +130,11 @@ async function performBackgroundSync(options) {
   var opts = options || {};
   var isInteractive = opts.interactive === true;
   var shouldOpenCalendar = opts.openCalendar === true;
+
+  var lockId = await acquireSyncLock();
+  if (!lockId) {
+    return { ok: false, skipped: true, reason: 'sync_in_progress', error: 'Sync already in progress' };
+  }
 
   try {
     var storage = (typeof AutoGifterStorage !== 'undefined') ? AutoGifterStorage : null;
@@ -136,15 +215,21 @@ async function performBackgroundSync(options) {
       });
     }
     return { ok: false, error: caughtMsg };
+  } finally {
+    await releaseSyncLock();
   }
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime) {
   if (chrome.runtime.onInstalled) {
     chrome.runtime.onInstalled.addListener(function (details) {
-      if (chrome.alarms) {
+      if (chrome.alarms && chrome.alarms.create) {
         chrome.alarms.create(ALARM_NAME, {
           periodInMinutes: 1440 // Daily 24-hour rolling sync
+        }, function () {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            console.warn('[Yearly Background] Failed to create periodic sync alarm:', chrome.runtime.lastError.message);
+          }
         });
       }
 
@@ -159,11 +244,19 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
 
   if (chrome.runtime.onStartup) {
     chrome.runtime.onStartup.addListener(function () {
-      if (chrome.alarms) {
+      if (chrome.alarms && chrome.alarms.get) {
         chrome.alarms.get(ALARM_NAME, function (alarm) {
-          if (!alarm) {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            console.warn('[Yearly Background] Failed to check periodic sync alarm:', chrome.runtime.lastError.message);
+            return;
+          }
+          if (!alarm && chrome.alarms.create) {
             chrome.alarms.create(ALARM_NAME, {
               periodInMinutes: 1440
+            }, function () {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                console.warn('[Yearly Background] Failed to create periodic sync alarm on startup:', chrome.runtime.lastError.message);
+              }
             });
           }
         });
@@ -174,6 +267,10 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
 
   if (chrome.alarms && chrome.alarms.onAlarm) {
     chrome.alarms.onAlarm.addListener(function (alarm) {
+      if (chrome.runtime && chrome.runtime.lastError) {
+        console.warn('[Yearly Background] Alarm listener error:', chrome.runtime.lastError.message);
+        return;
+      }
       if (alarm && alarm.name === ALARM_NAME) {
         performBackgroundSync();
       }
@@ -213,6 +310,8 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     performBackgroundSync: performBackgroundSync,
     openOrFocusGoogleCalendar: openOrFocusGoogleCalendar,
-    ALARM_NAME: ALARM_NAME
+    ALARM_NAME: ALARM_NAME,
+    SYNC_LOCK_KEY: SYNC_LOCK_KEY,
+    SYNC_LOCK_STALE_MS: SYNC_LOCK_STALE_MS
   };
 }

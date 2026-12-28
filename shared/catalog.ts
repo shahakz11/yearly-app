@@ -34,6 +34,110 @@ export interface GiftBrand {
 export const FLORIST_ONE_AFFILIATE_ID = '2026097209';
 export const DEFAULT_AFFILIATE_ID = 'autogifter-20';
 export const STANDARD_AMOUNTS = [15, 25, 50, 100];
+export const MAX_SUB_ID_LENGTH = 64;
+
+export interface FloristOneUrlOptions {
+  affiliateId?: string;
+  subId?: string;
+  surface?: string;
+  occasion?: string;
+  slot?: string | number;
+}
+
+/**
+ * Sanitizes a sub-tracking token or segment to URL-safe ASCII characters within FloristOne query limits.
+ */
+export function sanitizeSubId(value?: string): string {
+  if (!value) return '';
+  return String(value)
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, MAX_SUB_ID_LENGTH);
+}
+
+/**
+ * Builds a deterministic, URL-safe ASCII sub-tracking token encoding surface, occasion, and slot.
+ * Examples:
+ * - buildAffiliateSubId('ext_modal', 'birthday', 1) -> 'ext_modal__birthday__slot1'
+ * - buildAffiliateSubId('gas_addon', 'anniversary', 'browse') -> 'gas_addon__anniversary__browse'
+ */
+export function buildAffiliateSubId(
+  surface?: string,
+  occasion?: string,
+  slot?: string | number
+): string {
+  const cleanSurface = sanitizeSubId((surface || 'direct').toLowerCase()) || 'direct';
+  const cleanOccasion = sanitizeSubId((occasion || 'general').toLowerCase()) || 'general';
+  let rawSlot = '';
+  if (typeof slot === 'number' && isFinite(slot)) {
+    rawSlot = `slot${Math.max(1, Math.floor(slot))}`;
+  } else if (slot !== undefined && slot !== null && String(slot).trim() !== '') {
+    rawSlot = String(slot).toLowerCase();
+  }
+  const cleanSlot = rawSlot ? sanitizeSubId(rawSlot) : '';
+  const parts = cleanSlot ? [cleanSurface, cleanOccasion, cleanSlot] : [cleanSurface, cleanOccasion];
+  return parts.join('__').slice(0, MAX_SUB_ID_LENGTH);
+}
+
+/**
+ * Builds an HTTPS FloristOne cart URL for a product SKU with configured affiliate ID and optional sub-tracking.
+ */
+export function getFloristOneCartUrl(code: string, options?: FloristOneUrlOptions): string {
+  if (!code || !String(code).trim()) return '';
+  const cleanCode = String(code).trim();
+  const opts = options || {};
+  const aff = (opts.affiliateId && String(opts.affiliateId).trim()) || FLORIST_ONE_AFFILIATE_ID;
+
+  let sub = '';
+  if (opts.subId && String(opts.subId).trim()) {
+    sub = sanitizeSubId(opts.subId);
+  } else if (opts.surface || opts.occasion || opts.slot !== undefined) {
+    sub = buildAffiliateSubId(opts.surface, opts.occasion, opts.slot);
+  }
+
+  let url = `https://www.floristone.com/cart.cfm?dcode=${encodeURIComponent(cleanCode)}&source_id=aff&affiliateid=${encodeURIComponent(aff)}`;
+  if (sub) {
+    url += `&sub_id=${encodeURIComponent(sub)}`;
+  }
+  return url;
+}
+
+/**
+ * Builds an HTTPS FloristOne browse URL with configured affiliate ID and optional surface/occasion sub-tracking.
+ * Supports both options object and positional (surface, occasion, affiliateId) arguments.
+ */
+export function getFloristOneBrowseUrl(
+  optionsOrSurface?: FloristOneUrlOptions | string,
+  occasion?: string,
+  affiliateId?: string
+): string {
+  let opts: FloristOneUrlOptions = {};
+  if (typeof optionsOrSurface === 'string') {
+    opts = {
+      surface: optionsOrSurface,
+      occasion,
+      slot: 'browse',
+      affiliateId
+    };
+  } else if (optionsOrSurface && typeof optionsOrSurface === 'object') {
+    opts = optionsOrSurface;
+  }
+
+  const aff = (opts.affiliateId && String(opts.affiliateId).trim()) || FLORIST_ONE_AFFILIATE_ID;
+  let sub = '';
+  if (opts.subId && String(opts.subId).trim()) {
+    sub = sanitizeSubId(opts.subId);
+  } else if (opts.surface || opts.occasion || opts.slot !== undefined) {
+    sub = buildAffiliateSubId(opts.surface, opts.occasion, opts.slot !== undefined ? opts.slot : 'browse');
+  }
+
+  let url = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${encodeURIComponent(aff)}`;
+  if (sub) {
+    url += `&sub_id=${encodeURIComponent(sub)}`;
+  }
+  return url;
+}
 
 export const LEGACY_BRANDS: GiftBrand[] = [
   {
@@ -240,11 +344,14 @@ export function buildEnrichedEventDescription(options: {
   existingNotes?: string;
   reminders?: number[];
   affiliateId?: string;
+  surface?: string;
 }): string {
   const recipient = options.recipientName || 'Friend';
   const celebrationType = options.celebrationType || 'birthday';
   const occasion = options.occasionCategory || celebrationType;
   const bestsellers = getBestsellers(occasion, 5);
+  const aff = options.affiliateId || FLORIST_ONE_AFFILIATE_ID;
+  const surface = options.surface || 'cal_desc';
 
   const cleanedNotes = cleanExistingNotes(options.existingNotes);
 
@@ -255,14 +362,23 @@ export function buildEnrichedEventDescription(options: {
   giftLines.push(`Top 5 hand-delivered flower bouquets:\n`);
 
   bestsellers.forEach((item, index) => {
-    const httpsCartUrl = item.cartUrl.replace(/^http:\/\//i, 'https://');
+    const httpsCartUrl = getFloristOneCartUrl(item.id, {
+      affiliateId: aff,
+      surface,
+      occasion,
+      slot: index + 1
+    });
     const orderText = `Order ${item.name} ($${item.price.toFixed(2)}) at FloristOne`;
 
     giftLines.push(`${index + 1}. <a href="${httpsCartUrl}">💐 ${orderText}</a>`);
   });
 
-  const aff = options.affiliateId || FLORIST_ONE_AFFILIATE_ID;
-  const browseUrl = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${encodeURIComponent(aff)}`;
+  const browseUrl = getFloristOneBrowseUrl({
+    affiliateId: aff,
+    surface,
+    occasion,
+    slot: 'browse'
+  });
   giftLines.push(`\n🎁 <a href="${browseUrl}">Browse all other flowers, bouquets & gifts on FloristOne</a>`);
   giftLines.push('<!-- autogifter:end -->');
 
@@ -343,8 +459,10 @@ export function buildGiftUrl(
   const isKnownOccasionItem = !!getBrand(code);
 
   if (isFloristCode || isKnownOccasionItem) {
-    const aff = affiliateId || FLORIST_ONE_AFFILIATE_ID;
-    return `https://www.floristone.com/cart.cfm?dcode=${encodeURIComponent(code)}&source_id=aff&affiliateid=${encodeURIComponent(aff)}`;
+    return getFloristOneCartUrl(code, {
+      affiliateId,
+      subId
+    });
   }
 
   return '';

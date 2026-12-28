@@ -471,4 +471,73 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(sympDesc).not.toContain('Independence Bouquet');
     expect(july4Desc).toContain(core.getBestsellers('patriotic', 1)[0].name);
   });
+
+  it('renders popup order and browse links with ext_popup sub_id, configured floristAffiliateId, and click telemetry', async () => {
+    const loggedClicks: any[] = [];
+    (global as any).AutoGifterTelemetry = {
+      logOutboundClick: jest.fn((payload: any) => {
+        loggedClicks.push(payload);
+      })
+    };
+
+    try {
+      await storage.saveSettings({ floristAffiliateId: '33445566' });
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue([
+        {
+          id: 'evt-99',
+          recipientName: 'Secret Recipient',
+          celebrationType: 'birthday',
+          date: '2026-10-15',
+          daysUntil: 3
+        }
+      ]));
+
+      const celebrationsList = env.document.getElementById('celebrationsList');
+      const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+      const chips = card?.querySelectorAll('.chip') || [];
+      const orderChips = chips.filter((c: any) => (c.getAttribute('href') || '').includes('floristone.com/cart.cfm'));
+      const browseChip = card?.querySelector('.chip-more');
+
+      expect(orderChips.length).toBeGreaterThanOrEqual(2);
+      expect(orderChips[0].getAttribute('href')).toContain('https://www.floristone.com/cart.cfm?');
+      expect(orderChips[0].getAttribute('href')).toContain('affiliateid=33445566');
+      expect(orderChips[0].getAttribute('href')).toContain('sub_id=ext_popup__birthday__slot1');
+      expect(orderChips[1].getAttribute('href')).toContain('sub_id=ext_popup__birthday__slot2');
+
+      expect(browseChip?.getAttribute('href')).toBe(
+        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=33445566&sub_id=ext_popup__birthday__browse'
+      );
+
+      const orderEvt = new MockEvent('click', { bubbles: true });
+      orderChips[0].dispatchEvent(orderEvt);
+      expect(orderEvt.propagationStopped).toBe(true);
+      expect(orderEvt.defaultPrevented).toBe(false);
+
+      const browseEvt = new MockEvent('click', { bubbles: true });
+      browseChip?.dispatchEvent(browseEvt);
+      expect(browseEvt.propagationStopped).toBe(true);
+      expect(browseEvt.defaultPrevented).toBe(false);
+
+      expect(loggedClicks).toHaveLength(2);
+      expect(loggedClicks[0]).toMatchObject({
+        surface: 'ext_popup',
+        occasion: 'birthday',
+        slot: 'slot1',
+        actionType: 'order'
+      });
+      expect(loggedClicks[0].sku).toBeTruthy();
+      expect(loggedClicks[1]).toEqual({
+        surface: 'ext_popup',
+        occasion: 'birthday',
+        slot: 'browse',
+        actionType: 'browse',
+        sku: null
+      });
+      expect(JSON.stringify(loggedClicks)).not.toContain('Secret Recipient');
+      expect(JSON.stringify(loggedClicks)).not.toContain('evt-99');
+    } finally {
+      delete (global as any).AutoGifterTelemetry;
+    }
+  });
 });
