@@ -9,9 +9,6 @@
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="theme-color" content="#f43f5e">
 
-  <!-- Shared Analytics, Consent Mode v2, GA4 & Attribution -->
-  <script src="assets/analytics.js"></script>
-
   <!-- Favicon & Touch Icons (Google SERP & PWA Optimized) -->
   <link rel="shortcut icon" href="https://yearly.click/favicon.ico">
   <link rel="icon" type="image/x-icon" href="https://yearly.click/favicon.ico">
@@ -403,13 +400,13 @@
               <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
                 <h3 class="font-bold text-slate-900 mb-1">Local Browser Storage</h3>
                 <p class="text-slate-600 text-xs">
-                  Preferences (e.g. default floral budget tier, UI dismissals, demo mode) are stored locally in your browser session via <code class="bg-slate-100 px-1 py-0.5 rounded">localStorage</code> or <code class="bg-slate-100 px-1 py-0.5 rounded">chrome.storage.sync</code>. You can purge this data at any time by clearing your browser storage.
+                  Preferences (e.g. default floral budget tier, UI dismissals, demo mode) are stored locally in your browser session via <code class="bg-slate-100 px-1 py-0.5 rounded">localStorage</code> or <code class="bg-slate-100 px-1 py-0.5 rounded">chrome.storage.sync</code>. Extension diagnostic logs remain strictly local in <code class="bg-slate-100 px-1 py-0.5 rounded">chrome.storage.local</code> for manual JSON export only and are never automatically transmitted to external servers. You can purge this data at any time by clearing your browser storage.
                 </p>
               </div>
               <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
                 <h3 class="font-bold text-slate-900 mb-1">User-Scoped Workspace Properties</h3>
                 <p class="text-slate-600 text-xs">
-                  User settings within Google Calendar™ are stored directly in your private account via Google's <code class="bg-slate-100 px-1 py-0.5 rounded">PropertiesService.getUserProperties()</code>. Yearly never maintains a copy of this data on external servers.
+                  User settings within Google Calendar™ are stored directly in your private account via Google's <code class="bg-slate-100 px-1 py-0.5 rounded">PropertiesService.getUserProperties()</code>, and runtime diagnostics are written solely to Google Cloud Logging (Stackdriver) within your Google Apps Script™ execution environment. Yearly never maintains a copy of this data on external servers or dispatches external webhook alerts.
                 </p>
               </div>
             </div>
@@ -421,10 +418,9 @@
           <h2 class="text-2xl font-bold text-slate-900 tracking-tight">7. Third-Party Integrations &amp; Service Providers</h2>
           <p class="text-sm">We interact with third-party service providers solely to perform requested features:</p>
           <ul class="space-y-2 text-sm list-disc pl-5">
-            <li><strong>Google Workspace™ &amp; Google Cloud™:</strong> Executes Google Apps Script™ code in Google's™ secure cloud container to inspect calendar items and update reminder alerts.</li>
-            <li><strong>FloristOne:</strong> When you tap 1-click cart links, you are directed to FloristOne's secure checkout gateway. FloristOne handles payment processing, fulfillment, and delivery across local florist networks.</li>
-            <li><strong>Meta / WhatsApp:</strong> When you click the WhatsApp share button, a client-side link opens WhatsApp with pre-composed greeting text for your manual review and approval.</li>
-            <li><strong>Google Ads &amp; Google Analytics 4 with Consent Mode v2 (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">gtag.js</code> / <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">AW-18531225974</code> / <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">G-2KK154DBE3</code>):</strong> Our public <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">yearly.click</code> web pages load our shared analytics script (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">assets/analytics.js</code>), which initializes Google Consent Mode v2 defaults (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_storage</code>, <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_user_data</code>, <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_personalization</code>, and <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">analytics_storage</code>) before loading <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">gtag.js</code> to measure aggregate page views, quiz interactions, and outbound store install clicks. This measurement runs exclusively on public <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">yearly.click</code> web pages &mdash; it is <strong>never</strong> loaded inside the Chrome™ Extension or Google Workspace™ Add-on and never receives any Google Calendar™ or Workspace user data.</li>
+            <li><strong>Google Workspace™ &amp; Google Cloud™:</strong> Executes Google Apps Script™ code in Google's™ secure cloud container to inspect calendar items, update reminder alerts, and record structured runtime logs in Google Cloud Logging (Stackdriver).</li>
+            <li><strong>FloristOne:</strong> When you tap 1-click HTTPS cart or bouquet links (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">https://www.floristone.com</code>), you are directed to FloristOne's encrypted checkout gateway. FloristOne handles payment processing, fulfillment, and delivery across local florist networks.</li>
+            <li><strong>Meta / WhatsApp:</strong> When you click the WhatsApp share button, a client-side HTTPS deep link opens WhatsApp with pre-composed greeting text for your manual review and approval.</li>
           </ul>
         </section>
 
@@ -484,9 +480,9 @@
           <h2 class="text-2xl font-bold text-slate-900 tracking-tight">11. Technical &amp; Operational Security Controls</h2>
           <p class="text-sm">We enforce modern security best practices:</p>
           <ul class="space-y-2 text-sm list-disc pl-5">
-            <li>All communication between your client and external services occurs over TLS 1.3 encrypted HTTPS.</li>
+            <li>All communication between your client and external services, including all outbound FloristOne bouquet and checkout links, occurs exclusively over TLS 1.3 encrypted HTTPS.</li>
             <li>Execution logic runs within sandboxed browser content scripts and Google Apps Script™ V8 runtimes.</li>
-            <li>No hardcoded administrative tokens exist within our client extensions or add-on, and <strong>zero third-party tracking pixels, advertising tags, or analytics scripts</strong> run inside the Chrome™ Extension or Google Workspace™ Add-on. Separately, on our public <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">yearly.click</code> marketing, quiz, support, and legal web pages, we use Google Ads (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">AW-18531225974</code>) and Google Analytics 4 (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">G-2KK154DBE3</code>) via <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">gtag.js</code> with Google Consent Mode v2 defaults strictly for campaign attribution and aggregate website measurement, completely isolated from Google Calendar™ data and personal information.</li>
+            <li>No hardcoded administrative tokens exist, and <strong>zero third-party tracking pixels, advertising tags, or analytics scripts</strong> run on our <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">yearly.click</code> web pages, Chrome™ Extension, or Google Workspace™ Add-on. Diagnostic logs stay strictly local in <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">chrome.storage.local</code> (for manual user export) or in Google Cloud Logging, with zero automatic external telemetry POSTs, email alerts, or webhook dispatches.</li>
           </ul>
         </section>
 

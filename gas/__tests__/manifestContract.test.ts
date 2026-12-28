@@ -243,35 +243,24 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
       urlFetchWhitelist: []
     };
 
-    const obsSource = fs.readFileSync(path.join(gasDir, 'Observability.js'), 'utf8');
+    const syntheticFetchSource = 'function ping() { UrlFetchApp.fetch("https://chat.googleapis.com/v1/spaces/AAA/messages"); }';
     const missingScopeAndWhitelist = validateGasManifestContracts(strippedManifest, [
-      { name: 'Observability.js', content: obsSource }
+      { name: 'SyntheticFetch.js', content: syntheticFetchSource }
     ]);
 
     expect(missingScopeAndWhitelist.some((v) => v.rule === 'oauthScopes')).toBe(true);
     expect(missingScopeAndWhitelist.some((v) => v.rule === 'urlFetchWhitelist')).toBe(true);
   });
 
-  it('enforces urlFetchWhitelist at runtime when gas/Observability.js dispatches webhook alerts', () => {
-    const whitelist = shippedManifest.urlFetchWhitelist || [];
-    const originalFetch = MockUrlFetchApp.fetch.bind(MockUrlFetchApp);
+  it('verifies gas/Observability.js never invokes UrlFetchApp.fetch (Cloud Logging only)', () => {
+    const fetchSpy = jest.fn();
+    (global as any).UrlFetchApp = { fetch: fetchSpy };
 
-    (global as any).UrlFetchApp = {
-      fetch: (url: string, params?: any) => {
-        const isAllowed = whitelist.some((prefix) => url.startsWith(prefix));
-        if (!isAllowed) {
-          throw new Error(`Manifest urlFetchWhitelist violation: "${url}" is not whitelisted in gas/appsscript.json`);
-        }
-        return originalFetch(url, params);
-      }
-    };
+    expect(Observability.sendTestAlert).toBeUndefined();
+    expect(Observability.sendWebhookAlert).toBeUndefined();
 
-    // Whitelisted Google Chat webhook succeeds
-    const okRes = Observability.sendTestAlert('https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t');
-    expect(okRes.success).toBe(true);
-
-    // Unwhitelisted domain is rejected
-    const blockedRes = Observability.sendTestAlert('https://unwhitelisted.example.org/hook');
-    expect(blockedRes.success).toBe(false);
+    Observability.log('ERROR', 'ContractCheck', 'Synthetic error', {}, new Error('boom'));
+    Observability.log('CRITICAL', 'ContractCheck', 'Synthetic critical', {}, new Error('critical'));
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

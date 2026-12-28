@@ -882,45 +882,6 @@ function createReminderSettingsSection(currentReminders) {
 }
 
 /**
- * Creates a CardSection for Google Chat Webhook and System Health diagnostics.
- */
-function createHealthAndAlertSettingsSection() {
-  try {
-    var obs = _obs || (typeof Observability !== 'undefined' ? Observability : null);
-    var currentUrl = (obs && typeof obs.getWebhookUrl === 'function') ? (obs.getWebhookUrl() || '') : '';
-
-    var healthSection = CardService.newCardSection()
-      .setHeader("🚨 Health & Google Chat Alerts");
-
-    var webhookInput = CardService.newTextInput()
-      .setFieldName("gchat_webhook")
-      .setTitle("Google Chat Webhook URL")
-      .setHint("Paste webhook URL to receive instant ERROR/CRITICAL alerts in Google Chat");
-
-    if (currentUrl) {
-      webhookInput.setValue(currentUrl);
-    }
-
-    healthSection.addWidget(webhookInput);
-
-    var btnSet = CardService.newButtonSet()
-      .addButton(CardService.newTextButton()
-        .setText("💾 Save & Test Alert")
-        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-        .setOnClickAction(CardService.newAction().setFunctionName("onSaveAndTestChatWebhook")))
-      .addButton(CardService.newTextButton()
-        .setText("📋 View Health Logs")
-        .setOnClickAction(CardService.newAction().setFunctionName("onViewHealthLogsCard")));
-
-    healthSection.addWidget(btnSet);
-    return healthSection;
-  } catch (err) {
-    console.log('[Auto-Gifter] Note building health section: ' + err);
-    return null;
-  }
-}
-
-/**
  * Creates a compliant affiliate & partner disclosure section for add-on cards.
  */
 function createAffiliateDisclosureSection() {
@@ -936,46 +897,6 @@ function createAffiliateDisclosureSection() {
     console.log('[Auto-Gifter] Note building disclosure section: ' + err);
     return null;
   }
-}
-
-/**
- * Action callback to save webhook URL and send a test message to Google Chat.
- */
-function onSaveAndTestChatWebhook(e) {
-  var formInputs = (e && e.formInputs) || (e && e.formInput) || {};
-  var rawUrl = formInputs.gchat_webhook || '';
-  var webhookUrl = Array.isArray(rawUrl) ? (rawUrl[0] || '') : rawUrl;
-  var trimmedUrl = typeof webhookUrl === 'string' ? webhookUrl.trim() : '';
-
-  var obs = _obs || (typeof Observability !== 'undefined' ? Observability : null);
-  if (!obs) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText("Observability module unavailable."))
-      .build();
-  }
-
-  if (!trimmedUrl) {
-    obs.setWebhookUrl('');
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText("Cleared Google Chat Webhook URL."))
-      .build();
-  }
-
-  var validation = typeof obs.validateWebhookUrl === 'function'
-    ? obs.validateWebhookUrl(trimmedUrl)
-    : { valid: typeof obs.isAllowedWebhookUrl === 'function' && obs.isAllowedWebhookUrl(trimmedUrl) };
-
-  if (!validation.valid) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText("Invalid webhook URL. Allowed HTTPS endpoints: Google Chat, Discord, Slack, or ntfy.sh."))
-      .build();
-  }
-
-  var testResult = obs.sendTestAlert(trimmedUrl);
-  obs.setWebhookUrl(trimmedUrl);
-  return CardService.newActionResponseBuilder()
-    .setNotification(CardService.newNotification().setText(testResult.message))
-    .build();
 }
 
 /**
@@ -1986,9 +1907,7 @@ if (typeof module !== 'undefined' && module.exports) {
     buildNonCelebrationCard: buildNonCelebrationCard,
     buildEmptyCard: buildEmptyCard,
     createReminderSettingsSection: createReminderSettingsSection,
-    createHealthAndAlertSettingsSection: createHealthAndAlertSettingsSection,
     onSaveAddonSettings: onSaveAddonSettings,
-    onSaveAndTestChatWebhook: onSaveAndTestChatWebhook,
     onViewHealthLogsCard: onViewHealthLogsCard,
     getUserReminderSettings: getUserReminderSettings,
     saveUserReminderSettings: saveUserReminderSettings,

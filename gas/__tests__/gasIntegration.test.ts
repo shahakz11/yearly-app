@@ -428,8 +428,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           { action: 'sync_all', days: '30' },
           { action: 'log_gift', eventId: 'evt_1' },
           { action: 'history' },
-          { action: 'health_logs' },
-          { action: 'test_alert', url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=1' }
+          { action: 'health_logs' }
         ];
 
         for (const params of privilegedGetActions) {
@@ -492,7 +491,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const secret = createTestToken();
       MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
 
-      for (const action of ['save_settings', 'sync_all', 'log_gift', 'test_alert']) {
+      for (const action of ['save_settings', 'sync_all', 'log_gift']) {
         const resp = WebApp.doGet({ parameter: { action, token: secret, reminders: '[1,2]' } });
         const data = JSON.parse(resp.getContent());
         expect(data.status).toBe('error');

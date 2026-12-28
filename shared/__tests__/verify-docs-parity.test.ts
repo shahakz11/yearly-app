@@ -39,7 +39,7 @@ describe('verify-docs-parity.mjs', () => {
     const res = runParityScript(DOCS_DIR);
     expect(res.status).toBe(0);
     expect(res.stdout).toContain('docs/support.html: all 12 FAQPage JSON-LD entries match visible <details> verbatim');
-    expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID AW-18531225974');
+    expect(res.stdout).toContain('zero third-party tracking scripts active across public docs/ pages');
   });
 
   it('exits non-zero when FAQPage JSON-LD diverges from visible <details> text', () => {
@@ -77,9 +77,20 @@ describe('verify-docs-parity.mjs', () => {
     expect(res.stderr).toContain('docs/privacy.html does not disclose active gtag.js ID AW-99999999999');
   });
 
-  it('exits non-zero when privacy.html contains a contradictory zero-tracking-pixels claim for web pages', () => {
+  it('exits non-zero when privacy.html contains a contradictory zero-tracking-pixels claim while gtag.js is active', () => {
     const tmpDir = createTempDocsCopy();
     tempDirs.push(tmpDir);
+
+    const indexPath = path.join(tmpDir, 'index.html');
+    const indexHtml = fs.readFileSync(indexPath, 'utf8');
+    fs.writeFileSync(
+      indexPath,
+      indexHtml.replace(
+        '</head>',
+        '<script async src="https://www.googletagmanager.com/gtag/js?id=AW-18531225974"></script>\n</head>',
+      ),
+      'utf8',
+    );
 
     const privacyPath = path.join(tmpDir, 'privacy.html');
     const html = fs.readFileSync(privacyPath, 'utf8');
