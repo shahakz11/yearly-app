@@ -21,6 +21,7 @@ const REQUIRED_FILES = [
   'send-flowers-from-google-calendar/index.html',
   'how-to-never-forget-birthdays/index.html',
   'yearly-vs-calendar-reminders-and-florists/index.html',
+  'assets/styles.css',
   'CNAME',
   'site.webmanifest',
   'robots.txt',
@@ -271,6 +272,56 @@ if (indexData) {
   } else {
     fail(`docs/index.html: missing required anchor IDs: ${missingAnchors.join(', ')}`);
   }
+
+  // 5b-2. Verify FloristOne CDN preconnect and image loading attributes on docs/index.html
+  const indexHtml = indexData.html;
+  const headMatch = indexHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+  const headHtml = headMatch ? headMatch[1] : '';
+  if (/<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/cdn\.floristone\.com["'][^>]*>/i.test(headHtml)) {
+    pass('docs/index.html: <head> contains preconnect to https://cdn.floristone.com');
+  } else {
+    fail('docs/index.html: missing <link rel="preconnect" href="https://cdn.floristone.com" crossorigin> in <head>');
+  }
+
+  const heroImgMatch = indexHtml.match(/<img\b[^>]*\bsrc\s*=\s*["']https:\/\/cdn\.floristone\.com\/small\/B07_t1\.jpg["'][^>]*>/i);
+  if (!heroImgMatch) {
+    fail('docs/index.html: missing above-the-fold hero FloristOne preview <img>');
+  } else {
+    const heroImgTag = heroImgMatch[0];
+    const heroOk =
+      /\bwidth\s*=\s*["']64["']/i.test(heroImgTag) &&
+      /\bheight\s*=\s*["']64["']/i.test(heroImgTag) &&
+      /\bdecoding\s*=\s*["']async["']/i.test(heroImgTag) &&
+      !/\bloading\s*=\s*["']lazy["']/i.test(heroImgTag);
+    if (heroOk) {
+      pass('docs/index.html: above-the-fold hero preview <img> is eager with width="64", height="64", decoding="async"');
+    } else {
+      fail('docs/index.html: hero preview <img> must be eager with width="64", height="64", and decoding="async"');
+    }
+  }
+
+  const bouquetsMatch = indexHtml.match(/<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i);
+  if (!bouquetsMatch) {
+    fail('docs/index.html: missing #bouquets section');
+  } else {
+    const bouquetImgs = [...bouquetsMatch[1].matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
+    if (bouquetImgs.length !== 4) {
+      fail(`docs/index.html: expected 4 #bouquets <img> elements, found ${bouquetImgs.length}`);
+    } else {
+      const invalidImgs = bouquetImgs.filter(
+        (tag) =>
+          !/\bloading\s*=\s*["']lazy["']/i.test(tag) ||
+          !/\bdecoding\s*=\s*["']async["']/i.test(tag) ||
+          !/\bwidth\s*=\s*["']\d+["']/i.test(tag) ||
+          !/\bheight\s*=\s*["']\d+["']/i.test(tag),
+      );
+      if (invalidImgs.length === 0) {
+        pass('docs/index.html: all 4 #bouquets <img> elements have loading="lazy", decoding="async", width, and height');
+      } else {
+        fail(`docs/index.html: ${invalidImgs.length} #bouquets <img> element(s) missing loading="lazy", decoding="async", width, or height`);
+      }
+    }
+  }
 }
 
 // 5c. Verify sitemap.xml lists all 9 canonical URLs
@@ -308,6 +359,34 @@ if (markdownFiles.length > 0) {
   );
 } else {
   pass('docs/ contains zero Markdown (.md) files');
+}
+
+// 6b. Ensure zero Tailwind Play CDN or inline tailwind.config references exist under docs/
+function findHtmlFiles(dir, results = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      findHtmlFiles(fullPath, results);
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.html')) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
+
+const cdnViolations = [];
+for (const htmlFile of findHtmlFiles(DOCS_DIR).sort()) {
+  const html = fs.readFileSync(htmlFile, 'utf8');
+  if (/cdn\.tailwindcss\.com|tailwind\.config/i.test(html)) {
+    cdnViolations.push(path.relative(DOCS_DIR, htmlFile).split(path.sep).join('/'));
+  }
+}
+if (cdnViolations.length > 0) {
+  fail(
+    `docs/ contains Tailwind Play CDN or inline tailwind.config in: ${cdnViolations.join(', ')}`,
+  );
+} else {
+  pass('docs/ contains zero cdn.tailwindcss.com or inline tailwind.config references');
 }
 
 // 7. Content, FAQ JSON-LD & tracking disclosure parity

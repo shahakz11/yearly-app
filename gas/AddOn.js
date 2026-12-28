@@ -862,6 +862,7 @@ function onSaveAndTestChatWebhook(e) {
   var formInputs = (e && e.formInputs) || (e && e.formInput) || {};
   var rawUrl = formInputs.gchat_webhook || '';
   var webhookUrl = Array.isArray(rawUrl) ? (rawUrl[0] || '') : rawUrl;
+  var trimmedUrl = typeof webhookUrl === 'string' ? webhookUrl.trim() : '';
 
   var obs = _obs || (typeof Observability !== 'undefined' ? Observability : null);
   if (!obs) {
@@ -870,15 +871,25 @@ function onSaveAndTestChatWebhook(e) {
       .build();
   }
 
-  obs.setWebhookUrl(webhookUrl);
-
-  if (!webhookUrl || !webhookUrl.trim()) {
+  if (!trimmedUrl) {
+    obs.setWebhookUrl('');
     return CardService.newActionResponseBuilder()
       .setNotification(CardService.newNotification().setText("Cleared Google Chat Webhook URL."))
       .build();
   }
 
-  var testResult = obs.sendTestAlert(webhookUrl);
+  var validation = typeof obs.validateWebhookUrl === 'function'
+    ? obs.validateWebhookUrl(trimmedUrl)
+    : { valid: typeof obs.isAllowedWebhookUrl === 'function' && obs.isAllowedWebhookUrl(trimmedUrl) };
+
+  if (!validation.valid) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText("Invalid webhook URL. Allowed HTTPS endpoints: Google Chat, Discord, Slack, or ntfy.sh."))
+      .build();
+  }
+
+  var testResult = obs.sendTestAlert(trimmedUrl);
+  obs.setWebhookUrl(trimmedUrl);
   return CardService.newActionResponseBuilder()
     .setNotification(CardService.newNotification().setText(testResult.message))
     .build();
@@ -1023,10 +1034,10 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
 
     bestsellers.forEach(function (item, index) {
       // 1. Bouquet Image
-      if (typeof CardService.newImage === 'function' && (item.detailImage || item.thumbnailImage)) {
+      if (typeof CardService.newImage === 'function' && (item.thumbnailImage || item.detailImage)) {
         try {
           floristSection.addWidget(CardService.newImage()
-            .setImageUrl(item.detailImage || item.thumbnailImage)
+            .setImageUrl(item.thumbnailImage || item.detailImage)
             .setAltText(item.name));
         } catch (_) {}
       }

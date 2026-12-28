@@ -94,6 +94,12 @@ export class MockElement {
   public disabled: boolean = false;
   public showModalCalled: boolean = false;
   public ownerDocument: MockDocument | null = null;
+  public src: string = '';
+  public alt: string = '';
+  public loading: string = '';
+  public decoding: string = '';
+  public width: number = 0;
+  public height: number = 0;
 
   public style: Record<string, string> = {};
 
@@ -179,6 +185,14 @@ export class MockElement {
   }
 
   public appendChild(child: MockElement): MockElement {
+    if (child.tagName === '#DOCUMENT-FRAGMENT') {
+      const fragmentChildren = child.children.splice(0);
+      for (const fragmentChild of fragmentChildren) {
+        fragmentChild.parentNode = this;
+        this.children.push(fragmentChild);
+      }
+      return child;
+    }
     child.parentNode = this;
     this.children.push(child);
     return child;
@@ -367,6 +381,10 @@ export class MockDocument extends MockElement {
     const el = new MockElement(tagName);
     el.ownerDocument = this;
     return el;
+  }
+
+  public createDocumentFragment(): MockElement {
+    return new MockElement('#document-fragment');
   }
 
   public getElementById(id: string): MockElement | null {
