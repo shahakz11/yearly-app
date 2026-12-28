@@ -16,6 +16,34 @@
   var inMemoryBuffer = [];
   var isFlushing = false;
 
+  function getPiiRedactor() {
+    if (global && global.AutoGifterPiiRedactor) return global.AutoGifterPiiRedactor;
+    if (global && global.PiiRedactor) return global.PiiRedactor;
+    if (typeof AutoGifterPiiRedactor !== 'undefined') return AutoGifterPiiRedactor;
+    if (typeof PiiRedactor !== 'undefined') return PiiRedactor;
+    if (typeof require !== 'undefined') {
+      try { return require('./piiRedactor.js'); } catch (_) {}
+    }
+    return null;
+  }
+
+  function redactEntrySafe(entry) {
+    var redactor = getPiiRedactor();
+    if (redactor && typeof redactor.redactEntry === 'function') {
+      return redactor.redactEntry(entry);
+    }
+    return entry;
+  }
+
+  function sanitizePageUrl(rawUrl) {
+    var redactor = getPiiRedactor();
+    if (redactor && typeof redactor.sanitizeUrl === 'function') {
+      return redactor.sanitizeUrl(rawUrl);
+    }
+    if (!rawUrl || typeof rawUrl !== 'string') return 'unknown';
+    return rawUrl.split('#')[0].split('?')[0] || 'unknown';
+  }
+
   function generateTraceId() {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) {
       return crypto.randomUUID().slice(0, 8);
@@ -52,6 +80,8 @@
         stack: error.stack || null
       };
     }
+
+    entry = redactEntrySafe(entry);
 
     // Output to browser console
     var prefix = '[Auto-Gifter Telemetry]';
@@ -194,7 +224,7 @@
   }
 
   function bufferLog(entry) {
-    inMemoryBuffer.push(entry);
+    inMemoryBuffer.push(redactEntrySafe(entry));
     if (inMemoryBuffer.length >= FLUSH_BATCH_SIZE) {
       flush();
     }
@@ -244,7 +274,8 @@
     return new Promise(function (resolve) {
       storage.get([LOGS_STORAGE_KEY], function (res) {
         var existing = (res && res[LOGS_STORAGE_KEY]) || [];
-        var combined = existing.concat(batch).slice(-MAX_STORED_LOGS);
+        var redactedBatch = batch.map(redactEntrySafe);
+        var combined = existing.concat(redactedBatch).slice(-MAX_STORED_LOGS);
         var update = {};
         update[LOGS_STORAGE_KEY] = combined;
 
@@ -263,19 +294,33 @@
     });
   }
 
+  function buildAuthenticatedTelemetryPayload(logs, authToken) {
+    var list = Array.isArray(logs) ? logs.map(redactEntrySafe) : [];
+    var payload = {
+      action: 'telemetry',
+      logs: list
+    };
+    if (typeof authToken === 'string' && authToken.trim()) {
+      payload.token = authToken.trim();
+    }
+    return payload;
+  }
+
   function exportDiagnosticsJson() {
     return flush().then(function () {
       return getStoredLogs();
     }).then(function (logs) {
+      var rawHref = (typeof window !== 'undefined' && window.location && window.location.href) || '';
+      var redactedLogs = Array.isArray(logs) ? logs.map(redactEntrySafe) : [];
       var dump = {
         exportedAt: new Date().toISOString(),
         environment: {
           userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || 'unknown',
-          url: (typeof window !== 'undefined' && window.location && window.location.href) || 'unknown'
+          url: rawHref ? sanitizePageUrl(rawHref) : 'unknown'
         },
-        logCount: logs.length,
-        outboundClicks: summarizeOutboundClicks(logs),
-        logs: logs
+        logCount: redactedLogs.length,
+        outboundClicks: summarizeOutboundClicks(redactedLogs),
+        logs: redactedLogs
       };
       return JSON.stringify(dump, null, 2);
     });
@@ -311,6 +356,8 @@
     getStoredLogs: getStoredLogs,
     clearStoredLogs: clearStoredLogs,
     exportDiagnosticsJson: exportDiagnosticsJson,
+    buildAuthenticatedTelemetryPayload: buildAuthenticatedTelemetryPayload,
+    sanitizePageUrl: sanitizePageUrl,
     LOGS_STORAGE_KEY: LOGS_STORAGE_KEY
   };
 

@@ -300,15 +300,58 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(data.catalog.length).toBeGreaterThanOrEqual(4);
 
       const brandIds = data.catalog.map((b: any) => b.id);
-      expect(brandIds).toContain('starbucks');
-      expect(brandIds).toContain('doordash');
-      expect(brandIds).toContain('amazon');
-      expect(brandIds).toContain('target');
+      expect(brandIds).toContain('giftcards_com');
+      expect(brandIds).toContain('amazon_egift');
+      expect(brandIds).toContain('starbucks_egift');
+      expect(brandIds).toContain('doordash_egift');
+      expect(brandIds).not.toContain('target_egift');
 
       data.catalog.forEach((brand: any) => {
         expect(brand.supportedAmounts).toEqual([15, 25, 50, 100]);
         expect(brand.affiliateUrlTemplate).toContain('{affiliateId}');
+        expect(brand.affiliateUrlTemplate.startsWith('https://')).toBe(true);
       });
+    });
+
+    it('renders tiered digital gift card section alongside FloristOne and prioritizes global gift cards for non-US/CA locales', () => {
+      const event = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_intl_bday',
+        summary: "Oliver's Birthday 🎂",
+        description: 'Bring birthday cake!',
+        start: { date: '2026-11-10' },
+        end: { date: '2026-11-11' }
+      });
+
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_intl_bday' },
+        commonEventObject: { userLocale: 'en-GB' }
+      });
+
+      expect(card.sections.length).toBeGreaterThanOrEqual(3);
+      // Section 0 should be Global Digital Gift Cards ahead of FloristOne
+      expect(card.sections[0].header).toContain('Global Digital Gift Cards');
+      expect(card.sections[1].header).toContain('US & Canada Only');
+
+      const gcButtonSets = card.sections[0].widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(gcButtonSets.length).toBeGreaterThanOrEqual(2);
+      gcButtonSets.forEach((bs: any) => {
+        expect(bs.buttons.length).toBe(3); // $15, $25, $50
+        bs.buttons.forEach((btn: any) => {
+          const url = btn.openLink.url;
+          expect(url.startsWith('https://')).toBe(true);
+          expect(url).toContain('utm_campaign=gas_addon');
+          expect(url).not.toContain('autogifter-20');
+        });
+      });
+
+      // Enriched description preserves user notes and prioritizes global gift cards
+      const desc = event.description || '';
+      expect(desc.startsWith('Bring birthday cake!')).toBe(true);
+      expect(desc).toContain('🌍 Global Digital Gift Cards');
+      expect(desc).toContain('https://www.giftcards.com/');
+      expect(desc.indexOf('🌍 Global Digital Gift Cards')).toBeLessThan(
+        desc.indexOf('🌸 FloristOne Flower Delivery')
+      );
     });
 
     it('doGet(?action=events&days=14) scans calendar via Calendar.Events.list and returns upcoming celebrations', () => {
