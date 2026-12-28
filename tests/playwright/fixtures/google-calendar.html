@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Google Calendar — Local E2E Fixture</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .cal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .cal-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .cal-month {
+      font-size: 15px;
+      color: #475569;
+      font-weight: 600;
+    }
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 1px;
+      background: #e2e8f0;
+      margin: 16px 24px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .cal-cell {
+      background: #ffffff;
+      min-height: 165px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cal-day-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #64748b;
+      margin-bottom: 4px;
+    }
+    div[data-eventid] {
+      display: flex;
+      align-items: center;
+      padding: 5px 8px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      background: #e0f2fe;
+      color: #0c4a6e;
+    }
+    div[data-eventid].work-event {
+      background: #f1f5f9;
+      color: #334155;
+    }
+    div[data-eventid].anniv-event {
+      background: #fce7f3;
+      color: #831843;
+    }
+    .event-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+  </style>
+</head>
+<body>
+  <header class="cal-header">
+    <div class="cal-brand">📅 Google Calendar</div>
+    <div class="cal-month">October 2026</div>
+  </header>
+
+  <main role="main" class="cal-grid" id="calendarGrid">
+    <div class="cal-cell">
+      <div class="cal-day-label">Mon 12</div>
+      <div
+        role="button"
+        data-eventchip="true"
+        data-eventid="evt-sarah-bday"
+        aria-label="Sarah's Birthday 🎂, All day, Monday, October 12, 2026, Calendar: Personal"
+      >
+        <span class="event-title">Sarah's Birthday 🎂</span>
+      </div>
+      <div
+        role="button"
+        class="work-event"
+        data-eventchip="true"
+        data-eventid="evt-team-standup"
+        aria-label="Team Standup &amp; Sprint Sync, 10:00am to 10:30am, Monday, October 12, 2026"
+      >
+        <span class="event-title">Team Standup &amp; Sprint Sync</span>
+      </div>
+    </div>
+
+    <div class="cal-cell">
+      <div class="cal-day-label">Tue 13</div>
+      <div
+        role="button"
+        data-eventchip="true"
+        data-eventid="evt-valentina-es"
+        aria-label="Cumpleaños de Valentina 🎂, Todo el día, Martes, 13 de octubre de 2026"
+      >
+        <span class="event-title">Cumpleaños de Valentina 🎂</span>
+      </div>
+    </div>
+
+    <div class="cal-cell">
+      <div class="cal-day-label">Wed 14</div>
+      <div
+        role="button"
+        class="anniv-event"
+        data-eventchip="true"
+        data-eventid="evt-luc-fr"
+        aria-label="Anniversaire de Luc 💍, All day, Wednesday, October 14, 2026"
+      >
+        <span class="event-title">Anniversaire de Luc 💍</span>
+      </div>
+    </div>
+
+    <div class="cal-cell">
+      <div class="cal-day-label">Thu 15</div>
+      <div
+        role="button"
+        data-eventchip="true"
+        data-eventid="evt-dangelo-apos"
+        aria-label="D'Angelo's Birthday Party 🎂, All day, Thursday, October 15, 2026"
+      >
+        <span class="event-title">D'Angelo's Birthday Party 🎂</span>
+      </div>
+    </div>
+
+    <div class="cal-cell" id="dynamicDayCell">
+      <div class="cal-day-label">Fri 16</div>
+      <div
+        role="button"
+        class="work-event"
+        data-eventchip="true"
+        data-eventid="evt-budget-review"
+        aria-label="Quarterly Budget Review, 2:00pm to 3:00pm, Friday, October 16, 2026"
+      >
+        <span class="event-title">Quarterly Budget Review</span>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
