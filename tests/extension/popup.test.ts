@@ -351,6 +351,100 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(result.data.sync.events[0].recipientName).toBe('David');
   });
 
+  it('handles #syncAllEventsBtn click via background sync_calendar_events message and updates #statusPill and #syncFeedback', async () => {
+    const syncBtn = env.document.createElement('button');
+    syncBtn.id = 'syncAllEventsBtn';
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncBtn);
+    env.document.body.appendChild(syncFeedback);
+
+    env.chrome.runtime.sendMessage = jest.fn((msg: any, cb: Function) => {
+      expect(msg).toMatchObject({
+        action: 'sync_calendar_events',
+        days: 30,
+        force: true,
+        interactive: true
+      });
+      cb({
+        ok: true,
+        data: {
+          status: 'ok',
+          sync: {
+            scanned: 3,
+            enriched: 1,
+            events: [
+              {
+                id: 'bg-evt-1',
+                recipientName: 'Clara',
+                celebrationType: 'birthday',
+                date: '2026-10-22',
+                daysUntil: 4
+              }
+            ]
+          }
+        }
+      });
+    });
+
+    await popup.init();
+    syncBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(env.chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    const celebrationsList = env.document.getElementById('celebrationsList');
+    expect(celebrationsList?.textContent).toContain('Clara');
+
+    const statusPill = env.document.getElementById('statusPill');
+    expect(statusPill?.textContent).toContain('Calendar Ready');
+    expect(statusPill?.className).toContain('connected');
+
+    expect(syncFeedback.className).toContain('success');
+    expect(syncFeedback.textContent).toContain('1 celebration(s)');
+    await storage.clearSettings();
+  });
+
+  it('falls back cleanly when chrome.runtime.sendMessage returns chrome.runtime.lastError on #syncAllEventsBtn click', async () => {
+    await storage.clearSettings();
+    const syncBtn = env.document.createElement('button');
+    syncBtn.id = 'syncAllEventsBtn';
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncBtn);
+    env.document.body.appendChild(syncFeedback);
+
+    env.chrome.runtime.sendMessage = jest.fn((_msg: any, cb: Function) => {
+      env.chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
+      cb(undefined);
+      env.chrome.runtime.lastError = null;
+    });
+    env.chrome.identity.getAuthToken = (_options: any, cb: Function) => cb(null);
+    env.chrome.tabs._messageHandler = (_tabId: number, _msg: any) => ({
+      ok: true,
+      celebrations: [
+        {
+          id: 'fallback-tab-evt',
+          recipientName: 'Lucas',
+          celebrationType: 'birthday',
+          date: '2026-10-24',
+          daysUntil: 5
+        }
+      ]
+    });
+
+    await popup.init();
+    syncBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(env.chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    const celebrationsList = env.document.getElementById('celebrationsList');
+    expect(celebrationsList?.textContent).toContain('Lucas');
+    const statusPill = env.document.getElementById('statusPill');
+    expect(statusPill?.textContent).toContain('Calendar Ready');
+    expect(syncFeedback.className).toContain('success');
+    await storage.clearSettings();
+  });
+
   it('records sent gifts locally in storage without external server dependencies', async () => {
     const giftRecord = {
       recipientName: 'Sarah',
