@@ -450,4 +450,55 @@ describe('Centralized Background OAuth Sync Coordinator (extension/background.js
       delete mockChrome.runtime.lastError;
     }
   });
+
+  it('opens Google Calendar when joining an in-flight sync with openCalendar: true and handles open_calendar messages', async () => {
+    const { background } = loadBackgroundAndPopupStorage();
+    const futureDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+    (global as any).fetch = jest.fn(async (url: string, opts: any) => {
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }]
+        });
+      }
+      if (url.includes('/calendars/primary/events') && (!opts?.method || opts.method === 'GET')) {
+        await new Promise((r) => setTimeout(r, 15));
+        return makeResponse(200, {
+          items: [{ id: 'evt-cal-1', summary: "Sam's Birthday", start: { date: futureDate } }]
+        });
+      }
+      if (opts?.method === 'PATCH') {
+        return makeResponse(200, { ok: true });
+      }
+      return makeResponse(404, {});
+    });
+
+    const [firstRes, joinedRes] = await Promise.all([
+      background.performBackgroundSync({ interactive: false, force: false }),
+      background.performBackgroundSync({ interactive: false, force: false, openCalendar: true })
+    ]);
+
+    expect(firstRes.ok).toBe(true);
+    expect(joinedRes.ok).toBe(true);
+    expect(mockChrome.tabs.create).toHaveBeenCalled();
+
+    const openRes = await new Promise<any>((resolve) => {
+      mockChrome.runtime.sendMessage({ action: 'open_calendar' }, resolve);
+    });
+    expect(openRes.ok).toBe(true);
+
+    // Also cover focusing an existing Calendar tab and non-auth failure return on joined sync
+    mockChrome.tabs.query.mockImplementation((_q: any, cb: (tabs: any[]) => void) => cb([{ id: 42, windowId: 7 }]));
+    const focusRes = await new Promise<any>((resolve) => {
+      mockChrome.runtime.sendMessage({ action: 'open_calendar' }, resolve);
+    });
+    expect(focusRes.ok).toBe(true);
+    expect(mockChrome.tabs.update).toHaveBeenCalledWith(42, { active: true }, expect.any(Function));
+
+    // Also cover unknown message returning false cleanly
+    const unknownRes = await new Promise<any>((resolve) => {
+      mockChrome.runtime.sendMessage({ action: 'unknown_noop_action' }, resolve);
+    });
+    expect(unknownRes).toBeUndefined();
+  });
 });

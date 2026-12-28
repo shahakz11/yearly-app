@@ -20,6 +20,11 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
+  function normalizeHttpsUrl(url) {
+    if (!url) return '';
+    return String(url).trim().replace(/^http:\/\//i, 'https://');
+  }
+
   function getCoreEngine() {
     if (typeof AutoGifterCore !== 'undefined') return AutoGifterCore;
     if (typeof window !== 'undefined' && window.AutoGifterCore) return window.AutoGifterCore;
@@ -622,20 +627,23 @@
       var actionRow = document.createElement('div');
       actionRow.className = 'autogifter-bouquet-action-row';
 
-      var orderUrl = (core && typeof core.getFloristOneCartUrl === 'function')
+      var rawOrderUrl = (core && typeof core.getFloristOneCartUrl === 'function')
         ? core.getFloristOneCartUrl(item.id, {
             affiliateId: affiliateId,
             surface: 'ext_modal',
             occasion: celebrationType,
             slot: slot
           })
-        : core.buildGiftUrl(
-            item.id,
-            undefined,
-            'ext_modal__' + celebrationType + '__' + slot,
-            undefined,
-            affiliateId
-          );
+        : (core && typeof core.buildGiftUrl === 'function'
+            ? core.buildGiftUrl(
+                item.id,
+                undefined,
+                'ext_modal__' + celebrationType + '__' + slot,
+                undefined,
+                affiliateId
+              )
+            : (item.cartUrl || ''));
+      var orderUrl = normalizeHttpsUrl(rawOrderUrl || item.cartUrl || '');
 
       var orderLink = document.createElement('a');
       orderLink.href = orderUrl;
@@ -673,14 +681,14 @@
     });
     bouquetSection.appendChild(bouquetsContainer);
 
-    var browseUrl = (core && typeof core.getFloristOneBrowseUrl === 'function')
+    var browseUrl = normalizeHttpsUrl((core && typeof core.getFloristOneBrowseUrl === 'function')
       ? core.getFloristOneBrowseUrl({
           surface: 'ext_modal',
           occasion: celebrationType,
           slot: 'browse',
           affiliateId: affiliateId
         })
-      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=' + encodeURIComponent(affiliateId);
+      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=' + encodeURIComponent(affiliateId));
 
     // Personalized Greeting & 1-Tap WhatsApp Sharing Section
     var greetingTones = ['warm', 'fun', 'formal'];
@@ -726,7 +734,7 @@
     whatsappLink.textContent = '💬 Send via WhatsApp';
 
     function updateWhatsAppHref() {
-      var activeGiftUrl = (selectedItem && selectedItem.cartUrl) ? selectedItem.cartUrl : browseUrl;
+      var activeGiftUrl = normalizeHttpsUrl((selectedItem && selectedItem.cartUrl) ? selectedItem.cartUrl : browseUrl);
       var msg = greetingTextarea.value || '';
       var waUrl = (core && typeof core.buildWhatsAppShareUrl === 'function')
         ? core.buildWhatsAppShareUrl({ greeting: msg, giftLink: activeGiftUrl })

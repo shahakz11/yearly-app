@@ -157,6 +157,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
     expect(orderLinks.length).toBeGreaterThanOrEqual(1);
     const firstOrderUrl = orderLinks[0].getAttribute('href') || '';
+    expect(firstOrderUrl.startsWith('https://')).toBe(true);
     expect(firstOrderUrl).toContain('floristone.com/cart.cfm');
     expect(firstOrderUrl).toContain('affiliateid=2026097209');
   });
@@ -174,6 +175,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
 
     orderBtns.forEach((btn: any) => {
       const url = btn.getAttribute('href') || '';
+      expect(url.startsWith('https://')).toBe(true);
       expect(url).toContain('floristone.com/cart.cfm');
       expect(url).toContain('source_id=aff');
       expect(url).toContain('affiliateid=2026097209');
@@ -541,6 +543,39 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(JSON.stringify(loggedClicks)).not.toContain('Sarah');
     } finally {
       delete (global as any).AutoGifterTelemetry;
+    }
+  });
+
+  it('upgrades cleartext http:// checkout and browse URLs to https:// in the gift modal', () => {
+    const originalCore = (global as any).AutoGifterCore;
+    (global as any).AutoGifterCore = {
+      ...originalCore,
+      getFloristOneCartUrl: (code: string) =>
+        `http://www.floristone.com/cart.cfm?dcode=${code}&source_id=aff&affiliateid=2026097209`,
+      getFloristOneBrowseUrl: () =>
+        'HTTP://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209'
+    };
+
+    try {
+      const modal = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        rawTitle: "Sarah's Birthday"
+      });
+
+      const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
+      expect(orderLinks.length).toBeGreaterThanOrEqual(1);
+      orderLinks.forEach((btn: any) => {
+        const href = btn.getAttribute('href') || '';
+        expect(href.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
+      });
+
+      const browseLink = modal?.querySelector('.autogifter-browse-all-link');
+      expect(browseLink?.getAttribute('href')).toBe(
+        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209'
+      );
+    } finally {
+      (global as any).AutoGifterCore = originalCore;
     }
   });
 

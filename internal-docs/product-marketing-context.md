@@ -89,3 +89,64 @@
 ## Goals
 **Business goal:** Rapid user acquisition of the Yearly Calendar Add-on & Chrome Extension via high-CTR viral short-form video ads.
 **Conversion action:** Install Yearly Chrome / Google Workspace Add-on / Place 1-Click Gift Order.
+
+---
+
+## Instagram Bio Link & Reel Caption HTTPS UTM Templates
+
+> **Privacy & Attribution Architecture:** All public `yearly.click` pages load `docs/assets/analytics.js`, which captures `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, and `utm_content` in `sessionStorage` only (zero tracking cookies, zero PII), forwards them across internal `yearly.click` navigation (including `/` ↔ `/quiz/`), and attaches them as event parameters on `gtag` calls (`AW-18531225974` / `G-2KK154DBE3`).
+
+### 1. `@yearly.click` Instagram Bio Website Update Checklist
+*(Manual execution required in the Instagram app because the Graph API is read-only for profile website updates.)*
+
+- **Previous URL (cleartext, no attribution):** `http://Yearly.click`
+- **Canonical HTTPS Bio URL:**
+  ```text
+  https://yearly.click/quiz/?utm_source=instagram&utm_medium=social&utm_campaign=bio_link
+  ```
+- **Verification Checklist:**
+  - [ ] Open Instagram app → `@yearly.click` profile → **Edit profile** → **Links** → update external website URL to `https://yearly.click/quiz/?utm_source=instagram&utm_medium=social&utm_campaign=bio_link`.
+  - [ ] Tap the updated bio link from a mobile device and confirm it loads over **HTTPS** directly into the 60-second Birthday Memory Quiz with zero mixed-content warnings.
+  - [ ] Verify `sessionStorage.getItem('yearly_attribution_params')` contains `utm_source: "instagram"`, `utm_medium: "social"`, and `utm_campaign: "bio_link"`.
+  - [ ] Confirm starting the quiz fires `quiz_start` with the Instagram UTM parameters attached and that navigating back to `https://yearly.click/` preserves the UTM query string.
+
+### 2. Standard HTTPS UTM Parameter Schema
+
+| Parameter | Bio Link Value | Reel / Campaign Value | Notes |
+|---|---|---|---|
+| `utm_source` | `instagram` | `instagram` | Always lowercase `instagram` |
+| `utm_medium` | `social` | `reel` | Use `social` for profile bio, `reel` for Reel-specific links/DMs/Stories |
+| `utm_campaign` | `bio_link` | `<hook_slug>` | Lowercase `snake_case` hook identifier (e.g. `tuesday_trap`, `favorite_child`, `zoom_roses`) |
+| `utm_content` *(optional)* | *(omit or variant)* | `<creative_variant>` | Differentiate A/B hook edits or caption variants (e.g. `v1_imessage`, `v2_twist`) |
+
+### 3. Reusable HTTPS UTM URL Templates
+
+- **Instagram Profile Bio (Default Mobile Conversion Flow):**
+  ```text
+  https://yearly.click/quiz/?utm_source=instagram&utm_medium=social&utm_campaign=bio_link
+  ```
+- **Instagram Reel → Mobile Quiz (Story Sticker / DM Auto-Reply / Pinned Campaign Link):**
+  ```text
+  https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=<hook_slug>&utm_content=<variant>
+  ```
+- **Instagram Reel → Homepage (Desktop / General Mention with Mobile Handoff Banner):**
+  ```text
+  https://yearly.click/?utm_source=instagram&utm_medium=reel&utm_campaign=<hook_slug>
+  ```
+
+### 4. Reusable Instagram Reel Caption CTA Templates
+
+- **Standard Bio-Directed Reel Caption Footer (pairs with the HTTPS UTM bio link):**
+  ```text
+  Take the 60-second Birthday Memory Quiz at the link in bio (https://yearly.click/quiz/) to see if you're a Milestone Master or a 9 PM Scrambler.
+  ```
+- **Campaign-Tagged Caption / Pinned Comment / DM Template:**
+  ```text
+  Think you'd remember in time? Take the 60s Birthday Memory Quiz:
+  https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=<hook_slug>
+  ```
+- **Guardrails:**
+  - Always use `https://` — never `http://Yearly.click` or bare unencrypted URLs.
+  - Keep `<hook_slug>` strictly lowercase alphanumeric + underscores (`[a-z0-9_]+`) so GA4 campaign reports stay clean.
+  - Cross-check [`marketing-kit/instagram-reels-caption-registry.md`](../marketing-kit/instagram-reels-caption-registry.md) before publishing to guarantee zero verbatim caption reuse.
+

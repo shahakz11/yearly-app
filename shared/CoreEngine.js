@@ -1757,6 +1757,24 @@
     };
   }
 
+  function normalizeHttpsUrl(url) {
+    if (!url) return "";
+    return String(url).trim().replace(/^http:\/\//i, "https://");
+  }
+
+  function normalizeCatalogItem(item) {
+    if (!item || typeof item !== "object") return item;
+    var copy = {};
+    for (var key in item) {
+      if (Object.prototype.hasOwnProperty.call(item, key)) {
+        copy[key] = item[key];
+      }
+    }
+    copy.detailUrl = normalizeHttpsUrl(item.detailUrl);
+    copy.cartUrl = normalizeHttpsUrl(item.cartUrl);
+    return copy;
+  }
+
   function getBestsellers(occasion, limit) {
     var occ = (occasion || "everyday").toLowerCase().trim();
     var lim = (typeof limit === "number" && limit > 0) ? limit : 5;
@@ -1764,11 +1782,17 @@
       ? occ
       : (OCCASION_CATEGORY_MAP[occ] || "everyday");
     var list = CATALOG_BY_OCCASION[resolved] || CATALOG_BY_OCCASION["everyday"] || [];
-    return list.slice(0, lim);
+    return list.slice(0, lim).map(normalizeCatalogItem);
   }
 
   function getFullCatalog() {
-    return CATALOG_BY_OCCASION;
+    var normalized = {};
+    for (var occ in CATALOG_BY_OCCASION) {
+      if (Object.prototype.hasOwnProperty.call(CATALOG_BY_OCCASION, occ)) {
+        normalized[occ] = CATALOG_BY_OCCASION[occ].map(normalizeCatalogItem);
+      }
+    }
+    return normalized;
   }
 
   function enforceHttps(url) {
@@ -2109,7 +2133,7 @@
         .replace(/\{affiliateId\}/g, encodeURIComponent(aff))
         .replace(/\{surface\}/g, encodeURIComponent(surface));
 
-      return enforceHttps(rendered);
+      return enforceHttps(normalizeHttpsUrl(rendered));
     }
 
     var code = String(partnerIdOrCode).trim();
@@ -2155,7 +2179,7 @@
     }
     var bestsellers = getBestsellers(occasion, 5);
     var floristBrands = bestsellers.map(function (item) {
-      var safeCart = enforceHttps(item.cartUrl);
+      var safeCart = enforceHttps(normalizeHttpsUrl(item.cartUrl));
       return {
         id: item.id,
         name: item.name,
@@ -2191,7 +2215,7 @@
     }
     var found = findFloristItemById(brandId);
     if (found) {
-      var safeCart = enforceHttps(found.cartUrl);
+      var safeCart = enforceHttps(normalizeHttpsUrl(found.cartUrl));
       return {
         id: found.id,
         name: found.name,
@@ -2223,13 +2247,13 @@
     if (!brandIdOrCode) return "";
     var partner = getPartnerById(brandIdOrCode);
     if (partner) {
-      return buildPartnerUrl(brandIdOrCode, {
+      return normalizeHttpsUrl(buildPartnerUrl(brandIdOrCode, {
         amount: amount,
         subId: subId,
         recipientName: recipientName,
         affiliateId: affiliateId,
         surface: surface || "direct"
-      });
+      }));
     }
 
     var code = String(brandIdOrCode).trim();
@@ -2237,11 +2261,11 @@
     var isKnownItem = !!findFloristItemById(code);
 
     if (isFloristCode || isKnownItem) {
-      return getFloristOneCartUrl(code, {
+      return normalizeHttpsUrl(getFloristOneCartUrl(code, {
         affiliateId: affiliateId,
         subId: subId,
         surface: surface
-      });
+      }));
     }
 
     return "";
@@ -2595,6 +2619,7 @@
     getCatalog: getCatalog,
     getBrand: getBrand,
     getCelebrationEmoji: getCelebrationEmoji,
+    normalizeHttpsUrl: normalizeHttpsUrl,
     MAX_SUB_ID_LENGTH: MAX_SUB_ID_LENGTH,
     sanitizeSubId: sanitizeSubId,
     buildAffiliateSubId: buildAffiliateSubId,
