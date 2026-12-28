@@ -13,6 +13,8 @@ yearly-chrome-extension.zip
 .turbo/
 *.tsbuildinfo
 coverage/
+playwright-report/
+test-results/
 *.log
 npm-debug.log*
 yarn-debug.log*

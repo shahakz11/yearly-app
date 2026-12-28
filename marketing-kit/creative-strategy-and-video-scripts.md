@@ -19,9 +19,9 @@ Formula: PLFS = (Leverage + Fit + Speed + Ethics) − Implementation Cost  [Rang
 
 ### Model 2: Friction Elimination & The Default Effect
 - **PLFS:** `+13` (High-confidence lever — Apply immediately)
-- **Why it works:** Forgetfulness ("שכחנות") and low-effort procrastination ("עצלנות") cause people to delay until it's too late. When the solution is reduced from a 15-minute search chore to a 1-tap notification, resistance drops to zero.
-- **Behavior targeted:** Tap notification → 1-click bouquet purchase.
-- **Where to apply:** Mid-video product demo transition (notification pop-up → "Send flowers" → Done).
+- **Why it works:** Forgetfulness ("שכחנות") and low-effort procrastination ("עצלנות") cause people to delay until it's too late. When the solution is reduced from a 15-minute search chore to a Chrome extension Google Calendar reminder (default 7-day and 3-day alerts, with an optional 14-day setting) that opens a curated FloristOne cart, resistance drops dramatically.
+- **Behavior targeted:** Click reminder → open curated FloristOne cart and complete bouquet checkout.
+- **Where to apply:** Mid-video product demo transition (Chrome extension calendar alert → "Open FloristOne Cart" → Checkout complete).
 
 ### Model 3: Tension-and-Relief Comic Reversal (Twist Ending)
 - **PLFS:** `+12` (High-confidence lever)
@@ -112,17 +112,17 @@ Husband types letter by letter: "what's on Tuesd..."
 
 [0:04 - 0:08] THE INTERVENTION (The Pivot)
 Audio: Loud distinct Notification Ding + subtle bass whoosh.
-Visual: Top push notification slides down over the screen:
-┌────────────────────────────────────────────────────────┐
-│ 📅 YEARLY • Just Now                                   │
-│ 💍 Wifey's 3rd Anniversary is Tuesday!                 │
-│ [ 💐 Send 50 Red Roses ($49) ]  [ ⚡ 1-Click Order ]    │
-└────────────────────────────────────────────────────────┘
+Visual: Yearly Chrome extension Google Calendar reminder slides in (default 7-day & 3-day alerts, optional 14-day setting):
+┌────────────────────────────────────────────────────────────────┐
+│ 📅 GOOGLE CALENDAR • YEARLY CHROME EXTENSION                   │
+│ 💍 Wifey's 3rd Anniversary is in 3 Days (Tuesday)!             │
+│ [ 💐 Open FloristOne Cart — True Romance Roses ($99.95) ]      │
+└────────────────────────────────────────────────────────────────┘
 Husband Voiceover (Whisper panic): "Oh sh*t... thank god."
 
-[0:08 - 0:13] THE 1-CLICK RESCUE
-Visual: Finger taps [ Send 50 Red Roses ].
-Visual: Instant green checkmark: "✅ Delivery confirmed for Tuesday morning".
+[0:08 - 0:13] THE FLORISTONE CART RESCUE
+Visual: Clicks [ Open FloristOne Cart — True Romance Roses ($99.95) ] to jump straight into FloristOne checkout and place the order.
+Visual: Confirmation screen: "✅ FloristOne delivery scheduled for Tuesday morning".
 Visual: Husband rapidly backspaces "what's on Tuesd..."
 Visual: Husband types and sends: "Don't worry babe, I got you covered ❤️"
 
@@ -149,15 +149,15 @@ Sister 1 (frame 1 pop): "Guys... mom and dad's 30th anniversary is TOMORROW."
 Sister 2: "OMG I have 4 meetings back-to-back, I literally don't have time to order anything!"
 Brother A: "I'm travelling today someone please handle it 🙏"
 
-[0:05 - 0:11] THE 1-TAP HERO
-Visual: Real Pexels/Mixkit B-roll of Brother B (sitting on couch with coffee) looking at phone, cutting to Yearly calendar notification:
-"🎉 Parents 30th Anniversary Tomorrow • Curated Orchid & Flower Bundle ready"
-Visual: Screen-recording shows 1 tap on "Send to Parents' Address".
-Visual: Order Confirmed in 3.8 seconds.
+[0:05 - 0:11] THE CALENDAR REMINDER HERO
+Visual: Real Pexels/Mixkit B-roll of Brother B at his laptop with coffee, cutting to the Yearly Chrome extension Google Calendar reminder (7-day & 3-day default alerts, optional 14-day alert):
+"🎉 Parents 30th Anniversary Soon • Curated High Style Bouquet ($99.95) ready on FloristOne"
+Visual: Screen-recording shows clicking "Open FloristOne Cart" and completing checkout in under a minute.
+Visual: FloristOne order confirmed for doorstep delivery.
 
 [0:11 - 0:17] THE CHAT MIC-DROP
 Visual: Cut back to the group chat.
-Brother B types: "It's done. Fresh flowers arriving at their door tomorrow 10 AM. You all owe me $20."
+Brother B types: "It's done. Fresh flowers arriving at their door tomorrow 10 AM. You each owe me $33."
 Sister 1: "Wait how??? You're the best brother ever 😭"
 
 [0:17 - 0:22] VALUE PROP & SHARE/SAVE CTA
@@ -177,7 +177,7 @@ CTA Button: "📤 Share with your sibling group chat • Install free → yearly
 [0:00 - 0:02] THE 2-SECOND DRAMA HOOK (High Curiosity)
 Visual: Split screen — Top: Real stock/selfie reaction clip / Bottom: Native iMessage bank alert & chat (`video-ad-player.html`).
 Audio / Voiceover (Emotional, fast-paced):
-"I literally thought Derek was cheating on me when I saw a $65 flower shop charge..."
+"I literally thought Derek was cheating on me when I saw a $99.95 flower shop charge..."
 
 [0:02 - 0:06] THE ESCALATION
 Voiceover: "...and I hadn't received a single flower all week."
@@ -192,11 +192,11 @@ Text on screen: "I was literally packing my bags..."
 Audio: Loud doorbell ring (`doorbell_chime.mp3`).
 Visual: Real Pexels/Mixkit B-roll opening front door to a delivery person handing over a stunning bouquet of red roses with card.
 Card reads: "Happy Anniversary my love. Best 4 years of my life."
-Voiceover (Laughing & embarrassed): "Turns out his Google Calendar app automatically orders them for our exact anniversary date so he never forgets."
+Voiceover (Laughing & embarrassed): "Turns out his Yearly Chrome extension reminded him in Google Calendar 7 days and 3 days early and linked him straight to a curated FloristOne cart so he never forgets."
 
 [0:19 - 0:25] THE RECOMMENDATION & SHARE/SAVE CTA
 Voiceover: "Send this to your partner right now—or save it before you end up in the doghouse. Link in bio: yearly.click."
-On-Screen Text: "Yearly: Automated anniversary & birthday gifts in 1 click."
+On-Screen Text: "Yearly: Google Calendar reminders (7d & 3d defaults, optional 14d) + curated FloristOne flower carts ($89.95–$119.95)."
 Bottom Sticky CTA: "📤 Send to your partner / 💾 Save for later → yearly.click"
 ```
 

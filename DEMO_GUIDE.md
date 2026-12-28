@@ -58,23 +58,24 @@ Choose either **Option 1 (Interactive Visual Demo)** or **Option 2 (Instant Auto
 
 ---
 
-### Option 2: Automated 60-Second Lifecycle Acceptance Run (10 Seconds)
+### Option 2: Automated Verification Pass (10 Seconds)
 
-If you prefer an instant CLI-based verification that proves all acceptance criteria without touching a browser, execute the pre-packaged E2E simulation:
+If you prefer an instant CLI-based verification against the production engine, Chrome extension, and Google Apps Script modules without touching a browser, run the active test suites:
 
 ```bash
-# Run the 60-Second Demo Lifecycle test
-npx jest tests/e2e/__tests__/tier5_adversarial.test.ts -t "60-Second"
+# Run CoreEngine adversarial & cross-surface parity tests
+npx jest shared/__tests__/coreEngineParity.test.ts
+
+# Run Chrome extension and Google Apps Script integration tests
+npm run test:extension
+npm run test:gas
 ```
 
-#### What This Test Verifies in < 15ms:
-1. **Event Detection**: Detects `"Sarah's Birthday 🎂"` from synthetic calendar events.
-2. **DOM Injection**: Simulates calendar DOM event chip creation, runs badge injection pass, confirms `data-autogifter-injected="true"` and `<span>🎁</span>` injection.
-3. **Event Isolation**: Simulates clicking 🎁 badge with `stopPropagation()`, verifying native calendar events are not triggered.
-4. **Modal Rendering**: Confirms modal receives recipient `"Sarah"`, celebration type `"birthday"`, and catalog brands.
-5. **Brand & Amount Selection**: Selects Starbucks $25.
-6. **WhatsApp URL Generation**: Builds UTF-8 encoded deep link containing greeting, affiliate link, and subId.
-7. **Sheets Audit Trail**: Posts `log_gift` payload to `CelebrationLog` Google Sheet and verifies row is created with `Gift Sent = true`, `Brand = Starbucks`, `Amount = $25`.
+#### What These Suites Verify:
+1. **Event Detection & Adversarial Hardening**: Detects celebrations across emojis, bracketed tags, zero-width characters, multi-line notes, and joint names while rejecting noisy non-celebrations.
+2. **Cross-Surface Parity**: Verifies `shared/CoreEngine.js`, `gas/CoreEngine.js`, and `extension/core/CoreEngine.js` are byte-identical and produce bit-identical classification, catalog URLs, greetings, and WhatsApp links.
+3. **Chrome Extension Behavior**: Verifies `extension/manifest.json`, content script 🎁 badge injection, popup flows, storage/demo fallback, and local-only telemetry (`tests/extension/`).
+4. **Google Apps Script Backend**: Verifies Workspace Add-on cards, WebApp endpoints, and `CelebrationLog` Sheets logging (`gas/__tests__/`).
 
 ---
 
@@ -98,15 +99,8 @@ Use this checklist to verify compliance against `ORIGINAL_REQUEST.md`:
 
 ## Full Test Suite Execution
 
-To run all 145 tests across all 5 verification tiers:
+To run all active production test suites (`shared/__tests__/`, `tests/extension/`, and `gas/__tests__/`):
 
 ```bash
 npm test
-```
-
-Expected output:
-```
-Test Suites: 19 passed, 19 total
-Tests:       263 passed, 263 total
-Time:        ~4s
 ```

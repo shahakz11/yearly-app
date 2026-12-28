@@ -7,7 +7,6 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <script src="assets-base64.js"></script>
   <style>
     :root {
       --bg: #090a0f;
@@ -1273,6 +1272,7 @@
       line-height: 1.6;
       color: #e2e8f0;
       white-space: pre-wrap;
+      overflow-wrap: anywhere;
       font-family: inherit;
       min-height: 110px;
       margin-bottom: 12px;
@@ -1344,7 +1344,7 @@
             </label>
             <input type="password" id="cfgGroqApiKey" class="input-field" placeholder="gsk_..." style="font-family: monospace; font-size: 11px; padding: 6px 10px;" oninput="saveGroqApiKey(this.value)">
           </div>
-          <textarea id="groqPrompt" class="textarea-field" placeholder="Describe the scene: e.g. Wife dropping subtle hints about anniversary, husband panics, Yearly notification saves him with 1-click roses..."></textarea>
+          <textarea id="groqPrompt" class="textarea-field" placeholder="Describe the scene: e.g. Wife dropping subtle hints about anniversary, husband panics, Yearly Chrome extension Google Calendar reminder opens a curated FloristOne rose cart..."></textarea>
           <button class="groq-btn" id="groqGenerateBtn" onclick="generateScriptWithGroq()">
             <span>✨ Generate Script with Groq AI</span>
           </button>
@@ -1498,16 +1498,16 @@
             <div class="typing-dot"></div>
           </div>
 
-          <!-- Push Notification Alert -->
+          <!-- Calendar Reminder Alert -->
           <div class="notification-banner" id="uiNotifBanner">
             <div class="notif-header">
               <span>📅</span>
-              <span>GOOGLE CALENDAR • YEARLY</span>
+              <span>GOOGLE CALENDAR • YEARLY CHROME EXTENSION</span>
             </div>
-            <div class="notif-title" id="uiNotifTitle">💍 Wifey's 3rd Anniversary Tuesday!</div>
-            <div class="notif-body" id="uiNotifBody">Send 50 Luxury Long-Stem Red Roses. Delivery scheduled for 10:00 AM.</div>
+            <div class="notif-title" id="uiNotifTitle">💍 Wifey's 3rd Anniversary in 3 Days!</div>
+            <div class="notif-body" id="uiNotifBody">Curated True Romance Rose Bouquet ready on FloristOne ($89.95–$119.95).</div>
             <button class="notif-action-btn" id="uiNotifBtn" onclick="onNotificationTap()">
-              ⚡ 1-Click Send 50 Red Roses ($49)
+              💐 Open FloristOne Cart ($99.95)
             </button>
           </div>
 
@@ -1527,8 +1527,8 @@
           <div class="payoff-overlay" id="uiPayoffOverlay">
             <img id="uiPayoffImg" src="realistic-roses-delivery.jpg" class="payoff-img-preview" alt="Roses Reveal">
             <h3 id="uiPayoffTitle" style="font-size: 18px; font-weight: 800; margin-bottom: 6px;">Saved at the Buzzer 🚀</h3>
-            <p id="uiPayoffBody" style="font-size: 12px; color: #94a3b8; margin-bottom: 16px;">1-Click Google Calendar gifting. Never miss a milestone.</p>
-            <a id="uiPayoffBtn" href="https://yearly.click" target="_blank" style="background: var(--accent); color: #000; padding: 10px 20px; border-radius: 999px; font-weight: 700; font-size: 13px; text-decoration: none;">Install Yearly Free</a>
+            <p id="uiPayoffBody" style="font-size: 12px; color: #94a3b8; margin-bottom: 16px;">Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.</p>
+            <a id="uiPayoffBtn" href="https://yearly.click?utm_source=video_ad_player&utm_medium=social_video&utm_campaign=payoff_cta" target="_blank" style="background: var(--accent); color: #000; padding: 10px 20px; border-radius: 999px; font-weight: 700; font-size: 13px; text-decoration: none;">Install Yearly Free</a>
           </div>
 
           <!-- Social Media App Overlay Simulators (Reels / TikTok) -->
@@ -1559,7 +1559,7 @@
                   <span>@yearly.click</span>
                   <span style="border: 1px solid rgba(255,255,255,0.6); padding: 1px 6px; border-radius: 4px; font-size: 9px;">Follow</span>
                 </div>
-                <div style="color: rgba(255,255,255,0.9); font-size: 10px; margin-bottom: 4px;">Never be Derek... 1-click Google Calendar gifts 💐 #yearly #lifehack</div>
+                <div style="color: rgba(255,255,255,0.9); font-size: 10px; margin-bottom: 4px;">Never be Derek... Google Calendar reminders + FloristOne flower carts 💐 #yearly #lifehack</div>
                 <div style="font-size: 9px; color: rgba(255,255,255,0.7); display: flex; align-items: center; gap: 4px;">
                   <span>♫</span> <span>Original audio - Yearly Calendar Assistant</span>
                 </div>
@@ -1655,7 +1655,7 @@
 
         <div class="form-group">
           <label>Payoff Subtitle</label>
-          <textarea id="cfgPayoffBody" class="textarea-field" oninput="updateLivePayoff()">1-Click Google Calendar gifting. Never miss a milestone.</textarea>
+          <textarea id="cfgPayoffBody" class="textarea-field" oninput="updateLivePayoff()">Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.</textarea>
         </div>
 
         <div class="form-group">
@@ -1673,17 +1673,17 @@
         
         <div class="form-group">
           <label>Notification Title</label>
-          <input type="text" id="cfgNotifTitle" class="input-field" value="💍 Wifey's 3rd Anniversary Tuesday!" oninput="updateLiveNotif()">
+          <input type="text" id="cfgNotifTitle" class="input-field" value="💍 Wifey's 3rd Anniversary in 3 Days!" oninput="updateLiveNotif()">
         </div>
 
         <div class="form-group">
           <label>Notification Description</label>
-          <textarea id="cfgNotifBody" class="textarea-field" oninput="updateLiveNotif()">Send 50 Luxury Long-Stem Red Roses. Delivery scheduled for 10:00 AM.</textarea>
+          <textarea id="cfgNotifBody" class="textarea-field" oninput="updateLiveNotif()">Curated True Romance Rose Bouquet ready on FloristOne ($89.95–$119.95).</textarea>
         </div>
 
         <div class="form-group">
-          <label>1-Click CTA Button Text</label>
-          <input type="text" id="cfgNotifBtn" class="input-field" value="⚡ 1-Click Send 50 Red Roses ($49)" oninput="updateLiveNotif()">
+          <label>FloristOne Cart CTA Button Text</label>
+          <input type="text" id="cfgNotifBtn" class="input-field" value="💐 Open FloristOne Cart ($99.95)" oninput="updateLiveNotif()">
         </div>
 
       </div>
@@ -1703,7 +1703,7 @@
           <label>Base Visual Layout Frame</label>
           <select id="thumbBaseFrame" onchange="renderThumbnailCanvas()">
             <option value="climax">💬 Panic / Climax Chat Frame</option>
-            <option value="alert">📅 Google Calendar 1-Click Alert Focus</option>
+            <option value="alert">📅 Google Calendar Reminder Alert Focus</option>
             <option value="payoff">💐 Hero Bouquet & Payoff Screen</option>
             <option value="split">⚡ Split (Chat Panic Top + Flower Solution Bottom)</option>
           </select>
@@ -1718,7 +1718,7 @@
             <span class="badge-chip active" onclick="setHookPreset('HE FORGOT AGAIN 💀', this)">HE FORGOT AGAIN 💀</span>
             <span class="badge-chip" onclick="setHookPreset('THE INTERROGATION 😱', this)">THE INTERROGATION 😱</span>
             <span class="badge-chip" onclick="setHookPreset('ROMANCE HACK FOR LAZY GUYS 🛋️', this)">ROMANCE HACK FOR LAZY GUYS 🛋️</span>
-            <span class="badge-chip" onclick="setHookPreset('THOUGHTFUL IN 1 TAP 🌹', this)">THOUGHTFUL IN 1 TAP 🌹</span>
+            <span class="badge-chip" onclick="setHookPreset('THOUGHTFUL RIGHT ON TIME 🌹', this)">THOUGHTFUL RIGHT ON TIME 🌹</span>
             <span class="badge-chip" onclick="setHookPreset('SAVED AT THE BUZZER 🚀', this)">SAVED AT THE BUZZER 🚀</span>
             <span class="badge-chip" onclick="setHookPreset('FAVORITE CHILD STATUS 🏆', this)">FAVORITE CHILD STATUS 🏆</span>
             <span class="badge-chip" onclick="setHookPreset('THE BIGGEST PLOT TWIST 😱', this)">THE BIGGEST PLOT TWIST 😱</span>
@@ -1803,14 +1803,14 @@
           <button class="copy-btn" id="btnCopyTikTok" onclick="copyCardContent('tiktok')">📋 Copy Caption</button>
         </div>
         <div style="font-size: 11px; font-weight: 700; color: #fb923c; margin-bottom: 4px;">⚡ 3 Viral Hooks:</div>
-        <div class="copy-box" id="copyTikTokHooks">1. POV: It's 8:14 PM and you forgot your anniversary... 💀
+        <div class="copy-box" id="copyTikTokHooks">1. POV: It's 8:14 PM and you almost forgot your anniversary... 💀
 2. If your partner forgets every date, send them this ASAP 😭
-3. Google Calendar just saved this guy's relationship in 1 click 🚀</div>
+3. This Chrome extension for Google Calendar just saved his relationship 🚀</div>
 
         <div style="font-size: 11px; font-weight: 700; color: #4ade80; margin-bottom: 4px;">💬 Full Relatable Caption:</div>
-        <div class="copy-box" id="copyTikTokCaption">Saved at the buzzer 🚀 Never be that guy who forgets the anniversary. Yearly plugs straight into Google Calendar and lets you send 50 luxury roses in 1 click without ever opening a flower site.
+        <div class="copy-box" id="copyTikTokCaption">Saved at the buzzer 🚀 Never be that guy who forgets the anniversary. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (with optional 14-day alerts) and links straight to a curated FloristOne cart ($89.95–$119.95).
 
-👉 Link in bio to install Yearly free! #yearly #relationshipgoals #anniversarysurprise #lastminutegift #husbandhack #floristone #couplehumor</div>
+👉 Link in bio to install Yearly free on Chrome! #yearly #relationshipgoals #anniversarysurprise #lastminutegift #husbandhack #floristone #couplehumor</div>
       </div>
 
       <!-- CARD 2: YOUTUBE SHORTS -->
@@ -1825,9 +1825,9 @@
 3. Never Sleep On The Couch Again (Google Calendar Hack) 💍 #Shorts</div>
 
         <div style="font-size: 11px; font-weight: 700; color: #a78bfa; margin-bottom: 4px;">📄 SEO Video Description:</div>
-        <div class="copy-box" id="copyYTDesc">How Yearly saves you from milestone disasters directly inside Google Calendar. 1-click curated flower delivery with FloristOne.
+        <div class="copy-box" id="copyYTDesc">How Yearly's Chrome extension saves you from milestone disasters with 7-day and 3-day Google Calendar reminders (plus optional 14-day alerts) and curated FloristOne flower carts ($89.95–$119.95).
 
-🔗 Install Yearly Free on Chrome: https://yearly.click
+🔗 Install Yearly Free on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=tuesday_trap
 ⏰ Never miss birthdays, anniversaries, or special dates again.
 
 #Shorts #Yearly #GoogleCalendar #GiftIdeas #RelationshipHacks #FloristOne</div>
@@ -1840,12 +1840,12 @@
           <button class="copy-btn" id="btnCopyAds" onclick="copyCardContent('ads')">📋 Copy Ad Copy</button>
         </div>
         <div style="font-size: 11px; font-weight: 700; color: #f43f5e; margin-bottom: 4px;">📣 Primary Ad Text:</div>
-        <div class="copy-box" id="copyAdPrimary">Forgotten anniversaries shouldn't cost you your relationship. Yearly adds 1-click gift delivery directly to your Google Calendar alerts. When the reminder pops up, send 50 long-stem red roses in under 10 seconds.</div>
+        <div class="copy-box" id="copyAdPrimary">Forgotten anniversaries shouldn't cost you your relationship. Yearly is a free Chrome extension that alerts you 7 days and 3 days before Google Calendar milestones (with optional 14-day reminders) and opens a curated FloristOne bouquet cart ($89.95–$119.95) for fast checkout.</div>
 
         <div style="font-size: 11px; font-weight: 700; color: #fbbf24; margin-bottom: 4px;">🏷️ Ad Headline & CTA:</div>
-        <div class="copy-box" id="copyAdHeadline">Headline: Never Miss An Anniversary Again | 1-Click Calendar Gifts
-Description: FloristOne delivery synced with your Google Calendar.
-CTA Button: Install Free / Get Offer</div>
+        <div class="copy-box" id="copyAdHeadline">Headline: Never Miss An Anniversary Again | Google Calendar Gift Reminders
+Description: Chrome extension alerts + curated FloristOne flower carts.
+CTA Button: Install Free / Learn More</div>
       </div>
 
     </div>
@@ -1910,11 +1910,11 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'realistic-roses-delivery.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Saved at the Buzzer 🚀',
-        payoffBody: '1-Click Google Calendar gifting. Never miss a milestone.',
+        payoffBody: 'Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.',
         payoffBtn: 'Install Yearly Free',
-        notifTitle: "💍 Wifey's 3rd Anniversary Tuesday!",
-        notifBody: "Send 50 Luxury Long-Stem Red Roses. Delivery scheduled for 10:00 AM.",
-        notifBtn: "⚡ 1-Click Send 50 Red Roses ($49)",
+        notifTitle: "💍 Wifey's 3rd Anniversary in 3 Days!",
+        notifBody: "Curated True Romance Rose Bouquet ready on FloristOne ($89.95–$119.95).",
+        notifBtn: "💐 Open FloristOne Cart ($99.95)",
         defaultHook: "HE FORGOT AGAIN 💀",
         messages: [
           { type: 'time', text: 'Today 19:21', senderName: '', delay: 400 },
@@ -1926,16 +1926,16 @@ CTA Button: Install Free / Get Offer</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. POV: It's 8:14 PM and you almost forgot her anniversary... 💀\n2. If your partner forgets every date, send them this ASAP 😭\n3. Google Calendar just saved this guy's relationship in 1 click 🚀",
-            caption: "Saved at the buzzer 🚀 Never be that guy who forgets the anniversary. Yearly plugs straight into Google Calendar and lets you send 50 luxury roses in 1 click without ever opening a flower site.\n\n👉 Link in bio to install Yearly free! #yearly #relationshipgoals #anniversarysurprise #lastminutegift #husbandhack #floristone #couplehumor"
+            hooks: "1. POV: It's 8:14 PM and you almost forgot her anniversary... 💀\n2. If your partner forgets every date, send them this ASAP 😭\n3. This Chrome extension for Google Calendar just saved his relationship 🚀",
+            caption: "Saved at the buzzer 🚀 Never be that guy who forgets the anniversary. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (optional 14-day setting) and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n👉 Link in bio to install Yearly free on Chrome! #yearly #relationshipgoals #anniversarysurprise #lastminutegift #husbandhack #floristone #couplehumor"
           },
           youtube: {
             titles: "1. When You Forget Her Anniversary... But Have 1 Secret Hack 💐 #Shorts\n2. Google Calendar Saved This Relationship at 8:14 PM 🚀 #Shorts\n3. Never Sleep On The Couch Again (Google Calendar Hack) 💍 #Shorts",
-            description: "How Yearly saves you from milestone disasters directly inside Google Calendar. 1-click curated flower delivery with FloristOne.\n\n🔗 Install Yearly Free on Chrome: https://yearly.click\n⏰ Never miss birthdays, anniversaries, or special dates again.\n\n#Shorts #Yearly #GoogleCalendar #GiftIdeas #RelationshipHacks #FloristOne"
+            description: "How Yearly's Chrome extension saves you from milestone disasters with 7-day and 3-day Google Calendar reminders (plus optional 14-day alerts) and curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Install Yearly Free on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=tuesday_trap\n⏰ Never miss birthdays, anniversaries, or special dates again.\n\n#Shorts #Yearly #GoogleCalendar #GiftIdeas #RelationshipHacks #FloristOne"
           },
           ads: {
-            primary: "Forgotten anniversaries shouldn't cost you your relationship. Yearly adds 1-click gift delivery directly to your Google Calendar alerts. When the reminder pops up, send 50 long-stem red roses in under 10 seconds.",
-            headline: "Headline: Never Miss Her Anniversary | 1-Click Google Calendar Gifts\nDescription: Curated FloristOne delivery synced with your calendar.\nCTA Button: Install Free / Get Offer"
+            primary: "Forgotten anniversaries shouldn't cost you your relationship. Yearly is a free Chrome extension that alerts you 7 days and 3 days before Google Calendar milestones (with optional 14-day reminders) and opens a curated FloristOne bouquet cart ($89.95–$119.95).",
+            headline: "Headline: Never Miss Her Anniversary | Google Calendar Gift Reminders\nDescription: Chrome extension alerts + curated FloristOne checkout carts.\nCTA Button: Install Free / Learn More"
           }
         }
       },
@@ -1948,11 +1948,11 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'realistic-anniversary-surprise.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Favorite Child Status Secured 🏆',
-        payoffBody: 'Group gifts handled in 5 seconds without leaving bed.',
-        payoffBtn: 'Get Yearly for Calendar',
-        notifTitle: "🎉 Mom & Dad 30th Anniversary Tomorrow",
-        notifBody: "FloristOne Celebration Orchid & Bouquet Bundle ready.",
-        notifBtn: "⚡ 1-Click Send to Parents' Address ($54)",
+        payoffBody: 'Google Calendar reminders + curated FloristOne carts right in Chrome.',
+        payoffBtn: 'Get Yearly for Chrome',
+        notifTitle: "🎉 Mom & Dad 30th Anniversary in 3 Days",
+        notifBody: "Curated High Style Bouquet ready in FloristOne cart ($89.95–$119.95).",
+        notifBtn: "💐 Open FloristOne Cart ($99.95)",
         defaultHook: "FAVORITE CHILD STATUS 🏆",
         messages: [
           { type: 'time', text: 'Today 18:30', senderName: '', delay: 400 },
@@ -1960,21 +1960,21 @@ CTA Button: Install Free / Get Offer</div>
           { type: 'receive', text: "I have no time to order anything!! Buried in work! 😭", senderName: 'Sister', delay: 2600 },
           { type: 'receive', text: "Same! Travelling today, what do we do?! 🏃‍♂️", senderName: 'Brother', delay: 3800 },
           { type: 'notif', text: '', senderName: '', delay: 5000 },
-          { type: 'send', text: "It's done. Fresh luxury bouquet arriving tomorrow at 10 AM. You guys owe me $20 ☕", senderName: '', delay: 7600 },
+          { type: 'send', text: "It's done. Fresh luxury bouquet arriving tomorrow at 10 AM. You each owe me $33 ☕", senderName: '', delay: 7600 },
           { type: 'payoff', text: '', senderName: '', delay: 10000 }
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. When the sibling group chat is melting down at 6 PM... 😱\n2. How I secured Favorite Child status in 5 seconds 🏆\n3. Sibling group chat panic: A tragedy in 3 texts 💀",
-            caption: "Favorite child status secured 🏆 While my brother & sister were panicking over mom and dad's anniversary, Yearly caught it on my Google Calendar and sent an orchid bundle in 1 click. Easiest $20 they ever paid me.\n\n👉 Install Yearly free at yearly.click #yearly #familychat #siblinggoals #parentsanniversary #favoritechild #lifesaver #googlecalendar"
+            hooks: "1. When the sibling group chat is melting down at 6 PM... 😱\n2. How I secured Favorite Child status right from Chrome 🏆\n3. Sibling group chat panic: A tragedy in 3 texts 💀",
+            caption: "Favorite child status secured 🏆 While my brother & sister were panicking over mom and dad's anniversary, Yearly's Chrome extension caught it 7 days and 3 days early in Google Calendar and linked me straight to a curated FloristOne cart ($99.95). Easiest $33 each they ever paid me.\n\n👉 Install Yearly free on Chrome at yearly.click #yearly #familychat #siblinggoals #parentsanniversary #favoritechild #lifesaver #googlecalendar"
           },
           youtube: {
-            titles: "1. Sibling Group Chat Meltdown Saved by Google Calendar 🏆 #Shorts\n2. How to Become the Favorite Child in 5 Seconds 💐 #Shorts\n3. When Your Siblings Forget Mom & Dad's Anniversary 💀 #Shorts",
-            description: "The family group chat was panicking over mom and dad's 30th anniversary. Yearly detected the milestone in Google Calendar and handled fresh FloristOne flower delivery in 1 click.\n\n🔗 Get Yearly for Google Calendar: https://yearly.click\n\n#Shorts #FamilyGoals #GiftIdeas #GoogleCalendar #Yearly"
+            titles: "1. Sibling Group Chat Meltdown Saved by Google Calendar 🏆 #Shorts\n2. How to Become the Favorite Child With Chrome Reminders 💐 #Shorts\n3. When Your Siblings Forget Mom & Dad's Anniversary 💀 #Shorts",
+            description: "The family group chat was panicking over mom and dad's 30th anniversary. Yearly's Chrome extension sent 7-day and 3-day Google Calendar alerts and opened a curated FloristOne cart ($89.95–$119.95) for quick checkout.\n\n🔗 Get Yearly for Google Calendar: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=sibling_savior\n\n#Shorts #FamilyGoals #GiftIdeas #GoogleCalendar #Yearly"
           },
           ads: {
-            primary: "Group gifts don't have to cause family chaos. Yearly detects family birthdays and anniversaries right inside Google Calendar, letting you send curated FloristOne bouquets in 1 click without leaving your desk.",
-            headline: "Headline: Be The Hero Of The Family Chat 💐 | 1-Click Calendar Gifting\nDescription: Automatic anniversary reminders and doorstep deliveries.\nCTA Button: Install Free"
+            primary: "Group gifts don't have to cause family chaos. Yearly's Chrome extension detects family birthdays and anniversaries in Google Calendar with 7-day and 3-day alerts (optional 14-day setting) and opens curated FloristOne carts ($89.95–$119.95).",
+            headline: "Headline: Be The Hero Of The Family Chat 💐 | Calendar Gift Reminders\nDescription: Google Calendar alerts + direct FloristOne checkout links.\nCTA Button: Install Free"
           }
         }
       },
@@ -1987,32 +1987,32 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'realistic-couple-roses.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'The Plot Twist 🌹',
-        payoffBody: 'Automatic anniversary flowers scheduled right from his calendar.',
-        payoffBtn: 'Install on His Phone 😉',
-        notifTitle: "🌹 FloristOne: 50 Roses Delivered",
-        notifBody: "Delivered to doorstep for Derek's Anniversary surprise.",
-        notifBtn: "⚡ View Delivery Photo",
+        payoffBody: '7-day & 3-day Google Calendar alerts + curated FloristOne carts.',
+        payoffBtn: 'Install on His Chrome 😉',
+        notifTitle: "🌹 FloristOne: True Romance Roses Delivered",
+        notifBody: "Ordered from his Yearly Google Calendar reminder via FloristOne ($99.95).",
+        notifBtn: "💐 View Order Details",
         defaultHook: "THE BIGGEST PLOT TWIST 😱",
         messages: [
           { type: 'time', text: 'Today 20:13', senderName: '', delay: 400 },
-          { type: 'receive', text: "OMG I knew Derek was cheating... I saw a charge from a flower shop and got nothing 😭", senderName: '', delay: 1600 },
+          { type: 'receive', text: "OMG I knew Derek was cheating... I saw a $99.95 charge from a flower shop and got nothing 😭", senderName: '', delay: 1600 },
           { type: 'receive', text: "I confronted him and he looked totally confused 😤", senderName: '', delay: 3200 },
           { type: 'notif', text: '', senderName: '', delay: 4600 },
-          { type: 'send', text: "Wait... the doorbell just rang. 50 RED ROSES JUST ARRIVED. OOPS Nevermind 😭❤️🌹", senderName: '', delay: 7200 },
+          { type: 'send', text: "Wait... the doorbell just rang. FRESH RED ROSES JUST ARRIVED. OOPS Nevermind 😭❤️🌹", senderName: '', delay: 7200 },
           { type: 'payoff', text: '', senderName: '', delay: 9500 }
         ],
         defaultCopy: {
           tiktok: {
             hooks: "1. She thought he was cheating... but wait for the twist 😭🌹\n2. The biggest relationship scare of the year 🚩\n3. Never accuse him before checking the front door 💀",
-            caption: "The plot twist of the century 🌹 Turns out he had Yearly installed on his Google Calendar and scheduled 50 roses weeks ago. Best relationship insurance ever made.\n\n👉 Install Yearly free at yearly.click #yearly #plottwist #relationshiptiktok #anniversarysurprise #surprisegift #floristone #couplegoals"
+            caption: "The plot twist of the century 🌹 Turns out he had the Yearly Chrome extension synced with Google Calendar—it reminded him 7 days and 3 days early and linked him straight to a curated FloristOne bouquet cart ($99.95). Best relationship insurance ever made.\n\n👉 Install Yearly free at yearly.click #yearly #plottwist #relationshiptiktok #anniversarysurprise #surprisegift #floristone #couplegoals"
           },
           youtube: {
             titles: "1. She Thought He Was Cheating... Then The Doorbell Rang 🌹 #Shorts\n2. The Most Wholesome Plot Twist on the Internet 💍 #Shorts\n3. Google Calendar Saved Him From False Accusations 💀 #Shorts",
-            description: "A suspicious flower shop charge turned into a 50-rose anniversary doorstep surprise thanks to Yearly for Google Calendar.\n\n🔗 Install Yearly on Chrome: https://yearly.click\n\n#Shorts #RelationshipGoals #Yearly #GoogleCalendar #Romance"
+            description: "A suspicious $99.95 flower shop charge turned into an anniversary doorstep surprise thanks to Yearly's Chrome extension for Google Calendar (7-day & 3-day default reminders, optional 14-day alert, and curated FloristOne carts).\n\n🔗 Install Yearly on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=dereks_secret_charge\n\n#Shorts #RelationshipGoals #Yearly #GoogleCalendar #Romance"
           },
           ads: {
-            primary: "Never let a forgotten milestone cause unnecessary tension. Yearly automatically schedules curated floral gifts directly from Google Calendar, ensuring deliveries arrive right on time.",
-            headline: "Headline: The Ultimate Relationship Insurance 🌹 | 1-Click Calendar Gifts\nDescription: Never miss anniversaries with automatic calendar gifting.\nCTA Button: Install Free / Try Now"
+            primary: "Never let a forgotten milestone cause unnecessary tension. Yearly's Chrome extension reminds you 7 days and 3 days before Google Calendar anniversaries (optional 14-day setting) and opens a curated FloristOne bouquet cart ($89.95–$119.95).",
+            headline: "Headline: The Ultimate Relationship Insurance 🌹 | Calendar Gift Alerts\nDescription: Never miss anniversaries with Google Calendar reminders + FloristOne.\nCTA Button: Install Free / Try Now"
           }
         }
       },
@@ -2025,11 +2025,11 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'bouquet-sweet-sunshine.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Never Miss Her Birthday 💐',
-        payoffBody: '1-Click curated birthday flowers & balloons via Google Calendar.',
+        payoffBody: 'Google Calendar birthday alerts + curated FloristOne carts ($89.95–$119.95).',
         payoffBtn: 'Install Yearly Free',
-        notifTitle: "🎂 Sarah's Birthday Tomorrow!",
-        notifBody: "Curated Sweet Sunshine Bouquet & Celebration Balloon ready.",
-        notifBtn: "⚡ 1-Click Send for Tomorrow 10 AM ($45)",
+        notifTitle: "🎂 Sarah's Birthday in 3 Days!",
+        notifBody: "Curated Best Day Bouquet ready in FloristOne checkout cart.",
+        notifBtn: "💐 Open FloristOne Cart ($94.95)",
         defaultHook: "IT'S 4 PM THE DAY BEFORE 💀",
         messages: [
           { type: 'time', text: 'Today 16:00', senderName: '', delay: 400 },
@@ -2041,16 +2041,16 @@ CTA Button: Install Free / Get Offer</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. POV: It's 4 PM the day before her birthday and you have nothing 💀\n2. How to order birthday flowers in 4 seconds without panicking 🚀\n3. Stop scrolling if her birthday is this week 💐",
-            caption: "Saved at the buzzer 🎂 If you get that sinking feeling the day before her birthday, Yearly is your cheat code. 1-click curated flowers and balloons straight from Google Calendar.\n\n👉 Install Yearly free at yearly.click #yearly #birthdayhack #birthdaygift #lastminutegift #boyfriendhack #googlecalendar #floristone"
+            hooks: "1. POV: It's 4 PM the day before her birthday and you have nothing 💀\n2. How to jump straight to curated birthday flowers from Chrome 🚀\n3. Stop scrolling if her birthday is this week 💐",
+            caption: "Saved at the buzzer 🎂 If you get that sinking feeling before her birthday, Yearly's Chrome extension is your cheat code—7-day and 3-day Google Calendar alerts (optional 14-day setting) plus direct FloristOne bouquet carts ($89.95–$119.95).\n\n👉 Install Yearly free at yearly.click #yearly #birthdayhack #birthdaygift #lastminutegift #boyfriendhack #googlecalendar #floristone"
           },
           youtube: {
-            titles: "1. It's 4 PM Before Her Birthday... Watch This 💀 #Shorts\n2. The 5-Second Birthday Gift Hack in Google Calendar 🎂 #Shorts\n3. Never Forget Her Birthday Again (Yearly Extension) 💐 #Shorts",
-            description: "Forget searching 20 flower websites. Yearly detects upcoming birthdays in Google Calendar and lets you send curated bouquets in one single click.\n\n🔗 Install Yearly Free: https://yearly.click\n\n#Shorts #BirthdayGifts #GoogleCalendar #Yearly #LifeHacks"
+            titles: "1. It's 4 PM Before Her Birthday... Watch This 💀 #Shorts\n2. The Birthday Gift Reminder Hack in Google Calendar 🎂 #Shorts\n3. Never Forget Her Birthday Again (Yearly Chrome Extension) 💐 #Shorts",
+            description: "Forget searching 20 flower websites. Yearly's Chrome extension detects upcoming birthdays in Google Calendar with 7-day and 3-day reminders (plus optional 14-day alerts) and opens curated FloristOne carts ($89.95–$119.95).\n\n🔗 Install Yearly Free: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=birthday_blitz\n\n#Shorts #BirthdayGifts #GoogleCalendar #Yearly #LifeHacks"
           },
           ads: {
-            primary: "Last-minute birthday panic is officially over. Yearly adds 1-click gift delivery directly to your Google Calendar. When a birthday pops up, send fresh FloristOne flowers and balloons in 5 seconds.",
-            headline: "Headline: Never Forget Her Birthday Again 🎂 | 1-Click Calendar Gifting\nDescription: Send curated flowers directly from your Google Calendar.\nCTA Button: Install Free"
+            primary: "Last-minute birthday panic is officially over. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (optional 14-day alert) and links straight to curated FloristOne flower carts ($89.95–$119.95).",
+            headline: "Headline: Never Forget Her Birthday Again 🎂 | Calendar Gift Reminders\nDescription: Google Calendar alerts + direct FloristOne flower carts.\nCTA Button: Install Free"
           }
         }
       },
@@ -2063,11 +2063,11 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'realistic-roses-delivery.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Saved During The Meeting 🚀',
-        payoffBody: '1-Click calendar gifting without leaving your browser or meeting.',
-        payoffBtn: 'Add to Calendar Free',
-        notifTitle: "💍 3-Year Anniversary Tonight!",
-        notifBody: "Send 50 Crimson Red Roses to Restaurant for 6:45 PM.",
-        notifBtn: "⚡ 1-Click Send to Restaurant ($49)",
+        payoffBody: 'Chrome extension Google Calendar reminders + curated FloristOne carts.',
+        payoffBtn: 'Add to Chrome Free',
+        notifTitle: "💍 3-Year Anniversary in 3 Days!",
+        notifBody: "Curated True Romance Rose Bouquet ready in FloristOne cart.",
+        notifBtn: "💐 Open FloristOne Cart ($99.95)",
         defaultHook: "MID-MEETING PANIC 😱",
         messages: [
           { type: 'time', text: 'Today 15:45', senderName: '', delay: 400 },
@@ -2079,16 +2079,16 @@ CTA Button: Install Free / Get Offer</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. POV: You're screen-sharing with your boss and realize it's your anniversary 💀\n2. The poker face every corporate worker needs to master 😭\n3. How Google Calendar saved this guy while on a Zoom call 🚀",
-            caption: "Maintaining full eye contact with the webcam while ordering 50 roses in 1 click 😭 Yearly integrates with Google Calendar so you don't even have to leave your browser to save your relationship.\n\n👉 Install Yearly free at yearly.click #yearly #corporatehumor #wfhproblems #zoomcall #anniversarysurprise #husbandhack #googlecalendar"
+            hooks: "1. POV: You're screen-sharing with your boss and realize it's your anniversary 💀\n2. The poker face every corporate worker needs to master 😭\n3. How Google Calendar + Chrome saved this guy on a Zoom call 🚀",
+            caption: "Maintaining full eye contact with the webcam while opening a curated FloristOne rose cart ($99.95) straight from Yearly's Chrome extension 😭 7-day and 3-day Google Calendar reminders keep you ahead of every date.\n\n👉 Install Yearly free at yearly.click #yearly #corporatehumor #wfhproblems #zoomcall #anniversarysurprise #husbandhack #googlecalendar"
           },
           youtube: {
-            titles: "1. Ordering Anniversary Roses While Screen-Sharing With My Boss 💀 #Shorts\n2. The Ultimate Corporate Multi-Tasking Lifesaver 💼 #Shorts\n3. How Google Calendar Saved My Relationship on a Zoom Call 🌹 #Shorts",
-            description: "When your anniversary dinner is tonight and your schedule is packed with meetings, Yearly lets you order curated roses in 1 click right from Google Calendar.\n\n🔗 Get Yearly Free on Chrome: https://yearly.click\n\n#Shorts #WorkFromHome #GoogleCalendar #RelationshipHacks #Yearly"
+            titles: "1. Ordering Anniversary Roses Between Meetings With My Boss 💀 #Shorts\n2. The Ultimate Corporate Multi-Tasking Lifesaver 💼 #Shorts\n3. How Google Calendar Saved My Relationship on a Zoom Call 🌹 #Shorts",
+            description: "When your anniversary is coming up and your schedule is packed with meetings, Yearly's Chrome extension alerts you 7 days and 3 days early in Google Calendar and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n🔗 Get Yearly Free on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=zoom_poker_face\n\n#Shorts #WorkFromHome #GoogleCalendar #RelationshipHacks #Yearly"
           },
           ads: {
-            primary: "Too busy with back-to-back meetings to browse flower websites? Yearly adds 1-click gift ordering right onto your Google Calendar events. Send luxury roses in 5 seconds without missing a beat.",
-            headline: "Headline: Never Miss A Milestone Mid-Meeting 💼 | 1-Click Calendar Gifts\nDescription: Effortless FloristOne flower deliveries from Google Calendar.\nCTA Button: Install Free"
+            primary: "Too busy with back-to-back meetings to browse flower websites? Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders and opens curated FloristOne carts ($89.95–$119.95) right in your browser.",
+            headline: "Headline: Never Miss A Milestone Mid-Meeting 💼 | Calendar Gift Alerts\nDescription: Curated FloristOne flower carts synced with Google Calendar.\nCTA Button: Install Free"
           }
         }
       },
@@ -2101,11 +2101,11 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'bouquet-pink-posh.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Distance Is No Excuse 🌸',
-        payoffBody: 'Thoughtful doorstep deliveries worldwide from Google Calendar.',
+        payoffBody: 'Google Calendar reminders + curated FloristOne delivery carts from Chrome.',
         payoffBtn: 'Try Yearly Free',
-        notifTitle: "🎂 Mom's 60th Birthday Today at Home!",
-        notifBody: "Send Luxury Pink Posh Peony Bundle to Mom's Address.",
-        notifBtn: "⚡ 1-Click Send for 11:00 AM Local Time ($52)",
+        notifTitle: "🎂 Mom's 60th Birthday in 3 Days!",
+        notifBody: "Curated Pink Posh Bouquet ready in FloristOne checkout cart.",
+        notifBtn: "💐 Open FloristOne Cart ($89.95)",
         defaultHook: "DISTANCE IS NO EXCUSE 🌸",
         messages: [
           { type: 'time', text: 'Today 08:15', senderName: '', delay: 400 },
@@ -2117,16 +2117,16 @@ CTA Button: Install Free / Get Offer</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. When your phone updates time zones and it's suddenly Mom's birthday... 💀\n2. Distance is no excuse: How I sent flowers from 5,000 miles away 🌸\n3. The sinking feeling when you land in Europe and realize it's her birthday ✈️",
-            caption: "Distance is no excuse 🌸 Landed after an overnight flight and realized it was already Mom's 60th birthday back home. Yearly popped up on Google Calendar, pre-filled her address, and dispatched local fresh flowers in 1 click.\n\n👉 Install Yearly free at yearly.click #yearly #traveltok #longdistance #momsofinstagram #birthdaysurprise #googlecalendar #lifesaver"
+            hooks: "1. When your phone updates time zones and it's suddenly Mom's birthday... 💀\n2. Distance is no excuse: How I ordered flowers from 5,000 miles away 🌸\n3. The sinking feeling when you land in Europe and realize it's her birthday ✈️",
+            caption: "Distance is no excuse 🌸 Yearly's Chrome extension popped up 3 days before Mom's 60th birthday in Google Calendar and linked me straight to the Pink Posh Bouquet ($89.95) in FloristOne's checkout cart.\n\n👉 Install Yearly free at yearly.click #yearly #traveltok #longdistance #momsofinstagram #birthdaysurprise #googlecalendar #lifesaver"
           },
           youtube: {
-            titles: "1. Time Zones Almost Made Me Miss Mom's 60th Birthday ✈️ #Shorts\n2. Sending Flowers from 5,000 Miles Away in 1 Click 🌸 #Shorts\n3. The Google Calendar Travel Hack You Need 🌍 #Shorts",
-            description: "Traveling across time zones? Yearly keeps track of birthdays and family milestones in Google Calendar and lets you send curated FloristOne bouquets anywhere in seconds.\n\n🔗 Install Yearly Free: https://yearly.click\n\n#Shorts #TravelHacks #BirthdayGifts #GoogleCalendar #Yearly"
+            titles: "1. Time Zones Almost Made Me Miss Mom's 60th Birthday ✈️ #Shorts\n2. Ordering Flowers From 5,000 Miles Away With Chrome Reminders 🌸 #Shorts\n3. The Google Calendar Travel Hack You Need 🌍 #Shorts",
+            description: "Traveling across time zones? Yearly's Chrome extension tracks birthdays and family milestones in Google Calendar (7-day & 3-day default reminders, optional 14-day alert) and opens curated FloristOne carts ($89.95–$119.95).\n\n🔗 Install Yearly Free: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=timezone_trap\n\n#Shorts #TravelHacks #BirthdayGifts #GoogleCalendar #Yearly"
           },
           ads: {
-            primary: "Traveling for work shouldn't mean missing family milestones. Yearly tracks your Google Calendar dates and lets you send fresh, locally delivered flowers in 1 click from anywhere in the world.",
-            headline: "Headline: Thoughtful From Anywhere In The World 🌸 | Yearly Calendar Add-on\nDescription: 1-Click FloristOne flower deliveries synced to your calendar.\nCTA Button: Install Free / Get Started"
+            primary: "Traveling for work shouldn't mean missing family milestones. Yearly's Chrome extension alerts you 7 days and 3 days before Google Calendar dates and opens curated FloristOne carts ($89.95–$119.95) for quick checkout.",
+            headline: "Headline: Thoughtful From Anywhere In The World 🌸 | Yearly for Chrome\nDescription: Google Calendar alerts + direct FloristOne checkout carts.\nCTA Button: Install Free / Get Started"
           }
         }
       },
@@ -2139,32 +2139,32 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'bouquet-sweet-sunshine.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Office Hero Status 🎈',
-        payoffBody: 'Same-day celebration bouquets & balloons from your shared calendar.',
-        payoffBtn: 'Install for Google Calendar',
+        payoffBody: 'Shared Google Calendar reminders + curated FloristOne carts in Chrome.',
+        payoffBtn: 'Install for Chrome',
         notifTitle: "🎉 Maya's 5-Year Work Anniversary & Birthday",
-        notifBody: "Celebration Sunflower Bouquet & Balloon delivered to Office Lobby.",
-        notifBtn: "⚡ 1-Click Send to Office Reception ($45)",
+        notifBody: "Curated Best Day Bouquet ready in FloristOne checkout cart.",
+        notifBtn: "💐 Open FloristOne Cart ($94.95)",
         defaultHook: "WHO FORGOT HER BIRTHDAY?! 😱",
         messages: [
           { type: 'time', text: 'Today 09:15', senderName: '', delay: 400 },
           { type: 'receive', text: "DID ANYONE GET MAYA A GIFT?! She arrives in 45 mins! 😱", senderName: 'Jordan', delay: 1400 },
           { type: 'draft', text: "ordering now don't panic...", senderName: '', delay: 2800 },
           { type: 'notif', text: '', senderName: '', delay: 4600 },
-          { type: 'send', text: "Relax team, it's done. Same-day bouquet & balloons arriving at reception 🎈🌻", senderName: '', delay: 7200 },
+          { type: 'send', text: "Relax team, it's done. Fresh bouquet arriving at reception 🎈🌻", senderName: '', delay: 7200 },
           { type: 'payoff', text: '', senderName: '', delay: 9600 }
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. POV: The entire office forgot the lead designer's birthday 💀\n2. 45 minutes until she walks in... can we save this?! 🏃‍♂️\n3. How to be the office hero in 5 seconds 🏆",
-            caption: "Office disaster avoided 🎈 The team was in full panic mode until Yearly caught it on the shared Google Calendar. 1-click and fresh sunflowers + balloons were dispatched to the front desk before she even arrived.\n\n👉 Install Yearly free at yearly.click #yearly #officehumor #workplacegoals #birthdaysurprise #corporatehacks #googlecalendar #lifesaver"
+            hooks: "1. POV: The entire office forgot the lead designer's birthday 💀\n2. 45 minutes until she walks in... can we save this?! 🏃‍♂️\n3. How to be the office hero with Chrome reminders 🏆",
+            caption: "Office disaster avoided 🎈 The team was in full panic mode until Yearly's Chrome extension flagged it on our shared Google Calendar (7-day & 3-day default reminders) and opened a curated FloristOne bouquet cart ($94.95).\n\n👉 Install Yearly free at yearly.click #yearly #officehumor #workplacegoals #birthdaysurprise #corporatehacks #googlecalendar #lifesaver"
           },
           youtube: {
             titles: "1. When the Entire Office Forgets Her Birthday... 😱 #Shorts\n2. 45 Minutes to Save the Office Birthday 🎈 #Shorts\n3. The Google Calendar Workplace Hack Every Team Needs 🏆 #Shorts",
-            description: "Never scramble for last-minute office celebrations again. Yearly brings 1-click gift and flower delivery directly into Google Calendar shared team schedules.\n\n🔗 Add Yearly to Google Calendar: https://yearly.click\n\n#Shorts #OfficeHumor #WorkplaceCulture #GoogleCalendar #Yearly"
+            description: "Never scramble for last-minute office celebrations again. Yearly's Chrome extension sends 7-day and 3-day Google Calendar alerts and links straight to curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Add Yearly to Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=office_birthday_hero\n\n#Shorts #OfficeHumor #WorkplaceCulture #GoogleCalendar #Yearly"
           },
           ads: {
-            primary: "Scrambling for coworker birthdays and office milestones? Yearly integrates with Google Calendar so your team can dispatch same-day celebratory flowers and balloons in 1 click.",
-            headline: "Headline: The Office Celebration Lifesaver 🎈 | Yearly for Google Calendar\nDescription: 1-Click FloristOne flower deliveries for team celebrations.\nCTA Button: Install Free"
+            primary: "Scrambling for coworker birthdays and office milestones? Yearly's Chrome extension integrates with Google Calendar (7-day & 3-day default alerts) and links straight to curated FloristOne bouquet carts ($89.95–$119.95).",
+            headline: "Headline: The Office Celebration Lifesaver 🎈 | Yearly for Chrome\nDescription: Google Calendar alerts + direct FloristOne checkout carts.\nCTA Button: Install Free"
           }
         }
       },
@@ -2177,11 +2177,11 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'bouquet-pure-elegance.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'The Forgetfulness Immunity 🛡️',
-        payoffBody: 'Yearly caught it 14 days ago in Google Calendar. Stress level: zero.',
-        payoffBtn: 'Get Yearly for Calendar',
-        notifTitle: "💍 4th Anniversary in 14 Days",
-        notifBody: "Pre-scheduled FloristOne Oriental Lilies delivery for Thursday 10:00 AM.",
-        notifBtn: "⚡ 1-Click Auto-Schedule ($49)",
+        payoffBody: 'Yearly reminded you 7 days & 3 days early (optional 14-day alert in settings).',
+        payoffBtn: 'Get Yearly for Chrome',
+        notifTitle: "💍 4th Anniversary in 7 Days",
+        notifBody: "7-day default alert (optional 14-day setting). High Style Bouquet ready on FloristOne.",
+        notifBtn: "💐 Open FloristOne Cart ($99.95)",
         defaultHook: "THE INTERROGATION 😱",
         messages: [
           { type: 'time', text: 'Sunday 10:45', senderName: '', delay: 400 },
@@ -2194,20 +2194,20 @@ CTA Button: Install Free / Get Offer</div>
         defaultCopy: {
           tiktok: {
             hooks: "1. POV: She hits you with 'Do you know what day next week is?' 💀\n2. The panic every chronic forgetter knows all too well 😭\n3. How Google Calendar saved me from the Sunday interrogation 🚀",
-            caption: "The cold sweat was real 😭 But Yearly caught our anniversary 14 days ago in Google Calendar and pre-scheduled her favorite lilies while I was half-asleep in bed. Total romance legend without lifting a finger.\n\n👉 Install Yearly free at yearly.click #yearly #husbandgoals #relationshipproblems #anniversarygift #lifehack #googlecalendar #floristone"
+            caption: "The cold sweat was real 😭 But Yearly's Chrome extension reminded me 7 days and 3 days early in Google Calendar (you can even turn on an optional 14-day alert) and opened a curated FloristOne cart ($99.95) for her favorite lilies.\n\n👉 Install Yearly free at yearly.click #yearly #husbandgoals #relationshipproblems #anniversarygift #lifehack #googlecalendar #floristone"
           },
           youtube: {
-            titles: "1. When She Tests Your Memory... But You Have A Secret Weapon 💀 #Shorts\n2. The Sunday Interrogation Every Boyfriend Dreads 💍 #Shorts\n3. How to Outsmart Chronic Forgetfulness in 1 Click 💐 #Shorts",
-            description: "Chronic forgetfulness is no match for Yearly. It spots your upcoming relationship milestones weeks in advance and lets you pre-schedule curated flower delivery directly from Google Calendar.\n\n🔗 Install Yearly on Chrome & Calendar: https://yearly.click\n\n#Shorts #RelationshipHacks #GoogleCalendar #Yearly #LifeHacks"
+            titles: "1. When She Tests Your Memory... But You Have A Secret Weapon 💀 #Shorts\n2. The Sunday Interrogation Every Boyfriend Dreads 💍 #Shorts\n3. How to Outsmart Chronic Forgetfulness With Chrome Alerts 💐 #Shorts",
+            description: "Chronic forgetfulness is no match for Yearly. The Chrome extension alerts you 7 days and 3 days before Google Calendar milestones by default (with an optional 14-day setting) and opens curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Install Yearly on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=sunday_interrogation\n\n#Shorts #RelationshipHacks #GoogleCalendar #Yearly #LifeHacks"
           },
           ads: {
-            primary: "Tired of the cold-sweat panic when your partner asks 'Do you know what day next week is?' Yearly monitors your Google Calendar for anniversaries and birthdays, giving you 14-day advance alerts with 1-click gift scheduling.",
-            headline: "Headline: Never Get Caught Off Guard Again 💍 | Yearly for Google Calendar\nDescription: 14-Day advance milestone detection & 1-click curated delivery.\nCTA Button: Install Free"
+            primary: "Tired of the cold-sweat panic when your partner asks 'Do you know what day next week is?' Yearly's Chrome extension monitors Google Calendar with 7-day and 3-day default alerts (plus an optional 14-day setting) and opens curated FloristOne carts ($89.95–$119.95).",
+            headline: "Headline: Never Get Caught Off Guard Again 💍 | Yearly for Chrome\nDescription: 7-Day & 3-Day default alerts (optional 14-day) + FloristOne carts.\nCTA Button: Install Free"
           }
         }
       },
       9: {
-        name: "9. The Strategic Slacker (Pure Laziness & 5-Second Prep)",
+        name: "9. The Strategic Slacker (Fast Curated Bouquet Shortcut)",
         chatType: 'personal',
         contactName: 'Kevin (Roommate) 🛋️',
         statusText: 'iMessage',
@@ -2215,37 +2215,37 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'realistic-roses-delivery.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'The Couch Champion 🛋️',
-        payoffBody: 'No 50-page catalogs. No 15-field address forms. Just 1 click from calendar.',
+        payoffBody: 'Skip 50-page flower catalogs. Jump straight to a curated FloristOne cart from Chrome.',
         payoffBtn: 'Install Yearly Free',
         notifTitle: "🎂 Emma's Birthday in 3 Days",
-        notifBody: "Address pre-filled from Contacts. 50 Red Roses curated bundle ready.",
-        notifBtn: "⚡ 1-Click Order from Couch ($49)",
+        notifBody: "3-day default reminder. Curated True Romance Rose Bouquet ready on FloristOne.",
+        notifBtn: "💐 Open FloristOne Cart ($99.95)",
         defaultHook: "ROMANCE HACK FOR LAZY GUYS 🛋️",
         messages: [
           { type: 'time', text: 'Saturday 14:15', senderName: '', delay: 400 },
           { type: 'receive', text: "Bro! Emma's birthday is Tuesday, have you spent 40 mins on flower sites yet?! 😭", senderName: '', delay: 1400 },
           { type: 'draft', text: "nah too lazy...", senderName: '', delay: 2800 },
           { type: 'notif', text: '', senderName: '', delay: 4600 },
-          { type: 'send', text: "Done. Tapped 1 button on Google Calendar without getting off the couch. Roses arrive Tuesday 10 AM 🌹", senderName: '', delay: 7200 },
+          { type: 'send', text: "Done. Yearly popped up in Chrome, opened the FloristOne cart, and I checked out in a minute. Roses arrive Tuesday 10 AM 🌹", senderName: '', delay: 7200 },
           { type: 'payoff', text: '', senderName: '', delay: 9600 }
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. The ultimate romance hack for lazy guys who hate shopping 🛋️\n2. 0 catalogs. 0 forms. 1 click from Google Calendar 🚀\n3. How to look like the most thoughtful partner with 4 seconds of effort 🌹",
-            caption: "Work smarter, not harder 🛋️ Traditional flower sites want you to fill out 15 address forms and browse 50 pages of catalogs. Yearly syncs with Google Calendar so you send 50 luxury roses in literally 1 tap from bed.\n\n👉 Install Yearly free at yearly.click #yearly #lazyhacks #boyfriendhack #googlecalendar #giftideas #floristone #relationshipgoals"
+            hooks: "1. The ultimate romance hack for lazy guys who hate browsing catalogs 🛋️\n2. Skip the 50-page flower search with Google Calendar reminders 🚀\n3. How to look like the most thoughtful partner right from Chrome 🌹",
+            caption: "Work smarter, not harder 🛋️ Instead of scrolling 50 pages of flower catalogs, Yearly's Chrome extension reminds you 7 days and 3 days early in Google Calendar and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n👉 Install Yearly free at yearly.click #yearly #lazyhacks #boyfriendhack #googlecalendar #giftideas #floristone #relationshipgoals"
           },
           youtube: {
-            titles: "1. The 4-Second Romance Hack for Lazy People 🛋️ #Shorts\n2. Why I'll Never Use A Traditional Flower Site Again 🌹 #Shorts\n3. Google Calendar Just Made Gift Shopping Obsolete 🚀 #Shorts",
-            description: "No more spending 45 minutes on bulky flower delivery websites. Yearly detects celebrations right inside Google Calendar and dispatches fresh FloristOne flowers in one single tap.\n\n🔗 Get Yearly for Google Calendar: https://yearly.click\n\n#Shorts #LifeHacks #LazyHacks #GoogleCalendar #Yearly"
+            titles: "1. The Fast Romance Hack for Lazy People 🛋️ #Shorts\n2. Why I Stopped Scrolling Endless Flower Catalogs 🌹 #Shorts\n3. Google Calendar Reminders + Curated Flower Carts 🚀 #Shorts",
+            description: "No more spending 45 minutes browsing bulky flower websites. Yearly's Chrome extension detects celebrations in Google Calendar (7-day & 3-day default alerts, optional 14-day setting) and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n🔗 Get Yearly for Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=strategic_slacker\n\n#Shorts #LifeHacks #LazyHacks #GoogleCalendar #Yearly"
           },
           ads: {
-            primary: "Hate browsing endless flower websites and typing 15-field checkout forms? Yearly puts curated, top-rated floral gifts directly inside your Google Calendar. One tap, zero hassle, delivered right on time.",
-            headline: "Headline: The 1-Click Calendar Gift Hack 🛋️ | Zero Forms, Pure Results\nDescription: Pre-curated FloristOne flower deliveries right from your schedule.\nCTA Button: Install Free"
+            primary: "Hate browsing endless flower websites? Yearly's Chrome extension alerts you 7 days and 3 days before Google Calendar dates (optional 14-day setting) and opens a curated FloristOne cart ($89.95–$119.95) so you can check out fast.",
+            headline: "Headline: Skip Endless Flower Catalogs 🛋️ | Curated Calendar Gifts\nDescription: Google Calendar reminders + direct FloristOne checkout carts.\nCTA Button: Install Free"
           }
         }
       },
       10: {
-        name: "10. The Accidental Romance Legend (Effortless Pre-Scheduling)",
+        name: "10. The Accidental Romance Legend (7-Day Early Reminder)",
         chatType: 'personal',
         contactName: 'Maya ❤️',
         statusText: 'iMessage',
@@ -2253,15 +2253,15 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'bouquet-sunset-passion.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Romance Legend Status 🌹',
-        payoffBody: 'Tapped with a pinky while brushing teeth 7 days ago. Hero reputation secured.',
+        payoffBody: 'Reminded 7 days early by Yearly in Chrome. Ordered via FloristOne in a minute.',
         payoffBtn: 'Install Yearly Free',
-        notifTitle: "💍 1-Year Milestone Next Week",
-        notifBody: "Sunset Passion Bouquet & personalized card scheduled for delivery.",
-        notifBtn: "⚡ 1-Click Pre-Schedule ($45)",
-        defaultHook: "THOUGHTFUL IN 1 TAP 🌹",
+        notifTitle: "💍 1-Year Milestone in 7 Days",
+        notifBody: "7-day default reminder. Curated Pink Posh Bouquet ready in FloristOne cart.",
+        notifBtn: "💐 Open FloristOne Cart ($89.95)",
+        defaultHook: "THOUGHTFUL RIGHT ON TIME 🌹",
         messages: [
           { type: 'time', text: 'Today 11:30', senderName: '', delay: 400 },
-          { type: 'receive', text: "THE DOORBELL JUST RANG!! SUNSET ROSES?! You planned this days ago?! 😭❤️", senderName: '', delay: 1400 },
+          { type: 'receive', text: "THE DOORBELL JUST RANG!! FRESH FLOWERS?! You planned this days ago?! 😭❤️", senderName: '', delay: 1400 },
           { type: 'receive', text: "You are literally the most thoughtful boyfriend on this planet!! 🥺", senderName: '', delay: 3000 },
           { type: 'notif', text: '', senderName: '', delay: 4800 },
           { type: 'send', text: "Only the best for you babe. Always thinking ahead 😉✨", senderName: '', delay: 7200 },
@@ -2269,16 +2269,16 @@ CTA Button: Install Free / Get Offer</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. When she thinks you spent weeks planning an elaborate surprise... 💀\n2. I literally tapped 1 button while brushing my teeth last week 😭\n3. From chronic forgetter to romance legend in 5 seconds 🌹",
-            caption: "She thinks I'm a romance mastermind... Yearly is my dirty little secret 😭 Tapped one button on Google Calendar 7 days ago and forgot about it. Sunset roses delivered on time, favorite partner status unlocked.\n\n👉 Install Yearly free at yearly.click #yearly #relationshipproblems #anniversarygift #boyfriendhack #googlecalendar #floristone"
+            hooks: "1. When she thinks you spent weeks planning an elaborate surprise... 💀\n2. My Chrome extension reminded me 7 days ago and opened the flower cart 😭\n3. From chronic forgetter to romance legend with Google Calendar 🌹",
+            caption: "She thinks I'm a romance mastermind... Yearly's Chrome extension is my secret 😭 It reminded me 7 days before our anniversary in Google Calendar and linked me straight to a curated FloristOne cart ($89.95). Favorite partner status unlocked.\n\n👉 Install Yearly free at yearly.click #yearly #relationshipproblems #anniversarygift #boyfriendhack #googlecalendar #floristone"
           },
           youtube: {
             titles: "1. She Thinks I Spent Weeks Planning This... 💀 #Shorts\n2. How Google Calendar Made Me An Accidental Romance Legend 🌹 #Shorts\n3. The Secret Relationship Insurance You Need 💍 #Shorts",
-            description: "You don't need to be naturally organized to be a legendary partner. Yearly syncs with Google Calendar to pre-schedule fresh flower deliveries before you even have a chance to forget.\n\n🔗 Install Yearly Free: https://yearly.click\n\n#Shorts #RelationshipGoals #GiftIdeas #GoogleCalendar #Yearly"
+            description: "You don't need to be naturally organized to be a legendary partner. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (optional 14-day alert) and opens curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Install Yearly Free: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=accidental_romance_legend\n\n#Shorts #RelationshipGoals #GiftIdeas #GoogleCalendar #Yearly"
           },
           ads: {
-            primary: "You don't have to spend hours planning romantic gestures. Yearly connects to Google Calendar, alerts you days before important milestones, and lets you pre-schedule luxury floral deliveries in 5 seconds.",
-            headline: "Headline: Become A Romance Legend in 5 Seconds 🌹 | Yearly for Calendar\nDescription: Automated milestone gifts synced directly with Google Calendar.\nCTA Button: Install Free"
+            primary: "You don't have to spend hours planning romantic gestures. Yearly's Chrome extension connects to Google Calendar, alerts you 7 days and 3 days early (optional 14-day setting), and opens curated FloristOne carts ($89.95–$119.95).",
+            headline: "Headline: Become A Romance Legend 🌹 | Yearly for Chrome\nDescription: Google Calendar milestone alerts + curated FloristOne carts.\nCTA Button: Install Free"
           }
         }
       },
@@ -2291,11 +2291,11 @@ CTA Button: Install Free / Get Offer</div>
         payoffUrl: 'realistic-roses-delivery.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Hero Moment 🚀',
-        payoffBody: 'Never miss a milestone again.',
+        payoffBody: 'Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.',
         payoffBtn: 'Install Yearly Free',
-        notifTitle: "🎁 Birthday Milestone Detected",
-        notifBody: "Send fresh celebration flowers in 1 click.",
-        notifBtn: "⚡ 1-Click Send Flowers ($45)",
+        notifTitle: "🎁 Birthday Milestone in 3 Days",
+        notifBody: "Curated FloristOne bouquet ready for checkout ($89.95–$119.95).",
+        notifBtn: "💐 Open FloristOne Cart ($89.95)",
         defaultHook: "SAVED AT THE BUZZER 🚀",
         messages: [
           { type: 'time', text: 'Today 14:00', senderName: '', delay: 400 },
@@ -2306,16 +2306,16 @@ CTA Button: Install Free / Get Offer</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. POV: You almost forgot their special day... 💀\n2. The 1-click calendar hack you need 🚀\n3. How to never miss a milestone again 💐",
-            caption: "Saved at the buzzer 🚀 Never get caught empty-handed. Yearly adds 1-click gifting directly to your Google Calendar.\n\n👉 Install Yearly free at yearly.click #yearly #calendarhack #relationshipgoals #giftideas"
+            hooks: "1. POV: You almost forgot their special day... 💀\n2. The Google Calendar Chrome extension hack you need 🚀\n3. How to never miss a milestone again 💐",
+            caption: "Saved at the buzzer 🚀 Never get caught empty-handed. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (optional 14-day setting) and links straight to curated FloristOne flower carts ($89.95–$119.95).\n\n👉 Install Yearly free at yearly.click #yearly #calendarhack #relationshipgoals #giftideas"
           },
           youtube: {
-            titles: "1. The 1-Click Calendar Hack for Gifts 💐 #Shorts\n2. Never Forget An Important Date Again 🚀 #Shorts\n3. How Google Calendar Saves Relationships 💍 #Shorts",
-            description: "Yearly detects upcoming birthdays and milestones in Google Calendar and lets you send curated gifts in 1 click.\n\n🔗 Install Free: https://yearly.click"
+            titles: "1. The Google Calendar Hack for Milestone Gifts 💐 #Shorts\n2. Never Forget An Important Date Again 🚀 #Shorts\n3. How Google Calendar Saves Relationships 💍 #Shorts",
+            description: "Yearly's Chrome extension detects upcoming birthdays and milestones in Google Calendar (7-day & 3-day default reminders, optional 14-day alert) and opens curated FloristOne carts ($89.95–$119.95).\n\n🔗 Install Free: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=custom_template"
           },
           ads: {
-            primary: "Never scramble for gifts again. Yearly connects with Google Calendar to deliver fresh flowers in 1 click.",
-            headline: "Headline: Never Miss A Milestone | Yearly for Google Calendar\nDescription: 1-Click curated gift delivery.\nCTA Button: Install Free"
+            primary: "Never scramble for gifts again. Yearly's Chrome extension alerts you 7 days and 3 days before Google Calendar dates and opens curated FloristOne flower carts ($89.95–$119.95).",
+            headline: "Headline: Never Miss A Milestone | Yearly for Google Calendar\nDescription: Chrome extension reminders + curated FloristOne carts.\nCTA Button: Install Free"
           }
         }
       }
@@ -2458,9 +2458,6 @@ CTA Button: Install Free / Get Offer</div>
     }
 
     function getAssetSrc(url) {
-      if (typeof ASSETS_BASE64 !== 'undefined' && ASSETS_BASE64[url]) {
-        return ASSETS_BASE64[url];
-      }
       return url;
     }
 
@@ -2832,7 +2829,7 @@ CTA Button: Install Free / Get Offer</div>
       document.getElementById('cfgNotifBody').value = state.notifBody;
       document.getElementById('cfgNotifBtn').value = state.notifBtn;
       document.getElementById('cfgPayoffTitle').value = state.payoffTitle || 'Saved at the Buzzer 🚀';
-      document.getElementById('cfgPayoffBody').value = state.payoffBody || '1-Click Google Calendar gifting.';
+      document.getElementById('cfgPayoffBody').value = state.payoffBody || 'Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.';
       document.getElementById('cfgPayoffBtn').value = state.payoffBtn || 'Install Yearly Free';
       
       setSafeZoneMode(state.safeZoneMode || 'reels');
@@ -3174,7 +3171,7 @@ CTA Button: Install Free / Get Offer</div>
       btn.disabled = true;
       btn.innerHTML = "<span>⏳ Groq AI is generating script...</span>";
 
-      const systemPrompt = `You are an elite short-form viral video ad script writer for 'Yearly' (yearly.click) - a Google Calendar 1-click gift delivery extension that saves people from forgetfulness and relationship disasters ('שכחנות, עצלנות').
+      const systemPrompt = `You are an elite short-form viral video ad script writer for 'Yearly' (yearly.click) - a Chrome extension for Google Calendar that sends 7-day and 3-day default reminders (with an optional 14-day setting) and opens curated FloristOne flower checkout carts ($89.95–$119.95) to save people from forgetfulness and relationship disasters ('שכחנות, עצלנות'). Do NOT claim 1-click auto-ordering, zero-form checkout, or iOS push checkout.
 Given a scenario, output a single valid JSON object with EXACTLY this structure:
 {
   "name": "Template Title",
@@ -3183,11 +3180,11 @@ Given a scenario, output a single valid JSON object with EXACTLY this structure:
   "statusText": "iMessage",
   "avatarUrl": "avatar-husband.jpg",
   "payoffUrl": "bouquet-pink-posh.jpg",
-  "notifTitle": "📅 Calendar Alert Title",
-  "notifBody": "Description of gift / flowers ready to send",
-  "notifBtn": "⚡ 1-Click Send Flowers ($49)",
+  "notifTitle": "📅 Calendar Alert Title (e.g. Anniversary in 3 Days)",
+  "notifBody": "Curated FloristOne bouquet ready in checkout cart ($89.95–$119.95)",
+  "notifBtn": "💐 Open FloristOne Cart ($99.95)",
   "payoffTitle": "Saved at the Buzzer 🚀",
-  "payoffBody": "1-Click Google Calendar gifting.",
+  "payoffBody": "Google Calendar reminders (7d & 3d defaults) + FloristOne carts.",
   "payoffBtn": "Install Yearly Free",
   "messages": [
     { "type": "time", "text": "Today 19:20", "senderName": "", "delay": 400 },
@@ -3200,7 +3197,7 @@ Given a scenario, output a single valid JSON object with EXACTLY this structure:
 }
 
 Available avatarUrl options: "avatar-husband.jpg", "avatar-wifey.jpg", "avatar-sister.jpg", "avatar-family.jpg", "messages ui.jpg", "Screenshot 2026-10-07 at 18.36.23.png".
-Available payoffUrl options: "ad-creative-derek-roses.jpg", "bouquet-pink-posh.jpg", "bouquet-best-day.jpg", "bouquet-high-style.jpg", "bouquet-luxury-roses.jpg", "asset-orchid-bouquet.jpg".
+Available payoffUrl options: "realistic-roses-delivery.jpg", "bouquet-pink-posh.jpg", "bouquet-best-day.jpg", "bouquet-high-style.jpg", "bouquet-luxury-roses.jpg", "asset-orchid-bouquet.jpg".
 Output valid JSON only.`;
 
       const candidateModels = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
@@ -3668,7 +3665,7 @@ Output valid JSON only.`;
         // Word-wrap payoffBody cleanly
         rCtx.fillStyle = '#94a3b8';
         rCtx.font = '22px -apple-system, sans-serif';
-        const bodyText = state.payoffBody || '1-Click Google Calendar gifting.';
+        const bodyText = state.payoffBody || 'Google Calendar reminders (7d & 3d defaults) + FloristOne carts.';
         const bodyWords = bodyText.split(' ');
         const bodyLines = [];
         let curBodyLine = bodyWords[0] || '';
@@ -3950,7 +3947,7 @@ Output valid JSON only.`;
         ctx.drawImage(recorderCanvas, dx, dy, dw, dh);
 
       } else if (thumbState.frame === 'alert') {
-        // High-contrast Google Calendar 1-Click Focus Frame
+        // High-contrast Google Calendar Alert Focus Frame
         ctx.fillStyle = '#090a0f';
         ctx.fillRect(0, 0, W, H);
 
@@ -3987,7 +3984,7 @@ Output valid JSON only.`;
         ctx.font = '24px -apple-system, sans-serif';
         ctx.fillText(state.notifBody || 'Send 50 Luxury Long-Stem Red Roses.', cardX + 50, cardY + 185);
 
-        // 1-Click Action Button
+        // FloristOne Cart Action Button
         ctx.fillStyle = '#22c55e';
         ctx.beginPath();
         ctx.roundRect(cardX + 50, cardY + 225, cardW - 100, 75, 20);
@@ -3995,7 +3992,7 @@ Output valid JSON only.`;
         ctx.fillStyle = '#000000';
         ctx.font = 'bold 30px -apple-system, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(state.notifBtn || '⚡ 1-Click Send 50 Red Roses ($49)', W/2, cardY + 273);
+        ctx.fillText(state.notifBtn || '💐 Open FloristOne Cart ($99.95)', W/2, cardY + 273);
         ctx.textAlign = 'left';
 
       } else if (thumbState.frame === 'payoff') {
@@ -4027,7 +4024,7 @@ Output valid JSON only.`;
 
         ctx.fillStyle = '#94a3b8';
         ctx.font = '30px -apple-system, sans-serif';
-        ctx.fillText(state.payoffBody || '1-Click Google Calendar gifting.', W/2, H * 0.78);
+        ctx.fillText(state.payoffBody || 'Google Calendar reminders (7d & 3d defaults) + FloristOne carts.', W/2, H * 0.78);
 
         ctx.fillStyle = '#22c55e';
         ctx.beginPath();
@@ -4127,7 +4124,7 @@ Output valid JSON only.`;
       btn.innerHTML = "<span>⏳ Generating High-Converting Copy with Groq AI...</span>";
 
       const scenarioContext = `
-Product: Yearly (yearly.click) - Google Calendar 1-Click flower and gift delivery extension that saves people from missing anniversaries, birthdays, and relationship milestones (FloristOne partner).
+Product: Yearly (yearly.click) - Chrome extension for Google Calendar that sends 7-day and 3-day default reminders (with an optional 14-day setting) and opens curated FloristOne flower checkout carts ($89.95–$119.95). Do NOT claim 1-click auto-ordering, zero-form checkout, or iOS push checkout.
 Template: ${state.name}
 Chat Scenario: ${state.contactName} (${state.chatType === 'group' ? 'Group Chat' : 'Personal 1-on-1'})
 Calendar Notification: ${state.notifTitle} - ${state.notifBody}
@@ -4144,11 +4141,11 @@ Output a single valid JSON object with EXACTLY this structure:
   },
   "youtube": {
     "titles": "1. Clickable SEO Title 1 💐 #Shorts\\n2. Clickable SEO Title 2 🚀 #Shorts\\n3. Clickable SEO Title 3 💍 #Shorts",
-    "description": "Engaging video description with benefits, links (https://yearly.click), and tags."
+    "description": "Engaging video description with benefits, UTM-tagged link (https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=ai_generated), and tags."
   },
   "ads": {
-    "primary": "High-converting AIDA primary ad text focusing on solving forgetfulness in 1 click.",
-    "headline": "Headline: Never Miss Her Anniversary | 1-Click Google Calendar Gifts\\nDescription: Curated FloristOne delivery synced with your calendar.\\nCTA Button: Install Free / Get Offer"
+    "primary": "High-converting AIDA primary ad text focusing on Chrome extension Google Calendar reminders (7-day & 3-day defaults, optional 14-day) and curated FloristOne carts ($89.95–$119.95).",
+    "headline": "Headline: Never Miss Her Anniversary | Google Calendar Gift Reminders\\nDescription: Chrome extension alerts + curated FloristOne flower carts.\\nCTA Button: Install Free / Learn More"
   }
 }`;
 
@@ -4210,16 +4207,16 @@ Output a single valid JSON object with EXACTLY this structure:
       const contact = state.contactName || 'Partner';
       const parsed = {
         tiktok: {
-          hooks: `1. POV: It's 8:14 PM and you almost forgot ${contact}'s special day... 💀\n2. If you're forgetful in relationships, watch this immediately 😭\n3. How Google Calendar just saved this guy from sleeping on the couch 🚀`,
-          caption: `Saved at the buzzer 🚀 Never get caught empty-handed again. Yearly integrates directly with Google Calendar so when the milestone pops up, you send fresh flowers in 1 click.\n\n👉 Install Yearly free at yearly.click! #yearly #relationshipgoals #anniversarysurprise #lastminutegift #couplehumor #lifehack #floristone`
+          hooks: `1. POV: It's 8:14 PM and you almost forgot ${contact}'s special day... 💀\n2. If you're forgetful in relationships, watch this immediately 😭\n3. How a Google Calendar Chrome extension just saved this guy from sleeping on the couch 🚀`,
+          caption: `Saved at the buzzer 🚀 Never get caught empty-handed again. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (with an optional 14-day alert) and opens curated FloristOne flower carts ($89.95–$119.95).\n\n👉 Install Yearly free at yearly.click! #yearly #relationshipgoals #anniversarysurprise #lastminutegift #couplehumor #lifehack #floristone`
         },
         youtube: {
           titles: `1. When You Forget Her Anniversary... But Have 1 Secret Hack 💐 #Shorts\n2. Google Calendar Saved This Relationship at 8:14 PM 🚀 #Shorts\n3. Never Sleep On The Couch Again (Google Calendar Hack) 💍 #Shorts`,
-          description: `How Yearly turns forgetfulness into instant relationship heroics directly inside Google Calendar.\n\n🔗 Install Yearly Free on Chrome: https://yearly.click\n⚡ 1-Click Curated FloristOne flower deliveries scheduled to your calendar events.\n\n#Shorts #Yearly #GoogleCalendar #GiftIdeas #RelationshipHacks #FloristOne`
+          description: `How Yearly's Chrome extension turns forgetfulness into instant relationship heroics with 7-day and 3-day Google Calendar reminders (plus optional 14-day alerts) and curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Install Yearly Free on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=offline_copy_generator\n💐 Direct FloristOne checkout links synced to your calendar events.\n\n#Shorts #Yearly #GoogleCalendar #GiftIdeas #RelationshipHacks #FloristOne`
         },
         ads: {
-          primary: `Forgotten anniversaries and birthdays shouldn't cause relationship disasters. Yearly adds 1-click curated gift delivery directly to your Google Calendar alerts. When the notification arrives, tap once to send 50 luxury roses in seconds.`,
-          headline: `Headline: Never Miss ${contact}'s Special Day | 1-Click Calendar Gifts\nDescription: Direct FloristOne delivery synced with your Google Calendar alerts.\nCTA Button: Install Free / Get Offer`
+          primary: `Forgotten anniversaries and birthdays shouldn't cause relationship disasters. Yearly's Chrome extension sends 7-day and 3-day Google Calendar alerts (optional 14-day setting) and opens curated FloristOne bouquet carts ($89.95–$119.95) for fast checkout.`,
+          headline: `Headline: Never Miss ${contact}'s Special Day | Google Calendar Gift Reminders\nDescription: Chrome extension alerts + curated FloristOne checkout carts.\nCTA Button: Install Free / Learn More`
         }
       };
 
