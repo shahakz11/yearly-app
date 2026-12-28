@@ -11,28 +11,8 @@
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="theme-color" content="#f43f5e">
 
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18531225974"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-
-    gtag('config', 'AW-18531225974');
-
-    function gtag_report_conversion(url) {
-      var callback = function () {
-        if (typeof(url) != 'undefined') {
-          window.location = url;
-        }
-      };
-      gtag('event', 'conversion', {
-          'send_to': 'AW-18531225974/JaYtCLP6lKYdEPaisIRF',
-          'event_callback': callback
-      });
-      return false;
-    }
-  </script>
+  <!-- Shared Analytics, Consent Mode v2, GA4 & Attribution -->
+  <script src="../assets/analytics.js"></script>
 
   <!-- Favicon & Touch Icons -->
   <link rel="shortcut icon" href="../favicon.ico">
@@ -904,7 +884,6 @@
 
     const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn';
     const WORKSPACE_ADDON_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
-    const GOOGLE_ADS_CONVERSION_ID = 'AW-18531225974/JaYtCLP6lKYdEPaisIRF';
 
     // -------------------------------------------------------------
     // Client-Side Device & Browser Detection (Zero-Backend)
@@ -1017,6 +996,14 @@
         if (resultLearnMoreMobile) resultLearnMoreMobile.classList.add('hidden');
         if (mobileHandoffCard) mobileHandoffCard.classList.add('hidden');
       }
+
+      if (window.YearlyAnalytics) {
+        window.YearlyAnalytics.setContext({
+          device_type: deviceContext.browserType,
+          quiz_tier: currentTierKey || 'pre_result'
+        });
+        window.YearlyAnalytics.decorateLinks();
+      }
     }
 
     function updateHandoffActions(scorePercent, tier) {
@@ -1125,47 +1112,29 @@
       }
     }
 
-    function trackCtaClick(target, location) {
-      if (typeof gtag !== 'function') return;
-      const tierLabel = currentTierKey || 'pre_result';
-      const isWorkspace = target === 'workspace_marketplace';
-      const conversionLabel = isWorkspace
-        ? (location === 'header' ? 'quiz_header_workspace_addon_click' : 'quiz_result_workspace_addon_click')
-        : (location === 'header' ? 'quiz_header_add_to_chrome_click' : 'quiz_result_add_to_chrome_click');
-
-      gtag('event', 'conversion', {
-        'send_to': GOOGLE_ADS_CONVERSION_ID,
-        'event_category': 'engagement',
-        'event_label': conversionLabel,
-        'cta_location': location,
-        'cta_target': target,
-        'device_type': deviceContext.browserType,
-        'quiz_tier': tierLabel
-      });
-
-      gtag('event', isWorkspace ? 'quiz_workspace_addon_click' : 'quiz_chrome_store_click', {
-        'event_category': 'engagement',
-        'event_label': conversionLabel,
-        'cta_location': location,
-        'device_type': deviceContext.browserType,
-        'quiz_tier': tierLabel
-      });
+    function trackQuizEvent(eventName, params) {
+      if (window.YearlyAnalytics && typeof window.YearlyAnalytics.trackEvent === 'function') {
+        window.YearlyAnalytics.trackEvent(eventName, params);
+      } else if (typeof gtag === 'function') {
+        gtag('event', eventName, params || {});
+      }
     }
 
     function trackHandoffAction(action) {
-      if (typeof gtag !== 'function') return;
       const tierLabel = currentTierKey || 'unknown';
-      gtag('event', 'quiz_desktop_handoff_click', {
+      trackQuizEvent('quiz_desktop_handoff_click', {
         'event_category': 'mobile_handoff',
         'event_label': `quiz_handoff_${action}`,
         'handoff_action': action,
         'device_type': deviceContext.browserType,
-        'quiz_tier': tierLabel
+        'quiz_tier': tierLabel,
+        'transport_type': 'beacon'
       });
-      gtag('event', `quiz_handoff_${action}`, {
+      trackQuizEvent(`quiz_handoff_${action}`, {
         'event_category': 'mobile_handoff',
         'device_type': deviceContext.browserType,
-        'quiz_tier': tierLabel
+        'quiz_tier': tierLabel,
+        'transport_type': 'beacon'
       });
     }
 
@@ -1173,6 +1142,10 @@
     // Quiz Lifecycle Controllers
     // -------------------------------------------------------------
     btnStart.addEventListener('click', () => {
+      trackQuizEvent('quiz_start', {
+        'event_category': 'quiz',
+        'device_type': deviceContext.browserType
+      });
       screenIntro.classList.add('hidden');
       screenQuestions.classList.remove('hidden');
       currentQuestionIndex = 0;
@@ -1398,6 +1371,16 @@
       // Setup Social Share Links
       updateShareLinks(scorePercent, tier);
 
+      // Emit GA4 quiz_complete event with score and tier
+      trackQuizEvent('quiz_complete', {
+        'event_category': 'quiz',
+        'score': scorePercent,
+        'quiz_score': scorePercent,
+        'quiz_tier': tierKey,
+        'quiz_tier_title': tier.title,
+        'device_type': deviceContext.browserType
+      });
+
       // Trigger Confetti!
       triggerConfetti(tierKey === 'master' || tierKey === 'improviser');
 
@@ -1414,13 +1397,40 @@
       // Twitter Web Intent
       const twitterUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareMessage)}&url=${encodeURIComponent(shareUrl)}`;
       btnShareTwitter.href = twitterUrl;
+      btnShareTwitter.onclick = () => {
+        trackQuizEvent('quiz_share', {
+          'event_category': 'quiz',
+          'method': 'twitter',
+          'share_channel': 'twitter',
+          'score': score,
+          'quiz_tier': currentTierKey || 'unknown',
+          'transport_type': 'beacon'
+        });
+      };
 
       // WhatsApp Web Intent
       const whatsappUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareMessage + " " + shareUrl)}`;
       btnShareWhatsapp.href = whatsappUrl;
+      btnShareWhatsapp.onclick = () => {
+        trackQuizEvent('quiz_share', {
+          'event_category': 'quiz',
+          'method': 'whatsapp',
+          'share_channel': 'whatsapp',
+          'score': score,
+          'quiz_tier': currentTierKey || 'unknown',
+          'transport_type': 'beacon'
+        });
+      };
 
       // Copy Clipboard Handler
       btnCopyScore.onclick = async () => {
+        trackQuizEvent('quiz_share', {
+          'event_category': 'quiz',
+          'method': 'clipboard',
+          'share_channel': 'clipboard',
+          'score': score,
+          'quiz_tier': currentTierKey || 'unknown'
+        });
         const fullShareText = `${shareMessage} ${shareUrl}`;
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1528,22 +1538,9 @@
       update();
     }
 
-    // Device-aware CTA setup & Google Ads / gtag Conversion Tracking
+    // Device-aware CTA setup & mobile handoff handlers (store CTA clicks tracked via ../assets/analytics.js)
     document.addEventListener('DOMContentLoaded', () => {
       applyDeviceAwareCtas();
-
-      // Track header and result CTA clicks (Chrome Web Store & Google Workspace Marketplace)
-      document.querySelectorAll('[data-cta-location]').forEach((el) => {
-        el.addEventListener('click', () => {
-          const target = el.dataset.ctaTarget || (
-            el.href && el.href.includes('workspace.google.com')
-              ? 'workspace_marketplace'
-              : 'chrome_web_store'
-          );
-          const location = el.dataset.ctaLocation || 'unknown';
-          trackCtaClick(target, location);
-        });
-      });
 
       // Track & handle mobile send-to-desktop handoff actions
       const emailHandoffBtn = document.getElementById('btn-handoff-email');
