@@ -178,6 +178,48 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(floristSection).toBeDefined();
     });
 
+    it('uses thumbnailImage in buildCelebrationCard and falls back to detailImage when thumbnailImage is absent', () => {
+      const bestsellers = AutoGifterCore.getBestsellers('birthday', 5);
+      const card = AddOn.buildCelebrationCard(
+        { id: 'evt_thumb_test', summary: "Alex's Birthday 🎂" },
+        { recipientName: 'Alex', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_thumb_test'
+      );
+
+      const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+      expect(floristSection).toBeDefined();
+      const imageWidgets = floristSection.widgets.filter((w: any) => w.type === 'Image');
+      expect(imageWidgets.length).toBe(bestsellers.length);
+      imageWidgets.forEach((img: any, idx: number) => {
+        expect(img.imageUrl).toBe(bestsellers[idx].thumbnailImage);
+        expect(img.imageUrl).toContain('/small/');
+      });
+
+      // Fallback to detailImage when thumbnailImage is missing
+      const fallbackCore = {
+        ...AutoGifterCore,
+        getBestsellers: () => [
+          {
+            ...bestsellers[0],
+            thumbnailImage: ''
+          }
+        ]
+      };
+      const fallbackCard = AddOn.buildCelebrationCard(
+        { id: 'evt_fallback_test', summary: "Alex's Birthday 🎂" },
+        { recipientName: 'Alex', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        fallbackCore,
+        'primary',
+        'evt_fallback_test'
+      );
+      const fallbackSection = fallbackCard.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+      const fallbackImages = fallbackSection.widgets.filter((w: any) => w.type === 'Image');
+      expect(fallbackImages).toHaveLength(1);
+      expect(fallbackImages[0].imageUrl).toBe(bestsellers[0].detailImage);
+    });
+
     it('renders clean non-intrusive card when opened event is not a celebration', () => {
       MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_standup',

@@ -86,6 +86,12 @@ export class MockElement {
   public target: string = '';
   public rel: string = '';
   public title: string = '';
+  public src: string = '';
+  public alt: string = '';
+  public loading: string = '';
+  public decoding: string = '';
+  public width: number = 0;
+  public height: number = 0;
 
   public style: Record<string, string> = {};
 
