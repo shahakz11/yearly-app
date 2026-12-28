@@ -12,7 +12,13 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     expect(typeof AutoGifterCore.generateGreeting).toBe('function');
     expect(typeof AutoGifterCore.buildWhatsAppShareUrl).toBe('function');
     expect(typeof AutoGifterCore.sanitizePhoneNumber).toBe('function');
-    expect(AutoGifterCore.DEFAULT_AFFILIATE_ID).toBe('autogifter-20');
+    expect(typeof AutoGifterCore.getActivePartners).toBe('function');
+    expect(typeof AutoGifterCore.getPartnersForSurface).toBe('function');
+    expect(typeof AutoGifterCore.buildPartnerUrl).toBe('function');
+    expect(typeof AutoGifterCore.buildFloristCartUrl).toBe('function');
+    expect(typeof AutoGifterCore.getFloristOneBrowseUrl).toBe('function');
+    expect(typeof AutoGifterCore.detectUserRegion).toBe('function');
+    expect(AutoGifterCore.DEFAULT_AFFILIATE_ID).toBeUndefined();
     expect(AutoGifterCore.STANDARD_AMOUNTS).toEqual([15, 25, 50, 100]);
   });
 
@@ -40,12 +46,14 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     const brand = AutoGifterCore.getBrand('starbucks');
     expect(brand).toBeDefined();
-    expect(brand.name).toBe('Starbucks');
+    expect(brand.name).toBe('Starbucks eGift');
 
-    const url = AutoGifterCore.buildGiftUrl('starbucks', 25, 'sub_123', 'Bob');
+    const url = AutoGifterCore.buildGiftUrl('starbucks', 25, 'sub_123', 'Bob', undefined, 'chrome_modal');
+    expect(url.startsWith('https://')).toBe(true);
     expect(url).toContain('amount=25');
     expect(url).toContain('subId=sub_123');
-    expect(url).toContain('recipient=Bob');
+    expect(url).toContain('utm_campaign=chrome_modal');
+    expect(url).not.toContain('autogifter-20');
   });
 
   it('should generate greetings and WhatsApp URLs in CoreEngine.js', () => {
@@ -108,6 +116,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     expect(cartUrl).toBe(
       'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209'
     );
+    expect(extCoreSrc).not.toContain('DEFAULT_AFFILIATE_ID');
 
     const attributedCartUrl = AutoGifterCore.buildGiftUrl('B07', undefined, 'ext_modal__birthday__slot1', undefined, '424242');
     expect(attributedCartUrl).toBe(
@@ -345,15 +354,80 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     });
   });
 
-  describe('Catalog, Affiliate URLs & Description Enrichment', () => {
-    it('should include Starbucks, DoorDash, Amazon, and Target with standard amounts and metadata', () => {
-      const catalog = AutoGifterCore.getCatalog();
-      const brandIds = catalog.map((b: { id: string }) => b.id);
+  describe('Catalog, Multi-Partner Registry, Affiliate URLs & Description Enrichment', () => {
+    afterEach(() => {
+      AutoGifterCore.resetPartnerCredentials();
+    });
 
-      expect(brandIds).toContain('starbucks');
-      expect(brandIds).toContain('doordash');
-      expect(brandIds).toContain('amazon');
-      expect(brandIds).toContain('target');
+    it('should define verified digital gift card partners alongside FloristOne with region and tier metadata', () => {
+      const digitalPartners = AutoGifterCore.getActivePartners({ category: 'digital_gift_card' });
+      const floralPartners = AutoGifterCore.getActivePartners({ category: 'flowers' });
+
+      expect(digitalPartners.length).toBeGreaterThanOrEqual(2);
+      expect(floralPartners.length).toBeGreaterThanOrEqual(1);
+      expect(floralPartners[0].id).toBe('floristone');
+
+      digitalPartners.forEach((partner: {
+        verified: boolean;
+        active: boolean;
+        minPrice: number;
+        supportedAmounts: number[];
+        supportedRegions: string[];
+        regionLabel: string;
+        affiliateUrlTemplate: string;
+      }) => {
+        expect(partner.verified).toBe(true);
+        expect(partner.active).toBe(true);
+        expect(partner.minPrice).toBeLessThan(60);
+        expect(partner.supportedAmounts).toEqual(AutoGifterCore.STANDARD_AMOUNTS);
+        expect(partner.supportedRegions.length).toBeGreaterThan(0);
+        expect(partner.regionLabel).toBeTruthy();
+        expect(partner.affiliateUrlTemplate.startsWith('https://')).toBe(true);
+        expect(partner.affiliateUrlTemplate).not.toContain('autogifter-20');
+      });
+
+      expect(Array.isArray(AutoGifterCore.PARTNER_REGISTRY)).toBe(true);
+      expect(AutoGifterCore.PARTNER_REGISTRY.length).toBeGreaterThanOrEqual(5);
+    });
+
+    it('should contain zero active autogifter-20 placeholders and exclude disabled/unverified partners', () => {
+      const active = AutoGifterCore.getActivePartners();
+      active.forEach((partner: {
+        defaultAffiliateId: string;
+        affiliateUrlTemplate: string;
+      }) => {
+        expect(partner.defaultAffiliateId).not.toBe('autogifter-20');
+        expect(partner.affiliateUrlTemplate).not.toContain('autogifter-20');
+        expect(partner.affiliateUrlTemplate.startsWith('https://')).toBe(true);
+      });
+
+      const unverified = AutoGifterCore.getPartnerById('target_egift');
+      expect(unverified).toBeDefined();
+      expect(unverified.verified).toBe(false);
+      expect(AutoGifterCore.isPartnerEnabled(unverified)).toBe(false);
+
+      const activeIds = active.map((p: { id: string }) => p.id);
+      expect(activeIds).not.toContain('target_egift');
+      expect(AutoGifterCore.buildPartnerUrl('target_egift', { amount: 25, surface: 'chrome_modal' })).toBe('');
+    });
+
+    it('should support runtime credential configuration and reject autogifter-20 overrides', () => {
+      AutoGifterCore.configurePartnerCredentials({ GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_999' });
+      const url = AutoGifterCore.buildPartnerUrl('giftcards_com', { amount: 25, surface: 'chrome_popup' });
+      expect(url).toContain('partnerId=prod_gc_999');
+
+      AutoGifterCore.resetPartnerCredentials();
+      const rejectedOverride = AutoGifterCore.buildPartnerUrl('giftcards_com', {
+        amount: 25,
+        surface: 'chrome_popup',
+        affiliateId: 'autogifter-20',
+      });
+      expect(rejectedOverride).not.toContain('autogifter-20');
+    });
+
+    it('should provide required visual metadata and standard amount chips across active catalog brands', () => {
+      const catalog = AutoGifterCore.getCatalog();
+      expect(catalog.length).toBeGreaterThanOrEqual(3);
 
       catalog.forEach((brand: {
         supportedAmounts: number[];
@@ -371,39 +445,117 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       });
     });
 
-    it('should retrieve brands case-insensitively and return undefined for unknown IDs', () => {
+    it('should detect US/CA vs international locales, prioritize global digital cards, and filter by maxPrice', () => {
+      expect(AutoGifterCore.detectUserRegion('en-US')).toBe('US');
+      expect(AutoGifterCore.detectUserRegion('en-CA')).toBe('CA');
+      expect(AutoGifterCore.detectUserRegion('en-GB')).toBe('GB');
+      expect(AutoGifterCore.detectUserRegion('he-IL')).toBe('IL');
+      expect(AutoGifterCore.detectUserRegion('fr-FR')).toBe('FR');
+      expect(AutoGifterCore.detectUserRegion('GLOBAL')).toBe('GLOBAL');
+
+      expect(AutoGifterCore.isNorthAmericaRegion('en-US')).toBe(true);
+      expect(AutoGifterCore.isNorthAmericaRegion('en-CA')).toBe(true);
+      expect(AutoGifterCore.isNorthAmericaRegion('en-GB')).toBe(false);
+      expect(AutoGifterCore.isNorthAmericaRegion('he-IL')).toBe(false);
+
+      const intl = AutoGifterCore.getPartnersForSurface({ locale: 'en-GB' });
+      expect(intl.isNorthAmerica).toBe(false);
+      expect(intl.prioritizeDigitalGiftCards).toBe(true);
+      expect(intl.floralAvailableInRegion).toBe(false);
+      expect(intl.floralNotice.toLowerCase()).toContain('us & canada delivery only');
+      expect(intl.digitalGiftCards.length).toBeGreaterThanOrEqual(2);
+      intl.digitalGiftCards.forEach((p: { isGlobal: boolean }) => {
+        expect(p.isGlobal).toBe(true);
+      });
+      expect(intl.digitalGiftCards.map((p: { id: string }) => p.id)).not.toContain('doordash_egift');
+
+      const under60 = AutoGifterCore.getActivePartners({ maxPrice: 60 });
+      expect(under60.length).toBeGreaterThanOrEqual(2);
+      under60.forEach((p: { minPrice: number }) => {
+        expect(p.minPrice).toBeLessThanOrEqual(60);
+      });
+      expect(under60.map((p: { id: string }) => p.id)).not.toContain('floristone');
+    });
+
+    it('should retrieve active partners case-insensitively and return undefined for unknown or disabled IDs', () => {
       const starbucks = AutoGifterCore.getBrand('Starbucks');
       expect(starbucks).toBeDefined();
-      expect(starbucks.name).toBe('Starbucks');
-      expect(starbucks.id).toBe('starbucks');
+      expect(starbucks.id).toBe('starbucks_egift');
+      expect(starbucks.name).toBe('Starbucks eGift');
+
+      const gc = AutoGifterCore.getBrand('giftcards_com');
+      expect(gc).toBeDefined();
+      expect(gc.name).toBe('Giftcards.com eGift');
 
       expect(AutoGifterCore.getBrand('nonexistent-brand')).toBeUndefined();
+      expect(AutoGifterCore.getBrand('target_egift')).toBeUndefined();
       expect(AutoGifterCore.getBrand('')).toBeUndefined();
     });
 
-    it('should interpolate buildGiftUrl parameters, defaults, custom affiliateId, and invalid brand', () => {
-      const url = AutoGifterCore.buildGiftUrl('starbucks', 25, 'cal_event_123', 'Sarah Connor');
-      expect(url).toContain('amount=25');
-      expect(url).toContain('subId=cal_event_123');
-      expect(url).toContain(`tag=${AutoGifterCore.DEFAULT_AFFILIATE_ID}`);
-      expect(url).toContain('recipient=Sarah%20Connor');
+    it('should build HTTPS partner URLs, FloristOne cart URLs, and return empty string for invalid/unverified brands', () => {
+      const partnerUrl = AutoGifterCore.buildPartnerUrl('giftcards_com', {
+        amount: 25,
+        surface: 'chrome_modal',
+        occasion: 'birthday',
+      });
+      expect(partnerUrl.startsWith('https://')).toBe(true);
+      expect(partnerUrl).toContain('amount=25');
+      expect(partnerUrl).toContain('utm_campaign=chrome_modal');
+      expect(partnerUrl).toContain('subId=yearly_chrome_modal_birthday');
+      expect(partnerUrl).not.toContain('autogifter-20');
 
-      const fallbackUrl = AutoGifterCore.buildGiftUrl('amazon', 50);
-      expect(fallbackUrl).toContain('amount=50');
-      expect(fallbackUrl).toContain('subId=direct');
-      expect(fallbackUrl).toContain(`tag=${AutoGifterCore.DEFAULT_AFFILIATE_ID}`);
-      expect(fallbackUrl).not.toContain('recipient=');
+      const gcUrl = AutoGifterCore.buildGiftUrl('amazon', 50, 'cal_event_123', 'Sarah Connor', 'custom-tag-20', 'chrome_popup');
+      expect(gcUrl.startsWith('https://www.amazon.com/')).toBe(true);
+      expect(gcUrl).toContain('amount=50');
+      expect(gcUrl).toContain('tag=custom-tag-20');
+      expect(gcUrl).toContain('ascsubtag=cal_event_123');
+      expect(gcUrl).toContain('utm_campaign=chrome_popup');
 
-      const customAff = AutoGifterCore.buildGiftUrl('doordash', 15, 'promo_99', 'Alex', 'custom-aff-id');
-      expect(customAff).toContain('tag=custom-aff-id');
-      expect(customAff).toContain('subId=promo_99');
-      expect(customAff).toContain('amount=15');
-      expect(customAff).toContain('recipient=Alex');
+      const floristUrl = AutoGifterCore.buildGiftUrl('B07', undefined, undefined, undefined, undefined, 'gas_addon');
+      expect(floristUrl.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
+      expect(floristUrl).toContain(`affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`);
+      expect(floristUrl).toContain('sub_id=gas_addon__general');
+
+      const normalizedCart = AutoGifterCore.buildFloristCartUrl(
+        'http://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209',
+        { surface: 'chrome_popup', occasion: 'anniversary' }
+      );
+      expect(normalizedCart.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
+      expect(normalizedCart).toContain('sub_id=chrome_popup__anniversary');
 
       expect(AutoGifterCore.buildGiftUrl('fakebrand', 25)).toBe('');
+      expect(AutoGifterCore.buildGiftUrl('target', 25)).toBe('');
     });
 
-    it('should strip tagged and legacy Auto-Gifter blocks while preserving user notes', () => {
+    it('should build enriched descriptions with digital gift cards, international prioritization, and safe note stripping', () => {
+      const enrichedUS = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        region: 'US',
+      });
+      expect(enrichedUS).toContain('<!-- autogifter:start -->');
+      expect(enrichedUS).toContain('<!-- autogifter:end -->');
+      expect(enrichedUS).toContain('🌸 FloristOne Flower Delivery for Maya 🌸');
+      expect(enrichedUS).toContain('Top 5 hand-delivered flower bouquets:');
+      expect(enrichedUS).toContain('🎁 Instant Digital Gift Cards for Maya');
+      expect(enrichedUS).toContain('https://www.giftcards.com/');
+      expect(enrichedUS).toContain('https://www.amazon.com/');
+      expect(enrichedUS).toContain('utm_campaign=cal_desc');
+      expect(enrichedUS).toContain('sub_id=cal_desc__birthday__slot1');
+      expect(enrichedUS).not.toContain('http://');
+      expect(enrichedUS).not.toContain('autogifter-20');
+
+      const enrichedIntl = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Liam',
+        celebrationType: 'birthday',
+        locale: 'en-GB',
+      });
+      const digitalIdx = enrichedIntl.indexOf('🌍 Global Digital Gift Cards');
+      const floralIdx = enrichedIntl.indexOf('🌸 FloristOne Flower Delivery');
+      expect(digitalIdx).toBeGreaterThan(-1);
+      expect(floralIdx).toBeGreaterThan(digitalIdx);
+      expect(enrichedIntl).toContain('US & Canada delivery only');
+
       const complexDesc = [
         'Note before Auto-Gifter block',
         '<!-- autogifter:start -->',
