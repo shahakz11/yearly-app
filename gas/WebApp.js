@@ -17,7 +17,7 @@
  *   - action=telemetry: Ingests structured telemetry logs
  */
 
-/* global ContentService, Calendar, PropertiesService, CacheService */
+/* global ContentService, Calendar, PropertiesService, CacheService, Session */
 
 var TELEMETRY_TOKEN_PROP_KEY = 'AUTOGIFTER_TELEMETRY_TOKEN';
 var MAX_PAYLOAD_BYTES = 32768;
@@ -37,7 +37,58 @@ var _obs = (typeof Observability !== 'undefined')
       try { return require('./Observability'); } catch (_) { return null; }
     })() : null);
 
+var _reminderHelper = (typeof ReminderHelper !== 'undefined')
+  ? ReminderHelper
+  : (typeof require !== 'undefined' ? (function() {
+      try { return require('./ReminderHelper'); } catch (_) { return null; }
+    })() : null);
+
 var _fallbackRateLimits = {};
+
+/**
+ * Verifies that the HTTP caller has an active authenticated Google user session.
+ * Works with least-privilege scopes (checks both Session.getActiveUser().getEmail()
+ * and Session.getTemporaryActiveUserKey(), which does not require userinfo.email).
+ * Fails closed when Session is unavailable or anonymous.
+ *
+ * @return {{ authorized: boolean, statusCode?: number, error?: string }}
+ */
+function requireAuthenticatedUser() {
+  if (typeof Session === 'undefined' || !Session) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: active authenticated user session required.'
+    };
+  }
+
+  var activeEmail = '';
+  try {
+    if (typeof Session.getActiveUser === 'function') {
+      var user = Session.getActiveUser();
+      if (user && typeof user.getEmail === 'function') {
+        activeEmail = String(user.getEmail() || '').trim();
+      }
+    }
+  } catch (_) {}
+
+  var tempKey = '';
+  try {
+    if (typeof Session.getTemporaryActiveUserKey === 'function') {
+      tempKey = String(Session.getTemporaryActiveUserKey() || '').trim();
+    }
+  } catch (_) {}
+
+  if (!activeEmail && !tempKey) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: active authenticated user session required.'
+    };
+  }
+
+  return { authorized: true };
+}
 
 /**
  * Constant-time string comparison to prevent timing side-channels when verifying tokens.
@@ -308,6 +359,15 @@ function parseRemindersParam(rawParam, fallback) {
  */
 function doGet(e) {
   try {
+    var sessionAuth = requireAuthenticatedUser();
+    if (!sessionAuth.authorized) {
+      return jsonResponse({
+        status: 'error',
+        code: sessionAuth.statusCode,
+        error: sessionAuth.error
+      }, sessionAuth.statusCode);
+    }
+
     var params = (e && e.parameter) || {};
     var action = params.action || 'ping';
 
@@ -440,6 +500,15 @@ function doGet(e) {
  */
 function doPost(e) {
   try {
+    var sessionAuth = requireAuthenticatedUser();
+    if (!sessionAuth.authorized) {
+      return jsonResponse({
+        status: 'error',
+        code: sessionAuth.statusCode,
+        error: sessionAuth.error
+      }, sessionAuth.statusCode);
+    }
+
     var rawContents = (e && e.postData && typeof e.postData.contents === 'string') ? e.postData.contents : '';
     var payload = {};
     if (rawContents) {
@@ -728,28 +797,16 @@ function webListEventsInRange(calendarId, startDate, endDate) {
 }
 
 /**
- * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at 11:00 AM local time.
+ * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at
+ * 11:00 AM in the user's Google Calendar timezone.
  */
-function getReminderMinutesFor11Am(event, days) {
+function getReminderMinutesFor11Am(event, days, timeZone) {
+  var helper = _reminderHelper || (typeof ReminderHelper !== 'undefined' ? ReminderHelper : null);
+  if (helper && typeof helper.getReminderMinutesFor11Am === 'function') {
+    return helper.getReminderMinutesFor11Am(event, days, timeZone);
+  }
   var d = Number(days);
   if (isNaN(d) || d <= 0) d = 1;
-
-  if (webIsAllDayEvent(event)) {
-    return (d * 24 - 11) * 60;
-  }
-
-  if (event && event.start && event.start.dateTime) {
-    try {
-      var st = new Date(event.start.dateTime);
-      if (!isNaN(st.getTime())) {
-        var eventHour = st.getHours();
-        var eventMin = st.getMinutes();
-        var totalMinutes = (d * 24 * 60) + (eventHour * 60 + eventMin) - (11 * 60);
-        if (totalMinutes > 0) return totalMinutes;
-      }
-    } catch (_) {}
-  }
-
   return (d * 24 - 11) * 60;
 }
 
@@ -1201,6 +1258,8 @@ if (typeof module !== 'undefined' && module.exports) {
     getConfiguredApiToken: getConfiguredApiToken,
     constantTimeEquals: constantTimeEquals,
     authorizeRequest: authorizeRequest,
+    requireAuthenticatedUser: requireAuthenticatedUser,
+    getReminderMinutesFor11Am: getReminderMinutesFor11Am,
     doGet: doGet,
     doPost: doPost,
     syncAllCelebrations: syncAllCelebrations,

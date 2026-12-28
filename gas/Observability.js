@@ -8,7 +8,7 @@
  * - Zero external webhook or email alert dispatches.
  */
 
-/* global Utilities, console, PiiRedactor */
+/* global Utilities, console, PiiRedactor, PropertiesService */
 
 var _pii = (typeof PiiRedactor !== 'undefined')
   ? PiiRedactor
@@ -22,6 +22,173 @@ function getPiiRedactor() {
   return null;
 }
 
+var HEALTH_LOGS_PROP_KEY = 'AUTOGIFTER_HEALTH_LOGS';
+var GIFT_HISTORY_PROP_KEY = 'AUTOGIFTER_GIFT_HISTORY';
+var MAX_PROPERTY_BYTES = 7500;
+var MAX_HEALTH_LOG_ENTRIES = 25;
+var MAX_GIFT_HISTORY_ENTRIES = 30;
+
+/**
+ * Estimates UTF-8 byte length of a string without relying on Node-only Buffer.
+ *
+ * @param {string} str
+ * @return {number}
+ */
+function utf8ByteLength(str) {
+  if (!str) return 0;
+  try {
+    return unescape(encodeURIComponent(String(str))).length;
+  } catch (_) {
+    return String(str).length * 2;
+  }
+}
+
+/**
+ * Reads a JSON array ring buffer from PropertiesService.getUserProperties().
+ * Logs storage or parse errors explicitly to Google Cloud Logging via console.error.
+ *
+ * @param {string} propKey
+ * @return {Array<Object>}
+ */
+function readBoundedUserRingBuffer(propKey) {
+  if (typeof PropertiesService === 'undefined' || !PropertiesService || !PropertiesService.getUserProperties) {
+    return [];
+  }
+  try {
+    var raw = PropertiesService.getUserProperties().getProperty(propKey);
+    if (!raw) return [];
+    var parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    console.error('[Observability] Failed to read user property "' + propKey + '": ' + (err && err.message ? err.message : String(err)));
+    return [];
+  }
+}
+
+/**
+ * Appends a record to a bounded JSON ring buffer in PropertiesService.getUserProperties(),
+ * trimming oldest entries to stay under both maxEntries and MAX_PROPERTY_BYTES (< 9 KB limit).
+ * Logs any persistence failure explicitly to Google Cloud Logging via console.error.
+ *
+ * @param {string} propKey
+ * @param {Object} record
+ * @param {number} maxEntries
+ * @return {boolean}
+ */
+function appendBoundedUserRingBuffer(propKey, record, maxEntries) {
+  if (typeof PropertiesService === 'undefined' || !PropertiesService || !PropertiesService.getUserProperties) {
+    return false;
+  }
+  try {
+    var userProps = PropertiesService.getUserProperties();
+    var existing = [];
+    var raw = userProps.getProperty(propKey);
+    if (raw) {
+      try {
+        var parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          existing = parsed;
+        }
+      } catch (parseErr) {
+        console.error('[Observability] Corrupted JSON in user property "' + propKey + '", resetting ring buffer: ' + (parseErr && parseErr.message ? parseErr.message : String(parseErr)));
+        existing = [];
+      }
+    }
+
+    existing.push(record);
+
+    while (existing.length > maxEntries) {
+      existing.shift();
+    }
+
+    var serialized = JSON.stringify(existing);
+    while (existing.length > 1 && utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+      existing.shift();
+      serialized = JSON.stringify(existing);
+    }
+
+    if (utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+      return false;
+    }
+
+    userProps.setProperty(propKey, serialized);
+    return true;
+  } catch (err) {
+    console.error('[Observability] Failed to persist user property "' + propKey + '": ' + (err && err.message ? err.message : String(err)));
+    return false;
+  }
+}
+
+/**
+ * Records a compact, PII-redacted diagnostic log entry in UserProperties ring buffer.
+ *
+ * @param {Object} entry
+ * @return {boolean}
+ */
+function recordHealthLog(entry) {
+  var redactor = getPiiRedactor();
+  var safe = (redactor && redactor.redactEntry) ? redactor.redactEntry(entry || {}) : (entry || {});
+  var compact = {
+    traceId: String(safe.traceId || '').slice(0, 12),
+    timestamp: String(safe.timestamp || new Date().toISOString()).slice(0, 32),
+    surface: String(safe.surface || 'gas_addon').slice(0, 24),
+    severity: String(safe.severity || 'INFO').slice(0, 12),
+    component: String(safe.component || 'General').slice(0, 60),
+    message: String(safe.message || '').slice(0, 200)
+  };
+  if (typeof safe.durationMs === 'number') {
+    compact.durationMs = safe.durationMs;
+  }
+  return appendBoundedUserRingBuffer(HEALTH_LOGS_PROP_KEY, compact, MAX_HEALTH_LOG_ENTRIES);
+}
+
+/**
+ * Retrieves recent diagnostic health logs from UserProperties ring buffer (newest first).
+ *
+ * @param {number} [limit=25]
+ * @return {Array<Object>}
+ */
+function getHealthLogs(limit) {
+  var items = readBoundedUserRingBuffer(HEALTH_LOGS_PROP_KEY);
+  var reversed = items.slice().reverse();
+  if (typeof limit === 'number' && limit > 0) {
+    return reversed.slice(0, limit);
+  }
+  return reversed;
+}
+
+/**
+ * Records a gift-sent history item in UserProperties ring buffer.
+ *
+ * @param {Object} record
+ * @return {boolean}
+ */
+function recordGiftHistory(record) {
+  var item = record || {};
+  var compact = {
+    timestamp: String(item.timestamp || new Date().toISOString()).slice(0, 32),
+    eventId: String(item.eventId || '').slice(0, 64),
+    recipientName: String(item.recipientName || 'Friend').slice(0, 60),
+    celebrationType: String(item.celebrationType || 'birthday').slice(0, 32),
+    status: String(item.status || 'sent').slice(0, 24)
+  };
+  return appendBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, compact, MAX_GIFT_HISTORY_ENTRIES);
+}
+
+/**
+ * Retrieves recent gift history records from UserProperties ring buffer (newest first).
+ *
+ * @param {number} [limit=30]
+ * @return {Array<Object>}
+ */
+function getGiftHistory(limit) {
+  var items = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY);
+  var reversed = items.slice().reverse();
+  if (typeof limit === 'number' && limit > 0) {
+    return reversed.slice(0, limit);
+  }
+  return reversed;
+}
 /**
  * Generates an 8-character trace identifier.
  *
@@ -86,6 +253,14 @@ function log(severity, component, message, meta, error, surface) {
     console.log(logPayload);
   }
 
+  // Persist compact entry to bounded UserProperties ring buffer (local-only, < 9 KB)
+  try {
+    recordHealthLog(entry);
+  } catch (persistErr) {
+    console.error('[Observability] Failed to record health log: ' + (persistErr && persistErr.message ? persistErr.message : String(persistErr)));
+  }
+
+
   return entry;
 }
 
@@ -113,8 +288,17 @@ function measure(component, operationName, fn, surface) {
 }
 
 var Observability = {
+  HEALTH_LOGS_PROP_KEY: HEALTH_LOGS_PROP_KEY,
+  GIFT_HISTORY_PROP_KEY: GIFT_HISTORY_PROP_KEY,
+  MAX_PROPERTY_BYTES: MAX_PROPERTY_BYTES,
+  MAX_HEALTH_LOG_ENTRIES: MAX_HEALTH_LOG_ENTRIES,
+  MAX_GIFT_HISTORY_ENTRIES: MAX_GIFT_HISTORY_ENTRIES,
   log: log,
-  measure: measure
+  measure: measure,
+  recordHealthLog: recordHealthLog,
+  getHealthLogs: getHealthLogs,
+  recordGiftHistory: recordGiftHistory,
+  getGiftHistory: getGiftHistory
 };
 
 if (typeof module !== 'undefined' && module.exports) {

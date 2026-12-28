@@ -98,6 +98,25 @@ var _obs = (typeof Observability !== 'undefined')
       try { return require('./Observability'); } catch (_) { return null; }
     })() : null);
 
+var _reminderHelper = (typeof ReminderHelper !== 'undefined')
+  ? ReminderHelper
+  : (typeof require !== 'undefined' ? (function() {
+      try { return require('./ReminderHelper'); } catch (_) { return null; }
+    })() : null);
+
+/**
+ * Resolves the user's primary Google Calendar timezone with fallback to Session.getScriptTimeZone().
+ *
+ * @return {string}
+ */
+function resolveUserTimeZone() {
+  var helper = _reminderHelper || (typeof ReminderHelper !== 'undefined' ? ReminderHelper : null);
+  if (helper && typeof helper.resolveUserTimeZone === 'function') {
+    return helper.resolveUserTimeZone();
+  }
+  return 'Etc/UTC';
+}
+
 /**
  * Pads a number to 2 digits for YYYY-MM-DD formatting.
  *
@@ -409,29 +428,16 @@ function getConfiguredFloristAffiliateId(core) {
 }
 
 /**
- * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at 11:00 AM local time.
+ * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at
+ * 11:00 AM in the user's Google Calendar timezone.
  */
-function getReminderMinutesFor11Am(event, days) {
+function getReminderMinutesFor11Am(event, days, timeZone) {
+  var helper = _reminderHelper || (typeof ReminderHelper !== 'undefined' ? ReminderHelper : null);
+  if (helper && typeof helper.getReminderMinutesFor11Am === 'function') {
+    return helper.getReminderMinutesFor11Am(event, days, timeZone);
+  }
   var d = Number(days);
   if (isNaN(d) || d <= 0) d = 1;
-
-  if (isAllDayV3Event(event)) {
-    // For all-day events starting at 00:00 midnight, 11:00 AM on d-days before is (d * 24 - 11) * 60 minutes
-    return (d * 24 - 11) * 60;
-  }
-
-  if (event && event.start && event.start.dateTime) {
-    try {
-      var st = new Date(event.start.dateTime);
-      if (!isNaN(st.getTime())) {
-        var eventHour = st.getHours();
-        var eventMin = st.getMinutes();
-        var totalMinutes = (d * 24 * 60) + (eventHour * 60 + eventMin) - (11 * 60);
-        if (totalMinutes > 0) return totalMinutes;
-      }
-    } catch (_) {}
-  }
-
   return (d * 24 - 11) * 60;
 }
 
@@ -895,6 +901,8 @@ function createAffiliateDisclosureSection() {
 
 /**
  * Action callback to view system health diagnostics info in CardService.
+ * Reads bounded recent health logs from PropertiesService.getUserProperties()
+ * and logs any storage errors explicitly to Google Cloud Logging via console.error.
  */
 function onViewHealthLogsCard(e) {
   var card = CardService.newCardBuilder()
@@ -904,9 +912,42 @@ function onViewHealthLogsCard(e) {
     .setHeader("Cloud Logging (Stackdriver)");
 
   section.addWidget(CardService.newDecoratedText()
-    .setText("Diagnostic logs are recorded in Google Cloud Logging.")
+    .setText("Diagnostic logs are recorded in Google Cloud Logging and recent entries are cached in your Google user properties.")
     .setBottomLabel("Yearly operates in least-privilege zero-database mode without Google Sheets access.")
     .setWrapText(true));
+
+  var recentLogs = [];
+  try {
+    var obs = getObservability();
+    if (obs && typeof obs.getHealthLogs === 'function') {
+      recentLogs = obs.getHealthLogs(10);
+    } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var raw = PropertiesService.getUserProperties().getProperty('AUTOGIFTER_HEALTH_LOGS');
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          recentLogs = parsed.slice(-10).reverse();
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[Auto-Gifter] Failed to read health logs from UserProperties: ' + (err && err.message ? err.message : String(err)));
+  }
+
+  if (recentLogs.length > 0) {
+    for (var i = 0; i < recentLogs.length; i++) {
+      var entry = recentLogs[i] || {};
+      var sev = entry.severity || 'INFO';
+      var comp = entry.component || 'System';
+      var msg = entry.message || '';
+      var ts = entry.timestamp || '';
+      section.addWidget(CardService.newDecoratedText()
+        .setTopLabel(sev + ' • ' + comp)
+        .setText(msg)
+        .setBottomLabel(ts)
+        .setWrapText(true));
+    }
+  }
 
   card.addSection(section);
   return card.build();
@@ -1231,10 +1272,43 @@ function onRegenerateGreeting(e) {
 
 /**
  * CardService action callback to manually acknowledge a gift as sent.
+ * Persists a bounded gift history entry in PropertiesService.getUserProperties()
+ * and logs any storage error explicitly to Google Cloud Logging via console.error.
  */
 function onManualMarkSent(e) {
   var params = (e && e.parameters) || {};
   var recipientName = params.recipientName || "Friend";
+  var eventId = params.eventId || "";
+  var celebrationType = params.celebrationType || "birthday";
+
+  try {
+    var obs = getObservability();
+    if (obs && typeof obs.recordGiftHistory === 'function') {
+      obs.recordGiftHistory({
+        timestamp: new Date().toISOString(),
+        eventId: eventId,
+        recipientName: recipientName,
+        celebrationType: celebrationType,
+        status: 'sent'
+      });
+    } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var userProps = PropertiesService.getUserProperties();
+      var raw = userProps.getProperty('AUTOGIFTER_GIFT_HISTORY');
+      var list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list)) list = [];
+      list.push({
+        timestamp: new Date().toISOString(),
+        eventId: eventId,
+        recipientName: recipientName,
+        celebrationType: celebrationType,
+        status: 'sent'
+      });
+      if (list.length > 30) list = list.slice(-30);
+      userProps.setProperty('AUTOGIFTER_GIFT_HISTORY', JSON.stringify(list));
+    }
+  } catch (err) {
+    console.error('[Auto-Gifter] Failed to persist gift history to UserProperties: ' + (err && err.message ? err.message : String(err)));
+  }
 
   return CardService.newActionResponseBuilder()
     .setNotification(CardService.newNotification()
@@ -1545,13 +1619,17 @@ function ensureWeeklyTriggerInstalled(alreadyLocked) {
       }
     }
     if (!exists && typeof ScriptApp.newTrigger === 'function') {
-      ScriptApp.newTrigger('autoSyncWeeklyTrigger')
+      var userTimeZone = resolveUserTimeZone();
+      var triggerBuilder = ScriptApp.newTrigger('autoSyncWeeklyTrigger')
         .timeBased()
         .everyWeeks(1)
         .onWeekDay(ScriptApp.WeekDay.MONDAY)
-        .atHour(2)
-        .create();
-      console.log('[Auto-Gifter] Automatic weekly sync trigger installed (runs weekly on Mondays at 2:00 AM).');
+        .atHour(2);
+      if (userTimeZone && typeof triggerBuilder.inTimezone === 'function') {
+        triggerBuilder = triggerBuilder.inTimezone(userTimeZone);
+      }
+      triggerBuilder.create();
+      console.log('[Auto-Gifter] Automatic weekly sync trigger installed (runs weekly on Mondays at 2:00 AM ' + (userTimeZone || 'script timezone') + ').');
     }
   } catch (err) {
     console.log('[Auto-Gifter] Note installing weekly trigger: ' + err);
@@ -1821,6 +1899,7 @@ if (typeof module !== 'undefined' && module.exports) {
     findCalendarEvent: findCalendarEvent,
     enrichCalendarEvent: enrichCalendarEvent,
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
+    resolveUserTimeZone: resolveUserTimeZone,
     applyPopupReminders: applyPopupReminders,
     onCalendarEventOpen: onCalendarEventOpen,
     onCalendarHomepage: onCalendarHomepage,
