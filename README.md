@@ -129,7 +129,7 @@ Auto-gifter/
 ## 3. Quickstart & Verification
 
 ### Prerequisites
-- Node.js (v18.0.0 or higher)
+- Node.js (v20.5.0 or higher, v22 LTS recommended via .nvmrc)
 - npm (v9.0.0 or higher)
 
 ### Installation
