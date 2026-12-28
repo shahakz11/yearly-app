@@ -1,180 +1,228 @@
 /**
- * Auto-Gifter Master E2E Test Runner & Requirement Verification
- * Validates ALL Acceptance Criteria from ORIGINAL_REQUEST.md
+ * Yearly Master E2E Integration Suite (Shipped Runtime Modules)
+ * Executes real shipped extension/ and gas/ modules without synthetic simulators.
  */
+import * as fs from 'fs';
+import * as path from 'path';
+import { setupMockEnvironment, MockEvent } from '../../extension/helpers/domMock';
+import {
+  setupGasGlobals,
+  resetGasGlobals,
+  MockCalendarAdvancedService,
+  MockPropertiesService
+} from '../../../gas/__tests__/mocks/GasMocks';
 
-import {
-  classifyEvent,
-  getCatalog,
-  buildGiftUrl,
-  generateGreeting,
-  buildWhatsAppShareUrl,
-} from '../harness/contractOracle';
-import {
-  GasWebAppSimulator,
-  CelebrationLogSheet,
-} from '../harness/gasWebAppSimulator';
-import {
-  CalendarDomSimulator,
-} from '../harness/calendarDomSimulator';
-import {
-  ChromeStorageMock,
-  validateExtensionManifest,
-} from '../harness/chromeStorageMock';
-import * as mockManifest from '../fixtures/mockManifest.json';
+setupGasGlobals();
 
-describe('Auto-Gifter: Master E2E Acceptance Suite (ORIGINAL_REQUEST.md)', () => {
-  // --------------------------------------------------------------------------
-  // Acceptance Criterion 1: Event Detection
-  // --------------------------------------------------------------------------
-  describe('Acceptance Criterion: Event Detection', () => {
+const extCore = require('../../../extension/core/CoreEngine.js');
+const gasCore = require('../../../gas/CoreEngine.js');
+const AddOn = require('../../../gas/AddOn.js');
+const WebApp = require('../../../gas/WebApp.js');
+const shippedManifest = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, '../../../extension/manifest.json'), 'utf8')
+);
+const shippedGasManifest = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, '../../../gas/appsscript.json'), 'utf8')
+);
+
+describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', () => {
+  let env: ReturnType<typeof setupMockEnvironment>;
+  let content: any;
+  let storage: any;
+  let background: any;
+
+  beforeEach(() => {
+    jest.resetModules();
+    resetGasGlobals();
+    env = setupMockEnvironment();
+    (global as any).AutoGifterCore = extCore;
+    storage = require('../../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    content = require('../../../extension/content/content.js');
+    background = require('../../../extension/background.js');
+  });
+
+  afterEach(() => {
+    content.closeGiftModal();
+    delete (global as any).fetch;
+  });
+
+  describe('Acceptance Criterion 1: Event Detection (Shipped CoreEngine)', () => {
     it('AC1.1: "Sarah\'s Birthday 🎂" is identified as birthday with recipient "Sarah"', () => {
-      const res = classifyEvent("Sarah's Birthday 🎂");
+      const res = extCore.classifyEvent("Sarah's Birthday 🎂");
       expect(res.isCelebration).toBe(true);
       expect(res.celebrationType).toBe('birthday');
       expect(res.recipientName).toBe('Sarah');
     });
 
-    it('AC1.2: "Wedding Anniversary 💍" is identified as anniversary', () => {
-      const res = classifyEvent('Wedding Anniversary 💍');
-      expect(res.isCelebration).toBe(true);
-      expect(res.celebrationType).toBe('anniversary');
+    it('AC1.2: "Wedding Anniversary 💍" is identified as anniversary across extension and GAS CoreEngine', () => {
+      const extRes = extCore.classifyEvent('Wedding Anniversary 💍');
+      const gasRes = gasCore.classifyEvent('Wedding Anniversary 💍');
+      expect(extRes.isCelebration).toBe(true);
+      expect(extRes.celebrationType).toBe('anniversary');
+      expect(gasRes.celebrationType).toBe('anniversary');
     });
 
     it('AC1.3: Non-celebration events ("Team Standup", "Doctor Appointment") are strictly not flagged', () => {
-      const standup = classifyEvent('Team Standup');
-      const doctor = classifyEvent('Doctor Appointment');
+      const standup = extCore.classifyEvent('Team Standup');
+      const doctor = extCore.classifyEvent('Doctor Appointment');
 
       expect(standup.isCelebration).toBe(false);
       expect(standup.recipientName).toBeNull();
-
       expect(doctor.isCelebration).toBe(false);
       expect(doctor.recipientName).toBeNull();
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Acceptance Criterion 2: Workspace Add-on
-  // --------------------------------------------------------------------------
-  describe('Acceptance Criterion: Workspace Add-on', () => {
-    it('AC2.1: Opening detected birthday event provides at least 2 gift brand options & WhatsApp share link', () => {
-      const catalog = getCatalog();
-      expect(catalog.length).toBeGreaterThanOrEqual(2);
-
-      const giftLinks = catalog.map((b) => buildGiftUrl(b.id, 25, undefined, 'Sarah'));
-      expect(giftLinks.length).toBeGreaterThanOrEqual(2);
-
-      const greeting = generateGreeting({
-        recipientName: 'Sarah',
-        celebrationType: 'birthday',
-      });
-      const whatsAppUrl = buildWhatsAppShareUrl({
-        greeting,
-        giftLink: giftLinks[0],
+  describe('Acceptance Criterion 2: Workspace Add-on (Shipped GAS Modules)', () => {
+    it('AC2.1: Opening detected birthday event renders FloristOne bouquets, greeting, and WhatsApp share URL', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_ac2_sarah',
+        summary: "Sarah's Birthday 🎂",
+        start: { date: '2026-10-15' },
+        end: { date: '2026-10-16' }
       });
 
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_ac2_sarah' }
+      });
+      expect(card.type).toBe('Card');
+      expect(card.header.subtitle).toContain("Sarah's Celebration");
+
+      const bestsellers = gasCore.getBestsellers('birthday', 4);
+      expect(bestsellers.length).toBeGreaterThanOrEqual(4);
+      expect(bestsellers[0].cartUrl).toContain('affiliateid=2026097209');
+
+      const greeting = gasCore.generateGreeting({ recipientName: 'Sarah', celebrationType: 'birthday' });
+      const whatsAppUrl = gasCore.buildWhatsAppShareUrl({ greeting, giftLink: bestsellers[0].cartUrl });
       expect(whatsAppUrl).toContain('https://api.whatsapp.com/send?text=');
       expect(decodeURIComponent(whatsAppUrl)).toContain('Sarah');
     });
 
-    it('AC2.2: Tapping gift brand chip produces affiliate URL with valid sub-ID', () => {
-      const url = buildGiftUrl('starbucks', 25, 'autogifter_cal_Sarah');
-      expect(url).toContain('https://starbucks.com/gift');
-      expect(url).toContain('subId=autogifter_cal_Sarah');
+    it('AC2.2: GAS manifest declares least-privilege OAuth scopes and webhook whitelist', () => {
+      expect(shippedGasManifest.runtimeVersion).toBe('V8');
+      expect(shippedGasManifest.oauthScopes).toContain('https://www.googleapis.com/auth/calendar.events');
+      expect(shippedGasManifest.urlFetchWhitelist).toContain('https://chat.googleapis.com/');
     });
 
-    it('AC2.3: Daily trigger appends at least one row to CelebrationLog Sheet for upcoming celebration', () => {
-      const gas = new GasWebAppSimulator();
-      const runResult = gas.runDailyTrigger(14);
+    it('AC2.3: Weekly trigger enriches upcoming celebration events with FloristOne links and daytime reminders', () => {
+      const future = new Date(Date.now() + 4 * 86400000);
+      const dateStr = future.toISOString().split('T')[0];
+      const nextStr = new Date(future.getTime() + 86400000).toISOString().split('T')[0];
 
-      expect(runResult.loggedRows).toBeGreaterThan(0);
-      const rows = gas.sheet.getRows();
-      expect(rows.length).toBeGreaterThanOrEqual(1);
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_ac2_trigger',
+        summary: "Daniel's Birthday 🎂",
+        start: { date: dateStr },
+        end: { date: nextStr }
+      });
 
-      const birthdayRow = rows.find((r) => r.eventType === 'birthday');
-      expect(birthdayRow).toBeDefined();
-      expect(birthdayRow?.recipientName).toBeDefined();
-      expect(birthdayRow?.giftSent).toBe(false);
-    });
-  });
-
-  // --------------------------------------------------------------------------
-  // Acceptance Criterion 3: Chrome Extension
-  // --------------------------------------------------------------------------
-  describe('Acceptance Criterion: Chrome Extension', () => {
-    it('AC3.1: Extension manifest loads without schema errors with storage & host permissions', () => {
-      const validation = validateExtensionManifest(mockManifest);
-      expect(validation.isValid).toBe(true);
-      expect(mockManifest.permissions).toContain('storage');
-      expect(mockManifest.host_permissions.some((h) => h.includes('calendar.google.com'))).toBe(true);
-    });
-
-    it('AC3.2: 🎁 badge is injected onto detected celebration event chip in calendar grid', () => {
-      const dom = new CalendarDomSimulator();
-      dom.addEventChip('chip-ac', "Sarah's Birthday 🎂");
-      const pass = dom.runBadgeInjectionPass();
-
-      expect(pass.injected).toBe(1);
-      const badge = dom.getChipBadge('chip-ac');
-      expect(badge).toBeDefined();
-      expect(badge?.innerText).toBe('🎁');
-      expect(badge?.title).toContain('Auto-Gifter: Celebration detected!');
-    });
-
-    it('AC3.3: Toolbar popup displays upcoming celebrations and WhatsApp share buttons', async () => {
-      const storage = new ChromeStorageMock();
-      const { celebrations } = await storage.loadCelebrations();
-
-      expect(celebrations.length).toBeGreaterThan(0);
-      for (const celeb of celebrations) {
-        expect(celeb.title).toBeDefined();
-        expect(celeb.whatsAppUrl).toContain('https://api.whatsapp.com/send?text=');
-        expect(celeb.suggestedGreeting).toBeDefined();
-      }
+      AddOn.autoSyncWeeklyTrigger();
+      expect(evt.description).toContain('FloristOne Flower Delivery');
+      expect(evt.reminders?.overrides?.length).toBe(2);
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Acceptance Criterion 4: End-to-End Flow (< 60 Seconds)
-  // --------------------------------------------------------------------------
-  describe('Acceptance Criterion: End-to-End Flow (< 60 Seconds)', () => {
-    it('AC4.1: Tester follows full flow in under 60 seconds with no external backend other than GAS URL', async () => {
+  describe('Acceptance Criterion 3: Chrome Extension (Shipped Extension Modules)', () => {
+    it('AC3.1: Shipped extension/manifest.json is MV3 with storage, identity, alarms, and Calendar host permissions', () => {
+      expect(shippedManifest.manifest_version).toBe(3);
+      expect(shippedManifest.permissions).toEqual(expect.arrayContaining(['storage', 'identity', 'alarms']));
+      expect(shippedManifest.host_permissions).toContain('https://calendar.google.com/*');
+    });
+
+    it('AC3.2: 🎁 badge is injected onto detected celebration event chip and opens dismissible modal', () => {
+      const chip = env.document.createElement('div');
+      chip.setAttribute('data-eventid', 'chip-ac');
+      chip.setAttribute('aria-label', "Sarah's Birthday 🎂, All day");
+      const span = env.document.createElement('span');
+      span.textContent = "Sarah's Birthday 🎂";
+      chip.appendChild(span);
+      env.document.body.appendChild(chip);
+
+      const injected = content.scanAndInjectBadges(env.document.body);
+      expect(injected).toBe(1);
+
+      const badge = chip.querySelector('.autogifter-badge');
+      expect(badge).not.toBeNull();
+      expect(badge?.textContent).toBe('🎁');
+
+      badge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const modal = env.document.getElementById('autogifter-modal');
+      expect(modal).not.toBeNull();
+      expect(modal?.textContent).toContain('Sarah');
+
+      // Escape key closes modal cleanly
+      env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
+      expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    });
+
+    it('AC3.3: Background service worker syncs Calendar API events and updates action badge', async () => {
+      const soon = new Date(Date.now() + 2 * 86400000).toISOString().split('T')[0];
+      (global as any).fetch = jest.fn().mockImplementation((url: string, opts?: any) => {
+        if (opts?.method === 'PATCH') return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+        if (url.includes('/calendarList')) {
+          return Promise.resolve({ ok: true, status: 200, json: async () => ({ items: [{ id: 'primary' }] }) });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [{ id: 'evt-bg-1', summary: "Sarah's Birthday 🎂", start: { date: soon } }]
+          })
+        });
+      });
+
+      const res = await background.performBackgroundSync({ interactive: false });
+      expect(res.ok).toBe(true);
+      expect(env.chrome.action._badgeText).toBe('1');
+    });
+  });
+
+  describe('Acceptance Criterion 4: End-to-End Flow (< 60 Seconds)', () => {
+    it('AC4.1: Full Calendar -> Badge -> Modal -> FloristOne/WhatsApp -> GAS WebApp flow executes in < 1s', async () => {
       const t0 = Date.now();
 
-      // 1. Open Calendar -> Chip exists
-      const dom = new CalendarDomSimulator();
-      dom.addEventChip('sarah-chip', "Sarah's Birthday 🎂");
+      const chip = env.document.createElement('div');
+      chip.setAttribute('data-eventid', 'sarah-chip');
+      chip.setAttribute('aria-label', "Sarah's Birthday 🎂");
+      env.document.body.appendChild(chip);
 
-      // 2. See detected birthday badge
-      dom.runBadgeInjectionPass();
-      const badge = dom.getChipBadge('sarah-chip');
-      expect(badge).toBeDefined();
+      content.scanAndInjectBadges(env.document.body);
+      const badge = chip.querySelector('.autogifter-badge');
+      expect(badge).not.toBeNull();
 
-      // 3. Tap gift card (Starbucks $25)
-      const giftUrl = buildGiftUrl('starbucks', 25, 'ac_demo', 'Sarah');
-      const greeting = generateGreeting({
-        recipientName: 'Sarah',
-        celebrationType: 'birthday',
-      });
+      badge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const modal = env.document.getElementById('autogifter-modal');
+      const waLink = modal?.querySelector('.autogifter-btn-whatsapp');
+      const waHref = waLink?.getAttribute('href') || '';
+      expect(waHref).toContain('https://api.whatsapp.com/send?text=');
+      expect(decodeURIComponent(waHref)).toContain('affiliateid=2026097209');
 
-      // 4. WhatsApp opens with pre-filled greeting and gift link
-      const whatsAppUrl = buildWhatsAppShareUrl({ greeting, giftLink: giftUrl });
-      expect(whatsAppUrl).toContain('https://api.whatsapp.com/send?text=');
-      expect(decodeURIComponent(whatsAppUrl)).toContain(giftUrl);
-
-      // 5. Gift send logged to Google Sheets
-      const gas = new GasWebAppSimulator();
-      const postRes = gas.handleDoPost({
-        action: 'log_gift',
+      const logRes = await storage.logGiftSent({
         eventId: 'sarah-chip',
         recipientName: 'Sarah',
-        brandChosen: 'Starbucks',
-        amount: 25,
+        brandChosen: 'FloristOne',
+        amount: 49.99
       });
-      expect(postRes.status).toBe(200);
+      expect(logRes.ok).toBe(true);
 
-      const elapsedMs = Date.now() - t0;
-      expect(elapsedMs).toBeLessThan(1000); // Executed in < 1 second (< 60s requirement)
+      MockPropertiesService.getScriptProperties().setProperty(
+        'AUTOGIFTER_API_TOKEN',
+        'e2e-test-api-token'
+      );
+      const postResp = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'log_gift',
+            eventId: 'sarah-chip',
+            recipientName: 'Sarah',
+            token: 'e2e-test-api-token'
+          })
+        }
+      });
+      expect(JSON.parse(postResp.getContent()).status).toBe('ok');
+
+      expect(Date.now() - t0).toBeLessThan(1000);
     });
   });
 });

@@ -1210,6 +1210,7 @@ function getUpcomingCelebrations(days, customNow) {
       eventDate: dateStr,
       daysUntil: daysUntil,
       celebrationType: celebrationType,
+      occasionCategory: occasionCategory,
       recipientName: recipientName,
       confidenceScore: classification.confidenceScore,
       suggestedGreeting: greeting,

@@ -195,9 +195,14 @@
 
       var localPending = true;
       var syncPending = true;
+      var fallbackTimer = null;
 
       function checkComplete() {
         if (!localPending && !syncPending) {
+          if (fallbackTimer) {
+            clearTimeout(fallbackTimer);
+            fallbackTimer = null;
+          }
           var result = Object.assign(
             {},
             DEFAULT_SETTINGS,
@@ -212,6 +217,14 @@
           resolve(result);
         }
       }
+
+      fallbackTimer = setTimeout(function () {
+        if (localPending || syncPending) {
+          localPending = false;
+          syncPending = false;
+          checkComplete();
+        }
+      }, 500);
 
       if (chrome.storage.local) {
         chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gasWebAppUrl', 'gasApiToken', 'gchatWebhookUrl', 'telemetryAuthToken'], function (res) {
@@ -236,14 +249,6 @@
       } else {
         syncPending = false;
       }
-
-      setTimeout(function () {
-        if (localPending || syncPending) {
-          localPending = false;
-          syncPending = false;
-          checkComplete();
-        }
-      }, 500);
     });
   }
 
@@ -860,7 +865,6 @@
           'singleEvents=true&orderBy=startTime&maxResults=250' +
           '&timeMin=' + encodeURIComponent(timeMin) +
           '&timeMax=' + encodeURIComponent(timeMax);
-
         var pageToken = null;
         var seenPageTokens = {};
         var pageCount = 0;
@@ -935,6 +939,7 @@
         if (result && result.isCelebration) {
           var rName = (result.recipientName || result.name || title.replace(/'s.*/i, '')).trim();
           var cType = result.celebrationType || result.type || 'birthday';
+          var occasionCategory = result.occasionCategory || (core && core.resolveOccasionCategory ? core.resolveOccasionCategory(cType, title + ' ' + description) : 'everyday');
           var startDate = '';
           var isAllDay = true;
           if (item.start) {
@@ -962,6 +967,7 @@
             id: item.id || ('gcal-' + i),
             recipientName: rName || 'Friend',
             celebrationType: cType,
+            occasionCategory: occasionCategory,
             rawTitle: title,
             suggestedBrandId: suggestedBrand,
             suggestedAmount: 25,
@@ -989,6 +995,7 @@
               var updatedDescription = core.buildEnrichedEventDescription({
                 recipientName: rName,
                 celebrationType: cType,
+                occasionCategory: occasionCategory,
                 existingNotes: description,
                 affiliateId: floristAffiliateId,
                 surface: 'cal_desc'
