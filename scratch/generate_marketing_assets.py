@@ -315,25 +315,6 @@ async def generate_all_assets():
               width: 100%;
               display: block;
             }}
-            .badge-float {{
-              position: absolute;
-              bottom: -14px;
-              left: 24px;
-              background: #10b981;
-              color: #ffffff;
-              padding: 8px 16px;
-              border-radius: 9999px;
-              font-size: 13px;
-              font-weight: 800;
-              display: flex;
-              align-items: center;
-              gap: 6px;
-              box-shadow: 0 10px 25px rgba(16, 185, 129, 0.45);
-            }}
-            .badge-float svg {{
-              width: 15px;
-              height: 15px;
-            }}
           </style>
         </head>
         <body>
@@ -389,12 +370,6 @@ async def generate_all_assets():
           <div class="right-col">
             <div class="mockup-frame">
               <img src="{screenshot_modal_b64}" alt="Bouquet selection modal" />
-            </div>
-            <div class="badge-float">
-              <svg viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
-              </svg>
-              5-Star Florist Network
             </div>
           </div>
         </body>

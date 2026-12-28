@@ -192,7 +192,7 @@
         <div class="font-bold text-slate-900 text-sm mb-3 uppercase tracking-wider">Contents</div>
         <a href="#introduction" class="block text-slate-600 hover:text-rose-600 py-1 transition">1. Introduction &amp; Dual-Branding</a>
         <a href="#google-limited-use" class="block font-semibold text-blue-700 hover:text-blue-900 py-1 transition bg-blue-50/70 px-2 rounded">2. Google™ Limited Use Disclosure</a>
-        <a href="#oauth-scopes" class="block text-slate-600 hover:text-rose-600 py-1 transition">3. Google™ OAuth Scopes Justification</a>
+        <a href="#oauth-scopes" class="block text-slate-600 hover:text-rose-600 py-1 transition">3. OAuth Scopes &amp; Extension Permissions</a>
         <a href="#information-collected" class="block text-slate-600 hover:text-rose-600 py-1 transition">4. Information We Process</a>
         <a href="#how-we-use" class="block text-slate-600 hover:text-rose-600 py-1 transition">5. How We Use Data</a>
         <a href="#local-storage" class="block text-slate-600 hover:text-rose-600 py-1 transition">6. Zero-Centralized-DB Architecture</a>
@@ -243,72 +243,126 @@
           </ul>
         </section>
 
-        <!-- 3. Google OAuth Scopes Table -->
-        <section id="oauth-scopes" class="space-y-4">
-          <h2 class="text-2xl font-bold text-slate-900 tracking-tight">3. Google™ OAuth Scopes &amp; Justification Table</h2>
-          <p class="text-sm">
-            Yearly adheres strictly to the principle of least privilege. The table below discloses every Google™ OAuth permission requested by the Google Workspace™ Add-on as configured in our manifest (<code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded text-xs">gas/appsscript.json</code>):
-          </p>
-          <div class="table-container border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-            <table class="w-full text-left text-xs sm:text-sm text-slate-700">
-              <thead class="bg-slate-100 text-slate-900 font-semibold border-b border-slate-200">
-                <tr>
-                  <th class="p-3 sm:p-4">OAuth Scope URI</th>
-                  <th class="p-3 sm:p-4">Access Level</th>
-                  <th class="p-3 sm:p-4">User-Facing Feature &amp; Justification</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-200 bg-white">
-                <tr>
-                  <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/userinfo.email</td>
-                  <td class="p-3 sm:p-4 font-medium text-slate-900">Identity</td>
-                  <td class="p-3 sm:p-4 text-xs sm:text-sm">Used solely to identify the signed-in user and associate their local user properties and preferences.</td>
-                </tr>
-                <tr>
-                  <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/userinfo.profile</td>
-                  <td class="p-3 sm:p-4 font-medium text-slate-900">Identity</td>
-                  <td class="p-3 sm:p-4 text-xs sm:text-sm">Used solely to display the user's name on the personalized greeting preview card.</td>
-                </tr>
-                <tr>
-                  <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.addons.current.event.read</td>
-                  <td class="p-3 sm:p-4 font-medium text-slate-900">Narrow / Read</td>
-                  <td class="p-3 sm:p-4 text-xs sm:text-sm">Required to inspect the event title and start time of the currently open event to detect if it is a birthday, anniversary, or celebration.</td>
-                </tr>
-                <tr>
-                  <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.addons.current.event.write</td>
-                  <td class="p-3 sm:p-4 font-medium text-slate-900">Narrow / Write</td>
-                  <td class="p-3 sm:p-4 text-xs sm:text-sm">Enables 1-click event enrichment when requested by the user, updating description notes with floral links or reminder alarms.</td>
-                </tr>
-                <tr>
-                  <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.addons.execute</td>
-                  <td class="p-3 sm:p-4 font-medium text-slate-900">Structural</td>
-                  <td class="p-3 sm:p-4 text-xs sm:text-sm">Required by Google Workspace™ to execute the add-on and render contextual cards inside the right sidebar of Google Calendar™.</td>
-                </tr>
-                <tr>
-                  <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.events</td>
-                  <td class="p-3 sm:p-4 font-medium text-slate-900">Events Access</td>
-                  <td class="p-3 sm:p-4 text-xs sm:text-sm">Used solely during the scheduled weekly background sync to inspect upcoming celebrations across the next 30 calendar days and apply your configured reminder notifications (14d, 7d, 3d, or 1d before each celebration; defaulting to 7d and 3d).</td>
-                </tr>
-                <tr>
-                  <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar</td>
-                  <td class="p-3 sm:p-4 font-medium text-slate-900">Service API</td>
-                  <td class="p-3 sm:p-4 text-xs sm:text-sm">Used by Google Apps Script™ runtime to instantiate Calendar service objects to manage calendar alerts and milestone reminders.</td>
-                </tr>
-                <tr>
-                  <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/script.external_request</td>
-                  <td class="p-3 sm:p-4 font-medium text-slate-900">Network</td>
-                  <td class="p-3 sm:p-4 text-xs sm:text-sm">Used for real-time FloristOne floral catalog lookups to present accurate product recommendations and pricing.</td>
-                </tr>
-                <tr>
-                  <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/script.scriptapp</td>
-                  <td class="p-3 sm:p-4 font-medium text-slate-900">Execution</td>
-                  <td class="p-3 sm:p-4 text-xs sm:text-sm">Required to manage the automated weekly background sync (30-day lookahead) that refreshes celebration reminders (14d, 7d, 3d, and 1d options; defaulting to 7d and 3d).</td>
-                </tr>
-              </tbody>
-            </table>
+        <!-- 3. Google OAuth Scopes & Chrome Extension Permissions Tables -->
+        <section id="oauth-scopes" class="space-y-6">
+          <div class="space-y-4">
+            <h2 class="text-2xl font-bold text-slate-900 tracking-tight">3. Google™ OAuth Scopes &amp; Chrome™ Extension Permissions</h2>
+            <h3 class="text-lg font-bold text-slate-900 tracking-tight">3.1 Google Workspace™ Add-on OAuth Scopes (<code class="bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded text-xs font-mono">gas/appsscript.json</code>)</h3>
+            <p class="text-sm">
+              Yearly adheres strictly to the principle of least privilege. The table below discloses every Google™ OAuth permission requested by the Google Workspace™ Add-on as configured in our manifest (<code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded text-xs">gas/appsscript.json</code>):
+            </p>
+            <div class="table-container border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+              <table class="w-full text-left text-xs sm:text-sm text-slate-700">
+                <thead class="bg-slate-100 text-slate-900 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th class="p-3 sm:p-4">OAuth Scope URI</th>
+                    <th class="p-3 sm:p-4">Access Level</th>
+                    <th class="p-3 sm:p-4">User-Facing Feature &amp; Justification</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200 bg-white">
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/userinfo.email</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Identity</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used solely to identify the signed-in user and associate their local user properties and preferences.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/userinfo.profile</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Identity</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used solely to display the user's name on the personalized greeting preview card.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.addons.current.event.read</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Narrow / Read</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Required to inspect the event title and start time of the currently open event to detect if it is a birthday, anniversary, or celebration.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.addons.current.event.write</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Narrow / Write</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Enables 1-click event enrichment when requested by the user, updating description notes with floral links or reminder alarms.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.addons.execute</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Structural</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Required by Google Workspace™ to execute the add-on and render contextual cards inside the right sidebar of Google Calendar™.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.events</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Events Access</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used solely during the scheduled weekly background sync to inspect upcoming celebrations across the next 30 calendar days and apply your configured reminder notifications (14d, 7d, 3d, or 1d before each celebration; defaulting to 7d and 3d).</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Service API</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used by Google Apps Script™ runtime to instantiate Calendar service objects to manage calendar alerts and milestone reminders.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/script.external_request</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Network</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used for real-time FloristOne floral catalog lookups to present accurate product recommendations and pricing.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/script.scriptapp</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Execution</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Required to manage the automated weekly background sync (30-day lookahead) that refreshes celebration reminders (14d, 7d, 3d, and 1d options; defaulting to 7d and 3d).</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
+
+          <div id="chrome-extension-permissions" class="space-y-4 pt-2">
+            <h3 class="text-lg font-bold text-slate-900 tracking-tight">3.2 Google Chrome™ Extension Manifest V3 Permissions (<code class="bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded text-xs font-mono">extension/manifest.json</code>)</h3>
+            <p class="text-sm">
+              The Yearly Chrome™ Extension runs locally in your browser using Manifest V3. The table below discloses every browser permission, OAuth 2.0 scope, and host permission declared in <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded text-xs">extension/manifest.json</code>:
+            </p>
+            <div class="table-container border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+              <table class="w-full text-left text-xs sm:text-sm text-slate-700">
+                <thead class="bg-slate-100 text-slate-900 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th class="p-3 sm:p-4">Permission / Scope / Host</th>
+                    <th class="p-3 sm:p-4">Category</th>
+                    <th class="p-3 sm:p-4">User-Facing Feature &amp; Justification</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200 bg-white">
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">storage</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Extension Permission</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Stores your chosen advance reminder cadence (14d, 7d, 3d, and 1d; defaulting to 7d and 3d) in <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">chrome.storage.sync</code>, and caches upcoming celebration metadata, sync status, and strictly local diagnostic logs (never transmitted externally) in <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">chrome.storage.local</code>.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">identity</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Extension Permission</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Authenticates directly with Google™ via <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">chrome.identity.getAuthToken</code> so your browser communicates directly with the Google Calendar™ API without routing tokens through any Yearly server.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">alarms</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Extension Permission</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Schedules periodic background calendar syncs in the Manifest V3 service worker to keep upcoming celebration badges and reminder lists up to date.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.events</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">OAuth 2.0 Scope</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Reads upcoming calendar event titles and dates across your calendars to detect birthdays, anniversaries, and milestones, and applies your configured advance reminders and FloristOne bouquet links when you request enrichment.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://calendar.google.com/*</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Host Permission</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Allows Yearly&rsquo;s content script to inject inline gift badges onto detected celebration events and render the curated FloristOne bouquet preview modal directly inside Google Calendar™.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/calendar/v3/*</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Host Permission</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Permits direct client-side HTTPS requests scoped strictly to the Google Calendar™ v3 REST API using your OAuth 2.0 token to list upcoming celebrations and apply user-requested event reminders and notes.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <p class="text-xs text-slate-600 leading-relaxed">
-            <strong>Chrome™ Extension vs. Google Workspace™ Add-on Architecture:</strong> The Google Workspace™ Add-on runs inside Google Apps Script™ using only the 9 OAuth scopes listed above (limited strictly to Calendar, identity, and Apps Script execution scopes — with no spreadsheet or external generative AI API access) to render Calendar sidebar cards, enrich events, and run the weekly 30-day background sync. By contrast, the Chrome™ Extension runs locally in your Chrome browser on <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com</code> using <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">chrome.storage.sync</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">alarms</code>, and <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">identity</code> (<code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.events</code>) to inject celebration badges, popup reminders (14d, 7d, 3d, 1d; defaulting to 7d and 3d), and 1-click FloristOne bouquet recommendations.
+            <strong>Chrome™ Extension vs. Google Workspace™ Add-on Architecture:</strong> The Google Workspace™ Add-on runs inside Google Apps Script™ using only the 9 OAuth scopes listed in Section 3.1 (limited strictly to Calendar, identity, and Apps Script execution scopes — with no spreadsheet or external generative AI API access) to render Calendar sidebar cards, enrich events, and run the weekly 30-day background sync. By contrast, the Chrome™ Extension runs locally in your Chrome browser on <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com</code> using the Manifest V3 permissions listed in Section 3.2 (<code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">storage</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">identity</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">alarms</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.events</code>, and host permissions for <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com/*</code> and <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">www.googleapis.com/calendar/v3/*</code>) to inject celebration badges, popup reminders (14d, 7d, 3d, 1d; defaulting to 7d and 3d), and 1-click FloristOne bouquet recommendations.
           </p>
         </section>
 
