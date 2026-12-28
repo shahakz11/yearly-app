@@ -969,4 +969,54 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       setTimeoutSpy.mockRestore();
     }
   });
+
+  it('renders greeting composer, Copy/WhatsApp/Email share bar, and Gift Cards ($15-$100) vs Flowers switcher on celebration cards', () => {
+    const container = env.document.getElementById('celebrationsList')!;
+    const card = popup.renderCelebrationCard({
+      id: 'evt-hub-1',
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      date: '2026-10-15',
+      daysUntil: 3
+    }, container);
+
+    const textarea = card.querySelector('.greeting-preview-box') as any;
+    const tonePills = card.querySelectorAll('.popup-tone-pill');
+    const relSelect = card.querySelector('.popup-relationship-select') as any;
+    const regenBtn = card.querySelector('.popup-btn-regenerate') as any;
+    const copyBtn = card.querySelector('.btn-popup-copy') as any;
+    const waLink = card.querySelector('.btn-popup-whatsapp') as any;
+    const emailLink = card.querySelector('.btn-popup-email') as any;
+
+    expect(textarea).not.toBeNull();
+    expect(textarea.value).toContain('Sarah');
+    expect(tonePills.length).toBe(3);
+    expect(relSelect).not.toBeNull();
+    expect(regenBtn).not.toBeNull();
+    expect(copyBtn).not.toBeNull();
+    expect(waLink.href).toContain('https://api.whatsapp.com/send?text=');
+    expect(emailLink.href).toContain('mailto:?subject=');
+
+    // Changing tone updates textarea and WhatsApp share URL
+    const formalPill = Array.from(tonePills).find((p: any) => p.dataset.tone === 'formal') as any;
+    formalPill.dispatchEvent(new MockEvent('click'));
+    expect(textarea.value).toContain('continued success');
+    expect(decodeURIComponent(waLink.href)).toContain('continued success');
+
+    // Clicking Regenerate cycles tone and updates textarea
+    const beforeRegen = textarea.value;
+    regenBtn.dispatchEvent(new MockEvent('click'));
+    expect(textarea.value).not.toBe(beforeRegen);
+
+    // Verify Gift Cards vs Flowers tabs and $15/$25/$50/$100 tiers
+    const giftTabs = card.querySelectorAll('.popup-gift-tab');
+    expect(giftTabs.length).toBe(2);
+    const tierPills = card.querySelectorAll('.tier-chip');
+    const tierTexts = Array.from(tierPills).map((p: any) => p.textContent);
+    expect(tierTexts).toEqual(expect.arrayContaining(['$15', '$25', '$50', '$100']));
+
+    const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
+    flowersTab.dispatchEvent(new MockEvent('click'));
+    expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+  });
 });

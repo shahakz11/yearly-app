@@ -1020,7 +1020,7 @@ function onSaveAddonSettings(e) {
  * @param {string} [eventId]
  * @return {CardService.Card}
  */
-function buildCelebrationCard(event, classification, core, calendarId, eventId, expandedItemId, userLocale) {
+function buildCelebrationCard(event, classification, core, calendarId, eventId, expandedItemId, userLocale, greetingOptions) {
   var recipientName = classification.recipientName || "Friend";
   var celebrationType = classification.celebrationType || "birthday";
   var occasionCategory = classification.occasionCategory || celebrationType;
@@ -1043,12 +1043,98 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
   var card = CardService.newCardBuilder()
     .setHeader(buildCardHeader("Yearly 🎁", recipientName + "'s Celebration"));
 
-  // --- SECTION 1: DIGITAL GIFT CARDS ($15-$50 TIERS, GLOBAL-FIRST) ---
+  // --- SECTION 0: SUGGESTED GREETING + ONE-TAP SHARE (100% LOCAL) ---
   var digitalPartners = surfaceInfo.digitalGiftCards || [];
+  var selectedTone = (greetingOptions && greetingOptions.tone) || 'warm';
+  var selectedRelationship = (greetingOptions && greetingOptions.relationship) || 'friend';
+  var suggestedGreeting = (greetingOptions && greetingOptions.greeting) || (
+    core && typeof core.generateGreeting === 'function'
+      ? core.generateGreeting({
+          recipientName: recipientName,
+          celebrationType: celebrationType,
+          tone: selectedTone,
+          relationship: selectedRelationship
+        })
+      : "Happy Celebration, " + recipientName + "!"
+  );
+
+  var defaultShareGiftUrl = '';
+  if (bestsellers.length > 0 && core && typeof core.getFloristOneCartUrl === 'function') {
+    defaultShareGiftUrl = core.getFloristOneCartUrl(bestsellers[0].id, {
+      affiliateId: affiliateId,
+      surface: 'gas_addon',
+      occasion: occasionCategory,
+      slot: 'slot1'
+    });
+  } else if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
+    defaultShareGiftUrl = core.buildPartnerUrl(digitalPartners[0].id, {
+      amount: 25,
+      surface: 'gas_addon',
+      occasion: occasionCategory,
+      recipientName: recipientName
+    });
+  }
+
+  var whatsAppShareUrl = (core && typeof core.buildWhatsAppShareUrl === 'function')
+    ? core.buildWhatsAppShareUrl({ greeting: suggestedGreeting, giftLink: defaultShareGiftUrl })
+    : '';
+  var emailSubject = celebrationType === 'anniversary'
+    ? 'Happy Anniversary, ' + recipientName + '!'
+    : 'Happy Birthday, ' + recipientName + '!';
+  var emailShareUrl = (core && typeof core.buildEmailShareUrl === 'function')
+    ? core.buildEmailShareUrl({ greeting: suggestedGreeting, giftLink: defaultShareGiftUrl, subject: emailSubject })
+    : '';
+
+  var toneLabel = selectedTone.charAt(0).toUpperCase() + selectedTone.slice(1);
+  var greetingSection = CardService.newCardSection()
+    .setHeader("💬 Suggested Greeting");
+
+  greetingSection.addWidget(CardService.newDecoratedText()
+    .setTopLabel("Tone: " + toneLabel + " • 100% Private Local Engine")
+    .setText(suggestedGreeting)
+    .setWrapText(true));
+
+  var greetingBtnSet = CardService.newButtonSet()
+    .addButton(CardService.newTextButton()
+      .setText("🔄 Regenerate")
+      .setOnClickAction(CardService.newAction()
+        .setFunctionName("onRegenerateGreeting")
+        .setParameters({
+          recipientName: String(recipientName),
+          celebrationType: String(celebrationType),
+          occasionCategory: String(occasionCategory),
+          calendarId: String(calendarId || 'primary'),
+          eventId: String(eventId || (event && event.id) || ''),
+          currentTone: String(selectedTone),
+          relationship: String(selectedRelationship),
+          userLocale: String(userLocale || '')
+        })));
+
+  if (whatsAppShareUrl) {
+    greetingBtnSet.addButton(CardService.newTextButton()
+      .setText("💬 WhatsApp")
+      .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+      .setOpenLink(CardService.newOpenLink()
+        .setUrl(whatsAppShareUrl)
+        .setOpenAs(CardService.OpenAs.FULL_SIZE)));
+  }
+
+  if (emailShareUrl) {
+    greetingBtnSet.addButton(CardService.newTextButton()
+      .setText("✉️ Email")
+      .setOpenLink(CardService.newOpenLink()
+        .setUrl(emailShareUrl)
+        .setOpenAs(CardService.OpenAs.FULL_SIZE)));
+  }
+
+  greetingSection.addWidget(greetingBtnSet);
+  card.addSection(greetingSection);
+
+  // --- SECTION 1: DIGITAL GIFT CARDS ($15-$100 TIERS, GLOBAL-FIRST) ---
   if (digitalPartners.length > 0) {
     var gcHeader = surfaceInfo.isNorthAmerica
-      ? "🎁 Digital Gift Cards ($15–$50)"
-      : "🌍 Global Digital Gift Cards ($15–$50)";
+      ? "🎁 Digital Gift Cards ($15–$100)"
+      : "🌍 Global Digital Gift Cards ($15–$100)";
     var giftCardSection = CardService.newCardSection()
       .setHeader(gcHeader);
 
@@ -1056,10 +1142,12 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
       .setText(surfaceInfo.isNorthAmerica
         ? "<b>Instant email delivery • Budget-friendly options</b>"
         : "<b>Globally redeemable eGifts prioritized for your region</b>")
-      .setBottomLabel("Pick a $15, $25, or $50 tier to open partner checkout in 1 click.")
+      .setBottomLabel("Pick a $15, $25, $50, or $100 tier to open partner checkout in 1 click.")
       .setWrapText(true));
 
-    var tierAmounts = [15, 25, 50];
+    var tierAmounts = (core && Array.isArray(core.STANDARD_AMOUNTS) && core.STANDARD_AMOUNTS.length > 0)
+      ? core.STANDARD_AMOUNTS
+      : [15, 25, 50, 100];
     digitalPartners.forEach(function (partner) {
       giftCardSection.addWidget(CardService.newDecoratedText()
         .setText(partner.logoEmoji + " <b>" + partner.name + "</b>")
@@ -1292,20 +1380,60 @@ function onRegenerateGreeting(e) {
   var params = (e && e.parameters) || {};
   var recipientName = params.recipientName || "Friend";
   var celebrationType = params.celebrationType || "birthday";
+  var occasionCategory = params.occasionCategory || celebrationType;
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId || '';
+  var currentTone = params.currentTone || 'warm';
+  var relationship = params.relationship || 'friend';
+  var userLocale = params.userLocale || undefined;
+
   var tones = ['warm', 'fun', 'formal'];
-  var randomTone = tones[Math.floor(Math.random() * tones.length)];
+  var currentIdx = tones.indexOf(currentTone);
+  var nextTone = tones[(currentIdx + 1) % tones.length];
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var greeting = core ? core.generateGreeting({
     recipientName: recipientName,
     celebrationType: celebrationType,
-    tone: randomTone
+    tone: nextTone,
+    relationship: relationship
   }) : "Happy Celebration!";
 
-  return CardService.newActionResponseBuilder()
+  var responseBuilder = CardService.newActionResponseBuilder()
     .setNotification(CardService.newNotification()
-      .setText("Generated " + randomTone + " greeting!"))
-    .build();
+      .setText("Generated " + nextTone + " greeting!"));
+
+  if (core && typeof CardService.newNavigation === 'function') {
+    var event = (eventId ? findCalendarEvent(calendarId, eventId) : null) || {
+      id: eventId || 'evt_regen',
+      summary: recipientName + "'s Celebration"
+    };
+    var classification = {
+      isCelebration: true,
+      recipientName: recipientName,
+      celebrationType: celebrationType,
+      occasionCategory: occasionCategory
+    };
+    var updatedCard = buildCelebrationCard(
+      event,
+      classification,
+      core,
+      calendarId,
+      eventId || event.id,
+      undefined,
+      userLocale,
+      {
+        tone: nextTone,
+        relationship: relationship,
+        greeting: greeting
+      }
+    );
+    if (typeof responseBuilder.setNavigation === 'function') {
+      responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
+    }
+  }
+
+  return responseBuilder.build();
 }
 
 /**

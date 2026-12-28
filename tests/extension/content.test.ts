@@ -834,4 +834,73 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       core.getBestsellers = originalGetBestsellers;
     }
   });
+
+  it('renders greeting composer with tone chips, relationship selector, Regenerate, Copy/WhatsApp/Email share bar, and Gift Cards vs Flowers tabs', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday"
+    });
+    expect(modal).not.toBeNull();
+
+    const textarea = modal?.querySelector('.autogifter-greeting-input') as any;
+    const toneButtons = modal?.querySelectorAll('.autogifter-tone-pill') || [];
+    const relSelect = modal?.querySelector('.autogifter-relationship-select') as any;
+    const regenBtn = modal?.querySelector('.autogifter-btn-regenerate') as any;
+    const copyBtn = modal?.querySelector('.autogifter-btn-copy') as any;
+    const waLink = modal?.querySelector('.autogifter-btn-whatsapp') as any;
+    const emailLink = modal?.querySelector('.autogifter-btn-email') as any;
+
+    expect(textarea).not.toBeNull();
+    expect(textarea.value).toContain('Sarah');
+    expect(toneButtons.length).toBe(3);
+    expect(relSelect).not.toBeNull();
+    expect(regenBtn).not.toBeNull();
+    expect(copyBtn).not.toBeNull();
+    expect(waLink?.href).toContain('https://api.whatsapp.com/send?text=');
+    expect(emailLink?.href).toContain('mailto:?subject=');
+
+    // Switching tone to Formal updates textarea and share links
+    const formalBtn = Array.from(toneButtons).find((b: any) => b.dataset.tone === 'formal') as any;
+    expect(formalBtn).toBeDefined();
+    formalBtn.click();
+    expect(textarea.value).toContain('continued success');
+    expect(decodeURIComponent(waLink.href)).toContain('continued success');
+
+    // Switching relationship to Client updates greeting
+    relSelect.value = 'client';
+    relSelect.dispatchEvent({ type: 'change', target: relSelect, stopPropagation: () => {} });
+    expect(textarea.value).toContain('Sarah');
+    expect(textarea.value).toContain('prosperity');
+
+    // Clicking Regenerate cycles tone and updates textarea
+    const beforeRegen = textarea.value;
+    regenBtn.click();
+    expect(textarea.value).not.toBe(beforeRegen);
+
+    // Gift Cards vs Flowers tabs exist and switch active panel
+    const giftTabs = modal?.querySelectorAll('.autogifter-tab-btn') || [];
+    expect(giftTabs.length).toBe(2);
+    const giftCardsTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'giftcards') as any;
+    const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
+    expect(giftCardsTab).toBeDefined();
+    expect(flowersTab).toBeDefined();
+
+    // Verify $15, $25, $50, $100 tier pills are present
+    const tierPills = modal?.querySelectorAll('.autogifter-tier-pill') || [];
+    const tierTexts = Array.from(tierPills).map((p: any) => p.textContent);
+    expect(tierTexts).toEqual(expect.arrayContaining(['$15', '$25', '$50', '$100']));
+
+    // Selecting a gift card partner card pairs its checkout URL into the share links
+    const partnerCard = modal?.querySelector('.autogifter-partner-card') as any;
+    expect(partnerCard).not.toBeNull();
+    partnerCard.click();
+    expect(decodeURIComponent(waLink.href)).toContain('utm_campaign=chrome_modal');
+    expect(decodeURIComponent(emailLink.href)).toContain('utm_campaign=chrome_modal');
+
+    // Switching to Flowers tab activates flowers panel
+    flowersTab.click();
+    expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+    expect(giftCardsTab.getAttribute('aria-selected')).toBe('false');
+  });
 });

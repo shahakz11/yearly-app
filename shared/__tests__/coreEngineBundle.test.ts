@@ -799,5 +799,57 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(emailUrl.startsWith('mailto:?subject=Happy%20Birthday%20Sarah!&body=')).toBe(true);
       expect(emailUrl).toContain(encodeURIComponent('https://www.floristone.com/cart.cfm?dcode=B07'));
     });
+
+    it('supports all 5 relationship types, everyday templates, and recipient names on anniversaries in generateGreeting', () => {
+      const relationships = ['friend', 'family', 'partner', 'colleague', 'client'];
+      const tones = ['warm', 'fun', 'formal'];
+      const occasions = ['birthday', 'anniversary', 'milestone', 'everyday'];
+
+      expect(AutoGifterCore.RELATIONSHIP_TYPES).toEqual(relationships);
+      expect(AutoGifterCore.GREETING_TONES).toEqual(tones);
+
+      for (const occasion of occasions) {
+        for (const tone of tones) {
+          const outputs = new Set<string>();
+          for (const relationship of relationships) {
+            const msg = AutoGifterCore.generateGreeting({
+              recipientName: 'Maya',
+              celebrationType: occasion,
+              tone,
+              relationship,
+            });
+            expect(msg).toContain('Maya');
+            expect(msg.length).toBeGreaterThan(15);
+            outputs.add(msg);
+          }
+          // Every relationship should produce distinct copy for the same occasion + tone
+          expect(outputs.size).toBe(relationships.length);
+        }
+      }
+    });
+
+    it('includes a Suggested Greeting line inside buildEnrichedEventDescription and stays idempotent', () => {
+      const desc1 = AutoGifterCore.buildEnrichedEventDescription({
+        existingNotes: 'Bring balloons!',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+      });
+      expect(desc1).toContain('Bring balloons!');
+      expect(desc1).toContain('💬 Suggested Greeting: "');
+      expect(desc1).toContain('Sarah');
+      expect(desc1).toContain('<!-- autogifter:start -->');
+      expect(desc1).toContain('<!-- autogifter:end -->');
+
+      // Re-enriching should replace cleanly without duplicating the greeting line
+      const desc2 = AutoGifterCore.buildEnrichedEventDescription({
+        existingNotes: desc1,
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+      });
+      expect((desc2.match(/💬 Suggested Greeting:/g) || []).length).toBe(1);
+      expect((desc2.match(/<!-- autogifter:start -->/g) || []).length).toBe(1);
+    });
   });
 });
