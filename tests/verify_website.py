@@ -5,8 +5,8 @@ Hermetic Automated Acceptance & Verification Suite for Yearly (yearly.click)
 Authoritative Sources:
   - ORIGINAL_REQUEST.md
   - DISPATCH.md
-  - docs/legal/PRIVACY_POLICY.md
-  - docs/legal/TERMS_OF_SERVICE.md
+  - internal-docs/legal/PRIVACY_POLICY.md
+  - internal-docs/legal/TERMS_OF_SERVICE.md
   - explorer_survey_3/handoff.md & explorer_survey_1/handoff.md
 
 Validates the static website in docs/:
@@ -36,15 +36,25 @@ Validates the static website in docs/:
          * Desktop: 1280 x 800
      - Asserts document.documentElement.scrollWidth <= window.innerWidth on all 4 pages.
      - Asserts zero unhandled console errors or page errors.
+  6. Social Preview Card & Metadata Integrity:
+     - Parses index.html, privacy.html, terms.html, support.html, and quiz/index.html.
+     - Verifies og:image and twitter:image point to local 1200x630 PNG assets under 1 MB.
+     - Verifies twitter:card="summary_large_image", og:image:type="image/png",
+       matching og:image:width="1200" / og:image:height="630", and non-empty
+       og:image:alt and twitter:image:alt attributes.
+  7. No Internal Markdown Files in docs/:
+     - Recursively scans docs/ and fails if any .md file exists under the GitHub Pages root.
 """
 
 import http.server
 import os
 import re
 import socketserver
+import struct
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 from typing import List, Tuple
 from urllib.parse import urlparse
@@ -70,6 +80,19 @@ PAGES_TO_VERIFY = [
     "support.html",
 ]
 
+SOCIAL_PAGES_TO_VERIFY = [
+    "index.html",
+    "privacy.html",
+    "terms.html",
+    "support.html",
+    "quiz/index.html",
+]
+
+SOCIAL_SITE_ORIGIN = "https://yearly.click/"
+EXPECTED_OG_IMAGE_WIDTH = 1200
+EXPECTED_OG_IMAGE_HEIGHT = 630
+MAX_OG_IMAGE_BYTES = 1024 * 1024  # 1 MB
+
 VIEWPORTS = [
     {"name": "mobile", "width": 375, "height": 667},
     {"name": "tablet", "width": 768, "height": 1024},
@@ -93,6 +116,24 @@ GOOGLE_NEGATIVE_COVENANTS = [
 
 FTC_TRIGGER_PHRASE = "affiliate commission or referral fee at no extra cost to you"
 FTC_CITATION = "FTC 16 CFR Part 255"
+
+
+def read_png_dimensions(image_path: Path) -> Tuple[int, int]:
+    """Reads actual (width, height) from a PNG file's IHDR chunk using stdlib only."""
+    with image_path.open("rb") as f:
+        header = f.read(24)
+    if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        raise ValueError(f"{image_path.name} is not a valid PNG image")
+    width, height = struct.unpack(">II", header[16:24])
+    return width, height
+
+
+def _get_meta_content(soup: BeautifulSoup, attr_name: str, attr_value: str) -> str:
+    """Returns trimmed content attribute of a matching <meta> tag, or empty string."""
+    tag = soup.find("meta", attrs={attr_name: attr_value})
+    if not tag:
+        return ""
+    return (tag.get("content") or "").strip()
 
 
 def normalize_text(text: str) -> str:
@@ -393,10 +434,134 @@ class WebsiteVerifier:
                 self.record_pass(f"{source_page}: All {link_count} links & anchors verified intact")
 
     # =========================================================================
-    # CHECK 5: Playwright Multi-Viewport Responsive & Overflow Audit
+    # CHECK 5: Social Preview Card & Metadata Integrity (All 5 Pages)
+    # =========================================================================
+    def check_social_metadata(self):
+        print("\n[CHECK 5] Social Preview Card & Metadata Integrity Across All 5 Pages")
+        for page_name in SOCIAL_PAGES_TO_VERIFY:
+            page_path = self.docs_dir / page_name
+            if not page_path.is_file():
+                self.record_fail(
+                    f"Social metadata for {page_name}",
+                    f"File does not exist: docs/{page_name}",
+                )
+                continue
+
+            try:
+                soup = BeautifulSoup(page_path.read_text(encoding="utf-8"), "html.parser")
+            except Exception as e:
+                self.record_fail(f"{page_name} social metadata HTML parse", str(e))
+                continue
+
+            page_errors = []
+
+            og_image = _get_meta_content(soup, "property", "og:image")
+            og_image_type = _get_meta_content(soup, "property", "og:image:type")
+            og_image_width = _get_meta_content(soup, "property", "og:image:width")
+            og_image_height = _get_meta_content(soup, "property", "og:image:height")
+            og_image_alt = _get_meta_content(soup, "property", "og:image:alt")
+
+            twitter_card = _get_meta_content(soup, "name", "twitter:card")
+            twitter_image = _get_meta_content(soup, "name", "twitter:image")
+            twitter_image_alt = _get_meta_content(soup, "name", "twitter:image:alt")
+
+            if twitter_card != "summary_large_image":
+                page_errors.append(
+                    f"twitter:card expected 'summary_large_image', got '{twitter_card}'"
+                )
+
+            if og_image_type != "image/png":
+                page_errors.append(
+                    f"og:image:type expected 'image/png', got '{og_image_type}'"
+                )
+
+            if not og_image_alt:
+                page_errors.append("missing or empty og:image:alt")
+
+            if not twitter_image_alt:
+                page_errors.append("missing or empty twitter:image:alt")
+
+            if not og_image.startswith(f"{SOCIAL_SITE_ORIGIN}assets/"):
+                page_errors.append(
+                    f"og:image must be an absolute URL under {SOCIAL_SITE_ORIGIN}assets/, got '{og_image}'"
+                )
+
+            if not twitter_image.startswith(f"{SOCIAL_SITE_ORIGIN}assets/"):
+                page_errors.append(
+                    f"twitter:image must be an absolute URL under {SOCIAL_SITE_ORIGIN}assets/, got '{twitter_image}'"
+                )
+            elif og_image and twitter_image != og_image:
+                page_errors.append(
+                    f"twitter:image ('{twitter_image}') does not match og:image ('{og_image}')"
+                )
+
+            actual_dims = None
+            asset_size = 0
+            if og_image.startswith(SOCIAL_SITE_ORIGIN):
+                rel_asset = og_image[len(SOCIAL_SITE_ORIGIN):]
+                asset_path = (self.docs_dir / rel_asset).resolve()
+                docs_root = self.docs_dir.resolve()
+                try:
+                    asset_path.relative_to(docs_root)
+                except ValueError:
+                    page_errors.append(f"og:image resolves outside docs/: '{og_image}'")
+                    asset_path = None
+
+                if asset_path is not None:
+                    if not asset_path.is_file():
+                        page_errors.append(f"og:image asset does not exist: docs/{rel_asset}")
+                    else:
+                        asset_size = asset_path.stat().st_size
+                        if asset_size == 0 or asset_size > MAX_OG_IMAGE_BYTES:
+                            page_errors.append(
+                                f"og:image asset docs/{rel_asset} size {asset_size} bytes "
+                                f"(must be > 0 and <= {MAX_OG_IMAGE_BYTES} bytes)"
+                            )
+                        try:
+                            actual_dims = read_png_dimensions(asset_path)
+                        except ValueError as err:
+                            page_errors.append(str(err))
+
+            if actual_dims is not None:
+                actual_w, actual_h = actual_dims
+                if (actual_w, actual_h) != (EXPECTED_OG_IMAGE_WIDTH, EXPECTED_OG_IMAGE_HEIGHT):
+                    page_errors.append(
+                        f"og:image actual dimensions {actual_w}x{actual_h} "
+                        f"(expected {EXPECTED_OG_IMAGE_WIDTH}x{EXPECTED_OG_IMAGE_HEIGHT})"
+                    )
+                if og_image_width != str(actual_w):
+                    page_errors.append(
+                        f"og:image:width expected '{actual_w}', got '{og_image_width}'"
+                    )
+                if og_image_height != str(actual_h):
+                    page_errors.append(
+                        f"og:image:height expected '{actual_h}', got '{og_image_height}'"
+                    )
+            else:
+                if og_image_width != str(EXPECTED_OG_IMAGE_WIDTH):
+                    page_errors.append(
+                        f"og:image:width expected '{EXPECTED_OG_IMAGE_WIDTH}', got '{og_image_width}'"
+                    )
+                if og_image_height != str(EXPECTED_OG_IMAGE_HEIGHT):
+                    page_errors.append(
+                        f"og:image:height expected '{EXPECTED_OG_IMAGE_HEIGHT}', got '{og_image_height}'"
+                    )
+
+            if page_errors:
+                for err in page_errors:
+                    self.record_fail(f"{page_name} social metadata", err)
+            else:
+                self.record_pass(
+                    f"{page_name}: social card verified ({og_image}, "
+                    f"{EXPECTED_OG_IMAGE_WIDTH}x{EXPECTED_OG_IMAGE_HEIGHT}, {asset_size} bytes, "
+                    f"summary_large_image, alt text present)"
+                )
+
+    # =========================================================================
+    # CHECK 6: Playwright Multi-Viewport Responsive & Overflow Audit
     # =========================================================================
     def check_responsive_layout(self):
-        print("\n[CHECK 5] Playwright Headless Chromium Responsive & Overflow Audit")
+        print("\n[CHECK 6] Playwright Headless Chromium Responsive & Overflow Audit")
 
         # Start ephemeral local HTTP server serving dynamically from self.docs_dir
         serve_dir = str(self.docs_dir)
@@ -539,6 +704,24 @@ class WebsiteVerifier:
             server.shutdown()
 
     # =========================================================================
+    # CHECK 7: No Internal Markdown Files in docs/
+    # =========================================================================
+    def check_no_markdown_files(self):
+        print("\n[CHECK 7] No Markdown (.md) Files Published Under docs/")
+        markdown_files = sorted(
+            str(path.relative_to(self.docs_dir).as_posix())
+            for path in self.docs_dir.rglob("*")
+            if path.is_file() and path.suffix.lower() == ".md"
+        )
+        if markdown_files:
+            self.record_fail(
+                "docs/ contains Markdown files",
+                f"Move internal Markdown files out of docs/ (found {len(markdown_files)}): {', '.join(markdown_files)}",
+            )
+        else:
+            self.record_pass("Zero Markdown (.md) files found under docs/")
+
+    # =========================================================================
     # Runner & Summary
     # =========================================================================
     def run_all(self) -> int:
@@ -552,7 +735,9 @@ class WebsiteVerifier:
         self.check_cname_content()
         self.check_legal_disclosures()
         self.check_link_integrity()
+        self.check_social_metadata()
         self.check_responsive_layout()
+        self.check_no_markdown_files()
 
         elapsed = time.time() - start_time
 
@@ -573,6 +758,30 @@ class WebsiteVerifier:
             return 1
 
 
+def _write_minimal_png(path: Path, width: int, height: int) -> None:
+    """Writes a minimal valid PNG of the given dimensions for self-test fixtures."""
+    def _chunk(chunk_type: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data))
+            + chunk_type
+            + data
+            + struct.pack(">I", zlib.crc32(chunk_type + data) & 0xFFFFFFFF)
+        )
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    # 1 filter byte + 3 RGB bytes per pixel per row, compressed cleanly with zlib
+    raw_scanlines = b"\x00" + (b"\x00" * (width * 3))
+    compressed = zlib.compress(raw_scanlines * height, level=9)
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", ihdr)
+        + _chunk(b"IDAT", compressed)
+        + _chunk(b"IEND", b"")
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(png_bytes)
+
+
 def run_self_test() -> int:
     """Self-test harness verifying that WebsiteVerifier properly validates a compliant site."""
     import tempfile
@@ -580,15 +789,31 @@ def run_self_test() -> int:
     with tempfile.TemporaryDirectory() as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
         (tmp_dir / "CNAME").write_text("yearly.click\n", encoding="utf-8")
+        _write_minimal_png(tmp_dir / "assets" / "og-card-default.png", 1200, 630)
+        _write_minimal_png(tmp_dir / "assets" / "og-card-quiz.png", 1200, 630)
+
+        def _social_head(image_file: str, alt_text: str) -> str:
+            url = f"https://yearly.click/assets/{image_file}"
+            return (
+                f'  <meta property="og:image" content="{url}">\n'
+                f'  <meta property="og:image:type" content="image/png">\n'
+                f'  <meta property="og:image:width" content="1200">\n'
+                f'  <meta property="og:image:height" content="630">\n'
+                f'  <meta property="og:image:alt" content="{alt_text}">\n'
+                f'  <meta name="twitter:card" content="summary_large_image">\n'
+                f'  <meta name="twitter:image" content="{url}">\n'
+                f'  <meta name="twitter:image:alt" content="{alt_text}">'
+            )
 
         # privacy.html fixture
         (tmp_dir / "privacy.html").write_text(
-            """<!DOCTYPE html>
+            f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Privacy Policy | Yearly</title>
+{_social_head("og-card-default.png", "Yearly Privacy Policy preview card")}
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
   <nav><a href="index.html">Home</a> | <a href="terms.html">Terms</a> | <a href="support.html">Support</a></nav>
@@ -614,12 +839,13 @@ def run_self_test() -> int:
 
         # terms.html fixture
         (tmp_dir / "terms.html").write_text(
-            """<!DOCTYPE html>
+            f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Terms of Service | Yearly</title>
+{_social_head("og-card-default.png", "Yearly Terms of Service preview card")}
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
   <nav><a href="index.html">Home</a> | <a href="privacy.html">Privacy</a> | <a href="support.html">Support</a></nav>
@@ -635,12 +861,13 @@ def run_self_test() -> int:
 
         # support.html fixture
         (tmp_dir / "support.html").write_text(
-            """<!DOCTYPE html>
+            f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Support &amp; FAQ | Yearly</title>
+{_social_head("og-card-default.png", "Yearly Support and FAQ preview card")}
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
   <nav><a href="index.html">Home</a> | <a href="privacy.html">Privacy</a> | <a href="terms.html">Terms</a></nav>
@@ -653,12 +880,13 @@ def run_self_test() -> int:
 
         # index.html fixture
         (tmp_dir / "index.html").write_text(
-            """<!DOCTYPE html>
+            f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Yearly - Never miss a milestone</title>
+{_social_head("og-card-default.png", "Yearly home preview card")}
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
   <nav>
@@ -668,6 +896,24 @@ def run_self_test() -> int:
   </nav>
   <h1>Yearly</h1>
   <p>Never miss a milestone. Thoughtful gifts in one click.</p>
+</body>
+</html>""",
+            encoding="utf-8",
+        )
+
+        # quiz/index.html fixture
+        (tmp_dir / "quiz").mkdir(parents=True, exist_ok=True)
+        (tmp_dir / "quiz" / "index.html").write_text(
+            f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Milestone Memory Quiz | Yearly</title>
+{_social_head("og-card-quiz.png", "Yearly Milestone Memory Quiz preview card")}
+</head>
+<body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
+  <h1>Milestone Memory Quiz</h1>
 </body>
 </html>""",
             encoding="utf-8",

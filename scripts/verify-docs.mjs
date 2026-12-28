@@ -288,7 +288,29 @@ if (fs.existsSync(sitemapPath)) {
   }
 }
 
-// 6. Content, FAQ JSON-LD & tracking disclosure parity
+// 6. Ensure no internal Markdown (.md) files exist under docs/
+function findMarkdownFiles(dir, results = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      findMarkdownFiles(fullPath, results);
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+      results.push(path.relative(DOCS_DIR, fullPath).split(path.sep).join('/'));
+    }
+  }
+  return results;
+}
+
+const markdownFiles = findMarkdownFiles(DOCS_DIR).sort();
+if (markdownFiles.length > 0) {
+  fail(
+    `docs/ contains ${markdownFiles.length} Markdown file(s) that must live outside the GitHub Pages root: ${markdownFiles.join(', ')}`,
+  );
+} else {
+  pass('docs/ contains zero Markdown (.md) files');
+}
+
+// 7. Content, FAQ JSON-LD & tracking disclosure parity
 const parityResult = checkDocsParity(DOCS_DIR);
 for (const msg of parityResult.passes) {
   pass(msg);

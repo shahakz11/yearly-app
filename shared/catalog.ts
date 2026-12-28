@@ -331,7 +331,7 @@ export function buildGiftUrl(
 
   if (isFloristCode || isKnownOccasionItem) {
     const aff = affiliateId || FLORIST_ONE_AFFILIATE_ID;
-    return `http://www.floristone.com/cart.cfm?dcode=${encodeURIComponent(code)}&source_id=aff&affiliateid=${encodeURIComponent(aff)}`;
+    return `https://www.floristone.com/cart.cfm?dcode=${encodeURIComponent(code)}&source_id=aff&affiliateid=${encodeURIComponent(aff)}`;
   }
 
   return '';

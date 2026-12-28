@@ -3,32 +3,54 @@ import * as path from 'path';
 
 describe('Manifest V3 Compliance (extension/manifest.json)', () => {
   const manifestPath = path.resolve(__dirname, '../../extension/manifest.json');
+  const messagesPath = path.resolve(__dirname, '../../extension/_locales/en/messages.json');
   let manifest: any;
+  let messages: any;
 
   beforeAll(() => {
     expect(fs.existsSync(manifestPath)).toBe(true);
     const raw = fs.readFileSync(manifestPath, 'utf-8');
     manifest = JSON.parse(raw);
+
+    expect(fs.existsSync(messagesPath)).toBe(true);
+    messages = JSON.parse(fs.readFileSync(messagesPath, 'utf-8'));
   });
 
   it('declares manifest_version: 3', () => {
     expect(manifest.manifest_version).toBe(3);
   });
 
-  it('defines valid name, version, and description', () => {
-    expect(manifest.name).toBe('Yearly');
+  it('defines valid localized name, short_name, version, description, homepage_url, and default_locale', () => {
+    expect(manifest.name).toBe('__MSG_extName__');
+    expect(manifest.short_name).toBe('Yearly');
+    expect(manifest.short_name.length).toBeLessThanOrEqual(12);
+    expect(manifest.description).toBe('__MSG_extDescription__');
+    expect(manifest.homepage_url).toBe('https://yearly.click/');
+    expect(manifest.default_locale).toBe('en');
+
     expect(typeof manifest.version).toBe('string');
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
     const [major, minor, patch] = manifest.version.split('.').map((n: string) => Number.parseInt(n, 10));
     expect(major > 1 || (major === 1 && (minor > 0 || patch >= 7))).toBe(true);
-    expect(typeof manifest.description).toBe('string');
+
+    expect(typeof messages.extName?.message).toBe('string');
+    expect(messages.extName.message.length).toBeGreaterThan(0);
+    expect(messages.extName.message.length).toBeLessThanOrEqual(75);
+    expect(messages.extName.message.toLowerCase()).toContain('birthday');
+    expect(messages.extName.message.toLowerCase()).toContain('google calendar');
+
+    expect(typeof messages.extDescription?.message).toBe('string');
+    expect(messages.extDescription.message.length).toBeGreaterThan(0);
+    expect(messages.extDescription.message.length).toBeLessThanOrEqual(132);
+    expect(messages.extDescription.message.toLowerCase()).not.toContain('dual-surface');
   });
 
-  it('requests "storage", "tabs", and "identity" permissions for OAuth and sync', () => {
+  it('requests minimal permissions ("storage", "identity", "alarms") without "tabs"', () => {
     expect(Array.isArray(manifest.permissions)).toBe(true);
     expect(manifest.permissions).toContain('storage');
-    expect(manifest.permissions).toContain('tabs');
     expect(manifest.permissions).toContain('identity');
+    expect(manifest.permissions).toContain('alarms');
+    expect(manifest.permissions).not.toContain('tabs');
   });
 
   it('declares OAuth2 configuration with client_id and calendar scope', () => {
@@ -37,10 +59,11 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(manifest.oauth2.scopes).toContain('https://www.googleapis.com/auth/calendar.events');
   });
 
-  it('declares required host permissions for Google Calendar and Google APIs', () => {
+  it('declares narrowed host permissions for Google Calendar and Calendar API v3', () => {
     expect(Array.isArray(manifest.host_permissions)).toBe(true);
     expect(manifest.host_permissions).toContain('https://calendar.google.com/*');
-    expect(manifest.host_permissions).toContain('https://www.googleapis.com/*');
+    expect(manifest.host_permissions).toContain('https://www.googleapis.com/calendar/v3/*');
+    expect(manifest.host_permissions).not.toContain('https://www.googleapis.com/*');
   });
 
   it('configures content scripts for calendar.google.com with core engine and styling', () => {

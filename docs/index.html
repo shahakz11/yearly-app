@@ -53,17 +53,22 @@
   <meta property="og:description"
     content="Never forget a birthday or anniversary. Yearly adds smart milestone reminders to Google Calendar™ and lets you send curated flower bouquets in one click. Free.">
   <meta property="og:url" content="https://yearly.click/">
-  <meta property="og:image" content="https://yearly.click/assets/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
+  <meta property="og:image" content="https://yearly.click/assets/og-card-default.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt"
+    content="Yearly — Never miss a milestone. Smart birthday and anniversary reminders for Google Calendar™ with one-click FloristOne flower bouquet gifting.">
   <meta property="og:locale" content="en_US">
 
   <!-- Twitter Card -->
-  <meta name="twitter:card" content="summary">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Yearly — Birthday Reminders &amp; Gifts for Google Calendar™">
   <meta name="twitter:description"
     content="Never forget a birthday or anniversary. Yearly adds smart milestone reminders to Google Calendar™ and lets you send curated flower bouquets in one click. Free.">
-  <meta name="twitter:image" content="https://yearly.click/assets/icon-512.png">
+  <meta name="twitter:image" content="https://yearly.click/assets/og-card-default.png">
+  <meta name="twitter:image:alt"
+    content="Yearly — Never miss a milestone. Smart birthday and anniversary reminders for Google Calendar™ with one-click FloristOne flower bouquet gifting.">
 
   <!-- Structured Data / JSON-LD -->
   <script type="application/ld+json" id="yearly-jsonld">
@@ -86,6 +91,11 @@
         "name": "Yearly",
         "url": "https://yearly.click/",
         "logo": "https://yearly.click/assets/icon-512.png",
+        "sameAs": [
+          "https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn",
+          "https://workspace.google.com/marketplace/app/yearly/729862306327",
+          "https://github.com/shahakz11/yearly-app"
+        ],
         "contactPoint": {
           "@type": "ContactPoint",
           "email": "support@yearly.click",
@@ -96,8 +106,34 @@
         "@type": "SoftwareApplication",
         "@id": "https://yearly.click/#app",
         "name": "Yearly for Google Calendar™",
+        "softwareVersion": "1.0.7",
         "applicationCategory": "ProductivityApplication",
         "operatingSystem": "Google Workspace™ / Google Chrome™",
+        "publisher": {
+          "@id": "https://yearly.click/#organization"
+        },
+        "sameAs": [
+          "https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn",
+          "https://workspace.google.com/marketplace/app/yearly/729862306327",
+          "https://github.com/shahakz11/yearly-app"
+        ],
+        "featureList": [
+          "Automatic Google Calendar birthday, anniversary, and milestone detection",
+          "Customizable advance popup reminders (14d, 7d, 3d, and 1d; defaulting to 7d and 3d) with weekly 30-day sync",
+          "1-click curated FloristOne flower bouquet checkout with local florist delivery",
+          "Local template-based personalized greeting suggestions",
+          "Local-first, zero-centralized-database privacy architecture compliant with Google Limited Use"
+        ],
+        "areaServed": [
+          {
+            "@type": "Country",
+            "name": "United States"
+          },
+          {
+            "@type": "Country",
+            "name": "Canada"
+          }
+        ],
         "offers": {
           "@type": "Offer",
           "price": "0.00",
@@ -276,6 +312,7 @@
     </div>
   </header>
 
+  <main id="main-content" class="flex-1">
   <!-- Hero Section -->
   <section
     class="relative overflow-hidden pt-12 pb-16 md:pt-20 md:pb-24 lg:pt-24 lg:pb-32 bg-gradient-to-b from-white via-rose-50/30 to-slate-50">
@@ -390,10 +427,10 @@
   <section id="how-it-works" class="py-16 md:py-24 bg-white border-t border-slate-100">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="text-center max-w-3xl mx-auto mb-16">
-        <h2 class="text-xs font-bold text-rose-600 uppercase tracking-widest mb-3">Simple 3-Step Flow</h2>
-        <p class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+        <p class="text-xs font-bold text-rose-600 uppercase tracking-widest mb-3">Simple 3-Step Flow</p>
+        <h2 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
           Gifting made as effortless as checking your schedule
-        </p>
+        </h2>
         <p class="mt-4 text-base text-slate-600">
           No external apps to download, no complicated setup. Yearly lives right where your daily plans happen.
         </p>
@@ -446,10 +483,10 @@
   <section id="bouquets" class="py-16 md:py-24 bg-slate-50 border-t border-slate-200/60">
     <div id="gifting" class="scroll-mt-24 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="text-center max-w-3xl mx-auto mb-14">
-        <h2 class="text-xs font-bold text-rose-600 uppercase tracking-widest mb-3">FloristOne Partnership</h2>
-        <p class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+        <p class="text-xs font-bold text-rose-600 uppercase tracking-widest mb-3">FloristOne Partnership</p>
+        <h2 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
           Curated Bouquets Delivered by Local Florists
-        </p>
+        </h2>
         <p class="mt-4 text-base text-slate-600">
           Hand-arranged with peak freshness and delivered same-day or next-day across the United States and Canada
           (service is limited to US &amp; Canada for now).
@@ -588,10 +625,10 @@
   <section id="integrations" class="py-16 md:py-24 bg-white border-t border-slate-100">
     <div id="chrome-extension" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="text-center max-w-3xl mx-auto mb-16">
-        <h2 class="text-xs font-bold text-indigo-600 uppercase tracking-widest mb-3">Native Calendar Integration</h2>
-        <p class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+        <p class="text-xs font-bold text-indigo-600 uppercase tracking-widest mb-3">Native Calendar Integration</p>
+        <h2 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
           Supercharge Google Calendar™ with Thoughtful Automation
-        </p>
+        </h2>
         <p class="mt-4 text-base text-slate-600">
           Available as a lightweight <strong>Google Chrome™ Extension</strong> and a native <strong>Google Workspace™ Add-on</strong> right inside Google Calendar™.
         </p>
@@ -700,6 +737,61 @@
           </div>
         </div>
       </div>
+
+      <!-- Structured Platform Comparison Table -->
+      <div class="mt-10">
+        <h3 class="text-lg sm:text-xl font-bold text-slate-900 mb-4 text-center">
+          Chrome Extension vs. Google Workspace™ Add-on at a Glance
+        </h3>
+        <div class="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <table class="w-full min-w-[600px] text-left border-collapse text-sm">
+            <caption class="sr-only">
+              Comparison of Yearly Chrome Extension and Yearly Google Workspace Add-on across browser support, UI placement, install source, reminder behavior, privacy model, and pricing
+            </caption>
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-600">
+                <th scope="col" class="py-3.5 px-4 sm:px-6 w-1/4">Feature</th>
+                <th scope="col" class="py-3.5 px-4 sm:px-6 text-rose-700 w-[37.5%]">Yearly Chrome Extension</th>
+                <th scope="col" class="py-3.5 px-4 sm:px-6 text-indigo-700 w-[37.5%]">Yearly Google Workspace™ Add-on</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 text-slate-700">
+              <tr class="hover:bg-slate-50/70 transition">
+                <th scope="row" class="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">Browser &amp; Platform Support</th>
+                <td class="py-3.5 px-4 sm:px-6">Desktop Google Chrome™ on <code class="text-xs bg-slate-100 px-1.5 py-0.5 rounded">calendar.google.com</code></td>
+                <td class="py-3.5 px-4 sm:px-6">Any modern desktop browser plus Google Calendar™ mobile apps (Android &amp; iOS)</td>
+              </tr>
+              <tr class="hover:bg-slate-50/70 transition">
+                <th scope="row" class="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">UI Placement</th>
+                <td class="py-3.5 px-4 sm:px-6">Inline calendar badges, interactive modals, and browser toolbar popup</td>
+                <td class="py-3.5 px-4 sm:px-6">Native right-hand Google Workspace™ companion sidebar card</td>
+              </tr>
+              <tr class="hover:bg-slate-50/70 transition">
+                <th scope="row" class="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">Install Source</th>
+                <td class="py-3.5 px-4 sm:px-6">
+                  <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer" class="text-rose-600 font-semibold hover:underline">Chrome Web Store</a> (Live, Free)
+                </td>
+                <td class="py-3.5 px-4 sm:px-6">Google Workspace™ Marketplace (Coming Soon — Under Review, Free)</td>
+              </tr>
+              <tr class="hover:bg-slate-50/70 transition">
+                <th scope="row" class="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">Reminder &amp; Sync Behavior</th>
+                <td class="py-3.5 px-4 sm:px-6">Customizable 14d, 7d, 3d, or 1d popup alerts (defaulting to 7d and 3d) with weekly 30-day sync</td>
+                <td class="py-3.5 px-4 sm:px-6">Contextual event sidebar triggers plus weekly 30-day sync for 14d, 7d, 3d, or 1d alerts (defaulting to 7d and 3d)</td>
+              </tr>
+              <tr class="hover:bg-slate-50/70 transition">
+                <th scope="row" class="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">Privacy &amp; Storage Model</th>
+                <td class="py-3.5 px-4 sm:px-6">100% client-side in browser (<code class="text-xs bg-slate-100 px-1.5 py-0.5 rounded">localStorage</code> / <code class="text-xs bg-slate-100 px-1.5 py-0.5 rounded">chrome.storage.sync</code>); zero centralized database</td>
+                <td class="py-3.5 px-4 sm:px-6">User-scoped Google Apps Script Properties under Google Limited Use; zero centralized database</td>
+              </tr>
+              <tr class="hover:bg-slate-50/70 transition">
+                <th scope="row" class="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">Pricing &amp; Delivery Coverage</th>
+                <td class="py-3.5 px-4 sm:px-6">Free to install; optional FloristOne flower delivery in US &amp; Canada</td>
+                <td class="py-3.5 px-4 sm:px-6">Free to install; optional FloristOne flower delivery in US &amp; Canada</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -735,10 +827,10 @@
   <section id="faq" class="py-16 md:py-24 bg-white border-t border-slate-100">
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="text-center max-w-3xl mx-auto mb-16">
-        <h2 class="text-xs font-bold text-rose-600 uppercase tracking-widest mb-3">Got Questions?</h2>
-        <p class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+        <p class="text-xs font-bold text-rose-600 uppercase tracking-widest mb-3">Got Questions?</p>
+        <h2 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
           Frequently Asked Questions
-        </p>
+        </h2>
         <p class="mt-4 text-base text-slate-600">
           Everything you need to know about Yearly, our Google Calendar™ integration, and flower delivery.
         </p>
@@ -834,6 +926,7 @@
       </p>
     </div>
   </section>
+  </main>
 
   <!-- Footer -->
   <footer class="bg-slate-950 text-slate-400 py-12 md:py-16 border-t border-slate-800">
