@@ -1,0 +1,206 @@
+describe('Background Service Worker sync locks and alarm error handling (extension/background.js)', () => {
+  let sessionStore: Record<string, any>;
+  let localStore: Record<string, any>;
+  let listeners: {
+    onInstalled: ((details: any) => void)[];
+    onStartup: (() => void)[];
+    onAlarm: ((alarm: any) => void)[];
+  };
+  let mockChrome: any;
+  let mockStorage: any;
+  let warnSpy: jest.SpyInstance;
+
+  function loadBackground() {
+    jest.resetModules();
+    return require('../../extension/background.js');
+  }
+
+  beforeEach(() => {
+    sessionStore = {};
+    localStore = {};
+    listeners = {
+      onInstalled: [],
+      onStartup: [],
+      onAlarm: []
+    };
+
+    warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    mockStorage = {
+      fetchCalendarEventsViaOAuth: jest.fn(async () => ({
+        ok: true,
+        data: { status: 'ok', sync: { scanned: 1, enriched: 1, events: [] } }
+      })),
+      saveSettings: jest.fn(async () => ({}))
+    };
+    (global as any).AutoGifterStorage = mockStorage;
+
+    mockChrome = {
+      runtime: {
+        lastError: null as any,
+        onInstalled: {
+          addListener: jest.fn((fn: (details: any) => void) => listeners.onInstalled.push(fn))
+        },
+        onStartup: {
+          addListener: jest.fn((fn: () => void) => listeners.onStartup.push(fn))
+        },
+        onMessage: {
+          addListener: jest.fn()
+        }
+      },
+      alarms: {
+        create: jest.fn((_name: string, _info: any, cb?: () => void) => {
+          if (cb) cb();
+        }),
+        get: jest.fn((_name: string, cb: (alarm: any) => void) => {
+          cb(null);
+        }),
+        onAlarm: {
+          addListener: jest.fn((fn: (alarm: any) => void) => listeners.onAlarm.push(fn))
+        }
+      },
+      action: {
+        setBadgeText: jest.fn(),
+        setBadgeBackgroundColor: jest.fn()
+      },
+      storage: {
+        session: {
+          get: jest.fn((keys: string[], cb: (res: Record<string, any>) => void) => {
+            const out: Record<string, any> = {};
+            for (const k of keys) {
+              if (Object.prototype.hasOwnProperty.call(sessionStore, k)) out[k] = sessionStore[k];
+            }
+            cb(out);
+          }),
+          set: jest.fn((items: Record<string, any>, cb?: () => void) => {
+            Object.assign(sessionStore, items);
+            if (cb) cb();
+          }),
+          remove: jest.fn((keys: string[], cb?: () => void) => {
+            for (const k of keys) delete sessionStore[k];
+            if (cb) cb();
+          })
+        },
+        local: {
+          set: jest.fn((items: Record<string, any>, cb?: () => void) => {
+            Object.assign(localStore, items);
+            if (cb) cb();
+          })
+        }
+      }
+    };
+
+    (global as any).chrome = mockChrome;
+  });
+
+  afterEach(() => {
+    warnSpy.mockRestore();
+    delete (global as any).chrome;
+    delete (global as any).AutoGifterStorage;
+  });
+
+  it('prevents overlapping syncs when onInstalled, onStartup, and onAlarm fire close together', async () => {
+    let resolveSync!: (value: any) => void;
+    mockStorage.fetchCalendarEventsViaOAuth.mockImplementation(
+      () => new Promise((resolve) => { resolveSync = resolve; })
+    );
+
+    const bg = loadBackground();
+
+    // Fire all three lifecycle triggers back-to-back
+    listeners.onInstalled[0]({ reason: 'update' });
+    listeners.onStartup[0]();
+    listeners.onAlarm[0]({ name: bg.ALARM_NAME });
+
+    // Allow microtasks to settle
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledTimes(1);
+    expect(sessionStore[bg.SYNC_LOCK_KEY]).toBeDefined();
+    expect(typeof sessionStore[bg.SYNC_LOCK_KEY].lockedAt).toBe('number');
+
+    resolveSync({
+      ok: true,
+      data: { status: 'ok', sync: { scanned: 2, enriched: 1, events: [{ id: '1', daysUntil: 2 }] } }
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Lock should be released after completion
+    expect(sessionStore[bg.SYNC_LOCK_KEY]).toBeUndefined();
+    expect(mockChrome.action.setBadgeText).toHaveBeenCalledWith({ text: '1' });
+  });
+
+  it('skips sync when a fresh session lock exists and recovers when a stale lock timestamp exists', async () => {
+    const bg = loadBackground();
+
+    // Active (non-stale) session lock
+    sessionStore[bg.SYNC_LOCK_KEY] = {
+      lockedAt: Date.now() - 5000,
+      lockId: 'other-worker-lock'
+    };
+
+    const skippedRes = await bg.performBackgroundSync();
+    expect(skippedRes.ok).toBe(false);
+    expect(skippedRes.skipped).toBe(true);
+    expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
+
+    // Stale session lock (older than SYNC_LOCK_STALE_MS)
+    sessionStore[bg.SYNC_LOCK_KEY] = {
+      lockedAt: Date.now() - (bg.SYNC_LOCK_STALE_MS + 10000),
+      lockId: 'stale-worker-lock'
+    };
+
+    const recoveredRes = await bg.performBackgroundSync();
+    expect(recoveredRes.ok).toBe(true);
+    expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledTimes(1);
+    expect(sessionStore[bg.SYNC_LOCK_KEY]).toBeUndefined();
+  });
+
+  it('releases the session lock even if sync throws an error', async () => {
+    mockStorage.fetchCalendarEventsViaOAuth.mockRejectedValueOnce(new Error('Network down'));
+    const bg = loadBackground();
+
+    const failedRes = await bg.performBackgroundSync();
+    expect(failedRes.ok).toBe(false);
+    expect(sessionStore[bg.SYNC_LOCK_KEY]).toBeUndefined();
+
+    // Subsequent sync can acquire the lock and succeed
+    mockStorage.fetchCalendarEventsViaOAuth.mockResolvedValueOnce({
+      ok: true,
+      data: { status: 'ok', sync: { scanned: 0, enriched: 0, events: [] } }
+    });
+    const nextRes = await bg.performBackgroundSync();
+    expect(nextRes.ok).toBe(true);
+  });
+
+  it('checks chrome.runtime.lastError inside all chrome.alarms callbacks and logs cleanly', async () => {
+    mockChrome.alarms.create.mockImplementation((_name: string, _info: any, cb?: () => void) => {
+      mockChrome.runtime.lastError = { message: 'Alarm quota exceeded' };
+      if (cb) cb();
+      mockChrome.runtime.lastError = null;
+    });
+
+    mockChrome.alarms.get.mockImplementation((_name: string, cb: (alarm: any) => void) => {
+      mockChrome.runtime.lastError = { message: 'Alarm read error' };
+      cb(null);
+      mockChrome.runtime.lastError = null;
+    });
+
+    const bg = loadBackground();
+
+    listeners.onInstalled[0]({ reason: 'update' });
+    listeners.onStartup[0]();
+
+    mockChrome.runtime.lastError = { message: 'Alarm dispatch error' };
+    listeners.onAlarm[0]({ name: bg.ALARM_NAME });
+    mockChrome.runtime.lastError = null;
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    const warnMessages = warnSpy.mock.calls.map((args) => args.join(' '));
+    expect(warnMessages.some((m) => m.includes('Alarm quota exceeded'))).toBe(true);
+    expect(warnMessages.some((m) => m.includes('Alarm read error'))).toBe(true);
+    expect(warnMessages.some((m) => m.includes('Alarm dispatch error'))).toBe(true);
+  });
+});
