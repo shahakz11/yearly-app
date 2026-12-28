@@ -329,10 +329,16 @@
     var gchatInput = document.getElementById('gchatWebhookInput');
     var gchatWebhookUrl = gchatInput ? gchatInput.value.trim() : '';
 
-    await storage.saveSettings({
+    var tokenInput = document.getElementById('telemetryAuthTokenInput');
+    var settingsUpdate = {
       reminders: reminders,
       gchatWebhookUrl: gchatWebhookUrl
-    });
+    };
+    if (tokenInput) {
+      settingsUpdate.telemetryAuthToken = tokenInput.value.trim();
+    }
+
+    await storage.saveSettings(settingsUpdate);
 
     if (feedbackBox) {
       feedbackBox.className = 'feedback-box success';
@@ -420,10 +426,16 @@
           var gasUrl = settings.gasWebAppUrl;
 
           if (gasUrl) {
+            var tokenInput = document.getElementById('telemetryAuthTokenInput');
+            var authToken = (tokenInput && tokenInput.value.trim()) || settings.telemetryAuthToken || '';
+            var testPayload = { action: 'test_alert', url: webhookUrl };
+            if (authToken) {
+              testPayload.token = authToken;
+            }
             var res = await fetch(gasUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'test_alert', url: webhookUrl })
+              body: JSON.stringify(testPayload)
             });
             var data = await res.json();
             if (feedbackBox) {
@@ -683,6 +695,11 @@
     var gchatInput = document.getElementById('gchatWebhookInput');
     if (gchatInput && settings.gchatWebhookUrl) {
       gchatInput.value = settings.gchatWebhookUrl;
+    }
+
+    var tokenInput = document.getElementById('telemetryAuthTokenInput');
+    if (tokenInput && settings.telemetryAuthToken) {
+      tokenInput.value = settings.telemetryAuthToken;
     }
 
     setupDrawerEvents();
