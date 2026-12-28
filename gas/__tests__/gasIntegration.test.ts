@@ -229,6 +229,67 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(fallbackImages[0].imageUrl).toBe(bestsellers[0].detailImage);
     });
 
+    it('renders unique bouquet-specific FloristOne order button labels in buildCelebrationCard for birthday and anniversary occasions', () => {
+      (['birthday', 'anniversary'] as const).forEach((occasion) => {
+        const bestsellers = AutoGifterCore.getBestsellers(occasion, 5);
+        expect(bestsellers).toHaveLength(5);
+
+        const card = AddOn.buildCelebrationCard(
+          { id: `evt_${occasion}_labels`, summary: `Alex's ${occasion}` },
+          { recipientName: 'Alex', celebrationType: occasion, occasionCategory: occasion },
+          AutoGifterCore,
+          'primary',
+          `evt_${occasion}_labels`
+        );
+
+        const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+        expect(floristSection).toBeDefined();
+        const buttonSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+        expect(buttonSets).toHaveLength(5);
+
+        const labels = buttonSets.map((bs: any) => bs.buttons[0].text);
+        expect(new Set(labels).size).toBe(5);
+
+        labels.forEach((label: string, idx: number) => {
+          const item = bestsellers[idx];
+          expect(label).toBe(AutoGifterCore.formatFloristOneOrderLabel(item, { includeEmoji: true }));
+          expect(label).toContain(item.name);
+          expect(label).toContain(`$${item.price.toFixed(2)}`);
+        });
+      });
+    });
+
+    it('falls back safely in buildCelebrationCard when core.formatFloristOneOrderLabel or item fields are missing', () => {
+      const sample = AutoGifterCore.getBestsellers('birthday', 1)[0];
+      const fallbackCore = {
+        ...AutoGifterCore,
+        formatFloristOneOrderLabel: undefined,
+        getBestsellers: () => [
+          { ...sample, name: 'Pink Posh Bouquet', price: 89.95 },
+          { ...sample, id: 'B99', name: 'Name Only Bouquet', price: undefined },
+          { ...sample, id: 'B98', name: '', price: 65 },
+          { ...sample, id: 'B97', name: '', price: undefined }
+        ]
+      };
+
+      const card = AddOn.buildCelebrationCard(
+        { id: 'evt_fallback_labels', summary: "Alex's Birthday" },
+        { recipientName: 'Alex', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        fallbackCore,
+        'primary',
+        'evt_fallback_labels'
+      );
+
+      const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+      const buttonSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(buttonSets.map((bs: any) => bs.buttons[0].text)).toEqual([
+        '🛒 Order on FloristOne: Pink Posh Bouquet ($89.95)',
+        '🛒 Order on FloristOne: Name Only Bouquet',
+        '🛒 Order on FloristOne ($65.00)',
+        '🛒 Order on FloristOne'
+      ]);
+    });
+
     it('renders clean non-intrusive card when opened event is not a celebration', () => {
       MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_standup',

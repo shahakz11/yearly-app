@@ -2311,6 +2311,33 @@
     return notes.replace(/[-_━─\s]+$/, "").trim();
   }
 
+  function formatFloristOneOrderLabel(item, options) {
+    options = options || {};
+    var name = (item && typeof item.name === "string") ? item.name.trim() : "";
+    var rawPrice = item ? item.price : undefined;
+    var priceNum = (typeof rawPrice === "number")
+      ? rawPrice
+      : (typeof rawPrice === "string" && rawPrice.trim() !== "" ? Number(rawPrice) : NaN);
+    var priceText = (isFinite(priceNum) && priceNum >= 0) ? ("$" + priceNum.toFixed(2)) : "";
+
+    var label;
+    if (options.compact && name) {
+      label = priceText
+        ? ("Order " + name + " (" + priceText + ")")
+        : ("Order " + name);
+    } else if (name && priceText) {
+      label = "Order on FloristOne: " + name + " (" + priceText + ")";
+    } else if (name) {
+      label = "Order on FloristOne: " + name;
+    } else if (priceText) {
+      label = "Order on FloristOne (" + priceText + ")";
+    } else {
+      label = "Order on FloristOne";
+    }
+
+    return options.includeEmoji ? ("🛒 " + label) : label;
+  }
+
   function buildEnrichedEventDescription(options) {
     options = options || {};
     var recipient = options.recipientName || "Friend";
@@ -2364,7 +2391,7 @@
         occasion: occasion,
         slot: index + 1
       });
-      var orderText = "Order " + item.name + " ($" + item.price.toFixed(2) + ") at FloristOne";
+      var orderText = formatFloristOneOrderLabel(item);
       floralLines.push((index + 1) + '. <a href="' + httpsCartUrl + '">💐 ' + orderText + '</a>');
     });
 
@@ -2625,6 +2652,7 @@
     buildAffiliateSubId: buildAffiliateSubId,
     getFloristOneCartUrl: getFloristOneCartUrl,
     getFloristOneBrowseUrl: getFloristOneBrowseUrl,
+    formatFloristOneOrderLabel: formatFloristOneOrderLabel,
     buildGiftUrl: buildGiftUrl,
     cleanExistingNotes: cleanExistingNotes,
     buildEnrichedEventDescription: buildEnrichedEventDescription,
