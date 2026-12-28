@@ -469,3 +469,222 @@
   line-height: 1.2;
   flex-shrink: 0;
 }
+
+/* Tiered Budget & Multi-Partner Gift Card UI */
+.autogifter-region-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 6px 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.autogifter-region-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.autogifter-region-pills {
+  display: flex;
+  gap: 6px;
+}
+
+.autogifter-region-pill {
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 9999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.autogifter-region-pill.active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.autogifter-tabs-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.autogifter-tab-btn {
+  flex: 1;
+  padding: 9px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border-radius: 10px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.autogifter-tab-btn.active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+}
+
+.autogifter-panel-hidden {
+  display: none !important;
+}
+
+.autogifter-tier-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.autogifter-tier-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.autogifter-tier-pills {
+  display: flex;
+  gap: 6px;
+}
+
+.autogifter-tier-pill {
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border-radius: 8px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.autogifter-tier-pill:hover {
+  border-color: #0f766e;
+  color: #0f766e;
+}
+
+.autogifter-tier-pill.active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+  box-shadow: 0 2px 5px rgba(15, 118, 110, 0.25);
+}
+
+.autogifter-partners-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: 310px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.autogifter-partner-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.autogifter-partner-card:hover {
+  border-color: #0f766e;
+  box-shadow: 0 3px 10px rgba(15, 118, 110, 0.1);
+}
+
+.autogifter-partner-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.autogifter-partner-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.autogifter-partner-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.autogifter-partner-region {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.autogifter-partner-region.global {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.autogifter-partner-tagline {
+  font-size: 11.5px;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+.autogifter-btn-giftcard {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #0f766e;
+  color: #ffffff !important;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.autogifter-btn-giftcard:hover {
+  filter: brightness(0.92);
+  transform: translateY(-1px);
+}
+
+.autogifter-region-notice {
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.autogifter-region-notice.warning {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+

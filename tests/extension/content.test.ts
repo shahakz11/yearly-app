@@ -384,6 +384,98 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(decodeURIComponent(waHref)).toContain('affiliateid=2026097209');
   });
 
+  it('passes occasionCategory to modal bestsellers and preserves it in cached DOM celebrations for sympathy and holiday events', () => {
+    const grid = env.document.createElement('div');
+    grid.setAttribute('role', 'main');
+
+    const sympathyChip = env.document.createElement('div');
+    sympathyChip.setAttribute('data-eventchip', 'true');
+    sympathyChip.setAttribute('data-eventid', 'evt-symp-201');
+    sympathyChip.setAttribute('role', 'button');
+    sympathyChip.setAttribute('aria-label', "Sympathy for Sarah's Family");
+    const sSpan = env.document.createElement('span');
+    sSpan.textContent = "Sympathy for Sarah's Family";
+    sympathyChip.appendChild(sSpan);
+
+    const thanksgivingChip = env.document.createElement('div');
+    thanksgivingChip.setAttribute('data-eventchip', 'true');
+    thanksgivingChip.setAttribute('data-eventid', 'evt-thanks-202');
+    thanksgivingChip.setAttribute('role', 'button');
+    thanksgivingChip.setAttribute('aria-label', 'Thanksgiving Family Dinner');
+    const tSpan = env.document.createElement('span');
+    tSpan.textContent = 'Thanksgiving Family Dinner';
+    thanksgivingChip.appendChild(tSpan);
+
+    grid.appendChild(sympathyChip);
+    grid.appendChild(thanksgivingChip);
+    env.document.body.appendChild(grid);
+
+    const injected = content.scanAndInjectBadges(grid);
+    expect(injected).toBe(2);
+
+    const scanned = content.scanCelebrationEvents(grid);
+    const sympItem = scanned.find((c: any) => c.id === 'evt-symp-201');
+    const thanksItem = scanned.find((c: any) => c.id === 'evt-thanks-202');
+    expect(sympItem.occasionCategory).toBe('sympathy');
+    expect(thanksItem.occasionCategory).toBe('thanksgiving');
+
+    // Click sympathy badge -> modal must show sympathy SKUs (zero patriotic or birthday fallback)
+    const sympBadge = sympathyChip.querySelector('.autogifter-badge');
+    expect(sympBadge?.dataset.occasionCategory).toBe('sympathy');
+    sympBadge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+    const sympModal = env.document.getElementById('autogifter-modal');
+    const sympCards = sympModal?.querySelectorAll('.autogifter-bouquet-card') || [];
+    const expectedSympIds = core.getBestsellers('sympathy', 5).map((i: any) => i.id);
+    expect(sympCards.map((c: any) => c.dataset.itemId)).toEqual(expectedSympIds);
+
+    // Click Thanksgiving badge -> modal must show Thanksgiving SKUs (zero Christmas or birthday fallback)
+    const thanksBadge = thanksgivingChip.querySelector('.autogifter-badge');
+    expect(thanksBadge?.dataset.occasionCategory).toBe('thanksgiving');
+    thanksBadge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+    const thanksModal = env.document.getElementById('autogifter-modal');
+    const thanksCards = thanksModal?.querySelectorAll('.autogifter-bouquet-card') || [];
+    const expectedThanksIds = core.getBestsellers('thanksgiving', 5).map((i: any) => i.id);
+    expect(thanksCards.map((c: any) => c.dataset.itemId)).toEqual(expectedThanksIds);
+  });
+
+  it('renders tiered digital gift card selector ($15-$100) with verified HTTPS links and region switching', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂",
+      region: 'US'
+    });
+
+    const tierPills = modal?.querySelectorAll('.autogifter-tier-pill') || [];
+    expect(tierPills.length).toBe(4);
+    const activeTier = tierPills.find((p: any) => p.classList.contains('active'));
+    expect(activeTier?.textContent).toBe('$25');
+
+    const giftCardLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
+    expect(giftCardLinks.length).toBeGreaterThanOrEqual(2);
+    giftCardLinks.forEach((link: any) => {
+      const href = link.getAttribute('href') || '';
+      expect(href.startsWith('https://')).toBe(true);
+      expect(href).toContain('amount=25');
+      expect(href).toContain('utm_campaign=chrome_modal');
+      expect(href).not.toContain('autogifter-20');
+    });
+
+    const tier50 = tierPills.find((p: any) => p.textContent === '$50');
+    tier50?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    const updatedLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
+    expect(updatedLinks[0].getAttribute('href')).toContain('amount=50');
+
+    const intlBtn = modal?.querySelectorAll('.autogifter-region-pill').find((b: any) => b.dataset.region === 'GLOBAL');
+    intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    const intlNotice = modal?.querySelector('.autogifter-region-notice');
+    expect(intlNotice?.textContent).toContain('US & Canada delivery only');
+    const intlPartnerCards = modal?.querySelectorAll('.autogifter-partner-card') || [];
+    expect(intlPartnerCards.map((c: any) => c.dataset.partnerId)).not.toContain('doordash_egift');
+  });
+
   it('attaches HTTPS sub_id attribution, honors custom affiliateId, and logs PII-free click telemetry on modal links', () => {
     const loggedClicks: any[] = [];
     (global as any).AutoGifterTelemetry = {

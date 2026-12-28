@@ -86,7 +86,6 @@
   }
 
   var DEFAULT_SETTINGS = {
-    affiliateTag: 'autogifter-20',
     defaultTone: 'warm',
     reminders: [7, 3],
     floristAffiliateId: '2026097209'
@@ -934,6 +933,7 @@
         if (result && result.isCelebration) {
           var rName = (result.recipientName || result.name || title.replace(/'s.*/i, '')).trim();
           var cType = result.celebrationType || result.type || 'birthday';
+          var occasionCategory = result.occasionCategory || (core && core.resolveOccasionCategory ? core.resolveOccasionCategory(cType, title + ' ' + description) : 'everyday');
           var startDate = '';
           var isAllDay = true;
           if (item.start) {
@@ -952,13 +952,16 @@
             daysUntil = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
           }
 
-          var catalog = (core && (core.LEGACY_BRANDS || (core.getCatalog ? core.getCatalog() : []))) || [];
-          var suggestedBrand = catalog.length > 0 ? catalog[0].id : 'starbucks';
+          var activeCards = (core && typeof core.getActivePartners === 'function')
+            ? core.getActivePartners({ category: 'digital_gift_card' })
+            : [];
+          var suggestedBrand = activeCards.length > 0 ? activeCards[0].id : 'giftcards_com';
 
           celebrations.push({
             id: item.id || ('gcal-' + i),
             recipientName: rName || 'Friend',
             celebrationType: cType,
+            occasionCategory: occasionCategory,
             rawTitle: title,
             suggestedBrandId: suggestedBrand,
             suggestedAmount: 25,
@@ -986,6 +989,7 @@
               var updatedDescription = core.buildEnrichedEventDescription({
                 recipientName: rName,
                 celebrationType: cType,
+                occasionCategory: occasionCategory,
                 existingNotes: description,
                 affiliateId: floristAffiliateId,
                 surface: 'cal_desc'
