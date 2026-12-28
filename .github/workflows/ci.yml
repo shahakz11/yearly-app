@@ -94,7 +94,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Run E2E tests (Tiers 1-5)
+      - name: Run E2E tests (Tiers 1-4)
         run: npm run test:e2e
 
   test-coverage:
