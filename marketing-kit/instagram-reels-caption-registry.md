@@ -456,3 +456,21 @@ Log every new Reel here immediately after passing the 6-point checklist in [`mar
 | 4 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _video-ad-player.html + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 | 5 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _video-ad-player.html + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 | 6 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _video-ad-player.html + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+
+---
+
+## 6. Bio Website HTTPS UTM Update & Reel Caption UTM Templates
+
+*See also [`internal-docs/product-marketing-context.md`](../internal-docs/product-marketing-context.md#instagram-bio-link--reel-caption-https-utm-templates) for full attribution details.*
+
+### Profile Bio Website Update (Manual — Graph API is Read-Only)
+- **Replace:** `http://Yearly.click`
+- **With:** `https://yearly.click/quiz/?utm_source=instagram&utm_medium=social&utm_campaign=bio_link`
+- [ ] Updated `@yearly.click` bio website in the Instagram app to the HTTPS UTM quiz URL above.
+- [ ] Verified mobile bio tap opens `https://yearly.click/quiz/` over HTTPS with UTMs stored in `sessionStorage` and attached to `quiz_start` / store CTA `gtag` events.
+
+### Standard Reel UTM Template
+- **Quiz link:** `https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=<hook_slug>` (optional `&utm_content=<variant>`)
+- **Homepage link (shows mobile quiz handoff banner on viewports `< 640px`):** `https://yearly.click/?utm_source=instagram&utm_medium=reel&utm_campaign=<hook_slug>`
+- [ ] Every new Reel caption, Story link sticker, or DM auto-reply uses `https://` and includes `utm_source=instagram&utm_medium=reel&utm_campaign=<hook_slug>`.
+
