@@ -213,12 +213,13 @@
         <a href="../index.html" class="hidden sm:inline-flex text-xs font-semibold text-slate-600 hover:text-rose-600 transition">
           ← Back to Yearly.click
         </a>
-        <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-          class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-1.5 sm:py-2 rounded-xl shadow-sm hover:shadow transition transform hover:-translate-y-0.5">
-          <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
+        <a id="header-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+          data-cta-location="header" data-cta-target="chrome_web_store"
+          class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-1.5 sm:py-2 rounded-full sm:rounded-xl shadow-sm hover:shadow transition transform hover:-translate-y-0.5 whitespace-nowrap">
+          <svg id="header-cta-chrome-icon" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
           </svg>
-          <span>Add to Chrome (Free)</span>
+          <span id="header-cta-label">Add to Chrome (Free)</span>
         </a>
       </div>
     </div>
@@ -464,10 +465,10 @@
             </div>
 
             <div class="space-y-2">
-              <h3 class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
+              <h3 id="cta-headline" class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
                 Never gamble with milestones again.
               </h3>
-              <p class="text-slate-300 text-sm sm:text-base max-w-xl leading-relaxed">
+              <p id="cta-subcopy" class="text-slate-300 text-sm sm:text-base max-w-xl leading-relaxed">
                 Meet <span class="text-white font-semibold">Yearly — Google Calendar Assistant</span>. Automatically detects birthdays &amp; anniversaries via a weekly 30-day calendar sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).
               </p>
             </div>
@@ -501,26 +502,79 @@
             </div>
 
             <!-- Primary CTA Actions -->
-            <div class="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-              <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-                class="inline-flex items-center justify-center gap-2.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-bold text-base px-6 py-3.5 rounded-2xl shadow-lg shadow-rose-600/40 hover:shadow-rose-600/60 transition transform hover:-translate-y-0.5 cursor-pointer">
-                <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24">
-                  <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
-                </svg>
-                <span>Add to Chrome — It's Free</span>
-              </a>
+            <div class="pt-2 space-y-4">
+              <div id="result-cta-actions" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                <a id="result-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+                  data-cta-location="result_primary" data-cta-target="chrome_web_store"
+                  class="inline-flex items-center justify-center gap-2.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-bold text-sm sm:text-base px-6 py-3.5 rounded-2xl shadow-lg shadow-rose-600/40 hover:shadow-rose-600/60 transition transform hover:-translate-y-0.5 cursor-pointer text-center">
+                  <svg id="result-primary-chrome-icon" class="w-5 h-5 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
+                  </svg>
+                  <span id="result-primary-cta-label">Add to Chrome — It's Free</span>
+                </a>
 
-              <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
-                class="inline-flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-semibold px-5 py-3.5 rounded-2xl transition">
-                <span>Google Workspace Add-on</span>
-              </a>
+                <a id="result-secondary-cta" href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
+                  data-cta-location="result_secondary" data-cta-target="workspace_marketplace"
+                  class="inline-flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-semibold px-5 py-3.5 rounded-2xl transition text-center">
+                  <span id="result-secondary-cta-label">Google Workspace Add-on</span>
+                </a>
 
-              <a href="../index.html" class="inline-flex items-center justify-center text-xs font-semibold text-slate-400 hover:text-white transition px-3 py-2 text-center">
-                Learn more at Yearly.click →
-              </a>
+                <a id="result-learn-more-desktop" href="../index.html" class="inline-flex items-center justify-center text-xs font-semibold text-slate-400 hover:text-white transition px-3 py-2 text-center">
+                  Learn more at Yearly.click →
+                </a>
+              </div>
+
+              <p id="result-primary-cta-note" class="hidden text-xs text-slate-300 text-center sm:text-left">
+                Works inside Google Calendar on phone or any browser.
+              </p>
+
+              <!-- Mobile One-Tap Send-to-Desktop Handoff Card (Zero-Backend, Zero-PII) -->
+              <div id="mobile-handoff-card" class="hidden bg-slate-800/60 backdrop-blur-sm border border-slate-700/70 rounded-2xl p-4 space-y-3">
+                <div>
+                  <h4 class="text-sm font-bold text-white">Prefer the Chrome Extension on desktop?</h4>
+                  <p class="text-xs text-slate-300 mt-0.5">Send Chrome link to my desktop in one tap:</p>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <a id="btn-handoff-email" href="mailto:?subject=Install%20Yearly%20Chrome%20Extension%20on%20Desktop&amp;body=Open%20on%20desktop%20Chrome%20to%20install%20Yearly%20(Free)%3A%20https%3A%2F%2Fchromewebstore.google.com%2Fdetail%2Fyearly%2Flhifmijfheppabhbjphipdeafeklnpnn"
+                    class="bg-slate-700/60 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/60 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition text-center">
+                    <span aria-hidden="true">✉️</span>
+                    <span>Email myself</span>
+                  </a>
+                  <a id="btn-handoff-sms" href="sms:?&amp;body=Open%20on%20desktop%20Chrome%20to%20install%20Yearly%20(Free)%3A%20https%3A%2F%2Fchromewebstore.google.com%2Fdetail%2Fyearly%2Flhifmijfheppabhbjphipdeafeklnpnn"
+                    class="bg-slate-700/60 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/60 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition text-center">
+                    <span aria-hidden="true">💬</span>
+                    <span>Text myself</span>
+                  </a>
+                  <button id="btn-handoff-ics" type="button"
+                    class="bg-slate-700/60 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/60 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer">
+                    <span aria-hidden="true">📅</span>
+                    <span>Calendar reminder</span>
+                  </button>
+                  <button id="btn-handoff-copy" type="button"
+                    class="bg-slate-700/60 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/60 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer">
+                    <span aria-hidden="true">🔗</span>
+                    <span id="handoff-copy-label">Copy link</span>
+                  </button>
+                </div>
+                <!-- Selectable Fallback for Restricted Mobile WebViews -->
+                <div id="handoff-copy-fallback" class="hidden pt-2 border-t border-slate-700/60 space-y-1.5">
+                  <label for="handoff-copy-fallback-input" class="block text-[11px] font-medium text-amber-200">
+                    Clipboard blocked in this browser — tap &amp; hold below to copy the desktop Chrome link:
+                  </label>
+                  <input id="handoff-copy-fallback-input" type="text" readonly
+                    value="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn"
+                    class="w-full bg-slate-900/90 border border-slate-600 text-slate-100 text-xs rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-rose-500 select-all" />
+                </div>
+              </div>
+
+              <div id="result-learn-more-mobile" class="hidden text-center pt-1">
+                <a href="../index.html" class="inline-flex items-center justify-center text-xs font-semibold text-slate-300 hover:text-white transition">
+                  Learn more at Yearly.click →
+                </a>
+              </div>
             </div>
 
-            <div class="flex items-center gap-2 text-[11px] text-slate-400 pt-1">
+            <div id="result-trust-bar" class="flex items-center justify-center sm:justify-start gap-2 text-[11px] text-slate-400 pt-3 border-t border-white/10">
               <div class="flex text-amber-400">★★★★★</div>
               <span>Works directly inside calendar.google.com</span>
             </div>
@@ -654,6 +708,8 @@
         title: "The Milestone Master",
         tagline: "Your memory is remarkable — but human memory always drops the ball eventually.",
         description: "You take relationships seriously and rarely miss a beat. Your friends probably think you have a secret database or photographic recall. However, even the sharpest minds get caught off-guard during frantic work deadlines, travel delays, or chaotic weeks. Why burn cognitive RAM on dates when Yearly can silently automate your 14d, 7d, 3d, and 1d reminder runway (defaulting to 7d and 3d) with a weekly 30-day sync in Google Calendar?",
+        ctaHeadline: "Protect your 100% streak on autopilot.",
+        ctaSubcopy: "Even top-4% memories hit chaotic weeks. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and alerts you 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) so you never drop the ball.",
         panicMetric: "5% (Low Risk)",
         giftMetric: "Proactive & Curated",
         autonomyMetric: "95% Self-Reliant"
@@ -666,6 +722,8 @@
         title: "The Dangerously Close Improviser",
         tagline: "You usually survive, but near-misses and midnight stress are exhausting your nervous system.",
         description: "You care deeply about the people in your life, but modern life is noisy. You've definitely texted 'Happy Birthday!' at 11:45 PM while sweating, or frantic-ordered flowers hoping they arrive before dinner. You're surviving on adrenaline instead of an automated system. One unexpectedly busy Monday is all it takes to turn a close call into a painful relationship catastrophe.",
+        ctaHeadline: "Trade midnight close calls for calm 7-day runways.",
+        ctaSubcopy: "Stop relying on adrenaline and last-minute heroics. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).",
         panicMetric: "48% (Moderate Panic)",
         giftMetric: "Last-Minute Heroics",
         autonomyMetric: "52% Reliability"
@@ -678,6 +736,8 @@
         title: "The Last-Minute Scrambler",
         tagline: "You are living on borrowed time, drugstore chocolates, and pure luck.",
         description: "Let's be real: late-night digital gift cards, desperate CVS floral runs, and 'so sorry for the late text, crazy week!' apologies are your unofficial signature. You don't forget because you don't care — you forget because you're human and your brain wasn't designed to track 40 birthdays simultaneously without a dedicated tool. Put an end to the scramble today.",
+        ctaHeadline: "End the 9 PM gift scramble for good.",
+        ctaSubcopy: "Meet Yearly — Google Calendar Assistant. Automatically detects birthdays & anniversaries via a weekly 30-day calendar sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).",
         panicMetric: "76% (High Danger)",
         giftMetric: "Convenience Store Special",
         autonomyMetric: "28% Reliability"
@@ -690,6 +750,8 @@
         title: "The Milestone Amnesiac (Code Red)",
         tagline: "Your relationships are in active, immediate danger!",
         description: "Houston, we have a catastrophic emergency. You aren't just forgetting birthdays — you're playing Russian roulette with the people you care about most. Your loved ones are quietly lowering their expectations, and your guilt level is through the roof. It's time to admit defeat: your brain cannot do this alone. Install Yearly right now before you accidentally commit relationship treason.",
+        ctaHeadline: "Stop the milestone emergencies starting today.",
+        ctaSubcopy: "Take the pressure off your memory immediately. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and sends alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) inside Google Calendar.",
         panicMetric: "99% (Critical)",
         giftMetric: "Emergency Triage Only",
         autonomyMetric: "8% Reliability"
@@ -728,7 +790,275 @@
     const toastMessage = document.getElementById('toast-message');
 
     let currentCalculatedScore = 0;
+    let currentTierKey = null;
     let currentTierData = null;
+
+    const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn';
+    const WORKSPACE_ADDON_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
+    const GOOGLE_ADS_CONVERSION_ID = 'AW-18531225974/JaYtCLP6lKYdEPaisIRF';
+
+    // -------------------------------------------------------------
+    // Client-Side Device & Browser Detection (Zero-Backend)
+    // -------------------------------------------------------------
+    function detectDeviceContext() {
+      const ua = navigator.userAgent || '';
+      const hasTouch = ('ontouchstart' in window) || ((navigator.maxTouchPoints || 0) > 0);
+      const isMobileViewport = window.matchMedia
+        ? window.matchMedia('(max-width: 767px)').matches
+        : window.innerWidth < 768;
+      const isIPadDesktopMode = /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
+      const isMobileUA = Boolean(navigator.userAgentData && navigator.userAgentData.mobile)
+        || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)
+        || isIPadDesktopMode;
+      const isMobile = isMobileUA || isMobileViewport || (hasTouch && window.innerWidth <= 1024);
+
+      const isChromiumUA = /Chrome\/|Chromium\//i.test(ua)
+        && !/Edg\/|OPR\/|Opera|Firefox\/|FxiOS|SamsungBrowser|YaBrowser|UCBrowser/i.test(ua);
+      const isDesktopChrome = !isMobile && isChromiumUA;
+      const browserType = isMobile
+        ? 'mobile'
+        : (isDesktopChrome ? 'desktop_chrome' : 'desktop_non_chrome');
+
+      return { isMobile, isDesktopChrome, browserType };
+    }
+
+    let deviceContext = detectDeviceContext();
+
+    function applyDeviceAwareCtas() {
+      deviceContext = detectDeviceContext();
+
+      const headerCta = document.getElementById('header-primary-cta');
+      const headerChromeIcon = document.getElementById('header-cta-chrome-icon');
+      const headerCtaLabel = document.getElementById('header-cta-label');
+
+      const resultPrimaryCta = document.getElementById('result-primary-cta');
+      const resultPrimaryChromeIcon = document.getElementById('result-primary-chrome-icon');
+      const resultPrimaryCtaLabel = document.getElementById('result-primary-cta-label');
+      const resultPrimaryCtaNote = document.getElementById('result-primary-cta-note');
+      const resultSecondaryCta = document.getElementById('result-secondary-cta');
+      const resultSecondaryCtaLabel = document.getElementById('result-secondary-cta-label');
+      const resultLearnMoreDesktop = document.getElementById('result-learn-more-desktop');
+      const resultLearnMoreMobile = document.getElementById('result-learn-more-mobile');
+      const mobileHandoffCard = document.getElementById('mobile-handoff-card');
+
+      if (!deviceContext.isDesktopChrome) {
+        // Mobile & non-Chrome desktop: promote Google Workspace Add-on
+        if (headerCta) {
+          headerCta.href = WORKSPACE_ADDON_URL;
+          headerCta.dataset.ctaTarget = 'workspace_marketplace';
+        }
+        if (headerChromeIcon) headerChromeIcon.classList.add('hidden');
+        if (headerCtaLabel) headerCtaLabel.textContent = 'Get Calendar Add-on';
+
+        if (resultPrimaryCta) {
+          resultPrimaryCta.href = WORKSPACE_ADDON_URL;
+          resultPrimaryCta.dataset.ctaTarget = 'workspace_marketplace';
+        }
+        if (resultPrimaryChromeIcon) resultPrimaryChromeIcon.classList.add('hidden');
+        if (resultPrimaryCtaLabel) resultPrimaryCtaLabel.textContent = 'Install Google Workspace Add-on — Free';
+
+        if (resultPrimaryCtaNote) {
+          resultPrimaryCtaNote.textContent = deviceContext.isMobile
+            ? 'Works inside Google Calendar on phone or any browser.'
+            : 'Works directly inside Google Calendar in any browser — no Chrome required.';
+          resultPrimaryCtaNote.classList.remove('hidden');
+        }
+
+        if (deviceContext.isMobile) {
+          if (resultSecondaryCta) resultSecondaryCta.classList.add('hidden');
+          if (resultLearnMoreDesktop) resultLearnMoreDesktop.classList.add('hidden');
+          if (resultLearnMoreMobile) resultLearnMoreMobile.classList.remove('hidden');
+          if (mobileHandoffCard) mobileHandoffCard.classList.remove('hidden');
+        } else {
+          // Desktop non-Chrome (Safari, Firefox, etc.): keep Chrome extension as secondary option
+          if (resultSecondaryCta) {
+            resultSecondaryCta.href = CHROME_STORE_URL;
+            resultSecondaryCta.dataset.ctaTarget = 'chrome_web_store';
+            resultSecondaryCta.classList.remove('hidden');
+          }
+          if (resultSecondaryCtaLabel) resultSecondaryCtaLabel.textContent = 'Chrome Extension (Desktop Chrome)';
+          if (resultLearnMoreDesktop) resultLearnMoreDesktop.classList.remove('hidden');
+          if (resultLearnMoreMobile) resultLearnMoreMobile.classList.add('hidden');
+          if (mobileHandoffCard) mobileHandoffCard.classList.add('hidden');
+        }
+      } else {
+        // Desktop Chrome: keep Chrome Web Store primary + Workspace Add-on secondary
+        if (headerCta) {
+          headerCta.href = CHROME_STORE_URL;
+          headerCta.dataset.ctaTarget = 'chrome_web_store';
+        }
+        if (headerChromeIcon) headerChromeIcon.classList.remove('hidden');
+        if (headerCtaLabel) headerCtaLabel.textContent = 'Add to Chrome (Free)';
+
+        if (resultPrimaryCta) {
+          resultPrimaryCta.href = CHROME_STORE_URL;
+          resultPrimaryCta.dataset.ctaTarget = 'chrome_web_store';
+        }
+        if (resultPrimaryChromeIcon) resultPrimaryChromeIcon.classList.remove('hidden');
+        if (resultPrimaryCtaLabel) resultPrimaryCtaLabel.textContent = "Add to Chrome — It's Free";
+        if (resultPrimaryCtaNote) resultPrimaryCtaNote.classList.add('hidden');
+
+        if (resultSecondaryCta) {
+          resultSecondaryCta.href = WORKSPACE_ADDON_URL;
+          resultSecondaryCta.dataset.ctaTarget = 'workspace_marketplace';
+          resultSecondaryCta.classList.remove('hidden');
+        }
+        if (resultSecondaryCtaLabel) resultSecondaryCtaLabel.textContent = 'Google Workspace Add-on';
+        if (resultLearnMoreDesktop) resultLearnMoreDesktop.classList.remove('hidden');
+        if (resultLearnMoreMobile) resultLearnMoreMobile.classList.add('hidden');
+        if (mobileHandoffCard) mobileHandoffCard.classList.add('hidden');
+      }
+    }
+
+    function updateHandoffActions(scorePercent, tier) {
+      const emailBtn = document.getElementById('btn-handoff-email');
+      const smsBtn = document.getElementById('btn-handoff-sms');
+      const fallbackBox = document.getElementById('handoff-copy-fallback');
+
+      const subject = `Install Yearly Chrome Extension on Desktop (Quiz: ${scorePercent}%)`;
+      const emailBody = `I scored ${scorePercent}% (${tier.title}) on the Milestone Memory Quiz.\n\nOpen this link on desktop Chrome to install Yearly for free:\n${CHROME_STORE_URL}\n\nOr install the Google Workspace Add-on from any browser:\n${WORKSPACE_ADDON_URL}`;
+      const smsBody = `Open on desktop Chrome to install Yearly (Free): ${CHROME_STORE_URL}`;
+
+      if (emailBtn) {
+        emailBtn.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailBody)}`;
+      }
+      if (smsBtn) {
+        smsBtn.href = `sms:?&body=${encodeURIComponent(smsBody)}`;
+      }
+      if (fallbackBox) {
+        fallbackBox.classList.add('hidden');
+      }
+    }
+
+    function formatIcsUtcDate(date) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+    }
+
+    function downloadDesktopReminderIcs() {
+      const now = new Date();
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 10, 0, 0);
+      const end = new Date(start.getTime() + 15 * 60 * 1000);
+      const tierTitle = currentTierData ? currentTierData.title : 'Milestone Memory Quiz';
+
+      const icsLines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Yearly//Milestone Memory Quiz Desktop Handoff//EN',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'BEGIN:VEVENT',
+        `UID:yearly-desktop-install-${now.getTime()}@yearly.click`,
+        `DTSTAMP:${formatIcsUtcDate(now)}`,
+        `DTSTART:${formatIcsUtcDate(start)}`,
+        `DTEND:${formatIcsUtcDate(end)}`,
+        'SUMMARY:Install Yearly Chrome Extension on Desktop',
+        `URL:${CHROME_STORE_URL}`,
+        `DESCRIPTION:Open on desktop Chrome to install Yearly (Free): ${CHROME_STORE_URL}\\n\\nQuiz result: ${tierTitle} (${currentCalculatedScore}%).\\nOr add directly to Google Calendar: ${WORKSPACE_ADDON_URL}`,
+        'BEGIN:VALARM',
+        'TRIGGER:-PT10M',
+        'ACTION:DISPLAY',
+        'DESCRIPTION:Install Yearly Chrome Extension on Desktop',
+        'END:VALARM',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ];
+
+      const blob = new Blob([icsLines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = 'yearly-desktop-install-reminder.ics';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+
+      showToast('Calendar reminder (.ics) downloaded! 📅');
+      trackHandoffAction('ics');
+    }
+
+    async function copyDesktopInstallLink() {
+      const copyLabel = document.getElementById('handoff-copy-label');
+      const fallbackBox = document.getElementById('handoff-copy-fallback');
+      const fallbackInput = document.getElementById('handoff-copy-fallback-input');
+
+      let copied = false;
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(CHROME_STORE_URL);
+          copied = true;
+        }
+      } catch (_err) {
+        copied = false;
+      }
+
+      if (copied) {
+        if (fallbackBox) fallbackBox.classList.add('hidden');
+        showToast('Desktop Chrome link copied! 🔗');
+        if (copyLabel) {
+          copyLabel.textContent = 'Copied!';
+          setTimeout(() => {
+            copyLabel.textContent = 'Copy link';
+          }, 2500);
+        }
+        trackHandoffAction('copy');
+      } else {
+        // Restricted WebView fallback: surface selectable link instead of a false success toast
+        if (fallbackBox) fallbackBox.classList.remove('hidden');
+        if (fallbackInput) {
+          fallbackInput.value = CHROME_STORE_URL;
+          fallbackInput.focus();
+          fallbackInput.select();
+        }
+        showToast('Tap & hold the link below to copy');
+        trackHandoffAction('copy_fallback');
+      }
+    }
+
+    function trackCtaClick(target, location) {
+      if (typeof gtag !== 'function') return;
+      const tierLabel = currentTierKey || 'pre_result';
+      const isWorkspace = target === 'workspace_marketplace';
+      const conversionLabel = isWorkspace
+        ? (location === 'header' ? 'quiz_header_workspace_addon_click' : 'quiz_result_workspace_addon_click')
+        : (location === 'header' ? 'quiz_header_add_to_chrome_click' : 'quiz_result_add_to_chrome_click');
+
+      gtag('event', 'conversion', {
+        'send_to': GOOGLE_ADS_CONVERSION_ID,
+        'event_category': 'engagement',
+        'event_label': conversionLabel,
+        'cta_location': location,
+        'cta_target': target,
+        'device_type': deviceContext.browserType,
+        'quiz_tier': tierLabel
+      });
+
+      gtag('event', isWorkspace ? 'quiz_workspace_addon_click' : 'quiz_chrome_store_click', {
+        'event_category': 'engagement',
+        'event_label': conversionLabel,
+        'cta_location': location,
+        'device_type': deviceContext.browserType,
+        'quiz_tier': tierLabel
+      });
+    }
+
+    function trackHandoffAction(action) {
+      if (typeof gtag !== 'function') return;
+      const tierLabel = currentTierKey || 'unknown';
+      gtag('event', 'quiz_desktop_handoff_click', {
+        'event_category': 'mobile_handoff',
+        'event_label': `quiz_handoff_${action}`,
+        'handoff_action': action,
+        'device_type': deviceContext.browserType,
+        'quiz_tier': tierLabel
+      });
+      gtag('event', `quiz_handoff_${action}`, {
+        'event_category': 'mobile_handoff',
+        'device_type': deviceContext.browserType,
+        'quiz_tier': tierLabel
+      });
+    }
 
     // -------------------------------------------------------------
     // Quiz Lifecycle Controllers
@@ -905,6 +1235,7 @@
         tierKey = 'scrambler';
       }
       const tier = tiers[tierKey];
+      currentTierKey = tierKey;
       currentTierData = tier;
 
       // Inject Tier Data into DOM
@@ -915,6 +1246,16 @@
       document.getElementById('result-tier-title').textContent = tier.title;
       document.getElementById('result-tier-tagline').textContent = tier.tagline;
       document.getElementById('result-tier-description').textContent = tier.description;
+
+      // Personalize Result CTA Card for the calculated tier
+      const ctaHeadlineEl = document.getElementById('cta-headline');
+      const ctaSubcopyEl = document.getElementById('cta-subcopy');
+      if (ctaHeadlineEl) ctaHeadlineEl.textContent = tier.ctaHeadline;
+      if (ctaSubcopyEl) ctaSubcopyEl.textContent = tier.ctaSubcopy;
+
+      // Sync device-aware CTAs and mobile handoff links for this score & tier
+      applyDeviceAwareCtas();
+      updateHandoffActions(scorePercent, tier);
 
       document.getElementById('metric-panic').textContent = tier.panicMetric;
       document.getElementById('metric-gift').textContent = tier.giftMetric;
@@ -1078,19 +1419,48 @@
       update();
     }
 
-    // Google Ads Conversion Tracking on "Add to Chrome"
+    // Device-aware CTA setup & Google Ads / gtag Conversion Tracking
     document.addEventListener('DOMContentLoaded', () => {
-      document.querySelectorAll('a[href*="chromewebstore.google.com"]').forEach((el) => {
+      applyDeviceAwareCtas();
+
+      // Track header and result CTA clicks (Chrome Web Store & Google Workspace Marketplace)
+      document.querySelectorAll('[data-cta-location]').forEach((el) => {
         el.addEventListener('click', () => {
-          if (typeof gtag === 'function') {
-            gtag('event', 'conversion', {
-              'send_to': 'AW-18531225974/JaYtCLP6lKYdEPaisIRF',
-              'event_category': 'engagement',
-              'event_label': 'quiz_add_to_chrome_click'
-            });
-          }
+          const target = el.dataset.ctaTarget || (
+            el.href && el.href.includes('workspace.google.com')
+              ? 'workspace_marketplace'
+              : 'chrome_web_store'
+          );
+          const location = el.dataset.ctaLocation || 'unknown';
+          trackCtaClick(target, location);
         });
       });
+
+      // Track & handle mobile send-to-desktop handoff actions
+      const emailHandoffBtn = document.getElementById('btn-handoff-email');
+      if (emailHandoffBtn) {
+        emailHandoffBtn.addEventListener('click', () => trackHandoffAction('email'));
+      }
+
+      const smsHandoffBtn = document.getElementById('btn-handoff-sms');
+      if (smsHandoffBtn) {
+        smsHandoffBtn.addEventListener('click', () => trackHandoffAction('sms'));
+      }
+
+      const icsHandoffBtn = document.getElementById('btn-handoff-ics');
+      if (icsHandoffBtn) {
+        icsHandoffBtn.addEventListener('click', downloadDesktopReminderIcs);
+      }
+
+      const copyHandoffBtn = document.getElementById('btn-handoff-copy');
+      if (copyHandoffBtn) {
+        copyHandoffBtn.addEventListener('click', copyDesktopInstallLink);
+      }
+
+      const fallbackInput = document.getElementById('handoff-copy-fallback-input');
+      if (fallbackInput) {
+        fallbackInput.addEventListener('click', () => fallbackInput.select());
+      }
     });
   </script>
 </body>
