@@ -19,13 +19,105 @@ export type CelebrationType =
   | 'milestone'
   | 'everyday';
 
+export type CatalogOccasionKey =
+  | 'birthday'
+  | 'anniversary'
+  | 'love'
+  | 'christmas'
+  | 'patriotic'
+  | 'thanksgiving'
+  | 'easter'
+  | 'halloween'
+  | 'hanukkah'
+  | 'new_year'
+  | 'everyday'
+  | 'mothers_day'
+  | 'get_well'
+  | 'thank_you'
+  | 'new_baby'
+  | 'sympathy';
+
+export const OCCASION_CATEGORY_MAP: Record<CelebrationType, CatalogOccasionKey> = {
+  birthday: 'birthday',
+  anniversary: 'anniversary',
+  valentines: 'love',
+  mothers_day: 'mothers_day',
+  fathers_day: 'everyday',
+  thanksgiving: 'thanksgiving',
+  christmas: 'christmas',
+  easter: 'easter',
+  halloween: 'halloween',
+  independence_day: 'patriotic',
+  new_year: 'new_year',
+  womens_day: 'everyday',
+  grandparents_day: 'everyday',
+  boss_day: 'everyday',
+  hanukkah: 'hanukkah',
+  milestone: 'everyday',
+  everyday: 'everyday',
+};
+
+const SYMPATHY_SUBTYPE_RE = /\b(sympathy|funeral|memorial|bereavement|condolences?)\b/i;
+const GET_WELL_SUBTYPE_RE = /\b(get well|speedy recovery|feel better)\b/i;
+const THANK_YOU_SUBTYPE_RE = /\b(thank you|thanks|appreciation)\b/i;
+const NEW_BABY_SUBTYPE_RE = /\b(new baby|baby shower)\b/i;
+
+/**
+ * Resolves a celebration type (and optional milestone context text) to a canonical catalog occasion key.
+ */
+export function resolveOccasionCategory(
+  celebrationType?: CelebrationType | string | null,
+  contextText?: string
+): CatalogOccasionKey {
+  if (!celebrationType) return 'everyday';
+  const normalized = String(celebrationType).toLowerCase().trim();
+
+  if (normalized === 'milestone') {
+    const text = String(contextText || '').trim();
+    if (text) {
+      if (SYMPATHY_SUBTYPE_RE.test(text) && !/\bmemorial day\b/i.test(text)) {
+        return 'sympathy';
+      }
+      if (GET_WELL_SUBTYPE_RE.test(text)) {
+        return 'get_well';
+      }
+      if (THANK_YOU_SUBTYPE_RE.test(text)) {
+        return 'thank_you';
+      }
+      if (NEW_BABY_SUBTYPE_RE.test(text)) {
+        return 'new_baby';
+      }
+    }
+    return 'everyday';
+  }
+
+  if (normalized in OCCASION_CATEGORY_MAP) {
+    return OCCASION_CATEGORY_MAP[normalized as CelebrationType];
+  }
+
+  // If caller already passed a valid catalog occasion key directly (e.g. 'love', 'patriotic', 'sympathy')
+  const directKeys: Record<string, CatalogOccasionKey> = {
+    love: 'love',
+    patriotic: 'patriotic',
+    get_well: 'get_well',
+    thank_you: 'thank_you',
+    new_baby: 'new_baby',
+    sympathy: 'sympathy',
+  };
+  if (normalized in directKeys) {
+    return directKeys[normalized];
+  }
+
+  return 'everyday';
+}
+
 export interface ClassificationResult {
   isCelebration: boolean;
   celebrationType: CelebrationType | null;
   recipientName: string | null;
   confidenceScore: number;
   matchedKeyword?: string;
-  occasionCategory?: string;
+  occasionCategory?: CatalogOccasionKey;
 }
 
 // Stop words that must never be treated as recipient names
@@ -165,7 +257,7 @@ const BOSS_DAY_EMOJI_RE = /[\u{1F454}\u{1F4BC}]/u;
 const HANUKKAH_KEYWORD_RE = /\b(hanukkah|chanukah|chanuka|hanuka|passover|pesach|purim|sukkot)\b|חנוכה|פסח|פורים|סוכות/iu;
 const HANUKKAH_EMOJI_RE = /[\u{1F54E}\u{2721}\u{1F369}]/u;
 
-const MILESTONE_KEYWORD_RE = /\b(graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|get well|thank you|sympathy|celebration)\b/i;
+const MILESTONE_KEYWORD_RE = /\b(graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|get well|speedy recovery|feel better|thank you|sympathy|funeral|memorial|bereavement|condolences?|celebration)\b/i;
 const MILESTONE_EMOJI_RE = /[\u{1F393}\u{1F476}\u{1F3E1}\u{1F37E}\u{2728}]/u; // 🎓, 👶, 🏡, 🍾, ✨
 
 // Emoji stripping regex
@@ -363,75 +455,59 @@ export function classifyEvent(title?: string, notes?: string): ClassificationRes
   let celebrationType: CelebrationType | null = null;
   let matchedKeyword = '';
   let baseConfidence = 0.90;
-  let occasionCategory = 'everyday';
+  let occasionCategory: CatalogOccasionKey = 'everyday';
 
   if (BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle) || BIRTHDAY_KEYWORD_RE.test(combined) || BIRTHDAY_EMOJI_RE.test(combined)) {
     celebrationType = 'birthday';
-    occasionCategory = 'birthday';
     const kwMatch = combined.match(BIRTHDAY_KEYWORD_RE);
     const emojiMatch = combined.match(BIRTHDAY_EMOJI_RE);
     matchedKeyword = kwMatch ? kwMatch[0] : (emojiMatch ? emojiMatch[0] : 'birthday');
   } else if (ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle) || ANNIVERSARY_KEYWORD_RE.test(combined) || ANNIVERSARY_EMOJI_RE.test(combined)) {
     celebrationType = 'anniversary';
-    occasionCategory = 'anniversary';
     const kwMatch = combined.match(ANNIVERSARY_KEYWORD_RE);
     const emojiMatch = combined.match(ANNIVERSARY_EMOJI_RE);
     matchedKeyword = kwMatch ? kwMatch[0] : (emojiMatch ? emojiMatch[0] : 'anniversary');
   } else if (VALENTINES_KEYWORD_RE.test(combined) || VALENTINES_EMOJI_RE.test(combined)) {
     celebrationType = 'valentines';
-    occasionCategory = 'love';
     matchedKeyword = "Valentine's Day";
   } else if (MOTHERS_DAY_KEYWORD_RE.test(combined) || MOTHERS_DAY_EMOJI_RE.test(combined)) {
     celebrationType = 'mothers_day';
-    occasionCategory = 'mothers_day';
     matchedKeyword = "Mother's Day";
   } else if (FATHERS_DAY_KEYWORD_RE.test(combined) || FATHERS_DAY_EMOJI_RE.test(combined)) {
     celebrationType = 'fathers_day';
-    occasionCategory = 'everyday';
     matchedKeyword = "Father's Day";
   } else if (CHRISTMAS_KEYWORD_RE.test(combined) || CHRISTMAS_EMOJI_RE.test(combined)) {
     celebrationType = 'christmas';
-    occasionCategory = 'holiday';
     matchedKeyword = 'Christmas';
   } else if (THANKSGIVING_KEYWORD_RE.test(combined) || THANKSGIVING_EMOJI_RE.test(combined)) {
     celebrationType = 'thanksgiving';
-    occasionCategory = 'holiday';
     matchedKeyword = 'Thanksgiving';
   } else if (EASTER_KEYWORD_RE.test(combined) || EASTER_EMOJI_RE.test(combined)) {
     celebrationType = 'easter';
-    occasionCategory = 'holiday';
     matchedKeyword = 'Easter';
   } else if (HALLOWEEN_KEYWORD_RE.test(combined) || HALLOWEEN_EMOJI_RE.test(combined)) {
     celebrationType = 'halloween';
-    occasionCategory = 'holiday';
     matchedKeyword = 'Halloween';
   } else if (INDEPENDENCE_KEYWORD_RE.test(combined) || INDEPENDENCE_EMOJI_RE.test(combined)) {
     celebrationType = 'independence_day';
-    occasionCategory = 'sympathy';
     matchedKeyword = 'Independence Day';
   } else if (NEW_YEAR_KEYWORD_RE.test(combined)) {
     celebrationType = 'new_year';
-    occasionCategory = 'holiday';
     matchedKeyword = "New Year's";
   } else if (WOMENS_DAY_KEYWORD_RE.test(combined) || WOMENS_DAY_EMOJI_RE.test(combined)) {
     celebrationType = 'womens_day';
-    occasionCategory = 'everyday';
     matchedKeyword = "Women's Day";
   } else if (GRANDPARENTS_DAY_KEYWORD_RE.test(combined) || GRANDPARENTS_DAY_EMOJI_RE.test(combined)) {
     celebrationType = 'grandparents_day';
-    occasionCategory = 'everyday';
     matchedKeyword = 'Grandparents Day';
   } else if (BOSS_DAY_KEYWORD_RE.test(combined) || BOSS_DAY_EMOJI_RE.test(combined)) {
     celebrationType = 'boss_day';
-    occasionCategory = 'everyday';
     matchedKeyword = "Boss's Day";
   } else if (HANUKKAH_KEYWORD_RE.test(combined) || HANUKKAH_EMOJI_RE.test(combined)) {
     celebrationType = 'hanukkah';
-    occasionCategory = 'holiday';
     matchedKeyword = 'Hanukkah';
   } else if (MILESTONE_KEYWORD_RE.test(combined) || MILESTONE_EMOJI_RE.test(combined)) {
     celebrationType = 'milestone';
-    occasionCategory = 'everyday';
     const kwMatch = combined.match(MILESTONE_KEYWORD_RE);
     const emojiMatch = combined.match(MILESTONE_EMOJI_RE);
     matchedKeyword = kwMatch ? kwMatch[0] : (emojiMatch ? emojiMatch[0] : 'milestone');
@@ -447,6 +523,8 @@ export function classifyEvent(title?: string, notes?: string): ClassificationRes
       confidenceScore: 0,
     };
   }
+
+  occasionCategory = resolveOccasionCategory(celebrationType, `${matchedKeyword} ${combined}`);
 
   // Attempt to extract recipient name, prioritizing title over notes
   let recipientName = extractRecipientName(safeTitle);
