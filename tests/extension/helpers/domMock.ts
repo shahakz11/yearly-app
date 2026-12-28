@@ -176,6 +176,25 @@ export class MockElement {
     return child;
   }
 
+  get firstChild(): MockElement | null {
+    return this.children.length > 0 ? this.children[0] : null;
+  }
+
+  public insertBefore(newNode: MockElement, referenceNode: MockElement | null): MockElement {
+    newNode.parentNode = this;
+    if (!referenceNode) {
+      this.children.push(newNode);
+      return newNode;
+    }
+    const idx = this.children.indexOf(referenceNode);
+    if (idx === -1) {
+      this.children.push(newNode);
+    } else {
+      this.children.splice(idx, 0, newNode);
+    }
+    return newNode;
+  }
+
   public removeChild(child: MockElement): MockElement {
     const idx = this.children.indexOf(child);
     if (idx !== -1) {
@@ -196,9 +215,11 @@ export class MockElement {
   }
 
   public dispatchEvent(event: MockEvent): boolean {
-    event.target = this;
+    if (!event.target) {
+      event.target = this;
+    }
     event.currentTarget = this;
-    const handlers = this.listeners[event.type] || [];
+    const handlers = [...(this.listeners[event.type] || [])];
     for (const h of handlers) {
       h(event);
       if (event.propagationStopped) break;
@@ -365,25 +386,37 @@ export function setupMockEnvironment(): {
     removeEventListener: doc.removeEventListener.bind(doc)
   };
 
+  const localStorageMap: Record<string, any> = {};
+  const syncStorageMap: Record<string, any> = {};
+  const alarmsMap: Record<string, any> = {};
+  const storageOnChangedListeners: Function[] = [];
+
   const mockChrome: any = {
     storage: {
+      _localMap: localStorageMap,
+      _syncMap: syncStorageMap,
       local: {
         get: (keys: any, cb: Function) => {
           const res: Record<string, any> = {};
           const keyList = Array.isArray(keys) ? keys : [keys];
           keyList.forEach((k) => {
-            if (storageMap[k] !== undefined) res[k] = storageMap[k];
+            if (localStorageMap[k] !== undefined) res[k] = localStorageMap[k];
           });
           if (cb) cb(res);
           return Promise.resolve(res);
         },
-        set: (items: Record<string, any>, cb: Function) => {
-          Object.assign(storageMap, items);
+        set: (items: Record<string, any>, cb?: Function) => {
+          const changes: Record<string, { oldValue: any; newValue: any }> = {};
+          Object.keys(items).forEach((k) => {
+            changes[k] = { oldValue: localStorageMap[k], newValue: items[k] };
+            localStorageMap[k] = items[k];
+          });
+          storageOnChangedListeners.forEach((fn) => fn(changes, 'local'));
           if (cb) cb();
           return Promise.resolve();
         },
-        clear: (cb: Function) => {
-          Object.keys(storageMap).forEach((k) => delete storageMap[k]);
+        clear: (cb?: Function) => {
+          Object.keys(localStorageMap).forEach((k) => delete localStorageMap[k]);
           if (cb) cb();
           return Promise.resolve();
         }
@@ -393,29 +426,90 @@ export function setupMockEnvironment(): {
           const res: Record<string, any> = {};
           const keyList = Array.isArray(keys) ? keys : [keys];
           keyList.forEach((k) => {
-            if (storageMap[k] !== undefined) res[k] = storageMap[k];
+            if (syncStorageMap[k] !== undefined) res[k] = syncStorageMap[k];
           });
           if (cb) cb(res);
           return Promise.resolve(res);
         },
-        set: (items: Record<string, any>, cb: Function) => {
-          Object.assign(storageMap, items);
+        set: (items: Record<string, any>, cb?: Function) => {
+          const changes: Record<string, { oldValue: any; newValue: any }> = {};
+          Object.keys(items).forEach((k) => {
+            changes[k] = { oldValue: syncStorageMap[k], newValue: items[k] };
+            syncStorageMap[k] = items[k];
+          });
+          storageOnChangedListeners.forEach((fn) => fn(changes, 'sync'));
           if (cb) cb();
           return Promise.resolve();
         },
-        clear: (cb: Function) => {
-          Object.keys(storageMap).forEach((k) => delete storageMap[k]);
+        clear: (cb?: Function) => {
+          Object.keys(syncStorageMap).forEach((k) => delete syncStorageMap[k]);
           if (cb) cb();
           return Promise.resolve();
         }
+      },
+      onChanged: {
+        _listeners: storageOnChangedListeners,
+        addListener: (fn: Function) => {
+          storageOnChangedListeners.push(fn);
+        },
+        removeListener: (fn: Function) => {
+          const idx = storageOnChangedListeners.indexOf(fn);
+          if (idx !== -1) storageOnChangedListeners.splice(idx, 1);
+        }
+      }
+    },
+    action: {
+      _badgeText: '',
+      _badgeColor: '',
+      setBadgeText: ({ text }: { text: string }) => {
+        mockChrome.action._badgeText = text;
+      },
+      setBadgeBackgroundColor: ({ color }: { color: string }) => {
+        mockChrome.action._badgeColor = color;
+      }
+    },
+    alarms: {
+      _alarms: alarmsMap,
+      create: (name: string, alarmInfo: any) => {
+        alarmsMap[name] = { name, ...alarmInfo };
+      },
+      get: (name: string, cb: Function) => {
+        if (cb) cb(alarmsMap[name] || undefined);
+        return Promise.resolve(alarmsMap[name] || undefined);
+      },
+      onAlarm: {
+        _listeners: [] as Function[],
+        addListener: (fn: Function) => {
+          mockChrome.alarms.onAlarm._listeners.push(fn);
+        },
+        _trigger: (alarm: any) => {
+          mockChrome.alarms.onAlarm._listeners.forEach((fn: Function) => fn(alarm));
+        }
+      }
+    },
+    windows: {
+      _focusedWindowId: null as number | null,
+      update: (windowId: number, updateInfo: any, cb?: Function) => {
+        if (updateInfo && updateInfo.focused) {
+          mockChrome.windows._focusedWindowId = windowId;
+        }
+        if (cb) cb({ id: windowId, ...updateInfo });
       }
     },
     tabs: {
-      create: ({ url }: { url: string }) => {
+      create: ({ url }: { url: string }, cb?: Function) => {
         openedUrls.push(url);
+        const tab = { id: 99, url, active: true };
+        if (cb) cb(tab);
+        return Promise.resolve(tab);
+      },
+      update: (tabId: number, updateProps: any, cb?: Function) => {
+        const updated = { id: tabId, ...updateProps };
+        if (cb) cb(updated);
+        return Promise.resolve(updated);
       },
       query: (queryInfo: any, cb: Function) => {
-        const tabs = (mockChrome.tabs._mockTabs || [{ id: 1, url: 'https://calendar.google.com/calendar/u/0/r' }]);
+        const tabs = (mockChrome.tabs._mockTabs || [{ id: 1, windowId: 10, url: 'https://calendar.google.com/calendar/u/0/r' }]);
         if (cb) cb(tabs);
         return Promise.resolve(tabs);
       },
@@ -428,7 +522,7 @@ export function setupMockEnvironment(): {
         if (cb) cb({ ok: true, celebrations: [] });
         return Promise.resolve({ ok: true, celebrations: [] });
       },
-      _mockTabs: [{ id: 1, url: 'https://calendar.google.com/calendar/u/0/r' }],
+      _mockTabs: [{ id: 1, windowId: 10, url: 'https://calendar.google.com/calendar/u/0/r' }],
       _messageHandler: null
     },
     identity: {
@@ -439,14 +533,58 @@ export function setupMockEnvironment(): {
           return;
         }
         mockChrome.runtime.lastError = null;
-        const token = mockChrome.identity._mockToken || 'mock-valid-google-token';
+        const token = mockChrome.identity._mockToken !== undefined ? mockChrome.identity._mockToken : 'mock-valid-google-token';
         if (cb) cb(token);
       },
-      _mockToken: 'mock-valid-google-token',
-      _authError: null
+      launchWebAuthFlow: (details: any, cb: Function) => {
+        if (mockChrome.identity._webAuthError) {
+          mockChrome.runtime.lastError = mockChrome.identity._webAuthError;
+          if (cb) cb(null);
+          return;
+        }
+        mockChrome.runtime.lastError = null;
+        if (cb) cb(mockChrome.identity._webAuthResponseUrl || null);
+      },
+      removeCachedAuthToken: (details: { token: string }, cb?: Function) => {
+        mockChrome.identity._removedTokens.push(details.token);
+        if (cb) cb();
+      },
+      getRedirectURL: () => 'https://lhifmijfheppabhbjphipdeafeklnpnn.chromiumapp.org/',
+      _mockToken: 'mock-valid-google-token' as string | null,
+      _authError: null as any,
+      _webAuthResponseUrl: null as string | null,
+      _webAuthError: null as any,
+      _removedTokens: [] as string[]
     },
     runtime: {
-      lastError: null,
+      id: 'lhifmijfheppabhbjphipdeafeklnpnn',
+      lastError: null as any,
+      sendMessage: (message: any, cb?: Function) => {
+        if (mockChrome.runtime._sendMessageHandler) {
+          mockChrome.runtime._sendMessageHandler(message, cb);
+          return;
+        }
+        if (cb) cb(null);
+      },
+      _sendMessageHandler: null as Function | null,
+      onInstalled: {
+        _listeners: [] as Function[],
+        addListener: (fn: Function) => {
+          mockChrome.runtime.onInstalled._listeners.push(fn);
+        },
+        _trigger: (details: any) => {
+          mockChrome.runtime.onInstalled._listeners.forEach((fn: Function) => fn(details));
+        }
+      },
+      onStartup: {
+        _listeners: [] as Function[],
+        addListener: (fn: Function) => {
+          mockChrome.runtime.onStartup._listeners.push(fn);
+        },
+        _trigger: () => {
+          mockChrome.runtime.onStartup._listeners.forEach((fn: Function) => fn());
+        }
+      },
       onMessage: {
         _listeners: [] as Function[],
         addListener: (fn: Function) => {
@@ -457,7 +595,12 @@ export function setupMockEnvironment(): {
           if (idx !== -1) mockChrome.runtime.onMessage._listeners.splice(idx, 1);
         },
         _trigger: (message: any, sender: any, sendResponse: Function) => {
-          mockChrome.runtime.onMessage._listeners.forEach((fn: Function) => fn(message, sender, sendResponse));
+          let handled = false;
+          mockChrome.runtime.onMessage._listeners.forEach((fn: Function) => {
+            const res = fn(message, sender, sendResponse);
+            if (res === true) handled = true;
+          });
+          return handled;
         }
       }
     }

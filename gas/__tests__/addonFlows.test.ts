@@ -1,0 +1,230 @@
+import {
+  setupGasGlobals,
+  resetGasGlobals,
+  MockCalendarAdvancedService,
+  MockPropertiesService
+} from './mocks/GasMocks';
+
+setupGasGlobals();
+
+const AutoGifterCore = require('../CoreEngine');
+const AddOn = require('../AddOn');
+const WebApp = require('../WebApp');
+
+describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)', () => {
+  beforeEach(() => {
+    resetGasGlobals();
+    (global as any).AutoGifterCore = AutoGifterCore;
+  });
+
+  it('A1: Contextual Event Open Trigger detects "Sarah\'s Birthday 🎂" with celebrant "Sarah" and birthday type', () => {
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_a1_sarah',
+      summary: "Sarah's Birthday 🎂",
+      description: 'Dinner at 7pm',
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' }
+    });
+
+    const card = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_a1_sarah' }
+    });
+
+    expect(card.type).toBe('Card');
+    expect(card.header.subtitle).toContain("Sarah's Celebration");
+    const classification = AutoGifterCore.classifyEvent("Sarah's Birthday 🎂");
+    expect(classification.isCelebration).toBe(true);
+    expect(classification.recipientName).toBe('Sarah');
+    expect(classification.celebrationType).toBe('birthday');
+    expect(classification.confidenceScore).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it('A2: Non-Celebration Event Fallback renders clean placeholder card with no affiliate gifting buttons', () => {
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_a2_budget',
+      summary: 'Quarterly Budget Review',
+      start: { dateTime: '2026-10-15T14:00:00Z' },
+      end: { dateTime: '2026-10-15T15:00:00Z' }
+    });
+
+    const card = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_a2_budget' }
+    });
+
+    expect(card.type).toBe('Card');
+    expect(card.header.subtitle).toBe('No Celebration Detected');
+    const serialized = JSON.stringify(card);
+    expect(serialized).not.toContain('floristone.com/cart.cfm');
+  });
+
+  it('A3 & A4: FloristOne Card Section renders bouquets with images, prices, and affiliateid=2026097209 checkout links', () => {
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_a3_sarah',
+      summary: "Sarah's Birthday 🎂",
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' }
+    });
+
+    const card = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_a3_sarah' }
+    });
+
+    const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+    expect(floristSection).toBeDefined();
+
+    const imageWidgets = floristSection.widgets.filter((w: any) => w.type === 'Image');
+    expect(imageWidgets.length).toBeGreaterThanOrEqual(1);
+
+    const buttonSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+    expect(buttonSets.length).toBeGreaterThanOrEqual(1);
+
+    for (const bs of buttonSets) {
+      const btn = bs.buttons[0];
+      expect(btn.openLink.url).toContain('https://www.floristone.com/cart.cfm');
+      expect(btn.openLink.url).toContain('affiliateid=2026097209');
+    }
+  });
+
+  it('A5: Algorithmic Greeting Customization regenerates personalized message with celebrant name', () => {
+    const resp = AddOn.onRegenerateGreeting({
+      parameters: { recipientName: 'Sarah', celebrationType: 'birthday' }
+    });
+
+    expect(resp.type).toBe('ActionResponse');
+    expect(resp.notification.text).toContain('greeting');
+
+    const warm = AutoGifterCore.generateGreeting({ recipientName: 'Sarah', celebrationType: 'birthday', tone: 'warm' });
+    const fun = AutoGifterCore.generateGreeting({ recipientName: 'Sarah', celebrationType: 'birthday', tone: 'fun' });
+    expect(warm).toContain('Sarah');
+    expect(fun).toContain('Sarah');
+    expect(warm).not.toBe(fun);
+  });
+
+  it('A6: 1-Tap WhatsApp Share Link builds URL-encoded greeting + FloristOne bouquet link', () => {
+    const bestsellers = AutoGifterCore.getBestsellers('birthday', 1);
+    const greeting = AutoGifterCore.generateGreeting({ recipientName: 'Sarah', celebrationType: 'birthday' });
+    const waUrl = AutoGifterCore.buildWhatsAppShareUrl({
+      greeting,
+      giftLink: bestsellers[0].cartUrl
+    });
+
+    expect(waUrl.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
+    const decoded = decodeURIComponent(waUrl);
+    expect(decoded).toContain('Sarah');
+    expect(decoded).toContain('affiliateid=2026097209');
+  });
+
+  it('A7: Calendar Event Note & 11:00 AM Daytime Reminder Enrichment computes (days * 24 - 11) * 60 for 14d, 7d, 3d, 1d', () => {
+    // Configure user reminder preference to [14, 7, 3, 1]
+    AddOn.onSaveAddonSettings({
+      formInputs: { reminders: ['14', '7', '3', '1'] }
+    });
+    expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe('[14,7,3,1]');
+
+    const evt = MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_a7_reminders',
+      summary: "Sarah's Birthday 🎂",
+      description: 'Original user note',
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' }
+    });
+
+    AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_a7_reminders' }
+    });
+
+    expect(evt.description).toContain('Original user note');
+    expect(evt.description).toContain('FloristOne Flower Delivery');
+    expect(evt.description).toContain('affiliateid=2026097209');
+    expect(evt.reminders).toEqual({
+      useDefault: false,
+      overrides: [
+        { method: 'popup', minutes: (14 * 24 - 11) * 60 }, // 19500
+        { method: 'popup', minutes: (7 * 24 - 11) * 60 },  // 9420
+        { method: 'popup', minutes: (3 * 24 - 11) * 60 },  // 3660
+        { method: 'popup', minutes: (1 * 24 - 11) * 60 }   // 780
+      ]
+    });
+  });
+
+  it('A8: Repeated daily/weekly scan preserves enriched events without duplicating descriptions or bridged read-only events', () => {
+    MockCalendarAdvancedService.addCalendar({
+      id: 'read.only#holiday@group.v.calendar.google.com',
+      summary: 'Read-Only Holidays',
+      accessRole: 'reader'
+    });
+
+    const future = new Date(Date.now() + 5 * 86400000);
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const nextDay = new Date(future.getFullYear(), future.getMonth(), future.getDate() + 1);
+
+    const primaryEvt = MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_a8_primary',
+      summary: "Valentina's Birthday 🎂",
+      description: 'Bring balloons',
+      start: { date: fmt(future) },
+      end: { date: fmt(nextDay) }
+    });
+
+    MockCalendarAdvancedService.addEvent('read.only#holiday@group.v.calendar.google.com', {
+      id: 'evt_a8_holiday',
+      summary: "Mother's Day",
+      start: { date: fmt(future) },
+      end: { date: fmt(nextDay) }
+    });
+
+    // Run twice to verify strict idempotency / deduplication
+    AddOn.autoSyncWeeklyTrigger();
+    const countAfterFirst = MockCalendarAdvancedService.getEventsForCalendar('primary').length;
+    const descAfterFirst = primaryEvt.description || '';
+
+    AddOn.autoSyncWeeklyTrigger();
+    const countAfterSecond = MockCalendarAdvancedService.getEventsForCalendar('primary').length;
+    const descAfterSecond = primaryEvt.description || '';
+
+    expect(countAfterSecond).toBe(countAfterFirst);
+    expect(descAfterSecond).toBe(descAfterFirst);
+    expect((descAfterSecond.match(/<!-- autogifter:start -->/g) || []).length).toBe(1);
+  });
+
+  it('WebApp doPost handles sync_all, test_alert, telemetry, and invalid JSON cleanly', () => {
+    const syncPostResp = WebApp.doPost({
+      postData: { contents: JSON.stringify({ action: 'sync_all', days: 30 }) }
+    });
+    const syncData = JSON.parse(syncPostResp.getContent());
+    expect(syncData.status).toBe('ok');
+
+    const badPostResp = WebApp.doPost({ postData: { contents: '{not-valid-json' } });
+    const badPostData = JSON.parse(badPostResp.getContent());
+    expect(badPostData.logged).toBe(false);
+
+    const unauthAlertResp = WebApp.doPost({
+      postData: {
+        contents: JSON.stringify({
+          action: 'test_alert',
+          url: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
+        })
+      }
+    });
+    const unauthAlertData = JSON.parse(unauthAlertResp.getContent());
+    expect(unauthAlertData.status).toBe('error');
+    expect(unauthAlertData.code).toBe(401);
+
+    MockPropertiesService.getScriptProperties().setProperty(
+      'AUTOGIFTER_TELEMETRY_TOKEN',
+      'test-secret-token-123'
+    );
+    const alertPostResp = WebApp.doPost({
+      postData: {
+        contents: JSON.stringify({
+          action: 'test_alert',
+          token: 'test-secret-token-123',
+          url: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
+        })
+      }
+    });
+    const alertData = JSON.parse(alertPostResp.getContent());
+    expect(alertData.status).toBe('ok');
+  });
+});
