@@ -364,6 +364,25 @@
     }
   }
 
+  function formatFloristOneOrderLabelFallback(item) {
+    var name = (item && typeof item.name === 'string') ? item.name.trim() : '';
+    var rawPrice = item ? item.price : undefined;
+    var priceNum = (typeof rawPrice === 'number')
+      ? rawPrice
+      : (typeof rawPrice === 'string' && rawPrice.trim() !== '' ? Number(rawPrice) : NaN);
+    var priceText = (isFinite(priceNum) && priceNum >= 0) ? ('$' + priceNum.toFixed(2)) : '';
+    if (name && priceText) {
+      return 'Order on FloristOne: ' + name + ' (' + priceText + ')';
+    }
+    if (name) {
+      return 'Order on FloristOne: ' + name;
+    }
+    if (priceText) {
+      return 'Order on FloristOne (' + priceText + ')';
+    }
+    return 'Order on FloristOne';
+  }
+
   function openExternalUrl(url) {
     if (typeof window !== 'undefined' && window.__testEnv && window.__testEnv.openedUrls) {
       window.__testEnv.openedUrls.push(url);
@@ -880,7 +899,9 @@
 
       var priceSpan = document.createElement('span');
       priceSpan.className = 'autogifter-bouquet-price';
-      priceSpan.textContent = '$' + item.price.toFixed(2);
+      priceSpan.textContent = (typeof item.price === 'number' && isFinite(item.price))
+        ? ('$' + item.price.toFixed(2))
+        : '';
 
       var chevronSpan = document.createElement('span');
       chevronSpan.className = 'autogifter-bouquet-chevron';
@@ -935,6 +956,10 @@
       orderLink.rel = 'noopener noreferrer';
       orderLink.className = 'autogifter-btn-order';
       orderLink.textContent = '🛒 Order on FloristOne';
+      var orderAriaLabel = (core && typeof core.formatFloristOneOrderLabel === 'function')
+        ? core.formatFloristOneOrderLabel(item)
+        : formatFloristOneOrderLabelFallback(item);
+      orderLink.setAttribute('aria-label', orderAriaLabel);
       orderLink.addEventListener('click', function (e) {
         e.stopPropagation();
         var telemetry = getTelemetry();

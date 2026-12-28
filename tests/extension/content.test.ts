@@ -903,4 +903,63 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(flowersTab.getAttribute('aria-selected')).toBe('true');
     expect(giftCardsTab.getAttribute('aria-selected')).toBe('false');
   });
+
+  it('sets unique accessible aria-label values starting with "Order on FloristOne" on all modal order links while preserving visible text', () => {
+    const bestsellers = core.getBestsellers('birthday', 5);
+    expect(bestsellers.length).toBe(5);
+
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday"
+    });
+
+    const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
+    expect(orderLinks.length).toBe(5);
+
+    const ariaLabels = orderLinks.map((link: MockElement) => link.getAttribute('aria-label') || '');
+    expect(new Set(ariaLabels).size).toBe(5);
+
+    orderLinks.forEach((link: MockElement, idx: number) => {
+      const item = bestsellers[idx];
+      const ariaLabel = link.getAttribute('aria-label') || '';
+      expect(link.textContent).toBe('🛒 Order on FloristOne');
+      expect(ariaLabel.startsWith('Order on FloristOne')).toBe(true);
+      expect(ariaLabel).toContain(item.name);
+      expect(ariaLabel).toContain(`$${item.price.toFixed(2)}`);
+      expect(ariaLabel).toBe(core.formatFloristOneOrderLabel(item));
+    });
+  });
+
+  it('falls back safely for order link aria-label when core.formatFloristOneOrderLabel or item fields are missing', () => {
+    const originalCore = (global as any).AutoGifterCore;
+    const baseItem = core.getBestsellers('birthday', 1)[0];
+    (global as any).AutoGifterCore = {
+      ...originalCore,
+      formatFloristOneOrderLabel: undefined,
+      getBestsellers: () => [
+        { ...baseItem, name: 'Pink Posh Bouquet', price: 89.95 },
+        { ...baseItem, id: 'B99', name: 'Name Only Bouquet', price: undefined },
+        { ...baseItem, id: 'B98', name: '', price: 74.5 },
+        { ...baseItem, id: 'B97', name: '', price: undefined }
+      ]
+    };
+
+    try {
+      const modal = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        rawTitle: "Sarah's Birthday"
+      });
+
+      const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
+      expect(orderLinks).toHaveLength(4);
+      expect(orderLinks[0].getAttribute('aria-label')).toBe('Order on FloristOne: Pink Posh Bouquet ($89.95)');
+      expect(orderLinks[1].getAttribute('aria-label')).toBe('Order on FloristOne: Name Only Bouquet');
+      expect(orderLinks[2].getAttribute('aria-label')).toBe('Order on FloristOne ($74.50)');
+      expect(orderLinks[3].getAttribute('aria-label')).toBe('Order on FloristOne');
+    } finally {
+      (global as any).AutoGifterCore = originalCore;
+    }
+  });
 });

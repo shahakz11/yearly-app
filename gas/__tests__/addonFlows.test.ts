@@ -210,33 +210,35 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(badPostData.status).toBe('error');
     expect(badPostData.code).toBe(401);
 
-    const unauthAlertResp = WebApp.doPost({
+    const removedAlertResp = WebApp.doPost({
       postData: {
         contents: JSON.stringify({
           action: 'test_alert',
+          token: 'test-api-token-sync',
           url: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
         })
       }
     });
-    const unauthAlertData = JSON.parse(unauthAlertResp.getContent());
-    expect(unauthAlertData.status).toBe('error');
-    expect(unauthAlertData.code).toBe(401);
+    const removedAlertData = JSON.parse(removedAlertResp.getContent());
+    expect(removedAlertData.status).toBe('error');
+    expect(removedAlertData.error).toMatch(/Unsupported POST action/i);
 
     MockPropertiesService.getScriptProperties().setProperty(
       'AUTOGIFTER_TELEMETRY_TOKEN',
       'test-secret-token-123'
     );
-    const alertPostResp = WebApp.doPost({
+    const telemetryPostResp = WebApp.doPost({
       postData: {
         contents: JSON.stringify({
-          action: 'test_alert',
+          action: 'telemetry',
           token: 'test-secret-token-123',
-          url: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
+          logs: [{ severity: 'INFO', component: 'AddOnFlow', message: 'Flow check' }]
         })
       }
     });
-    const alertData = JSON.parse(alertPostResp.getContent());
-    expect(alertData.status).toBe('ok');
+    const telemetryData = JSON.parse(telemetryPostResp.getContent());
+    expect(telemetryData.status).toBe('ok');
+    expect(telemetryData.received).toBe(1);
   });
 
   it('buildCelebrationCard renders Suggested Greeting with Regenerate, WhatsApp, Email, and $15-$100 gift cards; onRegenerateGreeting returns updateCard navigation', () => {

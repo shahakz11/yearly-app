@@ -46,6 +46,7 @@ Validates the static website in docs/:
      - Recursively scans docs/ and fails if any .md file exists under the GitHub Pages root.
 """
 
+import argparse
 import http.server
 import os
 import re
@@ -56,7 +57,7 @@ import threading
 import time
 import zlib
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
@@ -159,8 +160,9 @@ def normalize_text(text: str) -> str:
 
 
 class WebsiteVerifier:
-    def __init__(self, docs_dir: Path):
+    def __init__(self, docs_dir: Path, forbid_markdown: bool = True):
         self.docs_dir = docs_dir
+        self.forbid_markdown = forbid_markdown
         self.failures: List[str] = []
         self.warnings: List[str] = []
         self.passed_checks = 0
@@ -825,7 +827,8 @@ class WebsiteVerifier:
         self.check_metadata_and_canonical_links()
         self.check_social_metadata()
         self.check_responsive_layout()
-        self.check_no_markdown_files()
+        if self.forbid_markdown:
+            self.check_no_markdown_files()
 
         elapsed = time.time() - start_time
 
@@ -1015,15 +1018,58 @@ def run_self_test() -> int:
             encoding="utf-8",
         )
 
-        verifier = WebsiteVerifier(tmp_dir)
-        return verifier.run_all()
+        parsed = parse_args(["--root", str(tmp_dir), "--forbid-markdown"])
+        if parsed.root != tmp_dir or not parsed.forbid_markdown:
+            print("❌ Self-test failed: CLI argument parsing for --root / --forbid-markdown returned unexpected values.")
+            return 1
+
+        verifier = WebsiteVerifier(parsed.root, forbid_markdown=parsed.forbid_markdown)
+        clean_rc = verifier.run_all()
+        if clean_rc != 0:
+            return clean_rc
+
+        # Verify --forbid-markdown fails when any .md file is present under the target root
+        print("\n[SELF-TEST] Verifying --forbid-markdown fails when a Markdown file is present...")
+        leaked_md = tmp_dir / "internal-notes.md"
+        leaked_md.write_text("# Internal notes\n", encoding="utf-8")
+        dirty_verifier = WebsiteVerifier(tmp_dir, forbid_markdown=True)
+        dirty_verifier.check_no_markdown_files()
+        if not dirty_verifier.failures or not any("internal-notes.md" in f for f in dirty_verifier.failures):
+            print("❌ Self-test failed: --forbid-markdown did not fail when internal-notes.md was present.")
+            return 1
+        print("  ✓ --forbid-markdown properly failed on fixture containing internal-notes.md")
+        return 0
 
 
-def main():
-    if "--self-test" in sys.argv:
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Automated acceptance & verification suite for the Yearly static website."
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="Run the built-in self-test against a synthetic compliant fixture.",
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=DOCS_DIR,
+        help="Target directory to audit (defaults to docs/).",
+    )
+    parser.add_argument(
+        "--forbid-markdown",
+        action="store_true",
+        help="Fail if any Markdown (.md) file exists under the target directory (also enforced by default).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[List[str]] = None):
+    args = parse_args(argv)
+    if args.self_test:
         sys.exit(run_self_test())
 
-    verifier = WebsiteVerifier(DOCS_DIR)
+    verifier = WebsiteVerifier(args.root, forbid_markdown=True)
     sys.exit(verifier.run_all())
 
 

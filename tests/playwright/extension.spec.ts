@@ -179,13 +179,29 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     expect(await modal.evaluate((el) => el.tagName)).toBe('DIALOG');
     await expect(modal.locator('.autogifter-modal-title')).toContainText('Sarah');
 
-    // F4: At least 4 curated FloristOne bouquets with affiliateid=2026097209
+    // F4: At least 4 curated FloristOne bouquets with affiliateid=2026097209 and unique accessible order labels
+    await modal.locator('.autogifter-tab-btn[data-tab="flowers"]').click();
     const bouquetCards = modal.locator('.autogifter-bouquet-card');
     expect(await bouquetCards.count()).toBeGreaterThanOrEqual(4);
     const orderLinks = modal.locator('.autogifter-btn-order');
+    const orderLinkCount = await orderLinks.count();
+    expect(orderLinkCount).toBeGreaterThanOrEqual(4);
     const firstOrderHref = await orderLinks.first().getAttribute('href');
     expect(firstOrderHref).toContain('https://www.floristone.com/cart.cfm');
     expect(firstOrderHref).toContain('affiliateid=2026097209');
+
+    const observedAriaLabels = new Set<string>();
+    for (let i = 0; i < orderLinkCount; i++) {
+      const link = orderLinks.nth(i);
+      const visibleText = await link.textContent();
+      const ariaLabel = (await link.getAttribute('aria-label')) || '';
+      expect(visibleText).toBe('🛒 Order on FloristOne');
+      expect(ariaLabel.startsWith('Order on FloristOne: ')).toBe(true);
+      expect(ariaLabel).toMatch(/\(\$\d+\.\d{2}\)$/);
+      observedAriaLabels.add(ariaLabel);
+    }
+    expect(observedAriaLabels.size).toBe(orderLinkCount);
+    await page.screenshot({ path: '/tmp/playwright-gift-modal-flowers.png' });
 
     // F5: Dynamic personalized greeting & Regenerate rotation
     const greetingInput = modal.locator('.autogifter-greeting-input');

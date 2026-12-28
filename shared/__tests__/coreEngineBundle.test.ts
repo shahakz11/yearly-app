@@ -851,5 +851,64 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect((desc2.match(/💬 Suggested Greeting:/g) || []).length).toBe(1);
       expect((desc2.match(/<!-- autogifter:start -->/g) || []).length).toBe(1);
     });
+
+    it('should format accessible FloristOne order labels consistently and reuse them in enriched descriptions', () => {
+      expect(typeof AutoGifterCore.formatFloristOneOrderLabel).toBe('function');
+
+      // Standard accessible label (WCAG 2.2 SC 2.5.3 Label in Name + SC 2.4.4 Link Purpose)
+      expect(
+        AutoGifterCore.formatFloristOneOrderLabel({ name: 'Best Day Bouquet', price: 94.95 })
+      ).toBe('Order on FloristOne: Best Day Bouquet ($94.95)');
+
+      // Emoji prefix for visible button surfaces (GAS CardService)
+      expect(
+        AutoGifterCore.formatFloristOneOrderLabel(
+          { name: 'Pink Posh Bouquet', price: 89.95 },
+          { includeEmoji: true }
+        )
+      ).toBe('🛒 Order on FloristOne: Pink Posh Bouquet ($89.95)');
+
+      // Compact mode guardrail for narrow sidebars
+      expect(
+        AutoGifterCore.formatFloristOneOrderLabel(
+          { name: 'Pink Posh Bouquet', price: 89.95 },
+          { includeEmoji: true, compact: true }
+        )
+      ).toBe('🛒 Order Pink Posh Bouquet ($89.95)');
+      expect(
+        AutoGifterCore.formatFloristOneOrderLabel(
+          { name: 'Pink Posh Bouquet' },
+          { compact: true }
+        )
+      ).toBe('Order Pink Posh Bouquet');
+
+      // Safe fallbacks when name or price is missing/invalid
+      expect(AutoGifterCore.formatFloristOneOrderLabel({ name: '  Sunny Blooms  ' })).toBe(
+        'Order on FloristOne: Sunny Blooms'
+      );
+      expect(AutoGifterCore.formatFloristOneOrderLabel({ price: 89.95 })).toBe(
+        'Order on FloristOne ($89.95)'
+      );
+      expect(AutoGifterCore.formatFloristOneOrderLabel({ name: '   ', price: '79.5' })).toBe(
+        'Order on FloristOne ($79.50)'
+      );
+      expect(AutoGifterCore.formatFloristOneOrderLabel({ name: '', price: Number.NaN })).toBe(
+        'Order on FloristOne'
+      );
+      expect(AutoGifterCore.formatFloristOneOrderLabel(null)).toBe('Order on FloristOne');
+      expect(AutoGifterCore.formatFloristOneOrderLabel(undefined, { includeEmoji: true })).toBe(
+        '🛒 Order on FloristOne'
+      );
+
+      // Verify buildEnrichedEventDescription reuses formatFloristOneOrderLabel
+      const bestsellers = AutoGifterCore.getBestsellers('birthday', 5);
+      const enriched = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+      });
+      bestsellers.forEach((item: any) => {
+        expect(enriched).toContain(`💐 ${AutoGifterCore.formatFloristOneOrderLabel(item)}</a>`);
+      });
+    });
   });
 });

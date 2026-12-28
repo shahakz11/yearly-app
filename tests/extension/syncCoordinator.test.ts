@@ -413,6 +413,44 @@ describe('Centralized Background OAuth Sync Coordinator (extension/background.js
     expect(localStore.autogifter_cache_updated_at).toBe(newerStartTs);
   });
 
+  it('falls back gracefully when chrome.storage.session reports runtime.lastError during sync lock acquire/release', async () => {
+    const { background } = loadBackgroundAndPopupStorage();
+
+    (global as any).fetch = jest.fn(async (url: string) => {
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }]
+        });
+      }
+      if (url.includes('/calendars/primary/events')) {
+        return makeResponse(200, { items: [] });
+      }
+      return makeResponse(404, {});
+    });
+
+    const origSessionGet = mockChrome.storage.session.get;
+    const origSessionRemove = mockChrome.storage.session.remove;
+    mockChrome.storage.session.get = jest.fn((_keys: any, cb: any) => {
+      mockChrome.runtime.lastError = { message: 'session get unavailable' };
+      cb({});
+      delete mockChrome.runtime.lastError;
+    });
+    mockChrome.storage.session.remove = jest.fn((_keys: any, cb: any) => {
+      mockChrome.runtime.lastError = { message: 'session remove unavailable' };
+      if (cb) cb();
+      delete mockChrome.runtime.lastError;
+    });
+
+    try {
+      const res = await background.performBackgroundSync({ interactive: false, force: true });
+      expect(res.ok).toBe(true);
+    } finally {
+      mockChrome.storage.session.get = origSessionGet;
+      mockChrome.storage.session.remove = origSessionRemove;
+      delete mockChrome.runtime.lastError;
+    }
+  });
+
   it('opens Google Calendar when joining an in-flight sync with openCalendar: true and handles open_calendar messages', async () => {
     const { background } = loadBackgroundAndPopupStorage();
     const futureDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];

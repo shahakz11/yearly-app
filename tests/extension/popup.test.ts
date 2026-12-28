@@ -810,6 +810,39 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     });
   });
 
+  it('delivers test alert directly to configured HTTPS webhook when gasWebAppUrl is not set and surfaces HTTP errors', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const gchatInput = env.document.createElement('input');
+    gchatInput.id = 'gchatWebhookInput';
+    gchatInput.value = 'https://chat.googleapis.com/v1/spaces/DIRECT/messages?key=abc';
+    const testAlertBtn = env.document.createElement('button');
+    testAlertBtn.id = 'testAlertBtn';
+    settingsDrawer.appendChild(gchatInput);
+    settingsDrawer.appendChild(testAlertBtn);
+
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200 })
+      .mockResolvedValueOnce({ ok: false, status: 403 });
+    (global as any).fetch = fetchMock;
+
+    await storage.saveSettings({ gasWebAppUrl: '', gasApiToken: '' });
+    await popup.init();
+
+    // Direct HTTPS webhook succeeds
+    testAlertBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://chat.googleapis.com/v1/spaces/DIRECT/messages?key=abc');
+    expect(env.document.getElementById('connectionFeedback')?.className).toContain('success');
+
+    // Non-OK HTTP status surfaces error
+    testAlertBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(env.document.getElementById('connectionFeedback')?.className).toContain('error');
+    expect(env.document.getElementById('connectionFeedback')?.textContent).toContain('403');
+  });
+
   it('skips duplicate render during cached init() while updating status pill', async () => {
     const mock25Events = Array.from({ length: 25 }, (_, i) => ({
       id: `cached-evt-${i + 1}`,

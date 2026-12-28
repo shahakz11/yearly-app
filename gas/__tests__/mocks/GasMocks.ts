@@ -1188,10 +1188,12 @@ export class MockPropertiesService {
 export class MockTrigger {
   private functionName: string;
   private id: string;
+  private timeZone: string | null;
 
-  constructor(fn: string) {
+  constructor(fn: string, timeZone: string | null = null) {
     this.functionName = fn;
     this.id = 'trg_' + Math.random().toString(36).substring(2, 9);
+    this.timeZone = timeZone;
   }
 
   getHandlerFunction() {
@@ -1201,10 +1203,15 @@ export class MockTrigger {
   getUniqueId() {
     return this.id;
   }
+
+  getTimeZone() {
+    return this.timeZone;
+  }
 }
 
 export class MockTriggerBuilder {
   private functionName: string;
+  private timeZone: string | null = null;
 
   constructor(fn: string) {
     this.functionName = fn;
@@ -1230,8 +1237,13 @@ export class MockTriggerBuilder {
     return this;
   }
 
+  inTimezone(tz: string) {
+    this.timeZone = tz;
+    return this;
+  }
+
   create() {
-    const trigger = new MockTrigger(this.functionName);
+    const trigger = new MockTrigger(this.functionName, this.timeZone);
     MockScriptApp.addTrigger(trigger);
     return trigger;
   }
@@ -1394,6 +1406,62 @@ export class MockLockService {
   }
 }
 
+export class MockSession {
+  private static activeUserEmail = '';
+  private static effectiveUserEmail = '';
+  private static temporaryActiveUserKey = 'mock-active-user-key';
+  private static scriptTimeZone = 'Etc/UTC';
+
+  static getActiveUser() {
+    return {
+      getEmail: () => MockSession.activeUserEmail
+    };
+  }
+
+  static getEffectiveUser() {
+    return {
+      getEmail: () => MockSession.effectiveUserEmail
+    };
+  }
+
+  static getTemporaryActiveUserKey() {
+    return MockSession.temporaryActiveUserKey;
+  }
+
+  static getScriptTimeZone() {
+    return MockSession.scriptTimeZone;
+  }
+
+  static setActiveUserEmail(email: string) {
+    MockSession.activeUserEmail = email;
+  }
+
+  static setEffectiveUserEmail(email: string) {
+    MockSession.effectiveUserEmail = email;
+  }
+
+  static setTemporaryActiveUserKey(key: string) {
+    MockSession.temporaryActiveUserKey = key;
+  }
+
+  static setScriptTimeZone(tz: string) {
+    MockSession.scriptTimeZone = tz;
+  }
+
+  static setAnonymous() {
+    MockSession.activeUserEmail = '';
+    MockSession.temporaryActiveUserKey = '';
+  }
+
+  static reset() {
+    MockSession.activeUserEmail = '';
+    MockSession.effectiveUserEmail = '';
+    MockSession.temporaryActiveUserKey = 'mock-active-user-key';
+    MockSession.scriptTimeZone = 'Etc/UTC';
+    (global as any).Session = MockSession;
+  }
+}
+
 // ==========================================
 // Environment Setup & Reset Helpers
 // ==========================================
@@ -1408,6 +1476,7 @@ export function setupGasGlobals() {
   (global as any).Utilities = MockUtilities;
   (global as any).CacheService = MockCacheService;
   (global as any).LockService = MockLockService;
+  (global as any).Session = MockSession;
 }
 
 export function resetGasGlobals() {
@@ -1417,4 +1486,5 @@ export function resetGasGlobals() {
   MockUrlFetchApp.reset();
   MockCacheService.reset();
   MockLockService.reset();
+  MockSession.reset();
 }

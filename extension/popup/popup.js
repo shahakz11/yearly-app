@@ -1012,7 +1012,15 @@
                 : (data.message || data.error || 'Failed to send test alert.');
             }
           } else {
-            var res = await fetch(webhookUrl, {
+            if (!/^https:\/\//i.test(webhookUrl)) {
+              if (feedbackBox) {
+                feedbackBox.className = 'feedback-box error';
+                feedbackBox.style.display = 'block';
+                feedbackBox.textContent = 'Webhook URL must use HTTPS.';
+              }
+              return;
+            }
+            var directRes = await fetch(webhookUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json; charset=UTF-8' },
               body: JSON.stringify({
@@ -1020,9 +1028,12 @@
               })
             });
             if (feedbackBox) {
-              feedbackBox.className = 'feedback-box success';
+              var ok = Boolean(directRes && (directRes.ok || (typeof directRes.status === 'number' && directRes.status >= 200 && directRes.status < 300)));
+              feedbackBox.className = ok ? 'feedback-box success' : 'feedback-box error';
               feedbackBox.style.display = 'block';
-              feedbackBox.textContent = '✓ Direct test alert sent to Google Chat!';
+              feedbackBox.textContent = ok
+                ? '✓ Direct test alert sent to Google Chat!'
+                : 'Failed to deliver direct test alert (HTTP ' + (directRes && directRes.status ? directRes.status : 'error') + ').';
             }
           }
         } catch (err) {

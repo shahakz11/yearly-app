@@ -37,6 +37,7 @@ npm run lint:hygiene
 # Docs static site, link, CNAME, disclosure & FAQ schema validation
 npm run verify:docs
 npm run verify:docs:parity
+python3 tests/verify_website.py --root <staged-dir> --forbid-markdown
 
 # Chrome extension packaging dry-run
 npm run package:extension

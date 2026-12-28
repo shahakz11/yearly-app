@@ -14,19 +14,16 @@
  *   - action=save_settings: Saves reminder settings
  *   - action=sync_all: Batch enriches upcoming celebrations
  *   - action=log_gift: Logs a gift send
- *   - action=test_alert: Sends a test webhook alert
  *   - action=telemetry: Ingests structured telemetry logs
  */
 
 /* global ContentService, Calendar, PropertiesService, CacheService, Session */
 
 var TELEMETRY_TOKEN_PROP_KEY = 'AUTOGIFTER_TELEMETRY_TOKEN';
-var TEST_ALERT_SECRET_PROP_KEY = 'AUTOGIFTER_TEST_ALERT_SECRET';
 var MAX_PAYLOAD_BYTES = 32768;
 var MAX_TELEMETRY_BATCH_SIZE = 20;
 var RATE_LIMIT_WINDOW_SECONDS = 60;
 var TELEMETRY_RATE_LIMIT_MAX = 30;
-var TEST_ALERT_RATE_LIMIT_MAX = 5;
 
 var API_TOKEN_PROPERTY_KEY = 'AUTOGIFTER_API_TOKEN';
 
@@ -40,7 +37,58 @@ var _obs = (typeof Observability !== 'undefined')
       try { return require('./Observability'); } catch (_) { return null; }
     })() : null);
 
+var _reminderHelper = (typeof ReminderHelper !== 'undefined')
+  ? ReminderHelper
+  : (typeof require !== 'undefined' ? (function() {
+      try { return require('./ReminderHelper'); } catch (_) { return null; }
+    })() : null);
+
 var _fallbackRateLimits = {};
+
+/**
+ * Verifies that the HTTP caller has an active authenticated Google user session.
+ * Works with least-privilege scopes (checks both Session.getActiveUser().getEmail()
+ * and Session.getTemporaryActiveUserKey(), which does not require userinfo.email).
+ * Fails closed when Session is unavailable or anonymous.
+ *
+ * @return {{ authorized: boolean, statusCode?: number, error?: string }}
+ */
+function requireAuthenticatedUser() {
+  if (typeof Session === 'undefined' || !Session) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: active authenticated user session required.'
+    };
+  }
+
+  var activeEmail = '';
+  try {
+    if (typeof Session.getActiveUser === 'function') {
+      var user = Session.getActiveUser();
+      if (user && typeof user.getEmail === 'function') {
+        activeEmail = String(user.getEmail() || '').trim();
+      }
+    }
+  } catch (_) {}
+
+  var tempKey = '';
+  try {
+    if (typeof Session.getTemporaryActiveUserKey === 'function') {
+      tempKey = String(Session.getTemporaryActiveUserKey() || '').trim();
+    }
+  } catch (_) {}
+
+  if (!activeEmail && !tempKey) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: active authenticated user session required.'
+    };
+  }
+
+  return { authorized: true };
+}
 
 /**
  * Constant-time string comparison to prevent timing side-channels when verifying tokens.
@@ -87,52 +135,6 @@ function isAuthorizedTelemetryRequest(providedToken) {
   if (!expected) return false;
   if (typeof providedToken !== 'string' || !providedToken) return false;
   return constantTimeEqual(providedToken, expected);
-}
-
-/**
- * Verifies that a test_alert caller presents either the configured telemetry token,
- * the dedicated test_alert shared secret in Script Properties, or an authenticated
- * Google Workspace session matching the deploying account.
- *
- * @param {Object} e HTTP event parameter
- * @param {Object} [payload] Parsed POST JSON payload or query parameters
- * @return {boolean}
- */
-function isAuthorizedTestAlertRequest(e, payload) {
-  var params = (e && e.parameter) || {};
-  var body = payload || {};
-  var providedToken = body.token || params.token || '';
-  var providedSecret = body.secret || body.token || params.secret || params.token || '';
-
-  // 1. Verified telemetry shared token (AUTOGIFTER_TELEMETRY_TOKEN)
-  if (isAuthorizedTelemetryRequest(providedToken)) {
-    return true;
-  }
-
-  // 2. Verified dedicated test_alert shared secret (AUTOGIFTER_TEST_ALERT_SECRET)
-  try {
-    if (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties) {
-      var expectedSecret = PropertiesService.getScriptProperties().getProperty(TEST_ALERT_SECRET_PROP_KEY);
-      if (expectedSecret && typeof expectedSecret === 'string' && expectedSecret.trim()) {
-        if (typeof providedSecret === 'string' && providedSecret.length > 0 && constantTimeEqual(providedSecret, expectedSecret.trim())) {
-          return true;
-        }
-      }
-    }
-  } catch (_) {}
-
-  // 3. Authenticated Google Workspace caller matching the deploying user
-  try {
-    if (typeof Session !== 'undefined' && Session.getActiveUser && Session.getEffectiveUser) {
-      var activeEmail = Session.getActiveUser().getEmail();
-      var effectiveEmail = Session.getEffectiveUser().getEmail();
-      if (activeEmail && effectiveEmail && String(activeEmail).toLowerCase() === String(effectiveEmail).toLowerCase()) {
-        return true;
-      }
-    }
-  } catch (_) {}
-
-  return false;
 }
 
 /**
@@ -278,7 +280,7 @@ function authorizeRequest(source) {
 
 /**
  * Validates the caller-supplied token against AUTOGIFTER_API_TOKEN or AUTOGIFTER_TELEMETRY_TOKEN
- * for telemetry/diagnostic endpoints (health_logs, telemetry, test_alert).
+ * for telemetry/diagnostic endpoints (health_logs, telemetry).
  * Fails closed when neither server-side token is configured.
  *
  * @param {Object} source Request parameters (GET) or JSON body (POST)
@@ -357,6 +359,15 @@ function parseRemindersParam(rawParam, fallback) {
  */
 function doGet(e) {
   try {
+    var sessionAuth = requireAuthenticatedUser();
+    if (!sessionAuth.authorized) {
+      return jsonResponse({
+        status: 'error',
+        code: sessionAuth.statusCode,
+        error: sessionAuth.error
+      }, sessionAuth.statusCode);
+    }
+
     var params = (e && e.parameter) || {};
     var action = params.action || 'ping';
 
@@ -394,22 +405,6 @@ function doGet(e) {
           status: 'error',
           code: 405,
           error: 'Method not allowed: action "' + action + '" must be sent via POST with JSON body.'
-        }, 405);
-      }
-
-      case 'test_alert': {
-        var testAlertGetAuth = authorizeTelemetryOrApiRequest(params);
-        if (!testAlertGetAuth.authorized) {
-          return jsonResponse({
-            status: 'error',
-            code: testAlertGetAuth.statusCode,
-            error: testAlertGetAuth.error
-          }, testAlertGetAuth.statusCode);
-        }
-        return jsonResponse({
-          status: 'error',
-          code: 405,
-          error: 'Method not allowed: action "test_alert" must be sent via POST with JSON body.'
         }, 405);
       }
 
@@ -505,6 +500,15 @@ function doGet(e) {
  */
 function doPost(e) {
   try {
+    var sessionAuth = requireAuthenticatedUser();
+    if (!sessionAuth.authorized) {
+      return jsonResponse({
+        status: 'error',
+        code: sessionAuth.statusCode,
+        error: sessionAuth.error
+      }, sessionAuth.statusCode);
+    }
+
     var rawContents = (e && e.postData && typeof e.postData.contents === 'string') ? e.postData.contents : '';
     var payload = {};
     if (rawContents) {
@@ -522,14 +526,7 @@ function doPost(e) {
       || ((e && e.parameter && e.parameter.action) || 'log_gift');
 
     var auth;
-    if (action === 'test_alert') {
-      var tokenAuth = authorizeTelemetryOrApiRequest(payload);
-      if (tokenAuth.authorized || isAuthorizedTestAlertRequest(null, payload)) {
-        auth = { authorized: true };
-      } else {
-        auth = tokenAuth;
-      }
-    } else if (action === 'telemetry') {
+    if (action === 'telemetry') {
       auth = authorizeTelemetryOrApiRequest(payload);
     } else {
       auth = authorizeRequest(payload);
@@ -601,43 +598,6 @@ function doPost(e) {
         status: 'ok',
         received: received
       });
-    }
-
-    if (action === 'test_alert') {
-      var alertPayloadSize = rawContents ? rawContents.length : JSON.stringify(payload).length;
-      if (alertPayloadSize > MAX_PAYLOAD_BYTES) {
-        return jsonResponse({
-          status: 'error',
-          code: 413,
-          error: 'Payload exceeds maximum allowed size (' + MAX_PAYLOAD_BYTES + ' bytes)'
-        }, 413);
-      }
-
-      var customWebhook = payload.url || payload.webhookUrl || null;
-      if (customWebhook && (!_obs || !_obs.isAllowedWebhookUrl || !_obs.isAllowedWebhookUrl(customWebhook))) {
-        return jsonResponse({
-          status: 'error',
-          code: 400,
-          error: 'Webhook URL is not on the approved host allowlist'
-        }, 400);
-      }
-
-      var alertRate = checkRateLimit('test_alert', TEST_ALERT_RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SECONDS);
-      if (!alertRate.allowed) {
-        return jsonResponse({
-          status: 'error',
-          code: 429,
-          error: 'Rate limit exceeded for test_alert'
-        }, 429);
-      }
-
-      var alertOutcome = _obs && _obs.sendTestAlert
-        ? _obs.sendTestAlert(customWebhook)
-        : { success: false, message: 'Observability unavailable' };
-      return jsonResponse({
-        status: alertOutcome.success ? 'ok' : 'error',
-        message: alertOutcome.message
-      }, alertOutcome.success ? 200 : 400);
     }
 
     if (action === 'save_settings') {
@@ -837,28 +797,16 @@ function webListEventsInRange(calendarId, startDate, endDate) {
 }
 
 /**
- * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at 11:00 AM local time.
+ * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at
+ * 11:00 AM in the user's Google Calendar timezone.
  */
-function getReminderMinutesFor11Am(event, days) {
+function getReminderMinutesFor11Am(event, days, timeZone) {
+  var helper = _reminderHelper || (typeof ReminderHelper !== 'undefined' ? ReminderHelper : null);
+  if (helper && typeof helper.getReminderMinutesFor11Am === 'function') {
+    return helper.getReminderMinutesFor11Am(event, days, timeZone);
+  }
   var d = Number(days);
   if (isNaN(d) || d <= 0) d = 1;
-
-  if (webIsAllDayEvent(event)) {
-    return (d * 24 - 11) * 60;
-  }
-
-  if (event && event.start && event.start.dateTime) {
-    try {
-      var st = new Date(event.start.dateTime);
-      if (!isNaN(st.getTime())) {
-        var eventHour = st.getHours();
-        var eventMin = st.getMinutes();
-        var totalMinutes = (d * 24 * 60) + (eventHour * 60 + eventMin) - (11 * 60);
-        if (totalMinutes > 0) return totalMinutes;
-      }
-    } catch (_) {}
-  }
-
   return (d * 24 - 11) * 60;
 }
 
@@ -1328,6 +1276,8 @@ if (typeof module !== 'undefined' && module.exports) {
     getConfiguredApiToken: getConfiguredApiToken,
     constantTimeEquals: constantTimeEquals,
     authorizeRequest: authorizeRequest,
+    requireAuthenticatedUser: requireAuthenticatedUser,
+    getReminderMinutesFor11Am: getReminderMinutesFor11Am,
     doGet: doGet,
     doPost: doPost,
     syncAllCelebrations: syncAllCelebrations,
@@ -1335,13 +1285,10 @@ if (typeof module !== 'undefined' && module.exports) {
     jsonResponse: jsonResponse,
     constantTimeEqual: constantTimeEqual,
     isAuthorizedTelemetryRequest: isAuthorizedTelemetryRequest,
-    isAuthorizedTestAlertRequest: isAuthorizedTestAlertRequest,
     checkRateLimit: checkRateLimit,
     TELEMETRY_TOKEN_PROP_KEY: TELEMETRY_TOKEN_PROP_KEY,
-    TEST_ALERT_SECRET_PROP_KEY: TEST_ALERT_SECRET_PROP_KEY,
     MAX_PAYLOAD_BYTES: MAX_PAYLOAD_BYTES,
     MAX_TELEMETRY_BATCH_SIZE: MAX_TELEMETRY_BATCH_SIZE,
-    TELEMETRY_RATE_LIMIT_MAX: TELEMETRY_RATE_LIMIT_MAX,
-    TEST_ALERT_RATE_LIMIT_MAX: TEST_ALERT_RATE_LIMIT_MAX
+    TELEMETRY_RATE_LIMIT_MAX: TELEMETRY_RATE_LIMIT_MAX
   };
 }
