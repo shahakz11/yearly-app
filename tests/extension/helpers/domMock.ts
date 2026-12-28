@@ -171,6 +171,14 @@ export class MockElement {
   }
 
   public appendChild(child: MockElement): MockElement {
+    if (child.tagName === '#DOCUMENT-FRAGMENT') {
+      const fragmentChildren = child.children.splice(0);
+      for (const fragmentChild of fragmentChildren) {
+        fragmentChild.parentNode = this;
+        this.children.push(fragmentChild);
+      }
+      return child;
+    }
     child.parentNode = this;
     this.children.push(child);
     return child;
@@ -299,6 +307,10 @@ export class MockDocument extends MockElement {
 
   public createElement(tagName: string): MockElement {
     return new MockElement(tagName);
+  }
+
+  public createDocumentFragment(): MockElement {
+    return new MockElement('#document-fragment');
   }
 
   public getElementById(id: string): MockElement | null {
