@@ -380,6 +380,101 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     await expect(storage.parseJsonResponse(mockResponse)).rejects.toThrow('Google Apps Script permission denied');
   });
 
+  it('passes occasionCategory to getBestsellers in popup cards for sympathy and holiday events', async () => {
+    const mockEvents = [
+      {
+        id: 'evt-symp',
+        recipientName: "Sarah's Family",
+        celebrationType: 'milestone',
+        occasionCategory: 'sympathy',
+        rawTitle: "Sympathy for Sarah's Family",
+        date: '2026-11-18',
+        daysUntil: 2
+      },
+      {
+        id: 'evt-hanukkah',
+        recipientName: 'Hanukkah Celebration',
+        celebrationType: 'hanukkah',
+        occasionCategory: 'hanukkah',
+        rawTitle: 'Hanukkah Celebration',
+        date: '2026-12-05',
+        daysUntil: 19
+      }
+    ];
+
+    await popup.init();
+    await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
+
+    const celebrationsList = env.document.getElementById('celebrationsList');
+    const cards = celebrationsList?.querySelectorAll('.celebration-card') || [];
+    expect(cards.length).toBe(2);
+
+    const sympExpected = core.getBestsellers('sympathy', 3);
+    expect(cards[0].textContent).toContain(sympExpected[0].name);
+    expect(cards[0].textContent).not.toContain('Best Day Bouquet');
+    expect(cards[0].textContent).not.toContain('Independence Bouquet');
+
+    const hanukkahExpected = core.getBestsellers('hanukkah', 3);
+    expect(cards[1].textContent).toContain(hanukkahExpected[0].name);
+    expect(cards[1].textContent).not.toContain('Christmas');
+    expect(cards[1].textContent).not.toContain('Best Day Bouquet');
+  });
+
+  it('preserves occasionCategory and passes it to buildEnrichedEventDescription during OAuth calendar sync', async () => {
+    env.chrome.identity.getAuthToken = (_options: any, cb: Function) => cb('mock-oauth-token-occ');
+    const patchedBodies: any[] = [];
+    (global as any).fetch = jest.fn().mockImplementation((url: string, opts?: any) => {
+      if (url.includes('/users/me/calendarList')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ items: [{ id: 'primary' }] })
+        });
+      }
+      if (opts && opts.method === 'PATCH') {
+        patchedBodies.push(JSON.parse(opts.body));
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      }
+      if (url.includes('/events')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                id: 'gcal-symp-1',
+                summary: "Sympathy for Sarah's Family",
+                description: 'Send condolence flowers',
+                start: { date: '2026-11-18' }
+              },
+              {
+                id: 'gcal-july4-2',
+                summary: '4th of July Celebration',
+                description: 'Backyard BBQ',
+                start: { date: '2026-07-04' }
+              }
+            ]
+          })
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, true);
+    expect(res.ok).toBe(true);
+    expect(res.data.sync.events.length).toBe(2);
+
+    const sympEvt = res.data.sync.events.find((e: any) => e.id === 'gcal-symp-1');
+    const july4Evt = res.data.sync.events.find((e: any) => e.id === 'gcal-july4-2');
+    expect(sympEvt.occasionCategory).toBe('sympathy');
+    expect(july4Evt.occasionCategory).toBe('patriotic');
+
+    expect(patchedBodies.length).toBe(2);
+    const sympDesc = patchedBodies[0].description;
+    const july4Desc = patchedBodies[1].description;
+    expect(sympDesc).toContain(core.getBestsellers('sympathy', 1)[0].name);
+    expect(sympDesc).not.toContain('Independence Bouquet');
+    expect(july4Desc).toContain(core.getBestsellers('patriotic', 1)[0].name);
+  });
+
   it('connects suggestedBrandId and suggestedAmount to pre-select digital gift card tier and partner in popup', async () => {
     const mockEvents = [
       {

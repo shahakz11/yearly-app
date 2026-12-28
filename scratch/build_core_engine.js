@@ -242,8 +242,67 @@ const engineCode = `/**
   var HANUKKAH_KEYWORD_RE = /\\b(hanukkah|chanukah|chanuka|hanuka|passover|pesach|purim|sukkot)\\b|חנוכה|פסח|פורים|סוכות/iu;
   var HANUKKAH_EMOJI_RE = /[\\u{1F54E}\\u{2721}\\u{1F369}]/u;
 
-  var MILESTONE_KEYWORD_RE = /\\b(graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|get well|thank you|sympathy|celebration)\\b/i;
+  var MILESTONE_KEYWORD_RE = /\\b(graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|get well|speedy recovery|feel better|thank you|sympathy|funeral|memorial|bereavement|condolences?|celebration)\\b/i;
   var MILESTONE_EMOJI_RE = /[\\u{1F393}\\u{1F476}\\u{1F3E1}\\u{1F37E}\\u{2728}]/u;
+
+  var OCCASION_CATEGORY_MAP = {
+    birthday: "birthday",
+    anniversary: "anniversary",
+    valentines: "love",
+    mothers_day: "mothers_day",
+    fathers_day: "everyday",
+    thanksgiving: "thanksgiving",
+    christmas: "christmas",
+    easter: "easter",
+    halloween: "halloween",
+    independence_day: "patriotic",
+    new_year: "new_year",
+    womens_day: "everyday",
+    grandparents_day: "everyday",
+    boss_day: "everyday",
+    hanukkah: "hanukkah",
+    milestone: "everyday",
+    everyday: "everyday"
+  };
+
+  var SYMPATHY_SUBTYPE_RE = /\\b(sympathy|funeral|memorial|bereavement|condolences?)\\b/i;
+  var GET_WELL_SUBTYPE_RE = /\\b(get well|speedy recovery|feel better)\\b/i;
+  var THANK_YOU_SUBTYPE_RE = /\\b(thank you|thanks|appreciation)\\b/i;
+  var NEW_BABY_SUBTYPE_RE = /\\b(new baby|baby shower)\\b/i;
+
+  function resolveOccasionCategory(celebrationType, contextText) {
+    if (!celebrationType) return "everyday";
+    var normalized = String(celebrationType).toLowerCase().trim();
+
+    if (normalized === "milestone") {
+      var text = String(contextText || "").trim();
+      if (text) {
+        if (SYMPATHY_SUBTYPE_RE.test(text) && !/\\bmemorial day\\b/i.test(text)) {
+          return "sympathy";
+        }
+        if (GET_WELL_SUBTYPE_RE.test(text)) {
+          return "get_well";
+        }
+        if (THANK_YOU_SUBTYPE_RE.test(text)) {
+          return "thank_you";
+        }
+        if (NEW_BABY_SUBTYPE_RE.test(text)) {
+          return "new_baby";
+        }
+      }
+      return "everyday";
+    }
+
+    if (OCCASION_CATEGORY_MAP[normalized]) {
+      return OCCASION_CATEGORY_MAP[normalized];
+    }
+
+    if (CATALOG_BY_OCCASION[normalized] && normalized !== "top_overall") {
+      return normalized;
+    }
+
+    return "everyday";
+  }
 
   var EMOJI_STRIP_RE = /[\\u{1F300}-\\u{1F9FF}\\u{2600}-\\u{27BF}\\u{1F600}-\\u{1F64F}\\u{1FA00}-\\u{1FAFF}]/gu;
   var ZERO_WIDTH_RE = /[\\u200B-\\u200D\\uFEFF]/g;
@@ -407,71 +466,55 @@ const engineCode = `/**
 
     if (BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle) || BIRTHDAY_KEYWORD_RE.test(combined) || BIRTHDAY_EMOJI_RE.test(combined)) {
       celebrationType = "birthday";
-      occasionCategory = "birthday";
       var kwB = combined.match(BIRTHDAY_KEYWORD_RE);
       var emB = combined.match(BIRTHDAY_EMOJI_RE);
       matchedKeyword = kwB ? kwB[0] : (emB ? emB[0] : "birthday");
     } else if (ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle) || ANNIVERSARY_KEYWORD_RE.test(combined) || ANNIVERSARY_EMOJI_RE.test(combined)) {
       celebrationType = "anniversary";
-      occasionCategory = "anniversary";
       var kwA = combined.match(ANNIVERSARY_KEYWORD_RE);
       var emA = combined.match(ANNIVERSARY_EMOJI_RE);
       matchedKeyword = kwA ? kwA[0] : (emA ? emA[0] : "anniversary");
     } else if (VALENTINES_KEYWORD_RE.test(combined) || VALENTINES_EMOJI_RE.test(combined)) {
       celebrationType = "valentines";
-      occasionCategory = "love";
       matchedKeyword = "Valentine's Day";
     } else if (MOTHERS_DAY_KEYWORD_RE.test(combined) || MOTHERS_DAY_EMOJI_RE.test(combined)) {
       celebrationType = "mothers_day";
-      occasionCategory = "mothers_day";
       matchedKeyword = "Mother's Day";
     } else if (FATHERS_DAY_KEYWORD_RE.test(combined) || FATHERS_DAY_EMOJI_RE.test(combined)) {
       celebrationType = "fathers_day";
-      occasionCategory = "everyday";
       matchedKeyword = "Father's Day";
     } else if (CHRISTMAS_KEYWORD_RE.test(combined) || CHRISTMAS_EMOJI_RE.test(combined)) {
       celebrationType = "christmas";
-      occasionCategory = "holiday";
       matchedKeyword = "Christmas";
     } else if (THANKSGIVING_KEYWORD_RE.test(combined) || THANKSGIVING_EMOJI_RE.test(combined)) {
       celebrationType = "thanksgiving";
-      occasionCategory = "holiday";
       matchedKeyword = "Thanksgiving";
     } else if (EASTER_KEYWORD_RE.test(combined) || EASTER_EMOJI_RE.test(combined)) {
       celebrationType = "easter";
-      occasionCategory = "holiday";
       matchedKeyword = "Easter";
     } else if (HALLOWEEN_KEYWORD_RE.test(combined) || HALLOWEEN_EMOJI_RE.test(combined)) {
       celebrationType = "halloween";
-      occasionCategory = "holiday";
       matchedKeyword = "Halloween";
     } else if (INDEPENDENCE_KEYWORD_RE.test(combined) || INDEPENDENCE_EMOJI_RE.test(combined)) {
       celebrationType = "independence_day";
-      occasionCategory = "sympathy";
       matchedKeyword = "Independence Day";
     } else if (NEW_YEAR_KEYWORD_RE.test(combined)) {
       celebrationType = "new_year";
-      occasionCategory = "holiday";
       matchedKeyword = "New Year's";
     } else if (WOMENS_DAY_KEYWORD_RE.test(combined) || WOMENS_DAY_EMOJI_RE.test(combined)) {
       celebrationType = "womens_day";
-      occasionCategory = "everyday";
       matchedKeyword = "Women's Day";
     } else if (GRANDPARENTS_DAY_KEYWORD_RE.test(combined) || GRANDPARENTS_DAY_EMOJI_RE.test(combined)) {
       celebrationType = "grandparents_day";
-      occasionCategory = "everyday";
       matchedKeyword = "Grandparents Day";
     } else if (BOSS_DAY_KEYWORD_RE.test(combined) || BOSS_DAY_EMOJI_RE.test(combined)) {
       celebrationType = "boss_day";
-      occasionCategory = "everyday";
       matchedKeyword = "Boss's Day";
     } else if (HANUKKAH_KEYWORD_RE.test(combined) || HANUKKAH_EMOJI_RE.test(combined)) {
       celebrationType = "hanukkah";
-      occasionCategory = "holiday";
       matchedKeyword = "Hanukkah";
     } else if (MILESTONE_KEYWORD_RE.test(combined) || MILESTONE_EMOJI_RE.test(combined)) {
       celebrationType = "milestone";
-      occasionCategory = "everyday";
       var kwM = combined.match(MILESTONE_KEYWORD_RE);
       var emM = combined.match(MILESTONE_EMOJI_RE);
       matchedKeyword = kwM ? kwM[0] : (emM ? emM[0] : "milestone");
@@ -486,6 +529,8 @@ const engineCode = `/**
         confidenceScore: 0
       };
     }
+
+    occasionCategory = resolveOccasionCategory(celebrationType, matchedKeyword + " " + combined);
 
     var recipientName = extractRecipientName(safeTitle);
     if (!recipientName && safeNotes) {
@@ -523,9 +568,12 @@ const engineCode = `/**
   }
 
   function getBestsellers(occasion, limit) {
-    var occ = (occasion || "birthday").toLowerCase().trim();
+    var occ = (occasion || "everyday").toLowerCase().trim();
     var lim = (typeof limit === "number" && limit > 0) ? limit : 5;
-    var list = CATALOG_BY_OCCASION[occ] || CATALOG_BY_OCCASION["birthday"] || CATALOG_BY_OCCASION["top_overall"] || [];
+    var resolved = CATALOG_BY_OCCASION[occ]
+      ? occ
+      : (OCCASION_CATEGORY_MAP[occ] || "everyday");
+    var list = CATALOG_BY_OCCASION[resolved] || CATALOG_BY_OCCASION["everyday"] || [];
     return list.slice(0, lim).map(normalizeCatalogItem);
   }
 
@@ -1338,6 +1386,8 @@ const engineCode = `/**
   return {
     FLORIST_ONE_AFFILIATE_ID: FLORIST_ONE_AFFILIATE_ID,
     STANDARD_AMOUNTS: STANDARD_AMOUNTS,
+    OCCASION_CATEGORY_MAP: OCCASION_CATEGORY_MAP,
+    resolveOccasionCategory: resolveOccasionCategory,
     DEFAULT_GIFT_CARD_AMOUNT: DEFAULT_GIFT_CARD_AMOUNT,
     NORTH_AMERICA_REGIONS: NORTH_AMERICA_REGIONS,
     PARTNER_REGISTRY: PARTNER_REGISTRY,

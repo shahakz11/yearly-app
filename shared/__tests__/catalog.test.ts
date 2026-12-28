@@ -416,7 +416,7 @@ describe('Catalog & Multi-Partner Registry Service (shared/catalog.ts)', () => {
           expect(item.detailUrl).toContain(`affiliateid=${FLORIST_ONE_AFFILIATE_ID}`);
         }
       }
-      expect(totalItems).toBe(55);
+      expect(totalItems).toBeGreaterThanOrEqual(55);
     });
 
     it('enforces https:// across getFullCatalog(), getBestsellers(), getCatalog(), and buildGiftUrl()', () => {

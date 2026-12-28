@@ -108,13 +108,44 @@
     }
   }
 
-  function formatCelebrationTypeBadge(type) {
+  function formatCelebrationTypeBadge(type, occasionCategory) {
     var lower = String(type || 'birthday').toLowerCase();
+    var occ = String(occasionCategory || '').toLowerCase();
+    if (occ === 'sympathy') {
+      return { label: '🤍 Sympathy', className: 'milestone' };
+    }
+    if (occ === 'get_well') {
+      return { label: '💐 Get Well', className: 'milestone' };
+    }
+    if (occ === 'thank_you') {
+      return { label: '🙏 Thank You', className: 'milestone' };
+    }
+    if (occ === 'new_baby') {
+      return { label: '👶 New Baby', className: 'milestone' };
+    }
     if (lower.indexOf('anniv') !== -1) {
       return { label: '💍 Anniversary', className: 'anniversary' };
     }
     if (lower.indexOf('mile') !== -1) {
       return { label: '🎈 Milestone', className: 'milestone' };
+    }
+    var holidayBadges = {
+      valentines: { label: "💖 Valentine's", className: 'anniversary' },
+      mothers_day: { label: "💐 Mother's Day", className: 'milestone' },
+      fathers_day: { label: "👔 Father's Day", className: 'milestone' },
+      thanksgiving: { label: '🦃 Thanksgiving', className: 'milestone' },
+      christmas: { label: '🎄 Christmas', className: 'milestone' },
+      easter: { label: '🐰 Easter', className: 'milestone' },
+      halloween: { label: '🎃 Halloween', className: 'milestone' },
+      independence_day: { label: '🎆 Independence Day', className: 'milestone' },
+      new_year: { label: '🥂 New Year', className: 'milestone' },
+      womens_day: { label: "🌸 Women's Day", className: 'milestone' },
+      grandparents_day: { label: '💐 Grandparents Day', className: 'milestone' },
+      boss_day: { label: "💼 Boss's Day", className: 'milestone' },
+      hanukkah: { label: '🕎 Hanukkah', className: 'milestone' }
+    };
+    if (holidayBadges[lower]) {
+      return holidayBadges[lower];
     }
     return { label: '🎂 Birthday', className: 'birthday' };
   }
@@ -136,6 +167,7 @@
     var core = getCoreEngine();
     var recipientName = item.recipientName || 'Friend';
     var celebrationType = item.celebrationType || 'birthday';
+    var occasionCategory = item.occasionCategory || (core.resolveOccasionCategory ? core.resolveOccasionCategory(celebrationType, item.rawTitle || item.title) : celebrationType);
     var eventDate = item.date || item.eventDate || '';
     var daysUntil = item.daysUntil !== undefined ? item.daysUntil : null;
 
@@ -177,7 +209,7 @@
     recipientInfo.appendChild(nameHeading);
     recipientInfo.appendChild(dateSpan);
 
-    var badgeInfo = formatCelebrationTypeBadge(celebrationType);
+    var badgeInfo = formatCelebrationTypeBadge(celebrationType, occasionCategory);
     var typeBadge = document.createElement('span');
     typeBadge.className = 'badge-tag ' + badgeInfo.className;
     typeBadge.textContent = badgeInfo.label;
@@ -231,7 +263,7 @@
             ? core.buildPartnerUrl(partner.id, {
                 amount: selectedAmount,
                 surface: 'chrome_popup',
-                occasion: celebrationType,
+                occasion: occasionCategory || celebrationType,
                 recipientName: recipientName
               })
             : '';
@@ -276,7 +308,7 @@
     }
 
     // --- SECTION 2: FLORISTONE FLOWERS ($89.95+, US & Canada) ---
-    var bestsellers = core.getBestsellers ? core.getBestsellers(celebrationType, 3) : [];
+    var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 3) : [];
     if (bestsellers && bestsellers.length > 0) {
       var flowerSection = document.createElement('div');
       flowerSection.className = 'flowers-section';
