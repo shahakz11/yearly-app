@@ -156,9 +156,62 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
   });
 
   describe('4. WebApp Telemetry & Diagnostic Endpoints', () => {
-    it('doPost handles action=telemetry and logs batch entries', () => {
+    const TEST_TOKEN = 'test-shared-secret-token-987654';
+
+    function configureTelemetryToken(token = TEST_TOKEN) {
+      (global as any).PropertiesService.getScriptProperties().setProperty(
+        WebApp.TELEMETRY_TOKEN_PROP_KEY,
+        token
+      );
+    }
+
+    it('rejects unauthenticated doPost action=telemetry with 401 and calls Observability.log zero times', () => {
+      configureTelemetryToken();
+      const logSpy = jest.spyOn(Observability, 'log');
+      try {
+        const postEvent = {
+          postData: {
+            contents: JSON.stringify({
+              action: 'telemetry',
+              logs: [{ severity: 'ERROR', component: 'Popup', message: 'Unauthorized probe' }]
+            })
+          }
+        };
+        const resp = WebApp.doPost(postEvent);
+        const body = JSON.parse(resp.getContent());
+        expect(body.status).toBe('error');
+        expect(body.code).toBe(401);
+        expect(logSpy).not.toHaveBeenCalled();
+        expect(MockUrlFetchApp.requests.length).toBe(0);
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+
+    it('rejects unauthenticated doGet action=health_logs with 401', () => {
+      configureTelemetryToken();
+      const resp = WebApp.doGet({
+        parameter: { action: 'health_logs', token: 'wrong-token' }
+      });
+      const body = JSON.parse(resp.getContent());
+      expect(body.status).toBe('error');
+      expect(body.code).toBe(401);
+    });
+
+    it('fails closed when no telemetry token is configured in PropertiesService', () => {
+      const resp = WebApp.doGet({
+        parameter: { action: 'health_logs', token: 'any-token' }
+      });
+      const body = JSON.parse(resp.getContent());
+      expect(body.status).toBe('error');
+      expect(body.code).toBe(401);
+    });
+
+    it('doPost handles authenticated action=telemetry and logs redacted batch entries', () => {
+      configureTelemetryToken();
       const telemetryBatch = {
         action: 'telemetry',
+        token: TEST_TOKEN,
         logs: [
           {
             severity: 'ERROR',
@@ -188,10 +241,12 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       expect(body.received).toBe(2);
     });
 
-    it('doGet returns empty logs array with action=health_logs in zero-database mode', () => {
+    it('doGet returns empty logs array with authenticated action=health_logs in zero-database mode', () => {
+      configureTelemetryToken();
       const getEvent = {
         parameter: {
           action: 'health_logs',
+          token: TEST_TOKEN,
           limit: '5'
         }
       };
@@ -203,9 +258,242 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       expect(Array.isArray(body.logs)).toBe(true);
       expect(body.logs).toHaveLength(0);
     });
+
+    it('doGet rejects action=test_alert with 405 and triggers zero outbound alerts or settings writes', () => {
+      configureTelemetryToken();
+      const resp = WebApp.doGet({
+        parameter: {
+          action: 'test_alert',
+          token: TEST_TOKEN,
+          url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
+        }
+      });
+      const body = JSON.parse(resp.getContent());
+      expect(body.status).toBe('error');
+      expect(body.code).toBe(405);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
+      expect(Observability.getWebhookUrl()).toBeNull();
+    });
+
+    it('doPost rejects unauthenticated action=test_alert and non-allowlisted webhook URLs', () => {
+      configureTelemetryToken();
+      const unauthResp = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'test_alert',
+            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
+          })
+        }
+      });
+      expect(JSON.parse(unauthResp.getContent()).code).toBe(401);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
+
+      const disallowedResp = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'test_alert',
+            token: TEST_TOKEN,
+            url: 'https://evil.example.com/exfiltrate'
+          })
+        }
+      });
+      expect(JSON.parse(disallowedResp.getContent()).code).toBe(400);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
+
+      const allowedResp = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'test_alert',
+            token: TEST_TOKEN,
+            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
+          })
+        }
+      });
+      const allowedBody = JSON.parse(allowedResp.getContent());
+      expect(allowedBody.status).toBe('ok');
+      expect(MockUrlFetchApp.requests.length).toBe(1);
+      // Should not overwrite saved webhook settings when triggered via WebApp test_alert
+      expect(Observability.getWebhookUrl()).toBeNull();
+    });
+
+    it('rejects telemetry batches exceeding max length or payload size cap without calling Observability.log', () => {
+      configureTelemetryToken();
+      const logSpy = jest.spyOn(Observability, 'log');
+      try {
+        const tooManyLogs = Array.from({ length: WebApp.MAX_TELEMETRY_BATCH_SIZE + 1 }, (_, i) => ({
+          severity: 'INFO',
+          component: 'Popup',
+          message: `msg ${i}`
+        }));
+        const batchResp = WebApp.doPost({
+          postData: {
+            contents: JSON.stringify({
+              action: 'telemetry',
+              token: TEST_TOKEN,
+              logs: tooManyLogs
+            })
+          }
+        });
+        expect(JSON.parse(batchResp.getContent()).code).toBe(400);
+        expect(logSpy).not.toHaveBeenCalled();
+
+        const hugeMessage = 'x'.repeat(WebApp.MAX_PAYLOAD_BYTES + 100);
+        const sizeResp = WebApp.doPost({
+          postData: {
+            contents: JSON.stringify({
+              action: 'telemetry',
+              token: TEST_TOKEN,
+              logs: [{ severity: 'INFO', component: 'Popup', message: hugeMessage }]
+            })
+          }
+        });
+        expect(JSON.parse(sizeResp.getContent()).code).toBe(413);
+        expect(logSpy).not.toHaveBeenCalled();
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+
+    it('enforces CacheService rate limits on telemetry and test_alert', () => {
+      configureTelemetryToken();
+      const logSpy = jest.spyOn(Observability, 'log');
+      try {
+        for (let i = 0; i < WebApp.TEST_ALERT_RATE_LIMIT_MAX; i++) {
+          const okResp = WebApp.doPost({
+            postData: {
+              contents: JSON.stringify({
+                action: 'test_alert',
+                token: TEST_TOKEN,
+                url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
+              })
+            }
+          });
+          expect(JSON.parse(okResp.getContent()).status).toBe('ok');
+        }
+        const limitedResp = WebApp.doPost({
+          postData: {
+            contents: JSON.stringify({
+              action: 'test_alert',
+              token: TEST_TOKEN,
+              url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
+            })
+          }
+        });
+        expect(JSON.parse(limitedResp.getContent()).code).toBe(429);
+        expect(MockUrlFetchApp.requests.length).toBe(WebApp.TEST_ALERT_RATE_LIMIT_MAX);
+
+        for (let j = 0; j < WebApp.TELEMETRY_RATE_LIMIT_MAX; j++) {
+          const okTel = WebApp.doPost({
+            postData: {
+              contents: JSON.stringify({
+                action: 'telemetry',
+                token: TEST_TOKEN,
+                logs: []
+              })
+            }
+          });
+          expect(JSON.parse(okTel.getContent()).status).toBe('ok');
+        }
+        const limitedTel = WebApp.doPost({
+          postData: {
+            contents: JSON.stringify({
+              action: 'telemetry',
+              token: TEST_TOKEN,
+              logs: [{ severity: 'ERROR', component: 'Popup', message: 'Should not log' }]
+            })
+          }
+        });
+        expect(JSON.parse(limitedTel.getContent()).code).toBe(429);
+        expect(logSpy).not.toHaveBeenCalled();
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
   });
 
-  describe('5. Webhook URL Allowlist & test_alert Auth Hardening', () => {
+  describe('5. PII Redaction Pipeline across Observability & AddOn', () => {
+    it('redacts celebrant names, event titles, emails, and query URLs before console and webhook sinks', () => {
+      const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
+      Observability.setWebhookUrl(testWebhook);
+
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const err = new Error("Failed for Sarah Connor's Birthday (sarah@example.com) at https://calendar.google.com/calendar/r?eid=secret123");
+        err.stack = "Error: Failed for Sarah Connor's Birthday\n    at https://calendar.google.com/calendar/r?eid=secret123";
+
+        const entry = Observability.log(
+          'ERROR',
+          'AddOn',
+          "Enrich failed for Sarah Connor's Birthday <script>alert(1)</script> sarah@example.com",
+          {
+            recipientName: 'Sarah Connor',
+            eventTitle: "Sarah Connor's Birthday",
+            email: 'sarah@example.com',
+            durationMs: 120
+          },
+          err
+        );
+
+        expect(entry.meta.recipientName).toBe('[REDACTED_NAME]');
+        expect(entry.meta.eventTitle).toBe('[REDACTED_TITLE]');
+        expect(entry.meta.email).toBe('[REDACTED_EMAIL]');
+        expect(entry.meta.durationMs).toBe(120);
+
+        const consolePayload = String(errSpy.mock.calls[0][0]);
+        expect(consolePayload).not.toContain('Sarah Connor');
+        expect(consolePayload).not.toContain('sarah@example.com');
+        expect(consolePayload).not.toContain('eid=secret123');
+
+        expect(MockUrlFetchApp.requests.length).toBe(1);
+        const webhookBody = MockUrlFetchApp.requests[0].params.payload;
+        expect(webhookBody).not.toContain('Sarah Connor');
+        expect(webhookBody).not.toContain('sarah@example.com');
+        expect(webhookBody).not.toContain('eid=secret123');
+        // HTML escaping still preserved in Google Chat cards
+        expect(webhookBody).toContain('&lt;script&gt;');
+        expect(webhookBody).not.toContain('<script>');
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    it('AddOn onCalendarEventOpen and onEnrichCalendarEvent do not log raw titles, celebrant names, or serialized events', () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        (global as any).Calendar.addEvent('primary', {
+          id: 'evt-pii-1',
+          summary: "Victoria Sterling's Birthday",
+          description: 'Call victoria.sterling@example.com',
+          start: { date: '2026-10-15' },
+          end: { date: '2026-10-16' }
+        });
+
+        AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt-pii-1' }
+        });
+
+        AddOn.onEnrichCalendarEvent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt-pii-1',
+            recipientName: 'Victoria Sterling',
+            celebrationType: 'birthday'
+          }
+        });
+
+        const allLogged = logSpy.mock.calls.map(c => c.join(' ')).join('\n');
+        expect(allLogged).not.toContain('Victoria Sterling');
+        expect(allLogged).not.toContain('victoria.sterling@example.com');
+        expect(allLogged).toContain('hasTitle=true');
+        expect(allLogged).toContain('hasRecipient=true');
+        expect(allLogged).toContain('onEnrichCalendarEvent triggered: hasEventId=true');
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('6. Webhook URL Allowlist & test_alert Auth Hardening', () => {
     afterEach(() => {
       delete (global as any).Session;
     });
@@ -334,7 +622,8 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       });
       const getBody = JSON.parse(getResp.getContent());
       expect(getBody.status).toBe('error');
-      expect(getBody.error).toMatch(/Unauthorized/i);
+      expect(getBody.code).toBe(405);
+      expect(getBody.error).toMatch(/Method not allowed/i);
 
       Observability.log('ERROR', 'DiagnosticProbe', 'Synthetic error', {}, new Error('INERT_STACK_MARKER'), 'gas_addon');
 
@@ -371,14 +660,14 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       expect(MockUrlFetchApp.requests[0].url).toBe(validDiscord);
       expect(Observability.getWebhookUrl()).toBeNull();
 
-      // Authenticated deploying user via Session also succeeds on doGet
+      // Authenticated deploying user via Session also succeeds on doPost without secret
       MockUrlFetchApp.reset();
       (global as any).Session = {
         getActiveUser: () => ({ getEmail: () => 'owner@example.com' }),
         getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' })
       };
-      const sessionResp = WebApp.doGet({
-        parameter: { action: 'test_alert', url: validDiscord }
+      const sessionResp = WebApp.doPost({
+        postData: { contents: JSON.stringify({ action: 'test_alert', url: validDiscord }) }
       });
       expect(JSON.parse(sessionResp.getContent()).status).toBe('ok');
       expect(MockUrlFetchApp.requests.length).toBe(1);

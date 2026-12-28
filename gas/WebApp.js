@@ -11,12 +11,30 @@
  * - doPost(e): Accepts JSON payload for action=log_gift
  */
 
-/* global ContentService, Calendar, PropertiesService, Session */
+/* global ContentService, Calendar, PropertiesService, CacheService, Session */
 
+var TELEMETRY_TOKEN_PROP_KEY = 'AUTOGIFTER_TELEMETRY_TOKEN';
 var TEST_ALERT_SECRET_PROP_KEY = 'AUTOGIFTER_TEST_ALERT_SECRET';
+var MAX_PAYLOAD_BYTES = 32768;
+var MAX_TELEMETRY_BATCH_SIZE = 20;
+var RATE_LIMIT_WINDOW_SECONDS = 60;
+var TELEMETRY_RATE_LIMIT_MAX = 30;
+var TEST_ALERT_RATE_LIMIT_MAX = 5;
+
+var _core = (typeof AutoGifterCore !== 'undefined')
+  ? AutoGifterCore
+  : (typeof require !== 'undefined' ? require('./CoreEngine') : null);
+
+var _obs = (typeof Observability !== 'undefined')
+  ? Observability
+  : (typeof require !== 'undefined' ? (function() {
+      try { return require('./Observability'); } catch (_) { return null; }
+    })() : null);
+
+var _fallbackRateLimits = {};
 
 /**
- * Constant-time string comparison to avoid timing leaks when checking shared secrets.
+ * Constant-time string comparison to prevent timing side-channels when verifying tokens.
  *
  * @param {string} a
  * @param {string} b
@@ -24,21 +42,57 @@ var TEST_ALERT_SECRET_PROP_KEY = 'AUTOGIFTER_TEST_ALERT_SECRET';
  */
 function constantTimeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
-  var lenA = a.length;
-  var lenB = b.length;
-  var maxLen = lenA > lenB ? lenA : lenB;
-  var diff = lenA ^ lenB;
+  if (a.length === 0 || b.length === 0) return false;
+  var maxLen = Math.max(a.length, b.length);
+  var diff = a.length ^ b.length;
   for (var i = 0; i < maxLen; i++) {
-    var ca = i < lenA ? a.charCodeAt(i) : 0;
-    var cb = i < lenB ? b.charCodeAt(i) : 0;
-    diff |= ca ^ cb;
+    var ca = i < a.length ? a.charCodeAt(i) : 0;
+    var cb = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= (ca ^ cb);
   }
   return diff === 0;
 }
 
 /**
- * Verifies that a test_alert caller is either authenticated as the deploying Google account
- * or presents the configured shared secret in Script Properties.
+ * Retrieves the configured telemetry shared secret from ScriptProperties (or UserProperties fallback).
+ * Never logs the token value.
+ *
+ * @return {string|null}
+ */
+function getConfiguredTelemetryToken() {
+  try {
+    if (typeof PropertiesService !== 'undefined') {
+      if (PropertiesService.getScriptProperties) {
+        var scriptToken = PropertiesService.getScriptProperties().getProperty(TELEMETRY_TOKEN_PROP_KEY);
+        if (scriptToken && String(scriptToken).trim()) return String(scriptToken).trim();
+      }
+      if (PropertiesService.getUserProperties) {
+        var userToken = PropertiesService.getUserProperties().getProperty(TELEMETRY_TOKEN_PROP_KEY);
+        if (userToken && String(userToken).trim()) return String(userToken).trim();
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+/**
+ * Verifies a caller-supplied shared token against the configured secret.
+ * Fails closed when no secret is configured.
+ *
+ * @param {string} providedToken
+ * @return {boolean}
+ */
+function isAuthorizedTelemetryRequest(providedToken) {
+  var expected = getConfiguredTelemetryToken();
+  if (!expected) return false;
+  if (typeof providedToken !== 'string' || !providedToken) return false;
+  return constantTimeEqual(providedToken, expected);
+}
+
+/**
+ * Verifies that a test_alert caller presents either the configured telemetry token,
+ * the dedicated test_alert shared secret in Script Properties, or an authenticated
+ * Google Workspace session matching the deploying account.
  *
  * @param {Object} e HTTP event parameter
  * @param {Object} [payload] Parsed POST JSON payload or query parameters
@@ -47,13 +101,19 @@ function constantTimeEqual(a, b) {
 function isAuthorizedTestAlertRequest(e, payload) {
   var params = (e && e.parameter) || {};
   var body = payload || {};
+  var providedToken = body.token || params.token || '';
+  var providedSecret = body.secret || body.token || params.secret || params.token || '';
 
-  // 1. Verified shared secret from Script Properties
+  // 1. Verified telemetry shared token (AUTOGIFTER_TELEMETRY_TOKEN)
+  if (isAuthorizedTelemetryRequest(providedToken)) {
+    return true;
+  }
+
+  // 2. Verified dedicated test_alert shared secret (AUTOGIFTER_TEST_ALERT_SECRET)
   try {
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties) {
       var expectedSecret = PropertiesService.getScriptProperties().getProperty(TEST_ALERT_SECRET_PROP_KEY);
       if (expectedSecret && typeof expectedSecret === 'string' && expectedSecret.trim()) {
-        var providedSecret = body.secret || body.token || params.secret || params.token || '';
         if (typeof providedSecret === 'string' && providedSecret.length > 0 && constantTimeEqual(providedSecret, expectedSecret.trim())) {
           return true;
         }
@@ -61,7 +121,7 @@ function isAuthorizedTestAlertRequest(e, payload) {
     }
   } catch (_) {}
 
-  // 2. Authenticated Google Workspace caller matching the deploying user
+  // 3. Authenticated Google Workspace caller matching the deploying user
   try {
     if (typeof Session !== 'undefined' && Session.getActiveUser && Session.getEffectiveUser) {
       var activeEmail = Session.getActiveUser().getEmail();
@@ -75,15 +135,40 @@ function isAuthorizedTestAlertRequest(e, payload) {
   return false;
 }
 
-var _core = (typeof AutoGifterCore !== 'undefined')
-  ? AutoGifterCore
-  : (typeof require !== 'undefined' ? require('./CoreEngine') : null);
+/**
+ * Enforces a fixed-window rate limit using Apps Script CacheService (with in-memory fallback).
+ *
+ * @param {string} bucket
+ * @param {number} maxRequests
+ * @param {number} windowSeconds
+ * @return {{ allowed: boolean, count: number, limit: number }}
+ */
+function checkRateLimit(bucket, maxRequests, windowSeconds) {
+  var windowId = Math.floor(Date.now() / (windowSeconds * 1000));
+  var cacheKey = 'rl:' + bucket + ':' + windowId;
 
-var _obs = (typeof Observability !== 'undefined')
-  ? Observability
-  : (typeof require !== 'undefined' ? (function() {
-      try { return require('./Observability'); } catch (_) { return null; }
-    })() : null);
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      var cache = CacheService.getScriptCache();
+      var currentRaw = cache.get(cacheKey);
+      var current = currentRaw ? parseInt(currentRaw, 10) : 0;
+      if (isNaN(current) || current < 0) current = 0;
+      if (current >= maxRequests) {
+        return { allowed: false, count: current, limit: maxRequests };
+      }
+      var nextCount = current + 1;
+      cache.put(cacheKey, String(nextCount), windowSeconds);
+      return { allowed: true, count: nextCount, limit: maxRequests };
+    }
+  } catch (_) {}
+
+  var memCount = _fallbackRateLimits[cacheKey] || 0;
+  if (memCount >= maxRequests) {
+    return { allowed: false, count: memCount, limit: maxRequests };
+  }
+  _fallbackRateLimits[cacheKey] = memCount + 1;
+  return { allowed: true, count: memCount + 1, limit: maxRequests };
+}
 
 /**
  * HTTP GET Request Handler
@@ -208,6 +293,13 @@ function doGet(e) {
       }
 
       case 'health_logs': {
+        if (!isAuthorizedTelemetryRequest(params.token)) {
+          return jsonResponse({
+            status: 'error',
+            code: 401,
+            error: 'Unauthorized'
+          }, 401);
+        }
         return jsonResponse({
           status: 'ok',
           count: 0,
@@ -216,18 +308,11 @@ function doGet(e) {
       }
 
       case 'test_alert': {
-        if (!isAuthorizedTestAlertRequest(e, params)) {
-          return jsonResponse({
-            status: 'error',
-            error: 'Unauthorized: test_alert requires authentication or a valid shared secret.'
-          }, 401);
-        }
-        var testUrl = params.url || null;
-        var alertRes = _obs && _obs.sendTestAlert ? _obs.sendTestAlert(testUrl) : { success: false, message: 'Observability module unavailable' };
         return jsonResponse({
-          status: alertRes.success ? 'ok' : 'error',
-          message: alertRes.message
-        });
+          status: 'error',
+          code: 405,
+          error: 'Method not allowed: test_alert requires authenticated POST'
+        }, 405);
       }
 
       default:
@@ -252,10 +337,11 @@ function doGet(e) {
  */
 function doPost(e) {
   try {
+    var rawContents = (e && e.postData && typeof e.postData.contents === 'string') ? e.postData.contents : '';
     var payload = {};
-    if (e && e.postData && e.postData.contents) {
+    if (rawContents) {
       try {
-        payload = JSON.parse(e.postData.contents);
+        payload = JSON.parse(rawContents);
       } catch (_) {
         payload = {};
       }
@@ -266,14 +352,58 @@ function doPost(e) {
     var action = payload.action || ((e && e.parameter && e.parameter.action) || 'log_gift');
 
     if (action === 'telemetry') {
-      var logs = payload.logs || [];
-      if (!Array.isArray(logs) && payload.log) {
-        logs = [payload.log];
+      var telemetryToken = payload.token || (e && e.parameter && e.parameter.token) || '';
+      if (!isAuthorizedTelemetryRequest(telemetryToken)) {
+        return jsonResponse({
+          status: 'error',
+          code: 401,
+          error: 'Unauthorized'
+        }, 401);
       }
+
+      var payloadSize = rawContents ? rawContents.length : JSON.stringify(payload).length;
+      if (payloadSize > MAX_PAYLOAD_BYTES) {
+        return jsonResponse({
+          status: 'error',
+          code: 413,
+          error: 'Payload exceeds maximum allowed size (' + MAX_PAYLOAD_BYTES + ' bytes)'
+        }, 413);
+      }
+
+      var logs = payload.logs;
+      if (logs === undefined && payload.log) {
+        logs = [payload.log];
+      } else if (logs === undefined) {
+        logs = [];
+      }
+      if (!Array.isArray(logs)) {
+        return jsonResponse({
+          status: 'error',
+          code: 400,
+          error: 'Invalid telemetry payload: logs must be an array'
+        }, 400);
+      }
+      if (logs.length > MAX_TELEMETRY_BATCH_SIZE) {
+        return jsonResponse({
+          status: 'error',
+          code: 400,
+          error: 'Telemetry batch exceeds maximum length of ' + MAX_TELEMETRY_BATCH_SIZE
+        }, 400);
+      }
+
+      var telemetryRate = checkRateLimit('telemetry', TELEMETRY_RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SECONDS);
+      if (!telemetryRate.allowed) {
+        return jsonResponse({
+          status: 'error',
+          code: 429,
+          error: 'Rate limit exceeded for telemetry'
+        }, 429);
+      }
+
       var received = 0;
       for (var k = 0; k < logs.length; k++) {
         var item = logs[k];
-        if (item && _obs) {
+        if (item && typeof item === 'object' && _obs) {
           _obs.log(
             item.severity || 'INFO',
             item.component || 'Extension',
@@ -295,15 +425,45 @@ function doPost(e) {
       if (!isAuthorizedTestAlertRequest(e, payload)) {
         return jsonResponse({
           status: 'error',
+          code: 401,
           error: 'Unauthorized: test_alert requires authentication or a valid shared secret.'
         }, 401);
       }
+
+      var alertPayloadSize = rawContents ? rawContents.length : JSON.stringify(payload).length;
+      if (alertPayloadSize > MAX_PAYLOAD_BYTES) {
+        return jsonResponse({
+          status: 'error',
+          code: 413,
+          error: 'Payload exceeds maximum allowed size (' + MAX_PAYLOAD_BYTES + ' bytes)'
+        }, 413);
+      }
+
       var customWebhook = payload.url || payload.webhookUrl || null;
-      var alertOutcome = _obs && _obs.sendTestAlert ? _obs.sendTestAlert(customWebhook) : { success: false, message: 'Observability unavailable' };
+      if (customWebhook && (!_obs || !_obs.isAllowedWebhookUrl || !_obs.isAllowedWebhookUrl(customWebhook))) {
+        return jsonResponse({
+          status: 'error',
+          code: 400,
+          error: 'Webhook URL is not on the approved host allowlist'
+        }, 400);
+      }
+
+      var alertRate = checkRateLimit('test_alert', TEST_ALERT_RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SECONDS);
+      if (!alertRate.allowed) {
+        return jsonResponse({
+          status: 'error',
+          code: 429,
+          error: 'Rate limit exceeded for test_alert'
+        }, 429);
+      }
+
+      var alertOutcome = _obs && _obs.sendTestAlert
+        ? _obs.sendTestAlert(customWebhook)
+        : { success: false, message: 'Observability unavailable' };
       return jsonResponse({
         status: alertOutcome.success ? 'ok' : 'error',
         message: alertOutcome.message
-      });
+      }, alertOutcome.success ? 200 : 400);
     }
 
     if (action === 'sync_all') {
@@ -960,6 +1120,16 @@ if (typeof module !== 'undefined' && module.exports) {
     doPost: doPost,
     syncAllCelebrations: syncAllCelebrations,
     getUpcomingCelebrations: getUpcomingCelebrations,
-    jsonResponse: jsonResponse
+    jsonResponse: jsonResponse,
+    constantTimeEqual: constantTimeEqual,
+    isAuthorizedTelemetryRequest: isAuthorizedTelemetryRequest,
+    isAuthorizedTestAlertRequest: isAuthorizedTestAlertRequest,
+    checkRateLimit: checkRateLimit,
+    TELEMETRY_TOKEN_PROP_KEY: TELEMETRY_TOKEN_PROP_KEY,
+    TEST_ALERT_SECRET_PROP_KEY: TEST_ALERT_SECRET_PROP_KEY,
+    MAX_PAYLOAD_BYTES: MAX_PAYLOAD_BYTES,
+    MAX_TELEMETRY_BATCH_SIZE: MAX_TELEMETRY_BATCH_SIZE,
+    TELEMETRY_RATE_LIMIT_MAX: TELEMETRY_RATE_LIMIT_MAX,
+    TEST_ALERT_RATE_LIMIT_MAX: TEST_ALERT_RATE_LIMIT_MAX
   };
 }

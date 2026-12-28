@@ -8,7 +8,19 @@
  * - Integration with Google Cloud Logging (Stackdriver).
  */
 
-/* global Utilities, PropertiesService, UrlFetchApp, console */
+/* global Utilities, PropertiesService, UrlFetchApp, console, PiiRedactor */
+
+var _pii = (typeof PiiRedactor !== 'undefined')
+  ? PiiRedactor
+  : (typeof require !== 'undefined' ? (function () {
+      try { return require('./PiiRedactor'); } catch (_) { return null; }
+    })() : null);
+
+function getPiiRedactor() {
+  if (_pii) return _pii;
+  if (typeof PiiRedactor !== 'undefined') return PiiRedactor;
+  return null;
+}
 
 var WEBHOOK_PROP_KEY = 'AUTOGIFTER_GCHAT_WEBHOOK';
 var WEBHOOK_URL_PATTERN = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)(\/[^?#]*)?(\?[^#]*)?(#.*)?$/;
@@ -153,14 +165,16 @@ function setWebhookUrl(url) {
 }
 
 /**
- * Formats and escapes HTML strings for Google Chat Card widgets.
+ * Redacts PII and escapes HTML strings for Google Chat Card widgets.
  *
  * @param {string} str
  * @return {string}
  */
 function sanitizeForChat(str) {
   if (!str) return '';
-  return String(str)
+  var redactor = getPiiRedactor();
+  var clean = redactor && redactor.redactString ? redactor.redactString(String(str)) : String(str);
+  return clean
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
@@ -196,9 +210,11 @@ function sendWebhookAlert(entry, targetUrl) {
     return false;
   }
 
+  var redactor = getPiiRedactor();
+  var safeEntry = (redactor && redactor.redactEntry) ? redactor.redactEntry(entry || {}) : (entry || {});
   var webhookUrl = validation.url;
   var provider = validation.provider;
-  var isCritical = entry.severity === 'CRITICAL';
+  var isCritical = safeEntry.severity === 'CRITICAL';
   var statusEmoji = isCritical ? '🔴 CRITICAL' : '⚠️ ERROR';
   var payload = null;
 
@@ -207,23 +223,23 @@ function sendWebhookAlert(entry, targetUrl) {
     payload = {
       username: 'Auto-Gifter Alerts',
       embeds: [{
-        title: statusEmoji + ': ' + (entry.component || 'System'),
-        description: entry.message || 'Error occurred',
+        title: statusEmoji + ': ' + (safeEntry.component || 'System'),
+        description: safeEntry.message || 'Error occurred',
         color: isCritical ? 15158332 : 16753920,
         fields: [
-          { name: 'Trace ID', value: entry.traceId, inline: true },
-          { name: 'Surface', value: entry.surface || 'gas_addon', inline: true },
-          entry.durationMs !== undefined ? { name: 'Duration', value: entry.durationMs + 'ms', inline: true } : null,
-          entry.error && entry.error.stack ? { name: 'Stack Trace', value: '```' + entry.error.stack.slice(0, 400) + '```' } : null
+          { name: 'Trace ID', value: safeEntry.traceId, inline: true },
+          { name: 'Surface', value: safeEntry.surface || 'gas_addon', inline: true },
+          safeEntry.durationMs !== undefined ? { name: 'Duration', value: safeEntry.durationMs + 'ms', inline: true } : null,
+          safeEntry.error && safeEntry.error.stack ? { name: 'Stack Trace', value: '```' + safeEntry.error.stack.slice(0, 400) + '```' } : null
         ].filter(Boolean),
-        timestamp: entry.timestamp
+        timestamp: safeEntry.timestamp
       }]
     };
   }
   // 2. Slack Webhook
   else if (provider === 'slack') {
     payload = {
-      text: statusEmoji + ' *Auto-Gifter Alert: ' + (entry.component || 'System') + '*\n' + entry.message + '\n`Trace ID: ' + entry.traceId + '`'
+      text: statusEmoji + ' *Auto-Gifter Alert: ' + (safeEntry.component || 'System') + '*\n' + safeEntry.message + '\n`Trace ID: ' + safeEntry.traceId + '`'
     };
   }
   // 3. ntfy.sh (Free push notifications without account)
@@ -232,11 +248,11 @@ function sendWebhookAlert(entry, targetUrl) {
       var ntfyResponse = UrlFetchApp.fetch(webhookUrl, {
         method: 'post',
         headers: {
-          'Title': 'Auto-Gifter: ' + (entry.component || 'System'),
+          'Title': 'Auto-Gifter: ' + (safeEntry.component || 'System'),
           'Priority': isCritical ? 'urgent' : 'high',
           'Tags': isCritical ? 'rotating_light,warning' : 'warning'
         },
-        payload: entry.message + '\nTrace: ' + entry.traceId,
+        payload: safeEntry.message + '\nTrace: ' + safeEntry.traceId,
         muteHttpExceptions: true
       });
       return Boolean(
@@ -259,32 +275,32 @@ function sendWebhookAlert(entry, targetUrl) {
       {
         decoratedText: {
           topLabel: 'Event / Component',
-          text: '<b>' + sanitizeForChat(entry.component || 'System') + '</b>',
+          text: '<b>' + sanitizeForChat(safeEntry.component || 'System') + '</b>',
           wrapText: true
         }
       },
       {
         decoratedText: {
           topLabel: 'Message',
-          text: sanitizeForChat(entry.message || 'Unknown error occurred'),
+          text: sanitizeForChat(safeEntry.message || 'Unknown error occurred'),
           wrapText: true
         }
       }
     ];
 
-    if (entry.durationMs !== undefined && entry.durationMs !== null) {
+    if (safeEntry.durationMs !== undefined && safeEntry.durationMs !== null) {
       widgets.push({
         decoratedText: {
           topLabel: 'Execution Duration',
-          text: entry.durationMs + ' ms'
+          text: safeEntry.durationMs + ' ms'
         }
       });
     }
 
-    if (entry.error && entry.error.stack) {
+    if (safeEntry.error && safeEntry.error.stack) {
       widgets.push({
         textParagraph: {
-          text: '<code>' + sanitizeForChat(entry.error.stack.slice(0, 600)) + '</code>'
+          text: '<code>' + sanitizeForChat(safeEntry.error.stack.slice(0, 600)) + '</code>'
         }
       });
     }
@@ -292,17 +308,17 @@ function sendWebhookAlert(entry, targetUrl) {
     widgets.push({
       decoratedText: {
         topLabel: 'Trace ID & Timestamp',
-        text: '<code>' + entry.traceId + '</code> • ' + entry.timestamp
+        text: '<code>' + safeEntry.traceId + '</code> • ' + safeEntry.timestamp
       }
     });
 
     payload = {
       cardsV2: [{
-        cardId: 'autogifter-alert-' + entry.traceId,
+        cardId: 'autogifter-alert-' + safeEntry.traceId,
         card: {
           header: {
             title: statusEmoji + ' - Auto-Gifter',
-            subtitle: entry.surface || 'Google Apps Script',
+            subtitle: safeEntry.surface || 'Google Apps Script',
             imageUrl: iconUrl
           },
           sections: [{
@@ -329,7 +345,7 @@ function sendWebhookAlert(entry, targetUrl) {
       response.getResponseCode() < 300
     );
   } catch (err) {
-    console.warn('[Observability] Webhook alert failed to send: ' + err);
+    console.warn('[Observability] Webhook alert failed to send.');
     return false;
   }
 }
@@ -368,6 +384,12 @@ function log(severity, component, message, meta, error, surface) {
       message: error.message || String(error),
       stack: error.stack || null
     };
+  }
+
+  // Apply PII redaction before every output sink (console & webhook)
+  var redactor = getPiiRedactor();
+  if (redactor && redactor.redactEntry) {
+    entry = redactor.redactEntry(entry);
   }
 
   // 1. Output to standard console (Google Cloud Logging / Stackdriver)
@@ -453,6 +475,7 @@ function sendTestAlert(customUrl) {
 var Observability = {
   log: log,
   measure: measure,
+  sanitizeForChat: sanitizeForChat,
   getWebhookUrl: getWebhookUrl,
   setWebhookUrl: setWebhookUrl,
   validateWebhookUrl: validateWebhookUrl,
