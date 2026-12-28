@@ -261,6 +261,42 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(responseData.celebrations.length).toBe(2);
   });
 
+  it('renders tiered digital gift card selector ($15-$100) with verified HTTPS links and region switching', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂",
+      region: 'US'
+    });
+
+    const tierPills = modal?.querySelectorAll('.autogifter-tier-pill') || [];
+    expect(tierPills.length).toBe(4);
+    const activeTier = tierPills.find((p: any) => p.classList.contains('active'));
+    expect(activeTier?.textContent).toBe('$25');
+
+    const giftCardLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
+    expect(giftCardLinks.length).toBeGreaterThanOrEqual(2);
+    giftCardLinks.forEach((link: any) => {
+      const href = link.getAttribute('href') || '';
+      expect(href.startsWith('https://')).toBe(true);
+      expect(href).toContain('amount=25');
+      expect(href).toContain('utm_campaign=chrome_modal');
+      expect(href).not.toContain('autogifter-20');
+    });
+
+    const tier50 = tierPills.find((p: any) => p.textContent === '$50');
+    tier50?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    const updatedLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
+    expect(updatedLinks[0].getAttribute('href')).toContain('amount=50');
+
+    const intlBtn = modal?.querySelectorAll('.autogifter-region-pill').find((b: any) => b.dataset.region === 'GLOBAL');
+    intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    const intlNotice = modal?.querySelector('.autogifter-region-notice');
+    expect(intlNotice?.textContent).toContain('US & Canada delivery only');
+    const intlPartnerCards = modal?.querySelectorAll('.autogifter-partner-card') || [];
+    expect(intlPartnerCards.map((c: any) => c.dataset.partnerId)).not.toContain('doordash_egift');
+  });
+
   it('attaches HTTPS sub_id attribution, honors custom affiliateId, and logs PII-free click telemetry on modal links', () => {
     const loggedClicks: any[] = [];
     (global as any).AutoGifterTelemetry = {
@@ -370,6 +406,8 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const modal = env.document.getElementById('autogifter-modal')!;
     const closeBtn = modal.querySelector('.autogifter-modal-close')!;
     const browseLink = modal.querySelector('.autogifter-browse-all-link')!;
+    const regionPills = modal.querySelectorAll('.autogifter-region-pill');
+    const flowersTabBtn = modal.querySelectorAll('.autogifter-tab-btn').find((b: any) => b.dataset.tab === 'flowers')!;
     const toggles = modal.querySelectorAll('.autogifter-bouquet-toggle');
 
     expect(env.document.activeElement).toBe(closeBtn);
@@ -388,10 +426,19 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(wrapTabEvt.propagationStopped).toBe(true);
     expect(env.document.activeElement).toBe(closeBtn);
 
-    // Tab from closeBtn advances to first bouquet toggle button
+    // Tab from closeBtn advances to the first visible control (region pill), skipping hidden flowers panel
     const nextTabEvt = new MockEvent('keydown', { key: 'Tab', bubbles: true });
     closeBtn.dispatchEvent(nextTabEvt);
-    expect(env.document.activeElement).toBe(toggles[0]);
+    expect(env.document.activeElement).toBe(regionPills[0]);
+
+    const controllerLib = require('../../extension/content/dialogController.js');
+    const giftCardFocusables = controllerLib.getFocusableElements(modal);
+    expect(giftCardFocusables).not.toContain(toggles[0]);
+
+    // Switching to Flowers tab makes bouquet toggles focusable and hides gift card links
+    flowersTabBtn.click();
+    const flowerFocusables = controllerLib.getFocusableElements(modal);
+    expect(flowerFocusables).toContain(toggles[0]);
 
     expect(calendarKeydownFired).toBe(false);
   });

@@ -24,17 +24,42 @@
   var FOCUSABLE_SELECTOR = 'button, a[href], input, select, textarea, [tabindex]';
   var activeController = null;
 
-  function isElementFocusable(el) {
+  function isNodeHidden(node) {
+    if (!node) return false;
+    if (node.hidden === true) return true;
+    if (typeof node.getAttribute === 'function') {
+      if (node.getAttribute('hidden') !== null) return true;
+      if (node.getAttribute('aria-hidden') === 'true') return true;
+    }
+    if (node.classList && typeof node.classList.contains === 'function') {
+      if (node.classList.contains('autogifter-panel-hidden')) return true;
+    }
+    if (node.style) {
+      if (node.style.display === 'none' || node.style.visibility === 'hidden') return true;
+    }
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      try {
+        var computed = window.getComputedStyle(node);
+        if (computed && (computed.display === 'none' || computed.visibility === 'hidden')) {
+          return true;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  function isElementFocusable(el, container) {
     if (!el) return false;
     if (el.disabled) return false;
     if (typeof el.getAttribute === 'function') {
       if (el.getAttribute('disabled') !== null) return false;
-      if (el.getAttribute('aria-hidden') === 'true') return false;
       var tabindex = el.getAttribute('tabindex');
       if (tabindex !== null && parseInt(tabindex, 10) < 0) return false;
     }
-    if (el.style) {
-      if (el.style.display === 'none' || el.style.visibility === 'hidden') return false;
+    var current = el;
+    while (current && current !== container) {
+      if (isNodeHidden(current)) return false;
+      current = current.parentNode;
     }
     return true;
   }
@@ -46,7 +71,7 @@
     var candidates = container.querySelectorAll(FOCUSABLE_SELECTOR);
     var focusables = [];
     for (var i = 0; i < candidates.length; i++) {
-      if (isElementFocusable(candidates[i])) {
+      if (isElementFocusable(candidates[i], container)) {
         focusables.push(candidates[i]);
       }
     }
