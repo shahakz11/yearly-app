@@ -86,7 +86,6 @@
   }
 
   var DEFAULT_SETTINGS = {
-    affiliateTag: 'autogifter-20',
     defaultTone: 'warm',
     reminders: [7, 3],
     floristAffiliateId: '2026097209'
@@ -949,8 +948,10 @@
             daysUntil = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
           }
 
-          var catalog = (core && (core.LEGACY_BRANDS || (core.getCatalog ? core.getCatalog() : []))) || [];
-          var suggestedBrand = catalog.length > 0 ? catalog[0].id : 'starbucks';
+          var activeCards = (core && typeof core.getActivePartners === 'function')
+            ? core.getActivePartners({ category: 'digital_gift_card' })
+            : [];
+          var suggestedBrand = activeCards.length > 0 ? activeCards[0].id : 'giftcards_com';
 
           celebrations.push({
             id: item.id || ('gcal-' + i),

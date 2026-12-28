@@ -64,6 +64,44 @@
   }
 
   var currentSettings = null;
+  var activeRegion = null;
+
+  function getActiveRegion() {
+    if (activeRegion) return activeRegion;
+    var core = getCoreEngine();
+    activeRegion = (core && typeof core.detectUserRegion === 'function')
+      ? core.detectUserRegion()
+      : 'US';
+    return activeRegion;
+  }
+
+  function setRegion(region) {
+    var core = getCoreEngine();
+    activeRegion = (core && typeof core.detectUserRegion === 'function')
+      ? core.detectUserRegion(region)
+      : (region || 'US');
+    updateRegionToggleButtons();
+    renderCelebrationsPage();
+  }
+
+  function updateRegionToggleButtons() {
+    if (typeof document === 'undefined') return;
+    var core = getCoreEngine();
+    var isNA = (core && typeof core.isNorthAmericaRegion === 'function')
+      ? core.isNorthAmericaRegion(getActiveRegion())
+      : true;
+    var usBtn = document.getElementById('regionUSBtn');
+    var globalBtn = document.getElementById('regionGlobalBtn');
+    if (usBtn && globalBtn) {
+      if (isNA) {
+        usBtn.classList.add('active');
+        globalBtn.classList.remove('active');
+      } else {
+        globalBtn.classList.add('active');
+        usBtn.classList.remove('active');
+      }
+    }
+  }
 
   function formatCelebrationTypeBadge(type, occasionCategory) {
     var lower = String(type || 'birthday').toLowerCase();
@@ -128,14 +166,29 @@
     var eventDate = item.date || item.eventDate || '';
     var daysUntil = item.daysUntil !== undefined ? item.daysUntil : null;
 
-    var catalog = core.LEGACY_BRANDS || core.getCatalog();
-    var selectedBrandId = item.suggestedBrandId || (catalog.length > 0 ? catalog[0].id : 'starbucks');
-    var selectedAmount = item.suggestedAmount || 25;
-    var selectedTone = 'warm';
+    var region = getActiveRegion();
+    var surfaceInfo = (core && typeof core.getPartnersForSurface === 'function')
+      ? core.getPartnersForSurface({ region: region })
+      : { isNorthAmerica: true, digitalGiftCards: [], floralNotice: 'US & Canada delivery' };
+    var digitalPartners = surfaceInfo.digitalGiftCards || [];
+
+    // Connect suggestedBrandId and suggestedAmount from storage.js to pre-select partner & tier
+    var resolvedSuggested = (item.suggestedBrandId && core && typeof core.getPartnerById === 'function')
+      ? core.getPartnerById(item.suggestedBrandId)
+      : null;
+    var selectedBrandId = (resolvedSuggested && resolvedSuggested.active && resolvedSuggested.verified)
+      ? resolvedSuggested.id
+      : (digitalPartners.length > 0 ? digitalPartners[0].id : 'giftcards_com');
+    var standardAmounts = (core && Array.isArray(core.STANDARD_AMOUNTS)) ? core.STANDARD_AMOUNTS : [15, 25, 50, 100];
+    var selectedAmount = (typeof item.suggestedAmount === 'number' && standardAmounts.indexOf(item.suggestedAmount) !== -1)
+      ? item.suggestedAmount
+      : ((core && core.DEFAULT_GIFT_CARD_AMOUNT) || 25);
 
     var card = document.createElement('article');
     card.className = 'celebration-card';
     card.dataset.id = item.id || '';
+    card.dataset.suggestedBrand = selectedBrandId;
+    card.dataset.selectedAmount = String(selectedAmount);
 
     // Card Top / Header
     var topRow = document.createElement('div');
@@ -160,14 +213,116 @@
     topRow.appendChild(typeBadge);
     card.appendChild(topRow);
 
-    // FloristOne Flowers Section
+    // --- SECTION 1: DIGITAL GIFT CARDS ($15-$50 default, global-first) ---
+    if (digitalPartners.length > 0) {
+      var giftCardSection = document.createElement('div');
+      giftCardSection.className = 'giftcard-section';
+
+      var gcHeaderRow = document.createElement('div');
+      gcHeaderRow.className = 'giftcard-header-row';
+
+      var gcLabel = document.createElement('p');
+      gcLabel.className = 'section-label';
+      gcLabel.textContent = surfaceInfo.isNorthAmerica
+        ? 'Digital Gift Cards ($15–$100):'
+        : '🌍 Global Digital Gift Cards ($15–$100):';
+      gcHeaderRow.appendChild(gcLabel);
+
+      var gcRegionBadge = document.createElement('span');
+      gcRegionBadge.className = 'region-pill-badge';
+      gcRegionBadge.textContent = 'Instant eGift';
+      gcHeaderRow.appendChild(gcRegionBadge);
+      giftCardSection.appendChild(gcHeaderRow);
+
+      // Price Tier Selector ($15, $25, $50, $100)
+      var tierRow = document.createElement('div');
+      tierRow.className = 'tier-chips-row';
+
+      var partnerChipsRow = document.createElement('div');
+      partnerChipsRow.className = 'chips-row giftcard-chips-row';
+
+      function renderPartnerChips() {
+        card.dataset.selectedAmount = String(selectedAmount);
+        var tierBtns = tierRow.querySelectorAll('.tier-chip');
+        for (var t = 0; t < tierBtns.length; t++) {
+          if (Number(tierBtns[t].dataset.amount) === selectedAmount) {
+            tierBtns[t].classList.add('active');
+          } else {
+            tierBtns[t].classList.remove('active');
+          }
+        }
+
+        partnerChipsRow.innerHTML = '';
+        digitalPartners.forEach(function (partner) {
+          var url = (core && typeof core.buildPartnerUrl === 'function')
+            ? core.buildPartnerUrl(partner.id, {
+                amount: selectedAmount,
+                surface: 'chrome_popup',
+                occasion: occasionCategory || celebrationType,
+                recipientName: recipientName
+              })
+            : '';
+          if (!url) return;
+
+          var isRecommended = partner.id === selectedBrandId;
+          var pLink = document.createElement('a');
+          pLink.href = url;
+          pLink.setAttribute('href', url);
+          pLink.target = '_blank';
+          pLink.rel = 'noopener noreferrer';
+          pLink.className = 'chip chip-giftcard' + (isRecommended ? ' chip-recommended' : '');
+          pLink.dataset.partnerId = partner.id;
+          pLink.dataset.amount = String(selectedAmount);
+          pLink.style.textDecoration = 'none';
+          pLink.textContent = partner.logoEmoji + ' ' + partner.name + ' ($' + selectedAmount + ')' + (isRecommended ? ' ★' : '');
+          pLink.addEventListener('click', function (e) {
+            e.stopPropagation();
+          });
+          partnerChipsRow.appendChild(pLink);
+        });
+      }
+
+      standardAmounts.forEach(function (amt) {
+        var tierBtn = document.createElement('button');
+        tierBtn.type = 'button';
+        tierBtn.className = 'tier-chip' + (amt === selectedAmount ? ' active' : '');
+        tierBtn.dataset.amount = String(amt);
+        tierBtn.textContent = '$' + amt;
+        tierBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          selectedAmount = amt;
+          renderPartnerChips();
+        });
+        tierRow.appendChild(tierBtn);
+      });
+
+      renderPartnerChips();
+      giftCardSection.appendChild(tierRow);
+      giftCardSection.appendChild(partnerChipsRow);
+      card.appendChild(giftCardSection);
+    }
+
+    // --- SECTION 2: FLORISTONE FLOWERS ($89.95+, US & Canada) ---
     var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 3) : [];
     if (bestsellers && bestsellers.length > 0) {
       var flowerSection = document.createElement('div');
+      flowerSection.className = 'flowers-section';
+
+      var flowerHeaderRow = document.createElement('div');
+      flowerHeaderRow.className = 'giftcard-header-row';
+
       var flowerLabel = document.createElement('p');
       flowerLabel.className = 'section-label';
-      flowerLabel.textContent = 'FloristOne Flowers (1-Click Order to Cart):';
-      flowerSection.appendChild(flowerLabel);
+      flowerLabel.textContent = surfaceInfo.isNorthAmerica
+        ? 'FloristOne Flowers ($89.95+):'
+        : 'FloristOne Flowers (US & Canada only):';
+      flowerHeaderRow.appendChild(flowerLabel);
+
+      var floralRegionBadge = document.createElement('span');
+      floralRegionBadge.className = 'region-pill-badge' + (surfaceInfo.isNorthAmerica ? '' : ' regional-only');
+      floralRegionBadge.textContent = surfaceInfo.isNorthAmerica ? '🇺🇸🇨🇦 US & CA' : '⚠️ US & CA only';
+      flowerHeaderRow.appendChild(floralRegionBadge);
+      flowerSection.appendChild(flowerHeaderRow);
 
       var affiliateId = getConfiguredAffiliateId(core);
       var flowerRow = document.createElement('div');
@@ -227,7 +382,7 @@
       moreFlowerBtn.rel = 'noopener noreferrer';
       moreFlowerBtn.className = 'chip chip-more';
       moreFlowerBtn.style.textDecoration = 'none';
-      moreFlowerBtn.textContent = '🎁 Browse All Other Gifts & Flowers';
+      moreFlowerBtn.textContent = '🎁 Browse All Flowers (US & CA)';
       moreFlowerBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         var telemetry = getTelemetry();
@@ -396,6 +551,20 @@
         settingsDrawer.classList.toggle('hidden');
       });
     }
+
+    var regionUSBtn = document.getElementById('regionUSBtn');
+    var regionGlobalBtn = document.getElementById('regionGlobalBtn');
+    if (regionUSBtn) {
+      regionUSBtn.addEventListener('click', function () {
+        setRegion('US');
+      });
+    }
+    if (regionGlobalBtn) {
+      regionGlobalBtn.addEventListener('click', function () {
+        setRegion('GLOBAL');
+      });
+    }
+    updateRegionToggleButtons();
 
     if (closeSettingsBtn && settingsDrawer) {
       closeSettingsBtn.addEventListener('click', function () {
@@ -771,6 +940,8 @@
 
   return {
     init: init,
+    setRegion: setRegion,
+    getActiveRegion: getActiveRegion,
     refreshCelebrations: refreshCelebrations,
     handleSyncAllEvents: handleSyncAllEvents,
     savePopupSettings: savePopupSettings,
