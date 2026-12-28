@@ -7,6 +7,9 @@ import {
   ga4ListCustomDefinitions,
   ga4RunRealtimeReport,
   ga4RunReport,
+  gscInspectUrl,
+  gscListSites,
+  gscQueryAnalytics,
 } from './analytics_client.mjs';
 import {
   cwsGetItemStatus,
@@ -199,6 +202,80 @@ export function createAnalyticsMcpServer() {
     async ({ paths }) => {
       try {
         return okJson(await auditYearlySite(paths));
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'gsc_list_sites',
+    'List all verified Google Search Console properties accessible for Yearly (e.g. sc-domain:yearly.click).',
+    {},
+    async () => {
+      try {
+        return okJson(await gscListSites());
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'gsc_query_analytics',
+    'Query Google Search Console clicks, impressions, CTR, and average position for yearly.click by query, page, country, device, or date.',
+    {
+      site_url: z
+        .string()
+        .optional()
+        .describe('Optional GSC property URL (auto-detects yearly.click property if omitted).'),
+      start_date: z.string().optional().describe('Start date in YYYY-MM-DD format (default: 30 days ago).'),
+      end_date: z.string().optional().describe('End date in YYYY-MM-DD format (default: 2 days ago).'),
+      dimensions: z
+        .array(z.enum(['query', 'page', 'country', 'device', 'date']))
+        .default(['query'])
+        .describe('Dimensions to group Search Console metrics by.'),
+      row_limit: z.number().int().min(1).max(250).default(50).describe('Max rows to return (1-250).'),
+      search_type: z
+        .enum(['web', 'image', 'video', 'news', 'discover', 'googleNews'])
+        .default('web')
+        .describe('Search type.'),
+    },
+    async ({ site_url, start_date, end_date, dimensions, row_limit, search_type }) => {
+      try {
+        return okJson(
+          await gscQueryAnalytics({
+            siteUrl: site_url,
+            startDate: start_date,
+            endDate: end_date,
+            dimensions,
+            rowLimit: row_limit,
+            searchType: search_type,
+          }),
+        );
+      } catch (err) {
+        return errResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'gsc_inspect_url',
+    'Inspect live Google Search Console indexing, canonical, and crawl status for a yearly.click URL.',
+    {
+      inspection_url: z
+        .string()
+        .url()
+        .default('https://yearly.click/')
+        .describe('Full URL on yearly.click to inspect.'),
+      site_url: z
+        .string()
+        .optional()
+        .describe('Optional GSC property URL (auto-detects yearly.click property if omitted).'),
+    },
+    async ({ inspection_url, site_url }) => {
+      try {
+        return okJson(await gscInspectUrl({ inspectionUrl: inspection_url, siteUrl: site_url }));
       } catch (err) {
         return errResult(err);
       }

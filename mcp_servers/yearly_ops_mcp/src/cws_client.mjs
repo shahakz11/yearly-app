@@ -91,29 +91,21 @@ export async function cwsGetPublicStoreListing(extensionId) {
 export async function cwsGetItemStatus(extensionId) {
   const extId = (extensionId || getYearlyConstants().cwsExtensionId).trim();
   const token = await getCwsAccessToken();
-  const fetchProjection = async (projection) => {
-    const resp = await fetch(
-      `https://www.googleapis.com/chromewebstore/v1.1/items/${encodeURIComponent(extId)}?projection=${projection}`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'x-goog-api-version': '2',
-        },
+  const resp = await fetch(
+    `https://www.googleapis.com/chromewebstore/v1.1/items/${encodeURIComponent(extId)}?projection=DRAFT`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'x-goog-api-version': '2',
       },
-    );
-    const data = await resp.json().catch(() => ({}));
-    return { ok: resp.ok, status: resp.status, data };
-  };
-
-  const [draft, published] = await Promise.all([
-    fetchProjection('DRAFT'),
-    fetchProjection('PUBLISHED'),
-  ]);
-
+    },
+  );
+  const data = await resp.json().catch(() => ({}));
   return {
     extensionId: extId,
-    draft,
-    published,
+    ok: resp.ok,
+    status: resp.status,
+    draft: data,
   };
 }
 

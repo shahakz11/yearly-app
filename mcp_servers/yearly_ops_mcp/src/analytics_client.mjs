@@ -1,6 +1,141 @@
-import { getServiceAccountAccessToken, getYearlyConstants } from './google_auth.mjs';
+import {
+  getCwsAccessToken,
+  getCwsConfig,
+  getServiceAccountAccessToken,
+  getYearlyConstants,
+} from './google_auth.mjs';
 
 const GA4_SCOPE = ['https://www.googleapis.com/auth/analytics.readonly'];
+const GSC_SCOPE = ['https://www.googleapis.com/auth/webmasters.readonly'];
+
+async function getGscBearerToken() {
+  if (getCwsConfig().configured) {
+    return getCwsAccessToken();
+  }
+  return getServiceAccountAccessToken(GSC_SCOPE);
+}
+
+async function gscFetch(url, options = {}) {
+  const token = await getGscBearerToken();
+  const resp = await fetch(url, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+  const text = await resp.text();
+  let json;
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    json = { raw: text };
+  }
+  if (!resp.ok) {
+    const msg = json?.error?.message || text.slice(0, 400);
+    throw new Error(`Google Search Console API error (HTTP ${resp.status}): ${msg}`);
+  }
+  return json;
+}
+
+export async function gscListSites() {
+  const data = await gscFetch('https://www.googleapis.com/webmasters/v3/sites');
+  return {
+    sites: (data.siteEntry || []).map((s) => ({
+      siteUrl: s.siteUrl,
+      permissionLevel: s.permissionLevel,
+    })),
+  };
+}
+
+export async function gscQueryAnalytics({
+  siteUrl,
+  startDate,
+  endDate,
+  dimensions = ['query'],
+  rowLimit = 50,
+  searchType = 'web',
+} = {}) {
+  let targetSite = (siteUrl || '').trim();
+  if (!targetSite) {
+    const listed = await gscListSites();
+    const match =
+      listed.sites.find((s) => s.siteUrl.includes('yearly.click')) || listed.sites[0];
+    if (!match) {
+      throw new Error(
+        'No verified Google Search Console properties found for the authenticated account. Re-run `python3 scripts/connect_cws.py --sync` to grant Search Console read access.',
+      );
+    }
+    targetSite = match.siteUrl;
+  }
+
+  const today = new Date();
+  const defaultEnd = new Date(today.getTime() - 2 * 86400_000).toISOString().slice(0, 10);
+  const defaultStart = new Date(today.getTime() - 30 * 86400_000).toISOString().slice(0, 10);
+
+  const body = {
+    startDate: startDate || defaultStart,
+    endDate: endDate || defaultEnd,
+    dimensions,
+    rowLimit: Math.min(Math.max(1, Number(rowLimit) || 50), 250),
+    type: searchType,
+  };
+
+  const data = await gscFetch(
+    `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(targetSite)}/searchAnalytics/query`,
+    { method: 'POST', body: JSON.stringify(body) },
+  );
+
+  return {
+    siteUrl: targetSite,
+    startDate: body.startDate,
+    endDate: body.endDate,
+    dimensions,
+    rows: (data.rows || []).map((r) => ({
+      keys: r.keys,
+      clicks: r.clicks,
+      impressions: r.impressions,
+      ctr: Number((r.ctr || 0).toFixed(4)),
+      position: Number((r.position || 0).toFixed(2)),
+    })),
+  };
+}
+
+export async function gscInspectUrl({ inspectionUrl, siteUrl } = {}) {
+  let targetSite = (siteUrl || '').trim();
+  if (!targetSite) {
+    const listed = await gscListSites();
+    const match =
+      listed.sites.find((s) => s.siteUrl.includes('yearly.click')) || listed.sites[0];
+    if (!match) {
+      throw new Error('No verified Google Search Console site found.');
+    }
+    targetSite = match.siteUrl;
+  }
+  const data = await gscFetch(
+    'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        inspectionUrl: inspectionUrl || 'https://yearly.click/',
+        siteUrl: targetSite,
+      }),
+    },
+  );
+  const idx = data.inspectionResult?.indexStatusResult || {};
+  return {
+    siteUrl: targetSite,
+    inspectionUrl: inspectionUrl || 'https://yearly.click/',
+    verdict: idx.verdict || null,
+    coverageState: idx.coverageState || null,
+    indexingState: idx.indexingState || null,
+    lastCrawlTime: idx.lastCrawlTime || null,
+    googleCanonical: idx.googleCanonical || null,
+    userCanonical: idx.userCanonical || null,
+    robotsTxtState: idx.robotsTxtState || null,
+  };
+}
 
 async function gaFetch(url, options = {}) {
   const token = await getServiceAccountAccessToken(GA4_SCOPE);

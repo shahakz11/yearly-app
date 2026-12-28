@@ -25,7 +25,12 @@ ROOT = Path(__file__).resolve().parent.parent
 CLIENT_SECRET_PATH = ROOT / "private" / "client_secret.json"
 CWS_CRED_PATH = ROOT / "private" / "cws_credentials.json"
 DEFAULT_EXTENSION_ID = "lhifmijfheppabhbjphipdeafeklnpnn"
-SCOPE = "https://www.googleapis.com/auth/chromewebstore"
+SCOPES = [
+    "https://www.googleapis.com/auth/chromewebstore",
+    "https://www.googleapis.com/auth/webmasters.readonly",
+    "https://www.googleapis.com/auth/script.processes",
+]
+SCOPE = " ".join(SCOPES)
 
 
 def main() -> int:

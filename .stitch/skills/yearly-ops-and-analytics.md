@@ -22,10 +22,11 @@ Always use Yearly's dedicated Cloud Run MCP integrations (`yearly-analytics-mcp`
 
 ## Which MCP to Use for Each Question
 
-1. **Traffic, Funnels & Conversions (`yearly-analytics-mcp`)**
+1. **Traffic, Funnels, Search Console & Conversions (`yearly-analytics-mcp`)**
    - `ga4_get_yearly_funnel` — 28-day daily trend, top pages, event counts, and acquisition channels.
    - `ga4_run_report` — Custom GA4 queries (e.g. compare `/quiz/` vs `/` engagement, filter by `eventName` or `sessionDefaultChannelGroup`).
    - `ga4_get_realtime_report` — Live active users & pages.
+   - `gsc_list_sites`, `gsc_query_analytics`, `gsc_inspect_url` — Google Search Console clicks, impressions, CTR, average position, and URL indexing status for `yearly.click`.
    - `audit_yearly_site` — Live HTTP status, SEO metadata, GA4/Ads tag presence, and `YEARLY_GWM_MARKETPLACE_APPROVED` flag.
 2. **Google Apps Script Health & Logs (`yearly-gas-mcp`)**
    - `gas_get_project_info`, `gas_list_deployments`, `gas_list_versions`, `gas_list_processes`, `gas_read_cloud_logs`.

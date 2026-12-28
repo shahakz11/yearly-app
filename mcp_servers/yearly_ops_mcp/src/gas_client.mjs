@@ -1,7 +1,15 @@
-import { getClaspAccessToken, getYearlyConstants } from './google_auth.mjs';
+import {
+  getClaspAccessToken,
+  getCwsAccessToken,
+  getCwsConfig,
+  getYearlyConstants,
+} from './google_auth.mjs';
 
-async function googleAuthedFetch(url, options = {}) {
-  const token = await getClaspAccessToken();
+async function googleAuthedFetch(url, options = {}, { useGoogleOpsToken = false } = {}) {
+  const token =
+    useGoogleOpsToken && getCwsConfig().configured
+      ? await getCwsAccessToken()
+      : await getClaspAccessToken();
   const resp = await fetch(url, {
     ...options,
     headers: {
@@ -123,7 +131,11 @@ export async function gasListProcesses({ scriptId, pageSize = 20, statuses } = {
       params.append('userProcessFilter.statuses', s);
     }
   }
-  const data = await googleAuthedFetch(`https://script.googleapis.com/v1/processes?${params}`);
+  const data = await googleAuthedFetch(
+    `https://script.googleapis.com/v1/processes?${params}`,
+    {},
+    { useGoogleOpsToken: true },
+  );
   return {
     scriptId: sid,
     processes: (data.processes || []).map((p) => ({
