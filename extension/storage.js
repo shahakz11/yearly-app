@@ -89,7 +89,9 @@
     affiliateTag: 'autogifter-20',
     defaultTone: 'warm',
     reminders: [7, 3],
-    floristAffiliateId: '2026097209'
+    floristAffiliateId: '2026097209',
+    gasWebAppUrl: '',
+    gasApiToken: ''
   };
 
   // In-memory cache for fast synchronous retrieval
@@ -202,8 +204,8 @@
             DEFAULT_SETTINGS,
             memoryStorage,
             webLocalData || {},
-            localData || {},
-            syncData || {}
+            syncData || {},
+            localData || {}
           );
           if (!Array.isArray(result.reminders)) {
             result.reminders = [7, 3];
@@ -213,7 +215,7 @@
       }
 
       if (chrome.storage.local) {
-        chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar'], function (res) {
+        chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gasWebAppUrl', 'gasApiToken', 'gchatWebhookUrl'], function (res) {
           if (!chrome.runtime || !chrome.runtime.lastError) {
             localData = res || null;
           }
@@ -225,7 +227,7 @@
       }
 
       if (chrome.storage.sync) {
-        chrome.storage.sync.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar'], function (res) {
+        chrome.storage.sync.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gasWebAppUrl', 'gchatWebhookUrl'], function (res) {
           if (!chrome.runtime || !chrome.runtime.lastError) {
             syncData = res || null;
           }
@@ -253,9 +255,12 @@
         cachedCelebrationsData = null;
         Object.assign(memoryStorage, toSave);
 
+        var nonSecretSettings = Object.assign({}, toSave);
+        delete nonSecretSettings.gasApiToken;
+
         try {
           if (typeof localStorage !== 'undefined') {
-            localStorage.setItem('autogifter_settings', JSON.stringify(toSave));
+            localStorage.setItem('autogifter_settings', JSON.stringify(nonSecretSettings));
           }
         } catch (_) {}
 
@@ -264,7 +269,7 @@
             chrome.storage.local.set(toSave, function () {});
           }
           if (chrome.storage.sync) {
-            chrome.storage.sync.set(toSave, function () {
+            chrome.storage.sync.set(nonSecretSettings, function () {
               resolve(toSave);
             });
             return;

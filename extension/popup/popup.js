@@ -326,13 +326,26 @@
       reminders = [7, 3]; // fallback to defaults if none checked
     }
 
-    var gchatInput = document.getElementById('gchatWebhookInput');
-    var gchatWebhookUrl = gchatInput ? gchatInput.value.trim() : '';
+    var settingsUpdate = {
+      reminders: reminders
+    };
 
-    await storage.saveSettings({
-      reminders: reminders,
-      gchatWebhookUrl: gchatWebhookUrl
-    });
+    var gchatInput = document.getElementById('gchatWebhookInput');
+    if (gchatInput) {
+      settingsUpdate.gchatWebhookUrl = gchatInput.value.trim();
+    }
+
+    var gasUrlInput = document.getElementById('gasWebAppUrlInput');
+    if (gasUrlInput) {
+      settingsUpdate.gasWebAppUrl = gasUrlInput.value.trim();
+    }
+
+    var gasTokenInput = document.getElementById('gasApiTokenInput');
+    if (gasTokenInput) {
+      settingsUpdate.gasApiToken = gasTokenInput.value.trim();
+    }
+
+    await storage.saveSettings(settingsUpdate);
 
     if (feedbackBox) {
       feedbackBox.className = 'feedback-box success';
@@ -418,18 +431,27 @@
           var storage = getStorage();
           var settings = await storage.getSettings();
           var gasUrl = settings.gasWebAppUrl;
+          var gasApiToken = settings.gasApiToken;
 
           if (gasUrl) {
+            if (!gasApiToken) {
+              if (feedbackBox) {
+                feedbackBox.className = 'feedback-box error';
+                feedbackBox.style.display = 'block';
+                feedbackBox.textContent = 'Please configure your Apps Script API token before sending a test alert.';
+              }
+              return;
+            }
             var res = await fetch(gasUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'test_alert', url: webhookUrl })
+              body: JSON.stringify({ action: 'test_alert', url: webhookUrl, token: gasApiToken })
             });
             var data = await res.json();
             if (feedbackBox) {
               feedbackBox.className = data.status === 'ok' ? 'feedback-box success' : 'feedback-box error';
               feedbackBox.style.display = 'block';
-              feedbackBox.textContent = data.message || 'Alert sent to Google Chat!';
+              feedbackBox.textContent = data.message || data.error || 'Alert sent to Google Chat!';
             }
           } else {
             var res = await fetch(webhookUrl, {
@@ -683,6 +705,16 @@
     var gchatInput = document.getElementById('gchatWebhookInput');
     if (gchatInput && settings.gchatWebhookUrl) {
       gchatInput.value = settings.gchatWebhookUrl;
+    }
+
+    var gasUrlInput = document.getElementById('gasWebAppUrlInput');
+    if (gasUrlInput && settings.gasWebAppUrl) {
+      gasUrlInput.value = settings.gasWebAppUrl;
+    }
+
+    var gasTokenInput = document.getElementById('gasApiTokenInput');
+    if (gasTokenInput && settings.gasApiToken) {
+      gasTokenInput.value = settings.gasApiToken;
     }
 
     setupDrawerEvents();

@@ -1,6 +1,7 @@
 import {
   setupGasGlobals,
   resetGasGlobals,
+  MockPropertiesService,
   MockUrlFetchApp
 } from './mocks/GasMocks';
 
@@ -155,9 +156,13 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
   });
 
   describe('4. WebApp Telemetry & Diagnostic Endpoints', () => {
-    it('doPost handles action=telemetry and logs batch entries', () => {
+    it('doPost handles action=telemetry and logs batch entries when authorized', () => {
+      const testToken = `obs-token-${Date.now()}`;
+      MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', testToken);
+
       const telemetryBatch = {
         action: 'telemetry',
+        token: testToken,
         logs: [
           {
             severity: 'ERROR',
@@ -187,11 +192,47 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       expect(body.received).toBe(2);
     });
 
-    it('doGet returns empty logs array with action=health_logs in zero-database mode', () => {
+    it('doPost rejects unauthenticated action=test_alert without calling UrlFetchApp', () => {
+      const testToken = `obs-alert-${Date.now()}`;
+      MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', testToken);
+
+      const resp = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'test_alert',
+            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
+          })
+        }
+      });
+      const body = JSON.parse(resp.getContent());
+      expect(body.status).toBe('error');
+      expect(body.error).toMatch(/Unauthorized/i);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
+
+      // Authorized call succeeds
+      const okResp = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'test_alert',
+            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
+            token: testToken
+          })
+        }
+      });
+      const okBody = JSON.parse(okResp.getContent());
+      expect(okBody.status).toBe('ok');
+      expect(MockUrlFetchApp.requests.length).toBe(1);
+    });
+
+    it('doGet returns empty logs array with action=health_logs in zero-database mode when authorized', () => {
+      const testToken = `obs-health-${Date.now()}`;
+      MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', testToken);
+
       const getEvent = {
         parameter: {
           action: 'health_logs',
-          limit: '5'
+          limit: '5',
+          token: testToken
         }
       };
 

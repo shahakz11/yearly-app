@@ -445,4 +445,53 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       delete (global as any).AutoGifterTelemetry;
     }
   });
+
+  it('sends gasApiToken in JSON POST body for test_alert and blocks unauthenticated GAS requests when token is missing', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const gchatInput = env.document.createElement('input');
+    gchatInput.id = 'gchatWebhookInput';
+    gchatInput.value = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
+    const testAlertBtn = env.document.createElement('button');
+    testAlertBtn.id = 'testAlertBtn';
+    settingsDrawer.appendChild(gchatInput);
+    settingsDrawer.appendChild(testAlertBtn);
+
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 'ok', message: 'Alert delivered' })
+    });
+    (global as any).fetch = fetchMock;
+
+    // 1. Missing gasApiToken blocks sending to GAS
+    await storage.saveSettings({
+      gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
+      gasApiToken: ''
+    });
+    await popup.init();
+
+    testAlertBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(env.document.getElementById('connectionFeedback')?.textContent).toContain('API token');
+
+    // 2. Configured gasApiToken is included in the JSON POST body
+    const ephemeralToken = `popup-secret-${Date.now()}`;
+    await storage.saveSettings({
+      gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
+      gasApiToken: ephemeralToken
+    });
+
+    testAlertBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, initOpts] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://script.google.com/macros/s/demo/exec');
+    expect(initOpts.method).toBe('POST');
+    expect(JSON.parse(initOpts.body)).toEqual({
+      action: 'test_alert',
+      url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
+      token: ephemeralToken
+    });
+  });
 });
