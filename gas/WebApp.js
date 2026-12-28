@@ -11,9 +11,10 @@
  * - doPost(e): Accepts JSON payload for action=log_gift
  */
 
-/* global ContentService, Calendar, PropertiesService, CacheService */
+/* global ContentService, Calendar, PropertiesService, CacheService, Session */
 
 var TELEMETRY_TOKEN_PROP_KEY = 'AUTOGIFTER_TELEMETRY_TOKEN';
+var TEST_ALERT_SECRET_PROP_KEY = 'AUTOGIFTER_TEST_ALERT_SECRET';
 var MAX_PAYLOAD_BYTES = 32768;
 var MAX_TELEMETRY_BATCH_SIZE = 20;
 var RATE_LIMIT_WINDOW_SECONDS = 60;
@@ -86,6 +87,52 @@ function isAuthorizedTelemetryRequest(providedToken) {
   if (!expected) return false;
   if (typeof providedToken !== 'string' || !providedToken) return false;
   return constantTimeEqual(providedToken, expected);
+}
+
+/**
+ * Verifies that a test_alert caller presents either the configured telemetry token,
+ * the dedicated test_alert shared secret in Script Properties, or an authenticated
+ * Google Workspace session matching the deploying account.
+ *
+ * @param {Object} e HTTP event parameter
+ * @param {Object} [payload] Parsed POST JSON payload or query parameters
+ * @return {boolean}
+ */
+function isAuthorizedTestAlertRequest(e, payload) {
+  var params = (e && e.parameter) || {};
+  var body = payload || {};
+  var providedToken = body.token || params.token || '';
+  var providedSecret = body.secret || body.token || params.secret || params.token || '';
+
+  // 1. Verified telemetry shared token (AUTOGIFTER_TELEMETRY_TOKEN)
+  if (isAuthorizedTelemetryRequest(providedToken)) {
+    return true;
+  }
+
+  // 2. Verified dedicated test_alert shared secret (AUTOGIFTER_TEST_ALERT_SECRET)
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties) {
+      var expectedSecret = PropertiesService.getScriptProperties().getProperty(TEST_ALERT_SECRET_PROP_KEY);
+      if (expectedSecret && typeof expectedSecret === 'string' && expectedSecret.trim()) {
+        if (typeof providedSecret === 'string' && providedSecret.length > 0 && constantTimeEqual(providedSecret, expectedSecret.trim())) {
+          return true;
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 3. Authenticated Google Workspace caller matching the deploying user
+  try {
+    if (typeof Session !== 'undefined' && Session.getActiveUser && Session.getEffectiveUser) {
+      var activeEmail = Session.getActiveUser().getEmail();
+      var effectiveEmail = Session.getEffectiveUser().getEmail();
+      if (activeEmail && effectiveEmail && String(activeEmail).toLowerCase() === String(effectiveEmail).toLowerCase()) {
+        return true;
+      }
+    }
+  } catch (_) {}
+
+  return false;
 }
 
 /**
@@ -375,12 +422,11 @@ function doPost(e) {
     }
 
     if (action === 'test_alert') {
-      var alertToken = payload.token || (e && e.parameter && e.parameter.token) || '';
-      if (!isAuthorizedTelemetryRequest(alertToken)) {
+      if (!isAuthorizedTestAlertRequest(e, payload)) {
         return jsonResponse({
           status: 'error',
           code: 401,
-          error: 'Unauthorized'
+          error: 'Unauthorized: test_alert requires authentication or a valid shared secret.'
         }, 401);
       }
 
@@ -412,7 +458,7 @@ function doPost(e) {
       }
 
       var alertOutcome = _obs && _obs.sendTestAlert
-        ? _obs.sendTestAlert(customWebhook, { persist: false })
+        ? _obs.sendTestAlert(customWebhook)
         : { success: false, message: 'Observability unavailable' };
       return jsonResponse({
         status: alertOutcome.success ? 'ok' : 'error',
@@ -1078,8 +1124,10 @@ if (typeof module !== 'undefined' && module.exports) {
     jsonResponse: jsonResponse,
     constantTimeEqual: constantTimeEqual,
     isAuthorizedTelemetryRequest: isAuthorizedTelemetryRequest,
+    isAuthorizedTestAlertRequest: isAuthorizedTestAlertRequest,
     checkRateLimit: checkRateLimit,
     TELEMETRY_TOKEN_PROP_KEY: TELEMETRY_TOKEN_PROP_KEY,
+    TEST_ALERT_SECRET_PROP_KEY: TEST_ALERT_SECRET_PROP_KEY,
     MAX_PAYLOAD_BYTES: MAX_PAYLOAD_BYTES,
     MAX_TELEMETRY_BATCH_SIZE: MAX_TELEMETRY_BATCH_SIZE,
     TELEMETRY_RATE_LIMIT_MAX: TELEMETRY_RATE_LIMIT_MAX,
