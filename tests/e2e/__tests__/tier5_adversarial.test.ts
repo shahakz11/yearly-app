@@ -386,13 +386,17 @@ describe('Tier 5: Adversarial Coverage Hardening & Cross-Surface Verification', 
       expect(modalData.celebrationType).toBe('birthday');
       expect(modalData.catalog.length).toBeGreaterThanOrEqual(4);
 
-      // Step 4: User selects Starbucks and $25 chip
-      const selectedBrand = modalData.catalog.find((b: any) => b.id === 'starbucks')!;
+      // Step 4: User selects Starbucks eGift and $25 chip
+      const selectedBrand = modalData.catalog.find((b: any) => b.id === 'starbucks_egift')!;
+      expect(selectedBrand).toBeDefined();
       expect(selectedBrand.supportedAmounts).toContain(25);
 
-      const giftUrl = sharedCore.buildGiftUrl('starbucks', 25, 'extension_modal', modalData.recipientName);
-      expect(giftUrl).toContain('starbucks.com');
+      const giftUrl = sharedCore.buildGiftUrl('starbucks', 25, 'extension_modal', modalData.recipientName, undefined, 'chrome_modal');
+      expect(giftUrl.startsWith('https://')).toBe(true);
+      expect(giftUrl).toContain('starbucks-gift-card');
       expect(giftUrl).toContain('amount=25');
+      expect(giftUrl).toContain('utm_campaign=chrome_modal');
+      expect(giftUrl).not.toContain('autogifter-20');
 
       const greeting = sharedCore.generateGreeting({
         recipientName: modalData.recipientName,

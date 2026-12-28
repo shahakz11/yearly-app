@@ -377,6 +377,86 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     await expect(storage.parseJsonResponse(mockResponse)).rejects.toThrow('Google Apps Script permission denied');
   });
 
+  it('connects suggestedBrandId and suggestedAmount to pre-select digital gift card tier and partner in popup', async () => {
+    const mockEvents = [
+      {
+        id: 'evt-budget',
+        recipientName: 'Taylor',
+        celebrationType: 'birthday',
+        date: '2026-10-18',
+        daysUntil: 5,
+        suggestedBrandId: 'amazon',
+        suggestedAmount: 50
+      }
+    ];
+    await popup.init();
+    await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
+
+    const celebrationsList = env.document.getElementById('celebrationsList');
+    const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+    expect(card).toBeDefined();
+    expect(card?.dataset.suggestedBrand).toBe('amazon_egift');
+    expect(card?.dataset.selectedAmount).toBe('50');
+
+    const tierChips = card?.querySelectorAll('.tier-chip') || [];
+    const activeTier = tierChips.find((t: any) => t.classList.contains('active'));
+    expect(activeTier?.textContent).toBe('$50');
+
+    const giftCardChips = card?.querySelectorAll('.chip-giftcard') || [];
+    expect(giftCardChips.length).toBeGreaterThanOrEqual(2);
+    const recommendedChip = giftCardChips.find((c: any) => c.classList.contains('chip-recommended'));
+    expect(recommendedChip?.dataset.partnerId).toBe('amazon_egift');
+    const href = recommendedChip?.getAttribute('href') || '';
+    expect(href.startsWith('https://')).toBe(true);
+    expect(href).toContain('amount=50');
+    expect(href).toContain('utm_campaign=chrome_popup');
+    expect(href).not.toContain('autogifter-20');
+
+    const tier15 = tierChips.find((t: any) => t.textContent === '$15');
+    tier15?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    const updatedChips = card?.querySelectorAll('.chip-giftcard') || [];
+    expect(updatedChips[0].getAttribute('href')).toContain('amount=15');
+
+    popup.setRegion('GLOBAL');
+    const intlCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
+    expect(intlCard?.textContent).toContain('Global Digital Gift Cards');
+    expect(intlCard?.textContent).toContain('US & Canada only');
+  });
+
+  it('sends configured telemetryAuthToken when posting test_alert to GAS Web App', async () => {
+    const gchatInput = env.document.createElement('input');
+    gchatInput.id = 'gchatWebhookInput';
+    gchatInput.value = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
+
+    const testAlertBtn = env.document.createElement('button');
+    testAlertBtn.id = 'testAlertBtn';
+
+    const drawer = env.document.getElementById('settingsDrawer');
+    drawer?.appendChild(gchatInput);
+    drawer?.appendChild(testAlertBtn);
+
+    await storage.saveSettings({
+      gasWebAppUrl: 'https://script.google.com/macros/s/test-deploy/exec',
+      telemetryAuthToken: 'popup-secret-token-42'
+    });
+
+    await popup.init();
+
+    const fetchMock = (global as any).fetch as jest.Mock;
+    fetchMock.mockClear();
+
+    testAlertBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+    expect(calledUrl).toBe('https://script.google.com/macros/s/test-deploy/exec');
+    const sentBody = JSON.parse(calledInit.body);
+    expect(sentBody.action).toBe('test_alert');
+    expect(sentBody.url).toBe('https://chat.googleapis.com/v1/spaces/AAA/messages?key=123');
+    expect(sentBody.token).toBe('popup-secret-token-42');
+  });
+
   it('renders popup order and browse links with ext_popup sub_id, configured floristAffiliateId, and click telemetry', async () => {
     const loggedClicks: any[] = [];
     (global as any).AutoGifterTelemetry = {
