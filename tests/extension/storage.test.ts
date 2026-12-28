@@ -671,4 +671,20 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect.objectContaining({ eventId: 'evt-always-503', status: 503 })
     ]);
   }, 15000);
+
+  it('stores gasApiToken only in chrome.storage.local (not chrome.storage.sync or localStorage) and round-trips via getSettings', async () => {
+    const ephemeralToken = `ext-secret-${Date.now()}`;
+    await storage.saveSettings({
+      gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
+      gasApiToken: ephemeralToken
+    });
+
+    expect(localStore.gasApiToken).toBe(ephemeralToken);
+    expect(syncStore.gasApiToken).toBeUndefined();
+    expect(JSON.stringify(localStorageMap)).not.toContain(ephemeralToken);
+
+    const loaded = await storage.getSettings();
+    expect(loaded.gasWebAppUrl).toBe('https://script.google.com/macros/s/demo/exec');
+    expect(loaded.gasApiToken).toBe(ephemeralToken);
+  });
 });
