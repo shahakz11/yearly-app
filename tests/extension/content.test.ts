@@ -541,4 +541,50 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       delete (global as any).AutoGifterTelemetry;
     }
   });
+
+  it('uses thumbnailImage with lazy loading, async decoding, and 96x96 dimensions in openGiftModal, with detailImage fallback', () => {
+    const bestsellers = core.getBestsellers('birthday', 5);
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday"
+    });
+
+    const thumbs = modal?.querySelectorAll('.autogifter-bouquet-thumb') || [];
+    expect(thumbs.length).toBe(bestsellers.length);
+
+    thumbs.forEach((thumb: any, idx: number) => {
+      expect(thumb.src).toBe(bestsellers[idx].thumbnailImage);
+      expect(thumb.src).toContain('/small/');
+      expect(thumb.loading).toBe('lazy');
+      expect(thumb.decoding).toBe('async');
+      expect(thumb.width).toBe(96);
+      expect(thumb.height).toBe(96);
+    });
+
+    // Verify fallback to detailImage when thumbnailImage is absent
+    const originalGetBestsellers = core.getBestsellers;
+    try {
+      core.getBestsellers = () => [
+        {
+          ...bestsellers[0],
+          thumbnailImage: ''
+        }
+      ];
+      const fallbackModal = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        rawTitle: "Sarah's Birthday"
+      });
+      const fallbackThumb = fallbackModal?.querySelector('.autogifter-bouquet-thumb');
+      expect(fallbackThumb).not.toBeNull();
+      expect(fallbackThumb?.src).toBe(bestsellers[0].detailImage);
+      expect(fallbackThumb?.loading).toBe('lazy');
+      expect(fallbackThumb?.decoding).toBe('async');
+      expect(fallbackThumb?.width).toBe(96);
+      expect(fallbackThumb?.height).toBe(96);
+    } finally {
+      core.getBestsellers = originalGetBestsellers;
+    }
+  });
 });

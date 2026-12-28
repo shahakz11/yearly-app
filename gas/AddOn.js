@@ -1034,10 +1034,10 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
 
     bestsellers.forEach(function (item, index) {
       // 1. Bouquet Image
-      if (typeof CardService.newImage === 'function' && (item.detailImage || item.thumbnailImage)) {
+      if (typeof CardService.newImage === 'function' && (item.thumbnailImage || item.detailImage)) {
         try {
           floristSection.addWidget(CardService.newImage()
-            .setImageUrl(item.detailImage || item.thumbnailImage)
+            .setImageUrl(item.thumbnailImage || item.detailImage)
             .setAltText(item.name));
         } catch (_) {}
       }

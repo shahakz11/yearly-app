@@ -538,8 +538,12 @@
       imgWrap.className = 'autogifter-bouquet-img-wrap';
       var thumb = document.createElement('img');
       thumb.className = 'autogifter-bouquet-thumb';
-      thumb.src = item.detailImage || item.thumbnailImage;
+      thumb.src = item.thumbnailImage || item.detailImage;
       thumb.alt = item.name;
+      thumb.loading = 'lazy';
+      thumb.decoding = 'async';
+      thumb.width = 96;
+      thumb.height = 96;
       imgWrap.appendChild(thumb);
       itemCard.appendChild(imgWrap);
 
