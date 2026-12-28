@@ -20,9 +20,13 @@ jobs:
   verify-pages-bundle:
     name: Verify GitHub Pages Bundle (docs/)
     runs-on: ubuntu-latest
+    outputs:
+      pages_changed: ${{ steps.pages-changes.outputs.changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -36,6 +40,31 @@ jobs:
           test -f docs/CNAME
           test -f docs/.nojekyll
           npm run verify:docs
+
+      - name: Detect GitHub Pages path changes
+        id: pages-changes
+        if: github.event_name == 'push'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          if [[ -z "${BEFORE_SHA}" || "${BEFORE_SHA}" == "${ZERO_SHA}" ]] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            echo "Base commit '${BEFORE_SHA}' unavailable; defaulting to deploy Pages."
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- docs/ .github/workflows/deploy.yml)"
+          if [[ -n "${CHANGED_FILES}" ]]; then
+            echo "Pages-relevant files changed:"
+            printf '%s\n' "${CHANGED_FILES}"
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "No changes under docs/ or .github/workflows/deploy.yml; skipping GitHub Pages deployment."
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+          fi
 
   verify-extension-package:
     name: Verify Chrome Extension Package
@@ -126,11 +155,13 @@ jobs:
       - ci-gate
       - lint-gate
       - deploy-pr-verification-gate
+      - verify-pages-bundle
     if: >-
       github.event_name != 'pull_request' &&
       needs.ci-gate.result == 'success' &&
       needs.lint-gate.result == 'success' &&
-      needs.deploy-pr-verification-gate.result == 'success'
+      needs.deploy-pr-verification-gate.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' || needs.verify-pages-bundle.outputs.pages_changed == 'true')
     permissions:
       contents: read
       pages: write
