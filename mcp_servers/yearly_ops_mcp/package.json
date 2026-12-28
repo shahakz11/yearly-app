@@ -1,0 +1,18 @@
+{
+  "name": "yearly-ops-mcp",
+  "version": "1.0.0",
+  "description": "Remote Streamable HTTP MCP server for Yearly Stitch Loops (GA4 Analytics, Google Apps Script, Chrome Web Store, Google Workspace Marketplace Readiness, and GitHub CI/CD Ops)",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test_mcp_server.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "zod": "^3.25.0"
+  }
+}

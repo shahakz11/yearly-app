@@ -26,16 +26,19 @@
   <meta property="og:title" content="Privacy Policy | Yearly">
   <meta property="og:description" content="Official Privacy Policy and Google™ Limited Use Disclosure for Yearly (yearly.click). Learn how we protect your Google Calendar™ data.">
   <meta property="og:url" content="https://yearly.click/privacy.html">
-  <meta property="og:image" content="https://yearly.click/assets/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
+  <meta property="og:image" content="https://yearly.click/assets/og-card-default.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Yearly Privacy Policy — Official data protection and Google API Services Limited Use disclosure for Yearly (yearly.click).">
   <meta property="og:locale" content="en_US">
 
   <!-- Twitter Card -->
-  <meta name="twitter:card" content="summary">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Privacy Policy | Yearly">
   <meta name="twitter:description" content="Official Privacy Policy and Google™ Limited Use Disclosure for Yearly (yearly.click).">
-  <meta name="twitter:image" content="https://yearly.click/assets/icon-512.png">
+  <meta name="twitter:image" content="https://yearly.click/assets/og-card-default.png">
+  <meta name="twitter:image:alt" content="Yearly Privacy Policy — Official data protection and Google API Services Limited Use disclosure for Yearly (yearly.click).">
 
   <!-- Structured Data / JSON-LD -->
   <script type="application/ld+json">
@@ -47,7 +50,13 @@
         "@id": "https://yearly.click/privacy.html#webpage",
         "url": "https://yearly.click/privacy.html",
         "name": "Privacy Policy | Yearly",
-        "description": "Privacy Policy for Yearly (yearly.click) - Google Workspace™ Add-on and gifting companion."
+        "description": "Privacy Policy for Yearly (yearly.click) - Google Workspace™ Add-on and gifting companion.",
+        "isPartOf": {
+          "@id": "https://yearly.click/#website"
+        },
+        "publisher": {
+          "@id": "https://yearly.click/#organization"
+        }
       },
       {
         "@type": "BreadcrumbList",
@@ -345,11 +354,6 @@
                     <td class="p-3 sm:p-4 text-xs sm:text-sm">Stores your chosen advance reminder cadence (14d, 7d, 3d, and 1d; defaulting to 7d and 3d) in <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">chrome.storage.sync</code>, and caches upcoming celebration metadata, sync status, and strictly local diagnostic logs (never transmitted externally) in <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">chrome.storage.local</code>.</td>
                   </tr>
                   <tr>
-                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">tabs</td>
-                    <td class="p-3 sm:p-4 font-medium text-slate-900">Extension Permission</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Locates or focuses an open Google Calendar™ tab during onboarding and calendar sync, and opens FloristOne checkout pages in a new tab when clicked by you.</td>
-                  </tr>
-                  <tr>
                     <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">identity</td>
                     <td class="p-3 sm:p-4 font-medium text-slate-900">Extension Permission</td>
                     <td class="p-3 sm:p-4 text-xs sm:text-sm">Authenticates directly with Google™ via <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">chrome.identity.getAuthToken</code> so your browser communicates directly with the Google Calendar™ API without routing tokens through any Yearly server.</td>
@@ -370,9 +374,9 @@
                     <td class="p-3 sm:p-4 text-xs sm:text-sm">Allows Yearly&rsquo;s content script to inject inline gift badges onto detected celebration events and render the curated FloristOne bouquet preview modal directly inside Google Calendar™.</td>
                   </tr>
                   <tr>
-                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/*</td>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/calendar/v3/*</td>
                     <td class="p-3 sm:p-4 font-medium text-slate-900">Host Permission</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Permits direct client-side HTTPS requests to the Google Calendar™ REST API using your OAuth 2.0 token to list upcoming celebrations and apply user-requested event reminders and notes.</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Permits direct client-side HTTPS requests scoped strictly to the Google Calendar™ v3 REST API using your OAuth 2.0 token to list upcoming celebrations and apply user-requested event reminders and notes.</td>
                   </tr>
                 </tbody>
               </table>
@@ -380,7 +384,7 @@
           </div>
 
           <p class="text-xs text-slate-600 leading-relaxed">
-            <strong>Chrome™ Extension vs. Google Workspace™ Add-on Architecture:</strong> The Google Workspace™ Add-on runs inside Google Apps Script™ using only the 9 OAuth scopes listed in Section 3.1 (limited strictly to Calendar, identity, and Apps Script execution scopes — with no spreadsheet or external generative AI API access) to render Calendar sidebar cards, enrich events, and run the weekly 30-day background sync. By contrast, the Chrome™ Extension runs locally in your Chrome browser on <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com</code> using the Manifest V3 permissions listed in Section 3.2 (<code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">storage</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">tabs</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">identity</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">alarms</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.events</code>, and host permissions for <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com</code> and <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">googleapis.com</code>) to inject celebration badges, popup reminders (14d, 7d, 3d, 1d; defaulting to 7d and 3d), and 1-click FloristOne bouquet recommendations.
+            <strong>Chrome™ Extension vs. Google Workspace™ Add-on Architecture:</strong> The Google Workspace™ Add-on runs inside Google Apps Script™ using only the 9 OAuth scopes listed in Section 3.1 (limited strictly to Calendar, identity, and Apps Script execution scopes — with no spreadsheet or external generative AI API access) to render Calendar sidebar cards, enrich events, and run the weekly 30-day background sync. By contrast, the Chrome™ Extension runs locally in your Chrome browser on <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com</code> using the Manifest V3 permissions listed in Section 3.2 (<code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">storage</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">identity</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">alarms</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.events</code>, and host permissions for <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com/*</code> and <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">www.googleapis.com/calendar/v3/*</code>) to inject celebration badges, popup reminders (14d, 7d, 3d, 1d; defaulting to 7d and 3d), and 1-click FloristOne bouquet recommendations.
           </p>
         </section>
 

@@ -1,0 +1,115 @@
+# Yearly for Google Calendar — Complete Product Documentation
+
+> Yearly is a free birthday reminder and flower gifting assistant built directly for Google Calendar. Available as a Google Chrome Extension (v1.0.7) and a native Google Workspace Add-on (under Marketplace review), Yearly detects birthdays, anniversaries, and milestones in your calendar, schedules proactive advance reminders, suggests personalized greetings locally, and links directly to curated FloristOne flower bouquets delivered by local florists across the United States and Canada.
+
+## Canonical Identity & Links
+
+- **Product Name**: Yearly for Google Calendar
+- **Organization**: Yearly
+- **Primary Website**: https://yearly.click/
+- **Chrome Web Store**: https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn
+- **Google Workspace Marketplace**: https://workspace.google.com/marketplace/app/yearly/729862306327 (Coming Soon — under Marketplace review)
+- **GitHub Repository**: https://github.com/shahakz11/yearly-app
+- **Support Email**: support@yearly.click
+- **Current Chrome Extension Version**: 1.0.7 (Manifest V3)
+- **Pricing**: $0.00 — completely free to install and use with no subscriptions or hidden fees. Users only pay standard FloristOne retail prices if they choose to order flowers. Under FTC 16 CFR Part 255, Yearly may earn an affiliate commission or referral fee at no extra cost to the user.
+
+## Public URLs
+
+- `https://yearly.click/` — Homepage (product overview, workflow, bouquets, platform comparison, quick FAQ)
+- `https://yearly.click/quiz/` — Milestone Memory Quiz (60-second, 6-question interactive diagnostic quiz)
+- `https://yearly.click/support.html` — Support & FAQ Center (12 detailed FAQs and support contact)
+- `https://yearly.click/privacy.html` — Privacy Policy, Google Limited Use disclosure, OAuth scope breakdown, and analytics disclosure
+- `https://yearly.click/terms.html` — Terms of Service, FTC 16 CFR Part 255 affiliate disclosure, and FloristOne fulfillment terms
+- `https://yearly.click/llms.txt` — Concise AI directory
+- `https://yearly.click/llms-full.txt` — Full-context AI reference (this document)
+
+## Core Features
+
+1. **Intelligent Calendar Detection**: Automatically scans Google Calendar event titles for birthdays, anniversaries, and celebration milestones (including keywords and celebration emojis such as 🎂 and 💍). Non-celebration events (work meetings, doctor appointments, private entries) are ignored.
+2. **Proactive Reminder Alerts & Sync**: Schedules customizable advance popup reminders at 14d, 7d, 3d, and 1d before milestone events (defaulting to 7d and 3d) and refreshes upcoming celebrations via a weekly 30-day background calendar sync.
+3. **1-Click Event Enrichment**: Allows optional enrichment of milestone events with curated FloristOne bouquet recommendations and reminder notifications without leaving Google Calendar.
+4. **Local Personalized Greetings**: Generates warm, personalized birthday and anniversary greeting suggestions locally using built-in templates populated with the celebrant's name and milestone category. No calendar or event data is sent to external generative AI services.
+5. **1-Click Curated FloristOne Gifting**: Opens FloristOne's secure checkout portal with the selected arrangement pre-loaded in the cart so users can enter the recipient's address, delivery date, and greeting message directly.
+
+## Platform Comparison: Chrome Extension vs. Google Workspace Add-on
+
+| Attribute | Yearly Chrome Extension | Yearly Google Workspace Add-on |
+| --- | --- | --- |
+| **Browser & Platform Support** | Desktop Google Chrome (`calendar.google.com`) | Any modern desktop browser plus Google Calendar mobile apps (Android & iOS) via CardService |
+| **UI Placement** | Smart badges, interactive modals, and toolbar popup directly inside Google Calendar web UI | Native right-hand Google Workspace companion sidebar |
+| **Installation Source** | Chrome Web Store (Live, v1.0.7) | Google Workspace Marketplace (Coming Soon — under review) |
+| **Permissions / Scopes** | `calendar.events` (plus local extension storage, tabs, identity, alarms) | `calendar.addons.current.event.read`, `calendar.addons.current.event.write`, `calendar.events` |
+| **Privacy & Storage Model** | Local-first in browser (`localStorage` and `chrome.storage.sync`); zero centralized database | User-scoped Google Apps Script Properties; zero centralized database |
+| **Pricing** | Free | Free |
+
+## Curated FloristOne Bouquets & Delivery Scope
+
+- **Delivery Regions**: United States and Canada only (for now).
+- **Fulfillment Partner**: FloristOne local florist network. Arrangements are hand-crafted and hand-delivered by certified local retail florists with same-day or next-day delivery options and a 100% freshness and satisfaction guarantee.
+- **Featured Arrangements**:
+  - **Best Day Bouquet (B07)** — $94.95: Sunflowers, hot pink roses, double lisianthus, and lilies arranged in a clear glass vase.
+  - **Pink Posh Bouquet (B08)** — $89.95: Hot pink roses, Asiatic lilies, pink stock, and lush greenery in a chic vase.
+  - **High Style Bouquet (B11)** — $99.95: Rich red roses, Stargazer lilies, Peruvian lilies, and carnations in a stylish glass vase.
+  - **The True Romance Rose Bouquet (B19-4387)** — $99.95: Premium long-stemmed red roses complemented with fresh seeded eucalyptus.
+
+## Privacy, Security & Compliance Commitments
+
+- **Zero-Centralized-Database Architecture**: Yearly does not maintain an external user database. Calendar detection runs locally in the user's browser or within the user's own Google Workspace session, and preferences are stored in browser storage (`localStorage` / `chrome.storage.sync`) or user-scoped Google Apps Script Properties.
+- **Google API Services User Data Policy (Limited Use)**: Yearly strictly adheres to Google's Limited Use requirements (`https://developers.google.com/terms/api-services-user-data-policy`). Calendar data is never sold, rented, traded, used for advertising, or used to train, retrain, or fine-tune AI/ML models.
+- **GDPR & CCPA/CPRA**: Users have full rights to access, export, and delete their data. Users can revoke Google Calendar permissions at any time from Google Account Security settings, uninstall the extension/add-on, clear browser storage, or email `support@yearly.click` for verified Data Subject Requests.
+- **Website Analytics Disclosure**: The public marketing pages (`yearly.click/` and `yearly.click/quiz/`) use Google Ads conversion tracking (`gtag.js`, ID `AW-18531225974`, and `gtag_report_conversion`) solely on the public website as disclosed in `docs/privacy.html`. The Chrome Extension itself performs no remote analytics POSTs.
+
+## Frequently Asked Questions
+
+### Homepage Quick FAQ
+
+**Q: Is Yearly free?**
+A: Yes, Yearly is completely free to install and use as both a Google Chrome Extension and a Google Workspace Add-on. There are no subscriptions or hidden charges; you only pay standard merchant prices if you choose to send flowers via FloristOne.
+
+**Q: How does Yearly know who to buy flowers for?**
+A: Yearly automatically detects celebration events (birthdays, anniversaries, and milestones) directly from your Google Calendar. It matches recipient names and occasions locally in your browser to suggest curated floral bouquets and timely reminders.
+
+**Q: Can I customize flower bouquets and delivery dates?**
+A: Yes. You can select from curated arrangements (roses, lilies, sunflowers, mixed bouquets), choose exact delivery dates and addresses, and personalize heartfelt greeting messages before completing your purchase through secure FloristOne checkout.
+
+**Q: Does Yearly access my private calendar details?**
+A: No. Yearly operates on a local-first, zero-centralized-database architecture. Event matching scans strictly for celebration titles client-side. We never store, transmit, or sell your private calendar events or contacts.
+
+### Support Center FAQ
+
+**Q: What Google Calendar permissions does Yearly require, and why?**
+A: Yearly follows the principle of least privilege across both surfaces. The native Google Workspace Add-on requests narrow Calendar, identity, and Apps Script execution scopes: `calendar.addons.current.event.read` (inspects the title and date of the currently open event to detect milestone keywords), `calendar.addons.current.event.write` (allows optional 1-click description enrichment with FloristOne bouquet suggestions), and `calendar.events` (used during the weekly 30-day background sync to apply your configured reminder alerts: 14d, 7d, 3d, or 1d before celebrations; defaulting to 7d and 3d). The Chrome Extension runs locally in your browser on `calendar.google.com` using `calendar.events` permission for badge detection and popup reminders.
+
+**Q: Does Yearly read or access all my private calendar appointments?**
+A: No. The add-on only runs contextual triggers when you open an individual event or when the scheduled weekly background sync scans for celebrations in the next 30 days to apply your chosen reminder alerts (14d, 7d, 3d, or 1d before the event; defaulting to 7d and 3d). Work meetings, doctor appointments, personal reminders, and private entries that do not match milestone keywords (like "Birthday", "Anniversary", 🎂, or 💍) are completely ignored and never stored.
+
+**Q: How do I disconnect Yearly or revoke permissions from my Google Account?**
+A: You can revoke permissions at any moment with one click by visiting your Google Account Security Permissions page, finding "Yearly", and clicking "Remove Access". You can also uninstall the add-on directly from Google Calendar by clicking the three-dot menu on the add-on panel.
+
+**Q: Does Yearly work on both desktop and mobile Google Calendar?**
+A: Yes. The Google Workspace Add-on is built using Google Workspace's CardService framework, so once installed it appears in the Google Calendar web interface on desktop as well as inside the official Google Calendar app on Android and iOS devices. The Chrome Extension enhances Google Calendar directly in desktop Chrome browsers.
+
+**Q: How does 1-click cart checkout with FloristOne work?**
+A: When you click on a bouquet recommendation (such as the Best Day Bouquet B07 or Pink Posh Bouquet B08), Yearly immediately opens FloristOne's secure checkout portal with the exact arrangement pre-loaded in your cart. You skip browsing and category filtering, entering only the delivery recipient's address and greeting card message.
+
+**Q: Who prepares and delivers the flower arrangements?**
+A: All flower arrangements are hand-crafted and hand-delivered by certified local retail florists in the recipient's neighborhood across the United States and Canada through the FloristOne network.
+
+**Q: What happens if there is an issue with my flower delivery?**
+A: FloristOne backs every order with a 100% freshness and satisfaction guarantee. If an arrangement arrives late or differs significantly from the product description, FloristOne's 24/7 customer care team will redeliver or issue a full refund. You can reach FloristOne support directly through your order confirmation receipt or contact `support@yearly.click` for escalation assistance.
+
+**Q: Are there any hidden fees or price markups on bouquets?**
+A: No. Product pricing shown in Yearly matches standard retail pricing on FloristOne. As disclosed under FTC 16 CFR Part 255, Yearly may receive an affiliate referral fee from FloristOne at no extra cost to you.
+
+**Q: Does Yearly sell or monetize my personal calendar data?**
+A: Never. Yearly does not sell, rent, or trade user data to third parties, data brokers, or advertisers, and does not display third-party advertisements or use information for behavioral advertising.
+
+**Q: Where is my celebration and gift history stored?**
+A: Settings and reminder preferences are stored directly in your Google account via user-scoped Properties or in your local browser storage (`localStorage` and `chrome.storage.sync`). Yearly operates a zero-centralized-database architecture and does not keep a copy on any external server.
+
+**Q: Is Yearly compliant with GDPR and CCPA/CPRA?**
+A: Yes. Under GDPR (Articles 15–20) and CCPA/CPRA, users have full rights to access, export, and delete their data. Because preferences reside in the user's own Google Account and local browser, users can reset or delete data at any time by uninstalling the add-on or clearing browser storage, or email `support@yearly.click` for verified DSR requests.
+
+**Q: How does Yearly's greeting personalization handle privacy?**
+A: Yearly generates personalized birthday and anniversary greeting suggestions locally using built-in templates populated with the celebrant's name and milestone category. No calendar or event data is sent to external generative AI services or third-party AI APIs, and Google user data is strictly prohibited from being used to train, retrain, or fine-tune public foundation AI/ML models.

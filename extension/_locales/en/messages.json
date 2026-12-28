@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Yearly — Birthday Reminders, Gifts & Flower Delivery for Google Calendar",
+    "description": "Extension name displayed in the Chrome Web Store and browser extensions list."
+  },
+  "extDescription": {
+    "message": "Never miss a birthday or anniversary. Spot celebrations in Google Calendar and send hand-delivered flowers or gifts in seconds.",
+    "description": "Short plain-language description displayed in the Chrome Web Store."
+  }
+}

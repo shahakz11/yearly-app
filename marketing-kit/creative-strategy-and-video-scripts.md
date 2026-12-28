@@ -206,7 +206,7 @@ Bottom Sticky CTA: "🔗 Link in bio: yearly.click"
 ---
 
 ## 6. Next Steps & Execution Checklist
-- [x] Product Marketing Context formulated and saved to `docs/product-marketing-context.md`.
+- [x] Product Marketing Context formulated and saved to `internal-docs/product-marketing-context.md`.
 - [x] Scored psychological models and video growth strategies.
 - [x] 3 viral script storyboards developed.
 - [ ] Export UI notification overlays and mockups for CapCut/Cliptalk.

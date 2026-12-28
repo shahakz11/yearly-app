@@ -10,9 +10,9 @@
 
 | Field | Value | Limit / Notes |
 | :--- | :--- | :--- |
-| **Store Title** | `Yearly: Google Calendar Birthday Reminders & Flower Delivery` | 60 characters (≤ 75-character Chrome Web Store title limit) |
-| **Manifest `name` / `short_name`** | `Yearly` / `Yearly` | Concise in-browser label in `extension/manifest.json` |
-| **Short Summary** | `Spot birthdays & anniversaries in Google Calendar, set advance reminders, and send FloristOne bouquets in 1 click.` | 114 characters (≤ 132-character Chrome Web Store summary limit) |
+| **Store Title** | `Yearly — Birthday Reminders, Gifts & Flower Delivery for Google Calendar` | 72 characters (≤ 75-character Chrome Web Store title limit; sourced from `extension/_locales/en/messages.json` `extName`) |
+| **Manifest `name` / `short_name`** | `__MSG_extName__` / `Yearly` | Localized store title with concise 6-character `short_name` in `extension/manifest.json` |
+| **Short Summary** | `Never miss a birthday or anniversary. Spot celebrations in Google Calendar and send hand-delivered flowers or gifts in seconds.` | 127 characters (≤ 132-character Chrome Web Store summary limit; sourced from `extension/_locales/en/messages.json` `extDescription`) |
 | **Category** | `Productivity` → `Workflow & Planning` | Primary Chrome Web Store category |
 | **Language** | `English (United States)` | Primary listing locale |
 | **Pricing** | `Free` | Free to install and use; standard FloristOne merchant pricing applies only if placing a flower order |
@@ -59,17 +59,16 @@ Yearly detects upcoming birthdays, anniversaries, and personal milestones in Goo
 
 ## 4. Manifest V3 Permission & Host Permission Justifications
 
-Every permission below matches `extension/manifest.json` (`L6-L24`) **1-to-1**. No additional or unused permissions are requested.
+Every permission below matches `extension/manifest.json` **1-to-1**. No additional or unused permissions (such as `tabs` or broad `googleapis.com/*`) are requested.
 
 | Permission / Scope / Host | Type | Justification for CWS Reviewers |
 | :--- | :--- | :--- |
 | `storage` | MV3 Permission | Stores the user's selected advance reminder preferences (`14d`, `7d`, `3d`, `1d`) in `chrome.storage.sync` and caches upcoming celebration metadata, sync status, and strictly local diagnostic logs (capped at 200 entries, never uploaded) in `chrome.storage.local`. |
-| `tabs` | MV3 Permission | Locates or focuses an existing `https://calendar.google.com/*` tab during onboarding and calendar sync, and opens FloristOne checkout links in a new tab when explicitly clicked by the user. |
 | `identity` | MV3 Permission | Runs Google's official OAuth 2.0 flow (`chrome.identity.getAuthToken`) directly from the browser to obtain a user-authorized access token for the Google Calendar REST API without any intermediate developer server. |
 | `alarms` | MV3 Permission | Schedules a periodic background sync (`yearly_periodic_sync`) in the MV3 service worker so detected celebration badges and upcoming event lists stay current without keeping a persistent background page open. |
 | `https://www.googleapis.com/auth/calendar.events` | OAuth 2.0 Scope | Reads upcoming calendar event titles and dates to detect birthdays, anniversaries, and milestones, and—only when requested by the user—updates those celebration events with configured advance reminders and FloristOne bouquet links. |
 | `https://calendar.google.com/*` | Host Permission | Allows the content script (`content/content.js`, `content/content.css`) to inject inline gift badges onto detected celebration event chips and render the in-calendar FloristOne bouquet preview modal on Google Calendar. |
-| `https://www.googleapis.com/*` | Host Permission | Enables direct HTTPS calls from the extension to the Google Calendar REST API (`calendar/v3`) using the user's OAuth 2.0 token to list upcoming celebrations and apply user-requested event reminders and enrichment. |
+| `https://www.googleapis.com/calendar/v3/*` | Host Permission | Enables direct HTTPS calls from the extension scoped strictly to the Google Calendar v3 REST API using the user's OAuth 2.0 token to list upcoming celebrations and apply user-requested event reminders and enrichment. |
 
 ---
 
