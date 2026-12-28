@@ -19,6 +19,8 @@
     "test:playwright": "playwright test",
     "typecheck": "tsc --noEmit",
     "build:docs:css": "tailwindcss -c ./tailwind.config.js -i ./styles/docs.css -o ./docs/assets/styles.css --minify",
+    "web:css:build": "tailwindcss -c ./tailwind.config.js -i ./styles/docs.css -o ./docs/assets/styles.css --minify",
+    "web:css:watch": "tailwindcss -c ./tailwind.config.js -i ./styles/docs.css -o ./docs/assets/styles.css --watch",
     "verify:docs": "node scripts/verify-docs.mjs",
     "verify:docs:parity": "node scripts/verify-docs-parity.mjs",
     "lint:hygiene": "node scripts/verify-repo-hygiene.mjs",
