@@ -379,6 +379,13 @@ const engineCode = `/**
       if (vHeb) return vHeb;
     }
 
+    var intlMatch = cleanLine.match(/(?:cumplea[nñ]os|anivers[aá]rio|anniversaire|compleanno|geburtstag|f[eê]te)\\s+(?:de|del|da|do|di|von|d['’])\\s*([^\\n]+)/i);
+    if (intlMatch && intlMatch[1]) {
+      var candIntl = intlMatch[1].split(/\\s+(?:organized|hosted|planned|at|in|on|en|à|a)\\s+|\\s*[(,;]/i)[0];
+      var vIntl = cleanAndValidateName(candIntl);
+      if (vIntl) return vIntl;
+    }
+
     var possessiveMatch = cleanLine.match(/^(.*?)(?:'s)\\s+(?:(?:\\d+(?:st|nd|rd|th)?\\s+)?(?:birthday|bday|b-day|anniversary|wedding|celebration|party|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone))/i);
     if (possessiveMatch && possessiveMatch[1]) {
       var v1 = cleanAndValidateName(possessiveMatch[1]);
@@ -423,7 +430,7 @@ const engineCode = `/**
       if (vKv) return vKv;
     }
 
-    if (!/(?:birthday|bday|b-day|anniversary|celebration|party|milestone|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad)/i.test(cleanLine)) {
+    if (!/(?:birthday|bday|b-day|anniversary|celebration|party|milestone|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad|cumplea[nñ]os|anniversaire|anivers[aá]rio|compleanno|geburtstag)/i.test(cleanLine)) {
       if (/^[A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0590-\\u05FF\\s&'-]+$/.test(cleanLine)) {
         var vDirect = cleanAndValidateName(cleanLine);
         if (vDirect) return vDirect;
