@@ -6,6 +6,7 @@ const net = require('net');
 const BACKLOG_PATH = path.join(__dirname, 'BACKLOG.md');
 const CONFIG_PATH = path.join(__dirname, 'backlog-config.json');
 const DEFAULT_PORT = parseInt(process.env.PORT || process.argv[2] || '3030', 10);
+const LOOPBACK_HOST = '127.0.0.1';
 
 // ── Port auto-detection ──────────────────────────────────────────────────────
 function findFreePort(startPort) {
@@ -20,7 +21,7 @@ function findFreePort(startPort) {
             tester.once('listening', () => {
                 tester.close(() => resolve(port));
             });
-            tester.listen(port);
+            tester.listen(port, LOOPBACK_HOST);
         }
         tryPort(startPort);
     });
@@ -177,11 +178,58 @@ const MIME_TYPES = {
     '.ogv': 'video/ogg'
 };
 
+// ── Request Validation ───────────────────────────────────────────────────────
+function isValidHost(hostHeader, port) {
+    if (typeof hostHeader !== 'string' || !port) return false;
+    const normalized = hostHeader.toLowerCase();
+    return normalized === `localhost:${port}` || normalized === `127.0.0.1:${port}`;
+}
+
+function isAllowedSameOriginRequest(req, port) {
+    if (!port) return false;
+    const allowedOrigins = new Set([
+        `http://localhost:${port}`,
+        `http://127.0.0.1:${port}`
+    ]);
+
+    const origin = req.headers.origin;
+    if (origin !== undefined) {
+        if (typeof origin !== 'string' || !allowedOrigins.has(origin)) {
+            return false;
+        }
+    }
+
+    const secFetchSite = req.headers['sec-fetch-site'];
+    if (secFetchSite !== undefined && secFetchSite !== 'same-origin') {
+        return false;
+    }
+
+    return true;
+}
+
 // ── HTTP Server ──────────────────────────────────────────────────────────────
+let activePort = DEFAULT_PORT;
+
 const server = http.createServer((req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    const address = server.address();
+    const listeningPort = (address && typeof address === 'object' && address.port) || activePort;
+
+    if (!isValidHost(req.headers.host, listeningPort)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' });
+        res.end('Forbidden');
+        return;
+    }
+
+    const pathname = (req.url || '/').split('?')[0];
+    const isApiRequest = pathname === '/api' || pathname.startsWith('/api/');
+
+    if (req.method === 'OPTIONS' || isApiRequest) {
+        if (!isAllowedSameOriginRequest(req, listeningPort)) {
+            res.writeHead(403, { 'Content-Type': 'text/plain' });
+            res.end('Forbidden');
+            return;
+        }
+    }
 
     if (req.method === 'OPTIONS') {
         res.writeHead(204);
@@ -290,15 +338,25 @@ const server = http.createServer((req, res) => {
 });
 
 // ── Start ─────────────────────────────────────────────────────────────────────
-findFreePort(DEFAULT_PORT).then(port => {
-    server.listen(port, () => {
-        const projectName = path.basename(path.resolve(__dirname, '..', '..'));
-        console.log(`\n🗂  Backlog Server — ${projectName}`);
-        console.log(`   ➜  http://localhost:${port}\n`);
+if (require.main === module) {
+    findFreePort(DEFAULT_PORT).then(port => {
+        activePort = port;
+        server.listen(port, LOOPBACK_HOST, () => {
+            const projectName = path.basename(path.resolve(__dirname, '..', '..'));
+            console.log(`\n🗂  Backlog Server — ${projectName}`);
+            console.log(`   ➜  http://localhost:${port}\n`);
+        });
+    }).catch(err => {
+        console.error('Could not start backlog server:', err.message);
+        process.exit(1);
     });
-}).catch(err => {
-    console.error('Could not start backlog server:', err.message);
-    process.exit(1);
-});
+}
 
-module.exports = { parseBacklog, saveBacklog };
+module.exports = {
+    parseBacklog,
+    saveBacklog,
+    findFreePort,
+    LOOPBACK_HOST,
+    isValidHost,
+    isAllowedSameOriginRequest
+};

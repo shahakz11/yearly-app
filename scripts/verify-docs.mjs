@@ -21,6 +21,7 @@ const REQUIRED_FILES = [
   'send-flowers-from-google-calendar/index.html',
   'how-to-never-forget-birthdays/index.html',
   'yearly-vs-calendar-reminders-and-florists/index.html',
+  'assets/styles.css',
   'CNAME',
   'site.webmanifest',
   'robots.txt',
@@ -308,6 +309,34 @@ if (markdownFiles.length > 0) {
   );
 } else {
   pass('docs/ contains zero Markdown (.md) files');
+}
+
+// 6b. Ensure zero Tailwind Play CDN or inline tailwind.config references exist under docs/
+function findHtmlFiles(dir, results = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      findHtmlFiles(fullPath, results);
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.html')) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
+
+const cdnViolations = [];
+for (const htmlFile of findHtmlFiles(DOCS_DIR).sort()) {
+  const html = fs.readFileSync(htmlFile, 'utf8');
+  if (/cdn\.tailwindcss\.com|tailwind\.config/i.test(html)) {
+    cdnViolations.push(path.relative(DOCS_DIR, htmlFile).split(path.sep).join('/'));
+  }
+}
+if (cdnViolations.length > 0) {
+  fail(
+    `docs/ contains Tailwind Play CDN or inline tailwind.config in: ${cdnViolations.join(', ')}`,
+  );
+} else {
+  pass('docs/ contains zero cdn.tailwindcss.com or inline tailwind.config references');
 }
 
 // 7. Content, FAQ JSON-LD & tracking disclosure parity
