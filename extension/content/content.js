@@ -47,6 +47,61 @@
 
   var currentObserver = null;
   var debounceTimer = null;
+  var cachedAffiliateId = null;
+
+  function loadConfiguredAffiliateId() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        var raw = localStorage.getItem('autogifter_settings');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && parsed.floristAffiliateId && String(parsed.floristAffiliateId).trim()) {
+            cachedAffiliateId = String(parsed.floristAffiliateId).trim();
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (typeof chrome !== 'undefined' && chrome.storage) {
+      if (chrome.storage.local && chrome.storage.local.get) {
+        try {
+          chrome.storage.local.get(['floristAffiliateId'], function (res) {
+            if (res && res.floristAffiliateId && String(res.floristAffiliateId).trim()) {
+              cachedAffiliateId = String(res.floristAffiliateId).trim();
+            }
+          });
+        } catch (_) {}
+      }
+      if (chrome.storage.sync && chrome.storage.sync.get) {
+        try {
+          chrome.storage.sync.get(['floristAffiliateId'], function (res) {
+            if (res && res.floristAffiliateId && String(res.floristAffiliateId).trim()) {
+              cachedAffiliateId = String(res.floristAffiliateId).trim();
+            }
+          });
+        } catch (_) {}
+      }
+    }
+  }
+
+  function getConfiguredAffiliateId(core, explicitAffiliateId) {
+    if (explicitAffiliateId && String(explicitAffiliateId).trim()) {
+      return String(explicitAffiliateId).trim();
+    }
+    if (cachedAffiliateId) {
+      return cachedAffiliateId;
+    }
+    return (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+  }
+
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged && chrome.storage.onChanged.addListener) {
+    chrome.storage.onChanged.addListener(function (changes) {
+      if (changes && changes.floristAffiliateId && changes.floristAffiliateId.newValue) {
+        cachedAffiliateId = String(changes.floristAffiliateId.newValue).trim();
+      }
+    });
+  }
+  loadConfiguredAffiliateId();
 
   function stripTimeAndDatePrefixes(str) {
     if (!str) return '';
@@ -302,6 +357,7 @@
       : 'US';
     var selectedAmount = params.suggestedAmount || (core && core.DEFAULT_GIFT_CARD_AMOUNT) || 25;
     var standardAmounts = (core && Array.isArray(core.STANDARD_AMOUNTS)) ? core.STANDARD_AMOUNTS : [15, 25, 50, 100];
+    var affiliateId = getConfiguredAffiliateId(core, params.affiliateId);
 
     var bestsellers = core.getBestsellers ? core.getBestsellers(celebrationType, 5) : [];
     var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
@@ -447,7 +503,8 @@
     var bouquetsContainer = document.createElement('div');
     bouquetsContainer.className = 'autogifter-bouquets-list';
 
-    bestsellers.forEach(function (item) {
+    bestsellers.forEach(function (item, index) {
+      var slot = 'slot' + (index + 1);
       var itemCard = document.createElement('div');
       itemCard.className = 'autogifter-bouquet-card' + (item.id === selectedItemId ? ' active' : '');
       itemCard.dataset.itemId = item.id;
@@ -492,19 +549,42 @@
       var actionRow = document.createElement('div');
       actionRow.className = 'autogifter-bouquet-action-row';
 
-      var trackedCartUrl = (core && typeof core.buildFloristCartUrl === 'function')
-        ? core.buildFloristCartUrl(item.cartUrl, { surface: 'chrome_modal', occasion: celebrationType })
-        : (item.cartUrl || '').replace(/^http:\/\//i, 'https://');
+      var orderUrl = (core && typeof core.getFloristOneCartUrl === 'function')
+        ? core.getFloristOneCartUrl(item.id, {
+            affiliateId: affiliateId,
+            surface: 'ext_modal',
+            occasion: celebrationType,
+            slot: slot
+          })
+        : core.buildGiftUrl(
+            item.id,
+            undefined,
+            'ext_modal__' + celebrationType + '__' + slot,
+            undefined,
+            affiliateId
+          );
 
       var orderLink = document.createElement('a');
-      orderLink.href = trackedCartUrl;
-      orderLink.setAttribute('href', trackedCartUrl);
+      orderLink.href = orderUrl;
+      orderLink.setAttribute('href', orderUrl);
       orderLink.target = '_blank';
       orderLink.rel = 'noopener noreferrer';
       orderLink.className = 'autogifter-btn-order';
       orderLink.textContent = '🛒 Order on FloristOne';
       orderLink.addEventListener('click', function (e) {
         e.stopPropagation();
+        var telemetry = getTelemetry();
+        if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+          try {
+            telemetry.logOutboundClick({
+              surface: 'ext_modal',
+              occasion: celebrationType,
+              slot: slot,
+              actionType: 'order',
+              sku: item.id
+            });
+          } catch (_) {}
+        }
       });
       actionRow.appendChild(orderLink);
       infoDiv.appendChild(actionRow);
@@ -674,9 +754,12 @@
     card.appendChild(bouquetSection);
 
     // Browse all other flowers and gifts link
-    var browseUrl = (core && typeof core.getFloristOneBrowseUrl === 'function')
-      ? core.getFloristOneBrowseUrl({ surface: 'chrome_modal', occasion: celebrationType })
-      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&subid=yearly_chrome_modal_browse';
+    var browseUrl = core.getFloristOneBrowseUrl({
+      surface: 'ext_modal',
+      occasion: celebrationType,
+      slot: 'browse',
+      affiliateId: affiliateId
+    });
     var browseFooter = document.createElement('div');
     browseFooter.className = 'autogifter-modal-footer';
     var browseLink = document.createElement('a');
@@ -688,6 +771,18 @@
     browseLink.textContent = '💐 Browse All Flowers on FloristOne (US & Canada)';
     browseLink.addEventListener('click', function (e) {
       e.stopPropagation();
+      var telemetry = getTelemetry();
+      if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+        try {
+          telemetry.logOutboundClick({
+            surface: 'ext_modal',
+            occasion: celebrationType,
+            slot: 'browse',
+            actionType: 'browse',
+            sku: null
+          });
+        } catch (_) {}
+      }
     });
     browseFooter.appendChild(browseLink);
 

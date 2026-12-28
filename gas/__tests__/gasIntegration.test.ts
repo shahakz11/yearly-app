@@ -521,5 +521,45 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(fBridged).toBeDefined();
       expect(fBridged?.start.date).toBe(fmt(fathersDayDate));
     });
+
+    it('tags AddOn sidebar order/browse links with gas_addon sub_id, cal_desc on event descriptions, and honors configured floristAffiliateId', () => {
+      MockPropertiesService.getUserProperties().setProperty('floristAffiliateId', '88776655');
+
+      const event = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_aff_anniv',
+        summary: 'Wedding Anniversary 💍',
+        description: '',
+        start: { date: '2026-10-05' },
+        end: { date: '2026-10-06' }
+      });
+
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_aff_anniv' }
+      });
+
+      // Enriched calendar description should use cal_desc surface + configured affiliateId over HTTPS
+      expect(event.description).not.toContain('http://www.floristone.com');
+      expect(event.description).toContain('affiliateid=88776655');
+      expect(event.description).toContain('sub_id=cal_desc__anniversary__slot1');
+      expect(event.description).toContain('sub_id=cal_desc__anniversary__browse');
+
+      // Sidebar bouquet order buttons should use gas_addon surface + slot index
+      const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+      expect(floristSection).toBeDefined();
+      const orderBtnSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(orderBtnSets.length).toBeGreaterThanOrEqual(2);
+      expect(orderBtnSets[0].buttons[0].openLink.url).toContain('https://www.floristone.com/cart.cfm?');
+      expect(orderBtnSets[0].buttons[0].openLink.url).toContain('affiliateid=88776655');
+      expect(orderBtnSets[0].buttons[0].openLink.url).toContain('sub_id=gas_addon__anniversary__slot1');
+      expect(orderBtnSets[1].buttons[0].openLink.url).toContain('sub_id=gas_addon__anniversary__slot2');
+
+      // Sidebar browse button should use core.getFloristOneBrowseUrl with gas_addon__anniversary__browse
+      const moreSection = card.sections.find((s: any) => s.header && s.header.includes('More Gifts'));
+      expect(moreSection).toBeDefined();
+      const browseBtnSet = moreSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(browseBtnSet.buttons[0].openLink.url).toBe(
+        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=88776655&sub_id=gas_addon__anniversary__browse'
+      );
+    });
   });
 });

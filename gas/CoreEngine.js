@@ -1427,22 +1427,71 @@
     };
   }
 
-  function buildFloristCartUrl(codeOrUrl, options) {
-    options = options || {};
-    if (!codeOrUrl) return "";
-    var surface = sanitizeTrackingToken(options.surface, "direct");
-    var occasion = options.occasion ? sanitizeTrackingToken(options.occasion, "") : "";
-    var subId = options.subId
-      ? sanitizeTrackingToken(options.subId, "direct")
-      : ("yearly_" + surface + (occasion ? "_" + occasion : ""));
+  var MAX_SUB_ID_LENGTH = 64;
 
+  function sanitizeSubId(value) {
+    if (!value) return "";
+    return String(value)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, MAX_SUB_ID_LENGTH);
+  }
+
+  function buildAffiliateSubId(surface, occasion, slot) {
+    var cleanSurface = sanitizeSubId(String(surface || "direct").toLowerCase()) || "direct";
+    var cleanOccasion = sanitizeSubId(String(occasion || "general").toLowerCase()) || "general";
+    var rawSlot = "";
+    if (typeof slot === "number" && isFinite(slot)) {
+      rawSlot = "slot" + Math.max(1, Math.floor(slot));
+    } else if (slot !== undefined && slot !== null && String(slot).trim() !== "") {
+      rawSlot = String(slot).toLowerCase();
+    }
+    var cleanSlot = rawSlot ? sanitizeSubId(rawSlot) : "";
+    var parts = cleanSlot ? [cleanSurface, cleanOccasion, cleanSlot] : [cleanSurface, cleanOccasion];
+    return parts.join("__").slice(0, MAX_SUB_ID_LENGTH);
+  }
+
+  function getFloristOneCartUrl(code, options) {
+    if (!code || !String(code).trim()) return "";
+    var cleanCode = String(code).trim();
+    var opts = options || {};
     var floristPartner = getPartnerById("floristone");
-    var aff = (options.affiliateId && String(options.affiliateId).trim()) ||
+    var aff = (opts.affiliateId && String(opts.affiliateId).trim()) ||
       (floristPartner ? resolvePartnerAffiliateId(floristPartner) : FLORIST_ONE_AFFILIATE_ID) ||
       FLORIST_ONE_AFFILIATE_ID;
 
+    var sub = "";
+    if (opts.subId && String(opts.subId).trim()) {
+      sub = sanitizeSubId(opts.subId);
+    } else if (opts.surface || opts.occasion || opts.slot !== undefined) {
+      sub = buildAffiliateSubId(opts.surface, opts.occasion, opts.slot);
+    }
+
+    var url = "https://www.floristone.com/cart.cfm?dcode=" + encodeURIComponent(cleanCode) + "&source_id=aff&affiliateid=" + encodeURIComponent(aff);
+    if (sub) {
+      url += "&sub_id=" + encodeURIComponent(sub);
+    }
+    return url;
+  }
+
+  function buildFloristCartUrl(codeOrUrl, options) {
+    options = options || {};
+    if (!codeOrUrl) return "";
     var baseUrl = String(codeOrUrl).trim();
     if (/^https?:\/\//i.test(baseUrl)) {
+      var floristPartner = getPartnerById("floristone");
+      var aff = (options.affiliateId && String(options.affiliateId).trim()) ||
+        (floristPartner ? resolvePartnerAffiliateId(floristPartner) : FLORIST_ONE_AFFILIATE_ID) ||
+        FLORIST_ONE_AFFILIATE_ID;
+
+      var sub = "";
+      if (options.subId && String(options.subId).trim()) {
+        sub = sanitizeSubId(options.subId);
+      } else if (options.surface || options.occasion || options.slot !== undefined) {
+        sub = buildAffiliateSubId(options.surface, options.occasion, options.slot);
+      }
+
       baseUrl = enforceHttps(baseUrl);
       if (!/source_id=aff/i.test(baseUrl)) {
         baseUrl += (baseUrl.indexOf("?") !== -1 ? "&" : "?") + "source_id=aff";
@@ -1450,32 +1499,45 @@
       if (!/affiliateid=/i.test(baseUrl)) {
         baseUrl += "&affiliateid=" + encodeURIComponent(aff);
       }
-      if (!/subid=/i.test(baseUrl)) {
-        baseUrl += "&subid=" + encodeURIComponent(subId);
+      if (sub && !/sub_id=/i.test(baseUrl)) {
+        baseUrl += "&sub_id=" + encodeURIComponent(sub);
       }
       return baseUrl;
     }
 
-    return "https://www.floristone.com/cart.cfm?dcode=" + encodeURIComponent(baseUrl) +
-      "&source_id=aff&affiliateid=" + encodeURIComponent(aff) +
-      "&subid=" + encodeURIComponent(subId);
+    return getFloristOneCartUrl(baseUrl, options);
   }
 
-  function getFloristOneBrowseUrl(options) {
-    options = options || {};
-    var surface = sanitizeTrackingToken(options.surface, "direct");
-    var occasion = options.occasion ? sanitizeTrackingToken(options.occasion, "") : "";
-    var subId = options.subId
-      ? sanitizeTrackingToken(options.subId, "direct")
-      : ("yearly_" + surface + (occasion ? "_" + occasion : "") + "_browse");
+  function getFloristOneBrowseUrl(optionsOrSurface, occasion, affiliateId) {
+    var opts = {};
+    if (typeof optionsOrSurface === "string") {
+      opts = {
+        surface: optionsOrSurface,
+        occasion: occasion,
+        slot: "browse",
+        affiliateId: affiliateId
+      };
+    } else if (optionsOrSurface && typeof optionsOrSurface === "object") {
+      opts = optionsOrSurface;
+    }
 
     var floristPartner = getPartnerById("floristone");
-    var aff = (options.affiliateId && String(options.affiliateId).trim()) ||
+    var aff = (opts.affiliateId && String(opts.affiliateId).trim()) ||
       (floristPartner ? resolvePartnerAffiliateId(floristPartner) : FLORIST_ONE_AFFILIATE_ID) ||
       FLORIST_ONE_AFFILIATE_ID;
 
-    return "https://www.floristone.com/index.cfm?source_id=aff&affiliateid=" +
-      encodeURIComponent(aff) + "&subid=" + encodeURIComponent(subId);
+    var sub = "";
+    if (opts.subId && String(opts.subId).trim()) {
+      sub = sanitizeSubId(opts.subId);
+    } else if (opts.surface || opts.occasion || opts.slot !== undefined) {
+      sub = buildAffiliateSubId(opts.surface, opts.occasion, opts.slot !== undefined ? opts.slot : "browse");
+    }
+
+    var url = "https://www.floristone.com/index.cfm?source_id=aff&affiliateid=" + encodeURIComponent(aff);
+    if (sub) {
+      url += "&sub_id=" + encodeURIComponent(sub);
+    }
+    return url;
   }
 
   function findFloristItemById(id) {
@@ -1634,13 +1696,31 @@
   }
 
   function buildGiftUrl(brandIdOrCode, amount, subId, recipientName, affiliateId, surface) {
-    return buildPartnerUrl(brandIdOrCode, {
-      amount: amount,
-      subId: subId,
-      recipientName: recipientName,
-      affiliateId: affiliateId,
-      surface: surface || "direct"
-    });
+    if (!brandIdOrCode) return "";
+    var partner = getPartnerById(brandIdOrCode);
+    if (partner) {
+      return buildPartnerUrl(brandIdOrCode, {
+        amount: amount,
+        subId: subId,
+        recipientName: recipientName,
+        affiliateId: affiliateId,
+        surface: surface || "direct"
+      });
+    }
+
+    var code = String(brandIdOrCode).trim();
+    var isFloristCode = /^[BC]\d+/i.test(code);
+    var isKnownItem = !!findFloristItemById(code);
+
+    if (isFloristCode || isKnownItem) {
+      return getFloristOneCartUrl(code, {
+        affiliateId: affiliateId,
+        subId: subId,
+        surface: surface
+      });
+    }
+
+    return "";
   }
 
   function cleanExistingNotes(existingNotes) {
@@ -1688,10 +1768,11 @@
     var recipient = options.recipientName || "Friend";
     var celebrationType = options.celebrationType || "birthday";
     var occasion = options.occasionCategory || celebrationType;
-    var surface = sanitizeTrackingToken(options.surface, "calendar_description");
+    var surface = sanitizeTrackingToken(options.surface, "cal_desc");
     var region = detectUserRegion(options.region || options.locale);
     var isNA = isNorthAmericaRegion(region);
     var giftCardAmt = options.giftCardAmount || DEFAULT_GIFT_CARD_AMOUNT;
+    var aff = options.affiliateId || FLORIST_ONE_AFFILIATE_ID;
 
     var bestsellers = getBestsellers(occasion, 5);
     var digitalPartners = getActivePartners({
@@ -1729,19 +1810,21 @@
     floralLines.push(isNA ? "(US & Canada delivery • Starting at $89.95)\n" : "(US & Canada delivery only • Starting at $89.95)\n");
 
     bestsellers.forEach(function (item, index) {
-      var httpsCartUrl = buildFloristCartUrl(item.cartUrl, {
+      var httpsCartUrl = getFloristOneCartUrl(item.id, {
+        affiliateId: aff,
         surface: surface,
         occasion: occasion,
-        affiliateId: options.affiliateId
+        slot: index + 1
       });
       var orderText = "Order " + item.name + " ($" + item.price.toFixed(2) + ") at FloristOne";
       floralLines.push((index + 1) + '. <a href="' + httpsCartUrl + '">💐 ' + orderText + '</a>');
     });
 
     var browseUrl = getFloristOneBrowseUrl({
+      affiliateId: aff,
       surface: surface,
       occasion: occasion,
-      affiliateId: options.affiliateId
+      slot: "browse"
     });
     floralLines.push('\n🎁 <a href="' + browseUrl + '">Browse all other flowers, bouquets & gifts on FloristOne</a>');
 
@@ -1976,7 +2059,6 @@
     getActivePartners: getActivePartners,
     getPartnersForSurface: getPartnersForSurface,
     buildFloristCartUrl: buildFloristCartUrl,
-    getFloristOneBrowseUrl: getFloristOneBrowseUrl,
     buildPartnerUrl: buildPartnerUrl,
     classifyEvent: classifyEvent,
     cleanAndValidateName: cleanAndValidateName,
@@ -1987,6 +2069,11 @@
     getCatalog: getCatalog,
     getBrand: getBrand,
     getCelebrationEmoji: getCelebrationEmoji,
+    MAX_SUB_ID_LENGTH: MAX_SUB_ID_LENGTH,
+    sanitizeSubId: sanitizeSubId,
+    buildAffiliateSubId: buildAffiliateSubId,
+    getFloristOneCartUrl: getFloristOneCartUrl,
+    getFloristOneBrowseUrl: getFloristOneBrowseUrl,
     buildGiftUrl: buildGiftUrl,
     cleanExistingNotes: cleanExistingNotes,
     buildEnrichedEventDescription: buildEnrichedEventDescription,

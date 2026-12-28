@@ -114,8 +114,22 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     const cartUrl = AutoGifterCore.buildGiftUrl('B07');
     expect(cartUrl).toBe(
-      'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209&subid=yearly_direct'
+      'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209'
     );
     expect(extCoreSrc).not.toContain('DEFAULT_AFFILIATE_ID');
+
+    const attributedCartUrl = AutoGifterCore.buildGiftUrl('B07', undefined, 'ext_modal__birthday__slot1', undefined, '424242');
+    expect(attributedCartUrl).toBe(
+      'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=424242&sub_id=ext_modal__birthday__slot1'
+    );
+
+    expect(typeof AutoGifterCore.getFloristOneCartUrl).toBe('function');
+    expect(typeof AutoGifterCore.getFloristOneBrowseUrl).toBe('function');
+    expect(typeof AutoGifterCore.buildAffiliateSubId).toBe('function');
+
+    const browseUrl = AutoGifterCore.getFloristOneBrowseUrl('gas_addon', 'anniversary', '424242');
+    expect(browseUrl).toBe(
+      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=424242&sub_id=gas_addon__anniversary__browse'
+    );
   });
 });

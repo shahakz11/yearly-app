@@ -80,6 +80,52 @@ export interface PartnerQueryOptions {
   credentials?: Record<string, string>;
 }
 
+export const MAX_SUB_ID_LENGTH = 64;
+
+export interface FloristOneUrlOptions {
+  affiliateId?: string;
+  subId?: string;
+  surface?: string;
+  occasion?: string;
+  slot?: string | number;
+}
+
+/**
+ * Sanitizes a sub-tracking token or segment to URL-safe ASCII characters within FloristOne query limits.
+ */
+export function sanitizeSubId(value?: string): string {
+  if (!value) return '';
+  return String(value)
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, MAX_SUB_ID_LENGTH);
+}
+
+/**
+ * Builds a deterministic, URL-safe ASCII sub-tracking token encoding surface, occasion, and slot.
+ * Examples:
+ * - buildAffiliateSubId('ext_modal', 'birthday', 1) -> 'ext_modal__birthday__slot1'
+ * - buildAffiliateSubId('gas_addon', 'anniversary', 'browse') -> 'gas_addon__anniversary__browse'
+ */
+export function buildAffiliateSubId(
+  surface?: string,
+  occasion?: string,
+  slot?: string | number
+): string {
+  const cleanSurface = sanitizeSubId((surface || 'direct').toLowerCase()) || 'direct';
+  const cleanOccasion = sanitizeSubId((occasion || 'general').toLowerCase()) || 'general';
+  let rawSlot = '';
+  if (typeof slot === 'number' && isFinite(slot)) {
+    rawSlot = `slot${Math.max(1, Math.floor(slot))}`;
+  } else if (slot !== undefined && slot !== null && String(slot).trim() !== '') {
+    rawSlot = String(slot).toLowerCase();
+  }
+  const cleanSlot = rawSlot ? sanitizeSubId(rawSlot) : '';
+  const parts = cleanSlot ? [cleanSurface, cleanOccasion, cleanSlot] : [cleanSurface, cleanOccasion];
+  return parts.join('__').slice(0, MAX_SUB_ID_LENGTH);
+}
+
 export interface PartnerUrlOptions {
   amount?: number;
   surface?: string;
@@ -457,27 +503,56 @@ export function getPartnersForSurface(options: {
 }
 
 /**
- * Builds a FloristOne cart URL with enforced HTTPS and surface attribution.
+ * Builds an HTTPS FloristOne cart URL for a product SKU with configured affiliate ID and optional sub-tracking.
  */
-export function buildFloristCartUrl(
-  codeOrUrl: string,
-  options: { surface?: string; occasion?: string; subId?: string; affiliateId?: string } = {}
-): string {
-  if (!codeOrUrl) return '';
-  const surface = sanitizeTrackingToken(options.surface, 'direct');
-  const occasion = options.occasion ? sanitizeTrackingToken(options.occasion, '') : '';
-  const subId = options.subId
-    ? sanitizeTrackingToken(options.subId, 'direct')
-    : `yearly_${surface}${occasion ? '_' + occasion : ''}`;
-
+export function getFloristOneCartUrl(code: string, options?: FloristOneUrlOptions): string {
+  if (!code || !String(code).trim()) return '';
+  const cleanCode = String(code).trim();
+  const opts = options || {};
   const floristPartner = getPartnerById('floristone');
   const aff =
-    (options.affiliateId && options.affiliateId.trim()) ||
+    (opts.affiliateId && String(opts.affiliateId).trim()) ||
     (floristPartner ? resolvePartnerAffiliateId(floristPartner) : FLORIST_ONE_AFFILIATE_ID) ||
     FLORIST_ONE_AFFILIATE_ID;
 
+  let sub = '';
+  if (opts.subId && String(opts.subId).trim()) {
+    sub = sanitizeSubId(opts.subId);
+  } else if (opts.surface || opts.occasion || opts.slot !== undefined) {
+    sub = buildAffiliateSubId(opts.surface, opts.occasion, opts.slot);
+  }
+
+  let url = `https://www.floristone.com/cart.cfm?dcode=${encodeURIComponent(cleanCode)}&source_id=aff&affiliateid=${encodeURIComponent(aff)}`;
+  if (sub) {
+    url += `&sub_id=${encodeURIComponent(sub)}`;
+  }
+  return url;
+}
+
+/**
+ * Builds a FloristOne cart URL with enforced HTTPS and surface attribution.
+ * Accepts either a product SKU code or a full FloristOne cart URL.
+ */
+export function buildFloristCartUrl(
+  codeOrUrl: string,
+  options: FloristOneUrlOptions = {}
+): string {
+  if (!codeOrUrl) return '';
   let baseUrl = codeOrUrl.trim();
   if (/^https?:\/\//i.test(baseUrl)) {
+    const floristPartner = getPartnerById('floristone');
+    const aff =
+      (options.affiliateId && String(options.affiliateId).trim()) ||
+      (floristPartner ? resolvePartnerAffiliateId(floristPartner) : FLORIST_ONE_AFFILIATE_ID) ||
+      FLORIST_ONE_AFFILIATE_ID;
+
+    let sub = '';
+    if (options.subId && String(options.subId).trim()) {
+      sub = sanitizeSubId(options.subId);
+    } else if (options.surface || options.occasion || options.slot !== undefined) {
+      sub = buildAffiliateSubId(options.surface, options.occasion, options.slot);
+    }
+
     baseUrl = enforceHttps(baseUrl);
     if (!/source_id=aff/i.test(baseUrl)) {
       baseUrl += (baseUrl.includes('?') ? '&' : '?') + 'source_id=aff';
@@ -485,41 +560,54 @@ export function buildFloristCartUrl(
     if (!/affiliateid=/i.test(baseUrl)) {
       baseUrl += '&affiliateid=' + encodeURIComponent(aff);
     }
-    if (!/subid=/i.test(baseUrl)) {
-      baseUrl += '&subid=' + encodeURIComponent(subId);
+    if (sub && !/sub_id=/i.test(baseUrl)) {
+      baseUrl += '&sub_id=' + encodeURIComponent(sub);
     }
     return baseUrl;
   }
 
-  return (
-    'https://www.floristone.com/cart.cfm?dcode=' +
-    encodeURIComponent(baseUrl) +
-    '&source_id=aff&affiliateid=' +
-    encodeURIComponent(aff) +
-    '&subid=' +
-    encodeURIComponent(subId)
-  );
+  return getFloristOneCartUrl(baseUrl, options);
 }
 
 /**
- * Builds the FloristOne browse-all URL with enforced HTTPS and surface attribution.
+ * Builds an HTTPS FloristOne browse URL with configured affiliate ID and optional surface/occasion sub-tracking.
+ * Supports both options object and positional (surface, occasion, affiliateId) arguments.
  */
 export function getFloristOneBrowseUrl(
-  options: { surface?: string; occasion?: string; subId?: string; affiliateId?: string } = {}
+  optionsOrSurface?: FloristOneUrlOptions | string,
+  occasion?: string,
+  affiliateId?: string
 ): string {
-  const surface = sanitizeTrackingToken(options.surface, 'direct');
-  const occasion = options.occasion ? sanitizeTrackingToken(options.occasion, '') : '';
-  const subId = options.subId
-    ? sanitizeTrackingToken(options.subId, 'direct')
-    : `yearly_${surface}${occasion ? '_' + occasion : ''}_browse`;
+  let opts: FloristOneUrlOptions = {};
+  if (typeof optionsOrSurface === 'string') {
+    opts = {
+      surface: optionsOrSurface,
+      occasion,
+      slot: 'browse',
+      affiliateId
+    };
+  } else if (optionsOrSurface && typeof optionsOrSurface === 'object') {
+    opts = optionsOrSurface;
+  }
 
   const floristPartner = getPartnerById('floristone');
   const aff =
-    (options.affiliateId && options.affiliateId.trim()) ||
+    (opts.affiliateId && String(opts.affiliateId).trim()) ||
     (floristPartner ? resolvePartnerAffiliateId(floristPartner) : FLORIST_ONE_AFFILIATE_ID) ||
     FLORIST_ONE_AFFILIATE_ID;
 
-  return `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${encodeURIComponent(aff)}&subid=${encodeURIComponent(subId)}`;
+  let sub = '';
+  if (opts.subId && String(opts.subId).trim()) {
+    sub = sanitizeSubId(opts.subId);
+  } else if (opts.surface || opts.occasion || opts.slot !== undefined) {
+    sub = buildAffiliateSubId(opts.surface, opts.occasion, opts.slot !== undefined ? opts.slot : 'browse');
+  }
+
+  let url = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${encodeURIComponent(aff)}`;
+  if (sub) {
+    url += `&sub_id=${encodeURIComponent(sub)}`;
+  }
+  return url;
 }
 
 /**
@@ -771,10 +859,11 @@ export function buildEnrichedEventDescription(options: {
   const recipient = options.recipientName || 'Friend';
   const celebrationType = options.celebrationType || 'birthday';
   const occasion = options.occasionCategory || celebrationType;
-  const surface = sanitizeTrackingToken(options.surface, 'calendar_description');
+  const surface = sanitizeTrackingToken(options.surface, 'cal_desc');
   const region = detectUserRegion(options.region || options.locale);
   const isNA = isNorthAmericaRegion(region);
   const giftCardAmt = options.giftCardAmount || DEFAULT_GIFT_CARD_AMOUNT;
+  const aff = options.affiliateId || FLORIST_ONE_AFFILIATE_ID;
 
   const bestsellers = getBestsellers(occasion, 5);
   const digitalPartners = getActivePartners({
@@ -814,19 +903,21 @@ export function buildEnrichedEventDescription(options: {
   floralLines.push(isNA ? '(US & Canada delivery • Starting at $89.95)\n' : '(US & Canada delivery only • Starting at $89.95)\n');
 
   bestsellers.forEach((item, index) => {
-    const httpsCartUrl = buildFloristCartUrl(item.cartUrl, {
+    const httpsCartUrl = getFloristOneCartUrl(item.id, {
+      affiliateId: aff,
       surface,
       occasion,
-      affiliateId: options.affiliateId
+      slot: index + 1
     });
     const orderText = `Order ${item.name} ($${item.price.toFixed(2)}) at FloristOne`;
     floralLines.push(`${index + 1}. <a href="${httpsCartUrl}">💐 ${orderText}</a>`);
   });
 
   const browseUrl = getFloristOneBrowseUrl({
+    affiliateId: aff,
     surface,
     occasion,
-    affiliateId: options.affiliateId
+    slot: 'browse'
   });
   floralLines.push(`\n🎁 <a href="${browseUrl}">Browse all other flowers, bouquets & gifts on FloristOne</a>`);
 
@@ -903,11 +994,30 @@ export function buildGiftUrl(
   affiliateId?: string,
   surface?: string
 ): string {
-  return buildPartnerUrl(brandIdOrCode, {
-    amount,
-    subId,
-    recipientName,
-    affiliateId,
-    surface: surface || 'direct'
-  });
+  if (!brandIdOrCode) return '';
+  const partner = getPartnerById(brandIdOrCode);
+  if (partner) {
+    return buildPartnerUrl(brandIdOrCode, {
+      amount,
+      subId,
+      recipientName,
+      affiliateId,
+      surface: surface || 'direct'
+    });
+  }
+
+  // Check if it's a FloristOne item ID or code
+  const code = brandIdOrCode.trim();
+  const isFloristCode = /^[BC]\d+/i.test(code);
+  const isKnownOccasionItem = !!findFloristItemById(code);
+
+  if (isFloristCode || isKnownOccasionItem) {
+    return getFloristOneCartUrl(code, {
+      affiliateId,
+      subId,
+      surface
+    });
+  }
+
+  return '';
 }

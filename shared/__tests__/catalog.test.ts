@@ -14,6 +14,8 @@ import {
   resetPartnerCredentials,
   buildPartnerUrl,
   buildFloristCartUrl,
+  buildAffiliateSubId,
+  getFloristOneCartUrl,
   getFloristOneBrowseUrl,
   buildGiftUrl,
   cleanExistingNotes,
@@ -180,20 +182,20 @@ describe('Catalog & Multi-Partner Registry Service (shared/catalog.ts)', () => {
       const floristUrl = buildGiftUrl('B07', undefined, undefined, undefined, undefined, 'gas_addon');
       expect(floristUrl.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
       expect(floristUrl).toContain(`affiliateid=${FLORIST_ONE_AFFILIATE_ID}`);
-      expect(floristUrl).toContain('subid=yearly_gas_addon');
+      expect(floristUrl).toContain('sub_id=gas_addon__general');
     });
 
-    it('normalizes http:// FloristOne cart URLs to HTTPS and appends surface subid', () => {
+    it('normalizes http:// FloristOne cart URLs to HTTPS and appends surface sub_id', () => {
       const url = buildFloristCartUrl('http://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209', {
         surface: 'chrome_popup',
         occasion: 'anniversary'
       });
       expect(url.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
-      expect(url).toContain('subid=yearly_chrome_popup_anniversary');
+      expect(url).toContain('sub_id=chrome_popup__anniversary');
 
       const browse = getFloristOneBrowseUrl({ surface: 'gas_addon', occasion: 'birthday' });
       expect(browse.startsWith('https://www.floristone.com/index.cfm?')).toBe(true);
-      expect(browse).toContain('subid=yearly_gas_addon_birthday_browse');
+      expect(browse).toContain('sub_id=gas_addon__birthday__browse');
     });
 
     it('returns an empty string for invalid or unverified brands', () => {
@@ -217,8 +219,8 @@ describe('Catalog & Multi-Partner Registry Service (shared/catalog.ts)', () => {
       expect(enriched).toContain('🎁 Instant Digital Gift Cards for Maya');
       expect(enriched).toContain('https://www.giftcards.com/');
       expect(enriched).toContain('https://www.amazon.com/');
-      expect(enriched).toContain('utm_campaign=calendar_description');
-      expect(enriched).toContain('subid=yearly_calendar_description_birthday');
+      expect(enriched).toContain('utm_campaign=cal_desc');
+      expect(enriched).toContain('sub_id=cal_desc__birthday__slot1');
       expect(enriched).not.toContain('http://');
       expect(enriched).not.toContain('autogifter-20');
     });
@@ -299,6 +301,77 @@ describe('Catalog & Multi-Partner Registry Service (shared/catalog.ts)', () => {
       expect(hybrid.hasUserNotes).toBe(true);
       expect(hybrid.hasAutoGifterSection).toBe(true);
       expect(hybrid.userNotes).toBe('User note: Allergic to lilies.');
+    });
+
+    it('should emit HTTPS FloristOne cart and browse links tagged with cal_desc surface, slot index, and configured affiliateId', () => {
+      const enriched = buildEnrichedEventDescription({
+        recipientName: 'Maya',
+        celebrationType: 'anniversary',
+        affiliateId: '99887766'
+      });
+
+      expect(enriched).not.toContain('http://www.floristone.com');
+      expect(enriched).toContain('https://www.floristone.com/cart.cfm?');
+      expect(enriched).toContain('affiliateid=99887766');
+      expect(enriched).toContain('sub_id=cal_desc__anniversary__slot1');
+      expect(enriched).toContain('sub_id=cal_desc__anniversary__slot5');
+      expect(enriched).toContain('https://www.floristone.com/index.cfm?source_id=aff&affiliateid=99887766&sub_id=cal_desc__anniversary__browse');
+    });
+  });
+
+  describe('FloristOne Shared URL Builders & Sub-Tracking', () => {
+    it('builds deterministic URL-safe ASCII sub-tracking tokens within query limits', () => {
+      expect(buildAffiliateSubId('ext_modal', 'birthday', 1)).toBe('ext_modal__birthday__slot1');
+      expect(buildAffiliateSubId('gas_addon', 'anniversary', 'browse')).toBe('gas_addon__anniversary__browse');
+
+      const sanitized = buildAffiliateSubId('ext modal!', "Mother's Day 🌸", 'slot 2');
+      expect(sanitized).toMatch(/^[a-zA-Z0-9_-]+$/);
+      expect(sanitized.length).toBeLessThanOrEqual(64);
+    });
+
+    it('passes subId and custom affiliateId through buildGiftUrl for FloristOne SKUs over HTTPS', () => {
+      const url = buildGiftUrl('B07', undefined, 'ext_modal__birthday__slot1', undefined, '5551234');
+      expect(url).toBe(
+        'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=5551234&sub_id=ext_modal__birthday__slot1'
+      );
+
+      const defaultAffUrl = buildGiftUrl('B07', undefined, 'ext_popup__anniversary__slot2');
+      expect(defaultAffUrl).toBe(
+        `https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=${FLORIST_ONE_AFFILIATE_ID}&sub_id=ext_popup__anniversary__slot2`
+      );
+    });
+
+    it('builds HTTPS FloristOne cart URLs via getFloristOneCartUrl with fallback affiliateId', () => {
+      const url = getFloristOneCartUrl('B08', {
+        surface: 'ext_modal',
+        occasion: 'birthday',
+        slot: 3
+      });
+      expect(url.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
+      expect(url).toContain('dcode=B08');
+      expect(url).toContain(`affiliateid=${FLORIST_ONE_AFFILIATE_ID}`);
+      expect(url).toContain('sub_id=ext_modal__birthday__slot3');
+    });
+
+    it('builds HTTPS FloristOne browse URLs via getFloristOneBrowseUrl (positional and options)', () => {
+      const positional = getFloristOneBrowseUrl('gas_addon', 'anniversary', '11223344');
+      expect(positional).toBe(
+        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=11223344&sub_id=gas_addon__anniversary__browse'
+      );
+
+      const byOptions = getFloristOneBrowseUrl({
+        surface: 'ext_popup',
+        occasion: 'birthday',
+        slot: 'browse'
+      });
+      expect(byOptions).toBe(
+        `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${FLORIST_ONE_AFFILIATE_ID}&sub_id=ext_popup__birthday__browse`
+      );
+
+      const bare = getFloristOneBrowseUrl();
+      expect(bare).toBe(
+        `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${FLORIST_ONE_AFFILIATE_ID}`
+      );
     });
   });
 

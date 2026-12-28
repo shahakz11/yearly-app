@@ -45,6 +45,24 @@
     }
   }
 
+  function getTelemetry() {
+    if (typeof AutoGifterTelemetry !== 'undefined') return AutoGifterTelemetry;
+    if (typeof window !== 'undefined' && window.AutoGifterTelemetry) return window.AutoGifterTelemetry;
+    if (typeof globalThis !== 'undefined' && globalThis.AutoGifterTelemetry) return globalThis.AutoGifterTelemetry;
+    try {
+      return require('../core/telemetry.js');
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function getConfiguredAffiliateId(core) {
+    if (currentSettings && currentSettings.floristAffiliateId && String(currentSettings.floristAffiliateId).trim()) {
+      return String(currentSettings.floristAffiliateId).trim();
+    }
+    return (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+  }
+
   var currentSettings = null;
   var activeRegion = null;
 
@@ -274,15 +292,28 @@
       flowerHeaderRow.appendChild(floralRegionBadge);
       flowerSection.appendChild(flowerHeaderRow);
 
+      var affiliateId = getConfiguredAffiliateId(core);
       var flowerRow = document.createElement('div');
       flowerRow.className = 'chips-row';
-      bestsellers.forEach(function (b) {
-        var trackedUrl = (core && typeof core.buildFloristCartUrl === 'function')
-          ? core.buildFloristCartUrl(b.cartUrl, { surface: 'chrome_popup', occasion: celebrationType })
-          : (b.cartUrl || '').replace(/^http:\/\//i, 'https://');
+      bestsellers.forEach(function (b, index) {
+        var slot = 'slot' + (index + 1);
+        var cartUrl = (core && typeof core.getFloristOneCartUrl === 'function')
+          ? core.getFloristOneCartUrl(b.id, {
+              affiliateId: affiliateId,
+              surface: 'ext_popup',
+              occasion: celebrationType,
+              slot: slot
+            })
+          : core.buildGiftUrl(
+              b.id,
+              undefined,
+              'ext_popup__' + celebrationType + '__' + slot,
+              undefined,
+              affiliateId
+            );
         var flowerBtn = document.createElement('a');
-        flowerBtn.href = trackedUrl;
-        flowerBtn.setAttribute('href', trackedUrl);
+        flowerBtn.href = cartUrl;
+        flowerBtn.setAttribute('href', cartUrl);
         flowerBtn.target = '_blank';
         flowerBtn.rel = 'noopener noreferrer';
         flowerBtn.className = 'chip';
@@ -290,13 +321,28 @@
         flowerBtn.textContent = '💐 ' + b.name + ' ($' + b.price.toFixed(2) + ')';
         flowerBtn.addEventListener('click', function (e) {
           e.stopPropagation();
+          var telemetry = getTelemetry();
+          if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+            try {
+              telemetry.logOutboundClick({
+                surface: 'ext_popup',
+                occasion: celebrationType,
+                slot: slot,
+                actionType: 'order',
+                sku: b.id
+              });
+            } catch (_) {}
+          }
         });
         flowerRow.appendChild(flowerBtn);
       });
 
-      var browseUrl = (core && typeof core.getFloristOneBrowseUrl === 'function')
-        ? core.getFloristOneBrowseUrl({ surface: 'chrome_popup', occasion: celebrationType })
-        : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&subid=yearly_chrome_popup_browse';
+      var browseUrl = core.getFloristOneBrowseUrl({
+        surface: 'ext_popup',
+        occasion: celebrationType,
+        slot: 'browse',
+        affiliateId: affiliateId
+      });
       var moreFlowerBtn = document.createElement('a');
       moreFlowerBtn.href = browseUrl;
       moreFlowerBtn.setAttribute('href', browseUrl);
@@ -307,6 +353,18 @@
       moreFlowerBtn.textContent = '🎁 Browse All Flowers (US & CA)';
       moreFlowerBtn.addEventListener('click', function (e) {
         e.stopPropagation();
+        var telemetry = getTelemetry();
+        if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+          try {
+            telemetry.logOutboundClick({
+              surface: 'ext_popup',
+              occasion: celebrationType,
+              slot: 'browse',
+              actionType: 'browse',
+              sku: null
+            });
+          } catch (_) {}
+        }
       });
       flowerRow.appendChild(moreFlowerBtn);
 
@@ -747,6 +805,37 @@
 
     var settings = await storage.getSettings();
     currentSettings = settings;
+
+    var browseAllFlowersBtn = document.getElementById('browseAllFlowersBtn');
+    if (browseAllFlowersBtn) {
+      var core = getCoreEngine();
+      var headerBrowseUrl = core.getFloristOneBrowseUrl({
+        surface: 'ext_popup',
+        occasion: 'all',
+        slot: 'browse',
+        affiliateId: getConfiguredAffiliateId(core)
+      });
+      browseAllFlowersBtn.href = headerBrowseUrl;
+      browseAllFlowersBtn.setAttribute('href', headerBrowseUrl);
+      if (!browseAllFlowersBtn.dataset.telemetryBound) {
+        browseAllFlowersBtn.dataset.telemetryBound = 'true';
+        browseAllFlowersBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var telemetry = getTelemetry();
+          if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+            try {
+              telemetry.logOutboundClick({
+                surface: 'ext_popup',
+                occasion: 'all',
+                slot: 'browse',
+                actionType: 'browse',
+                sku: null
+              });
+            } catch (_) {}
+          }
+        });
+      }
+    }
 
     // Populate reminder checkboxes
     var reminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
