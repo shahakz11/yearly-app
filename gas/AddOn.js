@@ -432,7 +432,7 @@ function applyPopupReminders(event, reminders, calendarId) {
 /**
  * Helper to safely enrich event description and schedule reminders via Calendar Advanced Service.
  */
-function enrichCalendarEvent(event, cal, calendarId, eventId, classification, existingNotes, core, customReminders) {
+function enrichCalendarEvent(event, cal, calendarId, eventId, classification, existingNotes, core, customReminders, userLocale) {
   if (!event || !classification || !core) return false;
   if (typeof Calendar === 'undefined' || !Calendar.Events) return false;
   var success = false;
@@ -448,7 +448,7 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
   var targetEventId = event.id || eventId;
   var isReadOnly = isCalendarReadOnly(cal || event._calendar, targetCalId);
 
-  // 1. Build rich description with Top 5 FloristOne bouquets & browse all link
+  // 1. Build rich description with verified digital gift cards & Top 5 FloristOne bouquets
   var affiliateId = getConfiguredFloristAffiliateId(core);
   var enrichedDescription = core.buildEnrichedEventDescription({
     recipientName: recipientName,
@@ -456,6 +456,7 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
     occasionCategory: occasionCategory,
     existingNotes: existingNotes,
     reminders: reminderDays,
+    locale: userLocale,
     affiliateId: affiliateId,
     surface: 'cal_desc'
   });
@@ -634,11 +635,15 @@ function onCalendarEventOpen(e) {
     var classification = core.classifyEvent(title, notes);
     console.log('[Auto-Gifter] Classification: isCelebration=' + Boolean(classification.isCelebration) + ', hasRecipient=' + Boolean(classification.recipientName) + ', type=' + (classification.celebrationType || 'none'));
 
+    var userLocale = (e && e.commonEventObject && e.commonEventObject.userLocale) ||
+      (e && e.parameters && e.parameters.locale) ||
+      '';
+
     var card;
     if (classification.isCelebration) {
-      // Automatically enrich calendar event with reminders and Top 5 FloristOne bouquets
-      enrichCalendarEvent(event, resolvedCal, resolvedCalId, event.id || eventId, classification, notes, core);
-      card = buildCelebrationCard(event, classification, core, resolvedCalId, event.id || eventId);
+      // Automatically enrich calendar event with reminders, digital gift cards, and Top 5 FloristOne bouquets
+      enrichCalendarEvent(event, resolvedCal, resolvedCalId, event.id || eventId, classification, notes, core, null, userLocale);
+      card = buildCelebrationCard(event, classification, core, resolvedCalId, event.id || eventId, null, userLocale);
     } else {
       card = buildNonCelebrationCard(event, classification);
     }
@@ -841,7 +846,7 @@ function createAffiliateDisclosureSection() {
       .setHeader("ℹ️ Partner & Affiliate Disclosure");
     sec.addWidget(CardService.newDecoratedText()
       .setText("<b>Yearly is free &amp; reader-supported</b>")
-      .setBottomLabel("When you order bouquets or gifts through our curated links, we may receive an affiliate commission from our partner (FloristOne) at no additional cost to you.")
+      .setBottomLabel("When you order digital gift cards or bouquets through our curated links (Giftcards.com, Amazon, FloristOne &amp; partner networks), we may receive an affiliate commission at no additional cost to you.")
       .setWrapText(true));
     return sec;
   } catch (err) {
@@ -927,22 +932,94 @@ function onSaveAddonSettings(e) {
  * @param {string} [eventId]
  * @return {CardService.Card}
  */
-function buildCelebrationCard(event, classification, core, calendarId, eventId, expandedItemId) {
+function buildCelebrationCard(event, classification, core, calendarId, eventId, expandedItemId, userLocale) {
   var recipientName = classification.recipientName || "Friend";
   var celebrationType = classification.celebrationType || "birthday";
   var occasionCategory = classification.occasionCategory || celebrationType;
+
+  var surfaceInfo = (core && typeof core.getPartnersForSurface === 'function')
+    ? core.getPartnersForSurface({ locale: userLocale })
+    : {
+        region: 'US',
+        isNorthAmerica: true,
+        prioritizeDigitalGiftCards: false,
+        digitalGiftCards: [],
+        floralAvailableInRegion: true,
+        floralNotice: 'Hand-delivered across the US & Canada • Starting at $89.95'
+      };
 
   // Fetch Top 5 FloristOne Bestsellers
   var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
   var affiliateId = getConfiguredFloristAffiliateId(core);
 
   var card = CardService.newCardBuilder()
-    .setHeader(buildCardHeader("Yearly 🌸", recipientName + "'s Celebration"));
+    .setHeader(buildCardHeader("Yearly 🎁", recipientName + "'s Celebration"));
 
-  // --- SECTION 1: TOP FLORISTONE BOUQUETS ---
+  // --- SECTION 1: DIGITAL GIFT CARDS ($15-$50 TIERS, GLOBAL-FIRST) ---
+  var digitalPartners = surfaceInfo.digitalGiftCards || [];
+  if (digitalPartners.length > 0) {
+    var gcHeader = surfaceInfo.isNorthAmerica
+      ? "🎁 Digital Gift Cards ($15–$50)"
+      : "🌍 Global Digital Gift Cards ($15–$50)";
+    var giftCardSection = CardService.newCardSection()
+      .setHeader(gcHeader);
+
+    giftCardSection.addWidget(CardService.newDecoratedText()
+      .setText(surfaceInfo.isNorthAmerica
+        ? "<b>Instant email delivery • Budget-friendly options</b>"
+        : "<b>Globally redeemable eGifts prioritized for your region</b>")
+      .setBottomLabel("Pick a $15, $25, or $50 tier to open partner checkout in 1 click.")
+      .setWrapText(true));
+
+    var tierAmounts = [15, 25, 50];
+    digitalPartners.forEach(function (partner) {
+      giftCardSection.addWidget(CardService.newDecoratedText()
+        .setText(partner.logoEmoji + " <b>" + partner.name + "</b>")
+        .setBottomLabel((partner.isGlobal ? "🌍 " : "🇺🇸 ") + partner.regionLabel + " • " + partner.tagline)
+        .setWrapText(true));
+
+      var tierBtnSet = CardService.newButtonSet();
+      tierAmounts.forEach(function (amt) {
+        var partnerUrl = (core && typeof core.buildPartnerUrl === 'function')
+          ? core.buildPartnerUrl(partner.id, {
+              amount: amt,
+              surface: 'gas_addon',
+              occasion: occasionCategory,
+              recipientName: recipientName
+            })
+          : '';
+        if (partnerUrl) {
+          var btn = CardService.newTextButton()
+            .setText("Send $" + amt)
+            .setOpenLink(CardService.newOpenLink()
+              .setUrl(partnerUrl)
+              .setOpenAs(CardService.OpenAs.FULL_SIZE));
+          if (amt === 25) {
+            btn.setTextButtonStyle(CardService.TextButtonStyle.FILLED);
+          }
+          tierBtnSet.addButton(btn);
+        }
+      });
+      giftCardSection.addWidget(tierBtnSet);
+    });
+
+    card.addSection(giftCardSection);
+  }
+
+  // --- SECTION 2: TOP FLORISTONE BOUQUETS ($89.95+, US & CANADA) ---
   if (bestsellers.length > 0) {
+    var floristHeader = surfaceInfo.isNorthAmerica
+      ? "🌸 Top 5 FloristOne Flower Bouquets"
+      : "🌸 FloristOne Flower Bouquets (US & Canada Only)";
     var floristSection = CardService.newCardSection()
-      .setHeader("🌸 Top 5 FloristOne Flower Bouquets");
+      .setHeader(floristHeader);
+
+    floristSection.addWidget(CardService.newDecoratedText()
+      .setText(surfaceInfo.isNorthAmerica
+        ? "<b>🇺🇸🇨🇦 US &amp; Canada Hand-Delivery</b>"
+        : "<b>⚠️ US &amp; Canada Delivery Only</b>")
+      .setBottomLabel(surfaceInfo.floralNotice)
+      .setWrapText(true));
 
     bestsellers.forEach(function (item, index) {
       // 1. Bouquet Image
@@ -957,7 +1034,7 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
       // 2. Full Title & Price
       var titleDecor = CardService.newDecoratedText()
         .setText("<b>" + (index + 1) + ". " + item.name + "</b>")
-        .setBottomLabel("💰 Price: $" + item.price.toFixed(2))
+        .setBottomLabel("💰 Price: $" + item.price.toFixed(2) + " • US & Canada")
         .setWrapText(true);
       floristSection.addWidget(titleDecor);
 
@@ -968,7 +1045,7 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
         floristSection.addWidget(descPara);
       }
 
-      // 4. 1-Click Order Button
+      // 4. 1-Click Order Button (HTTPS + gas_addon surface attribution)
       var slot = 'slot' + (index + 1);
       var httpsCartUrl = (core && typeof core.getFloristOneCartUrl === 'function')
         ? core.getFloristOneCartUrl(item.id, {
@@ -997,7 +1074,7 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
 
     card.addSection(floristSection);
 
-    // --- SECTION 2: BROWSE ALL GIFTS & BOUQUETS ---
+    // --- SECTION 3: BROWSE ALL GIFTS & BOUQUETS ---
     var browseUrl = core.getFloristOneBrowseUrl({
       surface: 'gas_addon',
       occasion: occasionCategory,
@@ -1009,11 +1086,11 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
       .setHeader("🎁 More Gifts & Flowers");
 
     moreOptionsSection.addWidget(CardService.newTextParagraph()
-      .setText("Want to explore other flower arrangements, plants, or specialty gifts?"));
+      .setText("Want to explore other flower arrangements, plants, or specialty gifts (US & Canada)?"));
 
     moreOptionsSection.addWidget(CardService.newButtonSet()
       .addButton(CardService.newTextButton()
-        .setText("💐 Browse All Flowers & Gifts on FloristOne")
+        .setText("💐 Browse All Flowers on FloristOne")
         .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
         .setOpenLink(CardService.newOpenLink()
           .setUrl(browseUrl)
