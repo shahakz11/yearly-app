@@ -182,7 +182,7 @@ if (coreBuffers.every(Boolean)) {
   if (base.equals(gasBuf) && base.equals(extBuf)) {
     pass('CoreEngine.js is byte-identical across shared/, gas/, and extension/core/');
   } else {
-    fail('CoreEngine.js mismatch across shared/, gas/, and extension/core/ — run node scratch/build_core_engine.js');
+    fail('CoreEngine.js mismatch across shared/, gas/, and extension/core/ — run npm run build:core');
   }
 }
 

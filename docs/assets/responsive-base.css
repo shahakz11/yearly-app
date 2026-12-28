@@ -1,0 +1,103 @@
+/* Shared Responsive Base & WCAG 2.2 AA Reflow / Resize Text Stylesheet */
+
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+details summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Scrollable Table Regions (WCAG 1.4.10) */
+.table-container {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.table-container:focus {
+  outline: 2px solid #e11d48;
+  outline-offset: 2px;
+}
+
+/* Wrap long inline code tokens within containers (WCAG C33) */
+code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Fluid Header Reflow (WCAG C31, C32, C34) */
+header {
+  container-type: inline-size;
+  container-name: site-header;
+}
+
+header > div > .h-16 {
+  min-height: 4rem;
+  height: auto;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+header > div > .h-16 > div {
+  flex-wrap: wrap;
+}
+
+/* Collapse desktop nav into mobile menu drawer when text resize shrinks em/rem width (WCAG 1.4.4 / C31 / C32) */
+@media (max-width: 68em) {
+  header nav.lg\:flex {
+    display: none;
+  }
+
+  #mobile-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #cbd5e1;
+    background-color: #ffffff;
+  }
+
+  #mobile-menu:not(.hidden) {
+    display: block;
+  }
+}
+
+@container site-header (max-width: 68rem) {
+  nav.lg\:flex {
+    display: none;
+  }
+
+  #mobile-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #cbd5e1;
+    background-color: #ffffff;
+  }
+
+  #mobile-menu:not(.hidden) {
+    display: block;
+  }
+}
+
+/* Unfix sticky header at short viewport heights so content stays visible at 320x256 (WCAG C34) */
+@media (max-height: 480px) {
+  header.sticky {
+    position: static;
+  }
+}

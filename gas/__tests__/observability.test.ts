@@ -1,8 +1,8 @@
 import {
   setupGasGlobals,
   resetGasGlobals,
-  MockUrlFetchApp,
-  MockPropertiesService
+  MockPropertiesService,
+  MockUrlFetchApp
 } from './mocks/GasMocks';
 
 setupGasGlobals();
@@ -239,6 +239,55 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       const body = JSON.parse(resp.getContent());
       expect(body.status).toBe('ok');
       expect(body.received).toBe(2);
+    });
+
+    it('doPost authorizes telemetry, test_alert, and health_logs with AUTOGIFTER_API_TOKEN as well', () => {
+      const apiToken = `obs-api-token-${Date.now()}`;
+      MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', apiToken);
+
+      const telemetryResp = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'telemetry',
+            token: apiToken,
+            logs: [{ severity: 'INFO', component: 'Popup', message: 'Authorized via API token' }]
+          })
+        }
+      });
+      expect(JSON.parse(telemetryResp.getContent())).toEqual({ status: 'ok', received: 1 });
+
+      const unauthAlert = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'test_alert',
+            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
+          })
+        }
+      });
+      const unauthAlertBody = JSON.parse(unauthAlert.getContent());
+      expect(unauthAlertBody.status).toBe('error');
+      expect(unauthAlertBody.code).toBe(401);
+      expect(unauthAlertBody.error).toMatch(/Unauthorized/i);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
+
+      const okAlert = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'test_alert',
+            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
+            token: apiToken
+          })
+        }
+      });
+      expect(JSON.parse(okAlert.getContent()).status).toBe('ok');
+      expect(MockUrlFetchApp.requests.length).toBe(1);
+
+      const healthResp = WebApp.doGet({
+        parameter: { action: 'health_logs', limit: '5', token: apiToken }
+      });
+      const healthBody = JSON.parse(healthResp.getContent());
+      expect(healthBody.status).toBe('ok');
+      expect(healthBody.logs).toEqual([]);
     });
 
     it('doGet returns empty logs array with authenticated action=health_logs in zero-database mode', () => {
@@ -622,8 +671,8 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       });
       const getBody = JSON.parse(getResp.getContent());
       expect(getBody.status).toBe('error');
-      expect(getBody.code).toBe(405);
-      expect(getBody.error).toMatch(/Method not allowed/i);
+      expect(getBody.code).toBe(401);
+      expect(getBody.error).toMatch(/Unauthorized/i);
 
       Observability.log('ERROR', 'DiagnosticProbe', 'Synthetic error', {}, new Error('INERT_STACK_MARKER'), 'gas_addon');
 

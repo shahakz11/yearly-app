@@ -116,11 +116,40 @@
     .story-thumb-gradient {
       background: linear-gradient(160deg, #fb7185 0%, #e11d48 55%, #881337 100%);
     }
+    /* Reduced motion support (OS preference & manual toggle) */
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto !important;
+      }
+      .animate-pulse-slow,
+      .animate-bounce,
+      .animate-spin,
+      .animate-pulse,
+      .animate-fade-in {
+        animation: none !important;
+      }
+      .gauge-circle {
+        transition: none !important;
+      }
+    }
+    html.reduce-motion {
+      scroll-behavior: auto !important;
+    }
+    html.reduce-motion .animate-pulse-slow,
+    html.reduce-motion .animate-bounce,
+    html.reduce-motion .animate-spin,
+    html.reduce-motion .animate-pulse,
+    html.reduce-motion .animate-fade-in {
+      animation: none !important;
+    }
+    html.reduce-motion .gauge-circle {
+      transition: none !important;
+    }
   </style>
 </head>
 
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col selection:bg-rose-100 selection:text-rose-900 relative">
-  <canvas id="confetti-canvas"></canvas>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
 
   <!-- Ambient Decorative Background Blobs -->
   <div class="fixed inset-0 overflow-hidden pointer-events-none -z-10" aria-hidden="true">
@@ -149,8 +178,16 @@
       </a>
 
       <!-- Header CTAs -->
-      <div class="flex items-center gap-3">
-        <a href="/" class="hidden sm:inline-flex text-xs font-semibold text-slate-600 hover:text-rose-600 transition">
+      <div class="flex items-center gap-2 sm:gap-3">
+        <button id="btn-toggle-motion" type="button" aria-pressed="false"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50 whitespace-nowrap cursor-pointer">
+          <svg id="motion-toggle-icon" aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+            <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+            <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+          </svg>
+          <span id="motion-toggle-label">Pause animations</span>
+        </button>
+        <a href="/" class="hidden sm:inline-flex text-xs font-semibold text-slate-600 hover:text-rose-600 transition whitespace-nowrap">
           ← Back to Yearly.click
         </a>
         <a id="header-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
@@ -187,7 +224,7 @@
       <section id="screen-intro" class="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/50 p-6 sm:p-10 text-center relative overflow-hidden transition-all duration-300 animate-fade-in">
         <!-- Badge -->
         <div class="inline-flex items-center gap-2 bg-rose-50 border border-rose-200/80 text-rose-700 text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-full mb-6">
-          <span class="animate-bounce">🧠</span>
+          <span class="animate-bounce" aria-hidden="true">🧠</span>
           <span>Diagnostic Memory Assessment • 2026 Edition</span>
         </div>
 
@@ -204,7 +241,7 @@
           </div>
         </div>
 
-        <h1 class="text-3xl sm:text-4xl md:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight mb-4">
+        <h1 id="intro-heading" tabindex="-1" class="text-3xl sm:text-4xl md:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight mb-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
           The Milestone <br class="hidden sm:inline">
           <span class="bg-gradient-to-r from-rose-600 to-indigo-600 bg-clip-text text-transparent">Memory Test</span>
         </h1>
@@ -260,7 +297,7 @@
             <span id="category-badge" class="bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide uppercase">Recall Timing</span>
           </div>
           <!-- Progress Track -->
-          <div class="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden p-0.5">
+          <div id="quiz-progress-bar" role="progressbar" aria-label="Quiz progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="17" class="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden p-0.5">
             <div id="progress-bar-fill" class="bg-gradient-to-r from-rose-500 to-indigo-600 h-full rounded-full transition-all duration-500 ease-out" style="width: 16.66%;"></div>
           </div>
         </div>
@@ -268,28 +305,33 @@
         <!-- Question Content -->
         <div id="question-wrapper" class="min-h-[280px] flex flex-col justify-between">
           <div>
-            <h2 id="question-title" class="text-xl sm:text-2xl font-bold text-slate-900 leading-snug mb-6">
+            <h2 id="question-title" tabindex="-1" class="text-xl sm:text-2xl font-bold text-slate-900 leading-snug mb-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
               Milestone Memory Assessment Question
             </h2>
 
-            <!-- Options Container -->
-            <div id="options-container" class="space-y-3" role="radiogroup" aria-label="Question options">
+            <!-- Options Container (Native Radio Group) -->
+            <fieldset id="options-container" aria-labelledby="question-title" class="space-y-3 border-0 p-0 m-0">
               <!-- Injected by JavaScript -->
-            </div>
+            </fieldset>
           </div>
 
-          <!-- Bottom Navigation (Back Button + Keyboard Tip) -->
-          <div class="mt-8 pt-4 border-t border-slate-100 flex items-center justify-between">
-            <button id="btn-prev-question" type="button" class="text-xs sm:text-sm font-semibold text-slate-400 hover:text-slate-700 disabled:opacity-0 disabled:pointer-events-none transition flex items-center gap-1.5 cursor-pointer">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-              </svg>
-              <span>Previous Question</span>
-            </button>
-            <div class="text-[11px] text-slate-400 hidden sm:flex items-center gap-1.5">
-              <span>Tip: Click option or press</span>
-              <kbd class="px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded text-slate-600 font-mono text-[10px]">1-4</kbd>
+          <!-- Bottom Navigation (Back Button + Keyboard Hint + Primary Next Button) -->
+          <div class="mt-7 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-start">
+              <button id="btn-prev-question" type="button" class="hidden text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-800 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg px-1 py-1">
+                <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                </svg>
+                <span>Previous Question</span>
+              </button>
+              <p id="keyboard-hint" class="text-xs font-medium text-slate-500">
+                Use ↑↓ arrow keys to choose
+              </p>
             </div>
+            <button id="btn-next-question" type="button" disabled
+              class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-sm shadow-rose-600/25 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-rose-600 cursor-pointer">
+              <span id="btn-next-label">Next Question →</span>
+            </button>
           </div>
         </div>
       </section>
@@ -298,18 +340,18 @@
       <!-- SCREEN 2: ANALYZING INTERSTITIAL          -->
       <!-- ========================================== -->
       <section id="screen-analyzing" class="hidden bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/50 p-8 sm:p-14 text-center transition-all duration-300">
-        <div class="w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-6 relative">
+        <div class="w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-6 relative" aria-hidden="true">
           <div class="absolute inset-0 rounded-full border-4 border-slate-100"></div>
           <div class="absolute inset-0 rounded-full border-4 border-rose-600 border-t-transparent animate-spin"></div>
           <div class="absolute inset-0 flex items-center justify-center text-xl sm:text-2xl animate-pulse">🧠</div>
         </div>
 
-        <h3 class="text-xl sm:text-2xl font-bold text-slate-900 mb-2">Analyzing Your Milestone Memory...</h3>
-        <p id="analyzing-status" class="text-sm font-medium text-rose-600 h-6 transition-all duration-300">
+        <h2 id="analyzing-heading" tabindex="-1" class="text-xl sm:text-2xl font-bold text-slate-900 mb-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">Analyzing Your Milestone Memory...</h2>
+        <p id="analyzing-status" role="status" aria-live="polite" aria-atomic="true" class="text-sm font-medium text-rose-600 h-6 transition-all duration-300">
           Calculating temporal recall neurons...
         </p>
 
-        <div class="max-w-xs mx-auto mt-6 bg-slate-100 h-1.5 rounded-full overflow-hidden">
+        <div id="analyzing-progress-track" role="progressbar" aria-label="Analysis progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="max-w-xs mx-auto mt-6 bg-slate-100 h-1.5 rounded-full overflow-hidden">
           <div id="analyzing-progress-bar" class="bg-rose-600 h-full w-0 transition-all duration-1000 ease-out"></div>
         </div>
       </section>
@@ -346,7 +388,7 @@
           <div class="flex flex-col sm:flex-row items-center gap-6 sm:gap-8 mb-8 pb-8 border-b border-slate-100">
             <!-- SVG Circular Gauge -->
             <div class="relative w-36 h-36 shrink-0 flex items-center justify-center">
-              <svg class="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
+              <svg aria-hidden="true" class="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
                 <circle cx="60" cy="60" r="50" fill="none" stroke="#f1f5f9" stroke-width="10" />
                 <circle id="score-gauge-circle" class="gauge-circle" cx="60" cy="60" r="50" fill="none" stroke="#f43f5e" stroke-width="10" stroke-linecap="round" stroke-dasharray="314.159" stroke-dashoffset="314.159" />
               </svg>
@@ -359,7 +401,7 @@
             <!-- Tier Title & Tagline -->
             <div class="text-center sm:text-left space-y-2">
               <div class="text-xs font-bold text-slate-400 uppercase tracking-widest" id="result-tier-label">Diagnostic Diagnosis</div>
-              <h2 id="result-tier-title" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight">
+              <h2 id="result-tier-title" tabindex="-1" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
                 Your Milestone Memory Tier
               </h2>
               <p id="result-tier-tagline" class="text-sm sm:text-base font-semibold text-rose-600">
@@ -417,7 +459,6 @@
                 </svg>
                 <span id="native-share-label">Share Challenge</span>
               </button>
-
               <!-- Secondary Save 9:16 Story Card Button -->
               <button id="btn-download-story" type="button"
                 class="w-full rounded-xl bg-white hover:bg-slate-50 active:scale-[0.99] transition border border-rose-200/90 p-2.5 flex items-center gap-3 text-left shadow-xs cursor-pointer">
@@ -760,11 +801,11 @@
   </main>
 
   <!-- Toast Notification -->
-  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-2xl shadow-2xl transition-all duration-300 opacity-0 pointer-events-none z-50 flex items-center gap-2">
-    <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+  <div id="toast" role="status" aria-live="polite" aria-atomic="true" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-2xl shadow-2xl transition-all duration-300 opacity-0 pointer-events-none z-50 flex items-center gap-2">
+    <svg aria-hidden="true" class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
     </svg>
-    <span id="toast-message">Score copied to clipboard!</span>
+    <span id="toast-message"></span>
   </div>
 
   <!-- Global Footer -->
@@ -942,17 +983,30 @@
     const screenQuestions = document.getElementById('screen-questions');
     const screenAnalyzing = document.getElementById('screen-analyzing');
     const screenResults = document.getElementById('screen-results');
+    const allScreens = [screenIntro, screenQuestions, screenAnalyzing, screenResults];
+
+    const introHeading = document.getElementById('intro-heading');
+    const questionTitle = document.getElementById('question-title');
+    const analyzingHeading = document.getElementById('analyzing-heading');
+    const resultTierTitle = document.getElementById('result-tier-title');
+
+    const btnToggleMotion = document.getElementById('btn-toggle-motion');
+    const motionToggleIcon = document.getElementById('motion-toggle-icon');
+    const motionToggleLabel = document.getElementById('motion-toggle-label');
 
     const btnStart = document.getElementById('btn-start-quiz');
     const btnPrev = document.getElementById('btn-prev-question');
+    const btnNext = document.getElementById('btn-next-question');
+    const btnNextLabel = document.getElementById('btn-next-label');
     const btnRetake = document.getElementById('btn-retake-quiz');
     const questionIndicator = document.getElementById('question-indicator');
     const categoryBadge = document.getElementById('category-badge');
+    const quizProgressBar = document.getElementById('quiz-progress-bar');
     const progressBarFill = document.getElementById('progress-bar-fill');
-    const questionTitle = document.getElementById('question-title');
     const optionsContainer = document.getElementById('options-container');
 
     const analyzingStatus = document.getElementById('analyzing-status');
+    const analyzingProgressTrack = document.getElementById('analyzing-progress-track');
     const analyzingProgressBar = document.getElementById('analyzing-progress-bar');
 
     const btnCopyScore = document.getElementById('btn-copy-score');
@@ -982,6 +1036,99 @@
 
     const ALLOWED_TIER_KEYS = new Set(['master', 'improviser', 'scrambler', 'amnesiac']);
     const QUIZ_CANONICAL_URL = 'https://yearly.click/quiz/';
+
+    // Motion & Animation Timers
+    const reducedMotionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    let isMotionPaused = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+    let userToggledMotion = false;
+    let confettiAnimationFrame = null;
+    let scoreCountUpTimer = null;
+    let analyzingTimeouts = [];
+
+    function getScrollBehavior() {
+      return isMotionPaused ? 'auto' : 'smooth';
+    }
+
+    function stopConfetti() {
+      if (confettiAnimationFrame !== null) {
+        cancelAnimationFrame(confettiAnimationFrame);
+        confettiAnimationFrame = null;
+      }
+      const canvas = document.getElementById('confetti-canvas');
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+
+    function clearAnalyzingTimers() {
+      analyzingTimeouts.forEach((id) => clearTimeout(id));
+      analyzingTimeouts = [];
+    }
+
+    function syncMotionUI() {
+      document.documentElement.classList.toggle('reduce-motion', isMotionPaused);
+      if (btnToggleMotion) {
+        btnToggleMotion.setAttribute('aria-pressed', String(isMotionPaused));
+      }
+      if (motionToggleLabel) {
+        motionToggleLabel.textContent = isMotionPaused ? 'Resume animations' : 'Pause animations';
+      }
+      if (motionToggleIcon) {
+        motionToggleIcon.innerHTML = isMotionPaused
+          ? '<polygon points="6,4 20,12 6,20"></polygon>'
+          : '<rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect>';
+      }
+      if (isMotionPaused) {
+        stopConfetti();
+        if (scoreCountUpTimer !== null) {
+          clearInterval(scoreCountUpTimer);
+          scoreCountUpTimer = null;
+          const scoreDisplay = document.getElementById('score-number-display');
+          if (scoreDisplay) scoreDisplay.textContent = `${currentCalculatedScore}%`;
+        }
+      }
+    }
+
+    if (btnToggleMotion) {
+      btnToggleMotion.addEventListener('click', () => {
+        userToggledMotion = true;
+        isMotionPaused = !isMotionPaused;
+        syncMotionUI();
+      });
+    }
+
+    if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === 'function') {
+      reducedMotionQuery.addEventListener('change', (event) => {
+        if (!userToggledMotion) {
+          isMotionPaused = event.matches;
+          syncMotionUI();
+        }
+      });
+    }
+    syncMotionUI();
+
+    // Centralized Screen Transition & Focus Transfer Helper
+    function transitionToScreen(targetScreen, targetHeading, shouldScroll = true) {
+      allScreens.forEach((screen) => {
+        if (screen === targetScreen) {
+          screen.classList.remove('hidden');
+        } else {
+          screen.classList.add('hidden');
+        }
+      });
+
+      if (shouldScroll && targetScreen) {
+        window.scrollTo({
+          top: Math.max(0, targetScreen.offsetTop - 120),
+          behavior: getScrollBehavior()
+        });
+      }
+
+      if (targetHeading && typeof targetHeading.focus === 'function') {
+        targetHeading.focus({ preventScroll: true });
+      }
+    }
     const CHROME_STORE_URL = 'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn';
     const WORKSPACE_ADDON_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
 
@@ -1334,100 +1481,200 @@
         'event_category': 'quiz',
         'device_type': deviceContext.browserType
       });
-      screenIntro.classList.add('hidden');
-      screenQuestions.classList.remove('hidden');
+      clearAnalyzingTimers();
+      stopConfetti();
       currentQuestionIndex = 0;
       userAnswers.length = 0;
       renderQuestion();
-      window.scrollTo({ top: screenQuestions.offsetTop - 80, behavior: 'smooth' });
+      transitionToScreen(screenQuestions, questionTitle, true);
     });
 
     btnPrev.addEventListener('click', () => {
       if (currentQuestionIndex > 0) {
         currentQuestionIndex--;
         renderQuestion();
+        transitionToScreen(screenQuestions, questionTitle, false);
+      }
+    });
+
+    btnNext.addEventListener('click', () => {
+      if (userAnswers[currentQuestionIndex] === undefined) return;
+      if (currentQuestionIndex < questions.length - 1) {
+        currentQuestionIndex++;
+        renderQuestion();
+        transitionToScreen(screenQuestions, questionTitle, false);
+      } else {
+        finishQuiz();
       }
     });
 
     btnRetake.addEventListener('click', () => {
-      screenResults.classList.add('hidden');
-      screenIntro.classList.remove('hidden');
+      clearAnalyzingTimers();
+      stopConfetti();
+      if (scoreCountUpTimer !== null) {
+        clearInterval(scoreCountUpTimer);
+        scoreCountUpTimer = null;
+      }
       currentQuestionIndex = 0;
       userAnswers.length = 0;
-      window.scrollTo({ top: screenIntro.offsetTop - 80, behavior: 'smooth' });
+      transitionToScreen(screenIntro, introHeading, true);
     });
+
+    // Update option card visuals in-place without rebuilding DOM (preserves native radio focus)
+    function updateOptionSelectionUI() {
+      const selectedIdx = userAnswers[currentQuestionIndex];
+      const labels = optionsContainer.querySelectorAll('label[data-option-index]');
+
+      labels.forEach((label) => {
+        const idx = Number(label.dataset.optionIndex);
+        const isSelected = selectedIdx === idx;
+        const input = label.querySelector('input[type="radio"]');
+        const badge = label.querySelector('.option-badge');
+        const optionText = label.querySelector('.option-text');
+        const radioIndicator = label.querySelector('.option-radio');
+
+        if (input && input.checked !== isSelected) {
+          input.checked = isSelected;
+        }
+
+        if (isSelected) {
+          label.classList.remove('border-slate-200/90', 'bg-white', 'hover:border-slate-300', 'hover:bg-slate-50/50');
+          label.classList.add('border-rose-400', 'bg-rose-50/70', 'shadow-sm');
+          if (badge) {
+            badge.classList.remove('bg-slate-100', 'text-slate-600', 'group-hover:bg-rose-100', 'group-hover:text-rose-700');
+            badge.classList.add('bg-rose-600', 'text-white');
+          }
+          if (optionText) {
+            optionText.classList.remove('font-normal', 'text-slate-700');
+            optionText.classList.add('font-medium', 'text-slate-900');
+          }
+          if (radioIndicator) {
+            radioIndicator.classList.remove('border-slate-200', 'bg-white');
+            radioIndicator.classList.add('border-rose-600', 'bg-rose-600');
+            radioIndicator.innerHTML = '<span class="w-2 h-2 rounded-full bg-white"></span>';
+          }
+        } else {
+          label.classList.remove('border-rose-400', 'bg-rose-50/70', 'shadow-sm');
+          label.classList.add('border-slate-200/90', 'bg-white', 'hover:border-slate-300', 'hover:bg-slate-50/50');
+          if (badge) {
+            badge.classList.remove('bg-rose-600', 'text-white');
+            badge.classList.add('bg-slate-100', 'text-slate-600', 'group-hover:bg-rose-100', 'group-hover:text-rose-700');
+          }
+          if (optionText) {
+            optionText.classList.remove('font-medium', 'text-slate-900');
+            optionText.classList.add('font-normal', 'text-slate-700');
+          }
+          if (radioIndicator) {
+            radioIndicator.classList.remove('border-rose-600', 'bg-rose-600');
+            radioIndicator.classList.add('border-slate-200', 'bg-white');
+            radioIndicator.innerHTML = '';
+          }
+        }
+      });
+
+      btnNext.disabled = selectedIdx === undefined;
+    }
 
     // Render single question
     function renderQuestion() {
       const q = questions[currentQuestionIndex];
       questionIndicator.textContent = `Question ${currentQuestionIndex + 1} of ${questions.length}`;
       categoryBadge.textContent = q.category;
-      
+
       const progressPercent = ((currentQuestionIndex + 1) / questions.length) * 100;
+      const progressValueNow = Math.round(progressPercent);
       progressBarFill.style.width = `${progressPercent}%`;
+      if (quizProgressBar) {
+        quizProgressBar.setAttribute('aria-valuenow', String(progressValueNow));
+      }
 
       questionTitle.textContent = q.title;
-      btnPrev.disabled = currentQuestionIndex === 0;
+      const isFirstQuestion = currentQuestionIndex === 0;
+      btnPrev.disabled = isFirstQuestion;
+      btnPrev.classList.toggle('hidden', isFirstQuestion);
 
-      // Render options
+      const isLastQuestion = currentQuestionIndex === questions.length - 1;
+      if (btnNextLabel) {
+        btnNextLabel.textContent = isLastQuestion ? 'See My Results →' : 'Next Question →';
+      }
+
+      // Render native radio options inside styled <label> cards
       optionsContainer.innerHTML = '';
       const letters = ['A', 'B', 'C', 'D'];
 
       q.options.forEach((opt, idx) => {
         const isSelected = userAnswers[currentQuestionIndex] === idx;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.setAttribute('role', 'radio');
-        button.setAttribute('aria-checked', isSelected ? 'true' : 'false');
-        button.className = `w-full text-left p-4 sm:p-5 rounded-2xl border transition-all duration-200 flex items-start gap-3.5 group cursor-pointer ${
-          isSelected 
-            ? 'border-rose-600 bg-rose-50/80 shadow-md ring-2 ring-rose-600/20' 
-            : 'border-slate-200/90 hover:border-rose-300 hover:bg-rose-50/30 hover:shadow-sm bg-white'
+        const label = document.createElement('label');
+        label.dataset.optionIndex = String(idx);
+        label.className = `relative w-full flex items-center justify-between gap-4 p-4 rounded-2xl border text-left transition-all duration-200 group cursor-pointer focus-within:ring-2 focus-within:ring-rose-500 focus-within:ring-offset-2 ${
+          isSelected
+            ? 'border-rose-400 bg-rose-50/70 shadow-sm'
+            : 'border-slate-200/90 bg-white hover:border-slate-300 hover:bg-slate-50/50'
         }`;
 
-        button.innerHTML = `
-          <span class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 transition-colors ${
-            isSelected 
-              ? 'bg-rose-600 text-white' 
-              : 'bg-slate-100 text-slate-700 group-hover:bg-rose-100 group-hover:text-rose-700'
-          }">
-            ${letters[idx]}
-          </span>
-          <span class="text-sm sm:text-base font-medium text-slate-800 leading-snug pt-1">
-            ${opt.text}
-          </span>
-        `;
+        const input = document.createElement('input');
+        input.type = 'radio';
+        input.name = 'quiz-option';
+        input.value = String(idx);
+        input.id = `quiz-q${q.id}-opt-${idx}`;
+        input.checked = isSelected;
+        input.className = 'sr-only peer';
 
-        button.addEventListener('click', () => {
+        input.addEventListener('change', () => {
           selectOption(idx);
         });
 
-        optionsContainer.appendChild(button);
+        const contentWrapper = document.createElement('div');
+        contentWrapper.className = 'flex items-center gap-3.5';
+
+        const badge = document.createElement('span');
+        badge.setAttribute('aria-hidden', 'true');
+        badge.className = `option-badge w-8 h-8 shrink-0 rounded-lg text-sm font-bold flex items-center justify-center transition-colors ${
+          isSelected
+            ? 'bg-rose-600 text-white'
+            : 'bg-slate-100 text-slate-600 group-hover:bg-rose-100 group-hover:text-rose-700'
+        }`;
+        badge.textContent = letters[idx];
+
+        const textSpan = document.createElement('span');
+        textSpan.className = `option-text text-sm sm:text-[15px] leading-snug ${
+          isSelected ? 'font-medium text-slate-900' : 'font-normal text-slate-700'
+        }`;
+        textSpan.textContent = opt.text;
+
+        contentWrapper.appendChild(badge);
+        contentWrapper.appendChild(textSpan);
+
+        const radioIndicator = document.createElement('span');
+        radioIndicator.setAttribute('aria-hidden', 'true');
+        radioIndicator.className = `option-radio w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center transition-colors ${
+          isSelected ? 'border-rose-600 bg-rose-600' : 'border-slate-200 bg-white'
+        }`;
+        if (isSelected) {
+          radioIndicator.innerHTML = '<span class="w-2 h-2 rounded-full bg-white"></span>';
+        }
+
+        label.appendChild(input);
+        label.appendChild(contentWrapper);
+        label.appendChild(radioIndicator);
+
+        optionsContainer.appendChild(label);
       });
+
+      btnNext.disabled = userAnswers[currentQuestionIndex] === undefined;
     }
 
-    // Handle Option Selection
+    // Handle Option Selection (no auto-advance; explicit Next Question required)
     function selectOption(optionIndex) {
       userAnswers[currentQuestionIndex] = optionIndex;
-
-      // Re-render quickly for visual active feedback
-      renderQuestion();
-
-      // Auto advance after slight delay for smooth tactile feel
-      setTimeout(() => {
-        if (currentQuestionIndex < questions.length - 1) {
-          currentQuestionIndex++;
-          renderQuestion();
-        } else {
-          // Finished all questions! Trigger analysis
-          finishQuiz();
-        }
-      }, 260);
+      updateOptionSelectionUI();
     }
 
-    // Keyboard navigation (1-4 or A-D)
-    document.addEventListener('keydown', (e) => {
+    // Scoped, modifier-safe keyboard shortcuts (1-4 or A-D) inside options container only
+    optionsContainer.addEventListener('keydown', (e) => {
       if (screenQuestions.classList.contains('hidden')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!optionsContainer.contains(document.activeElement)) return;
 
       const key = e.key.toUpperCase();
       let optionIndex = -1;
@@ -1437,7 +1684,12 @@
       else if (key === '4' || key === 'D') optionIndex = 3;
 
       if (optionIndex !== -1 && questions[currentQuestionIndex].options[optionIndex]) {
+        e.preventDefault();
         selectOption(optionIndex);
+        const targetRadio = optionsContainer.querySelector(`input[type="radio"][value="${optionIndex}"]`);
+        if (targetRadio) {
+          targetRadio.focus();
+        }
       }
     });
 
@@ -1445,43 +1697,54 @@
     // Analyzing Transition & Calculation
     // -------------------------------------------------------------
     function finishQuiz() {
-      screenQuestions.classList.add('hidden');
-      screenAnalyzing.classList.remove('hidden');
-      window.scrollTo({ top: screenAnalyzing.offsetTop - 80, behavior: 'smooth' });
+      clearAnalyzingTimers();
+      analyzingStatus.textContent = 'Calculating temporal recall neurons...';
+      analyzingProgressBar.style.width = '0%';
+      if (analyzingProgressTrack) {
+        analyzingProgressTrack.setAttribute('aria-valuenow', '0');
+      }
 
-      // Animate fake analysis states
+      transitionToScreen(screenAnalyzing, analyzingHeading, true);
+
+      // Animate analysis states
       const steps = [
-        { text: "Scanning calendar recall synapses...", pct: "35%" },
-        { text: "Auditing emergency florist dispatch frequency...", pct: "70%" },
-        { text: "Calculating relationship catastrophe risk...", pct: "100%" }
+        { text: "Scanning calendar recall synapses...", pct: "35%", valueNow: 35 },
+        { text: "Auditing emergency florist dispatch frequency...", pct: "70%", valueNow: 70 },
+        { text: "Calculating relationship catastrophe risk...", pct: "100%", valueNow: 100 }
       ];
 
-      setTimeout(() => {
+      analyzingTimeouts.push(setTimeout(() => {
         analyzingStatus.textContent = steps[0].text;
         analyzingProgressBar.style.width = steps[0].pct;
-      }, 300);
+        if (analyzingProgressTrack) analyzingProgressTrack.setAttribute('aria-valuenow', String(steps[0].valueNow));
+      }, 300));
 
-      setTimeout(() => {
+      analyzingTimeouts.push(setTimeout(() => {
         analyzingStatus.textContent = steps[1].text;
         analyzingProgressBar.style.width = steps[1].pct;
-      }, 750);
+        if (analyzingProgressTrack) analyzingProgressTrack.setAttribute('aria-valuenow', String(steps[1].valueNow));
+      }, 750));
 
-      setTimeout(() => {
+      analyzingTimeouts.push(setTimeout(() => {
         analyzingStatus.textContent = steps[2].text;
         analyzingProgressBar.style.width = steps[2].pct;
-      }, 1200);
+        if (analyzingProgressTrack) analyzingProgressTrack.setAttribute('aria-valuenow', String(steps[2].valueNow));
+      }, 1200));
 
-      setTimeout(() => {
+      analyzingTimeouts.push(setTimeout(() => {
         computeAndShowResults();
-      }, 1700);
+      }, 1700));
     }
 
     // -------------------------------------------------------------
     // Score Calculation & Tier Rendering
     // -------------------------------------------------------------
     function computeAndShowResults() {
-      screenAnalyzing.classList.add('hidden');
-      screenResults.classList.remove('hidden');
+      clearAnalyzingTimers();
+      if (scoreCountUpTimer !== null) {
+        clearInterval(scoreCountUpTimer);
+        scoreCountUpTimer = null;
+      }
 
       // Calculate total points
       let rawScore = 0;
@@ -1513,7 +1776,7 @@
       tierPill.className = `inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold px-3.5 py-1 rounded-full uppercase tracking-wider border ${tier.badgeClass}`;
       tierPill.textContent = tier.badge;
 
-      document.getElementById('result-tier-title').textContent = tier.title;
+      resultTierTitle.textContent = tier.title;
       document.getElementById('result-tier-tagline').textContent = tier.tagline;
       document.getElementById('result-tier-description').textContent = tier.description;
 
@@ -1531,30 +1794,37 @@
       document.getElementById('metric-gift').textContent = tier.giftMetric;
       document.getElementById('metric-autonomy').textContent = tier.autonomyMetric;
 
-      // Animate circular gauge
+      // Circular gauge & score display (respect reduced motion)
       const circle = document.getElementById('score-gauge-circle');
       const scoreDisplay = document.getElementById('score-number-display');
       circle.setAttribute('stroke', tier.color);
 
       const circumference = 2 * Math.PI * 50; // ~314.159
       const targetOffset = circumference - (scorePercent / 100) * circumference;
-      
-      // Animate count-up
-      let currentNumber = 0;
-      const stepDuration = 1200 / (scorePercent || 1);
-      const timer = setInterval(() => {
-        if (currentNumber >= scorePercent) {
-          clearInterval(timer);
-          scoreDisplay.textContent = `${scorePercent}%`;
-        } else {
-          currentNumber++;
-          scoreDisplay.textContent = `${currentNumber}%`;
-        }
-      }, stepDuration);
 
-      setTimeout(() => {
+      if (isMotionPaused) {
+        scoreDisplay.textContent = `${scorePercent}%`;
         circle.style.strokeDashoffset = targetOffset;
-      }, 50);
+      } else {
+        circle.style.strokeDashoffset = circumference;
+        scoreDisplay.textContent = '0%';
+        let currentNumber = 0;
+        const stepDuration = 1200 / (scorePercent || 1);
+        scoreCountUpTimer = setInterval(() => {
+          if (currentNumber >= scorePercent) {
+            clearInterval(scoreCountUpTimer);
+            scoreCountUpTimer = null;
+            scoreDisplay.textContent = `${scorePercent}%`;
+          } else {
+            currentNumber++;
+            scoreDisplay.textContent = `${currentNumber}%`;
+          }
+        }, stepDuration);
+
+        setTimeout(() => {
+          circle.style.strokeDashoffset = targetOffset;
+        }, 50);
+      }
 
       // Setup Head-to-Head Verdict & Social Share Links
       renderResultChallengeVerdict(scorePercent);
@@ -1570,10 +1840,13 @@
         'device_type': deviceContext.browserType
       });
 
-      // Trigger Confetti!
-      triggerConfetti(tierKey === 'master' || tierKey === 'improviser');
+      // Reveal results screen and transfer focus to the results heading
+      transitionToScreen(screenResults, resultTierTitle, true);
 
-      window.scrollTo({ top: screenResults.offsetTop - 80, behavior: 'smooth' });
+      // Trigger Confetti (skipped automatically when motion is paused / reduced)
+      if (!isMotionPaused) {
+        triggerConfetti(tierKey === 'master' || tierKey === 'improviser');
+      }
     }
 
     // -------------------------------------------------------------
@@ -2028,6 +2301,8 @@
     // Lightweight Canvas Confetti Engine (Zero Dependencies)
     // -------------------------------------------------------------
     function triggerConfetti(isHighTier) {
+      if (isMotionPaused) return;
+      stopConfetti();
       const canvas = document.getElementById('confetti-canvas');
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
@@ -2056,10 +2331,13 @@
         });
       }
 
-      let animationFrame;
       const startTime = Date.now();
 
       function update() {
+        if (isMotionPaused) {
+          stopConfetti();
+          return;
+        }
         ctx.clearRect(0, 0, width, height);
         let alive = 0;
 
@@ -2084,10 +2362,9 @@
         });
 
         if (alive > 0 && Date.now() - startTime < 3500) {
-          animationFrame = requestAnimationFrame(update);
+          confettiAnimationFrame = requestAnimationFrame(update);
         } else {
-          ctx.clearRect(0, 0, width, height);
-          cancelAnimationFrame(animationFrame);
+          stopConfetti();
         }
       }
 

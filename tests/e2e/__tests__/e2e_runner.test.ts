@@ -8,7 +8,8 @@ import { setupMockEnvironment, MockEvent } from '../../extension/helpers/domMock
 import {
   setupGasGlobals,
   resetGasGlobals,
-  MockCalendarAdvancedService
+  MockCalendarAdvancedService,
+  MockPropertiesService
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
@@ -205,8 +206,19 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       });
       expect(logRes.ok).toBe(true);
 
+      MockPropertiesService.getScriptProperties().setProperty(
+        'AUTOGIFTER_API_TOKEN',
+        'e2e-test-api-token'
+      );
       const postResp = WebApp.doPost({
-        postData: { contents: JSON.stringify({ action: 'log_gift', eventId: 'sarah-chip', recipientName: 'Sarah' }) }
+        postData: {
+          contents: JSON.stringify({
+            action: 'log_gift',
+            eventId: 'sarah-chip',
+            recipientName: 'Sarah',
+            token: 'e2e-test-api-token'
+          })
+        }
       });
       expect(JSON.parse(postResp.getContent()).status).toBe('ok');
 
