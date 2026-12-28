@@ -156,9 +156,14 @@
 
       var localPending = true;
       var syncPending = true;
+      var fallbackTimer = null;
 
       function checkComplete() {
         if (!localPending && !syncPending) {
+          if (fallbackTimer) {
+            clearTimeout(fallbackTimer);
+            fallbackTimer = null;
+          }
           var result = Object.assign(
             {},
             DEFAULT_SETTINGS,
@@ -174,8 +179,16 @@
         }
       }
 
+      fallbackTimer = setTimeout(function () {
+        if (localPending || syncPending) {
+          localPending = false;
+          syncPending = false;
+          checkComplete();
+        }
+      }, 500);
+
       if (chrome.storage.local) {
-        chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar'], function (res) {
+        chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gchatWebhookUrl', 'gasWebAppUrl'], function (res) {
           if (!chrome.runtime || !chrome.runtime.lastError) {
             localData = res || null;
           }
@@ -187,7 +200,7 @@
       }
 
       if (chrome.storage.sync) {
-        chrome.storage.sync.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar'], function (res) {
+        chrome.storage.sync.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gchatWebhookUrl', 'gasWebAppUrl'], function (res) {
           if (!chrome.runtime || !chrome.runtime.lastError) {
             syncData = res || null;
           }
@@ -197,14 +210,6 @@
       } else {
         syncPending = false;
       }
-
-      setTimeout(function () {
-        if (localPending || syncPending) {
-          localPending = false;
-          syncPending = false;
-          checkComplete();
-        }
-      }, 500);
     });
   }
 
@@ -527,43 +532,57 @@
 
       for (var calIndex = 0; calIndex < calendarIds.length; calIndex++) {
         var targetCalId = calendarIds[calIndex];
-        var apiUrl = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(targetCalId) + '/events?' +
+        var baseApiUrl = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(targetCalId) + '/events?' +
           'singleEvents=true&orderBy=startTime&maxResults=250' +
           '&timeMin=' + encodeURIComponent(timeMin) +
           '&timeMax=' + encodeURIComponent(timeMax);
+        var pageToken = '';
+        var pageCount = 0;
 
-        try {
-          var response = await fetch(apiUrl, {
-            headers: {
-              'Authorization': 'Bearer ' + token,
-              'Accept': 'application/json'
-            }
-          });
+        while (pageCount < 10) {
+          pageCount++;
+          var apiUrl = baseApiUrl + (pageToken ? ('&pageToken=' + encodeURIComponent(pageToken)) : '');
 
-          if (!response.ok) {
-            if (response.status === 401 && chrome.identity && chrome.identity.removeCachedAuthToken) {
-              chrome.identity.removeCachedAuthToken({ token: token }, function () {});
+          try {
+            var response = await fetch(apiUrl, {
+              headers: {
+                'Authorization': 'Bearer ' + token,
+                'Accept': 'application/json'
+              }
+            });
+
+            if (!response.ok) {
+              if (response.status === 401 && chrome.identity && chrome.identity.removeCachedAuthToken) {
+                chrome.identity.removeCachedAuthToken({ token: token }, function () {});
+              }
+              if (targetCalId === 'primary') {
+                primaryFailed = true;
+                if (calendarIds.length === 1) {
+                  return { ok: false, error: 'Google Calendar API error (HTTP ' + response.status + ')' };
+                }
+              }
+              break;
             }
-            if (targetCalId === 'primary') {
-              primaryFailed = true;
-              if (calendarIds.length === 1) {
-                return { ok: false, error: 'Google Calendar API error (HTTP ' + response.status + ')' };
+
+            var data = await response.json();
+            var calItems = (data && data.items) || [];
+            for (var itemIdx = 0; itemIdx < calItems.length; itemIdx++) {
+              var curItem = calItems[itemIdx];
+              if (curItem) {
+                curItem._calendarId = targetCalId;
+                items.push(curItem);
               }
             }
-            continue;
-          }
 
-          var data = await response.json();
-          var calItems = (data && data.items) || [];
-          for (var itemIdx = 0; itemIdx < calItems.length; itemIdx++) {
-            var curItem = calItems[itemIdx];
-            if (curItem) {
-              curItem._calendarId = targetCalId;
-              items.push(curItem);
+            if (data && data.nextPageToken) {
+              pageToken = data.nextPageToken;
+            } else {
+              break;
             }
+          } catch (fetchErr) {
+            console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
+            break;
           }
-        } catch (fetchErr) {
-          console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
         }
       }
 

@@ -47,6 +47,7 @@
 
   var currentObserver = null;
   var debounceTimer = null;
+  var activeKeydownHandler = null;
 
   function stripTimeAndDatePrefixes(str) {
     if (!str) return '';
@@ -168,7 +169,7 @@
   }
 
   function isDateOnly(str) {
-    return /^(sunday|monday|tuesday|wednesday|thursday|friday|saturday|january|february|march|april|may|june|july|august|september|october|november|december|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo|\d{1,2}(st|nd|rd|th)?|\d{4})/i.test(str.trim());
+    return /^(?:(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|january|february|march|april|may|june|july|august|september|october|november|december|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\b(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s*\d{4})?|\d{1,2}(?:st|nd|rd|th)?(?:\s+de\s+[a-záéíóú]+)?(?:,?\s*\d{4})?|\d{4})$/i.test(str.trim());
   }
 
   function injectBadge(chip, classification, rawTitle) {
@@ -272,6 +273,10 @@
   }
 
   function closeGiftModal() {
+    if (activeKeydownHandler && typeof document !== 'undefined' && document.removeEventListener) {
+      document.removeEventListener('keydown', activeKeydownHandler);
+      activeKeydownHandler = null;
+    }
     var existing = document.getElementById('autogifter-modal');
     if (existing && existing.parentNode) {
       existing.parentNode.removeChild(existing);
@@ -305,6 +310,22 @@
     var backdrop = document.createElement('div');
     backdrop.id = 'autogifter-modal';
     backdrop.className = 'autogifter-modal-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.addEventListener('click', function (e) {
+      if (e.target === backdrop) {
+        closeGiftModal();
+      }
+    });
+
+    activeKeydownHandler = function (e) {
+      if (e && (e.key === 'Escape' || e.key === 'Esc')) {
+        closeGiftModal();
+      }
+    };
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('keydown', activeKeydownHandler);
+    }
 
     var card = document.createElement('div');
     card.className = 'autogifter-modal-card';
@@ -431,6 +452,84 @@
     });
     bouquetSection.appendChild(bouquetsContainer);
 
+    var browseUrl = (core && typeof core.getFloristOneBrowseUrl === 'function')
+      ? core.getFloristOneBrowseUrl()
+      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209';
+
+    // Personalized Greeting & 1-Tap WhatsApp Sharing Section
+    var greetingTones = ['warm', 'fun', 'formal'];
+    var toneIndex = 0;
+    function generateCurrentGreeting() {
+      if (core && typeof core.generateGreeting === 'function') {
+        return core.generateGreeting({
+          recipientName: recipientName,
+          celebrationType: celebrationType,
+          tone: greetingTones[toneIndex % greetingTones.length]
+        });
+      }
+      return 'Happy ' + celebrationType + ', ' + recipientName + '! 🎉';
+    }
+
+    var greetingSection = document.createElement('div');
+    greetingSection.className = 'autogifter-section autogifter-greeting-section';
+
+    var greetingHeaderRow = document.createElement('div');
+    greetingHeaderRow.className = 'autogifter-greeting-header';
+    var greetingLabel = document.createElement('span');
+    greetingLabel.className = 'autogifter-section-label';
+    greetingLabel.textContent = 'Personalized Greeting';
+    var regenBtn = document.createElement('button');
+    regenBtn.type = 'button';
+    regenBtn.className = 'autogifter-btn-regenerate';
+    regenBtn.textContent = '🔄 Regenerate';
+    greetingHeaderRow.appendChild(greetingLabel);
+    greetingHeaderRow.appendChild(regenBtn);
+
+    var greetingTextarea = document.createElement('textarea');
+    greetingTextarea.className = 'autogifter-greeting-input';
+    greetingTextarea.rows = 2;
+    greetingTextarea.setAttribute('aria-label', 'Personalized greeting');
+    greetingTextarea.value = generateCurrentGreeting();
+
+    var shareRow = document.createElement('div');
+    shareRow.className = 'autogifter-share-row';
+    var whatsappLink = document.createElement('a');
+    whatsappLink.className = 'autogifter-btn-whatsapp';
+    whatsappLink.target = '_blank';
+    whatsappLink.rel = 'noopener noreferrer';
+    whatsappLink.textContent = '💬 Send via WhatsApp';
+
+    function updateWhatsAppHref() {
+      var activeGiftUrl = (selectedItem && selectedItem.cartUrl) ? selectedItem.cartUrl : browseUrl;
+      var msg = greetingTextarea.value || '';
+      var waUrl = (core && typeof core.buildWhatsAppShareUrl === 'function')
+        ? core.buildWhatsAppShareUrl({ greeting: msg, giftLink: activeGiftUrl })
+        : ('https://api.whatsapp.com/send?text=' + encodeURIComponent(msg + '\n' + activeGiftUrl));
+      whatsappLink.href = waUrl;
+      whatsappLink.setAttribute('href', waUrl);
+    }
+    updateWhatsAppHref();
+
+    whatsappLink.addEventListener('click', function (e) {
+      e.stopPropagation();
+    });
+
+    regenBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      toneIndex = (toneIndex + 1) % greetingTones.length;
+      greetingTextarea.value = generateCurrentGreeting();
+      updateWhatsAppHref();
+    });
+
+    greetingTextarea.addEventListener('input', function () {
+      updateWhatsAppHref();
+    });
+
+    shareRow.appendChild(whatsappLink);
+    greetingSection.appendChild(greetingHeaderRow);
+    greetingSection.appendChild(greetingTextarea);
+    greetingSection.appendChild(shareRow);
+
     function updateBouquetSelection() {
       var cards = bouquetsContainer.querySelectorAll('.autogifter-bouquet-card');
       for (var i = 0; i < cards.length; i++) {
@@ -440,16 +539,15 @@
           cards[i].classList.remove('active');
         }
       }
+      updateWhatsAppHref();
     }
 
     card.appendChild(closeBtn);
     card.appendChild(header);
     card.appendChild(bouquetSection);
+    card.appendChild(greetingSection);
 
     // Browse all other flowers and gifts link
-    var browseUrl = (core && typeof core.getFloristOneBrowseUrl === 'function')
-      ? core.getFloristOneBrowseUrl()
-      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209';
     var browseFooter = document.createElement('div');
     browseFooter.className = 'autogifter-modal-footer';
     var browseLink = document.createElement('a');

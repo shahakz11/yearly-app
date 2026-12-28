@@ -6,12 +6,12 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
   let core: any;
 
   beforeEach(() => {
+    jest.resetModules();
     env = setupMockEnvironment();
     // Load CoreEngine into mock global scope
     core = require('../../extension/core/CoreEngine.js');
     (global as any).AutoGifterCore = core;
     // Load content script
-    delete require.cache[require.resolve('../../extension/content/content.js')];
     content = require('../../extension/content/content.js');
   });
 
@@ -257,5 +257,130 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(responseData.ok).toBe(true);
     expect(responseData.count).toBe(2);
     expect(responseData.celebrations.length).toBe(2);
+  });
+
+  it('closes the gift modal when clicking the backdrop, but keeps it open when clicking inside the card', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂"
+    });
+    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+
+    // Clicking inside the card must NOT close the modal
+    const card = modal.querySelector('.autogifter-modal-card');
+    expect(card).not.toBeNull();
+    card.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+
+    // Clicking directly on the backdrop closes the modal cleanly
+    modal.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+  });
+
+  it('closes the gift modal when pressing the Escape key and cleans up the keydown listener', () => {
+    content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂"
+    });
+    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+
+    // Non-Escape key does not close
+    env.document.dispatchEvent(new MockEvent('keydown', { key: 'Enter' }));
+    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+
+    // Escape key closes cleanly
+    env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
+    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+
+    // Listener was cleaned up on close
+    expect((env.document.listeners['keydown'] || []).length).toBe(0);
+  });
+
+  it('observes DOM mutations and injects badges onto dynamically added celebration chips without duplicating', () => {
+    jest.useFakeTimers();
+    try {
+      const observer = content.initCalendarObserver(env.document.body);
+      expect(observer).not.toBeNull();
+
+      const dynamicChip = env.document.createElement('div');
+      dynamicChip.setAttribute('data-eventid', 'evt-dynamic-999');
+      dynamicChip.setAttribute('role', 'button');
+      dynamicChip.setAttribute('aria-label', "Maya's Birthday 🎂, All day");
+      const span = env.document.createElement('span');
+      span.textContent = "Maya's Birthday 🎂";
+      dynamicChip.appendChild(span);
+      env.document.body.appendChild(dynamicChip);
+
+      // Simulate MutationObserver firing twice rapidly
+      observer.trigger([{ type: 'childList' }]);
+      observer.trigger([{ type: 'childList' }]);
+      jest.advanceTimersByTime(200);
+
+      expect(dynamicChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+      expect(dynamicChip.getAttribute('data-yearly-badge')).toBe('true');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('extracts multilingual names (Spanish & French) and apostrophes per MANUAL_QA_EXTENSION.md', () => {
+    const esChip = env.document.createElement('div');
+    esChip.setAttribute('data-eventid', 'evt-es-1');
+    esChip.setAttribute('aria-label', 'Cumpleaños de Valentina 🎂, Todo el día');
+    const esSpan = env.document.createElement('span');
+    esSpan.textContent = 'Cumpleaños de Valentina 🎂';
+    esChip.appendChild(esSpan);
+
+    const frChip = env.document.createElement('div');
+    frChip.setAttribute('data-eventid', 'evt-fr-1');
+    frChip.setAttribute('aria-label', 'Anniversaire de Luc 💍, All day');
+    const frSpan = env.document.createElement('span');
+    frSpan.textContent = 'Anniversaire de Luc 💍';
+    frChip.appendChild(frSpan);
+
+    const apChip = env.document.createElement('div');
+    apChip.setAttribute('data-eventid', 'evt-ap-1');
+    apChip.setAttribute('aria-label', "D'Angelo's Birthday Party 🎂");
+    const apSpan = env.document.createElement('span');
+    apSpan.textContent = "D'Angelo's Birthday Party 🎂";
+    apChip.appendChild(apSpan);
+
+    env.document.body.appendChild(esChip);
+    env.document.body.appendChild(frChip);
+    env.document.body.appendChild(apChip);
+
+    const injected = content.scanAndInjectBadges(env.document.body);
+    expect(injected).toBe(3);
+
+    expect(esChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe('Valentina');
+    expect(frChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe('Luc');
+    expect(apChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe("D'Angelo");
+  });
+
+  it('renders personalized greeting with Regenerate rotation and 1-tap WhatsApp share link', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂"
+    });
+
+    const greetingInput = modal.querySelector('.autogifter-greeting-input') as any;
+    const regenBtn = modal.querySelector('.autogifter-btn-regenerate') as any;
+    const waLink = modal.querySelector('.autogifter-btn-whatsapp') as any;
+
+    expect(greetingInput).not.toBeNull();
+    expect(greetingInput.value).toContain('Sarah');
+
+    const initialGreeting = greetingInput.value;
+    regenBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(greetingInput.value).toContain('Sarah');
+    expect(greetingInput.value).not.toBe(initialGreeting);
+
+    const waHref = waLink.getAttribute('href') || '';
+    expect(waHref.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
+    expect(decodeURIComponent(waHref)).toContain('Sarah');
+    expect(decodeURIComponent(waHref)).toContain('affiliateid=2026097209');
   });
 });

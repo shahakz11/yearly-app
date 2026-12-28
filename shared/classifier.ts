@@ -251,6 +251,15 @@ export function extractRecipientNameFromLine(line: string): string | null {
     if (validated) return validated;
   }
 
+  // Romance / German Marker Heuristic: "Cumpleaños de Valentina 🎂", "Anniversaire de Luc 💍"
+  const intlMarkerPattern = /(?:cumplea[nñ]os|anivers[aá]rio|anniversaire|compleanno|geburtstag|f[eê]te)\s+(?:de|del|da|do|di|von|d['’])\s*([^\n]+)/i;
+  const intlMatch = cleanLine.match(intlMarkerPattern);
+  if (intlMatch && intlMatch[1]) {
+    const candidate = intlMatch[1].split(/\s+(?:organized|hosted|planned|at|in|on|en|à|a)\s+|\s*[(,;]/i)[0];
+    const validated = cleanAndValidateName(candidate);
+    if (validated) return validated;
+  }
+
   // Heuristic 1: Possessive Prefix
   // e.g. "Sarah's Birthday", "Dad's 60th Bday", "Emma's Graduation", "Tom's Retirement Party", "Zoë's Birthday 🎂", "Emma's Baby Shower! 👶🍼", "Sarah and Michael's Wedding Anniversary 💍"
   const possessivePattern = /^(.*?)(?:'s)\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day|anniversary|wedding|celebration|party|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone))/i;
@@ -313,7 +322,7 @@ export function extractRecipientNameFromLine(line: string): string | null {
   }
 
   // Standalone Name Line (e.g. in notes: "Alexander" or "Dave & Alice"), only if no celebration keywords
-  if (!/(?:birthday|bday|b-day|anniversary|celebration|party|milestone|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad)/i.test(cleanLine)) {
+  if (!/(?:birthday|bday|b-day|anniversary|celebration|party|milestone|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad|cumplea[nñ]os|anniversaire|anivers[aá]rio|compleanno|geburtstag)/i.test(cleanLine)) {
     if (/^[A-Za-z\u00C0-\u024F\u1E00-\u1EFF\u0590-\u05FF\s&'-]+$/.test(cleanLine)) {
       const validated = cleanAndValidateName(cleanLine);
       if (validated) return validated;

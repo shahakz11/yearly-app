@@ -167,10 +167,63 @@
 .autogifter-bouquets-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-height: 390px;
+  gap: 10px;
+  max-height: 280px;
   overflow-y: auto;
   padding-right: 6px;
+}
+
+.autogifter-greeting-section {
+  margin-top: 10px;
+  margin-bottom: 10px;
+}
+
+.autogifter-greeting-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.autogifter-greeting-header .autogifter-section-label {
+  margin-bottom: 0;
+}
+
+.autogifter-btn-regenerate {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.autogifter-btn-regenerate:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.autogifter-greeting-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #0f172a;
+  background: #f8fafc;
+  resize: none;
+}
+
+.autogifter-greeting-input:focus {
+  outline: none;
+  border-color: #e11d48;
+  background: #ffffff;
 }
 
 .autogifter-bouquets-list::-webkit-scrollbar {
