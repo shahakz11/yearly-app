@@ -11,7 +11,7 @@ const AddOn = require('../AddOn');
 const WebApp = require('../WebApp');
 const AutoGifterCore = require('../CoreEngine');
 
-describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => {
+describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', () => {
   beforeEach(() => {
     resetGasGlobals();
     (global as any).AutoGifterCore = AutoGifterCore;
@@ -42,111 +42,32 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
     });
   });
 
-  describe('2. Whitelisted Webhook Dispatcher (No MailApp Fallback)', () => {
-    it('saves and retrieves webhook URL via PropertiesService', () => {
-      const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-      Observability.setWebhookUrl(testWebhook);
-      expect(Observability.getWebhookUrl()).toBe(testWebhook);
-    });
-
-    it('returns false without calling UrlFetchApp or MailApp when no webhook URL is configured', () => {
+  describe('2. Zero External Webhook or Email Alerts', () => {
+    it('does not expose any external webhook or email alert dispatchers', () => {
+      expect(Observability.sendWebhookAlert).toBeUndefined();
+      expect(Observability.sendGoogleChatAlert).toBeUndefined();
       expect(Observability.sendEmailAlert).toBeUndefined();
-      const ok = Observability.sendWebhookAlert({
-        traceId: 'tr_none',
-        timestamp: new Date().toISOString(),
-        severity: 'ERROR',
-        component: 'Test',
-        message: 'No webhook configured'
-      });
-      expect(ok).toBe(false);
-      expect(MockUrlFetchApp.requests.length).toBe(0);
+      expect(Observability.sendTestAlert).toBeUndefined();
+      expect(Observability.getWebhookUrl).toBeUndefined();
+      expect(Observability.setWebhookUrl).toBeUndefined();
+      expect(Observability.isAllowedWebhookUrl).toBeUndefined();
     });
 
-    it('rejects webhook URLs outside urlFetchWhitelist', () => {
-      Observability.setWebhookUrl('https://evil.example.com/hook');
-      const ok = Observability.sendWebhookAlert({
-        traceId: 'tr_blocked',
-        timestamp: new Date().toISOString(),
-        severity: 'ERROR',
-        component: 'Test',
-        message: 'Should be blocked'
-      });
-      expect(ok).toBe(false);
-      expect(MockUrlFetchApp.requests.length).toBe(0);
-    });
-
-    it('dispatches rich Card v2 webhook on ERROR and CRITICAL events when Google Chat URL is configured', () => {
-      const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-      Observability.setWebhookUrl(testWebhook);
-
+    it('sends zero UrlFetchApp requests when logging ERROR and CRITICAL events', () => {
       Observability.log('ERROR', 'CelebrationScanner', 'Calendar quota reached', {}, new Error('QuotaExceeded'));
+      Observability.log('CRITICAL', 'AddOn', 'Unhandled failure', {}, new Error('CriticalFailure'));
 
-      expect(MockUrlFetchApp.requests.length).toBe(1);
-      const req = MockUrlFetchApp.requests[0];
-      expect(req.url).toBe(testWebhook);
-      expect(req.params.method).toBe('post');
-
-      const parsedBody = JSON.parse(req.params.payload);
-      expect(parsedBody.cardsV2).toBeDefined();
-      expect(parsedBody.cardsV2.length).toBe(1);
-      expect(parsedBody.cardsV2[0].card.header.title).toContain('ERROR');
-      expect(parsedBody.cardsV2[0].card.header.subtitle).toBe('gas_addon');
-    });
-
-    it('supports whitelisted Discord, Slack, and ntfy.sh webhook URLs', () => {
-      const urls = [
-        'https://discord.com/api/webhooks/12345/abcdef',
-        'https://hooks.slack.com/services/T00/B00/XXX',
-        'https://ntfy.sh/yearly-alerts'
-      ];
-
-      for (const url of urls) {
-        MockUrlFetchApp.reset();
-        Observability.setWebhookUrl(url);
-        const ok = Observability.sendWebhookAlert({
-          traceId: 'tr_multi',
-          timestamp: new Date().toISOString(),
-          severity: 'CRITICAL',
-          component: 'Scanner',
-          message: 'Alert test'
-        });
-        expect(ok).toBe(true);
-        expect(MockUrlFetchApp.requests.length).toBe(1);
-        expect(MockUrlFetchApp.requests[0].url).toBe(url);
-      }
-    });
-
-    it('sendTestAlert sends test card and returns success status', () => {
-      const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-      const outcome = Observability.sendTestAlert(testWebhook);
-      expect(outcome.success).toBe(true);
-      expect(MockUrlFetchApp.requests.length).toBe(1);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
     });
   });
 
-  describe('3. Google Workspace AddOn Settings & Actions Integration', () => {
-    it('creates health & alert section in AddOn settings card', () => {
-      const section = AddOn.createHealthAndAlertSettingsSection();
-      expect(section).toBeDefined();
-      const built = section.build();
-      expect(built.header).toContain('Health');
+  describe('3. Google Workspace AddOn Diagnostics Integration', () => {
+    it('does not expose external webhook configuration UI or handlers in AddOn', () => {
+      expect(AddOn.createHealthAndAlertSettingsSection).toBeUndefined();
+      expect(AddOn.onSaveAndTestChatWebhook).toBeUndefined();
     });
 
-    it('onSaveAndTestChatWebhook updates webhook property and sends test alert', () => {
-      const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=999';
-      const event = {
-        formInputs: {
-          gchat_webhook: [testWebhook]
-        }
-      };
-
-      const response = AddOn.onSaveAndTestChatWebhook(event);
-      expect(response).toBeDefined();
-      expect(Observability.getWebhookUrl()).toBe(testWebhook);
-      expect(MockUrlFetchApp.requests.length).toBe(1);
-    });
-
-    it('onViewHealthLogsCard renders Cloud Logging diagnostics card without SheetsLogger', () => {
+    it('onViewHealthLogsCard renders Cloud Logging diagnostics card without external webhooks', () => {
       const card = AddOn.onViewHealthLogsCard({});
       expect(card).toBeDefined();
       expect(card.type).toBe('Card');
@@ -154,8 +75,8 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
     });
   });
 
-  describe('4. WebApp Telemetry & Diagnostic Endpoints', () => {
-    it('doPost handles action=telemetry and logs batch entries', () => {
+  describe('4. WebApp Diagnostic Endpoints', () => {
+    it('doPost handles action=telemetry via Cloud Logging without external webhook calls', () => {
       const telemetryBatch = {
         action: 'telemetry',
         logs: [
@@ -185,6 +106,7 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       const body = JSON.parse(resp.getContent());
       expect(body.status).toBe('ok');
       expect(body.received).toBe(2);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
     });
 
     it('doGet returns empty logs array with action=health_logs in zero-database mode', () => {

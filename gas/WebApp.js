@@ -153,15 +153,6 @@ function doGet(e) {
         });
       }
 
-      case 'test_alert': {
-        var testUrl = params.url || null;
-        var alertRes = _obs && _obs.sendTestAlert ? _obs.sendTestAlert(testUrl) : { success: false, message: 'Observability module unavailable' };
-        return jsonResponse({
-          status: alertRes.success ? 'ok' : 'error',
-          message: alertRes.message
-        });
-      }
-
       default:
         return jsonResponse({
           status: 'error',
@@ -220,15 +211,6 @@ function doPost(e) {
       return jsonResponse({
         status: 'ok',
         received: received
-      });
-    }
-
-    if (action === 'test_alert') {
-      var customWebhook = payload.url || payload.webhookUrl || null;
-      var alertOutcome = _obs && _obs.sendTestAlert ? _obs.sendTestAlert(customWebhook) : { success: false, message: 'Observability unavailable' };
-      return jsonResponse({
-        status: alertOutcome.success ? 'ok' : 'error',
-        message: alertOutcome.message
       });
     }
 
