@@ -620,4 +620,164 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       delete (global as any).AutoGifterTelemetry;
     }
   });
+
+  it('skips duplicate render during cached init() while updating status pill', async () => {
+    const mock25Events = Array.from({ length: 25 }, (_, i) => ({
+      id: `cached-evt-${i + 1}`,
+      recipientName: `Cached Friend ${i + 1}`,
+      celebrationType: 'birthday',
+      date: '2026-10-15',
+      daysUntil: i + 1
+    }));
+
+    // Reset Jest module registry so popup starts with fresh state and does not auto-init before spying
+    env.document.readyState = 'loading';
+    jest.resetModules();
+    core = require('../../extension/core/CoreEngine.js');
+    (global as any).AutoGifterCore = core;
+    storage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    storage.saveCachedCelebrations(mock25Events);
+    popup = require('../../extension/popup/popup.js');
+
+    const celebrationsList = env.document.getElementById('celebrationsList')!;
+    const bestsellersSpy = jest.spyOn(core, 'getBestsellers');
+    const appendSpy = jest.spyOn(celebrationsList, 'appendChild');
+
+    try {
+      await popup.init();
+
+      const cards = celebrationsList.querySelectorAll('.celebration-card');
+      expect(cards.length).toBe(8);
+      expect(bestsellersSpy).toHaveBeenCalledTimes(8);
+      expect(appendSpy).toHaveBeenCalledTimes(1);
+
+      const statusPill = env.document.getElementById('statusPill');
+      expect(statusPill?.textContent).toContain('Calendar Ready');
+    } finally {
+      bestsellersSpy.mockRestore();
+      appendSpy.mockRestore();
+    }
+  });
+
+  it('preserves existing card nodes on Load More and appends only new slices via DocumentFragment', async () => {
+    const mock20Events = Array.from({ length: 20 }, (_, i) => ({
+      id: `page-evt-${i + 1}`,
+      recipientName: `Paged Friend ${i + 1}`,
+      celebrationType: 'birthday',
+      date: '2026-10-15',
+      daysUntil: i + 1
+    }));
+
+    env.document.readyState = 'loading';
+    jest.resetModules();
+    core = require('../../extension/core/CoreEngine.js');
+    (global as any).AutoGifterCore = core;
+    storage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    storage.saveCachedCelebrations(mock20Events);
+    popup = require('../../extension/popup/popup.js');
+
+    await popup.init();
+
+    const celebrationsList = env.document.getElementById('celebrationsList')!;
+    const loadMoreBtn = env.document.getElementById('loadMoreBtn')!;
+    const initialCards = celebrationsList.children.slice();
+    expect(initialCards.length).toBe(8);
+
+    const bestsellersSpy = jest.spyOn(core, 'getBestsellers');
+    const appendSpy = jest.spyOn(celebrationsList, 'appendChild');
+
+    try {
+      loadMoreBtn.dispatchEvent(new MockEvent('click'));
+
+      expect(celebrationsList.children.length).toBe(16);
+      // First 8 DOM nodes must be the exact same instances
+      for (let i = 0; i < 8; i++) {
+        expect(celebrationsList.children[i]).toBe(initialCards[i]);
+      }
+      expect(bestsellersSpy).toHaveBeenCalledTimes(8);
+      expect(appendSpy).toHaveBeenCalledTimes(1);
+
+      // Load final 4 cards
+      loadMoreBtn.dispatchEvent(new MockEvent('click'));
+      expect(celebrationsList.children.length).toBe(20);
+      expect(bestsellersSpy).toHaveBeenCalledTimes(12);
+      expect(appendSpy).toHaveBeenCalledTimes(2);
+
+      // Calling append-only render again past the end performs zero DOM writes
+      popup.renderCelebrationsPage(true);
+      expect(celebrationsList.children.length).toBe(20);
+      expect(bestsellersSpy).toHaveBeenCalledTimes(12);
+      expect(appendSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      bestsellersSpy.mockRestore();
+      appendSpy.mockRestore();
+    }
+  });
+
+  it('runs a full re-render on forceRefresh, handleSyncAllEvents, and external DOM clear', async () => {
+    const mockEvents = Array.from({ length: 10 }, (_, i) => ({
+      id: `refresh-evt-${i + 1}`,
+      recipientName: `Refresh Friend ${i + 1}`,
+      celebrationType: 'birthday',
+      date: '2026-10-15',
+      daysUntil: i + 1
+    }));
+
+    env.document.readyState = 'loading';
+    jest.resetModules();
+    core = require('../../extension/core/CoreEngine.js');
+    (global as any).AutoGifterCore = core;
+    storage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    storage.saveCachedCelebrations(mockEvents);
+    popup = require('../../extension/popup/popup.js');
+
+    await popup.init();
+
+    const celebrationsList = env.document.getElementById('celebrationsList')!;
+    const firstRenderCard0 = celebrationsList.children[0];
+    expect(celebrationsList.children.length).toBe(8);
+
+    // forceRefresh should re-render even when cached reference matches
+    await popup.refreshCelebrations(undefined, true);
+    expect(celebrationsList.children.length).toBe(8);
+    expect(celebrationsList.children[0]).not.toBe(firstRenderCard0);
+
+    // External DOM clear before append-only render falls back to full render
+    celebrationsList.innerHTML = '';
+    popup.renderCelebrationsPage(true);
+    expect(celebrationsList.children.length).toBe(8);
+    const afterFallbackCard0 = celebrationsList.children[0];
+
+    // handleSyncAllEvents should run a full re-render with newly synced events
+    env.chrome.tabs._messageHandler = () => ({
+      ok: true,
+      celebrations: [
+        {
+          id: 'synced-1',
+          recipientName: 'Synced Person',
+          celebrationType: 'anniversary',
+          date: '2026-11-01',
+          daysUntil: 12
+        }
+      ]
+    });
+    env.chrome.identity.getAuthToken = (_options: any, cb: Function) => cb(null);
+
+    const setTimeoutSpy = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: any) => {
+      if (typeof fn === 'function') fn();
+      return 0 as any;
+    }) as any);
+
+    try {
+      await popup.handleSyncAllEvents(false, false);
+      expect(celebrationsList.children.length).toBe(1);
+      expect(celebrationsList.children[0]).not.toBe(afterFallbackCard0);
+      expect(celebrationsList.children[0].textContent).toContain('Synced Person');
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
 });
