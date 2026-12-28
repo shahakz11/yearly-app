@@ -30,6 +30,7 @@
         "https://calendar.google.com/*"
       ],
       "js": [
+        "core/piiRedactor.js",
         "core/telemetry.js",
         "core/CoreEngine.js",
         "content/content.js"

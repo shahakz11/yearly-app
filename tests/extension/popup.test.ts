@@ -376,4 +376,38 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     await expect(storage.parseJsonResponse(mockResponse)).rejects.toThrow('Google Apps Script permission denied');
   });
+
+  it('sends configured telemetryAuthToken when posting test_alert to GAS Web App', async () => {
+    const gchatInput = env.document.createElement('input');
+    gchatInput.id = 'gchatWebhookInput';
+    gchatInput.value = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
+
+    const testAlertBtn = env.document.createElement('button');
+    testAlertBtn.id = 'testAlertBtn';
+
+    const drawer = env.document.getElementById('settingsDrawer');
+    drawer?.appendChild(gchatInput);
+    drawer?.appendChild(testAlertBtn);
+
+    await storage.saveSettings({
+      gasWebAppUrl: 'https://script.google.com/macros/s/test-deploy/exec',
+      telemetryAuthToken: 'popup-secret-token-42'
+    });
+
+    await popup.init();
+
+    const fetchMock = (global as any).fetch as jest.Mock;
+    fetchMock.mockClear();
+
+    testAlertBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+    expect(calledUrl).toBe('https://script.google.com/macros/s/test-deploy/exec');
+    const sentBody = JSON.parse(calledInit.body);
+    expect(sentBody.action).toBe('test_alert');
+    expect(sentBody.url).toBe('https://chat.googleapis.com/v1/spaces/AAA/messages?key=123');
+    expect(sentBody.token).toBe('popup-secret-token-42');
+  });
 });

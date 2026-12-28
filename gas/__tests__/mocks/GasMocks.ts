@@ -1271,6 +1271,44 @@ export class MockUtilities {
   }
 }
 
+export class MockCache {
+  private map = new Map<string, string>();
+
+  get(key: string) {
+    return this.map.has(key) ? this.map.get(key)! : null;
+  }
+
+  put(key: string, value: string, _expirationInSeconds?: number) {
+    this.map.set(key, String(value));
+  }
+
+  remove(key: string) {
+    this.map.delete(key);
+  }
+
+  clear() {
+    this.map.clear();
+  }
+}
+
+export class MockCacheService {
+  private static scriptCache = new MockCache();
+  private static userCache = new MockCache();
+
+  static getScriptCache() {
+    return MockCacheService.scriptCache;
+  }
+
+  static getUserCache() {
+    return MockCacheService.userCache;
+  }
+
+  static reset() {
+    MockCacheService.scriptCache.clear();
+    MockCacheService.userCache.clear();
+  }
+}
+
 // ==========================================
 // Environment Setup & Reset Helpers
 // ==========================================
@@ -1283,6 +1321,7 @@ export function setupGasGlobals() {
   (global as any).ScriptApp = MockScriptApp;
   (global as any).UrlFetchApp = MockUrlFetchApp;
   (global as any).Utilities = MockUtilities;
+  (global as any).CacheService = MockCacheService;
 }
 
 export function resetGasGlobals() {
@@ -1290,4 +1329,5 @@ export function resetGasGlobals() {
   MockPropertiesService.reset();
   MockScriptApp.reset();
   MockUrlFetchApp.reset();
+  MockCacheService.reset();
 }

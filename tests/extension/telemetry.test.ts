@@ -35,7 +35,7 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
     delete (global as any).chrome;
   });
 
-  it('generates structured log entries with traceId and metadata', () => {
+  it('generates structured log entries with traceId and redacts PII metadata', () => {
     const entry = Telemetry.log('INFO', 'ContentScript', 'Injected badge for event', {
       recipient: 'Alex',
       confidence: 0.95
@@ -46,7 +46,8 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
     expect(entry.severity).toBe('INFO');
     expect(entry.component).toBe('ContentScript');
     expect(entry.message).toBe('Injected badge for event');
-    expect(entry.meta.recipient).toBe('Alex');
+    expect(entry.meta.recipient).toBe('[REDACTED_NAME]');
+    expect(entry.meta.confidence).toBe(0.95);
   });
 
   it('captures errors and normalizes stack trace', () => {
@@ -120,5 +121,71 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
     } finally {
       delete (global as any).fetch;
     }
+  });
+
+  it('redacts celebrant names, event titles, emails, and query URLs in stored logs and exportDiagnosticsJson', async () => {
+    const prevWindow = (global as any).window;
+    (global as any).window = {
+      location: {
+        href: 'https://calendar.google.com/calendar/u/0/r/eventedit/abc?eid=secretValue&pli=1#frag'
+      }
+    };
+
+    try {
+      Telemetry.log(
+        'ERROR',
+        'ContentScript',
+        "Failed parsing Marcus Vance's Birthday for marcus.vance@example.com at https://calendar.google.com/calendar/r?eid=123",
+        {
+          recipientName: 'Marcus Vance',
+          eventTitle: "Marcus Vance's Birthday",
+          email: 'marcus.vance@example.com',
+          durationMs: 42
+        },
+        new Error('Error handling Marcus Vance (marcus.vance@example.com)')
+      );
+      await Telemetry.flush();
+
+      const jsonStr = await Telemetry.exportDiagnosticsJson();
+      const parsed = JSON.parse(jsonStr);
+
+      expect(parsed.environment.url).toBe('https://calendar.google.com/calendar/u/0/r/eventedit/abc');
+      expect(parsed.environment.url).not.toContain('?');
+      expect(parsed.environment.url).not.toContain('#');
+      expect(jsonStr).not.toContain('Marcus Vance');
+      expect(jsonStr).not.toContain('marcus.vance@example.com');
+      expect(jsonStr).not.toContain('eid=secretValue');
+      expect(jsonStr).not.toContain('eid=123');
+      expect(parsed.logs[0].meta.recipientName).toBe('[REDACTED_NAME]');
+      expect(parsed.logs[0].meta.eventTitle).toBe('[REDACTED_TITLE]');
+      expect(parsed.logs[0].meta.email).toBe('[REDACTED_EMAIL]');
+      expect(parsed.logs[0].meta.durationMs).toBe(42);
+    } finally {
+      if (prevWindow === undefined) {
+        delete (global as any).window;
+      } else {
+        (global as any).window = prevWindow;
+      }
+    }
+  });
+
+  it('builds authenticated, redacted telemetry payloads via buildAuthenticatedTelemetryPayload', () => {
+    const payload = Telemetry.buildAuthenticatedTelemetryPayload(
+      [
+        {
+          severity: 'ERROR',
+          component: 'Popup',
+          message: "Error on Clara Oswald's Birthday (clara@example.com)",
+          meta: { recipientName: 'Clara Oswald' }
+        }
+      ],
+      'shared-secret-123'
+    );
+
+    expect(payload.action).toBe('telemetry');
+    expect(payload.token).toBe('shared-secret-123');
+    expect(payload.logs).toHaveLength(1);
+    expect(JSON.stringify(payload.logs)).not.toContain('Clara Oswald');
+    expect(JSON.stringify(payload.logs)).not.toContain('clara@example.com');
   });
 });
