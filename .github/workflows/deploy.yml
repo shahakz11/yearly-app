@@ -153,10 +153,60 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
 
+      - name: Stage allowlisted public web assets
+        run: |
+          set -euo pipefail
+          STAGE_DIR="${RUNNER_TEMP}/pages-site"
+          rm -rf "${STAGE_DIR}"
+          mkdir -p "${STAGE_DIR}"
+
+          allowlisted_files=(
+            .nojekyll
+            CNAME
+            robots.txt
+            sitemap.xml
+            site.webmanifest
+            llms.txt
+            llms-full.txt
+            index.html
+            privacy.html
+            terms.html
+            support.html
+            apple-touch-icon.png
+            favicon-48x48.png
+            favicon-96x96.png
+            favicon.ico
+            favicon.png
+            web-app-manifest-192x192.png
+            web-app-manifest-512x512.png
+          )
+          for file in "${allowlisted_files[@]}"; do
+            cp -- "docs/${file}" "${STAGE_DIR}/${file}"
+          done
+
+          allowlisted_dirs=(
+            assets
+            quiz
+            google-calendar-birthday-reminders
+            how-to-never-forget-birthdays
+            send-flowers-from-google-calendar
+            yearly-vs-calendar-reminders-and-florists
+          )
+          for dir in "${allowlisted_dirs[@]}"; do
+            cp -R -- "docs/${dir}" "${STAGE_DIR}/${dir}"
+          done
+
+          md_files="$(find "${STAGE_DIR}" -type f -iname '*.md')"
+          if [[ -n "${md_files}" ]]; then
+            echo "::error::Markdown file(s) found in staged GitHub Pages artifact:"
+            printf '%s\n' "${md_files}"
+            exit 1
+          fi
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
-          path: ./docs
+          path: ${{ runner.temp }}/pages-site
 
       - name: Deploy to GitHub Pages
         id: deployment
