@@ -10,7 +10,83 @@
  * - Renders personalized greeting with 1-tap WhatsApp and Email deep-links
  */
 
-/* global CardService, Calendar, PropertiesService, ScriptApp */
+/* global CardService, Calendar, PropertiesService, ScriptApp, LockService, Observability */
+
+var MANUAL_SYNC_BUDGET_MS = 3500;
+var MANUAL_SYNC_MAX_ENRICH = 10;
+var WEEKLY_SYNC_BUDGET_MS = 270000;
+
+/**
+ * Resolves the Observability module in both GAS and Node.js test runtimes.
+ *
+ * @return {Object|null}
+ */
+function getObservability() {
+  if (typeof Observability !== 'undefined' && Observability) {
+    return Observability;
+  }
+  return _obs || null;
+}
+
+/**
+ * Attempts to acquire LockService.getUserLock() if LockService is available.
+ * Returns:
+ * - lock object if acquired (caller must release in finally)
+ * - false if LockService is available but another execution holds the lock
+ * - null if LockService is unavailable in the current runtime
+ *
+ * @param {number} waitMs
+ * @return {Object|boolean|null}
+ */
+function acquireUserLock(waitMs) {
+  if (typeof LockService === 'undefined' || !LockService || typeof LockService.getUserLock !== 'function') {
+    return null;
+  }
+  try {
+    var lock = LockService.getUserLock();
+    if (!lock || typeof lock.tryLock !== 'function') {
+      return null;
+    }
+    if (!lock.tryLock(waitMs)) {
+      return false;
+    }
+    return lock;
+  } catch (err) {
+    console.log('[Auto-Gifter] LockService note: ' + err);
+    return null;
+  }
+}
+
+/**
+ * Safely releases an acquired LockService lock.
+ *
+ * @param {Object|boolean|null} lock
+ */
+function releaseUserLock(lock) {
+  if (lock && typeof lock.releaseLock === 'function') {
+    try {
+      lock.releaseLock();
+    } catch (_) {}
+  }
+}
+
+/**
+ * Returns true when an event description already contains the current
+ * Yearly / FloristOne enrichment block and does not use legacy formats.
+ *
+ * @param {string} notes
+ * @return {boolean}
+ */
+function isAlreadyEnriched(notes) {
+  return Boolean(
+    notes &&
+    notes.indexOf('<a href="https://www.floristone.com') !== -1 &&
+    notes.indexOf('🔔 Reminder') === -1 &&
+    notes.indexOf('http://www.floristone.com/index.cfm') === -1 &&
+    notes.indexOf('   🛒 Order on FloristOne') === -1 &&
+    notes.indexOf('   https://www.floristone.com') === -1
+  );
+}
 
 var _core = (typeof AutoGifterCore !== 'undefined')
   ? AutoGifterCore
@@ -220,32 +296,7 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
   var initialCalId = typeof calendarIdOrEntry === 'string'
     ? calendarIdOrEntry
     : (calendarIdOrEntry && calendarIdOrEntry.id ? calendarIdOrEntry.id : 'primary');
-
-  var calIdsToTry = [];
-  var calEntryMap = {};
-
-  function addCalCandidate(id, entry) {
-    if (!id) return;
-    if (calIdsToTry.indexOf(id) === -1) {
-      calIdsToTry.push(id);
-    }
-    if (entry && !calEntryMap[id]) {
-      calEntryMap[id] = entry;
-    }
-  }
-
-  addCalCandidate(initialCalId, typeof calendarIdOrEntry === 'object' ? calendarIdOrEntry : null);
-  addCalCandidate('primary', null);
-
-  var allEntries = listAllCalendarListEntries();
-  for (var a = 0; a < allEntries.length; a++) {
-    if (allEntries[a] && allEntries[a].id) {
-      addCalCandidate(allEntries[a].id, allEntries[a]);
-      if (allEntries[a].primary && !calEntryMap['primary']) {
-        calEntryMap['primary'] = allEntries[a];
-      }
-    }
-  }
+  var initialCalEntry = (calendarIdOrEntry && typeof calendarIdOrEntry === 'object') ? calendarIdOrEntry : null;
 
   // Clean and prepare variations of the ID
   var idsToTry = [eventId];
@@ -261,8 +312,7 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
     }
   }
 
-  for (var i = 0; i < calIdsToTry.length; i++) {
-    var calId = calIdsToTry[i];
+  function tryResolveInCalendar(calId, calEntry) {
     for (var j = 0; j < idsToTry.length; j++) {
       var candidateId = idsToTry[j];
       try {
@@ -270,13 +320,40 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
         if (event) {
           console.log('[Auto-Gifter] Found event by ID: ' + candidateId + ' in calendar: ' + calId);
           event._calendarId = calId;
-          event._calendar = calEntryMap[calId] || null;
+          event._calendar = calEntry || null;
           return event;
         }
       } catch (err) {
         console.log('[Auto-Gifter] Calendar.Events.get note (' + calId + '/' + candidateId + '): ' + err);
       }
     }
+    return null;
+  }
+
+  var triedCalIds = {};
+
+  // 1. Try the target calendar first without scanning all calendars
+  if (initialCalId) {
+    triedCalIds[initialCalId] = true;
+    var directMatch = tryResolveInCalendar(initialCalId, initialCalEntry);
+    if (directMatch) return directMatch;
+  }
+
+  // 2. Fallback to primary calendar if target calendar was different
+  if (!triedCalIds['primary']) {
+    triedCalIds['primary'] = true;
+    var primaryMatch = tryResolveInCalendar('primary', null);
+    if (primaryMatch) return primaryMatch;
+  }
+
+  // 3. Final fallback: enumerate CalendarList only when target/primary lookup misses
+  var allEntries = listAllCalendarListEntries();
+  for (var a = 0; a < allEntries.length; a++) {
+    var entry = allEntries[a];
+    if (!entry || !entry.id || triedCalIds[entry.id]) continue;
+    triedCalIds[entry.id] = true;
+    var fallbackMatch = tryResolveInCalendar(entry.id, entry);
+    if (fallbackMatch) return fallbackMatch;
   }
 
   console.log('[Auto-Gifter] Warning: Could not resolve event with ID: ' + eventId);
@@ -1322,158 +1399,221 @@ function onSyncAllCelebrations(e) {
       .build();
   }
 
-  // Retrieve primary and relevant celebration / observance calendars
-  var cals = getCalendarsToScan();
-
-  var now = new Date();
-  var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-  var scanStartTime = Date.now();
-  var scannedCount = 0;
-  var matchedItems = [];
-  var processedIds = {};
-
-  for (var c = 0; c < cals.length; c++) {
-    var cal = cals[c];
-    if (!cal) continue;
-
-    var calId = cal.primary ? 'primary' : (cal.id || 'primary');
-    var calName = cal.summary || 'Primary Calendar';
-    var events = [];
-    try {
-      events = listEventsInRange(calId, startDate, future);
-    } catch (err) {
-      console.log('[Auto-Gifter] Error fetching events from ' + calName + ': ' + err);
-      continue;
-    }
-    scannedCount += events.length;
-
-    for (var i = 0; i < events.length; i++) {
-      var event = events[i];
-      var eventId = event.id || ('evt_' + c + '_' + i);
-      if (processedIds[eventId]) continue;
-      processedIds[eventId] = true;
-
-      var title = event.summary || '';
-      var notes = event.description || '';
-
-      var classification = core.classifyEvent(title, notes);
-      if (classification && classification.isCelebration) {
-        var startTime = getV3EventStartDate(event);
-        var isAlreadyEnriched = notes &&
-          notes.indexOf('<a href="https://www.floristone.com') !== -1 &&
-          notes.indexOf('🔔 Reminder') === -1 &&
-          notes.indexOf('http://www.floristone.com/index.cfm') === -1 &&
-          notes.indexOf('   🛒 Order on FloristOne') === -1 &&
-          notes.indexOf('   https://www.floristone.com') === -1;
-        matchedItems.push({
-          event: event,
-          cal: cal,
-          calId: calId,
-          eventId: eventId,
-          classification: classification,
-          notes: notes,
-          title: title,
-          startTime: startTime,
-          dateStr: getV3EventDateString(event),
-          isAlreadyEnriched: isAlreadyEnriched
-        });
-      }
-    }
+  var lock = acquireUserLock(1000);
+  if (lock === false) {
+    console.log('[Auto-Gifter] onSyncAllCelebrations skipped: another sync holds the user lock.');
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification()
+        .setText("A calendar sync is already in progress. Please try again in a moment."))
+      .build();
   }
 
-  // Sort upcoming celebrations so the soonest ones are enriched first
-  matchedItems.sort(function (a, b) {
-    var ta = a.startTime ? (typeof a.startTime.getTime === 'function' ? a.startTime.getTime() : 0) : 0;
-    var tb = b.startTime ? (typeof b.startTime.getTime === 'function' ? b.startTime.getTime() : 0) : 0;
-    return ta - tb;
-  });
+  try {
+    // Retrieve primary and relevant celebration / observance calendars
+    var cals = getCalendarsToScan();
 
-  var enrichedCount = matchedItems.length;
-  var newlyEnrichedCount = 0;
-  var enrichedDetails = [];
+    var now = new Date();
+    var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
-  var userReminders = getUserReminderSettings();
-  ensureWeeklyTriggerInstalled();
+    var scanStartTime = Date.now();
+    var scannedCount = 0;
+    var matchedItems = [];
+    var processedIds = {};
 
-  for (var m = 0; m < matchedItems.length; m++) {
-    var item = matchedItems[m];
+    for (var c = 0; c < cals.length; c++) {
+      var cal = cals[c];
+      if (!cal) continue;
 
-    // Always ensure reminders match user's active settings on editable calendars (0ms if already matching)
-    if (!isCalendarReadOnly(item.cal, item.calId)) {
+      var calId = cal.primary ? 'primary' : (cal.id || 'primary');
+      var calName = cal.summary || 'Primary Calendar';
+      var events = [];
       try {
-        applyPopupReminders(item.event, userReminders, item.calId);
-      } catch (_) {}
-    }
-
-    // Time budget: guarantee completion under 4 seconds to avoid Google AddOn timeout
-    var timeElapsed = Date.now() - scanStartTime;
-    if (newlyEnrichedCount < 10 && timeElapsed < 3500) {
-      try {
-        var ok = enrichCalendarEvent(item.event, item.cal, item.calId, item.eventId, item.classification, item.notes, core, userReminders);
-        if (ok) newlyEnrichedCount++;
+        events = listEventsInRange(calId, startDate, future);
       } catch (err) {
-        console.log('[Auto-Gifter] Sync enrich note: ' + err);
+        console.log('[Auto-Gifter] Error fetching events from ' + calName + ': ' + err);
+        continue;
+      }
+      scannedCount += events.length;
+
+      for (var i = 0; i < events.length; i++) {
+        var event = events[i];
+        var eventId = event.id || ('evt_' + c + '_' + i);
+        if (processedIds[eventId]) continue;
+        processedIds[eventId] = true;
+
+        var title = event.summary || '';
+        var notes = event.description || '';
+
+        var classification = core.classifyEvent(title, notes);
+        if (classification && classification.isCelebration) {
+          var startTime = getV3EventStartDate(event);
+          matchedItems.push({
+            event: event,
+            cal: cal,
+            calId: calId,
+            eventId: eventId,
+            classification: classification,
+            notes: notes,
+            title: title,
+            startTime: startTime,
+            dateStr: getV3EventDateString(event),
+            isAlreadyEnriched: isAlreadyEnriched(notes)
+          });
+        }
       }
     }
 
-    enrichedDetails.push({
-      title: item.title,
-      recipient: item.classification.recipientName || 'Friend',
-      type: item.classification.celebrationType || 'birthday',
-      date: item.dateStr || 'Upcoming',
-      status: item.isAlreadyEnriched ? 'Active' : 'Enriched'
+    // Sort upcoming celebrations so the soonest ones are enriched first
+    matchedItems.sort(function (a, b) {
+      var ta = a.startTime ? (typeof a.startTime.getTime === 'function' ? a.startTime.getTime() : 0) : 0;
+      var tb = b.startTime ? (typeof b.startTime.getTime === 'function' ? b.startTime.getTime() : 0) : 0;
+      return ta - tb;
     });
-  }
 
-  console.log('[Auto-Gifter] === Batch sync complete. Scanned: ' + scannedCount + ', Total celebrations: ' + enrichedCount + ', Newly enriched: ' + newlyEnrichedCount + ' ===');
+    var newlyEnrichedCount = 0;
+    var alreadyEnrichedCount = 0;
+    var remainingCount = 0;
+    var enrichedDetails = [];
 
-  // Build a result summary card
-  var card = CardService.newCardBuilder()
-    .setHeader(buildCardHeader("Yearly 🌸", "Calendar Sync Complete"));
+    var userReminders = getUserReminderSettings();
+    ensureWeeklyTriggerInstalled(true);
 
-  var section = CardService.newCardSection()
-    .setHeader("Sync Results (Next 30 Days)");
+    for (var m = 0; m < matchedItems.length; m++) {
+      var item = matchedItems[m];
+      var timeElapsed = Date.now() - scanStartTime;
+      var withinBudget = timeElapsed < MANUAL_SYNC_BUDGET_MS;
+      var itemStatus = 'Pending';
 
-  section.addWidget(CardService.newDecoratedText()
-    .setText("<b>" + enrichedCount + " Celebrations Enriched!</b>")
-    .setBottomLabel("Scanned " + scannedCount + " events across your calendar for the next 30 days. Reminders and FloristOne flower links are active.")
-    .setWrapText(true));
+      if (item.isAlreadyEnriched) {
+        alreadyEnrichedCount++;
+        itemStatus = 'Active';
+        // Only sync reminders on editable calendars while within the 3500ms budget
+        if (withinBudget && !isCalendarReadOnly(item.cal, item.calId)) {
+          try {
+            applyPopupReminders(item.event, userReminders, item.calId);
+          } catch (_) {}
+        }
+      } else if (withinBudget && newlyEnrichedCount < MANUAL_SYNC_MAX_ENRICH) {
+        if (!isCalendarReadOnly(item.cal, item.calId)) {
+          try {
+            applyPopupReminders(item.event, userReminders, item.calId);
+          } catch (_) {}
+        }
 
-  section.addWidget(CardService.newDecoratedText()
-    .setTopLabel("Automatic Background Sync")
-    .setText("🟢 Active on Autopilot")
-    .setBottomLabel("Yearly automatically scans and refreshes reminders weekly on Mondays at 2:00 AM in the background."));
+        // Re-check wall-clock budget before calling enrichCalendarEvent
+        if (Date.now() - scanStartTime < MANUAL_SYNC_BUDGET_MS) {
+          try {
+            var ok = enrichCalendarEvent(item.event, item.cal, item.calId, item.eventId, item.classification, item.notes, core, userReminders);
+            if (ok) {
+              newlyEnrichedCount++;
+              itemStatus = 'Enriched';
+            } else {
+              remainingCount++;
+            }
+          } catch (err) {
+            remainingCount++;
+            console.log('[Auto-Gifter] Sync enrich note: ' + err);
+          }
+        } else {
+          remainingCount++;
+        }
+      } else {
+        remainingCount++;
+      }
 
-  card.addSection(section);
+      enrichedDetails.push({
+        title: item.title,
+        recipient: item.classification.recipientName || 'Friend',
+        type: item.classification.celebrationType || 'birthday',
+        date: item.dateStr || 'Upcoming',
+        status: itemStatus
+      });
+    }
 
-  if (enrichedDetails.length > 0) {
-    var listSection = CardService.newCardSection()
-      .setHeader("📋 Celebrations Found (" + enrichedDetails.length + ")");
+    console.log(
+      '[Auto-Gifter] === Batch sync complete. Scanned: ' + scannedCount +
+      ', Newly enriched: ' + newlyEnrichedCount +
+      ', Already active: ' + alreadyEnrichedCount +
+      ', Pending: ' + remainingCount + ' ==='
+    );
 
-    for (var j = 0; j < enrichedDetails.length; j++) {
-      var it = enrichedDetails[j];
-      var emoji = it.type === 'anniversary' ? '💍' : '🎂';
-      var typeName = it.type.charAt(0).toUpperCase() + it.type.slice(1).replace('_', ' ');
+    // Build a truthful result summary card
+    var card = CardService.newCardBuilder()
+      .setHeader(buildCardHeader("Yearly 🌸", "Calendar Sync Complete"));
 
-      listSection.addWidget(CardService.newDecoratedText()
-        .setText("<b>" + emoji + " " + it.title + "</b>")
-        .setBottomLabel("📅 " + it.date + " • " + typeName + " • 🔔 Reminders active")
+    var section = CardService.newCardSection()
+      .setHeader("Sync Results (Next 30 Days)");
+
+    var summaryParts = [
+      "Newly enriched: " + newlyEnrichedCount,
+      "Already active: " + alreadyEnrichedCount
+    ];
+    if (remainingCount > 0) {
+      summaryParts.push("Pending: " + remainingCount);
+    }
+
+    section.addWidget(CardService.newDecoratedText()
+      .setText("<b>" + newlyEnrichedCount + " Celebrations Enriched</b>")
+      .setBottomLabel(summaryParts.join(" • ") + " (scanned " + scannedCount + " events over the next 30 days).")
+      .setWrapText(true));
+
+    if (remainingCount > 0) {
+      section.addWidget(CardService.newDecoratedText()
+        .setTopLabel("Remaining Celebrations")
+        .setText(remainingCount + " pending due to sync limits")
+        .setBottomLabel("Manual sync enriches up to " + MANUAL_SYNC_MAX_ENRICH + " celebrations within the 3.5s limit. Tap Sync again or let weekly autopilot finish the rest.")
         .setWrapText(true));
     }
-    card.addSection(listSection);
-  }
 
-  return card.build();
+    section.addWidget(CardService.newDecoratedText()
+      .setTopLabel("Automatic Background Sync")
+      .setText("🟢 Active on Autopilot")
+      .setBottomLabel("Yearly automatically scans and refreshes reminders weekly on Mondays at 2:00 AM in the background."));
+
+    card.addSection(section);
+
+    if (enrichedDetails.length > 0) {
+      var listSection = CardService.newCardSection()
+        .setHeader("📋 Celebrations Found (" + enrichedDetails.length + ")");
+
+      for (var j = 0; j < enrichedDetails.length; j++) {
+        var it = enrichedDetails[j];
+        var emoji = it.type === 'anniversary' ? '💍' : '🎂';
+        var typeName = it.type.charAt(0).toUpperCase() + it.type.slice(1).replace('_', ' ');
+        var statusBadge = it.status === 'Enriched'
+          ? '✨ Enriched'
+          : (it.status === 'Active' ? '✅ Active' : '⏳ Pending');
+
+        listSection.addWidget(CardService.newDecoratedText()
+          .setText("<b>" + emoji + " " + it.title + "</b>")
+          .setBottomLabel("📅 " + it.date + " • " + typeName + " • " + statusBadge)
+          .setWrapText(true));
+      }
+      card.addSection(listSection);
+    }
+
+    return card.build();
+  } finally {
+    releaseUserLock(lock);
+  }
 }
 
 /**
  * Automatically ensures a weekly time-driven trigger is registered
  * so celebrations across the next 30 days are automatically synced every week.
+ *
+ * @param {boolean} [alreadyLocked] True when caller already holds LockService.getUserLock()
  */
-function ensureWeeklyTriggerInstalled() {
+function ensureWeeklyTriggerInstalled(alreadyLocked) {
   if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getProjectTriggers !== 'function') return;
+
+  var lock = alreadyLocked ? null : acquireUserLock(2000);
+  if (lock === false) {
+    console.log('[Auto-Gifter] ensureWeeklyTriggerInstalled skipped: another execution holds the user lock.');
+    return;
+  }
+
   try {
     var triggers = ScriptApp.getProjectTriggers() || [];
     var exists = false;
@@ -1494,6 +1634,8 @@ function ensureWeeklyTriggerInstalled() {
     }
   } catch (err) {
     console.log('[Auto-Gifter] Note installing weekly trigger: ' + err);
+  } finally {
+    releaseUserLock(lock);
   }
 }
 
@@ -1503,56 +1645,159 @@ function ensureWeeklyTriggerInstalled() {
  * scans next 30 days of events, and updates reminder notifications and gift links on autopilot!
  */
 function autoSyncWeeklyTrigger() {
-  console.log('[Auto-Gifter] === autoSyncWeeklyTrigger background run started ===');
-  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  if (!core || typeof Calendar === 'undefined' || !Calendar.Events) return;
+  var obs = getObservability();
 
-  var userReminders = getUserReminderSettings();
-  var cals = getCalendarsToScan();
-
-  var now = new Date();
-  var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-  var totalScanned = 0;
-  var totalEnriched = 0;
-  var processedIds = {};
-
-  for (var c = 0; c < cals.length; c++) {
-    var cal = cals[c];
-    if (!cal) continue;
-
-    var calId = cal.primary ? 'primary' : (cal.id || 'primary');
-    var events = [];
-    try {
-      events = listEventsInRange(calId, startDate, future);
-    } catch (_) {
-      continue;
+  function runWeeklySync() {
+    console.log('[Auto-Gifter] === autoSyncWeeklyTrigger background run started ===');
+    var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+    if (!core || typeof Calendar === 'undefined' || !Calendar.Events) {
+      return { skippedUnavailable: true };
     }
-    totalScanned += events.length;
 
-    for (var i = 0; i < events.length; i++) {
-      var event = events[i];
-      var eventId = event.id || ('evt_' + c + '_' + i);
-      if (processedIds[eventId]) continue;
-      processedIds[eventId] = true;
-
-      var title = event.summary || '';
-      var notes = event.description || '';
-
-      var classification = core.classifyEvent(title, notes);
-      if (classification && classification.isCelebration) {
-        try {
-          var ok = enrichCalendarEvent(event, cal, calId, eventId, classification, notes, core, userReminders);
-          if (ok) totalEnriched++;
-        } catch (err) {
-          console.log('[Auto-Gifter Background] Enrich note: ' + err);
-        }
+    var lock = acquireUserLock(5000);
+    if (lock === false) {
+      console.log('[Auto-Gifter] autoSyncWeeklyTrigger skipped: another sync holds the user lock.');
+      if (obs && typeof obs.log === 'function') {
+        obs.log('INFO', 'AddOn:autoSyncWeeklyTrigger', 'Skipped weekly sync because user lock is held', {
+          skippedDueToLock: true
+        }, null, 'gas_trigger');
       }
+      return { skippedDueToLock: true };
+    }
+
+    var syncStartTime = Date.now();
+    var totalScanned = 0;
+    var newlyEnriched = 0;
+    var alreadyEnriched = 0;
+    var skippedBudget = 0;
+    var calendarErrors = 0;
+    var eventErrors = 0;
+    var budgetExhausted = false;
+
+    try {
+      var userReminders = getUserReminderSettings();
+      var cals = getCalendarsToScan();
+
+      var now = new Date();
+      var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+      var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+      var processedIds = {};
+
+      for (var c = 0; c < cals.length; c++) {
+        if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
+          budgetExhausted = true;
+          break;
+        }
+
+        var cal = cals[c];
+        if (!cal) continue;
+
+        var calId = cal.primary ? 'primary' : (cal.id || 'primary');
+        var events = [];
+        try {
+          events = listEventsInRange(calId, startDate, future);
+        } catch (calErr) {
+          calendarErrors++;
+          if (obs && typeof obs.log === 'function') {
+            obs.log('WARN', 'AddOn:autoSyncWeeklyTrigger', 'Failed listing events for calendar during weekly sync', {
+              calendarIndex: c
+            }, calErr, 'gas_trigger');
+          }
+          continue;
+        }
+        totalScanned += events.length;
+
+        for (var i = 0; i < events.length; i++) {
+          if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
+            budgetExhausted = true;
+            skippedBudget++;
+            break;
+          }
+
+          var event = events[i];
+          var eventId = event.id || ('evt_' + c + '_' + i);
+          if (processedIds[eventId]) continue;
+          processedIds[eventId] = true;
+
+          var title = event.summary || '';
+          var notes = event.description || '';
+
+          var classification = core.classifyEvent(title, notes);
+          if (classification && classification.isCelebration) {
+            if (isAlreadyEnriched(notes)) {
+              alreadyEnriched++;
+              if (!isCalendarReadOnly(cal, calId) && (Date.now() - syncStartTime < WEEKLY_SYNC_BUDGET_MS)) {
+                try {
+                  applyPopupReminders(event, userReminders, calId);
+                } catch (remErr) {
+                  eventErrors++;
+                  if (obs && typeof obs.log === 'function') {
+                    obs.log('WARN', 'AddOn:autoSyncWeeklyTrigger', 'Failed applying reminders during weekly sync', {
+                      celebrationType: classification.celebrationType || 'unknown'
+                    }, remErr, 'gas_trigger');
+                  }
+                }
+              }
+              continue;
+            }
+
+            if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
+              budgetExhausted = true;
+              skippedBudget++;
+              break;
+            }
+
+            try {
+              var ok = enrichCalendarEvent(event, cal, calId, eventId, classification, notes, core, userReminders);
+              if (ok) newlyEnriched++;
+            } catch (err) {
+              eventErrors++;
+              console.log('[Auto-Gifter Background] Enrich note: ' + err);
+              if (obs && typeof obs.log === 'function') {
+                obs.log('WARN', 'AddOn:autoSyncWeeklyTrigger', 'Event enrichment failed during weekly sync', {
+                  celebrationType: classification.celebrationType || 'unknown'
+                }, err, 'gas_trigger');
+              }
+            }
+          }
+        }
+
+        if (budgetExhausted) break;
+      }
+
+      var summary = {
+        totalScanned: totalScanned,
+        newlyEnriched: newlyEnriched,
+        alreadyEnriched: alreadyEnriched,
+        skippedBudget: skippedBudget,
+        calendarErrors: calendarErrors,
+        eventErrors: eventErrors,
+        budgetExhausted: budgetExhausted,
+        durationMs: Date.now() - syncStartTime
+      };
+
+      console.log(
+        '[Auto-Gifter] === autoSyncWeeklyTrigger complete: Scanned ' + totalScanned +
+        ', Newly enriched ' + newlyEnriched +
+        ', Already active ' + alreadyEnriched +
+        ', Budget skipped ' + skippedBudget + ' ==='
+      );
+
+      if (obs && typeof obs.log === 'function') {
+        obs.log('INFO', 'AddOn:autoSyncWeeklyTrigger', 'Weekly background sync summary', summary, null, 'gas_trigger');
+      }
+
+      return summary;
+    } finally {
+      releaseUserLock(lock);
     }
   }
 
-  console.log('[Auto-Gifter] === autoSyncWeeklyTrigger complete: Scanned ' + totalScanned + ', Enriched ' + totalEnriched + ' ===');
+  if (obs && typeof obs.measure === 'function') {
+    return obs.measure('AddOn:autoSyncWeeklyTrigger', 'autoSyncWeeklyTrigger', runWeeklySync, 'gas_trigger');
+  }
+  return runWeeklySync();
 }
 
 /**
@@ -1651,6 +1896,7 @@ function runWeeklyTriggerNow() {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    isAlreadyEnriched: isAlreadyEnriched,
     findCalendarEvent: findCalendarEvent,
     enrichCalendarEvent: enrichCalendarEvent,
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
