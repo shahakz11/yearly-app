@@ -50,6 +50,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(Observability.sendTestAlert).toBeUndefined();
       expect(Observability.getWebhookUrl).toBeUndefined();
       expect(Observability.setWebhookUrl).toBeUndefined();
+      expect(Observability.validateWebhookUrl).toBeUndefined();
       expect(Observability.isAllowedWebhookUrl).toBeUndefined();
     });
 
