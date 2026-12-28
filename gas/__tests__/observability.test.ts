@@ -1,6 +1,7 @@
 import {
   setupGasGlobals,
   resetGasGlobals,
+  MockPropertiesService,
   MockUrlFetchApp
 } from './mocks/GasMocks';
 
@@ -161,6 +162,57 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(body.status).toBe('ok');
       expect(body.received).toBe(2);
       expect(MockUrlFetchApp.requests.length).toBe(0);
+    });
+
+    it('doPost authorizes telemetry and health_logs with AUTOGIFTER_API_TOKEN while keeping test_alert removed', () => {
+      const apiToken = `obs-api-token-${Date.now()}`;
+      MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', apiToken);
+
+      const telemetryResp = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'telemetry',
+            token: apiToken,
+            logs: [{ severity: 'INFO', component: 'Popup', message: 'Authorized via API token' }]
+          })
+        }
+      });
+      expect(JSON.parse(telemetryResp.getContent())).toEqual({ status: 'ok', received: 1 });
+
+      const unauthAlert = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'test_alert',
+            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
+          })
+        }
+      });
+      const unauthAlertBody = JSON.parse(unauthAlert.getContent());
+      expect(unauthAlertBody.status).toBe('error');
+      expect(unauthAlertBody.code).toBe(401);
+      expect(unauthAlertBody.error).toMatch(/Unauthorized/i);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
+
+      const removedAlert = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'test_alert',
+            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
+            token: apiToken
+          })
+        }
+      });
+      const removedAlertBody = JSON.parse(removedAlert.getContent());
+      expect(removedAlertBody.status).toBe('error');
+      expect(removedAlertBody.error).toMatch(/Unsupported POST action/i);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
+
+      const healthResp = WebApp.doGet({
+        parameter: { action: 'health_logs', limit: '5', token: apiToken }
+      });
+      const healthBody = JSON.parse(healthResp.getContent());
+      expect(healthBody.status).toBe('ok');
+      expect(healthBody.logs).toEqual([]);
     });
 
     it('doGet returns empty logs array with authenticated action=health_logs in zero-database mode', () => {

@@ -1,12 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  buildGiftUrl,
-  getFloristOneCartUrl,
-  getFloristOneBrowseUrl,
-  buildEnrichedEventDescription,
-  cleanExistingNotes,
-} from '../catalog';
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const CanonicalCoreEngine = require('../CoreEngine.js');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const DOCS_DIR = path.join(REPO_ROOT, 'docs');
@@ -90,8 +86,8 @@ describe('Zero Tracking & HTTPS-Only Compliance Regression Suite', () => {
       expect(urlCount).toBeGreaterThan(0);
     });
 
-    it('no CoreEngine bundle or build script emits outbound http:// FloristOne links', () => {
-      const filesToCheck = [...CORE_BUNDLES, 'scratch/build_core_engine.js', 'shared/catalog.ts'];
+    it('no CoreEngine bundle or sync script emits outbound http:// FloristOne links', () => {
+      const filesToCheck = [...CORE_BUNDLES, 'scripts/sync-core-engine.js'];
       const outboundHttpFloristRe = /http:\/\/(?:www\.)?floristone\.com\/(?:cart|detail|index)\.cfm/i;
 
       for (const rel of filesToCheck) {
@@ -100,12 +96,12 @@ describe('Zero Tracking & HTTPS-Only Compliance Regression Suite', () => {
       }
     });
 
-    it('shared/catalog.ts builders emit strictly https:// FloristOne URLs', () => {
-      expect(buildGiftUrl('B07')).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm\?/);
-      expect(getFloristOneCartUrl('B07')).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm\?/);
-      expect(getFloristOneBrowseUrl('ext_popup', 'birthday')).toMatch(/^https:\/\/www\.floristone\.com\/index\.cfm\?/);
+    it('canonical shared/CoreEngine.js builders emit strictly https:// FloristOne URLs', () => {
+      expect(CanonicalCoreEngine.buildGiftUrl('B07')).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm\?/);
+      expect(CanonicalCoreEngine.getFloristOneCartUrl('B07')).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm\?/);
+      expect(CanonicalCoreEngine.getFloristOneBrowseUrl('ext_popup', 'birthday')).toMatch(/^https:\/\/www\.floristone\.com\/index\.cfm\?/);
 
-      const enriched = buildEnrichedEventDescription({
+      const enriched = CanonicalCoreEngine.buildEnrichedEventDescription({
         recipientName: 'Alex',
         celebrationType: 'birthday',
       });
@@ -133,7 +129,7 @@ describe('Zero Tracking & HTTPS-Only Compliance Regression Suite', () => {
     it('preserves legacy http://www.floristone.com cleanup detection in cleanExistingNotes', () => {
       const legacyNote =
         'Bring a card!\n\nhttp://www.floristone.com/cart.cfm?dcode=B07&affiliateid=123';
-      expect(cleanExistingNotes(legacyNote)).toBe('Bring a card!');
+      expect(CanonicalCoreEngine.cleanExistingNotes(legacyNote)).toBe('Bring a card!');
     });
   });
 

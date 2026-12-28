@@ -1,30 +1,61 @@
 # AGENTS.md
 
-## Local Runtime & CI Parity
+This repository spans multiple surfaces (`shared/`, `gas/`, `extension/`, `src/`, `docs/`, and `tests/`). All contributors and coding agents must verify their local runtime and run the local CI parity checks below before committing or pushing changes.
 
-This repository requires **Node.js `>=20.5.0`** (with **Node.js 22 LTS** pinned in `.nvmrc` to match GitHub Actions CI) and **npm `>=9.0.0`** (matching `lockfileVersion: 3` in `package-lock.json` and locked dependencies such as `@google/clasp`, `@hono/node-server`, and `mute-stream`).
+## Local Runtime & Prerequisites
 
-Before running tests or submitting changes, verify your local runtime and run the core checks:
+- **Node.js `>=20.5.0`** (with **Node.js 22 LTS** pinned in `.nvmrc` to match `.github/workflows/ci.yml` and `.github/workflows/lint.yml`)
+- **npm `>=9.0.0`** (matching `lockfileVersion: 3` in `package-lock.json` and locked dependencies such as `@google/clasp`, `@hono/node-server`, and `mute-stream`) with deterministic lockfile installs via `npm ci`
+
+## Required Local CI Parity Checks
+
+Run these exact commands from the repository root to match `.github/workflows/ci.yml`:
 
 ```bash
 # 1. Verify active Node.js version (switch via nvm if available)
 nvm use
 node -v
 
-# 2. Install dependencies cleanly
+# 2. Install dependencies deterministically from package-lock.json
 npm ci
 
-# 3. Run full test suite (Unit + Integration + E2E)
+# 3. Run strict TypeScript typechecking (tsc --noEmit)
+npm run typecheck
+
+# 4. Run the full Jest test suite across all surfaces (Unit + Integration + E2E; jest --runInBand)
 npm test
-
-# 4. Run TypeScript typecheck
-npx tsc --noEmit
-
-# 5. Run repository hygiene and docs validation (matches CI)
-npm run lint:hygiene
-npm run verify:docs
 ```
 
-## Notes
-- `package.json` declares `"engines": { "node": ">=20.5.0", "npm": ">=9.0.0" }`. Running `npm install` on Node 18 emits an `EBADENGINE` warning; switch to Node 22 via `nvm use` (or upgrade to Node 20.5.0+).
-- Keep `shared/CoreEngine.js`, `gas/CoreEngine.js`, and `extension/core/CoreEngine.js` byte-identical (enforced by `npm run lint:hygiene`).
+## Additional CI & Lint Parity Checks
+
+Depending on the files you modify, also run the matching workflow checks from `.github/workflows/ci.yml` and `.github/workflows/lint.yml`:
+
+```bash
+# Repository hygiene, JSON/manifest validation, JS syntax & CoreEngine parity
+npm run lint:hygiene
+
+# Docs static site, link, CNAME, disclosure & FAQ schema validation
+npm run verify:docs
+npm run verify:docs:parity
+
+# Chrome extension packaging dry-run
+npm run package:extension
+
+# Shipped runtime coverage gate & Playwright Chrome extension E2E
+npm run test:coverage
+npm run test:playwright
+
+# Scoped Jest suites (for faster local iteration before running full `npm test`)
+npm run test:shared
+npm run test:extension
+npm run test:gas
+npm run test:e2e
+```
+
+## Guardrails & Notes
+
+- **Node/npm engine constraint**: `package.json` declares `"engines": { "node": ">=20.5.0", "npm": ">=9.0.0" }`. Running `npm install` on Node 18 emits an `EBADENGINE` warning; switch to Node 22 via `nvm use` (or upgrade to Node 20.5.0+).
+- **Strict exit codes**: Never suppress failures with `continue-on-error: true`, `|| true`, or error-masking flags in CI workflows or verification scripts.
+- **No skipped required checks**: Do not add `paths` or `paths-ignore` filters to `.github/workflows/ci.yml` or `.github/workflows/lint.yml` so required branch-protection checks always report.
+- **Compiler & test strictness**: Keep `tsconfig.json` (`strict: true`) and `jest.config.js` (hermetic `node` test environment) intact.
+- **CoreEngine parity**: Keep `shared/CoreEngine.js`, `gas/CoreEngine.js`, and `extension/core/CoreEngine.js` byte-identical (enforced by `npm run lint:hygiene`).

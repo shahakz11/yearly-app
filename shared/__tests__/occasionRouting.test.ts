@@ -1,15 +1,25 @@
 import fs from 'fs';
 import path from 'path';
-import {
-  classifyEvent,
-  OCCASION_CATEGORY_MAP,
-  resolveOccasionCategory,
-  CelebrationType,
-} from '../classifier';
-import { getBestsellers, getFullCatalog, FLORIST_ONE_AFFILIATE_ID } from '../catalog';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const CoreEngine = require('../CoreEngine.js');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const catalogJson: Record<string, Array<{
+  id: string;
+  name: string;
+  description: string;
+  cartUrl: string;
+  detailUrl: string;
+}>> = require('../catalog.json');
+
+const {
+  classifyEvent,
+  OCCASION_CATEGORY_MAP,
+  resolveOccasionCategory,
+  getBestsellers,
+  getFullCatalog,
+  FLORIST_ONE_AFFILIATE_ID,
+} = CoreEngine;
 
 function loadFloristOneCsvCodes(): Map<string, Record<string, string>> {
   const csvPath = path.resolve(__dirname, '../../FloristOneCatalog.csv');
@@ -66,7 +76,7 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
 
   const CELEBRATION_MATRIX: Array<{
     title: string;
-    expectedType: CelebrationType;
+    expectedType: string;
     expectedOccasion: string;
   }> = [
     { title: "Sarah's Birthday 🎂", expectedType: 'birthday', expectedOccasion: 'birthday' },
@@ -99,32 +109,28 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
     { title: "Tom's Retirement Celebration", expectedType: 'milestone', expectedOccasion: 'everyday' },
   ];
 
-  describe('Canonical CelebrationType -> CatalogOccasionKey parity (TS & CoreEngine)', () => {
+  describe('Canonical CelebrationType -> CatalogOccasionKey parity (CoreEngine & catalog.json)', () => {
     it('maps every CelebrationType in OCCASION_CATEGORY_MAP to a non-empty catalog category', () => {
-      Object.entries(OCCASION_CATEGORY_MAP).forEach(([cType, occKey]) => {
+      Object.entries(OCCASION_CATEGORY_MAP as Record<string, string>).forEach(([, occKey]) => {
         expect(catalog[occKey]).toBeDefined();
         expect(catalog[occKey].length).toBeGreaterThan(0);
-        expect(CoreEngine.OCCASION_CATEGORY_MAP[cType]).toBe(occKey);
+        expect(catalogJson[occKey]).toBeDefined();
+        expect(catalogJson[occKey].length).toBeGreaterThan(0);
       });
     });
 
     CELEBRATION_MATRIX.forEach(({ title, expectedType, expectedOccasion }) => {
-      it(`routes "${title}" -> type="${expectedType}", occasion="${expectedOccasion}" across TS and CoreEngine`, () => {
-        const tsRes = classifyEvent(title);
-        const coreRes = CoreEngine.classifyEvent(title);
-
-        expect(tsRes.isCelebration).toBe(true);
-        expect(tsRes.celebrationType).toBe(expectedType);
-        expect(tsRes.occasionCategory).toBe(expectedOccasion);
+      it(`routes "${title}" -> type="${expectedType}", occasion="${expectedOccasion}" in CoreEngine`, () => {
+        const coreRes = classifyEvent(title);
 
         expect(coreRes.isCelebration).toBe(true);
         expect(coreRes.celebrationType).toBe(expectedType);
         expect(coreRes.occasionCategory).toBe(expectedOccasion);
 
-        const tsBestsellers = getBestsellers(tsRes.occasionCategory, 5);
-        const coreBestsellers = CoreEngine.getBestsellers(coreRes.occasionCategory, 5);
-        expect(tsBestsellers.length).toBeGreaterThan(0);
-        expect(coreBestsellers.map((i: any) => i.id)).toEqual(tsBestsellers.map((i) => i.id));
+        const coreBestsellers: Array<{ id: string }> = getBestsellers(coreRes.occasionCategory, 5);
+        expect(coreBestsellers.length).toBeGreaterThan(0);
+        const jsonIds = (catalogJson[expectedOccasion] || []).slice(0, 5).map((i) => i.id);
+        expect(coreBestsellers.map((i) => i.id)).toEqual(jsonIds);
       });
     });
   });
@@ -134,7 +140,7 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
     const CHRISTMAS_RE = /\b(christmas|poinsettia|yuletide|holly|pinecone|santa)\b/i;
 
     it('contains zero Fourth of July or patriotic SKUs in sympathy', () => {
-      const sympathyItems = getBestsellers('sympathy', 10);
+      const sympathyItems: Array<{ id: string; name: string; description: string }> = getBestsellers('sympathy', 10);
       expect(sympathyItems.length).toBeGreaterThanOrEqual(5);
 
       const bannedPatrioticIds = new Set(['B30-4341', 'B30-4433', 'B30-4434']);
@@ -150,7 +156,7 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
     it('never serves Christmas or poinsettia SKUs for non-Christmas holidays', () => {
       const nonChristmasHolidays = ['thanksgiving', 'easter', 'halloween', 'new_year', 'hanukkah', 'patriotic'];
       nonChristmasHolidays.forEach((occ) => {
-        const items = getBestsellers(occ, 10);
+        const items: Array<{ name: string; description: string }> = getBestsellers(occ, 10);
         expect(items.length).toBeGreaterThanOrEqual(5);
         items.forEach((item) => {
           expect(CHRISTMAS_RE.test(`${item.name} ${item.description}`)).toBe(false);
@@ -159,36 +165,33 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
     });
 
     it('falls back to neutral everyday bouquets for unknown occasions (never holiday or birthday-only)', () => {
-      const everydayIds = getBestsellers('everyday', 5).map((i) => i.id);
-      const unknownTs = getBestsellers('totally_unknown_occasion', 5).map((i) => i.id);
-      const unknownCore = CoreEngine.getBestsellers('totally_unknown_occasion', 5).map((i: any) => i.id);
-      const legacyHolidayTs = getBestsellers('holiday', 5).map((i) => i.id);
-      const legacyHolidayCore = CoreEngine.getBestsellers('holiday', 5).map((i: any) => i.id);
+      const everydayIds = getBestsellers('everyday', 5).map((i: { id: string }) => i.id);
+      const unknownCore = getBestsellers('totally_unknown_occasion', 5).map((i: { id: string }) => i.id);
+      const legacyHolidayCore = getBestsellers('holiday', 5).map((i: { id: string }) => i.id);
 
-      expect(unknownTs).toEqual(everydayIds);
       expect(unknownCore).toEqual(everydayIds);
-      expect(legacyHolidayTs).toEqual(everydayIds);
       expect(legacyHolidayCore).toEqual(everydayIds);
       expect(resolveOccasionCategory('unknown_event')).toBe('everyday');
-      expect(CoreEngine.resolveOccasionCategory('unknown_event')).toBe('everyday');
     });
   });
 
   describe('Catalog Integrity against FloristOneCatalog.csv', () => {
-    it('verifies every SKU in shared/catalog.json exists in FloristOneCatalog.csv with valid affiliate ID', () => {
-      Object.entries(catalog).forEach(([occasionKey, items]) => {
-        expect(Array.isArray(items)).toBe(true);
-        expect(items.length).toBeGreaterThan(0);
+    it('verifies every SKU in shared/catalog.json and CoreEngine exists in FloristOneCatalog.csv with valid affiliate ID', () => {
+      for (const source of [catalogJson, catalog as typeof catalogJson]) {
+        Object.entries(source).forEach(([occasionKey, items]) => {
+          expect(Array.isArray(items)).toBe(true);
+          expect(items.length).toBeGreaterThan(0);
 
-        items.forEach((item) => {
-          expect(csvByCode.has(item.id)).toBe(true);
-          expect(item.cartUrl).toContain(`affiliateid=${FLORIST_ONE_AFFILIATE_ID}`);
-          expect(item.detailUrl).toContain(`affiliateid=${FLORIST_ONE_AFFILIATE_ID}`);
-          expect(item.cartUrl.startsWith('https://')).toBe(true);
-          expect(item.detailUrl.startsWith('https://')).toBe(true);
-          expect(occasionKey).not.toBe('holiday');
+          items.forEach((item) => {
+            expect(csvByCode.has(item.id)).toBe(true);
+            expect(item.cartUrl).toContain(`affiliateid=${FLORIST_ONE_AFFILIATE_ID}`);
+            expect(item.detailUrl).toContain(`affiliateid=${FLORIST_ONE_AFFILIATE_ID}`);
+            expect(item.cartUrl.startsWith('https://')).toBe(true);
+            expect(item.detailUrl.startsWith('https://')).toBe(true);
+            expect(occasionKey).not.toBe('holiday');
+          });
         });
-      });
+      }
     });
   });
 });

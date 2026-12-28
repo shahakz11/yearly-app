@@ -88,12 +88,18 @@
   var DEFAULT_SETTINGS = {
     defaultTone: 'warm',
     reminders: [7, 3],
-    floristAffiliateId: '2026097209'
+    floristAffiliateId: '2026097209',
+    gasWebAppUrl: '',
+    gasApiToken: ''
   };
+
+  var CACHE_UPDATED_AT_KEY = 'autogifter_cache_updated_at';
+  var LAST_SYNC_AT_KEY = 'autogifter_last_sync_at';
 
   // In-memory cache for fast synchronous retrieval
   var memoryStorage = {};
   var cachedCelebrationsData = null;
+  var cachedCelebrationsUpdatedAt = 0;
 
   // Pre-load from localStorage if available (instant synchronous lookup)
   try {
@@ -105,8 +111,30 @@
           cachedCelebrationsData = parsedCached;
         }
       }
+      var rawUpdatedAt = localStorage.getItem(CACHE_UPDATED_AT_KEY);
+      if (rawUpdatedAt) {
+        var parsedUpdatedAt = Number(rawUpdatedAt);
+        if (isFinite(parsedUpdatedAt) && parsedUpdatedAt > 0) {
+          cachedCelebrationsUpdatedAt = parsedUpdatedAt;
+        }
+      }
     }
   } catch (_) {}
+
+  function readLocalStorageCacheUpdatedAt() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        var raw = localStorage.getItem(CACHE_UPDATED_AT_KEY);
+        if (raw) {
+          var parsed = Number(raw);
+          if (isFinite(parsed) && parsed > 0) {
+            return parsed;
+          }
+        }
+      }
+    } catch (_) {}
+    return 0;
+  }
 
   function getCachedCelebrations() {
     if (cachedCelebrationsData && Array.isArray(cachedCelebrationsData)) {
@@ -150,19 +178,79 @@
     });
   }
 
-  function saveCachedCelebrations(events) {
+  function saveCachedCelebrations(events, updatedAtOrOptions) {
     var toSave = Array.isArray(events) ? events : [];
-    cachedCelebrationsData = toSave;
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('autogifter_cached_celebrations', JSON.stringify(toSave));
+    var explicitTs = null;
+    if (typeof updatedAtOrOptions === 'number' && isFinite(updatedAtOrOptions)) {
+      explicitTs = updatedAtOrOptions;
+    } else if (updatedAtOrOptions && typeof updatedAtOrOptions === 'object' && typeof updatedAtOrOptions.updatedAt === 'number' && isFinite(updatedAtOrOptions.updatedAt)) {
+      explicitTs = updatedAtOrOptions.updatedAt;
+    }
+
+    var localMaxTs = Math.max(cachedCelebrationsUpdatedAt, readLocalStorageCacheUpdatedAt());
+    var candidateTs = explicitTs !== null ? explicitTs : Math.max(Date.now(), localMaxTs);
+
+    if (candidateTs < localMaxTs) {
+      return Promise.resolve(false);
+    }
+
+    function commitLocal(ts) {
+      cachedCelebrationsData = toSave;
+      cachedCelebrationsUpdatedAt = ts;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('autogifter_cached_celebrations', JSON.stringify(toSave));
+          localStorage.setItem(CACHE_UPDATED_AT_KEY, String(ts));
+        }
+      } catch (_) {}
+    }
+
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      if (typeof chrome.storage.local.get === 'function') {
+        return new Promise(function (resolve) {
+          try {
+            chrome.storage.local.get([CACHE_UPDATED_AT_KEY, 'autogifter_cached_celebrations'], function (res) {
+              var storedTs = (res && typeof res[CACHE_UPDATED_AT_KEY] === 'number' && isFinite(res[CACHE_UPDATED_AT_KEY]))
+                ? res[CACHE_UPDATED_AT_KEY]
+                : 0;
+              if (storedTs > candidateTs) {
+                cachedCelebrationsUpdatedAt = storedTs;
+                if (res && Array.isArray(res.autogifter_cached_celebrations)) {
+                  cachedCelebrationsData = res.autogifter_cached_celebrations;
+                }
+                resolve(false);
+                return;
+              }
+
+              commitLocal(candidateTs);
+              var payload = { 'autogifter_cached_celebrations': toSave };
+              payload[CACHE_UPDATED_AT_KEY] = candidateTs;
+              try {
+                chrome.storage.local.set(payload, function () {
+                  resolve(true);
+                });
+              } catch (_) {
+                resolve(true);
+              }
+            });
+          } catch (_) {
+            commitLocal(candidateTs);
+            resolve(true);
+          }
+        });
       }
-    } catch (_) {}
-    try {
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        chrome.storage.local.set({ 'autogifter_cached_celebrations': toSave }, function () {});
-      }
-    } catch (_) {}
+
+      commitLocal(candidateTs);
+      try {
+        var fallbackPayload = { 'autogifter_cached_celebrations': toSave };
+        fallbackPayload[CACHE_UPDATED_AT_KEY] = candidateTs;
+        chrome.storage.local.set(fallbackPayload, function () {});
+      } catch (_) {}
+      return Promise.resolve(true);
+    }
+
+    commitLocal(candidateTs);
+    return Promise.resolve(true);
   }
 
   function isChromeStorageAvailable() {
@@ -206,8 +294,8 @@
             DEFAULT_SETTINGS,
             memoryStorage,
             webLocalData || {},
-            localData || {},
-            syncData || {}
+            syncData || {},
+            localData || {}
           );
           if (!Array.isArray(result.reminders)) {
             result.reminders = [7, 3];
@@ -225,7 +313,7 @@
       }, 500);
 
       if (chrome.storage.local) {
-        chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gasWebAppUrl', 'gchatWebhookUrl', 'telemetryAuthToken'], function (res) {
+        chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gasWebAppUrl', 'gasApiToken', 'gchatWebhookUrl', 'telemetryAuthToken'], function (res) {
           if (!chrome.runtime || !chrome.runtime.lastError) {
             localData = res || null;
           }
@@ -237,7 +325,7 @@
       }
 
       if (chrome.storage.sync) {
-        chrome.storage.sync.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gchatWebhookUrl', 'gasWebAppUrl'], function (res) {
+        chrome.storage.sync.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gasWebAppUrl', 'gchatWebhookUrl'], function (res) {
           if (!chrome.runtime || !chrome.runtime.lastError) {
             syncData = res || null;
           }
@@ -257,9 +345,13 @@
         cachedCelebrationsData = null;
         Object.assign(memoryStorage, toSave);
 
+        var nonSecretSettings = Object.assign({}, toSave);
+        delete nonSecretSettings.gasApiToken;
+        delete nonSecretSettings.telemetryAuthToken;
+
         try {
           if (typeof localStorage !== 'undefined') {
-            localStorage.setItem('autogifter_settings', JSON.stringify(toSave));
+            localStorage.setItem('autogifter_settings', JSON.stringify(nonSecretSettings));
           }
         } catch (_) {}
 
@@ -268,7 +360,7 @@
             chrome.storage.local.set(toSave, function () {});
           }
           if (chrome.storage.sync) {
-            chrome.storage.sync.set(toSave, function () {
+            chrome.storage.sync.set(nonSecretSettings, function () {
               resolve(toSave);
             });
             return;
@@ -282,11 +374,13 @@
   function clearSettings() {
     return new Promise(function (resolve) {
       cachedCelebrationsData = null;
+      cachedCelebrationsUpdatedAt = 0;
       memoryStorage = {};
       try {
         if (typeof localStorage !== 'undefined') {
           localStorage.removeItem('autogifter_settings');
           localStorage.removeItem('autogifter_cached_celebrations');
+          localStorage.removeItem(CACHE_UPDATED_AT_KEY);
         }
       } catch (_) {}
       if (typeof chrome !== 'undefined' && chrome.storage) {
@@ -770,6 +864,7 @@
    * Triggers Google OAuth authentication and fetches events directly from Google Calendar REST API.
    */
   async function fetchCalendarEventsViaOAuth(days, interactive) {
+    var syncStartedAt = Date.now();
     var authRes = await getGoogleAuthToken(interactive);
     if (!authRes.ok || !authRes.token) {
       return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
@@ -1038,7 +1133,16 @@
         return a.daysUntil - b.daysUntil;
       });
 
-      saveCachedCelebrations(celebrations);
+      await saveCachedCelebrations(celebrations, syncStartedAt);
+
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && chrome.storage.local.set) {
+        try {
+          var lastSyncPayload = {};
+          lastSyncPayload[LAST_SYNC_AT_KEY] = Date.now();
+          chrome.storage.local.set(lastSyncPayload, function () {});
+        } catch (_) {}
+      }
+
       return {
         ok: true,
         data: {
@@ -1060,18 +1164,58 @@
 
   /**
    * Pure client-side batch sync:
-   * 1. Triggers direct Google Calendar API OAuth sync via chrome.identity
-   * 2. Fallback to active Google Calendar tab DOM scan
-   * 3. Fallback to cached celebrations
+   * 1. Delegates to background service worker via chrome.runtime.sendMessage when available
+   * 2. Falls back to direct Google Calendar API OAuth sync via chrome.identity if background is unavailable
+   * 3. Fallback to active Google Calendar tab DOM scan
+   * 4. Fallback to cached celebrations
    */
-  async function syncAllCelebrations(days) {
+  async function syncAllCelebrations(days, options) {
     var syncDays = days || 30;
+    var opts = options || {};
+    var isInteractive = opts.interactive !== false;
+    var isForced = opts.force !== undefined ? opts.force === true : isInteractive;
+    var shouldOpenCalendar = opts.openCalendar === true;
     var oauthError = '';
+    var backgroundResponded = false;
 
-    // 1. Primary: Direct Google Calendar API with OAuth
-    if (typeof chrome !== 'undefined' && chrome.identity) {
+    // 1. Primary: Route through Background Service Worker coordinator
+    if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
       try {
-        var oauthResult = await fetchCalendarEventsViaOAuth(syncDays, true);
+        var bgResult = await new Promise(function (resolve) {
+          chrome.runtime.sendMessage(
+            {
+              action: 'sync_calendar_events',
+              days: syncDays,
+              force: isForced,
+              interactive: isInteractive,
+              openCalendar: shouldOpenCalendar
+            },
+            function (response) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                resolve(null);
+              } else {
+                resolve(response);
+              }
+            }
+          );
+        });
+
+        if (bgResult && typeof bgResult === 'object') {
+          backgroundResponded = true;
+          if (bgResult.ok) {
+            return bgResult;
+          }
+          if (bgResult.error) {
+            oauthError = bgResult.error;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2. Fallback: Direct Google Calendar API with OAuth when no background listener responded
+    if (!backgroundResponded && typeof chrome !== 'undefined' && chrome.identity) {
+      try {
+        var oauthResult = await fetchCalendarEventsViaOAuth(syncDays, isInteractive);
         if (oauthResult && oauthResult.ok) {
           return oauthResult;
         } else if (oauthResult && oauthResult.error) {

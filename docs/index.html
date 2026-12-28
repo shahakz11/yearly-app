@@ -170,25 +170,8 @@
   <!-- Compiled Tailwind CSS -->
   <link rel="stylesheet" href="assets/styles.css">
 
-  <!-- Anti-overflow CSS Reset -->
-  <style>
-    html,
-    body {
-      width: 100%;
-      max-width: 100%;
-      overflow-x: hidden;
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
-
-    *,
-    *::before,
-    *::after {
-      box-sizing: border-box;
-    }
-  </style>
+  <!-- Shared Responsive Base CSS -->
+  <link rel="stylesheet" href="assets/responsive-base.css">
 </head>
 
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
@@ -367,7 +350,7 @@
                 </div>
                 <div class="flex items-center gap-3">
                   <img src="https://cdn.floristone.com/small/B07_t1.jpg" alt="Best Day Bouquet"
-                    width="64" height="64" loading="lazy"
+                    width="64" height="64" decoding="async"
                     class="w-16 h-16 rounded-xl object-cover shrink-0 border border-slate-100">
                   <div class="min-w-0 flex-1">
                     <div class="font-bold text-slate-800 text-xs truncate">Best Day Bouquet</div>
@@ -462,7 +445,7 @@
           class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition flex flex-col">
           <div class="relative aspect-square overflow-hidden bg-slate-100">
             <img src="https://cdn.floristone.com/large/B07_d1.jpg" alt="Best Day Bouquet"
-              width="451" height="451" loading="lazy"
+              loading="lazy" decoding="async" width="451" height="514"
               class="w-full h-full object-cover">
             <span
               class="absolute top-3 right-3 bg-white/90 backdrop-blur-xs font-bold text-slate-900 px-2.5 py-1 rounded-full text-xs shadow-xs">
@@ -489,7 +472,7 @@
           class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition flex flex-col">
           <div class="relative aspect-square overflow-hidden bg-slate-100">
             <img src="https://cdn.floristone.com/large/B08_d1.jpg" alt="Pink Posh Bouquet"
-              width="451" height="451" loading="lazy"
+              loading="lazy" decoding="async" width="451" height="514"
               class="w-full h-full object-cover">
             <span
               class="absolute top-3 right-3 bg-white/90 backdrop-blur-xs font-bold text-slate-900 px-2.5 py-1 rounded-full text-xs shadow-xs">
@@ -516,7 +499,7 @@
           class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition flex flex-col">
           <div class="relative aspect-square overflow-hidden bg-slate-100">
             <img src="https://cdn.floristone.com/large/B11_d1.jpg" alt="High Style Bouquet"
-              width="451" height="451" loading="lazy"
+              loading="lazy" decoding="async" width="451" height="514"
               class="w-full h-full object-cover">
             <span
               class="absolute top-3 right-3 bg-white/90 backdrop-blur-xs font-bold text-slate-900 px-2.5 py-1 rounded-full text-xs shadow-xs">
@@ -543,7 +526,7 @@
           class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition flex flex-col">
           <div class="relative aspect-square overflow-hidden bg-slate-100">
             <img src="https://cdn.floristone.com/large/B19-4387_d1.jpg" alt="The True Romance Rose Bouquet"
-              width="451" height="451" loading="lazy"
+              loading="lazy" decoding="async" width="451" height="514"
               class="w-full h-full object-cover">
             <span
               class="absolute top-3 right-3 bg-white/90 backdrop-blur-xs font-bold text-slate-900 px-2.5 py-1 rounded-full text-xs shadow-xs">
