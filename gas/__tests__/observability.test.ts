@@ -742,4 +742,73 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       expect(MockUrlFetchApp.requests.length).toBe(0);
     });
   });
+
+  describe('7. Bounded UserProperties Ring Buffers & Explicit Storage Error Logging', () => {
+    it('persists health logs in UserProperties ring buffer strictly under 9 KB and renders them in onViewHealthLogsCard', () => {
+      for (let i = 0; i < 40; i++) {
+        Observability.log('INFO', 'RingBufferTest', `Diagnostic entry #${i} ` + 'x'.repeat(160), { durationMs: i }, null, 'gas_addon');
+      }
+
+      const raw = MockPropertiesService.getUserProperties().getProperty(Observability.HEALTH_LOGS_PROP_KEY);
+      expect(raw).toBeTruthy();
+      expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThanOrEqual(Observability.MAX_PROPERTY_BYTES);
+      expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThan(9216);
+
+      const logs = Observability.getHealthLogs();
+      expect(logs.length).toBeGreaterThan(0);
+      expect(logs.length).toBeLessThanOrEqual(Observability.MAX_HEALTH_LOG_ENTRIES);
+      expect(logs[0].message).toContain('Diagnostic entry #39');
+
+      const card = AddOn.onViewHealthLogsCard({});
+      expect(card.sections[0].header).toContain('Cloud Logging');
+      expect(card.sections[0].widgets.length).toBeGreaterThan(1);
+      expect(JSON.stringify(card)).toContain('Diagnostic entry #39');
+    });
+
+    it('onManualMarkSent writes bounded gift history records to UserProperties under 9 KB', () => {
+      for (let i = 0; i < 45; i++) {
+        const resp = AddOn.onManualMarkSent({
+          parameters: {
+            eventId: `evt_${i}`,
+            recipientName: `Friend ${i}`,
+            celebrationType: 'birthday'
+          }
+        });
+        expect(resp.type).toBe('ActionResponse');
+      }
+
+      const raw = MockPropertiesService.getUserProperties().getProperty(Observability.GIFT_HISTORY_PROP_KEY);
+      expect(raw).toBeTruthy();
+      expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThanOrEqual(Observability.MAX_PROPERTY_BYTES);
+      expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThan(9216);
+
+      const history = Observability.getGiftHistory();
+      expect(history.length).toBeLessThanOrEqual(Observability.MAX_GIFT_HISTORY_ENTRIES);
+      expect(history[0].recipientName).toBe('Friend 44');
+      expect(history[0].status).toBe('sent');
+    });
+
+    it('logs persistence failures explicitly to console.error instead of silently swallowing them', () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const setPropSpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'setProperty').mockImplementation(() => {
+        throw new Error('Simulated UserProperties quota exceeded');
+      });
+      const getPropSpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'getProperty').mockImplementation(() => {
+        throw new Error('Simulated UserProperties read failure');
+      });
+
+      try {
+        Observability.log('INFO', 'ErrorTest', 'Testing storage failure visibility', {}, null, 'gas_addon');
+        AddOn.onViewHealthLogsCard({});
+        AddOn.onManualMarkSent({ parameters: { recipientName: 'Alex', eventId: 'evt_err' } });
+
+        const errorMessages = errorSpy.mock.calls.map(args => args.join(' ')).join('\n');
+        expect(errorMessages).toContain('Simulated UserProperties');
+      } finally {
+        errorSpy.mockRestore();
+        setPropSpy.mockRestore();
+        getPropSpy.mockRestore();
+      }
+    });
+  });
 });

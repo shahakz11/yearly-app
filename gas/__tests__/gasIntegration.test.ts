@@ -6,7 +6,8 @@ import {
   MockCalendarAdvancedService,
   MockPropertiesService,
   MockScriptApp,
-  MockLockService
+  MockLockService,
+  MockSession
 } from './mocks/GasMocks';
 
 // Setup GAS globals before requiring GAS source modules
@@ -91,6 +92,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(manifest.addOns.calendar).toBeDefined();
       expect(manifest.addOns.calendar.currentEventAccess).toBe('READ_WRITE');
       expect(manifest.addOns.calendar.eventOpenTrigger.runFunction).toBe('onCalendarEventOpen');
+
+      // Web App must be locked down to MYSELF + USER_ACCESSING
+      expect(manifest.webapp).toEqual({
+        access: 'MYSELF',
+        executeAs: 'USER_ACCESSING'
+      });
     });
 
     it('no active file in gas/ calls CalendarApp, SpreadsheetApp, or MailApp', () => {
@@ -1036,6 +1043,116 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       } finally {
         listCalSpy.mockRestore();
       }
+    });
+  });
+
+  // =========================================================================
+  // 6. WebApp Active-User Session Guard, Timezone-Aware Reminders & Trigger TZ
+  // =========================================================================
+  describe('6. WebApp Active-User Session Guard, Timezone-Aware Reminders & Trigger TZ', () => {
+    it('rejects doGet and doPost with 401 when no active authenticated user session exists and performs zero mutations', () => {
+      const secret = 'valid-token-should-not-bypass-session-guard';
+      MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
+      MockSession.setAnonymous();
+
+      const listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
+      const setPropSpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'setProperty');
+
+      try {
+        const getPing = WebApp.doGet({ parameter: { action: 'ping' } });
+        const getPingData = JSON.parse(getPing.getContent());
+        expect(getPingData.status).toBe('error');
+        expect(getPingData.code).toBe(401);
+        expect(getPingData.error).toMatch(/Unauthorized/i);
+
+        const getEvents = WebApp.doGet({ parameter: { action: 'events', days: '14', token: secret } });
+        const getEventsData = JSON.parse(getEvents.getContent());
+        expect(getEventsData.status).toBe('error');
+        expect(getEventsData.code).toBe(401);
+
+        const postSave = WebApp.doPost({
+          postData: {
+            contents: JSON.stringify({ action: 'save_settings', reminders: [1, 2], token: secret })
+          }
+        });
+        const postSaveData = JSON.parse(postSave.getContent());
+        expect(postSaveData.status).toBe('error');
+        expect(postSaveData.code).toBe(401);
+
+        expect(listSpy).not.toHaveBeenCalled();
+        expect(setPropSpy).not.toHaveBeenCalled();
+      } finally {
+        listSpy.mockRestore();
+        setPropSpy.mockRestore();
+      }
+    });
+
+    it('computes accurate local 11:00 AM reminder offsets for timed events in negative (America/New_York) and positive (Asia/Tokyo) UTC offsets', () => {
+      // 2026-07-15T18:00:00Z is:
+      // - 14:00 (2:00 PM) in America/New_York (EDT, UTC-4) -> 1d before at 11:00 AM EDT = 1440 + 840 - 660 = 1620 mins
+      // - 03:00 (3:00 AM next day) in Asia/Tokyo (JST, UTC+9) -> 1d before at 11:00 AM JST = 1440 + 180 - 660 = 960 mins
+      const timedEvent = {
+        id: 'evt_tz_test',
+        summary: "Mia's Birthday Dinner",
+        start: { dateTime: '2026-07-15T18:00:00Z' },
+        end: { dateTime: '2026-07-15T20:00:00Z' }
+      };
+
+      // Negative UTC offset: America/New_York
+      MockCalendarAdvancedService.addCalendar({
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'America/New_York'
+      });
+      expect(AddOn.getReminderMinutesFor11Am(timedEvent, 1)).toBe(1620);
+      expect(WebApp.getReminderMinutesFor11Am(timedEvent, 1)).toBe(1620);
+      // 7 days before at 11:00 AM EDT = 7*1440 + 840 - 660 = 10260 mins
+      expect(AddOn.getReminderMinutesFor11Am(timedEvent, 7)).toBe(10260);
+      expect(WebApp.getReminderMinutesFor11Am(timedEvent, 7)).toBe(10260);
+
+      // Positive UTC offset: Asia/Tokyo
+      MockCalendarAdvancedService.addCalendar({
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'Asia/Tokyo'
+      });
+      expect(AddOn.getReminderMinutesFor11Am(timedEvent, 1)).toBe(960);
+      expect(WebApp.getReminderMinutesFor11Am(timedEvent, 1)).toBe(960);
+      // 3 days before at 11:00 AM JST = 3*1440 + 180 - 660 = 3840 mins
+      expect(AddOn.getReminderMinutesFor11Am(timedEvent, 3)).toBe(3840);
+      expect(WebApp.getReminderMinutesFor11Am(timedEvent, 3)).toBe(3840);
+    });
+
+    it('falls back to Session.getScriptTimeZone() when primary calendar timezone is unavailable', () => {
+      MockSession.setScriptTimeZone('Europe/London');
+      const getSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'get').mockImplementation(() => {
+        throw new Error('CalendarList unavailable');
+      });
+      try {
+        expect(AddOn.resolveUserTimeZone()).toBe('Europe/London');
+      } finally {
+        getSpy.mockRestore();
+      }
+    });
+
+    it('ensureWeeklyTriggerInstalled configures autoSyncWeeklyTrigger with .inTimezone(userTimeZone)', () => {
+      MockCalendarAdvancedService.addCalendar({
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'Asia/Tokyo'
+      });
+
+      AddOn.ensureWeeklyTriggerInstalled();
+      const triggers = MockScriptApp.getProjectTriggers();
+      expect(triggers).toHaveLength(1);
+      expect(triggers[0].getHandlerFunction()).toBe('autoSyncWeeklyTrigger');
+      expect(triggers[0].getTimeZone()).toBe('Asia/Tokyo');
     });
   });
 });
