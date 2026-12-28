@@ -105,6 +105,10 @@ export class MockCardService {
   static newNotification() {
     return new MockNotification();
   }
+
+  static newNavigation() {
+    return new MockNavigation();
+  }
 }
 
 export class MockSelectionInput {
@@ -476,9 +480,26 @@ export class MockNotification {
   }
 }
 
+export class MockNavigation {
+  private updatedCard: any = null;
+
+  updateCard(card: any) {
+    this.updatedCard = card;
+    return this;
+  }
+
+  build() {
+    return {
+      type: 'Navigation',
+      updateCard: this.updatedCard
+    };
+  }
+}
+
 export class MockActionResponseBuilder {
   private notification: MockNotification | null = null;
   private openLink: MockOpenLink | null = null;
+  private navigation: MockNavigation | null = null;
 
   setNotification(n: MockNotification) {
     this.notification = n;
@@ -490,11 +511,17 @@ export class MockActionResponseBuilder {
     return this;
   }
 
+  setNavigation(nav: MockNavigation) {
+    this.navigation = nav;
+    return this;
+  }
+
   build() {
     return {
       type: 'ActionResponse',
       notification: this.notification ? this.notification.build() : null,
-      openLink: this.openLink ? this.openLink.build() : null
+      openLink: this.openLink ? this.openLink.build() : null,
+      navigation: this.navigation ? this.navigation.build() : null
     };
   }
 }

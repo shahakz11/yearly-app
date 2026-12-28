@@ -413,6 +413,7 @@
     var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
     var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
     var selectedItemId = selectedItem ? selectedItem.id : 'B07';
+    var selectedPartner = null;
     var activeTab = 'giftcards';
 
     var dialog = document.createElement('dialog');
@@ -438,7 +439,7 @@
       closeGiftModal();
     });
 
-    // Header: Pure Event Title + Region Switcher
+    // Header: Yearly Pill + Pure Event Title
     var header = document.createElement('div');
     header.className = 'autogifter-modal-header';
     var cleanTitle = cleanCelebrationTitle(params.rawTitle || '') || (recipientName ? recipientName + "'s Celebration" : 'Celebration');
@@ -446,25 +447,36 @@
       cleanTitle = recipientName || 'Celebration';
     }
 
+    var brandPill = document.createElement('span');
+    brandPill.className = 'autogifter-brand-pill';
+    brandPill.textContent = 'Yearly';
+
     var iconSpan = document.createElement('span');
     iconSpan.className = 'autogifter-modal-icon';
     iconSpan.setAttribute('aria-hidden', 'true');
-    iconSpan.textContent = celebrationType === 'anniversary' ? '💍' : '🎁';
+    iconSpan.textContent = (core && typeof core.getCelebrationEmoji === 'function')
+      ? core.getCelebrationEmoji(celebrationType)
+      : (celebrationType === 'anniversary' ? '💍' : '🎂');
 
     var headerTextWrap = document.createElement('div');
     headerTextWrap.className = 'autogifter-modal-header-text';
+    var titleRow = document.createElement('div');
+    titleRow.className = 'autogifter-modal-title-row';
     var titleH3 = document.createElement('h3');
     titleH3.id = 'autogifter-modal-title';
     titleH3.className = 'autogifter-modal-title';
     titleH3.textContent = cleanTitle;
+    titleRow.appendChild(brandPill);
+    titleRow.appendChild(iconSpan);
+    titleRow.appendChild(titleH3);
+
     var subP = document.createElement('p');
     subP.id = 'autogifter-modal-subtitle';
     subP.className = 'autogifter-modal-subtitle';
-    subP.textContent = 'Instant digital gift cards ($15–$100) & fresh flowers for ' + (recipientName || 'celebration') + ':';
-    headerTextWrap.appendChild(titleH3);
+    subP.textContent = 'Personalized local greeting, 1-tap share & optional gift for ' + (recipientName || 'celebration') + ':';
+    headerTextWrap.appendChild(titleRow);
     headerTextWrap.appendChild(subP);
 
-    header.appendChild(iconSpan);
     header.appendChild(headerTextWrap);
 
     // Region Bar (auto-detected with 1-click toggle)
@@ -495,24 +507,293 @@
     regionToggleGroup.appendChild(intlRegionBtn);
     regionBar.appendChild(regionToggleGroup);
 
+    var browseUrl = normalizeHttpsUrl((core && typeof core.getFloristOneBrowseUrl === 'function')
+      ? core.getFloristOneBrowseUrl({
+          surface: 'ext_modal',
+          occasion: celebrationType,
+          slot: 'browse',
+          affiliateId: affiliateId
+        })
+      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=' + encodeURIComponent(affiliateId));
+
+    // =========================================================================
+    // LEFT COLUMN (TOP): PERSONALIZED GREETING COMPOSER & 1-TAP SHARE BAR
+    // =========================================================================
+    var greetingTones = ['warm', 'fun', 'formal'];
+    var toneLabels = { warm: 'Warm', fun: 'Fun', formal: 'Formal' };
+    var relationshipOptions = [
+      { value: 'friend', label: 'Friend' },
+      { value: 'family', label: 'Family' },
+      { value: 'partner', label: 'Partner' },
+      { value: 'colleague', label: 'Colleague' },
+      { value: 'client', label: 'Client' }
+    ];
+    var toneIndex = 0;
+    var activeTone = greetingTones[0];
+    var activeRelationship = 'friend';
+
+    function generateCurrentGreeting() {
+      if (core && typeof core.generateGreeting === 'function') {
+        return core.generateGreeting({
+          recipientName: recipientName,
+          celebrationType: celebrationType,
+          tone: activeTone,
+          relationship: activeRelationship
+        });
+      }
+      return 'Happy ' + celebrationType + ', ' + recipientName + '! 🎉';
+    }
+
+    var greetingSection = document.createElement('section');
+    greetingSection.className = 'autogifter-section autogifter-greeting-section';
+
+    var greetingTitle = document.createElement('h4');
+    greetingTitle.className = 'autogifter-column-title';
+    greetingTitle.textContent = 'Personalized Greeting';
+    greetingSection.appendChild(greetingTitle);
+
+    // Tone Pills + Relationship Dropdown Row
+    var controlsRow = document.createElement('div');
+    controlsRow.className = 'autogifter-greeting-controls';
+
+    var tonePillsGroup = document.createElement('div');
+    tonePillsGroup.className = 'autogifter-tone-pills';
+    tonePillsGroup.setAttribute('role', 'group');
+    tonePillsGroup.setAttribute('aria-label', 'Message tone');
+
+    var toneButtons = [];
+    greetingTones.forEach(function (tone, idx) {
+      var tBtn = document.createElement('button');
+      tBtn.type = 'button';
+      tBtn.className = 'autogifter-tone-pill' + (tone === activeTone ? ' active' : '');
+      tBtn.dataset.tone = tone;
+      tBtn.setAttribute('aria-pressed', tone === activeTone ? 'true' : 'false');
+      tBtn.textContent = toneLabels[tone];
+      tBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        toneIndex = idx;
+        activeTone = tone;
+        updateTonePills();
+        greetingTextarea.value = generateCurrentGreeting();
+        updateShareLinks();
+      });
+      toneButtons.push(tBtn);
+      tonePillsGroup.appendChild(tBtn);
+    });
+
+    function updateTonePills() {
+      for (var i = 0; i < toneButtons.length; i++) {
+        var isCurrent = toneButtons[i].dataset.tone === activeTone;
+        if (isCurrent) {
+          toneButtons[i].classList.add('active');
+          toneButtons[i].setAttribute('aria-pressed', 'true');
+        } else {
+          toneButtons[i].classList.remove('active');
+          toneButtons[i].setAttribute('aria-pressed', 'false');
+        }
+      }
+    }
+
+    var relationshipSelect = document.createElement('select');
+    relationshipSelect.className = 'autogifter-relationship-select';
+    relationshipSelect.setAttribute('aria-label', 'Relationship');
+    relationshipOptions.forEach(function (opt) {
+      var optionEl = document.createElement('option');
+      optionEl.value = opt.value;
+      optionEl.textContent = opt.label;
+      if (opt.value === activeRelationship) {
+        optionEl.selected = true;
+      }
+      relationshipSelect.appendChild(optionEl);
+    });
+    relationshipSelect.value = activeRelationship;
+    relationshipSelect.addEventListener('change', function (e) {
+      e.stopPropagation();
+      activeRelationship = relationshipSelect.value || 'friend';
+      greetingTextarea.value = generateCurrentGreeting();
+      updateShareLinks();
+    });
+
+    controlsRow.appendChild(tonePillsGroup);
+    controlsRow.appendChild(relationshipSelect);
+    greetingSection.appendChild(controlsRow);
+
+    // Editable Message Card with Regenerate Button
+    var messageCard = document.createElement('div');
+    messageCard.className = 'autogifter-message-card';
+
+    var greetingHeaderRow = document.createElement('div');
+    greetingHeaderRow.className = 'autogifter-greeting-header';
+    var greetingLabel = document.createElement('span');
+    greetingLabel.className = 'autogifter-section-label';
+    greetingLabel.textContent = 'Message';
+    var regenBtn = document.createElement('button');
+    regenBtn.type = 'button';
+    regenBtn.className = 'autogifter-btn-regenerate';
+    regenBtn.textContent = '🔄 Regenerate';
+    greetingHeaderRow.appendChild(greetingLabel);
+    greetingHeaderRow.appendChild(regenBtn);
+
+    var greetingTextarea = document.createElement('textarea');
+    greetingTextarea.className = 'autogifter-greeting-input';
+    greetingTextarea.rows = 4;
+    greetingTextarea.setAttribute('aria-label', 'Personalized greeting');
+    greetingTextarea.value = generateCurrentGreeting();
+
+    messageCard.appendChild(greetingHeaderRow);
+    messageCard.appendChild(greetingTextarea);
+    greetingSection.appendChild(messageCard);
+
+    // One-Tap Share Action Bar: Copy, WhatsApp, Email
+    var shareRow = document.createElement('div');
+    shareRow.className = 'autogifter-share-row';
+
+    var copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'autogifter-btn-copy';
+    copyBtn.textContent = '📋 Copy';
+
+    var whatsappLink = document.createElement('a');
+    whatsappLink.className = 'autogifter-btn-whatsapp';
+    whatsappLink.target = '_blank';
+    whatsappLink.rel = 'noopener noreferrer';
+    whatsappLink.textContent = '💬 WhatsApp';
+
+    var emailLink = document.createElement('a');
+    emailLink.className = 'autogifter-btn-email';
+    emailLink.textContent = '✉️ Email';
+
+    function getActiveShareContext() {
+      if (selectedPartner && core && typeof core.buildPartnerUrl === 'function') {
+        var partnerShareUrl = core.buildPartnerUrl(selectedPartner.id, {
+          amount: selectedAmount,
+          surface: 'chrome_modal',
+          occasion: celebrationType,
+          recipientName: recipientName
+        });
+        if (partnerShareUrl) {
+          return {
+            giftLink: normalizeHttpsUrl(partnerShareUrl),
+            brandName: selectedPartner.name,
+            amount: selectedAmount
+          };
+        }
+      }
+      var bouquetUrl = normalizeHttpsUrl((selectedItem && selectedItem.cartUrl) ? selectedItem.cartUrl : browseUrl);
+      return {
+        giftLink: bouquetUrl,
+        brandName: undefined,
+        amount: undefined
+      };
+    }
+
+    function updateShareLinks() {
+      var msg = greetingTextarea.value || '';
+      var ctx = getActiveShareContext();
+      var shareOptions = {
+        greeting: msg,
+        giftLink: ctx.giftLink,
+        brandName: ctx.brandName,
+        amount: ctx.amount
+      };
+      var waUrl = (core && typeof core.buildWhatsAppShareUrl === 'function')
+        ? core.buildWhatsAppShareUrl(shareOptions)
+        : ('https://api.whatsapp.com/send?text=' + encodeURIComponent(msg + (ctx.giftLink ? '\n' + ctx.giftLink : '')));
+      whatsappLink.href = waUrl;
+      whatsappLink.setAttribute('href', waUrl);
+
+      var emailSubject = 'Happy ' + (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') + ', ' + recipientName + '!';
+      var mailUrl = (core && typeof core.buildEmailShareUrl === 'function')
+        ? core.buildEmailShareUrl({
+            greeting: msg,
+            giftLink: ctx.giftLink,
+            brandName: ctx.brandName,
+            amount: ctx.amount,
+            subject: emailSubject
+          })
+        : ('mailto:?subject=' + encodeURIComponent(emailSubject) + '&body=' + encodeURIComponent(msg));
+      emailLink.href = mailUrl;
+      emailLink.setAttribute('href', mailUrl);
+    }
+    updateShareLinks();
+
+    copyBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var textToCopy = greetingTextarea.value || '';
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          Promise.resolve(navigator.clipboard.writeText(textToCopy)).catch(function () {});
+        } catch (_) {}
+      }
+      copyBtn.textContent = '✓ Copied!';
+      copyBtn.classList.add('copied');
+      setTimeout(function () {
+        copyBtn.textContent = '📋 Copy';
+        copyBtn.classList.remove('copied');
+      }, 1500);
+    });
+
+    whatsappLink.addEventListener('click', function (e) {
+      e.stopPropagation();
+    });
+
+    emailLink.addEventListener('click', function (e) {
+      e.stopPropagation();
+    });
+
+    regenBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      toneIndex = (toneIndex + 1) % greetingTones.length;
+      activeTone = greetingTones[toneIndex];
+      updateTonePills();
+      greetingTextarea.value = generateCurrentGreeting();
+      updateShareLinks();
+    });
+
+    greetingTextarea.addEventListener('input', function () {
+      updateShareLinks();
+    });
+
+    shareRow.appendChild(copyBtn);
+    shareRow.appendChild(whatsappLink);
+    shareRow.appendChild(emailLink);
+    greetingSection.appendChild(shareRow);
+
+    // =========================================================================
+    // RIGHT COLUMN (BELOW ON MOBILE): OPTIONAL GIFT (GIFT CARDS VS BOUQUETS)
+    // =========================================================================
+    var giftColumn = document.createElement('section');
+    giftColumn.className = 'autogifter-gift-column';
+
+    var giftColTitle = document.createElement('h4');
+    giftColTitle.className = 'autogifter-column-title';
+    giftColTitle.textContent = 'Optional Gift';
+    giftColumn.appendChild(giftColTitle);
+
     // Tiered Category Tabs
     var tabsRow = document.createElement('div');
     tabsRow.className = 'autogifter-tabs-row';
+    tabsRow.setAttribute('role', 'tablist');
 
     var giftCardsTabBtn = document.createElement('button');
     giftCardsTabBtn.type = 'button';
     giftCardsTabBtn.className = 'autogifter-tab-btn active';
     giftCardsTabBtn.dataset.tab = 'giftcards';
-    giftCardsTabBtn.textContent = '🎁 Digital Gift Cards ($15–$50)';
+    giftCardsTabBtn.setAttribute('role', 'tab');
+    giftCardsTabBtn.setAttribute('aria-selected', 'true');
+    giftCardsTabBtn.textContent = '🎁 Gift Cards ($15–$100)';
 
     var flowersTabBtn = document.createElement('button');
     flowersTabBtn.type = 'button';
     flowersTabBtn.className = 'autogifter-tab-btn';
     flowersTabBtn.dataset.tab = 'flowers';
-    flowersTabBtn.textContent = '💐 Flowers ($89.95+)';
+    flowersTabBtn.setAttribute('role', 'tab');
+    flowersTabBtn.setAttribute('aria-selected', 'false');
+    flowersTabBtn.textContent = '💐 Flower Bouquets';
 
     tabsRow.appendChild(giftCardsTabBtn);
     tabsRow.appendChild(flowersTabBtn);
+    giftColumn.appendChild(tabsRow);
 
     // --- PANEL 1: DIGITAL GIFT CARDS ($15-$100) ---
     var giftCardsSection = document.createElement('div');
@@ -538,6 +819,7 @@
         e.stopPropagation();
         selectedAmount = amt;
         renderGiftCardPartners();
+        updateShareLinks();
       });
       tierBtnsWrap.appendChild(pill);
     });
@@ -561,6 +843,7 @@
     bouquetsContainer.className = 'autogifter-bouquets-list';
 
     function toggleBouquet(item) {
+      selectedPartner = null;
       if (selectedItemId === item.id) {
         selectedItemId = null;
         selectedItem = null;
@@ -706,88 +989,8 @@
     });
     bouquetSection.appendChild(bouquetsContainer);
 
-    var browseUrl = normalizeHttpsUrl((core && typeof core.getFloristOneBrowseUrl === 'function')
-      ? core.getFloristOneBrowseUrl({
-          surface: 'ext_modal',
-          occasion: celebrationType,
-          slot: 'browse',
-          affiliateId: affiliateId
-        })
-      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=' + encodeURIComponent(affiliateId));
-
-    // Personalized Greeting & 1-Tap WhatsApp Sharing Section
-    var greetingTones = ['warm', 'fun', 'formal'];
-    var toneIndex = 0;
-    function generateCurrentGreeting() {
-      if (core && typeof core.generateGreeting === 'function') {
-        return core.generateGreeting({
-          recipientName: recipientName,
-          celebrationType: celebrationType,
-          tone: greetingTones[toneIndex % greetingTones.length]
-        });
-      }
-      return 'Happy ' + celebrationType + ', ' + recipientName + '! 🎉';
-    }
-
-    var greetingSection = document.createElement('div');
-    greetingSection.className = 'autogifter-section autogifter-greeting-section';
-
-    var greetingHeaderRow = document.createElement('div');
-    greetingHeaderRow.className = 'autogifter-greeting-header';
-    var greetingLabel = document.createElement('span');
-    greetingLabel.className = 'autogifter-section-label';
-    greetingLabel.textContent = 'Personalized Greeting';
-    var regenBtn = document.createElement('button');
-    regenBtn.type = 'button';
-    regenBtn.className = 'autogifter-btn-regenerate';
-    regenBtn.textContent = '🔄 Regenerate';
-    greetingHeaderRow.appendChild(greetingLabel);
-    greetingHeaderRow.appendChild(regenBtn);
-
-    var greetingTextarea = document.createElement('textarea');
-    greetingTextarea.className = 'autogifter-greeting-input';
-    greetingTextarea.rows = 2;
-    greetingTextarea.setAttribute('aria-label', 'Personalized greeting');
-    greetingTextarea.value = generateCurrentGreeting();
-
-    var shareRow = document.createElement('div');
-    shareRow.className = 'autogifter-share-row';
-    var whatsappLink = document.createElement('a');
-    whatsappLink.className = 'autogifter-btn-whatsapp';
-    whatsappLink.target = '_blank';
-    whatsappLink.rel = 'noopener noreferrer';
-    whatsappLink.textContent = '💬 Send via WhatsApp';
-
-    function updateWhatsAppHref() {
-      var activeGiftUrl = normalizeHttpsUrl((selectedItem && selectedItem.cartUrl) ? selectedItem.cartUrl : browseUrl);
-      var msg = greetingTextarea.value || '';
-      var waUrl = (core && typeof core.buildWhatsAppShareUrl === 'function')
-        ? core.buildWhatsAppShareUrl({ greeting: msg, giftLink: activeGiftUrl })
-        : ('https://api.whatsapp.com/send?text=' + encodeURIComponent(msg + '\n' + activeGiftUrl));
-      whatsappLink.href = waUrl;
-      whatsappLink.setAttribute('href', waUrl);
-    }
-    updateWhatsAppHref();
-
-    whatsappLink.addEventListener('click', function (e) {
-      e.stopPropagation();
-    });
-
-    regenBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      toneIndex = (toneIndex + 1) % greetingTones.length;
-      greetingTextarea.value = generateCurrentGreeting();
-      updateWhatsAppHref();
-    });
-
-    greetingTextarea.addEventListener('input', function () {
-      updateWhatsAppHref();
-    });
-
-    shareRow.appendChild(whatsappLink);
-    greetingSection.appendChild(greetingHeaderRow);
-    greetingSection.appendChild(greetingTextarea);
-    greetingSection.appendChild(shareRow);
+    giftColumn.appendChild(giftCardsSection);
+    giftColumn.appendChild(bouquetSection);
 
     function updateBouquetSelection() {
       var cards = bouquetsContainer.querySelectorAll('.autogifter-bouquet-card');
@@ -803,18 +1006,22 @@
           toggle.setAttribute('aria-expanded', isActive ? 'true' : 'false');
         }
       }
-      updateWhatsAppHref();
+      updateShareLinks();
     }
 
     function updateTabVisibility() {
       if (activeTab === 'giftcards') {
         giftCardsTabBtn.classList.add('active');
         flowersTabBtn.classList.remove('active');
+        giftCardsTabBtn.setAttribute('aria-selected', 'true');
+        flowersTabBtn.setAttribute('aria-selected', 'false');
         giftCardsSection.classList.remove('autogifter-panel-hidden');
         bouquetSection.classList.add('autogifter-panel-hidden');
       } else {
         flowersTabBtn.classList.add('active');
         giftCardsTabBtn.classList.remove('active');
+        flowersTabBtn.setAttribute('aria-selected', 'true');
+        giftCardsTabBtn.setAttribute('aria-selected', 'false');
         bouquetSection.classList.remove('autogifter-panel-hidden');
         giftCardsSection.classList.add('autogifter-panel-hidden');
       }
@@ -852,8 +1059,9 @@
       partnersList.innerHTML = '';
       var partners = surfaceInfo.digitalGiftCards || [];
       partners.forEach(function (partner) {
+        var isPartnerSelected = Boolean(selectedPartner && selectedPartner.id === partner.id);
         var pCard = document.createElement('div');
-        pCard.className = 'autogifter-partner-card';
+        pCard.className = 'autogifter-partner-card' + (isPartnerSelected ? ' active' : '');
         pCard.dataset.partnerId = partner.id;
 
         var leftCol = document.createElement('div');
@@ -899,6 +1107,12 @@
           e.stopPropagation();
         });
 
+        pCard.addEventListener('click', function () {
+          selectedPartner = partner;
+          renderGiftCardPartners();
+          updateShareLinks();
+        });
+
         pCard.appendChild(leftCol);
         pCard.appendChild(ctaLink);
         partnersList.appendChild(pCard);
@@ -934,13 +1148,15 @@
     renderGiftCardPartners();
     updateTabVisibility();
 
+    var columnsContainer = document.createElement('div');
+    columnsContainer.className = 'autogifter-modal-columns';
+    columnsContainer.appendChild(greetingSection);
+    columnsContainer.appendChild(giftColumn);
+
     card.appendChild(closeBtn);
     card.appendChild(header);
     card.appendChild(regionBar);
-    card.appendChild(tabsRow);
-    card.appendChild(giftCardsSection);
-    card.appendChild(bouquetSection);
-    card.appendChild(greetingSection);
+    card.appendChild(columnsContainer);
 
     // Browse all other flowers and gifts link
     var browseFooter = document.createElement('div');

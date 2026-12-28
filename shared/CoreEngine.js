@@ -2285,6 +2285,7 @@
     // 2. Fallback legacy stripping for un-tagged previous versions
     var patterns = [
       "<!-- autogifter:start -->",
+      "💬 Suggested Greeting:",
       "🎁 Instant Digital Gift Cards",
       "🌍 Global Digital Gift Cards",
       "🌸 FloristOne Flower Delivery",
@@ -2403,9 +2404,18 @@
     });
     floralLines.push('\n🎁 <a href="' + browseUrl + '">Browse all other flowers, bouquets & gifts on FloristOne</a>');
 
+    var suggestedGreeting = options.suggestedGreeting || generateGreeting({
+      recipientName: recipient,
+      celebrationType: celebrationType,
+      tone: options.tone || "warm",
+      relationship: options.relationship || "friend"
+    });
+
     var giftLines = [];
     giftLines.push("<!-- autogifter:start -->");
     giftLines.push("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+    giftLines.push('💬 Suggested Greeting: "' + suggestedGreeting + '"');
+    giftLines.push("");
 
     if (!isNA && digitalLines.length > 0) {
       giftLines = giftLines.concat(digitalLines, [""], floralLines);
@@ -2457,97 +2467,189 @@
     };
   }
 
+  var GREETING_TONES = ["warm", "fun", "formal"];
+  var RELATIONSHIP_TYPES = ["friend", "family", "partner", "colleague", "client"];
+
   function generateGreeting(options) {
     options = options || {};
     var name = options.recipientName || "Friend";
-    var type = options.celebrationType || "birthday";
-    var tone = options.tone || "warm";
+    var type = String(options.celebrationType || "birthday").toLowerCase().trim();
+    var tone = String(options.tone || "warm").toLowerCase().trim();
+    var relationship = String(options.relationship || "friend").toLowerCase().trim();
+
+    if (GREETING_TONES.indexOf(tone) === -1) {
+      tone = "warm";
+    }
+    if (RELATIONSHIP_TYPES.indexOf(relationship) === -1) {
+      relationship = "friend";
+    }
 
     var greetings = {
       birthday: {
-        warm: "Happy Birthday, " + name + "! 🎂 Wishing you a day filled with love, laughter, and happiness!",
-        fun: "Happy Birthday, " + name + "! 🎉 Another year cooler. Here's a little something to celebrate you!",
-        formal: "Wishing you a very Happy Birthday, " + name + ". May the upcoming year bring you continued success and joy."
+        warm: {
+          friend: "Happy Birthday, " + name + "! 🎂 Wishing you a day filled with love, laughter, and wonderful memories!",
+          family: "Happy Birthday, " + name + "! 🎂 So grateful to have you in the family—wishing you a joyful year ahead!",
+          partner: "Happy Birthday, " + name + "! 🎂💖 Every year with you is my favorite—here's to celebrating you today!",
+          colleague: "Happy Birthday, " + name + "! 🎂 Wishing you a wonderful day and a fantastic year ahead—great working with you!",
+          client: "Happy Birthday, " + name + "! 🎂 Wishing you a wonderful celebration and a bright, successful year ahead!"
+        },
+        fun: {
+          friend: "Happy Birthday, " + name + "! 🎉 Another year cooler—time to celebrate big and treat yourself today!",
+          family: "Happy Birthday, " + name + "! 🎉 Here's to cake, laughs, and making today all about you!",
+          partner: "Happy Birthday, " + name + "! 🎉💖 Ready to spoil you today—let's make this your best birthday yet!",
+          colleague: "Happy Birthday, " + name + "! 🎉 Hope your inbox stays quiet and your day is packed with cake and good vibes!",
+          client: "Happy Birthday, " + name + "! 🎉 Hope you get to step away, celebrate, and enjoy a well-deserved treat today!"
+        },
+        formal: {
+          friend: "Wishing you a very Happy Birthday, " + name + ". May the upcoming year bring you continued success and joy.",
+          family: "Wishing you a wonderful Happy Birthday, " + name + ". May the year ahead bring health, peace, and joy.",
+          partner: "Wishing you the happiest of birthdays, " + name + ". May this year bring us many more cherished moments together.",
+          colleague: "Wishing you a very Happy Birthday, " + name + ". May the coming year bring you continued success and rewarding milestones.",
+          client: "Warmest wishes on your birthday, " + name + ". Wishing you continued success, health, and prosperity in the year ahead."
+        }
       },
       anniversary: {
-        warm: "Happy Anniversary! 💍 Wishing you both a wonderful day celebrating your journey together!",
-        fun: "Happy Anniversary! 🥂 Cheers to another year of love and fun adventures together!",
-        formal: "Warmest congratulations on your Anniversary. Wishing you continued happiness and companionship."
+        warm: {
+          friend: "Happy Anniversary, " + name + "! 💍 Wishing you a wonderful day celebrating your special journey together!",
+          family: "Happy Anniversary, " + name + "! 💍 Sending love and warmest wishes as you celebrate another beautiful year!",
+          partner: "Happy Anniversary, " + name + "! 💍💖 So thankful for every memory we've shared—here's to many more years together!",
+          colleague: "Happy Anniversary, " + name + "! 🎉 Congratulations on another fantastic year—thank you for all you bring to the team!",
+          client: "Happy Anniversary, " + name + "! 🌟 Wishing you a wonderful celebration and continued success in the years ahead!"
+        },
+        fun: {
+          friend: "Happy Anniversary, " + name + "! 🥂 Cheers to another year of love, laughs, and great adventures!",
+          family: "Happy Anniversary, " + name + "! 🥂 Time to pop the bubbly and celebrate another amazing year!",
+          partner: "Happy Anniversary, " + name + "! 🥂💖 Still my favorite adventure partner—let's celebrate big tonight!",
+          colleague: "Happy Anniversary, " + name + "! 🥂 Another awesome year in the books—cheers to many more wins ahead!",
+          client: "Happy Anniversary, " + name + "! 🥂 Cheers to a wonderful milestone and many more exciting years ahead!"
+        },
+        formal: {
+          friend: "Warmest congratulations on your Anniversary, " + name + ". Wishing you continued happiness and companionship.",
+          family: "Warmest congratulations on your Anniversary, " + name + ". Wishing you many more years of love and joy.",
+          partner: "Happy Anniversary, " + name + ". I am deeply grateful for the life and memories we continue to build together.",
+          colleague: "Congratulations on your Anniversary, " + name + ". Thank you for your dedication and wishing you continued success.",
+          client: "Warmest congratulations on your Anniversary, " + name + ". We appreciate our partnership and wish you continued excellence."
+        }
+      },
+      everyday: {
+        warm: {
+          friend: "Thinking of you, " + name + "! ✨ Hope your week is going wonderfully—sending warm wishes your way!",
+          family: "Thinking of you, " + name + "! 💐 Sending love and a little something to brighten your day!",
+          partner: "Just wanted to say I appreciate you, " + name + "! 💖 Hope today brings you a big smile!",
+          colleague: "Thank you for all your great work, " + name + "! 🌟 Wishing you a wonderful rest of the week!",
+          client: "Thank you for your continued partnership, " + name + "! ✨ Wishing you a wonderful week ahead!"
+        },
+        fun: {
+          friend: "Hey " + name + "! 🎉 Just a quick excuse to send good vibes and a little treat your way!",
+          family: "Hey " + name + "! 🎈 Sending a surprise smile and some good energy your way today!",
+          partner: "Hey " + name + "! 💖 No special occasion needed—just felt like spoiling you a little today!",
+          colleague: "Shoutout to you, " + name + "! ☕ Thanks for being awesome—treat yourself today!",
+          client: "Hello " + name + "! 🌟 Hope your week is off to a fantastic start—here's a small treat to brighten your day!"
+        },
+        formal: {
+          friend: "Sending my warmest regards, " + name + ". Wishing you all the best in the days ahead.",
+          family: "Sending warm thoughts and best wishes to you, " + name + ". Hope all is well.",
+          partner: "Thinking of you fondly, " + name + ". Wishing you a peaceful and rewarding day.",
+          colleague: "Thank you for your thoughtful collaboration, " + name + ". Wishing you a productive and rewarding week.",
+          client: "Thank you for your valued partnership, " + name + ". Wishing you continued success in the season ahead."
+        }
       },
       valentines: {
         warm: "Happy Valentine's Day, " + name + "! 💖 Sending you love and sweetest thoughts today!",
-        fun: "Happy Valentine's Day! 🌹 Enjoy every single bit of today!",
-        formal: "Wishing you a wonderful Valentine's Day filled with joy and appreciation."
+        fun: "Happy Valentine's Day, " + name + "! 🌹 Enjoy every single bit of today!",
+        formal: "Wishing you a wonderful Valentine's Day, " + name + ", filled with joy and appreciation."
       },
       mothers_day: {
         warm: "Happy Mother's Day, " + name + "! 💐 Thank you for everything you do and the endless love you give!",
-        fun: "Happy Mother's Day! 🌸 Sit back, relax, and get spoiled today!",
-        formal: "Wishing you a very Happy Mother's Day filled with joy, peace, and appreciation."
+        fun: "Happy Mother's Day, " + name + "! 🌸 Sit back, relax, and get spoiled today!",
+        formal: "Wishing you a very Happy Mother's Day, " + name + ", filled with joy, peace, and appreciation."
       },
       fathers_day: {
         warm: "Happy Father's Day, " + name + "! 👑 Thanks for being amazing and always having our back!",
-        fun: "Happy Father's Day! 👔 Hope your day is filled with great relaxation and good vibes!",
-        formal: "Wishing you a very Happy Father's Day and a wonderful year ahead."
+        fun: "Happy Father's Day, " + name + "! 👔 Hope your day is filled with great relaxation and good vibes!",
+        formal: "Wishing you a very Happy Father's Day, " + name + ", and a wonderful year ahead."
       },
       thanksgiving: {
         warm: "Happy Thanksgiving, " + name + "! 🦃 Grateful for you and wishing you a warm holiday season!",
         fun: "Happy Turkey Day, " + name + "! 🍂 Hope your day is packed with good food and lots of laughs!",
-        formal: "Wishing you and your family a restful and joyous Thanksgiving holiday."
+        formal: "Wishing you and your family a restful and joyous Thanksgiving holiday, " + name + "."
       },
       christmas: {
         warm: "Merry Christmas, " + name + "! 🎄 May your holidays be bright, cozy, and filled with joy!",
-        fun: "Merry Christmas & Happy Holidays! 🎅 Wishing you endless treats and great festive vibes!",
-        formal: "Wishing you a joyous Christmas season and a peaceful, prosperous New Year."
+        fun: "Merry Christmas & Happy Holidays, " + name + "! 🎅 Wishing you endless treats and great festive vibes!",
+        formal: "Wishing you a joyous Christmas season and a peaceful, prosperous New Year, " + name + "."
       },
       easter: {
         warm: "Happy Easter, " + name + "! 🐰 Wishing you and your family a peaceful, blessed spring!",
-        fun: "Happy Easter! 🐣 Hope you find plenty of chocolate and spring sunshine today!",
-        formal: "Wishing you a joyous and uplifting Easter celebration."
+        fun: "Happy Easter, " + name + "! 🐣 Hope you find plenty of chocolate and spring sunshine today!",
+        formal: "Wishing you a joyous and uplifting Easter celebration, " + name + "."
       },
       halloween: {
         warm: "Happy Halloween, " + name + "! 🎃 Hope your night is full of treats and festive fun!",
         fun: "Spooky season is here! 👻 Happy Halloween, " + name + "!",
-        formal: "Wishing you a fun and safe Halloween celebration."
+        formal: "Wishing you a fun and safe Halloween celebration, " + name + "."
       },
       independence_day: {
         warm: "Happy 4th of July, " + name + "! 🎆 Wishing you a fantastic celebration and fireworks!",
-        fun: "Happy 4th of July! 🇺🇸 Burgers, fireworks, and good times ahead!",
-        formal: "Wishing you a proud and celebratory Independence Day."
+        fun: "Happy 4th of July, " + name + "! 🇺🇸 Burgers, fireworks, and good times ahead!",
+        formal: "Wishing you a proud and celebratory Independence Day, " + name + "."
       },
       new_year: {
         warm: "Happy New Year, " + name + "! 🥂 Wishing you health, happiness, and prosperity in the new year!",
-        fun: "Happy New Year! 🎉 Let's make this upcoming year the most epic one yet!",
-        formal: "Wishing you a successful and rewarding New Year."
+        fun: "Happy New Year, " + name + "! 🎉 Let's make this upcoming year the most epic one yet!",
+        formal: "Wishing you a successful and rewarding New Year, " + name + "."
       },
       womens_day: {
         warm: "Happy International Women's Day, " + name + "! 🌸 Celebrating you and all the incredible things you do!",
-        fun: "Happy Women's Day! ✨ Keep shining bright and inspiring everyone around you!",
-        formal: "Wishing you a wonderful and uplifting International Women's Day."
+        fun: "Happy Women's Day, " + name + "! ✨ Keep shining bright and inspiring everyone around you!",
+        formal: "Wishing you a wonderful and uplifting International Women's Day, " + name + "."
       },
       grandparents_day: {
         warm: "Happy Grandparents Day, " + name + "! 💐 Thank you for your love, wisdom, and warm hugs!",
-        fun: "Happy Grandparents Day! 💖 Hope your day is filled with lots of joy and treats!",
-        formal: "Wishing you a peaceful and blessed Grandparents Day."
+        fun: "Happy Grandparents Day, " + name + "! 💖 Hope your day is filled with lots of joy and treats!",
+        formal: "Wishing you a peaceful and blessed Grandparents Day, " + name + "."
       },
       boss_day: {
         warm: "Happy Boss's Day, " + name + "! 🌟 Thank you for your leadership, encouragement, and support!",
-        fun: "Happy Boss's Day! ☕ Hope you get to relax and enjoy a great day!",
-        formal: "Wishing you a very Happy Boss's Day and continued success."
+        fun: "Happy Boss's Day, " + name + "! ☕ Hope you get to relax and enjoy a great day!",
+        formal: "Wishing you a very Happy Boss's Day, " + name + ", and continued success."
       },
       hanukkah: {
         warm: "Happy Hanukkah, " + name + "! 🕎 Wishing you and your family peace, light, and joy this holiday season!",
-        fun: "Chag Sameach & Happy Hanukkah! 🍩 May your week be filled with light, latkes, and laughter!",
-        formal: "Wishing you a joyous and bright Hanukkah celebration."
+        fun: "Chag Sameach & Happy Hanukkah, " + name + "! 🍩 May your week be filled with light, latkes, and laughter!",
+        formal: "Wishing you a joyous and bright Hanukkah celebration, " + name + "."
       },
       milestone: {
-        warm: "Congratulations, " + name + "! ✨ So proud of you and excited for your next chapter!",
-        fun: "Huge congratulations, " + name + "! 🎓🍾 Time to celebrate this incredible milestone!",
-        formal: "Warmest congratulations on this noteworthy milestone. Wishing you continued excellence."
+        warm: {
+          friend: "Congratulations, " + name + "! ✨ So proud of you and excited for your next chapter!",
+          family: "Congratulations, " + name + "! ✨ Our whole family is so proud of this amazing milestone!",
+          partner: "Congratulations, " + name + "! ✨💖 Watching you achieve this fills me with so much pride!",
+          colleague: "Congratulations on this milestone, " + name + "! ✨ So glad to celebrate your hard-earned success!",
+          client: "Congratulations on this impressive milestone, " + name + "! ✨ Wishing you continued growth and success!"
+        },
+        fun: {
+          friend: "Huge congratulations, " + name + "! 🎓🍾 Time to celebrate this incredible milestone!",
+          family: "Way to go, " + name + "! 🎉🍾 Pop the confetti—we are celebrating you big time!",
+          partner: "You did it, " + name + "! 🎉💖 Time to celebrate this huge win together!",
+          colleague: "Huge congrats, " + name + "! 🎉👏 Well deserved—let's celebrate this win!",
+          client: "Big congratulations, " + name + "! 🎉 Here's to this exciting milestone and what's next!"
+        },
+        formal: {
+          friend: "Warmest congratulations on this noteworthy milestone, " + name + ". Wishing you continued excellence.",
+          family: "Warmest congratulations on this wonderful achievement, " + name + ". Wishing you continued happiness and success.",
+          partner: "Congratulations on this remarkable milestone, " + name + ". Wishing you continued fulfillment in this new chapter.",
+          colleague: "Congratulations on this noteworthy milestone, " + name + ". Wishing you continued professional excellence.",
+          client: "Warmest congratulations on your recent milestone, " + name + ". Wishing you and your team continued success."
+        }
       }
     };
 
-    var categoryGreetings = greetings[type] || greetings.birthday;
-    return categoryGreetings[tone] || categoryGreetings.warm;
+    var categoryGreetings = greetings[type] || greetings.everyday;
+    var toneEntry = categoryGreetings[tone] || categoryGreetings.warm;
+    if (typeof toneEntry === "string") {
+      return toneEntry;
+    }
+    return toneEntry[relationship] || toneEntry.friend;
   }
 
   function getCelebrationEmoji(type) {
@@ -2657,6 +2759,8 @@
     cleanExistingNotes: cleanExistingNotes,
     buildEnrichedEventDescription: buildEnrichedEventDescription,
     inspectEventDescription: inspectEventDescription,
+    GREETING_TONES: GREETING_TONES,
+    RELATIONSHIP_TYPES: RELATIONSHIP_TYPES,
     generateGreeting: generateGreeting,
     sanitizePhoneNumber: sanitizePhoneNumber,
     buildWhatsAppTextMessage: buildWhatsAppTextMessage,

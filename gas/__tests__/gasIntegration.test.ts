@@ -441,15 +441,16 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         commonEventObject: { userLocale: 'en-GB' }
       });
 
-      expect(card.sections.length).toBeGreaterThanOrEqual(3);
-      // Section 0 should be Global Digital Gift Cards ahead of FloristOne
-      expect(card.sections[0].header).toContain('Global Digital Gift Cards');
-      expect(card.sections[1].header).toContain('US & Canada Only');
+      expect(card.sections.length).toBeGreaterThanOrEqual(4);
+      // Section 0 is Suggested Greeting; Section 1 is Global Digital Gift Cards ahead of FloristOne
+      expect(card.sections[0].header).toContain('Suggested Greeting');
+      expect(card.sections[1].header).toContain('Global Digital Gift Cards');
+      expect(card.sections[2].header).toContain('US & Canada Only');
 
-      const gcButtonSets = card.sections[0].widgets.filter((w: any) => w.type === 'ButtonSet');
+      const gcButtonSets = card.sections[1].widgets.filter((w: any) => w.type === 'ButtonSet');
       expect(gcButtonSets.length).toBeGreaterThanOrEqual(2);
       gcButtonSets.forEach((bs: any) => {
-        expect(bs.buttons.length).toBe(3); // $15, $25, $50
+        expect(bs.buttons.length).toBe(4); // $15, $25, $50, $100
         bs.buttons.forEach((btn: any) => {
           const url = btn.openLink.url;
           expect(url.startsWith('https://')).toBe(true);
@@ -1103,6 +1104,25 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       } finally {
         listCalSpy.mockRestore();
       }
+    });
+
+    it('WebApp.getUpcomingCelebrations builds real WhatsApp share URLs and emailShareUrl', () => {
+      const bday = new Date(Date.now() + 2 * 86400000);
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_webapp_share',
+        summary: "Elena's Birthday 🎂",
+        start: { dateTime: bday.toISOString() },
+        end: { dateTime: new Date(bday.getTime() + 3600000).toISOString() }
+      });
+
+      const celebrations = WebApp.getUpcomingCelebrations(14);
+      expect(celebrations.length).toBe(1);
+      const item = celebrations[0];
+      expect(item.whatsAppUrl.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
+      expect(decodeURIComponent(item.whatsAppUrl)).toContain('Elena');
+      expect(item.whatsAppUrl).not.toBe(item.giftUrl);
+      expect(item.emailShareUrl.startsWith('mailto:?subject=')).toBe(true);
+      expect(decodeURIComponent(item.emailShareUrl)).toContain('Elena');
     });
   });
 

@@ -240,4 +240,59 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(telemetryData.status).toBe('ok');
     expect(telemetryData.received).toBe(1);
   });
+
+  it('buildCelebrationCard renders Suggested Greeting with Regenerate, WhatsApp, Email, and $15-$100 gift cards; onRegenerateGreeting returns updateCard navigation', () => {
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_greet_1',
+      summary: "Sarah's Birthday 🎂",
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' }
+    });
+
+    const card = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_greet_1' }
+    });
+
+    // Section 0: Suggested Greeting
+    const greetingSection = card.sections[0];
+    expect(greetingSection.header).toContain('Suggested Greeting');
+    const greetingWidget = greetingSection.widgets.find((w: any) => w.type === 'DecoratedText');
+    expect(greetingWidget.text).toContain('Sarah');
+    expect(greetingWidget.topLabel).toContain('Warm');
+
+    const btnSet = greetingSection.widgets.find((w: any) => w.type === 'ButtonSet');
+    const regenBtn = btnSet.buttons.find((b: any) => b.text.includes('Regenerate'));
+    const waBtn = btnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+    const emailBtn = btnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+    expect(regenBtn.onClickAction.functionName).toBe('onRegenerateGreeting');
+    expect(waBtn.openLink.url).toContain('https://api.whatsapp.com/send?text=');
+    expect(emailBtn.openLink.url).toContain('mailto:?subject=');
+
+    // Section 1: Digital Gift Cards ($15-$100) with 4 tier buttons per partner
+    const gcSection = card.sections[1];
+    expect(gcSection.header).toContain('$15–$100');
+    const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+    expect(gcBtnSets.length).toBeGreaterThanOrEqual(2);
+    gcBtnSets.forEach((bs: any) => {
+      const labels = bs.buttons.map((b: any) => b.text);
+      expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
+    });
+
+    // Invoking onRegenerateGreeting cycles tone and returns a Navigation updateCard response
+    const regenResponse = AddOn.onRegenerateGreeting({
+      parameters: regenBtn.onClickAction.parameters
+    });
+    expect(regenResponse.type).toBe('ActionResponse');
+    expect(regenResponse.notification.text).toContain('fun');
+    expect(regenResponse.navigation).not.toBeNull();
+    expect(regenResponse.navigation.type).toBe('Navigation');
+
+    const updatedCard = regenResponse.navigation.updateCard;
+    expect(updatedCard).not.toBeNull();
+    const updatedGreetingWidget = updatedCard.sections[0].widgets.find((w: any) => w.type === 'DecoratedText');
+    expect(updatedGreetingWidget.topLabel).toContain('Fun');
+    expect(updatedGreetingWidget.text).not.toBe(greetingWidget.text);
+    expect(updatedGreetingWidget.text).toContain('Sarah');
+  });
 });

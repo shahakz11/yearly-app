@@ -1207,6 +1207,23 @@ function getUpcomingCelebrations(days, customNow) {
         })
       : '';
 
+    var whatsAppUrl = (core && typeof core.buildWhatsAppShareUrl === 'function')
+      ? core.buildWhatsAppShareUrl({
+          greeting: greeting,
+          giftLink: defaultGiftUrl
+        })
+      : defaultGiftUrl;
+    var emailSubject = celebrationType === 'anniversary'
+      ? 'Happy Anniversary, ' + recipientName + '!'
+      : 'Happy Birthday, ' + recipientName + '!';
+    var emailShareUrl = (core && typeof core.buildEmailShareUrl === 'function')
+      ? core.buildEmailShareUrl({
+          greeting: greeting,
+          giftLink: defaultGiftUrl,
+          subject: emailSubject
+        })
+      : '';
+
     celebrations.push({
       id: event.id || ('event_' + celebrations.length),
       title: title,
@@ -1219,7 +1236,8 @@ function getUpcomingCelebrations(days, customNow) {
       confidenceScore: classification.confidenceScore,
       suggestedGreeting: greeting,
       giftUrl: defaultGiftUrl,
-      whatsAppUrl: defaultGiftUrl,
+      whatsAppUrl: whatsAppUrl,
+      emailShareUrl: emailShareUrl,
       bestsellers: bestsellers
     });
   });
