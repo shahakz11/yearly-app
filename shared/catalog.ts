@@ -82,13 +82,26 @@ export const LEGACY_BRANDS: GiftBrand[] = [
   }
 ];
 
+const CELEBRATION_OCCASION_ALIASES: Record<string, string> = {
+  valentines: 'love',
+  independence_day: 'patriotic',
+  fathers_day: 'everyday',
+  womens_day: 'everyday',
+  grandparents_day: 'everyday',
+  boss_day: 'everyday',
+  milestone: 'everyday',
+};
+
 /**
- * Returns FloristOne products for a specific occasion or general bestsellers.
+ * Returns FloristOne products for a specific occasion or neutral everyday fallback.
  */
-export function getBestsellers(occasion: string = 'birthday', limit: number = 5): FloristItem[] {
+export function getBestsellers(occasion: string = 'everyday', limit: number = 5): FloristItem[] {
   const data = catalogData as Record<string, FloristItem[]>;
-  const normalized = (occasion || 'birthday').toLowerCase().trim();
-  const list = data[normalized] || data['birthday'] || data['top_overall'] || [];
+  const normalized = (occasion || 'everyday').toLowerCase().trim();
+  const resolved = data[normalized]
+    ? normalized
+    : (CELEBRATION_OCCASION_ALIASES[normalized] || 'everyday');
+  const list = data[resolved] || data['everyday'] || [];
   return list.slice(0, limit);
 }
 

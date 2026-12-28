@@ -588,6 +588,7 @@
         if (result && result.isCelebration) {
           var rName = (result.recipientName || result.name || title.replace(/'s.*/i, '')).trim();
           var cType = result.celebrationType || result.type || 'birthday';
+          var occasionCategory = result.occasionCategory || (core && core.resolveOccasionCategory ? core.resolveOccasionCategory(cType, title + ' ' + description) : 'everyday');
           var startDate = '';
           var isAllDay = true;
           if (item.start) {
@@ -613,6 +614,7 @@
             id: item.id || ('gcal-' + i),
             recipientName: rName || 'Friend',
             celebrationType: cType,
+            occasionCategory: occasionCategory,
             rawTitle: title,
             suggestedBrandId: suggestedBrand,
             suggestedAmount: 25,
@@ -631,6 +633,7 @@
               var updatedDescription = core.buildEnrichedEventDescription({
                 recipientName: rName,
                 celebrationType: cType,
+                occasionCategory: occasionCategory,
                 existingNotes: description,
                 affiliateId: floristAffiliateId
               });

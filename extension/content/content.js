@@ -188,6 +188,7 @@
 
     badge.dataset.recipientName = classification.recipientName || '';
     badge.dataset.celebrationType = classification.celebrationType || '';
+    badge.dataset.occasionCategory = classification.occasionCategory || '';
     badge.dataset.confidenceScore = String(classification.confidenceScore || 0);
     badge.dataset.eventTitle = rawTitle || '';
 
@@ -197,6 +198,7 @@
       openGiftModal({
         recipientName: classification.recipientName || 'Friend',
         celebrationType: classification.celebrationType || 'birthday',
+        occasionCategory: classification.occasionCategory,
         confidenceScore: classification.confidenceScore,
         rawTitle: rawTitle
       });
@@ -297,8 +299,9 @@
     var core = getCoreEngine();
     var recipientName = params.recipientName || 'Friend';
     var celebrationType = params.celebrationType || 'birthday';
+    var occasionCategory = params.occasionCategory || (core.resolveOccasionCategory ? core.resolveOccasionCategory(celebrationType, params.rawTitle) : celebrationType);
 
-    var bestsellers = core.getBestsellers ? core.getBestsellers(celebrationType, 5) : [];
+    var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
     var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
     var selectedItemId = selectedItem ? selectedItem.id : 'B07';
 
@@ -525,7 +528,8 @@
         var eventId = chip.getAttribute('data-eventid') || ('dom-evt-' + i);
         var rName = result.recipientName || result.name || 'Friend';
         var cType = result.celebrationType || result.type || 'birthday';
-        var dedupKey = rName + '_' + cType;
+        var occasionCategory = result.occasionCategory || (core.resolveOccasionCategory ? core.resolveOccasionCategory(cType, title) : 'everyday');
+        var dedupKey = rName + '_' + cType + '_' + occasionCategory;
         if (seenKeys[dedupKey]) continue;
         seenKeys[dedupKey] = true;
 
@@ -536,6 +540,7 @@
           id: eventId,
           recipientName: rName,
           celebrationType: cType,
+          occasionCategory: occasionCategory,
           rawTitle: title,
           suggestedBrandId: suggestedBrand,
           suggestedAmount: 25,
