@@ -6,7 +6,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   let storage: any;
   let core: any;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     env = setupMockEnvironment();
 
     // Setup popup HTML structure in mock document.body
@@ -131,6 +131,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     delete require.cache[require.resolve('../../extension/storage.js')];
     storage = require('../../extension/storage.js');
     (global as any).AutoGifterStorage = storage;
+    await storage.clearSettings();
 
     delete require.cache[require.resolve('../../extension/popup/popup.js')];
     popup = require('../../extension/popup/popup.js');
@@ -352,6 +353,100 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(result.ok).toBe(true);
     expect(result.data.sync.events.length).toBe(1);
     expect(result.data.sync.events[0].recipientName).toBe('David');
+  });
+
+  it('handles #syncAllEventsBtn click via background sync_calendar_events message and updates #statusPill and #syncFeedback', async () => {
+    const syncBtn = env.document.createElement('button');
+    syncBtn.id = 'syncAllEventsBtn';
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncBtn);
+    env.document.body.appendChild(syncFeedback);
+
+    env.chrome.runtime.sendMessage = jest.fn((msg: any, cb: Function) => {
+      expect(msg).toMatchObject({
+        action: 'sync_calendar_events',
+        days: 30,
+        force: true,
+        interactive: true
+      });
+      cb({
+        ok: true,
+        data: {
+          status: 'ok',
+          sync: {
+            scanned: 3,
+            enriched: 1,
+            events: [
+              {
+                id: 'bg-evt-1',
+                recipientName: 'Clara',
+                celebrationType: 'birthday',
+                date: '2026-10-22',
+                daysUntil: 4
+              }
+            ]
+          }
+        }
+      });
+    });
+
+    await popup.init();
+    syncBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(env.chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    const celebrationsList = env.document.getElementById('celebrationsList');
+    expect(celebrationsList?.textContent).toContain('Clara');
+
+    const statusPill = env.document.getElementById('statusPill');
+    expect(statusPill?.textContent).toContain('Calendar Ready');
+    expect(statusPill?.className).toContain('connected');
+
+    expect(syncFeedback.className).toContain('success');
+    expect(syncFeedback.textContent).toContain('1 celebration(s)');
+    await storage.clearSettings();
+  });
+
+  it('falls back cleanly when chrome.runtime.sendMessage returns chrome.runtime.lastError on #syncAllEventsBtn click', async () => {
+    await storage.clearSettings();
+    const syncBtn = env.document.createElement('button');
+    syncBtn.id = 'syncAllEventsBtn';
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncBtn);
+    env.document.body.appendChild(syncFeedback);
+
+    env.chrome.runtime.sendMessage = jest.fn((_msg: any, cb: Function) => {
+      env.chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
+      cb(undefined);
+      env.chrome.runtime.lastError = null;
+    });
+    env.chrome.identity.getAuthToken = (_options: any, cb: Function) => cb(null);
+    env.chrome.tabs._messageHandler = (_tabId: number, _msg: any) => ({
+      ok: true,
+      celebrations: [
+        {
+          id: 'fallback-tab-evt',
+          recipientName: 'Lucas',
+          celebrationType: 'birthday',
+          date: '2026-10-24',
+          daysUntil: 5
+        }
+      ]
+    });
+
+    await popup.init();
+    syncBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(env.chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    const celebrationsList = env.document.getElementById('celebrationsList');
+    expect(celebrationsList?.textContent).toContain('Lucas');
+    const statusPill = env.document.getElementById('statusPill');
+    expect(statusPill?.textContent).toContain('Calendar Ready');
+    expect(syncFeedback.className).toContain('success');
+    await storage.clearSettings();
   });
 
   it('records sent gifts locally in storage without external server dependencies', async () => {
@@ -664,6 +759,55 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     } finally {
       (global as any).AutoGifterCore = originalCore;
     }
+  });
+
+  it('sends gasApiToken in JSON POST body for test_alert and blocks unauthenticated GAS requests when token is missing', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const gchatInput = env.document.createElement('input');
+    gchatInput.id = 'gchatWebhookInput';
+    gchatInput.value = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
+    const testAlertBtn = env.document.createElement('button');
+    testAlertBtn.id = 'testAlertBtn';
+    settingsDrawer.appendChild(gchatInput);
+    settingsDrawer.appendChild(testAlertBtn);
+
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 'ok', message: 'Alert delivered' })
+    });
+    (global as any).fetch = fetchMock;
+
+    // 1. Missing gasApiToken blocks sending to GAS
+    await storage.saveSettings({
+      gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
+      gasApiToken: ''
+    });
+    await popup.init();
+
+    testAlertBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(env.document.getElementById('connectionFeedback')?.textContent).toContain('API token');
+
+    // 2. Configured gasApiToken is included in the JSON POST body
+    const ephemeralToken = `popup-secret-${Date.now()}`;
+    await storage.saveSettings({
+      gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
+      gasApiToken: ephemeralToken
+    });
+
+    testAlertBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, initOpts] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://script.google.com/macros/s/demo/exec');
+    expect(initOpts.method).toBe('POST');
+    expect(JSON.parse(initOpts.body)).toEqual({
+      action: 'test_alert',
+      url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
+      token: ephemeralToken
+    });
   });
 
   it('skips duplicate render during cached init() while updating status pill', async () => {

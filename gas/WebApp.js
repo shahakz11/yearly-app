@@ -2,13 +2,20 @@
  * Auto-Gifter Google Apps Script Web App (JSON API)
  *
  * Exposes a headless JSON API for the Chrome Extension and external clients:
- * - doGet(e):
+ * - Public read-only endpoints (doGet):
  *   - ?action=ping: Service health check
  *   - ?action=catalog: Affiliate gift card catalog
- *   - ?action=events&days=14: Scans Google Calendar for celebrations in the next N days
- *   - ?action=log_gift: Logs a gift send to CelebrationLog sheet
- *   - ?action=history: Retrieves logged celebrations audit trail
- * - doPost(e): Accepts JSON payload for action=log_gift
+ * - Authenticated read-only endpoints (doGet, requires AUTOGIFTER_API_TOKEN):
+ *   - ?action=events&days=14&token=...: Scans Google Calendar for celebrations in the next N days
+ *   - ?action=get_settings&token=...: Reads reminder settings
+ *   - ?action=history&token=...: Retrieves logged celebrations audit trail
+ *   - ?action=health_logs&token=...: Retrieves diagnostic logs
+ * - Authenticated state-changing & telemetry endpoints (doPost, JSON body with token):
+ *   - action=save_settings: Saves reminder settings
+ *   - action=sync_all: Batch enriches upcoming celebrations
+ *   - action=log_gift: Logs a gift send
+ *   - action=test_alert: Sends a test webhook alert
+ *   - action=telemetry: Ingests structured telemetry logs
  */
 
 /* global ContentService, Calendar, PropertiesService, CacheService, Session */
@@ -20,6 +27,8 @@ var MAX_TELEMETRY_BATCH_SIZE = 20;
 var RATE_LIMIT_WINDOW_SECONDS = 60;
 var TELEMETRY_RATE_LIMIT_MAX = 30;
 var TEST_ALERT_RATE_LIMIT_MAX = 5;
+
+var API_TOKEN_PROPERTY_KEY = 'AUTOGIFTER_API_TOKEN';
 
 var _core = (typeof AutoGifterCore !== 'undefined')
   ? AutoGifterCore
@@ -41,16 +50,7 @@ var _fallbackRateLimits = {};
  * @return {boolean}
  */
 function constantTimeEqual(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  if (a.length === 0 || b.length === 0) return false;
-  var maxLen = Math.max(a.length, b.length);
-  var diff = a.length ^ b.length;
-  for (var i = 0; i < maxLen; i++) {
-    var ca = i < a.length ? a.charCodeAt(i) : 0;
-    var cb = i < b.length ? b.charCodeAt(i) : 0;
-    diff |= (ca ^ cb);
-  }
-  return diff === 0;
+  return constantTimeEquals(a, b);
 }
 
 /**
@@ -171,6 +171,185 @@ function checkRateLimit(bucket, maxRequests, windowSeconds) {
 }
 
 /**
+ * Reads the configured deployment API secret token from UserProperties or ScriptProperties.
+ * Fails closed (returns null) if PropertiesService is unavailable or the token is missing/empty.
+ *
+ * @return {string|null}
+ */
+function getConfiguredApiToken() {
+  try {
+    if (typeof PropertiesService === 'undefined' || !PropertiesService) {
+      return null;
+    }
+    if (typeof PropertiesService.getUserProperties === 'function') {
+      var userProps = PropertiesService.getUserProperties();
+      var userToken = userProps && typeof userProps.getProperty === 'function'
+        ? userProps.getProperty(API_TOKEN_PROPERTY_KEY)
+        : null;
+      if (typeof userToken === 'string' && userToken.trim().length > 0) {
+        return userToken.trim();
+      }
+    }
+    if (typeof PropertiesService.getScriptProperties === 'function') {
+      var scriptProps = PropertiesService.getScriptProperties();
+      var scriptToken = scriptProps && typeof scriptProps.getProperty === 'function'
+        ? scriptProps.getProperty(API_TOKEN_PROPERTY_KEY)
+        : null;
+      if (typeof scriptToken === 'string' && scriptToken.trim().length > 0) {
+        return scriptToken.trim();
+      }
+    }
+  } catch (_) {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Constant-time string comparison to prevent timing side-channel leaks.
+ * Never returns early on length mismatch and rejects empty strings.
+ *
+ * @param {string} a
+ * @param {string} b
+ * @return {boolean}
+ */
+function constantTimeEquals(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') {
+    return false;
+  }
+  var lenA = a.length;
+  var lenB = b.length;
+  var maxLen = lenA > lenB ? lenA : lenB;
+  var diff = lenA ^ lenB;
+  for (var i = 0; i < maxLen; i++) {
+    var codeA = i < lenA ? a.charCodeAt(i) : 0;
+    var codeB = i < lenB ? b.charCodeAt(i) : 0;
+    diff |= (codeA ^ codeB);
+  }
+  return diff === 0 && lenA > 0;
+}
+
+/**
+ * Extracts a caller-supplied API token from a request parameter or JSON body object.
+ *
+ * @param {Object} source
+ * @return {string}
+ */
+function extractRequestToken(source) {
+  if (!source || typeof source !== 'object') {
+    return '';
+  }
+  if (typeof source.token === 'string' && source.token.length > 0) {
+    return source.token;
+  }
+  if (typeof source.apiToken === 'string' && source.apiToken.length > 0) {
+    return source.apiToken;
+  }
+  return '';
+}
+
+/**
+ * Validates the caller-supplied token against AUTOGIFTER_API_TOKEN.
+ * Fails closed when the server-side token is missing or empty.
+ * Never logs or includes raw token values in error messages.
+ *
+ * @param {Object} source Request parameters (GET) or JSON body (POST)
+ * @return {{authorized: boolean, statusCode?: number, error?: string}}
+ */
+function authorizeRequest(source) {
+  var configuredToken = getConfiguredApiToken();
+  if (!configuredToken) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: server API token is not configured.'
+    };
+  }
+  var providedToken = extractRequestToken(source);
+  if (!providedToken || !constantTimeEquals(providedToken, configuredToken)) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: missing or invalid API token.'
+    };
+  }
+  return { authorized: true };
+}
+
+/**
+ * Validates the caller-supplied token against AUTOGIFTER_API_TOKEN or AUTOGIFTER_TELEMETRY_TOKEN
+ * for telemetry/diagnostic endpoints (health_logs, telemetry, test_alert).
+ * Fails closed when neither server-side token is configured.
+ *
+ * @param {Object} source Request parameters (GET) or JSON body (POST)
+ * @return {{authorized: boolean, statusCode?: number, error?: string}}
+ */
+function authorizeTelemetryOrApiRequest(source) {
+  var configuredApiToken = getConfiguredApiToken();
+  var configuredTelemetryToken = getConfiguredTelemetryToken();
+  if (!configuredApiToken && !configuredTelemetryToken) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: server API token is not configured.'
+    };
+  }
+  var providedToken = extractRequestToken(source);
+  if (!providedToken) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: missing or invalid API token.'
+    };
+  }
+  var matchesApi = Boolean(configuredApiToken && constantTimeEquals(providedToken, configuredApiToken));
+  var matchesTelemetry = Boolean(configuredTelemetryToken && constantTimeEquals(providedToken, configuredTelemetryToken));
+  if (!matchesApi && !matchesTelemetry) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: missing or invalid API token.'
+    };
+  }
+  return { authorized: true };
+}
+
+/**
+ * Parses reminder day arrays from JSON strings, comma-separated strings, or arrays.
+ *
+ * @param {*} rawParam
+ * @param {number[]} fallback
+ * @return {number[]}
+ */
+function parseRemindersParam(rawParam, fallback) {
+  var defaultReminders = Array.isArray(fallback) && fallback.length > 0 ? fallback : [7, 3];
+  var parsed = defaultReminders;
+  if (rawParam !== undefined && rawParam !== null && rawParam !== '') {
+    try {
+      if (typeof rawParam === 'string') {
+        if (rawParam.indexOf('[') !== -1) {
+          parsed = JSON.parse(rawParam);
+        } else {
+          parsed = rawParam.split(',')
+            .map(function (s) { return parseInt(s.trim(), 10); })
+            .filter(function (n) { return !isNaN(n) && n > 0; });
+        }
+      } else if (Array.isArray(rawParam)) {
+        parsed = rawParam
+          .map(function (n) { return parseInt(n, 10); })
+          .filter(function (n) { return !isNaN(n) && n > 0; });
+      }
+    } catch (_) {
+      parsed = defaultReminders;
+    }
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return defaultReminders;
+  }
+  return parsed;
+}
+
+/**
  * HTTP GET Request Handler
  *
  * @param {Object} e HTTP event parameter
@@ -200,7 +379,49 @@ function doGet(e) {
         });
       }
 
+      case 'save_settings':
+      case 'sync_all':
+      case 'log_gift': {
+        var mutateAuth = authorizeRequest(params);
+        if (!mutateAuth.authorized) {
+          return jsonResponse({
+            status: 'error',
+            code: mutateAuth.statusCode,
+            error: mutateAuth.error
+          }, mutateAuth.statusCode);
+        }
+        return jsonResponse({
+          status: 'error',
+          code: 405,
+          error: 'Method not allowed: action "' + action + '" must be sent via POST with JSON body.'
+        }, 405);
+      }
+
+      case 'test_alert': {
+        var testAlertGetAuth = authorizeTelemetryOrApiRequest(params);
+        if (!testAlertGetAuth.authorized) {
+          return jsonResponse({
+            status: 'error',
+            code: testAlertGetAuth.statusCode,
+            error: testAlertGetAuth.error
+          }, testAlertGetAuth.statusCode);
+        }
+        return jsonResponse({
+          status: 'error',
+          code: 405,
+          error: 'Method not allowed: action "test_alert" must be sent via POST with JSON body.'
+        }, 405);
+      }
+
       case 'events': {
+        var eventsAuth = authorizeRequest(params);
+        if (!eventsAuth.authorized) {
+          return jsonResponse({
+            status: 'error',
+            code: eventsAuth.statusCode,
+            error: eventsAuth.error
+          }, eventsAuth.statusCode);
+        }
         var days = parseInt(params.days || '14', 10);
         if (isNaN(days) || days <= 0) days = 14;
         var upcoming = getUpcomingCelebrations(days);
@@ -213,6 +434,14 @@ function doGet(e) {
       }
 
       case 'get_settings': {
+        var settingsAuth = authorizeRequest(params);
+        if (!settingsAuth.authorized) {
+          return jsonResponse({
+            status: 'error',
+            code: settingsAuth.statusCode,
+            error: settingsAuth.error
+          }, settingsAuth.statusCode);
+        }
         var currentReminders = getUserReminderSettings();
         return jsonResponse({
           status: 'ok',
@@ -220,71 +449,15 @@ function doGet(e) {
         });
       }
 
-      case 'save_settings': {
-        var rParam = params.reminders;
-        var newReminders = [7, 3];
-        if (rParam) {
-          try {
-            if (typeof rParam === 'string') {
-              if (rParam.indexOf('[') !== -1) {
-                newReminders = JSON.parse(rParam);
-              } else {
-                newReminders = rParam.split(',').map(function (s) { return parseInt(s.trim(), 10); }).filter(function (n) { return !isNaN(n) && n > 0; });
-              }
-            } else if (Array.isArray(rParam)) {
-              newReminders = rParam;
-            }
-          } catch (_) {
-            newReminders = [7, 3];
-          }
-        }
-        if (!Array.isArray(newReminders) || newReminders.length === 0) newReminders = [7, 3];
-        saveUserReminderSettings(newReminders);
-        return jsonResponse({
-          status: 'ok',
-          saved: true,
-          reminders: newReminders
-        });
-      }
-
-      case 'sync_all': {
-        var syncDays = parseInt(params.days || '30', 10);
-        if (isNaN(syncDays) || syncDays <= 0) syncDays = 30;
-        var remindersParam = params.reminders;
-        var reminderDays = getUserReminderSettings();
-        if (remindersParam) {
-          if (typeof remindersParam === 'string') {
-            try {
-              if (remindersParam.indexOf('[') !== -1) {
-                reminderDays = JSON.parse(remindersParam);
-              } else {
-                reminderDays = remindersParam.split(',').map(function (s) { return parseInt(s.trim(), 10); }).filter(function (n) { return !isNaN(n) && n > 0; });
-              }
-            } catch (_) {
-              reminderDays = getUserReminderSettings();
-            }
-          } else if (Array.isArray(remindersParam)) {
-            reminderDays = remindersParam;
-          }
-        }
-        if (!Array.isArray(reminderDays) || reminderDays.length === 0) reminderDays = getUserReminderSettings();
-        saveUserReminderSettings(reminderDays);
-        var syncResult = syncAllCelebrations(syncDays, reminderDays);
-        return jsonResponse({
-          status: 'ok',
-          sync: syncResult
-        });
-      }
-
-      case 'log_gift': {
-        return jsonResponse({
-          status: 'ok',
-          logged: false,
-          message: 'Google Sheets logging is disabled (least-privilege zero-database mode).'
-        });
-      }
-
       case 'history': {
+        var historyAuth = authorizeRequest(params);
+        if (!historyAuth.authorized) {
+          return jsonResponse({
+            status: 'error',
+            code: historyAuth.statusCode,
+            error: historyAuth.error
+          }, historyAuth.statusCode);
+        }
         return jsonResponse({
           status: 'ok',
           count: 0,
@@ -293,26 +466,19 @@ function doGet(e) {
       }
 
       case 'health_logs': {
-        if (!isAuthorizedTelemetryRequest(params.token)) {
+        var healthAuth = authorizeTelemetryOrApiRequest(params);
+        if (!healthAuth.authorized) {
           return jsonResponse({
             status: 'error',
-            code: 401,
-            error: 'Unauthorized'
-          }, 401);
+            code: healthAuth.statusCode,
+            error: healthAuth.error
+          }, healthAuth.statusCode);
         }
         return jsonResponse({
           status: 'ok',
           count: 0,
           logs: []
         });
-      }
-
-      case 'test_alert': {
-        return jsonResponse({
-          status: 'error',
-          code: 405,
-          error: 'Method not allowed: test_alert requires authenticated POST'
-        }, 405);
       }
 
       default:
@@ -332,6 +498,8 @@ function doGet(e) {
 /**
  * HTTP POST Request Handler
  *
+ * Requires a valid AUTOGIFTER_API_TOKEN in the JSON request body (`token`).
+ *
  * @param {Object} e HTTP event parameter
  * @return {GoogleAppsScript.Content.TextOutput}
  */
@@ -341,26 +509,40 @@ function doPost(e) {
     var payload = {};
     if (rawContents) {
       try {
-        payload = JSON.parse(rawContents);
+        var parsedBody = JSON.parse(rawContents);
+        if (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)) {
+          payload = parsedBody;
+        }
       } catch (_) {
         payload = {};
       }
-    } else if (e && e.parameter) {
-      payload = e.parameter;
     }
 
-    var action = payload.action || ((e && e.parameter && e.parameter.action) || 'log_gift');
+    var action = (typeof payload.action === 'string' && payload.action)
+      || ((e && e.parameter && e.parameter.action) || 'log_gift');
+
+    var auth;
+    if (action === 'test_alert') {
+      var tokenAuth = authorizeTelemetryOrApiRequest(payload);
+      if (tokenAuth.authorized || isAuthorizedTestAlertRequest(null, payload)) {
+        auth = { authorized: true };
+      } else {
+        auth = tokenAuth;
+      }
+    } else if (action === 'telemetry') {
+      auth = authorizeTelemetryOrApiRequest(payload);
+    } else {
+      auth = authorizeRequest(payload);
+    }
+    if (!auth.authorized) {
+      return jsonResponse({
+        status: 'error',
+        code: auth.statusCode,
+        error: auth.error
+      }, auth.statusCode);
+    }
 
     if (action === 'telemetry') {
-      var telemetryToken = payload.token || (e && e.parameter && e.parameter.token) || '';
-      if (!isAuthorizedTelemetryRequest(telemetryToken)) {
-        return jsonResponse({
-          status: 'error',
-          code: 401,
-          error: 'Unauthorized'
-        }, 401);
-      }
-
       var payloadSize = rawContents ? rawContents.length : JSON.stringify(payload).length;
       if (payloadSize > MAX_PAYLOAD_BYTES) {
         return jsonResponse({
@@ -422,14 +604,6 @@ function doPost(e) {
     }
 
     if (action === 'test_alert') {
-      if (!isAuthorizedTestAlertRequest(e, payload)) {
-        return jsonResponse({
-          status: 'error',
-          code: 401,
-          error: 'Unauthorized: test_alert requires authentication or a valid shared secret.'
-        }, 401);
-      }
-
       var alertPayloadSize = rawContents ? rawContents.length : JSON.stringify(payload).length;
       if (alertPayloadSize > MAX_PAYLOAD_BYTES) {
         return jsonResponse({
@@ -466,10 +640,25 @@ function doPost(e) {
       }, alertOutcome.success ? 200 : 400);
     }
 
+    if (action === 'save_settings') {
+      var newReminders = parseRemindersParam(payload.reminders, [7, 3]);
+      saveUserReminderSettings(newReminders);
+      return jsonResponse({
+        status: 'ok',
+        saved: true,
+        reminders: newReminders
+      });
+    }
+
     if (action === 'sync_all') {
       var syncDays = parseInt(payload.days || '90', 10);
       if (isNaN(syncDays) || syncDays <= 0) syncDays = 90;
-      var syncResult = syncAllCelebrations(syncDays);
+      var reminderDays = getUserReminderSettings();
+      if (payload.reminders !== undefined && payload.reminders !== null) {
+        reminderDays = parseRemindersParam(payload.reminders, reminderDays);
+        saveUserReminderSettings(reminderDays);
+      }
+      var syncResult = syncAllCelebrations(syncDays, reminderDays);
       return jsonResponse({
         status: 'ok',
         sync: syncResult
@@ -1117,6 +1306,10 @@ function jsonResponse(data, statusCode) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    API_TOKEN_PROPERTY_KEY: API_TOKEN_PROPERTY_KEY,
+    getConfiguredApiToken: getConfiguredApiToken,
+    constantTimeEquals: constantTimeEquals,
+    authorizeRequest: authorizeRequest,
     doGet: doGet,
     doPost: doPost,
     syncAllCelebrations: syncAllCelebrations,

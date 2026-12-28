@@ -113,20 +113,21 @@
 
 ---
 
-## 6. Google Calendar / Yearly Pop-Up Notification Format
+## 6. Google Calendar / Yearly Alert Overlay Format
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│ 📅 GOOGLE CALENDAR • YEARLY                             now │
-│ 💍 Wifey's 3rd Anniversary Tuesday!                         │
-│ Send 50 Luxury Long-Stem Red Roses. Delivery at 10:00 AM.   │
-│ [ ⚡ 1-Click Send 50 Red Roses ($49)                      ] │
-└─────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────┐
+│ 📅 GOOGLE CALENDAR • YEARLY CHROME EXTENSION              now  │
+│ 💍 Wifey's 3rd Anniversary in 3 Days (Tuesday)!                │
+│ Curated True Romance Rose Bouquet via FloristOne ($89.95–$119.95). │
+│ [ 💐 Open FloristOne Cart ($99.95)                           ] │
+└────────────────────────────────────────────────────────────────┘
 ```
 
-- **Position:** Slides down from top under the Dynamic Island.
+- **Product Accuracy Note:** Yearly is a **Chrome extension** for Google Calendar with **7-day and 3-day default reminders** (plus an optional **14-day** reminder setting). Clicking the bouquet CTA opens an external **FloristOne** checkout cart (`$89.95–$119.95`) rather than completing in-app iOS push checkout.
+- **Position:** Slides down from top under the Dynamic Island (visual dramatization for 9:16 social video).
 - **Styling:** `rgba(28, 28, 32, 0.96)` with `backdrop-filter: blur(25px)`, `border: 1px solid rgba(255, 255, 255, 0.18)`, `border-radius: 20px`, glowing green shadow.
-- **Button:** Vibrant `#22c55e` green pill button with active haptic press animation.
+- **Button:** Vibrant `#22c55e` green pill button with active press animation.
 
 ---
 
@@ -137,10 +138,10 @@
    - Subtle delay $\to$ Typing indicator appears on receiver's end.
 2. **Scene 2 (3.0s – 6.0s) — Near-Disaster & Intervention:**
    - Draft typing text appears in the bottom input pill.
-   - Google Calendar notification slides down with distinct chime.
-3. **Scene 3 (6.0s – 8.5s) — 1-Click Execution:**
-   - Notification button is tapped (glows green / checkmark).
+   - Yearly Google Calendar reminder overlay slides down with distinct chime (7-day / 3-day default alert, or optional 14-day alert).
+3. **Scene 3 (6.0s – 8.5s) — FloristOne Cart Redirect:**
+   - Reminder CTA button is clicked to open the pre-selected FloristOne checkout cart (`$89.95–$119.95`).
    - Draft text in input pill is backspaced.
    - Outgoing blue bubble sends with `sent.mp3` chime and "Read Just now" receipt.
 4. **Scene 4 (8.5s – 12.0s) — Payoff & CTA:**
-   - Seamless zoom transition to B-Roll reveal (50 red roses delivered at doorstep / happy reaction).
+   - Seamless zoom transition to B-Roll reveal (fresh roses delivered at doorstep / happy reaction).

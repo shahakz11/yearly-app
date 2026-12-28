@@ -5,7 +5,8 @@ import { setupMockEnvironment, MockEvent } from '../../extension/helpers/domMock
 import {
   setupGasGlobals,
   resetGasGlobals,
-  MockCalendarAdvancedService
+  MockCalendarAdvancedService,
+  MockPropertiesService
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
@@ -115,7 +116,19 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
       expect(hasBadge).toBe(ev.celebrate);
     }
 
-    const syncResp = WebApp.doGet({ parameter: { action: 'sync_all', days: '30' } });
+    MockPropertiesService.getScriptProperties().setProperty(
+      'AUTOGIFTER_API_TOKEN',
+      'tier4-test-api-token'
+    );
+    const syncResp = WebApp.doPost({
+      postData: {
+        contents: JSON.stringify({
+          action: 'sync_all',
+          days: 30,
+          token: 'tier4-test-api-token'
+        })
+      }
+    });
     expect(JSON.parse(syncResp.getContent()).status).toBe('ok');
   });
 });

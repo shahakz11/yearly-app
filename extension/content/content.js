@@ -52,7 +52,6 @@
 
   var currentObserver = null;
   var debounceTimer = null;
-  var activeKeydownHandler = null;
   var cachedAffiliateId = null;
 
   function loadConfiguredAffiliateId() {
@@ -261,7 +260,8 @@
         celebrationType: classification.celebrationType || 'birthday',
         occasionCategory: classification.occasionCategory,
         confidenceScore: classification.confidenceScore,
-        rawTitle: rawTitle
+        rawTitle: rawTitle,
+        triggerElement: badge
       });
     });
 
@@ -334,10 +334,29 @@
     return doScan();
   }
 
+  function getDialogController() {
+    if (typeof AutoGifterDialogController !== 'undefined') return AutoGifterDialogController;
+    if (typeof window !== 'undefined' && window.AutoGifterDialogController) return window.AutoGifterDialogController;
+    if (typeof globalThis !== 'undefined' && globalThis.AutoGifterDialogController) return globalThis.AutoGifterDialogController;
+    try {
+      return require('./dialogController.js');
+    } catch (e) {
+      return null;
+    }
+  }
+
+  var activeDialogController = null;
+
   function closeGiftModal() {
-    if (activeKeydownHandler && typeof document !== 'undefined' && document.removeEventListener) {
-      document.removeEventListener('keydown', activeKeydownHandler);
-      activeKeydownHandler = null;
+    if (activeDialogController) {
+      var controllerToClose = activeDialogController;
+      activeDialogController = null;
+      controllerToClose.close();
+    } else {
+      var controllerLib = getDialogController();
+      if (controllerLib && typeof controllerLib.closeActiveDialog === 'function') {
+        controllerLib.closeActiveDialog();
+      }
     }
     var existing = document.getElementById('autogifter-modal');
     if (existing && existing.parentNode) {
@@ -377,25 +396,11 @@
     var selectedItemId = selectedItem ? selectedItem.id : 'B07';
     var activeTab = 'giftcards';
 
-    var backdrop = document.createElement('div');
-    backdrop.id = 'autogifter-modal';
-    backdrop.className = 'autogifter-modal-backdrop';
-    backdrop.setAttribute('role', 'dialog');
-    backdrop.setAttribute('aria-modal', 'true');
-    backdrop.addEventListener('click', function (e) {
-      if (e.target === backdrop) {
-        closeGiftModal();
-      }
-    });
-
-    activeKeydownHandler = function (e) {
-      if (e && (e.key === 'Escape' || e.key === 'Esc')) {
-        closeGiftModal();
-      }
-    };
-    if (typeof document !== 'undefined' && document.addEventListener) {
-      document.addEventListener('keydown', activeKeydownHandler);
-    }
+    var dialog = document.createElement('dialog');
+    dialog.id = 'autogifter-modal';
+    dialog.className = 'autogifter-modal-backdrop';
+    dialog.setAttribute('aria-labelledby', 'autogifter-modal-title');
+    dialog.setAttribute('aria-describedby', 'autogifter-modal-subtitle');
 
     var card = document.createElement('div');
     card.className = 'autogifter-modal-card';
@@ -405,6 +410,7 @@
 
     // Close button
     var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
     closeBtn.className = 'autogifter-modal-close';
     closeBtn.innerHTML = '&times;';
     closeBtn.setAttribute('aria-label', 'Close');
@@ -423,14 +429,17 @@
 
     var iconSpan = document.createElement('span');
     iconSpan.className = 'autogifter-modal-icon';
+    iconSpan.setAttribute('aria-hidden', 'true');
     iconSpan.textContent = celebrationType === 'anniversary' ? '💍' : '🎁';
 
     var headerTextWrap = document.createElement('div');
     headerTextWrap.className = 'autogifter-modal-header-text';
     var titleH3 = document.createElement('h3');
+    titleH3.id = 'autogifter-modal-title';
     titleH3.className = 'autogifter-modal-title';
     titleH3.textContent = cleanTitle;
     var subP = document.createElement('p');
+    subP.id = 'autogifter-modal-subtitle';
     subP.className = 'autogifter-modal-subtitle';
     subP.textContent = 'Instant digital gift cards ($15–$100) & fresh flowers for ' + (recipientName || 'celebration') + ':';
     headerTextWrap.appendChild(titleH3);
@@ -532,10 +541,24 @@
     var bouquetsContainer = document.createElement('div');
     bouquetsContainer.className = 'autogifter-bouquets-list';
 
+    function toggleBouquet(item) {
+      if (selectedItemId === item.id) {
+        selectedItemId = null;
+        selectedItem = null;
+      } else {
+        selectedItemId = item.id;
+        selectedItem = item;
+      }
+      updateBouquetSelection();
+    }
+
     bestsellers.forEach(function (item, index) {
       var slot = 'slot' + (index + 1);
+      var isExpanded = item.id === selectedItemId;
+      var descId = 'autogifter-bouquet-desc-' + String(item.id || index).replace(/[^a-zA-Z0-9_-]/g, '');
+
       var itemCard = document.createElement('div');
-      itemCard.className = 'autogifter-bouquet-card' + (item.id === selectedItemId ? ' active' : '');
+      itemCard.className = 'autogifter-bouquet-card' + (isExpanded ? ' active' : '');
       itemCard.dataset.itemId = item.id;
 
       // 1. Large Product Image (Visual Hero)
@@ -543,38 +566,64 @@
       imgWrap.className = 'autogifter-bouquet-img-wrap';
       var thumb = document.createElement('img');
       thumb.className = 'autogifter-bouquet-thumb';
-      thumb.src = item.detailImage || item.thumbnailImage;
+      thumb.src = item.thumbnailImage || item.detailImage;
       thumb.alt = item.name;
+      thumb.loading = 'lazy';
+      thumb.decoding = 'async';
+      thumb.width = 96;
+      thumb.height = 96;
       imgWrap.appendChild(thumb);
       itemCard.appendChild(imgWrap);
 
-      // 2. Info column with Name, Price, and secondary short description
+      // 2. Info column with semantic disclosure button (Name, Price, Chevron) and description panel
       var infoDiv = document.createElement('div');
       infoDiv.className = 'autogifter-bouquet-info';
 
       var titlePriceRow = document.createElement('div');
       titlePriceRow.className = 'autogifter-bouquet-head-row';
 
-      var nameDiv = document.createElement('div');
-      nameDiv.className = 'autogifter-bouquet-name';
-      nameDiv.textContent = item.name;
+      var toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'autogifter-bouquet-toggle';
+      toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+      toggleBtn.setAttribute('aria-controls', descId);
 
-      var priceDiv = document.createElement('div');
-      priceDiv.className = 'autogifter-bouquet-price';
-      priceDiv.textContent = '$' + item.price.toFixed(2);
+      var nameSpan = document.createElement('span');
+      nameSpan.className = 'autogifter-bouquet-name';
+      nameSpan.textContent = item.name;
 
-      titlePriceRow.appendChild(nameDiv);
-      titlePriceRow.appendChild(priceDiv);
+      var metaSpan = document.createElement('span');
+      metaSpan.className = 'autogifter-bouquet-meta';
+
+      var priceSpan = document.createElement('span');
+      priceSpan.className = 'autogifter-bouquet-price';
+      priceSpan.textContent = '$' + item.price.toFixed(2);
+
+      var chevronSpan = document.createElement('span');
+      chevronSpan.className = 'autogifter-bouquet-chevron';
+      chevronSpan.setAttribute('aria-hidden', 'true');
+      chevronSpan.textContent = '▾';
+
+      metaSpan.appendChild(priceSpan);
+      metaSpan.appendChild(chevronSpan);
+      toggleBtn.appendChild(nameSpan);
+      toggleBtn.appendChild(metaSpan);
+
+      toggleBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        toggleBouquet(item);
+      });
+
+      titlePriceRow.appendChild(toggleBtn);
       infoDiv.appendChild(titlePriceRow);
 
-      if (item.description) {
-        var descDiv = document.createElement('div');
-        descDiv.className = 'autogifter-bouquet-desc';
-        descDiv.textContent = item.description;
-        infoDiv.appendChild(descDiv);
-      }
+      var descDiv = document.createElement('div');
+      descDiv.id = descId;
+      descDiv.className = 'autogifter-bouquet-desc';
+      descDiv.textContent = item.description || '';
+      infoDiv.appendChild(descDiv);
 
-      // 3. CTA Button (clean label without price duplication)
+      // 3. CTA Link (sibling outside toggle button to avoid nested interactive controls)
       var actionRow = document.createElement('div');
       actionRow.className = 'autogifter-bouquet-action-row';
 
@@ -623,16 +672,9 @@
 
       itemCard.appendChild(infoDiv);
 
-      // Accordion click handler: click active collapses it, click another expands it
-      itemCard.addEventListener('click', function (e) {
-        if (selectedItemId === item.id) {
-          selectedItemId = null;
-          selectedItem = null;
-        } else {
-          selectedItemId = item.id;
-          selectedItem = item;
-        }
-        updateBouquetSelection();
+      // Pointer convenience on non-interactive card surface (semantic toggle button handles keyboard/AT)
+      itemCard.addEventListener('click', function () {
+        toggleBouquet(item);
       });
 
       bouquetsContainer.appendChild(itemCard);
@@ -725,10 +767,15 @@
     function updateBouquetSelection() {
       var cards = bouquetsContainer.querySelectorAll('.autogifter-bouquet-card');
       for (var i = 0; i < cards.length; i++) {
-        if (selectedItemId && cards[i].dataset.itemId === selectedItemId) {
+        var isActive = Boolean(selectedItemId && cards[i].dataset.itemId === selectedItemId);
+        if (isActive) {
           cards[i].classList.add('active');
         } else {
           cards[i].classList.remove('active');
+        }
+        var toggle = cards[i].querySelector('.autogifter-bouquet-toggle');
+        if (toggle) {
+          toggle.setAttribute('aria-expanded', isActive ? 'true' : 'false');
         }
       }
       updateWhatsAppHref();
@@ -904,10 +951,33 @@
 
     card.appendChild(browseFooter);
 
-    backdrop.appendChild(card);
+    dialog.appendChild(card);
 
-    document.body.appendChild(backdrop);
-    return backdrop;
+    document.body.appendChild(dialog);
+
+    var controllerLib = getDialogController();
+    if (controllerLib && typeof controllerLib.createDialogController === 'function') {
+      activeDialogController = controllerLib.createDialogController(dialog, {
+        triggerElement: params && params.triggerElement ? params.triggerElement : undefined,
+        initialFocus: closeBtn,
+        onClose: function (closedDialog) {
+          if (activeDialogController && activeDialogController.dialog === closedDialog) {
+            activeDialogController = null;
+          }
+          if (closedDialog && closedDialog.parentNode) {
+            closedDialog.parentNode.removeChild(closedDialog);
+          }
+        }
+      });
+      activeDialogController.open();
+    } else if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+      if (typeof closeBtn.focus === 'function') {
+        closeBtn.focus();
+      }
+    }
+
+    return dialog;
   }
 
   function initCalendarObserver(targetNode) {
