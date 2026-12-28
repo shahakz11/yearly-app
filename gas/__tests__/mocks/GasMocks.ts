@@ -1309,6 +1309,64 @@ export class MockCacheService {
   }
 }
 
+export class MockLock {
+  private locked = false;
+  public tryLockCalls = 0;
+  public releaseLockCalls = 0;
+
+  tryLock(_timeoutInMillis: number) {
+    this.tryLockCalls++;
+    if (this.locked) {
+      return false;
+    }
+    this.locked = true;
+    return true;
+  }
+
+  hasLock() {
+    return this.locked;
+  }
+
+  releaseLock() {
+    this.releaseLockCalls++;
+    this.locked = false;
+  }
+
+  setLocked(state: boolean) {
+    this.locked = state;
+  }
+
+  reset() {
+    this.locked = false;
+    this.tryLockCalls = 0;
+    this.releaseLockCalls = 0;
+  }
+}
+
+export class MockLockService {
+  private static userLock = new MockLock();
+  private static scriptLock = new MockLock();
+  private static documentLock = new MockLock();
+
+  static getUserLock() {
+    return MockLockService.userLock;
+  }
+
+  static getScriptLock() {
+    return MockLockService.scriptLock;
+  }
+
+  static getDocumentLock() {
+    return MockLockService.documentLock;
+  }
+
+  static reset() {
+    MockLockService.userLock.reset();
+    MockLockService.scriptLock.reset();
+    MockLockService.documentLock.reset();
+  }
+}
+
 // ==========================================
 // Environment Setup & Reset Helpers
 // ==========================================
@@ -1322,6 +1380,7 @@ export function setupGasGlobals() {
   (global as any).UrlFetchApp = MockUrlFetchApp;
   (global as any).Utilities = MockUtilities;
   (global as any).CacheService = MockCacheService;
+  (global as any).LockService = MockLockService;
 }
 
 export function resetGasGlobals() {
@@ -1330,4 +1389,5 @@ export function resetGasGlobals() {
   MockScriptApp.reset();
   MockUrlFetchApp.reset();
   MockCacheService.reset();
+  MockLockService.reset();
 }
