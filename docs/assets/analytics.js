@@ -309,11 +309,23 @@
     return out;
   }
 
+  function getUtmEventParams() {
+    var stored = readStoredAttribution();
+    var utms = {};
+    for (var i = 0; i < UTM_KEYS.length; i++) {
+      var key = UTM_KEYS[i];
+      if (stored[key]) {
+        utms[key] = stored[key];
+      }
+    }
+    return utms;
+  }
+
   function trackEvent(eventName, params) {
     if (!eventName || typeof window.gtag !== 'function') {
       return;
     }
-    var payload = mergeParams(pageContext, params || {});
+    var payload = mergeParams(mergeParams(getUtmEventParams(), pageContext), params || {});
     if (!payload.page_path) {
       payload.page_path = window.location.pathname || '/';
     }
@@ -364,7 +376,7 @@
     var channel = isWorkspace ? 'workspace_marketplace' : 'chrome_web_store';
     var ctaLocation = inferCtaLocation(anchor);
     var eventLabel = (isWorkspace ? 'workspace_addon_' : 'add_to_chrome_') + ctaLocation;
-    var sharedParams = mergeParams(pageContext, {
+    var sharedParams = mergeParams(mergeParams(getUtmEventParams(), pageContext), {
       event_category: 'engagement',
       event_label: eventLabel,
       cta_channel: channel,

@@ -261,8 +261,33 @@
   <main id="main-content" class="flex-1">
   <!-- Hero Section -->
   <section
-    class="relative overflow-hidden pt-12 pb-16 md:pt-20 md:pb-24 lg:pt-24 lg:pb-32 bg-gradient-to-b from-white via-rose-50/30 to-slate-50">
+    class="relative overflow-hidden pt-6 sm:pt-12 pb-16 md:pt-20 md:pb-24 lg:pt-24 lg:pb-32 bg-gradient-to-b from-white via-rose-50/30 to-slate-50">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <!-- Mobile Handoff Banner (< 640px only) -->
+      <aside id="mobile-quiz-handoff" aria-label="Mobile Birthday Memory Quiz handoff"
+        class="sm:hidden mb-6 rounded-2xl border border-rose-200 bg-gradient-to-br from-rose-50 via-white to-indigo-50/70 p-4 shadow-sm">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-rose-700 bg-rose-100/90 px-2.5 py-0.5 rounded-full">
+            <span>📱</span> Mobile Quick Start
+          </span>
+          <span class="text-[11px] font-semibold text-slate-500">60 sec • Free</span>
+        </div>
+        <h2 class="text-base font-extrabold text-slate-900 leading-snug">
+          Take the Birthday Memory Quiz
+        </h2>
+        <p class="mt-1 text-xs text-slate-600 leading-relaxed">
+          Test your milestone recall right on your phone and see your panic-risk score.
+        </p>
+        <a id="hero-mobile-quiz-cta" href="quiz/" data-cta-location="hero_mobile_handoff"
+          class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold px-4 py-2.5 shadow-sm transition">
+          <span>Start Birthday Memory Quiz</span>
+          <span aria-hidden="true">&rarr;</span>
+        </a>
+        <p class="mt-2 text-[11px] text-slate-500 text-center">
+          Chrome™ extension installs on desktop — start with the mobile quiz here.
+        </p>
+      </aside>
+
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
 
         <!-- Left Column: Copy & Value Proposition (7 cols on lg) -->
@@ -1042,9 +1067,23 @@
       });
     }
 
-    // Apply Marketplace release flag (delegated store CTA tracking handled by assets/analytics.js)
+    // Apply Marketplace release flag & track mobile quiz handoff clicks (store CTA tracking handled by assets/analytics.js)
     document.addEventListener('DOMContentLoaded', () => {
       applyGwmReleaseFlag(Boolean(window.YEARLY_GWM_MARKETPLACE_APPROVED));
+
+      const mobileQuizCta = document.getElementById('hero-mobile-quiz-cta');
+      if (mobileQuizCta) {
+        mobileQuizCta.addEventListener('click', () => {
+          if (window.YearlyAnalytics && typeof window.YearlyAnalytics.trackEvent === 'function') {
+            window.YearlyAnalytics.trackEvent('mobile_quiz_handoff_click', {
+              event_category: 'mobile_handoff',
+              event_label: 'hero_mobile_quiz_banner',
+              cta_location: 'hero_mobile_handoff',
+              transport_type: 'beacon',
+            });
+          }
+        });
+      }
     });
   </script>
 </body>

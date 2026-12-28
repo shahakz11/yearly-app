@@ -19,6 +19,11 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
+  function normalizeHttpsUrl(url) {
+    if (!url) return '';
+    return String(url).trim().replace(/^http:\/\//i, 'https://');
+  }
+
   function getCoreEngine() {
     if (typeof AutoGifterCore !== 'undefined') return AutoGifterCore;
     if (typeof window !== 'undefined' && window.AutoGifterCore) return window.AutoGifterCore;
@@ -329,20 +334,23 @@
       flowerRow.className = 'chips-row';
       bestsellers.forEach(function (b, index) {
         var slot = 'slot' + (index + 1);
-        var cartUrl = (core && typeof core.getFloristOneCartUrl === 'function')
+        var rawCartUrl = (core && typeof core.getFloristOneCartUrl === 'function')
           ? core.getFloristOneCartUrl(b.id, {
               affiliateId: affiliateId,
               surface: 'ext_popup',
               occasion: celebrationType,
               slot: slot
             })
-          : core.buildGiftUrl(
-              b.id,
-              undefined,
-              'ext_popup__' + celebrationType + '__' + slot,
-              undefined,
-              affiliateId
-            );
+          : (core && typeof core.buildGiftUrl === 'function'
+              ? core.buildGiftUrl(
+                  b.id,
+                  undefined,
+                  'ext_popup__' + celebrationType + '__' + slot,
+                  undefined,
+                  affiliateId
+                )
+              : (b.cartUrl || ''));
+        var cartUrl = normalizeHttpsUrl(rawCartUrl || b.cartUrl || '');
         var flowerBtn = document.createElement('a');
         flowerBtn.href = cartUrl;
         flowerBtn.setAttribute('href', cartUrl);
@@ -369,12 +377,12 @@
         flowerRow.appendChild(flowerBtn);
       });
 
-      var browseUrl = core.getFloristOneBrowseUrl({
+      var browseUrl = normalizeHttpsUrl(core.getFloristOneBrowseUrl({
         surface: 'ext_popup',
         occasion: celebrationType,
         slot: 'browse',
         affiliateId: affiliateId
-      });
+      }));
       var moreFlowerBtn = document.createElement('a');
       moreFlowerBtn.href = browseUrl;
       moreFlowerBtn.setAttribute('href', browseUrl);
@@ -897,12 +905,12 @@
     var browseAllFlowersBtn = document.getElementById('browseAllFlowersBtn');
     if (browseAllFlowersBtn) {
       var core = getCoreEngine();
-      var headerBrowseUrl = core.getFloristOneBrowseUrl({
+      var headerBrowseUrl = normalizeHttpsUrl(core.getFloristOneBrowseUrl({
         surface: 'ext_popup',
         occasion: 'all',
         slot: 'browse',
         affiliateId: getConfiguredAffiliateId(core)
-      });
+      }));
       browseAllFlowersBtn.href = headerBrowseUrl;
       browseAllFlowersBtn.setAttribute('href', headerBrowseUrl);
       if (!browseAllFlowersBtn.dataset.telemetryBound) {
