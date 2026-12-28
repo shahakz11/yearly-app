@@ -5,7 +5,8 @@ import { setupMockEnvironment, MockEvent } from '../../extension/helpers/domMock
 import {
   setupGasGlobals,
   resetGasGlobals,
-  MockCalendarAdvancedService
+  MockCalendarAdvancedService,
+  MockPropertiesService
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
@@ -101,7 +102,13 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
       end: { date: nextStr }
     });
 
-    const getResp = WebApp.doGet({ parameter: { action: 'events', days: '14' } });
+    MockPropertiesService.getScriptProperties().setProperty(
+      'AUTOGIFTER_API_TOKEN',
+      'tier3-test-api-token'
+    );
+    const getResp = WebApp.doGet({
+      parameter: { action: 'events', days: '14', token: 'tier3-test-api-token' }
+    });
     const getData = JSON.parse(getResp.getContent());
     expect(getData.status).toBe('ok');
     expect(getData.events.some((e: any) => e.recipientName === 'Sarah')).toBe(true);

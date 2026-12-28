@@ -172,10 +172,11 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await sarahBadge.click();
     await expect(page.locator('#autogifter-modal')).toHaveCount(1);
 
-    // F3: Modal dialog opens with celebrant name "Sarah" and accessible backdrop
+    // F3: Modal dialog opens as native <dialog> with celebrant name "Sarah" and accessible backdrop
     const modal = page.locator('#autogifter-modal');
     await expect(modal).toBeVisible();
-    await expect(modal).toHaveAttribute('role', 'dialog');
+    await expect(modal).toHaveRole('dialog');
+    expect(await modal.evaluate((el) => el.tagName)).toBe('DIALOG');
     await expect(modal.locator('.autogifter-modal-title')).toContainText('Sarah');
 
     // F4: At least 4 curated FloristOne bouquets with affiliateid=2026097209
@@ -212,7 +213,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(modal).toBeVisible();
 
     // Visual Check: Clicking outside the card (on backdrop) closes the modal cleanly
-    await modal.click({ position: { x: 10, y: 10 } });
+    await page.mouse.click(10, 10);
     await expect(page.locator('#autogifter-modal')).toHaveCount(0);
 
     // Visual Check: Pressing Escape key closes the modal cleanly

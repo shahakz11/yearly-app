@@ -67,3 +67,7 @@ Thumbs.db
 # Large generated base64 asset bundles
 marketing-kit/assets-base64.js
 marketing-kit/video-ad-player.html
+
+# Synced CoreEngine copies (canonical source: shared/CoreEngine.js; run `npm run build:core`)
+gas/CoreEngine.js
+extension/core/CoreEngine.js

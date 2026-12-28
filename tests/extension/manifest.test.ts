@@ -74,7 +74,11 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     const script = manifest.content_scripts[0];
     expect(script.matches).toContain('https://calendar.google.com/*');
     expect(script.js).toContain('core/CoreEngine.js');
+    expect(script.js).toContain('content/dialogController.js');
     expect(script.js).toContain('content/content.js');
+    expect(script.js.indexOf('content/dialogController.js')).toBeLessThan(
+      script.js.indexOf('content/content.js')
+    );
     expect(script.css).toContain('content/content.css');
   });
 

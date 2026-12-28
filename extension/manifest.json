@@ -34,6 +34,7 @@
         "core/piiRedactor.js",
         "core/telemetry.js",
         "core/CoreEngine.js",
+        "content/dialogController.js",
         "content/content.js"
       ],
       "css": [

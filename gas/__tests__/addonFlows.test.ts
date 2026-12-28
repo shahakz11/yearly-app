@@ -189,15 +189,26 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
   });
 
   it('WebApp doPost handles sync_all, test_alert, telemetry, and invalid JSON cleanly', () => {
+    MockPropertiesService.getScriptProperties().setProperty(
+      'AUTOGIFTER_API_TOKEN',
+      'test-api-token-sync'
+    );
     const syncPostResp = WebApp.doPost({
-      postData: { contents: JSON.stringify({ action: 'sync_all', days: 30 }) }
+      postData: {
+        contents: JSON.stringify({
+          action: 'sync_all',
+          days: 30,
+          token: 'test-api-token-sync'
+        })
+      }
     });
     const syncData = JSON.parse(syncPostResp.getContent());
     expect(syncData.status).toBe('ok');
 
     const badPostResp = WebApp.doPost({ postData: { contents: '{not-valid-json' } });
     const badPostData = JSON.parse(badPostResp.getContent());
-    expect(badPostData.logged).toBe(false);
+    expect(badPostData.status).toBe('error');
+    expect(badPostData.code).toBe(401);
 
     const unauthAlertResp = WebApp.doPost({
       postData: {
