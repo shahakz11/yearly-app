@@ -311,6 +311,27 @@ function saveUserReminderSettings(reminders) {
 }
 
 /**
+ * Helper to read configured FloristOne affiliate ID from PropertiesService with default fallback.
+ */
+function getConfiguredFloristAffiliateId(core) {
+  try {
+    if (typeof PropertiesService !== 'undefined') {
+      var userProps = PropertiesService.getUserProperties ? PropertiesService.getUserProperties() : null;
+      var userVal = userProps && (userProps.getProperty('floristAffiliateId') || userProps.getProperty('autogifter_florist_affiliate_id'));
+      if (userVal && String(userVal).trim()) {
+        return String(userVal).trim();
+      }
+      var scriptProps = PropertiesService.getScriptProperties ? PropertiesService.getScriptProperties() : null;
+      var scriptVal = scriptProps && (scriptProps.getProperty('floristAffiliateId') || scriptProps.getProperty('autogifter_florist_affiliate_id'));
+      if (scriptVal && String(scriptVal).trim()) {
+        return String(scriptVal).trim();
+      }
+    }
+  } catch (_) {}
+  return (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+}
+
+/**
  * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at 11:00 AM local time.
  */
 function getReminderMinutesFor11Am(event, days) {
@@ -428,12 +449,15 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
   var isReadOnly = isCalendarReadOnly(cal || event._calendar, targetCalId);
 
   // 1. Build rich description with Top 5 FloristOne bouquets & browse all link
+  var affiliateId = getConfiguredFloristAffiliateId(core);
   var enrichedDescription = core.buildEnrichedEventDescription({
     recipientName: recipientName,
     celebrationType: celebrationType,
     occasionCategory: occasionCategory,
     existingNotes: existingNotes,
-    reminders: reminderDays
+    reminders: reminderDays,
+    affiliateId: affiliateId,
+    surface: 'cal_desc'
   });
 
   var remindersPayload = buildPopupRemindersPayload(event, reminderDays);
@@ -910,6 +934,7 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
 
   // Fetch Top 5 FloristOne Bestsellers
   var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
+  var affiliateId = getConfiguredFloristAffiliateId(core);
 
   var card = CardService.newCardBuilder()
     .setHeader(buildCardHeader("Yearly 🌸", recipientName + "'s Celebration"));
@@ -944,7 +969,21 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
       }
 
       // 4. 1-Click Order Button
-      var httpsCartUrl = (item.cartUrl || "").replace(/^http:\/\//i, "https://");
+      var slot = 'slot' + (index + 1);
+      var httpsCartUrl = (core && typeof core.getFloristOneCartUrl === 'function')
+        ? core.getFloristOneCartUrl(item.id, {
+            affiliateId: affiliateId,
+            surface: 'gas_addon',
+            occasion: occasionCategory,
+            slot: slot
+          })
+        : core.buildGiftUrl(
+            item.id,
+            undefined,
+            'gas_addon__' + occasionCategory + '__' + slot,
+            undefined,
+            affiliateId
+          );
       var orderBtnSet = CardService.newButtonSet()
         .addButton(CardService.newTextButton()
           .setText("🛒 Order on FloristOne ($" + item.price.toFixed(2) + ")")
@@ -959,9 +998,12 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
     card.addSection(floristSection);
 
     // --- SECTION 2: BROWSE ALL GIFTS & BOUQUETS ---
-    var browseUrl = (core && typeof core.getFloristOneBrowseUrl === 'function')
-      ? core.getFloristOneBrowseUrl()
-      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209';
+    var browseUrl = core.getFloristOneBrowseUrl({
+      surface: 'gas_addon',
+      occasion: occasionCategory,
+      slot: 'browse',
+      affiliateId: affiliateId
+    });
 
     var moreOptionsSection = CardService.newCardSection()
       .setHeader("🎁 More Gifts & Flowers");
