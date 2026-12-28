@@ -730,7 +730,8 @@
     }
 
     var syncAllEventsBtn = document.getElementById('syncAllEventsBtn');
-    if (syncAllEventsBtn) {
+    if (syncAllEventsBtn && !syncAllEventsBtn.dataset.syncBound) {
+      syncAllEventsBtn.dataset.syncBound = 'true';
       syncAllEventsBtn.addEventListener('click', function () {
         handleSyncAllEvents(true, true);
       });
@@ -793,34 +794,11 @@
     }, 400);
 
     try {
-      var res = null;
-
-      // Primary: Delegate to Background Service Worker (continues running even if popup closes during OAuth consent)
-      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
-        try {
-          res = await new Promise(function (resolve) {
-            chrome.runtime.sendMessage(
-              { action: 'trigger_sync', interactive: interactive, openCalendar: openCal },
-              function (response) {
-                if (chrome.runtime && chrome.runtime.lastError) {
-                  resolve(null);
-                } else {
-                  resolve(response);
-                }
-              }
-            );
-          });
-        } catch (_) {
-          res = null;
-        }
-      }
-
-      // Secondary: Fallback to direct client-side storage sync if background worker was unreachable
-      if (!res || !res.ok) {
-        if (!res || (res.error && res.error.indexOf('Could not establish connection') !== -1)) {
-          res = await storage.syncAllCelebrations(30);
-        }
-      }
+      var res = await storage.syncAllCelebrations(30, {
+        interactive: interactive,
+        force: interactive,
+        openCalendar: openCal
+      });
 
       clearInterval(progressInterval);
 
