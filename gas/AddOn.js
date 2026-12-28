@@ -1020,6 +1020,27 @@ function onSaveAddonSettings(e) {
  * @param {string} [eventId]
  * @return {CardService.Card}
  */
+function formatFloristOneOrderLabelFallback(item, options) {
+  var opts = options || {};
+  var name = (item && typeof item.name === 'string') ? item.name.trim() : '';
+  var rawPrice = item ? item.price : undefined;
+  var priceNum = (typeof rawPrice === 'number')
+    ? rawPrice
+    : (typeof rawPrice === 'string' && rawPrice.trim() !== '' ? Number(rawPrice) : NaN);
+  var priceText = (isFinite(priceNum) && priceNum >= 0) ? ('$' + priceNum.toFixed(2)) : '';
+  var label;
+  if (name && priceText) {
+    label = 'Order on FloristOne: ' + name + ' (' + priceText + ')';
+  } else if (name) {
+    label = 'Order on FloristOne: ' + name;
+  } else if (priceText) {
+    label = 'Order on FloristOne (' + priceText + ')';
+  } else {
+    label = 'Order on FloristOne';
+  }
+  return opts.includeEmoji ? ('🛒 ' + label) : label;
+}
+
 function buildCelebrationCard(event, classification, core, calendarId, eventId, expandedItemId, userLocale) {
   var recipientName = classification.recipientName || "Friend";
   var celebrationType = classification.celebrationType || "birthday";
@@ -1120,9 +1141,12 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
       }
 
       // 2. Full Title & Price
+      var formattedPrice = (typeof item.price === 'number' && isFinite(item.price))
+        ? ("💰 Price: $" + item.price.toFixed(2) + " • US & Canada")
+        : "US & Canada";
       var titleDecor = CardService.newDecoratedText()
-        .setText("<b>" + (index + 1) + ". " + item.name + "</b>")
-        .setBottomLabel("💰 Price: $" + item.price.toFixed(2) + " • US & Canada")
+        .setText("<b>" + (index + 1) + ". " + (item.name || "Bouquet") + "</b>")
+        .setBottomLabel(formattedPrice)
         .setWrapText(true);
       floristSection.addWidget(titleDecor);
 
@@ -1149,9 +1173,12 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
             undefined,
             affiliateId
           );
+      var orderButtonLabel = (core && typeof core.formatFloristOneOrderLabel === 'function')
+        ? core.formatFloristOneOrderLabel(item, { includeEmoji: true })
+        : formatFloristOneOrderLabelFallback(item, { includeEmoji: true });
       var orderBtnSet = CardService.newButtonSet()
         .addButton(CardService.newTextButton()
-          .setText("🛒 Order on FloristOne ($" + item.price.toFixed(2) + ")")
+          .setText(orderButtonLabel)
           .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
           .setOpenLink(CardService.newOpenLink()
             .setUrl(httpsCartUrl)
