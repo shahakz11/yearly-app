@@ -429,7 +429,9 @@
             if (feedbackBox) {
               feedbackBox.className = data.status === 'ok' ? 'feedback-box success' : 'feedback-box error';
               feedbackBox.style.display = 'block';
-              feedbackBox.textContent = data.message || 'Alert sent to Google Chat!';
+              feedbackBox.textContent = data.status === 'ok'
+                ? (data.message || 'Alert sent to Google Chat!')
+                : (data.message || data.error || 'Failed to send test alert.');
             }
           } else {
             var res = await fetch(webhookUrl, {

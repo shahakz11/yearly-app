@@ -11,7 +11,69 @@
  * - doPost(e): Accepts JSON payload for action=log_gift
  */
 
-/* global ContentService, Calendar, PropertiesService */
+/* global ContentService, Calendar, PropertiesService, Session */
+
+var TEST_ALERT_SECRET_PROP_KEY = 'AUTOGIFTER_TEST_ALERT_SECRET';
+
+/**
+ * Constant-time string comparison to avoid timing leaks when checking shared secrets.
+ *
+ * @param {string} a
+ * @param {string} b
+ * @return {boolean}
+ */
+function constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  var lenA = a.length;
+  var lenB = b.length;
+  var maxLen = lenA > lenB ? lenA : lenB;
+  var diff = lenA ^ lenB;
+  for (var i = 0; i < maxLen; i++) {
+    var ca = i < lenA ? a.charCodeAt(i) : 0;
+    var cb = i < lenB ? b.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
+/**
+ * Verifies that a test_alert caller is either authenticated as the deploying Google account
+ * or presents the configured shared secret in Script Properties.
+ *
+ * @param {Object} e HTTP event parameter
+ * @param {Object} [payload] Parsed POST JSON payload or query parameters
+ * @return {boolean}
+ */
+function isAuthorizedTestAlertRequest(e, payload) {
+  var params = (e && e.parameter) || {};
+  var body = payload || {};
+
+  // 1. Verified shared secret from Script Properties
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties) {
+      var expectedSecret = PropertiesService.getScriptProperties().getProperty(TEST_ALERT_SECRET_PROP_KEY);
+      if (expectedSecret && typeof expectedSecret === 'string' && expectedSecret.trim()) {
+        var providedSecret = body.secret || body.token || params.secret || params.token || '';
+        if (typeof providedSecret === 'string' && providedSecret.length > 0 && constantTimeEqual(providedSecret, expectedSecret.trim())) {
+          return true;
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 2. Authenticated Google Workspace caller matching the deploying user
+  try {
+    if (typeof Session !== 'undefined' && Session.getActiveUser && Session.getEffectiveUser) {
+      var activeEmail = Session.getActiveUser().getEmail();
+      var effectiveEmail = Session.getEffectiveUser().getEmail();
+      if (activeEmail && effectiveEmail && String(activeEmail).toLowerCase() === String(effectiveEmail).toLowerCase()) {
+        return true;
+      }
+    }
+  } catch (_) {}
+
+  return false;
+}
 
 var _core = (typeof AutoGifterCore !== 'undefined')
   ? AutoGifterCore
@@ -154,6 +216,12 @@ function doGet(e) {
       }
 
       case 'test_alert': {
+        if (!isAuthorizedTestAlertRequest(e, params)) {
+          return jsonResponse({
+            status: 'error',
+            error: 'Unauthorized: test_alert requires authentication or a valid shared secret.'
+          }, 401);
+        }
         var testUrl = params.url || null;
         var alertRes = _obs && _obs.sendTestAlert ? _obs.sendTestAlert(testUrl) : { success: false, message: 'Observability module unavailable' };
         return jsonResponse({
@@ -224,6 +292,12 @@ function doPost(e) {
     }
 
     if (action === 'test_alert') {
+      if (!isAuthorizedTestAlertRequest(e, payload)) {
+        return jsonResponse({
+          status: 'error',
+          error: 'Unauthorized: test_alert requires authentication or a valid shared secret.'
+        }, 401);
+      }
       var customWebhook = payload.url || payload.webhookUrl || null;
       var alertOutcome = _obs && _obs.sendTestAlert ? _obs.sendTestAlert(customWebhook) : { success: false, message: 'Observability unavailable' };
       return jsonResponse({

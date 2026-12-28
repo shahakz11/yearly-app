@@ -11,28 +11,99 @@
 /* global Utilities, PropertiesService, UrlFetchApp, console */
 
 var WEBHOOK_PROP_KEY = 'AUTOGIFTER_GCHAT_WEBHOOK';
-var ALLOWED_WEBHOOK_PREFIXES = [
-  'https://chat.googleapis.com/',
-  'https://discord.com/api/webhooks/',
-  'https://hooks.slack.com/',
-  'https://ntfy.sh/'
-];
+var WEBHOOK_URL_PATTERN = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)(\/[^?#]*)?(\?[^#]*)?(#.*)?$/;
+var PATH_TRAVERSAL_PATTERN = /(?:^|\/)(?:\.\.|%2e%2e|%2e\.|\.%2e)(?:\/|$)/i;
 
 /**
- * Checks whether a webhook URL matches the manifest urlFetchWhitelist prefixes.
+ * Strictly parses and validates an alert webhook URL against the explicit HTTPS provider allowlist.
+ * Works identically in Google Apps Script V8 (where WHATWG URL is unavailable) and Node.js.
+ *
+ * Allowed providers:
+ * - Google Chat: https://chat.googleapis.com/v1/spaces/...
+ * - Discord:     https://discord.com/api/webhooks/...
+ * - Slack:       https://hooks.slack.com/services/...
+ * - ntfy.sh:     https://ntfy.sh/<non-empty-topic>
+ *
+ * @param {string} url
+ * @return {{ valid: boolean, provider?: string, url?: string, host?: string, path?: string, reason?: string }}
+ */
+function validateWebhookUrl(url) {
+  if (!url || typeof url !== 'string') {
+    return { valid: false, reason: 'Webhook URL must be a non-empty string.' };
+  }
+
+  var trimmed = url.trim();
+  if (!trimmed) {
+    return { valid: false, reason: 'Webhook URL must be a non-empty string.' };
+  }
+
+  if (/[\s\u0000-\u001F\u007F]/.test(trimmed) || trimmed.indexOf('\\') !== -1) {
+    return { valid: false, reason: 'Webhook URL contains invalid characters.' };
+  }
+
+  var match = WEBHOOK_URL_PATTERN.exec(trimmed);
+  if (!match) {
+    return { valid: false, reason: 'Webhook URL is malformed.' };
+  }
+
+  var scheme = match[1].toLowerCase();
+  var authority = match[2] || '';
+  var path = match[3] || '';
+
+  if (scheme !== 'https') {
+    return { valid: false, reason: 'Webhook URL must use HTTPS.' };
+  }
+
+  if (!authority) {
+    return { valid: false, reason: 'Webhook URL is missing a hostname.' };
+  }
+
+  if (authority.indexOf('@') !== -1) {
+    return { valid: false, reason: 'Webhook URL must not contain embedded credentials.' };
+  }
+
+  if (authority.indexOf(':') !== -1) {
+    return { valid: false, reason: 'Webhook URL must not specify a custom port.' };
+  }
+
+  if (PATH_TRAVERSAL_PATTERN.test(path)) {
+    return { valid: false, reason: 'Webhook URL path must not contain traversal segments.' };
+  }
+
+  var host = authority.toLowerCase();
+  var provider = null;
+
+  if (host === 'chat.googleapis.com' && path.indexOf('/v1/spaces/') === 0 && path.length > '/v1/spaces/'.length) {
+    provider = 'google_chat';
+  } else if (host === 'discord.com' && path.indexOf('/api/webhooks/') === 0 && path.length > '/api/webhooks/'.length) {
+    provider = 'discord';
+  } else if (host === 'hooks.slack.com' && path.indexOf('/services/') === 0 && path.length > '/services/'.length) {
+    provider = 'slack';
+  } else if (host === 'ntfy.sh' && /^\/[^/]+/.test(path)) {
+    provider = 'ntfy';
+  }
+
+  if (!provider) {
+    return { valid: false, reason: 'Webhook URL is not an allowed provider endpoint.' };
+  }
+
+  return {
+    valid: true,
+    provider: provider,
+    url: trimmed,
+    host: host,
+    path: path
+  };
+}
+
+/**
+ * Checks whether a webhook URL matches the strict HTTPS provider allowlist.
  *
  * @param {string} url
  * @return {boolean}
  */
 function isAllowedWebhookUrl(url) {
-  if (!url || typeof url !== 'string') return false;
-  var lower = url.trim().toLowerCase();
-  for (var i = 0; i < ALLOWED_WEBHOOK_PREFIXES.length; i++) {
-    if (lower.indexOf(ALLOWED_WEBHOOK_PREFIXES[i]) === 0) {
-      return true;
-    }
-  }
-  return false;
+  return validateWebhookUrl(url).valid;
 }
 
 /**
@@ -55,18 +126,30 @@ function getWebhookUrl() {
 }
 
 /**
- * Saves the Google Chat Webhook URL into User Properties.
+ * Saves or clears the alert Webhook URL in User Properties.
+ * Empty/null/undefined values clear the stored property.
+ * Non-empty invalid URLs are rejected without modifying PropertiesService.
  *
  * @param {string} url
+ * @return {boolean} True if cleared or saved, false if rejected
  */
 function setWebhookUrl(url) {
-  if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
-    if (!url || typeof url !== 'string' || !url.trim()) {
+  if (url === null || url === undefined || (typeof url === 'string' && !url.trim())) {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
       PropertiesService.getUserProperties().deleteProperty(WEBHOOK_PROP_KEY);
-    } else {
-      PropertiesService.getUserProperties().setProperty(WEBHOOK_PROP_KEY, url.trim());
     }
+    return true;
   }
+
+  var validation = validateWebhookUrl(url);
+  if (!validation.valid) {
+    return false;
+  }
+
+  if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+    PropertiesService.getUserProperties().setProperty(WEBHOOK_PROP_KEY, validation.url);
+  }
+  return true;
 }
 
 /**
@@ -96,17 +179,16 @@ function generateTraceId() {
 }
 
 /**
- * Formats and sends a rich alert to whitelisted Webhooks (Google Chat, Discord, Slack, ntfy.sh).
+ * Formats and sends a rich alert to allowlisted Webhooks (Google Chat, Discord, Slack, ntfy.sh).
  *
  * @param {Object} entry Telemetry log entry
+ * @param {string} [targetUrl] Optional explicit webhook URL override (never persisted)
  * @return {boolean} Success status
  */
-function sendWebhookAlert(entry) {
-  var webhookUrl = getWebhookUrl();
-  var isCritical = entry.severity === 'CRITICAL';
-  var statusEmoji = isCritical ? '🔴 CRITICAL' : '⚠️ ERROR';
-
-  if (!webhookUrl || !isAllowedWebhookUrl(webhookUrl)) {
+function sendWebhookAlert(entry, targetUrl) {
+  var rawUrl = (targetUrl !== undefined && targetUrl !== null) ? targetUrl : getWebhookUrl();
+  var validation = validateWebhookUrl(rawUrl);
+  if (!validation.valid) {
     return false;
   }
 
@@ -114,11 +196,14 @@ function sendWebhookAlert(entry) {
     return false;
   }
 
-  var lowerUrl = webhookUrl.toLowerCase();
+  var webhookUrl = validation.url;
+  var provider = validation.provider;
+  var isCritical = entry.severity === 'CRITICAL';
+  var statusEmoji = isCritical ? '🔴 CRITICAL' : '⚠️ ERROR';
   var payload = null;
 
   // 1. Discord Webhook
-  if (lowerUrl.indexOf('discord.com/api/webhooks') !== -1) {
+  if (provider === 'discord') {
     payload = {
       username: 'Auto-Gifter Alerts',
       embeds: [{
@@ -136,15 +221,15 @@ function sendWebhookAlert(entry) {
     };
   }
   // 2. Slack Webhook
-  else if (lowerUrl.indexOf('hooks.slack.com') !== -1) {
+  else if (provider === 'slack') {
     payload = {
       text: statusEmoji + ' *Auto-Gifter Alert: ' + (entry.component || 'System') + '*\n' + entry.message + '\n`Trace ID: ' + entry.traceId + '`'
     };
   }
   // 3. ntfy.sh (Free push notifications without account)
-  else if (lowerUrl.indexOf('ntfy.sh') !== -1) {
+  else if (provider === 'ntfy') {
     try {
-      UrlFetchApp.fetch(webhookUrl, {
+      var ntfyResponse = UrlFetchApp.fetch(webhookUrl, {
         method: 'post',
         headers: {
           'Title': 'Auto-Gifter: ' + (entry.component || 'System'),
@@ -154,13 +239,18 @@ function sendWebhookAlert(entry) {
         payload: entry.message + '\nTrace: ' + entry.traceId,
         muteHttpExceptions: true
       });
-      return true;
+      return Boolean(
+        ntfyResponse &&
+        typeof ntfyResponse.getResponseCode === 'function' &&
+        ntfyResponse.getResponseCode() >= 200 &&
+        ntfyResponse.getResponseCode() < 300
+      );
     } catch (_) {
       return false;
     }
   }
   // 4. Google Chat Card v2 Webhook
-  else {
+  else if (provider === 'google_chat') {
     var iconUrl = isCritical
       ? 'https://fonts.gstatic.com/s/i/short-term/release/googleyolo/error/24px.svg'
       : 'https://fonts.gstatic.com/s/i/short-term/release/googleyolo/warning/24px.svg';
@@ -221,6 +311,8 @@ function sendWebhookAlert(entry) {
         }
       }]
     };
+  } else {
+    return false;
   }
 
   try {
@@ -230,7 +322,12 @@ function sendWebhookAlert(entry) {
       payload: JSON.stringify(payload),
       muteHttpExceptions: true
     });
-    return response.getResponseCode() >= 200 && response.getResponseCode() < 300;
+    return Boolean(
+      response &&
+      typeof response.getResponseCode === 'function' &&
+      response.getResponseCode() >= 200 &&
+      response.getResponseCode() < 300
+    );
   } catch (err) {
     console.warn('[Observability] Webhook alert failed to send: ' + err);
     return false;
@@ -317,15 +414,23 @@ function measure(component, operationName, fn, surface) {
 }
 
 /**
- * Sends a test alert to Google Chat to verify webhook configuration.
+ * Sends a test alert to verify webhook configuration without mutating persisted settings.
  *
- * @param {string} [customUrl] Optional URL to test before saving
+ * @param {string} [customUrl] Optional URL to test without saving
  * @return {Object} { success: boolean, message: string }
  */
 function sendTestAlert(customUrl) {
-  var previousUrl = getWebhookUrl();
-  if (customUrl) {
-    setWebhookUrl(customUrl);
+  var hasCustomUrl = customUrl !== undefined && customUrl !== null && customUrl !== '';
+  var targetUrl = hasCustomUrl ? customUrl : getWebhookUrl();
+  var validation = validateWebhookUrl(targetUrl);
+
+  if (!validation.valid) {
+    return {
+      success: false,
+      message: hasCustomUrl
+        ? 'Invalid webhook URL. Allowed HTTPS endpoints: Google Chat, Discord, Slack, or ntfy.sh.'
+        : 'Could not deliver test alert. Check webhook URL.'
+    };
   }
 
   var testEntry = {
@@ -337,12 +442,7 @@ function sendTestAlert(customUrl) {
     message: '🎉 Auto-Gifter alert integration test successful! Google Chat alerts are active.'
   };
 
-  var ok = sendGoogleChatAlert(testEntry);
-
-  if (customUrl && !ok) {
-    // Revert if temporary test failed
-    setWebhookUrl(previousUrl);
-  }
+  var ok = sendWebhookAlert(testEntry, validation.url);
 
   return {
     success: ok,
@@ -355,6 +455,7 @@ var Observability = {
   measure: measure,
   getWebhookUrl: getWebhookUrl,
   setWebhookUrl: setWebhookUrl,
+  validateWebhookUrl: validateWebhookUrl,
   isAllowedWebhookUrl: isAllowedWebhookUrl,
   sendWebhookAlert: sendWebhookAlert,
   sendGoogleChatAlert: sendGoogleChatAlert,
