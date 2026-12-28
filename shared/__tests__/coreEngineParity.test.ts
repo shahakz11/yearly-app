@@ -1,6 +1,13 @@
+/**
+ * Tier 5: Adversarial Coverage Hardening & Cross-Surface Parity (Shipped Modules)
+ */
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { setupMockEnvironment } from '../../tests/extension/helpers/domMock';
+import { setupGasGlobals, resetGasGlobals } from '../../gas/__tests__/mocks/GasMocks';
+
+setupGasGlobals();
 
 // Load universal engine bundles across all three surfaces
 const sharedPath = path.resolve(__dirname, '../CoreEngine.js');
@@ -10,6 +17,7 @@ const extPath = path.resolve(__dirname, '../../extension/core/CoreEngine.js');
 const sharedCore = require(sharedPath);
 const gasCore = require(gasPath);
 const extCore = require(extPath);
+const Observability = require(path.resolve(__dirname, '../../gas/Observability.js'));
 
 describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
   // ==========================================================================
@@ -212,6 +220,9 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
         { title: "Dave & Alice's 10th Wedding Anniversary 💍" },
         { title: "Birthday for Lucas and Olivia 🎂" },
         { title: "Surprise Celebration 🎉", notes: "Birthday for Alexander\nBring cake" },
+        { title: 'Cumpleaños de Valentina 🎂' },
+        { title: 'Anniversaire de Luc 💍' },
+        { title: "D'Angelo's Birthday Party 🎂" },
       ];
 
       testScenarios.forEach((scenario) => {
@@ -269,6 +280,40 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
 
       expect(waGas).toBe(waShared);
       expect(waExt).toBe(waShared);
+    });
+  });
+  // ==========================================================================
+  // Section 3: Cross-Surface Encoding & Webhook Hardening (Shipped Code)
+  // ==========================================================================
+  describe('3. Cross-Surface Encoding & Webhook Hardening (Shipped Code)', () => {
+    beforeEach(() => {
+      jest.resetModules();
+      resetGasGlobals();
+      setupMockEnvironment();
+      (global as any).AutoGifterCore = extCore;
+    });
+
+    it('safely encodes special characters and apostrophes in WhatsApp URLs without corrupting query parameters', () => {
+      const content = require('../../extension/content/content.js');
+      const modal = content.openGiftModal({
+        recipientName: "D'Angelo",
+        celebrationType: 'birthday',
+        rawTitle: "D'Angelo's Birthday Party 🎂",
+      });
+
+      const waHref = modal.querySelector('.autogifter-btn-whatsapp')?.getAttribute('href') || '';
+      expect(waHref.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
+      expect(decodeURIComponent(waHref)).toContain("D'Angelo");
+      content.closeGiftModal();
+    });
+
+    it('Observability.isAllowedWebhookUrl rejects untrusted domains and allows manifest-whitelisted hosts', () => {
+      expect(Observability.isAllowedWebhookUrl('https://chat.googleapis.com/v1/spaces/x/messages')).toBe(true);
+      expect(Observability.isAllowedWebhookUrl('https://hooks.slack.com/services/T/B/X')).toBe(true);
+      expect(Observability.isAllowedWebhookUrl('https://discord.com/api/webhooks/1/a')).toBe(true);
+      expect(Observability.isAllowedWebhookUrl('https://ntfy.sh/yearly-alerts')).toBe(true);
+      expect(Observability.isAllowedWebhookUrl('https://evil.example.com/steal')).toBe(false);
+      expect(Observability.isAllowedWebhookUrl('javascript:alert(1)')).toBe(false);
     });
   });
 });

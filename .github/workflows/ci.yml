@@ -78,6 +78,66 @@ jobs:
       - name: Run GAS integration & observability tests
         run: npm run test:gas
 
+  test-e2e:
+    name: E2E Test Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run E2E tests (Tiers 1-4)
+        run: npm run test:e2e
+
+  test-coverage:
+    name: Jest Shipped Runtime Coverage Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Enforce shipped runtime coverage thresholds
+        run: npm run test:coverage
+
+  test-playwright:
+    name: Playwright Chrome Extension E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Install Playwright Chromium browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Run unpacked Chrome extension E2E suite
+        run: xvfb-run -a npm run test:playwright
+
   verify-docs:
     name: Docs Website Validation
     runs-on: ubuntu-latest
@@ -120,6 +180,9 @@ jobs:
       - test-shared
       - test-extension
       - test-gas
+      - test-e2e
+      - test-coverage
+      - test-playwright
       - verify-docs
       - typecheck
     steps:
@@ -128,6 +191,9 @@ jobs:
           RESULT_SHARED: ${{ needs.test-shared.result }}
           RESULT_EXTENSION: ${{ needs.test-extension.result }}
           RESULT_GAS: ${{ needs.test-gas.result }}
+          RESULT_E2E: ${{ needs.test-e2e.result }}
+          RESULT_COVERAGE: ${{ needs.test-coverage.result }}
+          RESULT_PLAYWRIGHT: ${{ needs.test-playwright.result }}
           RESULT_DOCS: ${{ needs.verify-docs.result }}
           RESULT_TYPECHECK: ${{ needs.typecheck.result }}
         run: |
@@ -137,6 +203,9 @@ jobs:
             "test-shared:${RESULT_SHARED}" \
             "test-extension:${RESULT_EXTENSION}" \
             "test-gas:${RESULT_GAS}" \
+            "test-e2e:${RESULT_E2E}" \
+            "test-coverage:${RESULT_COVERAGE}" \
+            "test-playwright:${RESULT_PLAYWRIGHT}" \
             "verify-docs:${RESULT_DOCS}" \
             "typecheck:${RESULT_TYPECHECK}"; do
             job="${pair%%:*}"
