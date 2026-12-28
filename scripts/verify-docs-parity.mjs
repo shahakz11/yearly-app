@@ -139,18 +139,38 @@ export function extractFaqDetails(html) {
   return items;
 }
 
-export function extractGtagIds(html) {
+export function extractGtagIds(content) {
   const ids = new Set();
   const srcRe = /googletagmanager\.com\/gtag\/js\?[^"'<>]*\bid=([A-Z0-9-]+)/gi;
   let m;
-  while ((m = srcRe.exec(html)) !== null) {
+  while ((m = srcRe.exec(content)) !== null) {
     ids.add(m[1]);
   }
   const configRe = /gtag\(\s*['"]config['"]\s*,\s*['"]([A-Z0-9-]+)['"]\s*\)/gi;
-  while ((m = configRe.exec(html)) !== null) {
+  while ((m = configRe.exec(content)) !== null) {
     ids.add(m[1]);
   }
+  if (/googletagmanager\.com\/gtag\/js/i.test(content) || /\bgtag\s*\(/i.test(content)) {
+    const literalIdRe = /['"]((?:AW-\d+|G-[A-Z0-9]{6,}|GT-[A-Z0-9]{6,}))['"]/gi;
+    while ((m = literalIdRe.exec(content)) !== null) {
+      ids.add(m[1]);
+    }
+  }
   return [...ids];
+}
+
+export function extractLocalScriptSrcs(html) {
+  const srcs = [];
+  const scriptRe = /<script\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/gi;
+  let m;
+  while ((m = scriptRe.exec(html)) !== null) {
+    const raw = (m[1] ?? m[2] ?? '').trim();
+    if (!raw || /^(?:https?:\/\/|\/\/|data:)/i.test(raw)) {
+      continue;
+    }
+    srcs.push(raw.split(/[?#]/)[0]);
+  }
+  return srcs;
 }
 
 export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
@@ -266,23 +286,61 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
   }
 
   // 2. gtag.js & conversion tracking disclosure alignment
+  const resolvedDocsDir = path.resolve(docsDir);
+  const localScriptCache = new Map();
   const activeTagMap = new Map();
   let usesConversionHelper = false;
+  let hasAnalyticsScriptRef = false;
+
+  const addTagForPage = (id, page) => {
+    if (!activeTagMap.has(id)) activeTagMap.set(id, []);
+    const pages = activeTagMap.get(id);
+    if (!pages.includes(page)) pages.push(page);
+  };
+
   for (const [page, html] of pageContents.entries()) {
-    const ids = extractGtagIds(html);
-    for (const id of ids) {
-      if (!activeTagMap.has(id)) activeTagMap.set(id, []);
-      activeTagMap.get(id).push(page);
+    for (const id of extractGtagIds(html)) {
+      addTagForPage(id, page);
     }
     if (/\bgtag_report_conversion\b/.test(html) && page !== 'privacy.html') {
       usesConversionHelper = true;
+    }
+
+    const pageDir = path.dirname(path.join(resolvedDocsDir, page));
+    for (const scriptSrc of extractLocalScriptSrcs(html)) {
+      if (/(?:^|\/)analytics\.js$/i.test(scriptSrc)) {
+        hasAnalyticsScriptRef = true;
+      }
+      const scriptAbs = scriptSrc.startsWith('/')
+        ? path.resolve(resolvedDocsDir, scriptSrc.replace(/^\//, ''))
+        : path.resolve(pageDir, scriptSrc);
+      if (!scriptAbs.startsWith(`${resolvedDocsDir}${path.sep}`)) {
+        continue;
+      }
+      if (!localScriptCache.has(scriptAbs)) {
+        localScriptCache.set(
+          scriptAbs,
+          fs.existsSync(scriptAbs) && fs.statSync(scriptAbs).isFile()
+            ? fs.readFileSync(scriptAbs, 'utf8')
+            : null,
+        );
+      }
+      const scriptContent = localScriptCache.get(scriptAbs);
+      if (!scriptContent) continue;
+
+      for (const id of extractGtagIds(scriptContent)) {
+        addTagForPage(id, page);
+      }
+      if (/\bgtag_report_conversion\b/.test(scriptContent)) {
+        usesConversionHelper = true;
+      }
     }
   }
 
   const privacyHtml = pageContents.get('privacy.html') || '';
   const privacyText = normalizeHtmlText(privacyHtml);
 
-  if (activeTagMap.size > 0) {
+  if (activeTagMap.size > 0 || hasAnalyticsScriptRef) {
     for (const [tagId, pages] of activeTagMap.entries()) {
       if (privacyText.includes(tagId)) {
         pass(`docs/privacy.html discloses active gtag.js ID ${tagId} (used on ${pages.join(', ')})`);

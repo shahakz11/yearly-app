@@ -478,6 +478,27 @@ function saveUserReminderSettings(reminders) {
 }
 
 /**
+ * Helper to read configured FloristOne affiliate ID from PropertiesService with default fallback.
+ */
+function getConfiguredFloristAffiliateId(core) {
+  try {
+    if (typeof PropertiesService !== 'undefined') {
+      var userProps = PropertiesService.getUserProperties ? PropertiesService.getUserProperties() : null;
+      var userVal = userProps && (userProps.getProperty('floristAffiliateId') || userProps.getProperty('autogifter_florist_affiliate_id'));
+      if (userVal && String(userVal).trim()) {
+        return String(userVal).trim();
+      }
+      var scriptProps = PropertiesService.getScriptProperties ? PropertiesService.getScriptProperties() : null;
+      var scriptVal = scriptProps && (scriptProps.getProperty('floristAffiliateId') || scriptProps.getProperty('autogifter_florist_affiliate_id'));
+      if (scriptVal && String(scriptVal).trim()) {
+        return String(scriptVal).trim();
+      }
+    }
+  } catch (_) {}
+  return (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+}
+
+/**
  * Pads a number to 2 digits for YYYY-MM-DD formatting.
  */
 function webPad2(n) {
@@ -816,7 +837,9 @@ function syncAllCelebrations(days, reminderDays) {
           celebrationType: item.classification.celebrationType || 'birthday',
           occasionCategory: occasionCategory,
           existingNotes: item.notes,
-          reminders: reminders
+          reminders: reminders,
+          affiliateId: getConfiguredFloristAffiliateId(core),
+          surface: 'cal_desc'
         });
 
         var descUpdated = false;
@@ -991,7 +1014,15 @@ function getUpcomingCelebrations(days, customNow) {
 
     var occasionCategory = classification.occasionCategory || celebrationType;
     var bestsellers = core && core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
-    var defaultGiftUrl = (bestsellers.length > 0 && bestsellers[0].cartUrl) ? bestsellers[0].cartUrl : '';
+    var affiliateId = getConfiguredFloristAffiliateId(core);
+    var defaultGiftUrl = (bestsellers.length > 0 && core && typeof core.getFloristOneCartUrl === 'function')
+      ? core.getFloristOneCartUrl(bestsellers[0].id, {
+          affiliateId: affiliateId,
+          surface: 'gas_webapp',
+          occasion: occasionCategory,
+          slot: 1
+        })
+      : '';
 
     celebrations.push({
       id: event.id || ('event_' + celebrations.length),

@@ -188,4 +188,80 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
     expect(JSON.stringify(payload.logs)).not.toContain('Clara Oswald');
     expect(JSON.stringify(payload.logs)).not.toContain('clara@example.com');
   });
+
+  it('logs privacy-safe outbound clicks stripping all PII fields and persists asynchronously', async () => {
+    const entry = Telemetry.logOutboundClick({
+      surface: 'ext_modal',
+      occasion: 'birthday',
+      slot: 'slot1',
+      actionType: 'order',
+      sku: 'B07',
+      // PII fields that MUST be stripped
+      recipientName: 'Sarah Connor',
+      eventTitle: "Sarah's 40th Birthday",
+      email: 'sarah@example.com',
+      eventId: 'evt-secret-123'
+    });
+
+    expect(entry.component).toBe('AffiliateClick');
+    expect(entry.timestamp).toBeDefined();
+    expect(entry.meta).toEqual({
+      eventType: 'outbound_click',
+      surface: 'ext_modal',
+      occasion: 'birthday',
+      slot: 'slot1',
+      actionType: 'order',
+      sku: 'B07'
+    });
+
+    const serialized = JSON.stringify(entry);
+    expect(serialized).not.toContain('Sarah');
+    expect(serialized).not.toContain('sarah@example.com');
+    expect(serialized).not.toContain('evt-secret-123');
+    expect(serialized).not.toContain('40th');
+
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const stored = await Telemetry.getStoredLogs();
+    expect(stored.some((e: any) => e.component === 'AffiliateClick' && e.meta.sku === 'B07')).toBe(true);
+  });
+
+  it('includes grouped outbound click counts in exportDiagnosticsJson without breaking error logs', async () => {
+    Telemetry.log('ERROR', 'Storage', 'Existing error log');
+    Telemetry.logOutboundClick({
+      surface: 'ext_modal',
+      occasion: 'birthday',
+      slot: 'slot1',
+      actionType: 'order',
+      sku: 'B07'
+    });
+    Telemetry.logOutboundClick({
+      surface: 'ext_modal',
+      occasion: 'birthday',
+      slot: 'slot1',
+      actionType: 'order',
+      sku: 'B07'
+    });
+    Telemetry.logOutboundClick({
+      surface: 'ext_popup',
+      occasion: 'anniversary',
+      slot: 'browse',
+      actionType: 'browse',
+      sku: null
+    });
+
+    const jsonStr = await Telemetry.exportDiagnosticsJson();
+    const parsed = JSON.parse(jsonStr);
+
+    expect(parsed.outboundClicks).toEqual({
+      total: 3,
+      bySurface: { ext_modal: 2, ext_popup: 1 },
+      byOccasion: { birthday: 2, anniversary: 1 },
+      bySlot: { slot1: 2, browse: 1 },
+      byGroup: {
+        ext_modal__birthday__slot1: 2,
+        ext_popup__anniversary__browse: 1
+      }
+    });
+    expect(parsed.logs.some((l: any) => l.severity === 'ERROR' && l.message === 'Existing error log')).toBe(true);
+  });
 });

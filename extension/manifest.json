@@ -17,7 +17,8 @@
   "oauth2": {
     "client_id": "729862306327-an80jd949sgt4j0crmleunlhm024ffd6.apps.googleusercontent.com",
     "scopes": [
-      "https://www.googleapis.com/auth/calendar.events"
+      "https://www.googleapis.com/auth/calendar.events",
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
     ]
   },
   "host_permissions": [
