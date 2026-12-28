@@ -58,7 +58,7 @@
     "react-native-web": "~0.19.13"
   },
   "devDependencies": {
-    "@babel/core": "^7.25.2",
+    "@babel/core": "^8.1.9",
     "@google/clasp": "^3.4.1",
     "@playwright/test": "^1.66.1",
     "@types/jest": "^29.5.14",
