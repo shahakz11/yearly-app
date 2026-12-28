@@ -478,7 +478,7 @@ const engineCode = `/**
 
     if (isFloristCode || isKnownItem) {
       var affId = affiliateId || FLORIST_ONE_AFFILIATE_ID;
-      return "http://www.floristone.com/cart.cfm?dcode=" + encodeURIComponent(code) + "&source_id=aff&affiliateid=" + encodeURIComponent(affId);
+      return "https://www.floristone.com/cart.cfm?dcode=" + encodeURIComponent(code) + "&source_id=aff&affiliateid=" + encodeURIComponent(affId);
     }
 
     return "";

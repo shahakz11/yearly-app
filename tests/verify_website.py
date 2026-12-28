@@ -5,8 +5,8 @@ Hermetic Automated Acceptance & Verification Suite for Yearly (yearly.click)
 Authoritative Sources:
   - ORIGINAL_REQUEST.md
   - DISPATCH.md
-  - docs/legal/PRIVACY_POLICY.md
-  - docs/legal/TERMS_OF_SERVICE.md
+  - internal-docs/legal/PRIVACY_POLICY.md
+  - internal-docs/legal/TERMS_OF_SERVICE.md
   - explorer_survey_3/handoff.md & explorer_survey_1/handoff.md
 
 Validates the static website in docs/:
@@ -42,6 +42,8 @@ Validates the static website in docs/:
      - Verifies twitter:card="summary_large_image", og:image:type="image/png",
        matching og:image:width="1200" / og:image:height="630", and non-empty
        og:image:alt and twitter:image:alt attributes.
+  7. No Internal Markdown Files in docs/:
+     - Recursively scans docs/ and fails if any .md file exists under the GitHub Pages root.
 """
 
 import http.server
@@ -789,6 +791,24 @@ class WebsiteVerifier:
             server.shutdown()
 
     # =========================================================================
+    # CHECK 7: No Internal Markdown Files in docs/
+    # =========================================================================
+    def check_no_markdown_files(self):
+        print("\n[CHECK 7] No Markdown (.md) Files Published Under docs/")
+        markdown_files = sorted(
+            str(path.relative_to(self.docs_dir).as_posix())
+            for path in self.docs_dir.rglob("*")
+            if path.is_file() and path.suffix.lower() == ".md"
+        )
+        if markdown_files:
+            self.record_fail(
+                "docs/ contains Markdown files",
+                f"Move internal Markdown files out of docs/ (found {len(markdown_files)}): {', '.join(markdown_files)}",
+            )
+        else:
+            self.record_pass("Zero Markdown (.md) files found under docs/")
+
+    # =========================================================================
     # Runner & Summary
     # =========================================================================
     def run_all(self) -> int:
@@ -805,6 +825,7 @@ class WebsiteVerifier:
         self.check_metadata_and_canonical_links()
         self.check_social_metadata()
         self.check_responsive_layout()
+        self.check_no_markdown_files()
 
         elapsed = time.time() - start_time
 
