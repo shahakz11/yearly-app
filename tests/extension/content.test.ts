@@ -258,4 +258,40 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(responseData.count).toBe(2);
     expect(responseData.celebrations.length).toBe(2);
   });
+
+  it('renders tiered digital gift card selector ($15-$100) with verified HTTPS links and region switching', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂",
+      region: 'US'
+    });
+
+    const tierPills = modal?.querySelectorAll('.autogifter-tier-pill') || [];
+    expect(tierPills.length).toBe(4);
+    const activeTier = tierPills.find((p: any) => p.classList.contains('active'));
+    expect(activeTier?.textContent).toBe('$25');
+
+    const giftCardLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
+    expect(giftCardLinks.length).toBeGreaterThanOrEqual(2);
+    giftCardLinks.forEach((link: any) => {
+      const href = link.getAttribute('href') || '';
+      expect(href.startsWith('https://')).toBe(true);
+      expect(href).toContain('amount=25');
+      expect(href).toContain('utm_campaign=chrome_modal');
+      expect(href).not.toContain('autogifter-20');
+    });
+
+    const tier50 = tierPills.find((p: any) => p.textContent === '$50');
+    tier50?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    const updatedLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
+    expect(updatedLinks[0].getAttribute('href')).toContain('amount=50');
+
+    const intlBtn = modal?.querySelectorAll('.autogifter-region-pill').find((b: any) => b.dataset.region === 'GLOBAL');
+    intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    const intlNotice = modal?.querySelector('.autogifter-region-notice');
+    expect(intlNotice?.textContent).toContain('US & Canada delivery only');
+    const intlPartnerCards = modal?.querySelectorAll('.autogifter-partner-card') || [];
+    expect(intlPartnerCards.map((c: any) => c.dataset.partnerId)).not.toContain('doordash_egift');
+  });
 });

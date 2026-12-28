@@ -297,10 +297,16 @@
     var core = getCoreEngine();
     var recipientName = params.recipientName || 'Friend';
     var celebrationType = params.celebrationType || 'birthday';
+    var activeRegion = (core && typeof core.detectUserRegion === 'function')
+      ? core.detectUserRegion(params.region || params.locale)
+      : 'US';
+    var selectedAmount = params.suggestedAmount || (core && core.DEFAULT_GIFT_CARD_AMOUNT) || 25;
+    var standardAmounts = (core && Array.isArray(core.STANDARD_AMOUNTS)) ? core.STANDARD_AMOUNTS : [15, 25, 50, 100];
 
     var bestsellers = core.getBestsellers ? core.getBestsellers(celebrationType, 5) : [];
     var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
     var selectedItemId = selectedItem ? selectedItem.id : 'B07';
+    var activeTab = 'giftcards';
 
     var backdrop = document.createElement('div');
     backdrop.id = 'autogifter-modal';
@@ -322,7 +328,7 @@
       closeGiftModal();
     });
 
-    // Header: Pure Event Title
+    // Header: Pure Event Title + Region Switcher
     var header = document.createElement('div');
     header.className = 'autogifter-modal-header';
     var cleanTitle = cleanCelebrationTitle(params.rawTitle || '') || (recipientName ? recipientName + "'s Celebration" : 'Celebration');
@@ -332,7 +338,7 @@
 
     var iconSpan = document.createElement('span');
     iconSpan.className = 'autogifter-modal-icon';
-    iconSpan.textContent = celebrationType === 'anniversary' ? '💍' : '🌸';
+    iconSpan.textContent = celebrationType === 'anniversary' ? '💍' : '🎁';
 
     var headerTextWrap = document.createElement('div');
     headerTextWrap.className = 'autogifter-modal-header-text';
@@ -341,16 +347,102 @@
     titleH3.textContent = cleanTitle;
     var subP = document.createElement('p');
     subP.className = 'autogifter-modal-subtitle';
-    subP.textContent = 'Top FloristOne flower bouquets for ' + (recipientName || 'celebration') + ':';
+    subP.textContent = 'Instant digital gift cards ($15–$100) & fresh flowers for ' + (recipientName || 'celebration') + ':';
     headerTextWrap.appendChild(titleH3);
     headerTextWrap.appendChild(subP);
 
     header.appendChild(iconSpan);
     header.appendChild(headerTextWrap);
 
-    // FloristOne Top 5 Bouquets Section
+    // Region Bar (auto-detected with 1-click toggle)
+    var regionBar = document.createElement('div');
+    regionBar.className = 'autogifter-region-bar';
+
+    var regionLabel = document.createElement('span');
+    regionLabel.className = 'autogifter-region-label';
+    regionLabel.textContent = 'Recipient Region:';
+    regionBar.appendChild(regionLabel);
+
+    var regionToggleGroup = document.createElement('div');
+    regionToggleGroup.className = 'autogifter-region-pills';
+
+    var usRegionBtn = document.createElement('button');
+    usRegionBtn.type = 'button';
+    usRegionBtn.className = 'autogifter-region-pill';
+    usRegionBtn.dataset.region = 'US';
+    usRegionBtn.textContent = '🇺🇸🇨🇦 US & Canada';
+
+    var intlRegionBtn = document.createElement('button');
+    intlRegionBtn.type = 'button';
+    intlRegionBtn.className = 'autogifter-region-pill';
+    intlRegionBtn.dataset.region = 'GLOBAL';
+    intlRegionBtn.textContent = '🌍 International';
+
+    regionToggleGroup.appendChild(usRegionBtn);
+    regionToggleGroup.appendChild(intlRegionBtn);
+    regionBar.appendChild(regionToggleGroup);
+
+    // Tiered Category Tabs
+    var tabsRow = document.createElement('div');
+    tabsRow.className = 'autogifter-tabs-row';
+
+    var giftCardsTabBtn = document.createElement('button');
+    giftCardsTabBtn.type = 'button';
+    giftCardsTabBtn.className = 'autogifter-tab-btn active';
+    giftCardsTabBtn.dataset.tab = 'giftcards';
+    giftCardsTabBtn.textContent = '🎁 Digital Gift Cards ($15–$50)';
+
+    var flowersTabBtn = document.createElement('button');
+    flowersTabBtn.type = 'button';
+    flowersTabBtn.className = 'autogifter-tab-btn';
+    flowersTabBtn.dataset.tab = 'flowers';
+    flowersTabBtn.textContent = '💐 Flowers ($89.95+)';
+
+    tabsRow.appendChild(giftCardsTabBtn);
+    tabsRow.appendChild(flowersTabBtn);
+
+    // --- PANEL 1: DIGITAL GIFT CARDS ($15-$100) ---
+    var giftCardsSection = document.createElement('div');
+    giftCardsSection.className = 'autogifter-section autogifter-giftcards-panel';
+    giftCardsSection.dataset.panel = 'giftcards';
+
+    var tierRow = document.createElement('div');
+    tierRow.className = 'autogifter-tier-row';
+    var tierLabel = document.createElement('span');
+    tierLabel.className = 'autogifter-tier-label';
+    tierLabel.textContent = 'Select Budget:';
+    tierRow.appendChild(tierLabel);
+
+    var tierBtnsWrap = document.createElement('div');
+    tierBtnsWrap.className = 'autogifter-tier-pills';
+    standardAmounts.forEach(function (amt) {
+      var pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'autogifter-tier-pill' + (amt === selectedAmount ? ' active' : '');
+      pill.dataset.amount = String(amt);
+      pill.textContent = '$' + amt;
+      pill.addEventListener('click', function (e) {
+        e.stopPropagation();
+        selectedAmount = amt;
+        renderGiftCardPartners();
+      });
+      tierBtnsWrap.appendChild(pill);
+    });
+    tierRow.appendChild(tierBtnsWrap);
+    giftCardsSection.appendChild(tierRow);
+
+    var partnersList = document.createElement('div');
+    partnersList.className = 'autogifter-partners-list';
+    giftCardsSection.appendChild(partnersList);
+
+    // --- PANEL 2: FLORISTONE TOP 5 BOUQUETS ($89.95+) ---
     var bouquetSection = document.createElement('div');
-    bouquetSection.className = 'autogifter-section';
+    bouquetSection.className = 'autogifter-section autogifter-flowers-panel autogifter-panel-hidden';
+    bouquetSection.dataset.panel = 'flowers';
+
+    var floralNoticeBanner = document.createElement('div');
+    floralNoticeBanner.className = 'autogifter-region-notice';
+    bouquetSection.appendChild(floralNoticeBanner);
 
     var bouquetsContainer = document.createElement('div');
     bouquetsContainer.className = 'autogifter-bouquets-list';
@@ -400,9 +492,13 @@
       var actionRow = document.createElement('div');
       actionRow.className = 'autogifter-bouquet-action-row';
 
+      var trackedCartUrl = (core && typeof core.buildFloristCartUrl === 'function')
+        ? core.buildFloristCartUrl(item.cartUrl, { surface: 'chrome_modal', occasion: celebrationType })
+        : (item.cartUrl || '').replace(/^http:\/\//i, 'https://');
+
       var orderLink = document.createElement('a');
-      orderLink.href = item.cartUrl;
-      orderLink.setAttribute('href', item.cartUrl);
+      orderLink.href = trackedCartUrl;
+      orderLink.setAttribute('href', trackedCartUrl);
       orderLink.target = '_blank';
       orderLink.rel = 'noopener noreferrer';
       orderLink.className = 'autogifter-btn-order';
@@ -442,14 +538,145 @@
       }
     }
 
+    function updateTabVisibility() {
+      if (activeTab === 'giftcards') {
+        giftCardsTabBtn.classList.add('active');
+        flowersTabBtn.classList.remove('active');
+        giftCardsSection.classList.remove('autogifter-panel-hidden');
+        bouquetSection.classList.add('autogifter-panel-hidden');
+      } else {
+        flowersTabBtn.classList.add('active');
+        giftCardsTabBtn.classList.remove('active');
+        bouquetSection.classList.remove('autogifter-panel-hidden');
+        giftCardsSection.classList.add('autogifter-panel-hidden');
+      }
+    }
+
+    function renderGiftCardPartners() {
+      var surfaceInfo = (core && typeof core.getPartnersForSurface === 'function')
+        ? core.getPartnersForSurface({ region: activeRegion })
+        : { isNorthAmerica: true, digitalGiftCards: [], floralNotice: 'US & Canada delivery' };
+
+      // Update region pills
+      if (surfaceInfo.isNorthAmerica) {
+        usRegionBtn.classList.add('active');
+        intlRegionBtn.classList.remove('active');
+        floralNoticeBanner.className = 'autogifter-region-notice';
+        floralNoticeBanner.textContent = '🇺🇸🇨🇦 ' + surfaceInfo.floralNotice;
+      } else {
+        intlRegionBtn.classList.add('active');
+        usRegionBtn.classList.remove('active');
+        floralNoticeBanner.className = 'autogifter-region-notice warning';
+        floralNoticeBanner.textContent = '⚠️ ' + surfaceInfo.floralNotice;
+      }
+
+      // Update tier pills active state
+      var pills = tierBtnsWrap.querySelectorAll('.autogifter-tier-pill');
+      for (var p = 0; p < pills.length; p++) {
+        if (Number(pills[p].dataset.amount) === selectedAmount) {
+          pills[p].classList.add('active');
+        } else {
+          pills[p].classList.remove('active');
+        }
+      }
+
+      // Render verified partner cards
+      partnersList.innerHTML = '';
+      var partners = surfaceInfo.digitalGiftCards || [];
+      partners.forEach(function (partner) {
+        var pCard = document.createElement('div');
+        pCard.className = 'autogifter-partner-card';
+        pCard.dataset.partnerId = partner.id;
+
+        var leftCol = document.createElement('div');
+        leftCol.className = 'autogifter-partner-info';
+
+        var topLine = document.createElement('div');
+        topLine.className = 'autogifter-partner-head';
+
+        var nameSpan = document.createElement('span');
+        nameSpan.className = 'autogifter-partner-name';
+        nameSpan.textContent = partner.logoEmoji + ' ' + partner.name;
+
+        var regionBadge = document.createElement('span');
+        regionBadge.className = 'autogifter-partner-region' + (partner.isGlobal ? ' global' : '');
+        regionBadge.textContent = (partner.isGlobal ? '🌍 ' : '🇺🇸 ') + partner.regionLabel;
+
+        topLine.appendChild(nameSpan);
+        topLine.appendChild(regionBadge);
+        leftCol.appendChild(topLine);
+
+        var tagP = document.createElement('div');
+        tagP.className = 'autogifter-partner-tagline';
+        tagP.textContent = partner.tagline;
+        leftCol.appendChild(tagP);
+
+        var partnerUrl = (core && typeof core.buildPartnerUrl === 'function')
+          ? core.buildPartnerUrl(partner.id, {
+              amount: selectedAmount,
+              surface: 'chrome_modal',
+              occasion: celebrationType,
+              recipientName: recipientName
+            })
+          : '';
+
+        var ctaLink = document.createElement('a');
+        ctaLink.href = partnerUrl;
+        ctaLink.setAttribute('href', partnerUrl);
+        ctaLink.target = '_blank';
+        ctaLink.rel = 'noopener noreferrer';
+        ctaLink.className = 'autogifter-btn-giftcard';
+        ctaLink.textContent = 'Send $' + selectedAmount + ' eGift →';
+        ctaLink.addEventListener('click', function (e) {
+          e.stopPropagation();
+        });
+
+        pCard.appendChild(leftCol);
+        pCard.appendChild(ctaLink);
+        partnersList.appendChild(pCard);
+      });
+    }
+
+    giftCardsTabBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      activeTab = 'giftcards';
+      updateTabVisibility();
+    });
+
+    flowersTabBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      activeTab = 'flowers';
+      updateTabVisibility();
+    });
+
+    usRegionBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      activeRegion = 'US';
+      renderGiftCardPartners();
+    });
+
+    intlRegionBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      activeRegion = 'GLOBAL';
+      activeTab = 'giftcards';
+      renderGiftCardPartners();
+      updateTabVisibility();
+    });
+
+    renderGiftCardPartners();
+    updateTabVisibility();
+
     card.appendChild(closeBtn);
     card.appendChild(header);
+    card.appendChild(regionBar);
+    card.appendChild(tabsRow);
+    card.appendChild(giftCardsSection);
     card.appendChild(bouquetSection);
 
     // Browse all other flowers and gifts link
     var browseUrl = (core && typeof core.getFloristOneBrowseUrl === 'function')
-      ? core.getFloristOneBrowseUrl()
-      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209';
+      ? core.getFloristOneBrowseUrl({ surface: 'chrome_modal', occasion: celebrationType })
+      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&subid=yearly_chrome_modal_browse';
     var browseFooter = document.createElement('div');
     browseFooter.className = 'autogifter-modal-footer';
     var browseLink = document.createElement('a');
@@ -458,7 +685,7 @@
     browseLink.target = '_blank';
     browseLink.rel = 'noopener noreferrer';
     browseLink.className = 'autogifter-browse-all-link';
-    browseLink.textContent = '💐 Browse All Other Flowers & Gifts on FloristOne';
+    browseLink.textContent = '💐 Browse All Flowers on FloristOne (US & Canada)';
     browseLink.addEventListener('click', function (e) {
       e.stopPropagation();
     });
@@ -466,7 +693,7 @@
 
     var disclosureNote = document.createElement('div');
     disclosureNote.className = 'autogifter-modal-disclosure';
-    disclosureNote.innerHTML = '<span class="autogifter-disclosure-icon" aria-hidden="true">ℹ️</span> Yearly is free &amp; supported by affiliate partnerships. We may earn a commission on qualifying purchases at no extra cost to you.';
+    disclosureNote.innerHTML = '<span class="autogifter-disclosure-icon" aria-hidden="true">ℹ️</span> Yearly is free &amp; supported by affiliate partnerships (Giftcards.com, Amazon, FloristOne &amp; more). We may earn a commission on qualifying purchases at no extra cost to you.';
     browseFooter.appendChild(disclosureNote);
 
     card.appendChild(browseFooter);
@@ -529,8 +756,10 @@
         if (seenKeys[dedupKey]) continue;
         seenKeys[dedupKey] = true;
 
-        var catalog = (core.LEGACY_BRANDS || (core.getCatalog ? core.getCatalog() : []));
-        var suggestedBrand = catalog.length > 0 ? catalog[0].id : 'starbucks';
+        var activeCards = (core && typeof core.getActivePartners === 'function')
+          ? core.getActivePartners({ category: 'digital_gift_card' })
+          : [];
+        var suggestedBrand = activeCards.length > 0 ? activeCards[0].id : 'giftcards_com';
 
         celebrations.push({
           id: eventId,

@@ -12,7 +12,13 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     expect(typeof AutoGifterCore.generateGreeting).toBe('function');
     expect(typeof AutoGifterCore.buildWhatsAppShareUrl).toBe('function');
     expect(typeof AutoGifterCore.sanitizePhoneNumber).toBe('function');
-    expect(AutoGifterCore.DEFAULT_AFFILIATE_ID).toBe('autogifter-20');
+    expect(typeof AutoGifterCore.getActivePartners).toBe('function');
+    expect(typeof AutoGifterCore.getPartnersForSurface).toBe('function');
+    expect(typeof AutoGifterCore.buildPartnerUrl).toBe('function');
+    expect(typeof AutoGifterCore.buildFloristCartUrl).toBe('function');
+    expect(typeof AutoGifterCore.getFloristOneBrowseUrl).toBe('function');
+    expect(typeof AutoGifterCore.detectUserRegion).toBe('function');
+    expect(AutoGifterCore.DEFAULT_AFFILIATE_ID).toBeUndefined();
     expect(AutoGifterCore.STANDARD_AMOUNTS).toEqual([15, 25, 50, 100]);
   });
 
@@ -40,12 +46,14 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     const brand = AutoGifterCore.getBrand('starbucks');
     expect(brand).toBeDefined();
-    expect(brand.name).toBe('Starbucks');
+    expect(brand.name).toBe('Starbucks eGift');
 
-    const url = AutoGifterCore.buildGiftUrl('starbucks', 25, 'sub_123', 'Bob');
+    const url = AutoGifterCore.buildGiftUrl('starbucks', 25, 'sub_123', 'Bob', undefined, 'chrome_modal');
+    expect(url.startsWith('https://')).toBe(true);
     expect(url).toContain('amount=25');
     expect(url).toContain('subId=sub_123');
-    expect(url).toContain('recipient=Bob');
+    expect(url).toContain('utm_campaign=chrome_modal');
+    expect(url).not.toContain('autogifter-20');
   });
 
   it('should generate greetings and WhatsApp URLs in CoreEngine.js', () => {
@@ -106,7 +114,8 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     const cartUrl = AutoGifterCore.buildGiftUrl('B07');
     expect(cartUrl).toBe(
-      'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209'
+      'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209&subid=yearly_direct'
     );
+    expect(extCoreSrc).not.toContain('DEFAULT_AFFILIATE_ID');
   });
 });
