@@ -199,10 +199,27 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     const badPostData = JSON.parse(badPostResp.getContent());
     expect(badPostData.logged).toBe(false);
 
+    const unauthAlertResp = WebApp.doPost({
+      postData: {
+        contents: JSON.stringify({
+          action: 'test_alert',
+          url: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
+        })
+      }
+    });
+    const unauthAlertData = JSON.parse(unauthAlertResp.getContent());
+    expect(unauthAlertData.status).toBe('error');
+    expect(unauthAlertData.code).toBe(401);
+
+    MockPropertiesService.getScriptProperties().setProperty(
+      'AUTOGIFTER_TELEMETRY_TOKEN',
+      'test-secret-token-123'
+    );
     const alertPostResp = WebApp.doPost({
       postData: {
         contents: JSON.stringify({
           action: 'test_alert',
+          token: 'test-secret-token-123',
           url: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
         })
       }

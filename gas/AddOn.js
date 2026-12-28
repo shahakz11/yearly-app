@@ -491,7 +491,7 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
       }
     }
   } else {
-    console.log('[Auto-Gifter] Read-only system event detected ("' + (event.summary || recipientName) + '"). Bridging to primary editable celebration...');
+    console.log('[Auto-Gifter] Read-only system event detected (hasSummary=' + Boolean(event.summary) + ', hasRecipient=' + Boolean(classification.recipientName) + '). Bridging to primary editable celebration...');
   }
 
   // 4. If event is read-only (Google Contacts Birthdays / Observances / Subscribed Calendars) or direct update failed,
@@ -548,7 +548,7 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
           description: enrichedDescription,
           reminders: targetReminders
         }, 'primary', targetEvent.id);
-        console.log('[Auto-Gifter] Enriched existing editable celebration event on primary calendar for ' + (classification.recipientName || rawTitle));
+        console.log('[Auto-Gifter] Enriched existing editable celebration event on primary calendar (celebrationType=' + celebrationType + ').');
         success = true;
       } else if (typeof Calendar.Events.insert === 'function') {
         var newEventResource;
@@ -576,7 +576,7 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
 
         var created = Calendar.Events.insert(newEventResource, 'primary');
         if (created) {
-          console.log('[Auto-Gifter] Created new enriched celebration on primary calendar with ' + reminderDays.join(',') + 'd reminders for ' + (classification.recipientName || rawTitle));
+          console.log('[Auto-Gifter] Created new enriched celebration on primary calendar with ' + reminderDays.join(',') + 'd reminders (celebrationType=' + celebrationType + ').');
           success = true;
         }
       }
@@ -622,7 +622,7 @@ function onCalendarEventOpen(e) {
     var title = event.summary || '';
     var notes = event.description || '';
 
-    console.log('[Auto-Gifter] Loaded Event: "' + title + '", Notes length: ' + notes.length);
+    console.log('[Auto-Gifter] Loaded Event: hasTitle=' + Boolean(title) + ', titleLength=' + title.length + ', notesLength=' + notes.length);
 
     var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
     if (!core) {
@@ -632,7 +632,7 @@ function onCalendarEventOpen(e) {
     }
 
     var classification = core.classifyEvent(title, notes);
-    console.log('[Auto-Gifter] Classification: isCelebration=' + classification.isCelebration + ', celebrant=' + classification.recipientName + ', type=' + classification.celebrationType);
+    console.log('[Auto-Gifter] Classification: isCelebration=' + Boolean(classification.isCelebration) + ', hasRecipient=' + Boolean(classification.recipientName) + ', type=' + (classification.celebrationType || 'none'));
 
     var card;
     if (classification.isCelebration) {
@@ -1034,8 +1034,8 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
  * Action callback to enrich a calendar event with FloristOne Top 5 and set 7d + 3d reminders.
  */
 function onEnrichCalendarEvent(e) {
-  console.log('[Auto-Gifter] onEnrichCalendarEvent triggered with:', JSON.stringify(e));
   var params = (e && e.parameters) || {};
+  console.log('[Auto-Gifter] onEnrichCalendarEvent triggered: hasEventId=' + Boolean(params.eventId) + ', hasCalendarId=' + Boolean(params.calendarId) + ', hasRecipient=' + Boolean(params.recipientName) + ', celebrationType=' + (params.celebrationType || 'birthday') + ', paramCount=' + Object.keys(params).length);
   var calendarId = params.calendarId || 'primary';
   var eventId = params.eventId;
   var recipientName = params.recipientName || "Friend";
@@ -1516,9 +1516,9 @@ function testEnrichmentInEditor() {
     if (classification && classification.isCelebration) {
       console.log('\n----------------------------------------------------');
       console.log('🎉 MATCHED CELEBRATION #' + (enrichedCount + 1));
-      console.log('   Title: ' + title);
+      console.log('   Title length: ' + title.length);
       console.log('   Start Date: ' + getV3EventDateString(event));
-      console.log('   Celebrant: ' + classification.recipientName);
+      console.log('   Has celebrant: ' + Boolean(classification.recipientName));
       console.log('   Occasion: ' + classification.celebrationType);
       console.log('   Current notes length: ' + (notes ? notes.length : 0));
 
