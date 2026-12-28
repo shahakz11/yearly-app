@@ -10,7 +10,6 @@
     "test:shared": "jest --runInBand shared src",
     "test:extension": "jest --runInBand tests/extension",
     "test:gas": "jest --runInBand gas",
-    "test:e2e": "jest --runInBand tests/e2e",
     "typecheck": "tsc --noEmit",
     "build:docs:css": "tailwindcss -c ./tailwind.config.js -i ./styles/docs.css -o ./docs/assets/styles.css --minify",
     "verify:docs": "node scripts/verify-docs.mjs",
