@@ -370,6 +370,8 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
     } else {
       pass('docs/privacy.html contains no contradictory zero-tracking-pixels claim for web pages');
     }
+  } else {
+    pass('zero third-party tracking scripts active across public docs/ pages');
   }
 
   // 3. Banned obsolete terms across all 5 public HTML pages (visible text + JSON-LD)

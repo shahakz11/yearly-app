@@ -12,9 +12,6 @@
   <meta name="theme-color" content="#f43f5e">
   <meta name="google-site-verification" content="u85D0xaLr6J1RoRttbG__s-QdkEJigysOygCPDRs7yM">
 
-  <!-- Shared Analytics, Consent Mode v2, GA4 & Attribution -->
-  <script src="assets/analytics.js"></script>
-
   <!-- Favicon & Touch Icons (Google SERP & PWA Optimized) -->
   <link rel="shortcut icon" href="https://yearly.click/favicon.ico">
   <link rel="icon" type="image/x-icon" href="https://yearly.click/favicon.ico">
@@ -1067,23 +1064,9 @@
       });
     }
 
-    // Apply Marketplace release flag & track mobile quiz handoff clicks (store CTA tracking handled by assets/analytics.js)
+    // Apply Marketplace release flag
     document.addEventListener('DOMContentLoaded', () => {
       applyGwmReleaseFlag(Boolean(window.YEARLY_GWM_MARKETPLACE_APPROVED));
-
-      const mobileQuizCta = document.getElementById('hero-mobile-quiz-cta');
-      if (mobileQuizCta) {
-        mobileQuizCta.addEventListener('click', () => {
-          if (window.YearlyAnalytics && typeof window.YearlyAnalytics.trackEvent === 'function') {
-            window.YearlyAnalytics.trackEvent('mobile_quiz_handoff_click', {
-              event_category: 'mobile_handoff',
-              event_label: 'hero_mobile_quiz_banner',
-              cta_location: 'hero_mobile_handoff',
-              transport_type: 'beacon',
-            });
-          }
-        });
-      }
     });
   </script>
 </body>

@@ -307,13 +307,13 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
       content.closeGiftModal();
     });
 
-    it('Observability.isAllowedWebhookUrl rejects untrusted domains and allows manifest-whitelisted hosts', () => {
-      expect(Observability.isAllowedWebhookUrl('https://chat.googleapis.com/v1/spaces/x/messages')).toBe(true);
-      expect(Observability.isAllowedWebhookUrl('https://hooks.slack.com/services/T/B/X')).toBe(true);
-      expect(Observability.isAllowedWebhookUrl('https://discord.com/api/webhooks/1/a')).toBe(true);
-      expect(Observability.isAllowedWebhookUrl('https://ntfy.sh/yearly-alerts')).toBe(true);
-      expect(Observability.isAllowedWebhookUrl('https://evil.example.com/steal')).toBe(false);
-      expect(Observability.isAllowedWebhookUrl('javascript:alert(1)')).toBe(false);
+    it('Observability does not expose external webhook dispatchers or allowlists (Cloud Logging only)', () => {
+      expect(Observability.isAllowedWebhookUrl).toBeUndefined();
+      expect(Observability.validateWebhookUrl).toBeUndefined();
+      expect(Observability.sendWebhookAlert).toBeUndefined();
+      expect(Observability.sendTestAlert).toBeUndefined();
+      expect(typeof Observability.log).toBe('function');
+      expect(typeof Observability.measure).toBe('function');
     });
   });
 });

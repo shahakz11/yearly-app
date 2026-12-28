@@ -12,7 +12,7 @@ const AddOn = require('../AddOn');
 const WebApp = require('../WebApp');
 const AutoGifterCore = require('../CoreEngine');
 
-describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => {
+describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', () => {
   beforeEach(() => {
     resetGasGlobals();
     (global as any).AutoGifterCore = AutoGifterCore;
@@ -43,111 +43,33 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
     });
   });
 
-  describe('2. Whitelisted Webhook Dispatcher (No MailApp Fallback)', () => {
-    it('saves and retrieves webhook URL via PropertiesService', () => {
-      const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-      Observability.setWebhookUrl(testWebhook);
-      expect(Observability.getWebhookUrl()).toBe(testWebhook);
-    });
-
-    it('returns false without calling UrlFetchApp or MailApp when no webhook URL is configured', () => {
+  describe('2. Zero External Webhook or Email Alerts', () => {
+    it('does not expose any external webhook or email alert dispatchers', () => {
+      expect(Observability.sendWebhookAlert).toBeUndefined();
+      expect(Observability.sendGoogleChatAlert).toBeUndefined();
       expect(Observability.sendEmailAlert).toBeUndefined();
-      const ok = Observability.sendWebhookAlert({
-        traceId: 'tr_none',
-        timestamp: new Date().toISOString(),
-        severity: 'ERROR',
-        component: 'Test',
-        message: 'No webhook configured'
-      });
-      expect(ok).toBe(false);
-      expect(MockUrlFetchApp.requests.length).toBe(0);
+      expect(Observability.sendTestAlert).toBeUndefined();
+      expect(Observability.getWebhookUrl).toBeUndefined();
+      expect(Observability.setWebhookUrl).toBeUndefined();
+      expect(Observability.validateWebhookUrl).toBeUndefined();
+      expect(Observability.isAllowedWebhookUrl).toBeUndefined();
     });
 
-    it('rejects webhook URLs outside urlFetchWhitelist', () => {
-      Observability.setWebhookUrl('https://evil.example.com/hook');
-      const ok = Observability.sendWebhookAlert({
-        traceId: 'tr_blocked',
-        timestamp: new Date().toISOString(),
-        severity: 'ERROR',
-        component: 'Test',
-        message: 'Should be blocked'
-      });
-      expect(ok).toBe(false);
-      expect(MockUrlFetchApp.requests.length).toBe(0);
-    });
-
-    it('dispatches rich Card v2 webhook on ERROR and CRITICAL events when Google Chat URL is configured', () => {
-      const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-      Observability.setWebhookUrl(testWebhook);
-
+    it('sends zero UrlFetchApp requests when logging ERROR and CRITICAL events', () => {
       Observability.log('ERROR', 'CelebrationScanner', 'Calendar quota reached', {}, new Error('QuotaExceeded'));
+      Observability.log('CRITICAL', 'AddOn', 'Unhandled failure', {}, new Error('CriticalFailure'));
 
-      expect(MockUrlFetchApp.requests.length).toBe(1);
-      const req = MockUrlFetchApp.requests[0];
-      expect(req.url).toBe(testWebhook);
-      expect(req.params.method).toBe('post');
-
-      const parsedBody = JSON.parse(req.params.payload);
-      expect(parsedBody.cardsV2).toBeDefined();
-      expect(parsedBody.cardsV2.length).toBe(1);
-      expect(parsedBody.cardsV2[0].card.header.title).toContain('ERROR');
-      expect(parsedBody.cardsV2[0].card.header.subtitle).toBe('gas_addon');
-    });
-
-    it('supports whitelisted Discord, Slack, and ntfy.sh webhook URLs', () => {
-      const urls = [
-        'https://discord.com/api/webhooks/12345/abcdef',
-        'https://hooks.slack.com/services/T00/B00/XXX',
-        'https://ntfy.sh/yearly-alerts'
-      ];
-
-      for (const url of urls) {
-        MockUrlFetchApp.reset();
-        Observability.setWebhookUrl(url);
-        const ok = Observability.sendWebhookAlert({
-          traceId: 'tr_multi',
-          timestamp: new Date().toISOString(),
-          severity: 'CRITICAL',
-          component: 'Scanner',
-          message: 'Alert test'
-        });
-        expect(ok).toBe(true);
-        expect(MockUrlFetchApp.requests.length).toBe(1);
-        expect(MockUrlFetchApp.requests[0].url).toBe(url);
-      }
-    });
-
-    it('sendTestAlert sends test card and returns success status', () => {
-      const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-      const outcome = Observability.sendTestAlert(testWebhook);
-      expect(outcome.success).toBe(true);
-      expect(MockUrlFetchApp.requests.length).toBe(1);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
     });
   });
 
-  describe('3. Google Workspace AddOn Settings & Actions Integration', () => {
-    it('creates health & alert section in AddOn settings card', () => {
-      const section = AddOn.createHealthAndAlertSettingsSection();
-      expect(section).toBeDefined();
-      const built = section.build();
-      expect(built.header).toContain('Health');
+  describe('3. Google Workspace AddOn Diagnostics Integration', () => {
+    it('does not expose external webhook configuration UI or handlers in AddOn', () => {
+      expect(AddOn.createHealthAndAlertSettingsSection).toBeUndefined();
+      expect(AddOn.onSaveAndTestChatWebhook).toBeUndefined();
     });
 
-    it('onSaveAndTestChatWebhook updates webhook property and sends test alert', () => {
-      const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=999';
-      const event = {
-        formInputs: {
-          gchat_webhook: [testWebhook]
-        }
-      };
-
-      const response = AddOn.onSaveAndTestChatWebhook(event);
-      expect(response).toBeDefined();
-      expect(Observability.getWebhookUrl()).toBe(testWebhook);
-      expect(MockUrlFetchApp.requests.length).toBe(1);
-    });
-
-    it('onViewHealthLogsCard renders Cloud Logging diagnostics card without SheetsLogger', () => {
+    it('onViewHealthLogsCard renders Cloud Logging diagnostics card without external webhooks', () => {
       const card = AddOn.onViewHealthLogsCard({});
       expect(card).toBeDefined();
       expect(card.type).toBe('Card');
@@ -207,7 +129,7 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       expect(body.code).toBe(401);
     });
 
-    it('doPost handles authenticated action=telemetry and logs redacted batch entries', () => {
+    it('doPost handles authenticated action=telemetry via Cloud Logging without external webhook calls', () => {
       configureTelemetryToken();
       const telemetryBatch = {
         action: 'telemetry',
@@ -239,9 +161,10 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       const body = JSON.parse(resp.getContent());
       expect(body.status).toBe('ok');
       expect(body.received).toBe(2);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
     });
 
-    it('doPost authorizes telemetry, test_alert, and health_logs with AUTOGIFTER_API_TOKEN as well', () => {
+    it('doPost authorizes telemetry and health_logs with AUTOGIFTER_API_TOKEN while keeping test_alert removed', () => {
       const apiToken = `obs-api-token-${Date.now()}`;
       MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', apiToken);
 
@@ -270,7 +193,7 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       expect(unauthAlertBody.error).toMatch(/Unauthorized/i);
       expect(MockUrlFetchApp.requests.length).toBe(0);
 
-      const okAlert = WebApp.doPost({
+      const removedAlert = WebApp.doPost({
         postData: {
           contents: JSON.stringify({
             action: 'test_alert',
@@ -279,8 +202,10 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
           })
         }
       });
-      expect(JSON.parse(okAlert.getContent()).status).toBe('ok');
-      expect(MockUrlFetchApp.requests.length).toBe(1);
+      const removedAlertBody = JSON.parse(removedAlert.getContent());
+      expect(removedAlertBody.status).toBe('error');
+      expect(removedAlertBody.error).toMatch(/Unsupported POST action/i);
+      expect(MockUrlFetchApp.requests.length).toBe(0);
 
       const healthResp = WebApp.doGet({
         parameter: { action: 'health_logs', limit: '5', token: apiToken }
@@ -308,48 +233,19 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       expect(body.logs).toHaveLength(0);
     });
 
-    it('doGet rejects action=test_alert with 405 and triggers zero outbound alerts or settings writes', () => {
+    it('doGet and doPost reject removed action=test_alert with zero outbound webhook calls', () => {
       configureTelemetryToken();
-      const resp = WebApp.doGet({
+      const getResp = WebApp.doGet({
         parameter: {
           action: 'test_alert',
           token: TEST_TOKEN,
           url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
         }
       });
-      const body = JSON.parse(resp.getContent());
-      expect(body.status).toBe('error');
-      expect(body.code).toBe(405);
-      expect(MockUrlFetchApp.requests.length).toBe(0);
-      expect(Observability.getWebhookUrl()).toBeNull();
-    });
-
-    it('doPost rejects unauthenticated action=test_alert and non-allowlisted webhook URLs', () => {
-      configureTelemetryToken();
-      const unauthResp = WebApp.doPost({
-        postData: {
-          contents: JSON.stringify({
-            action: 'test_alert',
-            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
-          })
-        }
-      });
-      expect(JSON.parse(unauthResp.getContent()).code).toBe(401);
+      expect(JSON.parse(getResp.getContent()).status).toBe('error');
       expect(MockUrlFetchApp.requests.length).toBe(0);
 
-      const disallowedResp = WebApp.doPost({
-        postData: {
-          contents: JSON.stringify({
-            action: 'test_alert',
-            token: TEST_TOKEN,
-            url: 'https://evil.example.com/exfiltrate'
-          })
-        }
-      });
-      expect(JSON.parse(disallowedResp.getContent()).code).toBe(400);
-      expect(MockUrlFetchApp.requests.length).toBe(0);
-
-      const allowedResp = WebApp.doPost({
+      const postResp = WebApp.doPost({
         postData: {
           contents: JSON.stringify({
             action: 'test_alert',
@@ -358,11 +254,8 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
           })
         }
       });
-      const allowedBody = JSON.parse(allowedResp.getContent());
-      expect(allowedBody.status).toBe('ok');
-      expect(MockUrlFetchApp.requests.length).toBe(1);
-      // Should not overwrite saved webhook settings when triggered via WebApp test_alert
-      expect(Observability.getWebhookUrl()).toBeNull();
+      expect(JSON.parse(postResp.getContent()).status).toBe('error');
+      expect(MockUrlFetchApp.requests.length).toBe(0);
     });
 
     it('rejects telemetry batches exceeding max length or payload size cap without calling Observability.log', () => {
@@ -403,34 +296,10 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       }
     });
 
-    it('enforces CacheService rate limits on telemetry and test_alert', () => {
+    it('enforces CacheService rate limits on telemetry', () => {
       configureTelemetryToken();
       const logSpy = jest.spyOn(Observability, 'log');
       try {
-        for (let i = 0; i < WebApp.TEST_ALERT_RATE_LIMIT_MAX; i++) {
-          const okResp = WebApp.doPost({
-            postData: {
-              contents: JSON.stringify({
-                action: 'test_alert',
-                token: TEST_TOKEN,
-                url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
-              })
-            }
-          });
-          expect(JSON.parse(okResp.getContent()).status).toBe('ok');
-        }
-        const limitedResp = WebApp.doPost({
-          postData: {
-            contents: JSON.stringify({
-              action: 'test_alert',
-              token: TEST_TOKEN,
-              url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
-            })
-          }
-        });
-        expect(JSON.parse(limitedResp.getContent()).code).toBe(429);
-        expect(MockUrlFetchApp.requests.length).toBe(WebApp.TEST_ALERT_RATE_LIMIT_MAX);
-
         for (let j = 0; j < WebApp.TELEMETRY_RATE_LIMIT_MAX; j++) {
           const okTel = WebApp.doPost({
             postData: {
@@ -461,10 +330,7 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
   });
 
   describe('5. PII Redaction Pipeline across Observability & AddOn', () => {
-    it('redacts celebrant names, event titles, emails, and query URLs before console and webhook sinks', () => {
-      const testWebhook = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-      Observability.setWebhookUrl(testWebhook);
-
+    it('redacts celebrant names, event titles, emails, and query URLs before Cloud Logging with zero external webhook requests', () => {
       const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
       try {
         const err = new Error("Failed for Sarah Connor's Birthday (sarah@example.com) at https://calendar.google.com/calendar/r?eid=secret123");
@@ -492,15 +358,7 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
         expect(consolePayload).not.toContain('Sarah Connor');
         expect(consolePayload).not.toContain('sarah@example.com');
         expect(consolePayload).not.toContain('eid=secret123');
-
-        expect(MockUrlFetchApp.requests.length).toBe(1);
-        const webhookBody = MockUrlFetchApp.requests[0].params.payload;
-        expect(webhookBody).not.toContain('Sarah Connor');
-        expect(webhookBody).not.toContain('sarah@example.com');
-        expect(webhookBody).not.toContain('eid=secret123');
-        // HTML escaping still preserved in Google Chat cards
-        expect(webhookBody).toContain('&lt;script&gt;');
-        expect(webhookBody).not.toContain('<script>');
+        expect(MockUrlFetchApp.requests.length).toBe(0);
       } finally {
         errSpy.mockRestore();
       }
@@ -539,207 +397,6 @@ describe('Observability & Webhook Alerting Suite (gas/Observability.js)', () => 
       } finally {
         logSpy.mockRestore();
       }
-    });
-  });
-
-  describe('6. Webhook URL Allowlist & test_alert Auth Hardening', () => {
-    afterEach(() => {
-      delete (global as any).Session;
-    });
-
-    it('validateWebhookUrl accepts allowlisted HTTPS provider endpoints and returns parsed provider', () => {
-      const cases = [
-        { url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123&token=abc', provider: 'google_chat' },
-        { url: 'https://discord.com/api/webhooks/123456789/abcdef-token', provider: 'discord' },
-        { url: 'https://hooks.slack.com/services/T000/B000/XXXX', provider: 'slack' },
-        { url: 'https://ntfy.sh/yearly-alerts-topic', provider: 'ntfy' }
-      ];
-
-      for (const tc of cases) {
-        const res = Observability.validateWebhookUrl(tc.url);
-        expect(res.valid).toBe(true);
-        expect(res.provider).toBe(tc.provider);
-        expect(Observability.isAllowedWebhookUrl(tc.url)).toBe(true);
-      }
-    });
-
-    it('validateWebhookUrl rejects non-HTTPS, arbitrary hosts, substring-spoofed URLs, credentials, custom ports, and bad paths', () => {
-      const invalidUrls = [
-        'http://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
-        'http://ntfy.sh/yearly-alerts',
-        'javascript:alert(1)',
-        'https://example.invalid/ssrf-canary',
-        'https://example.invalid/?ntfy.sh',
-        'https://example.invalid/?discord.com/api/webhooks/1/2',
-        'https://ntfy.sh.example.invalid/yearly-alerts',
-        'https://chat.googleapis.com.example.invalid/v1/spaces/AAA/messages',
-        'https://user:pass@ntfy.sh/yearly-alerts',
-        'https://chat.googleapis.com@example.invalid/v1/spaces/AAA/messages',
-        'https://ntfy.sh:8443/yearly-alerts',
-        'https://chat.googleapis.com:443/v1/spaces/AAA/messages',
-        'https://chat.googleapis.com/v1/spaces/',
-        'https://chat.googleapis.com/v2/other',
-        'https://discord.com/api/webhooks/',
-        'https://discord.com/api/other',
-        'https://hooks.slack.com/services/',
-        'https://hooks.slack.com/other',
-        'https://ntfy.sh/',
-        'https://ntfy.sh/?topic=abc',
-        'https://chat.googleapis.com/v1/spaces/AAA/../../other',
-        'https://ntfy.sh/%2e%2e/admin'
-      ];
-
-      for (const badUrl of invalidUrls) {
-        const res = Observability.validateWebhookUrl(badUrl);
-        expect(res.valid).toBe(false);
-        expect(Observability.isAllowedWebhookUrl(badUrl)).toBe(false);
-
-        const sent = Observability.sendWebhookAlert({
-          traceId: 'tr_invalid',
-          timestamp: new Date().toISOString(),
-          severity: 'ERROR',
-          component: 'Test',
-          message: 'Must not send'
-        }, badUrl);
-        expect(sent).toBe(false);
-      }
-      expect(MockUrlFetchApp.requests.length).toBe(0);
-    });
-
-    it('setWebhookUrl rejects invalid non-empty URLs without overwriting saved webhook and allows clearing with empty string', () => {
-      const validUrl = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-      expect(Observability.setWebhookUrl(validUrl)).toBe(true);
-      expect(Observability.getWebhookUrl()).toBe(validUrl);
-
-      expect(Observability.setWebhookUrl('https://example.invalid/ssrf-canary')).toBe(false);
-      expect(Observability.setWebhookUrl('https://example.invalid/?ntfy.sh')).toBe(false);
-      expect(Observability.getWebhookUrl()).toBe(validUrl);
-
-      expect(Observability.setWebhookUrl('')).toBe(true);
-      expect(Observability.getWebhookUrl()).toBeNull();
-    });
-
-    it('sendWebhookAlert enforces HTTP 2xx status checking for ntfy.sh responses', () => {
-      const ntfyUrl = 'https://ntfy.sh/yearly-alerts';
-      MockUrlFetchApp.mockResponse = {
-        getResponseCode: () => 500,
-        getContentText: () => 'Internal Server Error'
-      };
-
-      const ok = Observability.sendWebhookAlert({
-        traceId: 'tr_ntfy_500',
-        timestamp: new Date().toISOString(),
-        severity: 'ERROR',
-        component: 'Test',
-        message: 'Failure status check'
-      }, ntfyUrl);
-
-      expect(ok).toBe(false);
-      expect(MockUrlFetchApp.requests.length).toBe(1);
-    });
-
-    it('sendTestAlert never mutates AUTOGIFTER_GCHAT_WEBHOOK even when customUrl succeeds or fails', () => {
-      const savedUrl = 'https://hooks.slack.com/services/T00/B00/ORIGINAL';
-      const customValidUrl = 'https://discord.com/api/webhooks/12345/abcdef';
-      Observability.setWebhookUrl(savedUrl);
-
-      const okResult = Observability.sendTestAlert(customValidUrl);
-      expect(okResult.success).toBe(true);
-      expect(MockUrlFetchApp.requests.length).toBe(1);
-      expect(MockUrlFetchApp.requests[0].url).toBe(customValidUrl);
-      expect(Observability.getWebhookUrl()).toBe(savedUrl);
-
-      MockUrlFetchApp.reset();
-      const badResult = Observability.sendTestAlert('https://example.invalid/ssrf-canary');
-      expect(badResult.success).toBe(false);
-      expect(MockUrlFetchApp.requests.length).toBe(0);
-      expect(Observability.getWebhookUrl()).toBe(savedUrl);
-    });
-
-    it('WebApp doPost and doGet block unauthenticated test_alert requests and prevent SSRF/poisoning', () => {
-      const canaryUrl = 'https://example.invalid/ssrf-canary';
-
-      const postResp = WebApp.doPost({
-        postData: { contents: JSON.stringify({ action: 'test_alert', url: canaryUrl }) }
-      });
-      const postBody = JSON.parse(postResp.getContent());
-      expect(postBody.status).toBe('error');
-      expect(postBody.error).toMatch(/Unauthorized/i);
-
-      const getResp = WebApp.doGet({
-        parameter: { action: 'test_alert', url: canaryUrl }
-      });
-      const getBody = JSON.parse(getResp.getContent());
-      expect(getBody.status).toBe('error');
-      expect(getBody.code).toBe(401);
-      expect(getBody.error).toMatch(/Unauthorized/i);
-
-      Observability.log('ERROR', 'DiagnosticProbe', 'Synthetic error', {}, new Error('INERT_STACK_MARKER'), 'gas_addon');
-
-      expect(MockUrlFetchApp.requests.length).toBe(0);
-      expect(Observability.getWebhookUrl()).toBeNull();
-      expect(MockPropertiesService.getUserProperties().getProperty('AUTOGIFTER_GCHAT_WEBHOOK')).toBeNull();
-    });
-
-    it('WebApp test_alert succeeds with valid shared secret or authenticated Session while still validating url and never persisting it', () => {
-      MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_TEST_ALERT_SECRET', 'super-secret-token');
-      const validDiscord = 'https://discord.com/api/webhooks/12345/abcdef';
-
-      // Wrong secret is rejected
-      const wrongResp = WebApp.doPost({
-        postData: { contents: JSON.stringify({ action: 'test_alert', url: validDiscord, secret: 'wrong-secret' }) }
-      });
-      expect(JSON.parse(wrongResp.getContent()).status).toBe('error');
-      expect(MockUrlFetchApp.requests.length).toBe(0);
-
-      // Valid secret with canary URL is still rejected by allowlist
-      const canaryResp = WebApp.doPost({
-        postData: { contents: JSON.stringify({ action: 'test_alert', url: 'https://example.invalid/ssrf-canary', secret: 'super-secret-token' }) }
-      });
-      expect(JSON.parse(canaryResp.getContent()).status).toBe('error');
-      expect(MockUrlFetchApp.requests.length).toBe(0);
-      expect(Observability.getWebhookUrl()).toBeNull();
-
-      // Valid secret with allowlisted URL succeeds without persisting
-      const validResp = WebApp.doPost({
-        postData: { contents: JSON.stringify({ action: 'test_alert', url: validDiscord, secret: 'super-secret-token' }) }
-      });
-      expect(JSON.parse(validResp.getContent()).status).toBe('ok');
-      expect(MockUrlFetchApp.requests.length).toBe(1);
-      expect(MockUrlFetchApp.requests[0].url).toBe(validDiscord);
-      expect(Observability.getWebhookUrl()).toBeNull();
-
-      // Authenticated deploying user via Session also succeeds on doPost without secret
-      MockUrlFetchApp.reset();
-      (global as any).Session = {
-        getActiveUser: () => ({ getEmail: () => 'owner@example.com' }),
-        getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' })
-      };
-      const sessionResp = WebApp.doPost({
-        postData: { contents: JSON.stringify({ action: 'test_alert', url: validDiscord }) }
-      });
-      expect(JSON.parse(sessionResp.getContent()).status).toBe('ok');
-      expect(MockUrlFetchApp.requests.length).toBe(1);
-      expect(Observability.getWebhookUrl()).toBeNull();
-    });
-
-    it('AddOn.onSaveAndTestChatWebhook validates before testing/saving and preserves existing valid webhook on invalid input', () => {
-      const existingUrl = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-      Observability.setWebhookUrl(existingUrl);
-
-      // Invalid URL must not overwrite existingUrl or call UrlFetchApp.fetch
-      AddOn.onSaveAndTestChatWebhook({
-        formInputs: { gchat_webhook: ['https://example.invalid/?ntfy.sh'] }
-      });
-      expect(Observability.getWebhookUrl()).toBe(existingUrl);
-      expect(MockUrlFetchApp.requests.length).toBe(0);
-
-      // Empty URL clears persisted webhook
-      AddOn.onSaveAndTestChatWebhook({
-        formInputs: { gchat_webhook: [''] }
-      });
-      expect(Observability.getWebhookUrl()).toBeNull();
-      expect(MockUrlFetchApp.requests.length).toBe(0);
     });
   });
 });
