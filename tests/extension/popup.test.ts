@@ -198,9 +198,12 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const flowerChips = chips.filter((c: any) => (c.getAttribute('href') || '').includes('floristone.com/cart.cfm'));
     expect(flowerChips.length).toBeGreaterThanOrEqual(1);
 
-    const firstFlowerUrl = flowerChips[0].getAttribute('href') || '';
-    expect(firstFlowerUrl).toContain('source_id=aff');
-    expect(firstFlowerUrl).toContain('affiliateid=2026097209');
+    flowerChips.forEach((chip: any) => {
+      const url = chip.getAttribute('href') || '';
+      expect(url.startsWith('https://')).toBe(true);
+      expect(url).toContain('source_id=aff');
+      expect(url).toContain('affiliateid=2026097209');
+    });
   });
 
   it('toggles the settings drawer when settings button is clicked', async () => {
@@ -713,6 +716,48 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(JSON.stringify(loggedClicks)).not.toContain('evt-99');
     } finally {
       delete (global as any).AutoGifterTelemetry;
+    }
+  });
+
+  it('upgrades cleartext http:// checkout and browse URLs to https:// in the popup UI', async () => {
+    const originalCore = (global as any).AutoGifterCore;
+    (global as any).AutoGifterCore = {
+      ...originalCore,
+      getFloristOneCartUrl: (code: string) =>
+        `http://www.floristone.com/cart.cfm?dcode=${code}&source_id=aff&affiliateid=2026097209`,
+      getFloristOneBrowseUrl: () =>
+        'HTTP://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209'
+    };
+
+    try {
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue([
+        {
+          id: 'evt-http-test',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: '2026-10-15',
+          daysUntil: 3
+        }
+      ]));
+
+      const celebrationsList = env.document.getElementById('celebrationsList');
+      const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+      const chips = card?.querySelectorAll('.chip') || [];
+      const orderChips = chips.filter((c: any) => (c.getAttribute('href') || '').includes('floristone.com/cart.cfm'));
+
+      expect(orderChips.length).toBeGreaterThanOrEqual(1);
+      orderChips.forEach((chip: any) => {
+        const href = chip.getAttribute('href') || '';
+        expect(href.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
+      });
+
+      const browseChip = card?.querySelector('.chip-more');
+      expect(browseChip?.getAttribute('href')).toBe(
+        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209'
+      );
+    } finally {
+      (global as any).AutoGifterCore = originalCore;
     }
   });
 

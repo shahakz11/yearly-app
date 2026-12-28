@@ -131,6 +131,47 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     expect(browseUrl).toBe(
       'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=424242&sub_id=gas_addon__anniversary__browse'
     );
+
+    expect(typeof AutoGifterCore.normalizeHttpsUrl).toBe('function');
+    expect(AutoGifterCore.normalizeHttpsUrl('http://www.floristone.com/cart.cfm?dcode=B07')).toBe(
+      'https://www.floristone.com/cart.cfm?dcode=B07'
+    );
+    expect(AutoGifterCore.normalizeHttpsUrl('HTTP://www.floristone.com/detail.cfm?dcode=B07')).toBe(
+      'https://www.floristone.com/detail.cfm?dcode=B07'
+    );
+    expect(AutoGifterCore.normalizeHttpsUrl('')).toBe('');
+
+    for (const item of AutoGifterCore.getBestsellers('birthday', 5)) {
+      expect(item.cartUrl.startsWith('https://')).toBe(true);
+      expect(item.detailUrl.startsWith('https://')).toBe(true);
+    }
+
+    for (const brand of AutoGifterCore.getCatalog('birthday')) {
+      expect(brand.affiliateUrlTemplate.startsWith('https://')).toBe(true);
+      if (brand.cartUrl) {
+        expect(brand.cartUrl.startsWith('https://')).toBe(true);
+      }
+    }
+
+    const rawCatalogJson = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, '../catalog.json'), 'utf-8')
+    );
+    expect(JSON.stringify(rawCatalogJson)).not.toMatch(/http:\/\//i);
+    let totalItems = 0;
+    for (const occasion of Object.keys(rawCatalogJson)) {
+      for (const item of rawCatalogJson[occasion]) {
+        totalItems += 1;
+        expect(item.cartUrl.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
+        expect(item.detailUrl.startsWith('https://www.floristone.com/detail.cfm?')).toBe(true);
+        expect(item.cartUrl).toContain(`dcode=${item.id}`);
+        expect(item.cartUrl).toContain('source_id=aff');
+        expect(item.cartUrl).toContain(`affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`);
+        expect(item.detailUrl).toContain(`dcode=${item.id}`);
+        expect(item.detailUrl).toContain('source_id=aff');
+        expect(item.detailUrl).toContain(`affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`);
+      }
+    }
+    expect(totalItems).toBeGreaterThanOrEqual(55);
   });
 
   describe('Classifier (classifyEvent)', () => {
