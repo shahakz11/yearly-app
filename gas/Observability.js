@@ -8,7 +8,19 @@
  * - Zero external webhook or email alert dispatches.
  */
 
-/* global Utilities, console */
+/* global Utilities, console, PiiRedactor */
+
+var _pii = (typeof PiiRedactor !== 'undefined')
+  ? PiiRedactor
+  : (typeof require !== 'undefined' ? (function () {
+      try { return require('./PiiRedactor'); } catch (_) { return null; }
+    })() : null);
+
+function getPiiRedactor() {
+  if (_pii) return _pii;
+  if (typeof PiiRedactor !== 'undefined') return PiiRedactor;
+  return null;
+}
 
 /**
  * Generates an 8-character trace identifier.
@@ -56,6 +68,12 @@ function log(severity, component, message, meta, error, surface) {
       message: error.message || String(error),
       stack: error.stack || null
     };
+  }
+
+  // Apply PII redaction before writing to Google Cloud Logging (Stackdriver)
+  var redactor = getPiiRedactor();
+  if (redactor && redactor.redactEntry) {
+    entry = redactor.redactEntry(entry);
   }
 
   // Output to standard console (Google Cloud Logging / Stackdriver)
