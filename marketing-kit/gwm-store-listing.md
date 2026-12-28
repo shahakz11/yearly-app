@@ -86,5 +86,5 @@ All **9 active OAuth scopes** declared in `gas/appsscript.json` (`L25-L35`) must
 
 - [ ] Confirm `YEARLY_GWM_MARKETPLACE_APPROVED` in `docs/index.html` is `false` (zero live Marketplace links or `"Officially approved"` claims before approval).
 - [ ] Confirm all 9 scopes above match identically across `gas/appsscript.json`, Marketplace SDK, and OAuth Consent Screen (and no `spreadsheets` scope appears anywhere).
-- [ ] Confirm the unlisted YouTube demo video passes all checks in `docs/VERIFICATION_EMAIL_REPLY.md`.
+- [ ] Confirm the unlisted YouTube demo video passes all checks in `internal-docs/VERIFICATION_EMAIL_REPLY.md`.
 - [ ] After Google approves project `729862306327`, flip `YEARLY_GWM_MARKETPLACE_APPROVED` to `true` in `docs/index.html` to restore the verified Marketplace CTAs.
