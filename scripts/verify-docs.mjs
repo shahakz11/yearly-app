@@ -17,13 +17,50 @@ const REQUIRED_FILES = [
   'privacy.html',
   'terms.html',
   'support.html',
+  'google-calendar-birthday-reminders/index.html',
+  'send-flowers-from-google-calendar/index.html',
+  'how-to-never-forget-birthdays/index.html',
+  'yearly-vs-calendar-reminders-and-florists/index.html',
   'CNAME',
   'site.webmanifest',
   'robots.txt',
   'sitemap.xml',
 ];
 
-const HTML_PAGES = ['index.html', 'privacy.html', 'terms.html', 'support.html'];
+const HTML_PAGES = [
+  'index.html',
+  'privacy.html',
+  'terms.html',
+  'support.html',
+  'google-calendar-birthday-reminders/index.html',
+  'send-flowers-from-google-calendar/index.html',
+  'how-to-never-forget-birthdays/index.html',
+  'yearly-vs-calendar-reminders-and-florists/index.html',
+];
+
+const REQUIRED_HOMEPAGE_ANCHORS = [
+  'how-it-works',
+  'bouquets',
+  'gifting',
+  'integrations',
+  'chrome-extension',
+  'reminders',
+  'workspace',
+  'faq',
+  'install',
+];
+
+const REQUIRED_SITEMAP_URLS = [
+  'https://yearly.click/',
+  'https://yearly.click/google-calendar-birthday-reminders/',
+  'https://yearly.click/send-flowers-from-google-calendar/',
+  'https://yearly.click/how-to-never-forget-birthdays/',
+  'https://yearly.click/yearly-vs-calendar-reminders-and-florists/',
+  'https://yearly.click/quiz/',
+  'https://yearly.click/support.html',
+  'https://yearly.click/privacy.html',
+  'https://yearly.click/terms.html',
+];
 
 const GOOGLE_LIMITED_USE_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
 const GOOGLE_POLICY_PHRASE = 'api services user data policy';
@@ -189,9 +226,16 @@ for (const [page, data] of pageCache.entries()) {
     }
 
     const [rawPath, fragment = ''] = href.split('#');
-    const cleanPath = rawPath.split('?')[0].replace(/^\.\//, '').replace(/^\//, '');
-    const targetRel = cleanPath === '' ? 'index.html' : cleanPath;
-    let targetAbs = path.resolve(DOCS_DIR, targetRel);
+    const cleanQueryFree = rawPath.split('?')[0];
+    let targetAbs;
+    if (cleanQueryFree.startsWith('/')) {
+      const cleanPath = cleanQueryFree.replace(/^\//, '');
+      const targetRel = cleanPath === '' ? 'index.html' : cleanPath;
+      targetAbs = path.resolve(DOCS_DIR, targetRel);
+    } else {
+      const pageDir = path.dirname(path.join(DOCS_DIR, page));
+      targetAbs = path.resolve(pageDir, cleanQueryFree || 'index.html');
+    }
 
     if (fs.existsSync(targetAbs) && fs.statSync(targetAbs).isDirectory()) {
       targetAbs = path.join(targetAbs, 'index.html');
@@ -199,7 +243,7 @@ for (const [page, data] of pageCache.entries()) {
 
     if (!targetAbs.startsWith(DOCS_DIR) || !fs.existsSync(targetAbs)) {
       brokenOnPage += 1;
-      fail(`${page}: broken relative link '${href}' (missing docs/${targetRel})`);
+      fail(`${page}: broken relative link '${href}' (missing ${path.relative(DOCS_DIR, targetAbs)})`);
       continue;
     }
 
@@ -215,6 +259,32 @@ for (const [page, data] of pageCache.entries()) {
 
   if (brokenOnPage === 0) {
     pass(`docs/${page}: all ${data.hrefs.length} links & anchors verified`);
+  }
+}
+
+// 5b. Verify required homepage section & sitelink anchors
+const indexData = pageCache.get('index.html');
+if (indexData) {
+  const missingAnchors = REQUIRED_HOMEPAGE_ANCHORS.filter((id) => !indexData.ids.has(id));
+  if (missingAnchors.length === 0) {
+    pass(`docs/index.html: all ${REQUIRED_HOMEPAGE_ANCHORS.length} required section & sitelink anchors present`);
+  } else {
+    fail(`docs/index.html: missing required anchor IDs: ${missingAnchors.join(', ')}`);
+  }
+}
+
+// 5c. Verify sitemap.xml lists all 9 canonical URLs
+const sitemapPath = path.join(DOCS_DIR, 'sitemap.xml');
+if (fs.existsSync(sitemapPath)) {
+  const sitemapXml = fs.readFileSync(sitemapPath, 'utf8');
+  const locs = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim());
+  const missingUrls = REQUIRED_SITEMAP_URLS.filter((u) => !locs.includes(u));
+  if (missingUrls.length === 0 && locs.length === REQUIRED_SITEMAP_URLS.length) {
+    pass(`docs/sitemap.xml: all ${REQUIRED_SITEMAP_URLS.length} canonical URLs verified`);
+  } else {
+    fail(
+      `docs/sitemap.xml: expected ${REQUIRED_SITEMAP_URLS.length} canonical URLs (found ${locs.length}, missing: ${missingUrls.join(', ') || 'none'})`,
+    );
   }
 }
 

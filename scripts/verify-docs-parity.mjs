@@ -21,6 +21,10 @@ export const PUBLIC_HTML_PAGES = [
   'privacy.html',
   'terms.html',
   'quiz/index.html',
+  'google-calendar-birthday-reminders/index.html',
+  'send-flowers-from-google-calendar/index.html',
+  'how-to-never-forget-birthdays/index.html',
+  'yearly-vs-calendar-reminders-and-florists/index.html',
 ];
 
 export const BANNED_TERMS = [
@@ -166,10 +170,14 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
     pageContents.set(relPath, fs.readFileSync(fullPath, 'utf8'));
   }
 
-  // 1. Verbatim FAQPage JSON-LD parity (support.html = 12, index.html = 4)
+  // 1. Verbatim FAQPage JSON-LD parity (support.html = 12, index.html = 4, 4 intent-hub pages = 4 each)
   const faqTargets = [
     { page: 'support.html', expectedCount: 12 },
     { page: 'index.html', expectedCount: 4 },
+    { page: 'google-calendar-birthday-reminders/index.html', expectedCount: 4 },
+    { page: 'send-flowers-from-google-calendar/index.html', expectedCount: 4 },
+    { page: 'how-to-never-forget-birthdays/index.html', expectedCount: 4 },
+    { page: 'yearly-vs-calendar-reminders-and-florists/index.html', expectedCount: 4 },
   ];
 
   for (const { page, expectedCount } of faqTargets) {
@@ -219,6 +227,41 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
       visibleEntries.length === expectedCount
     ) {
       pass(`docs/${page}: all ${expectedCount} FAQPage JSON-LD entries match visible <details> verbatim`);
+    }
+  }
+
+  // 1b. Verify WebPage & HowTo JSON-LD on intent-hub pages
+  const schemaChecks = [
+    { page: 'google-calendar-birthday-reminders/index.html', requireHowTo: true },
+    { page: 'send-flowers-from-google-calendar/index.html', requireHowTo: true },
+    { page: 'how-to-never-forget-birthdays/index.html', requireHowTo: true },
+    { page: 'yearly-vs-calendar-reminders-and-florists/index.html', requireHowTo: false },
+  ];
+
+  for (const { page, requireHowTo } of schemaChecks) {
+    const html = pageContents.get(page);
+    if (!html) continue;
+    try {
+      const blocks = extractJsonLdBlocks(html);
+      const nodes = blocks.flatMap((raw) => {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
+      });
+      const hasWebPage = nodes.some((n) => n && n['@type'] === 'WebPage' && n.url && n.name);
+      const howToNode = nodes.find((n) => n && n['@type'] === 'HowTo');
+      const hasValidHowTo =
+        !requireHowTo || (howToNode && howToNode.name && Array.isArray(howToNode.step) && howToNode.step.length >= 3);
+
+      if (hasWebPage && hasValidHowTo) {
+        pass(
+          `docs/${page}: valid WebPage${requireHowTo ? ' + HowTo' : ''} JSON-LD schema verified`,
+        );
+      } else {
+        if (!hasWebPage) fail(`docs/${page}: missing valid WebPage JSON-LD node`);
+        if (!hasValidHowTo) fail(`docs/${page}: missing valid HowTo JSON-LD node with steps`);
+      }
+    } catch (err) {
+      fail(`docs/${page}: JSON-LD parse error (${err.message})`);
     }
   }
 
