@@ -1,0 +1,7 @@
+node_modules/
+.git/
+.env*
+*.log
+*.map
+test_mcp_server.mjs
+README.md
