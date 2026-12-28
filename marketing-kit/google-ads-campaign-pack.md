@@ -384,19 +384,19 @@ All sitelinks strictly conform to:
 * **Link Text:** `1-Click Flower Gifting` (22 / 25 chars)
 * **Description Line 1:** `Send fresh bouquets in seconds.` (31 / 35 chars)
 * **Description Line 2:** `Delivered by local florists.` (28 / 35 chars)
-* **Final URL:** `https://yearly.click/#gifting`
+* **Final URL:** `https://yearly.click/#bouquets`
 
 #### Sitelink 3: Milestone Alerts
 * **Link Text:** `Milestone Alerts (14d)` (22 / 25 chars)
 * **Description Line 1:** `Custom reminders before big days.` (33 / 35 chars)
 * **Description Line 2:** `Alerts at 14, 7, 3 and 1 day out.` (33 / 35 chars)
-* **Final URL:** `https://yearly.click/#reminders`
+* **Final URL:** `https://yearly.click/#how-it-works`
 
 #### Sitelink 4: Workspace Add-On
 * **Link Text:** `Google Workspace Add-On` (23 / 25 chars)
 * **Description Line 1:** `Native Google Calendar sidebar.` (31 / 35 chars)
 * **Description Line 2:** `Zero-friction milestone tracking.` (33 / 35 chars)
-* **Final URL:** `https://yearly.click/#workspace`
+* **Final URL:** `https://yearly.click/#integrations`
 
 ---
 
