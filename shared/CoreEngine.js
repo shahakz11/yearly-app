@@ -1132,15 +1132,39 @@
     };
   }
 
+  function normalizeHttpsUrl(url) {
+    if (!url) return "";
+    return String(url).trim().replace(/^http:\/\//i, "https://");
+  }
+
+  function normalizeCatalogItem(item) {
+    if (!item || typeof item !== "object") return item;
+    var copy = {};
+    for (var key in item) {
+      if (Object.prototype.hasOwnProperty.call(item, key)) {
+        copy[key] = item[key];
+      }
+    }
+    copy.detailUrl = normalizeHttpsUrl(item.detailUrl);
+    copy.cartUrl = normalizeHttpsUrl(item.cartUrl);
+    return copy;
+  }
+
   function getBestsellers(occasion, limit) {
     var occ = (occasion || "birthday").toLowerCase().trim();
     var lim = (typeof limit === "number" && limit > 0) ? limit : 5;
     var list = CATALOG_BY_OCCASION[occ] || CATALOG_BY_OCCASION["birthday"] || CATALOG_BY_OCCASION["top_overall"] || [];
-    return list.slice(0, lim);
+    return list.slice(0, lim).map(normalizeCatalogItem);
   }
 
   function getFullCatalog() {
-    return CATALOG_BY_OCCASION;
+    var normalized = {};
+    for (var occ in CATALOG_BY_OCCASION) {
+      if (Object.prototype.hasOwnProperty.call(CATALOG_BY_OCCASION, occ)) {
+        normalized[occ] = CATALOG_BY_OCCASION[occ].map(normalizeCatalogItem);
+      }
+    }
+    return normalized;
   }
 
   function getCatalog(occasion) {
@@ -1149,6 +1173,7 @@
     }
     var bestsellers = getBestsellers(occasion, 5);
     var floristBrands = bestsellers.map(function (item) {
+      var safeCartUrl = normalizeHttpsUrl(item.cartUrl);
       return {
         id: item.id,
         name: item.name,
@@ -1158,8 +1183,8 @@
         primaryColor: "#E11D48",
         supportedAmounts: [item.price],
         defaultAmount: item.price,
-        affiliateUrlTemplate: item.cartUrl,
-        cartUrl: item.cartUrl,
+        affiliateUrlTemplate: safeCartUrl,
+        cartUrl: safeCartUrl,
         thumbnailImage: item.thumbnailImage,
         detailImage: item.detailImage,
         description: item.description,
@@ -1182,6 +1207,7 @@
       for (var j = 0; j < items.length; j++) {
         if (items[j].id.toLowerCase() === lower) {
           var found = items[j];
+          var safeFoundCartUrl = normalizeHttpsUrl(found.cartUrl);
           return {
             id: found.id,
             name: found.name,
@@ -1191,8 +1217,8 @@
             primaryColor: "#E11D48",
             supportedAmounts: [found.price],
             defaultAmount: found.price,
-            affiliateUrlTemplate: found.cartUrl,
-            cartUrl: found.cartUrl,
+            affiliateUrlTemplate: safeFoundCartUrl,
+            cartUrl: safeFoundCartUrl,
             thumbnailImage: found.thumbnailImage,
             detailImage: found.detailImage,
             description: found.description,
@@ -1302,7 +1328,7 @@
       } else {
         url = url.replace("&recipient={recipientName}", "").replace("?recipient={recipientName}&", "?");
       }
-      return url;
+      return normalizeHttpsUrl(url);
     }
 
     var code = String(brandIdOrCode).trim();
@@ -1310,10 +1336,10 @@
     var isKnownItem = !!getBrand(code);
 
     if (isFloristCode || isKnownItem) {
-      return getFloristOneCartUrl(code, {
+      return normalizeHttpsUrl(getFloristOneCartUrl(code, {
         affiliateId: affiliateId,
         subId: subId
-      });
+      }));
     }
 
     return "";
@@ -1608,6 +1634,7 @@
     getCatalog: getCatalog,
     getBrand: getBrand,
     getCelebrationEmoji: getCelebrationEmoji,
+    normalizeHttpsUrl: normalizeHttpsUrl,
     sanitizeSubId: sanitizeSubId,
     buildAffiliateSubId: buildAffiliateSubId,
     getFloristOneCartUrl: getFloristOneCartUrl,

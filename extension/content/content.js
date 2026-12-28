@@ -20,6 +20,11 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
+  function normalizeHttpsUrl(url) {
+    if (!url) return '';
+    return String(url).trim().replace(/^http:\/\//i, 'https://');
+  }
+
   function getCoreEngine() {
     if (typeof AutoGifterCore !== 'undefined') return AutoGifterCore;
     if (typeof window !== 'undefined' && window.AutoGifterCore) return window.AutoGifterCore;
@@ -457,20 +462,23 @@
       var actionRow = document.createElement('div');
       actionRow.className = 'autogifter-bouquet-action-row';
 
-      var orderUrl = (core && typeof core.getFloristOneCartUrl === 'function')
+      var rawOrderUrl = (core && typeof core.getFloristOneCartUrl === 'function')
         ? core.getFloristOneCartUrl(item.id, {
             affiliateId: affiliateId,
             surface: 'ext_modal',
             occasion: celebrationType,
             slot: slot
           })
-        : core.buildGiftUrl(
-            item.id,
-            undefined,
-            'ext_modal__' + celebrationType + '__' + slot,
-            undefined,
-            affiliateId
-          );
+        : (core && typeof core.buildGiftUrl === 'function'
+            ? core.buildGiftUrl(
+                item.id,
+                undefined,
+                'ext_modal__' + celebrationType + '__' + slot,
+                undefined,
+                affiliateId
+              )
+            : (item.cartUrl || ''));
+      var orderUrl = normalizeHttpsUrl(rawOrderUrl || item.cartUrl || '');
 
       var orderLink = document.createElement('a');
       orderLink.href = orderUrl;
@@ -531,12 +539,12 @@
     card.appendChild(bouquetSection);
 
     // Browse all other flowers and gifts link
-    var browseUrl = core.getFloristOneBrowseUrl({
+    var browseUrl = normalizeHttpsUrl(core.getFloristOneBrowseUrl({
       surface: 'ext_modal',
       occasion: celebrationType,
       slot: 'browse',
       affiliateId: affiliateId
-    });
+    }));
     var browseFooter = document.createElement('div');
     browseFooter.className = 'autogifter-modal-footer';
     var browseLink = document.createElement('a');

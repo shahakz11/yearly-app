@@ -122,5 +122,26 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     expect(browseUrl).toBe(
       'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=424242&sub_id=gas_addon__anniversary__browse'
     );
+
+    expect(typeof AutoGifterCore.normalizeHttpsUrl).toBe('function');
+    expect(AutoGifterCore.normalizeHttpsUrl('http://www.floristone.com/cart.cfm?dcode=B07')).toBe(
+      'https://www.floristone.com/cart.cfm?dcode=B07'
+    );
+    expect(AutoGifterCore.normalizeHttpsUrl('HTTP://www.floristone.com/detail.cfm?dcode=B07')).toBe(
+      'https://www.floristone.com/detail.cfm?dcode=B07'
+    );
+    expect(AutoGifterCore.normalizeHttpsUrl('')).toBe('');
+
+    for (const item of AutoGifterCore.getBestsellers('birthday', 5)) {
+      expect(item.cartUrl.startsWith('https://')).toBe(true);
+      expect(item.detailUrl.startsWith('https://')).toBe(true);
+    }
+
+    for (const brand of AutoGifterCore.getCatalog('birthday')) {
+      expect(brand.affiliateUrlTemplate.startsWith('https://')).toBe(true);
+      if (brand.cartUrl) {
+        expect(brand.cartUrl.startsWith('https://')).toBe(true);
+      }
+    }
   });
 });

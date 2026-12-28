@@ -1,14 +1,18 @@
 import {
   getCatalog,
+  getFullCatalog,
+  getBestsellers,
   getBrand,
   buildGiftUrl,
   buildAffiliateSubId,
   getFloristOneCartUrl,
   getFloristOneBrowseUrl,
+  normalizeHttpsUrl,
   FLORIST_ONE_AFFILIATE_ID,
   DEFAULT_AFFILIATE_ID,
   STANDARD_AMOUNTS
 } from '../catalog';
+import rawCatalogJson from '../catalog.json';
 
 describe('Catalog Service (shared/catalog.ts)', () => {
   describe('Brand Inventory & Denomination Chips', () => {
@@ -243,6 +247,78 @@ describe('Catalog Service (shared/catalog.ts)', () => {
       expect(bare).toBe(
         `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${FLORIST_ONE_AFFILIATE_ID}`
       );
+    });
+  });
+
+  describe('HTTPS Catalog & Checkout URL Enforcement', () => {
+    it('normalizes cleartext http:// URLs case-insensitively and handles empty inputs safely', () => {
+      expect(normalizeHttpsUrl('http://www.floristone.com/cart.cfm?dcode=B07')).toBe(
+        'https://www.floristone.com/cart.cfm?dcode=B07'
+      );
+      expect(normalizeHttpsUrl('HTTP://www.floristone.com/detail.cfm?dcode=B07')).toBe(
+        'https://www.floristone.com/detail.cfm?dcode=B07'
+      );
+      expect(normalizeHttpsUrl('https://www.floristone.com/cart.cfm?dcode=B07')).toBe(
+        'https://www.floristone.com/cart.cfm?dcode=B07'
+      );
+      expect(normalizeHttpsUrl('')).toBe('');
+      expect(normalizeHttpsUrl(undefined)).toBe('');
+    });
+
+    it('contains zero cleartext http:// merchant URLs in shared/catalog.json and preserves affiliate params', () => {
+      const serialized = JSON.stringify(rawCatalogJson);
+      expect(serialized).not.toMatch(/http:\/\//i);
+
+      const occasions = Object.keys(rawCatalogJson as Record<string, any[]>);
+      expect(occasions.length).toBeGreaterThan(0);
+
+      let totalItems = 0;
+      for (const occasion of occasions) {
+        const items = (rawCatalogJson as Record<string, any[]>)[occasion];
+        for (const item of items) {
+          totalItems += 1;
+          expect(item.cartUrl.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
+          expect(item.detailUrl.startsWith('https://www.floristone.com/detail.cfm?')).toBe(true);
+          expect(item.cartUrl).toContain(`dcode=${item.id}`);
+          expect(item.cartUrl).toContain('source_id=aff');
+          expect(item.cartUrl).toContain(`affiliateid=${FLORIST_ONE_AFFILIATE_ID}`);
+          expect(item.detailUrl).toContain(`dcode=${item.id}`);
+          expect(item.detailUrl).toContain('source_id=aff');
+          expect(item.detailUrl).toContain(`affiliateid=${FLORIST_ONE_AFFILIATE_ID}`);
+        }
+      }
+      expect(totalItems).toBe(55);
+    });
+
+    it('enforces https:// across getFullCatalog(), getBestsellers(), getCatalog(), and buildGiftUrl()', () => {
+      const fullCatalog = getFullCatalog();
+      for (const occasion of Object.keys(fullCatalog)) {
+        for (const item of fullCatalog[occasion]) {
+          expect(item.cartUrl.startsWith('https://')).toBe(true);
+          expect(item.detailUrl.startsWith('https://')).toBe(true);
+          expect(item.cartUrl).not.toMatch(/^http:\/\//i);
+          expect(item.detailUrl).not.toMatch(/^http:\/\//i);
+        }
+      }
+
+      for (const item of getBestsellers('birthday', 5)) {
+        expect(item.cartUrl.startsWith('https://')).toBe(true);
+        expect(item.detailUrl.startsWith('https://')).toBe(true);
+      }
+
+      for (const brand of getCatalog()) {
+        expect(brand.affiliateUrlTemplate.startsWith('https://')).toBe(true);
+      }
+
+      for (const brand of getCatalog('birthday')) {
+        expect(brand.affiliateUrlTemplate.startsWith('https://')).toBe(true);
+        if (brand.cartUrl) {
+          expect(brand.cartUrl.startsWith('https://')).toBe(true);
+        }
+      }
+
+      expect(buildGiftUrl('B07').startsWith('https://')).toBe(true);
+      expect(buildGiftUrl('starbucks', 25).startsWith('https://')).toBe(true);
     });
   });
 });

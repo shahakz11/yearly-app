@@ -36,6 +36,22 @@ export const DEFAULT_AFFILIATE_ID = 'autogifter-20';
 export const STANDARD_AMOUNTS = [15, 25, 50, 100];
 export const MAX_SUB_ID_LENGTH = 64;
 
+/**
+ * Upgrades cleartext http:// URLs to https:// (case-insensitive) and returns an empty string for missing values.
+ */
+export function normalizeHttpsUrl(url?: string): string {
+  if (!url) return '';
+  return String(url).trim().replace(/^http:\/\//i, 'https://');
+}
+
+function normalizeFloristItem(item: FloristItem): FloristItem {
+  return {
+    ...item,
+    detailUrl: normalizeHttpsUrl(item.detailUrl),
+    cartUrl: normalizeHttpsUrl(item.cartUrl)
+  };
+}
+
 export interface FloristOneUrlOptions {
   affiliateId?: string;
   subId?: string;
@@ -193,14 +209,19 @@ export function getBestsellers(occasion: string = 'birthday', limit: number = 5)
   const data = catalogData as Record<string, FloristItem[]>;
   const normalized = (occasion || 'birthday').toLowerCase().trim();
   const list = data[normalized] || data['birthday'] || data['top_overall'] || [];
-  return list.slice(0, limit);
+  return list.slice(0, limit).map(normalizeFloristItem);
 }
 
 /**
  * Returns the entire catalog structure grouped by occasion.
  */
 export function getFullCatalog(): Record<string, FloristItem[]> {
-  return catalogData as Record<string, FloristItem[]>;
+  const data = catalogData as Record<string, FloristItem[]>;
+  const result: Record<string, FloristItem[]> = {};
+  for (const occasion of Object.keys(data)) {
+    result[occasion] = data[occasion].map(normalizeFloristItem);
+  }
+  return result;
 }
 
 /**
@@ -221,8 +242,8 @@ export function getCatalog(occasion?: string): GiftBrand[] {
     primaryColor: '#E11D48',
     supportedAmounts: [item.price],
     defaultAmount: item.price,
-    affiliateUrlTemplate: item.cartUrl,
-    cartUrl: item.cartUrl,
+    affiliateUrlTemplate: normalizeHttpsUrl(item.cartUrl),
+    cartUrl: normalizeHttpsUrl(item.cartUrl),
     thumbnailImage: item.thumbnailImage,
     detailImage: item.detailImage,
     description: item.description,
@@ -255,8 +276,8 @@ export function getBrand(brandId: string): GiftBrand | undefined {
         primaryColor: '#E11D48',
         supportedAmounts: [found.price],
         defaultAmount: found.price,
-        affiliateUrlTemplate: found.cartUrl,
-        cartUrl: found.cartUrl,
+        affiliateUrlTemplate: normalizeHttpsUrl(found.cartUrl),
+        cartUrl: normalizeHttpsUrl(found.cartUrl),
         thumbnailImage: found.thumbnailImage,
         detailImage: found.detailImage,
         description: found.description,
@@ -437,7 +458,7 @@ export function buildGiftUrl(
     } else {
       url = url.replace('&recipient={recipientName}', '').replace('?recipient={recipientName}&', '?');
     }
-    return url;
+    return normalizeHttpsUrl(url);
   }
 
   // Check if it's a FloristOne item ID or code
@@ -446,10 +467,12 @@ export function buildGiftUrl(
   const isKnownOccasionItem = !!getBrand(code);
 
   if (isFloristCode || isKnownOccasionItem) {
-    return getFloristOneCartUrl(code, {
-      affiliateId,
-      subId
-    });
+    return normalizeHttpsUrl(
+      getFloristOneCartUrl(code, {
+        affiliateId,
+        subId
+      })
+    );
   }
 
   return '';
