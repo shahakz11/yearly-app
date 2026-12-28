@@ -215,7 +215,7 @@
       }
 
       if (chrome.storage.local) {
-        chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gasWebAppUrl', 'gasApiToken', 'gchatWebhookUrl'], function (res) {
+        chrome.storage.local.get(['affiliateTag', 'defaultTone', 'demoMode', 'reminders', 'floristAffiliateId', 'hasConnectedCalendar', 'gasWebAppUrl', 'gasApiToken', 'gchatWebhookUrl', 'telemetryAuthToken'], function (res) {
           if (!chrome.runtime || !chrome.runtime.lastError) {
             localData = res || null;
           }
@@ -257,6 +257,7 @@
 
         var nonSecretSettings = Object.assign({}, toSave);
         delete nonSecretSettings.gasApiToken;
+        delete nonSecretSettings.telemetryAuthToken;
 
         try {
           if (typeof localStorage !== 'undefined') {

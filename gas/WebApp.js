@@ -18,7 +18,14 @@
  *   - action=telemetry: Ingests structured telemetry logs
  */
 
-/* global ContentService, Calendar, PropertiesService */
+/* global ContentService, Calendar, PropertiesService, CacheService */
+
+var TELEMETRY_TOKEN_PROP_KEY = 'AUTOGIFTER_TELEMETRY_TOKEN';
+var MAX_PAYLOAD_BYTES = 32768;
+var MAX_TELEMETRY_BATCH_SIZE = 20;
+var RATE_LIMIT_WINDOW_SECONDS = 60;
+var TELEMETRY_RATE_LIMIT_MAX = 30;
+var TEST_ALERT_RATE_LIMIT_MAX = 5;
 
 var API_TOKEN_PROPERTY_KEY = 'AUTOGIFTER_API_TOKEN';
 
@@ -31,6 +38,90 @@ var _obs = (typeof Observability !== 'undefined')
   : (typeof require !== 'undefined' ? (function() {
       try { return require('./Observability'); } catch (_) { return null; }
     })() : null);
+
+var _fallbackRateLimits = {};
+
+/**
+ * Constant-time string comparison to prevent timing side-channels when verifying tokens.
+ *
+ * @param {string} a
+ * @param {string} b
+ * @return {boolean}
+ */
+function constantTimeEqual(a, b) {
+  return constantTimeEquals(a, b);
+}
+
+/**
+ * Retrieves the configured telemetry shared secret from ScriptProperties (or UserProperties fallback).
+ * Never logs the token value.
+ *
+ * @return {string|null}
+ */
+function getConfiguredTelemetryToken() {
+  try {
+    if (typeof PropertiesService !== 'undefined') {
+      if (PropertiesService.getScriptProperties) {
+        var scriptToken = PropertiesService.getScriptProperties().getProperty(TELEMETRY_TOKEN_PROP_KEY);
+        if (scriptToken && String(scriptToken).trim()) return String(scriptToken).trim();
+      }
+      if (PropertiesService.getUserProperties) {
+        var userToken = PropertiesService.getUserProperties().getProperty(TELEMETRY_TOKEN_PROP_KEY);
+        if (userToken && String(userToken).trim()) return String(userToken).trim();
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+/**
+ * Verifies a caller-supplied shared token against the configured secret.
+ * Fails closed when no secret is configured.
+ *
+ * @param {string} providedToken
+ * @return {boolean}
+ */
+function isAuthorizedTelemetryRequest(providedToken) {
+  var expected = getConfiguredTelemetryToken();
+  if (!expected) return false;
+  if (typeof providedToken !== 'string' || !providedToken) return false;
+  return constantTimeEqual(providedToken, expected);
+}
+
+/**
+ * Enforces a fixed-window rate limit using Apps Script CacheService (with in-memory fallback).
+ *
+ * @param {string} bucket
+ * @param {number} maxRequests
+ * @param {number} windowSeconds
+ * @return {{ allowed: boolean, count: number, limit: number }}
+ */
+function checkRateLimit(bucket, maxRequests, windowSeconds) {
+  var windowId = Math.floor(Date.now() / (windowSeconds * 1000));
+  var cacheKey = 'rl:' + bucket + ':' + windowId;
+
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      var cache = CacheService.getScriptCache();
+      var currentRaw = cache.get(cacheKey);
+      var current = currentRaw ? parseInt(currentRaw, 10) : 0;
+      if (isNaN(current) || current < 0) current = 0;
+      if (current >= maxRequests) {
+        return { allowed: false, count: current, limit: maxRequests };
+      }
+      var nextCount = current + 1;
+      cache.put(cacheKey, String(nextCount), windowSeconds);
+      return { allowed: true, count: nextCount, limit: maxRequests };
+    }
+  } catch (_) {}
+
+  var memCount = _fallbackRateLimits[cacheKey] || 0;
+  if (memCount >= maxRequests) {
+    return { allowed: false, count: memCount, limit: maxRequests };
+  }
+  _fallbackRateLimits[cacheKey] = memCount + 1;
+  return { allowed: true, count: memCount + 1, limit: maxRequests };
+}
 
 /**
  * Reads the configured deployment API secret token from UserProperties or ScriptProperties.
@@ -139,6 +230,44 @@ function authorizeRequest(source) {
 }
 
 /**
+ * Validates the caller-supplied token against AUTOGIFTER_API_TOKEN or AUTOGIFTER_TELEMETRY_TOKEN
+ * for telemetry/diagnostic endpoints (health_logs, telemetry, test_alert).
+ * Fails closed when neither server-side token is configured.
+ *
+ * @param {Object} source Request parameters (GET) or JSON body (POST)
+ * @return {{authorized: boolean, statusCode?: number, error?: string}}
+ */
+function authorizeTelemetryOrApiRequest(source) {
+  var configuredApiToken = getConfiguredApiToken();
+  var configuredTelemetryToken = getConfiguredTelemetryToken();
+  if (!configuredApiToken && !configuredTelemetryToken) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: server API token is not configured.'
+    };
+  }
+  var providedToken = extractRequestToken(source);
+  if (!providedToken) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: missing or invalid API token.'
+    };
+  }
+  var matchesApi = Boolean(configuredApiToken && constantTimeEquals(providedToken, configuredApiToken));
+  var matchesTelemetry = Boolean(configuredTelemetryToken && constantTimeEquals(providedToken, configuredTelemetryToken));
+  if (!matchesApi && !matchesTelemetry) {
+    return {
+      authorized: false,
+      statusCode: 401,
+      error: 'Unauthorized: missing or invalid API token.'
+    };
+  }
+  return { authorized: true };
+}
+
+/**
  * Parses reminder day arrays from JSON strings, comma-separated strings, or arrays.
  *
  * @param {*} rawParam
@@ -205,18 +334,35 @@ function doGet(e) {
 
       case 'save_settings':
       case 'sync_all':
-      case 'log_gift':
-      case 'test_alert': {
+      case 'log_gift': {
         var mutateAuth = authorizeRequest(params);
         if (!mutateAuth.authorized) {
           return jsonResponse({
             status: 'error',
+            code: mutateAuth.statusCode,
             error: mutateAuth.error
           }, mutateAuth.statusCode);
         }
         return jsonResponse({
           status: 'error',
+          code: 405,
           error: 'Method not allowed: action "' + action + '" must be sent via POST with JSON body.'
+        }, 405);
+      }
+
+      case 'test_alert': {
+        var testAlertGetAuth = authorizeTelemetryOrApiRequest(params);
+        if (!testAlertGetAuth.authorized) {
+          return jsonResponse({
+            status: 'error',
+            code: testAlertGetAuth.statusCode,
+            error: testAlertGetAuth.error
+          }, testAlertGetAuth.statusCode);
+        }
+        return jsonResponse({
+          status: 'error',
+          code: 405,
+          error: 'Method not allowed: action "test_alert" must be sent via POST with JSON body.'
         }, 405);
       }
 
@@ -225,6 +371,7 @@ function doGet(e) {
         if (!eventsAuth.authorized) {
           return jsonResponse({
             status: 'error',
+            code: eventsAuth.statusCode,
             error: eventsAuth.error
           }, eventsAuth.statusCode);
         }
@@ -244,6 +391,7 @@ function doGet(e) {
         if (!settingsAuth.authorized) {
           return jsonResponse({
             status: 'error',
+            code: settingsAuth.statusCode,
             error: settingsAuth.error
           }, settingsAuth.statusCode);
         }
@@ -259,6 +407,7 @@ function doGet(e) {
         if (!historyAuth.authorized) {
           return jsonResponse({
             status: 'error',
+            code: historyAuth.statusCode,
             error: historyAuth.error
           }, historyAuth.statusCode);
         }
@@ -270,10 +419,11 @@ function doGet(e) {
       }
 
       case 'health_logs': {
-        var healthAuth = authorizeRequest(params);
+        var healthAuth = authorizeTelemetryOrApiRequest(params);
         if (!healthAuth.authorized) {
           return jsonResponse({
             status: 'error',
+            code: healthAuth.statusCode,
             error: healthAuth.error
           }, healthAuth.statusCode);
         }
@@ -308,10 +458,11 @@ function doGet(e) {
  */
 function doPost(e) {
   try {
+    var rawContents = (e && e.postData && typeof e.postData.contents === 'string') ? e.postData.contents : '';
     var payload = {};
-    if (e && e.postData && e.postData.contents) {
+    if (rawContents) {
       try {
-        var parsedBody = JSON.parse(e.postData.contents);
+        var parsedBody = JSON.parse(rawContents);
         if (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)) {
           payload = parsedBody;
         }
@@ -320,26 +471,65 @@ function doPost(e) {
       }
     }
 
-    var auth = authorizeRequest(payload);
+    var action = (typeof payload.action === 'string' && payload.action)
+      || ((e && e.parameter && e.parameter.action) || 'log_gift');
+
+    var isTelemetryAction = action === 'telemetry' || action === 'test_alert';
+    var auth = isTelemetryAction
+      ? authorizeTelemetryOrApiRequest(payload)
+      : authorizeRequest(payload);
     if (!auth.authorized) {
       return jsonResponse({
         status: 'error',
+        code: auth.statusCode,
         error: auth.error
       }, auth.statusCode);
     }
 
-    var action = (typeof payload.action === 'string' && payload.action)
-      || ((e && e.parameter && e.parameter.action) || 'log_gift');
-
     if (action === 'telemetry') {
-      var logs = payload.logs || [];
-      if (!Array.isArray(logs) && payload.log) {
-        logs = [payload.log];
+      var payloadSize = rawContents ? rawContents.length : JSON.stringify(payload).length;
+      if (payloadSize > MAX_PAYLOAD_BYTES) {
+        return jsonResponse({
+          status: 'error',
+          code: 413,
+          error: 'Payload exceeds maximum allowed size (' + MAX_PAYLOAD_BYTES + ' bytes)'
+        }, 413);
       }
+
+      var logs = payload.logs;
+      if (logs === undefined && payload.log) {
+        logs = [payload.log];
+      } else if (logs === undefined) {
+        logs = [];
+      }
+      if (!Array.isArray(logs)) {
+        return jsonResponse({
+          status: 'error',
+          code: 400,
+          error: 'Invalid telemetry payload: logs must be an array'
+        }, 400);
+      }
+      if (logs.length > MAX_TELEMETRY_BATCH_SIZE) {
+        return jsonResponse({
+          status: 'error',
+          code: 400,
+          error: 'Telemetry batch exceeds maximum length of ' + MAX_TELEMETRY_BATCH_SIZE
+        }, 400);
+      }
+
+      var telemetryRate = checkRateLimit('telemetry', TELEMETRY_RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SECONDS);
+      if (!telemetryRate.allowed) {
+        return jsonResponse({
+          status: 'error',
+          code: 429,
+          error: 'Rate limit exceeded for telemetry'
+        }, 429);
+      }
+
       var received = 0;
       for (var k = 0; k < logs.length; k++) {
         var item = logs[k];
-        if (item && _obs) {
+        if (item && typeof item === 'object' && _obs) {
           _obs.log(
             item.severity || 'INFO',
             item.component || 'Extension',
@@ -358,12 +548,40 @@ function doPost(e) {
     }
 
     if (action === 'test_alert') {
+      var alertPayloadSize = rawContents ? rawContents.length : JSON.stringify(payload).length;
+      if (alertPayloadSize > MAX_PAYLOAD_BYTES) {
+        return jsonResponse({
+          status: 'error',
+          code: 413,
+          error: 'Payload exceeds maximum allowed size (' + MAX_PAYLOAD_BYTES + ' bytes)'
+        }, 413);
+      }
+
       var customWebhook = payload.url || payload.webhookUrl || null;
-      var alertOutcome = _obs && _obs.sendTestAlert ? _obs.sendTestAlert(customWebhook) : { success: false, message: 'Observability unavailable' };
+      if (customWebhook && (!_obs || !_obs.isAllowedWebhookUrl || !_obs.isAllowedWebhookUrl(customWebhook))) {
+        return jsonResponse({
+          status: 'error',
+          code: 400,
+          error: 'Webhook URL is not on the approved host allowlist'
+        }, 400);
+      }
+
+      var alertRate = checkRateLimit('test_alert', TEST_ALERT_RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SECONDS);
+      if (!alertRate.allowed) {
+        return jsonResponse({
+          status: 'error',
+          code: 429,
+          error: 'Rate limit exceeded for test_alert'
+        }, 429);
+      }
+
+      var alertOutcome = _obs && _obs.sendTestAlert
+        ? _obs.sendTestAlert(customWebhook, { persist: false })
+        : { success: false, message: 'Observability unavailable' };
       return jsonResponse({
         status: alertOutcome.success ? 'ok' : 'error',
         message: alertOutcome.message
-      });
+      }, alertOutcome.success ? 200 : 400);
     }
 
     if (action === 'save_settings') {
@@ -1039,6 +1257,14 @@ if (typeof module !== 'undefined' && module.exports) {
     doPost: doPost,
     syncAllCelebrations: syncAllCelebrations,
     getUpcomingCelebrations: getUpcomingCelebrations,
-    jsonResponse: jsonResponse
+    jsonResponse: jsonResponse,
+    constantTimeEqual: constantTimeEqual,
+    isAuthorizedTelemetryRequest: isAuthorizedTelemetryRequest,
+    checkRateLimit: checkRateLimit,
+    TELEMETRY_TOKEN_PROP_KEY: TELEMETRY_TOKEN_PROP_KEY,
+    MAX_PAYLOAD_BYTES: MAX_PAYLOAD_BYTES,
+    MAX_TELEMETRY_BATCH_SIZE: MAX_TELEMETRY_BATCH_SIZE,
+    TELEMETRY_RATE_LIMIT_MAX: TELEMETRY_RATE_LIMIT_MAX,
+    TEST_ALERT_RATE_LIMIT_MAX: TEST_ALERT_RATE_LIMIT_MAX
   };
 }

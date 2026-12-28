@@ -345,6 +345,11 @@
       settingsUpdate.gasApiToken = gasTokenInput.value.trim();
     }
 
+    var tokenInput = document.getElementById('telemetryAuthTokenInput');
+    if (tokenInput) {
+      settingsUpdate.telemetryAuthToken = tokenInput.value.trim();
+    }
+
     await storage.saveSettings(settingsUpdate);
 
     if (feedbackBox) {
@@ -434,7 +439,14 @@
           var gasApiToken = settings.gasApiToken;
 
           if (gasUrl) {
-            if (!gasApiToken) {
+            var gasTokenInput = document.getElementById('gasApiTokenInput');
+            var tokenInput = document.getElementById('telemetryAuthTokenInput');
+            var authToken = (gasTokenInput && gasTokenInput.value.trim())
+              || gasApiToken
+              || (tokenInput && tokenInput.value.trim())
+              || settings.telemetryAuthToken
+              || '';
+            if (!authToken) {
               if (feedbackBox) {
                 feedbackBox.className = 'feedback-box error';
                 feedbackBox.style.display = 'block';
@@ -445,7 +457,7 @@
             var res = await fetch(gasUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'test_alert', url: webhookUrl, token: gasApiToken })
+              body: JSON.stringify({ action: 'test_alert', url: webhookUrl, token: authToken })
             });
             var data = await res.json();
             if (feedbackBox) {
@@ -715,6 +727,11 @@
     var gasTokenInput = document.getElementById('gasApiTokenInput');
     if (gasTokenInput && settings.gasApiToken) {
       gasTokenInput.value = settings.gasApiToken;
+    }
+
+    var tokenInput = document.getElementById('telemetryAuthTokenInput');
+    if (tokenInput && settings.telemetryAuthToken) {
+      tokenInput.value = settings.telemetryAuthToken;
     }
 
     setupDrawerEvents();
