@@ -19,17 +19,55 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
+  var FALLBACK_OAUTH_CLIENT_ID = '729862306327-an80jd949sgt4j0crmleunlhm024ffd6.apps.googleusercontent.com';
+  var DEFAULT_OAUTH_SCOPES = [
+    'https://www.googleapis.com/auth/calendar.events',
+    'https://www.googleapis.com/auth/calendar.calendarlist.readonly'
+  ];
+  var SESSION_TOKEN_KEY = 'yearly_oauth_session_token';
+  var OAUTH_CONSENTED_KEY = 'yearly_oauth_consented';
+  var TOKEN_EXPIRY_MARGIN_MS = 60 * 1000;
+  var MAX_BACKOFF_RETRIES = 3;
+  var BACKOFF_BASE_DELAY_MS = 200;
+  var MAX_PAGES_PER_CALENDAR = 20;
+
   var OAUTH_CLIENT_MAP = {
     'bgdgkpagkiklhpphioaoncmiajeglfeg': '729862306327-jfbak715o5bep9nhsd19uiqt3135raqf.apps.googleusercontent.com',
     'lhifmijfheppabhbjphipdeafeklnpnn': '729862306327-an80jd949sgt4j0crmleunlhm024ffd6.apps.googleusercontent.com'
   };
+
+  var hasGrantedConsentInMemory = false;
+
+  function getManifestOAuthConfig() {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getManifest === 'function') {
+        var manifest = chrome.runtime.getManifest();
+        if (manifest && manifest.oauth2) {
+          return manifest.oauth2;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
 
   function getOAuthClientId() {
     var runtimeId = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) ? chrome.runtime.id : '';
     if (runtimeId && OAUTH_CLIENT_MAP[runtimeId]) {
       return OAUTH_CLIENT_MAP[runtimeId];
     }
-    return '729862306327-an80jd949sgt4j0crmleunlhm024ffd6.apps.googleusercontent.com';
+    var manifestOAuth = getManifestOAuthConfig();
+    if (manifestOAuth && manifestOAuth.client_id) {
+      return manifestOAuth.client_id;
+    }
+    return FALLBACK_OAUTH_CLIENT_ID;
+  }
+
+  function getOAuthScopes() {
+    var manifestOAuth = getManifestOAuthConfig();
+    if (manifestOAuth && Array.isArray(manifestOAuth.scopes) && manifestOAuth.scopes.length > 0) {
+      return manifestOAuth.scopes.join(' ');
+    }
+    return DEFAULT_OAUTH_SCOPES.join(' ');
   }
 
   function getCoreEngine() {
@@ -405,12 +443,212 @@
     };
   }
 
+  function getSessionAuthToken() {
+    return new Promise(function (resolve) {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.session || !chrome.storage.session.get) {
+        resolve(null);
+        return;
+      }
+      try {
+        chrome.storage.session.get([SESSION_TOKEN_KEY], function (res) {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            resolve(null);
+            return;
+          }
+          var entry = res && res[SESSION_TOKEN_KEY];
+          if (entry && entry.token && typeof entry.expiresAt === 'number' && Date.now() < (entry.expiresAt - TOKEN_EXPIRY_MARGIN_MS)) {
+            resolve(entry.token);
+            return;
+          }
+          resolve(null);
+        });
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  function saveSessionAuthToken(token, expiresInSeconds) {
+    return new Promise(function (resolve) {
+      if (!token || typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.session || !chrome.storage.session.set) {
+        resolve();
+        return;
+      }
+      var ttlSec = (typeof expiresInSeconds === 'number' && isFinite(expiresInSeconds) && expiresInSeconds > 0)
+        ? expiresInSeconds
+        : 3600;
+      var payload = {};
+      payload[SESSION_TOKEN_KEY] = {
+        token: token,
+        expiresAt: Date.now() + (ttlSec * 1000)
+      };
+      try {
+        chrome.storage.session.set(payload, function () {
+          resolve();
+        });
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  function clearSessionAuthToken() {
+    return new Promise(function (resolve) {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.session || !chrome.storage.session.remove) {
+        resolve();
+        return;
+      }
+      try {
+        chrome.storage.session.remove([SESSION_TOKEN_KEY], function () {
+          resolve();
+        });
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  function hasPriorOAuthConsent() {
+    if (hasGrantedConsentInMemory) {
+      return Promise.resolve(true);
+    }
+    return new Promise(function (resolve) {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local || !chrome.storage.local.get) {
+        resolve(false);
+        return;
+      }
+      try {
+        chrome.storage.local.get([OAUTH_CONSENTED_KEY, 'hasConnectedCalendar'], function (res) {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            resolve(false);
+            return;
+          }
+          var consented = Boolean(res && (res[OAUTH_CONSENTED_KEY] === true || res.hasConnectedCalendar === true));
+          if (consented) hasGrantedConsentInMemory = true;
+          resolve(consented);
+        });
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  function markOAuthConsentGranted() {
+    hasGrantedConsentInMemory = true;
+    return new Promise(function (resolve) {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local || !chrome.storage.local.set) {
+        resolve();
+        return;
+      }
+      var payload = {};
+      payload[OAUTH_CONSENTED_KEY] = true;
+      try {
+        chrome.storage.local.set(payload, function () {
+          resolve();
+        });
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  async function removeCachedAuthTokenAsync(token) {
+    await clearSessionAuthToken();
+    if (!token || typeof chrome === 'undefined' || !chrome.identity || !chrome.identity.removeCachedAuthToken) {
+      return;
+    }
+    await new Promise(function (resolve) {
+      try {
+        chrome.identity.removeCachedAuthToken({ token: token }, function () {
+          // Inspect lastError to prevent unchecked runtime error warnings
+          if (chrome.runtime && chrome.runtime.lastError) {
+            console.warn('[Yearly] removeCachedAuthToken notice:', chrome.runtime.lastError.message);
+          }
+          resolve();
+        });
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  function isRetryableStatus(status) {
+    return status === 429 || (status >= 500 && status < 600);
+  }
+
+  function computeBackoffDelayMs(attempt, retryAfterHeader) {
+    if (retryAfterHeader) {
+      var parsedSec = Number(retryAfterHeader);
+      if (isFinite(parsedSec) && parsedSec > 0) {
+        return Math.min(parsedSec * 1000, 5000);
+      }
+    }
+    var expDelay = BACKOFF_BASE_DELAY_MS * Math.pow(2, attempt);
+    var jitter = Math.floor(Math.random() * Math.max(1, Math.floor(expDelay * 0.5)));
+    return expDelay + jitter;
+  }
+
+  function sleepMs(ms) {
+    return new Promise(function (resolve) {
+      setTimeout(resolve, ms);
+    });
+  }
+
+  function remindersMatch(existingReminders, desiredOverrides) {
+    if (!existingReminders || existingReminders.useDefault !== false || !Array.isArray(existingReminders.overrides)) {
+      return false;
+    }
+    if (!Array.isArray(desiredOverrides) || existingReminders.overrides.length !== desiredOverrides.length) {
+      return false;
+    }
+    function normalize(list) {
+      return list
+        .map(function (r) {
+          return {
+            method: String((r && r.method) || 'popup'),
+            minutes: Number(r && r.minutes)
+          };
+        })
+        .sort(function (a, b) {
+          if (a.method !== b.method) return a.method < b.method ? -1 : 1;
+          return a.minutes - b.minutes;
+        });
+    }
+    var cur = normalize(existingReminders.overrides);
+    var want = normalize(desiredOverrides);
+    for (var i = 0; i < want.length; i++) {
+      if (cur[i].method !== want[i].method || cur[i].minutes !== want[i].minutes) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function isAlreadyEnriched(item, desiredOverrides) {
+    var desc = (item && item.description) ? String(item.description) : '';
+    if (desc.indexOf('autogifter:start') === -1) {
+      return false;
+    }
+    return remindersMatch(item && item.reminders, desiredOverrides);
+  }
+
   /**
-   * Robust Google OAuth token acquisition with fallback from getAuthToken to launchWebAuthFlow
+   * Robust Google OAuth token acquisition with chrome.storage.session caching
+   * and fallback from getAuthToken to launchWebAuthFlow.
    */
-  async function getGoogleAuthToken(interactive) {
+  async function getGoogleAuthToken(interactive, options) {
     var isInteractive = interactive !== false;
+    var opts = options || {};
+    var bypassCache = opts.bypassCache === true;
     var lastErrorMessage = '';
+
+    // 0. Reuse valid non-expired token cached in chrome.storage.session
+    if (!bypassCache) {
+      var sessionToken = await getSessionAuthToken();
+      if (sessionToken) {
+        return { ok: true, token: sessionToken, source: 'session' };
+      }
+    }
 
     // 1. Try native getAuthToken
     if (typeof chrome !== 'undefined' && chrome.identity && chrome.identity.getAuthToken) {
@@ -427,26 +665,32 @@
       });
 
       if (nativeToken) {
-        return { ok: true, token: nativeToken };
+        await markOAuthConsentGranted();
+        return { ok: true, token: nativeToken, source: 'identity' };
       }
     }
 
     // 2. Try launchWebAuthFlow (universal fallback across dev & production extension IDs)
-    if (typeof chrome !== 'undefined' && chrome.identity && chrome.identity.launchWebAuthFlow && isInteractive) {
+    if (typeof chrome !== 'undefined' && chrome.identity && chrome.identity.launchWebAuthFlow) {
       try {
         var extId = (chrome.runtime && chrome.runtime.id) || 'lhifmijfheppabhbjphipdeafeklnpnn';
         var redirectUrl = (chrome.identity.getRedirectURL ? chrome.identity.getRedirectURL() : ('https://' + extId + '.chromiumapp.org/'));
-        var scope = encodeURIComponent('https://www.googleapis.com/auth/calendar.events');
+        var scope = encodeURIComponent(getOAuthScopes());
         var clientId = getOAuthClientId();
+        var priorConsent = await hasPriorOAuthConsent();
         var authUrl = 'https://accounts.google.com/o/oauth2/v2/auth?' +
           'client_id=' + encodeURIComponent(clientId) +
           '&response_type=token' +
           '&redirect_uri=' + encodeURIComponent(redirectUrl) +
-          '&scope=' + scope +
-          '&prompt=consent';
+          '&scope=' + scope;
+
+        // Only prompt for explicit consent during initial interactive authorization
+        if (isInteractive && !priorConsent) {
+          authUrl += '&prompt=consent';
+        }
 
         var responseUrl = await new Promise(function (resolve) {
-          chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, function (resUrl) {
+          chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: isInteractive }, function (resUrl) {
             if (chrome.runtime && chrome.runtime.lastError) {
               lastErrorMessage = chrome.runtime.lastError.message || lastErrorMessage;
               console.warn('[Yearly] launchWebAuthFlow notice:', lastErrorMessage);
@@ -462,7 +706,14 @@
           var params = new URLSearchParams(hash);
           var token = params.get('access_token');
           if (token) {
-            return { ok: true, token: token };
+            var expiresInRaw = params.get('expires_in');
+            var expiresInSec = expiresInRaw ? parseInt(expiresInRaw, 10) : 3600;
+            if (!isFinite(expiresInSec) || expiresInSec <= 0) {
+              expiresInSec = 3600;
+            }
+            await saveSessionAuthToken(token, expiresInSec);
+            await markOAuthConsentGranted();
+            return { ok: true, token: token, expiresIn: expiresInSec, source: 'webAuthFlow' };
           }
         }
       } catch (err) {
@@ -477,6 +728,46 @@
   }
 
   /**
+   * Executes a Google Calendar API fetch with:
+   * - Single bounded auth retry on HTTP 401 (awaiting token removal before acquiring a fresh token)
+   * - Bounded exponential backoff with jitter on HTTP 429 and 5xx (at most 3 retries)
+   */
+  async function fetchWithAuthAndRetry(url, fetchOptions, authState) {
+    var backoffAttempt = 0;
+
+    while (true) {
+      var headers = Object.assign({}, (fetchOptions && fetchOptions.headers) || {}, {
+        'Authorization': 'Bearer ' + authState.token
+      });
+      var opts = Object.assign({}, fetchOptions || {}, { headers: headers });
+      var response = await fetch(url, opts);
+
+      if (response && response.status === 401 && !authState.authRetried) {
+        authState.authRetried = true;
+        await removeCachedAuthTokenAsync(authState.token);
+        var refreshed = await getGoogleAuthToken(authState.interactive, { bypassCache: true });
+        if (refreshed && refreshed.ok && refreshed.token) {
+          authState.token = refreshed.token;
+          continue;
+        }
+        return response;
+      }
+
+      if (response && isRetryableStatus(response.status) && backoffAttempt < MAX_BACKOFF_RETRIES) {
+        var retryAfter = (response.headers && typeof response.headers.get === 'function')
+          ? response.headers.get('Retry-After')
+          : null;
+        var delayMs = computeBackoffDelayMs(backoffAttempt, retryAfter);
+        backoffAttempt += 1;
+        await sleepMs(delayMs);
+        continue;
+      }
+
+      return response;
+    }
+  }
+
+  /**
    * Triggers Google OAuth authentication and fetches events directly from Google Calendar REST API.
    */
   async function fetchCalendarEventsViaOAuth(days, interactive) {
@@ -485,7 +776,11 @@
       return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
     }
 
-    var token = authRes.token;
+    var authState = {
+      token: authRes.token,
+      interactive: interactive,
+      authRetried: false
+    };
 
     try {
       var syncDays = days || 30;
@@ -497,31 +792,59 @@
       var timeMax = maxDate.toISOString();
 
       var calendarIds = ['primary'];
+      var calendarAccessRoles = { primary: 'owner' };
       try {
-        var calListUrl = 'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader';
-        var calListResp = await fetch(calListUrl, {
-          headers: {
-            'Authorization': 'Bearer ' + token,
-            'Accept': 'application/json'
+        var fetchedIds = [];
+        var seenCalIds = {};
+        var calListPageToken = null;
+        var seenCalPageTokens = {};
+        var calListPages = 0;
+        var calListFallbackToPrimary = false;
+
+        do {
+          var calListUrl = 'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader' +
+            (calListPageToken ? '&pageToken=' + encodeURIComponent(calListPageToken) : '');
+          var calListResp = await fetchWithAuthAndRetry(calListUrl, {
+            headers: {
+              'Accept': 'application/json'
+            }
+          }, authState);
+
+          if (!calListResp || !calListResp.ok) {
+            if (calListResp && calListResp.status === 403) {
+              console.warn('[Yearly] calendarList HTTP 403; falling back to primary calendar.');
+            }
+            calListFallbackToPrimary = true;
+            break;
           }
-        });
-        if (calListResp.ok) {
+
           var calListData = await calListResp.json();
-          if (calListData && Array.isArray(calListData.items) && calListData.items.length > 0) {
-            var fetchedIds = [];
-            var seenCalIds = {};
+          if (calListData && Array.isArray(calListData.items)) {
             for (var cIdx = 0; cIdx < calListData.items.length; cIdx++) {
               var cItem = calListData.items[cIdx];
-              var cId = cItem && cItem.id ? cItem.id : '';
-              if (cId && !seenCalIds[cId.toLowerCase()]) {
-                seenCalIds[cId.toLowerCase()] = true;
+              if (!cItem || !cItem.id) continue;
+              if (cItem.deleted === true || cItem.hidden === true) continue;
+              if (cItem.selected === false && cItem.primary !== true) continue;
+              var cId = cItem.id;
+              var normalizedCalId = cId.toLowerCase();
+              if (!seenCalIds[normalizedCalId]) {
+                seenCalIds[normalizedCalId] = true;
                 fetchedIds.push(cId);
+                calendarAccessRoles[cId] = cItem.accessRole || 'owner';
               }
             }
-            if (fetchedIds.length > 0) {
-              calendarIds = fetchedIds;
-            }
           }
+
+          calListPageToken = (calListData && calListData.nextPageToken) ? calListData.nextPageToken : null;
+          if (calListPageToken) {
+            if (seenCalPageTokens[calListPageToken]) break;
+            seenCalPageTokens[calListPageToken] = true;
+          }
+          calListPages += 1;
+        } while (calListPageToken && calListPages < MAX_PAGES_PER_CALENDAR);
+
+        if (!calListFallbackToPrimary && fetchedIds.length > 0) {
+          calendarIds = fetchedIds;
         }
       } catch (listErr) {
         console.warn('[Yearly] calendarList fetch note:', listErr);
@@ -529,6 +852,7 @@
 
       var items = [];
       var primaryFailed = false;
+      var lastApiErrorStatus = 0;
 
       for (var calIndex = 0; calIndex < calendarIds.length; calIndex++) {
         var targetCalId = calendarIds[calIndex];
@@ -536,29 +860,26 @@
           'singleEvents=true&orderBy=startTime&maxResults=250' +
           '&timeMin=' + encodeURIComponent(timeMin) +
           '&timeMax=' + encodeURIComponent(timeMax);
-        var pageToken = '';
+        var pageToken = null;
+        var seenPageTokens = {};
         var pageCount = 0;
 
-        while (pageCount < 10) {
-          pageCount++;
-          var apiUrl = baseApiUrl + (pageToken ? ('&pageToken=' + encodeURIComponent(pageToken)) : '');
-
-          try {
-            var response = await fetch(apiUrl, {
+        try {
+          do {
+            var apiUrl = baseApiUrl + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+            var response = await fetchWithAuthAndRetry(apiUrl, {
               headers: {
-                'Authorization': 'Bearer ' + token,
                 'Accept': 'application/json'
               }
-            });
+            }, authState);
 
-            if (!response.ok) {
-              if (response.status === 401 && chrome.identity && chrome.identity.removeCachedAuthToken) {
-                chrome.identity.removeCachedAuthToken({ token: token }, function () {});
-              }
-              if (targetCalId === 'primary') {
+            if (!response || !response.ok) {
+              var status = response ? response.status : 0;
+              lastApiErrorStatus = status;
+              if (targetCalId === 'primary' || calendarIds.length === 1) {
                 primaryFailed = true;
                 if (calendarIds.length === 1) {
-                  return { ok: false, error: 'Google Calendar API error (HTTP ' + response.status + ')' };
+                  return { ok: false, error: 'Google Calendar API error (HTTP ' + status + ')' };
                 }
               }
               break;
@@ -574,28 +895,34 @@
               }
             }
 
-            if (data && data.nextPageToken) {
-              pageToken = data.nextPageToken;
-            } else {
-              break;
+            pageToken = (data && data.nextPageToken) ? data.nextPageToken : null;
+            if (pageToken) {
+              if (seenPageTokens[pageToken]) break;
+              seenPageTokens[pageToken] = true;
             }
-          } catch (fetchErr) {
-            console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
-            break;
-          }
+            pageCount += 1;
+          } while (pageToken && pageCount < MAX_PAGES_PER_CALENDAR);
+        } catch (fetchErr) {
+          console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
         }
       }
 
       if (items.length === 0 && primaryFailed) {
-        return { ok: false, error: 'Google Calendar API error' };
+        return {
+          ok: false,
+          error: lastApiErrorStatus ? ('Google Calendar API error (HTTP ' + lastApiErrorStatus + ')') : 'Google Calendar API error'
+        };
       }
       var core = getCoreEngine();
       var celebrations = [];
       var seenKeys = {};
+      var patchedCount = 0;
+      var skippedPatchCount = 0;
+      var patchFailures = [];
 
       var settings = await getSettings();
       var activeReminders = Array.isArray(settings.reminders) && settings.reminders.length > 0 ? settings.reminders : [7, 3];
-      var floristAffiliateId = settings.floristAffiliateId || '2026097209';
+      var floristAffiliateId = settings.floristAffiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
 
       for (var i = 0; i < items.length; i++) {
         var item = items[i];
@@ -640,26 +967,34 @@
           });
 
           // Enrich event description & apply reminders directly in Google Calendar
-          if (item.id && core && core.buildEnrichedEventDescription) {
+          var eventCalId = item._calendarId || 'primary';
+          var calRole = calendarAccessRoles[eventCalId];
+          var isWritableCalendar = !calRole || calRole === 'owner' || calRole === 'writer';
+
+          if (item.id && isWritableCalendar && core && core.buildEnrichedEventDescription) {
             try {
               var reminderOverrides = activeReminders.map(function (d) {
                 var mins = isAllDay ? ((d * 24 - 11) * 60) : (d * 24 * 60);
                 return { method: 'popup', minutes: Math.max(1, mins) };
               });
 
+              if (isAlreadyEnriched(item, reminderOverrides)) {
+                skippedPatchCount += 1;
+                continue;
+              }
+
               var updatedDescription = core.buildEnrichedEventDescription({
                 recipientName: rName,
                 celebrationType: cType,
                 existingNotes: description,
-                affiliateId: floristAffiliateId
+                affiliateId: floristAffiliateId,
+                surface: 'cal_desc'
               });
 
-              var eventCalId = item._calendarId || 'primary';
               var patchUrl = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(eventCalId) + '/events/' + encodeURIComponent(item.id);
-              await fetch(patchUrl, {
+              var patchRes = await fetchWithAuthAndRetry(patchUrl, {
                 method: 'PATCH',
                 headers: {
-                  'Authorization': 'Bearer ' + token,
                   'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
@@ -669,8 +1004,26 @@
                     overrides: reminderOverrides
                   }
                 })
-              });
+              }, authState);
+
+              if (!patchRes || !patchRes.ok) {
+                var patchStatus = patchRes ? patchRes.status : 0;
+                patchFailures.push({
+                  eventId: item.id,
+                  calendarId: eventCalId,
+                  status: patchStatus
+                });
+                console.warn('[Yearly] Event enrich failed:', item.id, 'HTTP', patchStatus);
+              } else {
+                patchedCount += 1;
+              }
             } catch (patchErr) {
+              patchFailures.push({
+                eventId: item.id,
+                calendarId: eventCalId,
+                status: 0,
+                error: patchErr && patchErr.message ? patchErr.message : String(patchErr)
+              });
               console.warn('[Yearly] Event enrich notice:', item.id, patchErr);
             }
           }
@@ -689,6 +1042,9 @@
           sync: {
             scanned: items.length,
             enriched: celebrations.length,
+            patched: patchedCount,
+            skipped: skippedPatchCount,
+            patchFailures: patchFailures,
             events: celebrations
           }
         }
@@ -788,6 +1144,7 @@
 
   return {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    getOAuthClientId: getOAuthClientId,
     getSettings: getSettings,
     saveSettings: saveSettings,
     clearSettings: clearSettings,

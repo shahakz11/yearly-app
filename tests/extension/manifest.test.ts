@@ -57,6 +57,7 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(manifest.oauth2).toBeDefined();
     expect(manifest.oauth2.client_id).toContain('729862306327');
     expect(manifest.oauth2.scopes).toContain('https://www.googleapis.com/auth/calendar.events');
+    expect(manifest.oauth2.scopes).toContain('https://www.googleapis.com/auth/calendar.calendarlist.readonly');
   });
 
   it('declares narrowed host permissions for Google Calendar and Calendar API v3', () => {

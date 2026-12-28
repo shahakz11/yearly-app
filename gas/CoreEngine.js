@@ -1211,6 +1211,79 @@
     return undefined;
   }
 
+  var MAX_SUB_ID_LENGTH = 64;
+
+  function sanitizeSubId(value) {
+    if (!value) return "";
+    return String(value)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, MAX_SUB_ID_LENGTH);
+  }
+
+  function buildAffiliateSubId(surface, occasion, slot) {
+    var cleanSurface = sanitizeSubId(String(surface || "direct").toLowerCase()) || "direct";
+    var cleanOccasion = sanitizeSubId(String(occasion || "general").toLowerCase()) || "general";
+    var rawSlot = "";
+    if (typeof slot === "number" && isFinite(slot)) {
+      rawSlot = "slot" + Math.max(1, Math.floor(slot));
+    } else if (slot !== undefined && slot !== null && String(slot).trim() !== "") {
+      rawSlot = String(slot).toLowerCase();
+    }
+    var cleanSlot = rawSlot ? sanitizeSubId(rawSlot) : "";
+    var parts = cleanSlot ? [cleanSurface, cleanOccasion, cleanSlot] : [cleanSurface, cleanOccasion];
+    return parts.join("__").slice(0, MAX_SUB_ID_LENGTH);
+  }
+
+  function getFloristOneCartUrl(code, options) {
+    if (!code || !String(code).trim()) return "";
+    var cleanCode = String(code).trim();
+    var opts = options || {};
+    var aff = (opts.affiliateId && String(opts.affiliateId).trim()) || FLORIST_ONE_AFFILIATE_ID;
+
+    var sub = "";
+    if (opts.subId && String(opts.subId).trim()) {
+      sub = sanitizeSubId(opts.subId);
+    } else if (opts.surface || opts.occasion || opts.slot !== undefined) {
+      sub = buildAffiliateSubId(opts.surface, opts.occasion, opts.slot);
+    }
+
+    var url = "https://www.floristone.com/cart.cfm?dcode=" + encodeURIComponent(cleanCode) + "&source_id=aff&affiliateid=" + encodeURIComponent(aff);
+    if (sub) {
+      url += "&sub_id=" + encodeURIComponent(sub);
+    }
+    return url;
+  }
+
+  function getFloristOneBrowseUrl(optionsOrSurface, occasion, affiliateId) {
+    var opts = {};
+    if (typeof optionsOrSurface === "string") {
+      opts = {
+        surface: optionsOrSurface,
+        occasion: occasion,
+        slot: "browse",
+        affiliateId: affiliateId
+      };
+    } else if (optionsOrSurface && typeof optionsOrSurface === "object") {
+      opts = optionsOrSurface;
+    }
+
+    var aff = (opts.affiliateId && String(opts.affiliateId).trim()) || FLORIST_ONE_AFFILIATE_ID;
+    var sub = "";
+    if (opts.subId && String(opts.subId).trim()) {
+      sub = sanitizeSubId(opts.subId);
+    } else if (opts.surface || opts.occasion || opts.slot !== undefined) {
+      sub = buildAffiliateSubId(opts.surface, opts.occasion, opts.slot !== undefined ? opts.slot : "browse");
+    }
+
+    var url = "https://www.floristone.com/index.cfm?source_id=aff&affiliateid=" + encodeURIComponent(aff);
+    if (sub) {
+      url += "&sub_id=" + encodeURIComponent(sub);
+    }
+    return url;
+  }
+
   function buildGiftUrl(brandIdOrCode, amount, subId, recipientName, affiliateId) {
     if (!brandIdOrCode) return "";
     var idLower = String(brandIdOrCode).toLowerCase().trim();
@@ -1244,8 +1317,10 @@
     var isKnownItem = !!getBrand(code);
 
     if (isFloristCode || isKnownItem) {
-      var affId = affiliateId || FLORIST_ONE_AFFILIATE_ID;
-      return "https://www.floristone.com/cart.cfm?dcode=" + encodeURIComponent(code) + "&source_id=aff&affiliateid=" + encodeURIComponent(affId);
+      return getFloristOneCartUrl(code, {
+        affiliateId: affiliateId,
+        subId: subId
+      });
     }
 
     return "";
@@ -1304,15 +1379,27 @@
     giftLines.push("🌸 FloristOne Flower Delivery for " + recipient + " 🌸");
     giftLines.push("Top 5 hand-delivered flower bouquets:\n");
 
+    var aff = options.affiliateId || FLORIST_ONE_AFFILIATE_ID;
+    var surface = options.surface || "cal_desc";
+
     bestsellers.forEach(function (item, index) {
-      var httpsCartUrl = (item.cartUrl || "").replace(/^http:\/\//i, "https://");
+      var httpsCartUrl = getFloristOneCartUrl(item.id, {
+        affiliateId: aff,
+        surface: surface,
+        occasion: occasion,
+        slot: index + 1
+      });
       var orderText = "Order " + item.name + " ($" + item.price.toFixed(2) + ") at FloristOne";
 
       giftLines.push((index + 1) + '. <a href="' + httpsCartUrl + '">💐 ' + orderText + '</a>');
     });
 
-    var aff = options.affiliateId || FLORIST_ONE_AFFILIATE_ID;
-    var browseUrl = "https://www.floristone.com/index.cfm?source_id=aff&affiliateid=" + encodeURIComponent(aff);
+    var browseUrl = getFloristOneBrowseUrl({
+      affiliateId: aff,
+      surface: surface,
+      occasion: occasion,
+      slot: "browse"
+    });
     giftLines.push("\n🎁 <a href=\"" + browseUrl + "\">Browse all other flowers, bouquets & gifts on FloristOne</a>");
     giftLines.push("<!-- autogifter:end -->");
 
@@ -1528,6 +1615,10 @@
     getCatalog: getCatalog,
     getBrand: getBrand,
     getCelebrationEmoji: getCelebrationEmoji,
+    sanitizeSubId: sanitizeSubId,
+    buildAffiliateSubId: buildAffiliateSubId,
+    getFloristOneCartUrl: getFloristOneCartUrl,
+    getFloristOneBrowseUrl: getFloristOneBrowseUrl,
     buildGiftUrl: buildGiftUrl,
     cleanExistingNotes: cleanExistingNotes,
     buildEnrichedEventDescription: buildEnrichedEventDescription,

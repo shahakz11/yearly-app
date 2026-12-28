@@ -48,6 +48,61 @@
   var currentObserver = null;
   var debounceTimer = null;
   var activeKeydownHandler = null;
+  var cachedAffiliateId = null;
+
+  function loadConfiguredAffiliateId() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        var raw = localStorage.getItem('autogifter_settings');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && parsed.floristAffiliateId && String(parsed.floristAffiliateId).trim()) {
+            cachedAffiliateId = String(parsed.floristAffiliateId).trim();
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (typeof chrome !== 'undefined' && chrome.storage) {
+      if (chrome.storage.local && chrome.storage.local.get) {
+        try {
+          chrome.storage.local.get(['floristAffiliateId'], function (res) {
+            if (res && res.floristAffiliateId && String(res.floristAffiliateId).trim()) {
+              cachedAffiliateId = String(res.floristAffiliateId).trim();
+            }
+          });
+        } catch (_) {}
+      }
+      if (chrome.storage.sync && chrome.storage.sync.get) {
+        try {
+          chrome.storage.sync.get(['floristAffiliateId'], function (res) {
+            if (res && res.floristAffiliateId && String(res.floristAffiliateId).trim()) {
+              cachedAffiliateId = String(res.floristAffiliateId).trim();
+            }
+          });
+        } catch (_) {}
+      }
+    }
+  }
+
+  function getConfiguredAffiliateId(core, explicitAffiliateId) {
+    if (explicitAffiliateId && String(explicitAffiliateId).trim()) {
+      return String(explicitAffiliateId).trim();
+    }
+    if (cachedAffiliateId) {
+      return cachedAffiliateId;
+    }
+    return (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+  }
+
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged && chrome.storage.onChanged.addListener) {
+    chrome.storage.onChanged.addListener(function (changes) {
+      if (changes && changes.floristAffiliateId && changes.floristAffiliateId.newValue) {
+        cachedAffiliateId = String(changes.floristAffiliateId.newValue).trim();
+      }
+    });
+  }
+  loadConfiguredAffiliateId();
 
   function stripTimeAndDatePrefixes(str) {
     if (!str) return '';
@@ -302,6 +357,7 @@
     var core = getCoreEngine();
     var recipientName = params.recipientName || 'Friend';
     var celebrationType = params.celebrationType || 'birthday';
+    var affiliateId = getConfiguredAffiliateId(core, params.affiliateId);
 
     var bestsellers = core.getBestsellers ? core.getBestsellers(celebrationType, 5) : [];
     var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
@@ -376,7 +432,8 @@
     var bouquetsContainer = document.createElement('div');
     bouquetsContainer.className = 'autogifter-bouquets-list';
 
-    bestsellers.forEach(function (item) {
+    bestsellers.forEach(function (item, index) {
+      var slot = 'slot' + (index + 1);
       var itemCard = document.createElement('div');
       itemCard.className = 'autogifter-bouquet-card' + (item.id === selectedItemId ? ' active' : '');
       itemCard.dataset.itemId = item.id;
@@ -421,15 +478,42 @@
       var actionRow = document.createElement('div');
       actionRow.className = 'autogifter-bouquet-action-row';
 
+      var orderUrl = (core && typeof core.getFloristOneCartUrl === 'function')
+        ? core.getFloristOneCartUrl(item.id, {
+            affiliateId: affiliateId,
+            surface: 'ext_modal',
+            occasion: celebrationType,
+            slot: slot
+          })
+        : core.buildGiftUrl(
+            item.id,
+            undefined,
+            'ext_modal__' + celebrationType + '__' + slot,
+            undefined,
+            affiliateId
+          );
+
       var orderLink = document.createElement('a');
-      orderLink.href = item.cartUrl;
-      orderLink.setAttribute('href', item.cartUrl);
+      orderLink.href = orderUrl;
+      orderLink.setAttribute('href', orderUrl);
       orderLink.target = '_blank';
       orderLink.rel = 'noopener noreferrer';
       orderLink.className = 'autogifter-btn-order';
       orderLink.textContent = '🛒 Order on FloristOne';
       orderLink.addEventListener('click', function (e) {
         e.stopPropagation();
+        var telemetry = getTelemetry();
+        if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+          try {
+            telemetry.logOutboundClick({
+              surface: 'ext_modal',
+              occasion: celebrationType,
+              slot: slot,
+              actionType: 'order',
+              sku: item.id
+            });
+          } catch (_) {}
+        }
       });
       actionRow.appendChild(orderLink);
       infoDiv.appendChild(actionRow);
@@ -453,8 +537,13 @@
     bouquetSection.appendChild(bouquetsContainer);
 
     var browseUrl = (core && typeof core.getFloristOneBrowseUrl === 'function')
-      ? core.getFloristOneBrowseUrl()
-      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209';
+      ? core.getFloristOneBrowseUrl({
+          surface: 'ext_modal',
+          occasion: celebrationType,
+          slot: 'browse',
+          affiliateId: affiliateId
+        })
+      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=' + encodeURIComponent(affiliateId);
 
     // Personalized Greeting & 1-Tap WhatsApp Sharing Section
     var greetingTones = ['warm', 'fun', 'formal'];
@@ -559,6 +648,18 @@
     browseLink.textContent = '💐 Browse All Other Flowers & Gifts on FloristOne';
     browseLink.addEventListener('click', function (e) {
       e.stopPropagation();
+      var telemetry = getTelemetry();
+      if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+        try {
+          telemetry.logOutboundClick({
+            surface: 'ext_modal',
+            occasion: celebrationType,
+            slot: 'browse',
+            actionType: 'browse',
+            sku: null
+          });
+        } catch (_) {}
+      }
     });
     browseFooter.appendChild(browseLink);
 

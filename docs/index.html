@@ -12,28 +12,8 @@
   <meta name="theme-color" content="#f43f5e">
   <meta name="google-site-verification" content="u85D0xaLr6J1RoRttbG__s-QdkEJigysOygCPDRs7yM">
 
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18531225974"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-
-    gtag('config', 'AW-18531225974');
-
-    function gtag_report_conversion(url) {
-      var callback = function () {
-        if (typeof(url) != 'undefined') {
-          window.location = url;
-        }
-      };
-      gtag('event', 'conversion', {
-          'send_to': 'AW-18531225974/JaYtCLP6lKYdEPaisIRF',
-          'event_callback': callback
-      });
-      return false;
-    }
-  </script>
+  <!-- Shared Analytics, Consent Mode v2, GA4 & Attribution -->
+  <script src="assets/analytics.js"></script>
 
   <!-- Favicon & Touch Icons (Google SERP & PWA Optimized) -->
   <link rel="shortcut icon" href="https://yearly.click/favicon.ico">
@@ -1079,33 +1059,9 @@
       });
     }
 
-    // Apply Marketplace release flag & attach Google Ads Conversion Tracking
+    // Apply Marketplace release flag (delegated store CTA tracking handled by assets/analytics.js)
     document.addEventListener('DOMContentLoaded', () => {
       applyGwmReleaseFlag(Boolean(window.YEARLY_GWM_MARKETPLACE_APPROVED));
-
-      document.querySelectorAll('a[href*="chromewebstore.google.com"]').forEach((el) => {
-        el.addEventListener('click', (e) => {
-          if (typeof gtag === 'function') {
-            gtag('event', 'conversion', {
-              'send_to': 'AW-18531225974/JaYtCLP6lKYdEPaisIRF',
-              'event_category': 'engagement',
-              'event_label': 'add_to_chrome_click'
-            });
-          }
-        });
-      });
-
-      document.querySelectorAll('a[href*="workspace.google.com/marketplace"]').forEach((el) => {
-        el.addEventListener('click', () => {
-          if (typeof gtag === 'function') {
-            gtag('event', 'conversion', {
-              'send_to': 'AW-18531225974/JaYtCLP6lKYdEPaisIRF',
-              'event_category': 'engagement',
-              'event_label': 'workspace_addon_click'
-            });
-          }
-        });
-      });
     });
   </script>
 </body>
