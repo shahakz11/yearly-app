@@ -223,7 +223,7 @@
   }
 
   function isDateOnly(str) {
-    return /^(sunday|monday|tuesday|wednesday|thursday|friday|saturday|january|february|march|april|may|june|july|august|september|october|november|december|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo|\d{1,2}(st|nd|rd|th)?|\d{4})/i.test(str.trim());
+    return /^(?:(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|january|february|march|april|may|june|july|august|september|october|november|december|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\b(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s*\d{4})?|\d{1,2}(?:st|nd|rd|th)?(?:\s+de\s+[a-záéíóú]+)?(?:,?\s*\d{4})?|\d{4})$/i.test(str.trim());
   }
 
   function injectBadge(chip, classification, rawTitle) {
@@ -243,6 +243,7 @@
 
     badge.dataset.recipientName = classification.recipientName || '';
     badge.dataset.celebrationType = classification.celebrationType || '';
+    badge.dataset.occasionCategory = classification.occasionCategory || '';
     badge.dataset.confidenceScore = String(classification.confidenceScore || 0);
     badge.dataset.eventTitle = rawTitle || '';
 
@@ -252,6 +253,7 @@
       openGiftModal({
         recipientName: classification.recipientName || 'Friend',
         celebrationType: classification.celebrationType || 'birthday',
+        occasionCategory: classification.occasionCategory,
         confidenceScore: classification.confidenceScore,
         rawTitle: rawTitle,
         triggerElement: badge
@@ -376,6 +378,7 @@
     var core = getCoreEngine();
     var recipientName = params.recipientName || 'Friend';
     var celebrationType = params.celebrationType || 'birthday';
+    var occasionCategory = params.occasionCategory || (core.resolveOccasionCategory ? core.resolveOccasionCategory(celebrationType, params.rawTitle) : celebrationType);
     var activeRegion = (core && typeof core.detectUserRegion === 'function')
       ? core.detectUserRegion(params.region || params.locale)
       : 'US';
@@ -383,7 +386,7 @@
     var standardAmounts = (core && Array.isArray(core.STANDARD_AMOUNTS)) ? core.STANDARD_AMOUNTS : [15, 25, 50, 100];
     var affiliateId = getConfiguredAffiliateId(core, params.affiliateId);
 
-    var bestsellers = core.getBestsellers ? core.getBestsellers(celebrationType, 5) : [];
+    var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
     var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
     var selectedItemId = selectedItem ? selectedItem.id : 'B07';
     var activeTab = 'giftcards';
@@ -666,6 +669,89 @@
     });
     bouquetSection.appendChild(bouquetsContainer);
 
+    var browseUrl = (core && typeof core.getFloristOneBrowseUrl === 'function')
+      ? core.getFloristOneBrowseUrl({
+          surface: 'ext_modal',
+          occasion: celebrationType,
+          slot: 'browse',
+          affiliateId: affiliateId
+        })
+      : 'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=' + encodeURIComponent(affiliateId);
+
+    // Personalized Greeting & 1-Tap WhatsApp Sharing Section
+    var greetingTones = ['warm', 'fun', 'formal'];
+    var toneIndex = 0;
+    function generateCurrentGreeting() {
+      if (core && typeof core.generateGreeting === 'function') {
+        return core.generateGreeting({
+          recipientName: recipientName,
+          celebrationType: celebrationType,
+          tone: greetingTones[toneIndex % greetingTones.length]
+        });
+      }
+      return 'Happy ' + celebrationType + ', ' + recipientName + '! 🎉';
+    }
+
+    var greetingSection = document.createElement('div');
+    greetingSection.className = 'autogifter-section autogifter-greeting-section';
+
+    var greetingHeaderRow = document.createElement('div');
+    greetingHeaderRow.className = 'autogifter-greeting-header';
+    var greetingLabel = document.createElement('span');
+    greetingLabel.className = 'autogifter-section-label';
+    greetingLabel.textContent = 'Personalized Greeting';
+    var regenBtn = document.createElement('button');
+    regenBtn.type = 'button';
+    regenBtn.className = 'autogifter-btn-regenerate';
+    regenBtn.textContent = '🔄 Regenerate';
+    greetingHeaderRow.appendChild(greetingLabel);
+    greetingHeaderRow.appendChild(regenBtn);
+
+    var greetingTextarea = document.createElement('textarea');
+    greetingTextarea.className = 'autogifter-greeting-input';
+    greetingTextarea.rows = 2;
+    greetingTextarea.setAttribute('aria-label', 'Personalized greeting');
+    greetingTextarea.value = generateCurrentGreeting();
+
+    var shareRow = document.createElement('div');
+    shareRow.className = 'autogifter-share-row';
+    var whatsappLink = document.createElement('a');
+    whatsappLink.className = 'autogifter-btn-whatsapp';
+    whatsappLink.target = '_blank';
+    whatsappLink.rel = 'noopener noreferrer';
+    whatsappLink.textContent = '💬 Send via WhatsApp';
+
+    function updateWhatsAppHref() {
+      var activeGiftUrl = (selectedItem && selectedItem.cartUrl) ? selectedItem.cartUrl : browseUrl;
+      var msg = greetingTextarea.value || '';
+      var waUrl = (core && typeof core.buildWhatsAppShareUrl === 'function')
+        ? core.buildWhatsAppShareUrl({ greeting: msg, giftLink: activeGiftUrl })
+        : ('https://api.whatsapp.com/send?text=' + encodeURIComponent(msg + '\n' + activeGiftUrl));
+      whatsappLink.href = waUrl;
+      whatsappLink.setAttribute('href', waUrl);
+    }
+    updateWhatsAppHref();
+
+    whatsappLink.addEventListener('click', function (e) {
+      e.stopPropagation();
+    });
+
+    regenBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      toneIndex = (toneIndex + 1) % greetingTones.length;
+      greetingTextarea.value = generateCurrentGreeting();
+      updateWhatsAppHref();
+    });
+
+    greetingTextarea.addEventListener('input', function () {
+      updateWhatsAppHref();
+    });
+
+    shareRow.appendChild(whatsappLink);
+    greetingSection.appendChild(greetingHeaderRow);
+    greetingSection.appendChild(greetingTextarea);
+    greetingSection.appendChild(shareRow);
+
     function updateBouquetSelection() {
       var cards = bouquetsContainer.querySelectorAll('.autogifter-bouquet-card');
       for (var i = 0; i < cards.length; i++) {
@@ -680,6 +766,7 @@
           toggle.setAttribute('aria-expanded', isActive ? 'true' : 'false');
         }
       }
+      updateWhatsAppHref();
     }
 
     function updateTabVisibility() {
@@ -816,14 +903,9 @@
     card.appendChild(tabsRow);
     card.appendChild(giftCardsSection);
     card.appendChild(bouquetSection);
+    card.appendChild(greetingSection);
 
     // Browse all other flowers and gifts link
-    var browseUrl = core.getFloristOneBrowseUrl({
-      surface: 'ext_modal',
-      occasion: celebrationType,
-      slot: 'browse',
-      affiliateId: affiliateId
-    });
     var browseFooter = document.createElement('div');
     browseFooter.className = 'autogifter-modal-footer';
     var browseLink = document.createElement('a');
@@ -934,7 +1016,8 @@
         var eventId = chip.getAttribute('data-eventid') || ('dom-evt-' + i);
         var rName = result.recipientName || result.name || 'Friend';
         var cType = result.celebrationType || result.type || 'birthday';
-        var dedupKey = rName + '_' + cType;
+        var occasionCategory = result.occasionCategory || (core.resolveOccasionCategory ? core.resolveOccasionCategory(cType, title) : 'everyday');
+        var dedupKey = rName + '_' + cType + '_' + occasionCategory;
         if (seenKeys[dedupKey]) continue;
         seenKeys[dedupKey] = true;
 
@@ -947,6 +1030,7 @@
           id: eventId,
           recipientName: rName,
           celebrationType: cType,
+          occasionCategory: occasionCategory,
           rawTitle: title,
           suggestedBrandId: suggestedBrand,
           suggestedAmount: 25,

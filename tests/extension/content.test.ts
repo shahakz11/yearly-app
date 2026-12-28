@@ -6,6 +6,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
   let core: any;
 
   beforeEach(() => {
+    jest.resetModules();
     env = setupMockEnvironment();
     // Load CoreEngine and dialogController into mock global scope
     core = require('../../extension/core/CoreEngine.js');
@@ -13,7 +14,6 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     delete require.cache[require.resolve('../../extension/content/dialogController.js')];
     (global as any).AutoGifterDialogController = require('../../extension/content/dialogController.js');
     // Load content script
-    delete require.cache[require.resolve('../../extension/content/content.js')];
     content = require('../../extension/content/content.js');
   });
 
@@ -259,6 +259,187 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(responseData.ok).toBe(true);
     expect(responseData.count).toBe(2);
     expect(responseData.celebrations.length).toBe(2);
+  });
+
+  it('closes the gift modal when clicking the backdrop, but keeps it open when clicking inside the card', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂"
+    });
+    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+
+    // Clicking inside the card must NOT close the modal
+    const card = modal.querySelector('.autogifter-modal-card');
+    expect(card).not.toBeNull();
+    card.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+
+    // Clicking directly on the backdrop closes the modal cleanly
+    modal.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+  });
+
+  it('closes the gift modal when pressing the Escape key and cleans up the keydown listener', () => {
+    content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂"
+    });
+    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+
+    // Non-Escape key does not close
+    env.document.dispatchEvent(new MockEvent('keydown', { key: 'Enter' }));
+    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+
+    // Escape key closes cleanly
+    env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
+    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+
+    // Listener was cleaned up on close
+    expect((env.document.listeners['keydown'] || []).length).toBe(0);
+  });
+
+  it('observes DOM mutations and injects badges onto dynamically added celebration chips without duplicating', () => {
+    jest.useFakeTimers();
+    try {
+      const observer = content.initCalendarObserver(env.document.body);
+      expect(observer).not.toBeNull();
+
+      const dynamicChip = env.document.createElement('div');
+      dynamicChip.setAttribute('data-eventid', 'evt-dynamic-999');
+      dynamicChip.setAttribute('role', 'button');
+      dynamicChip.setAttribute('aria-label', "Maya's Birthday 🎂, All day");
+      const span = env.document.createElement('span');
+      span.textContent = "Maya's Birthday 🎂";
+      dynamicChip.appendChild(span);
+      env.document.body.appendChild(dynamicChip);
+
+      // Simulate MutationObserver firing twice rapidly
+      observer.trigger([{ type: 'childList' }]);
+      observer.trigger([{ type: 'childList' }]);
+      jest.advanceTimersByTime(200);
+
+      expect(dynamicChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+      expect(dynamicChip.getAttribute('data-yearly-badge')).toBe('true');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('extracts multilingual names (Spanish & French) and apostrophes per MANUAL_QA_EXTENSION.md', () => {
+    const esChip = env.document.createElement('div');
+    esChip.setAttribute('data-eventid', 'evt-es-1');
+    esChip.setAttribute('aria-label', 'Cumpleaños de Valentina 🎂, Todo el día');
+    const esSpan = env.document.createElement('span');
+    esSpan.textContent = 'Cumpleaños de Valentina 🎂';
+    esChip.appendChild(esSpan);
+
+    const frChip = env.document.createElement('div');
+    frChip.setAttribute('data-eventid', 'evt-fr-1');
+    frChip.setAttribute('aria-label', 'Anniversaire de Luc 💍, All day');
+    const frSpan = env.document.createElement('span');
+    frSpan.textContent = 'Anniversaire de Luc 💍';
+    frChip.appendChild(frSpan);
+
+    const apChip = env.document.createElement('div');
+    apChip.setAttribute('data-eventid', 'evt-ap-1');
+    apChip.setAttribute('aria-label', "D'Angelo's Birthday Party 🎂");
+    const apSpan = env.document.createElement('span');
+    apSpan.textContent = "D'Angelo's Birthday Party 🎂";
+    apChip.appendChild(apSpan);
+
+    env.document.body.appendChild(esChip);
+    env.document.body.appendChild(frChip);
+    env.document.body.appendChild(apChip);
+
+    const injected = content.scanAndInjectBadges(env.document.body);
+    expect(injected).toBe(3);
+
+    expect(esChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe('Valentina');
+    expect(frChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe('Luc');
+    expect(apChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe("D'Angelo");
+  });
+
+  it('renders personalized greeting with Regenerate rotation and 1-tap WhatsApp share link', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂"
+    });
+
+    const greetingInput = modal.querySelector('.autogifter-greeting-input') as any;
+    const regenBtn = modal.querySelector('.autogifter-btn-regenerate') as any;
+    const waLink = modal.querySelector('.autogifter-btn-whatsapp') as any;
+
+    expect(greetingInput).not.toBeNull();
+    expect(greetingInput.value).toContain('Sarah');
+
+    const initialGreeting = greetingInput.value;
+    regenBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(greetingInput.value).toContain('Sarah');
+    expect(greetingInput.value).not.toBe(initialGreeting);
+
+    const waHref = waLink.getAttribute('href') || '';
+    expect(waHref.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
+    expect(decodeURIComponent(waHref)).toContain('Sarah');
+    expect(decodeURIComponent(waHref)).toContain('affiliateid=2026097209');
+  });
+
+  it('passes occasionCategory to modal bestsellers and preserves it in cached DOM celebrations for sympathy and holiday events', () => {
+    const grid = env.document.createElement('div');
+    grid.setAttribute('role', 'main');
+
+    const sympathyChip = env.document.createElement('div');
+    sympathyChip.setAttribute('data-eventchip', 'true');
+    sympathyChip.setAttribute('data-eventid', 'evt-symp-201');
+    sympathyChip.setAttribute('role', 'button');
+    sympathyChip.setAttribute('aria-label', "Sympathy for Sarah's Family");
+    const sSpan = env.document.createElement('span');
+    sSpan.textContent = "Sympathy for Sarah's Family";
+    sympathyChip.appendChild(sSpan);
+
+    const thanksgivingChip = env.document.createElement('div');
+    thanksgivingChip.setAttribute('data-eventchip', 'true');
+    thanksgivingChip.setAttribute('data-eventid', 'evt-thanks-202');
+    thanksgivingChip.setAttribute('role', 'button');
+    thanksgivingChip.setAttribute('aria-label', 'Thanksgiving Family Dinner');
+    const tSpan = env.document.createElement('span');
+    tSpan.textContent = 'Thanksgiving Family Dinner';
+    thanksgivingChip.appendChild(tSpan);
+
+    grid.appendChild(sympathyChip);
+    grid.appendChild(thanksgivingChip);
+    env.document.body.appendChild(grid);
+
+    const injected = content.scanAndInjectBadges(grid);
+    expect(injected).toBe(2);
+
+    const scanned = content.scanCelebrationEvents(grid);
+    const sympItem = scanned.find((c: any) => c.id === 'evt-symp-201');
+    const thanksItem = scanned.find((c: any) => c.id === 'evt-thanks-202');
+    expect(sympItem.occasionCategory).toBe('sympathy');
+    expect(thanksItem.occasionCategory).toBe('thanksgiving');
+
+    // Click sympathy badge -> modal must show sympathy SKUs (zero patriotic or birthday fallback)
+    const sympBadge = sympathyChip.querySelector('.autogifter-badge');
+    expect(sympBadge?.dataset.occasionCategory).toBe('sympathy');
+    sympBadge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+    const sympModal = env.document.getElementById('autogifter-modal');
+    const sympCards = sympModal?.querySelectorAll('.autogifter-bouquet-card') || [];
+    const expectedSympIds = core.getBestsellers('sympathy', 5).map((i: any) => i.id);
+    expect(sympCards.map((c: any) => c.dataset.itemId)).toEqual(expectedSympIds);
+
+    // Click Thanksgiving badge -> modal must show Thanksgiving SKUs (zero Christmas or birthday fallback)
+    const thanksBadge = thanksgivingChip.querySelector('.autogifter-badge');
+    expect(thanksBadge?.dataset.occasionCategory).toBe('thanksgiving');
+    thanksBadge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+    const thanksModal = env.document.getElementById('autogifter-modal');
+    const thanksCards = thanksModal?.querySelectorAll('.autogifter-bouquet-card') || [];
+    const expectedThanksIds = core.getBestsellers('thanksgiving', 5).map((i: any) => i.id);
+    expect(thanksCards.map((c: any) => c.dataset.itemId)).toEqual(expectedThanksIds);
   });
 
   it('renders tiered digital gift card selector ($15-$100) with verified HTTPS links and region switching', () => {
