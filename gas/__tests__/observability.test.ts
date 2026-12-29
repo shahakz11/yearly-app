@@ -188,6 +188,39 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(JSON.stringify(card)).toContain('Diagnostic entry #39');
     });
 
+    it('getHealthLogs returns stored entries newest-first, respects limit, handles invalid limits, and returns empty array when unset', () => {
+      // Empty UserProperties returns [] cleanly
+      expect(Observability.getHealthLogs()).toEqual([]);
+      expect(Observability.getHealthLogs(5)).toEqual([]);
+
+      const emptyCard = AddOn.onViewHealthLogsCard({});
+      expect(JSON.stringify(emptyCard)).toContain('No recent diagnostic entries recorded yet.');
+      const emptyBtnSet = emptyCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(emptyBtnSet).toBeDefined();
+      expect(emptyBtnSet.buttons[0].onClickAction.functionName).toBe('onCalendarHomepage');
+
+      for (let i = 1; i <= 12; i++) {
+        Observability.recordHealthLog({
+          severity: 'INFO',
+          component: 'LimitTest',
+          message: `Entry #${i}`,
+          durationMs: i * 10,
+        });
+      }
+
+      const top3 = Observability.getHealthLogs(3);
+      expect(top3).toHaveLength(3);
+      expect(top3[0].message).toBe('Entry #12');
+      expect(top3[1].message).toBe('Entry #11');
+      expect(top3[2].message).toBe('Entry #10');
+
+      // Invalid / non-positive limits fall back to all stored entries (bounded at 25)
+      expect(Observability.getHealthLogs(0)).toHaveLength(12);
+      expect(Observability.getHealthLogs(-5)).toHaveLength(12);
+      expect(Observability.getHealthLogs(Number.NaN)).toHaveLength(12);
+      expect(Observability.getHealthLogs(100)).toHaveLength(12);
+    });
+
     it('onManualMarkSent writes bounded gift history records to UserProperties under 9 KB', () => {
       for (let i = 0; i < 45; i++) {
         const resp = AddOn.onManualMarkSent({

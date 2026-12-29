@@ -1544,6 +1544,19 @@ function onCalendarHomepage(_e) {
       logAddOnInfo('[Auto-Gifter] Note adding settings section: ' + sErr);
     }
 
+    var diagnosticsSection = CardService.newCardSection().setHeader('Diagnostics');
+    diagnosticsSection.addWidget(
+      CardService.newDecoratedText()
+        .setText('<b>System Health &amp; Logs</b>')
+        .setBottomLabel('Inspect recent local diagnostic entries recorded by Yearly.')
+        .setWrapText(true)
+    );
+    var healthLogsBtn = CardService.newTextButton()
+      .setText('📊 View Health Logs')
+      .setOnClickAction(CardService.newAction().setFunctionName('onViewHealthLogsCard'));
+    diagnosticsSection.addWidget(CardService.newButtonSet().addButton(healthLogsBtn));
+    card.addSection(diagnosticsSection);
+
     try {
       var disclosureSec = createAffiliateDisclosureSection();
       if (disclosureSec) {
@@ -1763,7 +1776,19 @@ function onViewHealthLogsCard(_e) {
           .setWrapText(true)
       );
     }
+  } else {
+    section.addWidget(
+      CardService.newDecoratedText()
+        .setText('No recent diagnostic entries recorded yet.')
+        .setBottomLabel('Run a calendar sync or open an event to populate local health logs.')
+        .setWrapText(true)
+    );
   }
+
+  var backHomeBtn = CardService.newTextButton()
+    .setText('← Back to Home')
+    .setOnClickAction(CardService.newAction().setFunctionName('onCalendarHomepage'));
+  section.addWidget(CardService.newButtonSet().addButton(backHomeBtn));
 
   card.addSection(section);
   return card.build();

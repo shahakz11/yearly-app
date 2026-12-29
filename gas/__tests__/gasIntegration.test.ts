@@ -82,6 +82,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(manifest.addOns.common.universalActions).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
+            label: 'View Health Logs',
+            runFunction: 'onViewHealthLogsCard',
+          }),
+          expect.objectContaining({
             label: 'Privacy Policy',
             openLink: 'https://yearly.click/privacy.html',
           }),
@@ -2509,6 +2513,16 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
       );
       expect(settingsSection).toBeDefined();
+
+      const diagnosticsSection = card.sections.find((s: any) => s.header === 'Diagnostics');
+      expect(diagnosticsSection).toBeDefined();
+      const diagBtnSet = diagnosticsSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(diagBtnSet).toBeDefined();
+      const healthLogsBtn = diagBtnSet.buttons.find(
+        (b: any) => b.onClickAction && b.onClickAction.functionName === 'onViewHealthLogsCard'
+      );
+      expect(healthLogsBtn).toBeDefined();
+      expect(healthLogsBtn.text).toContain('View Health Logs');
     });
   });
 
