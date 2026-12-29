@@ -1304,4 +1304,134 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(holidayVsMilestone.celebrationType).toBe('hanukkah');
     });
   });
+
+  describe('Normalized Embedded Catalog Payload & API Equivalence', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const coreEnginePath = path.resolve(__dirname, '../CoreEngine.js');
+    const catalogJsonPath = path.resolve(__dirname, '../catalog.json');
+    const coreEngineSrc: string = fs.readFileSync(coreEnginePath, 'utf8');
+    const rawCatalog: Record<
+      string,
+      Array<{
+        id: string;
+        name: string;
+        price: number;
+        description: string;
+        dimensions?: string;
+        thumbnailImage: string;
+        detailImage: string;
+        extraLargeImage?: string;
+        detailUrl: string;
+        cartUrl: string;
+        category: string;
+      }>
+    > = JSON.parse(fs.readFileSync(catalogJsonPath, 'utf8'));
+
+    it('keeps CoreEngine.js compact with deduplicated products and zero unused fields in the embedded catalog payload', () => {
+      const bundleBytes = Buffer.byteLength(coreEngineSrc, 'utf8');
+      expect(bundleBytes).toBeLessThanOrEqual(170000);
+
+      const productsMatch = coreEngineSrc.match(/var CATALOG_PRODUCTS = (\{[^\n]+\});/);
+      const occasionsMatch = coreEngineSrc.match(/var CATALOG_OCCASIONS = (\{[^\n]+\});/);
+      expect(productsMatch).not.toBeNull();
+      expect(occasionsMatch).not.toBeNull();
+
+      const embeddedPayload = `${productsMatch![1]}\n${occasionsMatch![1]}`;
+      expect(Buffer.byteLength(embeddedPayload, 'utf8')).toBeLessThanOrEqual(65000);
+
+      // Unused fields must never appear in the serialized embedded catalog payload
+      expect(embeddedPayload).not.toContain('extraLargeImage');
+      expect(embeddedPayload).not.toContain('dimensions');
+      expect(embeddedPayload).not.toContain('detailUrl');
+
+      const embeddedProducts = JSON.parse(productsMatch![1]) as Record<string, { id: string }>;
+      const embeddedOccasions = JSON.parse(occasionsMatch![1]) as Record<string, string[]>;
+
+      const uniqueCatalogIds = new Set<string>();
+      for (const items of Object.values(rawCatalog)) {
+        for (const item of items) {
+          uniqueCatalogIds.add(item.id);
+        }
+      }
+
+      // Every unique SKU is stored exactly once in CATALOG_PRODUCTS, and CATALOG_OCCASIONS stores ID strings only
+      expect(Object.keys(embeddedProducts).length).toBe(uniqueCatalogIds.size);
+      for (const [occ, ids] of Object.entries(embeddedOccasions)) {
+        expect(Array.isArray(ids)).toBe(true);
+        expect(ids.length).toBe(rawCatalog[occ].length);
+        ids.forEach((id) => {
+          expect(typeof id).toBe('string');
+          expect(embeddedProducts[id]).toBeDefined();
+        });
+      }
+    });
+
+    it('preserves exact API equivalence across getFullCatalog, getBestsellers, getCatalog, and O(1) getBrand', () => {
+      const fullCatalog = AutoGifterCore.getFullCatalog();
+      // Subsequent call returns the cached catalog instance
+      expect(AutoGifterCore.getFullCatalog()).toBe(fullCatalog);
+
+      const occasionKeys = Object.keys(rawCatalog);
+      expect(Object.keys(fullCatalog)).toEqual(occasionKeys);
+
+      const activeFields = [
+        'id',
+        'name',
+        'price',
+        'description',
+        'thumbnailImage',
+        'detailImage',
+        'cartUrl',
+        'detailUrl',
+        'category',
+      ] as const;
+
+      for (const occ of occasionKeys) {
+        const expectedItems = rawCatalog[occ];
+        const actualItems = fullCatalog[occ];
+        expect(actualItems.length).toBe(expectedItems.length);
+
+        expectedItems.forEach((expected, idx) => {
+          const actual = actualItems[idx];
+          for (const field of activeFields) {
+            expect(actual[field]).toBe(expected[field]);
+          }
+          expect(actual.dimensions).toBeUndefined();
+          expect(actual.extraLargeImage).toBeUndefined();
+        });
+
+        // For non-rotated occasions, getBestsellers returns the exact same ordered items
+        if (occ !== 'top_overall') {
+          const bestsellers = AutoGifterCore.getBestsellers(occ, expectedItems.length);
+          expect(bestsellers.map((i: { id: string }) => i.id)).toEqual(
+            expectedItems.map((i) => i.id)
+          );
+
+          const catalogBrands = AutoGifterCore.getCatalog(occ);
+          const floristBrands = catalogBrands.filter(
+            (b: { network: string }) => b.network === 'floristone'
+          );
+          expect(floristBrands.map((b: { id: string }) => b.id)).toEqual(
+            expectedItems.slice(0, 5).map((i) => i.id)
+          );
+        }
+      }
+
+      // Case-insensitive O(1) getBrand lookup works for every unique SKU in catalog.json
+      const seenIds = new Set<string>();
+      for (const items of Object.values(rawCatalog)) {
+        for (const item of items) {
+          if (seenIds.has(item.id)) continue;
+          seenIds.add(item.id);
+          const brand = AutoGifterCore.getBrand(item.id.toLowerCase());
+          expect(brand).toBeDefined();
+          expect(brand.id).toBe(item.id);
+          expect(brand.name).toBe(item.name);
+          expect(brand.price).toBe(item.price);
+          expect(brand.cartUrl).toBe(item.cartUrl);
+        }
+      }
+    });
+  });
 });
