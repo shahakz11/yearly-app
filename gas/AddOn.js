@@ -1533,7 +1533,10 @@ function onCalendarHomepage(_e) {
     card.addSection(infoSection);
 
     try {
-      var settingsSec = createReminderSettingsSection();
+      var settingsSec = createReminderSettingsSection(undefined, {
+        includeSyncWindow: false,
+        includeSyncButton: false,
+      });
       if (settingsSec) {
         card.addSection(settingsSec);
       }
@@ -1582,36 +1585,44 @@ function onCalendarHomepage(_e) {
 
 /**
  * Creates a reusable CardSection for reminder notification & weekly sync preferences in the sidebar.
+ *
+ * @param {number[]} [currentReminders]
+ * @param {{ includeSyncWindow?: boolean, includeSyncButton?: boolean }} [options]
  */
-function createReminderSettingsSection(currentReminders) {
+function createReminderSettingsSection(currentReminders, options) {
   try {
+    var opts = options && typeof options === 'object' ? options : {};
+    var includeSyncWindow = opts.includeSyncWindow !== false;
+    var includeSyncButton = opts.includeSyncButton !== false;
     var reminders = Array.isArray(currentReminders) ? currentReminders : getUserReminderSettings();
     var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
-    var syncWindowDays = getUserSyncWindowDays();
 
     var settingsSection = CardService.newCardSection().setHeader('⚙️ Reminder & Sync Settings');
 
-    var windowInput = CardService.newSelectionInput().setFieldName('syncWindowDays');
-    var dropdownType =
-      typeof CardService !== 'undefined' &&
-      CardService.SelectionInputType &&
-      (CardService.SelectionInputType.DROPDOWN ||
-        CardService.SelectionInputType.RADIO_BUTTON ||
-        CardService.SelectionInputType.CHECK_BOX);
-    if (dropdownType && typeof windowInput.setType === 'function') {
-      windowInput.setType(dropdownType);
+    if (includeSyncWindow) {
+      var syncWindowDays = getUserSyncWindowDays();
+      var windowInput = CardService.newSelectionInput().setFieldName('syncWindowDays');
+      var dropdownType =
+        typeof CardService !== 'undefined' &&
+        CardService.SelectionInputType &&
+        (CardService.SelectionInputType.DROPDOWN ||
+          CardService.SelectionInputType.RADIO_BUTTON ||
+          CardService.SelectionInputType.CHECK_BOX);
+      if (dropdownType && typeof windowInput.setType === 'function') {
+        windowInput.setType(dropdownType);
+      }
+      if (typeof windowInput.setTitle === 'function') {
+        windowInput.setTitle('Sync Window');
+      }
+      windowInput.addItem('30 Days', '30', syncWindowDays === 30);
+      windowInput.addItem('90 Days', '90', syncWindowDays === 90);
+      windowInput.addItem(
+        '365 Days (Full Year)',
+        '365',
+        syncWindowDays !== 30 && syncWindowDays !== 90
+      );
+      settingsSection.addWidget(windowInput);
     }
-    if (typeof windowInput.setTitle === 'function') {
-      windowInput.setTitle('Sync Window');
-    }
-    windowInput.addItem('30 Days', '30', syncWindowDays === 30);
-    windowInput.addItem('90 Days', '90', syncWindowDays === 90);
-    windowInput.addItem(
-      '365 Days (Full Year)',
-      '365',
-      syncWindowDays !== 30 && syncWindowDays !== 90
-    );
-    settingsSection.addWidget(windowInput);
 
     var selectionInput = CardService.newSelectionInput().setFieldName('reminders');
 
@@ -1662,11 +1673,15 @@ function createReminderSettingsSection(currentReminders) {
       .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
       .setOnClickAction(CardService.newAction().setFunctionName('onSaveAddonSettings'));
 
-    var syncAllBtn = CardService.newTextButton()
-      .setText('Sync All Celebrations')
-      .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'));
+    var buttonSet = CardService.newButtonSet().addButton(saveBtn);
+    if (includeSyncButton) {
+      var syncAllBtn = CardService.newTextButton()
+        .setText('Sync All Celebrations')
+        .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'));
+      buttonSet.addButton(syncAllBtn);
+    }
 
-    settingsSection.addWidget(CardService.newButtonSet().addButton(saveBtn).addButton(syncAllBtn));
+    settingsSection.addWidget(buttonSet);
     return settingsSection;
   } catch (err) {
     if (isAuthorizationError(err)) {
