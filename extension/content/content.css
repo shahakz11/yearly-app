@@ -1,37 +1,36 @@
 /* Auto-Gifter Calendar Content Script Styles */
 
-/* 1. Injected 🎁 Badge inside Event Chip */
+/* 1. Injected 🎁 Sibling Button anchored to Event Chip */
 [data-autogifter-injected="true"] {
+  overflow: visible !important;
+  padding-right: 28px !important;
+  box-sizing: border-box !important;
+}
+
+:has(> .autogifter-badge) {
   overflow: visible !important;
 }
 
-[data-autogifter-title="true"] {
-  display: inline-flex !important;
-  align-items: center !important;
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  max-width: 100% !important;
-}
-
 .autogifter-badge {
+  position: absolute !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
   flex-shrink: 0 !important;
-  margin-left: 0 !important;
-  margin-right: 3px !important;
-  padding: 0 2px !important;
-  font-size: 11px !important;
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  font-size: 13px !important;
   line-height: 1 !important;
-  height: 15px !important;
-  min-height: 15px !important;
-  max-height: 15px !important;
   cursor: pointer !important;
-  border-radius: 3px !important;
-  background: rgba(255, 255, 255, 0.45) !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15) !important;
-  transition: transform 0.15s ease, background-color 0.15s ease !important;
+  border-radius: 9999px !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.08) !important;
+  transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease !important;
   z-index: 999 !important;
   user-select: none !important;
   vertical-align: middle !important;
@@ -42,12 +41,13 @@
 }
 
 .autogifter-badge:hover {
-  transform: scale(1.2) !important;
-  background: rgba(255, 255, 255, 0.95) !important;
+  transform: scale(1.1) !important;
+  background: rgba(255, 255, 255, 0.98) !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.12) !important;
 }
 
 .autogifter-badge:active {
-  transform: scale(1.05) !important;
+  transform: scale(0.98) !important;
 }
 
 .autogifter-badge:focus-visible {
