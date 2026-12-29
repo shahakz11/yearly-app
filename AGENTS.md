@@ -6,6 +6,7 @@ This repository spans multiple surfaces (`shared/`, `gas/`, `extension/`, `docs/
 
 - **Node.js `>=20.5.0`** (with **Node.js 22 LTS** pinned in `.nvmrc` to match `.github/workflows/ci.yml` and `.github/workflows/lint.yml`)
 - **npm `>=9.0.0`** (matching `lockfileVersion: 3` in `package-lock.json` and locked dependencies such as `@google/clasp`, `@hono/node-server`, and `mute-stream`) with deterministic lockfile installs via `npm ci`
+- **Python `>=3.12`** (pinned to `3.12` in `.github/workflows/verify-website.yml`) with `requirements-website-test.txt` for static website verification (`tests/verify_website.py`)
 
 ## Required Local CI Parity Checks
 
@@ -53,7 +54,15 @@ npm run lint:hygiene
 npm run build:docs:css
 npm run verify:docs
 npm run verify:docs:parity
-python3 tests/verify_website.py --root <staged-dir> --forbid-markdown
+
+# Python website verification suite (matches .github/workflows/verify-website.yml):
+# 1. Create a local virtual environment, install pinned Python deps, and install Playwright Chromium
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-website-test.txt
+.venv/bin/python -m playwright install chromium
+# 2. Run the self-test fixture and the full docs/ acceptance suite (after `npm run build:docs:css`)
+.venv/bin/python tests/verify_website.py --self-test
+.venv/bin/python tests/verify_website.py
 
 # Chrome extension deterministic packaging (writes dist/yearly-extension-v<version>.zip + .sha256)
 npm run extension:package
