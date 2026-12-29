@@ -659,6 +659,205 @@ function saveWeeklyAutoSyncEnabled(enabled) {
   } catch (_) {}
 }
 
+var IGNORED_EVENTS_PROP_KEY = 'autogifter_ignored_events';
+
+function normalizeIgnoredTitle(title) {
+  return String(title || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Returns the user's persisted list of dismissed (ignored) events from UserProperties.
+ *
+ * @return {Array<{id: string, title: string, normalizedTitle: string, dismissedAt: number}>}
+ */
+function getIgnoredEvents() {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var raw = PropertiesService.getUserProperties().getProperty(IGNORED_EVENTS_PROP_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    }
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      throw err;
+    }
+  }
+  return [];
+}
+
+/**
+ * Persists the user's list of dismissed (ignored) events to UserProperties.
+ *
+ * @param {Array<Object>} list
+ */
+function saveIgnoredEvents(list) {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      PropertiesService.getUserProperties().setProperty(
+        IGNORED_EVENTS_PROP_KEY,
+        JSON.stringify(Array.isArray(list) ? list : [])
+      );
+    }
+  } catch (_) {}
+}
+
+/**
+ * Checks whether an event ID or title is in the user's dismissed ignore list.
+ *
+ * @param {string|Object} eventOrId
+ * @param {string} [title]
+ * @return {boolean}
+ */
+function isEventIgnored(eventOrId, title) {
+  var list = getIgnoredEvents();
+  if (!list || list.length === 0) return false;
+  var eventId = '';
+  var eventTitle = title || '';
+  if (eventOrId && typeof eventOrId === 'object') {
+    eventId = String(eventOrId.id || '').trim();
+    eventTitle = eventTitle || String(eventOrId.summary || eventOrId.title || '');
+  } else if (eventOrId) {
+    eventId = String(eventOrId).trim();
+  }
+  var baseId = eventId && eventId.indexOf('_') !== -1 ? eventId.split('_')[0] : '';
+  var normTitle = normalizeIgnoredTitle(eventTitle);
+
+  for (var i = 0; i < list.length; i++) {
+    var entry = list[i];
+    if (!entry) continue;
+    var entryId = entry.id ? String(entry.id).trim() : '';
+    if (eventId && entryId && (entryId === eventId || (baseId && entryId === baseId))) {
+      return true;
+    }
+    var entryNorm = entry.normalizedTitle || normalizeIgnoredTitle(entry.title);
+    if (normTitle && entryNorm && entryNorm === normTitle) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Records an event ID/title in the user's ignored events list.
+ *
+ * @param {string} eventId
+ * @param {string} title
+ * @return {Array<Object>}
+ */
+function ignoreEvent(eventId, title) {
+  var idStr = eventId ? String(eventId).trim() : '';
+  var rawTitle = title ? String(title).trim() : '';
+  var normTitle = normalizeIgnoredTitle(rawTitle);
+  var list = getIgnoredEvents().slice();
+
+  if (!idStr && !normTitle) return list;
+
+  var exists = false;
+  for (var i = 0; i < list.length; i++) {
+    var entry = list[i];
+    if (!entry) continue;
+    if (
+      (idStr && entry.id && String(entry.id).trim() === idStr) ||
+      (normTitle && (entry.normalizedTitle || normalizeIgnoredTitle(entry.title)) === normTitle)
+    ) {
+      exists = true;
+      break;
+    }
+  }
+
+  if (!exists) {
+    list.push({
+      id: idStr,
+      title: rawTitle || idStr,
+      normalizedTitle: normTitle,
+      dismissedAt: Date.now(),
+    });
+    saveIgnoredEvents(list);
+  }
+  return list;
+}
+
+/**
+ * Removes an event ID/title from the user's ignored events list.
+ *
+ * @param {string} eventId
+ * @param {string} title
+ * @return {Array<Object>}
+ */
+function restoreIgnoredEvent(eventId, title) {
+  var idStr = eventId ? String(eventId).trim() : '';
+  var baseId = idStr && idStr.indexOf('_') !== -1 ? idStr.split('_')[0] : '';
+  var normTitle = normalizeIgnoredTitle(title);
+  var list = getIgnoredEvents().filter(function (entry) {
+    if (!entry) return false;
+    var entryId = entry.id ? String(entry.id).trim() : '';
+    if (idStr && entryId && (entryId === idStr || (baseId && entryId === baseId))) {
+      return false;
+    }
+    var entryNorm = entry.normalizedTitle || normalizeIgnoredTitle(entry.title);
+    if (normTitle && entryNorm && entryNorm === normTitle) {
+      return false;
+    }
+    return true;
+  });
+  saveIgnoredEvents(list);
+  return list;
+}
+
+/**
+ * Removes Yearly-managed popup reminder offsets from an event while preserving
+ * all user-configured email/SMS or custom popup reminders.
+ * Returns null if no Yearly popup reminders were present.
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @param {number[]} userReminders
+ * @return {Object|null}
+ */
+function buildCleanedRemindersPayload(event, userReminders) {
+  if (!event || !event.reminders || !Array.isArray(event.reminders.overrides)) {
+    return null;
+  }
+  var standardDays = [14, 7, 3, 1];
+  var combinedDays = standardDays.slice();
+  if (Array.isArray(userReminders)) {
+    for (var r = 0; r < userReminders.length; r++) {
+      if (combinedDays.indexOf(userReminders[r]) === -1) {
+        combinedDays.push(userReminders[r]);
+      }
+    }
+  }
+  var yearlyMinutesSet = {};
+  for (var d = 0; d < combinedDays.length; d++) {
+    var mins = getReminderMinutesFor11Am(event, combinedDays[d]);
+    if (typeof mins === 'number' && isFinite(mins)) {
+      yearlyMinutesSet[mins] = true;
+    }
+  }
+
+  var kept = [];
+  var removedAny = false;
+  for (var i = 0; i < event.reminders.overrides.length; i++) {
+    var ov = event.reminders.overrides[i];
+    if (ov && ov.method === 'popup' && yearlyMinutesSet[Number(ov.minutes)]) {
+      removedAny = true;
+    } else if (ov) {
+      kept.push(ov);
+    }
+  }
+  if (!removedAny) {
+    return null;
+  }
+  return {
+    useDefault: kept.length === 0 ? true : false,
+    overrides: kept,
+  };
+}
+
 /**
  * Helper to read configured FloristOne affiliate ID from PropertiesService with default fallback.
  */
@@ -1193,7 +1392,15 @@ function onCalendarEventOpen(e) {
       '';
 
     var card;
-    if (classification.isCelebration) {
+    var resolvedEventId = event.id || eventId;
+    if (isEventIgnored(resolvedEventId, title)) {
+      card = buildNonCelebrationCard(event, classification, {
+        dismissed: true,
+        calendarId: resolvedCalId,
+        eventId: resolvedEventId,
+        userLocale: userLocale,
+      });
+    } else if (classification.isCelebration) {
       // Strictly read-only on event open: never mutate calendar events until the user explicitly clicks an action button
       var alreadyEnriched = isAlreadyEnriched(notes);
       card = buildCelebrationCard(
@@ -1201,7 +1408,7 @@ function onCalendarEventOpen(e) {
         classification,
         core,
         resolvedCalId,
-        event.id || eventId,
+        resolvedEventId,
         null,
         userLocale,
         null,
@@ -2257,6 +2464,26 @@ function buildCelebrationCard(
     card.addSection(moreOptionsSection);
   }
 
+  var dismissSection = CardService.newCardSection();
+  dismissSection.addWidget(
+    CardService.newButtonSet().addButton(
+      CardService.newTextButton()
+        .setText('Not a celebration')
+        .setTextButtonStyle(CardService.TextButtonStyle.TEXT)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onDismissCelebration')
+            .setParameters({
+              calendarId: String(calendarId || 'primary'),
+              eventId: String(eventId || (event && event.id) || ''),
+              title: String((event && event.summary) || recipientName || 'Event'),
+              userLocale: String(userLocale || ''),
+            })
+        )
+    )
+  );
+  card.addSection(dismissSection);
+
   var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders);
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
@@ -2585,25 +2812,197 @@ function onCreateEditableReminderCopy(e) {
 }
 
 /**
+ * Action callback to mark an event as "Not a celebration": records the event in
+ * UserProperties so future syncs skip it, clears Yearly-managed links and popup
+ * reminders on editable events (preserving user notes and non-Yearly reminders),
+ * and updates the card to a dismissed state with a Restore button.
+ */
+function onDismissCelebration(e) {
+  var params = (e && e.parameters) || {};
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId || '';
+  var title = params.title || 'Event';
+  var userLocale =
+    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+
+  if (!eventId && !title) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText('No event selected.'))
+      .build();
+  }
+
+  var event = eventId ? findCalendarEvent(calendarId, eventId) : null;
+  var resolvedCalId = (event && event._calendarId) || calendarId;
+  var resolvedCal = (event && event._calendar) || null;
+  var targetEventId = (event && event.id) || eventId;
+  var eventTitle = (event && event.summary) || title;
+
+  ignoreEvent(targetEventId, eventTitle);
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (
+    event &&
+    !isCalendarReadOnly(resolvedCal, resolvedCalId) &&
+    typeof Calendar !== 'undefined' &&
+    Calendar.Events &&
+    typeof Calendar.Events.patch === 'function'
+  ) {
+    var patchPayload = {};
+    var hasPatch = false;
+
+    if (core && typeof core.cleanExistingNotes === 'function') {
+      var originalDesc = event.description || '';
+      var cleanedDesc = core.cleanExistingNotes(originalDesc);
+      if (cleanedDesc !== originalDesc) {
+        patchPayload.description = cleanedDesc;
+        hasPatch = true;
+      }
+    }
+
+    var userReminders = getUserReminderSettings();
+    var cleanedReminders = buildCleanedRemindersPayload(event, userReminders);
+    if (cleanedReminders) {
+      patchPayload.reminders = cleanedReminders;
+      hasPatch = true;
+    }
+
+    if (hasPatch) {
+      try {
+        Calendar.Events.patch(patchPayload, resolvedCalId, targetEventId);
+        if (typeof patchPayload.description === 'string') {
+          event.description = patchPayload.description;
+        }
+        if (patchPayload.reminders) {
+          event.reminders = patchPayload.reminders;
+        }
+      } catch (err) {
+        logAddOnInfo('[Auto-Gifter] Note clearing Yearly data on dismiss: ' + err);
+      }
+    }
+  }
+
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText('Dismissed "' + eventTitle + '" (not a celebration).')
+  );
+
+  if (
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    var dismissedCard = buildNonCelebrationCard(
+      event || { id: targetEventId, summary: eventTitle },
+      null,
+      {
+        dismissed: true,
+        calendarId: resolvedCalId,
+        eventId: targetEventId,
+        userLocale: userLocale,
+      }
+    );
+    responseBuilder.setNavigation(CardService.newNavigation().updateCard(dismissedCard));
+  }
+
+  return responseBuilder.build();
+}
+
+/**
+ * Action callback to restore a previously dismissed event from UserProperties
+ * and return to its celebration card.
+ */
+function onRestoreCelebration(e) {
+  var params = (e && e.parameters) || {};
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId || '';
+  var title = params.title || 'Event';
+  var userLocale =
+    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+
+  restoreIgnoredEvent(eventId, title);
+
+  var event = eventId ? findCalendarEvent(calendarId, eventId) : null;
+  var resolvedCalId = (event && event._calendarId) || calendarId;
+  var targetEventId = (event && event.id) || eventId;
+  var eventTitle = (event && event.summary) || title;
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText('✓ Restored "' + eventTitle + '" as a celebration.')
+  );
+
+  if (
+    event &&
+    core &&
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    var classification = core.classifyEvent(event.summary || '', event.description || '');
+    var nextCard =
+      classification && classification.isCelebration
+        ? buildCelebrationCard(
+            event,
+            classification,
+            core,
+            resolvedCalId,
+            targetEventId,
+            null,
+            userLocale,
+            null,
+            isAlreadyEnriched(event.description || '')
+          )
+        : buildNonCelebrationCard(event, classification);
+    responseBuilder.setNavigation(CardService.newNavigation().updateCard(nextCard));
+  }
+
+  return responseBuilder.build();
+}
+
+/**
  * Builds non-celebration fallback card.
  *
  * @param {Object} event Calendar v3 event resource
  * @param {Object} classification Classification result from AutoGifterCore
+ * @param {Object} [options] Optional { dismissed, calendarId, eventId, userLocale }
  * @return {CardService.Card}
  */
-function buildNonCelebrationCard(event, _classification) {
+function buildNonCelebrationCard(event, _classification, options) {
+  var opts = options || {};
+  var isDismissed = Boolean(opts.dismissed);
   var title = event && event.summary ? event.summary : 'Event';
   var card = CardService.newCardBuilder().setHeader(
-    buildCardHeader('Yearly 🎁', 'No Celebration Detected')
+    buildCardHeader('Yearly 🎁', isDismissed ? 'Dismissed Event' : 'No Celebration Detected')
   );
 
   var section = CardService.newCardSection();
   section.addWidget(
     CardService.newDecoratedText()
       .setText(escapeCardHtml(title))
-      .setBottomLabel('This event was not identified as a birthday or anniversary celebration.')
+      .setBottomLabel(
+        isDismissed
+          ? 'This event was marked as not a celebration. Yearly will skip it during calendar syncs.'
+          : 'This event was not identified as a birthday or anniversary celebration.'
+      )
       .setWrapText(true)
   );
+
+  if (isDismissed) {
+    section.addWidget(
+      CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Restore')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onRestoreCelebration')
+              .setParameters({
+                calendarId: String(opts.calendarId || 'primary'),
+                eventId: String(opts.eventId || (event && event.id) || ''),
+                title: String(title),
+                userLocale: String(opts.userLocale || ''),
+              })
+          )
+      )
+    );
+  }
 
   card.addSection(section);
   return card.build();
@@ -2960,15 +3359,22 @@ function onOpenCelebrationFromSync(e) {
   }
 
   var resolvedCalId = event._calendarId || calendarId;
+  var resolvedEventId = event.id || eventId;
   var classification = core.classifyEvent(event.summary || '', event.description || '');
-  var detailCard =
-    classification && classification.isCelebration
+  var detailCard = isEventIgnored(resolvedEventId, event.summary || '')
+    ? buildNonCelebrationCard(event, classification, {
+        dismissed: true,
+        calendarId: resolvedCalId,
+        eventId: resolvedEventId,
+        userLocale: userLocale,
+      })
+    : classification && classification.isCelebration
       ? buildCelebrationCard(
           event,
           classification,
           core,
           resolvedCalId,
-          event.id || eventId,
+          resolvedEventId,
           null,
           userLocale
         )
@@ -3087,6 +3493,8 @@ function onSyncAllCelebrations(e) {
 
         var title = event.summary || '';
         var notes = event.description || '';
+
+        if (isEventIgnored(eventId, title)) continue;
 
         var classification = core.classifyEvent(title, notes);
         if (classification && classification.isCelebration) {
@@ -3667,6 +4075,8 @@ function autoSyncWeeklyTrigger() {
           var title = event.summary || '';
           var notes = event.description || '';
 
+          if (isEventIgnored(eventId, title)) continue;
+
           var classification = core.classifyEvent(title, notes);
           if (classification && classification.isCelebration) {
             if (isAlreadyEnriched(notes)) {
@@ -3941,6 +4351,12 @@ if (typeof module !== 'undefined' && module.exports) {
     runWeeklyTriggerNow: runWeeklyTriggerNow,
     onEnrichCalendarEvent: onEnrichCalendarEvent,
     onRemoveYearlyLinks: onRemoveYearlyLinks,
+    onDismissCelebration: onDismissCelebration,
+    onRestoreCelebration: onRestoreCelebration,
+    getIgnoredEvents: getIgnoredEvents,
+    isEventIgnored: isEventIgnored,
+    ignoreEvent: ignoreEvent,
+    restoreIgnoredEvent: restoreIgnoredEvent,
     onCreateEditableReminderCopy: onCreateEditableReminderCopy,
     onSyncAllCelebrations: onSyncAllCelebrations,
     onOpenCelebrationFromSync: onOpenCelebrationFromSync,

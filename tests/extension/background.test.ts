@@ -699,4 +699,87 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
       delete (global as any).AutoGifterTelemetry;
     }
   });
+
+  it('filters ignored events from background sync results and cooldown cache before updating toolbar badge', async () => {
+    const ignoredList = [
+      { id: 'evt-ignored', title: 'Ignored Birthday', normalizedTitle: 'ignored birthday' },
+    ];
+    const mockStorage = {
+      getSettings: jest.fn().mockResolvedValue({ syncWindowDays: 365 }),
+      saveSettings: jest.fn().mockResolvedValue(true),
+      getIgnoredEvents: jest.fn().mockResolvedValue(ignoredList),
+      isEventIgnored: jest.fn((ev: any, list: any[]) => list.some((entry) => entry.id === ev.id)),
+      fetchCalendarEventsViaOAuth: jest.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          sync: {
+            events: [
+              { id: 'evt-ignored', recipientName: 'Ignored', daysUntil: 1 },
+              { id: 'evt-keep', recipientName: 'Sarah', daysUntil: 2 },
+            ],
+          },
+        },
+      }),
+    };
+
+    const localStore: Record<string, any> = {
+      autogifter_cached_celebrations: [
+        { id: 'evt-ignored', recipientName: 'Ignored', daysUntil: 1 },
+        { id: 'evt-keep', recipientName: 'Sarah', daysUntil: 2 },
+      ],
+    };
+    const mockChrome: any = {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: jest.fn() },
+        onInstalled: { addListener: jest.fn() },
+        onStartup: { addListener: jest.fn() },
+        sendMessage: jest.fn(),
+      },
+      alarms: { create: jest.fn(), get: jest.fn(), onAlarm: { addListener: jest.fn() } },
+      action: { setBadgeText: jest.fn(), setBadgeBackgroundColor: jest.fn() },
+      tabs: { query: jest.fn(), create: jest.fn(), update: jest.fn() },
+      storage: {
+        local: {
+          get: jest.fn((keys: string[], cb: (res: any) => void) => {
+            const out: Record<string, any> = {};
+            for (const k of keys) out[k] = localStore[k];
+            cb(out);
+          }),
+          set: jest.fn((items: any, cb?: () => void) => {
+            Object.assign(localStore, items);
+            if (cb) cb();
+          }),
+        },
+        session: {
+          get: jest.fn((_k: string[], cb: (res: any) => void) => cb({})),
+          set: jest.fn((_i: any, cb?: () => void) => {
+            if (cb) cb();
+          }),
+          remove: jest.fn((_k: string[], cb?: () => void) => {
+            if (cb) cb();
+          }),
+        },
+      },
+    };
+
+    (global as any).chrome = mockChrome;
+    (global as any).AutoGifterStorage = mockStorage;
+    jest.resetModules();
+    const bg = require('../../extension/background.js');
+
+    // Live forced sync filters out ignored event
+    const liveRes = await bg.performBackgroundSync({ force: true, interactive: false });
+    expect(liveRes.ok).toBe(true);
+    expect(liveRes.data.sync.events).toHaveLength(1);
+    expect(liveRes.data.sync.events[0].id).toBe('evt-keep');
+    expect(mockChrome.action.setBadgeText).toHaveBeenCalledWith({ text: '1' });
+
+    // Non-forced cooldown cache path also filters out ignored event
+    const cachedRes = await bg.performBackgroundSync({ force: false, interactive: false });
+    expect(cachedRes.ok).toBe(true);
+    expect(cachedRes.fromCache).toBe(true);
+    expect(cachedRes.data.sync.events).toHaveLength(1);
+    expect(cachedRes.data.sync.events[0].id).toBe('evt-keep');
+  });
 });

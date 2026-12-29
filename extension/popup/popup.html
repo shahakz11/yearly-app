@@ -96,6 +96,17 @@
         <button id="exportDiagnosticsBtn" type="button" class="btn btn-secondary" style="width:100%;">Export Diagnostics</button>
       </div>
 
+      <!-- Dismissed Events List -->
+      <div id="dismissedEventsSection" class="settings-group dismissed-events-section">
+        <div class="dismissed-events-header">
+          <span class="settings-group-label">Dismissed Events</span>
+          <span id="dismissedEventsCount" class="dismissed-events-count">0</span>
+        </div>
+        <div id="dismissedEventsList" class="dismissed-events-list">
+          <p class="dismissed-events-empty">No dismissed events.</p>
+        </div>
+      </div>
+
       <div id="connectionFeedback" class="feedback-box"></div>
     </section>
 
@@ -127,6 +138,29 @@
           <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false">🌍 Global</button>
         </div>
       </div>
+
+      <!-- Live Search & Occasion Filter Chips -->
+      <div id="celebrationsFilters" class="celebrations-filters">
+        <div class="search-input-wrap">
+          <span class="search-input-icon" aria-hidden="true">🔍</span>
+          <input
+            type="search"
+            id="celebrationSearchInput"
+            class="celebration-search-input"
+            placeholder="Search celebrations or names..."
+            aria-label="Search celebrations or names"
+            autocomplete="off"
+          />
+        </div>
+        <div id="occasionFilterChips" class="occasion-filter-chips" role="group" aria-label="Filter by occasion">
+          <button type="button" class="occasion-filter-chip active" data-occasion="all" aria-pressed="true">All</button>
+          <button type="button" class="occasion-filter-chip" data-occasion="birthday" aria-pressed="false">Birthday</button>
+          <button type="button" class="occasion-filter-chip" data-occasion="anniversary" aria-pressed="false">Anniversary</button>
+          <button type="button" class="occasion-filter-chip" data-occasion="milestone" aria-pressed="false">Milestone</button>
+          <button type="button" class="occasion-filter-chip" data-occasion="holiday" aria-pressed="false">Holiday</button>
+        </div>
+      </div>
+
       <div id="loadingIndicator" class="loading-state hidden">
         <div class="spinner"></div>
         <span>Scanning upcoming celebrations...</span>
@@ -147,7 +181,19 @@
         <p>No celebrations found in your calendar.</p>
         <p class="empty-hint">Click <b>"⚡ Sync Calendar Celebrations"</b> to scan your calendar.</p>
       </div>
+      <div id="emptyFilterState" class="empty-state hidden">
+        <span class="empty-icon">🔎</span>
+        <p>No matching celebrations</p>
+        <p class="empty-hint">Try another name or clear your occasion filter.</p>
+        <button type="button" id="clearFiltersBtn" class="btn btn-secondary btn-clear-filters">Clear filters</button>
+      </div>
     </main>
+
+    <!-- Inline Undo Toast -->
+    <div id="undoToast" class="undo-toast hidden" role="status" aria-live="polite">
+      <span id="undoToastMessage" class="undo-toast-message"></span>
+      <button type="button" id="undoDismissBtn" class="undo-toast-btn">Undo</button>
+    </div>
 
     <!-- Footer -->
     <footer class="popup-footer">

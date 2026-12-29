@@ -1683,8 +1683,47 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   .autogifter-btn-giftcard:focus-visible,
   .autogifter-btn-regenerate:focus-visible,
   .autogifter-greeting-input:focus-visible,
+  .autogifter-btn-dismiss:focus-visible,
   .autogifter-btn-whatsapp:focus-visible {
     outline: 2px solid var(--ag-focus-ring);
     outline-offset: 2px;
+  }
+}
+
+.autogifter-dismiss-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.autogifter-btn-dismiss {
+  appearance: none;
+  background: transparent;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.autogifter-btn-dismiss:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+@media (prefers-color-scheme: dark) {
+  .autogifter-btn-dismiss {
+    border-color: var(--ag-border, #334155);
+    color: var(--ag-text-muted, #94a3b8);
+  }
+
+  .autogifter-btn-dismiss:hover {
+    background: rgba(148, 163, 184, 0.12);
+    color: var(--ag-text-primary, #f8fafc);
+    border-color: #64748b;
   }
 }

@@ -656,7 +656,7 @@
       }
 
       var markerMatch = cleanLine.match(
-        /(?:birthday|bday|b-day|anniversary|wedding|party|celebration|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone)\s+(?:for|of|with|celebrating)\s+([^\n]+)/i
+        /(?:birthday|bday|b-day|anniversary|wedding|party|celebration|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone)(?:\s+(?:lunch|dinner|brunch|breakfast|drinks|coffee|cake|outing|gathering|party|celebration|meeting|call|sync|check-?in)){0,2}\s+(?:for|of|with|celebrating)\s+([^\n]+)/i
       );
       if (markerMatch && markerMatch[1]) {
         var cand2 = markerMatch[1].split(
@@ -753,7 +753,16 @@
         };
       }
 
-      if (hasNegativeTitleKeyword(safeTitle) && !PERSONAL_CELEBRATION_OVERRIDE_RE.test(safeTitle)) {
+      var hasExplicitBirthdayTitle =
+        BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle);
+      var hasExplicitAnniversaryTitle =
+        ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle);
+      var hasPersonalCelebrationSignal =
+        PERSONAL_CELEBRATION_OVERRIDE_RE.test(safeTitle) ||
+        ((hasExplicitBirthdayTitle || hasExplicitAnniversaryTitle) &&
+          Boolean(extractRecipientName(safeTitle)));
+
+      if (hasNegativeTitleKeyword(safeTitle) && !hasPersonalCelebrationSignal) {
         return {
           isCelebration: false,
           celebrationType: null,
@@ -766,11 +775,6 @@
       var matchedKeyword = '';
       var baseConfidence = 0.9;
       var occasionCategory = 'everyday';
-
-      var hasExplicitBirthdayTitle =
-        BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle);
-      var hasExplicitAnniversaryTitle =
-        ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle);
 
       if (hasExplicitBirthdayTitle) {
         celebrationType = 'birthday';
@@ -853,6 +857,14 @@
         matchedKeyword = kwTY ? kwTY[0] : 'thank you';
         baseConfidence = 0.85;
       } else if (MILESTONE_KEYWORD_RE.test(combined) || MILESTONE_EMOJI_RE.test(combined)) {
+        if (hasNegativeTitleKeyword(combined) && !hasPersonalCelebrationSignal) {
+          return {
+            isCelebration: false,
+            celebrationType: null,
+            recipientName: null,
+            confidenceScore: 0,
+          };
+        }
         celebrationType = 'milestone';
         var kwM = combined.match(MILESTONE_KEYWORD_RE);
         var emM = combined.match(MILESTONE_EMOJI_RE);

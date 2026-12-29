@@ -118,6 +118,8 @@
     var LAST_SYNC_AT_KEY = 'autogifter_last_sync_at';
     var MS_PER_DAY = 24 * 60 * 60 * 1000;
     var CACHED_CALENDARS_KEY = 'autogifter_cached_calendars';
+    var IGNORED_EVENTS_KEY = 'autogifter_ignored_events';
+    var MAX_IGNORED_EVENTS = 100;
 
     function pad2(n) {
       return n < 10 ? '0' + n : String(n);
@@ -221,6 +223,233 @@
     var cachedCelebrationsData = null;
     var cachedCelebrationsUpdatedAt = 0;
     var cachedCalendarsData = null;
+    var cachedIgnoredEvents = null;
+
+    function normalizeEventTitle(title) {
+      if (!title) return '';
+      return String(title).trim().toLowerCase().replace(/\s+/g, ' ');
+    }
+
+    function normalizeIgnoredEntry(raw) {
+      if (!raw) return null;
+      if (typeof raw === 'string') {
+        var str = raw.trim();
+        if (!str) return null;
+        return {
+          id: str,
+          title: str,
+          normalizedTitle: normalizeEventTitle(str),
+          dismissedAt: Date.now(),
+        };
+      }
+      if (typeof raw !== 'object') return null;
+      var id = typeof raw.id === 'string' ? raw.id.trim() : '';
+      var title = String(raw.rawTitle || raw.title || raw.recipientName || '').trim();
+      var normalizedTitle = normalizeEventTitle(raw.normalizedTitle || title);
+      if (!id && !normalizedTitle) return null;
+      var entry = {
+        id: id,
+        title: title || id,
+        normalizedTitle: normalizedTitle,
+        dismissedAt:
+          typeof raw.dismissedAt === 'number' && isFinite(raw.dismissedAt)
+            ? raw.dismissedAt
+            : Date.now(),
+      };
+      if (raw.recipientName) entry.recipientName = String(raw.recipientName).trim();
+      if (raw.celebrationType) entry.celebrationType = String(raw.celebrationType).trim();
+      return entry;
+    }
+
+    function normalizeIgnoredList(list) {
+      if (!Array.isArray(list)) return [];
+      var result = [];
+      var seenIds = {};
+      var seenTitles = {};
+      for (var i = 0; i < list.length; i++) {
+        var entry = normalizeIgnoredEntry(list[i]);
+        if (!entry) continue;
+        if (entry.id && seenIds[entry.id]) continue;
+        if (!entry.id && entry.normalizedTitle && seenTitles[entry.normalizedTitle]) continue;
+        if (entry.id) seenIds[entry.id] = true;
+        if (entry.normalizedTitle) seenTitles[entry.normalizedTitle] = true;
+        result.push(entry);
+      }
+      if (result.length > MAX_IGNORED_EVENTS) {
+        result = result.slice(result.length - MAX_IGNORED_EVENTS);
+      }
+      return result;
+    }
+
+    function readLocalIgnoredEvents() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(IGNORED_EVENTS_KEY);
+          if (raw) {
+            return normalizeIgnoredList(JSON.parse(raw));
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function persistIgnoredEvents(list) {
+      var normalized = normalizeIgnoredList(list);
+      cachedIgnoredEvents = normalized;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(IGNORED_EVENTS_KEY, JSON.stringify(normalized));
+        }
+      } catch (_) {}
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.sync &&
+        typeof chrome.storage.sync.set === 'function'
+      ) {
+        return new Promise(function (resolve) {
+          var payload = {};
+          payload[IGNORED_EVENTS_KEY] = normalized;
+          try {
+            chrome.storage.sync.set(payload, function () {
+              resolve(normalized);
+            });
+          } catch (_) {
+            resolve(normalized);
+          }
+        });
+      }
+      return Promise.resolve(normalized);
+    }
+
+    function getIgnoredEvents() {
+      return new Promise(function (resolve) {
+        var localFallback = readLocalIgnoredEvents();
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.sync &&
+          typeof chrome.storage.sync.get === 'function'
+        ) {
+          try {
+            chrome.storage.sync.get([IGNORED_EVENTS_KEY], function (res) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                var errFallback = localFallback || cachedIgnoredEvents || [];
+                cachedIgnoredEvents = errFallback;
+                resolve(errFallback.slice());
+                return;
+              }
+              var syncVal = res && res[IGNORED_EVENTS_KEY];
+              if (Array.isArray(syncVal)) {
+                var normalized = normalizeIgnoredList(syncVal);
+                cachedIgnoredEvents = normalized;
+                resolve(normalized.slice());
+                return;
+              }
+              var fallback = localFallback || cachedIgnoredEvents || [];
+              cachedIgnoredEvents = fallback;
+              resolve(fallback.slice());
+            });
+            return;
+          } catch (_) {}
+        }
+        var finalList = localFallback || cachedIgnoredEvents || [];
+        cachedIgnoredEvents = finalList;
+        resolve(finalList.slice());
+      });
+    }
+
+    function isEventIgnored(eventIdOrObj, titleOrList, maybeIgnoredList) {
+      var eventId = '';
+      var eventTitle = '';
+      var ignoredList = null;
+
+      if (eventIdOrObj && typeof eventIdOrObj === 'object') {
+        eventId = typeof eventIdOrObj.id === 'string' ? eventIdOrObj.id.trim() : '';
+        eventTitle = String(
+          eventIdOrObj.rawTitle || eventIdOrObj.title || eventIdOrObj.summary || ''
+        ).trim();
+        ignoredList = Array.isArray(titleOrList) ? titleOrList : maybeIgnoredList;
+      } else {
+        eventId = typeof eventIdOrObj === 'string' ? eventIdOrObj.trim() : '';
+        eventTitle = typeof titleOrList === 'string' ? titleOrList.trim() : '';
+        ignoredList = maybeIgnoredList;
+      }
+
+      if (!Array.isArray(ignoredList) || ignoredList.length === 0) return false;
+      var normTitle = normalizeEventTitle(eventTitle);
+
+      for (var i = 0; i < ignoredList.length; i++) {
+        var entry = ignoredList[i];
+        if (!entry) continue;
+        if (eventId && entry.id && entry.id === eventId) {
+          return true;
+        }
+        if (normTitle && entry.normalizedTitle && entry.normalizedTitle === normTitle) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function filterIgnoredCelebrations(events, ignoredList) {
+      if (!Array.isArray(events) || events.length === 0) return [];
+      if (!Array.isArray(ignoredList) || ignoredList.length === 0) return events;
+      return events.filter(function (ev) {
+        return !isEventIgnored(ev, ignoredList);
+      });
+    }
+
+    async function ignoreEvent(eventOrMeta) {
+      var entry = normalizeIgnoredEntry(eventOrMeta);
+      var existing = await getIgnoredEvents();
+      if (!entry) return existing;
+
+      var alreadyPresent = existing.some(function (item) {
+        if (entry.id && item.id && item.id === entry.id) return true;
+        if (entry.normalizedTitle && item.normalizedTitle === entry.normalizedTitle) return true;
+        return false;
+      });
+      var nextList = alreadyPresent ? existing : existing.concat([entry]);
+      var saved = await persistIgnoredEvents(nextList);
+
+      // Prune the dismissed event from cached celebrations immediately
+      var cached = await getCachedCelebrationsAsync();
+      if (Array.isArray(cached) && cached.length > 0) {
+        var filtered = filterIgnoredCelebrations(cached, saved);
+        if (filtered.length !== cached.length) {
+          await saveCachedCelebrations(filtered);
+        }
+      }
+
+      return saved;
+    }
+
+    async function restoreIgnoredEvent(idOrTitleOrObj) {
+      var targetId = '';
+      var targetTitle = '';
+      if (idOrTitleOrObj && typeof idOrTitleOrObj === 'object') {
+        targetId = typeof idOrTitleOrObj.id === 'string' ? idOrTitleOrObj.id.trim() : '';
+        targetTitle = String(
+          idOrTitleOrObj.rawTitle || idOrTitleOrObj.title || idOrTitleOrObj.normalizedTitle || ''
+        ).trim();
+      } else if (typeof idOrTitleOrObj === 'string') {
+        targetId = idOrTitleOrObj.trim();
+        targetTitle = idOrTitleOrObj.trim();
+      }
+      var normTargetTitle = normalizeEventTitle(targetTitle);
+      var existing = await getIgnoredEvents();
+      var nextList = existing.filter(function (item) {
+        if (!item) return false;
+        if (targetId && item.id && item.id === targetId) return false;
+        if (normTargetTitle && item.normalizedTitle && item.normalizedTitle === normTargetTitle) {
+          return false;
+        }
+        return true;
+      });
+      return persistIgnoredEvents(nextList);
+    }
 
     function normalizeSyncWindowDays(value) {
       var num = Number(value);
@@ -638,6 +867,7 @@
         cachedCelebrationsData = null;
         cachedCelebrationsUpdatedAt = 0;
         cachedCalendarsData = null;
+        cachedIgnoredEvents = null;
         memoryStorage = {};
         try {
           if (typeof localStorage !== 'undefined') {
@@ -645,6 +875,7 @@
             localStorage.removeItem('autogifter_cached_celebrations');
             localStorage.removeItem(CACHE_UPDATED_AT_KEY);
             localStorage.removeItem(CACHED_CALENDARS_KEY);
+            localStorage.removeItem(IGNORED_EVENTS_KEY);
           }
         } catch (_) {}
         if (typeof chrome !== 'undefined' && chrome.storage) {
@@ -664,17 +895,19 @@
      * Load celebrations: checks local cache first unless forceRefresh is set.
      */
     async function loadCelebrations(liveFetcher) {
+      var ignoredEvents = await getIgnoredEvents();
       if (typeof liveFetcher === 'function') {
         try {
           var fetched = await liveFetcher();
           var list = Array.isArray(fetched)
             ? fetched
             : (fetched && (fetched.events || fetched.celebrations)) || [];
-          if (list.length > 0) {
-            saveCachedCelebrations(list);
+          var filteredList = filterIgnoredCelebrations(list, ignoredEvents);
+          if (filteredList.length > 0) {
+            saveCachedCelebrations(filteredList);
             return {
               source: 'gas',
-              celebrations: list,
+              celebrations: filteredList,
             };
           }
         } catch (_) {}
@@ -684,7 +917,7 @@
       if (memCached && memCached.length > 0) {
         return {
           source: 'local',
-          celebrations: memCached,
+          celebrations: filterIgnoredCelebrations(memCached, ignoredEvents),
           cached: true,
         };
       }
@@ -693,7 +926,7 @@
       if (asyncCached && asyncCached.length > 0) {
         return {
           source: 'local',
-          celebrations: asyncCached,
+          celebrations: filterIgnoredCelebrations(asyncCached, ignoredEvents),
           cached: true,
         };
       }
@@ -1487,12 +1720,14 @@
           settings.floristAffiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
 
         var enrichCandidates = [];
+        var ignoredEvents = await getIgnoredEvents();
 
         for (var i = 0; i < items.length; i++) {
           var item = items[i];
           var title = (item.summary || '').trim();
           var description = (item.description || '').trim();
           if (!title) continue;
+          if (isEventIgnored(item.id, title, ignoredEvents)) continue;
 
           var result = core
             ? core.classifyEvent(title, description)
@@ -2040,7 +2275,8 @@
               Array.isArray(scanResponse.celebrations) &&
               scanResponse.celebrations.length > 0
             ) {
-              var events = scanResponse.celebrations;
+              var domIgnored = await getIgnoredEvents();
+              var events = filterIgnoredCelebrations(scanResponse.celebrations, domIgnored);
               var existingCached = await getCachedCelebrationsAsync();
               var hasUndatedDom = events.some(function (ev) {
                 return !ev || !ev.date || ev.dateSource === 'dom_unknown';
@@ -2082,7 +2318,9 @@
       }
 
       // 4. Tertiary: Check local cached celebrations (preserve oauthError & structured fallback metadata)
-      var cached = await getCachedCelebrationsAsync();
+      var rawCached = await getCachedCelebrationsAsync();
+      var cacheIgnored = await getIgnoredEvents();
+      var cached = filterIgnoredCelebrations(rawCached, cacheIgnored);
       if (Array.isArray(cached) && cached.length > 0) {
         var lastSyncedAt = await getLastSyncAtAsync();
         var fallbackError =
@@ -2415,6 +2653,13 @@
 
     return {
       DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+      IGNORED_EVENTS_KEY: IGNORED_EVENTS_KEY,
+      normalizeEventTitle: normalizeEventTitle,
+      getIgnoredEvents: getIgnoredEvents,
+      ignoreEvent: ignoreEvent,
+      restoreIgnoredEvent: restoreIgnoredEvent,
+      isEventIgnored: isEventIgnored,
+      filterIgnoredCelebrations: filterIgnoredCelebrations,
       parseLocalDateString: parseLocalDateString,
       formatLocalDateString: formatLocalDateString,
       computeDaysUntilLocalDate: computeDaysUntilLocalDate,

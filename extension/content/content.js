@@ -80,6 +80,142 @@
     var BADGE_RIGHT_INSET_PX = 2;
     var BADGE_TALL_CHIP_THRESHOLD_PX = 34;
     var BADGE_TALL_CHIP_TOP_INSET_PX = 4;
+    var IGNORED_EVENTS_KEY = 'autogifter_ignored_events';
+    var ignoredEventsCache = [];
+    var ignoredEventsLoadedFromSync = false;
+
+    function normalizeIgnoredTitle(title) {
+      return String(title || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+    }
+
+    function readIgnoredFromLocalStorage() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(IGNORED_EVENTS_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+          }
+        }
+      } catch (_) {}
+      return [];
+    }
+
+    function writeIgnoredToLocalStorage(list) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(IGNORED_EVENTS_KEY, JSON.stringify(list));
+        }
+      } catch (_) {}
+    }
+
+    function loadIgnoredEvents() {
+      var localList = readIgnoredFromLocalStorage();
+      if (localList.length > 0 && !ignoredEventsLoadedFromSync) {
+        ignoredEventsCache = localList;
+      }
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.sync &&
+        typeof chrome.storage.sync.get === 'function'
+      ) {
+        try {
+          chrome.storage.sync.get([IGNORED_EVENTS_KEY], function (res) {
+            ignoredEventsLoadedFromSync = true;
+            if (res && Array.isArray(res[IGNORED_EVENTS_KEY])) {
+              ignoredEventsCache = res[IGNORED_EVENTS_KEY];
+              writeIgnoredToLocalStorage(ignoredEventsCache);
+              if (typeof document !== 'undefined' && document.body && activeBadgePairs.length > 0) {
+                scanAndInjectBadges(document.body);
+              }
+            }
+          });
+        } catch (_) {}
+      }
+    }
+
+    function getActiveIgnoredEvents() {
+      if (ignoredEventsCache.length > 0 || ignoredEventsLoadedFromSync) {
+        return ignoredEventsCache;
+      }
+      var localList = readIgnoredFromLocalStorage();
+      if (localList.length > 0) {
+        ignoredEventsCache = localList;
+      }
+      return ignoredEventsCache;
+    }
+
+    function isChipEventIgnored(eventId, title) {
+      var list = getActiveIgnoredEvents();
+      if (!Array.isArray(list) || list.length === 0) return false;
+      var idStr = eventId ? String(eventId).trim() : '';
+      var normTitle = normalizeIgnoredTitle(title);
+      for (var i = 0; i < list.length; i++) {
+        var entry = list[i];
+        if (!entry) continue;
+        if (idStr && entry.id && String(entry.id).trim() === idStr) {
+          return true;
+        }
+        var entryNorm = entry.normalizedTitle || normalizeIgnoredTitle(entry.title);
+        if (normTitle && entryNorm && entryNorm === normTitle) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function persistIgnoredEvent(eventId, title) {
+      var idStr = eventId ? String(eventId).trim() : '';
+      var rawTitle = title ? String(title).trim() : '';
+      var normTitle = normalizeIgnoredTitle(rawTitle);
+      if (!idStr && !normTitle) return getActiveIgnoredEvents();
+
+      var list = getActiveIgnoredEvents().slice();
+      var exists = false;
+      for (var i = 0; i < list.length; i++) {
+        var entry = list[i];
+        if (!entry) continue;
+        if (
+          (idStr && entry.id && String(entry.id).trim() === idStr) ||
+          (normTitle && (entry.normalizedTitle || normalizeIgnoredTitle(entry.title)) === normTitle)
+        ) {
+          exists = true;
+          break;
+        }
+      }
+
+      if (!exists) {
+        list.push({
+          id: idStr,
+          title: rawTitle || idStr,
+          normalizedTitle: normTitle,
+          dismissedAt: Date.now(),
+        });
+      }
+
+      ignoredEventsCache = list;
+      ignoredEventsLoadedFromSync = true;
+      writeIgnoredToLocalStorage(list);
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.sync &&
+        typeof chrome.storage.sync.set === 'function'
+      ) {
+        try {
+          var payload = {};
+          payload[IGNORED_EVENTS_KEY] = list;
+          chrome.storage.sync.set(payload, function () {});
+        } catch (_) {}
+      }
+
+      return list;
+    }
 
     function loadConfiguredAffiliateId() {
       try {
@@ -136,9 +272,20 @@
         if (changes && changes.floristAffiliateId && changes.floristAffiliateId.newValue) {
           cachedAffiliateId = String(changes.floristAffiliateId.newValue).trim();
         }
+        if (changes && changes[IGNORED_EVENTS_KEY]) {
+          ignoredEventsLoadedFromSync = true;
+          ignoredEventsCache = Array.isArray(changes[IGNORED_EVENTS_KEY].newValue)
+            ? changes[IGNORED_EVENTS_KEY].newValue
+            : [];
+          writeIgnoredToLocalStorage(ignoredEventsCache);
+          if (typeof document !== 'undefined' && document.body) {
+            scanAndInjectBadges(document.body);
+          }
+        }
       });
     }
     loadConfiguredAffiliateId();
+    loadIgnoredEvents();
 
     function stripTimeAndDatePrefixes(str) {
       if (!str) return '';
@@ -725,7 +872,11 @@
       badge.addEventListener('click', function (e) {
         e.stopPropagation();
         e.preventDefault();
+        var chipEventId =
+          typeof chip.getAttribute === 'function' ? chip.getAttribute('data-eventid') || '' : '';
         openGiftModal({
+          eventId: chipEventId,
+          chipElement: chip,
           recipientName: classification.recipientName || 'Friend',
           celebrationType: classification.celebrationType || 'birthday',
           occasionCategory: classification.occasionCategory,
@@ -947,9 +1098,12 @@
         var classified = classifyChipWithCache(chip, core);
         var title = classified.title;
         var result = classified.result;
+        var chipEventId =
+          typeof chip.getAttribute === 'function' ? chip.getAttribute('data-eventid') || '' : '';
+        var ignored = Boolean(title && isChipEventIgnored(chipEventId, title));
 
-        if (!title || !result || !result.isCelebration) {
-          if (shouldInject && (!classified.cacheHit || classified.badged)) {
+        if (!title || !result || !result.isCelebration || ignored) {
+          if (shouldInject && (ignored || !classified.cacheHit || classified.badged)) {
             var hasStaleBadge =
               Boolean(findBadgeForChip(chip)) ||
               chip.getAttribute('data-autogifter-injected') === 'true' ||
@@ -2206,6 +2360,39 @@
         browseFooter.appendChild(fallbackWrap);
       }
 
+      var dismissActionWrap = document.createElement('div');
+      dismissActionWrap.className = 'autogifter-dismiss-wrap';
+      var notCelebrationBtn = document.createElement('button');
+      notCelebrationBtn.type = 'button';
+      notCelebrationBtn.id = 'autogifter-not-celebration-btn';
+      notCelebrationBtn.className = 'autogifter-btn-dismiss';
+      notCelebrationBtn.textContent = 'Not a celebration';
+      notCelebrationBtn.addEventListener('click', function (e) {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        var dismissEventId = (params && params.eventId) || '';
+        var dismissTitle = (params && params.rawTitle) || cleanTitle;
+        persistIgnoredEvent(dismissEventId, dismissTitle);
+        if (params && params.chipElement) {
+          removeStaleBadge(params.chipElement);
+        }
+        if (
+          params &&
+          params.triggerElement &&
+          params.triggerElement.parentNode &&
+          params.triggerElement.classList &&
+          params.triggerElement.classList.contains('autogifter-badge')
+        ) {
+          params.triggerElement.parentNode.removeChild(params.triggerElement);
+          unregisterBadgePair(params.chipElement || null, params.triggerElement);
+        }
+        if (typeof document !== 'undefined' && document.body) {
+          scanAndInjectBadges(document.body);
+        }
+        closeGiftModal();
+      });
+      dismissActionWrap.appendChild(notCelebrationBtn);
+      browseFooter.appendChild(dismissActionWrap);
+
       browseFooter.appendChild(browseLink);
 
       var disclosureNote = document.createElement('div');
@@ -2771,6 +2958,13 @@
       openGiftModal: openGiftModal,
       closeGiftModal: closeGiftModal,
       initCalendarObserver: initCalendarObserver,
+      isChipEventIgnored: isChipEventIgnored,
+      persistIgnoredEvent: persistIgnoredEvent,
+      loadIgnoredEvents: loadIgnoredEvents,
+      resetIgnoredEventsCacheForTest: function () {
+        ignoredEventsCache = [];
+        ignoredEventsLoadedFromSync = false;
+      },
     };
   }
 );

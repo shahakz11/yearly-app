@@ -2128,4 +2128,46 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       jest.useRealTimers();
     }
   });
+
+  it('skips ignored events during scanAndInjectBadges and persists ignore + removes badge when clicking Not a celebration in modal', () => {
+    content.resetIgnoredEventsCacheForTest();
+
+    const main = env.document.createElement('div');
+    main.setAttribute('role', 'main');
+    env.document.body.appendChild(main);
+
+    const chip = env.document.createElement('div');
+    chip.setAttribute('data-eventid', 'evt-dismiss-content-1');
+    chip.setAttribute('role', 'button');
+    chip.setAttribute('aria-label', "Jordan's Birthday 🎂, All day, December 15, 2026");
+    const titleSpan = env.document.createElement('span');
+    titleSpan.textContent = "Jordan's Birthday 🎂";
+    chip.appendChild(titleSpan);
+    main.appendChild(chip);
+
+    // First scan injects badge
+    expect(content.scanAndInjectBadges(main)).toBe(1);
+    const badge = main.querySelector('.autogifter-badge')!;
+    expect(badge).not.toBeNull();
+
+    // Clicking badge opens modal with "Not a celebration" button
+    badge.dispatchEvent(new MockEvent('click'));
+    const modal = env.document.getElementById('autogifter-modal')!;
+    expect(modal).not.toBeNull();
+
+    const notCelebrationBtn = modal.querySelector('#autogifter-not-celebration-btn')!;
+    expect(notCelebrationBtn).not.toBeNull();
+    expect(notCelebrationBtn.textContent).toBe('Not a celebration');
+
+    // Clicking "Not a celebration" persists ignore, removes badge, and closes modal
+    notCelebrationBtn.dispatchEvent(new MockEvent('click'));
+    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    expect(main.querySelector('.autogifter-badge')).toBeNull();
+    expect(content.isChipEventIgnored('evt-dismiss-content-1', "Jordan's Birthday 🎂")).toBe(true);
+    expect(env.chrome.storage._syncMap.autogifter_ignored_events).toHaveLength(1);
+
+    // Re-scanning does NOT re-inject the badge
+    expect(content.scanAndInjectBadges(main)).toBe(0);
+    expect(main.querySelector('.autogifter-badge')).toBeNull();
+  });
 });
