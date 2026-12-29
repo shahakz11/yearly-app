@@ -1446,6 +1446,80 @@
   var MILESTONE_KEYWORD_RE = /\b(graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|get well|speedy recovery|feel better|thank you|sympathy|funeral|memorial|bereavement|condolences?|celebration)\b/i;
   var MILESTONE_EMOJI_RE = /[\u{1F393}\u{1F476}\u{1F3E1}\u{1F37E}\u{2728}]/u;
 
+  var ALL_KEYWORD_RES = [
+    BIRTHDAY_KEYWORD_RE,
+    ANNIVERSARY_KEYWORD_RE,
+    VALENTINES_KEYWORD_RE,
+    MOTHERS_DAY_KEYWORD_RE,
+    FATHERS_DAY_KEYWORD_RE,
+    THANKSGIVING_KEYWORD_RE,
+    CHRISTMAS_KEYWORD_RE,
+    EASTER_KEYWORD_RE,
+    HALLOWEEN_KEYWORD_RE,
+    INDEPENDENCE_KEYWORD_RE,
+    NEW_YEAR_KEYWORD_RE,
+    WOMENS_DAY_KEYWORD_RE,
+    GRANDPARENTS_DAY_KEYWORD_RE,
+    BOSS_DAY_KEYWORD_RE,
+    HANUKKAH_KEYWORD_RE,
+    MILESTONE_KEYWORD_RE
+  ];
+
+  var ALL_EMOJI_RES = [
+    BIRTHDAY_EMOJI_RE,
+    ANNIVERSARY_EMOJI_RE,
+    VALENTINES_EMOJI_RE,
+    MOTHERS_DAY_EMOJI_RE,
+    FATHERS_DAY_EMOJI_RE,
+    THANKSGIVING_EMOJI_RE,
+    CHRISTMAS_EMOJI_RE,
+    EASTER_EMOJI_RE,
+    HALLOWEEN_EMOJI_RE,
+    INDEPENDENCE_EMOJI_RE,
+    WOMENS_DAY_EMOJI_RE,
+    GRANDPARENTS_DAY_EMOJI_RE,
+    BOSS_DAY_EMOJI_RE,
+    HANUKKAH_EMOJI_RE,
+    MILESTONE_EMOJI_RE
+  ];
+
+  function buildCombinedPrefilterRegex(regexList, baseFlags) {
+    var sources = [];
+    var needsUnicode = false;
+    for (var i = 0; i < regexList.length; i++) {
+      var src = regexList[i].source;
+      sources.push("(?:" + src + ")");
+      if (/\\u\{|\\p\{|[\uD800-\uDFFF]/.test(src)) {
+        needsUnicode = true;
+      }
+    }
+    var flags = baseFlags || "i";
+    if (needsUnicode && flags.indexOf("u") === -1) {
+      flags += "u";
+    }
+    return new RegExp(sources.join("|"), flags);
+  }
+
+  function buildCombinedEmojiPrefilterRegex(regexList) {
+    var charClassParts = [];
+    var fallbackParts = [];
+    for (var i = 0; i < regexList.length; i++) {
+      var src = regexList[i].source;
+      if (src.charAt(0) === "[" && src.charAt(src.length - 1) === "]" && src.indexOf("]") === src.length - 1) {
+        charClassParts.push(src.slice(1, -1));
+      } else {
+        fallbackParts.push("(?:" + src + ")");
+      }
+    }
+    if (charClassParts.length > 0) {
+      fallbackParts.unshift("[" + charClassParts.join("") + "]");
+    }
+    return new RegExp(fallbackParts.join("|"), "u");
+  }
+
+  var CELEBRATION_KEYWORD_PREFILTER_RE = buildCombinedPrefilterRegex(ALL_KEYWORD_RES, "i");
+  var CELEBRATION_EMOJI_PREFILTER_RE = buildCombinedEmojiPrefilterRegex(ALL_EMOJI_RES);
+
   var OCCASION_CATEGORY_MAP = {
     birthday: "birthday",
     anniversary: "anniversary",
@@ -1508,6 +1582,7 @@
   var EMOJI_STRIP_RE = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{27BF}\u{1F600}-\u{1F64F}\u{1FA00}-\u{1FAFF}]/gu;
   var ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
   var NAME_CHARS = "A-Za-z0-9\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0590-\\u05FF\\u0400-\\u04FF\\u0600-\\u06FF\\s&'\\-";
+  var NON_NAME_CHARS_RE = new RegExp("[^" + NAME_CHARS + "]", "g");
 
   function cleanAndValidateName(raw) {
     if (!raw) return null;
@@ -1515,7 +1590,7 @@
       .replace(ZERO_WIDTH_RE, "")
       .replace(EMOJI_STRIP_RE, " ")
       .replace(/[’`]/g, "'")
-      .replace(new RegExp("[^" + NAME_CHARS + "]", "g"), "")
+      .replace(NON_NAME_CHARS_RE, "")
       .trim();
 
     cleaned = cleaned
@@ -1667,17 +1742,26 @@
       };
     }
 
+    if (!CELEBRATION_KEYWORD_PREFILTER_RE.test(combined) && !CELEBRATION_EMOJI_PREFILTER_RE.test(combined)) {
+      return {
+        isCelebration: false,
+        celebrationType: null,
+        recipientName: null,
+        confidenceScore: 0
+      };
+    }
+
     var celebrationType = null;
     var matchedKeyword = "";
     var baseConfidence = 0.90;
     var occasionCategory = "everyday";
 
-    if (BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle) || BIRTHDAY_KEYWORD_RE.test(combined) || BIRTHDAY_EMOJI_RE.test(combined)) {
+    if (BIRTHDAY_KEYWORD_RE.test(combined) || BIRTHDAY_EMOJI_RE.test(combined)) {
       celebrationType = "birthday";
       var kwB = combined.match(BIRTHDAY_KEYWORD_RE);
       var emB = combined.match(BIRTHDAY_EMOJI_RE);
       matchedKeyword = kwB ? kwB[0] : (emB ? emB[0] : "birthday");
-    } else if (ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle) || ANNIVERSARY_KEYWORD_RE.test(combined) || ANNIVERSARY_EMOJI_RE.test(combined)) {
+    } else if (ANNIVERSARY_KEYWORD_RE.test(combined) || ANNIVERSARY_EMOJI_RE.test(combined)) {
       celebrationType = "anniversary";
       var kwA = combined.match(ANNIVERSARY_KEYWORD_RE);
       var emA = combined.match(ANNIVERSARY_EMOJI_RE);
@@ -2271,42 +2355,48 @@
     return "";
   }
 
+  var TAG_BLOCK_DETECT_RE = /<!--\s*autogifter:start\s*-->[\s\S]*?<!--\s*autogifter:end\s*-->/i;
+  var TAG_BLOCK_STRIP_RE = /<!--\s*autogifter:start\s*-->[\s\S]*?<!--\s*autogifter:end\s*-->/gi;
+  var LEGACY_NOTE_PATTERNS_LOWER = [
+    "<!-- autogifter:start -->",
+    "💬 suggested greeting:",
+    "🎁 instant digital gift cards",
+    "🌍 global digital gift cards",
+    "🌸 floristone flower delivery",
+    "top 5 hand-delivered flower bouquets",
+    "http://www.floristone.com",
+    "https://www.floristone.com",
+    "floristone.com/index.cfm",
+    "floristone.com/cart.cfm",
+    "floristone.com/detail.cfm",
+    "or gift card brands:",
+    "🔔 reminder",
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+    "____________________",
+    "--------------------"
+  ];
+
   function cleanExistingNotes(existingNotes) {
     if (!existingNotes) return "";
     var notes = String(existingNotes);
 
     // 1. Check if structured HTML comment delimiters are present
-    var tagBlockRegex = /<!--\s*autogifter:start\s*-->[\s\S]*?<!--\s*autogifter:end\s*-->/gi;
-    if (tagBlockRegex.test(notes)) {
-      notes = notes.replace(tagBlockRegex, "");
+    if (notes.indexOf("<!--") !== -1 && TAG_BLOCK_DETECT_RE.test(notes)) {
+      notes = notes.replace(TAG_BLOCK_STRIP_RE, "");
       return notes.replace(/\n{3,}/g, "\n\n").trim();
     }
 
     // 2. Fallback legacy stripping for un-tagged previous versions
-    var patterns = [
-      "<!-- autogifter:start -->",
-      "💬 Suggested Greeting:",
-      "🎁 Instant Digital Gift Cards",
-      "🌍 Global Digital Gift Cards",
-      "🌸 FloristOne Flower Delivery",
-      "Top 5 hand-delivered flower bouquets",
-      "http://www.floristone.com",
-      "https://www.floristone.com",
-      "floristone.com/index.cfm",
-      "floristone.com/cart.cfm",
-      "floristone.com/detail.cfm",
-      "Or Gift Card Brands:",
-      "🔔 Reminder",
-      "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-      "____________________",
-      "--------------------"
-    ];
-
-    for (var i = 0; i < patterns.length; i++) {
-      var idx = notes.toLowerCase().indexOf(patterns[i].toLowerCase());
-      if (idx !== -1) {
-        notes = notes.slice(0, idx);
+    var lowerNotes = notes.toLowerCase();
+    var earliestIdx = -1;
+    for (var i = 0; i < LEGACY_NOTE_PATTERNS_LOWER.length; i++) {
+      var idx = lowerNotes.indexOf(LEGACY_NOTE_PATTERNS_LOWER[i]);
+      if (idx !== -1 && (earliestIdx === -1 || idx < earliestIdx)) {
+        earliestIdx = idx;
       }
+    }
+    if (earliestIdx !== -1) {
+      notes = notes.slice(0, earliestIdx);
     }
 
     return notes.replace(/[-_━─\s]+$/, "").trim();
