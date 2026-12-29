@@ -350,7 +350,6 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         core,
         'primary',
         'evt_policy_sat',
-        null,
         'en-US'
       );
 
