@@ -4,11 +4,11 @@
  * Avoids requiring the separate @tailwindcss/cli binary while honoring
  * styles/docs.css and tailwind.config.js (including theme extensions and safelist).
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compile } from 'tailwindcss';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -18,6 +18,8 @@ const OUTPUT_CSS = path.join(DOCS_DIR, 'assets', 'styles.css');
 const TAILWIND_DIR = path.join(ROOT_DIR, 'node_modules', 'tailwindcss');
 
 const require = createRequire(import.meta.url);
+const tailwindPkg = await import('tailwindcss');
+const compile = tailwindPkg.compile;
 
 function findHtmlFiles(dir, results = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -62,6 +64,34 @@ function extractCandidates(htmlFiles, safelist = []) {
 async function buildCss() {
   const inputCss = fs.readFileSync(INPUT_CSS, 'utf8');
   const configPath = path.join(ROOT_DIR, 'tailwind.config.js');
+  const htmlFiles = findHtmlFiles(DOCS_DIR).sort();
+
+  if (typeof compile !== 'function') {
+    const v3InputCss = inputCss
+      .replace(
+        /@import\s+['"]tailwindcss['"];?/g,
+        '@tailwind base;\n@tailwind components;\n@tailwind utilities;'
+      )
+      .replace(/@config\s+['"][^'"]+['"];?/g, '');
+    const tailwindBin = path.join(
+      ROOT_DIR,
+      'node_modules',
+      '.bin',
+      process.platform === 'win32' ? 'tailwindcss.cmd' : 'tailwindcss'
+    );
+    fs.mkdirSync(path.dirname(OUTPUT_CSS), { recursive: true });
+    execFileSync(tailwindBin, ['-c', configPath, '-i', '-', '-o', OUTPUT_CSS, '--minify'], {
+      cwd: ROOT_DIR,
+      input: v3InputCss,
+      stdio: ['pipe', 'inherit', 'inherit'],
+    });
+    const compiledSize = fs.statSync(OUTPUT_CSS).size;
+    console.log(
+      `Built ${path.relative(ROOT_DIR, OUTPUT_CSS)} (${compiledSize} bytes from ${htmlFiles.length} HTML files)`
+    );
+    return;
+  }
+
   delete require.cache[require.resolve(configPath)];
   const tailwindConfig = require(configPath);
 
@@ -105,7 +135,6 @@ async function buildCss() {
     },
   });
 
-  const htmlFiles = findHtmlFiles(DOCS_DIR).sort();
   const candidates = extractCandidates(htmlFiles, tailwindConfig?.safelist);
   const compiledCss = compiler.build(candidates);
 

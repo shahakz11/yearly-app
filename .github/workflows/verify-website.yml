@@ -1,0 +1,84 @@
+name: Verify Website
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-website-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify-website:
+    name: Verify Static Website (yearly.click)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Compile shared Tailwind CSS for docs/
+        run: npm run build:docs:css
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-website-test.txt
+
+      - name: Install Python verification dependencies
+        run: python3 -m pip install -r requirements-website-test.txt
+
+      - name: Read pinned Playwright version
+        id: playwright-version
+        run: |
+          set -euo pipefail
+          PW_VERSION="$(awk -F'==' '/^playwright==/{print $2}' requirements-website-test.txt | tr -d '[:space:]')"
+          if [[ -z "${PW_VERSION}" ]]; then
+            echo "::error::Could not extract pinned playwright version from requirements-website-test.txt"
+            exit 1
+          fi
+          echo "version=${PW_VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: python3 -m playwright install --with-deps chromium
+
+      - name: Install Playwright OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: python3 -m playwright install-deps chromium
+
+      - name: Run website verifier self-test
+        run: |
+          set -euo pipefail
+          python3 tests/verify_website.py --self-test
+
+      - name: Run website verification suite
+        run: |
+          set -euo pipefail
+          python3 tests/verify_website.py
