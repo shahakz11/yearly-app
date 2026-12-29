@@ -6,11 +6,13 @@
  */
 (function (root, factory) {
   if (typeof exports === 'object' && typeof module !== 'undefined') {
-    module.exports = factory();
+    module.exports = factory(root);
   } else if (typeof define === 'function' && define.amd) {
-    define([], factory);
+    define([], function () {
+      return factory(root);
+    });
   } else {
-    var storageModule = factory();
+    var storageModule = factory(root);
     root.AutoGifterStorage = storageModule;
     if (typeof globalThis !== 'undefined') {
       globalThis.AutoGifterStorage = storageModule;
@@ -24,7 +26,7 @@
       : typeof window !== 'undefined'
         ? window
         : this,
-  function () {
+  function (root) {
     'use strict';
 
     var FALLBACK_OAUTH_CLIENT_ID =
@@ -90,10 +92,7 @@
     }
 
     function getCoreEngine() {
-      if (typeof AutoGifterCore !== 'undefined') return AutoGifterCore;
-      if (typeof window !== 'undefined' && window.AutoGifterCore) return window.AutoGifterCore;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterCore)
-        return globalThis.AutoGifterCore;
+      if (root && root.AutoGifterCore) return root.AutoGifterCore;
       try {
         return require('./core/CoreEngine.js');
       } catch (_e) {
@@ -120,25 +119,20 @@
     var cachedCelebrationsData = null;
     var cachedCelebrationsUpdatedAt = 0;
 
-    // Pre-load from localStorage if available (instant synchronous lookup)
-    try {
-      if (typeof localStorage !== 'undefined') {
-        var rawCached = localStorage.getItem('autogifter_cached_celebrations');
-        if (rawCached) {
-          var parsedCached = JSON.parse(rawCached);
-          if (Array.isArray(parsedCached) && parsedCached.length > 0) {
-            cachedCelebrationsData = parsedCached;
+    function readLocalCelebrationsCache() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem('autogifter_cached_celebrations');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              return parsed;
+            }
           }
         }
-        var rawUpdatedAt = localStorage.getItem(CACHE_UPDATED_AT_KEY);
-        if (rawUpdatedAt) {
-          var parsedUpdatedAt = Number(rawUpdatedAt);
-          if (isFinite(parsedUpdatedAt) && parsedUpdatedAt > 0) {
-            cachedCelebrationsUpdatedAt = parsedUpdatedAt;
-          }
-        }
-      }
-    } catch (_) {}
+      } catch (_) {}
+      return null;
+    }
 
     function readLocalStorageCacheUpdatedAt() {
       try {
@@ -155,22 +149,19 @@
       return 0;
     }
 
+    // Pre-load from localStorage if available (instant synchronous lookup)
+    cachedCelebrationsData = readLocalCelebrationsCache();
+    cachedCelebrationsUpdatedAt = readLocalStorageCacheUpdatedAt();
+
     function getCachedCelebrations() {
       if (cachedCelebrationsData && Array.isArray(cachedCelebrationsData)) {
         return cachedCelebrationsData;
       }
-      try {
-        if (typeof localStorage !== 'undefined') {
-          var raw = localStorage.getItem('autogifter_cached_celebrations');
-          if (raw) {
-            var parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              cachedCelebrationsData = parsed;
-              return parsed;
-            }
-          }
-        }
-      } catch (_) {}
+      var parsed = readLocalCelebrationsCache();
+      if (parsed) {
+        cachedCelebrationsData = parsed;
+        return parsed;
+      }
       return null;
     }
 
