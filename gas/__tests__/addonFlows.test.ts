@@ -277,8 +277,18 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       calendar: { calendarId: 'primary', id: 'evt_greet_1' },
     });
 
-    // Section 0: Suggested Greeting
-    const greetingSection = card.sections[0];
+    // Section 0: Calendar Reminders & Gift Links (unenriched read-only notice + opt-in button)
+    const statusSection = card.sections[0];
+    expect(statusSection.header).toContain('Calendar Reminders & Gift Links');
+    const statusWidget = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
+    expect(statusWidget.text).toContain('Not yet added to this event');
+    const statusBtnSet = statusSection.widgets.find((w: any) => w.type === 'ButtonSet');
+    expect(
+      statusBtnSet.buttons.some((b: any) => b.text.includes('Add Yearly Reminders & Gift Links'))
+    ).toBe(true);
+
+    // Section 1: Suggested Greeting
+    const greetingSection = card.sections[1];
     expect(greetingSection.header).toContain('Suggested Greeting');
     const greetingWidget = greetingSection.widgets.find((w: any) => w.type === 'DecoratedText');
     expect(greetingWidget.text).toContain('Sarah');
@@ -293,8 +303,8 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(waBtn.openLink.url).toContain('https://api.whatsapp.com/send?text=');
     expect(emailBtn.openLink.url).toContain('mailto:?subject=');
 
-    // Section 1: Digital Gift Cards ($15-$100) with 4 tier buttons per partner
-    const gcSection = card.sections[1];
+    // Section 2: Digital Gift Cards ($15-$100) with 4 tier buttons per partner
+    const gcSection = card.sections[2];
     expect(gcSection.header).toContain('$15–$100');
     const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
     expect(gcBtnSets.length).toBeGreaterThanOrEqual(2);
@@ -314,11 +324,43 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
 
     const updatedCard = regenResponse.navigation.updateCard;
     expect(updatedCard).not.toBeNull();
-    const updatedGreetingWidget = updatedCard.sections[0].widgets.find(
+    const updatedGreetingWidget = updatedCard.sections[1].widgets.find(
       (w: any) => w.type === 'DecoratedText'
     );
     expect(updatedGreetingWidget.topLabel).toContain('Fun');
     expect(updatedGreetingWidget.text).not.toBe(greetingWidget.text);
     expect(updatedGreetingWidget.text).toContain('Sarah');
+  });
+
+  it('onCalendarEventOpen renders Reminders Active with configured days for already-enriched events without patching', () => {
+    AddOn.onSaveAddonSettings({
+      formInputs: { reminders: ['14', '3'] },
+    });
+
+    const evt = MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_already_enriched_card',
+      summary: "Maya's Birthday 🎂",
+      description:
+        'Bring flowers\n<a href="https://www.floristone.com/cart.cfm?pid=1&affiliateid=2026097209">Order</a>',
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' },
+    });
+
+    const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+    try {
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_already_enriched_card' },
+      });
+
+      expect(patchSpy).not.toHaveBeenCalled();
+      expect(evt.description).toContain('Bring flowers');
+      const statusSection = card.sections[0];
+      expect(statusSection.header).toContain('Calendar Reminders & Gift Links');
+      const statusWidget = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(statusWidget.text).toContain('Reminders Active');
+      expect(statusWidget.bottomLabel).toContain('14d, 3d');
+    } finally {
+      patchSpy.mockRestore();
+    }
   });
 });
