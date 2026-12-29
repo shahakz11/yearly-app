@@ -45,7 +45,8 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
 
     // 1. Badge injection
     expect(content.scanAndInjectBadges(env.document.body)).toBe(1);
-    const badge = chip.querySelector('.autogifter-badge')!;
+    const badge = env.document.body.querySelector('button[data-autogifter-for="evt-sarah-2026"]')!;
+    expect(badge).not.toBeNull();
     expect(badge.textContent).toBe('🎁');
 
     // 2. Click badge -> open modal
@@ -105,7 +106,7 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
     expect(injected).toBe(3);
 
     for (const ev of events) {
-      const hasBadge = !!chips[ev.id].querySelector('.autogifter-badge');
+      const hasBadge = !!env.document.body.querySelector(`button[data-autogifter-for="${ev.id}"]`);
       expect(hasBadge).toBe(ev.celebrate);
     }
 
