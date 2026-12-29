@@ -54,6 +54,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const saveSettingsBtn = env.document.createElement('button');
     saveSettingsBtn.id = 'saveSettingsBtn';
 
+    const exportDiagnosticsBtn = env.document.createElement('button');
+    exportDiagnosticsBtn.id = 'exportDiagnosticsBtn';
+
     const connectionFeedback = env.document.createElement('div');
     connectionFeedback.id = 'connectionFeedback';
 
@@ -64,6 +67,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     settingsDrawer.appendChild(remind1d);
     settingsDrawer.appendChild(autoEnrichToggle);
     settingsDrawer.appendChild(saveSettingsBtn);
+    settingsDrawer.appendChild(exportDiagnosticsBtn);
     settingsDrawer.appendChild(connectionFeedback);
 
     // Main
@@ -1228,6 +1232,86 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       enrichSpy.mockRestore();
       removeSpy.mockRestore();
       copySpy.mockRestore();
+    }
+  });
+
+  it('exports PII-redacted local diagnostics JSON when #exportDiagnosticsBtn is clicked and shows success feedback', async () => {
+    const exportedJson = JSON.stringify({
+      exportedAt: '2026-12-29T12:00:00.000Z',
+      logCount: 2,
+      logs: [
+        { surface: 'extension_popup', severity: 'ERROR', message: 'Popup failure' },
+        { surface: 'extension_background', severity: 'ERROR', message: 'Sync failure' },
+      ],
+    });
+    const mockTelemetry = {
+      exportDiagnosticsJson: jest.fn().mockResolvedValue(exportedJson),
+    };
+    (global as any).AutoGifterTelemetry = mockTelemetry;
+
+    const createObjectURLSpy = jest.fn().mockReturnValue('blob:mock-diagnostics-url');
+    const revokeObjectURLSpy = jest.fn();
+    const prevCreateObjectURL = (URL as any).createObjectURL;
+    const prevRevokeObjectURL = (URL as any).revokeObjectURL;
+    (URL as any).createObjectURL = createObjectURLSpy;
+    (URL as any).revokeObjectURL = revokeObjectURLSpy;
+
+    const clickedDownloads: Array<{ href: string; download: string }> = [];
+    const origCreateElement = env.document.createElement.bind(env.document);
+    jest.spyOn(env.document, 'createElement').mockImplementation((tag: string) => {
+      const el: any = origCreateElement(tag);
+      if (tag.toLowerCase() === 'a') {
+        el.click = jest.fn(() => {
+          clickedDownloads.push({ href: el.href, download: el.download });
+        });
+      }
+      return el;
+    });
+
+    try {
+      await popup.init();
+      const exportBtn = env.document.getElementById('exportDiagnosticsBtn')!;
+      exportBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(mockTelemetry.exportDiagnosticsJson).toHaveBeenCalledTimes(1);
+      expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:mock-diagnostics-url');
+      expect(clickedDownloads).toHaveLength(1);
+      expect(clickedDownloads[0].href).toBe('blob:mock-diagnostics-url');
+      expect(clickedDownloads[0].download).toMatch(/^yearly-diagnostics-\d{4}-\d{2}-\d{2}\.json$/);
+
+      const feedback = env.document.getElementById('connectionFeedback')!;
+      expect(feedback.className).toContain('success');
+      expect(feedback.textContent).toContain('Diagnostics exported locally');
+    } finally {
+      delete (global as any).AutoGifterTelemetry;
+      (URL as any).createObjectURL = prevCreateObjectURL;
+      (URL as any).revokeObjectURL = prevRevokeObjectURL;
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('displays error feedback in #connectionFeedback when local diagnostics export fails', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const mockTelemetry = {
+      exportDiagnosticsJson: jest.fn().mockRejectedValue(new Error('Storage quota read failed')),
+    };
+    (global as any).AutoGifterTelemetry = mockTelemetry;
+
+    try {
+      await popup.init();
+      const exportBtn = env.document.getElementById('exportDiagnosticsBtn')!;
+      exportBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 15));
+
+      const feedback = env.document.getElementById('connectionFeedback')!;
+      expect(feedback.className).toContain('error');
+      expect(feedback.textContent).toContain('Storage quota read failed');
+      expect(exportBtn.disabled).toBe(false);
+    } finally {
+      delete (global as any).AutoGifterTelemetry;
+      warnSpy.mockRestore();
     }
   });
 });

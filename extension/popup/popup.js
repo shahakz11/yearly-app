@@ -1077,11 +1077,55 @@
       }
     }
 
+    function showConnectionFeedback(type, message) {
+      var feedbackBox = document.getElementById('connectionFeedback');
+      if (!feedbackBox) return;
+      feedbackBox.className = 'feedback-box ' + type;
+      feedbackBox.style.display = 'block';
+      feedbackBox.textContent = message;
+    }
+
+    async function handleExportDiagnostics() {
+      var exportBtn = document.getElementById('exportDiagnosticsBtn');
+      if (exportBtn) {
+        exportBtn.disabled = true;
+      }
+      try {
+        var telemetry = getTelemetry();
+        if (!telemetry || typeof telemetry.exportDiagnosticsJson !== 'function') {
+          showConnectionFeedback('error', 'Diagnostics export is unavailable.');
+          return;
+        }
+        var jsonStr = await telemetry.exportDiagnosticsJson();
+        var blob = new Blob([jsonStr], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'yearly-diagnostics-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showConnectionFeedback('success', '✓ Diagnostics exported locally (PII-redacted JSON).');
+      } catch (err) {
+        console.warn('Diagnostics export error:', err);
+        showConnectionFeedback(
+          'error',
+          'Failed to export diagnostics: ' + ((err && err.message) || String(err))
+        );
+      } finally {
+        if (exportBtn) {
+          exportBtn.disabled = false;
+        }
+      }
+    }
+
     function setupDrawerEvents() {
       var settingsToggleBtn = document.getElementById('settingsToggleBtn');
       var closeSettingsBtn = document.getElementById('closeSettingsBtn');
       var settingsDrawer = document.getElementById('settingsDrawer');
       var saveSettingsBtn = document.getElementById('saveSettingsBtn');
+      var exportDiagnosticsBtn = document.getElementById('exportDiagnosticsBtn');
       var loadMoreBtn = document.getElementById('loadMoreBtn');
 
       if (settingsToggleBtn && settingsDrawer) {
@@ -1113,6 +1157,13 @@
       if (saveSettingsBtn) {
         saveSettingsBtn.addEventListener('click', function () {
           savePopupSettings();
+        });
+      }
+
+      if (exportDiagnosticsBtn && !exportDiagnosticsBtn.dataset.diagnosticsBound) {
+        exportDiagnosticsBtn.dataset.diagnosticsBound = 'true';
+        exportDiagnosticsBtn.addEventListener('click', function () {
+          handleExportDiagnostics();
         });
       }
 
@@ -1365,6 +1416,7 @@
       refreshCelebrations: refreshCelebrations,
       handleSyncAllEvents: handleSyncAllEvents,
       savePopupSettings: savePopupSettings,
+      handleExportDiagnostics: handleExportDiagnostics,
       renderCelebrationCard: renderCelebrationCard,
       renderCelebrationsPage: renderCelebrationsPage,
       formatCelebrationTypeBadge: formatCelebrationTypeBadge,
