@@ -324,28 +324,42 @@ function authorizeTelemetryOrApiRequest(source) {
  * @return {number[]}
  */
 function parseRemindersParam(rawParam, fallback) {
-  var defaultReminders = Array.isArray(fallback) && fallback.length > 0 ? fallback : [7, 3];
+  var defaultReminders = Array.isArray(fallback) ? fallback : [7, 3];
   var parsed = defaultReminders;
+  var explicitlyProvided = false;
   if (rawParam !== undefined && rawParam !== null && rawParam !== '') {
     try {
       if (typeof rawParam === 'string') {
-        if (rawParam.indexOf('[') !== -1) {
-          parsed = JSON.parse(rawParam);
+        var trimmed = rawParam.trim();
+        if (trimmed.indexOf('[') !== -1) {
+          var jsonParsed = JSON.parse(trimmed);
+          if (Array.isArray(jsonParsed)) {
+            explicitlyProvided = true;
+            parsed = jsonParsed
+              .map(function (n) { return parseInt(n, 10); })
+              .filter(function (n) { return !isNaN(n) && n > 0; });
+          }
         } else {
-          parsed = rawParam.split(',')
+          explicitlyProvided = true;
+          parsed = trimmed.split(',')
             .map(function (s) { return parseInt(s.trim(), 10); })
             .filter(function (n) { return !isNaN(n) && n > 0; });
         }
       } else if (Array.isArray(rawParam)) {
+        explicitlyProvided = true;
         parsed = rawParam
           .map(function (n) { return parseInt(n, 10); })
           .filter(function (n) { return !isNaN(n) && n > 0; });
       }
     } catch (_) {
       parsed = defaultReminders;
+      explicitlyProvided = false;
     }
   }
-  if (!Array.isArray(parsed) || parsed.length === 0) {
+  if (!Array.isArray(parsed)) {
+    return defaultReminders;
+  }
+  if (parsed.length === 0 && !explicitlyProvided) {
     return defaultReminders;
   }
   return parsed;
@@ -647,14 +661,15 @@ function doPost(e) {
 
 /**
  * Helper to get user-configured reminder days from persistent PropertiesService.
+ * Preserves an explicitly saved empty array ([]) to represent reminders turned off.
  */
 function getUserReminderSettings() {
   try {
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
       var val = PropertiesService.getUserProperties().getProperty('autogifter_reminders');
-      if (val) {
+      if (val !== null && val !== undefined && val !== '') {
         var parsed = JSON.parse(val);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     }
   } catch (_) {}
@@ -811,23 +826,67 @@ function getReminderMinutesFor11Am(event, days, timeZone) {
 }
 
 /**
- * Builds Calendar API v3 reminders payload for a list of reminder days.
+ * Merges desired Yearly popup reminder offsets into an event's existing reminders
+ * without deleting pre-existing email, SMS, or popup overrides.
+ * Returns null when desiredPopupMinutes is empty (reminders turned off).
+ */
+function webMergeEventReminders(existingReminders, desiredPopupMinutes) {
+  var desired = Array.isArray(desiredPopupMinutes)
+    ? desiredPopupMinutes.filter(function (m) { return typeof m === 'number' && isFinite(m) && m > 0; })
+    : [];
+  if (desired.length === 0) {
+    return null;
+  }
+
+  var merged = [];
+  var seen = {};
+  if (existingReminders && Array.isArray(existingReminders.overrides)) {
+    for (var i = 0; i < existingReminders.overrides.length; i++) {
+      var existing = existingReminders.overrides[i];
+      if (!existing || !existing.method || typeof existing.minutes !== 'number' || !isFinite(existing.minutes)) {
+        continue;
+      }
+      var method = String(existing.method);
+      var mins = Number(existing.minutes);
+      var key = method + ':' + mins;
+      if (!seen[key]) {
+        seen[key] = true;
+        merged.push({ method: method, minutes: mins });
+      }
+    }
+  }
+
+  for (var j = 0; j < desired.length; j++) {
+    var popupMins = Number(desired[j]);
+    var popupKey = 'popup:' + popupMins;
+    if (!seen[popupKey] && merged.length < 5) {
+      seen[popupKey] = true;
+      merged.push({ method: 'popup', minutes: popupMins });
+    }
+  }
+
+  return {
+    useDefault: false,
+    overrides: merged
+  };
+}
+
+/**
+ * Builds Calendar API v3 reminders payload for a list of reminder days,
+ * merging additively with existing event reminders. Returns null when reminders are off ([]).
  */
 function webBuildRemindersPayload(event, reminders) {
-  var overrides = [];
+  if (!Array.isArray(reminders) || reminders.length === 0) {
+    return null;
+  }
+  var desiredMinutes = [];
   for (var r = 0; r < reminders.length; r++) {
     var rDays = Number(reminders[r]);
     if (!isNaN(rDays) && rDays > 0) {
-      overrides.push({
-        method: 'popup',
-        minutes: getReminderMinutesFor11Am(event, rDays)
-      });
+      desiredMinutes.push(getReminderMinutesFor11Am(event, rDays));
     }
   }
-  return {
-    useDefault: false,
-    overrides: overrides
-  };
+  return webMergeEventReminders(event && event.reminders, desiredMinutes);
 }
 
 /**
@@ -839,7 +898,7 @@ function webBuildRemindersPayload(event, reminders) {
  */
 function syncAllCelebrations(days, reminderDays) {
   var d = (typeof days === 'number' && days > 0) ? days : 30;
-  var reminders = (Array.isArray(reminderDays) && reminderDays.length > 0) ? reminderDays : getUserReminderSettings();
+  var reminders = Array.isArray(reminderDays) ? reminderDays : getUserReminderSettings();
   var now = new Date();
   var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   var future = new Date(now.getTime() + d * 24 * 60 * 60 * 1000);
@@ -985,8 +1044,8 @@ function syncAllCelebrations(days, reminderDays) {
     var timeElapsed = Date.now() - scanStartTime;
     var remindersPayload = webBuildRemindersPayload(item.event, reminders);
 
-    // 1. Always ensure reminders match user's active settings at 11:00 AM on editable events
-    if (!item.isReadOnly && typeof Calendar.Events.patch === 'function') {
+    // 1. Merge configured Yearly popup reminders without deleting existing user alerts (skip when reminders are off)
+    if (!item.isReadOnly && remindersPayload && typeof Calendar.Events.patch === 'function') {
       try {
         var currentOverrides = (item.event.reminders && item.event.reminders.useDefault === false && Array.isArray(item.event.reminders.overrides))
           ? item.event.reminders.overrides
@@ -994,25 +1053,27 @@ function syncAllCelebrations(days, reminderDays) {
         var currentMins = currentOverrides
           .filter(function (o) { return o && o.method === 'popup'; })
           .map(function (o) { return o.minutes; });
-        var targetMins = remindersPayload.overrides.map(function (o) { return o.minutes; });
-        var matches = currentMins.length === targetMins.length;
-        if (matches) {
-          for (var ti = 0; ti < targetMins.length; ti++) {
-            if (currentMins.indexOf(targetMins[ti]) === -1) {
-              matches = false;
-              break;
-            }
+        var targetMins = reminders
+          .map(function (rd) { return Number(rd); })
+          .filter(function (rd) { return !isNaN(rd) && rd > 0; })
+          .map(function (rd) { return getReminderMinutesFor11Am(item.event, rd); });
+        var allPresent = true;
+        for (var ti = 0; ti < targetMins.length; ti++) {
+          if (currentMins.indexOf(targetMins[ti]) === -1) {
+            allPresent = false;
+            break;
           }
         }
-        if (!matches) {
+        if (!allPresent) {
           Calendar.Events.patch({ reminders: remindersPayload }, item.calId, item.eventId);
           item.event.reminders = remindersPayload;
         }
       } catch (_) {}
     }
 
-    // 2. Enriched Description (under batch limit and time budget)
-    if (!item.isAlreadyEnriched && newlyEnrichedCount < 15 && timeElapsed < 22000) {
+    // 2. Enriched Description on editable events only (under batch limit and time budget)
+    // Never silently create or overwrite primary calendar events for read-only calendars.
+    if (!item.isReadOnly && !item.isAlreadyEnriched && newlyEnrichedCount < 15 && timeElapsed < 22000) {
       try {
         var occasionCategory = item.classification.occasionCategory || item.classification.celebrationType || 'birthday';
         var desc = core.buildEnrichedEventDescription({
@@ -1025,109 +1086,25 @@ function syncAllCelebrations(days, reminderDays) {
           surface: 'cal_desc'
         });
 
-        var descUpdated = false;
-        if (!item.isReadOnly && typeof Calendar.Events.patch === 'function') {
+        if (typeof Calendar.Events.patch === 'function') {
+          var patchBody = { description: desc };
+          if (remindersPayload) {
+            patchBody.reminders = remindersPayload;
+          }
           try {
-            Calendar.Events.patch({
-              description: desc,
-              reminders: remindersPayload
-            }, item.calId, item.eventId);
+            Calendar.Events.patch(patchBody, item.calId, item.eventId);
             item.event.description = desc;
+            if (remindersPayload) {
+              item.event.reminders = remindersPayload;
+            }
             newlyEnrichedCount++;
-            descUpdated = true;
           } catch (_) {}
 
           if (item.event.recurringEventId && item.event.recurringEventId !== item.eventId) {
             try {
-              Calendar.Events.patch({
-                description: desc,
-                reminders: remindersPayload
-              }, item.calId, item.event.recurringEventId);
-              descUpdated = true;
+              Calendar.Events.patch(patchBody, item.calId, item.event.recurringEventId);
             } catch (_) {}
           }
-        }
-
-        // Fallback for read-only events: bridge to primary editable calendar
-        if (!descUpdated) {
-          try {
-            var isAllDay = webIsAllDayEvent(item.event);
-            var celebrationType = item.classification.celebrationType || 'birthday';
-            var celebrationEmoji = (core && typeof core.getCelebrationEmoji === 'function')
-              ? core.getCelebrationEmoji(celebrationType)
-              : '🎂';
-            var rawTitle = item.title ? item.title.trim() : '';
-            var celebrantTitle;
-            if (rawTitle && (/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(rawTitle))) {
-              celebrantTitle = rawTitle;
-            } else if (celebrationType === 'birthday' && item.classification.recipientName) {
-              celebrantTitle = celebrationEmoji + " " + item.classification.recipientName;
-            } else if (rawTitle) {
-              celebrantTitle = celebrationEmoji + " " + rawTitle;
-            } else {
-              celebrantTitle = celebrationEmoji + " " + (item.classification.recipientName || "Celebration");
-            }
-
-            var startTimeObj = item.startTime || new Date();
-            var eventYear = startTimeObj.getFullYear();
-            var eventMonth = startTimeObj.getMonth();
-            var eventDay = startTimeObj.getDate();
-
-            var searchStart = new Date(eventYear, eventMonth, eventDay, 0, 0, 0);
-            var searchEnd = new Date(eventYear, eventMonth, eventDay, 23, 59, 59);
-            var peEvents = webListEventsInRange('primary', searchStart, searchEnd);
-            var found = null;
-            var searchName = (item.classification.recipientName || '').toLowerCase();
-            var cleanTitleWithoutEmoji = rawTitle.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').toLowerCase();
-
-            for (var p = 0; p < peEvents.length; p++) {
-              var pEvt = peEvents[p];
-              if (pEvt.id !== item.eventId) {
-                var pTitle = (pEvt.summary || '').toLowerCase();
-                var pDesc = (pEvt.description || '');
-                if ((searchName && pTitle.indexOf(searchName) !== -1) ||
-                    (cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1) ||
-                    (pDesc.indexOf('FloristOne') !== -1 && (searchName && pDesc.indexOf(searchName) !== -1 || cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1))) {
-                  found = pEvt;
-                  break;
-                }
-              }
-            }
-            if (found && typeof Calendar.Events.patch === 'function') {
-              Calendar.Events.patch({
-                description: desc,
-                reminders: webBuildRemindersPayload(found, reminders)
-              }, 'primary', found.id);
-              newlyEnrichedCount++;
-            } else if (typeof Calendar.Events.insert === 'function') {
-              var newResource;
-              if (isAllDay) {
-                var sDateStr = webFormatDateYMD(eventYear, eventMonth, eventDay);
-                var nextD = new Date(eventYear, eventMonth, eventDay + 1, 12, 0, 0);
-                var eDateStr = webFormatDateYMD(nextD.getFullYear(), nextD.getMonth(), nextD.getDate());
-                newResource = {
-                  summary: celebrantTitle,
-                  description: desc,
-                  start: { date: sDateStr },
-                  end: { date: eDateStr },
-                  reminders: remindersPayload
-                };
-              } else {
-                var endTime = webGetEventEndDate(item.event, item.startTime);
-                newResource = {
-                  summary: celebrantTitle,
-                  description: desc,
-                  start: { dateTime: item.startTime.toISOString() },
-                  end: { dateTime: endTime.toISOString() },
-                  reminders: remindersPayload
-                };
-              }
-              var newCreated = Calendar.Events.insert(newResource, 'primary');
-              if (newCreated) {
-                newlyEnrichedCount++;
-              }
-            }
-          } catch (_) {}
         }
       } catch (err) {
         console.error('[Auto-Gifter WebApp] Error enriching description: ' + err);
@@ -1278,6 +1255,7 @@ if (typeof module !== 'undefined' && module.exports) {
     authorizeRequest: authorizeRequest,
     requireAuthenticatedUser: requireAuthenticatedUser,
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
+    getUserReminderSettings: getUserReminderSettings,
     doGet: doGet,
     doPost: doPost,
     syncAllCelebrations: syncAllCelebrations,

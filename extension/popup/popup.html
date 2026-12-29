@@ -26,7 +26,7 @@
     <!-- Settings Drawer -->
     <section id="settingsDrawer" class="settings-drawer hidden">
       <div class="drawer-header">
-        <h2>Celebration Reminders</h2>
+        <h2>Celebration Reminders &amp; Sync</h2>
         <button id="closeSettingsBtn" class="icon-button" aria-label="Close settings">&times;</button>
       </div>
       <p class="settings-desc">Choose when Yearly alerts you before upcoming birthdays and celebrations:</p>
@@ -50,8 +50,21 @@
         </label>
       </div>
 
+      <p class="settings-helper-note">All unchecked: Yearly reminders are off. Your existing calendar alerts are never deleted.</p>
+
+      <div class="settings-toggle-row">
+        <div class="settings-toggle-text">
+          <label for="autoEnrichToggle" class="settings-toggle-label">Auto-enrich during background sync</label>
+          <span class="settings-toggle-hint">Off by default. Background sync only reads your calendar until enabled.</span>
+        </div>
+        <label class="toggle-switch" aria-label="Auto-enrich during background sync">
+          <input type="checkbox" id="autoEnrichToggle" />
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+
       <div class="drawer-buttons">
-        <button id="saveSettingsBtn" class="btn btn-primary" style="width:100%;">Save Reminder Settings</button>
+        <button id="saveSettingsBtn" class="btn btn-primary" style="width:100%;">Save Settings</button>
       </div>
 
 
@@ -60,7 +73,7 @@
 
     <!-- Quick Sync & Actions Bar -->
     <div class="sync-banner">
-      <button id="syncAllEventsBtn" class="btn btn-sync">⚡ Sync & Enrich All Celebrations</button>
+      <button id="syncAllEventsBtn" class="btn btn-sync">⚡ Sync Calendar Celebrations</button>
       <a id="browseAllFlowersBtn" class="btn btn-browse" href="https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&subid=yearly_chrome_popup_browse" target="_blank" rel="noopener noreferrer">💐 Browse Flowers (US &amp; Canada)</a>
       
       <!-- Progress Bar with Running % -->
@@ -104,7 +117,7 @@
       <div id="emptyState" class="empty-state hidden">
         <span class="empty-icon">📅</span>
         <p>No celebrations found in your calendar.</p>
-        <p class="empty-hint">Click <b>"⚡ Sync & Enrich All Celebrations"</b> to scan and link your calendar.</p>
+        <p class="empty-hint">Click <b>"⚡ Sync Calendar Celebrations"</b> to scan your calendar.</p>
       </div>
     </main>
 
