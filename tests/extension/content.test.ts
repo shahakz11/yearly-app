@@ -1322,4 +1322,23 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     qsaSpy.mockRestore();
     classifySpy.mockRestore();
   });
+
+  it('replaces broken bouquet thumbnail URLs with an inline floral SVG placeholder via onerror', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday",
+    });
+
+    const thumbs = modal?.querySelectorAll('.autogifter-bouquet-thumb') || [];
+    expect(thumbs.length).toBeGreaterThanOrEqual(1);
+
+    thumbs.forEach((thumb: any) => {
+      expect(typeof thumb.onerror).toBe('function');
+      thumb.onerror();
+      expect(thumb.src.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+      expect(thumb.getAttribute('src')?.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+      expect(thumb.onerror).toBeNull();
+    });
+  });
 });

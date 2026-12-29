@@ -28,8 +28,8 @@
       "name": "Yearly",
       "logoUrl": "https://yearly.click/assets/icon-128.png",
       "layoutProperties": {
-        "primaryColor": "#FF3008",
-        "secondaryColor": "#006241"
+        "primaryColor": "#E11D48",
+        "secondaryColor": "#9F1239"
       },
       "openLinkUrlPrefixes": [
         "https://www.floristone.com/",

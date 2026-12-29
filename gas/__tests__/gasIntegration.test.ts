@@ -244,8 +244,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(floristSection).toBeDefined();
     });
 
-    it('uses thumbnailImage in buildCelebrationCard and falls back to detailImage when thumbnailImage is absent', () => {
-      const bestsellers = AutoGifterCore.getBestsellers('birthday', 5);
+    it('uses thumbnailImage in buildCelebrationCard (top 3) and falls back to detailImage when thumbnailImage is absent', () => {
+      const bestsellers = AutoGifterCore.getBestsellers('birthday', 3);
       const card = AddOn.buildCelebrationCard(
         { id: 'evt_thumb_test', summary: "Alex's Birthday 🎂" },
         { recipientName: 'Alex', celebrationType: 'birthday', occasionCategory: 'birthday' },
@@ -259,7 +259,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       );
       expect(floristSection).toBeDefined();
       const imageWidgets = floristSection.widgets.filter((w: any) => w.type === 'Image');
-      expect(imageWidgets.length).toBe(bestsellers.length);
+      expect(imageWidgets.length).toBe(3);
       imageWidgets.forEach((img: any, idx: number) => {
         expect(img.imageUrl).toBe(bestsellers[idx].thumbnailImage);
         expect(img.imageUrl).toContain('/small/');
@@ -290,10 +290,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(fallbackImages[0].imageUrl).toBe(bestsellers[0].detailImage);
     });
 
-    it('renders unique bouquet-specific FloristOne order button labels in buildCelebrationCard for birthday and anniversary occasions', () => {
+    it('renders 3 compact bouquet rows without repeated prices on buttons and uses TEXT style for browse CTA', () => {
       (['birthday', 'anniversary'] as const).forEach((occasion) => {
-        const bestsellers = AutoGifterCore.getBestsellers(occasion, 5);
-        expect(bestsellers).toHaveLength(5);
+        const bestsellers = AutoGifterCore.getBestsellers(occasion, 3);
+        expect(bestsellers).toHaveLength(3);
 
         const card = AddOn.buildCelebrationCard(
           { id: `evt_${occasion}_labels`, summary: `Alex's ${occasion}` },
@@ -308,32 +308,35 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         );
         expect(floristSection).toBeDefined();
         const buttonSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
-        expect(buttonSets).toHaveLength(5);
+        expect(buttonSets).toHaveLength(3);
 
         const labels = buttonSets.map((bs: any) => bs.buttons[0].text);
-        expect(new Set(labels).size).toBe(5);
+        expect(new Set(labels).size).toBe(3);
 
         labels.forEach((label: string, idx: number) => {
           const item = bestsellers[idx];
-          expect(label).toBe(
-            AutoGifterCore.formatFloristOneOrderLabel(item, { includeEmoji: true })
-          );
-          expect(label).toContain(item.name);
-          expect(label).toContain(`$${item.price.toFixed(2)}`);
+          expect(label).toBe(`🛒 Order on FloristOne: ${item.name}`);
+          expect(label).not.toContain(`$${item.price.toFixed(2)}`);
         });
+
+        // Secondary browse CTA uses low-emphasis TEXT button style
+        const moreSection = card.sections.find(
+          (s: any) => s.header && s.header.includes('More Gifts')
+        );
+        expect(moreSection).toBeDefined();
+        const browseBtnSet = moreSection.widgets.find((w: any) => w.type === 'ButtonSet');
+        expect(browseBtnSet.buttons[0].style).toBe('TEXT');
       });
     });
 
-    it('falls back safely in buildCelebrationCard when core.formatFloristOneOrderLabel or item fields are missing', () => {
+    it('falls back safely in buildCelebrationCard when item names are missing and guards null reminder settings', () => {
       const sample = AutoGifterCore.getBestsellers('birthday', 1)[0];
       const fallbackCore = {
         ...AutoGifterCore,
-        formatFloristOneOrderLabel: undefined,
         getBestsellers: () => [
           { ...sample, name: 'Pink Posh Bouquet', price: 89.95 },
           { ...sample, id: 'B99', name: 'Name Only Bouquet', price: undefined },
           { ...sample, id: 'B98', name: '', price: 65 },
-          { ...sample, id: 'B97', name: '', price: undefined },
         ],
       };
 
@@ -350,11 +353,66 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       );
       const buttonSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
       expect(buttonSets.map((bs: any) => bs.buttons[0].text)).toEqual([
-        '🛒 Order on FloristOne: Pink Posh Bouquet ($89.95)',
+        '🛒 Order on FloristOne: Pink Posh Bouquet',
         '🛒 Order on FloristOne: Name Only Bouquet',
-        '🛒 Order on FloristOne ($65.00)',
         '🛒 Order on FloristOne',
       ]);
+
+      // Guard null createReminderSettingsSection() without throwing
+      const origNewSelectionInput = (global as any).CardService.newSelectionInput;
+      (global as any).CardService.newSelectionInput = () => {
+        const input = origNewSelectionInput();
+        const origSetFieldName = input.setFieldName.bind(input);
+        input.setFieldName = (name: string) => {
+          if (name === 'reminders') {
+            throw new Error('Reminder section unavailable');
+          }
+          return origSetFieldName(name);
+        };
+        return input;
+      };
+      try {
+        expect(AddOn.createReminderSettingsSection()).toBeNull();
+        const cardWithoutSettings = AddOn.buildCelebrationCard(
+          { id: 'evt_null_settings', summary: "Alex's Birthday" },
+          { recipientName: 'Alex', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_null_settings'
+        );
+        expect(cardWithoutSettings).toBeDefined();
+        expect(cardWithoutSettings.sections.every((s: any) => s !== null)).toBe(true);
+      } finally {
+        (global as any).CardService.newSelectionInput = origNewSelectionInput;
+      }
+    });
+
+    it('wraps text on fallback cards, aligns appsscript.json rose theme, and avoids Auto-Gifter jargon or raw errors', () => {
+      const manifestPath = path.resolve(__dirname, '../appsscript.json');
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      expect(manifest.addOns.common.layoutProperties.primaryColor).toBe('#E11D48');
+      expect(manifest.addOns.common.layoutProperties.secondaryColor).toBe('#9F1239');
+
+      const nonCelCard = AddOn.buildNonCelebrationCard({ summary: 'Team Standup' }, {});
+      expect(nonCelCard.sections[0].widgets[0].wrapText).toBe(true);
+
+      const emptyCard = AddOn.buildEmptyCard('Sample notice');
+      expect(emptyCard.sections[0].widgets[0].wrapText).toBe(true);
+
+      // onCalendarEventOpen runtime error must not leak raw exception or Auto-Gifter jargon
+      const origGet = (global as any).Calendar.Events.get;
+      (global as any).Calendar.Events.get = () => {
+        throw new Error('SECRET_INTERNAL_STACK_12345');
+      };
+      try {
+        const errCard = AddOn.onCalendarEventOpen({ calendar: { id: 'evt_boom' } });
+        const errWidget = errCard.sections[0].widgets[0];
+        expect(errWidget.wrapText).toBe(true);
+        expect(errWidget.bottomLabel).not.toContain('Auto-Gifter');
+        expect(errWidget.bottomLabel).not.toContain('SECRET_INTERNAL_STACK_12345');
+      } finally {
+        (global as any).Calendar.Events.get = origGet;
+      }
     });
 
     it('renders clean non-intrusive card when opened event is not a celebration', () => {
