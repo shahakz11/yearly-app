@@ -71,3 +71,6 @@ marketing-kit/video-ad-player.html
 # Synced CoreEngine copies (canonical source: shared/CoreEngine.js; run `npm run build:core`)
 gas/CoreEngine.js
 extension/core/CoreEngine.js
+
+# Compiled Tailwind CSS for docs/ (run `npm run build:docs:css`)
+docs/assets/styles.css

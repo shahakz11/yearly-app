@@ -910,6 +910,29 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         expect(enriched).toContain(`💐 ${AutoGifterCore.formatFloristOneOrderLabel(item)}</a>`);
       });
     });
+
+    it('should rotate top_overall by reference date and build valid FloristOne cart URLs for F1- balloon SKUs', () => {
+      const christmasRe = /\b(christmas|poinsettia|yuletide|holly|pinecone|santa|xmas)\b/i;
+
+      const mayItems = AutoGifterCore.getBestsellers('top_overall', 10, new Date('2026-05-15'));
+      expect(mayItems.length).toBeGreaterThan(0);
+      mayItems.forEach((item: { name: string; description: string }) => {
+        expect(christmasRe.test(`${item.name} ${item.description}`)).toBe(false);
+      });
+
+      const decItems = AutoGifterCore.getBestsellers('top_overall', 10, new Date('2026-12-10'));
+      expect(decItems.length).toBeGreaterThan(0);
+      expect(
+        decItems.some((item: { name: string; description: string }) =>
+          christmasRe.test(`${item.name} ${item.description}`)
+        )
+      ).toBe(true);
+
+      const balloonUrl = AutoGifterCore.buildGiftUrl('F1-120');
+      expect(balloonUrl).toBe(
+        `https://www.floristone.com/cart.cfm?dcode=F1-120&source_id=aff&affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`
+      );
+    });
   });
 
   describe('Hot-Path Performance & Allocation Guardrails', () => {
