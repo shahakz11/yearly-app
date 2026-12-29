@@ -1604,5 +1604,56 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         }
       }
     });
+
+    it('cleanExistingNotes preserves user notes containing generic dividers when no Yearly markers exist', () => {
+      const userNotesWithDashes = [
+        'Dinner reservation at 7pm',
+        '--------------------',
+        'Bring chocolate cake and candles',
+      ].join('\n');
+      expect(AutoGifterCore.cleanExistingNotes(userNotesWithDashes)).toBe(userNotesWithDashes);
+
+      const userNotesWithUnderscores = [
+        'Agenda:',
+        '____________________',
+        'Surprise toast at 8pm',
+      ].join('\n');
+      expect(AutoGifterCore.cleanExistingNotes(userNotesWithUnderscores)).toBe(
+        userNotesWithUnderscores
+      );
+
+      const userNotesWithHeavyLine = [
+        'Gift ideas:',
+        '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+        'Espresso machine',
+      ].join('\n');
+      expect(AutoGifterCore.cleanExistingNotes(userNotesWithHeavyLine)).toBe(
+        userNotesWithHeavyLine
+      );
+    });
+
+    it('revertEnrichedEventDescription restores exact snapshot when present and cleanly strips markers otherwise', () => {
+      const original = 'Party notes\n--------------------\nCall florist';
+      const enriched = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        existingNotes: original,
+      });
+      expect(enriched).toContain('<!-- autogifter:start -->');
+      expect(enriched).toContain('Call florist');
+
+      // Exact snapshot restore
+      expect(
+        AutoGifterCore.revertEnrichedEventDescription(enriched, {
+          originalDescription: original,
+        })
+      ).toBe(original);
+
+      // Marker-strip fallback when snapshot is null
+      expect(AutoGifterCore.revertEnrichedEventDescription(enriched, null)).toBe(original);
+
+      // Unenriched event with generic divider is untouched
+      expect(AutoGifterCore.revertEnrichedEventDescription(original, null)).toBe(original);
+    });
   });
 });

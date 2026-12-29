@@ -81,10 +81,10 @@
 
         <div class="settings-toggle-row">
           <div class="settings-toggle-text">
-            <label for="autoEnrichToggle" class="settings-toggle-label">Auto-enrich during background sync</label>
-            <span class="settings-toggle-hint">Off by default. Background sync only reads your calendar until enabled.</span>
+            <label for="autoEnrichToggle" class="settings-toggle-label">Auto-enrich events during sync</label>
+            <span class="settings-toggle-hint">Off by default. Existing notes and alarms are never overwritten.</span>
           </div>
-          <label class="toggle-switch" aria-label="Auto-enrich during background sync">
+          <label class="toggle-switch" aria-label="Auto-enrich events during sync">
             <input type="checkbox" id="autoEnrichToggle" />
             <span class="toggle-slider"></span>
           </label>
@@ -93,6 +93,7 @@
 
       <div class="drawer-buttons drawer-buttons-stacked">
         <button id="saveSettingsBtn" class="btn btn-save-sync" style="width:100%;">↻ Save &amp; Sync Calendars</button>
+        <button id="undoAllRecentEditsBtn" type="button" class="btn btn-undo-all" style="width:100%;" disabled>↩ Undo All Recent Edits (0)</button>
         <button id="exportDiagnosticsBtn" type="button" class="btn btn-secondary" style="width:100%;">Export Diagnostics</button>
       </div>
 
@@ -101,7 +102,7 @@
 
     <!-- Quick Sync & Actions Bar -->
     <div class="sync-banner">
-      <button id="syncAllEventsBtn" class="btn btn-sync">⚡ Sync Calendar Celebrations</button>
+      <button id="syncAllEventsBtn" class="btn btn-sync">🔍 Scan Calendar (Read-Only)</button>
       <a id="browseAllFlowersBtn" class="btn btn-browse" href="https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&subid=yearly_chrome_popup_browse" target="_blank" rel="noopener noreferrer">💐 Browse Flowers (US &amp; Canada)</a>
       
       <!-- Progress Bar with Running % -->
@@ -145,7 +146,7 @@
       <div id="emptyState" class="empty-state hidden">
         <span class="empty-icon">📅</span>
         <p>No celebrations found in your calendar.</p>
-        <p class="empty-hint">Click <b>"⚡ Sync Calendar Celebrations"</b> to scan your calendar.</p>
+        <p class="empty-hint">Click <b>"🔍 Scan Calendar (Read-Only)"</b> to scan your calendar.</p>
       </div>
     </main>
 

@@ -1346,118 +1346,236 @@
         actionFeedback.className = 'card-action-feedback ' + (isError ? 'error' : 'success');
       }
 
-      if (item.isReadOnly) {
-        var createCopyBtn = document.createElement('button');
-        createCopyBtn.type = 'button';
-        createCopyBtn.className = 'btn-create-copy';
-        createCopyBtn.dataset.action = 'create-copy';
-        createCopyBtn.textContent = '📅 Create Editable Reminder Copy';
-        createCopyBtn.addEventListener('click', async function (e) {
-          e.stopPropagation();
-          var storage = getStorage();
-          if (!storage || typeof storage.createEditableReminderCopy !== 'function') {
-            showCardFeedback('Calendar copy action unavailable.', true);
-            return;
-          }
-          createCopyBtn.disabled = true;
-          createCopyBtn.textContent = '⏳ Creating Copy...';
-          try {
-            var copyRes = await storage.createEditableReminderCopy(item, { interactive: true });
-            if (copyRes && copyRes.ok) {
-              showCardFeedback('✓ Editable reminder copy added to your primary calendar.', false);
-            } else {
-              showCardFeedback(
-                (copyRes && copyRes.error) || 'Could not create editable copy.',
-                true
-              );
-            }
-          } catch (err) {
-            showCardFeedback((err && err.message) || 'Could not create editable copy.', true);
-          } finally {
-            createCopyBtn.disabled = false;
-            createCopyBtn.textContent = '📅 Create Editable Reminder Copy';
-          }
-        });
-        actionsRow.appendChild(createCopyBtn);
-      } else {
-        var enrichBtn = document.createElement('button');
-        enrichBtn.type = 'button';
-        enrichBtn.className = 'btn-enrich-event';
-        enrichBtn.dataset.action = 'enrich-event';
-        enrichBtn.textContent = '📅 Add Links & Reminders to Event';
-        enrichBtn.addEventListener('click', async function (e) {
-          e.stopPropagation();
-          var storage = getStorage();
-          if (!storage || typeof storage.enrichCalendarEvent !== 'function') {
-            showCardFeedback('Calendar enrich action unavailable.', true);
-            return;
-          }
-          enrichBtn.disabled = true;
-          enrichBtn.textContent = '⏳ Updating Event...';
-          try {
-            var enrichRes = await storage.enrichCalendarEvent(item, { interactive: true });
-            if (enrichRes && enrichRes.ok) {
-              item.hasYearlyLinks = true;
-              if (typeof enrichRes.description === 'string') {
-                item.description = enrichRes.description;
-              }
-              if (enrichRes.reminders) {
-                item.reminders = enrichRes.reminders;
-              }
-              showCardFeedback('✓ Gift links & reminders added to event.', false);
-            } else {
-              showCardFeedback(
-                (enrichRes && enrichRes.error) || 'Could not update calendar event.',
-                true
-              );
-            }
-          } catch (err) {
-            showCardFeedback((err && err.message) || 'Could not update calendar event.', true);
-          } finally {
-            enrichBtn.disabled = false;
-            enrichBtn.textContent = '📅 Add Links & Reminders to Event';
-          }
-        });
-
-        var removeLinksBtn = document.createElement('button');
-        removeLinksBtn.type = 'button';
-        removeLinksBtn.className = 'btn-remove-links';
-        removeLinksBtn.dataset.action = 'remove-links';
-        removeLinksBtn.textContent = 'Remove Gift Links';
-        removeLinksBtn.addEventListener('click', async function (e) {
-          e.stopPropagation();
-          var storage = getStorage();
-          if (!storage || typeof storage.removeYearlyLinksFromEvent !== 'function') {
-            showCardFeedback('Remove action unavailable.', true);
-            return;
-          }
-          removeLinksBtn.disabled = true;
-          removeLinksBtn.textContent = 'Removing...';
-          try {
-            var removeRes = await storage.removeYearlyLinksFromEvent(item, { interactive: true });
-            if (removeRes && removeRes.ok) {
-              item.hasYearlyLinks = false;
-              if (typeof removeRes.description === 'string') {
-                item.description = removeRes.description;
-              }
-              showCardFeedback('✓ Gift links removed (your notes were preserved).', false);
-            } else {
-              showCardFeedback(
-                (removeRes && removeRes.error) || 'Could not remove gift links.',
-                true
-              );
-            }
-          } catch (err) {
-            showCardFeedback((err && err.message) || 'Could not remove gift links.', true);
-          } finally {
-            removeLinksBtn.disabled = false;
-            removeLinksBtn.textContent = 'Remove Gift Links';
-          }
-        });
-
-        actionsRow.appendChild(enrichBtn);
-        actionsRow.appendChild(removeLinksBtn);
+      function buildEnrichButtonLabel() {
+        var activeRem =
+          currentSettings && Array.isArray(currentSettings.reminders)
+            ? currentSettings.reminders
+            : [7, 3];
+        if (activeRem.length > 0) {
+          var remLabel = activeRem
+            .map(function (d) {
+              return d + 'd';
+            })
+            .join('/');
+          return '✨ Enrich Event (Add Links & ' + remLabel + ' Alerts)';
+        }
+        return '✨ Enrich Event (Add Gift Links)';
       }
+
+      function renderCardCalendarActions() {
+        actionsRow.innerHTML = '';
+
+        if (item.isReadOnly) {
+          if (item.hasYearlyLinks || item.companionEventId) {
+            var roBar = document.createElement('div');
+            roBar.className = 'card-enriched-bar';
+
+            var roStatus = document.createElement('span');
+            roStatus.className = 'enriched-status-text';
+            roStatus.textContent = '✓ Enriched · Reminder copy added';
+
+            var roUndoBtn = document.createElement('button');
+            roUndoBtn.type = 'button';
+            roUndoBtn.className = 'btn-undo-enrichment';
+            roUndoBtn.dataset.action = 'undo-enrichment';
+            roUndoBtn.textContent = '↩ Undo Enrichment';
+            roUndoBtn.addEventListener('click', async function (e) {
+              e.stopPropagation();
+              var storage = getStorage();
+              if (!storage || typeof storage.undoEventEnrichment !== 'function') {
+                showCardFeedback('Undo action unavailable.', true);
+                return;
+              }
+              roUndoBtn.disabled = true;
+              roUndoBtn.textContent = 'Undoing...';
+              try {
+                var undoRes = await storage.undoEventEnrichment(item, { interactive: true });
+                if (undoRes && undoRes.ok) {
+                  item.hasYearlyLinks = false;
+                  item.companionEventId = null;
+                  renderCardCalendarActions();
+                  showCardFeedback('✓ Yearly reminder copy removed from primary calendar.', false);
+                  updateUndoAllButtonCount();
+                } else {
+                  showCardFeedback(
+                    (undoRes && undoRes.error) || 'Could not undo reminder copy.',
+                    true
+                  );
+                  roUndoBtn.disabled = false;
+                  roUndoBtn.textContent = '↩ Undo Enrichment';
+                }
+              } catch (err) {
+                showCardFeedback((err && err.message) || 'Could not undo reminder copy.', true);
+                roUndoBtn.disabled = false;
+                roUndoBtn.textContent = '↩ Undo Enrichment';
+              }
+            });
+
+            roBar.appendChild(roStatus);
+            roBar.appendChild(roUndoBtn);
+            actionsRow.appendChild(roBar);
+          } else {
+            var createCopyBtn = document.createElement('button');
+            createCopyBtn.type = 'button';
+            createCopyBtn.className = 'btn-create-copy';
+            createCopyBtn.dataset.action = 'create-copy';
+            createCopyBtn.textContent = '📅 Create Editable Reminder Copy';
+            createCopyBtn.addEventListener('click', async function (e) {
+              e.stopPropagation();
+              var storage = getStorage();
+              if (!storage || typeof storage.createEditableReminderCopy !== 'function') {
+                showCardFeedback('Calendar copy action unavailable.', true);
+                return;
+              }
+              createCopyBtn.disabled = true;
+              createCopyBtn.textContent = '⏳ Creating Copy...';
+              try {
+                var copyRes = await storage.createEditableReminderCopy(item, { interactive: true });
+                if (copyRes && copyRes.ok) {
+                  item.hasYearlyLinks = true;
+                  if (copyRes.eventId) {
+                    item.companionEventId = copyRes.eventId;
+                  }
+                  renderCardCalendarActions();
+                  showCardFeedback(
+                    '✓ Editable reminder copy added to your primary calendar.',
+                    false
+                  );
+                  updateUndoAllButtonCount();
+                } else {
+                  showCardFeedback(
+                    (copyRes && copyRes.error) || 'Could not create editable copy.',
+                    true
+                  );
+                  createCopyBtn.disabled = false;
+                  createCopyBtn.textContent = '📅 Create Editable Reminder Copy';
+                }
+              } catch (err) {
+                showCardFeedback((err && err.message) || 'Could not create editable copy.', true);
+                createCopyBtn.disabled = false;
+                createCopyBtn.textContent = '📅 Create Editable Reminder Copy';
+              }
+            });
+            actionsRow.appendChild(createCopyBtn);
+
+            var roCaption = document.createElement('span');
+            roCaption.className = 'card-enrich-caption';
+            roCaption.textContent =
+              'Read-only calendar · Creates an editable copy on your primary calendar.';
+            actionsRow.appendChild(roCaption);
+          }
+          return;
+        }
+
+        if (item.hasYearlyLinks) {
+          var enrichedBar = document.createElement('div');
+          enrichedBar.className = 'card-enriched-bar';
+
+          var enrichedStatus = document.createElement('span');
+          enrichedStatus.className = 'enriched-status-text';
+          enrichedStatus.textContent = '✓ Enriched · Original alarms kept';
+
+          var undoBtn = document.createElement('button');
+          undoBtn.type = 'button';
+          undoBtn.className = 'btn-undo-enrichment';
+          undoBtn.dataset.action = 'undo-enrichment';
+          undoBtn.textContent = '↩ Undo Enrichment';
+          undoBtn.addEventListener('click', async function (e) {
+            e.stopPropagation();
+            var storage = getStorage();
+            var undoFn =
+              storage && typeof storage.undoEventEnrichment === 'function'
+                ? storage.undoEventEnrichment
+                : storage && typeof storage.removeYearlyLinksFromEvent === 'function'
+                  ? storage.removeYearlyLinksFromEvent
+                  : null;
+            if (!undoFn) {
+              showCardFeedback('Undo action unavailable.', true);
+              return;
+            }
+            undoBtn.disabled = true;
+            undoBtn.textContent = 'Undoing...';
+            try {
+              var undoRes = await undoFn(item, { interactive: true });
+              if (undoRes && undoRes.ok) {
+                item.hasYearlyLinks = false;
+                if (typeof undoRes.description === 'string') {
+                  item.description = undoRes.description;
+                }
+                if (undoRes.reminders) {
+                  item.reminders = undoRes.reminders;
+                }
+                renderCardCalendarActions();
+                showCardFeedback('✓ Enrichment undone. Original notes & alarms restored.', false);
+                updateUndoAllButtonCount();
+              } else {
+                showCardFeedback((undoRes && undoRes.error) || 'Could not undo enrichment.', true);
+                undoBtn.disabled = false;
+                undoBtn.textContent = '↩ Undo Enrichment';
+              }
+            } catch (err) {
+              showCardFeedback((err && err.message) || 'Could not undo enrichment.', true);
+              undoBtn.disabled = false;
+              undoBtn.textContent = '↩ Undo Enrichment';
+            }
+          });
+
+          enrichedBar.appendChild(enrichedStatus);
+          enrichedBar.appendChild(undoBtn);
+          actionsRow.appendChild(enrichedBar);
+        } else {
+          var enrichBtn = document.createElement('button');
+          enrichBtn.type = 'button';
+          enrichBtn.className = 'btn-enrich-event';
+          enrichBtn.dataset.action = 'enrich-event';
+          enrichBtn.textContent = buildEnrichButtonLabel();
+          enrichBtn.addEventListener('click', async function (e) {
+            e.stopPropagation();
+            var storage = getStorage();
+            if (!storage || typeof storage.enrichCalendarEvent !== 'function') {
+              showCardFeedback('Calendar enrich action unavailable.', true);
+              return;
+            }
+            enrichBtn.disabled = true;
+            enrichBtn.textContent = '⏳ Enriching Event...';
+            try {
+              var enrichRes = await storage.enrichCalendarEvent(item, { interactive: true });
+              if (enrichRes && enrichRes.ok) {
+                item.hasYearlyLinks = true;
+                if (typeof enrichRes.description === 'string') {
+                  item.description = enrichRes.description;
+                }
+                if (enrichRes.reminders) {
+                  item.reminders = enrichRes.reminders;
+                }
+                renderCardCalendarActions();
+                showCardFeedback('✓ Event enriched · Original alarms kept.', false);
+                updateUndoAllButtonCount();
+              } else {
+                showCardFeedback(
+                  (enrichRes && enrichRes.error) || 'Could not update calendar event.',
+                  true
+                );
+                enrichBtn.disabled = false;
+                enrichBtn.textContent = buildEnrichButtonLabel();
+              }
+            } catch (err) {
+              showCardFeedback((err && err.message) || 'Could not update calendar event.', true);
+              enrichBtn.disabled = false;
+              enrichBtn.textContent = buildEnrichButtonLabel();
+            }
+          });
+
+          var enrichCaption = document.createElement('span');
+          enrichCaption.className = 'card-enrich-caption';
+          enrichCaption.textContent = 'Preserves your existing notes and reminders.';
+
+          actionsRow.appendChild(enrichBtn);
+          actionsRow.appendChild(enrichCaption);
+        }
+      }
+
+      renderCardCalendarActions();
 
       calendarActionsSection.appendChild(actionsRow);
       calendarActionsSection.appendChild(actionFeedback);
@@ -1617,9 +1735,11 @@
       if (r1 && r1.checked) reminders.push(1);
 
       var checkedCalIds = getCheckedCalendarIds();
+      var autoEnrichVal = Boolean(autoEnrichToggle && autoEnrichToggle.checked);
       var settingsUpdate = {
         reminders: reminders,
-        autoEnrichBackground: Boolean(autoEnrichToggle && autoEnrichToggle.checked),
+        autoEnrichOnSync: autoEnrichVal,
+        autoEnrichBackground: autoEnrichVal,
         syncWindowDays: normalizeWindowDays(selectedSyncWindowDays),
       };
       if (Array.isArray(checkedCalIds)) {
@@ -1650,6 +1770,76 @@
       feedbackBox.className = 'feedback-box ' + type;
       feedbackBox.style.display = 'block';
       feedbackBox.textContent = message;
+    }
+
+    async function updateUndoAllButtonCount() {
+      if (typeof document === 'undefined') return 0;
+      var btn = document.getElementById('undoAllRecentEditsBtn');
+      if (!btn) return 0;
+      var count = 0;
+      try {
+        var storage = getStorage();
+        if (storage && typeof storage.getEnrichmentSnapshots === 'function') {
+          var snaps = await storage.getEnrichmentSnapshots();
+          count = Array.isArray(snaps) ? snaps.length : 0;
+        }
+      } catch (_) {
+        count = 0;
+      }
+      btn.textContent = '↩ Undo All Recent Edits (' + count + ')';
+      btn.disabled = count === 0;
+      return count;
+    }
+
+    async function handleUndoAllRecentEdits() {
+      var btn = document.getElementById('undoAllRecentEditsBtn');
+      var storage = getStorage();
+      if (!storage || typeof storage.undoAllRecentEdits !== 'function') {
+        showConnectionFeedback('error', 'Undo all action is unavailable.');
+        return;
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Undoing Recent Edits...';
+      }
+      try {
+        var res = await storage.undoAllRecentEdits({ interactive: true });
+        if (res && res.undoneCount > 0) {
+          if (typeof storage.getCachedCelebrationsAsync === 'function') {
+            var refreshed = await storage.getCachedCelebrationsAsync();
+            if (Array.isArray(refreshed)) {
+              loadedCelebrations = refreshed;
+              renderCelebrationsPage();
+            }
+          }
+          var msg =
+            res.failedCount > 0
+              ? '✓ Restored ' +
+                res.undoneCount +
+                ' event' +
+                (res.undoneCount === 1 ? '' : 's') +
+                ' (' +
+                res.failedCount +
+                ' failed).'
+              : '✓ Restored ' +
+                res.undoneCount +
+                ' recently enriched event' +
+                (res.undoneCount === 1 ? '' : 's') +
+                '.';
+          showConnectionFeedback(res.failedCount > 0 ? 'warning' : 'success', msg);
+        } else if (res && res.total === 0) {
+          showConnectionFeedback('success', 'No recent Yearly calendar edits to undo.');
+        } else {
+          showConnectionFeedback(
+            'error',
+            (res && res.error) || 'Could not undo recent calendar edits.'
+          );
+        }
+      } catch (err) {
+        showConnectionFeedback('error', 'Undo failed: ' + ((err && err.message) || String(err)));
+      } finally {
+        await updateUndoAllButtonCount();
+      }
     }
 
     async function handleExportDiagnostics() {
@@ -1697,6 +1887,7 @@
 
       if (!settingsDrawer) return;
       settingsDrawer.classList.remove('hidden');
+      updateUndoAllButtonCount();
       if (settingsToggleBtn) {
         settingsToggleBtn.setAttribute('aria-expanded', 'true');
       }
@@ -1832,6 +2023,14 @@
           el.addEventListener('change', updateRemindersSummaryText);
         }
       });
+
+      var undoAllRecentEditsBtn = document.getElementById('undoAllRecentEditsBtn');
+      if (undoAllRecentEditsBtn && !undoAllRecentEditsBtn.dataset.undoAllBound) {
+        undoAllRecentEditsBtn.dataset.undoAllBound = 'true';
+        undoAllRecentEditsBtn.addEventListener('click', function () {
+          handleUndoAllRecentEdits();
+        });
+      }
 
       if (exportDiagnosticsBtn && !exportDiagnosticsBtn.dataset.diagnosticsBound) {
         exportDiagnosticsBtn.dataset.diagnosticsBound = 'true';
@@ -2224,7 +2423,10 @@
       if (r7) r7.checked = reminders.indexOf(7) !== -1;
       if (r3) r3.checked = reminders.indexOf(3) !== -1;
       if (r1) r1.checked = reminders.indexOf(1) !== -1;
-      if (autoEnrichToggle) autoEnrichToggle.checked = settings.autoEnrichBackground === true;
+      if (autoEnrichToggle) {
+        autoEnrichToggle.checked =
+          settings.autoEnrichOnSync === true || settings.autoEnrichBackground === true;
+      }
 
       selectedSyncWindowDays = normalizeWindowDays(settings.syncWindowDays);
       selectedCalendarIdSet = Array.isArray(settings.selectedCalendarIds)
@@ -2232,6 +2434,7 @@
         : null;
       updateSyncWindowButtons();
       updateRemindersSummaryText();
+      updateUndoAllButtonCount();
 
       var cachedCalendars = [];
       if (storage && typeof storage.getCachedCalendarsAsync === 'function') {
@@ -2299,6 +2502,8 @@
       renderCalendarsList: renderCalendarsList,
       formatSyncSummaryText: formatSyncSummaryText,
       handleExportDiagnostics: handleExportDiagnostics,
+      updateUndoAllButtonCount: updateUndoAllButtonCount,
+      handleUndoAllRecentEdits: handleUndoAllRecentEdits,
       renderCelebrationCard: renderCelebrationCard,
       renderCelebrationsPage: renderCelebrationsPage,
       formatCelebrationTypeBadge: formatCelebrationTypeBadge,

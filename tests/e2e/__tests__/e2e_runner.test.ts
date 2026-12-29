@@ -129,6 +129,7 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
         end: { date: nextStr },
       });
 
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
       AddOn.autoSyncWeeklyTrigger();
       expect(evt.description).toContain('FloristOne Flower Delivery');
       expect(evt.reminders?.overrides?.length).toBe(2);

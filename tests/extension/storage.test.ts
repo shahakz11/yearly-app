@@ -1411,4 +1411,187 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     const cached = await storage.getCachedCelebrationsAsync();
     expect(cached).toHaveLength(8);
   });
+
+  describe('Opt-In Auto-Enrich, Pre-Enrichment Snapshots (LRU-50) & Undo Enrichment', () => {
+    it('defaults autoEnrichOnSync to false and syncs it with autoEnrichBackground', async () => {
+      const defaults = await storage.getSettings();
+      expect(defaults.autoEnrichOnSync).toBe(false);
+      expect(defaults.autoEnrichBackground).toBe(false);
+
+      await storage.saveSettings({ autoEnrichOnSync: true });
+      const updated = await storage.getSettings();
+      expect(updated.autoEnrichOnSync).toBe(true);
+      expect(updated.autoEnrichBackground).toBe(true);
+    });
+
+    it('caps pre-enrichment snapshots at 50 entries with LRU eviction', async () => {
+      for (let i = 1; i <= 55; i++) {
+        await storage.saveEnrichmentSnapshot('primary', `evt-lru-${i}`, {
+          originalDescription: `Original notes ${i}`,
+          originalReminders: null,
+          enrichedAt: 1000 + i,
+        });
+      }
+
+      const snaps = await storage.getEnrichmentSnapshots();
+      expect(snaps).toHaveLength(50);
+      // Oldest 5 evicted
+      for (let i = 1; i <= 5; i++) {
+        expect(await storage.getEnrichmentSnapshot('primary', `evt-lru-${i}`)).toBeNull();
+      }
+      // Newest 50 retained
+      expect(await storage.getEnrichmentSnapshot('primary', 'evt-lru-6')).not.toBeNull();
+      expect(
+        (await storage.getEnrichmentSnapshot('primary', 'evt-lru-55')).originalDescription
+      ).toBe('Original notes 55');
+    });
+
+    it('captures snapshot on enrichCalendarEvent and restores exact description & reminders on undoEventEnrichment', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      const originalDesc = 'Reservation at 7pm\n--------------------\nBring cake';
+      const originalReminders = {
+        useDefault: false,
+        overrides: [{ method: 'email', minutes: 1440 }],
+      };
+      const patchBodies: any[] = [];
+      (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+        if (opts && opts.method === 'PATCH') {
+          patchBodies.push(JSON.parse(opts.body));
+          return makeResponse(200, { ok: true });
+        }
+        return makeResponse(404, {});
+      });
+
+      const eventItem = {
+        id: 'evt-undo-1',
+        calendarId: 'primary',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        description: originalDesc,
+        reminders: originalReminders,
+        isAllDay: true,
+        isReadOnly: false,
+      };
+
+      const enrichRes = await storage.enrichCalendarEvent(eventItem, { interactive: false });
+      expect(enrichRes.ok).toBe(true);
+      expect(patchBodies).toHaveLength(1);
+      expect(patchBodies[0].description).toContain('<!-- autogifter:start -->');
+      expect(patchBodies[0].description).toContain('Bring cake');
+      expect(patchBodies[0].reminders.overrides).toHaveLength(3); // 1 email + 2 popup
+
+      const snap = await storage.getEnrichmentSnapshot('primary', 'evt-undo-1');
+      expect(snap).not.toBeNull();
+      expect(snap.originalDescription).toBe(originalDesc);
+      expect(snap.originalReminders).toEqual(originalReminders);
+
+      const undoRes = await storage.undoEventEnrichment(
+        { ...eventItem, description: enrichRes.description, reminders: enrichRes.reminders },
+        { interactive: false }
+      );
+      expect(undoRes.ok).toBe(true);
+      expect(undoRes.mode).toBe('snapshot_restored');
+      expect(patchBodies).toHaveLength(2);
+      expect(patchBodies[1].description).toBe(originalDesc);
+      expect(patchBodies[1].reminders).toEqual(originalReminders);
+      expect(await storage.getEnrichmentSnapshot('primary', 'evt-undo-1')).toBeNull();
+    });
+
+    it('deletes ONLY the Yearly-created companion event when undoing a read-only calendar copy', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      const calls: Array<{ method: string; url: string }> = [];
+      (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+        const method = (opts && opts.method) || 'GET';
+        calls.push({ method, url });
+        if (method === 'POST') {
+          return makeResponse(200, { id: 'evt-companion-99' });
+        }
+        if (method === 'DELETE') {
+          return makeResponse(204, {});
+        }
+        return makeResponse(404, {});
+      });
+
+      const roItem = {
+        id: 'evt-ro-source-1',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+        recipientName: 'Sofia',
+        celebrationType: 'birthday',
+        date: '2026-11-12',
+        isReadOnly: true,
+        isAllDay: true,
+      };
+
+      const copyRes = await storage.createEditableReminderCopy(roItem, { interactive: false });
+      expect(copyRes.ok).toBe(true);
+      expect(copyRes.eventId).toBe('evt-companion-99');
+
+      const snap = await storage.getEnrichmentSnapshot(roItem.calendarId, roItem.id);
+      expect(snap).not.toBeNull();
+      expect(snap.companionEventId).toBe('evt-companion-99');
+
+      const undoRes = await storage.undoEventEnrichment(roItem, { interactive: false });
+      expect(undoRes.ok).toBe(true);
+      expect(undoRes.mode).toBe('companion_deleted');
+      expect(calls).toContainEqual({
+        method: 'DELETE',
+        url: 'https://www.googleapis.com/calendar/v3/calendars/primary/events/evt-companion-99',
+      });
+      expect(await storage.getEnrichmentSnapshot(roItem.calendarId, roItem.id)).toBeNull();
+    });
+
+    it('falls back to revertEnrichedEventDescription when undoing an event with no snapshot and supports undoAllRecentEdits', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      const methods: string[] = [];
+      (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+        methods.push((opts && opts.method) || 'GET');
+        return makeResponse(200, { ok: true });
+      });
+
+      // Fallback undo without snapshot
+      const fallbackRes = await storage.undoEventEnrichment(
+        {
+          id: 'evt-no-snap',
+          calendarId: 'primary',
+          description:
+            'Keep me\n\n<!-- autogifter:start -->\n🌸 FloristOne\n<!-- autogifter:end -->',
+        },
+        { interactive: false }
+      );
+      expect(fallbackRes.ok).toBe(true);
+      expect(fallbackRes.mode).toBe('marker_stripped');
+      expect(fallbackRes.description).toBe('Keep me');
+
+      // Batch undoAllRecentEdits across 2 snapshots (1 editable + 1 companion)
+      await storage.saveEnrichmentSnapshot('primary', 'evt-batch-1', {
+        originalDescription: 'Orig 1',
+        originalReminders: { useDefault: true },
+        enrichedAt: 2001,
+      });
+      await storage.saveEnrichmentSnapshot('ro-cal', 'evt-batch-2', {
+        originalDescription: '',
+        originalReminders: null,
+        companionEventId: 'evt-comp-2',
+        companionCalendarId: 'primary',
+        isReadOnlySource: true,
+        enrichedAt: 2002,
+      });
+
+      methods.length = 0;
+      const undoAllRes = await storage.undoAllRecentEdits({ interactive: false });
+      expect(undoAllRes.ok).toBe(true);
+      expect(undoAllRes.total).toBe(2);
+      expect(undoAllRes.undoneCount).toBe(2);
+      expect(undoAllRes.failedCount).toBe(0);
+      expect(methods).toContain('PATCH');
+      expect(methods).toContain('DELETE');
+      expect(await storage.getEnrichmentSnapshots()).toHaveLength(0);
+    });
+  });
 });
