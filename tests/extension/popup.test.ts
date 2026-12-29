@@ -275,7 +275,10 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(stored.reminders).toEqual([14, 7, 3]);
 
     const feedback = env.document.getElementById('connectionFeedback');
-    expect(feedback?.textContent).toContain('Reminder settings saved');
+    expect(feedback?.textContent).toContain('Settings saved');
+    expect(feedback?.textContent).toContain('365-day window');
+    expect(feedback?.textContent).toContain('3 reminders');
+    expect(feedback?.textContent).toContain('Syncing calendars');
   });
 
   it('supports pagination displaying 8 events initially and expanding on load more', async () => {
@@ -2319,5 +2322,274 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         (global as any).ResizeObserver = OriginalResizeObserver;
       }
     }
+  });
+
+  it('disables #saveSettingsBtn, shows inline validation, and blocks saving empty selectedCalendarIds when all calendars are unchecked', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    const calendarSelectionError = env.document.createElement('div');
+    calendarSelectionError.id = 'calendarSelectionError';
+    calendarSelectionError.className = 'calendar-selection-error hidden';
+    settingsDrawer.appendChild(calendarsList);
+    settingsDrawer.appendChild(calendarSelectionError);
+
+    await storage.saveSettings({ selectedCalendarIds: ['primary'] });
+    await popup.init();
+
+    const saveBtn = env.document.getElementById('saveSettingsBtn') as any;
+    const checkboxes = calendarsList.querySelectorAll('.calendar-checkbox') as any[];
+    expect(checkboxes.length).toBeGreaterThanOrEqual(2);
+
+    // Uncheck every calendar
+    checkboxes.forEach((cb: any) => {
+      cb.checked = false;
+      cb.dispatchEvent(new MockEvent('change'));
+    });
+
+    expect(saveBtn.disabled).toBe(true);
+    expect(saveBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(calendarSelectionError.classList.contains('hidden')).toBe(false);
+    expect(calendarSelectionError.textContent).toContain('Select at least one calendar');
+
+    // Direct call to savePopupSettings must refuse to persist []
+    const saveRes = await popup.savePopupSettings();
+    expect(saveRes).toEqual({ saved: false, reason: 'no_calendars_selected' });
+
+    const persisted = await storage.getSettings();
+    expect(persisted.selectedCalendarIds).toEqual(['primary']);
+
+    // Re-checking one calendar re-enables save and hides inline error
+    checkboxes[0].checked = true;
+    checkboxes[0].dispatchEvent(new MockEvent('change'));
+    expect(saveBtn.disabled).toBe(false);
+    expect(calendarSelectionError.classList.contains('hidden')).toBe(true);
+  });
+
+  it('closes #settingsDrawer automatically on Save & Sync when authorized and keeps drawer open with accurate copy when unauthorized', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    const syncProgressContainer = env.document.createElement('div');
+    syncProgressContainer.id = 'syncProgressContainer';
+    syncProgressContainer.className = 'sync-progress-container hidden';
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    syncFeedback.className = 'sync-feedback hidden';
+    settingsDrawer.appendChild(calendarsList);
+    env.document.body.appendChild(syncProgressContainer);
+    env.document.body.appendChild(syncFeedback);
+
+    // 1. Unauthorized: clicking Save keeps drawer open and shows accurate copy
+    const authSpy = jest
+      .spyOn(storage, 'getGoogleAuthToken')
+      .mockResolvedValue({ ok: false, error: 'not signed in' });
+    await popup.init();
+    popup.setDrawerOpen(true);
+
+    const saveBtn = env.document.getElementById('saveSettingsBtn')!;
+    const feedback = env.document.getElementById('connectionFeedback')!;
+    await saveBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+    expect(feedback.textContent).toContain('2 calendars');
+    expect(feedback.textContent).toContain('Connect Google Calendar to sync');
+    expect(feedback.textContent).not.toContain('Reminder settings saved successfully');
+
+    // 2. Authorized: clicking Save & Sync closes drawer and triggers sync
+    authSpy.mockResolvedValue({ ok: true, token: 'tok-authorized' });
+    const syncSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValue({
+      ok: true,
+      source: 'oauth',
+      data: { status: 'ok', sync: { calendarsScanned: 2, syncWindowDays: 365, events: [] } },
+    });
+    try {
+      await popup.init();
+      popup.setDrawerOpen(true);
+      expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+
+      saveBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+      expect(syncSpy).toHaveBeenCalled();
+    } finally {
+      authSpy.mockRestore();
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('shows fallback calendar notice before discovery and calls storage.fetchCalendarList when Refresh calendars is clicked', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    const fallbackNotice = env.document.createElement('p');
+    fallbackNotice.id = 'calendarsFallbackNotice';
+    fallbackNotice.className = 'calendars-fallback-notice hidden';
+    const refreshBtn = env.document.createElement('button');
+    refreshBtn.id = 'refreshCalendarsBtn';
+    settingsDrawer.appendChild(fallbackNotice);
+    settingsDrawer.appendChild(refreshBtn);
+    settingsDrawer.appendChild(calendarsList);
+
+    await popup.init();
+
+    // Before discovery, fallback calendars notice is visible
+    expect(fallbackNotice.classList.contains('hidden')).toBe(false);
+    expect(calendarsList.querySelectorAll('.calendar-checkbox')).toHaveLength(2);
+
+    const fetchCalSpy = jest.spyOn(storage, 'fetchCalendarList').mockResolvedValue({
+      ok: true,
+      calendars: [
+        {
+          id: 'primary',
+          summary: 'Primary Calendar',
+          primary: true,
+          accessRole: 'owner',
+          isReadOnly: false,
+          selected: true,
+        },
+        {
+          id: 'family@group.calendar.google.com',
+          summary: 'Family Birthdays',
+          primary: false,
+          accessRole: 'writer',
+          isReadOnly: false,
+          selected: true,
+        },
+        {
+          id: 'holidays@group.v.calendar.google.com',
+          summary: 'US Holidays',
+          primary: false,
+          accessRole: 'reader',
+          isReadOnly: true,
+          selected: false,
+        },
+      ],
+    });
+
+    try {
+      await popup.handleRefreshCalendars();
+      expect(fetchCalSpy).toHaveBeenCalledWith(true);
+      expect(fallbackNotice.classList.contains('hidden')).toBe(true);
+      expect(calendarsList.querySelectorAll('.calendar-checkbox')).toHaveLength(3);
+      const feedback = env.document.getElementById('connectionFeedback')!;
+      expect(feedback.textContent).toContain('Loaded 3 Google calendars');
+    } finally {
+      fetchCalSpy.mockRestore();
+    }
+  });
+
+  it('supports roving tabindex and ArrowLeft/ArrowRight/Home/End keyboard navigation on #syncWindowGroup', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const syncWindowGroup = env.document.createElement('div');
+    syncWindowGroup.id = 'syncWindowGroup';
+    syncWindowGroup.setAttribute('role', 'radiogroup');
+
+    const btns: any[] = [];
+    [30, 90, 365].forEach((d) => {
+      const btn = env.document.createElement('button');
+      btn.className = 'sync-window-btn' + (d === 365 ? ' active' : '');
+      btn.dataset.days = String(d);
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', d === 365 ? 'true' : 'false');
+      btn.setAttribute('tabindex', d === 365 ? '0' : '-1');
+      syncWindowGroup.appendChild(btn);
+      btns.push(btn);
+    });
+    settingsDrawer.appendChild(syncWindowGroup);
+
+    await popup.init();
+
+    // Initial state: 365 days is active with tabindex="0", others "-1"
+    expect(btns[0].getAttribute('tabindex')).toBe('-1');
+    expect(btns[1].getAttribute('tabindex')).toBe('-1');
+    expect(btns[2].getAttribute('tabindex')).toBe('0');
+    expect(btns[2].getAttribute('aria-checked')).toBe('true');
+
+    // ArrowRight wraps from 365 -> 30
+    const rightEvt = new MockEvent('keydown', { key: 'ArrowRight' });
+    btns[2].dispatchEvent(rightEvt);
+    expect(rightEvt.defaultPrevented).toBe(true);
+    expect(btns[0].getAttribute('aria-checked')).toBe('true');
+    expect(btns[0].getAttribute('tabindex')).toBe('0');
+    expect(btns[2].getAttribute('tabindex')).toBe('-1');
+    expect(env.document.activeElement).toBe(btns[0]);
+
+    // ArrowRight moves 30 -> 90
+    btns[0].dispatchEvent(new MockEvent('keydown', { key: 'ArrowRight' }));
+    expect(btns[1].getAttribute('aria-checked')).toBe('true');
+    expect(btns[1].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[1]);
+
+    // ArrowLeft moves 90 -> 30
+    btns[1].dispatchEvent(new MockEvent('keydown', { key: 'ArrowLeft' }));
+    expect(btns[0].getAttribute('aria-checked')).toBe('true');
+    expect(btns[0].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[0]);
+
+    // End jumps to 365, Home jumps to 30
+    btns[0].dispatchEvent(new MockEvent('keydown', { key: 'End' }));
+    expect(btns[2].getAttribute('aria-checked')).toBe('true');
+    expect(btns[2].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[2]);
+
+    btns[2].dispatchEvent(new MockEvent('keydown', { key: 'Home' }));
+    expect(btns[0].getAttribute('aria-checked')).toBe('true');
+    expect(btns[0].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[0]);
+  });
+
+  it('shows recovery prompt and Open Calendar Settings button in #emptyState when stored selectedCalendarIds is empty', async () => {
+    const emptyState = env.document.getElementById('emptyState')!;
+    const emptyTitle = env.document.createElement('p');
+    emptyTitle.id = 'emptyStateTitle';
+    const emptyHint = env.document.createElement('p');
+    emptyHint.id = 'emptyStateHint';
+    const emptyOpenBtn = env.document.createElement('button');
+    emptyOpenBtn.id = 'emptyStateOpenSettingsBtn';
+    emptyOpenBtn.className = 'btn btn-secondary empty-settings-btn hidden';
+    emptyState.appendChild(emptyTitle);
+    emptyState.appendChild(emptyHint);
+    emptyState.appendChild(emptyOpenBtn);
+
+    await storage.saveSettings({ selectedCalendarIds: [] });
+    const authSpy = jest
+      .spyOn(storage, 'getGoogleAuthToken')
+      .mockResolvedValue({ ok: true, token: 'tok-valid' });
+    const loadSpy = jest
+      .spyOn(storage, 'loadCelebrations')
+      .mockResolvedValue({ celebrations: [], source: 'cache' });
+
+    try {
+      await popup.init();
+      expect(emptyState.classList.contains('hidden')).toBe(false);
+      expect(emptyTitle.textContent).toContain('No calendars are selected');
+      expect(emptyOpenBtn.classList.contains('hidden')).toBe(false);
+
+      const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+      expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+      emptyOpenBtn.dispatchEvent(new MockEvent('click'));
+      expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+    } finally {
+      authSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
+  });
+
+  it('collapses #remindersPanel by default in popup.html and includes roving tabindex on #syncWindowGroup', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const popupHtml = fs.readFileSync(
+      path.resolve(__dirname, '../../extension/popup/popup.html'),
+      'utf8'
+    );
+    expect(popupHtml).toContain(
+      'id="remindersToggle" class="reminders-toggle-row" aria-expanded="false" aria-controls="remindersPanel"'
+    );
+    expect(popupHtml).toContain('id="remindersPanel" class="reminders-panel hidden"');
+    expect(popupHtml).toContain('data-days="30" role="radio" aria-checked="false" tabindex="-1"');
+    expect(popupHtml).toContain('data-days="365" role="radio" aria-checked="true" tabindex="0"');
   });
 });
