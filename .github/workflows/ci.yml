@@ -34,7 +34,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Run shared & src unit tests
+      - name: Run shared unit tests
         run: npm run test:shared
 
   test-extension:
