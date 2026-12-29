@@ -1640,68 +1640,7 @@ function buildCelebrationCard(
   greetingSection.addWidget(greetingBtnSet);
   card.addSection(greetingSection);
 
-  // --- SECTION 1: DIGITAL GIFT CARDS ($15-$100 TIERS, GLOBAL-FIRST) ---
-  if (digitalPartners.length > 0) {
-    var gcHeader = surfaceInfo.isNorthAmerica
-      ? '🎁 Digital Gift Cards ($15–$100)'
-      : '🌍 Global Digital Gift Cards ($15–$100)';
-    var giftCardSection = CardService.newCardSection().setHeader(gcHeader);
-
-    giftCardSection.addWidget(
-      CardService.newDecoratedText()
-        .setText(
-          surfaceInfo.isNorthAmerica
-            ? '<b>Instant email delivery • Budget-friendly options</b>'
-            : '<b>Globally redeemable eGifts prioritized for your region</b>'
-        )
-        .setBottomLabel('Pick a $15, $25, $50, or $100 tier to open partner checkout in 1 click.')
-        .setWrapText(true)
-    );
-
-    var tierAmounts =
-      core && Array.isArray(core.STANDARD_AMOUNTS) && core.STANDARD_AMOUNTS.length > 0
-        ? core.STANDARD_AMOUNTS
-        : [15, 25, 50, 100];
-    digitalPartners.forEach(function (partner) {
-      giftCardSection.addWidget(
-        CardService.newDecoratedText()
-          .setText(partner.logoEmoji + ' <b>' + partner.name + '</b>')
-          .setBottomLabel(
-            (partner.isGlobal ? '🌍 ' : '🇺🇸 ') + partner.regionLabel + ' • ' + partner.tagline
-          )
-          .setWrapText(true)
-      );
-
-      var tierBtnSet = CardService.newButtonSet();
-      tierAmounts.forEach(function (amt) {
-        var partnerUrl =
-          core && typeof core.buildPartnerUrl === 'function'
-            ? core.buildPartnerUrl(partner.id, {
-                amount: amt,
-                surface: 'gas_addon',
-                occasion: occasionCategory,
-                recipientName: recipientName,
-              })
-            : '';
-        if (partnerUrl) {
-          var btn = CardService.newTextButton()
-            .setText('Send $' + amt)
-            .setOpenLink(
-              CardService.newOpenLink().setUrl(partnerUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
-            );
-          if (amt === 25) {
-            btn.setTextButtonStyle(CardService.TextButtonStyle.FILLED);
-          }
-          tierBtnSet.addButton(btn);
-        }
-      });
-      giftCardSection.addWidget(tierBtnSet);
-    });
-
-    card.addSection(giftCardSection);
-  }
-
-  // --- SECTION 2: TOP FLORISTONE BOUQUETS ($89.95+, US & CANADA) ---
+  // --- SECTION 1: TOP FLORISTONE BOUQUETS ($79.95+, US & CANADA) ---
   if (bestsellers.length > 0) {
     var floristHeader = surfaceInfo.isNorthAmerica
       ? '🌸 Top 5 FloristOne Flower Bouquets'
@@ -1782,8 +1721,71 @@ function buildCelebrationCard(
     });
 
     card.addSection(floristSection);
+  }
 
-    // --- SECTION 3: BROWSE ALL GIFTS & BOUQUETS ---
+  // --- SECTION 2: DIGITAL GIFT CARDS ($15-$100 TIERS, ONLY WHEN VERIFIED) ---
+  if (digitalPartners.length > 0) {
+    var gcHeader = surfaceInfo.isNorthAmerica
+      ? '🎁 Digital Gift Cards ($15–$100)'
+      : '🌍 Global Digital Gift Cards ($15–$100)';
+    var giftCardSection = CardService.newCardSection().setHeader(gcHeader);
+
+    giftCardSection.addWidget(
+      CardService.newDecoratedText()
+        .setText(
+          surfaceInfo.isNorthAmerica
+            ? '<b>Instant email delivery • Budget-friendly options</b>'
+            : '<b>Globally redeemable eGifts available for your region</b>'
+        )
+        .setBottomLabel('Pick a $15, $25, $50, or $100 tier to open partner checkout in 1 click.')
+        .setWrapText(true)
+    );
+
+    var tierAmounts =
+      core && Array.isArray(core.STANDARD_AMOUNTS) && core.STANDARD_AMOUNTS.length > 0
+        ? core.STANDARD_AMOUNTS
+        : [15, 25, 50, 100];
+    digitalPartners.forEach(function (partner) {
+      giftCardSection.addWidget(
+        CardService.newDecoratedText()
+          .setText(partner.logoEmoji + ' <b>' + partner.name + '</b>')
+          .setBottomLabel(
+            (partner.isGlobal ? '🌍 ' : '🇺🇸 ') + partner.regionLabel + ' • ' + partner.tagline
+          )
+          .setWrapText(true)
+      );
+
+      var tierBtnSet = CardService.newButtonSet();
+      tierAmounts.forEach(function (amt) {
+        var partnerUrl =
+          core && typeof core.buildPartnerUrl === 'function'
+            ? core.buildPartnerUrl(partner.id, {
+                amount: amt,
+                surface: 'gas_addon',
+                occasion: occasionCategory,
+                recipientName: recipientName,
+              })
+            : '';
+        if (partnerUrl) {
+          var btn = CardService.newTextButton()
+            .setText('Send $' + amt)
+            .setOpenLink(
+              CardService.newOpenLink().setUrl(partnerUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
+            );
+          if (amt === 25) {
+            btn.setTextButtonStyle(CardService.TextButtonStyle.FILLED);
+          }
+          tierBtnSet.addButton(btn);
+        }
+      });
+      giftCardSection.addWidget(tierBtnSet);
+    });
+
+    card.addSection(giftCardSection);
+  }
+
+  // --- SECTION 3: BROWSE ALL GIFTS & BOUQUETS ---
+  if (bestsellers.length > 0) {
     var browseUrl = core.getFloristOneBrowseUrl({
       surface: 'gas_addon',
       occasion: occasionCategory,

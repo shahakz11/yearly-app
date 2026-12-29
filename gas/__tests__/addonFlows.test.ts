@@ -293,15 +293,42 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(waBtn.openLink.url).toContain('https://api.whatsapp.com/send?text=');
     expect(emailBtn.openLink.url).toContain('mailto:?subject=');
 
-    // Section 1: Digital Gift Cards ($15-$100) with 4 tier buttons per partner
-    const gcSection = card.sections[1];
-    expect(gcSection.header).toContain('$15–$100');
-    const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
-    expect(gcBtnSets.length).toBeGreaterThanOrEqual(2);
-    gcBtnSets.forEach((bs: any) => {
-      const labels = bs.buttons.map((b: any) => b.text);
-      expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
+    // Section 1: FloristOne Bouquets render first, and no Digital Gift Card section renders when unverified
+    const floristSection = card.sections[1];
+    expect(floristSection.header).toContain('FloristOne');
+    const giftCardSectionWhenDisabled = card.sections.find(
+      (s: any) => s.header && s.header.includes('Digital Gift Cards')
+    );
+    expect(giftCardSectionWhenDisabled).toBeUndefined();
+
+    // When real digital gift card credentials are configured, FloristOne still renders before Digital Gift Cards
+    AutoGifterCore.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
     });
+    try {
+      const cardWithGc = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_greet_1' },
+      });
+      const floristIdx = cardWithGc.sections.findIndex(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
+      const gcIdx = cardWithGc.sections.findIndex(
+        (s: any) => s.header && s.header.includes('$15–$100')
+      );
+      expect(floristIdx).toBe(1);
+      expect(gcIdx).toBeGreaterThan(floristIdx);
+
+      const gcSection = cardWithGc.sections[gcIdx];
+      const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(gcBtnSets.length).toBe(2);
+      gcBtnSets.forEach((bs: any) => {
+        const labels = bs.buttons.map((b: any) => b.text);
+        expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
+      });
+    } finally {
+      AutoGifterCore.resetPartnerCredentials();
+    }
 
     // Invoking onRegenerateGreeting cycles tone and returns a Navigation updateCard response
     const regenResponse = AddOn.onRegenerateGreeting({

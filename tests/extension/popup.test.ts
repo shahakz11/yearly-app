@@ -731,16 +731,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(july4Desc).toContain(core.getBestsellers('patriotic', 1)[0].name);
   });
 
-  it('connects suggestedBrandId and suggestedAmount to pre-select digital gift card tier and partner in popup', async () => {
+  it('defaults to FloristOne flowers and hides gift card section when no verified gift card credentials exist', async () => {
     const mockEvents = [
       {
-        id: 'evt-budget',
+        id: 'evt-default-flowers',
         recipientName: 'Taylor',
         celebrationType: 'birthday',
         date: '2026-10-18',
         daysUntil: 5,
-        suggestedBrandId: 'amazon',
-        suggestedAmount: 50,
       },
     ];
     await popup.init();
@@ -749,34 +747,90 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const celebrationsList = env.document.getElementById('celebrationsList');
     const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
     expect(card).toBeDefined();
-    expect(card?.dataset.suggestedBrand).toBe('amazon_egift');
-    expect(card?.dataset.selectedAmount).toBe('50');
+    expect(card?.querySelector('.popup-gift-tabs')).toBeNull();
+    expect(card?.querySelector('.giftcard-section')).toBeNull();
+    const flowerSection = card?.querySelector('.flowers-section');
+    expect(flowerSection).not.toBeNull();
+    expect(flowerSection?.classList.contains('popup-panel-hidden')).toBe(false);
+    expect(card?.querySelectorAll('.chip-giftcard') || []).toHaveLength(0);
+  });
 
-    const tierChips = card?.querySelectorAll('.tier-chip') || [];
-    const activeTier = tierChips.find((t: any) => t.classList.contains('active'));
-    expect(activeTier?.textContent).toBe('$50');
+  it('connects suggestedBrandId and suggestedAmount to pre-select digital gift card tier, partner, and click telemetry in popup when real credentials are configured', async () => {
+    const loggedClicks: any[] = [];
+    (global as any).AutoGifterTelemetry = {
+      logOutboundClick: jest.fn((payload: any) => {
+        loggedClicks.push(payload);
+      }),
+    };
+    core.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
 
-    const giftCardChips = card?.querySelectorAll('.chip-giftcard') || [];
-    expect(giftCardChips.length).toBeGreaterThanOrEqual(2);
-    const recommendedChip = giftCardChips.find((c: any) =>
-      c.classList.contains('chip-recommended')
-    );
-    expect(recommendedChip?.dataset.partnerId).toBe('amazon_egift');
-    const href = recommendedChip?.getAttribute('href') || '';
-    expect(href.startsWith('https://')).toBe(true);
-    expect(href).toContain('amount=50');
-    expect(href).toContain('utm_campaign=chrome_popup');
-    expect(href).not.toContain('autogifter-20');
+    try {
+      const mockEvents = [
+        {
+          id: 'evt-budget',
+          recipientName: 'Taylor',
+          celebrationType: 'birthday',
+          date: '2026-10-18',
+          daysUntil: 5,
+          suggestedBrandId: 'amazon',
+          suggestedAmount: 50,
+        },
+      ];
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
 
-    const tier15 = tierChips.find((t: any) => t.textContent === '$15');
-    tier15?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    const updatedChips = card?.querySelectorAll('.chip-giftcard') || [];
-    expect(updatedChips[0].getAttribute('href')).toContain('amount=15');
+      const celebrationsList = env.document.getElementById('celebrationsList');
+      const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+      expect(card).toBeDefined();
+      expect(card?.dataset.suggestedBrand).toBe('amazon_egift');
+      expect(card?.dataset.selectedAmount).toBe('50');
 
-    popup.setRegion('GLOBAL');
-    const intlCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
-    expect(intlCard?.textContent).toContain('Global Digital Gift Cards');
-    expect(intlCard?.textContent).toContain('US & Canada only');
+      const tierChips = card?.querySelectorAll('.tier-chip') || [];
+      const activeTier = tierChips.find((t: any) => t.classList.contains('active'));
+      expect(activeTier?.textContent).toBe('$50');
+
+      const giftCardChips = card?.querySelectorAll('.chip-giftcard') || [];
+      expect(giftCardChips.length).toBeGreaterThanOrEqual(2);
+      const recommendedChip = giftCardChips.find((c: any) =>
+        c.classList.contains('chip-recommended')
+      );
+      expect(recommendedChip?.dataset.partnerId).toBe('amazon_egift');
+      const href = recommendedChip?.getAttribute('href') || '';
+      expect(href.startsWith('https://')).toBe(true);
+      expect(href).toContain('amount=50');
+      expect(href).toContain('utm_campaign=chrome_popup');
+      expect(href).not.toContain('autogifter-20');
+
+      // Clicking an enabled gift card link logs privacy-safe outbound click telemetry
+      const clickEvt = new MockEvent('click', { bubbles: true });
+      recommendedChip?.dispatchEvent(clickEvt);
+      expect(clickEvt.propagationStopped).toBe(true);
+      expect(clickEvt.defaultPrevented).toBe(false);
+      expect(loggedClicks).toHaveLength(1);
+      expect(loggedClicks[0]).toMatchObject({
+        surface: 'ext_popup',
+        occasion: 'birthday',
+        actionType: 'giftcard',
+        sku: 'amazon_egift',
+      });
+      expect(JSON.stringify(loggedClicks)).not.toContain('Taylor');
+
+      const tier15 = tierChips.find((t: any) => t.textContent === '$15');
+      tier15?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const updatedChips = card?.querySelectorAll('.chip-giftcard') || [];
+      expect(updatedChips[0].getAttribute('href')).toContain('amount=15');
+
+      popup.setRegion('GLOBAL');
+      const intlCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
+      expect(intlCard?.textContent).toContain('Global Digital Gift Cards');
+      expect(intlCard?.textContent).toContain('US & Canada only');
+    } finally {
+      core.resetPartnerCredentials();
+      delete (global as any).AutoGifterTelemetry;
+    }
   });
 
   it('renders popup order and browse links with ext_popup sub_id, configured floristAffiliateId, and click telemetry', async () => {
@@ -1100,16 +1154,35 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     regenBtn.dispatchEvent(new MockEvent('click'));
     expect(textarea.value).not.toBe(beforeRegen);
 
-    // Verify Gift Cards vs Flowers tabs and $15/$25/$50/$100 tiers
-    const giftTabs = card.querySelectorAll('.popup-gift-tab');
-    expect(giftTabs.length).toBe(2);
-    const tierPills = card.querySelectorAll('.tier-chip');
-    const tierTexts = Array.from(tierPills).map((p: any) => p.textContent);
-    expect(tierTexts).toEqual(expect.arrayContaining(['$15', '$25', '$50', '$100']));
+    // Verify Gift Cards vs Flowers tabs and $15/$25/$50/$100 tiers when verified gift cards are enabled
+    core.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
+    try {
+      const enabledCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-hub-2',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: '2026-10-15',
+          daysUntil: 3,
+        },
+        container
+      );
+      const giftTabs = enabledCard.querySelectorAll('.popup-gift-tab');
+      expect(giftTabs.length).toBe(2);
+      const tierPills = enabledCard.querySelectorAll('.tier-chip');
+      const tierTexts = Array.from(tierPills).map((p: any) => p.textContent);
+      expect(tierTexts).toEqual(expect.arrayContaining(['$15', '$25', '$50', '$100']));
 
-    const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
-    flowersTab.dispatchEvent(new MockEvent('click'));
-    expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+      const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
+      expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+      flowersTab.dispatchEvent(new MockEvent('click'));
+      expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+    } finally {
+      core.resetPartnerCredentials();
+    }
   });
 
   it('persists empty reminders [] and shows "Reminders turned off" when all reminder checkboxes are unchecked, and saves autoEnrichBackground toggle', async () => {
