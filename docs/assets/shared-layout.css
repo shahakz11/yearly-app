@@ -1,0 +1,27 @@
+/* Shared Sticky Header Scroll-Padding Offset Stylesheet (WCAG 2.2 SC 2.4.11 / 2.4.12, Technique C43) */
+
+:root {
+  --sticky-header-offset: 5rem;
+}
+
+html,
+body {
+  scroll-padding-top: var(--sticky-header-offset);
+  overflow-x: clip;
+}
+
+[id] {
+  scroll-margin-top: var(--sticky-header-offset);
+}
+
+main a,
+main button,
+main summary,
+main input,
+main select,
+main textarea,
+main [tabindex],
+footer a,
+footer button {
+  scroll-margin-top: var(--sticky-header-offset);
+}
