@@ -66,6 +66,12 @@ node scripts/verify-extension-tag.mjs --tag extension-v<version>
 # 2. Push tag `extension-v<version>` to publish zip, .sha256, and build provenance attestation
 #    (or run `workflow_dispatch` for a dry-run workflow artifact without publishing a release)
 
+# Google Apps Script local verification & staging-only clasp commands (never push directly to production)
+npm run gas:verify
+npm run gas:staging:status
+npm run gas:staging:push
+npm run gas:staging:deploy
+
 # Shipped runtime coverage gate & Playwright Chrome extension E2E
 npm run test:coverage
 npm run test:playwright
@@ -84,4 +90,4 @@ npm run test:e2e
 - **No skipped required checks**: Do not add `paths` or `paths-ignore` filters to `.github/workflows/ci.yml` or `.github/workflows/lint.yml` so required branch-protection checks always report.
 - **Compiler & test strictness**: Keep `tsconfig.json` (`strict: true`) and `jest.config.js` (hermetic `node` test environment) intact.
 - **CoreEngine parity**: Keep `shared/CoreEngine.js`, `gas/CoreEngine.js`, and `extension/core/CoreEngine.js` byte-identical (enforced by `npm run lint:hygiene`).
-- **Git ignore hygiene & local setup**: Never track or force-add files matched by `.gitignore` (enforced locally via `.husky/pre-commit`, wired by `npm run prepare`, and in CI via `.github/workflows/git-hygiene.yml` running `npm run check:git-ignore`). For local Google Apps Script (`gas:*`) commands, copy `.clasp.json.example` to `.clasp.json` and fill in your local `scriptId`.
+- **Git ignore hygiene & local setup**: Never track or force-add files matched by `.gitignore` (enforced locally via `.husky/pre-commit`, wired by `npm run prepare`, and in CI via `.github/workflows/git-hygiene.yml` running `npm run check:git-ignore`). Production GAS releases must go through `.github/workflows/deploy-gas.yml` (`gas-staging` -> approved `gas-production`); for local staging QA, copy `.clasp.example.json` to `.clasp.staging.json` with your staging `scriptId` and run `npm run gas:verify` / `npm run gas:staging:push` (never force-push against production).
