@@ -127,7 +127,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
   // 2. CardService Sidebar Card Builder (AddOn.js)
   // =========================================================================
   describe('2. CardService Sidebar Card Builder (AddOn.js)', () => {
-    it('renders celebration card and enriches event with reminders and FloristOne links via Calendar.Events.patch', () => {
+    it('renders celebration card without mutating event on open, and enriches event only when user clicks Add Gift Links & Reminders', () => {
       const event = MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_sarah_bday',
         summary: "Sarah's Birthday 🎂",
@@ -143,13 +143,34 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         }
       };
 
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      const insertSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'insert');
+
       const card = AddOn.onCalendarEventOpen(triggerEvent);
       expect(card).toBeDefined();
       expect(card.type).toBe('Card');
       expect(card.header.title).toMatch(/Auto-Gifter|Yearly/);
       expect(card.header.subtitle).toContain("Sarah's Celebration");
 
-      // Verify automatic calendar enrichment via Calendar Advanced Service
+      // Zero writes on event open
+      expect(patchSpy).not.toHaveBeenCalled();
+      expect(insertSpy).not.toHaveBeenCalled();
+      expect(event.description).toBe('Remember to celebrate!');
+      expect(event.reminders).toBeUndefined();
+
+      // Verify explicit Calendar Event Actions section with Add & Remove buttons
+      const actionsSection = card.sections.find((s: any) => s.header && s.header.includes('Calendar Event Actions'));
+      expect(actionsSection).toBeDefined();
+      const actionBtnSet = actionsSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(actionBtnSet.buttons.some((b: any) => b.text.includes('Add Gift Links & Reminders'))).toBe(true);
+      expect(actionBtnSet.buttons.some((b: any) => b.text.includes('Remove Gift Links'))).toBe(true);
+
+      // Explicitly opt in via onEnrichCalendarEvent
+      const enrichResp = AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_sarah_bday' }
+      });
+      expect(enrichResp.type).toBe('ActionResponse');
+      expect(event.description).toContain('Remember to celebrate!');
       expect(event.description).toContain('FloristOne Flower Delivery');
       expect(event.description).toContain('affiliateid=2026097209');
       expect(event.reminders).toEqual({
@@ -159,6 +180,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           { method: 'popup', minutes: 3660 }
         ]
       });
+
+      patchSpy.mockRestore();
+      insertSpy.mockRestore();
 
       // Verify sections
       expect(card.sections.length).toBeGreaterThanOrEqual(2);
@@ -324,7 +348,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(card.sections[0].header).toBe('Ready to Celebrate');
     });
 
-    it('handles onSyncAllCelebrations, installs weekly trigger, and returns sync summary card', () => {
+    it('handles onSyncAllCelebrations without installing weekly trigger by default, and installs/removes trigger on explicit opt-in/opt-out', () => {
       const future = new Date(Date.now() + 5 * 86400000);
       const yyyy = future.getFullYear();
       const mm = String(future.getMonth() + 1).padStart(2, '0');
@@ -345,8 +369,20 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(card.sections[0].widgets[0].text).toContain('Celebrations Enriched');
       expect(evt.description).toContain('FloristOne Flower Delivery');
 
-      const triggers = MockScriptApp.getProjectTriggers();
-      expect(triggers.some(t => t.getHandlerFunction() === 'autoSyncWeeklyTrigger')).toBe(true);
+      // Weekly trigger must NOT be installed until user explicitly opts in
+      expect(MockScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'autoSyncWeeklyTrigger')).toBe(false);
+
+      // Opt into weekly auto-sync
+      AddOn.onSaveAddonSettings({
+        formInputs: { reminders: ['7', '3'], weeklyAutoSync: ['true'] }
+      });
+      expect(MockScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'autoSyncWeeklyTrigger')).toBe(true);
+
+      // Disable weekly auto-sync -> trigger is deleted
+      AddOn.onSaveAddonSettings({
+        formInputs: { reminders: ['7', '3'] }
+      });
+      expect(MockScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'autoSyncWeeklyTrigger')).toBe(false);
     });
 
     it('autoSyncWeeklyTrigger scans and enriches upcoming celebrations in background', () => {
@@ -401,8 +437,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(resp.getMimeType()).toBe('application/json');
       const data = JSON.parse(resp.getContent());
       expect(data.status).toBe('ok');
-      expect(data.service).toBe('Auto-Gifter GAS Backend');
-      expect(data.version).toBe('1.0.0');
+      expect(data.service).toBe('Yearly GAS Backend');
+      expect(data.version).toBe('1.0.7');
       expect(data.timestamp).toBeDefined();
     });
 
@@ -457,6 +493,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           expect(url).toContain('utm_campaign=gas_addon');
           expect(url).not.toContain('autogifter-20');
         });
+      });
+
+      // Zero writes on open; user explicitly clicks Add Gift Links & Reminders
+      expect(event.description).toBe('Bring birthday cake!');
+      AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_intl_bday' },
+        commonEventObject: { userLocale: 'en-GB' }
       });
 
       // Enriched description preserves user notes and prioritizes global gift cards
@@ -709,6 +752,26 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const card = AddOn.onCalendarEventOpen(triggerEvent);
       expect(card).toBeDefined();
 
+      // Zero silent bridging on event open
+      expect(MockCalendarAdvancedService.getEventsForCalendar('primary').length).toBe(0);
+
+      // Card renders explicit "Create Editable Reminder Copy" button for read-only event
+      const actionsSection = card.sections.find((s: any) => s.header && s.header.includes('Calendar Event Actions'));
+      expect(actionsSection).toBeDefined();
+      const copyBtn = actionsSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .find((b: any) => b.text.includes('Create Editable Reminder Copy'));
+      expect(copyBtn).toBeDefined();
+
+      // Explicitly create editable reminder copy
+      AddOn.onCreateEditableReminderCopy({
+        parameters: {
+          calendarId: 'en.usa#holiday@group.v.calendar.google.com',
+          eventId: 'evt_nye_2026'
+        }
+      });
+
       // Verify the bridged event on primary calendar
       const primaryEvents = MockCalendarAdvancedService.getEventsForCalendar('primary');
       expect(primaryEvents.length).toBeGreaterThanOrEqual(1);
@@ -720,7 +783,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(bridgedNye.reminders?.overrides?.length).toBe(2);
     });
 
-    it('scans observance and holiday calendars during onSyncAllCelebrations and bridges Mother\'s Day & Father\'s Day', () => {
+    it('does not silently bridge read-only holiday calendars during onSyncAllCelebrations, and creates exact-date copies on explicit user action', () => {
       MockCalendarAdvancedService.addCalendar({
         id: 'es.spain#holiday@group.v.calendar.google.com',
         summary: 'Festivos en España',
@@ -754,7 +817,17 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const resp = AddOn.onSyncAllCelebrations({});
       expect(resp).toBeDefined();
 
-      // Check that events were bridged to primary calendar with exact dates
+      // Zero silent bridging to primary calendar
+      expect(MockCalendarAdvancedService.getEventsForCalendar('primary').length).toBe(0);
+
+      // Explicit user action creates exact-date editable copies
+      AddOn.onCreateEditableReminderCopy({
+        parameters: { calendarId: 'es.spain#holiday@group.v.calendar.google.com', eventId: 'evt_mothers_day' }
+      });
+      AddOn.onCreateEditableReminderCopy({
+        parameters: { calendarId: 'es.spain#holiday@group.v.calendar.google.com', eventId: 'evt_fathers_day' }
+      });
+
       const primaryEvents = MockCalendarAdvancedService.getEventsForCalendar('primary');
       const mBridged = primaryEvents.find(e => e.summary.includes('Día de la Madre'));
       expect(mBridged).toBeDefined();
@@ -778,6 +851,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
       const card = AddOn.onCalendarEventOpen({
         calendar: { calendarId: 'primary', id: 'evt_aff_anniv' }
+      });
+
+      // Zero write on open; user explicitly enriches
+      expect(event.description).toBe('');
+      AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_aff_anniv' }
       });
 
       // Enriched calendar description should use cal_desc surface + configured affiliateId over HTTPS
@@ -1233,6 +1312,172 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(triggers).toHaveLength(1);
       expect(triggers[0].getHandlerFunction()).toBe('autoSyncWeeklyTrigger');
       expect(triggers[0].getTimeZone()).toBe('Asia/Tokyo');
+    });
+  });
+
+  // =========================================================================
+  // 8. Opt-In Calendar Writes, Additive Reminder Merging & Zero-Reminder Opt-Out
+  // =========================================================================
+  describe('8. Opt-In Calendar Writes, Additive Reminder Merging & Zero-Reminder Opt-Out', () => {
+    it('additively merges Yearly popup reminders with pre-existing email, SMS, and popup alerts (capped at 5)', () => {
+      AddOn.onSaveAddonSettings({
+        formInputs: { reminders: ['14', '7', '3'] }
+      });
+
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_merge_alerts',
+        summary: "Jordan's Birthday 🎂",
+        description: 'Personal note about Jordan',
+        start: { date: '2026-11-20' },
+        end: { date: '2026-11-21' },
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: 'email', minutes: 30 },
+            { method: 'sms', minutes: 60 },
+            { method: 'popup', minutes: 15 }
+          ]
+        }
+      });
+
+      AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_merge_alerts' }
+      });
+
+      expect(evt.reminders).toEqual({
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: 30 },
+          { method: 'sms', minutes: 60 },
+          { method: 'popup', minutes: 15 },
+          { method: 'popup', minutes: (14 * 24 - 11) * 60 },
+          { method: 'popup', minutes: (7 * 24 - 11) * 60 }
+        ]
+      });
+      expect(evt.reminders?.overrides?.length).toBe(5);
+    });
+
+    it('persists empty reminders [] when all checkboxes are unchecked, shows "Reminders turned off", and omits reminders from PATCH', () => {
+      const saveResp = AddOn.onSaveAddonSettings({
+        formInputs: {}
+      });
+      expect(saveResp.notification.text).toContain('Reminders turned off');
+      expect(AddOn.getUserReminderSettings()).toEqual([]);
+      expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe('[]');
+
+      const existingReminders = {
+        useDefault: false,
+        overrides: [{ method: 'email', minutes: 45 }]
+      };
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_zero_rem',
+        summary: "Taylor's Birthday 🎂",
+        description: 'Cake order confirmed',
+        start: { date: '2026-11-25' },
+        end: { date: '2026-11-26' },
+        reminders: existingReminders
+      });
+
+      AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_zero_rem' }
+      });
+
+      expect(evt.description).toContain('Cake order confirmed');
+      expect(evt.description).toContain('autogifter:start');
+      // Existing reminder must remain untouched when user turned reminders off
+      expect(evt.reminders).toEqual(existingReminders);
+    });
+
+    it('onRemoveYearlyLinks strips only the Yearly marker block and preserves user notes and reminders', () => {
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_remove_links',
+        summary: "Sam's Birthday 🎂",
+        description: 'Bring balloons and vegan cupcakes!',
+        start: { date: '2026-12-01' },
+        end: { date: '2026-12-02' },
+        reminders: {
+          useDefault: false,
+          overrides: [{ method: 'email', minutes: 60 }]
+        }
+      });
+
+      AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_remove_links' }
+      });
+      expect(evt.description).toContain('autogifter:start');
+      const remindersAfterEnrich = JSON.parse(JSON.stringify(evt.reminders));
+
+      const removeResp = AddOn.onRemoveYearlyLinks({
+        parameters: { calendarId: 'primary', eventId: 'evt_remove_links' }
+      });
+      expect(removeResp.type).toBe('ActionResponse');
+      expect(removeResp.notification.text).toMatch(/removed/i);
+      expect(evt.description).toBe('Bring balloons and vegan cupcakes!');
+      expect(evt.description).not.toContain('autogifter:start');
+      expect(evt.reminders).toEqual(remindersAfterEnrich);
+    });
+
+    it('WebApp save_settings preserves [] reminders and syncAllCelebrations merges reminders additively without bridging read-only calendars', () => {
+      const secret = `ephemeral-webapp-${Date.now()}`;
+      MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
+
+      const future = new Date(Date.now() + 4 * 86400000);
+      const yyyy = future.getFullYear();
+      const mm = String(future.getMonth() + 1).padStart(2, '0');
+      const dd = String(future.getDate()).padStart(2, '0');
+      const nextDay = new Date(yyyy, future.getMonth(), future.getDate() + 1);
+      const endStr = `${nextDay.getFullYear()}-${String(nextDay.getMonth() + 1).padStart(2, '0')}-${String(nextDay.getDate()).padStart(2, '0')}`;
+
+      // Save empty reminders via WebApp API
+      const saveEmptyResp = WebApp.doPost({
+        postData: { contents: JSON.stringify({ action: 'save_settings', token: secret, reminders: [] }) }
+      });
+      const saveEmptyData = JSON.parse(saveEmptyResp.getContent());
+      expect(saveEmptyData.status).toBe('ok');
+      expect(saveEmptyData.reminders).toEqual([]);
+      expect(WebApp.getUserReminderSettings()).toEqual([]);
+
+      // Restore [7] and verify additive merge + no silent read-only bridging
+      WebApp.doPost({
+        postData: { contents: JSON.stringify({ action: 'save_settings', token: secret, reminders: [7] }) }
+      });
+
+      const primaryEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_web_merge',
+        summary: "Elena's Birthday 🎂",
+        description: 'Dinner at 7pm',
+        start: { date: `${yyyy}-${mm}-${dd}` },
+        end: { date: endStr },
+        reminders: {
+          useDefault: false,
+          overrides: [{ method: 'email', minutes: 30 }]
+        }
+      });
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'en.usa#holiday@group.v.calendar.google.com',
+        summary: 'US Holidays',
+        accessRole: 'reader'
+      });
+      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
+        id: 'evt_web_ro_holiday',
+        summary: "Mother's Day",
+        start: { date: `${yyyy}-${mm}-${dd}` },
+        end: { date: endStr }
+      });
+
+      WebApp.syncAllCelebrations(14);
+
+      expect(primaryEvt.reminders).toEqual({
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: 30 },
+          { method: 'popup', minutes: (7 * 24 - 11) * 60 }
+        ]
+      });
+      // Read-only holiday event must NOT be silently bridged to primary calendar
+      const allPrimary = MockCalendarAdvancedService.getEventsForCalendar('primary');
+      expect(allPrimary.some(e => e.summary.includes("Mother's Day"))).toBe(false);
     });
   });
 });

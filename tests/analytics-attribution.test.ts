@@ -467,7 +467,7 @@ describe('Website Consent Mode v2, UTM attribution & quiz telemetry', () => {
     expect(indexHtml).toContain('id="mobile-quiz-handoff"');
     expect(indexHtml).toContain('class="sm:hidden');
     expect(indexHtml).toContain('id="hero-mobile-quiz-cta" href="quiz/"');
-    expect(indexHtml).toContain('window.YEARLY_GWM_MARKETPLACE_APPROVED = false');
+    expect(indexHtml).toContain('window.YEARLY_GWM_MARKETPLACE_APPROVED = true');
     expect(indexHtml).toContain("trackEvent('mobile_quiz_handoff_click'");
 
     expect(quizHtml).toContain("trackQuizEvent('quiz_start'");
