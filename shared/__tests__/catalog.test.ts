@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const AutoGifterCore = require('../CoreEngine.js');
 
 const CATALOG_JSON_PATH = path.resolve(__dirname, '../catalog.json');
@@ -107,29 +106,39 @@ describe('Curated Catalog, Tiered SKUs & Seasonal Rotation (shared/catalog.json 
     }
 
     // Specific acceptance criteria checks
-    const mayTopOverall: CatalogItem[] = AutoGifterCore.getBestsellers('top_overall', 10, new Date('2026-05-15'));
+    const mayTopOverall: CatalogItem[] = AutoGifterCore.getBestsellers(
+      'top_overall',
+      10,
+      new Date('2026-05-15')
+    );
     expect(mayTopOverall.length).toBeGreaterThan(0);
     mayTopOverall.forEach((item) => {
       expect(CHRISTMAS_POINSETTIA_RE.test(`${item.name} ${item.description}`)).toBe(false);
     });
 
-    const decTopOverall: CatalogItem[] = AutoGifterCore.getBestsellers('top_overall', 10, new Date('2026-12-10'));
+    const decTopOverall: CatalogItem[] = AutoGifterCore.getBestsellers(
+      'top_overall',
+      10,
+      new Date('2026-12-10')
+    );
     expect(decTopOverall.length).toBeGreaterThan(0);
-    expect(decTopOverall.some((item) => CHRISTMAS_POINSETTIA_RE.test(`${item.name} ${item.description}`))).toBe(true);
+    expect(
+      decTopOverall.some((item) => CHRISTMAS_POINSETTIA_RE.test(`${item.name} ${item.description}`))
+    ).toBe(true);
   });
 
   it('builds valid HTTPS FloristOne cart URLs with affiliate ID for F1- balloon SKU codes', () => {
     for (const balloonId of REQUIRED_BALLOON_IDS) {
       const url = AutoGifterCore.buildGiftUrl(balloonId);
       expect(url).toBe(
-        `https://www.floristone.com/cart.cfm?dcode=${balloonId}&source_id=aff&affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`,
+        `https://www.floristone.com/cart.cfm?dcode=${balloonId}&source_id=aff&affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`
       );
     }
 
     // Also works for an F1- SKU code not directly in catalog.json
     const uncatalogedF1 = AutoGifterCore.buildGiftUrl('F1-999');
     expect(uncatalogedF1).toBe(
-      `https://www.floristone.com/cart.cfm?dcode=F1-999&source_id=aff&affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`,
+      `https://www.floristone.com/cart.cfm?dcode=F1-999&source_id=aff&affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`
     );
   });
 });

@@ -48,9 +48,13 @@ function createTempGitRepo(baseVersion = '1.0.7'): string {
   fs.writeFileSync(
     path.join(repoDir, 'extension', 'manifest.json'),
     JSON.stringify({ manifest_version: 3, version: baseVersion }, null, 2),
-    'utf8',
+    'utf8'
   );
-  fs.writeFileSync(path.join(repoDir, 'extension', 'background.js'), 'console.log("v1");\n', 'utf8');
+  fs.writeFileSync(
+    path.join(repoDir, 'extension', 'background.js'),
+    'console.log("v1");\n',
+    'utf8'
+  );
   fs.writeFileSync(path.join(repoDir, 'README.md'), '# Yearly\n', 'utf8');
   runGit(['add', '.'], repoDir);
   runGit(['commit', '-m', 'Initial commit'], repoDir);
@@ -166,7 +170,11 @@ describe('scripts/check-extension-version-bump.mjs', () => {
   it('fails when PR edits extension/ without bumping manifest.json version', () => {
     const repoDir = createTempGitRepo('1.0.7');
     try {
-      fs.writeFileSync(path.join(repoDir, 'extension', 'background.js'), 'console.log("v2");\n', 'utf8');
+      fs.writeFileSync(
+        path.join(repoDir, 'extension', 'background.js'),
+        'console.log("v2");\n',
+        'utf8'
+      );
       runGit(['add', 'extension/background.js'], repoDir);
       runGit(['commit', '-m', 'Update background without version bump'], repoDir);
 
@@ -184,7 +192,7 @@ describe('scripts/check-extension-version-bump.mjs', () => {
       fs.writeFileSync(
         path.join(repoDir, 'extension', 'manifest.json'),
         JSON.stringify({ manifest_version: 3, version: '1.0.7' }, null, 2),
-        'utf8',
+        'utf8'
       );
       runGit(['add', 'extension/manifest.json'], repoDir);
       runGit(['commit', '-m', 'Downgrade version'], repoDir);
@@ -200,11 +208,15 @@ describe('scripts/check-extension-version-bump.mjs', () => {
   it('passes when PR edits extension/ and increments manifest.json version (1.0.7 -> 1.0.8)', () => {
     const repoDir = createTempGitRepo('1.0.7');
     try {
-      fs.writeFileSync(path.join(repoDir, 'extension', 'background.js'), 'console.log("v2");\n', 'utf8');
+      fs.writeFileSync(
+        path.join(repoDir, 'extension', 'background.js'),
+        'console.log("v2");\n',
+        'utf8'
+      );
       fs.writeFileSync(
         path.join(repoDir, 'extension', 'manifest.json'),
         JSON.stringify({ manifest_version: 3, version: '1.0.8' }, null, 2),
-        'utf8',
+        'utf8'
       );
       runGit(['add', 'extension/'], repoDir);
       runGit(['commit', '-m', 'Bump version to 1.0.8'], repoDir);
@@ -223,7 +235,7 @@ describe('scripts/check-extension-version-bump.mjs', () => {
       fs.writeFileSync(
         path.join(repoDir, 'extension', 'manifest.json'),
         JSON.stringify({ manifest_version: 3, version: '1.0.10' }, null, 2),
-        'utf8',
+        'utf8'
       );
       runGit(['add', 'extension/manifest.json'], repoDir);
       runGit(['commit', '-m', 'Bump version to 1.0.10'], repoDir);

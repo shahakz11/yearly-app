@@ -27,21 +27,38 @@ var TELEMETRY_RATE_LIMIT_MAX = 30;
 
 var API_TOKEN_PROPERTY_KEY = 'AUTOGIFTER_API_TOKEN';
 
-var _core = (typeof AutoGifterCore !== 'undefined')
-  ? AutoGifterCore
-  : (typeof require !== 'undefined' ? require('./CoreEngine') : null);
+var _core =
+  typeof AutoGifterCore !== 'undefined'
+    ? AutoGifterCore
+    : typeof require !== 'undefined'
+      ? require('./CoreEngine')
+      : null;
 
-var _obs = (typeof Observability !== 'undefined')
-  ? Observability
-  : (typeof require !== 'undefined' ? (function() {
-      try { return require('./Observability'); } catch (_) { return null; }
-    })() : null);
+var _obs =
+  typeof Observability !== 'undefined'
+    ? Observability
+    : typeof require !== 'undefined'
+      ? (function () {
+          try {
+            return require('./Observability');
+          } catch (_) {
+            return null;
+          }
+        })()
+      : null;
 
-var _reminderHelper = (typeof ReminderHelper !== 'undefined')
-  ? ReminderHelper
-  : (typeof require !== 'undefined' ? (function() {
-      try { return require('./ReminderHelper'); } catch (_) { return null; }
-    })() : null);
+var _reminderHelper =
+  typeof ReminderHelper !== 'undefined'
+    ? ReminderHelper
+    : typeof require !== 'undefined'
+      ? (function () {
+          try {
+            return require('./ReminderHelper');
+          } catch (_) {
+            return null;
+          }
+        })()
+      : null;
 
 var _fallbackRateLimits = {};
 
@@ -58,7 +75,7 @@ function requireAuthenticatedUser() {
     return {
       authorized: false,
       statusCode: 401,
-      error: 'Unauthorized: active authenticated user session required.'
+      error: 'Unauthorized: active authenticated user session required.',
     };
   }
 
@@ -83,7 +100,7 @@ function requireAuthenticatedUser() {
     return {
       authorized: false,
       statusCode: 401,
-      error: 'Unauthorized: active authenticated user session required.'
+      error: 'Unauthorized: active authenticated user session required.',
     };
   }
 
@@ -111,7 +128,8 @@ function getConfiguredTelemetryToken() {
   try {
     if (typeof PropertiesService !== 'undefined') {
       if (PropertiesService.getScriptProperties) {
-        var scriptToken = PropertiesService.getScriptProperties().getProperty(TELEMETRY_TOKEN_PROP_KEY);
+        var scriptToken =
+          PropertiesService.getScriptProperties().getProperty(TELEMETRY_TOKEN_PROP_KEY);
         if (scriptToken && String(scriptToken).trim()) return String(scriptToken).trim();
       }
       if (PropertiesService.getUserProperties) {
@@ -185,18 +203,20 @@ function getConfiguredApiToken() {
     }
     if (typeof PropertiesService.getUserProperties === 'function') {
       var userProps = PropertiesService.getUserProperties();
-      var userToken = userProps && typeof userProps.getProperty === 'function'
-        ? userProps.getProperty(API_TOKEN_PROPERTY_KEY)
-        : null;
+      var userToken =
+        userProps && typeof userProps.getProperty === 'function'
+          ? userProps.getProperty(API_TOKEN_PROPERTY_KEY)
+          : null;
       if (typeof userToken === 'string' && userToken.trim().length > 0) {
         return userToken.trim();
       }
     }
     if (typeof PropertiesService.getScriptProperties === 'function') {
       var scriptProps = PropertiesService.getScriptProperties();
-      var scriptToken = scriptProps && typeof scriptProps.getProperty === 'function'
-        ? scriptProps.getProperty(API_TOKEN_PROPERTY_KEY)
-        : null;
+      var scriptToken =
+        scriptProps && typeof scriptProps.getProperty === 'function'
+          ? scriptProps.getProperty(API_TOKEN_PROPERTY_KEY)
+          : null;
       if (typeof scriptToken === 'string' && scriptToken.trim().length > 0) {
         return scriptToken.trim();
       }
@@ -226,7 +246,7 @@ function constantTimeEquals(a, b) {
   for (var i = 0; i < maxLen; i++) {
     var codeA = i < lenA ? a.charCodeAt(i) : 0;
     var codeB = i < lenB ? b.charCodeAt(i) : 0;
-    diff |= (codeA ^ codeB);
+    diff |= codeA ^ codeB;
   }
   return diff === 0 && lenA > 0;
 }
@@ -264,7 +284,7 @@ function authorizeRequest(source) {
     return {
       authorized: false,
       statusCode: 401,
-      error: 'Unauthorized: server API token is not configured.'
+      error: 'Unauthorized: server API token is not configured.',
     };
   }
   var providedToken = extractRequestToken(source);
@@ -272,7 +292,7 @@ function authorizeRequest(source) {
     return {
       authorized: false,
       statusCode: 401,
-      error: 'Unauthorized: missing or invalid API token.'
+      error: 'Unauthorized: missing or invalid API token.',
     };
   }
   return { authorized: true };
@@ -293,7 +313,7 @@ function authorizeTelemetryOrApiRequest(source) {
     return {
       authorized: false,
       statusCode: 401,
-      error: 'Unauthorized: server API token is not configured.'
+      error: 'Unauthorized: server API token is not configured.',
     };
   }
   var providedToken = extractRequestToken(source);
@@ -301,16 +321,20 @@ function authorizeTelemetryOrApiRequest(source) {
     return {
       authorized: false,
       statusCode: 401,
-      error: 'Unauthorized: missing or invalid API token.'
+      error: 'Unauthorized: missing or invalid API token.',
     };
   }
-  var matchesApi = Boolean(configuredApiToken && constantTimeEquals(providedToken, configuredApiToken));
-  var matchesTelemetry = Boolean(configuredTelemetryToken && constantTimeEquals(providedToken, configuredTelemetryToken));
+  var matchesApi = Boolean(
+    configuredApiToken && constantTimeEquals(providedToken, configuredApiToken)
+  );
+  var matchesTelemetry = Boolean(
+    configuredTelemetryToken && constantTimeEquals(providedToken, configuredTelemetryToken)
+  );
   if (!matchesApi && !matchesTelemetry) {
     return {
       authorized: false,
       statusCode: 401,
-      error: 'Unauthorized: missing or invalid API token.'
+      error: 'Unauthorized: missing or invalid API token.',
     };
   }
   return { authorized: true };
@@ -336,20 +360,33 @@ function parseRemindersParam(rawParam, fallback) {
           if (Array.isArray(jsonParsed)) {
             explicitlyProvided = true;
             parsed = jsonParsed
-              .map(function (n) { return parseInt(n, 10); })
-              .filter(function (n) { return !isNaN(n) && n > 0; });
+              .map(function (n) {
+                return parseInt(n, 10);
+              })
+              .filter(function (n) {
+                return !isNaN(n) && n > 0;
+              });
           }
         } else {
           explicitlyProvided = true;
-          parsed = trimmed.split(',')
-            .map(function (s) { return parseInt(s.trim(), 10); })
-            .filter(function (n) { return !isNaN(n) && n > 0; });
+          parsed = trimmed
+            .split(',')
+            .map(function (s) {
+              return parseInt(s.trim(), 10);
+            })
+            .filter(function (n) {
+              return !isNaN(n) && n > 0;
+            });
         }
       } else if (Array.isArray(rawParam)) {
         explicitlyProvided = true;
         parsed = rawParam
-          .map(function (n) { return parseInt(n, 10); })
-          .filter(function (n) { return !isNaN(n) && n > 0; });
+          .map(function (n) {
+            return parseInt(n, 10);
+          })
+          .filter(function (n) {
+            return !isNaN(n) && n > 0;
+          });
       }
     } catch (_) {
       parsed = defaultReminders;
@@ -375,11 +412,14 @@ function doGet(e) {
   try {
     var sessionAuth = requireAuthenticatedUser();
     if (!sessionAuth.authorized) {
-      return jsonResponse({
-        status: 'error',
-        code: sessionAuth.statusCode,
-        error: sessionAuth.error
-      }, sessionAuth.statusCode);
+      return jsonResponse(
+        {
+          status: 'error',
+          code: sessionAuth.statusCode,
+          error: sessionAuth.error,
+        },
+        sessionAuth.statusCode
+      );
     }
 
     var params = (e && e.parameter) || {};
@@ -393,14 +433,14 @@ function doGet(e) {
           status: 'ok',
           service: 'Yearly GAS Backend',
           version: '1.0.7',
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
         });
 
       case 'catalog': {
         var catalog = core && core.getCatalog ? core.getCatalog() : [];
         return jsonResponse({
           status: 'ok',
-          catalog: catalog
+          catalog: catalog,
         });
       }
 
@@ -409,27 +449,37 @@ function doGet(e) {
       case 'log_gift': {
         var mutateAuth = authorizeRequest(params);
         if (!mutateAuth.authorized) {
-          return jsonResponse({
-            status: 'error',
-            code: mutateAuth.statusCode,
-            error: mutateAuth.error
-          }, mutateAuth.statusCode);
+          return jsonResponse(
+            {
+              status: 'error',
+              code: mutateAuth.statusCode,
+              error: mutateAuth.error,
+            },
+            mutateAuth.statusCode
+          );
         }
-        return jsonResponse({
-          status: 'error',
-          code: 405,
-          error: 'Method not allowed: action "' + action + '" must be sent via POST with JSON body.'
-        }, 405);
+        return jsonResponse(
+          {
+            status: 'error',
+            code: 405,
+            error:
+              'Method not allowed: action "' + action + '" must be sent via POST with JSON body.',
+          },
+          405
+        );
       }
 
       case 'events': {
         var eventsAuth = authorizeRequest(params);
         if (!eventsAuth.authorized) {
-          return jsonResponse({
-            status: 'error',
-            code: eventsAuth.statusCode,
-            error: eventsAuth.error
-          }, eventsAuth.statusCode);
+          return jsonResponse(
+            {
+              status: 'error',
+              code: eventsAuth.statusCode,
+              error: eventsAuth.error,
+            },
+            eventsAuth.statusCode
+          );
         }
         var days = parseInt(params.days || '14', 10);
         if (isNaN(days) || days <= 0) days = 14;
@@ -438,69 +488,84 @@ function doGet(e) {
           status: 'ok',
           days: days,
           count: upcoming.length,
-          events: upcoming
+          events: upcoming,
         });
       }
 
       case 'get_settings': {
         var settingsAuth = authorizeRequest(params);
         if (!settingsAuth.authorized) {
-          return jsonResponse({
-            status: 'error',
-            code: settingsAuth.statusCode,
-            error: settingsAuth.error
-          }, settingsAuth.statusCode);
+          return jsonResponse(
+            {
+              status: 'error',
+              code: settingsAuth.statusCode,
+              error: settingsAuth.error,
+            },
+            settingsAuth.statusCode
+          );
         }
         var currentReminders = getUserReminderSettings();
         return jsonResponse({
           status: 'ok',
-          reminders: currentReminders
+          reminders: currentReminders,
         });
       }
 
       case 'history': {
         var historyAuth = authorizeRequest(params);
         if (!historyAuth.authorized) {
-          return jsonResponse({
-            status: 'error',
-            code: historyAuth.statusCode,
-            error: historyAuth.error
-          }, historyAuth.statusCode);
+          return jsonResponse(
+            {
+              status: 'error',
+              code: historyAuth.statusCode,
+              error: historyAuth.error,
+            },
+            historyAuth.statusCode
+          );
         }
         return jsonResponse({
           status: 'ok',
           count: 0,
-          history: []
+          history: [],
         });
       }
 
       case 'health_logs': {
         var healthAuth = authorizeTelemetryOrApiRequest(params);
         if (!healthAuth.authorized) {
-          return jsonResponse({
-            status: 'error',
-            code: healthAuth.statusCode,
-            error: healthAuth.error
-          }, healthAuth.statusCode);
+          return jsonResponse(
+            {
+              status: 'error',
+              code: healthAuth.statusCode,
+              error: healthAuth.error,
+            },
+            healthAuth.statusCode
+          );
         }
         return jsonResponse({
           status: 'ok',
           count: 0,
-          logs: []
+          logs: [],
         });
       }
 
       default:
-        return jsonResponse({
-          status: 'error',
-          error: 'Unknown action: ' + action
-        }, 400);
+        return jsonResponse(
+          {
+            status: 'error',
+            error: 'Unknown action: ' + action,
+          },
+          400
+        );
     }
   } catch (err) {
-    return jsonResponse({
-      status: 'error',
-      error: err && err.message ? err.message : String(err)
-    }, 500);
+    return jsonResponse(
+      {
+        status: 'error',
+        error: err && err.message ? err.message : String(err),
+      },
+      500
+    );
   }
 }
 
@@ -516,14 +581,18 @@ function doPost(e) {
   try {
     var sessionAuth = requireAuthenticatedUser();
     if (!sessionAuth.authorized) {
-      return jsonResponse({
-        status: 'error',
-        code: sessionAuth.statusCode,
-        error: sessionAuth.error
-      }, sessionAuth.statusCode);
+      return jsonResponse(
+        {
+          status: 'error',
+          code: sessionAuth.statusCode,
+          error: sessionAuth.error,
+        },
+        sessionAuth.statusCode
+      );
     }
 
-    var rawContents = (e && e.postData && typeof e.postData.contents === 'string') ? e.postData.contents : '';
+    var rawContents =
+      e && e.postData && typeof e.postData.contents === 'string' ? e.postData.contents : '';
     var payload = {};
     if (rawContents) {
       try {
@@ -536,8 +605,10 @@ function doPost(e) {
       }
     }
 
-    var action = (typeof payload.action === 'string' && payload.action)
-      || ((e && e.parameter && e.parameter.action) || 'log_gift');
+    var action =
+      (typeof payload.action === 'string' && payload.action) ||
+      (e && e.parameter && e.parameter.action) ||
+      'log_gift';
 
     var auth;
     if (action === 'telemetry') {
@@ -546,21 +617,27 @@ function doPost(e) {
       auth = authorizeRequest(payload);
     }
     if (!auth.authorized) {
-      return jsonResponse({
-        status: 'error',
-        code: auth.statusCode,
-        error: auth.error
-      }, auth.statusCode);
+      return jsonResponse(
+        {
+          status: 'error',
+          code: auth.statusCode,
+          error: auth.error,
+        },
+        auth.statusCode
+      );
     }
 
     if (action === 'telemetry') {
       var payloadSize = rawContents ? rawContents.length : JSON.stringify(payload).length;
       if (payloadSize > MAX_PAYLOAD_BYTES) {
-        return jsonResponse({
-          status: 'error',
-          code: 413,
-          error: 'Payload exceeds maximum allowed size (' + MAX_PAYLOAD_BYTES + ' bytes)'
-        }, 413);
+        return jsonResponse(
+          {
+            status: 'error',
+            code: 413,
+            error: 'Payload exceeds maximum allowed size (' + MAX_PAYLOAD_BYTES + ' bytes)',
+          },
+          413
+        );
       }
 
       var logs = payload.logs;
@@ -570,27 +647,40 @@ function doPost(e) {
         logs = [];
       }
       if (!Array.isArray(logs)) {
-        return jsonResponse({
-          status: 'error',
-          code: 400,
-          error: 'Invalid telemetry payload: logs must be an array'
-        }, 400);
+        return jsonResponse(
+          {
+            status: 'error',
+            code: 400,
+            error: 'Invalid telemetry payload: logs must be an array',
+          },
+          400
+        );
       }
       if (logs.length > MAX_TELEMETRY_BATCH_SIZE) {
-        return jsonResponse({
-          status: 'error',
-          code: 400,
-          error: 'Telemetry batch exceeds maximum length of ' + MAX_TELEMETRY_BATCH_SIZE
-        }, 400);
+        return jsonResponse(
+          {
+            status: 'error',
+            code: 400,
+            error: 'Telemetry batch exceeds maximum length of ' + MAX_TELEMETRY_BATCH_SIZE,
+          },
+          400
+        );
       }
 
-      var telemetryRate = checkRateLimit('telemetry', TELEMETRY_RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SECONDS);
+      var telemetryRate = checkRateLimit(
+        'telemetry',
+        TELEMETRY_RATE_LIMIT_MAX,
+        RATE_LIMIT_WINDOW_SECONDS
+      );
       if (!telemetryRate.allowed) {
-        return jsonResponse({
-          status: 'error',
-          code: 429,
-          error: 'Rate limit exceeded for telemetry'
-        }, 429);
+        return jsonResponse(
+          {
+            status: 'error',
+            code: 429,
+            error: 'Rate limit exceeded for telemetry',
+          },
+          429
+        );
       }
 
       var received = 0;
@@ -610,7 +700,7 @@ function doPost(e) {
       }
       return jsonResponse({
         status: 'ok',
-        received: received
+        received: received,
       });
     }
 
@@ -620,7 +710,7 @@ function doPost(e) {
       return jsonResponse({
         status: 'ok',
         saved: true,
-        reminders: newReminders
+        reminders: newReminders,
       });
     }
 
@@ -635,7 +725,7 @@ function doPost(e) {
       var syncResult = syncAllCelebrations(syncDays, reminderDays);
       return jsonResponse({
         status: 'ok',
-        sync: syncResult
+        sync: syncResult,
       });
     }
 
@@ -643,19 +733,25 @@ function doPost(e) {
       return jsonResponse({
         status: 'ok',
         logged: false,
-        message: 'Google Sheets logging is disabled (least-privilege zero-database mode).'
+        message: 'Google Sheets logging is disabled (least-privilege zero-database mode).',
       });
     }
 
-    return jsonResponse({
-      status: 'error',
-      error: 'Unsupported POST action: ' + action
-    }, 400);
+    return jsonResponse(
+      {
+        status: 'error',
+        error: 'Unsupported POST action: ' + action,
+      },
+      400
+    );
   } catch (err) {
-    return jsonResponse({
-      status: 'error',
-      error: err && err.message ? err.message : String(err)
-    }, 500);
+    return jsonResponse(
+      {
+        status: 'error',
+        error: err && err.message ? err.message : String(err),
+      },
+      500
+    );
   }
 }
 
@@ -682,7 +778,10 @@ function getUserReminderSettings() {
 function saveUserReminderSettings(reminders) {
   try {
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
-      PropertiesService.getUserProperties().setProperty('autogifter_reminders', JSON.stringify(reminders));
+      PropertiesService.getUserProperties().setProperty(
+        'autogifter_reminders',
+        JSON.stringify(reminders)
+      );
     }
   } catch (_) {}
 }
@@ -693,13 +792,23 @@ function saveUserReminderSettings(reminders) {
 function getConfiguredFloristAffiliateId(core) {
   try {
     if (typeof PropertiesService !== 'undefined') {
-      var userProps = PropertiesService.getUserProperties ? PropertiesService.getUserProperties() : null;
-      var userVal = userProps && (userProps.getProperty('floristAffiliateId') || userProps.getProperty('autogifter_florist_affiliate_id'));
+      var userProps = PropertiesService.getUserProperties
+        ? PropertiesService.getUserProperties()
+        : null;
+      var userVal =
+        userProps &&
+        (userProps.getProperty('floristAffiliateId') ||
+          userProps.getProperty('autogifter_florist_affiliate_id'));
       if (userVal && String(userVal).trim()) {
         return String(userVal).trim();
       }
-      var scriptProps = PropertiesService.getScriptProperties ? PropertiesService.getScriptProperties() : null;
-      var scriptVal = scriptProps && (scriptProps.getProperty('floristAffiliateId') || scriptProps.getProperty('autogifter_florist_affiliate_id'));
+      var scriptProps = PropertiesService.getScriptProperties
+        ? PropertiesService.getScriptProperties()
+        : null;
+      var scriptVal =
+        scriptProps &&
+        (scriptProps.getProperty('floristAffiliateId') ||
+          scriptProps.getProperty('autogifter_florist_affiliate_id'));
       if (scriptVal && String(scriptVal).trim()) {
         return String(scriptVal).trim();
       }
@@ -709,24 +818,16 @@ function getConfiguredFloristAffiliateId(core) {
 }
 
 /**
- * Pads a number to 2 digits for YYYY-MM-DD formatting.
+ * Logs an informational WebApp message through Observability if available,
+ * falling back to console.warn to satisfy no-console guardrails.
  */
-function webPad2(n) {
-  return n < 10 ? '0' + n : String(n);
-}
-
-/**
- * Formats year, 0-indexed month, and day into YYYY-MM-DD.
- */
-function webFormatDateYMD(year, monthZeroIndexed, day) {
-  return year + '-' + webPad2(monthZeroIndexed + 1) + '-' + webPad2(day);
-}
-
-/**
- * Returns true if a Calendar API v3 event is an all-day event.
- */
-function webIsAllDayEvent(event) {
-  return Boolean(event && event.start && event.start.date && !event.start.dateTime);
+function logWebAppInfo(message) {
+  var obs = typeof Observability !== 'undefined' && Observability ? Observability : _obs;
+  if (obs && typeof obs.log === 'function') {
+    obs.log('INFO', 'WebApp', message);
+  } else {
+    console.warn(message);
+  }
 }
 
 /**
@@ -737,7 +838,14 @@ function webGetEventStartDate(event) {
     if (event.start.date) {
       var parts = String(event.start.date).split('-');
       if (parts.length === 3) {
-        return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+        return new Date(
+          parseInt(parts[0], 10),
+          parseInt(parts[1], 10) - 1,
+          parseInt(parts[2], 10),
+          12,
+          0,
+          0
+        );
       }
     }
     if (event.start.dateTime) {
@@ -764,31 +872,15 @@ function webGetEventDateString(event) {
 }
 
 /**
- * Extracts the end Date from a Calendar API v3 event.
- */
-function webGetEventEndDate(event, fallbackStart) {
-  if (event && event.end) {
-    if (event.end.dateTime) {
-      var parsed = new Date(event.end.dateTime);
-      if (!isNaN(parsed.getTime())) return parsed;
-    }
-    if (event.end.date) {
-      var parts = String(event.end.date).split('-');
-      if (parts.length === 3) {
-        return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
-      }
-    }
-  }
-  var base = fallbackStart || webGetEventStartDate(event);
-  return new Date(base.getTime() + 3600000);
-}
-
-/**
  * Lists all events in a calendar within [startDate, endDate] via Calendar.Events.list.
  */
 function webListEventsInRange(calendarId, startDate, endDate) {
   var items = [];
-  if (typeof Calendar === 'undefined' || !Calendar.Events || typeof Calendar.Events.list !== 'function') {
+  if (
+    typeof Calendar === 'undefined' ||
+    !Calendar.Events ||
+    typeof Calendar.Events.list !== 'function'
+  ) {
     return items;
   }
   var pageToken = null;
@@ -797,7 +889,7 @@ function webListEventsInRange(calendarId, startDate, endDate) {
       timeMin: startDate.toISOString(),
       timeMax: endDate.toISOString(),
       singleEvents: true,
-      orderBy: 'startTime'
+      orderBy: 'startTime',
     };
     if (pageToken) args.pageToken = pageToken;
     var resp = Calendar.Events.list(calendarId, args);
@@ -832,7 +924,9 @@ function getReminderMinutesFor11Am(event, days, timeZone) {
  */
 function webMergeEventReminders(existingReminders, desiredPopupMinutes) {
   var desired = Array.isArray(desiredPopupMinutes)
-    ? desiredPopupMinutes.filter(function (m) { return typeof m === 'number' && isFinite(m) && m > 0; })
+    ? desiredPopupMinutes.filter(function (m) {
+        return typeof m === 'number' && isFinite(m) && m > 0;
+      })
     : [];
   if (desired.length === 0) {
     return null;
@@ -843,7 +937,12 @@ function webMergeEventReminders(existingReminders, desiredPopupMinutes) {
   if (existingReminders && Array.isArray(existingReminders.overrides)) {
     for (var i = 0; i < existingReminders.overrides.length; i++) {
       var existing = existingReminders.overrides[i];
-      if (!existing || !existing.method || typeof existing.minutes !== 'number' || !isFinite(existing.minutes)) {
+      if (
+        !existing ||
+        !existing.method ||
+        typeof existing.minutes !== 'number' ||
+        !isFinite(existing.minutes)
+      ) {
         continue;
       }
       var method = String(existing.method);
@@ -867,7 +966,7 @@ function webMergeEventReminders(existingReminders, desiredPopupMinutes) {
 
   return {
     useDefault: false,
-    overrides: merged
+    overrides: merged,
   };
 }
 
@@ -897,13 +996,22 @@ function webBuildRemindersPayload(event, reminders) {
  * @return {Object}
  */
 function syncAllCelebrations(days, reminderDays) {
-  var d = (typeof days === 'number' && days > 0) ? days : 30;
+  var d = typeof days === 'number' && days > 0 ? days : 30;
   var reminders = Array.isArray(reminderDays) ? reminderDays : getUserReminderSettings();
   var now = new Date();
   var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   var future = new Date(now.getTime() + d * 24 * 60 * 60 * 1000);
 
-  console.log('[Auto-Gifter WebApp] syncAllCelebrations started for ' + d + ' days (' + startDate.toISOString() + ' to ' + future.toISOString() + ') with reminders: ' + JSON.stringify(reminders));
+  logWebAppInfo(
+    '[Auto-Gifter WebApp] syncAllCelebrations started for ' +
+      d +
+      ' days (' +
+      startDate.toISOString() +
+      ' to ' +
+      future.toISOString() +
+      ') with reminders: ' +
+      JSON.stringify(reminders)
+  );
 
   if (typeof Calendar === 'undefined' || !Calendar.Events) {
     console.error('[Auto-Gifter WebApp] Calendar Advanced Service not defined');
@@ -927,7 +1035,7 @@ function syncAllCelebrations(days, reminderDays) {
       } while (pageToken);
     }
   } catch (err) {
-    console.log('[Auto-Gifter WebApp] Note fetching all calendars: ' + err);
+    logWebAppInfo('[Auto-Gifter WebApp] Note fetching all calendars: ' + err);
   }
 
   var primaryAdded = false;
@@ -953,14 +1061,18 @@ function syncAllCelebrations(days, reminderDays) {
 
     var cName = String(aCal.summary || '').toLowerCase();
     var isOwned = aCal.accessRole === 'owner';
-    var isHolidayOrObservance = aId.indexOf('holiday') !== -1 ||
-                                aId.indexOf('group.v.calendar.google.com') !== -1 ||
-                                cName.indexOf('holiday') !== -1 ||
-                                cName.indexOf('observance') !== -1 ||
-                                cName.indexOf('festivo') !== -1 ||
-                                cName.indexOf('feriado') !== -1 ||
-                                cName.indexOf('dia') !== -1;
-    var isContacts = aId.indexOf('contacts') !== -1 || cName.indexOf('birthday') !== -1 || cName.indexOf('cumpleaño') !== -1;
+    var isHolidayOrObservance =
+      aId.indexOf('holiday') !== -1 ||
+      aId.indexOf('group.v.calendar.google.com') !== -1 ||
+      cName.indexOf('holiday') !== -1 ||
+      cName.indexOf('observance') !== -1 ||
+      cName.indexOf('festivo') !== -1 ||
+      cName.indexOf('feriado') !== -1 ||
+      cName.indexOf('dia') !== -1;
+    var isContacts =
+      aId.indexOf('contacts') !== -1 ||
+      cName.indexOf('birthday') !== -1 ||
+      cName.indexOf('cumpleaño') !== -1;
 
     if (isOwned || isHolidayOrObservance || isContacts) {
       cals.push(aCal);
@@ -981,9 +1093,10 @@ function syncAllCelebrations(days, reminderDays) {
     var cal = cals[c];
     if (!cal) continue;
 
-    var calId = cal.primary ? 'primary' : (cal.id || 'primary');
+    var calId = cal.primary ? 'primary' : cal.id || 'primary';
     var calName = cal.summary || 'Primary Calendar';
-    var isReadOnly = (cal.accessRole && cal.accessRole !== 'owner' && cal.accessRole !== 'writer') ||
+    var isReadOnly =
+      (cal.accessRole && cal.accessRole !== 'owner' && cal.accessRole !== 'writer') ||
       String(calId).toLowerCase().indexOf('contacts') !== -1 ||
       String(calId).toLowerCase().indexOf('group.v.calendar.google.com') !== -1 ||
       String(calId).toLowerCase().indexOf('holiday') !== -1;
@@ -992,14 +1105,14 @@ function syncAllCelebrations(days, reminderDays) {
     try {
       events = webListEventsInRange(calId, startDate, future);
     } catch (err) {
-      console.log('[Auto-Gifter WebApp] Error getting events from ' + calName + ': ' + err);
+      logWebAppInfo('[Auto-Gifter WebApp] Error getting events from ' + calName + ': ' + err);
       continue;
     }
     scannedTotal += events.length;
 
     for (var i = 0; i < events.length; i++) {
       var event = events[i];
-      var eventId = event.id || ('evt_' + c + '_' + i);
+      var eventId = event.id || 'evt_' + c + '_' + i;
       if (processedIds[eventId]) continue;
       processedIds[eventId] = true;
 
@@ -1009,7 +1122,8 @@ function syncAllCelebrations(days, reminderDays) {
       var classification = core ? core.classifyEvent(title, notes) : null;
       if (classification && classification.isCelebration) {
         var startTime = webGetEventStartDate(event);
-        var isAlreadyEnriched = notes &&
+        var isAlreadyEnriched =
+          notes &&
           notes.indexOf('<a href="https://www.floristone.com') !== -1 &&
           notes.indexOf('🔔 Reminder') === -1 &&
           notes.indexOf('http://www.floristone.com/index.cfm') === -1 &&
@@ -1026,7 +1140,7 @@ function syncAllCelebrations(days, reminderDays) {
           classification: classification,
           startTime: startTime,
           dateStr: webGetEventDateString(event),
-          isAlreadyEnriched: isAlreadyEnriched
+          isAlreadyEnriched: isAlreadyEnriched,
         });
       }
     }
@@ -1034,8 +1148,16 @@ function syncAllCelebrations(days, reminderDays) {
 
   // Sort upcoming celebrations by date ascending
   matchedCelebrations.sort(function (a, b) {
-    var ta = a.startTime ? (typeof a.startTime.getTime === 'function' ? a.startTime.getTime() : 0) : 0;
-    var tb = b.startTime ? (typeof b.startTime.getTime === 'function' ? b.startTime.getTime() : 0) : 0;
+    var ta = a.startTime
+      ? typeof a.startTime.getTime === 'function'
+        ? a.startTime.getTime()
+        : 0
+      : 0;
+    var tb = b.startTime
+      ? typeof b.startTime.getTime === 'function'
+        ? b.startTime.getTime()
+        : 0
+      : 0;
     return ta - tb;
   });
 
@@ -1047,16 +1169,29 @@ function syncAllCelebrations(days, reminderDays) {
     // 1. Merge configured Yearly popup reminders without deleting existing user alerts (skip when reminders are off)
     if (!item.isReadOnly && remindersPayload && typeof Calendar.Events.patch === 'function') {
       try {
-        var currentOverrides = (item.event.reminders && item.event.reminders.useDefault === false && Array.isArray(item.event.reminders.overrides))
-          ? item.event.reminders.overrides
-          : [];
+        var currentOverrides =
+          item.event.reminders &&
+          item.event.reminders.useDefault === false &&
+          Array.isArray(item.event.reminders.overrides)
+            ? item.event.reminders.overrides
+            : [];
         var currentMins = currentOverrides
-          .filter(function (o) { return o && o.method === 'popup'; })
-          .map(function (o) { return o.minutes; });
+          .filter(function (o) {
+            return o && o.method === 'popup';
+          })
+          .map(function (o) {
+            return o.minutes;
+          });
         var targetMins = reminders
-          .map(function (rd) { return Number(rd); })
-          .filter(function (rd) { return !isNaN(rd) && rd > 0; })
-          .map(function (rd) { return getReminderMinutesFor11Am(item.event, rd); });
+          .map(function (rd) {
+            return Number(rd);
+          })
+          .filter(function (rd) {
+            return !isNaN(rd) && rd > 0;
+          })
+          .map(function (rd) {
+            return getReminderMinutesFor11Am(item.event, rd);
+          });
         var allPresent = true;
         for (var ti = 0; ti < targetMins.length; ti++) {
           if (currentMins.indexOf(targetMins[ti]) === -1) {
@@ -1073,9 +1208,15 @@ function syncAllCelebrations(days, reminderDays) {
 
     // 2. Enriched Description on editable events only (under batch limit and time budget)
     // Never silently create or overwrite primary calendar events for read-only calendars.
-    if (!item.isReadOnly && !item.isAlreadyEnriched && newlyEnrichedCount < 15 && timeElapsed < 22000) {
+    if (
+      !item.isReadOnly &&
+      !item.isAlreadyEnriched &&
+      newlyEnrichedCount < 15 &&
+      timeElapsed < 22000
+    ) {
       try {
-        var occasionCategory = item.classification.occasionCategory || item.classification.celebrationType || 'birthday';
+        var occasionCategory =
+          item.classification.occasionCategory || item.classification.celebrationType || 'birthday';
         var desc = core.buildEnrichedEventDescription({
           recipientName: item.classification.recipientName || 'Friend',
           celebrationType: item.classification.celebrationType || 'birthday',
@@ -1083,7 +1224,7 @@ function syncAllCelebrations(days, reminderDays) {
           existingNotes: item.notes,
           reminders: reminders,
           affiliateId: getConfiguredFloristAffiliateId(core),
-          surface: 'cal_desc'
+          surface: 'cal_desc',
         });
 
         if (typeof Calendar.Events.patch === 'function') {
@@ -1117,16 +1258,21 @@ function syncAllCelebrations(days, reminderDays) {
       recipientName: item.classification.recipientName || 'Friend',
       celebrationType: item.classification.celebrationType || 'birthday',
       date: item.dateStr || 'Upcoming',
-      status: item.isAlreadyEnriched ? 'Active' : 'Enriched'
+      status: item.isAlreadyEnriched ? 'Active' : 'Enriched',
     });
   }
 
-  console.log('[Auto-Gifter WebApp] syncAllCelebrations complete. Scanned: ' + scannedTotal + ', Enriched: ' + enrichedList.length);
+  logWebAppInfo(
+    '[Auto-Gifter WebApp] syncAllCelebrations complete. Scanned: ' +
+      scannedTotal +
+      ', Enriched: ' +
+      enrichedList.length
+  );
 
   return {
     scanned: scannedTotal,
     enriched: enrichedList.length,
-    events: enrichedList
+    events: enrichedList,
   };
 }
 
@@ -1138,7 +1284,7 @@ function syncAllCelebrations(days, reminderDays) {
  * @return {Array<Object>}
  */
 function getUpcomingCelebrations(days, customNow) {
-  var d = (typeof days === 'number' && days > 0) ? days : 14;
+  var d = typeof days === 'number' && days > 0 ? days : 14;
   var now = customNow instanceof Date ? customNow : new Date();
   var future = new Date(now.getTime() + d * 24 * 60 * 60 * 1000);
 
@@ -1164,53 +1310,62 @@ function getUpcomingCelebrations(days, customNow) {
     var startTime = webGetEventStartDate(event);
     var dateStr = webGetEventDateString(event);
 
-    var daysUntil = Math.max(0, Math.round((startTime.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
+    var daysUntil = Math.max(
+      0,
+      Math.round((startTime.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+    );
 
-    var greeting = core ? core.generateGreeting({
-      recipientName: recipientName,
-      celebrationType: celebrationType,
-      tone: 'warm'
-    }) : 'Happy Celebration!';
+    var greeting = core
+      ? core.generateGreeting({
+          recipientName: recipientName,
+          celebrationType: celebrationType,
+          tone: 'warm',
+        })
+      : 'Happy Celebration!';
 
     var occasionCategory = classification.occasionCategory || celebrationType;
     var bestsellers = core && core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
     var affiliateId = getConfiguredFloristAffiliateId(core);
-    var defaultGiftUrl = (bestsellers.length > 0 && core && typeof core.getFloristOneCartUrl === 'function')
-      ? core.getFloristOneCartUrl(bestsellers[0].id, {
-          affiliateId: affiliateId,
-          surface: 'gas_webapp',
-          occasion: occasionCategory,
-          slot: 1
-        })
-      : '';
+    var defaultGiftUrl =
+      bestsellers.length > 0 && core && typeof core.getFloristOneCartUrl === 'function'
+        ? core.getFloristOneCartUrl(bestsellers[0].id, {
+            affiliateId: affiliateId,
+            surface: 'gas_webapp',
+            occasion: occasionCategory,
+            slot: 1,
+          })
+        : '';
 
-    var whatsAppUrl = (core && typeof core.buildWhatsAppShareUrl === 'function')
-      ? core.buildWhatsAppShareUrl({
-          greeting: greeting,
-          giftLink: defaultGiftUrl
-        })
-      : defaultGiftUrl;
-    var emailSubject = celebrationType === 'sympathy'
-      ? 'Thinking of you, ' + recipientName
-      : celebrationType === 'get_well'
-        ? 'Get Well Soon, ' + recipientName
-        : celebrationType === 'thank_you'
-          ? 'Thank You, ' + recipientName + '!'
-          : celebrationType === 'memorial_day'
-            ? 'Memorial Day Wishes, ' + recipientName
-            : celebrationType === 'anniversary'
-              ? 'Happy Anniversary, ' + recipientName + '!'
-              : 'Happy Birthday, ' + recipientName + '!';
-    var emailShareUrl = (core && typeof core.buildEmailShareUrl === 'function')
-      ? core.buildEmailShareUrl({
-          greeting: greeting,
-          giftLink: defaultGiftUrl,
-          subject: emailSubject
-        })
-      : '';
+    var whatsAppUrl =
+      core && typeof core.buildWhatsAppShareUrl === 'function'
+        ? core.buildWhatsAppShareUrl({
+            greeting: greeting,
+            giftLink: defaultGiftUrl,
+          })
+        : defaultGiftUrl;
+    var emailSubject =
+      celebrationType === 'sympathy'
+        ? 'Thinking of you, ' + recipientName
+        : celebrationType === 'get_well'
+          ? 'Get Well Soon, ' + recipientName
+          : celebrationType === 'thank_you'
+            ? 'Thank You, ' + recipientName + '!'
+            : celebrationType === 'memorial_day'
+              ? 'Memorial Day Wishes, ' + recipientName
+              : celebrationType === 'anniversary'
+                ? 'Happy Anniversary, ' + recipientName + '!'
+                : 'Happy Birthday, ' + recipientName + '!';
+    var emailShareUrl =
+      core && typeof core.buildEmailShareUrl === 'function'
+        ? core.buildEmailShareUrl({
+            greeting: greeting,
+            giftLink: defaultGiftUrl,
+            subject: emailSubject,
+          })
+        : '';
 
     celebrations.push({
-      id: event.id || ('event_' + celebrations.length),
+      id: event.id || 'event_' + celebrations.length,
       title: title,
       date: dateStr,
       eventDate: dateStr,
@@ -1223,7 +1378,7 @@ function getUpcomingCelebrations(days, customNow) {
       giftUrl: defaultGiftUrl,
       whatsAppUrl: whatsAppUrl,
       emailShareUrl: emailShareUrl,
-      bestsellers: bestsellers
+      bestsellers: bestsellers,
     });
   });
 
@@ -1248,10 +1403,14 @@ function jsonResponse(data, statusCode) {
 
   // Fallback for non-GAS or test environment
   return {
-    getContent: function () { return JSON.stringify(data); },
-    getMimeType: function () { return 'application/json'; },
+    getContent: function () {
+      return JSON.stringify(data);
+    },
+    getMimeType: function () {
+      return 'application/json';
+    },
     statusCode: statusCode || 200,
-    parsed: data
+    parsed: data,
   };
 }
 
@@ -1275,6 +1434,6 @@ if (typeof module !== 'undefined' && module.exports) {
     TELEMETRY_TOKEN_PROP_KEY: TELEMETRY_TOKEN_PROP_KEY,
     MAX_PAYLOAD_BYTES: MAX_PAYLOAD_BYTES,
     MAX_TELEMETRY_BATCH_SIZE: MAX_TELEMETRY_BATCH_SIZE,
-    TELEMETRY_RATE_LIMIT_MAX: TELEMETRY_RATE_LIMIT_MAX
+    TELEMETRY_RATE_LIMIT_MAX: TELEMETRY_RATE_LIMIT_MAX,
   };
 }

@@ -28,7 +28,9 @@ describe('Homepage and Quiz FloristOne affiliate checkout links', () => {
   const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
 
   it('links all four featured bouquet cards in docs/index.html #bouquets to attributed HTTPS FloristOne cart URLs', () => {
-    const bouquetsMatch = indexHtml.match(/<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i);
+    const bouquetsMatch = indexHtml.match(
+      /<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i
+    );
     expect(bouquetsMatch).not.toBeNull();
     const bouquetsSection = bouquetsMatch![1];
     const anchors = extractAnchorTags(bouquetsSection);
@@ -43,7 +45,9 @@ describe('Homepage and Quiz FloristOne affiliate checkout links', () => {
   });
 
   it('includes a centered browse-all FloristOne HTTPS link and visible affiliate disclosure in docs/index.html #bouquets', () => {
-    const bouquetsMatch = indexHtml.match(/<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i);
+    const bouquetsMatch = indexHtml.match(
+      /<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i
+    );
     expect(bouquetsMatch).not.toBeNull();
     const bouquetsSection = bouquetsMatch![1];
     const anchors = extractAnchorTags(bouquetsSection);
@@ -59,7 +63,9 @@ describe('Homepage and Quiz FloristOne affiliate checkout links', () => {
   });
 
   it('includes a secondary attributed HTTPS FloristOne gifting CTA and affiliate note in docs/quiz/index.html without displacing primary install CTAs', () => {
-    const resultsMatch = quizHtml.match(/<section\b[^>]*\bid\s*=\s*["']screen-results["'][^>]*>([\s\S]*?)<\/section>/i);
+    const resultsMatch = quizHtml.match(
+      /<section\b[^>]*\bid\s*=\s*["']screen-results["'][^>]*>([\s\S]*?)<\/section>/i
+    );
     expect(resultsMatch).not.toBeNull();
     const resultsSection = resultsMatch![1];
 

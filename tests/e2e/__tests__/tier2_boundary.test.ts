@@ -5,7 +5,7 @@ import { setupMockEnvironment } from '../../extension/helpers/domMock';
 import {
   setupGasGlobals,
   resetGasGlobals,
-  MockCalendarAdvancedService
+  MockCalendarAdvancedService,
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
@@ -31,13 +31,35 @@ describe('Tier 2: Boundary & Corner Cases (Shipped Runtime Code)', () => {
 
   it('handles empty, whitespace, emoji-only, accented, hyphenated, and apostrophe titles cleanly', () => {
     expect(core.classifyEvent('')).toMatchObject({ isCelebration: false, confidenceScore: 0 });
-    expect(core.classifyEvent('   \t\n ')).toMatchObject({ isCelebration: false, recipientName: null });
-    expect(core.classifyEvent('🎂')).toMatchObject({ isCelebration: true, celebrationType: 'birthday', recipientName: null });
-    expect(core.classifyEvent("Zoë's Birthday 🎂")).toMatchObject({ isCelebration: true, recipientName: 'Zoë' });
-    expect(core.classifyEvent("José's Bday 🎉")).toMatchObject({ isCelebration: true, recipientName: 'José' });
-    expect(core.classifyEvent("Mary-Jane's Birthday 🎂")).toMatchObject({ isCelebration: true, recipientName: 'Mary-Jane' });
-    expect(core.classifyEvent("D'Angelo's Birthday Party 🎂")).toMatchObject({ isCelebration: true, recipientName: "D'Angelo" });
-    expect(core.classifyEvent('Surprise Birthday Party')).toMatchObject({ isCelebration: true, recipientName: null });
+    expect(core.classifyEvent('   \t\n ')).toMatchObject({
+      isCelebration: false,
+      recipientName: null,
+    });
+    expect(core.classifyEvent('🎂')).toMatchObject({
+      isCelebration: true,
+      celebrationType: 'birthday',
+      recipientName: null,
+    });
+    expect(core.classifyEvent("Zoë's Birthday 🎂")).toMatchObject({
+      isCelebration: true,
+      recipientName: 'Zoë',
+    });
+    expect(core.classifyEvent("José's Bday 🎉")).toMatchObject({
+      isCelebration: true,
+      recipientName: 'José',
+    });
+    expect(core.classifyEvent("Mary-Jane's Birthday 🎂")).toMatchObject({
+      isCelebration: true,
+      recipientName: 'Mary-Jane',
+    });
+    expect(core.classifyEvent("D'Angelo's Birthday Party 🎂")).toMatchObject({
+      isCelebration: true,
+      recipientName: "D'Angelo",
+    });
+    expect(core.classifyEvent('Surprise Birthday Party')).toMatchObject({
+      isCelebration: true,
+      recipientName: null,
+    });
   });
 
   it('handles names starting with month names (e.g. Maya, April) in Google Calendar chips without mistaking them for dates', () => {
@@ -83,7 +105,7 @@ describe('Tier 2: Boundary & Corner Cases (Shipped Runtime Code)', () => {
       id: 'evt_no_desc',
       summary: 'Anniversary Dinner 💍',
       start: { date: '2026-10-15' },
-      end: { date: '2026-10-16' }
+      end: { date: '2026-10-16' },
     });
     expect(AddOn.onCalendarEventOpen({ calendar: { id: 'evt_no_desc' } }).type).toBe('Card');
   });

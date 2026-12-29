@@ -43,7 +43,10 @@ export const BANNED_TERMS = [
   { name: 'Starbucks gift card brand', pattern: /\bStarbucks\b/i },
   { name: 'Target gift card brand', pattern: /\bTarget\b/i },
   { name: 'Unverified 15,000 florists claim', pattern: /15,000[^.\n]*florist/i },
-  { name: 'Stale daily background trigger', pattern: /\b(?:scheduled\s+)?daily\s+(?:background\s+)?trigger\b/i },
+  {
+    name: 'Stale daily background trigger',
+    pattern: /\b(?:scheduled\s+)?daily\s+(?:background\s+)?trigger\b/i,
+  },
   { name: 'Stale 14-30 day range', pattern: /\b14[–-]30\b/ },
 ];
 
@@ -79,7 +82,7 @@ export function normalizeHtmlText(html) {
   // Remove inline formatting tags without inserting extra spaces around punctuation
   const withoutInlineTags = withoutNonVisible.replace(
     /<\/?(?:a|strong|b|em|i|code|span|small|mark|u|sub|sup)\b[^>]*>/gi,
-    '',
+    ''
   );
 
   // Replace remaining structural/block tags with spaces
@@ -192,7 +195,7 @@ export function extractTableFirstColumnByAriaLabel(html, ariaLabel) {
   const escapedLabel = ariaLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const regionRe = new RegExp(
     `aria-label\\s*=\\s*["']${escapedLabel}["'][^>]*>[\\s\\S]*?<tbody[^>]*>([\\s\\S]*?)<\\/tbody>`,
-    'i',
+    'i'
   );
   const regionMatch = regionRe.exec(String(html || ''));
   if (!regionMatch) return null;
@@ -271,10 +274,14 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
 
     const visibleEntries = extractFaqDetails(html);
     if (jsonLdEntries.length !== expectedCount) {
-      fail(`docs/${page}: expected ${expectedCount} FAQPage JSON-LD questions, found ${jsonLdEntries.length}`);
+      fail(
+        `docs/${page}: expected ${expectedCount} FAQPage JSON-LD questions, found ${jsonLdEntries.length}`
+      );
     }
     if (visibleEntries.length !== expectedCount) {
-      fail(`docs/${page}: expected ${expectedCount} visible <details> FAQ panels, found ${visibleEntries.length}`);
+      fail(
+        `docs/${page}: expected ${expectedCount} visible <details> FAQ panels, found ${visibleEntries.length}`
+      );
     }
 
     const pairCount = Math.min(jsonLdEntries.length, visibleEntries.length);
@@ -287,13 +294,13 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       if (schemaItem.question !== domItem.question) {
         mismatches += 1;
         fail(
-          `docs/${page} FAQ Q${idx} question mismatch:\n    JSON-LD: ${schemaItem.question}\n    Visible: ${domItem.question}`,
+          `docs/${page} FAQ Q${idx} question mismatch:\n    JSON-LD: ${schemaItem.question}\n    Visible: ${domItem.question}`
         );
       }
       if (schemaItem.answer !== domItem.answer) {
         mismatches += 1;
         fail(
-          `docs/${page} FAQ Q${idx} answer mismatch:\n    JSON-LD: ${schemaItem.answer}\n    Visible: ${domItem.answer}`,
+          `docs/${page} FAQ Q${idx} answer mismatch:\n    JSON-LD: ${schemaItem.answer}\n    Visible: ${domItem.answer}`
         );
       }
     }
@@ -303,7 +310,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       jsonLdEntries.length === expectedCount &&
       visibleEntries.length === expectedCount
     ) {
-      pass(`docs/${page}: all ${expectedCount} FAQPage JSON-LD entries match visible <details> verbatim`);
+      pass(
+        `docs/${page}: all ${expectedCount} FAQPage JSON-LD entries match visible <details> verbatim`
+      );
     }
   }
 
@@ -327,11 +336,15 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       const hasWebPage = nodes.some((n) => n && n['@type'] === 'WebPage' && n.url && n.name);
       const howToNode = nodes.find((n) => n && n['@type'] === 'HowTo');
       const hasValidHowTo =
-        !requireHowTo || (howToNode && howToNode.name && Array.isArray(howToNode.step) && howToNode.step.length >= 3);
+        !requireHowTo ||
+        (howToNode &&
+          howToNode.name &&
+          Array.isArray(howToNode.step) &&
+          howToNode.step.length >= 3);
 
       if (hasWebPage && hasValidHowTo) {
         pass(
-          `docs/${page}: valid WebPage${requireHowTo ? ' + HowTo' : ''} JSON-LD schema verified`,
+          `docs/${page}: valid WebPage${requireHowTo ? ' + HowTo' : ''} JSON-LD schema verified`
         );
       } else {
         if (!hasWebPage) fail(`docs/${page}: missing valid WebPage JSON-LD node`);
@@ -387,7 +400,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
           scriptAbs,
           fs.existsSync(scriptAbs) && fs.statSync(scriptAbs).isFile()
             ? fs.readFileSync(scriptAbs, 'utf8')
-            : null,
+            : null
         );
       }
       const scriptContent = localScriptCache.get(scriptAbs);
@@ -409,7 +422,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   if (pagesMissingAnalytics.length === 0) {
     pass(`all ${pageContents.size} public HTML pages load assets/analytics.js`);
   } else {
-    fail(`public HTML page(s) missing assets/analytics.js include: ${pagesMissingAnalytics.join(', ')}`);
+    fail(
+      `public HTML page(s) missing assets/analytics.js include: ${pagesMissingAnalytics.join(', ')}`
+    );
   }
 
   const privacyHtml = pageContents.get('privacy.html') || '';
@@ -425,14 +440,18 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     if (privacyText.includes(tagId)) {
       pass(`docs/privacy.html discloses active gtag.js ID ${tagId} (used on ${pages.join(', ')})`);
     } else {
-      fail(`docs/privacy.html does not disclose active gtag.js ID ${tagId} found on ${pages.join(', ')}`);
+      fail(
+        `docs/privacy.html does not disclose active gtag.js ID ${tagId} found on ${pages.join(', ')}`
+      );
     }
   }
 
   if (privacyText.includes('gtag.js')) {
     pass('docs/privacy.html explicitly discloses gtag.js');
   } else {
-    fail('docs/privacy.html missing explicit gtag.js disclosure while gtag.js is active on public pages');
+    fail(
+      'docs/privacy.html missing explicit gtag.js disclosure while gtag.js is active on public pages'
+    );
   }
 
   if (/consent\s+mode\s+v2/i.test(privacyText)) {
@@ -478,12 +497,16 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   // 4. Cross-page reminder cadence consistency (14d, 7d, 3d, 1d; defaulting to 7d and 3d; weekly 30-day sync)
   for (const [page, html] of pageContents.entries()) {
     const text = normalizeHtmlText(html);
-    const hasOptions = /\b14d\b/i.test(text) && /\b7d\b/i.test(text) && /\b3d\b/i.test(text) && /\b1d\b/i.test(text);
+    const hasOptions =
+      /\b14d\b/i.test(text) && /\b7d\b/i.test(text) && /\b3d\b/i.test(text) && /\b1d\b/i.test(text);
     const hasDefaults = /defaulting\s+to\s+7d\s+and\s+3d/i.test(text);
-    const hasWeekly30 = /weekly/i.test(text) && /\b30(?:-day|\s+calendar\s+days|\s+days)\b/i.test(text);
+    const hasWeekly30 =
+      /weekly/i.test(text) && /\b30(?:-day|\s+calendar\s+days|\s+days)\b/i.test(text);
 
     if (hasOptions && hasDefaults && hasWeekly30) {
-      pass(`docs/${page}: reminder cadence aligned (14d/7d/3d/1d, defaulting to 7d and 3d, weekly 30-day sync)`);
+      pass(
+        `docs/${page}: reminder cadence aligned (14d/7d/3d/1d, defaulting to 7d and 3d, weekly 30-day sync)`
+      );
     } else {
       const missing = [];
       if (!hasOptions) missing.push('14d/7d/3d/1d options');
@@ -516,7 +539,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
         const content = fs.readFileSync(filePath, 'utf8');
         const missingUrls = sitemapUrls.filter((url) => !content.includes(url));
         if (missingUrls.length === 0) {
-          pass(`docs/${label}: indexes all ${sitemapUrls.length} canonical URLs from docs/sitemap.xml`);
+          pass(
+            `docs/${label}: indexes all ${sitemapUrls.length} canonical URLs from docs/sitemap.xml`
+          );
         } else {
           fail(`docs/${label}: missing canonical sitemap URL(s): ${missingUrls.join(', ')}`);
         }
@@ -538,7 +563,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
 
     const extPermissions = Array.isArray(extManifest.permissions) ? extManifest.permissions : [];
     const extScopes = Array.isArray(extManifest.oauth2?.scopes) ? extManifest.oauth2.scopes : [];
-    const extHostPermissions = Array.isArray(extManifest.host_permissions) ? extManifest.host_permissions : [];
+    const extHostPermissions = Array.isArray(extManifest.host_permissions)
+      ? extManifest.host_permissions
+      : [];
     const gasScopes = Array.isArray(gasManifest.oauthScopes) ? gasManifest.oauthScopes : [];
 
     // 6a. docs/llms-full.txt permissions & scopes parity
@@ -550,7 +577,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
         pass('docs/llms-full.txt: contains no undeclared "tabs" permission reference');
       }
 
-      const permRowMatch = /^\|\s*\*\*Permissions\s*\/\s*Scopes\*\*\s*\|([^|]+)\|([^|]+)\|/im.exec(llmsFullContent);
+      const permRowMatch = /^\|\s*\*\*Permissions\s*\/\s*Scopes\*\*\s*\|([^|]+)\|([^|]+)\|/im.exec(
+        llmsFullContent
+      );
       if (!permRowMatch) {
         fail('docs/llms-full.txt: missing "| **Permissions / Scopes** |" platform comparison row');
       } else {
@@ -558,27 +587,29 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
         const gasCol = permRowMatch[2];
 
         const missingExtItems = [
-          ...extPermissions.filter((p) => !new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(extCol)),
-          ...extScopes
-            .map(shortScopeName)
-            .filter((s) => !extCol.includes(s)),
+          ...extPermissions.filter(
+            (p) => !new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(extCol)
+          ),
+          ...extScopes.map(shortScopeName).filter((s) => !extCol.includes(s)),
         ];
         if (missingExtItems.length === 0) {
           pass(
-            `docs/llms-full.txt: Chrome Extension permissions & scopes match extension/manifest.json (${extPermissions.length} permissions, ${extScopes.length} scopes)`,
+            `docs/llms-full.txt: Chrome Extension permissions & scopes match extension/manifest.json (${extPermissions.length} permissions, ${extScopes.length} scopes)`
           );
         } else {
           fail(
-            `docs/llms-full.txt: Chrome Extension row missing item(s) from extension/manifest.json: ${missingExtItems.join(', ')}`,
+            `docs/llms-full.txt: Chrome Extension row missing item(s) from extension/manifest.json: ${missingExtItems.join(', ')}`
           );
         }
 
         const missingGasScopes = gasScopes.map(shortScopeName).filter((s) => !gasCol.includes(s));
         if (missingGasScopes.length === 0) {
-          pass(`docs/llms-full.txt: Google Workspace Add-on row lists all ${gasScopes.length} OAuth scopes from gas/appsscript.json`);
+          pass(
+            `docs/llms-full.txt: Google Workspace Add-on row lists all ${gasScopes.length} OAuth scopes from gas/appsscript.json`
+          );
         } else {
           fail(
-            `docs/llms-full.txt: Google Workspace Add-on row missing scope(s) from gas/appsscript.json: ${missingGasScopes.join(', ')}`,
+            `docs/llms-full.txt: Google Workspace Add-on row missing scope(s) from gas/appsscript.json: ${missingGasScopes.join(', ')}`
           );
         }
       }
@@ -588,7 +619,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     if (privacyHtml) {
       const documentedGasScopes = extractTableFirstColumnByAriaLabel(
         privacyHtml,
-        'Google Workspace Add-on OAuth Scopes',
+        'Google Workspace Add-on OAuth Scopes'
       );
       if (!documentedGasScopes) {
         fail('docs/privacy.html: missing Google Workspace Add-on OAuth Scopes table');
@@ -600,13 +631,17 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
         const hasDuplicates = documentedGasScopes.length !== docGasSet.size;
 
         if (missingGas.length === 0 && extraGas.length === 0 && !hasDuplicates) {
-          pass(`docs/privacy.html: Section 3.1 matches all ${gasScopes.length} OAuth scopes in gas/appsscript.json exactly`);
+          pass(
+            `docs/privacy.html: Section 3.1 matches all ${gasScopes.length} OAuth scopes in gas/appsscript.json exactly`
+          );
         } else {
           const details = [];
           if (missingGas.length > 0) details.push(`missing: ${missingGas.join(', ')}`);
           if (extraGas.length > 0) details.push(`extra/stale: ${extraGas.join(', ')}`);
           if (hasDuplicates) details.push('contains duplicate scope rows');
-          fail(`docs/privacy.html: Section 3.1 GAS OAuth scopes diverge from gas/appsscript.json (${details.join('; ')})`);
+          fail(
+            `docs/privacy.html: Section 3.1 GAS OAuth scopes diverge from gas/appsscript.json (${details.join('; ')})`
+          );
         }
       }
 
@@ -615,19 +650,23 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
         .map((m) => Number(m[1]))
         .filter((n) => n !== gasScopes.length);
       if (scopeCountMatches.length === 0) {
-        fail(`docs/privacy.html: missing explicit "${gasScopes.length} OAuth scopes" count in Section 3 summary`);
+        fail(
+          `docs/privacy.html: missing explicit "${gasScopes.length} OAuth scopes" count in Section 3 summary`
+        );
       } else if (wrongCounts.length > 0) {
         fail(
-          `docs/privacy.html: states stale OAuth scope count (${wrongCounts.join(', ')}) instead of ${gasScopes.length}`,
+          `docs/privacy.html: states stale OAuth scope count (${wrongCounts.join(', ')}) instead of ${gasScopes.length}`
         );
       } else {
-        pass(`docs/privacy.html: Section 3 summary states exact GAS OAuth scope count (${gasScopes.length})`);
+        pass(
+          `docs/privacy.html: Section 3 summary states exact GAS OAuth scope count (${gasScopes.length})`
+        );
       }
 
       // 6c. docs/privacy.html Section 3.2 Chrome Extension permissions & scopes exact parity
       const documentedExtItems = extractTableFirstColumnByAriaLabel(
         privacyHtml,
-        'Google Chrome Extension Manifest V3 Permissions',
+        'Google Chrome Extension Manifest V3 Permissions'
       );
       if (!documentedExtItems) {
         fail('docs/privacy.html: missing Google Chrome Extension Manifest V3 Permissions table');
@@ -641,7 +680,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
 
         if (missingExt.length === 0 && extraExt.length === 0 && !hasDuplicates) {
           pass(
-            `docs/privacy.html: Section 3.2 matches all ${expectedExtItems.length} permissions, OAuth scopes, and host permissions in extension/manifest.json`,
+            `docs/privacy.html: Section 3.2 matches all ${expectedExtItems.length} permissions, OAuth scopes, and host permissions in extension/manifest.json`
           );
         } else {
           const details = [];
@@ -649,7 +688,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
           if (extraExt.length > 0) details.push(`extra/stale: ${extraExt.join(', ')}`);
           if (hasDuplicates) details.push('contains duplicate permission rows');
           fail(
-            `docs/privacy.html: Section 3.2 Chrome Extension permissions diverge from extension/manifest.json (${details.join('; ')})`,
+            `docs/privacy.html: Section 3.2 Chrome Extension permissions diverge from extension/manifest.json (${details.join('; ')})`
           );
         }
       }
@@ -659,7 +698,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     const cwsListingPath = path.join(repoRoot, 'marketing-kit', 'cws-store-listing.md');
     if (fs.existsSync(cwsListingPath)) {
       const cwsMarkdown = fs.readFileSync(cwsListingPath, 'utf8');
-      const sec4Match = /##\s*4\.\s*Manifest V3 Permission[\s\S]*?(?=\n---|\n##\s*5\.|$)/i.exec(cwsMarkdown);
+      const sec4Match = /##\s*4\.\s*Manifest V3 Permission[\s\S]*?(?=\n---|\n##\s*5\.|$)/i.exec(
+        cwsMarkdown
+      );
       if (!sec4Match) {
         fail('marketing-kit/cws-store-listing.md: missing Section 4 Manifest V3 Permission table');
       } else {
@@ -670,7 +711,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
             sec4Match[0]
               .split(/\r?\n/)
               .map((line) => /^\|\s*`([^`]+)`\s*\|/.exec(line.trim())?.[1]?.trim())
-              .filter(Boolean),
+              .filter(Boolean)
           ),
         ];
         const cwsSet = new Set(cwsEntries);
@@ -679,14 +720,14 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
 
         if (missingCws.length === 0 && extraCws.length === 0) {
           pass(
-            `marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json: exact 1-to-1 parity (${expectedExtItems.length} entries)`,
+            `marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json: exact 1-to-1 parity (${expectedExtItems.length} entries)`
           );
         } else {
           const details = [];
           if (missingCws.length > 0) details.push(`missing: ${missingCws.join(', ')}`);
           if (extraCws.length > 0) details.push(`unexpected extra: ${extraCws.join(', ')}`);
           fail(
-            `marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json: ${details.join('; ')}`,
+            `marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json: ${details.join('; ')}`
           );
         }
       }
@@ -728,15 +769,17 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       const fullAppNodes = appNodes.filter((n) => n['@type'] === 'SoftwareApplication');
       if (fullAppNodes.length !== 1) {
         fail(
-          `docs/index.html: expected exactly 1 canonical SoftwareApplication node for ${APP_ENTITY_ID}, found ${fullAppNodes.length}`,
+          `docs/index.html: expected exactly 1 canonical SoftwareApplication node for ${APP_ENTITY_ID}, found ${fullAppNodes.length}`
         );
       } else {
         const missingFields = requiredAppFields.filter((field) => !fullAppNodes[0][field]);
         if (missingFields.length === 0) {
-          pass(`docs/index.html: defines canonical ${APP_ENTITY_ID} SoftwareApplication with all required fields`);
+          pass(
+            `docs/index.html: defines canonical ${APP_ENTITY_ID} SoftwareApplication with all required fields`
+          );
         } else {
           fail(
-            `docs/index.html: canonical ${APP_ENTITY_ID} SoftwareApplication missing field(s): ${missingFields.join(', ')}`,
+            `docs/index.html: canonical ${APP_ENTITY_ID} SoftwareApplication missing field(s): ${missingFields.join(', ')}`
           );
         }
       }
@@ -750,7 +793,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
           ...new Set(invalidAppNodes.flatMap((n) => Object.keys(n).filter((k) => k !== '@id'))),
         ];
         fail(
-          `docs/${page}: re-declares ${APP_ENTITY_ID} with non-@id field(s) (${extraKeys.join(', ')}); subpages must reference ${APP_ENTITY_ID} by @id only`,
+          `docs/${page}: re-declares ${APP_ENTITY_ID} with non-@id field(s) (${extraKeys.join(', ')}); subpages must reference ${APP_ENTITY_ID} by @id only`
         );
       } else if (pagesRequiringAppRef.has(page) && appNodes.length === 0) {
         fail(`docs/${page}: missing @id reference to ${APP_ENTITY_ID}`);
@@ -760,10 +803,16 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     }
 
     if (page === 'quiz/index.html') {
-      const graphNodes = parsedBlocks.flatMap((parsed) => (Array.isArray(parsed['@graph']) ? parsed['@graph'] : []));
+      const graphNodes = parsedBlocks.flatMap((parsed) =>
+        Array.isArray(parsed['@graph']) ? parsed['@graph'] : []
+      );
       const hasWebPage = graphNodes.some((n) => n && n['@type'] === 'WebPage' && n.url && n.name);
       const hasBreadcrumb = graphNodes.some(
-        (n) => n && n['@type'] === 'BreadcrumbList' && Array.isArray(n.itemListElement) && n.itemListElement.length >= 2,
+        (n) =>
+          n &&
+          n['@type'] === 'BreadcrumbList' &&
+          Array.isArray(n.itemListElement) &&
+          n.itemListElement.length >= 2
       );
       const quizNode = graphNodes.find((n) => n && n['@type'] === 'Quiz' && n.url && n.name);
       const quizRefsAppById =
@@ -774,7 +823,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
         Object.keys(quizNode.about).length === 1;
 
       if (hasWebPage && hasBreadcrumb && quizNode && quizRefsAppById) {
-        pass('docs/quiz/index.html: valid @graph with WebPage, BreadcrumbList, and Quiz referencing #app by @id');
+        pass(
+          'docs/quiz/index.html: valid @graph with WebPage, BreadcrumbList, and Quiz referencing #app by @id'
+        );
       } else {
         const missing = [];
         if (!hasWebPage) missing.push('WebPage');

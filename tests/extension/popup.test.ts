@@ -1,4 +1,4 @@
-import { setupMockEnvironment, MockElement, MockEvent } from './helpers/domMock';
+import { setupMockEnvironment, MockEvent } from './helpers/domMock';
 
 describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   let env: ReturnType<typeof setupMockEnvironment>;
@@ -105,15 +105,15 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         recipientName: 'Sarah',
         celebrationType: 'birthday',
         date: '2026-10-15',
-        daysUntil: 3
+        daysUntil: 3,
       },
       {
         id: 'evt-2',
         recipientName: 'Alex & Jordan',
         celebrationType: 'anniversary',
         date: '2026-10-20',
-        daysUntil: 8
-      }
+        daysUntil: 8,
+      },
     ];
 
     // Mock global fetch to return fast dummy JSON and avoid live network delays
@@ -124,8 +124,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         json: async () => ({
           status: 'ok',
           service: 'Auto-Gifter',
-          celebrations: mockEvents
-        })
+          celebrations: mockEvents,
+        }),
       })
     );
 
@@ -153,15 +153,15 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         recipientName: 'Sarah',
         celebrationType: 'birthday',
         date: '2026-10-15',
-        daysUntil: 3
+        daysUntil: 3,
       },
       {
         id: 'evt-2',
         recipientName: 'Alex & Jordan',
         celebrationType: 'anniversary',
         date: '2026-10-20',
-        daysUntil: 8
-      }
+        daysUntil: 8,
+      },
     ];
     await popup.init();
     await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
@@ -188,8 +188,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         recipientName: 'Sarah',
         celebrationType: 'birthday',
         date: '2026-10-15',
-        daysUntil: 3
-      }
+        daysUntil: 3,
+      },
     ];
     await popup.init();
     await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
@@ -200,7 +200,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     // Check FloristOne flower links
     const chips = firstCard?.querySelectorAll('.chip') || [];
-    const flowerChips = chips.filter((c: any) => (c.getAttribute('href') || '').includes('floristone.com/cart.cfm'));
+    const flowerChips = chips.filter((c: any) =>
+      (c.getAttribute('href') || '').includes('floristone.com/cart.cfm')
+    );
     expect(flowerChips.length).toBeGreaterThanOrEqual(1);
 
     flowerChips.forEach((chip: any) => {
@@ -259,7 +261,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         recipientName: `Friend ${i}`,
         celebrationType: 'birthday',
         date: '2026-10-15',
-        daysUntil: i
+        daysUntil: i,
       });
     }
 
@@ -289,8 +291,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         recipientName: 'Samantha',
         celebrationType: 'birthday',
         date: '2026-10-18',
-        daysUntil: 6
-      }
+        daysUntil: 6,
+      },
     ]);
 
     const result = await popup.refreshCelebrations(liveFetcher);
@@ -318,15 +320,15 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
                 id: 'gcal-bday-1',
                 summary: "Emily's Birthday 🎂",
                 description: 'Party at 7pm',
-                start: { date: '2026-10-25' }
+                start: { date: '2026-10-25' },
               },
               {
                 id: 'gcal-work-2',
                 summary: 'Design Review',
-                start: { dateTime: '2026-10-20T10:00:00Z' }
-              }
-            ]
-          })
+                start: { dateTime: '2026-10-20T10:00:00Z' },
+              },
+            ],
+          }),
         });
       }
       return Promise.resolve({ ok: true, json: async () => ({}) });
@@ -340,7 +342,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   });
 
   it('syncs celebrations directly from open calendar tab or local cache when OAuth is unavailable', async () => {
-    env.chrome.identity.getAuthToken = (_options: any, cb: Function) => cb(null);
+    env.chrome.identity.getAuthToken = (_options: any, cb: (token: string | null) => void) =>
+      cb(null);
     env.chrome.tabs._messageHandler = (_tabId: number, _msg: any) => ({
       ok: true,
       celebrations: [
@@ -349,9 +352,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
           recipientName: 'David',
           celebrationType: 'birthday',
           date: '2026-10-20',
-          daysUntil: 8
-        }
-      ]
+          daysUntil: 8,
+        },
+      ],
     });
 
     const result = await storage.syncAllCelebrations(30);
@@ -368,12 +371,12 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     env.document.body.appendChild(syncBtn);
     env.document.body.appendChild(syncFeedback);
 
-    env.chrome.runtime.sendMessage = jest.fn((msg: any, cb: Function) => {
+    env.chrome.runtime.sendMessage = jest.fn((msg: any, cb: (resp: any) => void) => {
       expect(msg).toMatchObject({
         action: 'sync_calendar_events',
         days: 30,
         force: true,
-        interactive: true
+        interactive: true,
       });
       cb({
         ok: true,
@@ -388,11 +391,11 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
                 recipientName: 'Clara',
                 celebrationType: 'birthday',
                 date: '2026-10-22',
-                daysUntil: 4
-              }
-            ]
-          }
-        }
+                daysUntil: 4,
+              },
+            ],
+          },
+        },
       });
     });
 
@@ -422,12 +425,15 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     env.document.body.appendChild(syncBtn);
     env.document.body.appendChild(syncFeedback);
 
-    env.chrome.runtime.sendMessage = jest.fn((_msg: any, cb: Function) => {
-      env.chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
+    env.chrome.runtime.sendMessage = jest.fn((_msg: any, cb: (resp: any) => void) => {
+      env.chrome.runtime.lastError = {
+        message: 'Could not establish connection. Receiving end does not exist.',
+      };
       cb(undefined);
       env.chrome.runtime.lastError = null;
     });
-    env.chrome.identity.getAuthToken = (_options: any, cb: Function) => cb(null);
+    env.chrome.identity.getAuthToken = (_options: any, cb: (token: string | null) => void) =>
+      cb(null);
     env.chrome.tabs._messageHandler = (_tabId: number, _msg: any) => ({
       ok: true,
       celebrations: [
@@ -436,9 +442,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
           recipientName: 'Lucas',
           celebrationType: 'birthday',
           date: '2026-10-24',
-          daysUntil: 5
-        }
-      ]
+          daysUntil: 5,
+        },
+      ],
     });
 
     await popup.init();
@@ -460,7 +466,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       celebrationType: 'birthday',
       brandChosen: 'starbucks',
       amount: 25,
-      greetingUsed: 'Happy Birthday Sarah!'
+      greetingUsed: 'Happy Birthday Sarah!',
     };
 
     const logRes = await storage.logGiftSent(giftRecord);
@@ -474,10 +480,13 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
   it('parseJsonResponse diagnoses Google permission/auth HTML pages', async () => {
     const mockResponse = {
-      text: async () => '<html><head><title>Google Drive</title></head><body><div class="header">דרושה לך הרשאת גישה</div></body></html>'
+      text: async () =>
+        '<html><head><title>Google Drive</title></head><body><div class="header">דרושה לך הרשאת גישה</div></body></html>',
     };
 
-    await expect(storage.parseJsonResponse(mockResponse)).rejects.toThrow('Google Apps Script permission denied');
+    await expect(storage.parseJsonResponse(mockResponse)).rejects.toThrow(
+      'Google Apps Script permission denied'
+    );
   });
 
   it('passes occasionCategory to getBestsellers in popup cards for sympathy and holiday events', async () => {
@@ -489,7 +498,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         occasionCategory: 'sympathy',
         rawTitle: "Sympathy for Sarah's Family",
         date: '2026-11-18',
-        daysUntil: 2
+        daysUntil: 2,
       },
       {
         id: 'evt-hanukkah',
@@ -498,8 +507,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         occasionCategory: 'hanukkah',
         rawTitle: 'Hanukkah Celebration',
         date: '2026-12-05',
-        daysUntil: 19
-      }
+        daysUntil: 19,
+      },
     ];
 
     await popup.init();
@@ -523,30 +532,31 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   it('formats badges directly by type for sympathy, get_well, thank_you, and memorial_day', () => {
     expect(popup.formatCelebrationTypeBadge('sympathy')).toEqual({
       label: '🤍 Sympathy',
-      className: 'milestone'
+      className: 'milestone',
     });
     expect(popup.formatCelebrationTypeBadge('get_well')).toEqual({
       label: '💐 Get Well',
-      className: 'milestone'
+      className: 'milestone',
     });
     expect(popup.formatCelebrationTypeBadge('thank_you')).toEqual({
       label: '🙏 Thank You',
-      className: 'milestone'
+      className: 'milestone',
     });
     expect(popup.formatCelebrationTypeBadge('memorial_day')).toEqual({
       label: '🇺🇸 Memorial Day',
-      className: 'milestone'
+      className: 'milestone',
     });
   });
 
   it('preserves occasionCategory and passes it to buildEnrichedEventDescription during OAuth calendar sync', async () => {
-    env.chrome.identity.getAuthToken = (_options: any, cb: Function) => cb('mock-oauth-token-occ');
+    env.chrome.identity.getAuthToken = (_options: any, cb: (token: string | null) => void) =>
+      cb('mock-oauth-token-occ');
     const patchedBodies: any[] = [];
     (global as any).fetch = jest.fn().mockImplementation((url: string, opts?: any) => {
       if (url.includes('/users/me/calendarList')) {
         return Promise.resolve({
           ok: true,
-          json: async () => ({ items: [{ id: 'primary' }] })
+          json: async () => ({ items: [{ id: 'primary' }] }),
         });
       }
       if (opts && opts.method === 'PATCH') {
@@ -562,16 +572,16 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
                 id: 'gcal-symp-1',
                 summary: "Sympathy for Sarah's Family",
                 description: 'Send condolence flowers',
-                start: { date: '2026-11-18' }
+                start: { date: '2026-11-18' },
               },
               {
                 id: 'gcal-july4-2',
                 summary: '4th of July Celebration',
                 description: 'Backyard BBQ',
-                start: { date: '2026-07-04' }
-              }
-            ]
-          })
+                start: { date: '2026-07-04' },
+              },
+            ],
+          }),
         });
       }
       return Promise.resolve({ ok: true, json: async () => ({}) });
@@ -603,8 +613,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         date: '2026-10-18',
         daysUntil: 5,
         suggestedBrandId: 'amazon',
-        suggestedAmount: 50
-      }
+        suggestedAmount: 50,
+      },
     ];
     await popup.init();
     await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
@@ -621,7 +631,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     const giftCardChips = card?.querySelectorAll('.chip-giftcard') || [];
     expect(giftCardChips.length).toBeGreaterThanOrEqual(2);
-    const recommendedChip = giftCardChips.find((c: any) => c.classList.contains('chip-recommended'));
+    const recommendedChip = giftCardChips.find((c: any) =>
+      c.classList.contains('chip-recommended')
+    );
     expect(recommendedChip?.dataset.partnerId).toBe('amazon_egift');
     const href = recommendedChip?.getAttribute('href') || '';
     expect(href.startsWith('https://')).toBe(true);
@@ -654,7 +666,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     await storage.saveSettings({
       gasWebAppUrl: 'https://script.google.com/macros/s/test-deploy/exec',
-      telemetryAuthToken: 'popup-secret-token-42'
+      telemetryAuthToken: 'popup-secret-token-42',
     });
 
     await popup.init();
@@ -663,7 +675,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     fetchMock.mockClear();
 
     testAlertBtn.dispatchEvent(new MockEvent('click'));
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [calledUrl, calledInit] = fetchMock.mock.calls[0];
@@ -679,26 +691,30 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     (global as any).AutoGifterTelemetry = {
       logOutboundClick: jest.fn((payload: any) => {
         loggedClicks.push(payload);
-      })
+      }),
     };
 
     try {
       await storage.saveSettings({ floristAffiliateId: '33445566' });
       await popup.init();
-      await popup.refreshCelebrations(jest.fn().mockResolvedValue([
-        {
-          id: 'evt-99',
-          recipientName: 'Secret Recipient',
-          celebrationType: 'birthday',
-          date: '2026-10-15',
-          daysUntil: 3
-        }
-      ]));
+      await popup.refreshCelebrations(
+        jest.fn().mockResolvedValue([
+          {
+            id: 'evt-99',
+            recipientName: 'Secret Recipient',
+            celebrationType: 'birthday',
+            date: '2026-10-15',
+            daysUntil: 3,
+          },
+        ])
+      );
 
       const celebrationsList = env.document.getElementById('celebrationsList');
       const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
       const chips = card?.querySelectorAll('.chip') || [];
-      const orderChips = chips.filter((c: any) => (c.getAttribute('href') || '').includes('floristone.com/cart.cfm'));
+      const orderChips = chips.filter((c: any) =>
+        (c.getAttribute('href') || '').includes('floristone.com/cart.cfm')
+      );
       const browseChip = card?.querySelector('.chip-more');
 
       expect(orderChips.length).toBeGreaterThanOrEqual(2);
@@ -726,7 +742,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         surface: 'ext_popup',
         occasion: 'birthday',
         slot: 'slot1',
-        actionType: 'order'
+        actionType: 'order',
       });
       expect(loggedClicks[0].sku).toBeTruthy();
       expect(loggedClicks[1]).toEqual({
@@ -734,7 +750,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         occasion: 'birthday',
         slot: 'browse',
         actionType: 'browse',
-        sku: null
+        sku: null,
       });
       expect(JSON.stringify(loggedClicks)).not.toContain('Secret Recipient');
       expect(JSON.stringify(loggedClicks)).not.toContain('evt-99');
@@ -750,25 +766,29 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       getFloristOneCartUrl: (code: string) =>
         `http://www.floristone.com/cart.cfm?dcode=${code}&source_id=aff&affiliateid=2026097209`,
       getFloristOneBrowseUrl: () =>
-        'HTTP://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209'
+        'HTTP://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209',
     };
 
     try {
       await popup.init();
-      await popup.refreshCelebrations(jest.fn().mockResolvedValue([
-        {
-          id: 'evt-http-test',
-          recipientName: 'Sarah',
-          celebrationType: 'birthday',
-          date: '2026-10-15',
-          daysUntil: 3
-        }
-      ]));
+      await popup.refreshCelebrations(
+        jest.fn().mockResolvedValue([
+          {
+            id: 'evt-http-test',
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            date: '2026-10-15',
+            daysUntil: 3,
+          },
+        ])
+      );
 
       const celebrationsList = env.document.getElementById('celebrationsList');
       const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
       const chips = card?.querySelectorAll('.chip') || [];
-      const orderChips = chips.filter((c: any) => (c.getAttribute('href') || '').includes('floristone.com/cart.cfm'));
+      const orderChips = chips.filter((c: any) =>
+        (c.getAttribute('href') || '').includes('floristone.com/cart.cfm')
+      );
 
       expect(orderChips.length).toBeGreaterThanOrEqual(1);
       orderChips.forEach((chip: any) => {
@@ -798,14 +818,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const fetchMock = jest.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ status: 'ok', message: 'Alert delivered' })
+      json: async () => ({ status: 'ok', message: 'Alert delivered' }),
     });
     (global as any).fetch = fetchMock;
 
     // 1. Missing gasApiToken blocks sending to GAS
     await storage.saveSettings({
       gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
-      gasApiToken: ''
+      gasApiToken: '',
     });
     await popup.init();
 
@@ -818,7 +838,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const ephemeralToken = `popup-secret-${Date.now()}`;
     await storage.saveSettings({
       gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
-      gasApiToken: ephemeralToken
+      gasApiToken: ephemeralToken,
     });
 
     testAlertBtn.dispatchEvent(new MockEvent('click'));
@@ -830,7 +850,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(JSON.parse(initOpts.body)).toEqual({
       action: 'test_alert',
       url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
-      token: ephemeralToken
+      token: ephemeralToken,
     });
   });
 
@@ -844,7 +864,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     settingsDrawer.appendChild(gchatInput);
     settingsDrawer.appendChild(testAlertBtn);
 
-    const fetchMock = jest.fn()
+    const fetchMock = jest
+      .fn()
       .mockResolvedValueOnce({ ok: true, status: 200 })
       .mockResolvedValueOnce({ ok: false, status: 403 });
     (global as any).fetch = fetchMock;
@@ -856,9 +877,13 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     testAlertBtn.dispatchEvent(new MockEvent('click'));
     await new Promise((r) => setTimeout(r, 20));
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('https://chat.googleapis.com/v1/spaces/DIRECT/messages?key=abc');
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://chat.googleapis.com/v1/spaces/DIRECT/messages?key=abc'
+    );
     const directPayload = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(directPayload.text).toBe('🚨 Yearly Extension Test Alert delivered directly to Google Chat!');
+    expect(directPayload.text).toBe(
+      '🚨 Yearly Extension Test Alert delivered directly to Google Chat!'
+    );
     expect(directPayload.text).not.toContain('Auto-Gifter');
     expect(env.document.getElementById('connectionFeedback')?.className).toContain('success');
 
@@ -876,7 +901,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       recipientName: `Cached Friend ${i + 1}`,
       celebrationType: 'birthday',
       date: '2026-10-15',
-      daysUntil: i + 1
+      daysUntil: i + 1,
     }));
 
     // Reset Jest module registry so popup starts with fresh state and does not auto-init before spying
@@ -915,7 +940,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       recipientName: `Paged Friend ${i + 1}`,
       celebrationType: 'birthday',
       date: '2026-10-15',
-      daysUntil: i + 1
+      daysUntil: i + 1,
     }));
 
     env.document.readyState = 'loading';
@@ -971,7 +996,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       recipientName: `Refresh Friend ${i + 1}`,
       celebrationType: 'birthday',
       date: '2026-10-15',
-      daysUntil: i + 1
+      daysUntil: i + 1,
     }));
 
     env.document.readyState = 'loading';
@@ -1009,11 +1034,12 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
           recipientName: 'Synced Person',
           celebrationType: 'anniversary',
           date: '2026-11-01',
-          daysUntil: 12
-        }
-      ]
+          daysUntil: 12,
+        },
+      ],
     });
-    env.chrome.identity.getAuthToken = (_options: any, cb: Function) => cb(null);
+    env.chrome.identity.getAuthToken = (_options: any, cb: (token: string | null) => void) =>
+      cb(null);
 
     const setTimeoutSpy = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: any) => {
       if (typeof fn === 'function') fn();
@@ -1032,13 +1058,16 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
   it('renders greeting composer, Copy/WhatsApp/Email share bar, and Gift Cards ($15-$100) vs Flowers switcher on celebration cards', () => {
     const container = env.document.getElementById('celebrationsList')!;
-    const card = popup.renderCelebrationCard({
-      id: 'evt-hub-1',
-      recipientName: 'Sarah',
-      celebrationType: 'birthday',
-      date: '2026-10-15',
-      daysUntil: 3
-    }, container);
+    const card = popup.renderCelebrationCard(
+      {
+        id: 'evt-hub-1',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        date: '2026-10-15',
+        daysUntil: 3,
+      },
+      container
+    );
 
     const textarea = card.querySelector('.greeting-preview-box') as any;
     const tonePills = card.querySelectorAll('.popup-tone-pill');
@@ -1120,29 +1149,32 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       ok: true,
       eventId: 'evt-editable-card',
       description: 'User note\n<!-- autogifter:start -->links<!-- autogifter:end -->',
-      reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 9420 }] }
+      reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 9420 }] },
     });
     const removeSpy = jest.spyOn(storage, 'removeYearlyLinksFromEvent').mockResolvedValue({
       ok: true,
       eventId: 'evt-editable-card',
-      description: 'User note'
+      description: 'User note',
     });
     const copySpy = jest.spyOn(storage, 'createEditableReminderCopy').mockResolvedValue({
       ok: true,
-      eventId: 'evt-copy-created'
+      eventId: 'evt-copy-created',
     });
 
     try {
-      const editableCard = popup.renderCelebrationCard({
-        id: 'evt-editable-card',
-        calendarId: 'primary',
-        isReadOnly: false,
-        recipientName: 'Maya',
-        celebrationType: 'birthday',
-        date: '2026-10-20',
-        daysUntil: 5,
-        description: 'User note'
-      }, container);
+      const editableCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-editable-card',
+          calendarId: 'primary',
+          isReadOnly: false,
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          date: '2026-10-20',
+          daysUntil: 5,
+          description: 'User note',
+        },
+        container
+      );
 
       const enrichBtn = editableCard.querySelector('.btn-enrich-event') as any;
       const removeBtn = editableCard.querySelector('.btn-remove-links') as any;
@@ -1154,22 +1186,29 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       enrichBtn.dispatchEvent(new MockEvent('click'));
       await new Promise((r) => setTimeout(r, 10));
       expect(enrichSpy).toHaveBeenCalledTimes(1);
-      expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain('Gift links & reminders added');
+      expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain(
+        'Gift links & reminders added'
+      );
 
       removeBtn.dispatchEvent(new MockEvent('click'));
       await new Promise((r) => setTimeout(r, 10));
       expect(removeSpy).toHaveBeenCalledTimes(1);
-      expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain('Gift links removed');
+      expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain(
+        'Gift links removed'
+      );
 
-      const readOnlyCard = popup.renderCelebrationCard({
-        id: 'evt-ro-card',
-        calendarId: 'en.usa#holiday@group.v.calendar.google.com',
-        isReadOnly: true,
-        recipientName: 'Mom',
-        celebrationType: 'mothers_day',
-        date: '2026-05-10',
-        daysUntil: 8
-      }, container);
+      const readOnlyCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-ro-card',
+          calendarId: 'en.usa#holiday@group.v.calendar.google.com',
+          isReadOnly: true,
+          recipientName: 'Mom',
+          celebrationType: 'mothers_day',
+          date: '2026-05-10',
+          daysUntil: 8,
+        },
+        container
+      );
 
       const copyBtn = readOnlyCard.querySelector('.btn-create-copy') as any;
       expect(copyBtn).not.toBeNull();
@@ -1179,7 +1218,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       copyBtn.dispatchEvent(new MockEvent('click'));
       await new Promise((r) => setTimeout(r, 10));
       expect(copySpy).toHaveBeenCalledTimes(1);
-      expect(readOnlyCard.querySelector('.card-action-feedback')!.textContent).toContain('Editable reminder copy added');
+      expect(readOnlyCard.querySelector('.card-action-feedback')!.textContent).toContain(
+        'Editable reminder copy added'
+      );
     } finally {
       enrichSpy.mockRestore();
       removeSpy.mockRestore();

@@ -23,15 +23,23 @@ const SYNC_SCRIPT_PATH = path.join(ROOT_DIR, 'scripts', 'sync-core-engine.js');
 const AFFILIATE_ID = '2026097209';
 const MAX_CATALOG_BYTES = 150 * 1024;
 
-const FUNERAL_TEXT_RE = /\b(casket|standing spray|funeral|urn|coffin|easel spray|cremation|bereavement|condolences?|memorial service|passing|wreath)\b/i;
-const CHRISTMAS_RE = /\b(christmas|poinsettia|yuletide|holly|pinecone|santa|xmas|holiday centerpiece|holiday basket|winter wishes|season'?s greetings|evergreen|noel)\b/i;
-const PATRIOTIC_RE = /\b(fourth of july|july 4|independence|american flag|patriotic|american glory|america the beautiful|unity bouquet|justice basket)\b/i;
-const FALL_HOLIDAY_RE = /\b(thanksgiving|halloween|harvest|cornucopia|autumn|pumpkin|gourd|fall)\b/i;
-const SPRING_RE = /\b(spring|easter|tulip|pastel|daffodil|lilac|peaches and dreams|lavender|blush|blooming visions)\b/i;
-const SUMMER_RE = /\b(summer|sunflower|sunny|tropical|sunshine|citrus|mango|bright|vibrant|dazzling)\b/i;
+const FUNERAL_TEXT_RE =
+  /\b(casket|standing spray|funeral|urn|coffin|easel spray|cremation|bereavement|condolences?|memorial service|passing|wreath)\b/i;
+const CHRISTMAS_RE =
+  /\b(christmas|poinsettia|yuletide|holly|pinecone|santa|xmas|holiday centerpiece|holiday basket|winter wishes|season'?s greetings|evergreen|noel)\b/i;
+const PATRIOTIC_RE =
+  /\b(fourth of july|july 4|independence|american flag|patriotic|american glory|america the beautiful|unity bouquet|justice basket)\b/i;
+const FALL_HOLIDAY_RE =
+  /\b(thanksgiving|halloween|harvest|cornucopia|autumn|pumpkin|gourd|fall)\b/i;
+const SPRING_RE =
+  /\b(spring|easter|tulip|pastel|daffodil|lilac|peaches and dreams|lavender|blush|blooming visions)\b/i;
+const SUMMER_RE =
+  /\b(summer|sunflower|sunny|tropical|sunshine|citrus|mango|bright|vibrant|dazzling)\b/i;
 const MOTHERS_DAY_RE = /\b(mother'?s?\s*day|mom)\b/i;
-const HANUKKAH_RE = /\b(blue|white|sapphire|delphinium|iris|hydrangea|silver|winter|peace|serene|grace|elegant)\b/i;
-const NEW_YEAR_RE = /\b(white|gold|champagne|sparkl|toast|celebrat|glamour|chic|radiant|elegant|classic|sophisticat)\b/i;
+const HANUKKAH_RE =
+  /\b(blue|white|sapphire|delphinium|iris|hydrangea|silver|winter|peace|serene|grace|elegant)\b/i;
+const NEW_YEAR_RE =
+  /\b(white|gold|champagne|sparkl|toast|celebrat|glamour|chic|radiant|elegant|classic|sophisticat)\b/i;
 
 const REQUIRED_BALLOONS = ['F1-116', 'F1-117', 'F1-118', 'F1-119', 'F1-120', 'F1-121'];
 
@@ -84,7 +92,11 @@ function parseCsvLine(line, expectedCols = 0) {
         .slice(0, tailParts.length - trailingCols)
         .join(',')
         .replace(/^"|"$/g, '');
-      return [...fields.slice(0, 4), dimensions, ...tailParts.slice(tailParts.length - trailingCols)];
+      return [
+        ...fields.slice(0, 4),
+        dimensions,
+        ...tailParts.slice(tailParts.length - trailingCols),
+      ];
     }
   }
 
@@ -93,7 +105,9 @@ function parseCsvLine(line, expectedCols = 0) {
 
 function normalizeHttps(url) {
   if (!url) return '';
-  return String(url).trim().replace(/^http:\/\//i, 'https://');
+  return String(url)
+    .trim()
+    .replace(/^http:\/\//i, 'https://');
 }
 
 function loadCsvRows(csvPath) {
@@ -223,13 +237,10 @@ function deterministicSort(entries, scoreFn = () => 0) {
  * and premium ($110+) tiers, honoring pinned IDs and optional plant preference,
  * then interleaves tiers so the top 3-5 slots immediately showcase all tiers.
  */
-function selectBalancedTiered(candidates, {
-  targetCount = 9,
-  pinIds = [],
-  preferPlant = false,
-  usedIds = null,
-  scoreFn = () => 0,
-} = {}) {
+function selectBalancedTiered(
+  candidates,
+  { targetCount = 9, pinIds = [], preferPlant = false, usedIds = null, scoreFn = () => 0 } = {}
+) {
   const available = candidates.filter((e) => !usedIds || !usedIds.has(e.id));
   const picked = [];
   const pickedSet = new Set();
@@ -252,7 +263,7 @@ function selectBalancedTiered(candidates, {
   if (preferPlant && !picked.some(isPlant)) {
     const plantCandidates = deterministicSort(
       available.filter((e) => isPlant(e) && !pickedSet.has(e.id)),
-      scoreFn,
+      scoreFn
     );
     if (plantCandidates.length > 0) {
       add(plantCandidates[0]);
@@ -262,7 +273,7 @@ function selectBalancedTiered(candidates, {
   // 3. Bucket remaining candidates by tier
   const remaining = deterministicSort(
     available.filter((e) => !pickedSet.has(e.id)),
-    scoreFn,
+    scoreFn
   );
   const buckets = {
     entry: remaining.filter((e) => getPriceTier(e.price) === 'entry'),
@@ -279,7 +290,11 @@ function selectBalancedTiered(candidates, {
   const countTier = (tier) => picked.filter((e) => getPriceTier(e.price) === tier).length;
 
   for (const tier of ['entry', 'mid', 'premium']) {
-    while (picked.length < targetCount && countTier(tier) < tierTargets[tier] && buckets[tier].length > 0) {
+    while (
+      picked.length < targetCount &&
+      countTier(tier) < tierTargets[tier] &&
+      buckets[tier].length > 0
+    ) {
       add(buckets[tier].shift());
     }
   }
@@ -292,9 +307,15 @@ function selectBalancedTiered(candidates, {
 
   // 5. Interleave tiers so top 3-5 items present entry ($79.95-$89.95), mid, and premium
   const byTier = {
-    entry: picked.filter((e) => getPriceTier(e.price) === 'entry').sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
-    mid: picked.filter((e) => getPriceTier(e.price) === 'mid').sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
-    premium: picked.filter((e) => getPriceTier(e.price) === 'premium').sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
+    entry: picked
+      .filter((e) => getPriceTier(e.price) === 'entry')
+      .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
+    mid: picked
+      .filter((e) => getPriceTier(e.price) === 'mid')
+      .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
+    premium: picked
+      .filter((e) => getPriceTier(e.price) === 'premium')
+      .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
   };
 
   const ordered = [];
@@ -327,11 +348,13 @@ function curateCatalog(rows) {
       pinIds: ['F1-116', 'F1-117'],
       usedIds: usedPrimaryIds,
       scoreFn: (e) => (/\bbaby\b/i.test(textOf(e)) ? 2 : 0),
-    },
+    }
   );
 
   const sympathy = selectBalancedTiered(
-    rows.filter((e) => e.flags.sympathy && !isPatriotic(e) && !isChristmas(e) && e.id !== 'C28-4890'),
+    rows.filter(
+      (e) => e.flags.sympathy && !isPatriotic(e) && !isChristmas(e) && e.id !== 'C28-4890'
+    ),
     {
       targetCount: 9,
       preferPlant: true,
@@ -342,19 +365,20 @@ function curateCatalog(rows) {
         if (!isFuneral(e)) s += 2;
         return s;
       },
-    },
+    }
   );
 
-  const mothersDayCandidates = rows.filter((e) => nonFuneralCelebration(e) && MOTHERS_DAY_RE.test(textOf(e)));
-  const mothersDayFallback = rows.filter((e) => nonFuneralCelebration(e) && (e.flags.everyday || e.flags.birthday));
-  const mothersDay = selectBalancedTiered(
-    [...mothersDayCandidates, ...mothersDayFallback],
-    {
-      targetCount: 9,
-      usedIds: usedPrimaryIds,
-      scoreFn: (e) => (MOTHERS_DAY_RE.test(textOf(e)) ? 5 : 0) + (SPRING_RE.test(textOf(e)) ? 1 : 0),
-    },
+  const mothersDayCandidates = rows.filter(
+    (e) => nonFuneralCelebration(e) && MOTHERS_DAY_RE.test(textOf(e))
   );
+  const mothersDayFallback = rows.filter(
+    (e) => nonFuneralCelebration(e) && (e.flags.everyday || e.flags.birthday)
+  );
+  const mothersDay = selectBalancedTiered([...mothersDayCandidates, ...mothersDayFallback], {
+    targetCount: 9,
+    usedIds: usedPrimaryIds,
+    scoreFn: (e) => (MOTHERS_DAY_RE.test(textOf(e)) ? 5 : 0) + (SPRING_RE.test(textOf(e)) ? 1 : 0),
+  });
 
   const getWell = selectBalancedTiered(
     rows.filter((e) => e.flags.get_well && nonFuneralCelebration(e)),
@@ -364,7 +388,7 @@ function curateCatalog(rows) {
       preferPlant: true,
       usedIds: usedPrimaryIds,
       scoreFn: (e) => (/\b(get well|bright|cheer|sunflower|sunny)\b/i.test(textOf(e)) ? 2 : 0),
-    },
+    }
   );
 
   const love = selectBalancedTiered(
@@ -373,8 +397,10 @@ function curateCatalog(rows) {
       targetCount: 9,
       pinIds: ['F1-121'],
       usedIds: usedPrimaryIds,
-      scoreFn: (e) => (e.category === 'Roses' ? 3 : 0) + (/\b(romance|romantic|love|passion)\b/i.test(textOf(e)) ? 2 : 0),
-    },
+      scoreFn: (e) =>
+        (e.category === 'Roses' ? 3 : 0) +
+        (/\b(romance|romantic|love|passion)\b/i.test(textOf(e)) ? 2 : 0),
+    }
   );
 
   const anniversary = selectBalancedTiered(
@@ -383,8 +409,9 @@ function curateCatalog(rows) {
       targetCount: 9,
       pinIds: ['F1-119'],
       usedIds: usedPrimaryIds,
-      scoreFn: (e) => (e.category === 'Roses' ? 2 : 0) + (/\banniversary\b/i.test(textOf(e)) ? 2 : 0),
-    },
+      scoreFn: (e) =>
+        (e.category === 'Roses' ? 2 : 0) + (/\banniversary\b/i.test(textOf(e)) ? 2 : 0),
+    }
   );
 
   const birthday = selectBalancedTiered(
@@ -395,7 +422,7 @@ function curateCatalog(rows) {
       preferPlant: true,
       usedIds: usedPrimaryIds,
       scoreFn: (e) => (/\bbirthday\b/i.test(textOf(e)) ? 2 : 0),
-    },
+    }
   );
 
   const thankYou = selectBalancedTiered(
@@ -405,7 +432,7 @@ function curateCatalog(rows) {
       preferPlant: true,
       usedIds: usedPrimaryIds,
       scoreFn: (e) => (/\b(thank you|gratitude|appreciation)\b/i.test(textOf(e)) ? 2 : 0),
-    },
+    }
   );
 
   const everyday = selectBalancedTiered(
@@ -415,7 +442,7 @@ function curateCatalog(rows) {
       preferPlant: true,
       usedIds: usedPrimaryIds,
       scoreFn: (e) => (isPlant(e) ? 2 : 0),
-    },
+    }
   );
 
   // Dedicated Holiday Keys (5 SKUs each; non-Christmas holidays strictly exclude Christmas/poinsettia)
@@ -424,55 +451,95 @@ function curateCatalog(rows) {
     {
       targetCount: 5,
       scoreFn: (e) => (/\b(christmas|poinsettia)\b/i.test(textOf(e)) ? 3 : 1),
-    },
+    }
   );
 
   const patriotic = selectBalancedTiered(
-    rows.filter((e) => !/^funeral/i.test(e.category) && !/^S\d+s$/i.test(e.id) && !FUNERAL_TEXT_RE.test(textOf(e)) && !isChristmas(e) && isPatriotic(e)),
+    rows.filter(
+      (e) =>
+        !/^funeral/i.test(e.category) &&
+        !/^S\d+s$/i.test(e.id) &&
+        !FUNERAL_TEXT_RE.test(textOf(e)) &&
+        !isChristmas(e) &&
+        isPatriotic(e)
+    ),
     {
       targetCount: 5,
       scoreFn: (e) => (/\b(independence|patriotic|american|america)\b/i.test(textOf(e)) ? 3 : 1),
-    },
+    }
   );
 
   const thanksgiving = selectBalancedTiered(
-    rows.filter((e) => !isFuneral(e) && !isChristmas(e) && !isPatriotic(e) && /\b(thanksgiving|harvest|cornucopia|autumn)\b/i.test(textOf(e))),
+    rows.filter(
+      (e) =>
+        !isFuneral(e) &&
+        !isChristmas(e) &&
+        !isPatriotic(e) &&
+        /\b(thanksgiving|harvest|cornucopia|autumn)\b/i.test(textOf(e))
+    ),
     {
       targetCount: 5,
       scoreFn: (e) => (/\b(thanksgiving|cornucopia)\b/i.test(textOf(e)) ? 3 : 1),
-    },
+    }
   );
 
   const easter = selectBalancedTiered(
-    rows.filter((e) => !isFuneral(e) && !isChristmas(e) && !isPatriotic(e) && SPRING_RE.test(textOf(e))),
+    rows.filter(
+      (e) => !isFuneral(e) && !isChristmas(e) && !isPatriotic(e) && SPRING_RE.test(textOf(e))
+    ),
     {
       targetCount: 5,
       scoreFn: (e) => (/\b(easter|spring|tulip)\b/i.test(textOf(e)) ? 3 : 1),
-    },
+    }
   );
 
   const halloween = selectBalancedTiered(
-    rows.filter((e) => !isFuneral(e) && !isChristmas(e) && !isPatriotic(e) && /\b(halloween|pumpkin|gourd|autumn|fall|orange)\b/i.test(textOf(e))),
+    rows.filter(
+      (e) =>
+        !isFuneral(e) &&
+        !isChristmas(e) &&
+        !isPatriotic(e) &&
+        /\b(halloween|pumpkin|gourd|autumn|fall|orange)\b/i.test(textOf(e))
+    ),
     {
       targetCount: 5,
-      scoreFn: (e) => (/\b(halloween|pumpkin|gourd)\b/i.test(textOf(e)) ? 4 : /\b(autumn|fall)\b/i.test(textOf(e)) ? 2 : 1),
-    },
+      scoreFn: (e) =>
+        /\b(halloween|pumpkin|gourd)\b/i.test(textOf(e))
+          ? 4
+          : /\b(autumn|fall)\b/i.test(textOf(e))
+            ? 2
+            : 1,
+    }
   );
 
   const hanukkah = selectBalancedTiered(
-    rows.filter((e) => !isFuneral(e) && !isChristmas(e) && !isPatriotic(e) && !isFallHoliday(e) && HANUKKAH_RE.test(textOf(e))),
+    rows.filter(
+      (e) =>
+        !isFuneral(e) &&
+        !isChristmas(e) &&
+        !isPatriotic(e) &&
+        !isFallHoliday(e) &&
+        HANUKKAH_RE.test(textOf(e))
+    ),
     {
       targetCount: 5,
       scoreFn: (e) => (/\b(blue|sapphire|delphinium|iris)\b/i.test(textOf(e)) ? 4 : 1),
-    },
+    }
   );
 
   const newYear = selectBalancedTiered(
-    rows.filter((e) => !isFuneral(e) && !isChristmas(e) && !isPatriotic(e) && !isFallHoliday(e) && NEW_YEAR_RE.test(textOf(e))),
+    rows.filter(
+      (e) =>
+        !isFuneral(e) &&
+        !isChristmas(e) &&
+        !isPatriotic(e) &&
+        !isFallHoliday(e) &&
+        NEW_YEAR_RE.test(textOf(e))
+    ),
     {
       targetCount: 5,
       scoreFn: (e) => (/\b(white|gold|champagne|sparkl|toast|radiant)\b/i.test(textOf(e)) ? 3 : 1),
-    },
+    }
   );
 
   // Seasonal Rotation Pools (partitioned by season for month-aware top_overall & holiday rotation)
@@ -481,7 +548,7 @@ function curateCatalog(rows) {
     {
       targetCount: 6,
       scoreFn: (e) => (/\b(spring|tulip|easter)\b/i.test(textOf(e)) ? 3 : 1),
-    },
+    }
   );
 
   const seasonalSummer = selectBalancedTiered(
@@ -489,7 +556,7 @@ function curateCatalog(rows) {
     {
       targetCount: 6,
       scoreFn: (e) => (/\b(summer|sunflower|sunshine|tropical)\b/i.test(textOf(e)) ? 3 : 1),
-    },
+    }
   );
 
   const seasonalFall = selectBalancedTiered(
@@ -497,7 +564,7 @@ function curateCatalog(rows) {
     {
       targetCount: 6,
       scoreFn: (e) => (/\b(autumn|harvest|fall|thanksgiving)\b/i.test(textOf(e)) ? 3 : 1),
-    },
+    }
   );
 
   const seasonalWinter = selectBalancedTiered(
@@ -505,12 +572,17 @@ function curateCatalog(rows) {
     {
       targetCount: 6,
       scoreFn: (e) => (/\b(christmas|poinsettia|winter|holiday)\b/i.test(textOf(e)) ? 3 : 1),
-    },
+    }
   );
 
   // Year-round non-Christmas top_overall fallback (also used for Jan-Feb)
   const topOverall = selectBalancedTiered(
-    rows.filter((e) => nonFuneralCelebration(e) && !isFallHoliday(e) && (e.flags.everyday || e.flags.birthday || e.flags.anniversary)),
+    rows.filter(
+      (e) =>
+        nonFuneralCelebration(e) &&
+        !isFallHoliday(e) &&
+        (e.flags.everyday || e.flags.birthday || e.flags.anniversary)
+    ),
     {
       targetCount: 8,
       preferPlant: true,
@@ -521,7 +593,7 @@ function curateCatalog(rows) {
         if (isPlant(e)) s += 2;
         return s;
       },
-    },
+    }
   );
 
   return {
@@ -607,7 +679,9 @@ function validateCatalog(catalog, jsonText) {
     }
     for (const item of items) {
       if (seenPrimary.has(item.id)) {
-        throw new Error(`Duplicate SKU "${item.id}" across primary keys "${seenPrimary.get(item.id)}" and "${key}"`);
+        throw new Error(
+          `Duplicate SKU "${item.id}" across primary keys "${seenPrimary.get(item.id)}" and "${key}"`
+        );
       }
       seenPrimary.set(item.id, key);
     }
@@ -640,7 +714,9 @@ function updateCoreEngineCatalog(catalog) {
   const stopWordsMarker = '\n  var STOP_WORDS = {';
   const endIdx = src.indexOf(stopWordsMarker, startIdx);
   if (endIdx === -1) {
-    throw new Error('Could not locate "var STOP_WORDS = {" after CATALOG_BY_OCCASION in shared/CoreEngine.js');
+    throw new Error(
+      'Could not locate "var STOP_WORDS = {" after CATALOG_BY_OCCASION in shared/CoreEngine.js'
+    );
   }
 
   const serialized = JSON.stringify(catalog, null, 2);
@@ -661,7 +737,7 @@ function main() {
   execFileSync(process.execPath, [SYNC_SCRIPT_PATH], { stdio: 'inherit' });
 
   console.log(
-    `Generated shared/catalog.json (${stats.uniqueSkuCount} unique SKUs, ${stats.primarySkuCount} primary slots with 0 duplicates, ${(stats.byteSize / 1024).toFixed(1)} KB)`,
+    `Generated shared/catalog.json (${stats.uniqueSkuCount} unique SKUs, ${stats.primarySkuCount} primary slots with 0 duplicates, ${(stats.byteSize / 1024).toFixed(1)} KB)`
   );
 }
 

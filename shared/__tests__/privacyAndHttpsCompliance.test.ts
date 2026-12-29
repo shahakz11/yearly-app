@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const CanonicalCoreEngine = require('../CoreEngine.js');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -72,7 +71,9 @@ describe('Privacy, Consent Mode v2 & HTTPS-Only Compliance Regression Suite', ()
       expect(src).toContain('wait_for_update: 500');
       expect(src).toContain("gtag('set', 'url_passthrough', true)");
       expect(src).toContain("gtag('consent', 'update'");
-      expect(src.indexOf("gtag('consent', 'default'")).toBeLessThan(src.indexOf('loadGtagScript()'));
+      expect(src.indexOf("gtag('consent', 'default'")).toBeLessThan(
+        src.indexOf('loadGtagScript()')
+      );
     });
 
     it('all nine public HTML pages under docs/ load assets/analytics.js', () => {
@@ -159,7 +160,10 @@ describe('Privacy, Consent Mode v2 & HTTPS-Only Compliance Regression Suite', ()
       const raw = fs.readFileSync(catalogPath, 'utf8');
       expect(raw).not.toMatch(/http:\/\/(?:www\.)?floristone\.com/i);
 
-      const catalog = JSON.parse(raw) as Record<string, Array<{ detailUrl: string; cartUrl: string }>>;
+      const catalog = JSON.parse(raw) as Record<
+        string,
+        Array<{ detailUrl: string; cartUrl: string }>
+      >;
       const occasions = Object.keys(catalog);
       expect(occasions.length).toBeGreaterThan(0);
 
@@ -176,7 +180,8 @@ describe('Privacy, Consent Mode v2 & HTTPS-Only Compliance Regression Suite', ()
 
     it('no CoreEngine bundle or sync script emits outbound http:// FloristOne links', () => {
       const filesToCheck = [...CORE_BUNDLES, 'scripts/sync-core-engine.js'];
-      const outboundHttpFloristRe = /http:\/\/(?:www\.)?floristone\.com\/(?:cart|detail|index)\.cfm/i;
+      const outboundHttpFloristRe =
+        /http:\/\/(?:www\.)?floristone\.com\/(?:cart|detail|index)\.cfm/i;
 
       for (const rel of filesToCheck) {
         const src = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
@@ -185,9 +190,15 @@ describe('Privacy, Consent Mode v2 & HTTPS-Only Compliance Regression Suite', ()
     });
 
     it('canonical shared/CoreEngine.js builders emit strictly https:// FloristOne URLs', () => {
-      expect(CanonicalCoreEngine.buildGiftUrl('B07')).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm\?/);
-      expect(CanonicalCoreEngine.getFloristOneCartUrl('B07')).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm\?/);
-      expect(CanonicalCoreEngine.getFloristOneBrowseUrl('ext_popup', 'birthday')).toMatch(/^https:\/\/www\.floristone\.com\/index\.cfm\?/);
+      expect(CanonicalCoreEngine.buildGiftUrl('B07')).toMatch(
+        /^https:\/\/www\.floristone\.com\/cart\.cfm\?/
+      );
+      expect(CanonicalCoreEngine.getFloristOneCartUrl('B07')).toMatch(
+        /^https:\/\/www\.floristone\.com\/cart\.cfm\?/
+      );
+      expect(CanonicalCoreEngine.getFloristOneBrowseUrl('ext_popup', 'birthday')).toMatch(
+        /^https:\/\/www\.floristone\.com\/index\.cfm\?/
+      );
 
       const enriched = CanonicalCoreEngine.buildEnrichedEventDescription({
         recipientName: 'Alex',
@@ -199,7 +210,6 @@ describe('Privacy, Consent Mode v2 & HTTPS-Only Compliance Regression Suite', ()
 
     it('all three CoreEngine.js bundles emit strictly https:// FloristOne URLs', () => {
       for (const rel of CORE_BUNDLES) {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
         const engine = require(path.join(REPO_ROOT, rel));
         const fullCatalog = engine.getFullCatalog();
         for (const occasion of Object.keys(fullCatalog)) {
@@ -209,8 +219,12 @@ describe('Privacy, Consent Mode v2 & HTTPS-Only Compliance Regression Suite', ()
           }
         }
         expect(engine.buildGiftUrl('B07')).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm\?/);
-        expect(engine.getFloristOneCartUrl('B07')).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm\?/);
-        expect(engine.getFloristOneBrowseUrl('gas_addon', 'birthday')).toMatch(/^https:\/\/www\.floristone\.com\/index\.cfm\?/);
+        expect(engine.getFloristOneCartUrl('B07')).toMatch(
+          /^https:\/\/www\.floristone\.com\/cart\.cfm\?/
+        );
+        expect(engine.getFloristOneBrowseUrl('gas_addon', 'birthday')).toMatch(
+          /^https:\/\/www\.floristone\.com\/index\.cfm\?/
+        );
       }
     });
 
@@ -225,16 +239,13 @@ describe('Privacy, Consent Mode v2 & HTTPS-Only Compliance Regression Suite', ()
     it('extension/core/telemetry.js contains zero remote fetch() calls', () => {
       const telemetrySrc = fs.readFileSync(
         path.join(REPO_ROOT, 'extension', 'core', 'telemetry.js'),
-        'utf8',
+        'utf8'
       );
       expect(telemetrySrc).not.toMatch(/\bfetch\s*\(/);
     });
 
     it('gas/Observability.js contains zero external webhook or email dispatch calls', () => {
-      const obsSrc = fs.readFileSync(
-        path.join(REPO_ROOT, 'gas', 'Observability.js'),
-        'utf8',
-      );
+      const obsSrc = fs.readFileSync(path.join(REPO_ROOT, 'gas', 'Observability.js'), 'utf8');
       expect(obsSrc).not.toMatch(/\bUrlFetchApp\b/);
       expect(obsSrc).not.toMatch(/\bMailApp\b/);
       expect(obsSrc).not.toMatch(/\bGmailApp\b/);
@@ -242,10 +253,7 @@ describe('Privacy, Consent Mode v2 & HTTPS-Only Compliance Regression Suite', ()
     });
 
     it('gas/AddOn.js contains no external webhook configuration card or field', () => {
-      const addonSrc = fs.readFileSync(
-        path.join(REPO_ROOT, 'gas', 'AddOn.js'),
-        'utf8',
-      );
+      const addonSrc = fs.readFileSync(path.join(REPO_ROOT, 'gas', 'AddOn.js'), 'utf8');
       expect(addonSrc).not.toContain('gchat_webhook');
       expect(addonSrc).not.toContain('onSaveAndTestChatWebhook');
       expect(addonSrc).not.toContain('createHealthAndAlertSettingsSection');

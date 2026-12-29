@@ -48,9 +48,13 @@ export function extractHtmlTableFirstColumn(html: string, ariaLabel: string): st
  * Extracts first-column backtick-wrapped permission/scope/host entries from Section 4 of cws-store-listing.md.
  */
 export function extractCwsListingPermissions(markdown: string): string[] {
-  const sectionMatch = /##\s*4\.\s*Manifest V3 Permission[\s\S]*?(?=\n---|\n##\s*5\.|$)/i.exec(markdown);
+  const sectionMatch = /##\s*4\.\s*Manifest V3 Permission[\s\S]*?(?=\n---|\n##\s*5\.|$)/i.exec(
+    markdown
+  );
   if (!sectionMatch) {
-    throw new Error('Could not find Section 4 Manifest V3 Permission table in cws-store-listing.md');
+    throw new Error(
+      'Could not find Section 4 Manifest V3 Permission table in cws-store-listing.md'
+    );
   }
 
   const lines = sectionMatch[0].split(/\r?\n/);
@@ -100,19 +104,34 @@ export function validateManifestDisclosureParity(inputs: {
   const extensionManifestEntries = sortedUnique([
     ...(inputs.extensionManifest.permissions || []),
     ...(inputs.extensionManifest.oauth2?.scopes || []),
-    ...(inputs.extensionManifest.host_permissions || [])
+    ...(inputs.extensionManifest.host_permissions || []),
   ]);
 
   const privacySection32Entries = sortedUnique(
-    extractHtmlTableFirstColumn(inputs.privacyHtml, 'Google Chrome Extension Manifest V3 Permissions')
+    extractHtmlTableFirstColumn(
+      inputs.privacyHtml,
+      'Google Chrome Extension Manifest V3 Permissions'
+    )
   );
 
   const cwsListingEntries = sortedUnique(extractCwsListingPermissions(inputs.cwsListingMarkdown));
 
   const mismatches = [
-    ...diffSets('docs/privacy.html Section 3.1 vs gas/appsscript.json', gasManifestScopes, privacySection31Scopes),
-    ...diffSets('docs/privacy.html Section 3.2 vs extension/manifest.json', extensionManifestEntries, privacySection32Entries),
-    ...diffSets('marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json', extensionManifestEntries, cwsListingEntries)
+    ...diffSets(
+      'docs/privacy.html Section 3.1 vs gas/appsscript.json',
+      gasManifestScopes,
+      privacySection31Scopes
+    ),
+    ...diffSets(
+      'docs/privacy.html Section 3.2 vs extension/manifest.json',
+      extensionManifestEntries,
+      privacySection32Entries
+    ),
+    ...diffSets(
+      'marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json',
+      extensionManifestEntries,
+      cwsListingEntries
+    ),
   ];
 
   return {
@@ -121,7 +140,7 @@ export function validateManifestDisclosureParity(inputs: {
     extensionManifestEntries,
     privacySection32Entries,
     cwsListingEntries,
-    mismatches
+    mismatches,
   };
 }
 
@@ -144,7 +163,7 @@ describe('Manifest-to-Disclosure OAuth Scope & Permission Parity', () => {
       gasManifest,
       extensionManifest,
       privacyHtml,
-      cwsListingMarkdown
+      cwsListingMarkdown,
     });
 
     expect(result.mismatches).toEqual([]);
@@ -163,25 +182,34 @@ describe('Manifest-to-Disclosure OAuth Scope & Permission Parity', () => {
   it('fails parity validation when a scope or permission drifts between manifests and disclosures', () => {
     const driftedGasManifest = {
       ...gasManifest,
-      oauthScopes: [...gasManifest.oauthScopes, 'https://www.googleapis.com/auth/script.external_request']
+      oauthScopes: [
+        ...gasManifest.oauthScopes,
+        'https://www.googleapis.com/auth/script.external_request',
+      ],
     };
     const driftedExtensionManifest = {
       ...extensionManifest,
-      permissions: [...extensionManifest.permissions, 'tabs']
+      permissions: [...extensionManifest.permissions, 'tabs'],
     };
 
     const result = validateManifestDisclosureParity({
       gasManifest: driftedGasManifest,
       extensionManifest: driftedExtensionManifest,
       privacyHtml,
-      cwsListingMarkdown
+      cwsListingMarkdown,
     });
 
     expect(result.mismatches).toEqual(
       expect.arrayContaining([
-        expect.stringContaining('docs/privacy.html Section 3.1 vs gas/appsscript.json: missing "https://www.googleapis.com/auth/script.external_request"'),
-        expect.stringContaining('docs/privacy.html Section 3.2 vs extension/manifest.json: missing "tabs"'),
-        expect.stringContaining('marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json: missing "tabs"')
+        expect.stringContaining(
+          'docs/privacy.html Section 3.1 vs gas/appsscript.json: missing "https://www.googleapis.com/auth/script.external_request"'
+        ),
+        expect.stringContaining(
+          'docs/privacy.html Section 3.2 vs extension/manifest.json: missing "tabs"'
+        ),
+        expect.stringContaining(
+          'marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json: missing "tabs"'
+        ),
       ])
     );
   });

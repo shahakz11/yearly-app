@@ -18,7 +18,10 @@ type BacklogServerModule = {
   MAX_JSON_BODY_BYTES: number;
   MAX_UPLOAD_BYTES: number;
   MAX_UPLOAD_BODY_BYTES: number;
-  PayloadTooLargeError: new (maxBytes: number, message?: string) => Error & {
+  PayloadTooLargeError: new (
+    maxBytes: number,
+    message?: string
+  ) => Error & {
     statusCode: number;
     code: string;
     maxBytes: number;
@@ -31,12 +34,13 @@ type BacklogServerModule = {
     port: number
   ) => boolean;
   UPLOAD_MIME_TYPES: Record<string, string>;
-  validateUploadPayload: (payload: unknown) =>
+  validateUploadPayload: (
+    payload: unknown
+  ) =>
     | { ok: true; safeExt: string; normalizedMime: string; buffer: Buffer; isVideo: boolean }
     | { ok: false; statusCode: number; error: string };
 };
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const backlogServer: BacklogServerModule | null = hasBacklogServer
   ? (require(SERVER_PATH) as BacklogServerModule)
   : null;
@@ -186,7 +190,9 @@ function startBacklogServer(startPort: number): Promise<{ child: ChildProcess; p
       if (!settled) {
         settled = true;
         child.kill('SIGTERM');
-        reject(new Error(`Timed out starting backlog server.\nstdout: ${stdout}\nstderr: ${stderr}`));
+        reject(
+          new Error(`Timed out starting backlog server.\nstdout: ${stdout}\nstderr: ${stderr}`)
+        );
       }
     }, 10000);
 
@@ -208,7 +214,9 @@ function startBacklogServer(startPort: number): Promise<{ child: ChildProcess; p
       if (!settled) {
         settled = true;
         clearTimeout(timeout);
-        reject(new Error(`Backlog server exited prematurely with code ${code}.\nstderr: ${stderr}`));
+        reject(
+          new Error(`Backlog server exited prematurely with code ${code}.\nstderr: ${stderr}`)
+        );
       }
     });
   });
@@ -287,12 +295,9 @@ describeBacklog('Backlog server loopback & same-origin hardening', () => {
           3030
         )
       ).toBe(false);
-      expect(
-        backlogServer!.isAllowedSameOriginRequest(
-          { headers: { origin: 'null' } },
-          3030
-        )
-      ).toBe(false);
+      expect(backlogServer!.isAllowedSameOriginRequest({ headers: { origin: 'null' } }, 3030)).toBe(
+        false
+      );
       expect(
         backlogServer!.isAllowedSameOriginRequest(
           { headers: { 'sec-fetch-site': 'cross-site' } },
@@ -497,7 +502,11 @@ describeBacklog('Backlog server loopback & same-origin hardening', () => {
         })
       );
       expect(postUploadRes.statusCode).toBe(200);
-      const uploaded = JSON.parse(postUploadRes.body) as { url: string; name: string; type: string };
+      const uploaded = JSON.parse(postUploadRes.body) as {
+        url: string;
+        name: string;
+        type: string;
+      };
       expect(uploaded.url).toMatch(/^\/uploads\/attach-.*\.png$/);
       const uploadedFilePath = path.join(BACKLOG_DIR, 'public', uploaded.url.replace(/^\//, ''));
       createdUploads.push(uploadedFilePath);
@@ -724,7 +733,10 @@ describeBacklog('Backlog server loopback & same-origin hardening', () => {
     it('rejects active web content uploads (.html, .svg, .js, uppercase, double extensions, missing fileName) with 415', async () => {
       const marker = '<div data-canary="1" >Canary</div>';
       const htmlBase64 = Buffer.from(marker, 'utf8').toString('base64');
-      const svgBase64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'utf8').toString('base64');
+      const svgBase64 = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+        'utf8'
+      ).toString('base64');
       const jsBase64 = Buffer.from('console.log("canary");', 'utf8').toString('base64');
 
       const rejectedPayloads = [
@@ -872,7 +884,10 @@ describeBacklog('Backlog server loopback & same-origin hardening', () => {
       fs.mkdirSync(UPLOADS_DIR, { recursive: true });
       const fixtures = [
         { name: 'preexisting-canary.html', content: '<div data-canary="1" >Canary</div>' },
-        { name: 'preexisting-canary.svg', content: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' },
+        {
+          name: 'preexisting-canary.svg',
+          content: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+        },
         { name: 'preexisting-canary.js', content: 'window.__xss = true;' },
       ];
 

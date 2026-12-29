@@ -142,7 +142,10 @@ function extractMetaTags(html) {
     tags.push({
       name: (nameMatch?.[1] ?? nameMatch?.[2] ?? '').trim().toLowerCase(),
       property: (propMatch?.[1] ?? propMatch?.[2] ?? '').trim().toLowerCase(),
-      content: decodeHtmlEntities((contentMatch?.[1] ?? contentMatch?.[2] ?? '').trim()).replace(/\s+/g, ' '),
+      content: decodeHtmlEntities((contentMatch?.[1] ?? contentMatch?.[2] ?? '').trim()).replace(
+        /\s+/g,
+        ' '
+      ),
     });
   }
   return tags;
@@ -223,7 +226,9 @@ if (fs.existsSync(privacyPath)) {
   const hrefs = extractHrefs(raw);
 
   if (norm.includes(GOOGLE_POLICY_PHRASE) && norm.includes(GOOGLE_LIMITED_USE_PHRASE)) {
-    pass('docs/privacy.html contains Google API Services User Data Policy & Limited Use disclosure');
+    pass(
+      'docs/privacy.html contains Google API Services User Data Policy & Limited Use disclosure'
+    );
   } else {
     fail('docs/privacy.html missing Google API Services User Data Policy & Limited Use disclosure');
   }
@@ -264,11 +269,7 @@ for (const page of HTML_PAGES) {
 for (const [page, data] of pageCache.entries()) {
   let brokenOnPage = 0;
   for (const href of data.hrefs) {
-    if (
-      !href ||
-      href === '#' ||
-      /^(mailto:|tel:|sms:|javascript:|https?:\/\/|\/\/)/i.test(href)
-    ) {
+    if (!href || href === '#' || /^(mailto:|tel:|sms:|javascript:|https?:\/\/|\/\/)/i.test(href)) {
       continue;
     }
 
@@ -299,7 +300,9 @@ for (const [page, data] of pageCache.entries()) {
 
     if (!targetAbs.startsWith(DOCS_DIR) || !fs.existsSync(targetAbs)) {
       brokenOnPage += 1;
-      fail(`${page}: broken relative link '${href}' (missing ${path.relative(DOCS_DIR, targetAbs)})`);
+      fail(
+        `${page}: broken relative link '${href}' (missing ${path.relative(DOCS_DIR, targetAbs)})`
+      );
       continue;
     }
 
@@ -322,13 +325,13 @@ for (const [page, data] of pageCache.entries()) {
     (href) =>
       href &&
       !/^(mailto:|tel:|sms:|javascript:|https?:\/\/|\/\/)/i.test(href) &&
-      /(?:^|\/)index\.html(?:[?#]|$)/i.test(href),
+      /(?:^|\/)index\.html(?:[?#]|$)/i.test(href)
   );
   if (nonCanonicalIndexHrefs.length === 0) {
     pass(`docs/${page}: zero non-canonical index.html internal links`);
   } else {
     fail(
-      `docs/${page}: contains ${nonCanonicalIndexHrefs.length} non-canonical index.html link(s): ${nonCanonicalIndexHrefs.join(', ')}`,
+      `docs/${page}: contains ${nonCanonicalIndexHrefs.length} non-canonical index.html link(s): ${nonCanonicalIndexHrefs.join(', ')}`
     );
   }
 
@@ -337,7 +340,9 @@ for (const [page, data] of pageCache.entries()) {
   if (!title) {
     fail(`docs/${page}: missing <title>`);
   } else if (title.length > MAX_TITLE_LENGTH) {
-    fail(`docs/${page}: decoded <title> is ${title.length} chars (max ${MAX_TITLE_LENGTH}): "${title}"`);
+    fail(
+      `docs/${page}: decoded <title> is ${title.length} chars (max ${MAX_TITLE_LENGTH}): "${title}"`
+    );
   } else {
     pass(`docs/${page}: decoded <title> length OK (${title.length}/${MAX_TITLE_LENGTH} chars)`);
   }
@@ -348,10 +353,12 @@ for (const [page, data] of pageCache.entries()) {
     fail(`docs/${page}: missing <meta name="description">`);
   } else if (description.length > MAX_DESCRIPTION_LENGTH) {
     fail(
-      `docs/${page}: decoded <meta name="description"> is ${description.length} chars (max ${MAX_DESCRIPTION_LENGTH})`,
+      `docs/${page}: decoded <meta name="description"> is ${description.length} chars (max ${MAX_DESCRIPTION_LENGTH})`
     );
   } else {
-    pass(`docs/${page}: decoded meta description length OK (${description.length}/${MAX_DESCRIPTION_LENGTH} chars)`);
+    pass(
+      `docs/${page}: decoded meta description length OK (${description.length}/${MAX_DESCRIPTION_LENGTH} chars)`
+    );
   }
 
   // 5a-4. Verify OG & Twitter image existence, PNG IHDR dimensions, and alt text
@@ -373,10 +380,12 @@ for (const [page, data] of pageCache.entries()) {
       try {
         const dims = readPngDimensions(absImgPath);
         if (dims.width === ogWidth && dims.height === ogHeight) {
-          pass(`docs/${page}: og:image docs/${relImgPath} PNG dimensions verified (${dims.width}x${dims.height})`);
+          pass(
+            `docs/${page}: og:image docs/${relImgPath} PNG dimensions verified (${dims.width}x${dims.height})`
+          );
         } else {
           fail(
-            `docs/${page}: og:image docs/${relImgPath} actual PNG is ${dims.width}x${dims.height} but declared ${ogWidth}x${ogHeight}`,
+            `docs/${page}: og:image docs/${relImgPath} actual PNG is ${dims.width}x${dims.height} but declared ${ogWidth}x${ogHeight}`
           );
         }
       } catch (err) {
@@ -405,7 +414,7 @@ for (const [page, data] of pageCache.entries()) {
   // 5a-5. Verify all <img> tags declare explicit width and height
   const imgTags = [...data.html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
   const unsizedImgs = imgTags.filter(
-    (tag) => !/\bwidth\s*=\s*["']\d+["']/i.test(tag) || !/\bheight\s*=\s*["']\d+["']/i.test(tag),
+    (tag) => !/\bwidth\s*=\s*["']\d+["']/i.test(tag) || !/\bheight\s*=\s*["']\d+["']/i.test(tag)
   );
   if (unsizedImgs.length === 0) {
     pass(`docs/${page}: all ${imgTags.length} <img> element(s) declare explicit width and height`);
@@ -419,7 +428,9 @@ const indexData = pageCache.get('index.html');
 if (indexData) {
   const missingAnchors = REQUIRED_HOMEPAGE_ANCHORS.filter((id) => !indexData.ids.has(id));
   if (missingAnchors.length === 0) {
-    pass(`docs/index.html: all ${REQUIRED_HOMEPAGE_ANCHORS.length} required section & sitelink anchors present`);
+    pass(
+      `docs/index.html: all ${REQUIRED_HOMEPAGE_ANCHORS.length} required section & sitelink anchors present`
+    );
   } else {
     fail(`docs/index.html: missing required anchor IDs: ${missingAnchors.join(', ')}`);
   }
@@ -428,13 +439,21 @@ if (indexData) {
   const indexHtml = indexData.html;
   const headMatch = indexHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
   const headHtml = headMatch ? headMatch[1] : '';
-  if (/<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/cdn\.floristone\.com["'][^>]*>/i.test(headHtml)) {
+  if (
+    /<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/cdn\.floristone\.com["'][^>]*>/i.test(
+      headHtml
+    )
+  ) {
     pass('docs/index.html: <head> contains preconnect to https://cdn.floristone.com');
   } else {
-    fail('docs/index.html: missing <link rel="preconnect" href="https://cdn.floristone.com" crossorigin> in <head>');
+    fail(
+      'docs/index.html: missing <link rel="preconnect" href="https://cdn.floristone.com" crossorigin> in <head>'
+    );
   }
 
-  const heroImgMatch = indexHtml.match(/<img\b[^>]*\bsrc\s*=\s*["']https:\/\/cdn\.floristone\.com\/small\/B07_t1\.jpg["'][^>]*>/i);
+  const heroImgMatch = indexHtml.match(
+    /<img\b[^>]*\bsrc\s*=\s*["']https:\/\/cdn\.floristone\.com\/small\/B07_t1\.jpg["'][^>]*>/i
+  );
   if (!heroImgMatch) {
     fail('docs/index.html: missing above-the-fold hero FloristOne preview <img>');
   } else {
@@ -445,13 +464,19 @@ if (indexData) {
       /\bdecoding\s*=\s*["']async["']/i.test(heroImgTag) &&
       !/\bloading\s*=\s*["']lazy["']/i.test(heroImgTag);
     if (heroOk) {
-      pass('docs/index.html: above-the-fold hero preview <img> is eager with width="64", height="64", decoding="async"');
+      pass(
+        'docs/index.html: above-the-fold hero preview <img> is eager with width="64", height="64", decoding="async"'
+      );
     } else {
-      fail('docs/index.html: hero preview <img> must be eager with width="64", height="64", and decoding="async"');
+      fail(
+        'docs/index.html: hero preview <img> must be eager with width="64", height="64", and decoding="async"'
+      );
     }
   }
 
-  const bouquetsMatch = indexHtml.match(/<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i);
+  const bouquetsMatch = indexHtml.match(
+    /<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i
+  );
   if (!bouquetsMatch) {
     fail('docs/index.html: missing #bouquets section');
   } else {
@@ -464,12 +489,16 @@ if (indexData) {
           !/\bloading\s*=\s*["']lazy["']/i.test(tag) ||
           !/\bdecoding\s*=\s*["']async["']/i.test(tag) ||
           !/\bwidth\s*=\s*["']\d+["']/i.test(tag) ||
-          !/\bheight\s*=\s*["']\d+["']/i.test(tag),
+          !/\bheight\s*=\s*["']\d+["']/i.test(tag)
       );
       if (invalidImgs.length === 0) {
-        pass('docs/index.html: all 4 #bouquets <img> elements have loading="lazy", decoding="async", width, and height');
+        pass(
+          'docs/index.html: all 4 #bouquets <img> elements have loading="lazy", decoding="async", width, and height'
+        );
       } else {
-        fail(`docs/index.html: ${invalidImgs.length} #bouquets <img> element(s) missing loading="lazy", decoding="async", width, or height`);
+        fail(
+          `docs/index.html: ${invalidImgs.length} #bouquets <img> element(s) missing loading="lazy", decoding="async", width, or height`
+        );
       }
     }
   }
@@ -494,27 +523,43 @@ if (sendFlowersData) {
   const sfHtml = sendFlowersData.html;
   const sfHeadMatch = sfHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
   const sfHeadHtml = sfHeadMatch ? sfHeadMatch[1] : '';
-  if (/<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/cdn\.floristone\.com["'][^>]*>/i.test(sfHeadHtml)) {
-    pass('docs/send-flowers-from-google-calendar/index.html: <head> contains preconnect to https://cdn.floristone.com');
+  if (
+    /<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/cdn\.floristone\.com["'][^>]*>/i.test(
+      sfHeadHtml
+    )
+  ) {
+    pass(
+      'docs/send-flowers-from-google-calendar/index.html: <head> contains preconnect to https://cdn.floristone.com'
+    );
   } else {
-    fail('docs/send-flowers-from-google-calendar/index.html: missing <link rel="preconnect" href="https://cdn.floristone.com" crossorigin> in <head>');
+    fail(
+      'docs/send-flowers-from-google-calendar/index.html: missing <link rel="preconnect" href="https://cdn.floristone.com" crossorigin> in <head>'
+    );
   }
 
-  const sfBouquetImgs = [...sfHtml.matchAll(/<img\b[^>]*cdn\.floristone\.com[^>]*>/gi)].map((m) => m[0]);
+  const sfBouquetImgs = [...sfHtml.matchAll(/<img\b[^>]*cdn\.floristone\.com[^>]*>/gi)].map(
+    (m) => m[0]
+  );
   if (sfBouquetImgs.length !== 4) {
-    fail(`docs/send-flowers-from-google-calendar/index.html: expected 4 FloristOne bouquet <img> elements, found ${sfBouquetImgs.length}`);
+    fail(
+      `docs/send-flowers-from-google-calendar/index.html: expected 4 FloristOne bouquet <img> elements, found ${sfBouquetImgs.length}`
+    );
   } else {
     const invalidSfImgs = sfBouquetImgs.filter(
       (tag) =>
         !/\bloading\s*=\s*["']lazy["']/i.test(tag) ||
         !/\bdecoding\s*=\s*["']async["']/i.test(tag) ||
         !/\bwidth\s*=\s*["']\d+["']/i.test(tag) ||
-        !/\bheight\s*=\s*["']\d+["']/i.test(tag),
+        !/\bheight\s*=\s*["']\d+["']/i.test(tag)
     );
     if (invalidSfImgs.length === 0) {
-      pass('docs/send-flowers-from-google-calendar/index.html: all 4 FloristOne bouquet <img> elements have loading="lazy", decoding="async", width, and height');
+      pass(
+        'docs/send-flowers-from-google-calendar/index.html: all 4 FloristOne bouquet <img> elements have loading="lazy", decoding="async", width, and height'
+      );
     } else {
-      fail(`docs/send-flowers-from-google-calendar/index.html: ${invalidSfImgs.length} bouquet <img> element(s) missing loading="lazy", decoding="async", width, or height`);
+      fail(
+        `docs/send-flowers-from-google-calendar/index.html: ${invalidSfImgs.length} bouquet <img> element(s) missing loading="lazy", decoding="async", width, or height`
+      );
     }
   }
 }
@@ -529,7 +574,7 @@ if (fs.existsSync(sitemapPath)) {
     pass(`docs/sitemap.xml: all ${REQUIRED_SITEMAP_URLS.length} canonical URLs verified`);
   } else {
     fail(
-      `docs/sitemap.xml: expected ${REQUIRED_SITEMAP_URLS.length} canonical URLs (found ${locs.length}, missing: ${missingUrls.join(', ') || 'none'})`,
+      `docs/sitemap.xml: expected ${REQUIRED_SITEMAP_URLS.length} canonical URLs (found ${locs.length}, missing: ${missingUrls.join(', ') || 'none'})`
     );
   }
 }
@@ -550,7 +595,7 @@ function findMarkdownFiles(dir, results = []) {
 const markdownFiles = findMarkdownFiles(DOCS_DIR).sort();
 if (markdownFiles.length > 0) {
   fail(
-    `docs/ contains ${markdownFiles.length} Markdown file(s) that must live outside the GitHub Pages root: ${markdownFiles.join(', ')}`,
+    `docs/ contains ${markdownFiles.length} Markdown file(s) that must live outside the GitHub Pages root: ${markdownFiles.join(', ')}`
   );
 } else {
   pass('docs/ contains zero Markdown (.md) files');
@@ -580,7 +625,7 @@ for (const htmlFile of findHtmlFiles(DOCS_DIR).sort()) {
   const expectedHref = relPath.includes('/') ? '../assets/styles.css' : 'assets/styles.css';
   const linkRe = new RegExp(
     `<link\\b[^>]*\\brel\\s*=\\s*["']stylesheet["'][^>]*\\bhref\\s*=\\s*["']${expectedHref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*>`,
-    'i',
+    'i'
   );
   if (!linkRe.test(html)) {
     missingStylesheetLinks.push(`${relPath} (expected ${expectedHref})`);
@@ -588,14 +633,14 @@ for (const htmlFile of findHtmlFiles(DOCS_DIR).sort()) {
 }
 if (cdnViolations.length > 0) {
   fail(
-    `docs/ contains Tailwind Play CDN or inline tailwind.config in: ${cdnViolations.join(', ')}`,
+    `docs/ contains Tailwind Play CDN or inline tailwind.config in: ${cdnViolations.join(', ')}`
   );
 } else {
   pass('docs/ contains zero cdn.tailwindcss.com or inline tailwind.config references');
 }
 if (missingStylesheetLinks.length > 0) {
   fail(
-    `docs/ HTML page(s) missing compiled Tailwind stylesheet link: ${missingStylesheetLinks.join(', ')}`,
+    `docs/ HTML page(s) missing compiled Tailwind stylesheet link: ${missingStylesheetLinks.join(', ')}`
   );
 } else {
   pass('docs/ HTML pages all link to compiled assets/styles.css');

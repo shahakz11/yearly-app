@@ -53,7 +53,10 @@ function runGit(args, cwd) {
   }).trim();
 }
 
-export function checkExtensionVersionBump({ baseRef = 'origin/main', cwd = DEFAULT_ROOT_DIR } = {}) {
+export function checkExtensionVersionBump({
+  baseRef = 'origin/main',
+  cwd = DEFAULT_ROOT_DIR,
+} = {}) {
   try {
     runGit(['rev-parse', '--verify', `${baseRef}^{commit}`], cwd);
   } catch (err) {

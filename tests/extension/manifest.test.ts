@@ -30,7 +30,9 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
 
     expect(typeof manifest.version).toBe('string');
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
-    const [major, minor, patch] = manifest.version.split('.').map((n: string) => Number.parseInt(n, 10));
+    const [major, minor, patch] = manifest.version
+      .split('.')
+      .map((n: string) => Number.parseInt(n, 10));
     expect(major > 1 || (major === 1 && (minor > 0 || patch >= 7))).toBe(true);
 
     expect(typeof messages.extName?.message).toBe('string');
@@ -57,7 +59,9 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(manifest.oauth2).toBeDefined();
     expect(manifest.oauth2.client_id).toContain('729862306327');
     expect(manifest.oauth2.scopes).toContain('https://www.googleapis.com/auth/calendar.events');
-    expect(manifest.oauth2.scopes).toContain('https://www.googleapis.com/auth/calendar.calendarlist.readonly');
+    expect(manifest.oauth2.scopes).toContain(
+      'https://www.googleapis.com/auth/calendar.calendarlist.readonly'
+    );
   });
 
   it('declares narrowed host permissions for Google Calendar and Calendar API v3', () => {
