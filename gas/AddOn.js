@@ -561,6 +561,50 @@ function saveUserReminderSettings(reminders) {
 }
 
 /**
+ * Default sync window in days for the Workspace Add-on (full year).
+ */
+var DEFAULT_SYNC_WINDOW_DAYS = 365;
+
+/**
+ * Helper to get user-configured sync window days from persistent PropertiesService.
+ * Defaults to 365 days (full year).
+ *
+ * @return {number}
+ */
+function getUserSyncWindowDays() {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var raw = PropertiesService.getUserProperties().getProperty('autogifter_sync_window_days');
+      if (raw !== null && raw !== undefined && raw !== '') {
+        var parsed = parseInt(raw, 10);
+        if (!isNaN(parsed) && parsed > 0) {
+          return parsed;
+        }
+      }
+    }
+  } catch (_) {}
+  return DEFAULT_SYNC_WINDOW_DAYS;
+}
+
+/**
+ * Helper to persist user-configured sync window days in PropertiesService.
+ *
+ * @param {number|string} days
+ */
+function saveUserSyncWindowDays(days) {
+  var parsed = parseInt(days, 10);
+  var validDays = !isNaN(parsed) && parsed > 0 ? parsed : DEFAULT_SYNC_WINDOW_DAYS;
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      PropertiesService.getUserProperties().setProperty(
+        'autogifter_sync_window_days',
+        String(validDays)
+      );
+    }
+  } catch (_) {}
+}
+
+/**
  * Helper to check whether the user explicitly opted into weekly automatic background sync.
  * Defaults to false (opt-in only).
  *
@@ -1250,7 +1294,7 @@ function buildCardHeader(title, subtitle) {
 }
 
 /**
- * Parses the requested sync scan window (30, 90, or 365 days; defaults to 30)
+ * Parses the requested sync scan window (30, 90, or 365 days; defaults to user setting / 365)
  * from CardService action parameters or form inputs.
  *
  * @param {Object} e CardService event
@@ -1282,7 +1326,7 @@ function parseSyncWindowDays(e) {
   if (parsed === 30 || parsed === 90 || parsed === 365) {
     return parsed;
   }
-  return 30;
+  return getUserSyncWindowDays();
 }
 
 /**
@@ -1293,7 +1337,7 @@ function parseSyncWindowDays(e) {
  */
 function onCalendarHomepage(_e) {
   try {
-    var defaultWindowDays = 30;
+    var defaultWindowDays = getUserSyncWindowDays();
     var card = CardService.newCardBuilder().setHeader(
       buildCardHeader('Yearly 🌸', 'Calendar Gifting Assistant')
     );
@@ -1324,9 +1368,13 @@ function onCalendarHomepage(_e) {
     if (typeof windowSelect.setTitle === 'function') {
       windowSelect.setTitle('Scan Window');
     }
-    windowSelect.addItem('Next 30 Days (Default)', '30', true);
-    windowSelect.addItem('Next 90 Days', '90', false);
-    windowSelect.addItem('Next 365 Days', '365', false);
+    windowSelect.addItem('Next 30 Days', '30', defaultWindowDays === 30);
+    windowSelect.addItem('Next 90 Days', '90', defaultWindowDays === 90);
+    windowSelect.addItem(
+      'Next 365 Days (Default)',
+      '365',
+      defaultWindowDays !== 30 && defaultWindowDays !== 90
+    );
     section.addWidget(windowSelect);
 
     var syncBtn = CardService.newTextButton()
@@ -1404,8 +1452,31 @@ function createReminderSettingsSection(currentReminders) {
   try {
     var reminders = Array.isArray(currentReminders) ? currentReminders : getUserReminderSettings();
     var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
+    var syncWindowDays = getUserSyncWindowDays();
 
     var settingsSection = CardService.newCardSection().setHeader('⚙️ Reminder & Sync Settings');
+
+    var windowInput = CardService.newSelectionInput().setFieldName('syncWindowDays');
+    var dropdownType =
+      typeof CardService !== 'undefined' &&
+      CardService.SelectionInputType &&
+      (CardService.SelectionInputType.DROPDOWN ||
+        CardService.SelectionInputType.RADIO_BUTTON ||
+        CardService.SelectionInputType.CHECK_BOX);
+    if (dropdownType && typeof windowInput.setType === 'function') {
+      windowInput.setType(dropdownType);
+    }
+    if (typeof windowInput.setTitle === 'function') {
+      windowInput.setTitle('Sync Window');
+    }
+    windowInput.addItem('30 Days', '30', syncWindowDays === 30);
+    windowInput.addItem('90 Days', '90', syncWindowDays === 90);
+    windowInput.addItem(
+      '365 Days (Full Year)',
+      '365',
+      syncWindowDays !== 30 && syncWindowDays !== 90
+    );
+    settingsSection.addWidget(windowInput);
 
     var selectionInput = CardService.newSelectionInput().setFieldName('reminders');
 
@@ -1578,6 +1649,14 @@ function onSaveAddonSettings(e) {
 
   saveUserReminderSettings(numList);
 
+  var rawSyncWindow = formInputs.syncWindowDays;
+  if (Array.isArray(rawSyncWindow)) {
+    rawSyncWindow = rawSyncWindow[0];
+  }
+  if (rawSyncWindow !== undefined && rawSyncWindow !== null && rawSyncWindow !== '') {
+    saveUserSyncWindowDays(rawSyncWindow);
+  }
+
   var rawWeekly = formInputs.weeklyAutoSync;
   var weeklyEnabled = false;
   if (Array.isArray(rawWeekly)) {
@@ -1639,6 +1718,26 @@ function formatFloristOneOrderLabelFallback(item, options) {
   return opts.includeEmoji ? '🛒 ' + label : label;
 }
 
+function getEventStartDateForPolicy(event) {
+  if (!event) return null;
+  if (typeof event.getStartTime === 'function') {
+    try {
+      var legacyStart = event.getStartTime();
+      if (legacyStart instanceof Date && !isNaN(legacyStart.getTime())) {
+        return legacyStart;
+      }
+      if (legacyStart) {
+        var parsedLegacy = new Date(legacyStart);
+        if (!isNaN(parsedLegacy.getTime())) return parsedLegacy;
+      }
+    } catch (_) {}
+  }
+  if (event.start && (event.start.date || event.start.dateTime)) {
+    return getV3EventStartDate(event);
+  }
+  return null;
+}
+
 function buildCelebrationCard(
   event,
   classification,
@@ -1653,6 +1752,7 @@ function buildCelebrationCard(
   var recipientName = classification.recipientName || 'Friend';
   var celebrationType = classification.celebrationType || 'birthday';
   var occasionCategory = classification.occasionCategory || celebrationType;
+  var eventStartDate = getEventStartDateForPolicy(event);
   var alreadyEnriched =
     typeof isEnriched === 'boolean'
       ? isEnriched
@@ -1670,6 +1770,26 @@ function buildCelebrationCard(
           floralAvailableInRegion: true,
           floralNotice: 'Hand-delivered across the US & Canada • Starting at $79.95',
         };
+
+  var deliveryPolicy =
+    core && typeof core.evaluateDeliveryPolicy === 'function'
+      ? core.evaluateDeliveryPolicy({
+          eventDate: eventStartDate,
+          locale: userLocale,
+        })
+      : {
+          isNorthAmerica: surfaceInfo.isNorthAmerica,
+          scopeAndFeeNotice: 'US & Canada local florist delivery · Service fee applies at checkout',
+          eventDate: '',
+          cutoffStatus: 'unknown',
+          cutoffNotice:
+            'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time',
+          isPastCutoff: false,
+          recommendDigitalGiftCard: !surfaceInfo.isNorthAmerica,
+          digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
+        };
+  var deliveryDateForUrls =
+    deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
 
   // Fetch Top 5 FloristOne Bestsellers
   var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
@@ -1927,12 +2047,13 @@ function buildCelebrationCard(
 
     floristSection.addWidget(
       CardService.newDecoratedText()
-        .setText(
+        .setTopLabel(
           surfaceInfo.isNorthAmerica
-            ? '<b>🇺🇸🇨🇦 US &amp; Canada Hand-Delivery</b>'
-            : '<b>⚠️ US &amp; Canada Delivery Only</b>'
+            ? '🇺🇸🇨🇦 US & Canada Delivery Policy'
+            : '⚠️ US & Canada Delivery Only'
         )
-        .setBottomLabel(surfaceInfo.floralNotice)
+        .setText('<b>' + deliveryPolicy.scopeAndFeeNotice + '</b>')
+        .setBottomLabel(deliveryPolicy.cutoffNotice)
         .setWrapText(true)
     );
 
@@ -1974,13 +2095,16 @@ function buildCelebrationCard(
               surface: 'gas_addon',
               occasion: occasionCategory,
               slot: slot,
+              deliveryDate: deliveryDateForUrls,
             })
           : core.buildGiftUrl(
               item.id,
               undefined,
               'gas_addon__' + occasionCategory + '__' + slot,
               undefined,
-              affiliateId
+              affiliateId,
+              undefined,
+              deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
             );
       var orderButtonLabel =
         core && typeof core.formatFloristOneOrderLabel === 'function'
@@ -2079,16 +2203,36 @@ function buildCelebrationCard(
       )
     );
 
-    moreOptionsSection.addWidget(
-      CardService.newButtonSet().addButton(
-        CardService.newTextButton()
-          .setText('💐 Browse All Flowers on FloristOne')
-          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-          .setOpenLink(
-            CardService.newOpenLink().setUrl(browseUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
-          )
-      )
+    var moreBtnSet = CardService.newButtonSet().addButton(
+      CardService.newTextButton()
+        .setText('💐 Browse All Flowers on FloristOne')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOpenLink(
+          CardService.newOpenLink().setUrl(browseUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
+        )
     );
+
+    if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
+      var gasFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
+        amount: 25,
+        surface: 'gas_addon',
+        occasion: occasionCategory,
+        recipientName: recipientName,
+      });
+      if (gasFallbackUrl) {
+        moreBtnSet.addButton(
+          CardService.newTextButton()
+            .setText('🎁 Digital Gift Cards')
+            .setOpenLink(
+              CardService.newOpenLink()
+                .setUrl(gasFallbackUrl)
+                .setOpenAs(CardService.OpenAs.FULL_SIZE)
+            )
+        );
+      }
+    }
+
+    moreOptionsSection.addWidget(moreBtnSet);
 
     card.addSection(moreOptionsSection);
   }
@@ -3425,11 +3569,12 @@ function autoSyncWeeklyTrigger() {
       pruneObsoleteTriggers(true);
 
       var userReminders = getUserReminderSettings();
+      var syncWindowDays = getUserSyncWindowDays();
       var cals = getCalendarsToScan();
 
       var now = new Date();
       var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-      var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      var future = new Date(now.getTime() + syncWindowDays * 24 * 60 * 60 * 1000);
 
       var processedIds = {};
       var primaryEventsByDate = {};
@@ -3751,6 +3896,8 @@ if (typeof module !== 'undefined' && module.exports) {
     onViewHealthLogsCard: onViewHealthLogsCard,
     getUserReminderSettings: getUserReminderSettings,
     saveUserReminderSettings: saveUserReminderSettings,
+    getUserSyncWindowDays: getUserSyncWindowDays,
+    saveUserSyncWindowDays: saveUserSyncWindowDays,
     getWeeklyAutoSyncEnabled: getWeeklyAutoSyncEnabled,
     saveWeeklyAutoSyncEnabled: saveWeeklyAutoSyncEnabled,
     pruneObsoleteTriggers: pruneObsoleteTriggers,

@@ -17,7 +17,6 @@ const AutoGifterCore = require('../CoreEngine');
 const Observability = require('../Observability');
 const BatchSyncHelper = require('../BatchSyncHelper');
 const AddOn = require('../AddOn');
-const WebApp = require('../WebApp');
 
 describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service', () => {
   beforeEach(() => {
@@ -101,11 +100,31 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(manifest.addOns.calendar.currentEventAccess).toBe('READ_WRITE');
       expect(manifest.addOns.calendar.eventOpenTrigger.runFunction).toBe('onCalendarEventOpen');
 
-      // Web App must be locked down to MYSELF + USER_ACCESSING
-      expect(manifest.webapp).toEqual({
-        access: 'MYSELF',
-        executeAs: 'USER_ACCESSING',
-      });
+      // Web App endpoint block must be removed (Add-on only)
+      expect(manifest.webapp).toBeUndefined();
+    });
+
+    it('gas/ contains zero duplicate top-level declarations and no WebApp.js', () => {
+      const gasDir = path.resolve(__dirname, '..');
+      const gasFiles = fs.readdirSync(gasDir).filter((f) => f.endsWith('.js'));
+      expect(gasFiles).not.toContain('WebApp.js');
+
+      const seen = new Map<string, string[]>();
+      for (const file of gasFiles) {
+        const lines = fs.readFileSync(path.join(gasDir, file), 'utf8').split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          const match = lines[i].match(/^(?:function|var|const|let)\s+([A-Za-z_$][A-Za-z0-9_$]*)/);
+          if (match) {
+            const sym = match[1];
+            const locs = seen.get(sym) || [];
+            locs.push(`${file}:${i + 1}`);
+            seen.set(sym, locs);
+          }
+        }
+      }
+
+      const duplicates = Array.from(seen.entries()).filter(([, locs]) => locs.length > 1);
+      expect(duplicates).toEqual([]);
     });
 
     it('no active file in gas/ calls CalendarApp, SpreadsheetApp, or MailApp', () => {
@@ -485,58 +504,6 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         '[14,3]'
       );
     });
-  });
-
-  // =========================================================================
-  // 3. Headless Web App JSON API (WebApp.js)
-  // =========================================================================
-  describe('3. Headless Web App JSON API (WebApp.js)', () => {
-    const createTestToken = () => `ephemeral-${Date.now()}-secret`;
-
-    it('doGet(?action=ping) returns service status without requiring a token', () => {
-      const resp = WebApp.doGet({ parameter: { action: 'ping' } });
-      expect(resp.getMimeType()).toBe('application/json');
-      const data = JSON.parse(resp.getContent());
-      expect(data.status).toBe('ok');
-      expect(data.service).toBe('Yearly GAS Backend');
-      expect(data.version).toBe('1.0.7');
-      expect(data.timestamp).toBeDefined();
-    });
-
-    it('doGet(?action=catalog) returns verified affiliate gift brands with chips when real credentials are configured', () => {
-      // Without real credentials, zero unverified placeholder gift card brands are returned
-      const defaultResp = WebApp.doGet({ parameter: { action: 'catalog' } });
-      const defaultData = JSON.parse(defaultResp.getContent());
-      expect(defaultData.status).toBe('ok');
-      expect(defaultData.catalog).toEqual([]);
-
-      AutoGifterCore.configurePartnerCredentials({
-        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
-        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
-      });
-      try {
-        const resp = WebApp.doGet({ parameter: { action: 'catalog' } });
-        const data = JSON.parse(resp.getContent());
-        expect(data.status).toBe('ok');
-        expect(Array.isArray(data.catalog)).toBe(true);
-        expect(data.catalog.length).toBe(2);
-
-        const brandIds = data.catalog.map((b: any) => b.id);
-        expect(brandIds).toContain('giftcards_com');
-        expect(brandIds).toContain('amazon_egift');
-        expect(brandIds).not.toContain('starbucks_egift');
-        expect(brandIds).not.toContain('doordash_egift');
-        expect(brandIds).not.toContain('target_egift');
-
-        data.catalog.forEach((brand: any) => {
-          expect(brand.supportedAmounts).toEqual([15, 25, 50, 100]);
-          expect(brand.affiliateUrlTemplate).toContain('{affiliateId}');
-          expect(brand.affiliateUrlTemplate.startsWith('https://')).toBe(true);
-        });
-      } finally {
-        AutoGifterCore.resetPartnerCredentials();
-      }
-    });
 
     it('renders FloristOne ahead of tiered digital gift card section when real credentials are configured for non-US/CA locales', () => {
       AutoGifterCore.configurePartnerCredentials({
@@ -595,217 +562,6 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       } finally {
         AutoGifterCore.resetPartnerCredentials();
       }
-    });
-
-    it('fails closed when AUTOGIFTER_API_TOKEN is unset for all privileged doGet and doPost actions', () => {
-      const futureDate = new Date(Date.now() + 3 * 86400000);
-      const evt = MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_unconfigured',
-        summary: "Claire's Birthday 🎂",
-        start: { dateTime: futureDate.toISOString() },
-        end: { dateTime: new Date(futureDate.getTime() + 3600000).toISOString() },
-      });
-
-      const listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
-      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
-      const setPropSpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'setProperty');
-
-      try {
-        const privilegedGetActions = [
-          { action: 'events', days: '14' },
-          { action: 'get_settings' },
-          { action: 'save_settings', reminders: '[1,2]' },
-          { action: 'sync_all', days: '30' },
-        ];
-
-        for (const params of privilegedGetActions) {
-          const resp = WebApp.doGet({ parameter: params });
-          const data = JSON.parse(resp.getContent());
-          expect(data.status).toBe('error');
-          expect(data.error).toMatch(/Unauthorized/i);
-        }
-
-        const privilegedPostPayloads = [
-          { action: 'telemetry', logs: [{ severity: 'INFO', message: 'hi' }] },
-          { action: 'test_alert', url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=1' },
-          { action: 'save_settings', reminders: [1, 2] },
-          { action: 'sync_all', days: 30 },
-          { action: 'log_gift', eventId: 'evt_post_1', recipientName: 'Alice' },
-        ];
-
-        for (const payload of privilegedPostPayloads) {
-          const resp = WebApp.doPost({
-            postData: { contents: JSON.stringify(payload) },
-          });
-          const data = JSON.parse(resp.getContent());
-          expect(data.status).toBe('error');
-          expect(data.error).toMatch(/Unauthorized/i);
-        }
-
-        expect(listSpy).not.toHaveBeenCalled();
-        expect(patchSpy).not.toHaveBeenCalled();
-        expect(setPropSpy).not.toHaveBeenCalled();
-        expect(evt.description).toBeUndefined();
-      } finally {
-        listSpy.mockRestore();
-        patchSpy.mockRestore();
-        setPropSpy.mockRestore();
-      }
-    });
-
-    it('rejects missing or wrong tokens without leaking the configured secret or mutating state', () => {
-      const secret = createTestToken();
-      MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
-
-      const badGet = WebApp.doGet({
-        parameter: { action: 'events', days: '14', token: 'wrong-token' },
-      });
-      const badGetData = JSON.parse(badGet.getContent());
-      expect(badGetData.status).toBe('error');
-      expect(badGetData.error).toMatch(/Unauthorized/i);
-      expect(badGet.getContent()).not.toContain(secret);
-
-      // Query-string token on doPost must NOT authenticate a POST request
-      const queryTokenPost = WebApp.doPost({
-        parameter: { token: secret },
-        postData: { contents: JSON.stringify({ action: 'save_settings', reminders: [1, 2] }) },
-      });
-      const queryTokenPostData = JSON.parse(queryTokenPost.getContent());
-      expect(queryTokenPostData.status).toBe('error');
-      expect(queryTokenPostData.error).toMatch(/Unauthorized/i);
-      expect(
-        MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')
-      ).toBeNull();
-    });
-
-    it('rejects state-changing actions over doGet even with a valid token (405 Method Not Allowed)', () => {
-      const secret = createTestToken();
-      MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
-
-      for (const action of ['save_settings', 'sync_all']) {
-        const resp = WebApp.doGet({ parameter: { action, token: secret, reminders: '[1,2]' } });
-        const data = JSON.parse(resp.getContent());
-        expect(data.status).toBe('error');
-        expect(data.error).toMatch(/POST/i);
-      }
-      expect(
-        MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')
-      ).toBeNull();
-    });
-
-    it('doGet(?action=events&days=14&token=...) scans calendar via Calendar.Events.list and returns upcoming celebrations', () => {
-      const secret = createTestToken();
-      MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
-      const bday = new Date(Date.now() + 3 * 86400000);
-      MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_claire',
-        summary: "Claire's Birthday 🎂",
-        start: { dateTime: bday.toISOString() },
-        end: { dateTime: new Date(bday.getTime() + 3600000).toISOString() },
-      });
-
-      const resp = WebApp.doGet({ parameter: { action: 'events', days: '14', token: secret } });
-      const data = JSON.parse(resp.getContent());
-      expect(data.status).toBe('ok');
-      expect(data.days).toBe(14);
-      expect(data.count).toBeGreaterThanOrEqual(1);
-
-      const event = data.events.find((e: any) => e.recipientName === 'Claire');
-      expect(event).toBeDefined();
-      expect(event.celebrationType).toBe('birthday');
-      expect(event.suggestedGreeting).toContain('Claire');
-      expect(event.bestsellers.length).toBeGreaterThanOrEqual(1);
-      expect(event.bestsellers[0].cartUrl).toContain('floristone.com/cart.cfm');
-    });
-
-    it('doPost(action=sync_all) with valid token batch enriches all upcoming celebrations', () => {
-      const secret = createTestToken();
-      MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
-
-      const futureDate = new Date(Date.now() + 5 * 86400000);
-      const evt = MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_sync_web',
-        summary: "Emma's Birthday 🎂",
-        start: { dateTime: futureDate.toISOString() },
-        end: { dateTime: new Date(futureDate.getTime() + 3600000).toISOString() },
-      });
-
-      const resp = WebApp.doPost({
-        postData: {
-          contents: JSON.stringify({
-            action: 'sync_all',
-            days: 90,
-            reminders: [14, 3],
-            token: secret,
-          }),
-        },
-      });
-      const data = JSON.parse(resp.getContent());
-      expect(data.status).toBe('ok');
-      expect(data.sync).toBeDefined();
-      expect(data.sync.scanned).toBeGreaterThanOrEqual(1);
-      expect(data.sync.enriched).toBeGreaterThanOrEqual(1);
-      expect(evt.description).toContain('FloristOne Flower Delivery');
-      expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe(
-        '[14,3]'
-      );
-    });
-
-    it('doPost(action=save_settings) and doGet(?action=get_settings) work with valid token', () => {
-      const secret = createTestToken();
-      MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
-
-      const saveResp = WebApp.doPost({
-        postData: {
-          contents: JSON.stringify({
-            action: 'save_settings',
-            reminders: [14, 7, 1],
-            token: secret,
-          }),
-        },
-      });
-      const saveData = JSON.parse(saveResp.getContent());
-      expect(saveData.status).toBe('ok');
-      expect(saveData.saved).toBe(true);
-      expect(saveData.reminders).toEqual([14, 7, 1]);
-
-      const getResp = WebApp.doGet({ parameter: { action: 'get_settings', token: secret } });
-      const getData = JSON.parse(getResp.getContent());
-      expect(getData.status).toBe('ok');
-      expect(getData.reminders).toEqual([14, 7, 1]);
-    });
-
-    it('returns standard unknown-action error for retired Sheets actions (log_gift, history, health_logs)', () => {
-      const secret = createTestToken();
-      MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
-
-      for (const retiredAction of ['log_gift', 'history', 'health_logs']) {
-        const getResp = WebApp.doGet({ parameter: { action: retiredAction, token: secret } });
-        const getData = JSON.parse(getResp.getContent());
-        expect(getData.status).toBe('error');
-        expect(getData.error).toContain('Unknown action: ' + retiredAction);
-
-        const postResp = WebApp.doPost({
-          postData: {
-            contents: JSON.stringify({
-              action: retiredAction,
-              eventId: 'evt_retired',
-              recipientName: 'Sophia',
-              token: secret,
-            }),
-          },
-        });
-        const postData = JSON.parse(postResp.getContent());
-        expect(postData.status).toBe('error');
-        expect(postData.error).toContain('Unsupported POST action: ' + retiredAction);
-      }
-    });
-
-    it('returns error for unknown actions', () => {
-      const resp = WebApp.doGet({ parameter: { action: 'invalid_action' } });
-      const data = JSON.parse(resp.getContent());
-      expect(data.status).toBe('error');
-      expect(data.error).toContain('Unknown action');
     });
   });
 
@@ -1307,70 +1063,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         listCalSpy.mockRestore();
       }
     });
-
-    it('WebApp.getUpcomingCelebrations builds real WhatsApp share URLs and emailShareUrl', () => {
-      const bday = new Date(Date.now() + 2 * 86400000);
-      MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_webapp_share',
-        summary: "Elena's Birthday 🎂",
-        start: { dateTime: bday.toISOString() },
-        end: { dateTime: new Date(bday.getTime() + 3600000).toISOString() },
-      });
-
-      const celebrations = WebApp.getUpcomingCelebrations(14);
-      expect(celebrations.length).toBe(1);
-      const item = celebrations[0];
-      expect(item.whatsAppUrl.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
-      expect(decodeURIComponent(item.whatsAppUrl)).toContain('Elena');
-      expect(item.whatsAppUrl).not.toBe(item.giftUrl);
-      expect(item.emailShareUrl.startsWith('mailto:?subject=')).toBe(true);
-      expect(decodeURIComponent(item.emailShareUrl)).toContain('Elena');
-    });
   });
 
   // =========================================================================
-  // 6. WebApp Active-User Session Guard, Timezone-Aware Reminders & Trigger TZ
+  // 6. Timezone-Aware Reminders & Trigger TZ
   // =========================================================================
-  describe('6. WebApp Active-User Session Guard, Timezone-Aware Reminders & Trigger TZ', () => {
-    it('rejects doGet and doPost with 401 when no active authenticated user session exists and performs zero mutations', () => {
-      const secret = 'valid-token-should-not-bypass-session-guard';
-      MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
-      MockSession.setAnonymous();
-
-      const listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
-      const setPropSpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'setProperty');
-
-      try {
-        const getPing = WebApp.doGet({ parameter: { action: 'ping' } });
-        const getPingData = JSON.parse(getPing.getContent());
-        expect(getPingData.status).toBe('error');
-        expect(getPingData.code).toBe(401);
-        expect(getPingData.error).toMatch(/Unauthorized/i);
-
-        const getEvents = WebApp.doGet({
-          parameter: { action: 'events', days: '14', token: secret },
-        });
-        const getEventsData = JSON.parse(getEvents.getContent());
-        expect(getEventsData.status).toBe('error');
-        expect(getEventsData.code).toBe(401);
-
-        const postSave = WebApp.doPost({
-          postData: {
-            contents: JSON.stringify({ action: 'save_settings', reminders: [1, 2], token: secret }),
-          },
-        });
-        const postSaveData = JSON.parse(postSave.getContent());
-        expect(postSaveData.status).toBe('error');
-        expect(postSaveData.code).toBe(401);
-
-        expect(listSpy).not.toHaveBeenCalled();
-        expect(setPropSpy).not.toHaveBeenCalled();
-      } finally {
-        listSpy.mockRestore();
-        setPropSpy.mockRestore();
-      }
-    });
-
+  describe('6. Timezone-Aware Reminders & Trigger TZ', () => {
     it('computes accurate local 11:00 AM reminder offsets for timed events in negative (America/New_York) and positive (Asia/Tokyo) UTC offsets', () => {
       // 2026-07-15T18:00:00Z is:
       // - 14:00 (2:00 PM) in America/New_York (EDT, UTC-4) -> 1d before at 11:00 AM EDT = 1440 + 840 - 660 = 1620 mins
@@ -1391,10 +1089,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         timeZone: 'America/New_York',
       });
       expect(AddOn.getReminderMinutesFor11Am(timedEvent, 1)).toBe(1620);
-      expect(WebApp.getReminderMinutesFor11Am(timedEvent, 1)).toBe(1620);
       // 7 days before at 11:00 AM EDT = 7*1440 + 840 - 660 = 10260 mins
       expect(AddOn.getReminderMinutesFor11Am(timedEvent, 7)).toBe(10260);
-      expect(WebApp.getReminderMinutesFor11Am(timedEvent, 7)).toBe(10260);
 
       // Positive UTC offset: Asia/Tokyo
       MockCalendarAdvancedService.addCalendar({
@@ -1405,10 +1101,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         timeZone: 'Asia/Tokyo',
       });
       expect(AddOn.getReminderMinutesFor11Am(timedEvent, 1)).toBe(960);
-      expect(WebApp.getReminderMinutesFor11Am(timedEvent, 1)).toBe(960);
       // 3 days before at 11:00 AM JST = 3*1440 + 180 - 660 = 3840 mins
       expect(AddOn.getReminderMinutesFor11Am(timedEvent, 3)).toBe(3840);
-      expect(WebApp.getReminderMinutesFor11Am(timedEvent, 3)).toBe(3840);
     });
 
     it('falls back to Session.getScriptTimeZone() when primary calendar timezone is unavailable', () => {
@@ -1583,71 +1277,86 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders).toEqual(remindersAfterEnrich);
     });
 
-    it('WebApp save_settings preserves [] reminders and syncAllCelebrations merges reminders additively without bridging read-only calendars', () => {
-      const secret = `ephemeral-webapp-${Date.now()}`;
-      MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
+    it('onSyncAllCelebrations scans 365 days by default, enriches up to 10 celebrations out of 15, reports exact counts, and shows Continue Enriching button', () => {
+      const makeFutureDate = (daysAhead: number) => {
+        const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+        const next = new Date(d.getTime() + 24 * 60 * 60 * 1000);
+        const fmt = (dt: Date) =>
+          `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        return { startDate: fmt(d), endDate: fmt(next) };
+      };
 
-      const future = new Date(Date.now() + 4 * 86400000);
-      const yyyy = future.getFullYear();
-      const mm = String(future.getMonth() + 1).padStart(2, '0');
-      const dd = String(future.getDate()).padStart(2, '0');
-      const nextDay = new Date(yyyy, future.getMonth(), future.getDate() + 1);
-      const endStr = `${nextDay.getFullYear()}-${String(nextDay.getMonth() + 1).padStart(2, '0')}-${String(nextDay.getDate()).padStart(2, '0')}`;
+      expect(AddOn.getUserSyncWindowDays()).toBe(365);
 
-      // Save empty reminders via WebApp API
-      const saveEmptyResp = WebApp.doPost({
-        postData: {
-          contents: JSON.stringify({ action: 'save_settings', token: secret, reminders: [] }),
+      for (let i = 1; i <= 15; i++) {
+        const d = makeFutureDate(i * 20); // Spread across 20..300 days (all within 365 days)
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_365_${i}`,
+          summary: `Friend${i}'s Birthday 🎂`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+
+      const resp = AddOn.onSyncAllCelebrations({});
+      expect(resp.type).toBe('ActionResponse');
+      const card = resp.navigation.pushCard;
+      expect(card.type).toBe('Card');
+
+      const summarySection = card.sections[0];
+      expect(summarySection.header).toBe('Sync Results (Next 365 Days)');
+      expect(summarySection.widgets[0].text).toContain('10 Celebrations Enriched');
+      expect(summarySection.widgets[0].bottomLabel).toContain('Newly enriched: 10');
+      expect(summarySection.widgets[0].bottomLabel).toContain('Already active: 0');
+      expect(summarySection.widgets[0].bottomLabel).toContain('Pending: 5');
+      expect(summarySection.widgets[0].bottomLabel).toContain('for the next 365 days');
+
+      const continueBtnSet = summarySection.widgets.find(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          Array.isArray(w.buttons) &&
+          w.buttons.some((b: any) => String(b.text || '').includes('Sync Next Batch'))
+      );
+      expect(continueBtnSet).toBeDefined();
+      const continueBtn = continueBtnSet.buttons.find((b: any) =>
+        String(b.text || '').includes('Sync Next Batch')
+      );
+      expect(continueBtn.text).toContain('5 left');
+      expect(continueBtn.onClickAction.functionName).toBe('onSyncAllCelebrations');
+      expect(continueBtn.onClickAction.parameters).toEqual({
+        isContinuation: 'true',
+        syncWindowDays: '365',
+      });
+    });
+
+    it('autoSyncWeeklyTrigger scans the full 365-day window and onSaveAddonSettings persists custom syncWindowDays', () => {
+      const d = new Date(Date.now() + 200 * 24 * 60 * 60 * 1000);
+      const next = new Date(d.getTime() + 24 * 60 * 60 * 1000);
+      const fmt = (dt: Date) =>
+        `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      const farDate = { startDate: fmt(d), endDate: fmt(next) };
+      const farEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_200d',
+        summary: "Nora's Birthday 🎂",
+        description: '',
+        start: { date: farDate.startDate },
+        end: { date: farDate.endDate },
+      });
+
+      const summary = AddOn.autoSyncWeeklyTrigger();
+      expect(summary.newlyEnriched).toBe(1);
+      expect(farEvt.description).toContain('FloristOne Flower Delivery');
+
+      // Persist custom 90-day window via onSaveAddonSettings
+      AddOn.onSaveAddonSettings({
+        formInputs: {
+          reminders: ['7', '3'],
+          syncWindowDays: ['90'],
+          weeklyAutoSync: [],
         },
       });
-      const saveEmptyData = JSON.parse(saveEmptyResp.getContent());
-      expect(saveEmptyData.status).toBe('ok');
-      expect(saveEmptyData.reminders).toEqual([]);
-      expect(WebApp.getUserReminderSettings()).toEqual([]);
-
-      // Restore [7] and verify additive merge + no silent read-only bridging
-      WebApp.doPost({
-        postData: {
-          contents: JSON.stringify({ action: 'save_settings', token: secret, reminders: [7] }),
-        },
-      });
-
-      const primaryEvt = MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_web_merge',
-        summary: "Elena's Birthday 🎂",
-        description: 'Dinner at 7pm',
-        start: { date: `${yyyy}-${mm}-${dd}` },
-        end: { date: endStr },
-        reminders: {
-          useDefault: false,
-          overrides: [{ method: 'email', minutes: 30 }],
-        },
-      });
-
-      MockCalendarAdvancedService.addCalendar({
-        id: 'en.usa#holiday@group.v.calendar.google.com',
-        summary: 'US Holidays',
-        accessRole: 'reader',
-      });
-      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
-        id: 'evt_web_ro_holiday',
-        summary: "Mother's Day",
-        start: { date: `${yyyy}-${mm}-${dd}` },
-        end: { date: endStr },
-      });
-
-      WebApp.syncAllCelebrations(14);
-
-      expect(primaryEvt.reminders).toEqual({
-        useDefault: false,
-        overrides: [
-          { method: 'email', minutes: 30 },
-          { method: 'popup', minutes: (7 * 24 - 11) * 60 },
-        ],
-      });
-      // Read-only holiday event must NOT be silently bridged to primary calendar
-      const allPrimary = MockCalendarAdvancedService.getEventsForCalendar('primary');
-      expect(allPrimary.some((e) => e.summary.includes("Mother's Day"))).toBe(false);
+      expect(AddOn.getUserSyncWindowDays()).toBe(90);
     });
   });
 
@@ -1669,9 +1378,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const readySection = card.sections[0];
       expect(readySection.header).toBe('Ready to Celebrate');
 
-      // Discloses default 30-day window and batch limit
+      // Discloses default 365-day window and batch limit
       const introWidget = readySection.widgets[0];
-      expect(introWidget.bottomLabel).toContain('30 days');
+      expect(introWidget.bottomLabel).toContain('365 days');
 
       // Window selector positioned above the Sync All Celebrations ButtonSet
       const selectorIdx = readySection.widgets.findIndex(
@@ -1685,9 +1394,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(selector.type).toBe('SelectionInput');
       expect(selector.inputType).toBe('DROPDOWN');
       expect(selector.items).toEqual([
-        expect.objectContaining({ value: '30', selected: true }),
+        expect.objectContaining({ value: '30', selected: false }),
         expect.objectContaining({ value: '90', selected: false }),
-        expect.objectContaining({ value: '365', selected: false }),
+        expect.objectContaining({ value: '365', selected: true }),
       ]);
     });
 
@@ -1903,8 +1612,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         end: { date: d60.endDate },
       });
 
-      // Default 30-day window does not include event 60 days out
-      const resp30 = AddOn.onSyncAllCelebrations({});
+      // Explicit 30-day window does not include event 60 days out
+      const resp30 = AddOn.onSyncAllCelebrations({
+        formInputs: { syncWindowDays: ['30'] },
+      });
       expect(resp30.navigation.pushCard.sections[0].header).toBe('Sync Results (Next 30 Days)');
       expect(resp30.navigation.pushCard.sections).toHaveLength(1);
 
@@ -1915,6 +1626,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(resp90.navigation.pushCard.sections[0].header).toBe('Sync Results (Next 90 Days)');
       expect(resp90.navigation.pushCard.sections[1].widgets).toHaveLength(1);
       expect(resp90.navigation.pushCard.sections[1].widgets[0].text).toContain("Noah's Birthday");
+
+      // Default 365-day window also includes event 60 days out
+      const resp365 = AddOn.onSyncAllCelebrations({});
+      expect(resp365.navigation.pushCard.sections[0].header).toBe('Sync Results (Next 365 Days)');
+      expect(resp365.navigation.pushCard.sections[1].widgets).toHaveLength(1);
     });
   });
 
@@ -2223,83 +1939,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
 
-    it('WebApp.syncAllCelebrations issues at most 1 Calendar.Events.patch per unenriched event, 0 description writes on already-enriched events, and 0 writes on read-only events', () => {
-      const d1 = futureDateStrings(2);
-      const d2 = futureDateStrings(4);
-      const d3 = futureDateStrings(6);
-
-      MockCalendarAdvancedService.addCalendar({
-        id: 'addressbook#contacts@group.v.calendar.google.com',
-        summary: 'Birthdays',
-        accessRole: 'reader',
-      });
-
-      // Already enriched with matching reminders -> 0 patches
-      MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_web_active_ok',
-        summary: "Liam's Birthday 🎂",
-        description: ENRICHED_HTML,
-        start: { date: d1.startDate },
-        end: { date: d1.endDate },
-        reminders: {
-          useDefault: false,
-          overrides: [
-            { method: 'popup', minutes: 9420 },
-            { method: 'popup', minutes: 3660 },
-          ],
-        },
-      });
-
-      // Already enriched with missing reminders -> 1 reminder-only patch (0 description patches)
-      MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_web_active_rem',
-        summary: "Noah's Birthday 🎂",
-        description: ENRICHED_HTML,
-        start: { date: d2.startDate },
-        end: { date: d2.endDate },
-      });
-
-      // Unenriched editable event -> 1 combined description + reminders patch (NOT 2!)
-      MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_web_unenriched',
-        summary: "Ava's Birthday 🎂",
-        description: '',
-        start: { date: d3.startDate },
-        end: { date: d3.endDate },
-      });
-
-      // Read-only birthday -> 0 patches
-      MockCalendarAdvancedService.addEvent('addressbook#contacts@group.v.calendar.google.com', {
-        id: 'evt_web_ro',
-        summary: "Zoe's Birthday",
-        description: '',
-        start: { date: d3.startDate },
-        end: { date: d3.endDate },
-      });
-
-      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
-      try {
-        const res = WebApp.syncAllCelebrations(30, [7, 3]);
-        expect(res.scanned).toBe(4);
-        expect(res.events).toHaveLength(4);
-
-        const callsById = (id: string) => patchSpy.mock.calls.filter((c) => c[2] === id);
-        expect(callsById('evt_web_active_ok')).toHaveLength(0);
-        expect(callsById('evt_web_active_rem')).toHaveLength(1);
-        expect(callsById('evt_web_active_rem')[0][0]).not.toHaveProperty('description');
-        expect(callsById('evt_web_active_rem')[0][0]).toHaveProperty('reminders');
-
-        expect(callsById('evt_web_unenriched')).toHaveLength(1);
-        expect(callsById('evt_web_unenriched')[0][0]).toHaveProperty('description');
-        expect(callsById('evt_web_unenriched')[0][0]).toHaveProperty('reminders');
-
-        expect(callsById('evt_web_ro')).toHaveLength(0);
-      } finally {
-        patchSpy.mockRestore();
-      }
-    });
-
-    it('30-day dataset (12 enriched owned, 8 unenriched owned, 5 read-only birthdays) has 0 starvation, 0 redundant description patches, and 0 in-loop primary list RPCs across all batch sync entry points', () => {
+    it('30-day dataset (12 enriched owned, 8 unenriched owned, 5 read-only birthdays) has 0 starvation, 0 redundant description patches, and 0 in-loop primary list RPCs across AddOn batch sync entry points', () => {
       function seedDataset() {
         resetGasGlobals();
         (global as any).AutoGifterCore = AutoGifterCore;
@@ -2374,19 +2014,6 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(listSpy.mock.calls.filter((c) => c[0] === 'primary')).toHaveLength(1);
         expect(patchSpy).toHaveBeenCalledTimes(8);
         expect(weeklyRes).toMatchObject({ newlyEnriched: 8, alreadyEnriched: 12 });
-      } finally {
-        listSpy.mockRestore();
-        patchSpy.mockRestore();
-      }
-
-      // 3. WebApp.syncAllCelebrations
-      seedDataset();
-      listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
-      patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
-      try {
-        WebApp.syncAllCelebrations(30);
-        expect(listSpy.mock.calls.filter((c) => c[0] === 'primary')).toHaveLength(1);
-        expect(patchSpy).toHaveBeenCalledTimes(8);
       } finally {
         listSpy.mockRestore();
         patchSpy.mockRestore();
