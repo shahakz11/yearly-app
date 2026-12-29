@@ -112,9 +112,9 @@ Husband types letter by letter: "what's on Tuesd..."
 
 [0:04 - 0:08] THE INTERVENTION (The Pivot)
 Audio: Loud distinct Notification Ding + subtle bass whoosh.
-Visual: Yearly Chrome extension Google Calendar reminder slides in (default 7-day & 3-day alerts, optional 14-day setting):
+Visual: Yearly Google Calendar reminder slides in (works across Chrome and the Google Workspace Add-on; default 7-day & 3-day alerts, optional 14-day setting):
 ┌────────────────────────────────────────────────────────────────┐
-│ 📅 GOOGLE CALENDAR • YEARLY CHROME EXTENSION                   │
+│ 📅 GOOGLE CALENDAR • YEARLY (CHROME & WORKSPACE ADD-ON)        │
 │ 💍 Wifey's 3rd Anniversary is in 3 Days (Tuesday)!             │
 │ [ 💐 Open FloristOne Cart — True Romance Roses ($99.95) ]      │
 └────────────────────────────────────────────────────────────────┘
@@ -128,8 +128,8 @@ Visual: Husband types and sends: "Don't worry babe, I got you covered ❤️"
 
 [0:13 - 0:20] THE PAYOFF & SHARE/SAVE CTA
 Visual: Quick cut to real Pexels/Mixkit B-roll of wife opening door to a gorgeous bouquet, beaming with joy.
-Voiceover: "Save this before your next anniversary—or send it to a friend who always forgets. Add Yearly to your calendar at yearly.click."
-On-Screen Graphic & CTA: "💾 Save this / 📤 Send to someone who forgets → yearly.click"
+Voiceover: "Save this before your next anniversary—or send it to a friend who always forgets. Test your date memory at yearly.click/quiz and set up Yearly on Chrome or the Google Workspace Add-on."
+On-Screen Graphic & CTA: "💾 Save this / 📤 Send to someone who forgets → yearly.click/quiz"
 ```
 
 ---
@@ -150,7 +150,7 @@ Sister 2: "OMG I have 4 meetings back-to-back, I literally don't have time to or
 Brother A: "I'm travelling today someone please handle it 🙏"
 
 [0:05 - 0:11] THE CALENDAR REMINDER HERO
-Visual: Real Pexels/Mixkit B-roll of Brother B at his laptop with coffee, cutting to the Yearly Chrome extension Google Calendar reminder (7-day & 3-day default alerts, optional 14-day alert):
+Visual: Real Pexels/Mixkit B-roll of Brother B at his laptop with coffee, cutting to the Yearly Google Calendar reminder across Chrome and the Google Workspace Add-on (7-day & 3-day default alerts, optional 14-day alert):
 "🎉 Parents 30th Anniversary Soon • Curated High Style Bouquet ($99.95) ready on FloristOne"
 Visual: Screen-recording shows clicking "Open FloristOne Cart" and completing checkout in under a minute.
 Visual: FloristOne order confirmed for doorstep delivery.
@@ -161,8 +161,8 @@ Brother B types: "It's done. Fresh flowers arriving at their door tomorrow 10 AM
 Sister 1: "Wait how??? You're the best brother ever 😭"
 
 [0:17 - 0:22] VALUE PROP & SHARE/SAVE CTA
-Voiceover: "Send this to your sibling group chat right now—and claim the favorite-child crown at yearly.click."
-CTA Button: "📤 Share with your sibling group chat • Install free → yearly.click"
+Voiceover: "Send this to your sibling group chat right now—take the 60-second Milestone Memory Quiz at yearly.click/quiz and claim the favorite-child crown with Chrome or the Google Workspace Add-on."
+CTA Button: "📤 Share with your sibling group chat • Take the quiz → yearly.click/quiz"
 ```
 
 ---
@@ -192,12 +192,12 @@ Text on screen: "I was literally packing my bags..."
 Audio: Loud doorbell ring (`doorbell_chime.mp3`).
 Visual: Real Pexels/Mixkit B-roll opening front door to a delivery person handing over a stunning bouquet of red roses with card.
 Card reads: "Happy Anniversary my love. Best 4 years of my life."
-Voiceover (Laughing & embarrassed): "Turns out his Yearly Chrome extension reminded him in Google Calendar 7 days and 3 days early and linked him straight to a curated FloristOne cart so he never forgets."
+Voiceover (Laughing & embarrassed): "Turns out Yearly reminded him in Google Calendar—across Chrome and the Google Workspace Add-on—7 days and 3 days early and linked him straight to a curated FloristOne cart so he never forgets."
 
 [0:19 - 0:25] THE RECOMMENDATION & SHARE/SAVE CTA
-Voiceover: "Send this to your partner right now—or save it before you end up in the doghouse. Link in bio: yearly.click."
-On-Screen Text: "Yearly: Google Calendar reminders (7d & 3d defaults, optional 14d) + curated FloristOne flower carts ($89.95–$119.95)."
-Bottom Sticky CTA: "📤 Send to your partner / 💾 Save for later → yearly.click"
+Voiceover: "Send this to your partner right now—or save it before you end up in the doghouse. Take the Milestone Memory Quiz at yearly.click/quiz."
+On-Screen Text: "Yearly: Google Calendar reminders (Chrome & Google Workspace Add-on; 7d & 3d defaults, optional 14d) + curated FloristOne flower carts ($89.95–$119.95)."
+Bottom Sticky CTA: "📤 Send to your partner / 💾 Save for later → yearly.click/quiz"
 ```
 
 ---

@@ -1396,8 +1396,10 @@
             <option value="6">6. The Time-Zone Trap (Long-Distance / Travel Rescue)</option>
             <option value="7">7. The Office Birthday Hero (Workplace Peer Rescue)</option>
             <option value="8">8. The Sunday Interrogation (Chronic Forgetfulness Drama)</option>
-            <option value="9">9. The Strategic Slacker (Pure Laziness & 5-Second Prep)</option>
-            <option value="10">10. The Accidental Romance Legend (Effortless Pre-Scheduling)</option>
+            <option value="9">9. The Strategic Slacker (Fast Curated Bouquet Shortcut)</option>
+            <option value="10">10. The Accidental Romance Legend (7-Day Early Reminder)</option>
+            <option value="11">11. The Milestone Memory Quiz (Mobile Quiz Challenge)</option>
+            <option value="12">12. The Google Workspace Add-on Sidebar (Gmail &amp; Calendar Rescue)</option>
             <option value="custom">✏️ Custom Blank Template</option>
           </select>
           
@@ -1502,7 +1504,7 @@
           <div class="notification-banner" id="uiNotifBanner">
             <div class="notif-header">
               <span>📅</span>
-              <span>GOOGLE CALENDAR • YEARLY CHROME EXTENSION</span>
+              <span id="uiNotifHeader">GOOGLE CALENDAR • YEARLY CHROME &amp; WORKSPACE</span>
             </div>
             <div class="notif-title" id="uiNotifTitle">💍 Wifey's 3rd Anniversary in 3 Days!</div>
             <div class="notif-body" id="uiNotifBody">Curated True Romance Rose Bouquet ready on FloristOne ($89.95–$119.95).</div>
@@ -1527,8 +1529,8 @@
           <div class="payoff-overlay" id="uiPayoffOverlay">
             <img id="uiPayoffImg" src="realistic-roses-delivery.jpg" class="payoff-img-preview" alt="Roses Reveal">
             <h3 id="uiPayoffTitle" style="font-size: 18px; font-weight: 800; margin-bottom: 6px;">Saved at the Buzzer 🚀</h3>
-            <p id="uiPayoffBody" style="font-size: 12px; color: #94a3b8; margin-bottom: 16px;">Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.</p>
-            <a id="uiPayoffBtn" href="https://yearly.click?utm_source=video_ad_player&utm_medium=social_video&utm_campaign=payoff_cta" target="_blank" style="background: var(--accent); color: #000; padding: 10px 20px; border-radius: 999px; font-weight: 700; font-size: 13px; text-decoration: none;">Install Yearly Free</a>
+            <p id="uiPayoffBody" style="font-size: 12px; color: #94a3b8; margin-bottom: 16px;">Take the 60s Milestone Memory Quiz at yearly.click/quiz — Chrome &amp; Google Workspace Add-on reminders.</p>
+            <a id="uiPayoffBtn" href="https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap" target="_blank" style="background: var(--accent); color: #000; padding: 10px 20px; border-radius: 999px; font-weight: 700; font-size: 13px; text-decoration: none;">Take the Memory Quiz • yearly.click/quiz</a>
           </div>
 
           <!-- Social Media App Overlay Simulators (Reels / TikTok) -->
@@ -1655,12 +1657,17 @@
 
         <div class="form-group">
           <label>Payoff Subtitle</label>
-          <textarea id="cfgPayoffBody" class="textarea-field" oninput="updateLivePayoff()">Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.</textarea>
+          <textarea id="cfgPayoffBody" class="textarea-field" oninput="updateLivePayoff()">Take the 60s Milestone Memory Quiz at yearly.click/quiz — Chrome & Google Workspace Add-on reminders.</textarea>
         </div>
 
         <div class="form-group">
           <label>Payoff Button Text</label>
-          <input type="text" id="cfgPayoffBtn" class="input-field" value="Install Yearly Free" oninput="updateLivePayoff()">
+          <input type="text" id="cfgPayoffBtn" class="input-field" value="Take the Memory Quiz • yearly.click/quiz" oninput="updateLivePayoff()">
+        </div>
+
+        <div class="form-group">
+          <label>Payoff CTA Link (HTTPS UTM)</label>
+          <input type="text" id="cfgPayoffHref" class="input-field" value="https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap" oninput="updateLivePayoff()">
         </div>
 
         <div class="form-group">
@@ -1803,14 +1810,14 @@
           <button class="copy-btn" id="btnCopyTikTok" onclick="copyCardContent('tiktok')">📋 Copy Caption</button>
         </div>
         <div style="font-size: 11px; font-weight: 700; color: #fb923c; margin-bottom: 4px;">⚡ 3 Viral Hooks:</div>
-        <div class="copy-box" id="copyTikTokHooks">1. POV: It's 8:14 PM and you almost forgot your anniversary... 💀
-2. If your partner forgets every date, send them this ASAP 😭
-3. This Chrome extension for Google Calendar just saved his relationship 🚀</div>
+        <div class="copy-box" id="copyTikTokHooks">1. POV: It's 8:14 PM and you almost forgot her anniversary... 💀
+2. If your partner forgets every date, send them this quiz ASAP 😭
+3. This Google Calendar reminder (Chrome + Google Workspace Add-on) just saved his Tuesday 🚀</div>
 
         <div style="font-size: 11px; font-weight: 700; color: #4ade80; margin-bottom: 4px;">💬 Full Relatable Caption:</div>
-        <div class="copy-box" id="copyTikTokCaption">Saved at the buzzer 🚀 Never be that guy who forgets the anniversary. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (with optional 14-day alerts) and links straight to a curated FloristOne cart ($89.95–$119.95).
+        <div class="copy-box" id="copyTikTokCaption">Saved at the buzzer 🚀 Never be the partner who asks "what's on Tuesday?" Yearly sends 7-day and 3-day Google Calendar reminders (optional 14-day setting) across Chrome and the Google Workspace Add-on, and opens a curated FloristOne cart ($89.95–$119.95).
 
-👉 Link in bio to install Yearly free on Chrome! #yearly #relationshipgoals #anniversarysurprise #lastminutegift #husbandhack #floristone #couplehumor</div>
+💾 Save this before your next anniversary or send it to a partner who always forgets — take the 60s Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap #yearly #milestonequiz #anniversarysurprise #relationshipgoals #husbandhack #googlecalendar #floristone</div>
       </div>
 
       <!-- CARD 2: YOUTUBE SHORTS -->
@@ -1825,10 +1832,10 @@
 3. Never Sleep On The Couch Again (Google Calendar Hack) 💍 #Shorts</div>
 
         <div style="font-size: 11px; font-weight: 700; color: #a78bfa; margin-bottom: 4px;">📄 SEO Video Description:</div>
-        <div class="copy-box" id="copyYTDesc">How Yearly's Chrome extension saves you from milestone disasters with 7-day and 3-day Google Calendar reminders (plus optional 14-day alerts) and curated FloristOne flower carts ($89.95–$119.95).
+        <div class="copy-box" id="copyYTDesc">How Yearly saves you from milestone disasters with 7-day and 3-day Google Calendar reminders (plus optional 14-day alerts) across Chrome and the Google Workspace Add-on, linked straight to curated FloristOne flower carts ($89.95–$119.95).
 
-🔗 Install Yearly Free on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=tuesday_trap
-⏰ Never miss birthdays, anniversaries, or special dates again.
+🔗 Take the 60s Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=tuesday_trap
+⏰ Save this for your next anniversary and never miss birthdays or special dates again.
 
 #Shorts #Yearly #GoogleCalendar #GiftIdeas #RelationshipHacks #FloristOne</div>
       </div>
@@ -1840,12 +1847,12 @@
           <button class="copy-btn" id="btnCopyAds" onclick="copyCardContent('ads')">📋 Copy Ad Copy</button>
         </div>
         <div style="font-size: 11px; font-weight: 700; color: #f43f5e; margin-bottom: 4px;">📣 Primary Ad Text:</div>
-        <div class="copy-box" id="copyAdPrimary">Forgotten anniversaries shouldn't cost you your relationship. Yearly is a free Chrome extension that alerts you 7 days and 3 days before Google Calendar milestones (with optional 14-day reminders) and opens a curated FloristOne bouquet cart ($89.95–$119.95) for fast checkout.</div>
+        <div class="copy-box" id="copyAdPrimary">Forgotten anniversaries shouldn't cost you your relationship. Take the 60-second Milestone Memory Quiz at yearly.click/quiz, then stay ahead with Yearly's 7-day and 3-day Google Calendar reminders (optional 14-day setting) in Chrome and the Google Workspace Add-on plus curated FloristOne carts ($89.95–$119.95).</div>
 
         <div style="font-size: 11px; font-weight: 700; color: #fbbf24; margin-bottom: 4px;">🏷️ Ad Headline & CTA:</div>
-        <div class="copy-box" id="copyAdHeadline">Headline: Never Miss An Anniversary Again | Google Calendar Gift Reminders
-Description: Chrome extension alerts + curated FloristOne flower carts.
-CTA Button: Install Free / Learn More</div>
+        <div class="copy-box" id="copyAdHeadline">Headline: How Good Is Your Milestone Memory? | Yearly Calendar Reminders
+Description: Take the 60s quiz + Google Calendar reminders (Chrome & Google Workspace Add-on) + FloristOne carts.
+CTA Button: Take the Quiz / Learn More</div>
       </div>
 
     </div>
@@ -1900,6 +1907,9 @@ CTA Button: Install Free / Learn More</div>
     ];
 
     // Presets Database
+    const DEFAULT_PAYOFF_HREF = 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap';
+    const DEFAULT_NOTIF_HEADER = 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE';
+
     const DEFAULT_PRESETS = {
       1: {
         name: "1. The Tuesday Trap (Personal - Wifey)",
@@ -1910,8 +1920,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'realistic-roses-delivery.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Saved at the Buzzer 🚀',
-        payoffBody: 'Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.',
-        payoffBtn: 'Install Yearly Free',
+        payoffBody: 'Take the 60s Milestone Memory Quiz at yearly.click/quiz — Chrome & Google Workspace Add-on reminders.',
+        payoffBtn: 'Take the Memory Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "💍 Wifey's 3rd Anniversary in 3 Days!",
         notifBody: "Curated True Romance Rose Bouquet ready on FloristOne ($89.95–$119.95).",
         notifBtn: "💐 Open FloristOne Cart ($99.95)",
@@ -1926,16 +1938,16 @@ CTA Button: Install Free / Learn More</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. POV: It's 8:14 PM and you almost forgot her anniversary... 💀\n2. If your partner forgets every date, send them this ASAP 😭\n3. This Chrome extension for Google Calendar just saved his relationship 🚀",
-            caption: "Saved at the buzzer 🚀 Never be that guy who forgets the anniversary. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (optional 14-day setting) and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n👉 Link in bio to install Yearly free on Chrome! #yearly #relationshipgoals #anniversarysurprise #lastminutegift #husbandhack #floristone #couplehumor"
+            hooks: "1. POV: It's 8:14 PM and you almost forgot her anniversary... 💀\n2. If your partner forgets every date, send them this quiz ASAP 😭\n3. This Google Calendar reminder (Chrome + Google Workspace Add-on) just saved his Tuesday 🚀",
+            caption: "Saved at the buzzer 🚀 Never be the partner who asks \"what's on Tuesday?\" Yearly sends 7-day and 3-day Google Calendar reminders (optional 14-day setting) across Chrome and the Google Workspace Add-on, and opens a curated FloristOne cart ($89.95–$119.95).\n\n💾 Save this before your next anniversary or send it to a partner who always forgets — take the 60s Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap #yearly #milestonequiz #anniversarysurprise #relationshipgoals #husbandhack #googlecalendar #floristone"
           },
           youtube: {
             titles: "1. When You Forget Her Anniversary... But Have 1 Secret Hack 💐 #Shorts\n2. Google Calendar Saved This Relationship at 8:14 PM 🚀 #Shorts\n3. Never Sleep On The Couch Again (Google Calendar Hack) 💍 #Shorts",
-            description: "How Yearly's Chrome extension saves you from milestone disasters with 7-day and 3-day Google Calendar reminders (plus optional 14-day alerts) and curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Install Yearly Free on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=tuesday_trap\n⏰ Never miss birthdays, anniversaries, or special dates again.\n\n#Shorts #Yearly #GoogleCalendar #GiftIdeas #RelationshipHacks #FloristOne"
+            description: "How Yearly saves you from milestone disasters with 7-day and 3-day Google Calendar reminders (plus optional 14-day alerts) across Chrome and the Google Workspace Add-on, linked straight to curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Take the 60s Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=tuesday_trap\n⏰ Never miss birthdays, anniversaries, or special dates again.\n\n#Shorts #Yearly #GoogleCalendar #GiftIdeas #RelationshipHacks #FloristOne"
           },
           ads: {
-            primary: "Forgotten anniversaries shouldn't cost you your relationship. Yearly is a free Chrome extension that alerts you 7 days and 3 days before Google Calendar milestones (with optional 14-day reminders) and opens a curated FloristOne bouquet cart ($89.95–$119.95).",
-            headline: "Headline: Never Miss Her Anniversary | Google Calendar Gift Reminders\nDescription: Chrome extension alerts + curated FloristOne checkout carts.\nCTA Button: Install Free / Learn More"
+            primary: "Forgotten anniversaries shouldn't cost you your relationship. Take the 60-second Milestone Memory Quiz at yearly.click/quiz, then stay ahead with Yearly's 7-day and 3-day Google Calendar reminders (optional 14-day setting) in Chrome and the Google Workspace Add-on plus curated FloristOne carts ($89.95–$119.95).",
+            headline: "Headline: Never Miss Her Anniversary | Milestone Memory Quiz + Yearly\nDescription: Google Calendar alerts (Chrome & Workspace Add-on) + curated FloristOne carts.\nCTA Button: Take the Quiz / Learn More"
           }
         }
       },
@@ -1948,8 +1960,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'realistic-anniversary-surprise.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Favorite Child Status Secured 🏆',
-        payoffBody: 'Google Calendar reminders + curated FloristOne carts right in Chrome.',
-        payoffBtn: 'Get Yearly for Chrome',
+        payoffBody: 'Test your family date memory at yearly.click/quiz — Chrome & Google Workspace Add-on alerts.',
+        payoffBtn: 'Take the Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=sibling_savior',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "🎉 Mom & Dad 30th Anniversary in 3 Days",
         notifBody: "Curated High Style Bouquet ready in FloristOne cart ($89.95–$119.95).",
         notifBtn: "💐 Open FloristOne Cart ($99.95)",
@@ -1965,16 +1979,16 @@ CTA Button: Install Free / Learn More</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. When the sibling group chat is melting down at 6 PM... 😱\n2. How I secured Favorite Child status right from Chrome 🏆\n3. Sibling group chat panic: A tragedy in 3 texts 💀",
-            caption: "Favorite child status secured 🏆 While my brother & sister were panicking over mom and dad's anniversary, Yearly's Chrome extension caught it 7 days and 3 days early in Google Calendar and linked me straight to a curated FloristOne cart ($99.95). Easiest $33 each they ever paid me.\n\n👉 Install Yearly free on Chrome at yearly.click #yearly #familychat #siblinggoals #parentsanniversary #favoritechild #lifesaver #googlecalendar"
+            hooks: "1. When the sibling group chat is melting down at 6 PM... 😱\n2. How I secured Favorite Child status with Google Calendar 🏆\n3. Sibling group chat panic: A tragedy in 3 texts 💀",
+            caption: "Favorite child status secured 🏆 While my brother and sister panicked over mom and dad's 30th, Yearly caught it 7 days and 3 days early in Google Calendar (Chrome & Google Workspace Add-on) and opened a curated FloristOne cart ($99.95). Easiest $33 each they ever paid me.\n\n📤 Send this to your sibling group chat right now and compare scores on the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=sibling_savior #yearly #familychat #siblinggoals #parentsanniversary #favoritechild #milestonequiz #googlecalendar"
           },
           youtube: {
-            titles: "1. Sibling Group Chat Meltdown Saved by Google Calendar 🏆 #Shorts\n2. How to Become the Favorite Child With Chrome Reminders 💐 #Shorts\n3. When Your Siblings Forget Mom & Dad's Anniversary 💀 #Shorts",
-            description: "The family group chat was panicking over mom and dad's 30th anniversary. Yearly's Chrome extension sent 7-day and 3-day Google Calendar alerts and opened a curated FloristOne cart ($89.95–$119.95) for quick checkout.\n\n🔗 Get Yearly for Google Calendar: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=sibling_savior\n\n#Shorts #FamilyGoals #GiftIdeas #GoogleCalendar #Yearly"
+            titles: "1. Sibling Group Chat Meltdown Saved by Google Calendar 🏆 #Shorts\n2. How to Become the Favorite Child With Calendar Reminders 💐 #Shorts\n3. When Your Siblings Forget Mom & Dad's Anniversary 💀 #Shorts",
+            description: "The family group chat was panicking over mom and dad's 30th anniversary. Yearly sent 7-day and 3-day Google Calendar alerts (Chrome & Google Workspace Add-on) and opened a curated FloristOne cart ($89.95–$119.95) for quick checkout.\n\n🔗 Take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=sibling_savior\n\n#Shorts #FamilyGoals #GiftIdeas #GoogleCalendar #Yearly"
           },
           ads: {
-            primary: "Group gifts don't have to cause family chaos. Yearly's Chrome extension detects family birthdays and anniversaries in Google Calendar with 7-day and 3-day alerts (optional 14-day setting) and opens curated FloristOne carts ($89.95–$119.95).",
-            headline: "Headline: Be The Hero Of The Family Chat 💐 | Calendar Gift Reminders\nDescription: Google Calendar alerts + direct FloristOne checkout links.\nCTA Button: Install Free"
+            primary: "Group gifts don't have to cause family chaos. Yearly detects family birthdays and anniversaries in Google Calendar via Chrome and the Google Workspace Add-on (7-day & 3-day alerts, optional 14-day setting) and opens curated FloristOne carts ($89.95–$119.95).",
+            headline: "Headline: Be The Hero Of The Family Chat 💐 | Milestone Memory Quiz\nDescription: Google Calendar alerts + direct FloristOne checkout links.\nCTA Button: Take the Quiz"
           }
         }
       },
@@ -1987,8 +2001,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'realistic-couple-roses.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'The Plot Twist 🌹',
-        payoffBody: '7-day & 3-day Google Calendar alerts + curated FloristOne carts.',
-        payoffBtn: 'Install on His Chrome 😉',
+        payoffBody: 'Send your partner the 60s Memory Quiz at yearly.click/quiz — Chrome & Workspace Add-on.',
+        payoffBtn: 'Send Him the Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=dereks_secret_charge',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "🌹 FloristOne: True Romance Roses Delivered",
         notifBody: "Ordered from his Yearly Google Calendar reminder via FloristOne ($99.95).",
         notifBtn: "💐 View Order Details",
@@ -2004,15 +2020,15 @@ CTA Button: Install Free / Learn More</div>
         defaultCopy: {
           tiktok: {
             hooks: "1. She thought he was cheating... but wait for the twist 😭🌹\n2. The biggest relationship scare of the year 🚩\n3. Never accuse him before checking the front door 💀",
-            caption: "The plot twist of the century 🌹 Turns out he had the Yearly Chrome extension synced with Google Calendar—it reminded him 7 days and 3 days early and linked him straight to a curated FloristOne bouquet cart ($99.95). Best relationship insurance ever made.\n\n👉 Install Yearly free at yearly.click #yearly #plottwist #relationshiptiktok #anniversarysurprise #surprisegift #floristone #couplegoals"
+            caption: "The plot twist of the century 🌹 Turns out Derek had Yearly synced with Google Calendar (Chrome & Google Workspace Add-on)—it reminded him 7 days and 3 days early and linked him straight to a curated FloristOne bouquet cart ($99.95).\n\n📤 Send this to your partner (or save it before you end up in the doghouse) and take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=dereks_secret_charge #yearly #plottwist #relationshiptiktok #anniversarysurprise #surprisegift #floristone #couplegoals"
           },
           youtube: {
             titles: "1. She Thought He Was Cheating... Then The Doorbell Rang 🌹 #Shorts\n2. The Most Wholesome Plot Twist on the Internet 💍 #Shorts\n3. Google Calendar Saved Him From False Accusations 💀 #Shorts",
-            description: "A suspicious $99.95 flower shop charge turned into an anniversary doorstep surprise thanks to Yearly's Chrome extension for Google Calendar (7-day & 3-day default reminders, optional 14-day alert, and curated FloristOne carts).\n\n🔗 Install Yearly on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=dereks_secret_charge\n\n#Shorts #RelationshipGoals #Yearly #GoogleCalendar #Romance"
+            description: "A suspicious $99.95 flower shop charge turned into an anniversary doorstep surprise thanks to Yearly for Google Calendar (Chrome & Google Workspace Add-on — 7-day & 3-day default reminders, optional 14-day alert, and curated FloristOne carts).\n\n🔗 Take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=dereks_secret_charge\n\n#Shorts #RelationshipGoals #Yearly #GoogleCalendar #Romance"
           },
           ads: {
-            primary: "Never let a forgotten milestone cause unnecessary tension. Yearly's Chrome extension reminds you 7 days and 3 days before Google Calendar anniversaries (optional 14-day setting) and opens a curated FloristOne bouquet cart ($89.95–$119.95).",
-            headline: "Headline: The Ultimate Relationship Insurance 🌹 | Calendar Gift Alerts\nDescription: Never miss anniversaries with Google Calendar reminders + FloristOne.\nCTA Button: Install Free / Try Now"
+            primary: "Never let a forgotten milestone cause unnecessary tension. Yearly reminds you 7 days and 3 days before Google Calendar anniversaries across Chrome and the Google Workspace Add-on (optional 14-day setting) and opens a curated FloristOne bouquet cart ($89.95–$119.95).",
+            headline: "Headline: The Ultimate Relationship Insurance 🌹 | Milestone Memory Quiz\nDescription: Never miss anniversaries with Google Calendar reminders + FloristOne.\nCTA Button: Take the Quiz / Learn More"
           }
         }
       },
@@ -2025,8 +2041,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'bouquet-sweet-sunshine.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Never Miss Her Birthday 💐',
-        payoffBody: 'Google Calendar birthday alerts + curated FloristOne carts ($89.95–$119.95).',
-        payoffBtn: 'Install Yearly Free',
+        payoffBody: 'Check your birthday memory score at yearly.click/quiz + Chrome & Workspace Add-on alerts.',
+        payoffBtn: 'Take the Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=birthday_blitz',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "🎂 Sarah's Birthday in 3 Days!",
         notifBody: "Curated Best Day Bouquet ready in FloristOne checkout cart.",
         notifBtn: "💐 Open FloristOne Cart ($94.95)",
@@ -2041,16 +2059,16 @@ CTA Button: Install Free / Learn More</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. POV: It's 4 PM the day before her birthday and you have nothing 💀\n2. How to jump straight to curated birthday flowers from Chrome 🚀\n3. Stop scrolling if her birthday is this week 💐",
-            caption: "Saved at the buzzer 🎂 If you get that sinking feeling before her birthday, Yearly's Chrome extension is your cheat code—7-day and 3-day Google Calendar alerts (optional 14-day setting) plus direct FloristOne bouquet carts ($89.95–$119.95).\n\n👉 Install Yearly free at yearly.click #yearly #birthdayhack #birthdaygift #lastminutegift #boyfriendhack #googlecalendar #floristone"
+            hooks: "1. POV: It's 4 PM the day before her birthday and you have nothing 💀\n2. How to jump straight to curated birthday flowers from Google Calendar 🚀\n3. Stop scrolling if her birthday is this week 💐",
+            caption: "4 PM birthday panic officially canceled 🎂 Yearly's 7-day and 3-day Google Calendar alerts (optional 14-day setting across Chrome & the Google Workspace Add-on) link straight to curated FloristOne birthday carts ($89.95–$119.95).\n\n💾 Save this before the next birthday sneaks up on you and test your score on the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=birthday_blitz #yearly #birthdayhack #birthdaygift #lastminutegift #boyfriendhack #googlecalendar #floristone"
           },
           youtube: {
-            titles: "1. It's 4 PM Before Her Birthday... Watch This 💀 #Shorts\n2. The Birthday Gift Reminder Hack in Google Calendar 🎂 #Shorts\n3. Never Forget Her Birthday Again (Yearly Chrome Extension) 💐 #Shorts",
-            description: "Forget searching 20 flower websites. Yearly's Chrome extension detects upcoming birthdays in Google Calendar with 7-day and 3-day reminders (plus optional 14-day alerts) and opens curated FloristOne carts ($89.95–$119.95).\n\n🔗 Install Yearly Free: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=birthday_blitz\n\n#Shorts #BirthdayGifts #GoogleCalendar #Yearly #LifeHacks"
+            titles: "1. It's 4 PM Before Her Birthday... Watch This 💀 #Shorts\n2. The Birthday Gift Reminder Hack in Google Calendar 🎂 #Shorts\n3. Never Forget Her Birthday Again (Yearly Calendar Alerts) 💐 #Shorts",
+            description: "Forget searching 20 flower websites. Yearly detects upcoming birthdays in Google Calendar (Chrome & Google Workspace Add-on) with 7-day and 3-day reminders (plus optional 14-day alerts) and opens curated FloristOne carts ($89.95–$119.95).\n\n🔗 Take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=birthday_blitz\n\n#Shorts #BirthdayGifts #GoogleCalendar #Yearly #LifeHacks"
           },
           ads: {
-            primary: "Last-minute birthday panic is officially over. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (optional 14-day alert) and links straight to curated FloristOne flower carts ($89.95–$119.95).",
-            headline: "Headline: Never Forget Her Birthday Again 🎂 | Calendar Gift Reminders\nDescription: Google Calendar alerts + direct FloristOne flower carts.\nCTA Button: Install Free"
+            primary: "Last-minute birthday panic is officially over. Yearly sends 7-day and 3-day Google Calendar reminders (optional 14-day alert) in Chrome and the Google Workspace Add-on and links straight to curated FloristOne flower carts ($89.95–$119.95).",
+            headline: "Headline: Never Forget Her Birthday Again 🎂 | Milestone Memory Quiz\nDescription: Google Calendar alerts + direct FloristOne flower carts.\nCTA Button: Take the Quiz"
           }
         }
       },
@@ -2063,8 +2081,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'realistic-roses-delivery.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Saved During The Meeting 🚀',
-        payoffBody: 'Chrome extension Google Calendar reminders + curated FloristOne carts.',
-        payoffBtn: 'Add to Chrome Free',
+        payoffBody: 'Google Calendar reminders in Chrome & Google Workspace Add-on. Start at yearly.click/quiz.',
+        payoffBtn: 'Take the Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=zoom_poker_face',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "💍 3-Year Anniversary in 3 Days!",
         notifBody: "Curated True Romance Rose Bouquet ready in FloristOne cart.",
         notifBtn: "💐 Open FloristOne Cart ($99.95)",
@@ -2079,16 +2099,16 @@ CTA Button: Install Free / Learn More</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. POV: You're screen-sharing with your boss and realize it's your anniversary 💀\n2. The poker face every corporate worker needs to master 😭\n3. How Google Calendar + Chrome saved this guy on a Zoom call 🚀",
-            caption: "Maintaining full eye contact with the webcam while opening a curated FloristOne rose cart ($99.95) straight from Yearly's Chrome extension 😭 7-day and 3-day Google Calendar reminders keep you ahead of every date.\n\n👉 Install Yearly free at yearly.click #yearly #corporatehumor #wfhproblems #zoomcall #anniversarysurprise #husbandhack #googlecalendar"
+            hooks: "1. POV: You're screen-sharing with your boss and realize it's your anniversary 💀\n2. The poker face every corporate worker needs to master 😭\n3. How Google Calendar + Yearly saved this guy mid-Zoom call 🚀",
+            caption: "Full webcam eye contact while opening a curated FloristOne rose cart ($99.95) straight from Yearly's Google Calendar sidebar 😭 7-day and 3-day reminders work across Chrome and the Google Workspace Add-on so busy meetings never wreck your anniversary.\n\n📤 Send this to your busiest work-from-home friend and take the 60s Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=zoom_poker_face #yearly #corporatehumor #wfhproblems #zoomcall #anniversarysurprise #husbandhack #googlecalendar"
           },
           youtube: {
             titles: "1. Ordering Anniversary Roses Between Meetings With My Boss 💀 #Shorts\n2. The Ultimate Corporate Multi-Tasking Lifesaver 💼 #Shorts\n3. How Google Calendar Saved My Relationship on a Zoom Call 🌹 #Shorts",
-            description: "When your anniversary is coming up and your schedule is packed with meetings, Yearly's Chrome extension alerts you 7 days and 3 days early in Google Calendar and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n🔗 Get Yearly Free on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=zoom_poker_face\n\n#Shorts #WorkFromHome #GoogleCalendar #RelationshipHacks #Yearly"
+            description: "When your anniversary is coming up and your schedule is packed with meetings, Yearly alerts you 7 days and 3 days early in Google Calendar (Chrome & Google Workspace Add-on) and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n🔗 Take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=zoom_poker_face\n\n#Shorts #WorkFromHome #GoogleCalendar #RelationshipHacks #Yearly"
           },
           ads: {
-            primary: "Too busy with back-to-back meetings to browse flower websites? Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders and opens curated FloristOne carts ($89.95–$119.95) right in your browser.",
-            headline: "Headline: Never Miss A Milestone Mid-Meeting 💼 | Calendar Gift Alerts\nDescription: Curated FloristOne flower carts synced with Google Calendar.\nCTA Button: Install Free"
+            primary: "Too busy with back-to-back meetings to browse flower websites? Yearly sends 7-day and 3-day Google Calendar reminders across Chrome and the Google Workspace Add-on and opens curated FloristOne carts ($89.95–$119.95) right in your browser.",
+            headline: "Headline: Never Miss A Milestone Mid-Meeting 💼 | Milestone Memory Quiz\nDescription: Curated FloristOne flower carts synced with Google Calendar.\nCTA Button: Take the Quiz"
           }
         }
       },
@@ -2101,8 +2121,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'bouquet-pink-posh.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Distance Is No Excuse 🌸',
-        payoffBody: 'Google Calendar reminders + curated FloristOne delivery carts from Chrome.',
-        payoffBtn: 'Try Yearly Free',
+        payoffBody: 'Quiz your milestone recall at yearly.click/quiz — Chrome & Workspace Add-on reminders.',
+        payoffBtn: 'Take the Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=timezone_trap',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "🎂 Mom's 60th Birthday in 3 Days!",
         notifBody: "Curated Pink Posh Bouquet ready in FloristOne checkout cart.",
         notifBtn: "💐 Open FloristOne Cart ($89.95)",
@@ -2118,15 +2140,15 @@ CTA Button: Install Free / Learn More</div>
         defaultCopy: {
           tiktok: {
             hooks: "1. When your phone updates time zones and it's suddenly Mom's birthday... 💀\n2. Distance is no excuse: How I ordered flowers from 5,000 miles away 🌸\n3. The sinking feeling when you land in Europe and realize it's her birthday ✈️",
-            caption: "Distance is no excuse 🌸 Yearly's Chrome extension popped up 3 days before Mom's 60th birthday in Google Calendar and linked me straight to the Pink Posh Bouquet ($89.95) in FloristOne's checkout cart.\n\n👉 Install Yearly free at yearly.click #yearly #traveltok #longdistance #momsofinstagram #birthdaysurprise #googlecalendar #lifesaver"
+            caption: "5,000 miles away and still on time 🌸 Yearly popped up 3 days before Mom's 60th in Google Calendar (Chrome & Google Workspace Add-on) and linked straight to the Pink Posh Bouquet ($89.95) in FloristOne's checkout cart.\n\n💾 Save this before your next trip—or share it with a frequent flyer—and try the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=timezone_trap #yearly #traveltok #longdistance #momsofinstagram #birthdaysurprise #googlecalendar #lifesaver"
           },
           youtube: {
-            titles: "1. Time Zones Almost Made Me Miss Mom's 60th Birthday ✈️ #Shorts\n2. Ordering Flowers From 5,000 Miles Away With Chrome Reminders 🌸 #Shorts\n3. The Google Calendar Travel Hack You Need 🌍 #Shorts",
-            description: "Traveling across time zones? Yearly's Chrome extension tracks birthdays and family milestones in Google Calendar (7-day & 3-day default reminders, optional 14-day alert) and opens curated FloristOne carts ($89.95–$119.95).\n\n🔗 Install Yearly Free: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=timezone_trap\n\n#Shorts #TravelHacks #BirthdayGifts #GoogleCalendar #Yearly"
+            titles: "1. Time Zones Almost Made Me Miss Mom's 60th Birthday ✈️ #Shorts\n2. Ordering Flowers From 5,000 Miles Away With Calendar Reminders 🌸 #Shorts\n3. The Google Calendar Travel Hack You Need 🌍 #Shorts",
+            description: "Traveling across time zones? Yearly tracks birthdays and family milestones in Google Calendar (Chrome & Google Workspace Add-on — 7-day & 3-day default reminders, optional 14-day alert) and opens curated FloristOne carts ($89.95–$119.95).\n\n🔗 Take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=timezone_trap\n\n#Shorts #TravelHacks #BirthdayGifts #GoogleCalendar #Yearly"
           },
           ads: {
-            primary: "Traveling for work shouldn't mean missing family milestones. Yearly's Chrome extension alerts you 7 days and 3 days before Google Calendar dates and opens curated FloristOne carts ($89.95–$119.95) for quick checkout.",
-            headline: "Headline: Thoughtful From Anywhere In The World 🌸 | Yearly for Chrome\nDescription: Google Calendar alerts + direct FloristOne checkout carts.\nCTA Button: Install Free / Get Started"
+            primary: "Traveling for work shouldn't mean missing family milestones. Yearly alerts you 7 days and 3 days before Google Calendar dates (Chrome & Google Workspace Add-on) and opens curated FloristOne carts ($89.95–$119.95) for quick checkout.",
+            headline: "Headline: Thoughtful From Anywhere In The World 🌸 | Milestone Memory Quiz\nDescription: Google Calendar alerts + direct FloristOne checkout carts.\nCTA Button: Take the Quiz / Learn More"
           }
         }
       },
@@ -2139,8 +2161,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'bouquet-sweet-sunshine.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Office Hero Status 🎈',
-        payoffBody: 'Shared Google Calendar reminders + curated FloristOne carts in Chrome.',
-        payoffBtn: 'Install for Chrome',
+        payoffBody: 'Shared Google Calendar reminders in Chrome & Google Workspace Add-on • yearly.click/quiz.',
+        payoffBtn: 'Take the Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=office_birthday_hero',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "🎉 Maya's 5-Year Work Anniversary & Birthday",
         notifBody: "Curated Best Day Bouquet ready in FloristOne checkout cart.",
         notifBtn: "💐 Open FloristOne Cart ($94.95)",
@@ -2155,16 +2179,16 @@ CTA Button: Install Free / Learn More</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. POV: The entire office forgot the lead designer's birthday 💀\n2. 45 minutes until she walks in... can we save this?! 🏃‍♂️\n3. How to be the office hero with Chrome reminders 🏆",
-            caption: "Office disaster avoided 🎈 The team was in full panic mode until Yearly's Chrome extension flagged it on our shared Google Calendar (7-day & 3-day default reminders) and opened a curated FloristOne bouquet cart ($94.95).\n\n👉 Install Yearly free at yearly.click #yearly #officehumor #workplacegoals #birthdaysurprise #corporatehacks #googlecalendar #lifesaver"
+            hooks: "1. POV: The entire office forgot the lead designer's birthday 💀\n2. 45 minutes until she walks in... can we save this?! 🏃‍♂️\n3. How to be the office hero with Google Calendar reminders 🏆",
+            caption: "Office disaster avoided 🎈 The whole team was scrambling until Yearly flagged Maya's milestone on our shared Google Calendar (7-day & 3-day reminders via Chrome & the Google Workspace Add-on) and opened a curated FloristOne bouquet cart ($94.95).\n\n📤 Share this with your work group chat and see who scores highest on the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=office_birthday_hero #yearly #officehumor #workplacegoals #birthdaysurprise #corporatehacks #googlecalendar #lifesaver"
           },
           youtube: {
             titles: "1. When the Entire Office Forgets Her Birthday... 😱 #Shorts\n2. 45 Minutes to Save the Office Birthday 🎈 #Shorts\n3. The Google Calendar Workplace Hack Every Team Needs 🏆 #Shorts",
-            description: "Never scramble for last-minute office celebrations again. Yearly's Chrome extension sends 7-day and 3-day Google Calendar alerts and links straight to curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Add Yearly to Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=office_birthday_hero\n\n#Shorts #OfficeHumor #WorkplaceCulture #GoogleCalendar #Yearly"
+            description: "Never scramble for last-minute office celebrations again. Yearly sends 7-day and 3-day Google Calendar alerts (Chrome & Google Workspace Add-on) and links straight to curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=office_birthday_hero\n\n#Shorts #OfficeHumor #WorkplaceCulture #GoogleCalendar #Yearly"
           },
           ads: {
-            primary: "Scrambling for coworker birthdays and office milestones? Yearly's Chrome extension integrates with Google Calendar (7-day & 3-day default alerts) and links straight to curated FloristOne bouquet carts ($89.95–$119.95).",
-            headline: "Headline: The Office Celebration Lifesaver 🎈 | Yearly for Chrome\nDescription: Google Calendar alerts + direct FloristOne checkout carts.\nCTA Button: Install Free"
+            primary: "Scrambling for coworker birthdays and office milestones? Yearly integrates with Google Calendar via Chrome and the Google Workspace Add-on (7-day & 3-day default alerts) and links straight to curated FloristOne bouquet carts ($89.95–$119.95).",
+            headline: "Headline: The Office Celebration Lifesaver 🎈 | Milestone Memory Quiz\nDescription: Google Calendar alerts + direct FloristOne checkout carts.\nCTA Button: Take the Quiz"
           }
         }
       },
@@ -2177,8 +2201,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'bouquet-pure-elegance.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'The Forgetfulness Immunity 🛡️',
-        payoffBody: 'Yearly reminded you 7 days & 3 days early (optional 14-day alert in settings).',
-        payoffBtn: 'Get Yearly for Chrome',
+        payoffBody: 'How forgetful are you really? Take the quiz at yearly.click/quiz • Chrome & Workspace Add-on.',
+        payoffBtn: 'Test Your Memory • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=sunday_interrogation',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "💍 4th Anniversary in 7 Days",
         notifBody: "7-day default alert (optional 14-day setting). High Style Bouquet ready on FloristOne.",
         notifBtn: "💐 Open FloristOne Cart ($99.95)",
@@ -2194,15 +2220,15 @@ CTA Button: Install Free / Learn More</div>
         defaultCopy: {
           tiktok: {
             hooks: "1. POV: She hits you with 'Do you know what day next week is?' 💀\n2. The panic every chronic forgetter knows all too well 😭\n3. How Google Calendar saved me from the Sunday interrogation 🚀",
-            caption: "The cold sweat was real 😭 But Yearly's Chrome extension reminded me 7 days and 3 days early in Google Calendar (you can even turn on an optional 14-day alert) and opened a curated FloristOne cart ($99.95) for her favorite lilies.\n\n👉 Install Yearly free at yearly.click #yearly #husbandgoals #relationshipproblems #anniversarygift #lifehack #googlecalendar #floristone"
+            caption: "The cold sweat was real 😭 Yearly reminded me 7 days and 3 days early in Google Calendar (with an optional 14-day alert in Chrome & the Google Workspace Add-on) and opened a curated FloristOne cart ($99.95) for her favorite lilies.\n\n💾 Save this before your next Sunday interrogation—or send it to a chronic forgetter—and take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=sunday_interrogation #yearly #husbandgoals #relationshipproblems #anniversarygift #lifehack #googlecalendar #floristone"
           },
           youtube: {
-            titles: "1. When She Tests Your Memory... But You Have A Secret Weapon 💀 #Shorts\n2. The Sunday Interrogation Every Boyfriend Dreads 💍 #Shorts\n3. How to Outsmart Chronic Forgetfulness With Chrome Alerts 💐 #Shorts",
-            description: "Chronic forgetfulness is no match for Yearly. The Chrome extension alerts you 7 days and 3 days before Google Calendar milestones by default (with an optional 14-day setting) and opens curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Install Yearly on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=sunday_interrogation\n\n#Shorts #RelationshipHacks #GoogleCalendar #Yearly #LifeHacks"
+            titles: "1. When She Tests Your Memory... But You Have A Secret Weapon 💀 #Shorts\n2. The Sunday Interrogation Every Boyfriend Dreads 💍 #Shorts\n3. How to Outsmart Chronic Forgetfulness With Calendar Alerts 💐 #Shorts",
+            description: "Chronic forgetfulness is no match for Yearly. Get 7-day and 3-day Google Calendar alerts by default (optional 14-day setting) in Chrome and the Google Workspace Add-on plus curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=sunday_interrogation\n\n#Shorts #RelationshipHacks #GoogleCalendar #Yearly #LifeHacks"
           },
           ads: {
-            primary: "Tired of the cold-sweat panic when your partner asks 'Do you know what day next week is?' Yearly's Chrome extension monitors Google Calendar with 7-day and 3-day default alerts (plus an optional 14-day setting) and opens curated FloristOne carts ($89.95–$119.95).",
-            headline: "Headline: Never Get Caught Off Guard Again 💍 | Yearly for Chrome\nDescription: 7-Day & 3-Day default alerts (optional 14-day) + FloristOne carts.\nCTA Button: Install Free"
+            primary: "Tired of the cold-sweat panic when your partner asks 'Do you know what day next week is?' Yearly monitors Google Calendar via Chrome and the Google Workspace Add-on (7-day & 3-day default alerts, optional 14-day setting) and opens curated FloristOne carts ($89.95–$119.95).",
+            headline: "Headline: Never Get Caught Off Guard Again 💍 | Milestone Memory Quiz\nDescription: 7-Day & 3-Day default alerts (optional 14-day) + FloristOne carts.\nCTA Button: Take the Quiz"
           }
         }
       },
@@ -2215,8 +2241,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'realistic-roses-delivery.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'The Couch Champion 🛋️',
-        payoffBody: 'Skip 50-page flower catalogs. Jump straight to a curated FloristOne cart from Chrome.',
-        payoffBtn: 'Install Yearly Free',
+        payoffBody: 'Skip 50-page flower catalogs. Take the 60s quiz at yearly.click/quiz + Chrome & Workspace Add-on.',
+        payoffBtn: 'Take the Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=strategic_slacker',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "🎂 Emma's Birthday in 3 Days",
         notifBody: "3-day default reminder. Curated True Romance Rose Bouquet ready on FloristOne.",
         notifBtn: "💐 Open FloristOne Cart ($99.95)",
@@ -2226,21 +2254,21 @@ CTA Button: Install Free / Learn More</div>
           { type: 'receive', text: "Bro! Emma's birthday is Tuesday, have you spent 40 mins on flower sites yet?! 😭", senderName: '', delay: 1400 },
           { type: 'draft', text: "nah too lazy...", senderName: '', delay: 2800 },
           { type: 'notif', text: '', senderName: '', delay: 4600 },
-          { type: 'send', text: "Done. Yearly popped up in Chrome, opened the FloristOne cart, and I checked out in a minute. Roses arrive Tuesday 10 AM 🌹", senderName: '', delay: 7200 },
+          { type: 'send', text: "Done. Yearly popped up in Google Calendar, opened the FloristOne cart, and I checked out in a minute. Roses arrive Tuesday 10 AM 🌹", senderName: '', delay: 7200 },
           { type: 'payoff', text: '', senderName: '', delay: 9600 }
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. The ultimate romance hack for lazy guys who hate browsing catalogs 🛋️\n2. Skip the 50-page flower search with Google Calendar reminders 🚀\n3. How to look like the most thoughtful partner right from Chrome 🌹",
-            caption: "Work smarter, not harder 🛋️ Instead of scrolling 50 pages of flower catalogs, Yearly's Chrome extension reminds you 7 days and 3 days early in Google Calendar and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n👉 Install Yearly free at yearly.click #yearly #lazyhacks #boyfriendhack #googlecalendar #giftideas #floristone #relationshipgoals"
+            hooks: "1. The ultimate romance hack for lazy guys who hate browsing catalogs 🛋️\n2. Skip the 50-page flower search with Google Calendar reminders 🚀\n3. How to look like the most thoughtful partner in 60 seconds 🌹",
+            caption: "Work smarter, not harder 🛋️ Skip scrolling 50 pages of flower catalogs—Yearly alerts you 7 days and 3 days early in Google Calendar (Chrome & Google Workspace Add-on) and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n📤 Send this to your laziest friend (or save it for later) and take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=strategic_slacker #yearly #lazyhacks #boyfriendhack #googlecalendar #giftideas #floristone #relationshipgoals"
           },
           youtube: {
             titles: "1. The Fast Romance Hack for Lazy People 🛋️ #Shorts\n2. Why I Stopped Scrolling Endless Flower Catalogs 🌹 #Shorts\n3. Google Calendar Reminders + Curated Flower Carts 🚀 #Shorts",
-            description: "No more spending 45 minutes browsing bulky flower websites. Yearly's Chrome extension detects celebrations in Google Calendar (7-day & 3-day default alerts, optional 14-day setting) and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n🔗 Get Yearly for Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=strategic_slacker\n\n#Shorts #LifeHacks #LazyHacks #GoogleCalendar #Yearly"
+            description: "No more spending 45 minutes browsing bulky flower websites. Yearly detects celebrations in Google Calendar (Chrome & Google Workspace Add-on — 7-day & 3-day default alerts, optional 14-day setting) and links straight to a curated FloristOne cart ($89.95–$119.95).\n\n🔗 Take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=strategic_slacker\n\n#Shorts #LifeHacks #LazyHacks #GoogleCalendar #Yearly"
           },
           ads: {
-            primary: "Hate browsing endless flower websites? Yearly's Chrome extension alerts you 7 days and 3 days before Google Calendar dates (optional 14-day setting) and opens a curated FloristOne cart ($89.95–$119.95) so you can check out fast.",
-            headline: "Headline: Skip Endless Flower Catalogs 🛋️ | Curated Calendar Gifts\nDescription: Google Calendar reminders + direct FloristOne checkout carts.\nCTA Button: Install Free"
+            primary: "Hate browsing endless flower websites? Yearly alerts you 7 days and 3 days before Google Calendar dates (Chrome & Google Workspace Add-on, optional 14-day setting) and opens a curated FloristOne cart ($89.95–$119.95) so you can check out fast.",
+            headline: "Headline: Skip Endless Flower Catalogs 🛋️ | Milestone Memory Quiz\nDescription: Google Calendar reminders + direct FloristOne checkout carts.\nCTA Button: Take the Quiz"
           }
         }
       },
@@ -2253,8 +2281,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'bouquet-sunset-passion.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Romance Legend Status 🌹',
-        payoffBody: 'Reminded 7 days early by Yearly in Chrome. Ordered via FloristOne in a minute.',
-        payoffBtn: 'Install Yearly Free',
+        payoffBody: 'Reminded 7 days early in Google Calendar (Chrome & Workspace Add-on) • yearly.click/quiz.',
+        payoffBtn: 'Take the Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=accidental_romance_legend',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "💍 1-Year Milestone in 7 Days",
         notifBody: "7-day default reminder. Curated Pink Posh Bouquet ready in FloristOne cart.",
         notifBtn: "💐 Open FloristOne Cart ($89.95)",
@@ -2269,16 +2299,96 @@ CTA Button: Install Free / Learn More</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. When she thinks you spent weeks planning an elaborate surprise... 💀\n2. My Chrome extension reminded me 7 days ago and opened the flower cart 😭\n3. From chronic forgetter to romance legend with Google Calendar 🌹",
-            caption: "She thinks I'm a romance mastermind... Yearly's Chrome extension is my secret 😭 It reminded me 7 days before our anniversary in Google Calendar and linked me straight to a curated FloristOne cart ($89.95). Favorite partner status unlocked.\n\n👉 Install Yearly free at yearly.click #yearly #relationshipproblems #anniversarygift #boyfriendhack #googlecalendar #floristone"
+            hooks: "1. When she thinks you spent weeks planning an elaborate surprise... 💀\n2. Google Calendar reminded me 7 days ago and opened the flower cart 😭\n3. From chronic forgetter to romance legend with Yearly 🌹",
+            caption: "She thinks I'm a romance mastermind... Yearly is my secret 😭 It alerted me 7 days before our anniversary in Google Calendar (Chrome & Google Workspace Add-on) and linked straight to a curated FloristOne cart ($89.95).\n\n💾 Save this playbook for your next milestone—or share it with a partner who needs a win—at the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=accidental_romance_legend #yearly #relationshipproblems #anniversarygift #boyfriendhack #googlecalendar #floristone"
           },
           youtube: {
             titles: "1. She Thinks I Spent Weeks Planning This... 💀 #Shorts\n2. How Google Calendar Made Me An Accidental Romance Legend 🌹 #Shorts\n3. The Secret Relationship Insurance You Need 💍 #Shorts",
-            description: "You don't need to be naturally organized to be a legendary partner. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (optional 14-day alert) and opens curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Install Yearly Free: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=accidental_romance_legend\n\n#Shorts #RelationshipGoals #GiftIdeas #GoogleCalendar #Yearly"
+            description: "You don't need to be naturally organized to be a legendary partner. Yearly sends 7-day and 3-day Google Calendar reminders (Chrome & Google Workspace Add-on, optional 14-day alert) and opens curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=accidental_romance_legend\n\n#Shorts #RelationshipGoals #GiftIdeas #GoogleCalendar #Yearly"
           },
           ads: {
-            primary: "You don't have to spend hours planning romantic gestures. Yearly's Chrome extension connects to Google Calendar, alerts you 7 days and 3 days early (optional 14-day setting), and opens curated FloristOne carts ($89.95–$119.95).",
-            headline: "Headline: Become A Romance Legend 🌹 | Yearly for Chrome\nDescription: Google Calendar milestone alerts + curated FloristOne carts.\nCTA Button: Install Free"
+            primary: "You don't have to spend hours planning romantic gestures. Yearly connects to Google Calendar via Chrome and the Google Workspace Add-on, alerts you 7 days and 3 days early (optional 14-day setting), and opens curated FloristOne carts ($89.95–$119.95).",
+            headline: "Headline: Become A Romance Legend 🌹 | Milestone Memory Quiz\nDescription: Google Calendar milestone alerts + curated FloristOne carts.\nCTA Button: Take the Quiz"
+          }
+        }
+      },
+      11: {
+        name: "11. The Milestone Memory Quiz (Mobile Quiz Challenge)",
+        chatType: 'personal',
+        contactName: 'Babe ❤️',
+        statusText: 'iMessage',
+        avatarUrl: 'avatar-wifey.jpg',
+        payoffUrl: 'realistic-couple-roses.jpg',
+        safeZoneMode: 'reels',
+        payoffTitle: 'What Is Your Milestone Score? 🧠',
+        payoffBody: 'Take the 60-second Milestone Memory Quiz at yearly.click/quiz — then sync Chrome or Google Workspace Add-on.',
+        payoffBtn: 'Take the 60s Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=milestone_memory_quiz',
+        notifHeader: 'YEARLY • MILESTONE MEMORY QUIZ',
+        notifTitle: "🧠 Quiz Result: 42% — High Forgetfulness Risk!",
+        notifBody: "Sync 7d & 3d Google Calendar alerts (Chrome & Workspace Add-on) + FloristOne carts.",
+        notifBtn: "🚀 Take Quiz at yearly.click/quiz",
+        defaultHook: "COULD YOU PASS THIS QUIZ?! 🧠",
+        messages: [
+          { type: 'time', text: 'Today 20:05', senderName: '', delay: 400 },
+          { type: 'receive', text: "Be honest: without checking your phone, when is my mom's birthday? 👀", senderName: '', delay: 1400 },
+          { type: 'draft', text: "uhh October... 14th?", senderName: '', delay: 2800 },
+          { type: 'notif', text: '', senderName: '', delay: 4500 },
+          { type: 'send', text: "Okay I got 42% on the yearly.click/quiz 😂 Setting up Google Calendar reminders right now!", senderName: '', delay: 7000 },
+          { type: 'payoff', text: '', senderName: '', delay: 9400 }
+        ],
+        defaultCopy: {
+          tiktok: {
+            hooks: "1. Be honest: could you pass a 60-second Milestone Memory Quiz without checking your phone? 🧠\n2. I scored 42% and immediately synced Google Calendar 💀\n3. Send this 60-second date memory challenge to your partner right now 👀",
+            caption: "Think you actually remember every birthday and anniversary without checking your phone? 🧠 Take the 60-second Milestone Memory Quiz at yearly.click/quiz, then let Yearly send 7-day and 3-day Google Calendar reminders (Chrome & Google Workspace Add-on) with curated FloristOne carts ($89.95–$119.95).\n\n📤 Send this quiz to your partner or best friend to compare scores right now: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=milestone_memory_quiz #yearly #milestonequiz #couplechallenge #relationshipquiz #googlecalendar #anniversaryreminder #floristone"
+          },
+          youtube: {
+            titles: "1. Could You Pass This 60-Second Milestone Memory Quiz? 🧠 #Shorts\n2. I Scored 42% On My Partner's Dates... Never Again 💀 #Shorts\n3. The Couple Memory Challenge That Saves Anniversaries 🌹 #Shorts",
+            description: "How many family birthdays and anniversaries can you recall from memory? Take the free 60-second Milestone Memory Quiz and set up 7-day & 3-day Google Calendar reminders across Chrome and the Google Workspace Add-on with curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Take the Quiz Now: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=milestone_memory_quiz\n\n#Shorts #MilestoneQuiz #Yearly #GoogleCalendar #RelationshipChallenge"
+          },
+          ads: {
+            primary: "How good is your memory for birthdays and anniversaries? Take the 60-second Milestone Memory Quiz at yearly.click/quiz to get your forgetfulness score, then automate 7-day & 3-day Google Calendar reminders (Chrome & Google Workspace Add-on) with curated FloristOne carts ($89.95–$119.95).",
+            headline: "Headline: Take The 60s Milestone Memory Quiz 🧠 | Yearly\nDescription: Find your score + set up Google Calendar alerts (Chrome & Workspace Add-on).\nCTA Button: Take the Quiz"
+          }
+        }
+      },
+      12: {
+        name: "12. The Google Workspace Add-on Sidebar (Gmail & Calendar Rescue)",
+        chatType: 'personal',
+        contactName: 'Alex (Work & Life) 📅',
+        statusText: 'Google Calendar Sidebar',
+        avatarUrl: 'avatar-husband.jpg',
+        payoffUrl: 'bouquet-high-style.jpg',
+        safeZoneMode: 'reels',
+        payoffTitle: 'Right Inside Google Calendar 📅',
+        payoffBody: 'Yearly works in Chrome & as a Google Workspace Add-on sidebar — start with the quiz at yearly.click/quiz.',
+        payoffBtn: 'Start at yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=google_workspace_addon',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY WORKSPACE ADD-ON',
+        notifTitle: "📅 Workspace Sidebar: Anniversary in 3 Days!",
+        notifBody: "7d & 3d Google Calendar alerts + curated FloristOne bouquet cart ($89.95–$119.95).",
+        notifBtn: "💐 Open FloristOne Cart ($99.95)",
+        defaultHook: "GOOGLE CALENDAR SIDEBAR HACK 📅",
+        messages: [
+          { type: 'time', text: 'Today 10:20', senderName: '', delay: 400 },
+          { type: 'receive', text: "Wait you didn't even leave Google Calendar to pick anniversary flowers?! 🤯", senderName: '', delay: 1400 },
+          { type: 'draft', text: "yep, right in the sidebar...", senderName: '', delay: 2800 },
+          { type: 'notif', text: '', senderName: '', delay: 4500 },
+          { type: 'send', text: "Yearly runs in Chrome AND as a Google Workspace Add-on right inside Google Calendar. 7d & 3d reminders + FloristOne cart ready to go 💐", senderName: '', delay: 7000 },
+          { type: 'payoff', text: '', senderName: '', delay: 9400 }
+        ],
+        defaultCopy: {
+          tiktok: {
+            hooks: "1. Living in Google Calendar all day? This Workspace Add-on sidebar hack is wild 📅\n2. Never leave Google Calendar to stay ahead of birthdays and anniversaries 🤯\n3. Chrome + Google Workspace Add-on = zero forgotten dates ever again 🚀",
+            caption: "If you live inside Gmail and Google Calendar all week, Yearly meets you right in the sidebar 📅 Get 7-day and 3-day default reminders (optional 14-day setting) across Chrome and the Google Workspace Add-on, linked straight to curated FloristOne carts ($89.95–$119.95).\n\n💾 Save this Google Calendar productivity hack for later—and take the 60s Milestone Memory Quiz on mobile first: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=google_workspace_addon #yearly #googleworkspace #googlecalendar #productivityhack #anniversaryreminder #milestonequiz #floristone"
+          },
+          youtube: {
+            titles: "1. The Google Calendar Sidebar Hack That Saves Anniversaries 📅 #Shorts\n2. Yearly for Chrome & Google Workspace Add-on Explained 💐 #Shorts\n3. Never Forget a Milestone While Living in Google Calendar 🚀 #Shorts",
+            description: "Yearly works in Chrome and as a Google Workspace Add-on right inside Google Calendar—sending 7-day and 3-day default reminders (optional 14-day setting) and opening curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Start with the 60s Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=google_workspace_addon\n\n#Shorts #GoogleWorkspace #GoogleCalendar #Yearly #ProductivityHacks"
+          },
+          ads: {
+            primary: "Live in Google Calendar all day? Yearly works in Chrome and as a Google Workspace Add-on to send 7-day and 3-day milestone reminders (optional 14-day setting) and open curated FloristOne bouquet carts ($89.95–$119.95). Start on mobile with the 60s quiz at yearly.click/quiz.",
+            headline: "Headline: Google Calendar Gift Reminders 📅 | Chrome & Workspace Add-on\nDescription: Take the 60s Milestone Memory Quiz + curated FloristOne carts.\nCTA Button: Take the Quiz / Learn More"
           }
         }
       },
@@ -2291,8 +2401,10 @@ CTA Button: Install Free / Learn More</div>
         payoffUrl: 'realistic-roses-delivery.jpg',
         safeZoneMode: 'reels',
         payoffTitle: 'Hero Moment 🚀',
-        payoffBody: 'Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.',
-        payoffBtn: 'Install Yearly Free',
+        payoffBody: 'Take the 60s Milestone Memory Quiz at yearly.click/quiz — Chrome & Google Workspace Add-on.',
+        payoffBtn: 'Take the Quiz • yearly.click/quiz',
+        payoffHref: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=custom_template',
+        notifHeader: 'GOOGLE CALENDAR • YEARLY CHROME & WORKSPACE',
         notifTitle: "🎁 Birthday Milestone in 3 Days",
         notifBody: "Curated FloristOne bouquet ready for checkout ($89.95–$119.95).",
         notifBtn: "💐 Open FloristOne Cart ($89.95)",
@@ -2306,16 +2418,16 @@ CTA Button: Install Free / Learn More</div>
         ],
         defaultCopy: {
           tiktok: {
-            hooks: "1. POV: You almost forgot their special day... 💀\n2. The Google Calendar Chrome extension hack you need 🚀\n3. How to never miss a milestone again 💐",
-            caption: "Saved at the buzzer 🚀 Never get caught empty-handed. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (optional 14-day setting) and links straight to curated FloristOne flower carts ($89.95–$119.95).\n\n👉 Install Yearly free at yearly.click #yearly #calendarhack #relationshipgoals #giftideas"
+            hooks: "1. POV: You almost forgot their special day... 💀\n2. The Google Calendar reminder hack (Chrome & Workspace Add-on) you need 🚀\n3. How to never miss a milestone again 💐",
+            caption: "Zero-panic milestone rescue 🚀 Yearly sends 7-day and 3-day Google Calendar reminders (optional 14-day setting) across Chrome and the Google Workspace Add-on and links straight to curated FloristOne flower carts ($89.95–$119.95).\n\n💾 Save this custom reminder playbook and take the Milestone Memory Quiz at: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=custom_template #yearly #calendarhack #relationshipgoals #giftideas #milestonequiz"
           },
           youtube: {
             titles: "1. The Google Calendar Hack for Milestone Gifts 💐 #Shorts\n2. Never Forget An Important Date Again 🚀 #Shorts\n3. How Google Calendar Saves Relationships 💍 #Shorts",
-            description: "Yearly's Chrome extension detects upcoming birthdays and milestones in Google Calendar (7-day & 3-day default reminders, optional 14-day alert) and opens curated FloristOne carts ($89.95–$119.95).\n\n🔗 Install Free: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=custom_template"
+            description: "Yearly detects upcoming birthdays and milestones in Google Calendar (Chrome & Google Workspace Add-on — 7-day & 3-day default reminders, optional 14-day alert) and opens curated FloristOne carts ($89.95–$119.95).\n\n🔗 Take the Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=custom_template"
           },
           ads: {
-            primary: "Never scramble for gifts again. Yearly's Chrome extension alerts you 7 days and 3 days before Google Calendar dates and opens curated FloristOne flower carts ($89.95–$119.95).",
-            headline: "Headline: Never Miss A Milestone | Yearly for Google Calendar\nDescription: Chrome extension reminders + curated FloristOne carts.\nCTA Button: Install Free"
+            primary: "Never scramble for gifts again. Yearly alerts you 7 days and 3 days before Google Calendar dates (Chrome & Google Workspace Add-on) and opens curated FloristOne flower carts ($89.95–$119.95). Start with the quiz at yearly.click/quiz.",
+            headline: "Headline: Never Miss A Milestone | Yearly for Google Calendar\nDescription: Chrome & Google Workspace Add-on reminders + curated FloristOne carts.\nCTA Button: Take the Quiz"
           }
         }
       }
@@ -2464,7 +2576,7 @@ CTA Button: Install Free / Learn More</div>
     // ========================================================
     // TEMPLATE PERSISTENCE & LOCALSTORAGE MANAGEMENT
     // ========================================================
-    const BUILTIN_PRESET_IDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'custom'];
+    const BUILTIN_PRESET_IDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', 'custom'];
 
     function loadSavedTemplates() {
       allPresets = JSON.parse(JSON.stringify(DEFAULT_PRESETS));
@@ -2820,6 +2932,8 @@ CTA Button: Install Free / Learn More</div>
       state.payoffTitle = document.getElementById('cfgPayoffTitle').value;
       state.payoffBody = document.getElementById('cfgPayoffBody').value;
       state.payoffBtn = document.getElementById('cfgPayoffBtn').value;
+      const hrefEl = document.getElementById('cfgPayoffHref');
+      if (hrefEl) state.payoffHref = hrefEl.value;
     }
 
     function loadStateIntoInputs() {
@@ -2829,8 +2943,10 @@ CTA Button: Install Free / Learn More</div>
       document.getElementById('cfgNotifBody').value = state.notifBody;
       document.getElementById('cfgNotifBtn').value = state.notifBtn;
       document.getElementById('cfgPayoffTitle').value = state.payoffTitle || 'Saved at the Buzzer 🚀';
-      document.getElementById('cfgPayoffBody').value = state.payoffBody || 'Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.';
-      document.getElementById('cfgPayoffBtn').value = state.payoffBtn || 'Install Yearly Free';
+      document.getElementById('cfgPayoffBody').value = state.payoffBody || 'Take the 60s Milestone Memory Quiz at yearly.click/quiz — Chrome & Google Workspace Add-on reminders.';
+      document.getElementById('cfgPayoffBtn').value = state.payoffBtn || 'Take the Memory Quiz • yearly.click/quiz';
+      const hrefEl = document.getElementById('cfgPayoffHref');
+      if (hrefEl) hrefEl.value = state.payoffHref || DEFAULT_PAYOFF_HREF;
       
       setSafeZoneMode(state.safeZoneMode || 'reels');
       setChatType(state.chatType);
@@ -2866,6 +2982,8 @@ CTA Button: Install Free / Learn More</div>
       state.notifBody = document.getElementById('cfgNotifBody').value;
       state.notifBtn = document.getElementById('cfgNotifBtn').value;
 
+      const notifHeaderEl = document.getElementById('uiNotifHeader');
+      if (notifHeaderEl) notifHeaderEl.textContent = state.notifHeader || DEFAULT_NOTIF_HEADER;
       document.getElementById('uiNotifTitle').textContent = state.notifTitle;
       document.getElementById('uiNotifBody').textContent = state.notifBody;
       document.getElementById('uiNotifBtn').textContent = state.notifBtn;
@@ -2875,10 +2993,14 @@ CTA Button: Install Free / Learn More</div>
       state.payoffTitle = document.getElementById('cfgPayoffTitle').value;
       state.payoffBody = document.getElementById('cfgPayoffBody').value;
       state.payoffBtn = document.getElementById('cfgPayoffBtn').value;
+      const hrefEl = document.getElementById('cfgPayoffHref');
+      if (hrefEl) state.payoffHref = hrefEl.value || DEFAULT_PAYOFF_HREF;
 
       document.getElementById('uiPayoffTitle').textContent = state.payoffTitle;
       document.getElementById('uiPayoffBody').textContent = state.payoffBody;
-      document.getElementById('uiPayoffBtn').textContent = state.payoffBtn;
+      const payoffBtnEl = document.getElementById('uiPayoffBtn');
+      payoffBtnEl.textContent = state.payoffBtn;
+      payoffBtnEl.href = state.payoffHref || DEFAULT_PAYOFF_HREF;
       const pImg = document.getElementById('uiPayoffImg');
       if (pImg) pImg.src = getAssetSrc(state.payoffUrl);
     }
@@ -4124,28 +4246,30 @@ Output valid JSON only.`;
       btn.innerHTML = "<span>⏳ Generating High-Converting Copy with Groq AI...</span>";
 
       const scenarioContext = `
-Product: Yearly (yearly.click) - Chrome extension for Google Calendar that sends 7-day and 3-day default reminders (with an optional 14-day setting) and opens curated FloristOne flower checkout carts ($89.95–$119.95). Do NOT claim 1-click auto-ordering, zero-form checkout, or iOS push checkout.
+Product: Yearly (yearly.click/quiz) - Milestone Memory Quiz for mobile viewers plus Google Calendar reminders (7-day and 3-day defaults, optional 14-day setting) across the Chrome extension and the Google Workspace Add-on, linked to curated FloristOne flower checkout carts ($89.95–$119.95). Do NOT claim 1-click auto-ordering, zero-form checkout, or iOS push checkout. Do NOT invent live Google Workspace Marketplace store URLs while approval is pending.
 Template: ${state.name}
 Chat Scenario: ${state.contactName} (${state.chatType === 'group' ? 'Group Chat' : 'Personal 1-on-1'})
 Calendar Notification: ${state.notifTitle} - ${state.notifBody}
 Payoff: ${state.payoffTitle} - ${state.payoffBody}
+Payoff Link: ${state.payoffHref || DEFAULT_PAYOFF_HREF}
 Message Thread Highlights: ${state.messages.map(m => m.text).filter(Boolean).slice(0, 4).join(' | ')}
 `;
 
-      const prompt = `You are a world-class viral short-form video copywriter & media buyer. Given this scenario, generate complete viral copy for TikTok, YouTube Shorts, and Paid Ads.
+      const prompt = `You are a world-class viral short-form video copywriter & media buyer. Given this scenario, generate complete viral copy for TikTok/Reels, YouTube Shorts, and Paid Ads.
+Mandatory Gate #5: tiktok.caption MUST mention the Milestone Memory Quiz (yearly.click/quiz) and the Google Workspace Add-on alongside Chrome, and MUST include a concrete share or save CTA line (e.g. "Save this before..." or "Send this to...") paired with an HTTPS UTM quiz link (https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=ai_generated).
 Output a single valid JSON object with EXACTLY this structure:
 {
   "tiktok": {
     "hooks": "1. Hook line 1 💀\\n2. Hook line 2 😭\\n3. Hook line 3 🚀",
-    "caption": "Relatable 3-sentence caption with emojis and call to action + 7 hashtags"
+    "caption": "Relatable 2-3 sentence caption mentioning Milestone Memory Quiz and Google Workspace Add-on + Chrome, followed by a Gate #5 share or save CTA line with https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=ai_generated + 7 hashtags"
   },
   "youtube": {
     "titles": "1. Clickable SEO Title 1 💐 #Shorts\\n2. Clickable SEO Title 2 🚀 #Shorts\\n3. Clickable SEO Title 3 💍 #Shorts",
-    "description": "Engaging video description with benefits, UTM-tagged link (https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=ai_generated), and tags."
+    "description": "Engaging video description covering Chrome & Google Workspace Add-on reminders, Milestone Memory Quiz link (https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=ai_generated), and tags."
   },
   "ads": {
-    "primary": "High-converting AIDA primary ad text focusing on Chrome extension Google Calendar reminders (7-day & 3-day defaults, optional 14-day) and curated FloristOne carts ($89.95–$119.95).",
-    "headline": "Headline: Never Miss Her Anniversary | Google Calendar Gift Reminders\\nDescription: Chrome extension alerts + curated FloristOne flower carts.\\nCTA Button: Install Free / Learn More"
+    "primary": "High-converting AIDA primary ad text focusing on the Milestone Memory Quiz (yearly.click/quiz), Google Calendar reminders across Chrome and the Google Workspace Add-on (7-day & 3-day defaults, optional 14-day), and curated FloristOne carts ($89.95–$119.95).",
+    "headline": "Headline: How Good Is Your Milestone Memory? | Yearly Calendar Reminders\\nDescription: 60s quiz + Chrome & Google Workspace Add-on alerts + FloristOne carts.\\nCTA Button: Take the Quiz / Learn More"
   }
 }`;
 
@@ -4207,16 +4331,16 @@ Output a single valid JSON object with EXACTLY this structure:
       const contact = state.contactName || 'Partner';
       const parsed = {
         tiktok: {
-          hooks: `1. POV: It's 8:14 PM and you almost forgot ${contact}'s special day... 💀\n2. If you're forgetful in relationships, watch this immediately 😭\n3. How a Google Calendar Chrome extension just saved this guy from sleeping on the couch 🚀`,
-          caption: `Saved at the buzzer 🚀 Never get caught empty-handed again. Yearly's Chrome extension sends 7-day and 3-day Google Calendar reminders (with an optional 14-day alert) and opens curated FloristOne flower carts ($89.95–$119.95).\n\n👉 Install Yearly free at yearly.click! #yearly #relationshipgoals #anniversarysurprise #lastminutegift #couplehumor #lifehack #floristone`
+          hooks: `1. POV: It's 8:14 PM and you almost forgot ${contact}'s special day... 💀\n2. If you're forgetful in relationships, take this 60s Milestone Memory Quiz ASAP 😭\n3. How Google Calendar reminders (Chrome & Google Workspace Add-on) just saved the day 🚀`,
+          caption: `Saved at the buzzer 🚀 Never get caught empty-handed again. Yearly sends 7-day and 3-day Google Calendar reminders (optional 14-day setting) across Chrome and the Google Workspace Add-on, and opens curated FloristOne flower carts ($89.95–$119.95).\n\n💾 Save this before your next milestone—or send it to a partner who always forgets—and take the 60s Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=offline_copy_generator #yearly #milestonequiz #relationshipgoals #anniversarysurprise #couplehumor #googlecalendar #floristone`
         },
         youtube: {
           titles: `1. When You Forget Her Anniversary... But Have 1 Secret Hack 💐 #Shorts\n2. Google Calendar Saved This Relationship at 8:14 PM 🚀 #Shorts\n3. Never Sleep On The Couch Again (Google Calendar Hack) 💍 #Shorts`,
-          description: `How Yearly's Chrome extension turns forgetfulness into instant relationship heroics with 7-day and 3-day Google Calendar reminders (plus optional 14-day alerts) and curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Install Yearly Free on Chrome: https://yearly.click?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=offline_copy_generator\n💐 Direct FloristOne checkout links synced to your calendar events.\n\n#Shorts #Yearly #GoogleCalendar #GiftIdeas #RelationshipHacks #FloristOne`
+          description: `How Yearly turns forgetfulness into instant relationship heroics with 7-day and 3-day Google Calendar reminders (plus optional 14-day alerts) across Chrome and the Google Workspace Add-on, linked to curated FloristOne flower carts ($89.95–$119.95).\n\n🔗 Take the 60s Milestone Memory Quiz: https://yearly.click/quiz/?utm_source=youtube_shorts&utm_medium=organic_social&utm_campaign=offline_copy_generator\n💐 Direct FloristOne checkout links synced to your calendar events.\n\n#Shorts #Yearly #GoogleCalendar #GiftIdeas #RelationshipHacks #FloristOne`
         },
         ads: {
-          primary: `Forgotten anniversaries and birthdays shouldn't cause relationship disasters. Yearly's Chrome extension sends 7-day and 3-day Google Calendar alerts (optional 14-day setting) and opens curated FloristOne bouquet carts ($89.95–$119.95) for fast checkout.`,
-          headline: `Headline: Never Miss ${contact}'s Special Day | Google Calendar Gift Reminders\nDescription: Chrome extension alerts + curated FloristOne checkout carts.\nCTA Button: Install Free / Learn More`
+          primary: `Forgotten anniversaries and birthdays shouldn't cause relationship disasters. Take the 60-second Milestone Memory Quiz at yearly.click/quiz, then stay ahead with Yearly's 7-day and 3-day Google Calendar alerts (optional 14-day setting) across Chrome and the Google Workspace Add-on plus curated FloristOne bouquet carts ($89.95–$119.95).`,
+          headline: `Headline: Never Miss ${contact}'s Special Day | Milestone Memory Quiz\nDescription: Chrome & Google Workspace Add-on alerts + curated FloristOne carts.\nCTA Button: Take the Quiz / Learn More`
         }
       };
 
