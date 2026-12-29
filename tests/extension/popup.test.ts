@@ -1314,4 +1314,126 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       warnSpy.mockRestore();
     }
   });
+
+  it('shows only #welcomeCard and hides #emptyState and #syncAllEventsBtn when unauthorized with zero celebrations', async () => {
+    const syncBtn = env.document.createElement('button');
+    syncBtn.id = 'syncAllEventsBtn';
+    syncBtn.className = 'btn btn-sync';
+    const welcomeCard = env.document.createElement('div');
+    welcomeCard.id = 'welcomeCard';
+    welcomeCard.className = 'welcome-card hidden';
+    env.document.body.appendChild(syncBtn);
+    env.document.body.appendChild(welcomeCard);
+
+    env.document.readyState = 'loading';
+    jest.resetModules();
+    core = require('../../extension/core/CoreEngine.js');
+    (global as any).AutoGifterCore = core;
+    storage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    await storage.clearSettings();
+    await storage.saveSettings({ hasConnectedCalendar: false });
+    storage.saveCachedCelebrations([]);
+    popup = require('../../extension/popup/popup.js');
+
+    await popup.init();
+
+    const emptyState = env.document.getElementById('emptyState')!;
+    expect(welcomeCard.classList.contains('hidden')).toBe(false);
+    expect(emptyState.classList.contains('hidden')).toBe(true);
+    expect(syncBtn.classList.contains('hidden')).toBe(true);
+  });
+
+  it('hides #welcomeCard and shows #emptyState and #syncAllEventsBtn when authorized with zero celebrations', async () => {
+    const syncBtn = env.document.createElement('button');
+    syncBtn.id = 'syncAllEventsBtn';
+    syncBtn.className = 'btn btn-sync hidden';
+    const welcomeCard = env.document.createElement('div');
+    welcomeCard.id = 'welcomeCard';
+    welcomeCard.className = 'welcome-card';
+    env.document.body.appendChild(syncBtn);
+    env.document.body.appendChild(welcomeCard);
+
+    env.chrome.identity.getAuthToken = (_options: any, cb: (token: string | null) => void) =>
+      cb(null);
+    env.chrome.tabs._messageHandler = () => ({ ok: true, celebrations: [] });
+
+    env.document.readyState = 'loading';
+    jest.resetModules();
+    core = require('../../extension/core/CoreEngine.js');
+    (global as any).AutoGifterCore = core;
+    storage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    await storage.clearSettings();
+    await storage.saveSettings({ hasConnectedCalendar: true });
+    storage.saveCachedCelebrations([]);
+    popup = require('../../extension/popup/popup.js');
+
+    const setTimeoutSpy = jest.spyOn(global, 'setTimeout').mockImplementation((() => 0) as any);
+    try {
+      await popup.init();
+
+      const emptyState = env.document.getElementById('emptyState')!;
+      expect(welcomeCard.classList.contains('hidden')).toBe(true);
+      expect(emptyState.classList.contains('hidden')).toBe(false);
+      expect(syncBtn.classList.contains('hidden')).toBe(false);
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
+  it('manages settings drawer aria-expanded, moves focus on open, and closes on Escape restoring focus', async () => {
+    env.document.readyState = 'loading';
+    jest.resetModules();
+    core = require('../../extension/core/CoreEngine.js');
+    (global as any).AutoGifterCore = core;
+    storage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    popup = require('../../extension/popup/popup.js');
+
+    await popup.init();
+
+    const settingsToggleBtn = env.document.getElementById('settingsToggleBtn')!;
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+
+    expect(settingsToggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+
+    // Open drawer via toggle button
+    settingsToggleBtn.dispatchEvent(new MockEvent('click'));
+    expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+    expect(settingsToggleBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(env.document.activeElement?.id).toBe('closeSettingsBtn');
+
+    // Close drawer via Escape key and verify focus returns to toggle button
+    const escEvent = new MockEvent('keydown', { key: 'Escape' });
+    env.document.dispatchEvent(escEvent);
+    expect(escEvent.defaultPrevented).toBe(true);
+    expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+    expect(settingsToggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(env.document.activeElement?.id).toBe('settingsToggleBtn');
+  });
+
+  it('displays "Reminders paused" and keeps all checkboxes unchecked after init() reload when reminders is []', async () => {
+    const r14 = env.document.getElementById('remind14d') as any;
+    const r7 = env.document.getElementById('remind7d') as any;
+    const r3 = env.document.getElementById('remind3d') as any;
+    const r1 = env.document.getElementById('remind1d') as any;
+    const feedback = env.document.getElementById('connectionFeedback') as any;
+
+    r14.checked = false;
+    r7.checked = false;
+    r3.checked = false;
+    r1.checked = false;
+
+    await popup.savePopupSettings();
+    expect(feedback.textContent).toContain('Reminders paused');
+
+    // Re-initialize popup and verify empty reminders [] is preserved instead of reverting to [7, 3]
+    await popup.init();
+    expect(r14.checked).toBe(false);
+    expect(r7.checked).toBe(false);
+    expect(r3.checked).toBe(false);
+    expect(r1.checked).toBe(false);
+  });
 });
