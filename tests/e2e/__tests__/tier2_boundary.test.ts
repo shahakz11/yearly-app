@@ -75,8 +75,14 @@ describe('Tier 2: Boundary & Corner Cases (Shipped Runtime Code)', () => {
 
     const injected = content.scanAndInjectBadges(env.document.body);
     expect(injected).toBe(2);
-    expect(mayaChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe('Maya');
-    expect(aprilChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe('April');
+    expect(
+      env.document.body.querySelector('button[data-autogifter-for="evt-maya"]')?.dataset
+        .recipientName
+    ).toBe('Maya');
+    expect(
+      env.document.body.querySelector('button[data-autogifter-for="evt-april"]')?.dataset
+        .recipientName
+    ).toBe('April');
   });
 
   it('enforces single-badge idempotency and single-modal idempotency on rapid badge clicks', () => {
@@ -87,9 +93,11 @@ describe('Tier 2: Boundary & Corner Cases (Shipped Runtime Code)', () => {
 
     expect(content.scanAndInjectBadges(env.document.body)).toBe(1);
     expect(content.scanAndInjectBadges(env.document.body)).toBe(0);
-    expect(chip.querySelectorAll('.autogifter-badge').length).toBe(1);
+    expect(
+      env.document.body.querySelectorAll('button[data-autogifter-for="evt-rapid"]').length
+    ).toBe(1);
 
-    const badge = chip.querySelector('.autogifter-badge')!;
+    const badge = env.document.body.querySelector('button[data-autogifter-for="evt-rapid"]')!;
     badge.click();
     badge.click();
     badge.click();

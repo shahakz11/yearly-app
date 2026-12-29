@@ -7,9 +7,21 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderTokensCss } from './sync-design-tokens.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT_DIR = path.resolve(__dirname, '..');
+const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..');
+
+function parseRootArg(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--root' && argv[i + 1]) {
+      return path.resolve(argv[i + 1]);
+    }
+  }
+  return DEFAULT_ROOT_DIR;
+}
+
+const ROOT_DIR = parseRootArg(process.argv.slice(2));
 
 const failures = [];
 let passed = 0;
@@ -38,6 +50,165 @@ function walkFiles(dir, predicate, results = []) {
     }
   }
   return results;
+}
+
+export function verifyDesignTokensAndBrandHygiene(rootDir = DEFAULT_ROOT_DIR) {
+  const localFailures = [];
+  const localPasses = [];
+  const recordPass = (msg) => localPasses.push(msg);
+  const recordFail = (msg) => localFailures.push(msg);
+
+  const tokensJsonPath = path.join(rootDir, 'shared', 'tokens.json');
+  const tokensCssPath = path.join(rootDir, 'extension', 'shared', 'tokens.css');
+
+  if (!fs.existsSync(tokensJsonPath)) {
+    recordFail('Missing canonical design tokens file: shared/tokens.json');
+    return { passed: localPasses, failures: localFailures };
+  }
+
+  let tokens;
+  try {
+    tokens = JSON.parse(fs.readFileSync(tokensJsonPath, 'utf8'));
+  } catch (err) {
+    recordFail(`Invalid JSON in shared/tokens.json: ${err.message}`);
+    return { passed: localPasses, failures: localFailures };
+  }
+
+  // 7a. Verify extension/shared/tokens.css matches deterministic generator output
+  const expectedTokensCss = renderTokensCss(tokens);
+  if (!fs.existsSync(tokensCssPath)) {
+    recordFail(
+      'Missing generated token stylesheet: extension/shared/tokens.css — run npm run build:tokens'
+    );
+  } else {
+    const actualTokensCss = fs.readFileSync(tokensCssPath, 'utf8');
+    if (actualTokensCss !== expectedTokensCss) {
+      recordFail(
+        'extension/shared/tokens.css does not match shared/tokens.json — run npm run build:tokens'
+      );
+    } else {
+      recordPass('extension/shared/tokens.css matches shared/tokens.json');
+    }
+  }
+
+  // 7b. Verify token stylesheet load order in popup.html and manifest.json
+  const popupHtmlPath = path.join(rootDir, 'extension', 'popup', 'popup.html');
+  if (fs.existsSync(popupHtmlPath)) {
+    const popupHtml = fs.readFileSync(popupHtmlPath, 'utf8');
+    const tokensIdx = popupHtml.indexOf('../shared/tokens.css');
+    const popupCssIdx = popupHtml.indexOf('popup.css');
+    if (tokensIdx === -1 || popupCssIdx === -1 || tokensIdx > popupCssIdx) {
+      recordFail('extension/popup/popup.html must load ../shared/tokens.css before popup.css');
+    } else {
+      recordPass('extension/popup/popup.html loads ../shared/tokens.css before popup.css');
+    }
+  }
+
+  const extManifestPath = path.join(rootDir, 'extension', 'manifest.json');
+  if (fs.existsSync(extManifestPath)) {
+    const manifest = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
+    const cssList = manifest.content_scripts?.[0]?.css || [];
+    const tokensIdx = cssList.indexOf('shared/tokens.css');
+    const contentIdx = cssList.indexOf('content/content.css');
+    if (tokensIdx === -1 || contentIdx === -1 || tokensIdx > contentIdx) {
+      recordFail(
+        'extension/manifest.json content_scripts[0].css must load shared/tokens.css before content/content.css'
+      );
+    } else {
+      recordPass('extension/manifest.json loads shared/tokens.css before content/content.css');
+    }
+  }
+
+  // 7c. Verify gas/appsscript.json layoutProperties colors match shared/tokens.json
+  const gasManifestPath = path.join(rootDir, 'gas', 'appsscript.json');
+  if (fs.existsSync(gasManifestPath)) {
+    const gasManifest = JSON.parse(fs.readFileSync(gasManifestPath, 'utf8'));
+    const layout = gasManifest.addOns?.common?.layoutProperties || {};
+    const expectedPrimary = String(tokens.gas?.layoutProperties?.primaryColor || '').toUpperCase();
+    const expectedSecondary = String(
+      tokens.gas?.layoutProperties?.secondaryColor || ''
+    ).toUpperCase();
+    const actualPrimary = String(layout.primaryColor || '').toUpperCase();
+    const actualSecondary = String(layout.secondaryColor || '').toUpperCase();
+
+    if (actualPrimary !== expectedPrimary || actualSecondary !== expectedSecondary) {
+      recordFail(
+        `gas/appsscript.json layoutProperties mismatch: expected primaryColor=${expectedPrimary}, secondaryColor=${expectedSecondary}; found primaryColor=${actualPrimary || 'unset'}, secondaryColor=${actualSecondary || 'unset'}`
+      );
+    } else {
+      recordPass(
+        `gas/appsscript.json layoutProperties match Yearly tokens (${actualPrimary} / ${actualSecondary})`
+      );
+    }
+  }
+
+  // 7d. Block disallowed legacy hex colors in extension CSS and gas/appsscript.json
+  const disallowedHexes = (tokens.disallowed?.hexColors || []).map((h) => String(h).toUpperCase());
+  const colorCheckTargets = [
+    'extension/popup/popup.css',
+    'extension/content/content.css',
+    'gas/appsscript.json',
+  ];
+  const colorHits = [];
+  for (const rel of colorCheckTargets) {
+    const abs = path.join(rootDir, rel);
+    if (!fs.existsSync(abs)) continue;
+    const content = fs.readFileSync(abs, 'utf8').toUpperCase();
+    for (const hex of disallowedHexes) {
+      if (content.includes(hex)) {
+        colorHits.push(`${rel} contains disallowed hex ${hex}`);
+      }
+    }
+  }
+  if (colorHits.length > 0) {
+    for (const hit of colorHits) recordFail(hit);
+  } else {
+    recordPass(
+      `Zero disallowed legacy brand hex colors across ${colorCheckTargets.length} surface styling/manifest files`
+    );
+  }
+
+  // 7e. Block disallowed user-facing legacy brand strings in extension/ and gas/ runtime files
+  const disallowedStrings = tokens.disallowed?.brandStrings || [];
+  const brandScanDirs = ['extension', 'gas'];
+  const brandScanFiles = brandScanDirs.flatMap((dirName) =>
+    walkFiles(path.join(rootDir, dirName), (full, name) => {
+      if (full.includes(`${path.sep}__tests__${path.sep}`)) return false;
+      return name.endsWith('.js') || name.endsWith('.html') || name.endsWith('.json');
+    })
+  );
+  const brandHits = [];
+  for (const file of brandScanFiles) {
+    const rel = path.relative(rootDir, file);
+    const content = fs.readFileSync(file, 'utf8');
+    for (const banned of disallowedStrings) {
+      if (content.includes(banned)) {
+        brandHits.push(`${rel} contains disallowed legacy brand string '${banned}'`);
+      }
+    }
+  }
+  if (brandHits.length > 0) {
+    for (const hit of brandHits) recordFail(hit);
+  } else {
+    recordPass(
+      `Zero disallowed legacy user-facing brand strings across ${brandScanFiles.length} extension/GAS files`
+    );
+  }
+
+  // 7f. Verify modal gift card tab pricing copy matches $15-$100 tiers
+  const contentJsPath = path.join(rootDir, 'extension', 'content', 'content.js');
+  if (fs.existsSync(contentJsPath)) {
+    const contentJs = fs.readFileSync(contentJsPath, 'utf8');
+    if (/Gift Cards\s*\(\$15[\u2013-]\$50\)/i.test(contentJs)) {
+      recordFail(
+        'extension/content/content.js contains stale Gift Cards ($15–$50) label; expected ($15–$100)'
+      );
+    } else {
+      recordPass('extension/content/content.js gift card pricing label matches $15–$100 tiers');
+    }
+  }
+
+  return { passed: localPasses, failures: localFailures };
 }
 
 console.log('=== Running Repository Hygiene Checks ===');
@@ -255,6 +426,15 @@ for (const file of textFiles) {
 }
 if (conflictHits === 0) {
   pass(`No git merge conflict markers found (${textFiles.length} text files scanned)`);
+}
+
+// 7. Shared Yearly design tokens parity, GAS manifest colors, and brand copy hygiene
+const tokenCheck = verifyDesignTokensAndBrandHygiene(ROOT_DIR);
+for (const msg of tokenCheck.passed) {
+  pass(msg);
+}
+for (const msg of tokenCheck.failures) {
+  fail(msg);
 }
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

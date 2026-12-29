@@ -7,6 +7,7 @@
   },
   "scripts": {
     "build:core": "node scripts/sync-core-engine.js",
+    "build:tokens": "node scripts/sync-design-tokens.mjs",
     "catalog:generate": "node scripts/generate-catalog.mjs",
     "pretest": "npm run build:core",
     "test": "jest --runInBand",
@@ -16,7 +17,7 @@
     "test:gas": "npm run build:core && jest --runInBand gas",
     "test:e2e": "npm run build:core && jest --runInBand tests/e2e",
     "test:playwright": "npm run build:core && playwright test",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ./node_modules/@typescript/native/bin/tsc --noEmit",
     "build:docs:css": "node scripts/build-docs-css.mjs",
     "docs:build:css": "npm run build:docs:css",
     "web:css:build": "npm run build:docs:css",
@@ -32,7 +33,7 @@
     "format:check": "prettier --check .",
     "prepare": "husky",
     "extension:package": "npm run package:extension",
-    "package:extension": "npm run build:core && node scripts/package-extension.mjs",
+    "package:extension": "npm run build:core && npm run build:tokens && node scripts/package-extension.mjs",
     "gas:login": "npx @google/clasp login",
     "gas:verify": "if [ -f gas/CoreEngine.js ]; then diff -u shared/CoreEngine.js gas/CoreEngine.js; fi && npm test && diff -u shared/CoreEngine.js gas/CoreEngine.js",
     "gas:staging:status": "npx @google/clasp --project .clasp.staging.json --ignore .claspignore status",
@@ -51,6 +52,7 @@
     "@google/clasp": "^3.4.1",
     "@playwright/test": "^1.66.1",
     "@types/jest": "^30.0.0",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -61,7 +63,7 @@
     "prettier": "^3.10.3",
     "tailwindcss": "^3.4.19",
     "ts-jest": "^29.4.15",
-    "typescript": "^5.3.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.79.0"
   },
   "lint-staged": {

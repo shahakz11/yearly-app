@@ -1193,4 +1193,222 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       }
     }
   });
+
+  it('skips PATCH for already-enriched events and runs remaining PATCH writes in bounded parallel waves of max 5', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const futureDate = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+    // 20 celebrations: 10 already enriched (order-insensitive reminders) + 10 unenriched
+    const items = Array.from({ length: 20 }, (_, idx) => {
+      const recipient = `Guest${idx}`;
+      const isEnriched = idx < 10;
+      const desc = isEnriched
+        ? core.buildEnrichedEventDescription({
+            recipientName: recipient,
+            celebrationType: 'birthday',
+            occasionCategory: 'birthday',
+            existingNotes: '',
+            affiliateId: '2026097209',
+            surface: 'cal_desc',
+          })
+        : '';
+      return {
+        id: `evt-par-${idx}`,
+        summary: `${recipient}'s Birthday 🎂`,
+        description: desc,
+        start: { date: futureDate },
+        reminders: isEnriched
+          ? {
+              useDefault: false,
+              overrides: [
+                { method: 'popup', minutes: 3660 },
+                { method: 'popup', minutes: 9420 },
+              ],
+            }
+          : { useDefault: true },
+      };
+    });
+
+    let inFlightPatch = 0;
+    let maxInFlightPatch = 0;
+    const patchedIds: string[] = [];
+    const patchRequests: Array<{ url: string; headers: any; body: any }> = [];
+
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      const method = (opts && opts.method) || 'GET';
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+        });
+      }
+      if (method === 'GET') {
+        return makeResponse(200, { items });
+      }
+      if (method === 'PATCH') {
+        inFlightPatch += 1;
+        if (inFlightPatch > maxInFlightPatch) {
+          maxInFlightPatch = inFlightPatch;
+        }
+        const idMatch = url.match(/evt-par-\d+/);
+        if (idMatch) patchedIds.push(idMatch[0]);
+        patchRequests.push({
+          url,
+          headers: opts.headers,
+          body: JSON.parse(opts.body),
+        });
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        inFlightPatch -= 1;
+        return makeResponse(200, { ok: true });
+      }
+      return makeResponse(404, {});
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, false, { enrichEvents: true });
+
+    expect(res.ok).toBe(true);
+    expect(res.data.sync.scanned).toBe(20);
+    expect(res.data.sync.enriched).toBe(20);
+    expect(res.data.sync.skipped).toBe(10);
+    expect(res.data.sync.alreadyEnrichedCount).toBe(10);
+    expect(res.data.sync.patched).toBe(10);
+    expect(res.data.sync.patchFailures).toEqual([]);
+    expect(res.data.sync.events).toHaveLength(20);
+
+    // Zero redundant PATCHes for the 10 already-enriched events
+    expect(patchedIds).toHaveLength(10);
+    for (let i = 0; i < 10; i++) {
+      expect(patchedIds).not.toContain(`evt-par-${i}`);
+    }
+    for (let i = 10; i < 20; i++) {
+      expect(patchedIds).toContain(`evt-par-${i}`);
+    }
+
+    // Bounded parallelism: strictly capped at 5 and genuinely parallel (> 1)
+    expect(maxInFlightPatch).toBe(5);
+
+    // Verify PATCH request shape (URL, headers, JSON body)
+    expect(patchRequests[0].url).toContain('/calendars/primary/events/evt-par-');
+    expect(patchRequests[0].headers['Content-Type']).toBe('application/json');
+    expect(patchRequests[0].headers.Authorization).toBe('Bearer valid-token');
+    expect(patchRequests[0].body.description).toContain('autogifter:start');
+    expect(patchRequests[0].body.reminders).toEqual({
+      useDefault: false,
+      overrides: [
+        { method: 'popup', minutes: 9420 },
+        { method: 'popup', minutes: 3660 },
+      ],
+    });
+  });
+
+  it('sends zero PATCH requests on repeat sync of 50 already-enriched celebrations', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const futureDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+    const items = Array.from({ length: 50 }, (_, idx) => {
+      const recipient = `Friend${idx}`;
+      return {
+        id: `evt-repeat-${idx}`,
+        summary: `${recipient}'s Birthday 🎂`,
+        description: core.buildEnrichedEventDescription({
+          recipientName: recipient,
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          existingNotes: '',
+          affiliateId: '2026097209',
+          surface: 'cal_desc',
+        }),
+        start: { date: futureDate },
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: 'popup', minutes: 3660 },
+            { method: 'popup', minutes: 9420 },
+          ],
+        },
+      };
+    });
+
+    let patchCalls = 0;
+    let eventsGetCalls = 0;
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      const method = (opts && opts.method) || 'GET';
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+        });
+      }
+      if (method === 'PATCH') {
+        patchCalls += 1;
+        return makeResponse(200, { ok: true });
+      }
+      eventsGetCalls += 1;
+      return makeResponse(200, { items });
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, false, { enrichEvents: true });
+
+    expect(res.ok).toBe(true);
+    expect(eventsGetCalls).toBe(1);
+    expect(patchCalls).toBe(0);
+    expect(res.data.sync.scanned).toBe(50);
+    expect(res.data.sync.skipped).toBe(50);
+    expect(res.data.sync.patched).toBe(0);
+    expect(res.data.sync.events).toHaveLength(50);
+  });
+
+  it('isolates per-event PATCH errors during parallel enrichment without aborting remaining writes or caching', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const futureDate = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+    const items = Array.from({ length: 8 }, (_, idx) => ({
+      id: `evt-iso-${idx}`,
+      summary: `Person${idx}'s Birthday 🎂`,
+      description: '',
+      start: { date: futureDate },
+    }));
+
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      const method = (opts && opts.method) || 'GET';
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+        });
+      }
+      if (method === 'GET') {
+        return makeResponse(200, { items });
+      }
+      if (method === 'PATCH') {
+        if (url.includes('evt-iso-2')) {
+          throw new Error('Simulated network failure');
+        }
+        if (url.includes('evt-iso-5')) {
+          return makeResponse(400, { error: 'Bad Request' });
+        }
+        return makeResponse(200, { ok: true });
+      }
+      return makeResponse(404, {});
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, false, { enrichEvents: true });
+
+    expect(res.ok).toBe(true);
+    expect(res.data.sync.patched).toBe(6);
+    expect(res.data.sync.patchFailures).toHaveLength(2);
+    expect(res.data.sync.patchFailures).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ eventId: 'evt-iso-2', status: 0 }),
+        expect.objectContaining({ eventId: 'evt-iso-5', status: 400 }),
+      ])
+    );
+    expect(res.data.sync.events).toHaveLength(8);
+    // Caching still persisted all 8 celebrations
+    const cached = await storage.getCachedCelebrationsAsync();
+    expect(cached).toHaveLength(8);
+  });
 });

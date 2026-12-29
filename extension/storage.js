@@ -41,6 +41,7 @@
     var MAX_BACKOFF_RETRIES = 3;
     var BACKOFF_BASE_DELAY_MS = 200;
     var MAX_PAGES_PER_CALENDAR = 20;
+    var MAX_PATCH_CONCURRENCY = 5;
     var EVENTS_LIST_FIELDS = 'nextPageToken,items(id,summary,description,start,reminders)';
 
     var OAUTH_CLIENT_MAP = {
@@ -1617,21 +1618,25 @@
         // Only enrich event description & merge reminders when user explicitly opted in
         if (enrichCandidates.length > 0) {
           var totalToEnrich = enrichCandidates.length;
+          var completedEnrichSteps = 0;
+          var patchQueue = [];
+
           for (var eIdx = 0; eIdx < totalToEnrich; eIdx++) {
             var cand = enrichCandidates[eIdx];
-            var currentStep = eIdx + 1;
             try {
               var reminderOverrides = buildReminderOverridesForDays(activeReminders, cand.isAllDay);
 
               if (isAlreadyEnriched(cand.item, reminderOverrides)) {
                 skippedPatchCount += 1;
+                completedEnrichSteps += 1;
                 emitProgress({
                   stage: 'enriching',
-                  label: 'Enriching ' + currentStep + ' of ' + totalToEnrich + ' celebrations',
+                  label:
+                    'Enriching ' + completedEnrichSteps + ' of ' + totalToEnrich + ' celebrations',
                   indeterminate: false,
-                  current: currentStep,
+                  current: completedEnrichSteps,
                   total: totalToEnrich,
-                  percent: Math.round((currentStep / totalToEnrich) * 100),
+                  percent: Math.round((completedEnrichSteps / totalToEnrich) * 100),
                 });
                 continue;
               }
@@ -1644,6 +1649,25 @@
                 affiliateId: floristAffiliateId,
                 surface: 'cal_desc',
               });
+
+              var trimmedUpdatedDesc = String(updatedDescription || '').trim();
+              if (
+                cand.description === trimmedUpdatedDesc &&
+                remindersMatch(cand.item.reminders, reminderOverrides)
+              ) {
+                skippedPatchCount += 1;
+                completedEnrichSteps += 1;
+                emitProgress({
+                  stage: 'enriching',
+                  label:
+                    'Enriching ' + completedEnrichSteps + ' of ' + totalToEnrich + ' celebrations',
+                  indeterminate: false,
+                  current: completedEnrichSteps,
+                  total: totalToEnrich,
+                  percent: Math.round((completedEnrichSteps / totalToEnrich) * 100),
+                });
+                continue;
+              }
 
               var patchBody = {
                 description: updatedDescription,
@@ -1658,52 +1682,106 @@
                 encodeURIComponent(cand.eventCalId) +
                 '/events/' +
                 encodeURIComponent(cand.item.id);
-              var patchRes = await fetchWithAuthAndRetry(
-                patchUrl,
-                {
-                  method: 'PATCH',
-                  headers: {
-                    'Content-Type': 'application/json',
-                  },
-                  body: JSON.stringify(patchBody),
-                },
-                authState
-              );
 
-              if (!patchRes || !patchRes.ok) {
-                var patchStatus = patchRes ? patchRes.status : 0;
-                patchFailures.push({
-                  eventId: cand.item.id,
-                  calendarId: cand.eventCalId,
-                  status: patchStatus,
-                });
-                console.warn('[Yearly] Event enrich failed:', cand.item.id, 'HTTP', patchStatus);
-              } else {
-                patchedCount += 1;
-                cand.celebrationEntry.hasYearlyLinks = true;
-                cand.celebrationEntry.description = updatedDescription;
-                if (mergedReminders !== null) {
-                  cand.celebrationEntry.reminders = mergedReminders;
-                }
-              }
-            } catch (patchErr) {
+              patchQueue.push({
+                cand: cand,
+                updatedDescription: updatedDescription,
+                mergedReminders: mergedReminders,
+                patchBody: patchBody,
+                patchUrl: patchUrl,
+              });
+            } catch (prepErr) {
               patchFailures.push({
                 eventId: cand.item.id,
                 calendarId: cand.eventCalId,
                 status: 0,
-                error: patchErr && patchErr.message ? patchErr.message : String(patchErr),
+                error: prepErr && prepErr.message ? prepErr.message : String(prepErr),
               });
-              console.warn('[Yearly] Event enrich notice:', cand.item.id, patchErr);
+              console.warn('[Yearly] Event enrich notice:', cand.item.id, prepErr);
+              completedEnrichSteps += 1;
+              emitProgress({
+                stage: 'enriching',
+                label:
+                  'Enriching ' + completedEnrichSteps + ' of ' + totalToEnrich + ' celebrations',
+                indeterminate: false,
+                current: completedEnrichSteps,
+                total: totalToEnrich,
+                percent: Math.round((completedEnrichSteps / totalToEnrich) * 100),
+              });
             }
+          }
 
-            emitProgress({
-              stage: 'enriching',
-              label: 'Enriching ' + currentStep + ' of ' + totalToEnrich + ' celebrations',
-              indeterminate: false,
-              current: currentStep,
-              total: totalToEnrich,
-              percent: Math.round((currentStep / totalToEnrich) * 100),
-            });
+          if (patchQueue.length > 0) {
+            var nextPatchIdx = 0;
+            var workerCount = Math.min(MAX_PATCH_CONCURRENCY, patchQueue.length);
+            var patchWorkers = [];
+            var runPatchWorker = async function () {
+              while (nextPatchIdx < patchQueue.length) {
+                var queueIdx = nextPatchIdx;
+                nextPatchIdx += 1;
+                var task = patchQueue[queueIdx];
+                var taskCand = task.cand;
+                try {
+                  var patchRes = await fetchWithAuthAndRetry(
+                    task.patchUrl,
+                    {
+                      method: 'PATCH',
+                      headers: {
+                        'Content-Type': 'application/json',
+                      },
+                      body: JSON.stringify(task.patchBody),
+                    },
+                    authState
+                  );
+
+                  if (!patchRes || !patchRes.ok) {
+                    var patchStatus = patchRes ? patchRes.status : 0;
+                    patchFailures.push({
+                      eventId: taskCand.item.id,
+                      calendarId: taskCand.eventCalId,
+                      status: patchStatus,
+                    });
+                    console.warn(
+                      '[Yearly] Event enrich failed:',
+                      taskCand.item.id,
+                      'HTTP',
+                      patchStatus
+                    );
+                  } else {
+                    patchedCount += 1;
+                    taskCand.celebrationEntry.hasYearlyLinks = true;
+                    taskCand.celebrationEntry.description = task.updatedDescription;
+                    if (task.mergedReminders !== null) {
+                      taskCand.celebrationEntry.reminders = task.mergedReminders;
+                    }
+                  }
+                } catch (patchErr) {
+                  patchFailures.push({
+                    eventId: taskCand.item.id,
+                    calendarId: taskCand.eventCalId,
+                    status: 0,
+                    error: patchErr && patchErr.message ? patchErr.message : String(patchErr),
+                  });
+                  console.warn('[Yearly] Event enrich notice:', taskCand.item.id, patchErr);
+                }
+
+                completedEnrichSteps += 1;
+                emitProgress({
+                  stage: 'enriching',
+                  label:
+                    'Enriching ' + completedEnrichSteps + ' of ' + totalToEnrich + ' celebrations',
+                  indeterminate: false,
+                  current: completedEnrichSteps,
+                  total: totalToEnrich,
+                  percent: Math.round((completedEnrichSteps / totalToEnrich) * 100),
+                });
+              }
+            };
+
+            for (var wIdx = 0; wIdx < workerCount; wIdx++) {
+              patchWorkers.push(runPatchWorker());
+            }
+            await Promise.all(patchWorkers);
           }
         }
 

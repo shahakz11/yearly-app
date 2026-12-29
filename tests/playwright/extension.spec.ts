@@ -141,33 +141,42 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       waitUntil: 'domcontentloaded',
     });
 
-    // F1: Sarah's Birthday receives 🎁 badge within 2s
+    // F1: Sarah's Birthday receives a 24px native sibling <button> badge within 2s (not nested inside chip)
     const sarahChip = page.locator('[data-eventid="evt-sarah-bday"]');
     await expect(sarahChip).toHaveAttribute('data-yearly-badge', 'true', { timeout: 5000 });
-    const sarahBadge = sarahChip.locator('.autogifter-badge');
+    await expect(sarahChip.locator('.autogifter-badge')).toHaveCount(0);
+    const sarahBadge = page.locator(
+      '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+    );
     await expect(sarahBadge).toBeVisible();
     await expect(sarahBadge).toHaveText('🎁');
     await expect(sarahBadge).toHaveAttribute('data-recipient-name', 'Sarah');
+    await expect(sarahBadge).toHaveAttribute('data-autogifter-for', 'evt-sarah-bday');
+    const sarahBadgeBox = await sarahBadge.boundingBox();
+    expect(sarahBadgeBox).not.toBeNull();
+    expect(sarahBadgeBox!.width).toBeGreaterThanOrEqual(24);
+    expect(sarahBadgeBox!.height).toBeGreaterThanOrEqual(24);
 
     // F2: Non-celebration events receive NO badge
-    const standupChip = page.locator('[data-eventid="evt-team-standup"]');
-    await expect(standupChip.locator('.autogifter-badge')).toHaveCount(0);
-    const budgetChip = page.locator('[data-eventid="evt-budget-review"]');
-    await expect(budgetChip.locator('.autogifter-badge')).toHaveCount(0);
+    await expect(
+      page.locator('button.autogifter-badge[data-autogifter-for="evt-team-standup"]')
+    ).toHaveCount(0);
+    await expect(
+      page.locator('button.autogifter-badge[data-autogifter-for="evt-budget-review"]')
+    ).toHaveCount(0);
 
     // Edge cases: Multilingual (Spanish & French) and apostrophe names extract cleanly
     await expect(
-      page.locator('[data-eventid="evt-valentina-es"] .autogifter-badge')
+      page.locator('button.autogifter-badge[data-autogifter-for="evt-valentina-es"]')
     ).toHaveAttribute('data-recipient-name', 'Valentina');
-    await expect(page.locator('[data-eventid="evt-luc-fr"] .autogifter-badge')).toHaveAttribute(
-      'data-recipient-name',
-      'Luc'
-    );
     await expect(
-      page.locator('[data-eventid="evt-dangelo-apos"] .autogifter-badge')
+      page.locator('button.autogifter-badge[data-autogifter-for="evt-luc-fr"]')
+    ).toHaveAttribute('data-recipient-name', 'Luc');
+    await expect(
+      page.locator('button.autogifter-badge[data-autogifter-for="evt-dangelo-apos"]')
     ).toHaveAttribute('data-recipient-name', "D'Angelo");
 
-    // MutationObserver: dynamically added celebration chip gets a single badge
+    // MutationObserver: dynamically added celebration chip gets a single sibling badge
     await page.evaluate(() => {
       const cell = document.getElementById('dynamicDayCell');
       if (!cell) return;
@@ -182,14 +191,13 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       chip.appendChild(span);
       cell.appendChild(chip);
     });
-    await expect(page.locator('[data-eventid="evt-maya-dynamic"] .autogifter-badge')).toHaveCount(
-      1,
-      {
-        timeout: 3000,
-      }
-    );
+    await expect(
+      page.locator('button.autogifter-badge[data-autogifter-for="evt-maya-dynamic"]')
+    ).toHaveCount(1, {
+      timeout: 3000,
+    });
 
-    // Semantic-only chip without .event-title or Closure classes anchors badge inside leaf span
+    // Semantic-only chip without .event-title or Closure classes gets a sibling button badge
     await page.evaluate(() => {
       const cell = document.getElementById('dynamicDayCell');
       if (!cell) return;
@@ -207,13 +215,26 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     });
     const jordanChip = page.locator('[data-eventid="evt-jordan-semantic"]');
     await expect(jordanChip).toHaveAttribute('data-yearly-badge', 'true', { timeout: 3000 });
-    await expect(jordanChip.locator('[data-testid="semantic-leaf"] .autogifter-badge')).toHaveCount(
-      1
-    );
+    await expect(jordanChip.locator('.autogifter-badge')).toHaveCount(0);
+    await expect(
+      page.locator(
+        '[data-eventid="evt-jordan-semantic"] + button.autogifter-badge[data-autogifter-for="evt-jordan-semantic"]'
+      )
+    ).toHaveCount(1);
 
     // Save screenshot of injected calendar badges
     await page.screenshot({ path: '/tmp/playwright-calendar-badges.png' });
     await page.screenshot({ path: '/tmp/after-calendar-badges.png' });
+
+    // Keyboard focus-visible check: two-color focus ring is visible and unclipped
+    await sarahBadge.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    const focusOutlineWidth = await sarahBadge.evaluate((el) =>
+      parseFloat(getComputedStyle(el).outlineWidth || '0')
+    );
+    expect(focusOutlineWidth).toBeGreaterThanOrEqual(2);
+    await page.screenshot({ path: '/tmp/gift-badge-focus-ring.png' });
 
     // Rapid clicking / idempotency: triple-clicking badge still opens only ONE modal
     await sarahBadge.click();
@@ -374,7 +395,9 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       waitUntil: 'domcontentloaded',
     });
 
-    const sarahBadge = page.locator('[data-eventid="evt-sarah-bday"] .autogifter-badge');
+    const sarahBadge = page.locator(
+      'button.autogifter-badge[data-autogifter-for="evt-sarah-bday"]'
+    );
     await expect(sarahBadge).toBeVisible({ timeout: 5000 });
     await sarahBadge.click();
 
@@ -573,7 +596,9 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
       waitUntil: 'domcontentloaded',
     });
-    const sarahBadge = calPage.locator('[data-eventid="evt-sarah-bday"] .autogifter-badge');
+    const sarahBadge = calPage.locator(
+      'button.autogifter-badge[data-autogifter-for="evt-sarah-bday"]'
+    );
     await expect(sarahBadge).toBeVisible({ timeout: 5000 });
     await sarahBadge.click();
     await expect(calPage.locator('#autogifter-modal')).toBeVisible();
@@ -681,7 +706,11 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       cell.appendChild(miaChip);
     });
 
-    await expect(calPage.locator('[data-eventid="evt-nov-mia"] .autogifter-badge')).toHaveCount(1, {
+    await expect(
+      calPage.locator(
+        '[data-eventid="evt-nov-mia"] + button.autogifter-badge[data-autogifter-for="evt-nov-mia"]'
+      )
+    ).toHaveCount(1, {
       timeout: 3000,
     });
     await expect(countBadge).toHaveText('3', { timeout: 5000 });
