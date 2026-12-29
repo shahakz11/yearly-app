@@ -1180,8 +1180,24 @@
         flowerHeaderRow.appendChild(floralRegionBadge);
         flowerSection.appendChild(flowerHeaderRow);
 
+        var FLORAL_PLACEHOLDER_SVG =
+          'data:image/svg+xml;charset=utf-8,' +
+          encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">' +
+              '<rect width="40" height="40" rx="8" fill="#fff1f2"/>' +
+              '<g transform="translate(20 20)" fill="#e11d48">' +
+              '<circle cx="0" cy="-6" r="4.5" opacity="0.85"/>' +
+              '<circle cx="5.7" cy="-1.9" r="4.5" opacity="0.85"/>' +
+              '<circle cx="3.5" cy="4.9" r="4.5" opacity="0.85"/>' +
+              '<circle cx="-3.5" cy="4.9" r="4.5" opacity="0.85"/>' +
+              '<circle cx="-5.7" cy="-1.9" r="4.5" opacity="0.85"/>' +
+              '<circle cx="0" cy="0" r="3" fill="#ffe4e6"/>' +
+              '</g>' +
+              '</svg>'
+          );
+
         var flowerRow = document.createElement('div');
-        flowerRow.className = 'chips-row';
+        flowerRow.className = 'popup-bouquets-list';
         bestsellers.forEach(function (b, index) {
           var slot = 'slot' + (index + 1);
           var rawCartUrl =
@@ -1210,9 +1226,54 @@
           flowerBtn.setAttribute('href', cartUrl);
           flowerBtn.target = '_blank';
           flowerBtn.rel = 'noopener noreferrer';
-          flowerBtn.className = 'chip';
+          flowerBtn.className = 'chip popup-bouquet-row';
           flowerBtn.style.textDecoration = 'none';
-          flowerBtn.textContent = '💐 ' + b.name + ' ($' + b.price.toFixed(2) + ')';
+
+          var leftWrap = document.createElement('span');
+          leftWrap.className = 'popup-bouquet-left';
+
+          var thumb = document.createElement('img');
+          thumb.className = 'popup-bouquet-thumb';
+          var initialSrc = b.thumbnailImage || b.detailImage || FLORAL_PLACEHOLDER_SVG;
+          thumb.src = initialSrc;
+          thumb.setAttribute('src', initialSrc);
+          thumb.alt = b.name || 'Bouquet';
+          thumb.loading = 'lazy';
+          thumb.decoding = 'async';
+          thumb.width = 40;
+          thumb.height = 40;
+          thumb.onerror = function () {
+            thumb.onerror = null;
+            thumb.src = FLORAL_PLACEHOLDER_SVG;
+            thumb.setAttribute('src', FLORAL_PLACEHOLDER_SVG);
+          };
+
+          var nameSpan = document.createElement('span');
+          nameSpan.className = 'popup-bouquet-name';
+          nameSpan.textContent = b.name || 'Bouquet';
+
+          leftWrap.appendChild(thumb);
+          leftWrap.appendChild(nameSpan);
+
+          var rightWrap = document.createElement('span');
+          rightWrap.className = 'popup-bouquet-right';
+
+          if (typeof b.price === 'number' && isFinite(b.price)) {
+            var priceSpan = document.createElement('span');
+            priceSpan.className = 'popup-bouquet-price';
+            priceSpan.textContent = '$' + b.price.toFixed(2);
+            rightWrap.appendChild(priceSpan);
+          }
+
+          var chevronSpan = document.createElement('span');
+          chevronSpan.className = 'popup-bouquet-chevron';
+          chevronSpan.setAttribute('aria-hidden', 'true');
+          chevronSpan.textContent = '›';
+          rightWrap.appendChild(chevronSpan);
+
+          flowerBtn.appendChild(leftWrap);
+          flowerBtn.appendChild(rightWrap);
+
           flowerBtn.addEventListener('click', function (e) {
             e.stopPropagation();
             var telemetry = getTelemetry();
@@ -1230,39 +1291,6 @@
           });
           flowerRow.appendChild(flowerBtn);
         });
-
-        var browseUrl = normalizeHttpsUrl(
-          core.getFloristOneBrowseUrl({
-            surface: 'ext_popup',
-            occasion: celebrationType,
-            slot: 'browse',
-            affiliateId: affiliateId,
-          })
-        );
-        var moreFlowerBtn = document.createElement('a');
-        moreFlowerBtn.href = browseUrl;
-        moreFlowerBtn.setAttribute('href', browseUrl);
-        moreFlowerBtn.target = '_blank';
-        moreFlowerBtn.rel = 'noopener noreferrer';
-        moreFlowerBtn.className = 'chip chip-more';
-        moreFlowerBtn.style.textDecoration = 'none';
-        moreFlowerBtn.textContent = '🎁 Browse All Flowers (US & CA)';
-        moreFlowerBtn.addEventListener('click', function (e) {
-          e.stopPropagation();
-          var telemetry = getTelemetry();
-          if (telemetry && typeof telemetry.logOutboundClick === 'function') {
-            try {
-              telemetry.logOutboundClick({
-                surface: 'ext_popup',
-                occasion: celebrationType,
-                slot: 'browse',
-                actionType: 'browse',
-                sku: null,
-              });
-            } catch (_) {}
-          }
-        });
-        flowerRow.appendChild(moreFlowerBtn);
 
         flowerSection.appendChild(flowerRow);
 

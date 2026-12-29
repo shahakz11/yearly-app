@@ -121,6 +121,7 @@ export default [
         AutoGifterStorage: 'readonly',
         AutoGifterTelemetry: 'readonly',
         AutoGifterDialogController: 'readonly',
+        AutoGifterCalendarDomAdapter: 'readonly',
         AutoGifterPiiRedactor: 'readonly',
         PiiRedactor: 'readonly',
       },
