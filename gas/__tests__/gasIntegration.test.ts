@@ -2251,6 +2251,268 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
   });
 
   // =========================================================================
+  // 7. Recovery Actions, Friendly Error Copy & Homepage Flower Shortcut
+  // =========================================================================
+  describe('7. Recovery Actions, Friendly Error Copy & Homepage Flower Shortcut', () => {
+    it('getBrowseFlowersUrl builds tracked FloristOne URL and falls back safely when CoreEngine lacks helper', () => {
+      const url = AddOn.getBrowseFlowersUrl(AutoGifterCore, {
+        surface: 'gas_addon',
+        occasion: 'birthday',
+        slot: 'browse',
+      });
+      expect(url).toContain('https://www.floristone.com/index.cfm?');
+      expect(url).toContain('affiliateid=2026097209');
+      expect(url).toContain('sub_id=gas_addon__birthday__browse');
+
+      const fallbackUrl = AddOn.getBrowseFlowersUrl({}, { affiliateId: '99887766' });
+      expect(fallbackUrl).toBe(
+        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=99887766'
+      );
+    });
+
+    it('buildNonCelebrationCard renders Treat as Celebration, Browse Flowers, and Sync Calendar buttons when eventId exists', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_team_lunch',
+        summary: 'Team Lunch',
+        start: { dateTime: '2026-10-02T12:00:00Z' },
+        end: { dateTime: '2026-10-02T13:00:00Z' },
+      });
+
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_team_lunch' },
+      });
+      expect(card.header.subtitle).toBe('No Celebration Detected');
+
+      const btnSet = card.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(btnSet).toBeDefined();
+      expect(btnSet.buttons).toHaveLength(3);
+
+      const treatBtn = btnSet.buttons.find((b: any) => b.text.includes('Treat as Celebration'));
+      expect(treatBtn).toBeDefined();
+      expect(treatBtn.onClickAction.functionName).toBe('onTreatAsCelebration');
+      expect(treatBtn.onClickAction.parameters).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_team_lunch',
+      });
+
+      const browseBtn = btnSet.buttons.find((b: any) => b.text.includes('Browse Flowers'));
+      expect(browseBtn).toBeDefined();
+      expect(browseBtn.openLink.url).toContain('https://www.floristone.com/');
+      expect(browseBtn.openLink.url).toContain('affiliateid=2026097209');
+
+      const syncBtn = btnSet.buttons.find((b: any) => b.text.includes('Sync Calendar'));
+      expect(syncBtn).toBeDefined();
+      expect(syncBtn.onClickAction.functionName).toBe('onSyncAllCelebrations');
+    });
+
+    it('buildNonCelebrationCard omits Treat as Celebration when eventId is missing', () => {
+      const card = AddOn.buildNonCelebrationCard({ summary: 'Ad-hoc Meeting' }, null);
+      const btnSet = card.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(btnSet).toBeDefined();
+      expect(btnSet.buttons.some((b: any) => b.text.includes('Treat as Celebration'))).toBe(false);
+      expect(btnSet.buttons.some((b: any) => b.text.includes('Browse Flowers'))).toBe(true);
+      expect(btnSet.buttons.some((b: any) => b.text.includes('Sync Calendar'))).toBe(true);
+    });
+
+    it('onTreatAsCelebration resolves the event, enriches it, and returns a celebration card', () => {
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_manual_celeb',
+        summary: 'Dinner with Jordan',
+        description: 'At the Italian bistro',
+        start: { date: '2026-10-15' },
+        end: { date: '2026-10-16' },
+      });
+
+      const card = AddOn.onTreatAsCelebration({
+        parameters: { calendarId: 'primary', eventId: 'evt_manual_celeb' },
+      });
+
+      expect(card.type).toBe('Card');
+      expect(card.header.subtitle).toContain("Dinner with Jordan's Celebration");
+      expect(evt.description).toContain('At the Italian bistro');
+      expect(evt.description).toContain('FloristOne Flower Delivery');
+      expect(evt.reminders?.overrides?.length).toBe(2);
+
+      const floristSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
+      expect(floristSection).toBeDefined();
+    });
+
+    it('onTreatAsCelebration returns friendly empty card when eventId is missing, event is not found, or AutoGifterCore is unavailable', () => {
+      // Missing eventId -> no Retry button, Back to Home present
+      const missingIdCard = AddOn.onTreatAsCelebration({ parameters: {} });
+      expect(missingIdCard.sections[0].widgets[0].text).toBe('Notice');
+      const missingBtnSet = missingIdCard.sections[0].widgets.find(
+        (w: any) => w.type === 'ButtonSet'
+      );
+      expect(missingBtnSet.buttons.some((b: any) => b.text.includes('Retry'))).toBe(false);
+      expect(missingBtnSet.buttons.some((b: any) => b.text.includes('Back to Home'))).toBe(true);
+
+      // Unresolvable event -> friendly notice + Retry + Back to Home
+      const notFoundCard = AddOn.onTreatAsCelebration({
+        parameters: { calendarId: 'primary', eventId: 'evt_missing_404' },
+      });
+      expect(notFoundCard.sections[0].widgets[0].bottomLabel).toContain('couldn&#39;t find');
+      const notFoundBtnSet = notFoundCard.sections[0].widgets.find(
+        (w: any) => w.type === 'ButtonSet'
+      );
+      expect(notFoundBtnSet.buttons.some((b: any) => b.text.includes('Retry'))).toBe(true);
+      expect(notFoundBtnSet.buttons.some((b: any) => b.text.includes('Back to Home'))).toBe(true);
+
+      // Unavailable AutoGifterCore -> friendly notice
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_no_core',
+        summary: 'Coffee Chat',
+        start: { date: '2026-10-18' },
+        end: { date: '2026-10-19' },
+      });
+      const prevCore = (global as any).AutoGifterCore;
+      (global as any).AutoGifterCore = null;
+      try {
+        const noCoreCard = AddOn.onTreatAsCelebration({
+          parameters: { calendarId: 'primary', eventId: 'evt_no_core' },
+        });
+        expect(noCoreCard.sections[0].widgets[0].text).toBe('Notice');
+        expect(noCoreCard.sections[0].widgets[0].bottomLabel).toContain('starting up');
+      } finally {
+        (global as any).AutoGifterCore = prevCore;
+      }
+    });
+
+    it('formatAddonErrorMessage maps permission, timeout, not-found, and unknown exceptions without leaking raw error text', () => {
+      const permMsg = AddOn.formatAddonErrorMessage(
+        new Error('403 Forbidden: internal_calendar_acl_denied')
+      );
+      expect(permMsg).toContain('permission');
+      expect(permMsg).not.toContain('internal_calendar_acl_denied');
+
+      const timeoutMsg = AddOn.formatAddonErrorMessage(
+        new Error('Service invoked too many times for one day: calendar (504)')
+      );
+      expect(timeoutMsg).toContain('too long to respond');
+      expect(timeoutMsg).not.toContain('Service invoked too many times');
+
+      const notFoundMsg = AddOn.formatAddonErrorMessage(
+        new Error('HttpResponseException: 404 Not Found for evt_secret_id')
+      );
+      expect(notFoundMsg).toContain("couldn't find");
+      expect(notFoundMsg).not.toContain('evt_secret_id');
+
+      const unknownMsg = AddOn.formatAddonErrorMessage(
+        new Error('TypeError: Cannot read properties of undefined (reading foo_bar_baz)')
+      );
+      expect(unknownMsg).toContain('Something went wrong');
+      expect(unknownMsg).not.toContain('foo_bar_baz');
+    });
+
+    it('onCalendarEventOpen maps caught exceptions to friendly error card with Retry & Back to Home while logging raw error', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_err_case',
+        summary: 'Quarterly Review',
+        start: { dateTime: '2026-10-02T14:00:00Z' },
+        end: { dateTime: '2026-10-02T15:00:00Z' },
+      });
+
+      const obsSpy = jest.spyOn(Observability, 'log');
+      const classifySpy = jest.spyOn(AutoGifterCore, 'classifyEvent').mockImplementation(() => {
+        throw new Error('Socket timeout after 30000ms (internal_trace_xyz)');
+      });
+
+      try {
+        const card = AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt_err_case' },
+        });
+
+        expect(card.type).toBe('Card');
+        const noticeWidget = card.sections[0].widgets[0];
+        expect(noticeWidget.text).toBe('Notice');
+        expect(noticeWidget.bottomLabel).toContain('too long to respond');
+        expect(noticeWidget.bottomLabel).not.toContain('internal_trace_xyz');
+
+        const btnSet = card.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+        expect(btnSet).toBeDefined();
+        const retryBtn = btnSet.buttons.find((b: any) => b.text.includes('Retry'));
+        expect(retryBtn).toBeDefined();
+        expect(retryBtn.onClickAction.functionName).toBe('onCalendarEventOpen');
+        expect(retryBtn.onClickAction.parameters).toEqual({
+          calendarId: 'primary',
+          eventId: 'evt_err_case',
+        });
+
+        const homeBtn = btnSet.buttons.find((b: any) => b.text.includes('Back to Home'));
+        expect(homeBtn).toBeDefined();
+        expect(homeBtn.onClickAction.functionName).toBe('onCalendarHomepage');
+
+        // Raw error details preserved in observability logs
+        expect(
+          obsSpy.mock.calls.some(
+            (call) =>
+              call[0] === 'ERROR' &&
+              call[1] === 'AddOn:onCalendarEventOpen' &&
+              String(call[2]).includes('internal_trace_xyz')
+          )
+        ).toBe(true);
+      } finally {
+        classifySpy.mockRestore();
+        obsSpy.mockRestore();
+      }
+
+      // Clicking Retry invokes onCalendarEventOpen with parameters and recovers cleanly
+      const recovered = AddOn.onCalendarEventOpen({
+        parameters: { calendarId: 'primary', eventId: 'evt_err_case' },
+      });
+      expect(recovered.header.subtitle).toBe('No Celebration Detected');
+    });
+
+    it('buildEmptyCard omits Retry when eventId is absent and always renders Back to Home', () => {
+      const noRetryCard = AddOn.buildEmptyCard('No event selected.');
+      const btnSet = noRetryCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(btnSet.buttons).toHaveLength(1);
+      expect(btnSet.buttons[0].text).toContain('Back to Home');
+      expect(btnSet.buttons[0].onClickAction.functionName).toBe('onCalendarHomepage');
+
+      const withRetryCard = AddOn.buildEmptyCard('Temporary error.', {
+        calendarId: 'work@example.com',
+        eventId: 'evt_work_1',
+      });
+      const retryBtnSet = withRetryCard.sections[0].widgets.find(
+        (w: any) => w.type === 'ButtonSet'
+      );
+      expect(retryBtnSet.buttons).toHaveLength(2);
+      expect(retryBtnSet.buttons[0].text).toContain('Retry');
+      expect(retryBtnSet.buttons[0].onClickAction.parameters).toEqual({
+        calendarId: 'work@example.com',
+        eventId: 'evt_work_1',
+      });
+      expect(retryBtnSet.buttons[1].text).toContain('Back to Home');
+    });
+
+    it('onCalendarHomepage includes Browse Flowers shortcut alongside Sync All Celebrations and preserves reminder settings', () => {
+      const card = AddOn.onCalendarHomepage({});
+      const primarySection = card.sections[0];
+      expect(primarySection.header).toBe('Ready to Celebrate');
+
+      const btnSet = primarySection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(btnSet).toBeDefined();
+
+      const syncBtn = btnSet.buttons.find((b: any) => b.text.includes('Sync All Celebrations'));
+      expect(syncBtn).toBeDefined();
+      expect(syncBtn.onClickAction.functionName).toBe('onSyncAllCelebrations');
+
+      const browseBtn = btnSet.buttons.find((b: any) => b.text.includes('Browse Flowers'));
+      expect(browseBtn).toBeDefined();
+      expect(browseBtn.openLink.url).toContain('https://www.floristone.com/');
+      expect(browseBtn.openLink.url).toContain('affiliateid=2026097209');
+
+      const settingsSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+      );
+      expect(settingsSection).toBeDefined();
+    });
+  });
+
+  // =========================================================================
   // 12. Redundant Apps Script RPC Elimination on Event Open & Enrichment
   // =========================================================================
   describe('12. Redundant Apps Script RPC Elimination on Event Open & Enrichment', () => {
@@ -2517,6 +2779,152 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       } finally {
         getPropSpy.mockRestore();
       }
+    });
+  });
+
+  describe('Manual Celebration Override, Retry Actions & Help Center Links', () => {
+    it('buildNonCelebrationCard renders Treat as Celebration override button and Support & FAQ link', () => {
+      const card = AddOn.buildNonCelebrationCard(
+        { id: 'evt_mom_60', summary: "Mom's Big 60" },
+        { isCelebration: false },
+        'primary',
+        'evt_mom_60'
+      );
+
+      expect(card.type).toBe('Card');
+      const section = card.sections[0];
+      expect(section.widgets[0].text).toContain('Mom&#39;s Big 60');
+      expect(section.widgets[0].wrapText).toBe(true);
+
+      const allButtons = section.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons);
+
+      const overrideBtn = allButtons.find((b: any) => b.text.includes('Treat as Celebration'));
+      expect(overrideBtn).toBeDefined();
+      expect(overrideBtn.style).toBe('FILLED');
+      expect(overrideBtn.onClickAction.functionName).toBe('onTreatAsCelebration');
+      expect(overrideBtn.onClickAction.parameters).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_mom_60',
+      });
+
+      const supportBtn = allButtons.find((b: any) => b.text === 'Support & FAQ');
+      expect(supportBtn).toBeDefined();
+      expect(supportBtn.openLink.url).toBe('https://yearly.click/support.html');
+    });
+
+    it('onCalendarEventOpen passes calendarId and eventId to buildNonCelebrationCard and buildEmptyCard', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_informal_60',
+        summary: "Mom's Big 60",
+        start: { date: '2026-11-10' },
+        end: { date: '2026-11-11' },
+      });
+
+      const nonCelCard = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_informal_60' },
+      });
+      const nonCelBtnSet = nonCelCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+      const overrideBtn = nonCelBtnSet.buttons.find((b: any) =>
+        b.text.includes('Treat as Celebration')
+      );
+      expect(overrideBtn.onClickAction.parameters).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_informal_60',
+      });
+
+      const missingEventCard = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'work_cal', id: 'evt_missing_123' },
+      });
+      const emptyBtnSet = missingEventCard.sections[0].widgets.find(
+        (w: any) => w.type === 'ButtonSet'
+      );
+      const retryBtn = emptyBtnSet.buttons.find((b: any) => b.text.includes('Retry'));
+      expect(retryBtn.onClickAction.functionName).toBe('onCalendarEventOpen');
+      expect(retryBtn.onClickAction.parameters).toEqual({
+        calendarId: 'work_cal',
+        eventId: 'evt_missing_123',
+      });
+    });
+
+    it('onOverrideAsCelebration enriches an editable unmatched event and updates card to buildCelebrationCard', () => {
+      const event = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_mom_big_60',
+        summary: "Mom's Big 60",
+        description: 'Dinner at 7pm',
+        start: { date: '2026-12-01' },
+        end: { date: '2026-12-02' },
+      });
+
+      const response = AddOn.onOverrideAsCelebration({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_mom_big_60',
+        },
+      });
+
+      expect(response.type).toBe('ActionResponse');
+      expect(response.notification.text).toContain("Mom's Big 60");
+      expect(response.navigation).toBeDefined();
+      expect(response.navigation.updateCard).toBeDefined();
+      expect(response.navigation.updateCard.header.subtitle).toContain("Mom's Big 60");
+      expect(event.description).toContain('Dinner at 7pm');
+      expect(event.description).toContain('Yearly');
+    });
+
+    it('onOverrideAsCelebration shows notification and keeps card stable when event or AutoGifterCore is unavailable', () => {
+      const noIdRes = AddOn.onOverrideAsCelebration({ parameters: {} });
+      expect(noIdRes.notification.text).toContain('No calendar event selected');
+      expect(noIdRes.navigation).toBeNull();
+
+      const missingEvtRes = AddOn.onOverrideAsCelebration({
+        parameters: { calendarId: 'primary', eventId: 'evt_does_not_exist' },
+      });
+      expect(missingEvtRes.notification.text).toContain('could not be found');
+      expect(missingEvtRes.navigation).toBeNull();
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_no_core',
+        summary: "Mom's Big 60",
+        start: { date: '2026-12-01' },
+        end: { date: '2026-12-02' },
+      });
+      const origCore = (global as any).AutoGifterCore;
+      (global as any).AutoGifterCore = null;
+      try {
+        const noCoreRes = AddOn.onOverrideAsCelebration({
+          parameters: { calendarId: 'primary', eventId: 'evt_no_core' },
+        });
+        expect(noCoreRes.notification.text).toContain('could not finish loading');
+        expect(noCoreRes.navigation).toBeNull();
+      } finally {
+        (global as any).AutoGifterCore = origCore;
+      }
+    });
+
+    it('buildEmptyCard supports positional retry params, Back to Home, and Support & FAQ link', () => {
+      const withEventCard = AddOn.buildEmptyCard('Temporary load error', 'primary', 'evt_retry_1');
+      const withEventButtons = withEventCard.sections[0].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons);
+      const retryWithEvent = withEventButtons.find((b: any) => b.text.includes('Retry'));
+      expect(retryWithEvent.onClickAction.functionName).toBe('onCalendarEventOpen');
+      expect(retryWithEvent.onClickAction.parameters).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_retry_1',
+      });
+      const supportWithEvent = withEventButtons.find((b: any) => b.text === 'Support & FAQ');
+      expect(supportWithEvent.openLink.url).toBe('https://yearly.click/support.html');
+
+      const noEventCard = AddOn.buildEmptyCard('No calendar event selected.');
+      const noEventButtons = noEventCard.sections[0].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons);
+      const homeNoEvent = noEventButtons.find((b: any) => b.text.includes('Back to Home'));
+      expect(homeNoEvent.onClickAction.functionName).toBe('onCalendarHomepage');
+      const supportNoEvent = noEventButtons.find((b: any) => b.text === 'Support & FAQ');
+      expect(supportNoEvent.openLink.url).toBe('https://yearly.click/support.html');
     });
   });
 
