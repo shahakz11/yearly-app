@@ -120,6 +120,9 @@
   <!-- Shared Sticky Header Scroll-Padding Offset CSS -->
   <link rel="stylesheet" href="../assets/shared-layout.css">
 
+  <!-- Shared Accessibility Navigation & Focus CSS -->
+  <link rel="stylesheet" href="../assets/a11y-nav.css">
+
   <style>
     /* Confetti Canvas overlay */
     #confetti-canvas {
@@ -171,6 +174,7 @@
 </head>
 
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col selection:bg-rose-100 selection:text-rose-900 relative">
+  <a href="#main-content" class="skip-link">Skip to main content</a>
   <canvas id="confetti-canvas" aria-hidden="true"></canvas>
 
   <!-- Ambient Decorative Background Blobs -->
@@ -190,7 +194,7 @@
     <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
       <!-- Logo -->
       <a href="/" class="flex items-center gap-2.5 group transition" title="Yearly Home">
-        <img src="../assets/icon-128.png" alt="Yearly Logo" width="32" height="32" class="w-8 h-8 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain" />
+        <img src="../assets/icon-128.png" alt="" width="32" height="32" class="w-8 h-8 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain" />
         <div class="flex flex-col">
           <div class="flex items-center gap-1.5">
             <span class="font-extrabold text-lg text-slate-900 tracking-tight">Yearly</span>
@@ -203,7 +207,7 @@
       <div class="flex items-center gap-2 sm:gap-3">
         <button id="btn-toggle-motion" type="button" aria-pressed="false" aria-label="Pause animations"
           class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50 whitespace-nowrap cursor-pointer">
-          <svg id="motion-toggle-icon" aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+          <svg focusable="false" id="motion-toggle-icon" aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="currentColor" viewBox="0 0 24 24">
             <rect x="6" y="4" width="4" height="16" rx="1"></rect>
             <rect x="14" y="4" width="4" height="16" rx="1"></rect>
           </svg>
@@ -215,7 +219,7 @@
         <a id="header-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
           data-cta-location="header" data-cta-target="chrome_web_store"
           class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-1.5 sm:py-2 rounded-full sm:rounded-xl shadow-sm hover:shadow transition transform hover:-translate-y-0.5 whitespace-nowrap">
-          <svg id="header-cta-chrome-icon" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <svg focusable="false" id="header-cta-chrome-icon" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
           </svg>
           <span id="header-cta-label">Add to Chrome (Free)</span>
@@ -225,7 +229,7 @@
   </header>
 
   <!-- Main Quiz Container -->
-  <main class="flex-grow py-8 sm:py-12 px-4 sm:px-6 space-y-12 sm:space-y-16">
+  <main id="main-content" tabindex="-1" class="flex-grow py-8 sm:py-12 px-4 sm:px-6 space-y-12 sm:space-y-16">
     <div class="w-full max-w-2xl mx-auto">
 
       <noscript>
@@ -252,7 +256,7 @@
         <!-- Incoming Friend Challenge Banner (populated safely via textContent when valid query params exist) -->
         <div id="intro-challenge-banner" class="hidden max-w-lg mx-auto mb-6 rounded-2xl bg-indigo-50/90 border border-indigo-200/80 px-4 py-3.5 text-left sm:text-center shadow-xs">
           <div class="flex items-start sm:items-center justify-start sm:justify-center gap-2.5">
-            <svg aria-hidden="true" class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5 sm:mt-0" fill="currentColor" viewBox="0 0 24 24">
+            <svg focusable="false" aria-hidden="true" class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5 sm:mt-0" fill="currentColor" viewBox="0 0 24 24">
               <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"></path>
             </svg>
             <div class="min-w-0">
@@ -279,7 +283,7 @@
           </div>
           <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-100">
             <span aria-hidden="true" class="w-8 h-8 rounded-lg bg-indigo-100/80 text-indigo-600 flex items-center justify-center shrink-0">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+              <svg focusable="false" aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
               </svg>
             </span>
@@ -287,7 +291,7 @@
           </div>
           <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-100">
             <span aria-hidden="true" class="w-8 h-8 rounded-lg bg-emerald-100/80 text-emerald-600 flex items-center justify-center shrink-0">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+              <svg focusable="false" aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
               </svg>
             </span>
@@ -305,7 +309,7 @@
         <!-- Quiet Privacy Assurance Footer -->
         <div class="mt-8 pt-6 border-t border-slate-100">
           <p class="text-xs text-slate-500 flex items-center justify-center gap-1.5">
-            <svg aria-hidden="true" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+            <svg focusable="false" aria-hidden="true" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
               <rect height="11" rx="2" ry="2" width="18" x="3" y="11"></rect>
               <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
             </svg>
@@ -333,9 +337,9 @@
         <!-- Question Content -->
         <div id="question-wrapper" class="min-h-[280px] flex flex-col justify-between">
           <div>
-            <h2 id="question-title" tabindex="-1" class="text-xl sm:text-2xl font-bold text-slate-900 leading-snug mb-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
+            <h1 id="question-title" tabindex="-1" class="text-xl sm:text-2xl font-bold text-slate-900 leading-snug mb-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
               Milestone Memory Assessment Question
-            </h2>
+            </h1>
 
             <!-- Options Container (Native Radio Group) -->
             <fieldset id="options-container" role="radiogroup" aria-labelledby="question-title" class="space-y-3 border-0 p-0 m-0">
@@ -347,7 +351,7 @@
           <div class="mt-7 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div class="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-start">
               <button id="btn-prev-question" type="button" class="hidden text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-800 disabled:opacity-40 disabled:pointer-events-none transition flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg px-1 py-1">
-                <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg focusable="false" aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
                 </svg>
                 <span>Previous Question</span>
@@ -377,7 +381,7 @@
               <!-- Tier Pill (JS) -->
             </span>
             <button id="btn-retake-quiz" type="button" class="text-xs font-semibold text-slate-400 hover:text-rose-600 transition flex items-center gap-1 shrink-0 cursor-pointer">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg focusable="false" aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
               <span>Retake Quiz</span>
@@ -386,7 +390,7 @@
 
           <!-- Head-to-Head Challenge Verdict Strip (shown when incoming challenge is active) -->
           <div id="result-challenge-verdict" class="hidden w-full rounded-2xl bg-indigo-50/90 border border-indigo-200/70 px-3.5 py-2.5 mb-5 flex items-center justify-center gap-2 text-center">
-            <svg aria-hidden="true" class="w-4 h-4 text-indigo-600 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+            <svg focusable="false" aria-hidden="true" class="w-4 h-4 text-indigo-600 shrink-0" fill="currentColor" viewBox="0 0 24 24">
               <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"></path>
             </svg>
             <p id="result-challenge-verdict-text" class="text-xs sm:text-sm font-bold text-indigo-950 leading-snug"></p>
@@ -396,7 +400,7 @@
           <div class="flex flex-col sm:flex-row items-center gap-6 sm:gap-8 mb-8 pb-8 border-b border-slate-100">
             <!-- SVG Circular Gauge -->
             <div class="relative w-36 h-36 shrink-0 flex items-center justify-center">
-              <svg aria-hidden="true" class="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
+              <svg focusable="false" aria-hidden="true" class="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
                 <circle cx="60" cy="60" r="50" fill="none" stroke="#f1f5f9" stroke-width="10" />
                 <circle id="score-gauge-circle" class="gauge-circle" cx="60" cy="60" r="50" fill="none" stroke="#f43f5e" stroke-width="10" stroke-linecap="round" stroke-dasharray="314.159" stroke-dashoffset="314.159" />
               </svg>
@@ -409,9 +413,9 @@
             <!-- Tier Title & Tagline -->
             <div class="text-center sm:text-left space-y-2">
               <div class="text-xs font-bold text-slate-400 uppercase tracking-widest" id="result-tier-label">Your Reminder Profile</div>
-              <h2 id="result-tier-title" tabindex="-1" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
+              <h1 id="result-tier-title" tabindex="-1" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
                 Your Milestone Reminder Profile
-              </h2>
+              </h1>
               <p id="result-tier-tagline" class="text-sm sm:text-base font-semibold text-rose-600">
                 <!-- Tagline (JS) -->
               </p>
@@ -420,7 +424,7 @@
 
           <!-- Habit Breakdown Description -->
           <div class="space-y-4 mb-8">
-            <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Your Habit Breakdown</h3>
+            <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Your Habit Breakdown</h2>
             <p id="result-tier-description" class="text-sm sm:text-base text-slate-700 leading-relaxed bg-slate-50 p-4 sm:p-5 rounded-2xl border border-slate-100">
               <!-- Injected by JavaScript -->
             </p>
@@ -448,9 +452,9 @@
           <!-- Viral Share Module -->
           <div class="rounded-2xl bg-rose-50/90 border border-rose-200/80 p-4 sm:p-5" data-purpose="viral-share-module">
             <div class="text-center mb-4">
-              <h3 class="text-base font-extrabold text-slate-900 tracking-tight">
+              <h2 class="text-base font-extrabold text-slate-900 tracking-tight">
                 Dare your friends &amp; family
-              </h3>
+              </h2>
               <p id="share-module-subtitle" class="text-xs sm:text-sm text-rose-800/90 font-medium mt-0.5">
                 Send your score and see if they can beat it.
               </p>
@@ -460,7 +464,7 @@
               <!-- Primary Share Challenge Button (navigator.share with desktop fallback) -->
               <button id="btn-native-share" type="button"
                 class="w-full h-12 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-[0.99] transition text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-rose-600/20 cursor-pointer">
-                <svg aria-hidden="true" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+                <svg focusable="false" aria-hidden="true" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
                   <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
                   <polyline points="16 6 12 2 8 6"></polyline>
                   <line x1="12" x2="12" y1="2" y2="15"></line>
@@ -482,7 +486,7 @@
                     Ready for Instagram Stories &amp; WhatsApp
                   </p>
                 </div>
-                <svg aria-hidden="true" class="w-4 h-4 text-slate-400 shrink-0 mr-1" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+                <svg focusable="false" aria-hidden="true" class="w-4 h-4 text-slate-400 shrink-0 mr-1" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                   <polyline points="7 10 12 15 17 10"></polyline>
                   <line x1="12" x2="12" y1="15" y2="3"></line>
@@ -494,28 +498,28 @@
                 <!-- SMS -->
                 <a id="btn-share-sms" href="sms:" aria-label="Share via SMS" title="Share via SMS"
                   class="h-12 rounded-xl bg-sky-500 hover:bg-sky-600 active:scale-95 transition text-white flex items-center justify-center shadow-xs">
-                  <svg aria-hidden="true" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                  <svg focusable="false" aria-hidden="true" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
                     <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"></path>
                   </svg>
                 </a>
                 <!-- WhatsApp -->
                 <a id="btn-share-whatsapp" href="#" target="_blank" rel="noopener noreferrer" aria-label="Share via WhatsApp" title="Share on WhatsApp"
                   class="h-12 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-95 transition text-white flex items-center justify-center shadow-xs">
-                  <svg aria-hidden="true" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                  <svg focusable="false" aria-hidden="true" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
                     <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2m5.81 14.07c-.24.68-1.42 1.3-1.97 1.38-.52.08-1.19.11-1.93-.12-.45-.14-1.03-.34-1.76-.66-3.09-1.34-5.11-4.46-5.26-4.67-.15-.21-1.26-1.68-1.26-3.2 0-1.52.79-2.27 1.07-2.58.28-.31.61-.39.81-.39.2 0 .41.01.59.01.19 0 .44-.07.69.53.26.62.88 2.15.96 2.31.08.16.13.34.02.55-.1.21-.15.34-.31.52-.15.18-.32.4-.46.54-.15.15-.31.32-.13.63.18.31.8 1.32 1.72 2.14 1.18 1.05 2.18 1.38 2.49 1.53.31.15.49.13.67-.08.18-.21.77-.9.98-1.21.21-.31.41-.26.69-.15.28.1 1.79.84 2.1.99.31.15.51.23.59.36.08.13.08.75-.16 1.43z"></path>
                   </svg>
                 </a>
                 <!-- X / Twitter -->
                 <a id="btn-share-twitter" href="#" target="_blank" rel="noopener noreferrer" aria-label="Share on X" title="Share on X"
                   class="h-12 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 transition text-white flex items-center justify-center shadow-xs">
-                  <svg aria-hidden="true" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                  <svg focusable="false" aria-hidden="true" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
                     <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"></path>
                   </svg>
                 </a>
                 <!-- Copy Link -->
                 <button id="btn-copy-score" type="button" aria-label="Copy Challenge Link" title="Copy Challenge Link"
                   class="h-12 rounded-xl bg-white hover:bg-slate-50 active:scale-95 transition border border-slate-200 text-slate-700 flex items-center justify-center shadow-xs cursor-pointer">
-                  <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+                  <svg focusable="false" aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
                     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
                     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
                   </svg>
@@ -547,9 +551,9 @@
             </div>
 
             <div class="space-y-2">
-              <h3 id="cta-headline" class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
+              <h2 id="cta-headline" class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
                 Keep every milestone on your calendar automatically.
-              </h3>
+              </h2>
               <p id="cta-subcopy" class="text-slate-300 text-sm sm:text-base max-w-xl leading-relaxed">
                 Meet <span class="text-white font-semibold">Yearly — Google Calendar Assistant</span>. Automatically detects birthdays &amp; anniversaries via a weekly 30-day calendar sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).
               </p>
@@ -558,25 +562,25 @@
             <!-- Features Checklist -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm text-slate-200">
               <div class="flex items-center gap-2">
-                <svg class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg focusable="false" aria-hidden="true" class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
                 </svg>
                 <span>Automated birthday &amp; anniversary detection</span>
               </div>
               <div class="flex items-center gap-2">
-                <svg class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg focusable="false" aria-hidden="true" class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
                 </svg>
                 <span>Pre-loaded FloristOne bouquet checkout links (US &amp; CA)</span>
               </div>
               <div class="flex items-center gap-2">
-                <svg class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg focusable="false" aria-hidden="true" class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
                 </svg>
                 <span>Zero spam, 100% private Google Calendar sync</span>
               </div>
               <div class="flex items-center gap-2">
-                <svg class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg focusable="false" aria-hidden="true" class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
                 </svg>
                 <span>No credit card needed • Free forever tier</span>
@@ -589,7 +593,7 @@
                 <a id="result-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
                   data-cta-location="result_primary" data-cta-target="chrome_web_store"
                   class="inline-flex items-center justify-center gap-2.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-bold text-sm sm:text-base px-6 py-3.5 rounded-2xl shadow-lg shadow-rose-600/40 hover:shadow-rose-600/60 transition transform hover:-translate-y-0.5 cursor-pointer text-center">
-                  <svg id="result-primary-chrome-icon" class="w-5 h-5 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <svg focusable="false" id="result-primary-chrome-icon" class="w-5 h-5 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
                   </svg>
                   <span id="result-primary-cta-label">Add to Chrome — It's Free</span>
@@ -633,7 +637,7 @@
               <!-- Mobile One-Tap Send-to-Desktop Handoff Card (Zero-Backend, Zero-PII) -->
               <div id="mobile-handoff-card" class="hidden bg-slate-800/60 backdrop-blur-sm border border-slate-700/70 rounded-2xl p-4 space-y-3">
                 <div>
-                  <h4 class="text-sm font-bold text-white">Prefer the Chrome Extension on desktop?</h4>
+                  <h3 class="text-sm font-bold text-white">Prefer the Chrome Extension on desktop?</h3>
                   <p class="text-xs text-slate-300 mt-0.5">Send Chrome link to my desktop in one tap:</p>
                 </div>
                 <div class="grid grid-cols-2 gap-2.5">
@@ -679,7 +683,7 @@
             </div>
 
             <div id="result-trust-bar" class="flex items-center justify-center sm:justify-start gap-2 text-[11px] text-slate-400 pt-3 border-t border-white/10">
-              <svg aria-hidden="true" class="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+              <svg focusable="false" aria-hidden="true" class="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
               </svg>
               <span>Works directly inside calendar.google.com • Local-first with no external database</span>
@@ -879,16 +883,16 @@
       class="w-full max-w-xs sm:max-w-sm bg-slate-900 text-white rounded-3xl border border-slate-700/80 shadow-2xl p-4 sm:p-5 space-y-3.5 max-h-[92vh] flex flex-col">
       <div class="flex items-center justify-between gap-3">
         <div class="min-w-0">
-          <h3 id="story-preview-modal-title" class="text-base font-extrabold text-white tracking-tight">
+          <h2 id="story-preview-modal-title" class="text-base font-extrabold text-white tracking-tight">
             Your 9:16 Story Card
-          </h3>
+          </h2>
           <p id="story-preview-modal-desc" class="text-xs font-medium text-rose-200 mt-0.5">
             Press and hold the image to save to Photos
           </p>
         </div>
         <button id="btn-close-story-modal" type="button" aria-label="Close Story card preview"
           class="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 flex items-center justify-center shrink-0 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
-          <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <svg focusable="false" aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
@@ -902,7 +906,7 @@
       <div class="flex flex-col gap-2 pt-1">
         <button id="btn-story-modal-download" type="button"
           class="hidden w-full h-11 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-bold text-sm items-center justify-center gap-2 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
-          <svg aria-hidden="true" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+          <svg focusable="false" aria-hidden="true" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
             <line x1="12" x2="12" y1="15" y2="3"></line>
@@ -919,7 +923,7 @@
 
   <!-- Toast Notification -->
   <div id="toast" role="status" aria-live="polite" aria-atomic="true" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-2xl shadow-2xl transition-all duration-300 opacity-0 pointer-events-none z-50 flex items-center gap-2">
-    <svg aria-hidden="true" class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <svg focusable="false" aria-hidden="true" class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
     </svg>
     <span id="toast-message"></span>
@@ -930,7 +934,7 @@
     <div class="max-w-5xl mx-auto px-4 sm:px-6">
       <div class="flex flex-col sm:flex-row items-center justify-between gap-6 pb-8 border-b border-slate-800 text-xs">
         <div class="flex items-center gap-2.5">
-          <img src="../assets/icon-128.png" alt="Yearly Logo" width="28" height="28" loading="lazy" class="w-7 h-7 rounded-lg object-contain" />
+          <img src="../assets/icon-128.png" alt="" width="28" height="28" loading="lazy" class="w-7 h-7 rounded-lg object-contain" />
           <span class="font-bold text-base text-white">Yearly</span>
           <span class="text-slate-500">— Never miss a milestone.</span>
         </div>
@@ -2714,6 +2718,8 @@
       }
     });
   </script>
+  <!-- Shared Accessible Navigation Script -->
+  <script src="../assets/a11y-nav.js" defer></script>
 </body>
 
 </html>
