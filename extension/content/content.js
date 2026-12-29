@@ -63,6 +63,7 @@
     var currentObserver = null;
     var debounceTimer = null;
     var cachedAffiliateId = null;
+    var chipClassificationCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
 
     function loadConfiguredAffiliateId() {
       try {
@@ -371,6 +372,150 @@
       }
     }
 
+    function getChipRawSignature(chip) {
+      if (!chip) return '';
+      var ariaLabel =
+        typeof chip.getAttribute === 'function' ? chip.getAttribute('aria-label') || '' : '';
+      var textContent = chip.textContent || '';
+      return ariaLabel + '\u0000' + textContent;
+    }
+
+    function updateChipCacheEntry(chip, title, result, badged) {
+      if (!chipClassificationCache || !chip) return;
+      chipClassificationCache.set(chip, {
+        signature: getChipRawSignature(chip),
+        title: title,
+        result: result,
+        badged: Boolean(badged),
+      });
+    }
+
+    function classifyChipWithCache(chip, core) {
+      var signature = getChipRawSignature(chip);
+      if (chipClassificationCache) {
+        var cached = chipClassificationCache.get(chip);
+        if (cached && cached.signature === signature) {
+          return {
+            title: cached.title,
+            result: cached.result,
+            badged: cached.badged,
+            cacheHit: true,
+          };
+        }
+      }
+
+      var title = extractTitleFromChip(chip);
+      var result = title ? core.classifyEvent(title) : null;
+      var entry = {
+        signature: signature,
+        title: title,
+        result: result,
+        badged: false,
+      };
+      if (chipClassificationCache) {
+        chipClassificationCache.set(chip, entry);
+      }
+      return {
+        title: title,
+        result: result,
+        badged: false,
+        cacheHit: false,
+      };
+    }
+
+    function removeStaleBadge(chip) {
+      if (!chip) return false;
+      var removed = false;
+      var badges =
+        typeof chip.querySelectorAll === 'function'
+          ? chip.querySelectorAll('.autogifter-badge')
+          : [];
+      for (var i = 0; i < badges.length; i++) {
+        if (badges[i] && badges[i].parentNode) {
+          badges[i].parentNode.removeChild(badges[i]);
+          removed = true;
+        }
+      }
+      if (typeof chip.removeAttribute === 'function') {
+        if (chip.getAttribute('data-autogifter-injected') !== null) {
+          chip.removeAttribute('data-autogifter-injected');
+          removed = true;
+        }
+        if (chip.getAttribute('data-yearly-badge') !== null) {
+          chip.removeAttribute('data-yearly-badge');
+          removed = true;
+        }
+      }
+      return removed;
+    }
+
+    function isChipElement(node) {
+      if (!node) return false;
+      if (typeof node.matches === 'function') {
+        try {
+          return node.matches(EVENT_CHIP_SELECTORS.join(', '));
+        } catch (_) {}
+      }
+      var tag = node.tagName ? String(node.tagName).toUpperCase() : '';
+      if (node.classList && typeof node.classList.contains === 'function') {
+        if (
+          node.classList.contains('FaVP5e') ||
+          node.classList.contains('N4MHg') ||
+          node.classList.contains('g3dbUc')
+        ) {
+          return true;
+        }
+      }
+      if (tag === 'DIV' && typeof node.getAttribute === 'function') {
+        if (node.getAttribute('data-eventid') !== null) {
+          return true;
+        }
+        if (
+          node.getAttribute('role') === 'button' &&
+          node.getAttribute('data-eventchip') !== null
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function isAutoGifterUiNode(node) {
+      var current = node;
+      while (current) {
+        if (current.id === 'autogifter-modal') {
+          return true;
+        }
+        if (
+          current.classList &&
+          typeof current.classList.contains === 'function' &&
+          current.classList.contains('autogifter-badge')
+        ) {
+          return true;
+        }
+        if (typeof current.matches === 'function') {
+          try {
+            if (current.matches('.autogifter-badge, #autogifter-modal')) {
+              return true;
+            }
+          } catch (_) {}
+        }
+        current = current.parentNode;
+      }
+      return false;
+    }
+
+    function findChipAncestor(node, stopAt) {
+      var current = node;
+      while (current && current !== stopAt) {
+        if (isChipElement(current)) {
+          return current;
+        }
+        current = current.parentNode;
+      }
+      return null;
+    }
+
     function scanCalendarChips(rootElement, options) {
       var opts = options || {};
       var shouldInject = opts.injectBadges !== false;
@@ -378,7 +523,18 @@
       var rootEl = rootElement || (typeof document !== 'undefined' ? document.body : null);
       if (!rootEl) return { injectedCount: 0, celebrations: [] };
 
-      var chips = rootEl.querySelectorAll(EVENT_CHIP_SELECTORS.join(', '));
+      var queriedChips =
+        typeof rootEl.querySelectorAll === 'function'
+          ? rootEl.querySelectorAll(EVENT_CHIP_SELECTORS.join(', '))
+          : [];
+      var chips = [];
+      if (isChipElement(rootEl)) {
+        chips.push(rootEl);
+      }
+      for (var q = 0; q < queriedChips.length; q++) {
+        chips.push(queriedChips[q]);
+      }
+
       var core = getCoreEngine();
       var injectedCount = 0;
       var celebrations = [];
@@ -388,25 +544,41 @@
 
       for (var i = 0; i < chips.length; i++) {
         var chip = chips[i];
-        var isAlreadyBadged = shouldInject
-          ? Boolean(chip.querySelector('.autogifter-badge')) ||
-            chip.getAttribute('data-autogifter-injected') === 'true' ||
-            chip.getAttribute('data-yearly-badge') === 'true'
-          : false;
+        var classified = classifyChipWithCache(chip, core);
+        var title = classified.title;
+        var result = classified.result;
 
-        if (!shouldCollect && isAlreadyBadged) {
+        if (!title || !result || !result.isCelebration) {
+          if (shouldInject && (!classified.cacheHit || classified.badged)) {
+            var hasStaleBadge =
+              Boolean(chip.querySelector('.autogifter-badge')) ||
+              chip.getAttribute('data-autogifter-injected') === 'true' ||
+              chip.getAttribute('data-yearly-badge') === 'true';
+            if (hasStaleBadge && removeStaleBadge(chip)) {
+              updateChipCacheEntry(chip, title, result, false);
+            }
+          }
           continue;
         }
 
-        var title = extractTitleFromChip(chip);
-        if (!title) continue;
-
-        var result = core.classifyEvent(title);
-        if (!result || !result.isCelebration) continue;
-
-        if (shouldInject && !isAlreadyBadged) {
-          injectBadge(chip, result, title);
-          injectedCount++;
+        if (shouldInject) {
+          if (classified.cacheHit && classified.badged) {
+            // Cached celebration chip already has an up-to-date badge.
+          } else {
+            var isAlreadyBadged =
+              Boolean(chip.querySelector('.autogifter-badge')) ||
+              chip.getAttribute('data-autogifter-injected') === 'true' ||
+              chip.getAttribute('data-yearly-badge') === 'true';
+            if (!isAlreadyBadged) {
+              var badge = injectBadge(chip, result, title);
+              if (badge) {
+                injectedCount++;
+                updateChipCacheEntry(chip, title, result, true);
+              }
+            } else {
+              updateChipCacheEntry(chip, title, result, true);
+            }
+          }
         }
 
         if (shouldCollect) {
@@ -1542,16 +1714,147 @@
         currentObserver.disconnect();
         currentObserver = null;
       }
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
 
       var target = targetNode || (typeof document !== 'undefined' ? document.body : null);
       if (!target) return null;
 
+      scanCalendarChips(target, { injectBadges: true, collectCelebrations: true });
+
       if (typeof MutationObserver !== 'undefined') {
-        currentObserver = new MutationObserver(function (_mutations) {
-          if (debounceTimer) clearTimeout(debounceTimer);
-          debounceTimer = setTimeout(function () {
+        var pendingRoots = typeof Set !== 'undefined' ? new Set() : null;
+        var pendingRootsList = [];
+        var fallbackToFullTarget = false;
+
+        var addPendingRoot = function (node) {
+          if (!node) {
+            fallbackToFullTarget = true;
+            return;
+          }
+          var rootToScan = findChipAncestor(node, target) || node;
+          if (typeof rootToScan.querySelectorAll !== 'function' && !isChipElement(rootToScan)) {
+            fallbackToFullTarget = true;
+            return;
+          }
+          if (rootToScan === target) {
+            fallbackToFullTarget = true;
+            return;
+          }
+          if (pendingRoots) {
+            pendingRoots.add(rootToScan);
+          } else if (pendingRootsList.indexOf(rootToScan) === -1) {
+            pendingRootsList.push(rootToScan);
+          }
+        };
+
+        var flushPendingScans = function () {
+          debounceTimer = null;
+          var shouldScanFull = fallbackToFullTarget;
+          var roots = pendingRoots ? Array.from(pendingRoots) : pendingRootsList.slice();
+          fallbackToFullTarget = false;
+          if (pendingRoots) {
+            pendingRoots.clear();
+          } else {
+            pendingRootsList = [];
+          }
+
+          if (shouldScanFull) {
             scanAndInjectBadges(target);
-          }, 150);
+            return;
+          }
+
+          for (var r = 0; r < roots.length; r++) {
+            var root = roots[r];
+            if (typeof target.contains === 'function' && !target.contains(root)) {
+              continue;
+            }
+            var coveredByAncestor = false;
+            for (var other = 0; other < roots.length; other++) {
+              if (
+                other !== r &&
+                roots[other] &&
+                typeof roots[other].contains === 'function' &&
+                roots[other].contains(root)
+              ) {
+                coveredByAncestor = true;
+                break;
+              }
+            }
+            if (!coveredByAncestor) {
+              scanAndInjectBadges(root);
+            }
+          }
+        };
+
+        currentObserver = new MutationObserver(function (mutations) {
+          if (!mutations || mutations.length === 0) return;
+
+          var hasRelevantMutation = false;
+
+          for (var m = 0; m < mutations.length; m++) {
+            var mutation = mutations[m];
+            if (!mutation) continue;
+
+            var addedNodes = mutation.addedNodes || [];
+            var removedNodes = mutation.removedNodes || [];
+            var hasNodeLists = addedNodes.length > 0 || removedNodes.length > 0;
+
+            if (hasNodeLists) {
+              var recordHasRelevantNode = false;
+              var recordAddedRoot = false;
+
+              for (var a = 0; a < addedNodes.length; a++) {
+                var added = addedNodes[a];
+                if (isAutoGifterUiNode(added)) continue;
+                recordHasRelevantNode = true;
+                if (
+                  added &&
+                  (typeof added.querySelectorAll === 'function' || isChipElement(added))
+                ) {
+                  addPendingRoot(added);
+                  recordAddedRoot = true;
+                } else if (mutation.target && !isAutoGifterUiNode(mutation.target)) {
+                  addPendingRoot(mutation.target);
+                  recordAddedRoot = true;
+                }
+              }
+
+              for (var rm = 0; rm < removedNodes.length; rm++) {
+                var removed = removedNodes[rm];
+                if (isAutoGifterUiNode(removed)) continue;
+                recordHasRelevantNode = true;
+                if (mutation.target && !isAutoGifterUiNode(mutation.target)) {
+                  addPendingRoot(mutation.target);
+                  recordAddedRoot = true;
+                }
+              }
+
+              if (recordHasRelevantNode) {
+                hasRelevantMutation = true;
+                if (!recordAddedRoot) {
+                  fallbackToFullTarget = true;
+                }
+              }
+            } else {
+              if (mutation.target && isAutoGifterUiNode(mutation.target)) {
+                continue;
+              }
+              hasRelevantMutation = true;
+              if (mutation.target) {
+                addPendingRoot(mutation.target);
+              } else {
+                fallbackToFullTarget = true;
+              }
+            }
+          }
+
+          if (!hasRelevantMutation) return;
+
+          if (debounceTimer) clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(flushPendingScans, 150);
         });
 
         currentObserver.observe(target, {
@@ -1560,7 +1863,6 @@
         });
       }
 
-      scanCalendarChips(target, { injectBadges: true, collectCelebrations: true });
       return currentObserver;
     }
 
