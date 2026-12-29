@@ -305,7 +305,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(result.celebrations.length).toBe(1);
 
     const statusPill = env.document.getElementById('statusPill');
-    expect(statusPill?.textContent).toContain('Calendar Ready');
+    expect(statusPill?.textContent).toContain('Connected');
     expect(statusPill?.className).toContain('connected');
 
     const celebrationsList = env.document.getElementById('celebrationsList');
@@ -313,6 +313,12 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   });
 
   it('fetches real Google Calendar events via chrome.identity OAuth and classifies celebrations', async () => {
+    const futureDate1 = storage.formatLocalDateString(
+      new Date(Date.now() + 10 * 24 * 60 * 60 * 1000)
+    );
+    const futureDate2 = storage.formatLocalDateString(
+      new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
+    );
     const eventsListGetUrls: string[] = [];
     (global as any).fetch = jest.fn().mockImplementation((url: string, opts?: any) => {
       if (url.includes('googleapis.com/calendar/v3')) {
@@ -328,12 +334,12 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
                 id: 'gcal-bday-1',
                 summary: "Emily's Birthday 🎂",
                 description: 'Party at 7pm',
-                start: { date: '2026-10-25' },
+                start: { date: futureDate1 },
               },
               {
                 id: 'gcal-work-2',
                 summary: 'Design Review',
-                start: { dateTime: '2026-10-20T10:00:00Z' },
+                start: { dateTime: `${futureDate2}T10:00:00Z` },
               },
             ],
           }),
@@ -376,7 +382,11 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
               {
                 id: 'evt-fields-1',
                 summary: "Alex's Birthday",
-                start: { date: '2026-11-01' },
+                start: {
+                  date: storage.formatLocalDateString(
+                    new Date(Date.now() + 12 * 24 * 60 * 60 * 1000)
+                  ),
+                },
               },
             ],
           }),
@@ -446,7 +456,11 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
               {
                 id: 'evt-no-desc-reminders',
                 summary: "Jordan's Birthday",
-                start: { date: '2026-11-05' },
+                start: {
+                  date: storage.formatLocalDateString(
+                    new Date(Date.now() + 8 * 24 * 60 * 60 * 1000)
+                  ),
+                },
               },
               {
                 id: 'evt-no-start',
@@ -534,7 +548,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     env.chrome.runtime.sendMessage = jest.fn((msg: any, cb: (resp: any) => void) => {
       expect(msg).toMatchObject({
         action: 'sync_calendar_events',
-        days: 30,
+        days: 365,
         force: true,
         interactive: true,
       });
@@ -543,13 +557,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         data: {
           status: 'ok',
           sync: {
+            calendarsScanned: 2,
+            syncWindowDays: 365,
             scanned: 3,
             enriched: 1,
+            enrichedCount: 1,
+            readOnlyCount: 0,
             events: [
               {
                 id: 'bg-evt-1',
                 recipientName: 'Clara',
                 celebrationType: 'birthday',
+                calendarName: 'Primary Calendar',
                 date: '2026-10-22',
                 daysUntil: 4,
               },
@@ -566,13 +585,16 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(env.chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
     const celebrationsList = env.document.getElementById('celebrationsList');
     expect(celebrationsList?.textContent).toContain('Clara');
+    expect(celebrationsList?.textContent).toContain('Primary Calendar');
 
     const statusPill = env.document.getElementById('statusPill');
-    expect(statusPill?.textContent).toContain('Calendar Ready');
+    expect(statusPill?.textContent).toContain('Connected');
     expect(statusPill?.className).toContain('connected');
 
     expect(syncFeedback.className).toContain('success');
-    expect(syncFeedback.textContent).toContain('1 celebration(s)');
+    expect(syncFeedback.textContent).toContain(
+      'Synced 2 calendars (365 days) · 1 celebration found (1 enriched, 0 read-only)'
+    );
     await storage.clearSettings();
   });
 
@@ -615,7 +637,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const celebrationsList = env.document.getElementById('celebrationsList');
     expect(celebrationsList?.textContent).toContain('Lucas');
     const statusPill = env.document.getElementById('statusPill');
-    expect(statusPill?.textContent).toContain('Calendar Ready');
+    expect(statusPill?.textContent).toContain('Cached');
     expect(syncFeedback.className).toContain('success');
     await storage.clearSettings();
   });
@@ -703,13 +725,21 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
                 id: 'gcal-symp-1',
                 summary: "Sympathy for Sarah's Family",
                 description: 'Send condolence flowers',
-                start: { date: '2026-11-18' },
+                start: {
+                  date: storage.formatLocalDateString(
+                    new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
+                  ),
+                },
               },
               {
                 id: 'gcal-july4-2',
                 summary: '4th of July Celebration',
                 description: 'Backyard BBQ',
-                start: { date: '2026-07-04' },
+                start: {
+                  date: storage.formatLocalDateString(
+                    new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)
+                  ),
+                },
               },
             ],
           }),
@@ -988,7 +1018,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(appendSpy).toHaveBeenCalledTimes(1);
 
       const statusPill = env.document.getElementById('statusPill');
-      expect(statusPill?.textContent).toContain('Calendar Ready');
+      expect(statusPill?.textContent).toContain('Connected');
     } finally {
       bestsellersSpy.mockRestore();
       appendSpy.mockRestore();
@@ -1308,6 +1338,376 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
+  it('recomputes dynamic local countdowns and formats Today, Tomorrow, in Nd, and Date unavailable without (in 0d)', () => {
+    const refNow = new Date(2026, 11, 10, 22, 15, 0); // Dec 10, 2026 22:15 local
+    expect(popup.formatCelebrationDateLabel({ date: '2026-12-10', daysUntil: 99 }, refNow)).toBe(
+      'Dec 10 · Today'
+    );
+    expect(popup.formatCelebrationDateLabel({ date: '2026-12-11', daysUntil: 99 }, refNow)).toBe(
+      'Dec 11 · Tomorrow'
+    );
+    expect(popup.formatCelebrationDateLabel({ date: '2026-12-14', daysUntil: 1 }, refNow)).toBe(
+      'Dec 14 · in 4d'
+    );
+    expect(
+      popup.formatCelebrationDateLabel(
+        { date: null, daysUntil: null, dateSource: 'dom_unknown' },
+        refNow
+      )
+    ).toBe('Date unavailable · Scanned from open tab');
+    expect(popup.formatCelebrationDateLabel({ date: null, daysUntil: null }, refNow)).toBe(
+      'Date unavailable'
+    );
+    expect(
+      popup.formatCelebrationDateLabel({ date: '2026-12-10', daysUntil: 0 }, refNow)
+    ).not.toContain('(in 0d)');
+  });
+
+  it('reflects real OAuth state on init() (Not Connected when unauthenticated & empty, Cached when unauthenticated with cache)', async () => {
+    await storage.clearSettings();
+    env.chrome.identity.getAuthToken = (_opts: any, cb: (token: string | null) => void) => {
+      env.chrome.runtime.lastError = { message: 'User interaction required' };
+      cb(null);
+      env.chrome.runtime.lastError = null;
+    };
+
+    await popup.init();
+    const statusPill = env.document.getElementById('statusPill')!;
+    expect(statusPill.textContent).toContain('Not Connected');
+    expect(statusPill.className).toContain('not-connected');
+
+    // Now seed cache while still unauthenticated -> should show Cached pill
+    const futureDate = storage.formatLocalDateString(
+      new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+    );
+    await storage.saveCachedCelebrations([
+      {
+        id: 'cached-only-1',
+        recipientName: 'Priya',
+        celebrationType: 'birthday',
+        date: futureDate,
+        daysUntil: 3,
+      },
+    ]);
+    await popup.init();
+    expect(statusPill.textContent).toContain('Cached');
+    expect(statusPill.className).toContain('cached');
+  });
+
+  it('renders amber cache fallback banner without raw stack traces and wires Retry Sync button', async () => {
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncFeedback);
+
+    const futureDate = storage.formatLocalDateString(
+      new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
+    );
+    const syncSpy = jest
+      .spyOn(storage, 'syncAllCelebrations')
+      .mockResolvedValueOnce({
+        ok: true,
+        source: 'cache',
+        fromCache: true,
+        stale: true,
+        error:
+          'HTTP 401 Invalid Credentials\n    at fetchCalendarEvents (extension/storage.js:123:4)',
+        lastSyncedAt: Date.now() - 120000,
+        data: {
+          status: 'ok',
+          sync: {
+            scanned: 1,
+            enriched: 1,
+            fromCache: true,
+            stale: true,
+            error: 'HTTP 401 Invalid Credentials',
+            events: [
+              {
+                id: 'cached-fallback-1',
+                recipientName: 'Elena',
+                celebrationType: 'birthday',
+                date: futureDate,
+                daysUntil: 2,
+              },
+            ],
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        source: 'oauth',
+        stale: false,
+        error: null,
+        lastSyncedAt: Date.now(),
+        data: {
+          status: 'ok',
+          sync: {
+            scanned: 1,
+            enriched: 1,
+            events: [
+              {
+                id: 'live-retry-1',
+                recipientName: 'Elena',
+                celebrationType: 'birthday',
+                date: futureDate,
+                daysUntil: 2,
+              },
+            ],
+          },
+        },
+      });
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+
+      const statusPill = env.document.getElementById('statusPill')!;
+      expect(statusPill.textContent).toContain('Cached');
+      expect(statusPill.className).toContain('cached');
+
+      expect(syncFeedback.className).toContain('warning');
+      expect(syncFeedback.textContent).toContain('Showing cached celebrations');
+      expect(syncFeedback.textContent).toContain('Google Calendar access expired');
+      // Must never expose raw stack traces in UI
+      expect(syncFeedback.textContent).not.toContain('extension/storage.js');
+
+      const retryBtn = syncFeedback.querySelector('.btn-retry-sync') as any;
+      expect(retryBtn).not.toBeNull();
+      expect(retryBtn.textContent).toBe('Retry Sync');
+
+      // Clicking Retry Sync triggers a fresh interactive sync and upgrades to Connected
+      retryBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(syncSpy).toHaveBeenCalledTimes(2);
+      expect(statusPill.textContent).toContain('Connected');
+      expect(statusPill.className).toContain('connected');
+    } finally {
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('drives progress bar from stage-based onProgress callbacks without setInterval', async () => {
+    const progressContainer = env.document.createElement('div');
+    progressContainer.id = 'syncProgressContainer';
+    progressContainer.classList.add('hidden');
+    const progressBar = env.document.createElement('div');
+    progressBar.id = 'syncProgressBar';
+    const progressPct = env.document.createElement('span');
+    progressPct.id = 'syncProgressPercent';
+    const progressStatus = env.document.createElement('span');
+    progressStatus.id = 'syncProgressStatus';
+    env.document.body.appendChild(progressContainer);
+    env.document.body.appendChild(progressBar);
+    env.document.body.appendChild(progressPct);
+    env.document.body.appendChild(progressStatus);
+
+    const setIntervalSpy = jest.spyOn(global, 'setInterval');
+    const observedStates: Array<{ indeterminate: boolean; pct: string; status: string }> = [];
+
+    const syncSpy = jest
+      .spyOn(storage, 'syncAllCelebrations')
+      .mockImplementation(async (_days: any, opts: any) => {
+        opts.onProgress({
+          stage: 'fetching',
+          label: 'Scanning Google Calendar...',
+          indeterminate: true,
+        });
+        observedStates.push({
+          indeterminate: progressBar.classList.contains('indeterminate'),
+          pct: progressPct.textContent || '',
+          status: progressStatus.textContent || '',
+        });
+
+        opts.onProgress({
+          stage: 'enriching',
+          label: 'Enriching 2 of 4 celebrations...',
+          current: 2,
+          total: 4,
+          percent: 50,
+          indeterminate: false,
+        });
+        observedStates.push({
+          indeterminate: progressBar.classList.contains('indeterminate'),
+          pct: progressPct.textContent || '',
+          status: progressStatus.textContent || '',
+        });
+
+        return {
+          ok: true,
+          source: 'oauth',
+          data: { status: 'ok', sync: { scanned: 4, enriched: 4, events: [] } },
+        };
+      });
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+      expect(observedStates[0]).toEqual({
+        indeterminate: true,
+        pct: '',
+        status: 'Scanning Google Calendar...',
+      });
+      expect(observedStates[1]).toEqual({
+        indeterminate: false,
+        pct: '2/4',
+        status: 'Enriching 2 of 4 celebrations...',
+      });
+    } finally {
+      setIntervalSpy.mockRestore();
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('renders delivery policy banner, service fee notice, date-aware cart links, and digital fallback link on popup cards', () => {
+    core.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
+    try {
+      const container = env.document.createElement('div');
+      const futureCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-policy-future',
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          date: '2026-12-12',
+          daysUntil: 3,
+          now: new Date(2026, 11, 9, 10, 0, 0),
+        },
+        container
+      );
+
+      const banner = futureCard.querySelector('.popup-delivery-policy-banner');
+      expect(banner).not.toBeNull();
+      expect(banner?.textContent).toContain('US & Canada local florist delivery');
+      expect(banner?.textContent).toContain('Service fee applies at checkout');
+      expect(banner?.textContent).toContain('Sat, Dec 12 (in 3 days)');
+      expect(banner?.dataset.cutoffStatus).toBe('scheduled_open');
+
+      const flowerSection = futureCard.querySelector('.flowers-section');
+      const flowerChip = flowerSection?.querySelector('.chip');
+      expect(flowerChip?.getAttribute('href')).toContain('delivery_date=2026-12-12');
+
+      const fallbackLink = futureCard.querySelector('.popup-digital-fallback-link');
+      expect(fallbackLink).not.toBeNull();
+      expect(fallbackLink?.textContent).toContain('Switch to digital gift cards');
+      expect(fallbackLink?.getAttribute('href')).toMatch(/^https:\/\//);
+
+      // Past-cutoff same-day Saturday card shows warning banner and instant gift card CTA
+      const missedCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-policy-missed',
+          recipientName: 'Dan',
+          celebrationType: 'birthday',
+          date: '2026-12-12',
+          daysUntil: 0,
+          now: new Date(2026, 11, 12, 15, 30, 0),
+        },
+        container
+      );
+      const missedBanner = missedCard.querySelector('.popup-delivery-policy-banner');
+      expect(missedBanner?.classList.contains('warning')).toBe(true);
+      expect(missedBanner?.dataset.cutoffStatus).toBe('same_day_missed');
+      expect(missedBanner?.textContent).toContain('Past 2:00 PM cutoff');
+    } finally {
+      core.resetPartnerCredentials();
+    }
+  });
+
+  it('persists syncWindowDays (30/90/365) and selectedCalendarIds from Settings Drawer and displays calendar labels on cards', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+
+    const syncWindowGroup = env.document.createElement('div');
+    syncWindowGroup.id = 'syncWindowGroup';
+    [30, 90, 365].forEach((d) => {
+      const btn = env.document.createElement('button');
+      btn.className = 'sync-window-btn' + (d === 365 ? ' active' : '');
+      btn.dataset.days = String(d);
+      btn.textContent = `${d} days`;
+      syncWindowGroup.appendChild(btn);
+    });
+
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    settingsDrawer.appendChild(syncWindowGroup);
+    settingsDrawer.appendChild(calendarsList);
+
+    await storage.saveCachedCalendars([
+      {
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        isReadOnly: false,
+        selected: true,
+      },
+      {
+        id: 'addressbook#contacts@group.v.calendar.google.com',
+        summary: 'Contacts Birthdays',
+        primary: false,
+        accessRole: 'reader',
+        isReadOnly: true,
+        selected: true,
+      },
+      {
+        id: 'work@company.com',
+        summary: 'Work Calendar',
+        primary: false,
+        accessRole: 'writer',
+        isReadOnly: false,
+        selected: true,
+      },
+    ]);
+
+    await popup.init();
+
+    // Select 90-day window
+    const btn90 = Array.from(syncWindowGroup.querySelectorAll('.sync-window-btn')).find(
+      (b: any) => b.dataset.days === '90'
+    ) as any;
+    expect(btn90).toBeDefined();
+    btn90.dispatchEvent(new MockEvent('click'));
+
+    // Uncheck Work Calendar
+    const calCheckboxes = calendarsList.querySelectorAll('.calendar-checkbox') as any[];
+    expect(calCheckboxes).toHaveLength(3);
+    const workCb = calCheckboxes.find((cb: any) => cb.value === 'work@company.com');
+    expect(workCb).toBeDefined();
+    workCb.checked = false;
+    workCb.dispatchEvent(new MockEvent('change'));
+
+    const saveBtn = env.document.getElementById('saveSettingsBtn')!;
+    expect(saveBtn.textContent).toContain('Save & Sync 2 Calendars');
+
+    await popup.savePopupSettings();
+
+    const persisted = await storage.getSettings();
+    expect(persisted.syncWindowDays).toBe(90);
+    expect(persisted.selectedCalendarIds).toEqual([
+      'primary',
+      'addressbook#contacts@group.v.calendar.google.com',
+    ]);
+
+    // Verify source calendar label renders on read-only celebration card
+    const listContainer = env.document.getElementById('celebrationsList')!;
+    listContainer.innerHTML = '';
+    const mayaCard = popup.renderCelebrationCard(
+      {
+        id: 'evt-maya',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+        calendarName: 'Contacts Birthdays',
+        isReadOnly: true,
+        recipientName: 'Maya Chen',
+        celebrationType: 'birthday',
+        date: '2026-12-19',
+        daysUntil: 9,
+        now: new Date(2026, 11, 10, 10, 0, 0),
+      },
+      listContainer
+    );
+    expect(mayaCard.querySelector('.card-date')!.textContent).toBe(
+      'Dec 19 · in 9d · Contacts Birthdays'
+    );
+  });
+
   it('syncs aria-pressed on popup region toggle buttons and exposes role="group" + aria-pressed on budget tier pills', async () => {
     const partnersSpy = jest
       .spyOn(core, 'getPartnersForSurface')
@@ -1493,6 +1893,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     env.document.body.appendChild(syncBtn);
     env.document.body.appendChild(welcomeCard);
 
+    env.chrome.identity.getAuthToken = (_options: any, cb: (token: string | null) => void) =>
+      cb(null);
+
     env.document.readyState = 'loading';
     jest.resetModules();
     core = require('../../extension/core/CoreEngine.js');
@@ -1523,7 +1926,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     env.document.body.appendChild(welcomeCard);
 
     env.chrome.identity.getAuthToken = (_options: any, cb: (token: string | null) => void) =>
-      cb(null);
+      cb('mock-oauth-token');
     env.chrome.tabs._messageHandler = () => ({ ok: true, celebrations: [] });
 
     env.document.readyState = 'loading';
@@ -1537,6 +1940,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     storage.saveCachedCelebrations([]);
     popup = require('../../extension/popup/popup.js');
 
+    const syncSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValue({
+      ok: true,
+      source: 'oauth',
+      fromCache: false,
+      stale: false,
+      error: null,
+      data: { sync: { events: [], enriched: 0 } },
+    });
     const setTimeoutSpy = jest.spyOn(global, 'setTimeout').mockImplementation((() => 0) as any);
     try {
       await popup.init();
@@ -1546,6 +1957,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(emptyState.classList.contains('hidden')).toBe(false);
       expect(syncBtn.classList.contains('hidden')).toBe(false);
     } finally {
+      syncSpy.mockRestore();
       setTimeoutSpy.mockRestore();
     }
   });
