@@ -599,6 +599,9 @@
       body.appendChild(textEl);
       syncFeedback.appendChild(body);
 
+      var actionsRow = document.createElement('div');
+      actionsRow.className = 'sync-feedback-actions';
+
       var retryBtn = document.createElement('button');
       retryBtn.type = 'button';
       retryBtn.id = 'retrySyncBtn';
@@ -607,7 +610,27 @@
       retryBtn.addEventListener('click', function () {
         handleSyncAllEvents(true, true);
       });
-      syncFeedback.appendChild(retryBtn);
+      actionsRow.appendChild(retryBtn);
+
+      var openCalLink = document.createElement('a');
+      openCalLink.id = 'syncOpenCalendarLink';
+      openCalLink.className = 'sync-feedback-link btn-open-calendar';
+      openCalLink.href = 'https://calendar.google.com/';
+      openCalLink.target = '_blank';
+      openCalLink.rel = 'noopener noreferrer';
+      openCalLink.textContent = 'Open Google Calendar';
+      actionsRow.appendChild(openCalLink);
+
+      var supportLink = document.createElement('a');
+      supportLink.id = 'syncSupportLink';
+      supportLink.className = 'sync-feedback-link btn-support-link';
+      supportLink.href = 'https://yearly.click/support.html';
+      supportLink.target = '_blank';
+      supportLink.rel = 'noopener noreferrer';
+      supportLink.textContent = 'Support & FAQ';
+      actionsRow.appendChild(supportLink);
+
+      syncFeedback.appendChild(actionsRow);
     }
 
     function formatCelebrationTypeBadge(type, occasionCategory) {

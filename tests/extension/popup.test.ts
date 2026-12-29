@@ -2322,7 +2322,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   });
 
   it('hides browseAllFlowersBtn and removes FloristOne URLs in Global mode, and supports per-card Include gift link toggle', () => {
-    let browseBtn = env.document.getElementById('browseAllFlowersBtn');
+    let browseBtn: any = env.document.getElementById('browseAllFlowersBtn');
     if (!browseBtn) {
       browseBtn = env.document.createElement('a');
       browseBtn.id = 'browseAllFlowersBtn';
@@ -2381,5 +2381,67 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(decodeURIComponent(emailGlobal.getAttribute('href') || '')).not.toContain(
       'floristone.com'
     );
+  });
+
+  it('renders inline Retry Sync, Open Google Calendar, and Support & FAQ recovery controls in #syncFeedback on sync errors without injecting HTML', async () => {
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    syncFeedback.className = 'sync-feedback hidden';
+    env.document.body.appendChild(syncFeedback);
+
+    const syncSpy = jest
+      .spyOn(storage, 'syncAllCelebrations')
+      .mockRejectedValueOnce(new Error('<img src=x onerror=alert(1)> network timeout'));
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+
+      expect(syncFeedback.className).toContain('error');
+      expect(syncFeedback.classList.contains('hidden')).toBe(false);
+      expect(syncFeedback.querySelector('img')).toBeNull();
+
+      const retryBtn = syncFeedback.querySelector('#retrySyncBtn') as any;
+      expect(retryBtn).not.toBeNull();
+      expect(retryBtn.textContent).toBe('Retry Sync');
+
+      const openCalLink = syncFeedback.querySelector('#syncOpenCalendarLink') as any;
+      expect(openCalLink).not.toBeNull();
+      expect(openCalLink.textContent).toBe('Open Google Calendar');
+      expect(openCalLink.href).toBe('https://calendar.google.com/');
+      expect(openCalLink.target).toBe('_blank');
+      expect(openCalLink.rel).toBe('noopener noreferrer');
+
+      const supportLink = syncFeedback.querySelector('#syncSupportLink') as any;
+      expect(supportLink).not.toBeNull();
+      expect(supportLink.textContent).toBe('Support & FAQ');
+      expect(supportLink.href).toBe('https://yearly.click/support.html');
+      expect(supportLink.target).toBe('_blank');
+      expect(supportLink.rel).toBe('noopener noreferrer');
+    } finally {
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('includes Open Google Calendar and Support & FAQ links in popup.html #emptyState and Support & FAQ in .popup-footer', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(
+      path.resolve(__dirname, '../../extension/popup/popup.html'),
+      'utf8'
+    );
+
+    const emptyStateMatch = html.match(/<div id="emptyState"[\s\S]*?<\/div>\s*<\/main>/);
+    expect(emptyStateMatch).not.toBeNull();
+    const emptyStateHtml = emptyStateMatch![0];
+    expect(emptyStateHtml).toContain('href="https://calendar.google.com/"');
+    expect(emptyStateHtml).toContain('Open Google Calendar');
+    expect(emptyStateHtml).toContain('href="https://yearly.click/support.html"');
+    expect(emptyStateHtml).toContain('Support &amp; FAQ');
+
+    const footerMatch = html.match(/<footer class="popup-footer">[\s\S]*?<\/footer>/);
+    expect(footerMatch).not.toBeNull();
+    const footerHtml = footerMatch![0];
+    expect(footerHtml).toContain('href="https://yearly.click/support.html"');
+    expect(footerHtml).toContain('Support &amp; FAQ');
   });
 });
