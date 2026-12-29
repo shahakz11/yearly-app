@@ -320,12 +320,26 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     const cardCount = await popupPage.locator('.celebration-card').count();
     expect(cardCount).toBeGreaterThanOrEqual(4);
 
-    // Verify FloristOne affiliate link inside popup celebration cards
-    const firstPopupFlowerHref = await popupPage
-      .locator('.celebration-card a.chip[href*="floristone.com/cart.cfm"]')
+    // Verify visual FloristOne bouquet cards (3 thumbnails + https:// affiliate cart URLs) inside popup celebration cards
+    const firstCardBouquets = popupPage
+      .locator('.celebration-card')
       .first()
-      .getAttribute('href');
+      .locator('a.bouquet-card');
+    await expect(firstCardBouquets).toHaveCount(3);
+    const firstCardImages = popupPage
+      .locator('.celebration-card')
+      .first()
+      .locator('img.bouquet-thumb');
+    await expect(firstCardImages).toHaveCount(3);
+    const firstPopupFlowerHref = await firstCardBouquets.first().getAttribute('href');
+    expect(firstPopupFlowerHref).toContain('https://www.floristone.com/cart.cfm');
     expect(firstPopupFlowerHref).toContain('affiliateid=2026097209');
+    const httpLinksCount = await popupPage.locator('a[href^="http://"]').count();
+    expect(httpLinksCount).toBe(0);
+    const hasHorizontalOverflow = await popupPage.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(hasHorizontalOverflow).toBe(false);
 
     // Verify per-event explicit opt-in calendar action buttons on celebration cards
     const firstEnrichBtn = popupPage.locator('.celebration-card .btn-enrich-event').first();

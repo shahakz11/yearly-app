@@ -36,8 +36,10 @@ html {
 
 body {
   width: 380px;
+  max-width: 100%;
   min-height: 480px;
   max-height: 600px;
+  overflow-x: hidden;
   overflow-y: auto;
   scroll-padding-top: var(--sticky-header-offset);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -146,6 +148,7 @@ body {
   border: 1px solid #bbf7d0;
 }
 
+.status-pill.idle,
 .status-pill.not-connected {
   background: #f1f5f9;
   color: var(--yearly-text-muted, #475569);
@@ -692,96 +695,6 @@ body {
   color: var(--yearly-slate-white);
 }
 
-/* Compact Horizontal Bouquet Rows */
-.popup-bouquets-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.popup-bouquet-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 8px;
-  border-radius: 10px;
-  border: 1px solid var(--popup-border);
-  background: var(--popup-surface);
-  color: var(--popup-text-primary);
-  text-decoration: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.popup-bouquet-row:hover {
-  background: var(--yearly-rose-subtle);
-  border-color: var(--yearly-rose-border-strong);
-}
-
-.popup-bouquet-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
-}
-
-.popup-bouquet-thumb {
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  border-radius: 8px;
-  object-fit: cover;
-  background: var(--yearly-rose-subtle);
-  border: 1px solid var(--yearly-rose-border);
-  flex-shrink: 0;
-  display: block;
-}
-
-.popup-bouquet-name {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--popup-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.popup-bouquet-row:hover .popup-bouquet-name {
-  color: var(--yearly-rose-hover);
-}
-
-.popup-bouquet-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-}
-
-.popup-bouquet-price {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 9999px;
-  background: var(--yearly-rose-subtle);
-  color: var(--yearly-rose-hover);
-  font-size: 11.5px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.popup-bouquet-chevron {
-  font-size: 15px;
-  line-height: 1;
-  color: var(--popup-text-subtle);
-  transition: color 0.15s ease;
-}
-
-.popup-bouquet-row:hover .popup-bouquet-chevron {
-  color: var(--yearly-rose-primary);
-}
-
 .greeting-preview-box {
   width: 100%;
   box-sizing: border-box;
@@ -933,6 +846,105 @@ body {
   background: var(--yearly-rose-subtle);
   border-color: var(--yearly-rose-border-strong);
   color: var(--yearly-rose-hover);
+}
+
+/* Visual 3-Column Bouquet Grid */
+.bouquet-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  width: 100%;
+}
+
+.bouquet-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.bouquet-card:hover {
+  border-color: var(--yearly-rose-border-strong);
+  box-shadow: 0 3px 8px rgba(225, 29, 72, 0.12);
+  transform: translateY(-1px);
+}
+
+.bouquet-thumb-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: var(--yearly-rose-tint);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.bouquet-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bouquet-thumb-fallback {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 26px;
+  background: linear-gradient(135deg, var(--yearly-rose-tint) 0%, var(--yearly-rose-tint-hover) 100%);
+  color: var(--yearly-rose-hover);
+}
+
+.bouquet-thumb-wrap.is-fallback .bouquet-thumb {
+  display: none;
+}
+
+.bouquet-thumb-wrap.is-fallback .bouquet-thumb-fallback {
+  display: flex;
+}
+
+.bouquet-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.bouquet-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.bouquet-price {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--yearly-rose-hover);
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.bouquet-cta {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #64748b;
 }
 
 .empty-hint {
@@ -1667,7 +1679,6 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 .celebration-card:focus-visible,
-.popup-bouquet-row:focus-visible,
 .icon-button:focus-visible,
 .btn:focus-visible,
 .btn-sync:focus-visible,
@@ -1689,6 +1700,7 @@ textarea:focus-visible,
 .popup-gift-tab:focus-visible,
 .tier-chip:focus-visible,
 .chip:focus-visible,
+.bouquet-card:focus-visible,
 .btn-enrich-event:focus-visible,
 .btn-create-copy:focus-visible,
 .btn-remove-links:focus-visible,
@@ -1740,6 +1752,13 @@ textarea:focus-visible,
     background: rgba(120, 53, 15, 0.6);
     color: #fbbf24;
     border-color: rgba(245, 158, 11, 0.35);
+  }
+
+  .status-pill.idle,
+  .status-pill.not-connected {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-muted);
+    border-color: var(--popup-border-strong);
   }
 
   .icon-button {
@@ -2034,41 +2053,32 @@ textarea:focus-visible,
     color: var(--yearly-slate-white) !important;
   }
 
-  .popup-bouquet-row {
+  .bouquet-card {
     background: var(--popup-bg);
-    border-color: var(--popup-border);
-    color: var(--popup-text-primary);
+    border-color: var(--popup-border-strong);
   }
 
-  .popup-bouquet-row:hover {
-    background: rgba(159, 18, 57, 0.28);
-    border-color: rgba(251, 113, 133, 0.55);
+  .bouquet-card:hover {
+    border-color: #fb7185;
+    box-shadow: 0 3px 8px rgba(251, 113, 133, 0.2);
   }
 
-  .popup-bouquet-thumb {
-    background: rgba(159, 18, 57, 0.35);
-    border-color: rgba(251, 113, 133, 0.35);
-  }
-
-  .popup-bouquet-name {
-    color: var(--popup-text-primary);
-  }
-
-  .popup-bouquet-row:hover .popup-bouquet-name {
+  .bouquet-thumb-wrap,
+  .bouquet-thumb-fallback {
+    background: rgba(136, 19, 55, 0.35);
     color: #fecdd3;
   }
 
-  .popup-bouquet-price {
-    background: rgba(159, 18, 57, 0.55);
-    color: #fecdd3;
+  .bouquet-name {
+    color: var(--popup-text-primary);
   }
 
-  .popup-bouquet-chevron {
-    color: var(--popup-text-subtle);
-  }
-
-  .popup-bouquet-row:hover .popup-bouquet-chevron {
+  .bouquet-price {
     color: #fb7185;
+  }
+
+  .bouquet-cta {
+    color: var(--popup-text-subtle);
   }
 
   .region-pill-badge {

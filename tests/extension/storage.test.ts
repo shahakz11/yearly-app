@@ -898,6 +898,52 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     });
   });
 
+  it('forwards background sync_progress runtime messages to opts.onProgress and cleans up the listener', async () => {
+    const registeredListeners: Array<(msg: any) => void> = [];
+    const removeListener = jest.fn((fn: (msg: any) => void) => {
+      const idx = registeredListeners.indexOf(fn);
+      if (idx !== -1) registeredListeners.splice(idx, 1);
+    });
+    mockChrome.runtime.onMessage = {
+      addListener: jest.fn((fn: (msg: any) => void) => {
+        registeredListeners.push(fn);
+      }),
+      removeListener,
+    };
+    mockChrome.runtime.sendMessage = jest.fn((_msg: any, cb: (resp: any) => void) => {
+      registeredListeners.forEach((fn) =>
+        fn({
+          action: 'sync_progress',
+          progress: {
+            stage: 'enriching',
+            label: 'Enriching 1 of 3 celebrations',
+            current: 1,
+            total: 3,
+            percent: 33,
+            indeterminate: false,
+          },
+        })
+      );
+      cb({
+        ok: true,
+        data: { status: 'ok', sync: { scanned: 3, enriched: 3, events: [] } },
+      });
+    });
+
+    const received: any[] = [];
+    const res = await storage.syncAllCelebrations(30, {
+      interactive: true,
+      onProgress: (p: any) => received.push(p),
+    });
+
+    expect(res.ok).toBe(true);
+    expect(received.some((p) => p.stage === 'enriching' && p.current === 1 && p.total === 3)).toBe(
+      true
+    );
+    expect(removeListener).toHaveBeenCalledTimes(1);
+    expect(registeredListeners).toHaveLength(0);
+  });
+
   it('preserves oauthError and returns structured cache fallback metadata when live sync fails', async () => {
     const futureDate = storage.formatLocalDateString(
       new Date(Date.now() + 4 * 24 * 60 * 60 * 1000)
