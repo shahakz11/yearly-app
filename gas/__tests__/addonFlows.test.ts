@@ -133,6 +133,15 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       calendar: { calendarId: 'primary', id: 'evt_a7_reminders' }
     });
 
+    // Zero writes on event open
+    expect(evt.description).toBe('Original user note');
+    expect(evt.reminders).toBeUndefined();
+
+    // Explicit enrichment applies links + 11:00 AM daytime reminders
+    AddOn.onEnrichCalendarEvent({
+      parameters: { calendarId: 'primary', eventId: 'evt_a7_reminders' }
+    });
+
     expect(evt.description).toContain('Original user note');
     expect(evt.description).toContain('FloristOne Flower Delivery');
     expect(evt.description).toContain('affiliateid=2026097209');

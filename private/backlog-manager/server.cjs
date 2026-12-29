@@ -161,7 +161,39 @@ if (!fs.existsSync(UPLOADS_DIR)) {
     fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-const MIME_TYPES = {
+const UPLOAD_MIME_TYPES = Object.freeze({
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    '.mov': 'video/quicktime',
+    '.ogv': 'video/ogg'
+});
+
+const MIME_TO_UPLOAD_EXT = Object.freeze({
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/gif': '.gif',
+    'image/webp': '.webp',
+    'video/mp4': '.mp4',
+    'video/webm': '.webm',
+    'video/quicktime': '.mov',
+    'video/ogg': '.ogv'
+});
+
+const MAX_JSON_BODY_BYTES = 1 * 1024 * 1024; // 1 MiB for /api/tasks and /api/config
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MiB decoded upload limit
+const MAX_UPLOAD_BODY_BYTES = 14 * 1024 * 1024; // ~14 MiB JSON body limit for base64-encoded 10 MiB upload
+
+const UPLOAD_SECURITY_HEADERS = Object.freeze({
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox"
+});
+
+const MIME_TYPES = Object.freeze({
     '.html': 'text/html',
     '.js': 'text/javascript',
     '.css': 'text/css',
@@ -176,7 +208,76 @@ const MIME_TYPES = {
     '.webm': 'video/webm',
     '.mov': 'video/quicktime',
     '.ogv': 'video/ogg'
-};
+});
+
+function validateUploadPayload(payload) {
+    if (!payload || typeof payload !== 'object') {
+        return { ok: false, statusCode: 400, error: 'Invalid upload payload' };
+    }
+
+    const { fileName, mimeType, base64Data } = payload;
+    if (typeof base64Data !== 'string' || !base64Data.trim() || typeof mimeType !== 'string' || !mimeType.trim()) {
+        return { ok: false, statusCode: 400, error: 'Missing base64Data or mimeType' };
+    }
+
+    const normalizedMime = mimeType.split(';')[0].trim().toLowerCase();
+    const mimeExt = Object.prototype.hasOwnProperty.call(MIME_TO_UPLOAD_EXT, normalizedMime)
+        ? MIME_TO_UPLOAD_EXT[normalizedMime]
+        : null;
+    if (!mimeExt) {
+        return { ok: false, statusCode: 415, error: 'Unsupported media type' };
+    }
+
+    const trimmedName = typeof fileName === 'string' ? fileName.trim() : '';
+    const rawExt = trimmedName ? path.extname(trimmedName).toLowerCase() : '';
+
+    let safeExt;
+    if (rawExt) {
+        if (!Object.prototype.hasOwnProperty.call(UPLOAD_MIME_TYPES, rawExt)) {
+            return { ok: false, statusCode: 415, error: 'Unsupported file extension' };
+        }
+        if (UPLOAD_MIME_TYPES[rawExt] !== normalizedMime) {
+            return { ok: false, statusCode: 415, error: 'File extension does not match MIME type' };
+        }
+        safeExt = rawExt;
+    } else {
+        safeExt = mimeExt;
+    }
+
+    let rawBase64 = base64Data.trim();
+    if (rawBase64.startsWith('data:')) {
+        const dataUriMatch = rawBase64.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.*)$/s);
+        if (!dataUriMatch) {
+            return { ok: false, statusCode: 400, error: 'Invalid base64 data URI' };
+        }
+        const dataUriMime = dataUriMatch[1].trim().toLowerCase();
+        if (dataUriMime !== normalizedMime) {
+            return { ok: false, statusCode: 415, error: 'Data URI MIME type does not match mimeType' };
+        }
+        rawBase64 = dataUriMatch[2];
+    }
+
+    const cleanBase64 = rawBase64.replace(/\s+/g, '');
+    if (!cleanBase64) {
+        return { ok: false, statusCode: 400, error: 'Empty upload payload' };
+    }
+
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length === 0) {
+        return { ok: false, statusCode: 400, error: 'Invalid base64 payload' };
+    }
+    if (buffer.length > MAX_UPLOAD_BYTES) {
+        return { ok: false, statusCode: 413, error: 'Upload exceeds maximum allowed size' };
+    }
+
+    return {
+        ok: true,
+        safeExt,
+        normalizedMime,
+        buffer,
+        isVideo: normalizedMime.startsWith('video/')
+    };
+}
 
 // ── Request Validation ───────────────────────────────────────────────────────
 function isValidHost(hostHeader, port) {
@@ -208,10 +309,6 @@ function isAllowedSameOriginRequest(req, port) {
 }
 
 // ── Request Size Limits ──────────────────────────────────────────────────────
-const MAX_JSON_BODY_BYTES = 1 * 1024 * 1024; // 1 MiB for /api/tasks and /api/config
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MiB decoded upload limit
-const MAX_UPLOAD_BODY_BYTES = 14 * 1024 * 1024; // ~14 MiB JSON body limit for base64-encoded 10 MiB upload
-
 class PayloadTooLargeError extends Error {
     constructor(maxBytes, message) {
         super(message || `Payload Too Large: request exceeds limit of ${maxBytes} bytes`);
@@ -327,6 +424,11 @@ function sendErrorResponse(req, res, err) {
         res.end(message);
         return;
     }
+    if (err instanceof SyntaxError || (err && err.statusCode === 400)) {
+        res.writeHead(400, { 'Content-Type': 'text/plain' });
+        res.end('Invalid JSON body');
+        return;
+    }
     res.writeHead(500, { 'Content-Type': 'text/plain' });
     res.end(err && err.message ? err.message : 'Internal Server Error');
 }
@@ -389,51 +491,38 @@ const server = http.createServer((req, res) => {
                 res.end('Config Saved');
             })
             .catch(err => sendErrorResponse(req, res, err));
-    } else if (req.url === '/api/upload' && req.method === 'POST') {
+    } else if (pathname === '/api/upload' && req.method === 'POST') {
         readJsonBody(req, MAX_UPLOAD_BODY_BYTES)
             .then(payload => {
-                const { fileName, mimeType, base64Data } = payload && typeof payload === 'object' ? payload : {};
-                if (!base64Data || !mimeType || typeof base64Data !== 'string' || typeof mimeType !== 'string') {
-                    res.writeHead(400);
-                    return res.end('Missing base64Data or mimeType');
+                const validation = validateUploadPayload(payload);
+                if (!validation.ok) {
+                    res.writeHead(validation.statusCode, { 'Content-Type': 'text/plain' });
+                    res.end(validation.error);
+                    return;
                 }
 
-                const ext = path.extname(fileName || '') ||
-                    (mimeType.includes('png') ? '.png' :
-                        mimeType.includes('jpeg') || mimeType.includes('jpg') ? '.jpg' :
-                            mimeType.includes('mp4') ? '.mp4' : '.bin');
-                const safeExt = ext.replace(/[^a-zA-Z0-9.]/g, '').toLowerCase();
-                const uniqueName = `attach-${Date.now()}-${Math.random().toString(36).substring(2, 8)}${safeExt}`;
+                const uniqueName = `attach-${Date.now()}-${Math.random().toString(36).substring(2, 8)}${validation.safeExt}`;
                 const targetPath = path.join(UPLOADS_DIR, uniqueName);
+                fs.writeFileSync(targetPath, validation.buffer);
 
-                const cleanBase64 = base64Data.replace(/^data:[^;]+;base64,/, '');
-                const buffer = Buffer.from(cleanBase64, 'base64');
-
-                if (buffer.length > MAX_UPLOAD_BYTES) {
-                    throw new PayloadTooLargeError(
-                        MAX_UPLOAD_BYTES,
-                        `Payload Too Large: decoded upload exceeds limit of ${MAX_UPLOAD_BYTES} bytes`
-                    );
-                }
-
-                fs.writeFileSync(targetPath, buffer);
-
-                const isVideo = mimeType.startsWith('video/') || ['.mp4', '.webm', '.mov', '.ogv'].includes(safeExt);
                 const fileUrl = `/uploads/${uniqueName}`;
+                const displayName = typeof payload.fileName === 'string' && payload.fileName.trim()
+                    ? payload.fileName.trim()
+                    : uniqueName;
 
                 res.writeHead(200, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ url: fileUrl, name: fileName || uniqueName, type: isVideo ? 'video' : 'image' }));
+                res.end(JSON.stringify({ url: fileUrl, name: displayName, type: validation.isVideo ? 'video' : 'image' }));
             })
             .catch(err => sendErrorResponse(req, res, err));
     } else {
-        let reqUrl = req.url;
-        try { reqUrl = decodeURIComponent(reqUrl); } catch (e) { }
-        let filePath = reqUrl === '/' ? '/index.html' : reqUrl;
+        let reqPath = pathname;
+        try { reqPath = decodeURIComponent(reqPath); } catch (e) { }
+        const filePath = reqPath === '/' ? '/index.html' : reqPath;
         const basePath = path.join(__dirname, 'public');
         const fullPath = path.resolve(path.join(basePath, filePath));
 
         if (!fullPath.startsWith(basePath + path.sep) && fullPath !== basePath) {
-            res.writeHead(403);
+            res.writeHead(403, { 'Content-Type': 'text/plain' });
             res.end('Forbidden');
             return;
         }
@@ -441,11 +530,30 @@ const server = http.createServer((req, res) => {
         if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
             const content = fs.readFileSync(fullPath);
             const ext = path.extname(fullPath).toLowerCase();
-            const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-            res.writeHead(200, { 'Content-Type': contentType });
-            res.end(content);
+            const isUploadPath = fullPath.startsWith(UPLOADS_DIR + path.sep);
+
+            if (isUploadPath) {
+                const uploadMime = Object.prototype.hasOwnProperty.call(UPLOAD_MIME_TYPES, ext)
+                    ? UPLOAD_MIME_TYPES[ext]
+                    : null;
+                const headers = {
+                    'Content-Type': uploadMime || 'application/octet-stream',
+                    ...UPLOAD_SECURITY_HEADERS
+                };
+                if (!uploadMime) {
+                    headers['Content-Disposition'] = 'attachment';
+                }
+                res.writeHead(200, headers);
+                res.end(content);
+            } else {
+                const contentType = Object.prototype.hasOwnProperty.call(MIME_TYPES, ext)
+                    ? MIME_TYPES[ext]
+                    : 'application/octet-stream';
+                res.writeHead(200, { 'Content-Type': contentType });
+                res.end(content);
+            }
         } else {
-            res.writeHead(404);
+            res.writeHead(404, { 'Content-Type': 'text/plain' });
             res.end('Not Found');
         }
     }
@@ -477,5 +585,7 @@ module.exports = {
     MAX_UPLOAD_BYTES,
     MAX_UPLOAD_BODY_BYTES,
     PayloadTooLargeError,
-    readJsonBody
+    readJsonBody,
+    UPLOAD_MIME_TYPES,
+    validateUploadPayload
 };

@@ -99,10 +99,12 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       expect(decodeURIComponent(whatsAppUrl)).toContain('Sarah');
     });
 
-    it('AC2.2: GAS manifest declares least-privilege OAuth scopes and webhook whitelist', () => {
+    it('AC2.2: GAS manifest declares least-privilege OAuth scopes including calendarlist.readonly and omits unused external_request/urlFetchWhitelist', () => {
       expect(shippedGasManifest.runtimeVersion).toBe('V8');
       expect(shippedGasManifest.oauthScopes).toContain('https://www.googleapis.com/auth/calendar.events');
-      expect(shippedGasManifest.urlFetchWhitelist).toContain('https://chat.googleapis.com/');
+      expect(shippedGasManifest.oauthScopes).toContain('https://www.googleapis.com/auth/calendar.calendarlist.readonly');
+      expect(shippedGasManifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/script.external_request');
+      expect(shippedGasManifest.urlFetchWhitelist).toBeUndefined();
     });
 
     it('AC2.3: Weekly trigger enriches upcoming celebration events with FloristOne links and daytime reminders', () => {

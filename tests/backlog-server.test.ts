@@ -28,6 +28,10 @@ const backlogServer = require(SERVER_PATH) as {
     req: { headers: Record<string, string | undefined> },
     port: number
   ) => boolean;
+  UPLOAD_MIME_TYPES: Record<string, string>;
+  validateUploadPayload: (payload: unknown) =>
+    | { ok: true; safeExt: string; normalizedMime: string; buffer: Buffer; isVideo: boolean }
+    | { ok: false; statusCode: number; error: string };
 };
 
 interface HttpResponse {
@@ -640,8 +644,8 @@ describe('Backlog server loopback & same-origin hardening', () => {
       const decodedBytes = Math.floor(10.1 * 1024 * 1024);
       const uploadBase64 = Buffer.alloc(decodedBytes, 'B').toString('base64');
       const uploadPayload = JSON.stringify({
-        fileName: 'over-decoded-limit.bin',
-        mimeType: 'application/octet-stream',
+        fileName: 'over-decoded-limit.png',
+        mimeType: 'image/png',
         base64Data: uploadBase64,
       });
       expect(Buffer.byteLength(uploadPayload)).toBeLessThan(backlogServer.MAX_UPLOAD_BODY_BYTES);
@@ -673,6 +677,210 @@ describe('Backlog server loopback & same-origin hardening', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(Array.isArray(JSON.parse(res.body).columns)).toBe(true);
+    });
+  });
+
+  describe('upload allowlist and /uploads/ header hardening', () => {
+    const validPngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const validMp4Base64 = Buffer.from('00000018667479706d703432', 'hex').toString('base64');
+
+    function sameOriginUploadHeaders(): Record<string, string> {
+      return {
+        Host: `localhost:${port}`,
+        Origin: `http://localhost:${port}`,
+        'Sec-Fetch-Site': 'same-origin',
+        'Content-Type': 'application/json',
+      };
+    }
+
+    it('restricts UPLOAD_MIME_TYPES strictly to safe raster images and videos', () => {
+      expect(Object.keys(backlogServer.UPLOAD_MIME_TYPES).sort()).toEqual([
+        '.gif',
+        '.jpeg',
+        '.jpg',
+        '.mov',
+        '.mp4',
+        '.ogv',
+        '.png',
+        '.webm',
+        '.webp',
+      ]);
+      expect(backlogServer.UPLOAD_MIME_TYPES['.html']).toBeUndefined();
+      expect(backlogServer.UPLOAD_MIME_TYPES['.svg']).toBeUndefined();
+      expect(backlogServer.UPLOAD_MIME_TYPES['.js']).toBeUndefined();
+      expect(backlogServer.MAX_UPLOAD_BYTES).toBeGreaterThan(0);
+    });
+
+    it('rejects active web content uploads (.html, .svg, .js, uppercase, double extensions, missing fileName) with 415', async () => {
+      const marker = '<div data-canary="1" >Canary</div>';
+      const htmlBase64 = Buffer.from(marker, 'utf8').toString('base64');
+      const svgBase64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'utf8').toString('base64');
+      const jsBase64 = Buffer.from('console.log("canary");', 'utf8').toString('base64');
+
+      const rejectedPayloads = [
+        { fileName: 'canary.html', mimeType: 'text/html', base64Data: htmlBase64 },
+        { fileName: 'CANARY.HTML', mimeType: 'text/html', base64Data: htmlBase64 },
+        { fileName: 'image.png.html', mimeType: 'text/html', base64Data: htmlBase64 },
+        { fileName: 'image.png.html', mimeType: 'image/png', base64Data: validPngBase64 },
+        { fileName: 'vector.svg', mimeType: 'image/svg+xml', base64Data: svgBase64 },
+        { fileName: 'VECTOR.SVG', mimeType: 'image/svg+xml', base64Data: svgBase64 },
+        { fileName: 'script.js', mimeType: 'text/javascript', base64Data: jsBase64 },
+        { fileName: 'script.js', mimeType: 'application/javascript', base64Data: jsBase64 },
+        { mimeType: 'text/html', base64Data: htmlBase64 },
+        { mimeType: 'image/svg+xml', base64Data: svgBase64 },
+        { fileName: 'spoof.png', mimeType: 'text/html', base64Data: htmlBase64 },
+        {
+          fileName: 'spoof.png',
+          mimeType: 'image/png',
+          base64Data: `data:text/html;base64,${htmlBase64}`,
+        },
+      ];
+
+      const uploadsBefore = fs.existsSync(UPLOADS_DIR) ? fs.readdirSync(UPLOADS_DIR).sort() : [];
+
+      for (const payload of rejectedPayloads) {
+        const res = await httpRequest(
+          port,
+          'POST',
+          '/api/upload',
+          sameOriginUploadHeaders(),
+          JSON.stringify(payload)
+        );
+        expect(res.statusCode).toBe(415);
+      }
+
+      const uploadsAfter = fs.existsSync(UPLOADS_DIR) ? fs.readdirSync(UPLOADS_DIR).sort() : [];
+      expect(uploadsAfter).toEqual(uploadsBefore);
+    });
+
+    it('rejects malformed or oversized upload payloads with 400 or 413', async () => {
+      const invalidJsonRes = await httpRequest(
+        port,
+        'POST',
+        '/api/upload',
+        sameOriginUploadHeaders(),
+        '{not-valid-json'
+      );
+      expect(invalidJsonRes.statusCode).toBe(400);
+
+      const missingFieldsRes = await httpRequest(
+        port,
+        'POST',
+        '/api/upload',
+        sameOriginUploadHeaders(),
+        JSON.stringify({ fileName: 'empty.png', mimeType: 'image/png' })
+      );
+      expect(missingFieldsRes.statusCode).toBe(400);
+
+      const oversizedBuffer = Buffer.alloc(backlogServer.MAX_UPLOAD_BYTES + 1024, 0x41);
+      const oversizedRes = await httpRequest(
+        port,
+        'POST',
+        '/api/upload',
+        sameOriginUploadHeaders(),
+        JSON.stringify({
+          fileName: 'too-large.png',
+          mimeType: 'image/png',
+          base64Data: oversizedBuffer.toString('base64'),
+        })
+      );
+      expect(oversizedRes.statusCode).toBe(413);
+    });
+
+    it('accepts valid .png, .mp4, uppercase .JPG, and extensionless image/webp uploads and serves them with nosniff and sandbox CSP', async () => {
+      const cases = [
+        {
+          payload: {
+            fileName: 'valid.png',
+            mimeType: 'image/png',
+            base64Data: `data:image/png;base64,${validPngBase64}`,
+          },
+          expectedExt: '.png',
+          expectedType: 'image',
+          expectedMime: 'image/png',
+        },
+        {
+          payload: {
+            fileName: 'clip.mp4',
+            mimeType: 'video/mp4',
+            base64Data: `data:video/mp4;base64,${validMp4Base64}`,
+          },
+          expectedExt: '.mp4',
+          expectedType: 'video',
+          expectedMime: 'video/mp4',
+        },
+        {
+          payload: {
+            fileName: 'PHOTO.JPG',
+            mimeType: 'image/jpeg',
+            base64Data: validPngBase64,
+          },
+          expectedExt: '.jpg',
+          expectedType: 'image',
+          expectedMime: 'image/jpeg',
+        },
+        {
+          payload: {
+            mimeType: 'image/webp',
+            base64Data: validPngBase64,
+          },
+          expectedExt: '.webp',
+          expectedType: 'image',
+          expectedMime: 'image/webp',
+        },
+      ];
+
+      for (const testCase of cases) {
+        const uploadRes = await httpRequest(
+          port,
+          'POST',
+          '/api/upload',
+          sameOriginUploadHeaders(),
+          JSON.stringify(testCase.payload)
+        );
+        expect(uploadRes.statusCode).toBe(200);
+        const uploaded = JSON.parse(uploadRes.body) as { url: string; name: string; type: string };
+        expect(uploaded.type).toBe(testCase.expectedType);
+        expect(uploaded.url.endsWith(testCase.expectedExt)).toBe(true);
+
+        const uploadedFilePath = path.join(BACKLOG_DIR, 'public', uploaded.url.replace(/^\//, ''));
+        createdUploads.push(uploadedFilePath);
+        expect(fs.existsSync(uploadedFilePath)).toBe(true);
+
+        const getRes = await httpRequest(port, 'GET', uploaded.url, {
+          Host: `localhost:${port}`,
+        });
+        expect(getRes.statusCode).toBe(200);
+        expect(getRes.headers['content-type']).toBe(testCase.expectedMime);
+        expect(getRes.headers['x-content-type-options']).toBe('nosniff');
+        expect(getRes.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
+        expect(getRes.headers['content-disposition']).toBeUndefined();
+      }
+    });
+
+    it('never serves pre-existing .html, .svg, or .js files in public/uploads/ inline as active content', async () => {
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+      const fixtures = [
+        { name: 'preexisting-canary.html', content: '<div data-canary="1" >Canary</div>' },
+        { name: 'preexisting-canary.svg', content: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' },
+        { name: 'preexisting-canary.js', content: 'window.__xss = true;' },
+      ];
+
+      for (const fixture of fixtures) {
+        const fixturePath = path.join(UPLOADS_DIR, fixture.name);
+        fs.writeFileSync(fixturePath, fixture.content, 'utf8');
+        createdUploads.push(fixturePath);
+
+        const getRes = await httpRequest(port, 'GET', `/uploads/${fixture.name}`, {
+          Host: `localhost:${port}`,
+        });
+        expect(getRes.statusCode).toBe(200);
+        expect(getRes.headers['content-type']).toBe('application/octet-stream');
+        expect(getRes.headers['content-disposition']).toBe('attachment');
+        expect(getRes.headers['x-content-type-options']).toBe('nosniff');
+        expect(getRes.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
+      }
     });
   });
 });
