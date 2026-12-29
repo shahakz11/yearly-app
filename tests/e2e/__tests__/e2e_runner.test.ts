@@ -9,7 +9,7 @@ import {
   setupGasGlobals,
   resetGasGlobals,
   MockCalendarAdvancedService,
-  MockPropertiesService
+  MockPropertiesService,
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
@@ -80,11 +80,11 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
         id: 'evt_ac2_sarah',
         summary: "Sarah's Birthday 🎂",
         start: { date: '2026-10-15' },
-        end: { date: '2026-10-16' }
+        end: { date: '2026-10-16' },
       });
 
       const card = AddOn.onCalendarEventOpen({
-        calendar: { calendarId: 'primary', id: 'evt_ac2_sarah' }
+        calendar: { calendarId: 'primary', id: 'evt_ac2_sarah' },
       });
       expect(card.type).toBe('Card');
       expect(card.header.subtitle).toContain("Sarah's Celebration");
@@ -93,16 +93,30 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       expect(bestsellers.length).toBeGreaterThanOrEqual(4);
       expect(bestsellers[0].cartUrl).toContain('affiliateid=2026097209');
 
-      const greeting = gasCore.generateGreeting({ recipientName: 'Sarah', celebrationType: 'birthday' });
-      const whatsAppUrl = gasCore.buildWhatsAppShareUrl({ greeting, giftLink: bestsellers[0].cartUrl });
+      const greeting = gasCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+      });
+      const whatsAppUrl = gasCore.buildWhatsAppShareUrl({
+        greeting,
+        giftLink: bestsellers[0].cartUrl,
+      });
       expect(whatsAppUrl).toContain('https://api.whatsapp.com/send?text=');
       expect(decodeURIComponent(whatsAppUrl)).toContain('Sarah');
     });
 
-    it('AC2.2: GAS manifest declares least-privilege OAuth scopes and webhook whitelist', () => {
+    it('AC2.2: GAS manifest declares least-privilege OAuth scopes including calendarlist.readonly and omits unused external_request/urlFetchWhitelist', () => {
       expect(shippedGasManifest.runtimeVersion).toBe('V8');
-      expect(shippedGasManifest.oauthScopes).toContain('https://www.googleapis.com/auth/calendar.events');
-      expect(shippedGasManifest.urlFetchWhitelist).toContain('https://chat.googleapis.com/');
+      expect(shippedGasManifest.oauthScopes).toContain(
+        'https://www.googleapis.com/auth/calendar.events'
+      );
+      expect(shippedGasManifest.oauthScopes).toContain(
+        'https://www.googleapis.com/auth/calendar.calendarlist.readonly'
+      );
+      expect(shippedGasManifest.oauthScopes).not.toContain(
+        'https://www.googleapis.com/auth/script.external_request'
+      );
+      expect(shippedGasManifest.urlFetchWhitelist).toBeUndefined();
     });
 
     it('AC2.3: Weekly trigger enriches upcoming celebration events with FloristOne links and daytime reminders', () => {
@@ -114,7 +128,7 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
         id: 'evt_ac2_trigger',
         summary: "Daniel's Birthday 🎂",
         start: { date: dateStr },
-        end: { date: nextStr }
+        end: { date: nextStr },
       });
 
       AddOn.autoSyncWeeklyTrigger();
@@ -126,7 +140,9 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
   describe('Acceptance Criterion 3: Chrome Extension (Shipped Extension Modules)', () => {
     it('AC3.1: Shipped extension/manifest.json is MV3 with storage, identity, alarms, and Calendar host permissions', () => {
       expect(shippedManifest.manifest_version).toBe(3);
-      expect(shippedManifest.permissions).toEqual(expect.arrayContaining(['storage', 'identity', 'alarms']));
+      expect(shippedManifest.permissions).toEqual(
+        expect.arrayContaining(['storage', 'identity', 'alarms'])
+      );
       expect(shippedManifest.host_permissions).toContain('https://calendar.google.com/*');
     });
 
@@ -159,16 +175,21 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
     it('AC3.3: Background service worker syncs Calendar API events and updates action badge', async () => {
       const soon = new Date(Date.now() + 2 * 86400000).toISOString().split('T')[0];
       (global as any).fetch = jest.fn().mockImplementation((url: string, opts?: any) => {
-        if (opts?.method === 'PATCH') return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+        if (opts?.method === 'PATCH')
+          return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
         if (url.includes('/calendarList')) {
-          return Promise.resolve({ ok: true, status: 200, json: async () => ({ items: [{ id: 'primary' }] }) });
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ items: [{ id: 'primary' }] }),
+          });
         }
         return Promise.resolve({
           ok: true,
           status: 200,
           json: async () => ({
-            items: [{ id: 'evt-bg-1', summary: "Sarah's Birthday 🎂", start: { date: soon } }]
-          })
+            items: [{ id: 'evt-bg-1', summary: "Sarah's Birthday 🎂", start: { date: soon } }],
+          }),
         });
       });
 
@@ -202,7 +223,7 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
         eventId: 'sarah-chip',
         recipientName: 'Sarah',
         brandChosen: 'FloristOne',
-        amount: 49.99
+        amount: 49.99,
       });
       expect(logRes.ok).toBe(true);
 
@@ -215,9 +236,9 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
           contents: JSON.stringify({
             action: 'telemetry',
             logs: [{ severity: 'INFO', component: 'E2E', message: 'Gift flow completed' }],
-            token: 'e2e-test-api-token'
-          })
-        }
+            token: 'e2e-test-api-token',
+          }),
+        },
       });
       expect(JSON.parse(postResp.getContent()).status).toBe('ok');
 

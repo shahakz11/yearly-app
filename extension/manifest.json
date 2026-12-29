@@ -2,15 +2,11 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "short_name": "Yearly",
-  "version": "1.0.7",
+  "version": "1.0.10",
   "description": "__MSG_extDescription__",
   "homepage_url": "https://yearly.click/",
   "default_locale": "en",
-  "permissions": [
-    "storage",
-    "identity",
-    "alarms"
-  ],
+  "permissions": ["storage", "identity", "alarms"],
   "background": {
     "service_worker": "background.js"
   },
@@ -21,15 +17,10 @@
       "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
     ]
   },
-  "host_permissions": [
-    "https://calendar.google.com/*",
-    "https://www.googleapis.com/calendar/v3/*"
-  ],
+  "host_permissions": ["https://calendar.google.com/*", "https://www.googleapis.com/calendar/v3/*"],
   "content_scripts": [
     {
-      "matches": [
-        "https://calendar.google.com/*"
-      ],
+      "matches": ["https://calendar.google.com/*"],
       "js": [
         "core/piiRedactor.js",
         "core/telemetry.js",
@@ -37,9 +28,7 @@
         "content/dialogController.js",
         "content/content.js"
       ],
-      "css": [
-        "content/content.css"
-      ],
+      "css": ["content/content.css"],
       "run_at": "document_idle"
     }
   ],

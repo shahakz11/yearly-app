@@ -8,7 +8,10 @@ export class MockDOMTokenList {
 
   constructor(initialClass = '') {
     if (initialClass) {
-      initialClass.trim().split(/\s+/).forEach((c) => this.classes.add(c));
+      initialClass
+        .trim()
+        .split(/\s+/)
+        .forEach((c) => this.classes.add(c));
     }
   }
 
@@ -81,7 +84,7 @@ export class MockElement {
   public children: MockElement[] = [];
   public parentNode: MockElement | null = null;
   public classList: MockDOMTokenList;
-  public listeners: Record<string, Function[]> = {};
+  public listeners: Record<string, Array<(...args: any[]) => any>> = {};
 
   public type: string = '';
   public checked: boolean = false;
@@ -123,7 +126,10 @@ export class MockElement {
     if (this.children.length === 0) {
       return this._textContent;
     }
-    return this.children.map((c) => c.textContent).join(' ') + (this._textContent ? ' ' + this._textContent : '');
+    return (
+      this.children.map((c) => c.textContent).join(' ') +
+      (this._textContent ? ' ' + this._textContent : '')
+    );
   }
 
   set textContent(val: string) {
@@ -145,7 +151,10 @@ export class MockElement {
   set innerHTML(val: string) {
     // Basic parser for simple text/innerHTML assignments
     this.children = [];
-    this._textContent = val.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    this._textContent = val
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   public setAttribute(name: string, value: string): void {
@@ -156,9 +165,7 @@ export class MockElement {
     if (name === 'title') this.title = val;
     if (name.startsWith('data-')) {
       // Convert data-attr-name to camelCase dataset key
-      const camel = name
-        .slice(5)
-        .replace(/-([a-z])/g, (_, g) => g.toUpperCase());
+      const camel = name.slice(5).replace(/-([a-z])/g, (_, g) => g.toUpperCase());
       this.dataset[camel] = val;
     }
   }
@@ -226,12 +233,12 @@ export class MockElement {
     return child;
   }
 
-  public addEventListener(type: string, handler: Function): void {
+  public addEventListener(type: string, handler: (...args: any[]) => any): void {
     if (!this.listeners[type]) this.listeners[type] = [];
     this.listeners[type].push(handler);
   }
 
-  public removeEventListener(type: string, handler: Function): void {
+  public removeEventListener(type: string, handler: (...args: any[]) => any): void {
     if (!this.listeners[type]) return;
     this.listeners[type] = this.listeners[type].filter((h) => h !== handler);
   }
@@ -311,7 +318,9 @@ export class MockElement {
     }
 
     // Match attribute: [attr] or [attr="val"] or tag[attr] or [attr*="val" i]
-    const attrMatch = trimmed.match(/^([a-zA-Z0-9_-]*)\[([a-zA-Z0-9_-]+)(?:([*~|^$]?=)(?:"|')?([^"']*)(?:"|')?)?\]\s*(?:\[.*\])?$/);
+    const attrMatch = trimmed.match(
+      /^([a-zA-Z0-9_-]*)\[([a-zA-Z0-9_-]+)(?:([*~|^$]?=)(?:"|')?([^"']*)(?:"|')?)?\]\s*(?:\[.*\])?$/
+    );
     if (attrMatch) {
       const tag = attrMatch[1];
       const attrName = attrMatch[2];
@@ -439,7 +448,6 @@ export function setupMockEnvironment(): {
 } {
   const doc = new MockDocument();
   const openedUrls: string[] = [];
-  const storageMap: Record<string, any> = {};
 
   const mockWindow: any = {
     document: doc,
@@ -448,20 +456,20 @@ export function setupMockEnvironment(): {
       return {};
     },
     addEventListener: doc.addEventListener.bind(doc),
-    removeEventListener: doc.removeEventListener.bind(doc)
+    removeEventListener: doc.removeEventListener.bind(doc),
   };
 
   const localStorageMap: Record<string, any> = {};
   const syncStorageMap: Record<string, any> = {};
   const alarmsMap: Record<string, any> = {};
-  const storageOnChangedListeners: Function[] = [];
+  const storageOnChangedListeners: Array<(...args: any[]) => any> = [];
 
   const mockChrome: any = {
     storage: {
       _localMap: localStorageMap,
       _syncMap: syncStorageMap,
       local: {
-        get: (keys: any, cb: Function) => {
+        get: (keys: any, cb: (...args: any[]) => any) => {
           const res: Record<string, any> = {};
           const keyList = Array.isArray(keys) ? keys : [keys];
           keyList.forEach((k) => {
@@ -470,7 +478,7 @@ export function setupMockEnvironment(): {
           if (cb) cb(res);
           return Promise.resolve(res);
         },
-        set: (items: Record<string, any>, cb?: Function) => {
+        set: (items: Record<string, any>, cb?: (...args: any[]) => any) => {
           const changes: Record<string, { oldValue: any; newValue: any }> = {};
           Object.keys(items).forEach((k) => {
             changes[k] = { oldValue: localStorageMap[k], newValue: items[k] };
@@ -480,14 +488,14 @@ export function setupMockEnvironment(): {
           if (cb) cb();
           return Promise.resolve();
         },
-        clear: (cb?: Function) => {
+        clear: (cb?: (...args: any[]) => any) => {
           Object.keys(localStorageMap).forEach((k) => delete localStorageMap[k]);
           if (cb) cb();
           return Promise.resolve();
-        }
+        },
       },
       sync: {
-        get: (keys: any, cb: Function) => {
+        get: (keys: any, cb: (...args: any[]) => any) => {
           const res: Record<string, any> = {};
           const keyList = Array.isArray(keys) ? keys : [keys];
           keyList.forEach((k) => {
@@ -496,7 +504,7 @@ export function setupMockEnvironment(): {
           if (cb) cb(res);
           return Promise.resolve(res);
         },
-        set: (items: Record<string, any>, cb?: Function) => {
+        set: (items: Record<string, any>, cb?: (...args: any[]) => any) => {
           const changes: Record<string, { oldValue: any; newValue: any }> = {};
           Object.keys(items).forEach((k) => {
             changes[k] = { oldValue: syncStorageMap[k], newValue: items[k] };
@@ -506,22 +514,22 @@ export function setupMockEnvironment(): {
           if (cb) cb();
           return Promise.resolve();
         },
-        clear: (cb?: Function) => {
+        clear: (cb?: (...args: any[]) => any) => {
           Object.keys(syncStorageMap).forEach((k) => delete syncStorageMap[k]);
           if (cb) cb();
           return Promise.resolve();
-        }
+        },
       },
       onChanged: {
         _listeners: storageOnChangedListeners,
-        addListener: (fn: Function) => {
+        addListener: (fn: (...args: any[]) => any) => {
           storageOnChangedListeners.push(fn);
         },
-        removeListener: (fn: Function) => {
+        removeListener: (fn: (...args: any[]) => any) => {
           const idx = storageOnChangedListeners.indexOf(fn);
           if (idx !== -1) storageOnChangedListeners.splice(idx, 1);
-        }
-      }
+        },
+      },
     },
     action: {
       _badgeText: '',
@@ -531,54 +539,56 @@ export function setupMockEnvironment(): {
       },
       setBadgeBackgroundColor: ({ color }: { color: string }) => {
         mockChrome.action._badgeColor = color;
-      }
+      },
     },
     alarms: {
       _alarms: alarmsMap,
       create: (name: string, alarmInfo: any) => {
         alarmsMap[name] = { name, ...alarmInfo };
       },
-      get: (name: string, cb: Function) => {
+      get: (name: string, cb: (...args: any[]) => any) => {
         if (cb) cb(alarmsMap[name] || undefined);
         return Promise.resolve(alarmsMap[name] || undefined);
       },
       onAlarm: {
-        _listeners: [] as Function[],
-        addListener: (fn: Function) => {
+        _listeners: [] as Array<(...args: any[]) => any>,
+        addListener: (fn: (...args: any[]) => any) => {
           mockChrome.alarms.onAlarm._listeners.push(fn);
         },
         _trigger: (alarm: any) => {
-          mockChrome.alarms.onAlarm._listeners.forEach((fn: Function) => fn(alarm));
-        }
-      }
+          mockChrome.alarms.onAlarm._listeners.forEach((fn: (...args: any[]) => any) => fn(alarm));
+        },
+      },
     },
     windows: {
       _focusedWindowId: null as number | null,
-      update: (windowId: number, updateInfo: any, cb?: Function) => {
+      update: (windowId: number, updateInfo: any, cb?: (...args: any[]) => any) => {
         if (updateInfo && updateInfo.focused) {
           mockChrome.windows._focusedWindowId = windowId;
         }
         if (cb) cb({ id: windowId, ...updateInfo });
-      }
+      },
     },
     tabs: {
-      create: ({ url }: { url: string }, cb?: Function) => {
+      create: ({ url }: { url: string }, cb?: (...args: any[]) => any) => {
         openedUrls.push(url);
         const tab = { id: 99, url, active: true };
         if (cb) cb(tab);
         return Promise.resolve(tab);
       },
-      update: (tabId: number, updateProps: any, cb?: Function) => {
+      update: (tabId: number, updateProps: any, cb?: (...args: any[]) => any) => {
         const updated = { id: tabId, ...updateProps };
         if (cb) cb(updated);
         return Promise.resolve(updated);
       },
-      query: (queryInfo: any, cb: Function) => {
-        const tabs = (mockChrome.tabs._mockTabs || [{ id: 1, windowId: 10, url: 'https://calendar.google.com/calendar/u/0/r' }]);
+      query: (queryInfo: any, cb: (...args: any[]) => any) => {
+        const tabs = mockChrome.tabs._mockTabs || [
+          { id: 1, windowId: 10, url: 'https://calendar.google.com/calendar/u/0/r' },
+        ];
         if (cb) cb(tabs);
         return Promise.resolve(tabs);
       },
-      sendMessage: (tabId: number, message: any, cb?: Function) => {
+      sendMessage: (tabId: number, message: any, cb?: (...args: any[]) => any) => {
         if (mockChrome.tabs._messageHandler) {
           const res = mockChrome.tabs._messageHandler(tabId, message);
           if (cb) cb(res);
@@ -588,20 +598,23 @@ export function setupMockEnvironment(): {
         return Promise.resolve({ ok: true, celebrations: [] });
       },
       _mockTabs: [{ id: 1, windowId: 10, url: 'https://calendar.google.com/calendar/u/0/r' }],
-      _messageHandler: null
+      _messageHandler: null,
     },
     identity: {
-      getAuthToken: (options: any, cb: Function) => {
+      getAuthToken: (options: any, cb: (...args: any[]) => any) => {
         if (mockChrome.identity._authError) {
           mockChrome.runtime.lastError = mockChrome.identity._authError;
           if (cb) cb(null);
           return;
         }
         mockChrome.runtime.lastError = null;
-        const token = mockChrome.identity._mockToken !== undefined ? mockChrome.identity._mockToken : 'mock-valid-google-token';
+        const token =
+          mockChrome.identity._mockToken !== undefined
+            ? mockChrome.identity._mockToken
+            : 'mock-valid-google-token';
         if (cb) cb(token);
       },
-      launchWebAuthFlow: (details: any, cb: Function) => {
+      launchWebAuthFlow: (details: any, cb: (...args: any[]) => any) => {
         if (mockChrome.identity._webAuthError) {
           mockChrome.runtime.lastError = mockChrome.identity._webAuthError;
           if (cb) cb(null);
@@ -610,7 +623,7 @@ export function setupMockEnvironment(): {
         mockChrome.runtime.lastError = null;
         if (cb) cb(mockChrome.identity._webAuthResponseUrl || null);
       },
-      removeCachedAuthToken: (details: { token: string }, cb?: Function) => {
+      removeCachedAuthToken: (details: { token: string }, cb?: (...args: any[]) => any) => {
         mockChrome.identity._removedTokens.push(details.token);
         if (cb) cb();
       },
@@ -619,56 +632,58 @@ export function setupMockEnvironment(): {
       _authError: null as any,
       _webAuthResponseUrl: null as string | null,
       _webAuthError: null as any,
-      _removedTokens: [] as string[]
+      _removedTokens: [] as string[],
     },
     runtime: {
       id: 'lhifmijfheppabhbjphipdeafeklnpnn',
       lastError: null as any,
-      sendMessage: (message: any, cb?: Function) => {
+      sendMessage: (message: any, cb?: (...args: any[]) => any) => {
         if (mockChrome.runtime._sendMessageHandler) {
           mockChrome.runtime._sendMessageHandler(message, cb);
           return;
         }
         if (cb) cb(null);
       },
-      _sendMessageHandler: null as Function | null,
+      _sendMessageHandler: null as ((...args: any[]) => any) | null,
       onInstalled: {
-        _listeners: [] as Function[],
-        addListener: (fn: Function) => {
+        _listeners: [] as Array<(...args: any[]) => any>,
+        addListener: (fn: (...args: any[]) => any) => {
           mockChrome.runtime.onInstalled._listeners.push(fn);
         },
         _trigger: (details: any) => {
-          mockChrome.runtime.onInstalled._listeners.forEach((fn: Function) => fn(details));
-        }
+          mockChrome.runtime.onInstalled._listeners.forEach((fn: (...args: any[]) => any) =>
+            fn(details)
+          );
+        },
       },
       onStartup: {
-        _listeners: [] as Function[],
-        addListener: (fn: Function) => {
+        _listeners: [] as Array<(...args: any[]) => any>,
+        addListener: (fn: (...args: any[]) => any) => {
           mockChrome.runtime.onStartup._listeners.push(fn);
         },
         _trigger: () => {
-          mockChrome.runtime.onStartup._listeners.forEach((fn: Function) => fn());
-        }
+          mockChrome.runtime.onStartup._listeners.forEach((fn: (...args: any[]) => any) => fn());
+        },
       },
       onMessage: {
-        _listeners: [] as Function[],
-        addListener: (fn: Function) => {
+        _listeners: [] as Array<(...args: any[]) => any>,
+        addListener: (fn: (...args: any[]) => any) => {
           mockChrome.runtime.onMessage._listeners.push(fn);
         },
-        removeListener: (fn: Function) => {
+        removeListener: (fn: (...args: any[]) => any) => {
           const idx = mockChrome.runtime.onMessage._listeners.indexOf(fn);
           if (idx !== -1) mockChrome.runtime.onMessage._listeners.splice(idx, 1);
         },
-        _trigger: (message: any, sender: any, sendResponse: Function) => {
+        _trigger: (message: any, sender: any, sendResponse: (...args: any[]) => any) => {
           let handled = false;
-          mockChrome.runtime.onMessage._listeners.forEach((fn: Function) => {
+          mockChrome.runtime.onMessage._listeners.forEach((fn: (...args: any[]) => any) => {
             const res = fn(message, sender, sendResponse);
             if (res === true) handled = true;
           });
           return handled;
-        }
-      }
-    }
+        },
+      },
+    },
   };
 
   (global as any).document = doc;
@@ -681,6 +696,6 @@ export function setupMockEnvironment(): {
     document: doc,
     window: mockWindow,
     chrome: mockChrome,
-    openedUrls
+    openedUrls,
   };
 }

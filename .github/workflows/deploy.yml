@@ -32,6 +32,13 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Compile shared Tailwind CSS for docs/
+        run: npm run build:docs:css
 
       - name: Verify docs/ static site & CNAME
         run: |
@@ -56,13 +63,13 @@ jobs:
             exit 0
           fi
 
-          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- docs/ .github/workflows/deploy.yml)"
+          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- docs/ styles/docs.css tailwind.config.js .github/workflows/deploy.yml)"
           if [[ -n "${CHANGED_FILES}" ]]; then
             echo "Pages-relevant files changed:"
             printf '%s\n' "${CHANGED_FILES}"
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           else
-            echo "No changes under docs/ or .github/workflows/deploy.yml; skipping GitHub Pages deployment."
+            echo "No changes under docs/, styles/docs.css, tailwind.config.js, or .github/workflows/deploy.yml; skipping GitHub Pages deployment."
             echo "changed=false" >> "${GITHUB_OUTPUT}"
           fi
 
@@ -103,7 +110,7 @@ jobs:
       - name: Validate GAS manifest, clasp config & JS syntax
         run: |
           set -euo pipefail
-          test -f .clasp.json
+          test -f .clasp.json.example
           test -f gas/appsscript.json
           npm run lint:hygiene
 
@@ -177,6 +184,13 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Compile shared Tailwind CSS for docs/
+        run: npm run build:docs:css
 
       - name: Verify docs/ FAQ schema & content parity before deploy
         run: npm run verify:docs:parity

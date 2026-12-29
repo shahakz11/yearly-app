@@ -18,35 +18,35 @@ export class MockCardService {
     STAR: 'STAR',
     EVENT: 'EVENT',
     BOOKMARK: 'BOOKMARK',
-    PERSON: 'PERSON'
+    PERSON: 'PERSON',
   };
 
   static OpenAs = {
     FULL_SIZE: 'FULL_SIZE',
-    OVERLAY: 'OVERLAY'
+    OVERLAY: 'OVERLAY',
   };
 
   static TextButtonStyle = {
     FILLED: 'FILLED',
-    TEXT: 'TEXT'
+    TEXT: 'TEXT',
   };
 
   static NotificationType = {
     INFO: 'INFO',
     WARNING: 'WARNING',
-    ERROR: 'ERROR'
+    ERROR: 'ERROR',
   };
 
   static SelectionInputType = {
     CHECK_BOX: 'CHECK_BOX',
     RADIO_BUTTON: 'RADIO_BUTTON',
     DROPDOWN: 'DROPDOWN',
-    SWITCH: 'SWITCH'
+    SWITCH: 'SWITCH',
   };
 
   static ImageStyle = {
     SQUARE: 'SQUARE',
-    CIRCLE: 'CIRCLE'
+    CIRCLE: 'CIRCLE',
   };
 
   static newCardBuilder() {
@@ -155,7 +155,7 @@ export class MockCardBuilder {
     return {
       type: 'Card',
       header: this.header ? this.header.build() : null,
-      sections: this.sections.map(s => s.build())
+      sections: this.sections.map((s) => s.build()),
     };
   }
 }
@@ -191,7 +191,7 @@ export class MockCardHeader {
       title: this.title,
       subtitle: this.subtitle,
       imageUrl: this.imageUrl,
-      imageStyle: this.imageStyle
+      imageStyle: this.imageStyle,
     };
   }
 }
@@ -214,7 +214,7 @@ export class MockCardSection {
     return {
       type: 'Section',
       header: this.header,
-      widgets: this.widgets.map(w => (w && typeof w.build === 'function') ? w.build() : w)
+      widgets: this.widgets.map((w) => (w && typeof w.build === 'function' ? w.build() : w)),
     };
   }
 }
@@ -265,7 +265,7 @@ export class MockDecoratedText {
       bottomLabel: this.bottomLabel,
       wrapText: this.wrapText,
       onClickAction: this.onClickAction,
-      openLink: this.openLink
+      openLink: this.openLink,
     };
   }
 }
@@ -288,7 +288,7 @@ export class MockImage {
     return {
       type: 'Image',
       imageUrl: this.imageUrl,
-      altText: this.altText
+      altText: this.altText,
     };
   }
 }
@@ -304,7 +304,7 @@ export class MockTextParagraph {
   build() {
     return {
       type: 'TextParagraph',
-      text: this.text
+      text: this.text,
     };
   }
 }
@@ -345,7 +345,7 @@ export class MockTextInput {
       fieldName: this.fieldName,
       title: this.title,
       value: this.value,
-      multiline: this.multiline
+      multiline: this.multiline,
     };
   }
 }
@@ -361,7 +361,7 @@ export class MockButtonSet {
   build() {
     return {
       type: 'ButtonSet',
-      buttons: this.buttons.map(b => b.build())
+      buttons: this.buttons.map((b) => b.build()),
     };
   }
 }
@@ -405,7 +405,7 @@ export class MockTextButton {
       style: this.style,
       openLink: this.openLink ? this.openLink.build() : null,
       onClickAction: this.onClickAction ? this.onClickAction.build() : null,
-      onClickOpenLinkAction: this.onClickOpenLinkAction ? this.onClickOpenLinkAction.build() : null
+      onClickOpenLinkAction: this.onClickOpenLinkAction ? this.onClickOpenLinkAction.build() : null,
     };
   }
 }
@@ -428,7 +428,7 @@ export class MockOpenLink {
     return {
       type: 'OpenLink',
       url: this.url,
-      openAs: this.openAs
+      openAs: this.openAs,
     };
   }
 }
@@ -451,7 +451,7 @@ export class MockAction {
     return {
       type: 'Action',
       functionName: this.functionName,
-      parameters: this.parameters
+      parameters: this.parameters,
     };
   }
 }
@@ -474,7 +474,7 @@ export class MockNotification {
     return {
       type: 'Notification',
       text: this.text,
-      notificationType: this.type
+      notificationType: this.type,
     };
   }
 }
@@ -490,7 +490,7 @@ export class MockNavigation {
   build() {
     return {
       type: 'Navigation',
-      updateCard: this.updatedCard
+      updateCard: this.updatedCard,
     };
   }
 }
@@ -520,7 +520,7 @@ export class MockActionResponseBuilder {
       type: 'ActionResponse',
       notification: this.notification ? this.notification.build() : null,
       openLink: this.openLink ? this.openLink.build() : null,
-      navigation: this.navigation ? this.navigation.build() : null
+      navigation: this.navigation ? this.navigation.build() : null,
     };
   }
 }
@@ -539,7 +539,14 @@ export class MockCalendarEvent {
   private isAllDay: boolean = true;
   private allDayStartDate?: Date;
 
-  constructor(id: string, title: string, startTime: Date, endTime: Date, description = '', isAllDay = true) {
+  constructor(
+    id: string,
+    title: string,
+    startTime: Date,
+    endTime: Date,
+    description = '',
+    isAllDay = true
+  ) {
     this.id = id;
     this.title = title;
     this.startTime = startTime;
@@ -651,7 +658,14 @@ export class MockCalendar {
 
   createEvent(title: string, startTime: Date, endTime: Date, options?: { description?: string }) {
     const id = 'evt_' + Math.random().toString(36).substring(2, 9);
-    const event = new MockCalendarEvent(id, title, startTime, endTime, options ? options.description : '', false);
+    const event = new MockCalendarEvent(
+      id,
+      title,
+      startTime,
+      endTime,
+      options ? options.description : '',
+      false
+    );
     this.events.push(event);
     return event;
   }
@@ -659,19 +673,26 @@ export class MockCalendar {
   createAllDayEvent(title: string, startDate: Date, options?: { description?: string }) {
     const id = 'evt_allday_' + Math.random().toString(36).substring(2, 9);
     const endDate = new Date(startDate.getTime() + 24 * 60 * 60 * 1000);
-    const event = new MockCalendarEvent(id, title, startDate, endDate, options ? options.description : '', true);
+    const event = new MockCalendarEvent(
+      id,
+      title,
+      startDate,
+      endDate,
+      options ? options.description : '',
+      true
+    );
     this.events.push(event);
     return event;
   }
 
   getEventById(id: string) {
-    return this.events.find(e => e.getId() === id) || null;
+    return this.events.find((e) => e.getId() === id) || null;
   }
 
   getEvents(startTime: Date, endTime: Date) {
     const startMs = startTime.getTime();
     const endMs = endTime.getTime();
-    return this.events.filter(e => {
+    return this.events.filter((e) => {
       const eStart = e.getStartTime().getTime();
       const eEnd = e.getEndTime().getTime();
       return eStart <= endMs && eEnd >= startMs;
@@ -685,7 +706,9 @@ export class MockCalendar {
 
 export class MockCalendarApp {
   private static defaultCalendar = new MockCalendar('primary', 'Default Calendar', true);
-  private static calendars = new Map<string, MockCalendar>([['primary', MockCalendarApp.defaultCalendar]]);
+  private static calendars = new Map<string, MockCalendar>([
+    ['primary', MockCalendarApp.defaultCalendar],
+  ]);
 
   static getDefaultCalendar() {
     return MockCalendarApp.defaultCalendar;
@@ -694,7 +717,8 @@ export class MockCalendarApp {
   static getCalendarById(id: string) {
     let cal = MockCalendarApp.calendars.get(id);
     if (!cal) {
-      const isOwned = !id.includes('holiday') && !id.includes('contacts') && !id.includes('group.v.calendar');
+      const isOwned =
+        !id.includes('holiday') && !id.includes('contacts') && !id.includes('group.v.calendar');
       cal = new MockCalendar(id, 'Calendar ' + id, isOwned);
       MockCalendarApp.calendars.set(id, cal);
     }
@@ -706,7 +730,7 @@ export class MockCalendarApp {
   }
 
   static getAllOwnedCalendars() {
-    return Array.from(MockCalendarApp.calendars.values()).filter(c => c.isOwnedByMe());
+    return Array.from(MockCalendarApp.calendars.values()).filter((c) => c.isOwnedByMe());
   }
 
   static setCalendar(id: string, cal: MockCalendar) {
@@ -745,7 +769,10 @@ export interface MockV3CalendarListEntry {
   timeZone?: string;
 }
 
-function parseV3DateToMs(field: { date?: string; dateTime?: string } | undefined, isEnd = false): number {
+function parseV3DateToMs(
+  field: { date?: string; dateTime?: string } | undefined,
+  isEnd = false
+): number {
   if (!field) return 0;
   if (field.dateTime) {
     return new Date(field.dateTime).getTime();
@@ -762,11 +789,18 @@ function parseV3DateToMs(field: { date?: string; dateTime?: string } | undefined
 
 export class MockCalendarAdvancedService {
   private static calendars = new Map<string, MockV3CalendarListEntry>([
-    ['primary', { id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner', timeZone: 'America/New_York' }]
+    [
+      'primary',
+      {
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'America/New_York',
+      },
+    ],
   ]);
-  private static eventsByCalendar = new Map<string, MockV3Event[]>([
-    ['primary', []]
-  ]);
+  private static eventsByCalendar = new Map<string, MockV3Event[]>([['primary', []]]);
 
   static addCalendar(entry: MockV3CalendarListEntry) {
     MockCalendarAdvancedService.calendars.set(entry.id, entry);
@@ -778,13 +812,16 @@ export class MockCalendarAdvancedService {
 
   static addEvent(calendarId: string, event: MockV3Event) {
     if (!MockCalendarAdvancedService.calendars.has(calendarId)) {
-      const isReadOnly = calendarId.includes('holiday') || calendarId.includes('contacts') || calendarId.includes('group.v.calendar');
+      const isReadOnly =
+        calendarId.includes('holiday') ||
+        calendarId.includes('contacts') ||
+        calendarId.includes('group.v.calendar');
       MockCalendarAdvancedService.addCalendar({
         id: calendarId,
         summary: 'Calendar ' + calendarId,
         primary: calendarId === 'primary',
         accessRole: isReadOnly ? 'reader' : 'owner',
-        timeZone: 'America/New_York'
+        timeZone: 'America/New_York',
       });
     }
     const list = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
@@ -800,7 +837,7 @@ export class MockCalendarAdvancedService {
   static CalendarList = {
     list(_optionalArgs?: any) {
       return {
-        items: Array.from(MockCalendarAdvancedService.calendars.values())
+        items: Array.from(MockCalendarAdvancedService.calendars.values()),
       };
     },
     get(calendarId: string) {
@@ -809,23 +846,33 @@ export class MockCalendarAdvancedService {
         throw new Error(`Calendar ${calendarId} not found`);
       }
       return cal;
-    }
+    },
   };
 
   static Events = {
     get(calendarId: string, eventId: string) {
       const events = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
-      const found = events.find(e => e.id === eventId);
+      const found = events.find((e) => e.id === eventId);
       if (!found) {
         throw new Error(`Event ${eventId} not found in calendar ${calendarId}`);
       }
       return found;
     },
-    list(calendarId: string, optionalArgs?: { timeMin?: string; timeMax?: string; singleEvents?: boolean; orderBy?: string }) {
+    list(
+      calendarId: string,
+      optionalArgs?: {
+        timeMin?: string;
+        timeMax?: string;
+        singleEvents?: boolean;
+        orderBy?: string;
+      }
+    ) {
       const events = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
-      const minMs = optionalArgs && optionalArgs.timeMin ? new Date(optionalArgs.timeMin).getTime() : -Infinity;
-      const maxMs = optionalArgs && optionalArgs.timeMax ? new Date(optionalArgs.timeMax).getTime() : Infinity;
-      const filtered = events.filter(e => {
+      const minMs =
+        optionalArgs && optionalArgs.timeMin ? new Date(optionalArgs.timeMin).getTime() : -Infinity;
+      const maxMs =
+        optionalArgs && optionalArgs.timeMax ? new Date(optionalArgs.timeMax).getTime() : Infinity;
+      const filtered = events.filter((e) => {
         const eStart = parseV3DateToMs(e.start, false);
         const eEnd = parseV3DateToMs(e.end, true) || eStart;
         return eStart <= maxMs && eEnd >= minMs;
@@ -838,7 +885,7 @@ export class MockCalendarAdvancedService {
         throw new Error(`Calendar ${calendarId} is read-only`);
       }
       const events = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
-      const target = events.find(e => e.id === eventId);
+      const target = events.find((e) => e.id === eventId);
       if (!target) {
         throw new Error(`Event ${eventId} not found in calendar ${calendarId}`);
       }
@@ -858,16 +905,16 @@ export class MockCalendarAdvancedService {
         throw new Error(`Calendar ${calendarId} is read-only`);
       }
       const created: MockV3Event = {
-        id: resource.id || ('evt_v3_' + Math.random().toString(36).substring(2, 9)),
+        id: resource.id || 'evt_v3_' + Math.random().toString(36).substring(2, 9),
         summary: resource.summary || '',
         description: resource.description || '',
         start: resource.start || { date: new Date().toISOString().split('T')[0] },
         end: resource.end || { date: new Date().toISOString().split('T')[0] },
-        reminders: resource.reminders
+        reminders: resource.reminders,
       };
       MockCalendarAdvancedService.addEvent(calendarId, created);
       return created;
-    }
+    },
   };
 
   static reset() {
@@ -877,7 +924,7 @@ export class MockCalendarAdvancedService {
       summary: 'Primary Calendar',
       primary: true,
       accessRole: 'owner',
-      timeZone: 'America/New_York'
+      timeZone: 'America/New_York',
     });
     MockCalendarAdvancedService.eventsByCalendar.clear();
     MockCalendarAdvancedService.eventsByCalendar.set('primary', []);
@@ -919,7 +966,7 @@ export class MockContentService {
   static MimeType = {
     JSON: 'application/json',
     TEXT: 'text/plain',
-    CSV: 'text/csv'
+    CSV: 'text/csv',
   };
 
   static createTextOutput(content = '') {
@@ -955,7 +1002,9 @@ export class MockProperties {
 
   getProperties() {
     const res: Record<string, string> = {};
-    this.map.forEach((v, k) => { res[k] = v; });
+    this.map.forEach((v, k) => {
+      res[k] = v;
+    });
     return res;
   }
 }
@@ -1056,7 +1105,7 @@ export class MockScriptApp {
     THURSDAY: 'THURSDAY',
     FRIDAY: 'FRIDAY',
     SATURDAY: 'SATURDAY',
-    SUNDAY: 'SUNDAY'
+    SUNDAY: 'SUNDAY',
   };
 
   static newTrigger(functionName: string) {
@@ -1068,7 +1117,9 @@ export class MockScriptApp {
   }
 
   static deleteTrigger(trigger: MockTrigger) {
-    MockScriptApp.triggers = MockScriptApp.triggers.filter(t => t.getUniqueId() !== trigger.getUniqueId());
+    MockScriptApp.triggers = MockScriptApp.triggers.filter(
+      (t) => t.getUniqueId() !== trigger.getUniqueId()
+    );
   }
 
   static addTrigger(trigger: MockTrigger) {
@@ -1084,7 +1135,7 @@ export class MockUrlFetchApp {
   static requests: Array<{ url: string; params: any }> = [];
   static mockResponse = {
     getResponseCode: () => 200,
-    getContentText: () => '{"status":"ok"}'
+    getContentText: () => '{"status":"ok"}',
   };
 
   static fetch(url: string, params?: any) {
@@ -1096,7 +1147,7 @@ export class MockUrlFetchApp {
     MockUrlFetchApp.requests = [];
     MockUrlFetchApp.mockResponse = {
       getResponseCode: () => 200,
-      getContentText: () => '{"status":"ok"}'
+      getContentText: () => '{"status":"ok"}',
     };
   }
 }
@@ -1211,13 +1262,13 @@ export class MockSession {
 
   static getActiveUser() {
     return {
-      getEmail: () => MockSession.activeUserEmail
+      getEmail: () => MockSession.activeUserEmail,
     };
   }
 
   static getEffectiveUser() {
     return {
-      getEmail: () => MockSession.effectiveUserEmail
+      getEmail: () => MockSession.effectiveUserEmail,
     };
   }
 

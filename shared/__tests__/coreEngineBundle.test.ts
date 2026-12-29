@@ -1,6 +1,5 @@
 // Test that the standalone universal bundle (shared/CoreEngine.js)
 // works seamlessly in Node / CommonJS environments without external dependencies.
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const AutoGifterCore = require('../CoreEngine.js');
 
 describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
@@ -48,7 +47,14 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     expect(brand).toBeDefined();
     expect(brand.name).toBe('Starbucks eGift');
 
-    const url = AutoGifterCore.buildGiftUrl('starbucks', 25, 'sub_123', 'Bob', undefined, 'chrome_modal');
+    const url = AutoGifterCore.buildGiftUrl(
+      'starbucks',
+      25,
+      'sub_123',
+      'Bob',
+      undefined,
+      'chrome_modal'
+    );
     expect(url.startsWith('https://')).toBe(true);
     expect(url).toContain('amount=25');
     expect(url).toContain('subId=sub_123');
@@ -118,7 +124,13 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     );
     expect(extCoreSrc).not.toContain('DEFAULT_AFFILIATE_ID');
 
-    const attributedCartUrl = AutoGifterCore.buildGiftUrl('B07', undefined, 'ext_modal__birthday__slot1', undefined, '424242');
+    const attributedCartUrl = AutoGifterCore.buildGiftUrl(
+      'B07',
+      undefined,
+      'ext_modal__birthday__slot1',
+      undefined,
+      '424242'
+    );
     expect(attributedCartUrl).toBe(
       'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=424242&sub_id=ext_modal__birthday__slot1'
     );
@@ -234,6 +246,44 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         expect(AutoGifterCore.classifyEvent('   ').isCelebration).toBe(false);
         expect(AutoGifterCore.classifyEvent(undefined, undefined).isCelebration).toBe(false);
       });
+
+      it('should reject routine work and medical titles even when they contain milestone or thank-you words', () => {
+        const falsePositives: Array<[string, string?]> = [
+          ['Sprint Milestone Review'],
+          ['Q3 Promotion Review Meeting'],
+          ['Team Standup', 'Thank you for the demo'],
+          ['Doctor Appointment', 'Get well soon'],
+          ['Quarterly Planning Celebration'],
+        ];
+
+        falsePositives.forEach(([title, notes]) => {
+          const result = AutoGifterCore.classifyEvent(title, notes);
+          expect(result.isCelebration).toBe(false);
+          expect(result.celebrationType).toBeNull();
+          expect(result.recipientName).toBeNull();
+          expect(result.confidenceScore).toBe(0);
+        });
+      });
+
+      it('should allow explicit birthday or anniversary titles even when notes contain routine words', () => {
+        const bday = AutoGifterCore.classifyEvent(
+          "Sarah's Birthday",
+          'Call restaurant or Hotel dinner'
+        );
+        expect(bday.isCelebration).toBe(true);
+        expect(bday.celebrationType).toBe('birthday');
+        expect(bday.occasionCategory).toBe('birthday');
+        expect(bday.recipientName).toBe('Sarah');
+
+        const anniv = AutoGifterCore.classifyEvent(
+          "David's Anniversary",
+          'Hotel check-in and flight details'
+        );
+        expect(anniv.isCelebration).toBe(true);
+        expect(anniv.celebrationType).toBe('anniversary');
+        expect(anniv.occasionCategory).toBe('anniversary');
+        expect(anniv.recipientName).toBe('David');
+      });
     });
 
     describe('Name Extraction Heuristics', () => {
@@ -302,13 +352,18 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         expect(AutoGifterCore.classifyEvent('Happy Birthday!').recipientName).toBeNull();
         expect(AutoGifterCore.classifyEvent('Annual Anniversary Party').recipientName).toBeNull();
         expect(AutoGifterCore.classifyEvent('My Birthday 🎂').recipientName).toBeNull();
-        expect(AutoGifterCore.classifyEvent('Team Birthday Celebration 🎉').recipientName).toBeNull();
+        expect(
+          AutoGifterCore.classifyEvent('Team Birthday Celebration 🎉').recipientName
+        ).toBeNull();
       });
     });
 
     describe('Notes / Description Scanning & Milestones', () => {
       it('should detect celebration from notes when title is generic', () => {
-        const result = AutoGifterCore.classifyEvent('Dinner reservation', "Sarah's 30th Birthday 🎂");
+        const result = AutoGifterCore.classifyEvent(
+          'Dinner reservation',
+          "Sarah's 30th Birthday 🎂"
+        );
         expect(result.isCelebration).toBe(true);
         expect(result.celebrationType).toBe('birthday');
         expect(result.recipientName).toBe('Sarah');
@@ -329,6 +384,26 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         expect(retire.isCelebration).toBe(true);
         expect(retire.celebrationType).toBe('milestone');
         expect(retire.recipientName).toBe('Tom');
+      });
+
+      it('should classify sympathy, get_well, and thank_you as dedicated types with matching categories and names', () => {
+        const symp = AutoGifterCore.classifyEvent('Sympathy visit for Sarah');
+        expect(symp.isCelebration).toBe(true);
+        expect(symp.celebrationType).toBe('sympathy');
+        expect(symp.occasionCategory).toBe('sympathy');
+        expect(symp.recipientName).toBe('Sarah');
+
+        const getWell = AutoGifterCore.classifyEvent('Get well soon John');
+        expect(getWell.isCelebration).toBe(true);
+        expect(getWell.celebrationType).toBe('get_well');
+        expect(getWell.occasionCategory).toBe('get_well');
+        expect(getWell.recipientName).toBe('John');
+
+        const thankYou = AutoGifterCore.classifyEvent('Thank you dinner for Alex');
+        expect(thankYou.isCelebration).toBe(true);
+        expect(thankYou.celebrationType).toBe('thank_you');
+        expect(thankYou.occasionCategory).toBe('thank_you');
+        expect(thankYou.recipientName).toBe('Alex');
       });
     });
 
@@ -362,15 +437,21 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
         expect(AutoGifterCore.classifyEvent("Valentine's Day").celebrationType).toBe('valentines');
         expect(AutoGifterCore.classifyEvent("Valentine's Day").occasionCategory).toBe('love');
-        expect(AutoGifterCore.classifyEvent('Día de San Valentín').celebrationType).toBe('valentines');
+        expect(AutoGifterCore.classifyEvent('Día de San Valentín').celebrationType).toBe(
+          'valentines'
+        );
 
         expect(AutoGifterCore.classifyEvent("New Year's Eve").celebrationType).toBe('new_year');
         expect(AutoGifterCore.classifyEvent("New Year's Day").celebrationType).toBe('new_year');
         expect(AutoGifterCore.classifyEvent('Nochevieja').celebrationType).toBe('new_year');
         expect(AutoGifterCore.classifyEvent('Año Nuevo').celebrationType).toBe('new_year');
 
-        expect(AutoGifterCore.classifyEvent("International Women's Day").celebrationType).toBe('womens_day');
-        expect(AutoGifterCore.classifyEvent('Grandparents Day').celebrationType).toBe('grandparents_day');
+        expect(AutoGifterCore.classifyEvent("International Women's Day").celebrationType).toBe(
+          'womens_day'
+        );
+        expect(AutoGifterCore.classifyEvent('Grandparents Day').celebrationType).toBe(
+          'grandparents_day'
+        );
         expect(AutoGifterCore.classifyEvent("Boss's Day").celebrationType).toBe('boss_day');
         expect(AutoGifterCore.classifyEvent('Hanukkah').celebrationType).toBe('hanukkah');
       });
@@ -408,24 +489,26 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(floralPartners.length).toBeGreaterThanOrEqual(1);
       expect(floralPartners[0].id).toBe('floristone');
 
-      digitalPartners.forEach((partner: {
-        verified: boolean;
-        active: boolean;
-        minPrice: number;
-        supportedAmounts: number[];
-        supportedRegions: string[];
-        regionLabel: string;
-        affiliateUrlTemplate: string;
-      }) => {
-        expect(partner.verified).toBe(true);
-        expect(partner.active).toBe(true);
-        expect(partner.minPrice).toBeLessThan(60);
-        expect(partner.supportedAmounts).toEqual(AutoGifterCore.STANDARD_AMOUNTS);
-        expect(partner.supportedRegions.length).toBeGreaterThan(0);
-        expect(partner.regionLabel).toBeTruthy();
-        expect(partner.affiliateUrlTemplate.startsWith('https://')).toBe(true);
-        expect(partner.affiliateUrlTemplate).not.toContain('autogifter-20');
-      });
+      digitalPartners.forEach(
+        (partner: {
+          verified: boolean;
+          active: boolean;
+          minPrice: number;
+          supportedAmounts: number[];
+          supportedRegions: string[];
+          regionLabel: string;
+          affiliateUrlTemplate: string;
+        }) => {
+          expect(partner.verified).toBe(true);
+          expect(partner.active).toBe(true);
+          expect(partner.minPrice).toBeLessThan(60);
+          expect(partner.supportedAmounts).toEqual(AutoGifterCore.STANDARD_AMOUNTS);
+          expect(partner.supportedRegions.length).toBeGreaterThan(0);
+          expect(partner.regionLabel).toBeTruthy();
+          expect(partner.affiliateUrlTemplate.startsWith('https://')).toBe(true);
+          expect(partner.affiliateUrlTemplate).not.toContain('autogifter-20');
+        }
+      );
 
       expect(Array.isArray(AutoGifterCore.PARTNER_REGISTRY)).toBe(true);
       expect(AutoGifterCore.PARTNER_REGISTRY.length).toBeGreaterThanOrEqual(5);
@@ -433,10 +516,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     it('should contain zero active autogifter-20 placeholders and exclude disabled/unverified partners', () => {
       const active = AutoGifterCore.getActivePartners();
-      active.forEach((partner: {
-        defaultAffiliateId: string;
-        affiliateUrlTemplate: string;
-      }) => {
+      active.forEach((partner: { defaultAffiliateId: string; affiliateUrlTemplate: string }) => {
         expect(partner.defaultAffiliateId).not.toBe('autogifter-20');
         expect(partner.affiliateUrlTemplate).not.toContain('autogifter-20');
         expect(partner.affiliateUrlTemplate.startsWith('https://')).toBe(true);
@@ -449,12 +529,17 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
       const activeIds = active.map((p: { id: string }) => p.id);
       expect(activeIds).not.toContain('target_egift');
-      expect(AutoGifterCore.buildPartnerUrl('target_egift', { amount: 25, surface: 'chrome_modal' })).toBe('');
+      expect(
+        AutoGifterCore.buildPartnerUrl('target_egift', { amount: 25, surface: 'chrome_modal' })
+      ).toBe('');
     });
 
     it('should support runtime credential configuration and reject autogifter-20 overrides', () => {
       AutoGifterCore.configurePartnerCredentials({ GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_999' });
-      const url = AutoGifterCore.buildPartnerUrl('giftcards_com', { amount: 25, surface: 'chrome_popup' });
+      const url = AutoGifterCore.buildPartnerUrl('giftcards_com', {
+        amount: 25,
+        surface: 'chrome_popup',
+      });
       expect(url).toContain('partnerId=prod_gc_999');
 
       AutoGifterCore.resetPartnerCredentials();
@@ -470,20 +555,22 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       const catalog = AutoGifterCore.getCatalog();
       expect(catalog.length).toBeGreaterThanOrEqual(3);
 
-      catalog.forEach((brand: {
-        supportedAmounts: number[];
-        name: string;
-        logoEmoji: string;
-        primaryColor: string;
-        affiliateUrlTemplate: string;
-      }) => {
-        expect(brand.supportedAmounts).toEqual(AutoGifterCore.STANDARD_AMOUNTS);
-        expect(brand.name).toBeTruthy();
-        expect(brand.logoEmoji).toBeTruthy();
-        expect(brand.primaryColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
-        expect(brand.affiliateUrlTemplate).toContain('{amount}');
-        expect(brand.affiliateUrlTemplate).toContain('{subId}');
-      });
+      catalog.forEach(
+        (brand: {
+          supportedAmounts: number[];
+          name: string;
+          logoEmoji: string;
+          primaryColor: string;
+          affiliateUrlTemplate: string;
+        }) => {
+          expect(brand.supportedAmounts).toEqual(AutoGifterCore.STANDARD_AMOUNTS);
+          expect(brand.name).toBeTruthy();
+          expect(brand.logoEmoji).toBeTruthy();
+          expect(brand.primaryColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+          expect(brand.affiliateUrlTemplate).toContain('{amount}');
+          expect(brand.affiliateUrlTemplate).toContain('{subId}');
+        }
+      );
     });
 
     it('should detect US/CA vs international locales, prioritize global digital cards, and filter by maxPrice', () => {
@@ -508,7 +595,9 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       intl.digitalGiftCards.forEach((p: { isGlobal: boolean }) => {
         expect(p.isGlobal).toBe(true);
       });
-      expect(intl.digitalGiftCards.map((p: { id: string }) => p.id)).not.toContain('doordash_egift');
+      expect(intl.digitalGiftCards.map((p: { id: string }) => p.id)).not.toContain(
+        'doordash_egift'
+      );
 
       const under60 = AutoGifterCore.getActivePartners({ maxPrice: 60 });
       expect(under60.length).toBeGreaterThanOrEqual(2);
@@ -545,14 +634,28 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(partnerUrl).toContain('subId=yearly_chrome_modal_birthday');
       expect(partnerUrl).not.toContain('autogifter-20');
 
-      const gcUrl = AutoGifterCore.buildGiftUrl('amazon', 50, 'cal_event_123', 'Sarah Connor', 'custom-tag-20', 'chrome_popup');
+      const gcUrl = AutoGifterCore.buildGiftUrl(
+        'amazon',
+        50,
+        'cal_event_123',
+        'Sarah Connor',
+        'custom-tag-20',
+        'chrome_popup'
+      );
       expect(gcUrl.startsWith('https://www.amazon.com/')).toBe(true);
       expect(gcUrl).toContain('amount=50');
       expect(gcUrl).toContain('tag=custom-tag-20');
       expect(gcUrl).toContain('ascsubtag=cal_event_123');
       expect(gcUrl).toContain('utm_campaign=chrome_popup');
 
-      const floristUrl = AutoGifterCore.buildGiftUrl('B07', undefined, undefined, undefined, undefined, 'gas_addon');
+      const floristUrl = AutoGifterCore.buildGiftUrl(
+        'B07',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'gas_addon'
+      );
       expect(floristUrl.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
       expect(floristUrl).toContain(`affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`);
       expect(floristUrl).toContain('sub_id=gas_addon__general');
@@ -620,11 +723,15 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         'Top 5 hand-delivered flower bouquets:',
       ].join('\n');
 
-      expect(AutoGifterCore.cleanExistingNotes(legacyDesc)).toBe('User original reminder: Buy cake');
+      expect(AutoGifterCore.cleanExistingNotes(legacyDesc)).toBe(
+        'User original reminder: Buy cake'
+      );
     });
 
     it('should accurately inspect pure user, pure Auto-Gifter, and hybrid descriptions', () => {
-      const pureUser = AutoGifterCore.inspectEventDescription('Meeting with Maya to discuss anniversary gift.');
+      const pureUser = AutoGifterCore.inspectEventDescription(
+        'Meeting with Maya to discuss anniversary gift.'
+      );
       expect(pureUser.isPureUser).toBe(true);
       expect(pureUser.isPureAutoGifter).toBe(false);
       expect(pureUser.isHybrid).toBe(false);
@@ -662,10 +769,18 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=99887766&sub_id=cal_desc__anniversary__browse'
       );
 
-      expect(AutoGifterCore.buildAffiliateSubId('ext_modal', 'birthday', 1)).toBe('ext_modal__birthday__slot1');
-      expect(AutoGifterCore.buildAffiliateSubId('gas_addon', 'anniversary', 'browse')).toBe('gas_addon__anniversary__browse');
+      expect(AutoGifterCore.buildAffiliateSubId('ext_modal', 'birthday', 1)).toBe(
+        'ext_modal__birthday__slot1'
+      );
+      expect(AutoGifterCore.buildAffiliateSubId('gas_addon', 'anniversary', 'browse')).toBe(
+        'gas_addon__anniversary__browse'
+      );
 
-      const sanitized = AutoGifterCore.buildAffiliateSubId('ext modal!', "Mother's Day 🌸", 'slot 2');
+      const sanitized = AutoGifterCore.buildAffiliateSubId(
+        'ext modal!',
+        "Mother's Day 🌸",
+        'slot 2'
+      );
       expect(sanitized).toMatch(/^[a-zA-Z0-9_-]+$/);
       expect(sanitized.length).toBeLessThanOrEqual(64);
 
@@ -735,6 +850,31 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       });
       expect(milestone).toContain('Elena');
       expect(milestone).toContain('congratulations');
+
+      const sympathy = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'sympathy',
+        tone: 'warm',
+      });
+      expect(sympathy).toContain('Sarah');
+      expect(sympathy.toLowerCase()).toMatch(/condolences|sympathy|thinking of you/);
+      expect(sympathy.toLowerCase()).not.toMatch(/congrat|happy|celebrat/);
+
+      const getWell = AutoGifterCore.generateGreeting({
+        recipientName: 'John',
+        celebrationType: 'get_well',
+        tone: 'warm',
+      });
+      expect(getWell).toContain('John');
+      expect(getWell.toLowerCase()).toContain('recovery');
+
+      const thankYou = AutoGifterCore.generateGreeting({
+        recipientName: 'Alex',
+        celebrationType: 'thank_you',
+        tone: 'warm',
+      });
+      expect(thankYou).toContain('Alex');
+      expect(thankYou.toLowerCase()).toContain('thank you');
     });
 
     it('should return celebration emojis via getCelebrationEmoji', () => {
@@ -742,6 +882,10 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(AutoGifterCore.getCelebrationEmoji('anniversary')).toBe('💍');
       expect(AutoGifterCore.getCelebrationEmoji('mothers_day')).toBe('💐');
       expect(AutoGifterCore.getCelebrationEmoji('hanukkah')).toBe('🕎');
+      expect(AutoGifterCore.getCelebrationEmoji('sympathy')).toBe('🤍');
+      expect(AutoGifterCore.getCelebrationEmoji('get_well')).toBe('💐');
+      expect(AutoGifterCore.getCelebrationEmoji('thank_you')).toBe('🙏');
+      expect(AutoGifterCore.getCelebrationEmoji('memorial_day')).toBe('🇺🇸');
       expect(AutoGifterCore.getCelebrationEmoji('unknown')).toBe('🎂');
     });
 
@@ -758,7 +902,9 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         amount: 25,
       });
       expect(msgWithCard).toContain('Happy Birthday, Sarah! 🎂');
-      expect(msgWithCard).toContain('🎁 Starbucks Gift Card ($25): https://www.starbucks.com/gift?amount=25');
+      expect(msgWithCard).toContain(
+        '🎁 Starbucks Gift Card ($25): https://www.starbucks.com/gift?amount=25'
+      );
 
       const msgGreetingOnly = AutoGifterCore.buildWhatsAppTextMessage({
         greeting: 'Happy Birthday, Sarah! 🎂',
@@ -770,7 +916,9 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         greeting: 'Happy Birthday, Sarah! 🎂',
         giftLink: 'https://www.floristone.com/cart.cfm?dcode=B07',
       });
-      expect(msgFlowersOnly).toContain('🌸 Gift & Flowers Link: https://www.floristone.com/cart.cfm?dcode=B07');
+      expect(msgFlowersOnly).toContain(
+        '🌸 Gift & Flowers Link: https://www.floristone.com/cart.cfm?dcode=B07'
+      );
 
       const shareUrlNoPhone = AutoGifterCore.buildWhatsAppShareUrl({
         greeting: 'Happy Birthday, Sarah! 🎂',
@@ -797,7 +945,9 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         giftLink: 'https://www.floristone.com/cart.cfm?dcode=B07',
       });
       expect(emailUrl.startsWith('mailto:?subject=Happy%20Birthday%20Sarah!&body=')).toBe(true);
-      expect(emailUrl).toContain(encodeURIComponent('https://www.floristone.com/cart.cfm?dcode=B07'));
+      expect(emailUrl).toContain(
+        encodeURIComponent('https://www.floristone.com/cart.cfm?dcode=B07')
+      );
     });
 
     it('supports all 5 relationship types, everyday templates, and recipient names on anniversaries in generateGreeting', () => {
@@ -876,10 +1026,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         )
       ).toBe('🛒 Order Pink Posh Bouquet ($89.95)');
       expect(
-        AutoGifterCore.formatFloristOneOrderLabel(
-          { name: 'Pink Posh Bouquet' },
-          { compact: true }
-        )
+        AutoGifterCore.formatFloristOneOrderLabel({ name: 'Pink Posh Bouquet' }, { compact: true })
       ).toBe('Order Pink Posh Bouquet');
 
       // Safe fallbacks when name or price is missing/invalid
@@ -909,6 +1056,135 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       bestsellers.forEach((item: any) => {
         expect(enriched).toContain(`💐 ${AutoGifterCore.formatFloristOneOrderLabel(item)}</a>`);
       });
+    });
+
+    it('should rotate top_overall by reference date and build valid FloristOne cart URLs for F1- balloon SKUs', () => {
+      const christmasRe = /\b(christmas|poinsettia|yuletide|holly|pinecone|santa|xmas)\b/i;
+
+      const mayItems = AutoGifterCore.getBestsellers('top_overall', 10, new Date('2026-05-15'));
+      expect(mayItems.length).toBeGreaterThan(0);
+      mayItems.forEach((item: { name: string; description: string }) => {
+        expect(christmasRe.test(`${item.name} ${item.description}`)).toBe(false);
+      });
+
+      const decItems = AutoGifterCore.getBestsellers('top_overall', 10, new Date('2026-12-10'));
+      expect(decItems.length).toBeGreaterThan(0);
+      expect(
+        decItems.some((item: { name: string; description: string }) =>
+          christmasRe.test(`${item.name} ${item.description}`)
+        )
+      ).toBe(true);
+
+      const balloonUrl = AutoGifterCore.buildGiftUrl('F1-120');
+      expect(balloonUrl).toBe(
+        `https://www.floristone.com/cart.cfm?dcode=F1-120&source_id=aff&affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`
+      );
+    });
+  });
+
+  describe('Hot-Path Performance & Allocation Guardrails', () => {
+    it('cleanExistingNotes calls String.prototype.toLowerCase at most once per event and preserves earliest-match legacy stripping', () => {
+      const toLowerSpy = jest.spyOn(String.prototype, 'toLowerCase');
+      try {
+        toLowerSpy.mockClear();
+        const routineResult = AutoGifterCore.cleanExistingNotes(
+          'Weekly sync agenda:\n1. Review roadmap\n2. Confirm release checklist\nZoom: https://zoom.us/j/123456'
+        );
+        expect(routineResult).toContain('Weekly sync agenda:');
+        expect(toLowerSpy.mock.calls.length).toBeLessThanOrEqual(1);
+
+        // Multiple legacy markers out of array order: earliest marker must win
+        toLowerSpy.mockClear();
+        const multiLegacy = [
+          'Bring dessert!',
+          '--------------------',
+          'Some middle text',
+          '🌸 FLORISTONE FLOWER DELIVERY FOR MOM 🌸',
+          'Top 5 hand-delivered flower bouquets:',
+        ].join('\n');
+        expect(AutoGifterCore.cleanExistingNotes(multiLegacy)).toBe('Bring dessert!');
+        expect(toLowerSpy.mock.calls.length).toBeLessThanOrEqual(1);
+
+        // Structured delimiter block should strip cleanly without lowercasing the entire description
+        toLowerSpy.mockClear();
+        const structured = [
+          'User note before',
+          '<!-- autogifter:start -->',
+          '🌸 FloristOne Flower Delivery',
+          '<!-- autogifter:end -->',
+          'User note after',
+        ].join('\n');
+        const cleanedStructured = AutoGifterCore.cleanExistingNotes(structured);
+        expect(cleanedStructured).toContain('User note before');
+        expect(cleanedStructured).toContain('User note after');
+        expect(cleanedStructured).not.toContain('FloristOne');
+        expect(toLowerSpy.mock.calls.length).toBe(0);
+      } finally {
+        toLowerSpy.mockRestore();
+      }
+    });
+
+    it('cleanAndValidateName does not compile a new RegExp on each invocation', () => {
+      const OrigRegExp = global.RegExp;
+      let dynamicCompilations = 0;
+      const TrackedRegExp = function (pattern: string | RegExp, flags?: string) {
+        dynamicCompilations += 1;
+        return new OrigRegExp(pattern, flags);
+      };
+      TrackedRegExp.prototype = OrigRegExp.prototype;
+      global.RegExp = TrackedRegExp as unknown as RegExpConstructor;
+
+      try {
+        expect(AutoGifterCore.cleanAndValidateName('Sarah!')).toBe('Sarah');
+        expect(AutoGifterCore.cleanAndValidateName('🎉 Dave & Alice ✨')).toBe('Dave & Alice');
+        expect(AutoGifterCore.cleanAndValidateName('שי בוש')).toBe('שי בוש');
+        expect(dynamicCompilations).toBe(0);
+      } finally {
+        global.RegExp = OrigRegExp;
+      }
+    });
+
+    it('classifyEvent runs at most 2 RegExp.prototype.test calls on routine events', () => {
+      const testSpy = jest.spyOn(RegExp.prototype, 'test');
+      try {
+        const routineCases: Array<{ title: string; notes?: string }> = [
+          { title: 'Weekly Engineering Sync' },
+          {
+            title: 'Sprint Planning & Backlog Grooming',
+            notes:
+              'Agenda:\n1. Review sprint velocity\n2. Assign P1 tickets\nZoom link: https://zoom.us/j/987654',
+          },
+          { title: 'Doctor Appointment', notes: 'Bring insurance card and photo ID' },
+        ];
+
+        for (const evt of routineCases) {
+          testSpy.mockClear();
+          const res = AutoGifterCore.classifyEvent(evt.title, evt.notes);
+          expect(res.isCelebration).toBe(false);
+          expect(res.celebrationType).toBeNull();
+          expect(testSpy.mock.calls.length).toBeLessThanOrEqual(2);
+        }
+      } finally {
+        testSpy.mockRestore();
+      }
+    });
+
+    it('preserves celebration precedence (birthday > anniversary > holidays > milestone) when prefilter matches', () => {
+      const bdayVsAnniv = AutoGifterCore.classifyEvent(
+        "Sarah's Birthday & Anniversary Celebration"
+      );
+      expect(bdayVsAnniv.isCelebration).toBe(true);
+      expect(bdayVsAnniv.celebrationType).toBe('birthday');
+
+      const annivVsHoliday = AutoGifterCore.classifyEvent(
+        'Christmas Wedding Anniversary Celebration'
+      );
+      expect(annivVsHoliday.isCelebration).toBe(true);
+      expect(annivVsHoliday.celebrationType).toBe('anniversary');
+
+      const holidayVsMilestone = AutoGifterCore.classifyEvent('Hanukkah Celebration Party');
+      expect(holidayVsMilestone.isCelebration).toBe(true);
+      expect(holidayVsMilestone.celebrationType).toBe('hanukkah');
     });
   });
 });
