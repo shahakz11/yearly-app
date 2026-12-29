@@ -1158,7 +1158,9 @@ function onCalendarEventOpen(e) {
     if (!core) {
       logAddOnInfo('[Auto-Gifter] Error: CoreEngine is not loaded.');
       if (_obs) _obs.log('ERROR', 'AddOn:onCalendarEventOpen', 'CoreEngine is not loaded.');
-      return buildEmptyCard('Yearly Core Engine is not loaded.');
+      return buildEmptyCard(
+        'Yearly could not finish loading. Please refresh Google Calendar and try again.'
+      );
     }
 
     var classification = core.classifyEvent(title, notes);
@@ -1217,7 +1219,9 @@ function onCalendarEventOpen(e) {
     if (isAuthorizationError(err)) {
       return buildReauthorizationCard('Calendar Event');
     }
-    return buildEmptyCard('Yearly: ' + (err && err.message ? err.message : String(err)));
+    return buildEmptyCard(
+      'Yearly ran into an unexpected issue loading this event. Please refresh Google Calendar and try again.'
+    );
   }
 }
 
@@ -1458,6 +1462,7 @@ function onCalendarHomepage(_e) {
       CardService.newDecoratedText()
         .setText('Yearly is ready!')
         .setBottomLabel('Select any event in Google Calendar to view gift recommendations.')
+        .setWrapText(true)
     );
     fallbackCard.addSection(fallbackSec);
     return fallbackCard.build();
@@ -1719,30 +1724,6 @@ function onSaveAddonSettings(e) {
  * @param {string} [eventId]
  * @return {CardService.Card}
  */
-function formatFloristOneOrderLabelFallback(item, options) {
-  var opts = options || {};
-  var name = item && typeof item.name === 'string' ? item.name.trim() : '';
-  var rawPrice = item ? item.price : undefined;
-  var priceNum =
-    typeof rawPrice === 'number'
-      ? rawPrice
-      : typeof rawPrice === 'string' && rawPrice.trim() !== ''
-        ? Number(rawPrice)
-        : NaN;
-  var priceText = isFinite(priceNum) && priceNum >= 0 ? '$' + priceNum.toFixed(2) : '';
-  var label;
-  if (name && priceText) {
-    label = 'Order on FloristOne: ' + name + ' (' + priceText + ')';
-  } else if (name) {
-    label = 'Order on FloristOne: ' + name;
-  } else if (priceText) {
-    label = 'Order on FloristOne (' + priceText + ')';
-  } else {
-    label = 'Order on FloristOne';
-  }
-  return opts.includeEmoji ? '🛒 ' + label : label;
-}
-
 function getEventStartDateForPolicy(event) {
   if (!event) return null;
   if (typeof event.getStartTime === 'function') {
@@ -1816,8 +1797,8 @@ function buildCelebrationCard(
   var deliveryDateForUrls =
     deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
 
-  // Fetch Top 5 FloristOne Bestsellers
-  var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
+  // Fetch Top 3 FloristOne Bestsellers for a compact sidebar view
+  var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 3) : [];
   var affiliateId = getConfiguredFloristAffiliateId(core);
 
   var card = CardService.newCardBuilder().setHeader(
@@ -2066,7 +2047,7 @@ function buildCelebrationCard(
   // --- SECTION 1: TOP FLORISTONE BOUQUETS ($79.95+, US & CANADA) ---
   if (bestsellers.length > 0) {
     var floristHeader = surfaceInfo.isNorthAmerica
-      ? '🌸 Top 5 FloristOne Flower Bouquets'
+      ? '🌸 Top 3 FloristOne Flower Bouquets'
       : '🌸 FloristOne Flower Bouquets (US & Canada Only)';
     var floristSection = CardService.newCardSection().setHeader(floristHeader);
 
@@ -2082,22 +2063,22 @@ function buildCelebrationCard(
         .setWrapText(true)
     );
 
-    bestsellers.forEach(function (item, index) {
-      // 1. Bouquet Image
+    bestsellers.slice(0, 3).forEach(function (item, index) {
+      // 1. Bouquet Thumbnail Image
       if (typeof CardService.newImage === 'function' && (item.thumbnailImage || item.detailImage)) {
         try {
           floristSection.addWidget(
             CardService.newImage()
               .setImageUrl(item.thumbnailImage || item.detailImage)
-              .setAltText(item.name)
+              .setAltText(item.name || 'Bouquet')
           );
         } catch (_) {}
       }
 
-      // 2. Full Title & Price
+      // 2. Compact Title & Single Price Label
       var formattedPrice =
         typeof item.price === 'number' && isFinite(item.price)
-          ? '💰 Price: $' + item.price.toFixed(2) + ' • US & Canada'
+          ? '$' + item.price.toFixed(2) + ' • US & Canada'
           : 'US & Canada';
       var titleDecor = CardService.newDecoratedText()
         .setText('<b>' + (index + 1) + '. ' + (item.name || 'Bouquet') + '</b>')
@@ -2105,13 +2086,7 @@ function buildCelebrationCard(
         .setWrapText(true);
       floristSection.addWidget(titleDecor);
 
-      // 3. Clean Description
-      if (item.description) {
-        var descPara = CardService.newTextParagraph().setText(item.description);
-        floristSection.addWidget(descPara);
-      }
-
-      // 4. 1-Click Order Button (HTTPS + gas_addon surface attribution)
+      // 3. 1-Click Order Button (HTTPS + gas_addon surface attribution, no repeated price)
       var slot = 'slot' + (index + 1);
       var httpsCartUrl =
         core && typeof core.getFloristOneCartUrl === 'function'
@@ -2131,10 +2106,10 @@ function buildCelebrationCard(
               undefined,
               deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
             );
-      var orderButtonLabel =
-        core && typeof core.formatFloristOneOrderLabel === 'function'
-          ? core.formatFloristOneOrderLabel(item, { includeEmoji: true })
-          : formatFloristOneOrderLabelFallback(item, { includeEmoji: true });
+      var bouquetName = item && typeof item.name === 'string' ? item.name.trim() : '';
+      var orderButtonLabel = bouquetName
+        ? '🛒 Order on FloristOne: ' + bouquetName
+        : '🛒 Order on FloristOne';
       var orderBtnSet = CardService.newButtonSet().addButton(
         CardService.newTextButton()
           .setText(orderButtonLabel)
@@ -2231,7 +2206,7 @@ function buildCelebrationCard(
     var moreBtnSet = CardService.newButtonSet().addButton(
       CardService.newTextButton()
         .setText('💐 Browse All Flowers on FloristOne')
-        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setTextButtonStyle(CardService.TextButtonStyle.TEXT)
         .setOpenLink(
           CardService.newOpenLink().setUrl(browseUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
         )
@@ -2262,7 +2237,10 @@ function buildCelebrationCard(
     card.addSection(moreOptionsSection);
   }
 
-  card.addSection(createReminderSettingsSection());
+  var reminderSettingsSection = createReminderSettingsSection();
+  if (reminderSettingsSection) {
+    card.addSection(reminderSettingsSection);
+  }
   var disclosureSection = createAffiliateDisclosureSection();
   if (disclosureSection) {
     card.addSection(disclosureSection);
@@ -2603,6 +2581,7 @@ function buildNonCelebrationCard(event, _classification) {
     CardService.newDecoratedText()
       .setText(escapeCardHtml(title))
       .setBottomLabel('This event was not identified as a birthday or anniversary celebration.')
+      .setWrapText(true)
   );
 
   card.addSection(section);
@@ -2623,6 +2602,7 @@ function buildEmptyCard(message) {
     CardService.newDecoratedText()
       .setText('Notice')
       .setBottomLabel(escapeCardHtml(message || 'No event data available.'))
+      .setWrapText(true)
   );
 
   card.addSection(section);
