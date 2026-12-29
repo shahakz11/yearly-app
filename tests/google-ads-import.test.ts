@@ -6,10 +6,19 @@ type CsvRecord = Record<string, string>;
 const REPO_ROOT = path.resolve(__dirname, '..');
 const CSV_PATH = path.join(REPO_ROOT, 'marketing-kit', 'google-ads-import.csv');
 const PACK_PATH = path.join(REPO_ROOT, 'marketing-kit', 'google-ads-campaign-pack.md');
-const LANDING_HTML_PATH = path.join(REPO_ROOT, 'docs', 'index.html');
+const DOCS_DIR = path.join(REPO_ROOT, 'docs');
+const SITEMAP_PATH = path.join(DOCS_DIR, 'sitemap.xml');
 
+const SITE_ORIGIN = 'https://yearly.click';
 const CAMPAIGN_NAME = 'Yearly - Search - Desktop US CA';
 const EXPECTED_AD_GROUPS = ['Birthday & Anniversary Reminders', 'Gifting From Calendar'];
+const EXPECTED_SITELINK_URLS = [
+  'https://yearly.click/google-calendar-birthday-reminders/',
+  'https://yearly.click/send-flowers-from-google-calendar/',
+  'https://yearly.click/how-to-never-forget-birthdays/',
+  'https://yearly.click/yearly-vs-calendar-reminders-and-florists/',
+  'https://yearly.click/quiz/',
+];
 
 /**
  * RFC 4180 compliant CSV parser supporting quoted fields with commas,
@@ -99,11 +108,81 @@ function extractHtmlIds(html: string): Set<string> {
   return ids;
 }
 
+function extractSitemapUrls(sitemapXml: string): Set<string> {
+  const urls = new Set<string>();
+  const regex = /<loc>([^<]+)<\/loc>/g;
+  let match: RegExpExecArray | null = regex.exec(sitemapXml);
+  while (match !== null) {
+    urls.add(match[1].trim());
+    match = regex.exec(sitemapXml);
+  }
+  return urls;
+}
+
+function resolveLocalDocsHtmlPath(rawUrl: string): string {
+  const parsed = new URL(rawUrl);
+  expect(parsed.origin).toBe(SITE_ORIGIN);
+
+  const relativePath = parsed.pathname.replace(/^\/+/, '');
+  if (relativePath === '') {
+    return path.join(DOCS_DIR, 'index.html');
+  }
+  if (relativePath.endsWith('/')) {
+    return path.join(DOCS_DIR, relativePath, 'index.html');
+  }
+  if (relativePath.endsWith('.html')) {
+    return path.join(DOCS_DIR, relativePath);
+  }
+
+  const directoryIndex = path.join(DOCS_DIR, relativePath, 'index.html');
+  if (fs.existsSync(directoryIndex)) {
+    return directoryIndex;
+  }
+  return path.join(DOCS_DIR, `${relativePath}.html`);
+}
+
+function assertPublishedDocsUrl(rawUrl: string, sitemapUrls: Set<string>): string {
+  const parsed = new URL(rawUrl);
+  expect(parsed.origin).toBe(SITE_ORIGIN);
+
+  const localHtmlPath = resolveLocalDocsHtmlPath(rawUrl);
+  expect(fs.existsSync(localHtmlPath)).toBe(true);
+  expect(fs.statSync(localHtmlPath).isFile()).toBe(true);
+
+  const canonicalUrl = `${parsed.origin}${parsed.pathname}`;
+  expect(sitemapUrls.has(canonicalUrl)).toBe(true);
+
+  return localHtmlPath;
+}
+
+function extractCampaignPackAdGroupHubs(packContent: string): Record<string, string> {
+  const hubs: Record<string, string> = {};
+  const sectionRegex =
+    /##\s+\d+\.\s+Ad Group\s+\d+:\s+"([^"]+)"[\s\S]*?\*\s+\*\*Landing Page:\*\*\s+`(https:\/\/yearly\.click\/[^`\s]+)`/g;
+  let match: RegExpExecArray | null = sectionRegex.exec(packContent);
+  while (match !== null) {
+    hubs[match[1]] = match[2];
+    match = sectionRegex.exec(packContent);
+  }
+  return hubs;
+}
+
+function extractCampaignPackSitelinkUrls(packContent: string): string[] {
+  const sectionMatch = packContent.match(/### Sitelink Assets[\s\S]*?(?=\n### Callout Assets)/);
+  if (!sectionMatch) {
+    return [];
+  }
+  return Array.from(
+    sectionMatch[0].matchAll(/\*\s+\*\*Final URL:\*\*\s+`(https:\/\/yearly\.click[^`\s]*)`/g)
+  ).map((match) => match[1]);
+}
+
 describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () => {
   const rawCsv = fs.readFileSync(CSV_PATH, 'utf8');
   const { headers, rows } = parseCsv(rawCsv);
-  const landingHtml = fs.readFileSync(LANDING_HTML_PATH, 'utf8');
-  const validHtmlIds = extractHtmlIds(landingHtml);
+  const packContent = fs.readFileSync(PACK_PATH, 'utf8');
+  const sitemapUrls = extractSitemapUrls(fs.readFileSync(SITEMAP_PATH, 'utf8'));
+  const packAdGroupHubs = extractCampaignPackAdGroupHubs(packContent);
 
   it('includes all required Google Ads Editor columns', () => {
     const requiredColumns = [
@@ -216,6 +295,9 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       expect(rsa['Path 2'].length).toBeGreaterThan(0);
       expect(rsa['Path 2'].length).toBeLessThanOrEqual(15);
       expect(rsa['Final URL']).toMatch(/^https:\/\/yearly\.click(\/.*)?$/);
+      expect(packAdGroupHubs[rsa['Ad Group']]).toBeDefined();
+      expect(rsa['Final URL']).toBe(packAdGroupHubs[rsa['Ad Group']]);
+      assertPublishedDocsUrl(rsa['Final URL'], sitemapUrls);
     }
   });
 
@@ -242,12 +324,12 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
     }
   });
 
-  it('includes all 18 ad assets (4 sitelinks, 8 callouts, 6 structured snippets) within character limits', () => {
+  it('includes all 19 ad assets (5 sitelinks, 8 callouts, 6 structured snippets) within character limits', () => {
     const sitelinks = rows.filter((row) => row['Link Text'] !== '');
     const callouts = rows.filter((row) => row['Callout text'] !== '');
     const snippets = rows.filter((row) => row['Header'] !== '' || row['Snippet values'] !== '');
 
-    expect(sitelinks).toHaveLength(4);
+    expect(sitelinks).toHaveLength(5);
     for (const sitelink of sitelinks) {
       expect(sitelink['Campaign']).toBe(CAMPAIGN_NAME);
       expect(sitelink['Link Text'].length).toBeLessThanOrEqual(25);
@@ -278,40 +360,50 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       expect(value.length).toBeLessThanOrEqual(25);
     }
 
-    expect(sitelinks.length + callouts.length + values.length).toBe(18);
+    expect(sitelinks.length + callouts.length + values.length).toBe(19);
   });
 
-  it('uses only valid #anchor IDs from docs/index.html across CSV and campaign pack sitelinks', () => {
+  it('routes all CSV Final URLs and campaign pack sitelinks to published intent hubs and validates any #anchor IDs', () => {
     const csvUrls = rows.map((row) => row['Final URL']).filter(Boolean);
-    const anchoredCsvUrls = csvUrls.filter((rawUrl) => rawUrl.includes('#'));
-    expect(anchoredCsvUrls.length).toBeGreaterThanOrEqual(3);
+    expect(csvUrls.length).toBeGreaterThanOrEqual(7);
 
-    for (const rawUrl of anchoredCsvUrls) {
+    const htmlIdsCache = new Map<string, Set<string>>();
+    const validateAnchorIfPresent = (rawUrl: string, localHtmlPath: string): void => {
       const parsed = new URL(rawUrl);
+      if (!parsed.hash) {
+        return;
+      }
       const anchorId = parsed.hash.replace(/^#/, '');
-      expect(validHtmlIds.has(anchorId)).toBe(true);
+      let ids = htmlIdsCache.get(localHtmlPath);
+      if (!ids) {
+        ids = extractHtmlIds(fs.readFileSync(localHtmlPath, 'utf8'));
+        htmlIdsCache.set(localHtmlPath, ids);
+      }
+      expect(ids.has(anchorId)).toBe(true);
+    };
+
+    for (const rawUrl of csvUrls) {
+      const localHtmlPath = assertPublishedDocsUrl(rawUrl, sitemapUrls);
+      validateAnchorIfPresent(rawUrl, localHtmlPath);
     }
 
     const sitelinkUrls = rows
       .filter((row) => row['Link Text'] !== '')
       .map((row) => row['Final URL']);
-    expect(sitelinkUrls).toEqual([
-      'https://yearly.click',
-      'https://yearly.click/#bouquets',
-      'https://yearly.click/#how-it-works',
-      'https://yearly.click/#integrations',
-    ]);
+    expect(sitelinkUrls).toEqual(EXPECTED_SITELINK_URLS);
 
-    const packContent = fs.readFileSync(PACK_PATH, 'utf8');
-    const packAnchorMatches = Array.from(
-      packContent.matchAll(/https:\/\/yearly\.click\/#([a-zA-Z0-9_-]+)/g)
-    ).map((match) => match[1]);
+    const packSitelinkUrls = extractCampaignPackSitelinkUrls(packContent);
+    expect(packSitelinkUrls).toEqual(EXPECTED_SITELINK_URLS);
+    expect(packContent).toContain('### Sitelink Assets (5 Complete Sitelinks)');
+    expect(packContent).toContain('* 5 Sitelinks (from Section 5)');
 
-    expect(packAnchorMatches.length).toBeGreaterThanOrEqual(3);
-    for (const anchorId of packAnchorMatches) {
-      expect(validHtmlIds.has(anchorId)).toBe(true);
+    const packAnchorUrls = Array.from(
+      packContent.matchAll(/https:\/\/yearly\.click(?:\/[^\s`)]*)?#[a-zA-Z0-9_-]+/g)
+    ).map((match) => match[0]);
+    expect(packAnchorUrls).toEqual([]);
+    for (const rawUrl of packAnchorUrls) {
+      const localHtmlPath = assertPublishedDocsUrl(rawUrl, sitemapUrls);
+      validateAnchorIfPresent(rawUrl, localHtmlPath);
     }
-    expect(packAnchorMatches).not.toContain('reminders');
-    expect(packAnchorMatches).not.toContain('workspace');
   });
 });

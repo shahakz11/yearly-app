@@ -6,8 +6,7 @@ node_modules/
 # Build Artifacts & Caches
 dist/
 build/
-yearly-extension-*.zip
-yearly-chrome-extension.zip
+*.zip
 *.zip.sha256
 .turbo/
 *.tsbuildinfo

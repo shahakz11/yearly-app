@@ -6,11 +6,13 @@
  */
 (function (root, factory) {
   if (typeof exports === 'object' && typeof module !== 'undefined') {
-    module.exports = factory();
+    module.exports = factory(root);
   } else if (typeof define === 'function' && define.amd) {
-    define([], factory);
+    define([], function () {
+      return factory(root);
+    });
   } else {
-    var popupModule = factory();
+    var popupModule = factory(root);
     root.AutoGifterPopup = popupModule;
     if (typeof globalThis !== 'undefined') {
       globalThis.AutoGifterPopup = popupModule;
@@ -24,7 +26,7 @@
       : typeof window !== 'undefined'
         ? window
         : this,
-  function () {
+  function (root) {
     'use strict';
 
     function normalizeHttpsUrl(url) {
@@ -35,10 +37,7 @@
     }
 
     function getCoreEngine() {
-      if (typeof AutoGifterCore !== 'undefined') return AutoGifterCore;
-      if (typeof window !== 'undefined' && window.AutoGifterCore) return window.AutoGifterCore;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterCore)
-        return globalThis.AutoGifterCore;
+      if (root && root.AutoGifterCore) return root.AutoGifterCore;
       try {
         return require('../core/CoreEngine.js');
       } catch (_e) {
@@ -1077,9 +1076,21 @@
       }
     }
 
+    function updateStatusPill(hasCelebrations) {
+      var statusPill = document.getElementById('statusPill');
+      if (!statusPill) return;
+      statusPill.className = 'status-pill connected';
+      if (hasCelebrations) {
+        statusPill.textContent = '● Calendar Ready';
+        statusPill.title = 'Active calendar events loaded';
+      } else {
+        statusPill.textContent = '● Ready to Sync';
+        statusPill.title = 'Click Sync to scan your Google Calendar';
+      }
+    }
+
     async function refreshCelebrations(customFetcher, forceRefresh) {
       var storage = getStorage();
-      var statusPill = document.getElementById('statusPill');
       var loadingIndicator = document.getElementById('loadingIndicator');
 
       // Only show loading indicator if we don't already have data displayed
@@ -1089,17 +1100,7 @@
 
       var result = await storage.loadCelebrations(customFetcher, forceRefresh);
 
-      if (statusPill) {
-        if (result.celebrations && result.celebrations.length > 0) {
-          statusPill.textContent = '● Calendar Ready';
-          statusPill.className = 'status-pill connected';
-          statusPill.title = 'Active calendar events loaded';
-        } else {
-          statusPill.textContent = '● Ready to Sync';
-          statusPill.className = 'status-pill connected';
-          statusPill.title = 'Click Sync to scan your Google Calendar';
-        }
-      }
+      updateStatusPill(Boolean(result.celebrations && result.celebrations.length > 0));
 
       if (loadingIndicator) loadingIndicator.classList.add('hidden');
 
@@ -1299,18 +1300,7 @@
           loadedCelebrations = syncEvents;
           renderCelebrationsPage();
 
-          var statusPill = document.getElementById('statusPill');
-          if (statusPill) {
-            if (syncEvents.length > 0) {
-              statusPill.textContent = '● Calendar Ready';
-              statusPill.className = 'status-pill connected';
-              statusPill.title = 'Active calendar events loaded';
-            } else {
-              statusPill.textContent = '● Ready to Sync';
-              statusPill.className = 'status-pill connected';
-              statusPill.title = 'Click Sync to scan your Google Calendar';
-            }
-          }
+          updateStatusPill(syncEvents.length > 0);
 
           if (syncFeedback) {
             syncFeedback.className = 'sync-feedback success';

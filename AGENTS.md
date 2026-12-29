@@ -55,8 +55,16 @@ npm run verify:docs
 npm run verify:docs:parity
 python3 tests/verify_website.py --root <staged-dir> --forbid-markdown
 
-# Chrome extension packaging dry-run
+# Chrome extension deterministic packaging (writes dist/yearly-extension-v<version>.zip + .sha256)
+npm run extension:package
+# Alias used by existing CI/deploy workflows:
 npm run package:extension
+
+# Tag-triggered Chrome extension GitHub Release (.github/workflows/release-extension.yml):
+# 1. Verify tag matches extension/manifest.json version (fails fast on mismatch)
+node scripts/verify-extension-tag.mjs --tag extension-v<version>
+# 2. Push tag `extension-v<version>` to publish zip, .sha256, and build provenance attestation
+#    (or run `workflow_dispatch` for a dry-run workflow artifact without publishing a release)
 
 # Shipped runtime coverage gate & Playwright Chrome extension E2E
 npm run test:coverage
