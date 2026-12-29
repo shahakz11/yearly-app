@@ -3,6 +3,20 @@ import * as os from 'os';
 import * as path from 'path';
 import { test, expect, chromium, BrowserContext } from '@playwright/test';
 
+interface ChromeStorageArea {
+  clear(callback: () => void): void;
+  set(items: Record<string, unknown>, callback: () => void): void;
+}
+
+interface ChromeExtensionGlobal {
+  chrome: {
+    storage: {
+      local: ChromeStorageArea;
+      sync: ChromeStorageArea;
+    };
+  };
+}
+
 const EXTENSION_DIR = path.resolve(__dirname, '../../extension');
 const FIXTURE_HTML = fs.readFileSync(
   path.resolve(__dirname, './fixtures/google-calendar.html'),
@@ -326,9 +340,10 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
 
     // Clear storage to simulate unauthorized first-run state
     await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
       localStorage.clear();
-      await new Promise<void>((resolve) => chrome.storage.local.clear(() => resolve()));
-      await new Promise<void>((resolve) => chrome.storage.sync.clear(() => resolve()));
+      await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+      await new Promise<void>((resolve) => chromeApi.storage.sync.clear(() => resolve()));
     });
     await popupPage.reload({ waitUntil: 'domcontentloaded' });
 
@@ -397,11 +412,12 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
 
     // Authorized empty state hides #welcomeCard and shows #emptyState and #syncAllEventsBtn
     await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
       await new Promise<void>((resolve) =>
-        chrome.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+        chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
       );
       await new Promise<void>((resolve) =>
-        chrome.storage.local.set({ autogifter_cached_celebrations: [] }, () => resolve())
+        chromeApi.storage.local.set({ autogifter_cached_celebrations: [] }, () => resolve())
       );
     });
     await popupPage.reload({ waitUntil: 'domcontentloaded' });
