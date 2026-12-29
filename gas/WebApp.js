@@ -19,8 +19,15 @@
 var TELEMETRY_TOKEN_PROP_KEY = 'AUTOGIFTER_TELEMETRY_TOKEN';
 var MAX_PAYLOAD_BYTES = 32768;
 var MAX_TELEMETRY_BATCH_SIZE = 20;
+var MAX_TELEMETRY_MESSAGE_LENGTH = 500;
+var MAX_TELEMETRY_FIELD_LENGTH = 64;
+var MAX_TELEMETRY_META_BYTES = 1024;
+var MAX_TELEMETRY_ERROR_MESSAGE_LENGTH = 500;
+var MAX_TELEMETRY_ERROR_STACK_LENGTH = 1000;
 var RATE_LIMIT_WINDOW_SECONDS = 60;
 var TELEMETRY_RATE_LIMIT_MAX = 30;
+var MIN_SCAN_DAYS = 1;
+var MAX_SCAN_DAYS = 365;
 
 var API_TOKEN_PROPERTY_KEY = 'AUTOGIFTER_API_TOKEN';
 
@@ -338,6 +345,105 @@ function authorizeTelemetryOrApiRequest(source) {
 }
 
 /**
+ * Parses and clamps a calendar scan window (in days) to [MIN_SCAN_DAYS, MAX_SCAN_DAYS].
+ * Falls back to defaultDays for missing, non-numeric, NaN, non-finite, zero, or negative values.
+ *
+ * @param {*} rawDays
+ * @param {number} defaultDays
+ * @return {number}
+ */
+function clampScanDays(rawDays, defaultDays) {
+  var fallback =
+    typeof defaultDays === 'number' && isFinite(defaultDays) && defaultDays >= MIN_SCAN_DAYS
+      ? Math.min(Math.floor(defaultDays), MAX_SCAN_DAYS)
+      : 14;
+  if (rawDays === undefined || rawDays === null || rawDays === '') {
+    return fallback;
+  }
+  var num;
+  if (typeof rawDays === 'number') {
+    num = rawDays;
+  } else if (typeof rawDays === 'string') {
+    var trimmed = rawDays.trim();
+    if (!trimmed) {
+      return fallback;
+    }
+    num = Number(trimmed);
+  } else {
+    return fallback;
+  }
+  if (!isFinite(num) || isNaN(num) || num <= 0) {
+    return fallback;
+  }
+  var floored = Math.floor(num);
+  if (floored < MIN_SCAN_DAYS) {
+    return fallback;
+  }
+  return floored > MAX_SCAN_DAYS ? MAX_SCAN_DAYS : floored;
+}
+
+/**
+ * Truncates oversized string, metadata, and error fields on an inbound telemetry log entry.
+ *
+ * @param {Object} item
+ * @return {Object}
+ */
+function sanitizeTelemetryItem(item) {
+  var severity = String(item.severity || 'INFO').slice(0, 16);
+  var component = String(item.component || 'Extension').slice(0, MAX_TELEMETRY_FIELD_LENGTH);
+  var message = String(item.message || '').slice(0, MAX_TELEMETRY_MESSAGE_LENGTH);
+  var surface = String(item.surface || 'extension').slice(0, MAX_TELEMETRY_FIELD_LENGTH);
+
+  var meta = {};
+  if (item.meta && typeof item.meta === 'object' && !Array.isArray(item.meta)) {
+    try {
+      var serializedMeta = JSON.stringify(item.meta);
+      if (serializedMeta.length <= MAX_TELEMETRY_META_BYTES) {
+        meta = item.meta;
+      } else {
+        meta = {
+          truncated: true,
+          preview: serializedMeta.slice(0, MAX_TELEMETRY_META_BYTES),
+        };
+      }
+    } catch (_) {
+      meta = { truncated: true };
+    }
+  }
+
+  var errorObj = null;
+  if (item.error) {
+    if (typeof item.error === 'object') {
+      errorObj = {
+        name: String(item.error.name || 'Error').slice(0, MAX_TELEMETRY_FIELD_LENGTH),
+        message: String(item.error.message || item.error).slice(
+          0,
+          MAX_TELEMETRY_ERROR_MESSAGE_LENGTH
+        ),
+        stack: item.error.stack
+          ? String(item.error.stack).slice(0, MAX_TELEMETRY_ERROR_STACK_LENGTH)
+          : null,
+      };
+    } else {
+      errorObj = {
+        name: 'Error',
+        message: String(item.error).slice(0, MAX_TELEMETRY_ERROR_MESSAGE_LENGTH),
+        stack: null,
+      };
+    }
+  }
+
+  return {
+    severity: severity,
+    component: component,
+    message: message,
+    meta: meta,
+    error: errorObj,
+    surface: surface,
+  };
+}
+
+/**
  * Parses reminder day arrays from JSON strings, comma-separated strings, or arrays.
  *
  * @param {*} rawParam
@@ -477,8 +583,7 @@ function doGet(e) {
             eventsAuth.statusCode
           );
         }
-        var days = parseInt(params.days || '14', 10);
-        if (isNaN(days) || days <= 0) days = 14;
+        var days = clampScanDays(params.days, 14);
         var upcoming = getUpcomingCelebrations(days);
         return jsonResponse({
           status: 'ok',
@@ -644,14 +749,15 @@ function doPost(e) {
       var received = 0;
       for (var k = 0; k < logs.length; k++) {
         var item = logs[k];
-        if (item && typeof item === 'object' && _obs) {
+        if (item && typeof item === 'object' && !Array.isArray(item) && _obs) {
+          var safeItem = sanitizeTelemetryItem(item);
           _obs.log(
-            item.severity || 'INFO',
-            item.component || 'Extension',
-            item.message || '',
-            item.meta || {},
-            item.error || null,
-            item.surface || 'extension'
+            safeItem.severity,
+            safeItem.component,
+            safeItem.message,
+            safeItem.meta,
+            safeItem.error,
+            safeItem.surface
           );
           received++;
         }
@@ -673,8 +779,7 @@ function doPost(e) {
     }
 
     if (action === 'sync_all') {
-      var syncDays = parseInt(payload.days || '90', 10);
-      if (isNaN(syncDays) || syncDays <= 0) syncDays = 90;
+      var syncDays = clampScanDays(payload.days, 90);
       var reminderDays = getUserReminderSettings();
       if (payload.reminders !== undefined && payload.reminders !== null) {
         reminderDays = parseRemindersParam(payload.reminders, reminderDays);
@@ -946,11 +1051,12 @@ function webBuildRemindersPayload(event, reminders) {
  * @return {Object}
  */
 function syncAllCelebrations(days, reminderDays) {
-  var d = typeof days === 'number' && days > 0 ? days : 30;
+  var d = clampScanDays(days, 30);
   var reminders = Array.isArray(reminderDays) ? reminderDays : getUserReminderSettings();
   var now = new Date();
   var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  var future = new Date(now.getTime() + d * 24 * 60 * 60 * 1000);
+  var maxFutureMs = startDate.getTime() + (MAX_SCAN_DAYS + 1) * 24 * 60 * 60 * 1000;
+  var future = new Date(Math.min(now.getTime() + d * 24 * 60 * 60 * 1000, maxFutureMs));
 
   logWebAppInfo(
     '[Auto-Gifter WebApp] syncAllCelebrations started for ' +
@@ -1234,7 +1340,7 @@ function syncAllCelebrations(days, reminderDays) {
  * @return {Array<Object>}
  */
 function getUpcomingCelebrations(days, customNow) {
-  var d = typeof days === 'number' && days > 0 ? days : 14;
+  var d = clampScanDays(days, 14);
   var now = customNow instanceof Date ? customNow : new Date();
   var future = new Date(now.getTime() + d * 24 * 60 * 60 * 1000);
 
@@ -1384,6 +1490,12 @@ if (typeof module !== 'undefined' && module.exports) {
     TELEMETRY_TOKEN_PROP_KEY: TELEMETRY_TOKEN_PROP_KEY,
     MAX_PAYLOAD_BYTES: MAX_PAYLOAD_BYTES,
     MAX_TELEMETRY_BATCH_SIZE: MAX_TELEMETRY_BATCH_SIZE,
+    MAX_TELEMETRY_MESSAGE_LENGTH: MAX_TELEMETRY_MESSAGE_LENGTH,
+    MAX_TELEMETRY_META_BYTES: MAX_TELEMETRY_META_BYTES,
     TELEMETRY_RATE_LIMIT_MAX: TELEMETRY_RATE_LIMIT_MAX,
+    MIN_SCAN_DAYS: MIN_SCAN_DAYS,
+    MAX_SCAN_DAYS: MAX_SCAN_DAYS,
+    clampScanDays: clampScanDays,
+    sanitizeTelemetryItem: sanitizeTelemetryItem,
   };
 }
