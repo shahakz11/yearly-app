@@ -204,6 +204,31 @@ You can install Yearly directly from the [Chrome Web Store](https://chromewebsto
 3. Non-celebration events (`"Team Standup"`, `"Doctor Appointment"`) never display a badge.
 4. Click the 🎁 badge to open the inline modal with curated FloristOne flower bouquets and 1-tap greeting sharing.
 
+### 4. Packaging & Tag-Triggered GitHub Releases
+Binary `.zip` archives are never committed to git (`*.zip` is ignored in `.gitignore`). To build a reproducible release archive locally before tagging:
+
+```bash
+npm run extension:package
+```
+
+This syncs `CoreEngine.js` and outputs `dist/yearly-extension-v<version>.zip` alongside `dist/yearly-extension-v<version>.zip.sha256` with `manifest.json` at the archive root.
+
+To publish a verifiable GitHub Release (automated by `.github/workflows/release-extension.yml`):
+1. Update `extension/manifest.json` to the new semantic version (for example, `1.0.12`) and merge to `main`.
+2. Run `npm run extension:package` locally to test the archive (or trigger a manual `workflow_dispatch` dry run in GitHub Actions).
+3. Create and push a matching release tag:
+   ```bash
+   git tag extension-v1.0.12
+   git push origin extension-v1.0.12
+   ```
+4. GitHub Actions validates that the tag matches `extension/manifest.json`, builds the deterministic zip and `.sha256` checksum, generates a build provenance attestation via `actions/attest-build-provenance`, and publishes both assets to the GitHub Release.
+5. Reviewers and users can verify any downloaded release archive:
+   ```bash
+   sha256sum -c yearly-extension-v1.0.12.zip.sha256
+   gh attestation verify yearly-extension-v1.0.12.zip --repo shahakz11/yearly-app
+   ```
+6. Upload the verified GitHub Release zip manually to the Chrome Web Store developer dashboard.
+
 ---
 
 ## 6. Verification & Test Architecture
