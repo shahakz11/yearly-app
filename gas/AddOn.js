@@ -1581,9 +1581,30 @@ function onCalendarHomepage(_e) {
 }
 
 /**
- * Creates a reusable CardSection for reminder notification & weekly sync preferences in the sidebar.
+ * Configures native CardSection collapsibility with typeof guards for minimal test mocks.
+ *
+ * @param {CardService.CardSection} section
+ * @param {number} numUncollapsibleWidgets
+ * @return {CardService.CardSection}
  */
-function createReminderSettingsSection(currentReminders) {
+function configureCollapsibleSection(section, numUncollapsibleWidgets) {
+  if (!section) return section;
+  if (typeof section.setCollapsible === 'function') {
+    section.setCollapsible(true);
+  }
+  if (typeof section.setNumUncollapsibleWidgets === 'function') {
+    section.setNumUncollapsibleWidgets(numUncollapsibleWidgets);
+  }
+  return section;
+}
+
+/**
+ * Creates a reusable CardSection for reminder notification & weekly sync preferences in the sidebar.
+ *
+ * @param {number[]} [currentReminders]
+ * @param {Object} [options] Optional section layout flags ({ collapsible, numUncollapsibleWidgets })
+ */
+function createReminderSettingsSection(currentReminders, options) {
   try {
     var reminders = Array.isArray(currentReminders) ? currentReminders : getUserReminderSettings();
     var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
@@ -1664,9 +1685,15 @@ function createReminderSettingsSection(currentReminders) {
 
     var syncAllBtn = CardService.newTextButton()
       .setText('Sync All Celebrations')
+      .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
       .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'));
 
     settingsSection.addWidget(CardService.newButtonSet().addButton(saveBtn).addButton(syncAllBtn));
+    if (options && options.collapsible) {
+      var uncollapsibleCount =
+        typeof options.numUncollapsibleWidgets === 'number' ? options.numUncollapsibleWidgets : 0;
+      configureCollapsibleSection(settingsSection, uncollapsibleCount);
+    }
     return settingsSection;
   } catch (err) {
     if (isAuthorizationError(err)) {
@@ -1979,6 +2006,7 @@ function buildCelebrationCard(
       CardService.newButtonSet().addButton(
         CardService.newTextButton()
           .setText('Remove Gift Links')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
           .setOnClickAction(
             CardService.newAction()
               .setFunctionName('onRemoveYearlyLinks')
@@ -2090,6 +2118,41 @@ function buildCelebrationCard(
       .setWrapText(true)
   );
 
+  var greetingBtnSet = CardService.newButtonSet().addButton(
+    CardService.newTextButton()
+      .setText('🔄 Regenerate')
+      .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+      .setOnClickAction(
+        CardService.newAction()
+          .setFunctionName('onRegenerateGreeting')
+          .setParameters(greetingActionParams)
+      )
+  );
+
+  if (whatsAppShareUrl) {
+    greetingBtnSet.addButton(
+      CardService.newTextButton()
+        .setText('💬 WhatsApp')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOpenLink(
+          CardService.newOpenLink().setUrl(whatsAppShareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
+        )
+    );
+  }
+
+  if (emailShareUrl) {
+    greetingBtnSet.addButton(
+      CardService.newTextButton()
+        .setText('✉️ Email')
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setOpenLink(
+          CardService.newOpenLink().setUrl(emailShareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
+        )
+    );
+  }
+
+  greetingSection.addWidget(greetingBtnSet);
+
   if (typeof CardService.newSelectionInput === 'function') {
     var toneSelector = CardService.newSelectionInput()
       .setType(CardService.SelectionInputType.DROPDOWN)
@@ -2124,38 +2187,7 @@ function buildCelebrationCard(
     greetingSection.addWidget(greetingTextInput);
   }
 
-  var greetingBtnSet = CardService.newButtonSet().addButton(
-    CardService.newTextButton()
-      .setText('🔄 Regenerate')
-      .setOnClickAction(
-        CardService.newAction()
-          .setFunctionName('onRegenerateGreeting')
-          .setParameters(greetingActionParams)
-      )
-  );
-
-  if (whatsAppShareUrl) {
-    greetingBtnSet.addButton(
-      CardService.newTextButton()
-        .setText('💬 WhatsApp')
-        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-        .setOpenLink(
-          CardService.newOpenLink().setUrl(whatsAppShareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
-        )
-    );
-  }
-
-  if (emailShareUrl) {
-    greetingBtnSet.addButton(
-      CardService.newTextButton()
-        .setText('✉️ Email')
-        .setOpenLink(
-          CardService.newOpenLink().setUrl(emailShareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
-        )
-    );
-  }
-
-  greetingSection.addWidget(greetingBtnSet);
+  configureCollapsibleSection(greetingSection, 2);
   card.addSection(greetingSection);
 
   // --- SECTION 1: TOP FLORISTONE BOUQUETS ($79.95+, US & CANADA) ---
@@ -2224,10 +2256,14 @@ function buildCelebrationCard(
       var orderButtonLabel = bouquetName
         ? '🛒 Order on FloristOne: ' + bouquetName
         : '🛒 Order on FloristOne';
+      var orderButtonStyle =
+        surfaceInfo.isNorthAmerica && index === 0
+          ? CardService.TextButtonStyle.FILLED
+          : CardService.TextButtonStyle.OUTLINED;
       var orderBtnSet = CardService.newButtonSet().addButton(
         CardService.newTextButton()
           .setText(orderButtonLabel)
-          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setTextButtonStyle(orderButtonStyle)
           .setOpenLink(
             CardService.newOpenLink().setUrl(httpsCartUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
           )
@@ -2235,6 +2271,10 @@ function buildCelebrationCard(
 
       floristSection.addWidget(orderBtnSet);
     });
+
+    if (bestsellers.length > 1 || !surfaceInfo.isNorthAmerica) {
+      configureCollapsibleSection(floristSection, surfaceInfo.isNorthAmerica ? 4 : 1);
+    }
 
     card.addSection(floristSection);
   }
@@ -2261,7 +2301,7 @@ function buildCelebrationCard(
       core && Array.isArray(core.STANDARD_AMOUNTS) && core.STANDARD_AMOUNTS.length > 0
         ? core.STANDARD_AMOUNTS
         : [15, 25, 50, 100];
-    digitalPartners.forEach(function (partner) {
+    digitalPartners.forEach(function (partner, partnerIndex) {
       giftCardSection.addWidget(
         CardService.newDecoratedText()
           .setText(partner.logoEmoji + ' <b>' + partner.name + '</b>')
@@ -2285,18 +2325,21 @@ function buildCelebrationCard(
         if (partnerUrl) {
           var btn = CardService.newTextButton()
             .setText('Send $' + amt)
+            .setTextButtonStyle(
+              partnerIndex === 0 && amt === 25
+                ? CardService.TextButtonStyle.FILLED
+                : CardService.TextButtonStyle.OUTLINED
+            )
             .setOpenLink(
               CardService.newOpenLink().setUrl(partnerUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
             );
-          if (amt === 25) {
-            btn.setTextButtonStyle(CardService.TextButtonStyle.FILLED);
-          }
           tierBtnSet.addButton(btn);
         }
       });
       giftCardSection.addWidget(tierBtnSet);
     });
 
+    configureCollapsibleSection(giftCardSection, surfaceInfo.prioritizeDigitalGiftCards ? 5 : 3);
     card.addSection(giftCardSection);
   }
 
@@ -2320,7 +2363,7 @@ function buildCelebrationCard(
     var moreBtnSet = CardService.newButtonSet().addButton(
       CardService.newTextButton()
         .setText('💐 Browse All Flowers on FloristOne')
-        .setTextButtonStyle(CardService.TextButtonStyle.TEXT)
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
         .setOpenLink(
           CardService.newOpenLink().setUrl(browseUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
         )
@@ -2337,6 +2380,7 @@ function buildCelebrationCard(
         moreBtnSet.addButton(
           CardService.newTextButton()
             .setText('🎁 Digital Gift Cards')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOpenLink(
               CardService.newOpenLink()
                 .setUrl(gasFallbackUrl)
@@ -2351,7 +2395,10 @@ function buildCelebrationCard(
     card.addSection(moreOptionsSection);
   }
 
-  var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders);
+  var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders, {
+    collapsible: true,
+    numUncollapsibleWidgets: 0,
+  });
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
   }
