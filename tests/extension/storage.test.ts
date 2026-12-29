@@ -973,4 +973,43 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       false
     );
   });
+
+  it('parses valid localStorage celebration cache and handles invalid JSON safely on init and lookup', () => {
+    const store: Record<string, string> = {};
+    const originalLocalStorage = (global as any).localStorage;
+    (global as any).localStorage = {
+      getItem: (key: string) =>
+        Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null,
+      setItem: (key: string, val: string) => {
+        store[key] = String(val);
+      },
+      removeItem: (key: string) => {
+        delete store[key];
+      },
+    };
+
+    try {
+      // Invalid JSON on module init and subsequent getCachedCelebrations
+      store['autogifter_cached_celebrations'] = '{invalid-json';
+      jest.resetModules();
+      let fresh = require('../../extension/storage.js');
+      expect(fresh.getCachedCelebrations()).toBeNull();
+
+      // Valid JSON written after init is picked up by getCachedCelebrations
+      const cachedItems = [{ id: 'ls-1', recipientName: 'Maya', celebrationType: 'birthday' }];
+      store['autogifter_cached_celebrations'] = JSON.stringify(cachedItems);
+      expect(fresh.getCachedCelebrations()).toEqual(cachedItems);
+
+      // Valid JSON present during module init is pre-loaded
+      jest.resetModules();
+      fresh = require('../../extension/storage.js');
+      expect(fresh.getCachedCelebrations()).toEqual(cachedItems);
+    } finally {
+      if (originalLocalStorage === undefined) {
+        delete (global as any).localStorage;
+      } else {
+        (global as any).localStorage = originalLocalStorage;
+      }
+    }
+  });
 });
