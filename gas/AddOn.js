@@ -1016,7 +1016,7 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
         prioritizeDigitalGiftCards: false,
         digitalGiftCards: [],
         floralAvailableInRegion: true,
-        floralNotice: 'Hand-delivered across the US & Canada • Starting at $89.95'
+        floralNotice: 'Hand-delivered across the US & Canada • Starting at $79.95'
       };
 
   // Fetch Top 5 FloristOne Bestsellers

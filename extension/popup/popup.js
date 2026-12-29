@@ -613,7 +613,7 @@
       var flowerLabel = document.createElement('p');
       flowerLabel.className = 'section-label';
       flowerLabel.textContent = surfaceInfo.isNorthAmerica
-        ? 'FloristOne Flowers ($89.95+):'
+        ? 'FloristOne Flowers ($79.95+):'
         : 'FloristOne Flowers (US & Canada only):';
       flowerHeaderRow.appendChild(flowerLabel);
 
