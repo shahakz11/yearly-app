@@ -704,23 +704,57 @@ function validateCatalog(catalog, jsonText) {
   };
 }
 
-function updateCoreEngineCatalog(catalog) {
-  const src = fs.readFileSync(CORE_ENGINE_PATH, 'utf8');
-  const startMarker = '  var CATALOG_BY_OCCASION = ';
-  const startIdx = src.indexOf(startMarker);
-  if (startIdx === -1) {
-    throw new Error('Could not locate "var CATALOG_BY_OCCASION = " in shared/CoreEngine.js');
-  }
-  const stopWordsMarker = '\n  var STOP_WORDS = {';
-  const endIdx = src.indexOf(stopWordsMarker, startIdx);
-  if (endIdx === -1) {
-    throw new Error(
-      'Could not locate "var STOP_WORDS = {" after CATALOG_BY_OCCASION in shared/CoreEngine.js'
-    );
+function normalizeCatalogForCoreEngine(catalog) {
+  const products = {};
+  const occasions = {};
+
+  for (const [occasion, items] of Object.entries(catalog)) {
+    occasions[occasion] = items.map((item) => item.id);
+    for (const item of items) {
+      if (!Object.prototype.hasOwnProperty.call(products, item.id)) {
+        products[item.id] = {
+          id: item.id,
+          name: item.name,
+          price: item.price,
+          description: item.description,
+          thumbnailImage: item.thumbnailImage,
+          detailImage: item.detailImage,
+          category: item.category,
+        };
+      }
+    }
   }
 
-  const serialized = JSON.stringify(catalog, null, 2);
-  const replacement = `${startMarker}${serialized};\n`;
+  return { products, occasions };
+}
+
+function updateCoreEngineCatalog(catalog) {
+  const src = fs.readFileSync(CORE_ENGINE_PATH, 'utf8');
+  const startMatch = src.match(
+    /^[ \t]*(?:\/\/ prettier-ignore\n[ \t]*)?var (?:CATALOG_PRODUCTS|CATALOG_BY_OCCASION) = /m
+  );
+  if (!startMatch || startMatch.index === undefined) {
+    throw new Error(
+      'Could not locate "var CATALOG_PRODUCTS = " or "var CATALOG_BY_OCCASION = " in shared/CoreEngine.js'
+    );
+  }
+  const startIdx = startMatch.index;
+  const stopWordsMatch = src.slice(startIdx).match(/\n([ \t]*var STOP_WORDS = \{)/);
+  if (!stopWordsMatch || stopWordsMatch.index === undefined) {
+    throw new Error(
+      'Could not locate "var STOP_WORDS = {" after embedded catalog in shared/CoreEngine.js'
+    );
+  }
+  const endIdx = startIdx + stopWordsMatch.index;
+
+  const { products, occasions } = normalizeCatalogForCoreEngine(catalog);
+  const replacement = [
+    '    // prettier-ignore',
+    `    var CATALOG_PRODUCTS = ${JSON.stringify(products)};`,
+    '    // prettier-ignore',
+    `    var CATALOG_OCCASIONS = ${JSON.stringify(occasions)};`,
+    '',
+  ].join('\n');
   const updated = src.slice(0, startIdx) + replacement + src.slice(endIdx);
   fs.writeFileSync(CORE_ENGINE_PATH, updated, 'utf8');
 }
