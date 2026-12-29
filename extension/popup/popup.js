@@ -595,6 +595,8 @@
         // Price Tier Selector ($15, $25, $50, $100)
         var tierRow = document.createElement('div');
         tierRow.className = 'tier-chips-row';
+        tierRow.setAttribute('role', 'group');
+        tierRow.setAttribute('aria-label', 'Gift card budget');
 
         var partnerChipsRow = document.createElement('div');
         partnerChipsRow.className = 'chips-row giftcard-chips-row';
@@ -603,10 +605,13 @@
           card.dataset.selectedAmount = String(selectedAmount);
           var tierBtns = tierRow.querySelectorAll('.tier-chip');
           for (var t = 0; t < tierBtns.length; t++) {
-            if (Number(tierBtns[t].dataset.amount) === selectedAmount) {
+            var isSelectedTier = Number(tierBtns[t].dataset.amount) === selectedAmount;
+            if (isSelectedTier) {
               tierBtns[t].classList.add('active');
+              tierBtns[t].setAttribute('aria-pressed', 'true');
             } else {
               tierBtns[t].classList.remove('active');
+              tierBtns[t].setAttribute('aria-pressed', 'false');
             }
           }
 
@@ -667,6 +672,7 @@
           tierBtn.type = 'button';
           tierBtn.className = 'tier-chip' + (amt === selectedAmount ? ' active' : '');
           tierBtn.dataset.amount = String(amt);
+          tierBtn.setAttribute('aria-pressed', amt === selectedAmount ? 'true' : 'false');
           tierBtn.textContent = '$' + amt;
           tierBtn.addEventListener('click', function (e) {
             e.stopPropagation();

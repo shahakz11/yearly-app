@@ -330,6 +330,86 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(popupPage.locator('#remind1d')).not.toBeChecked();
   });
 
+  test('Modal single-scroll body at 1280x600 & 640x400: unclipped cards, >=260px scroll viewport, WAI-ARIA tabs, and aria-pressed toggles', async () => {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto('https://calendar.google.com/calendar/u/0/r', {
+      waitUntil: 'domcontentloaded',
+    });
+
+    const sarahBadge = page.locator('[data-eventid="evt-sarah-bday"] .autogifter-badge');
+    await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+    await sarahBadge.click();
+
+    const modal = page.locator('#autogifter-modal');
+    await expect(modal).toBeVisible();
+
+    // Verify WAI-ARIA tablist/tab/tabpanel semantics with Flowers active by default
+    const tabsRow = modal.locator('.autogifter-tabs-row');
+    const flTab = modal.locator('#autogifter-tab-flowers');
+    const flPanel = modal.locator('#autogifter-panel-flowers');
+    await expect(tabsRow).toHaveAttribute('role', 'tablist');
+    await expect(tabsRow).toHaveAttribute('aria-label', 'Gift categories');
+    await expect(flTab).toHaveAttribute('role', 'tab');
+    await expect(flTab).toHaveAttribute('aria-selected', 'true');
+    await expect(flTab).toHaveAttribute('tabindex', '0');
+    await expect(flPanel).toHaveAttribute('role', 'tabpanel');
+    await expect(flPanel).toHaveAttribute('aria-labelledby', 'autogifter-tab-flowers');
+
+    // Verify Flowers tab at 1280x600: >=260px modal body, full expanded first bouquet card visible, no nested scrollbar
+    const flMetrics = await page.evaluate(() => {
+      const body = document.querySelector('.autogifter-modal-body');
+      const bouquets = document.querySelector('.autogifter-bouquets-list');
+      const firstCard = document.querySelector('.autogifter-bouquet-card');
+      if (!body || !bouquets || !firstCard) return null;
+      const bodyRect = body.getBoundingClientRect();
+      const firstRect = firstCard.getBoundingClientRect();
+      return {
+        bodyHeight: Math.round(bodyRect.height),
+        bouquetsOverflowY: getComputedStyle(bouquets).overflowY,
+        firstCardFullyVisible:
+          firstRect.top >= bodyRect.top - 1 && firstRect.bottom <= bodyRect.bottom + 1,
+      };
+    });
+    expect(flMetrics).not.toBeNull();
+    expect(flMetrics!.bodyHeight).toBeGreaterThanOrEqual(260);
+    expect(flMetrics!.bouquetsOverflowY).toBe('visible');
+    expect(flMetrics!.firstCardFullyVisible).toBe(true);
+
+    // Verify keyboard navigation keeps enabled Flowers tab focused when Gift Cards tab is gated
+    await flTab.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(flTab).toHaveAttribute('aria-selected', 'true');
+    await expect(flTab).toHaveAttribute('tabindex', '0');
+
+    // Verify region pill aria-pressed updates
+    const intlPill = modal.locator('.autogifter-region-pill[data-region="GLOBAL"]');
+    const usPill = modal.locator('.autogifter-region-pill[data-region="US"]');
+    await expect(usPill).toHaveAttribute('aria-pressed', 'true');
+    await expect(intlPill).toHaveAttribute('aria-pressed', 'false');
+    await intlPill.click();
+    await expect(intlPill).toHaveAttribute('aria-pressed', 'true');
+    await expect(usPill).toHaveAttribute('aria-pressed', 'false');
+    await usPill.click();
+    await expect(usPill).toHaveAttribute('aria-pressed', 'true');
+    await expect(intlPill).toHaveAttribute('aria-pressed', 'false');
+
+    // Verify short viewport (@media max-height: 420px) keeps close button visible & pinned
+    await page.setViewportSize({ width: 640, height: 400 });
+    await page.evaluate(() => {
+      const body = document.querySelector('.autogifter-modal-body');
+      if (body) body.scrollTop = body.scrollHeight;
+    });
+    const closeBtn = modal.locator('.autogifter-modal-close');
+    await expect(closeBtn).toBeVisible();
+    const closeBox = await closeBtn.boundingBox();
+    expect(closeBox).not.toBeNull();
+    expect(closeBox!.y).toBeGreaterThanOrEqual(0);
+    expect(closeBox!.y + closeBox!.height).toBeLessThanOrEqual(400);
+
+    await page.close();
+  });
+
   test('Onboarding exclusivity, settings drawer ARIA/Escape, focus-visible rings, and dark mode (popup & calendar modal)', async () => {
     const popupPage = await context.newPage();
     await popupPage.setViewportSize({ width: 380, height: 600 });
