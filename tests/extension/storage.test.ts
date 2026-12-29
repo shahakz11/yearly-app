@@ -806,6 +806,309 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(requests[2].body.reminders).toBeUndefined();
   });
 
+  it('computes exact local calendar-day countdowns across midnight and DST transitions without UTC drift', () => {
+    expect(storage.parseLocalDateString('2026-03-08')).toEqual({ year: 2026, month: 3, day: 8 });
+    expect(storage.parseLocalDateString('2026-02-30')).toBeNull();
+    expect(storage.parseLocalDateString('not-a-date')).toBeNull();
+
+    // Spring-forward DST boundary (Mar 8, 2026 in US): local 23:30 on Mar 7 -> Mar 8 is 1 day, Mar 9 is 2 days
+    const lateBeforeDst = new Date(2026, 2, 7, 23, 30, 0);
+    expect(storage.computeDaysUntilLocalDate('2026-03-07', lateBeforeDst)).toBe(0);
+    expect(storage.computeDaysUntilLocalDate('2026-03-08', lateBeforeDst)).toBe(1);
+    expect(storage.computeDaysUntilLocalDate('2026-03-09', lateBeforeDst)).toBe(2);
+    expect(storage.computeDaysUntilLocalDate('2026-03-06', lateBeforeDst)).toBe(-1);
+
+    // Fall-back DST boundary (Nov 1, 2026 in US): local 00:15 on Nov 1 -> Nov 2 is 1 day
+    const earlyFallBack = new Date(2026, 10, 1, 0, 15, 0);
+    expect(storage.computeDaysUntilLocalDate('2026-11-01', earlyFallBack)).toBe(0);
+    expect(storage.computeDaysUntilLocalDate('2026-11-02', earlyFallBack)).toBe(1);
+  });
+
+  it('excludes past events (negative daysUntil) returned by padded timeMin window and emits stage-based onProgress callbacks', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const now = new Date();
+    const yesterday = storage.formatLocalDateString(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+    );
+    const today = storage.formatLocalDateString(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    );
+    const inThreeDays = storage.formatLocalDateString(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + 3)
+    );
+
+    const progressUpdates: any[] = [];
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+        });
+      }
+      if (url.includes('/calendars/primary/events?') && (!opts?.method || opts.method === 'GET')) {
+        return makeResponse(200, {
+          items: [
+            { id: 'evt-yesterday', summary: "Past's Birthday", start: { date: yesterday } },
+            { id: 'evt-today', summary: "Today's Birthday", start: { date: today } },
+            { id: 'evt-future', summary: "Future's Anniversary", start: { date: inThreeDays } },
+          ],
+        });
+      }
+      if (opts?.method === 'PATCH') {
+        return makeResponse(200, { ok: true });
+      }
+      return makeResponse(404, {});
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, true, {
+      enrichEvents: true,
+      onProgress: (p: any) => progressUpdates.push(p),
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.source).toBe('oauth');
+    expect(res.stale).toBe(false);
+    expect(typeof res.lastSyncedAt).toBe('number');
+    // Yesterday's event must be excluded; today (0) and future (3) retained
+    expect(res.data.sync.events.map((e: any) => e.id)).toEqual(['evt-today', 'evt-future']);
+    expect(res.data.sync.events[0].daysUntil).toBe(0);
+    expect(res.data.sync.events[1].daysUntil).toBe(3);
+
+    // Verify stage-based progress sequence: auth -> fetching -> enriching (1/2, 2/2) -> complete
+    const stages = progressUpdates.map((p) => p.stage);
+    expect(stages).toContain('auth');
+    expect(stages).toContain('fetching');
+    expect(stages).toContain('enriching');
+    expect(stages[stages.length - 1]).toBe('complete');
+
+    const enrichingSteps = progressUpdates.filter((p) => p.stage === 'enriching');
+    expect(enrichingSteps).toHaveLength(2);
+    expect(enrichingSteps[0]).toMatchObject({
+      current: 1,
+      total: 2,
+      indeterminate: false,
+      label: 'Enriching 1 of 2 celebrations',
+    });
+    expect(enrichingSteps[1]).toMatchObject({
+      current: 2,
+      total: 2,
+      indeterminate: false,
+      label: 'Enriching 2 of 2 celebrations',
+    });
+  });
+
+  it('preserves oauthError and returns structured cache fallback metadata when live sync fails', async () => {
+    const futureDate = storage.formatLocalDateString(
+      new Date(Date.now() + 4 * 24 * 60 * 60 * 1000)
+    );
+    await storage.saveCachedCelebrations([
+      {
+        id: 'cached-1',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        date: futureDate,
+        daysUntil: 4,
+      },
+    ]);
+    const syncedAt = Date.now() - 60000;
+    const mockChrome = (global as any).chrome;
+    await new Promise<void>((resolve) =>
+      mockChrome.storage.local.set({ autogifter_last_sync_at: syncedAt }, () => resolve())
+    );
+
+    mockChrome.runtime.sendMessage = undefined;
+    mockChrome.tabs = {
+      query: (_q: any, cb: (tabs: any[]) => void) => cb([]),
+    };
+    mockChrome.identity.getAuthToken = (_opts: any, cb: (token: string | null) => void) => {
+      mockChrome.runtime.lastError = { message: 'OAuth2 not granted or revoked' };
+      cb(null);
+      mockChrome.runtime.lastError = null;
+    };
+
+    const res = await storage.syncAllCelebrations(30, { interactive: false });
+    expect(res.ok).toBe(true);
+    expect(res.source).toBe('cache');
+    expect(res.fromCache).toBe(true);
+    expect(res.stale).toBe(true);
+    expect(res.error).toContain('OAuth2 not granted');
+    expect(res.lastSyncedAt).toBe(syncedAt);
+    expect(res.data.sync.fromCache).toBe(true);
+    expect(res.data.sync.stale).toBe(true);
+    expect(res.data.sync.error).toContain('OAuth2 not granted');
+    expect(res.data.sync.events).toHaveLength(1);
+    expect(res.data.sync.events[0].recipientName).toBe('Elena');
+  });
+
+  it('defaults syncWindowDays to 365, discovers multi-calendar list, follows nextPageToken, deduplicates across calendars, skips PATCH on read-only calendars, and reports exact counts', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+
+    const futureDate = (offsetDays: number) =>
+      new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+    const alexDate = futureDate(20);
+    const samDate = futureDate(200);
+    const mayaDate = futureDate(310);
+    const momDate = futureDate(120);
+
+    const createMockResponse = (status: number, body: any) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: () => null },
+      json: async () => body,
+    });
+
+    const defaults = await storage.getSettings();
+    expect(defaults.syncWindowDays).toBe(365);
+    expect(defaults.selectedCalendarIds).toBeNull();
+
+    const fetchCalls: Array<{ url: string; method: string }> = [];
+    (global as any).fetch = jest.fn().mockImplementation(async (url: string, init?: any) => {
+      const method = (init && init.method) || 'GET';
+      fetchCalls.push({ url: String(url), method });
+
+      if (String(url).includes('/users/me/calendarList')) {
+        return createMockResponse(200, {
+          items: [
+            {
+              id: 'primary',
+              summary: 'Primary Calendar',
+              primary: true,
+              accessRole: 'owner',
+              selected: true,
+            },
+            {
+              id: 'addressbook#contacts@group.v.calendar.google.com',
+              summary: 'Contacts Birthdays',
+              accessRole: 'reader',
+              selected: true,
+            },
+            {
+              id: 'family@group.calendar.google.com',
+              summary: 'Family Shared Calendar',
+              accessRole: 'writer',
+              selected: true,
+            },
+          ],
+        });
+      }
+
+      if (method === 'PATCH') {
+        return createMockResponse(200, { id: 'patched' });
+      }
+
+      if (String(url).includes('/calendars/primary/events')) {
+        if (!String(url).includes('pageToken=')) {
+          return createMockResponse(200, {
+            nextPageToken: 'page-2',
+            items: [
+              {
+                id: 'evt-p1',
+                summary: "Alex's Birthday 🎂",
+                description: '',
+                start: { date: alexDate },
+              },
+            ],
+          });
+        }
+        return createMockResponse(200, {
+          items: [
+            {
+              id: 'evt-p2',
+              summary: "Sam's Anniversary 💍",
+              description: '<!-- autogifter:start -->already<!-- autogifter:end -->',
+              start: { date: samDate },
+              reminders: {
+                useDefault: false,
+                overrides: [
+                  { method: 'popup', minutes: 9420 },
+                  { method: 'popup', minutes: 3660 },
+                ],
+              },
+            },
+          ],
+        });
+      }
+
+      if (String(url).includes('addressbook%23contacts')) {
+        return createMockResponse(200, {
+          items: [
+            {
+              id: 'evt-ro-dup',
+              summary: "Alex's Birthday",
+              description: '',
+              start: { date: alexDate },
+            },
+            {
+              id: 'evt-ro-maya',
+              summary: "Maya Chen's Birthday",
+              description: '',
+              start: { date: mayaDate },
+            },
+          ],
+        });
+      }
+
+      if (String(url).includes('family%40group.calendar.google.com')) {
+        return createMockResponse(200, {
+          items: [
+            {
+              id: 'evt-fam-1',
+              summary: "Mom's Birthday",
+              description: '',
+              start: { date: momDate },
+            },
+          ],
+        });
+      }
+
+      return createMockResponse(200, { items: [] });
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(undefined, true, { enrichEvents: true });
+    expect(res.ok).toBe(true);
+    expect(res.data.sync.syncWindowDays).toBe(365);
+    expect(res.data.sync.calendarsScanned).toBe(3);
+    // 4 unique celebrations (Alex deduped across primary & contacts, Sam, Maya, Mom)
+    expect(res.data.sync.events).toHaveLength(4);
+    expect(res.data.sync.readOnlyCount).toBe(1);
+    expect(res.data.sync.patched).toBe(2); // Alex + Mom
+    expect(res.data.sync.alreadyEnrichedCount).toBe(1); // Sam
+    expect(res.data.sync.enrichedCount).toBe(3); // Alex + Mom + Sam
+
+    // Verify Maya is tagged with Contacts Birthdays and isReadOnly, and zero PATCH was sent for read-only calendar
+    const maya = res.data.sync.events.find((e: any) => e.id === 'evt-ro-maya');
+    expect(maya).toBeDefined();
+    expect(maya.isReadOnly).toBe(true);
+    expect(maya.calendarName).toBe('Contacts Birthdays');
+
+    const patchCalls = fetchCalls.filter((c) => c.method === 'PATCH');
+    expect(patchCalls).toHaveLength(2);
+    expect(patchCalls.some((c) => c.url.includes('addressbook%23contacts'))).toBe(false);
+
+    // Discovered calendars are cached for Settings Drawer
+    const cachedCals = await storage.getCachedCalendarsAsync();
+    expect(cachedCals).toHaveLength(3);
+    expect(cachedCals.find((c: any) => c.summary === 'Contacts Birthdays')?.isReadOnly).toBe(true);
+
+    // Respect selectedCalendarIds when user excludes a calendar and sets 90-day window
+    await storage.saveSettings({
+      syncWindowDays: 90,
+      selectedCalendarIds: ['primary'],
+    });
+    fetchCalls.length = 0;
+    const filteredRes = await storage.fetchCalendarEventsViaOAuth(undefined, true);
+    expect(filteredRes.ok).toBe(true);
+    expect(filteredRes.data.sync.syncWindowDays).toBe(90);
+    expect(filteredRes.data.sync.calendarsScanned).toBe(1);
+    expect(fetchCalls.some((c) => c.url.includes('family%40group.calendar.google.com'))).toBe(
+      false
+    );
+  });
+
   it('parses valid localStorage celebration cache and handles invalid JSON safely on init and lookup', () => {
     const store: Record<string, string> = {};
     const originalLocalStorage = (global as any).localStorage;
