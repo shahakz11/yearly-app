@@ -184,6 +184,7 @@ export class MockCardHeader {
   private title = '';
   private subtitle = '';
   private imageUrl = '';
+  private imageAltText = '';
   private imageStyle = '';
 
   setTitle(t: string) {
@@ -201,6 +202,11 @@ export class MockCardHeader {
     return this;
   }
 
+  setImageAltText(altText: string) {
+    this.imageAltText = altText;
+    return this;
+  }
+
   setImageStyle(style: any) {
     this.imageStyle = style;
     return this;
@@ -211,6 +217,7 @@ export class MockCardHeader {
       title: this.title,
       subtitle: this.subtitle,
       imageUrl: this.imageUrl,
+      imageAltText: this.imageAltText,
       imageStyle: this.imageStyle,
     };
   }

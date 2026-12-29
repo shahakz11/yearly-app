@@ -293,6 +293,177 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         expect(anniv.occasionCategory).toBe('anniversary');
         expect(anniv.recipientName).toBe('David');
       });
+
+      describe('50-Case Multilingual Celebration & Adversarial Work Precision Benchmark', () => {
+        const multilingualCelebrations: Array<{
+          title: string;
+          notes?: string;
+          expectedType: string;
+          expectedOccasion?: string;
+        }> = [
+          { title: "Sarah's Birthday 🎂", expectedType: 'birthday', expectedOccasion: 'birthday' },
+          { title: "Mom's Birthday Call", expectedType: 'birthday', expectedOccasion: 'birthday' },
+          {
+            title: "Dad's 60th B-Day Check-in",
+            expectedType: 'birthday',
+            expectedOccasion: 'birthday',
+          },
+          { title: 'יום הולדת לשי בוש', expectedType: 'birthday', expectedOccasion: 'birthday' },
+          { title: 'יומולדת של דנה', expectedType: 'birthday', expectedOccasion: 'birthday' },
+          {
+            title: 'Cumpleaños de Carlos',
+            expectedType: 'birthday',
+            expectedOccasion: 'birthday',
+          },
+          { title: 'Anniversaire de Luc', expectedType: 'birthday', expectedOccasion: 'birthday' },
+          { title: 'Geburtstag von Anna', expectedType: 'birthday', expectedOccasion: 'birthday' },
+          { title: 'Compleanno di Marco', expectedType: 'birthday', expectedOccasion: 'birthday' },
+          {
+            title: "Sarah & David's Wedding Anniversary 💍",
+            expectedType: 'anniversary',
+            expectedOccasion: 'anniversary',
+          },
+          {
+            title: 'Wedding Anniversary Call',
+            expectedType: 'anniversary',
+            expectedOccasion: 'anniversary',
+          },
+          {
+            title: 'יום נישואין לדנה ויוסי',
+            expectedType: 'anniversary',
+            expectedOccasion: 'anniversary',
+          },
+          {
+            title: 'Jubiläum 10 Jahre',
+            expectedType: 'anniversary',
+            expectedOccasion: 'anniversary',
+          },
+          {
+            title: 'Día de la Madre',
+            expectedType: 'mothers_day',
+            expectedOccasion: 'mothers_day',
+          },
+          { title: 'Día del Padre', expectedType: 'fathers_day', expectedOccasion: 'everyday' },
+          { title: 'Día de San Valentín', expectedType: 'valentines', expectedOccasion: 'love' },
+          {
+            title: 'Christmas Eve Dinner 🎄',
+            expectedType: 'christmas',
+            expectedOccasion: 'christmas',
+          },
+          { title: 'חג ההודיה', expectedType: 'thanksgiving', expectedOccasion: 'thanksgiving' },
+          {
+            title: 'Hanukkah First Night 🕎',
+            expectedType: 'hanukkah',
+            expectedOccasion: 'hanukkah',
+          },
+          {
+            title: 'Memorial Day BBQ',
+            expectedType: 'memorial_day',
+            expectedOccasion: 'patriotic',
+          },
+          {
+            title: '4th of July Fireworks',
+            expectedType: 'independence_day',
+            expectedOccasion: 'patriotic',
+          },
+          {
+            title: 'Memorial Service for David',
+            expectedType: 'sympathy',
+            expectedOccasion: 'sympathy',
+          },
+          {
+            title: "Uncle Sam's Memorial Service",
+            expectedType: 'sympathy',
+            expectedOccasion: 'sympathy',
+          },
+          {
+            title: "Emma's Graduation 🎓",
+            expectedType: 'milestone',
+            expectedOccasion: 'everyday',
+          },
+          {
+            title: 'Baby Shower for Jessica 👶',
+            expectedType: 'milestone',
+            expectedOccasion: 'new_baby',
+          },
+        ];
+
+        const adversarialWorkEvents: Array<{ title: string; notes?: string }> = [
+          { title: 'Weekly Standup ✨' },
+          { title: 'Executive Interview 💼' },
+          { title: 'Flight to Berlin ❄️' },
+          { title: 'Sprint Demo 🎉' },
+          { title: 'Client Call 🥂' },
+          { title: '1:1 with Manager ❤️' },
+          { title: 'Quarterly Swag Drop 🎁' },
+          { title: 'Design Polish ✨' },
+          { title: 'Executive Briefing 💼' },
+          { title: 'Winter Offsite ❄️' },
+          { title: 'Team Lunch ❤️' },
+          { title: 'Product Launch 🎉' },
+          { title: 'Board Toast 🥂' },
+          { title: 'Customer Gift Box 🎁' },
+          { title: 'Sprint Milestone Review' },
+          { title: 'Q3 Promotion Review Meeting' },
+          { title: 'Quarterly Planning Celebration' },
+          { title: 'Work Anniversary Sync' },
+          { title: 'Company Anniversary Review' },
+          { title: 'Birthday Planning Meeting' },
+          { title: 'On-Call Support 💼' },
+          { title: 'On-Call Celebration' },
+          { title: '1:1 with Alex 🎉' },
+          { title: 'Team Standup', notes: 'Thank you for the demo 🎉' },
+          { title: 'Doctor Appointment', notes: 'Get well soon ❤️' },
+        ];
+
+        it('achieves 100% recall on 25 multilingual celebrations and 0% false positives on 25 adversarial work events (100% precision & F1)', () => {
+          expect(multilingualCelebrations).toHaveLength(25);
+          expect(adversarialWorkEvents).toHaveLength(25);
+
+          let tp = 0;
+          let fn = 0;
+          for (const testCase of multilingualCelebrations) {
+            const result = AutoGifterCore.classifyEvent(testCase.title, testCase.notes);
+            if (result.isCelebration) {
+              tp += 1;
+            } else {
+              fn += 1;
+            }
+            expect(result.isCelebration).toBe(true);
+            expect(result.celebrationType).toBe(testCase.expectedType);
+            if (testCase.expectedOccasion) {
+              expect(result.occasionCategory).toBe(testCase.expectedOccasion);
+            }
+          }
+
+          let fp = 0;
+          let tn = 0;
+          for (const testCase of adversarialWorkEvents) {
+            const result = AutoGifterCore.classifyEvent(testCase.title, testCase.notes);
+            if (result.isCelebration) {
+              fp += 1;
+            } else {
+              tn += 1;
+            }
+            expect(result.isCelebration).toBe(false);
+            expect(result.celebrationType).toBeNull();
+            expect(result.recipientName).toBeNull();
+            expect(result.confidenceScore).toBe(0);
+          }
+
+          const precision = tp / (tp + fp);
+          const recall = tp / (tp + fn);
+          const f1 = (2 * precision * recall) / (precision + recall);
+
+          expect(tp).toBe(25);
+          expect(fn).toBe(0);
+          expect(fp).toBe(0);
+          expect(tn).toBe(25);
+          expect(precision).toBe(1);
+          expect(recall).toBe(1);
+          expect(f1).toBe(1);
+        });
+      });
     });
 
     describe('Name Extraction Heuristics', () => {
