@@ -176,9 +176,13 @@
 
   <!-- Shared Responsive Base CSS -->
   <link rel="stylesheet" href="assets/responsive-base.css">
+
+  <!-- Shared Accessibility Navigation & Focus CSS -->
+  <link rel="stylesheet" href="assets/a11y-nav.css">
 </head>
 
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+  <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <!-- Announcement Trust Bar -->
   <div class="bg-rose-50 border-b border-rose-100 py-2 px-4 text-center text-xs sm:text-sm font-medium text-rose-800">
@@ -193,7 +197,7 @@
         <a href="/" class="flex items-center gap-2.5 group">
           <img
             src="assets/icon-128.png"
-            alt="Yearly Logo"
+            alt=""
             width="36"
             height="36"
             class="w-9 h-9 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain"
@@ -204,7 +208,7 @@
         </a>
 
         <!-- Desktop Nav -->
-        <nav class="hidden lg:flex items-center space-x-6 text-sm font-medium text-slate-600">
+        <nav aria-label="Primary" class="hidden lg:flex items-center space-x-6 text-sm font-medium text-slate-600">
           <a href="#how-it-works" class="hover:text-rose-600 transition">How It Works</a>
           <a href="#bouquets" class="hover:text-rose-600 transition">Curated Bouquets</a>
           <a href="#integrations" class="hover:text-rose-600 transition">Integrations</a>
@@ -225,9 +229,9 @@
             class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm transition">
             <span>Add to Chrome</span>
           </a>
-          <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation"
-            class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 focus:outline-none">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobile-menu"
+            class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100">
+            <svg aria-hidden="true" focusable="false" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
             </svg>
           </button>
@@ -236,33 +240,36 @@
     </div>
 
     <!-- Mobile Drawer -->
-    <div id="mobile-menu" class="hidden lg:hidden px-4 pt-2 pb-4 space-y-2 border-b border-slate-200 bg-white">
-      <a href="#how-it-works"
-        class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">How It Works</a>
-      <a href="#bouquets"
-        class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Curated Bouquets</a>
-      <a href="#integrations"
-        class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Integrations (Extension &amp; Add-on)</a>
-      <a href="#guides"
-        class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Guides &amp; Comparisons</a>
-      <a href="quiz/"
-        class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Birthday Memory Quiz</a>
-      <a href="support.html"
-        class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
-      <a href="privacy.html"
-        class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Privacy Policy</a>
-      <a href="terms.html"
-        class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Terms of Service</a>
-      <div class="pt-2 space-y-2">
-        <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-          class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">Add to Chrome (Free)</a>
-        <a data-gwm-cta="mobile" data-gwm-show-class="block"
-          class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">Get Google Workspace™ Add-on</a>
-      </div>
+    <div id="mobile-menu" class="hidden lg:hidden px-4 pt-2 pb-4 border-b border-slate-200 bg-white">
+      <nav aria-label="Mobile navigation" class="space-y-2">
+        <a href="#how-it-works"
+          class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">How It Works</a>
+        <a href="#bouquets"
+          class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Curated Bouquets</a>
+        <a href="#integrations"
+          class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Integrations (Extension &amp; Add-on)</a>
+        <a href="#guides"
+          class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Guides &amp; Comparisons</a>
+        <a href="quiz/"
+          class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Birthday Memory Quiz</a>
+        <a href="support.html"
+          class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
+        <a href="privacy.html"
+          class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Privacy Policy</a>
+        <a href="terms.html"
+          class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Terms of Service</a>
+        <div class="pt-2 space-y-2">
+          <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+            class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">Add to Chrome (Free)</a>
+          <a data-gwm-cta="mobile" data-gwm-show-class="block"
+            class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">Get Google Workspace™ Add-on</a>
+        </div>
+        <p class="mobile-menu-esc-hint">Press Esc to close</p>
+      </nav>
     </div>
   </header>
 
-  <main id="main-content" class="flex-1">
+  <main id="main-content" tabindex="-1" class="flex-1">
   <!-- Hero Section -->
   <section
     class="relative overflow-hidden pt-6 sm:pt-12 pb-16 md:pt-20 md:pb-24 lg:pt-24 lg:pb-32 bg-gradient-to-b from-white via-rose-50/30 to-slate-50">
@@ -313,14 +320,14 @@
           <div class="flex flex-col sm:flex-row gap-3 pt-2">
             <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
               class="inline-flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white text-base font-semibold px-6 py-3.5 rounded-2xl shadow-md hover:shadow-lg transition">
-              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+              <svg aria-hidden="true" focusable="false" class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 0C5.372 0 0 5.373 0 12c0 6.628 5.372 12 12 12 6.627 0 12-5.372 12-12 0-6.627-5.373-12-12-12zm-1.071 4.708a7.29 7.29 0 0 1 2.142 0l4.316 7.476a7.288 7.288 0 0 1-5.387 7.108l-4.316-7.476a7.303 7.303 0 0 1 3.245-7.108zm-6.221 3.592a7.296 7.296 0 0 1 4.292-3.238l4.316 7.476a7.29 7.29 0 0 1-3.245 7.108L5.755 12.17a7.284 7.284 0 0 1-1.047-3.87zm14.584 7.4a7.297 7.297 0 0 1-4.292 3.238l-4.316-7.476a7.29 7.29 0 0 1 3.245-7.108l4.316 7.476a7.288 7.288 0 0 1 1.047 3.87z"/>
               </svg>
               <span>Add to Chrome</span>
             </a>
             <a data-gwm-cta="hero" data-gwm-show-class="inline-flex"
               class="hidden items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 hover:border-slate-400 text-base font-semibold px-6 py-3.5 rounded-2xl shadow-xs transition">
-              <svg class="w-5 h-5 text-indigo-600" fill="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" focusable="false" class="w-5 h-5 text-indigo-600" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3z"/>
               </svg>
               <span>Google Workspace™ Add-on</span>
@@ -759,7 +766,7 @@
             <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
               class="inline-flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold px-5 py-2.5 rounded-xl text-sm shadow-sm transition">
               <span>Add to Chrome (Free)</span>
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" focusable="false" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>
               </svg>
             </a>
@@ -788,7 +795,7 @@
             <a data-gwm-cta="card" data-gwm-show-class="inline-flex"
               class="hidden items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-5 py-2.5 rounded-xl text-sm shadow-sm transition">
               <span>Install Google Workspace™ Add-on</span>
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg aria-hidden="true" focusable="false" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>
               </svg>
             </a>
@@ -1029,14 +1036,14 @@
       <div class="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
         <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
           class="inline-flex items-center gap-2 bg-white hover:bg-rose-50 text-rose-600 font-bold px-7 py-3.5 rounded-2xl shadow-lg transition text-base">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+          <svg aria-hidden="true" focusable="false" class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
             <path d="M12 0C5.372 0 0 5.373 0 12c0 6.628 5.372 12 12 12 6.627 0 12-5.372 12-12 0-6.627-5.373-12-12-12zm-1.071 4.708a7.29 7.29 0 0 1 2.142 0l4.316 7.476a7.288 7.288 0 0 1-5.387 7.108l-4.316-7.476a7.303 7.303 0 0 1 3.245-7.108zm-6.221 3.592a7.296 7.296 0 0 1 4.292-3.238l4.316 7.476a7.29 7.29 0 0 1-3.245 7.108L5.755 12.17a7.284 7.284 0 0 1-1.047-3.87zm14.584 7.4a7.297 7.297 0 0 1-4.292 3.238l-4.316-7.476a7.29 7.29 0 0 1 3.245-7.108l4.316 7.476a7.288 7.288 0 0 1 1.047 3.87z"/>
           </svg>
           <span>Add to Chrome (Free)</span>
         </a>
         <a data-gwm-cta="bottom" data-gwm-show-class="inline-flex"
           class="hidden items-center gap-2 bg-indigo-900/80 hover:bg-indigo-900 text-white font-bold px-7 py-3.5 rounded-2xl border border-white/30 shadow-lg transition text-base">
-          <svg class="w-5 h-5 text-indigo-300" fill="currentColor" viewBox="0 0 24 24">
+          <svg aria-hidden="true" focusable="false" class="w-5 h-5 text-indigo-300" fill="currentColor" viewBox="0 0 24 24">
             <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3z"/>
           </svg>
           <span>Google Workspace™ Add-on</span>
@@ -1063,7 +1070,7 @@
         <!-- Brand -->
         <div class="space-y-3">
           <div class="flex items-center gap-2.5">
-            <img src="assets/icon-128.png" alt="Yearly Logo" width="32" height="32" loading="lazy" class="w-8 h-8 rounded-lg shadow-sm object-contain" />
+            <img src="assets/icon-128.png" alt="" width="32" height="32" loading="lazy" class="w-8 h-8 rounded-lg shadow-sm object-contain" />
             <span class="font-bold text-xl text-white">Yearly</span>
           </div>
           <p class="text-xs leading-relaxed text-slate-400">
@@ -1142,16 +1149,11 @@
   <!-- Shared Marketplace Release Flag Script -->
   <script src="assets/gwm-release-flag.js"></script>
 
-  <!-- Mobile Menu & Handoff Click Script -->
-  <script>
-    const btn = document.getElementById('mobile-menu-btn');
-    const menu = document.getElementById('mobile-menu');
-    if (btn && menu) {
-      btn.addEventListener('click', () => {
-        menu.classList.toggle('hidden');
-      });
-    }
+  <!-- Shared Accessible Navigation Script -->
+  <script src="assets/a11y-nav.js" defer></script>
 
+  <!-- Mobile Handoff Click Script -->
+  <script>
     // Track mobile quiz handoff clicks (store CTA tracking handled by assets/analytics.js)
     document.addEventListener('DOMContentLoaded', () => {
       const mobileQuizCta = document.getElementById('hero-mobile-quiz-cta');
