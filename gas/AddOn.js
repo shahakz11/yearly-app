@@ -17,6 +17,25 @@ var MANUAL_SYNC_MAX_ENRICH = 10;
 var WEEKLY_SYNC_BUDGET_MS = 270000;
 
 /**
+ * Escapes HTML special characters in untrusted text before interpolation into
+ * CardService widgets that parse HTML markup (DecoratedText, TextParagraph).
+ *
+ * @param {*} value
+ * @return {string}
+ */
+function escapeCardHtml(value) {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
  * Resolves the Observability module in both GAS and Node.js test runtimes.
  *
  * @return {Object|null}
@@ -1235,7 +1254,7 @@ function buildReauthorizationCard(contextLabel) {
   var section = CardService.newCardSection().setHeader('Reconnect Google Calendar');
   section.addWidget(
     CardService.newDecoratedText()
-      .setTopLabel(contextLabel || 'Yearly Add-on')
+      .setTopLabel(escapeCardHtml(contextLabel || 'Yearly Add-on'))
       .setText('<b>Re-authorize Yearly to continue</b>')
       .setBottomLabel(
         'Your Google Workspace authorization for Yearly expired or is missing required permissions. Re-authorize the add-on so it can read celebrations, optionally add gift links/reminders, and manage weekly sync.'
@@ -1610,15 +1629,21 @@ function onViewHealthLogsCard(_e) {
   if (recentLogs.length > 0) {
     for (var i = 0; i < recentLogs.length; i++) {
       var entry = recentLogs[i] || {};
-      var sev = entry.severity || 'INFO';
-      var comp = entry.component || 'System';
-      var msg = entry.message || '';
-      var ts = entry.timestamp || '';
+      var sev = escapeCardHtml(entry.severity || 'INFO');
+      var comp = escapeCardHtml(entry.component || 'System');
+      var msg = escapeCardHtml(entry.message || '');
+      var ts = escapeCardHtml(entry.timestamp || '');
+      var metaParts = [];
+      if (ts) metaParts.push(ts);
+      if (entry.surface) metaParts.push(escapeCardHtml(entry.surface));
+      if (entry.durationMs !== undefined && entry.durationMs !== null && entry.durationMs !== '') {
+        metaParts.push(escapeCardHtml(entry.durationMs) + 'ms');
+      }
       section.addWidget(
         CardService.newDecoratedText()
           .setTopLabel(sev + ' • ' + comp)
           .setText(msg)
-          .setBottomLabel(ts)
+          .setBottomLabel(metaParts.join(' • '))
           .setWrapText(true)
       );
     }
@@ -1965,8 +1990,8 @@ function buildCelebrationCard(
 
   greetingSection.addWidget(
     CardService.newDecoratedText()
-      .setTopLabel('Tone: ' + toneLabel + ' • 100% Private Local Engine')
-      .setText(suggestedGreeting)
+      .setTopLabel('Tone: ' + escapeCardHtml(toneLabel) + ' • 100% Private Local Engine')
+      .setText(escapeCardHtml(suggestedGreeting))
       .setWrapText(true)
   );
 
@@ -2576,7 +2601,7 @@ function buildNonCelebrationCard(event, _classification) {
   var section = CardService.newCardSection();
   section.addWidget(
     CardService.newDecoratedText()
-      .setText(title)
+      .setText(escapeCardHtml(title))
       .setBottomLabel('This event was not identified as a birthday or anniversary celebration.')
   );
 
@@ -2597,7 +2622,7 @@ function buildEmptyCard(message) {
   section.addWidget(
     CardService.newDecoratedText()
       .setText('Notice')
-      .setBottomLabel(message || 'No event data available.')
+      .setBottomLabel(escapeCardHtml(message || 'No event data available.'))
   );
 
   card.addSection(section);
@@ -3301,8 +3326,15 @@ function onSyncAllCelebrations(e) {
 
         listSection.addWidget(
           CardService.newDecoratedText()
-            .setText('<b>' + emoji + ' ' + it.title + '</b>')
-            .setBottomLabel('📅 ' + it.date + ' • ' + typeName + ' • ' + statusBadge)
+            .setText('<b>' + emoji + ' ' + escapeCardHtml(it.title) + '</b>')
+            .setBottomLabel(
+              '📅 ' +
+                escapeCardHtml(it.date) +
+                ' • ' +
+                escapeCardHtml(typeName) +
+                ' • ' +
+                statusBadge
+            )
             .setWrapText(true)
             .setOnClickAction(
               CardService.newAction()
@@ -3876,6 +3908,7 @@ function runWeeklyTriggerNow() {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    escapeCardHtml: escapeCardHtml,
     isAlreadyEnriched: isAlreadyEnriched,
     findCalendarEvent: findCalendarEvent,
     enrichCalendarEvent: enrichCalendarEvent,
