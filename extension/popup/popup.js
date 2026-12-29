@@ -1,5 +1,5 @@
 /**
- * Auto-Gifter Popup Controller
+ * Yearly Popup Controller
  *
  * Manages the toolbar popup UI: fetches upcoming celebrations,
  * renders curated FloristOne flower and gift links, and configures reminder settings.
@@ -420,7 +420,7 @@
       } else if (daysUntil === 1) {
         countdownText = 'Tomorrow';
       } else if (daysUntil > 1) {
-        countdownText = 'in ' + daysUntil + 'd';
+        countdownText = 'In ' + daysUntil + ' days';
       } else {
         countdownText = 'Passed';
       }
@@ -474,10 +474,15 @@
           className: 'status-pill cached',
           title: 'Showing cached celebrations',
         },
+        idle: {
+          text: '○ Not synced',
+          className: 'status-pill idle',
+          title: 'Not synced yet. Connect Google Calendar to sync celebrations.',
+        },
         not_connected: {
-          text: '○ Not Connected',
-          className: 'status-pill not-connected',
-          title: 'Connect Google Calendar to sync celebrations',
+          text: '○ Not synced',
+          className: 'status-pill idle not-connected',
+          title: 'Not synced yet. Connect Google Calendar to sync celebrations.',
         },
         sync_failed: {
           text: '✕ Sync Failed',
@@ -486,7 +491,7 @@
         },
       };
 
-      var target = config[state] || config.not_connected;
+      var target = config[state] || config.idle;
       statusPill.textContent = target.text;
       statusPill.className = target.className;
       statusPill.title = customTitle || target.title;
@@ -1180,24 +1185,8 @@
         flowerHeaderRow.appendChild(floralRegionBadge);
         flowerSection.appendChild(flowerHeaderRow);
 
-        var FLORAL_PLACEHOLDER_SVG =
-          'data:image/svg+xml;charset=utf-8,' +
-          encodeURIComponent(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">' +
-              '<rect width="40" height="40" rx="8" fill="#fff1f2"/>' +
-              '<g transform="translate(20 20)" fill="#e11d48">' +
-              '<circle cx="0" cy="-6" r="4.5" opacity="0.85"/>' +
-              '<circle cx="5.7" cy="-1.9" r="4.5" opacity="0.85"/>' +
-              '<circle cx="3.5" cy="4.9" r="4.5" opacity="0.85"/>' +
-              '<circle cx="-3.5" cy="4.9" r="4.5" opacity="0.85"/>' +
-              '<circle cx="-5.7" cy="-1.9" r="4.5" opacity="0.85"/>' +
-              '<circle cx="0" cy="0" r="3" fill="#ffe4e6"/>' +
-              '</g>' +
-              '</svg>'
-          );
-
-        var flowerRow = document.createElement('div');
-        flowerRow.className = 'popup-bouquets-list';
+        var bouquetGrid = document.createElement('div');
+        bouquetGrid.className = 'bouquet-grid';
         bestsellers.forEach(function (b, index) {
           var slot = 'slot' + (index + 1);
           var rawCartUrl =
@@ -1221,60 +1210,83 @@
                   )
                 : b.cartUrl || '';
           var cartUrl = normalizeHttpsUrl(rawCartUrl || b.cartUrl || '');
-          var flowerBtn = document.createElement('a');
-          flowerBtn.href = cartUrl;
-          flowerBtn.setAttribute('href', cartUrl);
-          flowerBtn.target = '_blank';
-          flowerBtn.rel = 'noopener noreferrer';
-          flowerBtn.className = 'chip popup-bouquet-row';
-          flowerBtn.style.textDecoration = 'none';
+          var thumbSrc = normalizeHttpsUrl(b.thumbnailImage || b.detailImage || '');
+          var hasPrice = typeof b.price === 'number' && isFinite(b.price);
+          var priceText = hasPrice ? '$' + b.price.toFixed(2) : '';
+          var bouquetName = b.name || 'Bouquet';
 
-          var leftWrap = document.createElement('span');
-          leftWrap.className = 'popup-bouquet-left';
+          var bouquetCard = document.createElement('a');
+          bouquetCard.href = cartUrl;
+          bouquetCard.setAttribute('href', cartUrl);
+          bouquetCard.target = '_blank';
+          bouquetCard.rel = 'noopener noreferrer';
+          bouquetCard.className = 'bouquet-card';
+          bouquetCard.dataset.sku = b.id || '';
+          bouquetCard.setAttribute(
+            'aria-label',
+            'Order ' + bouquetName + (priceText ? ' (' + priceText + ')' : '') + ' on FloristOne'
+          );
 
-          var thumb = document.createElement('img');
-          thumb.className = 'popup-bouquet-thumb';
-          var initialSrc = b.thumbnailImage || b.detailImage || FLORAL_PLACEHOLDER_SVG;
-          thumb.src = initialSrc;
-          thumb.setAttribute('src', initialSrc);
-          thumb.alt = b.name || 'Bouquet';
-          thumb.loading = 'lazy';
-          thumb.decoding = 'async';
-          thumb.width = 40;
-          thumb.height = 40;
-          thumb.onerror = function () {
-            thumb.onerror = null;
-            thumb.src = FLORAL_PLACEHOLDER_SVG;
-            thumb.setAttribute('src', FLORAL_PLACEHOLDER_SVG);
+          var thumbWrap = document.createElement('div');
+          thumbWrap.className = 'bouquet-thumb-wrap';
+
+          var img = document.createElement('img');
+          img.className = 'bouquet-thumb';
+          img.src = thumbSrc;
+          img.setAttribute('src', thumbSrc);
+          img.alt = bouquetName + ' floral bouquet';
+          img.setAttribute('alt', bouquetName + ' floral bouquet');
+          img.loading = 'lazy';
+          img.setAttribute('loading', 'lazy');
+          img.decoding = 'async';
+          img.width = 96;
+          img.height = 96;
+          img.setAttribute('width', '96');
+          img.setAttribute('height', '96');
+
+          var fallbackEl = document.createElement('span');
+          fallbackEl.className = 'bouquet-thumb-fallback';
+          fallbackEl.setAttribute('aria-hidden', 'true');
+          fallbackEl.textContent = '💐';
+
+          var activateFallback = function () {
+            img.onerror = null;
+            img.classList.add('hidden');
+            thumbWrap.classList.add('is-fallback');
           };
-
-          var nameSpan = document.createElement('span');
-          nameSpan.className = 'popup-bouquet-name';
-          nameSpan.textContent = b.name || 'Bouquet';
-
-          leftWrap.appendChild(thumb);
-          leftWrap.appendChild(nameSpan);
-
-          var rightWrap = document.createElement('span');
-          rightWrap.className = 'popup-bouquet-right';
-
-          if (typeof b.price === 'number' && isFinite(b.price)) {
-            var priceSpan = document.createElement('span');
-            priceSpan.className = 'popup-bouquet-price';
-            priceSpan.textContent = '$' + b.price.toFixed(2);
-            rightWrap.appendChild(priceSpan);
+          img.onerror = activateFallback;
+          img.addEventListener('error', activateFallback);
+          if (!thumbSrc) {
+            activateFallback();
           }
 
-          var chevronSpan = document.createElement('span');
-          chevronSpan.className = 'popup-bouquet-chevron';
-          chevronSpan.setAttribute('aria-hidden', 'true');
-          chevronSpan.textContent = '›';
-          rightWrap.appendChild(chevronSpan);
+          thumbWrap.appendChild(img);
+          thumbWrap.appendChild(fallbackEl);
 
-          flowerBtn.appendChild(leftWrap);
-          flowerBtn.appendChild(rightWrap);
+          var infoEl = document.createElement('div');
+          infoEl.className = 'bouquet-info';
 
-          flowerBtn.addEventListener('click', function (e) {
+          var nameEl = document.createElement('span');
+          nameEl.className = 'bouquet-name';
+          nameEl.textContent = bouquetName;
+
+          infoEl.appendChild(nameEl);
+          if (priceText) {
+            var priceEl = document.createElement('span');
+            priceEl.className = 'bouquet-price';
+            priceEl.textContent = priceText;
+            infoEl.appendChild(priceEl);
+          }
+
+          var ctaEl = document.createElement('span');
+          ctaEl.className = 'bouquet-cta';
+          ctaEl.textContent = 'Order ↗';
+          infoEl.appendChild(ctaEl);
+
+          bouquetCard.appendChild(thumbWrap);
+          bouquetCard.appendChild(infoEl);
+
+          bouquetCard.addEventListener('click', function (e) {
             e.stopPropagation();
             var telemetry = getTelemetry();
             if (telemetry && typeof telemetry.logOutboundClick === 'function') {
@@ -1289,10 +1301,10 @@
               } catch (_) {}
             }
           });
-          flowerRow.appendChild(flowerBtn);
+          bouquetGrid.appendChild(bouquetCard);
         });
 
-        flowerSection.appendChild(flowerRow);
+        flowerSection.appendChild(bouquetGrid);
 
         if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
           var fallbackPartnerUrl = core.buildPartnerUrl(digitalPartners[0].id, {
@@ -1556,12 +1568,16 @@
       var nextCelebrations = result.celebrations || [];
       loadedCelebrations = nextCelebrations;
 
-      if (result.source === 'gas' || result.source === 'oauth' || isGoogleAuthorized) {
+      if (
+        result.source === 'gas' ||
+        result.source === 'oauth' ||
+        (isGoogleAuthorized && nextCelebrations.length > 0)
+      ) {
         setStatusPill('connected');
       } else if (nextCelebrations.length > 0) {
         setStatusPill('cached', 'Showing cached celebrations');
       } else {
-        setStatusPill('not_connected');
+        setStatusPill('idle');
       }
 
       if (loadingIndicator) loadingIndicator.classList.add('hidden');
@@ -1908,6 +1924,14 @@
       }
     }
 
+    function hideSyncFeedback() {
+      if (typeof document === 'undefined') return;
+      var syncFeedback = document.getElementById('syncFeedback');
+      if (!syncFeedback) return;
+      syncFeedback.innerHTML = '';
+      syncFeedback.className = 'sync-feedback hidden';
+    }
+
     function formatSyncSummaryText(syncData, fallbackDays) {
       var sync = syncData || {};
       var events = Array.isArray(sync.events) ? sync.events : [];
@@ -1988,7 +2012,7 @@
             ? selectedCalendarIdSet
             : null;
 
-      renderSyncFeedbackBanner('info', '⏳ Calendar sync in progress...', false);
+      hideSyncFeedback();
       if (syncBtn) syncBtn.disabled = true;
       if (connectBtn) connectBtn.disabled = true;
 
@@ -2064,8 +2088,8 @@
               }
             }
 
+            hideSyncProgress();
             renderSyncFeedbackBanner('success', formatSyncSummaryText(syncData, syncDays), false);
-            setTimeout(hideSyncProgress, 2500);
           }
         } else {
           hideSyncProgress();
@@ -2140,12 +2164,15 @@
       setupStickyHeaderOffsetObserver();
       var storage = getStorage();
 
-      setStatusPill('checking');
-
-      // 1. Instant 0ms synchronous render from cache
+      // 1. Instant 0ms synchronous render from cache (or empty state when unsynced)
       var fastCached = storage.getCachedCelebrations();
       if (Array.isArray(fastCached) && fastCached.length > 0) {
+        setStatusPill('checking');
         loadedCelebrations = fastCached;
+        renderCelebrationsPage();
+      } else {
+        setStatusPill('idle');
+        loadedCelebrations = [];
         renderCelebrationsPage();
       }
 

@@ -56,7 +56,11 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       await new Promise((r) => setTimeout(r, 10));
       expect(env.openedUrls).toContain('https://calendar.google.com/');
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(365, false);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
+        365,
+        false,
+        expect.objectContaining({ onProgress: expect.any(Function) })
+      );
     });
 
     it('onInstalled does NOT open a new calendar tab on extension update', async () => {
@@ -65,7 +69,11 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       await new Promise((r) => setTimeout(r, 10));
       expect(env.openedUrls).toHaveLength(0);
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(365, false);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
+        365,
+        false,
+        expect.objectContaining({ onProgress: expect.any(Function) })
+      );
     });
 
     it('onStartup recreates periodic alarm when missing and runs background sync', async () => {
@@ -77,7 +85,11 @@ describe('Background Service Worker (extension/background.js)', () => {
         periodInMinutes: 1440,
       });
       await new Promise((r) => setTimeout(r, 10));
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(365, false);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
+        365,
+        false,
+        expect.objectContaining({ onProgress: expect.any(Function) })
+      );
     });
 
     it('onStartup preserves existing periodic alarm without recreating it', async () => {
@@ -95,7 +107,11 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       env.chrome.alarms.onAlarm._trigger({ name: bg.ALARM_NAME });
       await new Promise((r) => setTimeout(r, 10));
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(365, false);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
+        365,
+        false,
+        expect.objectContaining({ onProgress: expect.any(Function) })
+      );
     });
   });
 
@@ -104,7 +120,11 @@ describe('Background Service Worker (extension/background.js)', () => {
       const res = await bg.performBackgroundSync({ interactive: true, openCalendar: true });
 
       expect(res.ok).toBe(true);
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(365, true);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
+        365,
+        true,
+        expect.objectContaining({ onProgress: expect.any(Function) })
+      );
       expect(env.chrome.action._badgeText).toBe('2');
       expect(env.chrome.action._badgeColor).toBe('#e11d48');
       expect(env.chrome.storage._localMap.yearly_sync_status).toMatchObject({
@@ -139,9 +159,66 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       const res = await bg.performBackgroundSync({ force: true });
       expect(res.ok).toBe(true);
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(90, false, {
-        selectedCalendarIds: ['primary', 'family@group.calendar.google.com'],
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
+        90,
+        false,
+        expect.objectContaining({
+          selectedCalendarIds: ['primary', 'family@group.calendar.google.com'],
+          onProgress: expect.any(Function),
+        })
+      );
+    });
+
+    it('broadcasts stage progress updates via chrome.runtime.sendMessage and updates yearly_sync_status', async () => {
+      const broadcastMessages: any[] = [];
+      const observedStatuses: any[] = [];
+      env.chrome.runtime.sendMessage = jest.fn((msg: any, cb?: () => void) => {
+        broadcastMessages.push(msg);
+        if (typeof cb === 'function') cb();
       });
+
+      mockStorage.fetchCalendarEventsViaOAuth.mockImplementationOnce(
+        async (_days: number, _interactive: boolean, opts: any) => {
+          opts.onProgress(null);
+          opts.onProgress({ stage: 'auth', label: 'Authenticating...', indeterminate: true });
+          observedStatuses.push({ ...env.chrome.storage._localMap.yearly_sync_status });
+          opts.onProgress({
+            stage: 'enriching',
+            label: 'Enriching 1 of 2 celebrations',
+            current: 1,
+            total: 2,
+            percent: 50,
+            indeterminate: false,
+          });
+          observedStatuses.push({ ...env.chrome.storage._localMap.yearly_sync_status });
+          return {
+            ok: true,
+            data: { status: 'ok', sync: { scanned: 2, enriched: 2, events: [] } },
+          };
+        }
+      );
+
+      const res = await bg.performBackgroundSync({ interactive: true, force: true });
+      expect(res.ok).toBe(true);
+      expect(broadcastMessages).toEqual([
+        {
+          action: 'sync_progress',
+          progress: { stage: 'auth', label: 'Authenticating...', indeterminate: true },
+        },
+        {
+          action: 'sync_progress',
+          progress: {
+            stage: 'enriching',
+            label: 'Enriching 1 of 2 celebrations',
+            current: 1,
+            total: 2,
+            percent: 50,
+            indeterminate: false,
+          },
+        },
+      ]);
+      expect(observedStatuses[0]).toMatchObject({ inProgress: true, stage: 'auth' });
+      expect(observedStatuses[1]).toMatchObject({ inProgress: true, stage: 'enriching' });
     });
 
     it('records error in yearly_sync_status when fetchCalendarEventsViaOAuth returns ok=false', async () => {
@@ -276,9 +353,14 @@ describe('Background Service Worker (extension/background.js)', () => {
       expect(asyncFlag).toBe(true);
 
       await new Promise((r) => setTimeout(r, 15));
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(90, true, {
-        selectedCalendarIds: ['primary', 'contacts@group.v.calendar.google.com'],
-      });
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
+        90,
+        true,
+        expect.objectContaining({
+          selectedCalendarIds: ['primary', 'contacts@group.v.calendar.google.com'],
+          onProgress: expect.any(Function),
+        })
+      );
       expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
     });
   });

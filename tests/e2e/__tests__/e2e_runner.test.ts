@@ -156,7 +156,7 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       const injected = content.scanAndInjectBadges(env.document.body);
       expect(injected).toBe(1);
 
-      const badge = chip.querySelector('.autogifter-badge');
+      const badge = env.document.body.querySelector('button[data-autogifter-for="chip-ac"]');
       expect(badge).not.toBeNull();
       expect(badge?.textContent).toBe('🎁');
 
@@ -207,7 +207,7 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       env.document.body.appendChild(chip);
 
       content.scanAndInjectBadges(env.document.body);
-      const badge = chip.querySelector('.autogifter-badge');
+      const badge = env.document.body.querySelector('button[data-autogifter-for="sarah-chip"]');
       expect(badge).not.toBeNull();
 
       badge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
