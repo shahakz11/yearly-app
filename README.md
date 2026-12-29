@@ -161,12 +161,20 @@ npm run verify:docs
 
 The Google Workspace Add-on lives in `gas/` and runs on the Google Apps Script V8 runtime. You can install the published add-on from the [Google Workspace Marketplace](https://workspace.google.com/marketplace/app/yearly/729862306327) or deploy from source:
 
-### 1. Create or Link an Apps Script Project
-1. Visit [script.google.com](https://script.google.com) and create a new project named `Yearly` (or push with `npm run gas:push` using `@google/clasp`).
-2. In Project Settings, enable **"Show 'appsscript.json' manifest file in editor"**.
-3. Copy `gas/appsscript.json` and the source files (`CoreEngine.js`, `AddOn.js`, `ReminderHelper.js`, `Observability.js`, `PiiRedactor.js`, `WebApp.js`) into the project (run `npm run build:core` first to ensure `gas/CoreEngine.js` is synced).
+### 1. Gated CI/CD Deployment (Staging & Production)
+Google Apps Script releases are automated through `.github/workflows/deploy-gas.yml`:
+1. **Pull Requests**: Any PR touching `gas/**` or `shared/CoreEngine.js` runs the `verify` job (`npm ci`, `npm test`, `diff -u shared/CoreEngine.js gas/CoreEngine.js`, and `npm run lint:hygiene`).
+2. **Staging (`gas-staging`)**: Pushes to `main` (or manual `workflow_dispatch` with `environment=gas-staging`) package pushable `gas/` files with a SHA-256 checksum manifest and build provenance attestation, push without `-f`, create an immutable Apps Script version, redeploy both staging Web App and Calendar Add-on deployment IDs, and verify `?action=ping` returns `status: "ok"`.
+3. **Production (`gas-production`)**: Triggered only on `v*` tags or manual `workflow_dispatch` with `environment=gas-production` after `verify` passes and a required reviewer approves the `gas-production` GitHub Environment.
 
-### 2. Deploy the Web App JSON API (Optional)
+### 2. Local Verification & Staging-Only Clasp Setup
+Never push directly to production from a local workstation:
+1. Run `npm run gas:verify` to execute the full Jest suite and verify zero diff between `shared/CoreEngine.js` and `gas/CoreEngine.js`.
+2. For local staging iteration, copy `.clasp.example.json` to `.clasp.staging.json` (git-ignored) and set your **staging** `scriptId`.
+3. Authenticate with `npm run gas:login`, check pushable files with `npm run gas:staging:status` (`.claspignore` excludes `gas/__tests__/**`), and push to staging with `npm run gas:staging:push`.
+4. Alternatively, to evaluate manually in [script.google.com](https://script.google.com), enable **"Show 'appsscript.json' manifest file in editor"** in Project Settings, run `npm run build:core`, and copy `gas/appsscript.json` and the runtime `.js` files (`CoreEngine.js`, `AddOn.js`, `ReminderHelper.js`, `Observability.js`, `PiiRedactor.js`, `WebApp.js`).
+
+### 3. Deploy the Web App JSON API (Optional)
 1. In the Apps Script editor, open **Project Settings** > **Script Properties** and add a strong random secret property named `AUTOGIFTER_API_TOKEN` (32+ random characters). The Web App fails closed and rejects privileged requests until `AUTOGIFTER_API_TOKEN` is configured.
 2. Click **Deploy** > **New deployment** > **Web app**.
 3. Copy your Web App URL (e.g. `https://script.google.com/macros/s/.../exec`).
@@ -175,7 +183,7 @@ The Google Workspace Add-on lives in `gas/` and runs on the Google Apps Script V
    - Authenticated `GET` read actions (`events`, `get_settings`, `history`, `health_logs`): pass `token=<AUTOGIFTER_API_TOKEN>`.
    - Authenticated `POST` actions (`save_settings`, `sync_all`, `log_gift`, `test_alert`, `telemetry`): send a JSON body containing `"token": "<AUTOGIFTER_API_TOKEN>"`.
 
-### 3. Test the Contextual Calendar Card
+### 4. Test the Contextual Calendar Card
 1. Open Google Calendar on web or mobile.
 2. Open the **Yearly** sidebar or select any birthday or anniversary event (e.g. `"Sarah's Birthday 🎂"`).
 3. Verify the sidebar shows the detected recipient, curated FloristOne flower bouquets, a personalized greeting, and 1-tap sharing actions.
