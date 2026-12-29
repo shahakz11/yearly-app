@@ -17,6 +17,10 @@
 ## Public URLs
 
 - `https://yearly.click/` — Homepage (product overview, workflow, bouquets, platform comparison, quick FAQ)
+- `https://yearly.click/google-calendar-birthday-reminders/` — Google Calendar Birthday & Anniversary Reminders guide (14d, 7d, 3d, and 1d advance alerts and weekly 30-day sync)
+- `https://yearly.click/send-flowers-from-google-calendar/` — Send Flowers From Google Calendar guide (1-click FloristOne local florist delivery across the US and Canada)
+- `https://yearly.click/how-to-never-forget-birthdays/` — How to Never Forget Birthdays & Anniversaries Again (step-by-step milestone reminder and gifting workflow)
+- `https://yearly.click/yearly-vs-calendar-reminders-and-florists/` — Yearly vs. Google Calendar Alerts, Apple Reminders, Todoist & Online Florists comparison
 - `https://yearly.click/quiz/` — Milestone Memory Quiz (60-second, 6-question interactive diagnostic quiz)
 - `https://yearly.click/support.html` — Support & FAQ Center (12 detailed FAQs and support contact)
 - `https://yearly.click/privacy.html` — Privacy Policy, Google Limited Use disclosure, OAuth scope breakdown, and analytics disclosure
@@ -39,7 +43,7 @@
 | **Browser & Platform Support** | Desktop Google Chrome (`calendar.google.com`) | Any modern desktop browser plus Google Calendar mobile apps (Android & iOS) via CardService |
 | **UI Placement** | Smart badges, interactive modals, and toolbar popup directly inside Google Calendar web UI | Native right-hand Google Workspace companion sidebar |
 | **Installation Source** | Chrome Web Store (Live, v1.0.7) | Google Workspace Marketplace (Live, Free) |
-| **Permissions / Scopes** | `calendar.events` (plus local extension storage, tabs, identity, alarms) | `calendar.addons.current.event.read`, `calendar.addons.current.event.write`, `calendar.events` |
+| **Permissions / Scopes** | `calendar.events`, `calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`) | `calendar.events`, `calendar.calendarlist.readonly`, `calendar.addons.execute`, `calendar.addons.current.event.read`, `calendar.addons.current.event.write`, `script.scriptapp` |
 | **Privacy & Storage Model** | Local-first in browser (`localStorage` and `chrome.storage.sync`); zero centralized database | User-scoped Google Apps Script Properties; zero centralized database |
 | **Pricing** | Free | Free |
 
@@ -58,7 +62,7 @@
 - **Zero-Centralized-Database Architecture**: Yearly does not maintain an external user database. Calendar detection runs locally in the user's browser or within the user's own Google Workspace session, and preferences are stored in browser storage (`localStorage` / `chrome.storage.sync`) or user-scoped Google Apps Script Properties.
 - **Google API Services User Data Policy (Limited Use)**: Yearly strictly adheres to Google's Limited Use requirements (`https://developers.google.com/terms/api-services-user-data-policy`). Calendar data is never sold, rented, traded, used for advertising, or used to train, retrain, or fine-tune AI/ML models.
 - **GDPR & CCPA/CPRA**: Users have full rights to access, export, and delete their data. Users can revoke Google Calendar permissions at any time from Google Account Security settings, uninstall the extension/add-on, clear browser storage, or email `support@yearly.click` for verified Data Subject Requests.
-- **Zero-Tracking Commitment**: Yearly loads zero third-party tracking pixels, advertising tags, or analytics scripts across the public `yearly.click` website, Chrome Extension, and Google Workspace Add-on. Extension diagnostics stay strictly local in `chrome.storage.local` for manual JSON export, and Workspace Add-on diagnostics are recorded only in Google Cloud Logging with zero external webhook or email alert dispatches.
+- **Website Analytics & Zero-Tracking Extension/Add-on Commitment**: The public `yearly.click` web pages load a shared analytics script (`assets/analytics.js`) with Google Consent Mode v2 defaults (`denied` on load) and an opt-in consent banner for Google Ads (`AW-18531225974`) and Google Analytics 4 (`G-2KK154DBE3`) via `gtag.js` solely on the public website as disclosed in `docs/privacy.html`. The Chrome Extension and Google Workspace Add-on load zero third-party tracking scripts or remote telemetry calls; extension diagnostics stay strictly local in `chrome.storage.local` for manual JSON export, and Workspace Add-on diagnostics are recorded only in Google Cloud Logging with zero external webhook or email alert dispatches.
 
 ## Frequently Asked Questions
 

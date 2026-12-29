@@ -111,13 +111,13 @@
   function formatCelebrationTypeBadge(type, occasionCategory) {
     var lower = String(type || 'birthday').toLowerCase();
     var occ = String(occasionCategory || '').toLowerCase();
-    if (occ === 'sympathy') {
+    if (lower === 'sympathy' || occ === 'sympathy') {
       return { label: '🤍 Sympathy', className: 'milestone' };
     }
-    if (occ === 'get_well') {
+    if (lower === 'get_well' || occ === 'get_well') {
       return { label: '💐 Get Well', className: 'milestone' };
     }
-    if (occ === 'thank_you') {
+    if (lower === 'thank_you' || occ === 'thank_you') {
       return { label: '🙏 Thank You', className: 'milestone' };
     }
     if (occ === 'new_baby') {
@@ -138,6 +138,7 @@
       easter: { label: '🐰 Easter', className: 'milestone' },
       halloween: { label: '🎃 Halloween', className: 'milestone' },
       independence_day: { label: '🎆 Independence Day', className: 'milestone' },
+      memorial_day: { label: '🇺🇸 Memorial Day', className: 'milestone' },
       new_year: { label: '🥂 New Year', className: 'milestone' },
       womens_day: { label: "🌸 Women's Day", className: 'milestone' },
       grandparents_day: { label: '💐 Grandparents Day', className: 'milestone' },
@@ -410,7 +411,15 @@
       waShareLink.href = waUrl;
       waShareLink.setAttribute('href', waUrl);
 
-      var mailSubject = 'Happy ' + (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') + ', ' + recipientName + '!';
+      var mailSubject = celebrationType === 'sympathy'
+        ? 'Thinking of you, ' + recipientName
+        : celebrationType === 'get_well'
+          ? 'Get Well Soon, ' + recipientName
+          : celebrationType === 'thank_you'
+            ? 'Thank You, ' + recipientName + '!'
+            : celebrationType === 'memorial_day'
+              ? 'Memorial Day Wishes, ' + recipientName
+              : 'Happy ' + (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') + ', ' + recipientName + '!';
       var mailUrl = (core && typeof core.buildEmailShareUrl === 'function')
         ? core.buildEmailShareUrl({
             greeting: msg,
