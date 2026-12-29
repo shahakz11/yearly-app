@@ -363,6 +363,90 @@ describe('Background Service Worker (extension/background.js)', () => {
       );
       expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
     });
+
+    it('handles SUPPRESS_EVENT_REMINDERS and RESTORE_EVENT_REMINDERS messages (success, error, and unavailable storage)', async () => {
+      mockStorage.suppressEventReminders = jest.fn().mockResolvedValue({ ok: true });
+      mockStorage.restoreEventReminders = jest.fn().mockResolvedValue({ ok: true });
+
+      // 1. SUPPRESS_EVENT_REMINDERS success
+      const suppressResp = await new Promise<any>((resolve) => {
+        const keepAlive = env.chrome.runtime.onMessage._trigger(
+          {
+            type: 'SUPPRESS_EVENT_REMINDERS',
+            event: { id: 'evt-bg-1', calendarId: 'primary' },
+          },
+          {},
+          resolve
+        );
+        expect(keepAlive).toBe(true);
+      });
+      expect(suppressResp).toEqual({ ok: true });
+      expect(mockStorage.suppressEventReminders).toHaveBeenCalledWith(
+        { id: 'evt-bg-1', calendarId: 'primary' },
+        { interactive: false }
+      );
+
+      // 2. RESTORE_EVENT_REMINDERS success
+      const restoreResp = await new Promise<any>((resolve) => {
+        const keepAlive = env.chrome.runtime.onMessage._trigger(
+          {
+            type: 'RESTORE_EVENT_REMINDERS',
+            event: { id: 'evt-bg-1', calendarId: 'primary' },
+          },
+          {},
+          resolve
+        );
+        expect(keepAlive).toBe(true);
+      });
+      expect(restoreResp).toEqual({ ok: true });
+      expect(mockStorage.restoreEventReminders).toHaveBeenCalledWith(
+        { id: 'evt-bg-1', calendarId: 'primary' },
+        { interactive: false }
+      );
+
+      // 3. Rejection paths
+      mockStorage.suppressEventReminders.mockRejectedValueOnce(new Error('Suppress failed'));
+      const suppressErr = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger(
+          { type: 'SUPPRESS_EVENT_REMINDERS', event: { id: 'evt-bg-2' } },
+          {},
+          resolve
+        );
+      });
+      expect(suppressErr).toEqual({ ok: false, error: 'Suppress failed' });
+
+      mockStorage.restoreEventReminders.mockRejectedValueOnce(new Error('Restore failed'));
+      const restoreErr = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger(
+          { type: 'RESTORE_EVENT_REMINDERS', event: { id: 'evt-bg-2' } },
+          {},
+          resolve
+        );
+      });
+      expect(restoreErr).toEqual({ ok: false, error: 'Restore failed' });
+
+      // 4. Storage helper unavailable fallback
+      delete mockStorage.suppressEventReminders;
+      delete mockStorage.restoreEventReminders;
+
+      const suppressUnavailable = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger(
+          { type: 'SUPPRESS_EVENT_REMINDERS', event: { id: 'evt-bg-3' } },
+          {},
+          resolve
+        );
+      });
+      expect(suppressUnavailable).toEqual(expect.objectContaining({ ok: false }));
+
+      const restoreUnavailable = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger(
+          { type: 'RESTORE_EVENT_REMINDERS', event: { id: 'evt-bg-3' } },
+          {},
+          resolve
+        );
+      });
+      expect(restoreUnavailable).toEqual(expect.objectContaining({ ok: false }));
+    });
   });
 });
 

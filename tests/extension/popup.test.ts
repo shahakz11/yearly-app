@@ -2153,4 +2153,109 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       }
     }
   });
+
+  describe('Gift Sent Controls & Sent Gifts History', () => {
+    function mountSentHistoryDom() {
+      const container = env.document.getElementById('celebrationsContainer');
+      const section = env.document.createElement('section');
+      section.id = 'sentHistorySection';
+      section.className = 'sent-history-section hidden';
+
+      const toggle = env.document.createElement('button');
+      toggle.id = 'sentHistoryToggle';
+      toggle.setAttribute('aria-expanded', 'false');
+
+      const title = env.document.createElement('span');
+      title.id = 'sentHistoryTitle';
+      title.textContent = 'Sent Gifts History (0)';
+
+      const chevron = env.document.createElement('span');
+      chevron.id = 'sentHistoryChevron';
+      chevron.textContent = '▾';
+
+      toggle.appendChild(title);
+      toggle.appendChild(chevron);
+
+      const list = env.document.createElement('div');
+      list.id = 'sentHistoryList';
+      list.className = 'sent-history-list hidden';
+
+      section.appendChild(toggle);
+      section.appendChild(list);
+      container!.appendChild(section);
+
+      return { section, toggle, title, list };
+    }
+
+    it('renders Mark as Sent on pending cards, transitions to Gift Sent with paused reminders bar on click, and restores on Undo', async () => {
+      const { section, toggle, title, list } = mountSentHistoryDom();
+
+      const futureDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const markSpy = jest.spyOn(storage, 'markCelebrationSent');
+      const undoSpy = jest.spyOn(storage, 'undoCelebrationSent');
+
+      try {
+        await storage.saveCachedCelebrations([
+          {
+            id: 'evt-popup-sarah',
+            calendarId: 'primary',
+            title: "Sarah Chen's Birthday",
+            recipientName: 'Sarah Chen',
+            celebrationType: 'birthday',
+            date: futureDate,
+            daysUntil: 4,
+          },
+        ]);
+        await popup.init();
+
+        const listEl = env.document.getElementById('celebrationsList')!;
+        const markBtn = listEl.querySelector('.btn-mark-sent')!;
+        expect(markBtn).toBeTruthy();
+        expect(markBtn.textContent).toContain('Mark as Sent');
+
+        // Click "Mark as Sent"
+        markBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+
+        // Card should now be in handled state with Gift Sent pill, paused bar, and Undo button
+        const sentCard = listEl.querySelector('.celebration-card--sent')!;
+        expect(sentCard).toBeTruthy();
+        expect(sentCard.querySelector('.gift-sent-pill')?.textContent).toContain('Gift Sent');
+        expect(sentCard.querySelector('.gift-sent-bar')?.textContent).toContain('reminders paused');
+        const undoBtn = sentCard.querySelector('.btn-undo-sent')!;
+        expect(undoBtn).toBeTruthy();
+
+        // markCelebrationSent was invoked with the celebration event
+        expect(markSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'evt-popup-sarah' }),
+          expect.anything()
+        );
+
+        // Sent Gifts History drawer is visible with count 1 and expands on toggle
+        expect(section.className).not.toContain('hidden');
+        expect(title.textContent).toBe('Sent Gifts History (1)');
+        expect(list.className).toContain('hidden');
+
+        // Click toggle to expand history list
+        toggle.dispatchEvent(new MockEvent('click'));
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(list.className).not.toContain('hidden');
+        expect(list.querySelectorAll('.sent-history-item')).toHaveLength(1);
+
+        // Click Undo to revert to pending state
+        undoBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+
+        expect(listEl.querySelector('.celebration-card--sent')).toBeNull();
+        expect(listEl.querySelector('.btn-mark-sent')).toBeTruthy();
+        expect(undoSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'evt-popup-sarah' }),
+          expect.anything()
+        );
+      } finally {
+        markSpy.mockRestore();
+        undoSpy.mockRestore();
+      }
+    });
+  });
 });
