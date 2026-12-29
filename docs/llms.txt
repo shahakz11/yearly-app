@@ -19,6 +19,10 @@
 ## Public Pages
 
 - [Homepage](https://yearly.click/): Product overview, 3-step workflow, curated FloristOne bouquets, Chrome Extension vs. Google Workspace Add-on comparison, and quick FAQ.
+- [Google Calendar Birthday Reminders](https://yearly.click/google-calendar-birthday-reminders/): Guide to automatic Google Calendar birthday and anniversary reminders with customizable 14d, 7d, 3d, and 1d advance alerts.
+- [Send Flowers From Google Calendar](https://yearly.click/send-flowers-from-google-calendar/): Guide to 1-click curated FloristOne bouquet delivery directly from Google Calendar events across the United States and Canada.
+- [How to Never Forget Birthdays](https://yearly.click/how-to-never-forget-birthdays/): Step-by-step Google Calendar milestone system replacing day-of panic with advance alerts and 1-click gifting.
+- [Yearly vs. Calendar Reminders & Florists](https://yearly.click/yearly-vs-calendar-reminders-and-florists/): Side-by-side comparison of Yearly against native Google Calendar alerts, Apple Reminders, Todoist, 1-800-Flowers, ProFlowers, and The Bouqs Co.
 - [Milestone Memory Quiz](https://yearly.click/quiz/): Interactive 6-question diagnostic quiz evaluating birthday and anniversary recall and milestone panic risk.
 - [Support & FAQ](https://yearly.click/support.html): Comprehensive Help Center with 12 FAQs covering Google Calendar permissions, FloristOne checkout and delivery guarantees, and privacy controls.
 - [Privacy Policy](https://yearly.click/privacy.html): Official Privacy Policy, Google API Services User Data Policy (Limited Use) disclosure, OAuth scope explanations, and GDPR/CCPA rights.

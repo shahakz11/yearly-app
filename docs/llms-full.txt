@@ -17,6 +17,10 @@
 ## Public URLs
 
 - `https://yearly.click/` — Homepage (product overview, workflow, bouquets, platform comparison, quick FAQ)
+- `https://yearly.click/google-calendar-birthday-reminders/` — Google Calendar Birthday & Anniversary Reminders guide (14d, 7d, 3d, and 1d advance alerts and weekly 30-day sync)
+- `https://yearly.click/send-flowers-from-google-calendar/` — Send Flowers From Google Calendar guide (1-click FloristOne local florist delivery across the US and Canada)
+- `https://yearly.click/how-to-never-forget-birthdays/` — How to Never Forget Birthdays & Anniversaries Again (step-by-step milestone reminder and gifting workflow)
+- `https://yearly.click/yearly-vs-calendar-reminders-and-florists/` — Yearly vs. Google Calendar Alerts, Apple Reminders, Todoist & Online Florists comparison
 - `https://yearly.click/quiz/` — Milestone Memory Quiz (60-second, 6-question interactive diagnostic quiz)
 - `https://yearly.click/support.html` — Support & FAQ Center (12 detailed FAQs and support contact)
 - `https://yearly.click/privacy.html` — Privacy Policy, Google Limited Use disclosure, OAuth scope breakdown, and analytics disclosure
@@ -39,7 +43,7 @@
 | **Browser & Platform Support** | Desktop Google Chrome (`calendar.google.com`) | Any modern desktop browser plus Google Calendar mobile apps (Android & iOS) via CardService |
 | **UI Placement** | Smart badges, interactive modals, and toolbar popup directly inside Google Calendar web UI | Native right-hand Google Workspace companion sidebar |
 | **Installation Source** | Chrome Web Store (Live, v1.0.7) | Google Workspace Marketplace (Live, Free) |
-| **Permissions / Scopes** | `calendar.events` (plus local extension storage, tabs, identity, alarms) | `calendar.addons.current.event.read`, `calendar.addons.current.event.write`, `calendar.events` |
+| **Permissions / Scopes** | `calendar.events`, `calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`) | `calendar.events`, `calendar.calendarlist.readonly`, `calendar.addons.execute`, `calendar.addons.current.event.read`, `calendar.addons.current.event.write`, `script.scriptapp` |
 | **Privacy & Storage Model** | Local-first in browser (`localStorage` and `chrome.storage.sync`); zero centralized database | User-scoped Google Apps Script Properties; zero centralized database |
 | **Pricing** | Free | Free |
 
