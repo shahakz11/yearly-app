@@ -24,6 +24,7 @@ const REQUIRED_FILES = [
   'yearly-vs-calendar-reminders-and-florists/index.html',
   'assets/styles.css',
   'assets/analytics.js',
+  'assets/gwm-release-flag.js',
   'CNAME',
   'site.webmanifest',
   'robots.txt',
@@ -644,6 +645,135 @@ if (missingStylesheetLinks.length > 0) {
   );
 } else {
   pass('docs/ HTML pages all link to compiled assets/styles.css');
+}
+
+// 6c. Verify shared Google Workspace Marketplace release flag & desktop/hub quiz bands
+const LANDING_PAGES = [
+  { page: 'index.html', expectedScript: 'assets/gwm-release-flag.js', expectedCtaCount: 6 },
+  {
+    page: 'google-calendar-birthday-reminders/index.html',
+    expectedScript: '../assets/gwm-release-flag.js',
+    expectedCtaCount: 4,
+  },
+  {
+    page: 'how-to-never-forget-birthdays/index.html',
+    expectedScript: '../assets/gwm-release-flag.js',
+    expectedCtaCount: 3,
+  },
+  {
+    page: 'send-flowers-from-google-calendar/index.html',
+    expectedScript: '../assets/gwm-release-flag.js',
+    expectedCtaCount: 3,
+  },
+  {
+    page: 'yearly-vs-calendar-reminders-and-florists/index.html',
+    expectedScript: '../assets/gwm-release-flag.js',
+    expectedCtaCount: 3,
+  },
+];
+const GWM_LISTING_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
+const gwmFlagPath = path.join(DOCS_DIR, 'assets', 'gwm-release-flag.js');
+if (fs.existsSync(gwmFlagPath)) {
+  const flagJs = fs.readFileSync(gwmFlagPath, 'utf8');
+  if (
+    /window\.YEARLY_GWM_MARKETPLACE_APPROVED\s*=\s*true\b/.test(flagJs) &&
+    !/window\.YEARLY_GWM_MARKETPLACE_APPROVED\s*=\s*false\b/.test(flagJs) &&
+    flagJs.includes(GWM_LISTING_URL)
+  ) {
+    pass(
+      'docs/assets/gwm-release-flag.js defaults YEARLY_GWM_MARKETPLACE_APPROVED = true for listing 729862306327'
+    );
+  } else {
+    fail(
+      'docs/assets/gwm-release-flag.js must default YEARLY_GWM_MARKETPLACE_APPROVED = true and target listing 729862306327'
+    );
+  }
+  if (/analytics\.js|gtag|googletagmanager|YearlyAnalytics/i.test(flagJs)) {
+    fail('docs/assets/gwm-release-flag.js must remain zero-tracking with no analytics/gtag hooks');
+  } else {
+    pass('docs/assets/gwm-release-flag.js contains zero analytics or gtag tracking hooks');
+  }
+}
+
+let totalGwmCtas = 0;
+for (const { page, expectedScript, expectedCtaCount } of LANDING_PAGES) {
+  const data = pageCache.get(page);
+  if (!data) continue;
+  const scriptRe = new RegExp(
+    `<script\\b[^>]*\\bsrc\\s*=\\s*["']${expectedScript.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*>`,
+    'i'
+  );
+  if (scriptRe.test(data.html)) {
+    pass(`docs/${page}: loads shared ${expectedScript}`);
+  } else {
+    fail(`docs/${page}: missing shared <script src="${expectedScript}">`);
+  }
+  if (/YEARLY_GWM_MARKETPLACE_APPROVED\s*=\s*false\b/.test(data.html)) {
+    fail(`docs/${page}: contains stale YEARLY_GWM_MARKETPLACE_APPROVED = false`);
+  }
+  const ctaMatches = data.html.match(/\bdata-gwm-cta\s*=\s*["'][^"']+["']/gi) || [];
+  totalGwmCtas += ctaMatches.length;
+  if (ctaMatches.length === expectedCtaCount) {
+    pass(`docs/${page}: declares ${ctaMatches.length} data-gwm-cta element(s)`);
+  } else {
+    fail(
+      `docs/${page}: expected ${expectedCtaCount} data-gwm-cta element(s), found ${ctaMatches.length}`
+    );
+  }
+}
+if (totalGwmCtas === 19) {
+  pass('all 5 landing pages declare 19 data-gwm-cta elements total');
+} else {
+  fail(`expected 19 total data-gwm-cta elements across 5 landing pages, found ${totalGwmCtas}`);
+}
+
+for (const llmsFile of ['llms.txt', 'llms-full.txt']) {
+  const llmsFullPath = path.join(DOCS_DIR, llmsFile);
+  if (fs.existsSync(llmsFullPath)) {
+    const llmsText = fs.readFileSync(llmsFullPath, 'utf8');
+    if (/(?:coming\s+soon|under\s+review)/i.test(llmsText)) {
+      fail(`docs/${llmsFile}: contains stale Coming Soon or Under Review Marketplace status`);
+    } else {
+      pass(`docs/${llmsFile}: zero stale Coming Soon or Under Review Marketplace labels`);
+    }
+  }
+}
+
+if (indexData) {
+  const hasMobileBand =
+    /<aside\b[^>]*\bid=["']mobile-quiz-handoff["'][^>]*\bclass=["'][^"']*\bsm:hidden\b/i.test(
+      indexData.html
+    );
+  const hasDesktopBand =
+    /<aside\b[^>]*\bid=["']desktop-quiz-band["'][^>]*\bclass=["'][^"']*\bhidden\s+sm:block\b/i.test(
+      indexData.html
+    );
+  if (hasMobileBand && hasDesktopBand) {
+    pass(
+      'docs/index.html: renders sm:hidden mobile quiz handoff and hidden sm:block desktop quiz band'
+    );
+  } else {
+    if (!hasMobileBand) fail('docs/index.html: missing sm:hidden aside#mobile-quiz-handoff');
+    if (!hasDesktopBand) fail('docs/index.html: missing hidden sm:block aside#desktop-quiz-band');
+  }
+}
+
+for (const hubPage of [
+  'google-calendar-birthday-reminders/index.html',
+  'send-flowers-from-google-calendar/index.html',
+  'yearly-vs-calendar-reminders-and-florists/index.html',
+]) {
+  const hubData = pageCache.get(hubPage);
+  if (!hubData) continue;
+  const hasCallout =
+    /<aside\b[^>]*\bid=["']hub-quiz-callout["'][\s\S]*?<a\b[^>]*\bhref=["']\.\.\/quiz\/["']/i.test(
+      hubData.html
+    );
+  if (hasCallout) {
+    pass(`docs/${hubPage}: includes in-page Birthday Memory Quiz callout linking to ../quiz/`);
+  } else {
+    fail(`docs/${hubPage}: missing in-page aside#hub-quiz-callout linking to ../quiz/`);
+  }
 }
 
 // 7. Content, FAQ JSON-LD & tracking disclosure parity

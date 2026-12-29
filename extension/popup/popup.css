@@ -1,9 +1,32 @@
 /* Auto-Gifter Toolbar Popup Styling */
 
+:root {
+  color-scheme: light dark;
+  --popup-bg: #f8fafc;
+  --popup-surface: #ffffff;
+  --popup-surface-subtle: #f8fafc;
+  --popup-surface-muted: #f1f5f9;
+  --popup-border: #e2e8f0;
+  --popup-border-strong: #cbd5e1;
+  --popup-text-primary: #0f172a;
+  --popup-text-body: #1e293b;
+  --popup-text-secondary: #334155;
+  --popup-text-muted: #475569;
+  --popup-text-subtle: #64748b;
+  --popup-count-bg: #e0f2fe;
+  --popup-count-text: #0369a1;
+  --popup-count-border: transparent;
+  --focus-ring: #be123c;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+.hidden {
+  display: none !important;
 }
 
 body {
@@ -12,8 +35,8 @@ body {
   max-height: 600px;
   overflow-y: auto;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  background-color: #f8fafc;
-  color: #1e293b;
+  background-color: var(--popup-bg);
+  color: var(--popup-text-body);
   margin: 0;
 }
 
@@ -379,6 +402,27 @@ body {
 .celebrations-container {
   padding: 14px 16px;
   flex: 1;
+}
+
+.celebrations-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 2px 8px 2px;
+  font-size: 12px;
+  color: var(--popup-text-muted);
+  font-weight: 600;
+}
+
+.celebration-count {
+  display: inline-block;
+  background: var(--popup-count-bg);
+  color: var(--popup-count-text);
+  border: 1px solid var(--popup-count-border);
+  padding: 1px 7px;
+  border-radius: 12px;
+  font-size: 11px;
+  margin-left: 4px;
 }
 
 .loading-state {
@@ -1062,7 +1106,7 @@ body {
 }
 
 .toggle-switch input:focus-visible + .toggle-slider {
-  outline: 2px solid #2563eb;
+  outline: 2.5px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1343,11 +1387,495 @@ body {
   background: #be123c;
 }
 
+.drawer-buttons-stacked {
+  flex-direction: column;
+}
+
 .card-calendar-label {
   color: #64748b;
   font-weight: 500;
 }
 
+/* Unified Keyboard Focus Rings (:focus-visible) */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.icon-button:focus-visible,
+.btn:focus-visible,
+.btn-sync:focus-visible,
+.btn-browse:focus-visible,
+.btn-connect:focus-visible,
+.btn-load-more:focus-visible,
+.btn-save-sync:focus-visible,
+.sync-window-btn:focus-visible,
+.reminders-toggle-row:focus-visible,
+.calendar-option-card input[type="checkbox"]:focus-visible,
+.popup-region-btn:focus-visible,
+.popup-tone-pill:focus-visible,
+.popup-relationship-select:focus-visible,
+.popup-btn-regenerate:focus-visible,
+.greeting-preview-box:focus-visible,
+.btn-popup-copy:focus-visible,
+.btn-popup-whatsapp:focus-visible,
+.btn-popup-email:focus-visible,
+.popup-gift-tab:focus-visible,
+.tier-chip:focus-visible,
+.chip:focus-visible,
+.btn-enrich-event:focus-visible,
+.btn-create-copy:focus-visible,
+.btn-remove-links:focus-visible,
+.reminder-checkbox-label input[type="checkbox"]:focus-visible {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 2px;
+}
 
+/* System Dark Mode (WCAG 2.2 AA Contrast) */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --popup-bg: #0f172a;
+    --popup-surface: #1e293b;
+    --popup-surface-subtle: #162032;
+    --popup-surface-muted: #334155;
+    --popup-border: #334155;
+    --popup-border-strong: #475569;
+    --popup-text-primary: #f8fafc;
+    --popup-text-body: #f1f5f9;
+    --popup-text-secondary: #e2e8f0;
+    --popup-text-muted: #cbd5e1;
+    --popup-text-subtle: #94a3b8;
+    --popup-count-bg: #1e293b;
+    --popup-count-text: #e2e8f0;
+    --popup-count-border: #334155;
+    --focus-ring: #fb7185;
+  }
+
+  .popup-header {
+    background: var(--popup-surface);
+    border-bottom-color: var(--popup-border);
+  }
+
+  .header-titles h1 {
+    color: var(--popup-text-primary);
+  }
+
+  .header-subtitle {
+    color: var(--popup-text-subtle);
+  }
+
+  .status-pill.connected {
+    background: rgba(6, 78, 59, 0.65);
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.35);
+  }
+
+  .status-pill.demo {
+    background: rgba(120, 53, 15, 0.6);
+    color: #fbbf24;
+    border-color: rgba(245, 158, 11, 0.35);
+  }
+
+  .icon-button {
+    color: var(--popup-text-muted);
+  }
+
+  .icon-button:hover {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-primary);
+  }
+
+  .sync-banner {
+    background: rgba(30, 41, 59, 0.65);
+    border-bottom-color: var(--popup-border);
+  }
+
+  .btn-browse {
+    background: var(--popup-surface);
+    border-color: var(--popup-border);
+    color: var(--popup-text-secondary);
+  }
+
+  .btn-browse:hover {
+    background: var(--popup-surface-muted);
+    border-color: var(--popup-border-strong);
+    color: var(--popup-text-primary);
+  }
+
+  .sync-progress-container {
+    background: var(--popup-bg);
+    border-color: var(--popup-border);
+  }
+
+  .sync-progress-status {
+    color: var(--popup-text-muted);
+  }
+
+  .sync-progress-percent {
+    color: #fb7185;
+  }
+
+  .sync-progress-track {
+    background: var(--popup-surface-muted);
+  }
+
+  .sync-feedback.success,
+  .feedback-box.success,
+  .card-action-feedback.success {
+    background: rgba(6, 78, 59, 0.55);
+    color: #a7f3d0;
+    border-color: rgba(16, 185, 129, 0.4);
+  }
+
+  .sync-feedback.info,
+  .feedback-box.info {
+    background: rgba(12, 74, 110, 0.55);
+    color: #bae6fd;
+    border-color: rgba(56, 189, 248, 0.4);
+  }
+
+  .sync-feedback.error,
+  .feedback-box.error,
+  .card-action-feedback.error {
+    background: rgba(127, 29, 29, 0.55);
+    color: #fecaca;
+    border-color: rgba(248, 113, 113, 0.4);
+  }
+
+  .settings-drawer {
+    background: var(--popup-surface);
+    border-bottom-color: var(--popup-border);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  }
+
+  .drawer-header h2 {
+    color: var(--popup-text-primary);
+  }
+
+  .settings-desc,
+  .settings-helper-note,
+  .settings-toggle-hint {
+    color: var(--popup-text-subtle);
+  }
+
+  .reminder-options,
+  .settings-toggle-row {
+    background: var(--popup-bg);
+    border-color: var(--popup-border);
+  }
+
+  .reminder-checkbox-label,
+  .settings-toggle-label {
+    color: var(--popup-text-secondary);
+  }
+
+  .reminder-checkbox-label input[type="checkbox"] {
+    accent-color: #fb7185;
+  }
+
+  .toggle-slider {
+    background-color: #475569;
+  }
+
+  .btn-secondary {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-secondary);
+    border-color: var(--popup-border-strong);
+  }
+
+  .btn-secondary:hover {
+    background: #475569;
+  }
+
+  .btn-load-more {
+    background: var(--popup-surface);
+    color: #93c5fd;
+    border-color: #60a5fa;
+  }
+
+  .btn-load-more:hover {
+    background: rgba(37, 99, 235, 0.2);
+  }
+
+  .popup-region-toggle {
+    background: var(--popup-surface);
+    border: 1px solid var(--popup-border);
+  }
+
+  .popup-region-btn {
+    color: var(--popup-text-muted);
+  }
+
+  .popup-region-btn.active {
+    background: #0f766e;
+    color: #ffffff;
+  }
+
+  .loading-state {
+    color: var(--popup-text-muted);
+  }
+
+  .spinner {
+    border-color: var(--popup-surface-muted);
+    border-top-color: #fb7185;
+  }
+
+  .welcome-card {
+    background: linear-gradient(180deg, rgba(76, 5, 25, 0.55) 0%, rgba(30, 41, 59, 0.95) 100%);
+    border-color: rgba(244, 63, 94, 0.35);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  }
+
+  .welcome-title {
+    color: #fff1f2;
+  }
+
+  .welcome-desc {
+    color: var(--popup-text-muted);
+  }
+
+  .welcome-hint {
+    color: var(--popup-text-subtle);
+  }
+
+  .btn-connect {
+    background: #e11d48;
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(136, 19, 55, 0.5);
+  }
+
+  .btn-connect:hover {
+    background: #f43f5e;
+  }
+
+  .empty-state {
+    color: var(--popup-text-muted);
+  }
+
+  .empty-hint {
+    color: var(--popup-text-subtle);
+  }
+
+  .celebration-card {
+    background: var(--popup-surface);
+    border-color: var(--popup-border);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  }
+
+  .card-recipient-info h3 {
+    color: var(--popup-text-primary);
+  }
+
+  .card-date,
+  .section-label {
+    color: var(--popup-text-subtle);
+  }
+
+  .badge-tag.birthday {
+    background: rgba(131, 24, 67, 0.45);
+    color: #fbcfe8;
+    border-color: rgba(244, 114, 182, 0.4);
+  }
+
+  .badge-tag.anniversary {
+    background: rgba(6, 78, 59, 0.5);
+    color: #a7f3d0;
+    border-color: rgba(52, 211, 153, 0.4);
+  }
+
+  .badge-tag.milestone {
+    background: rgba(113, 63, 18, 0.5);
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.4);
+  }
+
+  .popup-greeting-section {
+    background: var(--popup-bg);
+    border-color: var(--popup-border);
+  }
+
+  .popup-tone-pill,
+  .popup-relationship-select,
+  .popup-btn-regenerate,
+  .btn-popup-copy {
+    background: var(--popup-surface);
+    border-color: var(--popup-border-strong);
+    color: var(--popup-text-secondary);
+  }
+
+  .popup-btn-regenerate:hover,
+  .btn-popup-copy:hover {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-primary);
+  }
+
+  .btn-popup-copy.copied {
+    background: rgba(6, 78, 59, 0.55);
+    border-color: #34d399;
+    color: #a7f3d0;
+  }
+
+  .greeting-preview-box {
+    background: var(--popup-surface);
+    border-color: var(--popup-border);
+    color: var(--popup-text-primary);
+  }
+
+  .popup-gift-tabs {
+    background: var(--popup-bg);
+    border-color: var(--popup-border);
+  }
+
+  .popup-gift-tab {
+    color: var(--popup-text-muted);
+  }
+
+  .popup-gift-tab.active {
+    background: #e11d48;
+    color: #ffffff;
+  }
+
+  .giftcard-section {
+    border-bottom-color: var(--popup-border);
+  }
+
+  .tier-chip,
+  .chip {
+    background: var(--popup-bg);
+    border-color: var(--popup-border-strong);
+    color: var(--popup-text-secondary);
+  }
+
+  .chip:hover {
+    background: var(--popup-surface-muted);
+    border-color: #64748b;
+  }
+
+  .chip-giftcard {
+    background: rgba(19, 78, 74, 0.45) !important;
+    border-color: rgba(45, 212, 191, 0.4) !important;
+    color: #99f6e4 !important;
+  }
+
+  .chip-giftcard:hover {
+    background: rgba(15, 118, 110, 0.55) !important;
+    border-color: #5eead4 !important;
+  }
+
+  .chip-giftcard.chip-recommended {
+    background: #0f766e !important;
+    border-color: #14b8a6 !important;
+    color: #ffffff !important;
+  }
+
+  .chip-more {
+    background: rgba(131, 24, 67, 0.45) !important;
+    color: #fbcfe8 !important;
+    border-color: rgba(244, 114, 182, 0.45) !important;
+  }
+
+  .chip-more:hover {
+    background: rgba(157, 23, 77, 0.6) !important;
+    border-color: #f472b6 !important;
+  }
+
+  .region-pill-badge {
+    background: rgba(19, 78, 74, 0.55);
+    color: #99f6e4;
+  }
+
+  .region-pill-badge.regional-only {
+    background: rgba(120, 53, 15, 0.55);
+    color: #fde68a;
+  }
+
+  .card-calendar-actions {
+    border-top-color: var(--popup-border);
+  }
+
+  .btn-enrich-event,
+  .btn-create-copy {
+    color: #fecdd3;
+    background: rgba(136, 19, 55, 0.45);
+    border-color: rgba(251, 113, 133, 0.45);
+  }
+
+  .btn-enrich-event:hover:not(:disabled),
+  .btn-create-copy:hover:not(:disabled) {
+    background: rgba(159, 18, 57, 0.6);
+    border-color: #fb7185;
+  }
+
+  .btn-remove-links {
+    color: var(--popup-text-muted);
+    background: var(--popup-bg);
+    border-color: var(--popup-border-strong);
+  }
+
+  .btn-remove-links:hover:not(:disabled) {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-primary);
+  }
+
+  .popup-footer {
+    background: var(--popup-bg);
+    border-top-color: var(--popup-border);
+    color: var(--popup-text-subtle);
+  }
+
+  .footer-disclosure {
+    background: rgba(30, 41, 59, 0.85);
+    border-color: var(--popup-border);
+    color: var(--popup-text-muted);
+  }
+
+  .footer-meta {
+    color: var(--popup-text-subtle);
+  }
+
+  .settings-group-label {
+    color: var(--popup-text-secondary);
+  }
+
+  .sync-window-group,
+  .calendars-list,
+  .reminders-toggle-row {
+    background: var(--popup-surface-subtle);
+    border-color: var(--popup-border);
+    color: var(--popup-text-primary);
+  }
+
+  .sync-window-btn {
+    color: var(--popup-text-muted);
+  }
+
+  .sync-window-btn:hover {
+    color: var(--popup-text-primary);
+  }
+
+  .calendar-option-card {
+    background: var(--popup-surface);
+    border-color: var(--popup-border);
+  }
+
+  .calendar-option-name {
+    color: var(--popup-text-primary);
+  }
+
+  .calendar-readonly-badge {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-secondary);
+  }
+
+  .calendar-option-sub,
+  .reminders-chevron,
+  .card-calendar-label {
+    color: var(--popup-text-muted);
+  }
+
+  .reminders-toggle-row:hover {
+    background: var(--popup-surface-muted);
+  }
+}
 
 

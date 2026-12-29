@@ -495,4 +495,126 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     expect(warnMessages.some((m) => m.includes('Alarm read error'))).toBe(true);
     expect(warnMessages.some((m) => m.includes('Alarm dispatch error'))).toBe(true);
   });
+
+  it('imports core/piiRedactor.js and core/telemetry.js before core/CoreEngine.js and storage.js', () => {
+    const importScriptsMock = jest.fn();
+    (global as any).importScripts = importScriptsMock;
+    try {
+      loadBackground();
+      expect(importScriptsMock).toHaveBeenCalledWith(
+        'core/piiRedactor.js',
+        'core/telemetry.js',
+        'core/CoreEngine.js',
+        'storage.js'
+      );
+    } finally {
+      delete (global as any).importScripts;
+    }
+  });
+
+  it('records structured telemetry with surface extension_background for sync lock, performBackgroundSync, and alarm failures', async () => {
+    // Provide full chrome.storage.local.get so real telemetry persists locally
+    mockChrome.storage.local.get = jest.fn(
+      (keys: string[], cb: (res: Record<string, any>) => void) => {
+        const out: Record<string, any> = {};
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(localStore, k)) out[k] = localStore[k];
+        }
+        cb(out);
+      }
+    );
+
+    jest.resetModules();
+    const Telemetry = require('../../extension/core/telemetry.js');
+    await Telemetry.clearStoredLogs();
+    (global as any).AutoGifterTelemetry = Telemetry;
+
+    try {
+      // 1. Alarm failures (onInstalled, onStartup get, onStartup create, onAlarm)
+      mockChrome.alarms.create.mockImplementation((_name: string, _info: any, cb?: () => void) => {
+        mockChrome.runtime.lastError = { message: 'Alarm create denied' };
+        if (cb) cb();
+        mockChrome.runtime.lastError = null;
+      });
+      mockChrome.alarms.get.mockImplementationOnce((_name: string, cb: (alarm: any) => void) => {
+        mockChrome.runtime.lastError = { message: 'Alarm get denied' };
+        cb(null);
+        mockChrome.runtime.lastError = null;
+      });
+
+      const bg = loadBackground();
+
+      // 2. Sync lock get/set/remove runtime.lastError & catch failures
+      mockChrome.storage.session.get.mockImplementationOnce(
+        (_keys: string[], cb: (r: any) => void) => {
+          mockChrome.runtime.lastError = { message: 'Session get failed' };
+          cb({});
+          mockChrome.runtime.lastError = null;
+        }
+      );
+      mockChrome.storage.session.remove.mockImplementationOnce(
+        (_keys: string[], cb?: () => void) => {
+          mockChrome.runtime.lastError = { message: 'Session remove failed' };
+          if (cb) cb();
+          mockChrome.runtime.lastError = null;
+        }
+      );
+
+      // 3. performBackgroundSync non-ok result
+      mockStorage.fetchCalendarEventsViaOAuth.mockResolvedValueOnce({
+        ok: false,
+        error: 'Calendar API 503',
+      });
+      await bg.performBackgroundSync({ force: true });
+
+      // 4. Sync lock set lastError + performBackgroundSync thrown error
+      mockChrome.storage.session.set.mockImplementationOnce((_items: any, cb?: () => void) => {
+        mockChrome.runtime.lastError = { message: 'Session set failed' };
+        if (cb) cb();
+        mockChrome.runtime.lastError = null;
+      });
+      mockStorage.fetchCalendarEventsViaOAuth.mockRejectedValueOnce(
+        new Error('OAuth network timeout')
+      );
+      await bg.performBackgroundSync({ force: true });
+
+      // 5. Sync lock acquire & release catch errors
+      mockChrome.storage.session.get.mockImplementationOnce(() => {
+        throw new Error('Session get threw');
+      });
+      mockChrome.storage.session.remove.mockImplementationOnce(() => {
+        throw new Error('Session remove threw');
+      });
+      await bg.performBackgroundSync({ force: true });
+
+      // Trigger alarm hooks
+      listeners.onInstalled[0]({ reason: 'update' });
+      listeners.onStartup[0]();
+      // Second startup call where alarms.get succeeds with null and alarms.create fails
+      listeners.onStartup[0]();
+      mockChrome.runtime.lastError = { message: 'Alarm dispatch failed' };
+      listeners.onAlarm[0]({ name: bg.ALARM_NAME });
+      mockChrome.runtime.lastError = null;
+
+      await new Promise((r) => setTimeout(r, 15));
+      await Telemetry.flush();
+
+      const stored = await Telemetry.getStoredLogs();
+      expect(stored.length).toBeGreaterThanOrEqual(8);
+      expect(stored.every((entry: any) => entry.surface === 'extension_background')).toBe(true);
+      const messages = stored.map((entry: any) => entry.message).join(' | ');
+      expect(messages).toContain('Calendar API 503');
+      expect(messages).toContain('OAuth network timeout');
+      expect(messages).toContain('Session get failed');
+      expect(messages).toContain('Session set failed');
+      expect(messages).toContain('Session remove failed');
+      expect(messages).toContain('Session get threw');
+      expect(messages).toContain('Session remove threw');
+      expect(messages).toContain('Alarm create denied');
+      expect(messages).toContain('Alarm get denied');
+      expect(messages).toContain('Alarm dispatch failed');
+    } finally {
+      delete (global as any).AutoGifterTelemetry;
+    }
+  });
 });

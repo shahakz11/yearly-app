@@ -38,6 +38,7 @@ token.json
 
 # Google Apps Script & Clasp Deployment Configs
 .clasp.json
+.clasp.staging.json
 .clasprc.json
 clasp.json
 

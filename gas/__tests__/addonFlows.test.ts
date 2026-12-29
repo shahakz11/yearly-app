@@ -293,15 +293,42 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(waBtn.openLink.url).toContain('https://api.whatsapp.com/send?text=');
     expect(emailBtn.openLink.url).toContain('mailto:?subject=');
 
-    // Section 1: Digital Gift Cards ($15-$100) with 4 tier buttons per partner
-    const gcSection = card.sections[1];
-    expect(gcSection.header).toContain('$15–$100');
-    const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
-    expect(gcBtnSets.length).toBeGreaterThanOrEqual(2);
-    gcBtnSets.forEach((bs: any) => {
-      const labels = bs.buttons.map((b: any) => b.text);
-      expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
+    // Section 1: FloristOne Bouquets render first, and no Digital Gift Card section renders when unverified
+    const floristSection = card.sections[1];
+    expect(floristSection.header).toContain('FloristOne');
+    const giftCardSectionWhenDisabled = card.sections.find(
+      (s: any) => s.header && s.header.includes('Digital Gift Cards')
+    );
+    expect(giftCardSectionWhenDisabled).toBeUndefined();
+
+    // When real digital gift card credentials are configured, FloristOne still renders before Digital Gift Cards
+    AutoGifterCore.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
     });
+    try {
+      const cardWithGc = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_greet_1' },
+      });
+      const floristIdx = cardWithGc.sections.findIndex(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
+      const gcIdx = cardWithGc.sections.findIndex(
+        (s: any) => s.header && s.header.includes('$15–$100')
+      );
+      expect(floristIdx).toBe(1);
+      expect(gcIdx).toBeGreaterThan(floristIdx);
+
+      const gcSection = cardWithGc.sections[gcIdx];
+      const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(gcBtnSets.length).toBe(2);
+      gcBtnSets.forEach((bs: any) => {
+        const labels = bs.buttons.map((b: any) => b.text);
+        expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
+      });
+    } finally {
+      AutoGifterCore.resetPartnerCredentials();
+    }
 
     // Invoking onRegenerateGreeting cycles tone and returns a Navigation updateCard response
     const regenResponse = AddOn.onRegenerateGreeting({
@@ -320,5 +347,75 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(updatedGreetingWidget.topLabel).toContain('Fun');
     expect(updatedGreetingWidget.text).not.toBe(greetingWidget.text);
     expect(updatedGreetingWidget.text).toContain('Sarah');
+  });
+
+  it('renders greeting tone dropdown and editable greeting input; selecting Formal or editing text updates card and share links in place', () => {
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_greet_2',
+      summary: "Alex's Birthday 🎂",
+      start: { date: '2026-11-20' },
+      end: { date: '2026-11-21' },
+    });
+
+    const card = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_greet_2' },
+    });
+
+    const greetingSection = card.sections[0];
+    const toneSelector = greetingSection.widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
+    );
+    const textInput = greetingSection.widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+
+    expect(toneSelector).toBeDefined();
+    expect(toneSelector.inputType).toBe('DROPDOWN');
+    expect(toneSelector.items.map((i: any) => i.value)).toEqual(['warm', 'fun', 'formal']);
+    expect(toneSelector.onChangeAction.functionName).toBe('onSelectGreetingTone');
+
+    expect(textInput).toBeDefined();
+    expect(textInput.multiline).toBe(true);
+    expect(textInput.value).toContain('Alex');
+    expect(textInput.onChangeAction.functionName).toBe('onGreetingTextChange');
+
+    // Selecting Formal directly rebuilds card with Formal tone & updated share links
+    const formalResp = AddOn.onSelectGreetingTone({
+      parameters: toneSelector.onChangeAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingTone: { stringInputs: { value: ['formal'] } },
+        },
+      },
+    });
+    expect(formalResp.type).toBe('ActionResponse');
+    expect(formalResp.navigation.type).toBe('Navigation');
+    const formalCard = formalResp.navigation.updateCard;
+    const formalDecorated = formalCard.sections[0].widgets.find(
+      (w: any) => w.type === 'DecoratedText'
+    );
+    const formalInput = formalCard.sections[0].widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+    const formalBtnSet = formalCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+    const formalEmailBtn = formalBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+    expect(formalDecorated.topLabel).toContain('Formal');
+    expect(formalInput.value).toContain('continued success');
+    expect(decodeURIComponent(formalEmailBtn.openLink.url)).toContain('continued success');
+
+    // Editing greeting text updates WhatsApp and Email share URLs with the custom text
+    const customText = 'Warmest birthday wishes, Alex! Enjoy your special day 🎉';
+    const editedResp = AddOn.onGreetingTextChange({
+      parameters: textInput.onChangeAction.parameters,
+      formInput: { greetingText: customText },
+    });
+    const editedCard = editedResp.navigation.updateCard;
+    const editedBtnSet = editedCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+    const editedWaBtn = editedBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+    const editedEmailBtn = editedBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+    expect(decodeURIComponent(editedWaBtn.openLink.url)).toContain(customText);
+    expect(decodeURIComponent(editedEmailBtn.openLink.url)).toContain(customText);
   });
 });

@@ -115,6 +115,7 @@ export class MockSelectionInput {
   public fieldName: string = '';
   public title: string = '';
   public items: { text: string; value: string; selected: boolean }[] = [];
+  public onChangeAction: any = null;
 
   setType(t: string) {
     this.type = t;
@@ -134,6 +135,25 @@ export class MockSelectionInput {
   addItem(text: string, value: string, selected = false) {
     this.items.push({ text, value, selected });
     return this;
+  }
+
+  setOnChangeAction(action: any) {
+    this.onChangeAction = action;
+    return this;
+  }
+
+  build() {
+    return {
+      type: 'SelectionInput',
+      inputType: this.type,
+      fieldName: this.fieldName,
+      title: this.title,
+      items: this.items.slice(),
+      onChangeAction:
+        this.onChangeAction && typeof this.onChangeAction.build === 'function'
+          ? this.onChangeAction.build()
+          : this.onChangeAction,
+    };
   }
 }
 
@@ -264,8 +284,14 @@ export class MockDecoratedText {
       text: this.text,
       bottomLabel: this.bottomLabel,
       wrapText: this.wrapText,
-      onClickAction: this.onClickAction,
-      openLink: this.openLink,
+      onClickAction:
+        this.onClickAction && typeof this.onClickAction.build === 'function'
+          ? this.onClickAction.build()
+          : this.onClickAction,
+      openLink:
+        this.openLink && typeof this.openLink.build === 'function'
+          ? this.openLink.build()
+          : this.openLink,
     };
   }
 }
@@ -314,6 +340,7 @@ export class MockTextInput {
   private title = '';
   private value = '';
   private multiline = false;
+  private onChangeAction: any = null;
 
   setFieldName(name: string) {
     this.fieldName = name;
@@ -339,6 +366,11 @@ export class MockTextInput {
     return this;
   }
 
+  setOnChangeAction(action: any) {
+    this.onChangeAction = action;
+    return this;
+  }
+
   build() {
     return {
       type: 'TextInput',
@@ -346,6 +378,10 @@ export class MockTextInput {
       title: this.title,
       value: this.value,
       multiline: this.multiline,
+      onChangeAction:
+        this.onChangeAction && typeof this.onChangeAction.build === 'function'
+          ? this.onChangeAction.build()
+          : this.onChangeAction,
     };
   }
 }
@@ -481,9 +517,21 @@ export class MockNotification {
 
 export class MockNavigation {
   private updatedCard: any = null;
+  private pushedCard: any = null;
+  private poppedToRoot = false;
 
   updateCard(card: any) {
     this.updatedCard = card;
+    return this;
+  }
+
+  pushCard(card: any) {
+    this.pushedCard = card;
+    return this;
+  }
+
+  popToRoot() {
+    this.poppedToRoot = true;
     return this;
   }
 
@@ -491,6 +539,8 @@ export class MockNavigation {
     return {
       type: 'Navigation',
       updateCard: this.updatedCard,
+      pushCard: this.pushedCard,
+      popToRoot: this.poppedToRoot,
     };
   }
 }
@@ -1155,6 +1205,25 @@ export class MockUrlFetchApp {
 export class MockUtilities {
   static getUuid() {
     return '12345678-1234-1234-1234-123456789abc';
+  }
+
+  static formatDate(date: Date, timeZone: string, _format: string) {
+    const tz = typeof timeZone === 'string' && timeZone.trim() ? timeZone.trim() : 'Etc/UTC';
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    let y = '';
+    let m = '';
+    let d = '';
+    for (const part of parts) {
+      if (part.type === 'year') y = part.value;
+      else if (part.type === 'month') m = part.value;
+      else if (part.type === 'day') d = part.value;
+    }
+    return `${y}-${m}-${d}`;
   }
 }
 
