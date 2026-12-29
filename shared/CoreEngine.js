@@ -1399,6 +1399,19 @@
     "all-hands", "touchpoint"
   ];
 
+  var NEGATIVE_KEYWORD_RE = new RegExp(
+    "\\b(" + NEGATIVE_KEYWORDS.map(function (kw) {
+      return kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }).join("|") + ")\\b",
+    "i"
+  );
+
+  function hasNegativeTitleKeyword(title) {
+    if (!title) return false;
+    var stripped = title.replace(/\b(?:memorial|funeral)\s+service\b/gi, "");
+    return NEGATIVE_KEYWORD_RE.test(stripped);
+  }
+
   var BIRTHDAY_KEYWORD_RE = /\b(b(irth)?day|b-day|bday|born|cumpleaños|cumple|anniversaire|geburtstag|compleanno)\b|יום\s*הולדת|יומולדת|יום-הולדת/i;
   var BIRTHDAY_EMOJI_RE = /[\u{1F382}\u{1F388}\u{1F370}\u{1F389}]/u;
 
@@ -1426,8 +1439,10 @@
   var HALLOWEEN_KEYWORD_RE = /\b(halloween|trick or treat|all hallows|noche\s+de\s+brujas|d[ií]a\s+de\s+muertos|todos\s+los\s+santos)\b|ליל\s*כל\s*הקדושים/iu;
   var HALLOWEEN_EMOJI_RE = /[\u{1F383}\u{1F47B}\u{1F578}]/u;
 
-  var INDEPENDENCE_KEYWORD_RE = /\b(4th of july|fourth of july|independence day|memorial day|labor day|veterans day|fiesta\s+nacional|d[ií]a\s+de\s+la\s+independencia|d[ií]a\s+del\s+trabajo)\b/iu;
+  var INDEPENDENCE_KEYWORD_RE = /\b(4th of july|fourth of july|independence day|labor day|veterans day|fiesta\s+nacional|d[ií]a\s+de\s+la\s+independencia|d[ií]a\s+del\s+trabajo)\b/iu;
   var INDEPENDENCE_EMOJI_RE = /[\u{1F1FA}\u{1F1F8}\u{1F386}\u{1F387}]/u;
+
+  var MEMORIAL_DAY_KEYWORD_RE = /\b(memorial day)\b/i;
 
   var NEW_YEAR_KEYWORD_RE = /\b(new year'?s?(?: eve| day)?|happy new year|rosh hashanah|nochevieja|a[ñn]o\s+nuevo|v[ií]spera\s+de\s+a[ñn]o\s+nuevo)\b|שנה\s*אזרחית\s*חדשה|נובי\s*גוד|ראש\s*השנה/iu;
 
@@ -1443,7 +1458,11 @@
   var HANUKKAH_KEYWORD_RE = /\b(hanukkah|chanukah|chanuka|hanuka|passover|pesach|purim|sukkot)\b|חנוכה|פסח|פורים|סוכות/iu;
   var HANUKKAH_EMOJI_RE = /[\u{1F54E}\u{2721}\u{1F369}]/u;
 
-  var MILESTONE_KEYWORD_RE = /\b(graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|get well|speedy recovery|feel better|thank you|sympathy|funeral|memorial|bereavement|condolences?|celebration)\b/i;
+  var SYMPATHY_KEYWORD_RE = /\b(sympathy|funeral|memorial|bereavement|condolences?)\b/i;
+  var GET_WELL_KEYWORD_RE = /\b(get well|speedy recovery|feel better)\b/i;
+  var THANK_YOU_KEYWORD_RE = /\b(thank you)\b/i;
+
+  var MILESTONE_KEYWORD_RE = /\b(graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|celebration)\b/i;
   var MILESTONE_EMOJI_RE = /[\u{1F393}\u{1F476}\u{1F3E1}\u{1F37E}\u{2728}]/u;
 
   var OCCASION_CATEGORY_MAP = {
@@ -1457,17 +1476,21 @@
     easter: "easter",
     halloween: "halloween",
     independence_day: "patriotic",
+    memorial_day: "patriotic",
     new_year: "new_year",
     womens_day: "everyday",
     grandparents_day: "everyday",
     boss_day: "everyday",
     hanukkah: "hanukkah",
+    sympathy: "sympathy",
+    get_well: "get_well",
+    thank_you: "thank_you",
     milestone: "everyday",
     everyday: "everyday"
   };
 
-  var SYMPATHY_SUBTYPE_RE = /\b(sympathy|funeral|memorial|bereavement|condolences?)\b/i;
-  var GET_WELL_SUBTYPE_RE = /\b(get well|speedy recovery|feel better)\b/i;
+  var SYMPATHY_SUBTYPE_RE = SYMPATHY_KEYWORD_RE;
+  var GET_WELL_SUBTYPE_RE = GET_WELL_KEYWORD_RE;
   var THANK_YOU_SUBTYPE_RE = /\b(thank you|thanks|appreciation)\b/i;
   var NEW_BABY_SUBTYPE_RE = /\b(new baby|baby shower)\b/i;
 
@@ -1587,7 +1610,7 @@
       if (vIntl) return vIntl;
     }
 
-    var possessiveMatch = cleanLine.match(/^(.*?)(?:'s)\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day|anniversary|wedding|celebration|party|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone))/i);
+    var possessiveMatch = cleanLine.match(/^(.*?)(?:'s)\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day|anniversary|wedding|celebration|party|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone|funeral|memorial|sympathy))/i);
     if (possessiveMatch && possessiveMatch[1]) {
       var v1 = cleanAndValidateName(possessiveMatch[1]);
       if (v1) return v1;
@@ -1597,6 +1620,20 @@
     if (happyMatch && happyMatch[1]) {
       var vHappy = cleanAndValidateName(happyMatch[1]);
       if (vHappy) return vHappy;
+    }
+
+    var sensitiveForMatch = cleanLine.match(/(?:sympathy|funeral|memorial|bereavement|condolences?|get well|speedy recovery|feel better|thank you)(?:\s+(?:visit|service|dinner|lunch|note|card|gift|basket|flowers|support))?\s+(?:for|to|of)\s+([^\n]+)/i);
+    if (sensitiveForMatch && sensitiveForMatch[1]) {
+      var candSens = sensitiveForMatch[1].split(/\s+(?:organized|hosted|planned|at|in|on|from)\s+|\s*[(,;]/i)[0];
+      var vSens = cleanAndValidateName(candSens);
+      if (vSens) return vSens;
+    }
+
+    var sensitiveLeadingMatch = cleanLine.match(/^(?:get\s+well(?:\s+soon)?|feel\s+better(?:\s+soon)?|speedy\s+recovery|thank\s+you)\s*[,:–—\-]?\s+([^!?.~*]+)/i);
+    if (sensitiveLeadingMatch && sensitiveLeadingMatch[1]) {
+      var candLead = sensitiveLeadingMatch[1].split(/\s+(?:organized|hosted|planned|at|in|on|from)\s+|\s*[(,;]/i)[0];
+      var vLead = cleanAndValidateName(candLead);
+      if (vLead) return vLead;
     }
 
     var markerMatch = cleanLine.match(/(?:birthday|bday|b-day|anniversary|wedding|party|celebration|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone)\s+(?:for|of|with|celebrating)\s+([^\n]+)/i);
@@ -1631,7 +1668,7 @@
       if (vKv) return vKv;
     }
 
-    if (!/(?:birthday|bday|b-day|anniversary|celebration|party|milestone|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad|cumplea[nñ]os|anniversaire|anivers[aá]rio|compleanno|geburtstag)/i.test(cleanLine)) {
+    if (!/(?:birthday|bday|b-day|anniversary|celebration|party|milestone|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad|cumplea[nñ]os|anniversaire|anivers[aá]rio|compleanno|geburtstag|sympathy|funeral|memorial|bereavement|condolences?|get well|feel better|thank you|recovery)/i.test(cleanLine)) {
       if (/^[A-Za-z\u00C0-\u024F\u1E00-\u1EFF\u0590-\u05FF\s&'-]+$/.test(cleanLine)) {
         var vDirect = cleanAndValidateName(cleanLine);
         if (vDirect) return vDirect;
@@ -1672,12 +1709,32 @@
     var baseConfidence = 0.90;
     var occasionCategory = "everyday";
 
-    if (BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle) || BIRTHDAY_KEYWORD_RE.test(combined) || BIRTHDAY_EMOJI_RE.test(combined)) {
+    var hasExplicitBirthdayTitle = BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle);
+    var hasExplicitAnniversaryTitle = ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle);
+
+    if (hasExplicitBirthdayTitle) {
+      celebrationType = "birthday";
+      var kwBT = safeTitle.match(BIRTHDAY_KEYWORD_RE);
+      var emBT = safeTitle.match(BIRTHDAY_EMOJI_RE);
+      matchedKeyword = kwBT ? kwBT[0] : (emBT ? emBT[0] : "birthday");
+    } else if (hasExplicitAnniversaryTitle) {
+      celebrationType = "anniversary";
+      var kwAT = safeTitle.match(ANNIVERSARY_KEYWORD_RE);
+      var emAT = safeTitle.match(ANNIVERSARY_EMOJI_RE);
+      matchedKeyword = kwAT ? kwAT[0] : (emAT ? emAT[0] : "anniversary");
+    } else if (hasNegativeTitleKeyword(safeTitle)) {
+      return {
+        isCelebration: false,
+        celebrationType: null,
+        recipientName: null,
+        confidenceScore: 0
+      };
+    } else if (BIRTHDAY_KEYWORD_RE.test(combined) || BIRTHDAY_EMOJI_RE.test(combined)) {
       celebrationType = "birthday";
       var kwB = combined.match(BIRTHDAY_KEYWORD_RE);
       var emB = combined.match(BIRTHDAY_EMOJI_RE);
       matchedKeyword = kwB ? kwB[0] : (emB ? emB[0] : "birthday");
-    } else if (ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle) || ANNIVERSARY_KEYWORD_RE.test(combined) || ANNIVERSARY_EMOJI_RE.test(combined)) {
+    } else if (ANNIVERSARY_KEYWORD_RE.test(combined) || ANNIVERSARY_EMOJI_RE.test(combined)) {
       celebrationType = "anniversary";
       var kwA = combined.match(ANNIVERSARY_KEYWORD_RE);
       var emA = combined.match(ANNIVERSARY_EMOJI_RE);
@@ -1703,6 +1760,9 @@
     } else if (HALLOWEEN_KEYWORD_RE.test(combined) || HALLOWEEN_EMOJI_RE.test(combined)) {
       celebrationType = "halloween";
       matchedKeyword = "Halloween";
+    } else if (MEMORIAL_DAY_KEYWORD_RE.test(combined)) {
+      celebrationType = "memorial_day";
+      matchedKeyword = "Memorial Day";
     } else if (INDEPENDENCE_KEYWORD_RE.test(combined) || INDEPENDENCE_EMOJI_RE.test(combined)) {
       celebrationType = "independence_day";
       matchedKeyword = "Independence Day";
@@ -1721,6 +1781,21 @@
     } else if (HANUKKAH_KEYWORD_RE.test(combined) || HANUKKAH_EMOJI_RE.test(combined)) {
       celebrationType = "hanukkah";
       matchedKeyword = "Hanukkah";
+    } else if (SYMPATHY_KEYWORD_RE.test(combined)) {
+      celebrationType = "sympathy";
+      var kwS = combined.match(SYMPATHY_KEYWORD_RE);
+      matchedKeyword = kwS ? kwS[0] : "sympathy";
+      baseConfidence = 0.85;
+    } else if (GET_WELL_KEYWORD_RE.test(combined)) {
+      celebrationType = "get_well";
+      var kwGW = combined.match(GET_WELL_KEYWORD_RE);
+      matchedKeyword = kwGW ? kwGW[0] : "get well";
+      baseConfidence = 0.85;
+    } else if (THANK_YOU_KEYWORD_RE.test(combined)) {
+      celebrationType = "thank_you";
+      var kwTY = combined.match(THANK_YOU_KEYWORD_RE);
+      matchedKeyword = kwTY ? kwTY[0] : "thank you";
+      baseConfidence = 0.85;
     } else if (MILESTONE_KEYWORD_RE.test(combined) || MILESTONE_EMOJI_RE.test(combined)) {
       celebrationType = "milestone";
       var kwM = combined.match(MILESTONE_KEYWORD_RE);
@@ -2594,6 +2669,11 @@
         fun: "Happy 4th of July, " + name + "! 🇺🇸 Burgers, fireworks, and good times ahead!",
         formal: "Wishing you a proud and celebratory Independence Day, " + name + "."
       },
+      memorial_day: {
+        warm: "Thinking of you this Memorial Day, " + name + ". Wishing you a peaceful day of remembrance and gratitude. 🇺🇸",
+        fun: "Wishing you a meaningful and peaceful Memorial Day weekend, " + name + ". 🇺🇸",
+        formal: "Wishing you a peaceful and reflective Memorial Day, " + name + ", as we honor and remember those who served."
+      },
       new_year: {
         warm: "Happy New Year, " + name + "! 🥂 Wishing you health, happiness, and prosperity in the new year!",
         fun: "Happy New Year, " + name + "! 🎉 Let's make this upcoming year the most epic one yet!",
@@ -2618,6 +2698,75 @@
         warm: "Happy Hanukkah, " + name + "! 🕎 Wishing you and your family peace, light, and joy this holiday season!",
         fun: "Chag Sameach & Happy Hanukkah, " + name + "! 🍩 May your week be filled with light, latkes, and laughter!",
         formal: "Wishing you a joyous and bright Hanukkah celebration, " + name + "."
+      },
+      sympathy: {
+        warm: {
+          friend: "Thinking of you during this difficult time, " + name + ". Sending my deepest condolences and warmest thoughts. 🤍",
+          family: "Holding you close in my heart during this difficult time, " + name + ". Sending love, strength, and deepest sympathy. 🤍",
+          partner: "I am here for you every step of the way, " + name + ". Sending you comfort, love, and gentle thoughts today. 🤍",
+          colleague: "So sorry for your loss, " + name + ". Keeping you and your family in my thoughts during this difficult time. 🤍",
+          client: "Please accept my heartfelt sympathy during this difficult time, " + name + ". Thinking of you and your loved ones. 🤍"
+        },
+        fun: {
+          friend: "Sending you comfort, peace, and heartfelt sympathy, " + name + ". Keeping you and your loved ones in my thoughts. 🤍",
+          family: "Sending gentle thoughts and quiet comfort to you and the family, " + name + ". You are in my heart. 🤍",
+          partner: "Thinking of you with love and quiet comfort today, " + name + ". I am always right here beside you. 🤍",
+          colleague: "Sending warm thoughts and sincere condolences to you and your loved ones, " + name + ". 🤍",
+          client: "Wishing you peace, strength, and comfort in the days ahead, " + name + ". Please accept my deepest sympathy. 🤍"
+        },
+        formal: {
+          friend: "Please accept my sincerest condolences, " + name + ". Wishing you strength, peace, and comfort during this difficult time.",
+          family: "Please accept my deepest sympathy on your loss, " + name + ". Wishing you and your family peace and solace.",
+          partner: "My deepest condolences, " + name + ". Wishing you quiet strength and comfort in the days ahead.",
+          colleague: "Please accept my sincere condolences on your loss, " + name + ". Wishing you and your family comfort and peace.",
+          client: "Please accept our deepest condolences during this time of loss, " + name + ". Our thoughts are with you and your family."
+        }
+      },
+      get_well: {
+        warm: {
+          friend: "Wishing you a smooth and speedy recovery, " + name + "! 💐 Thinking of you and hoping you feel much better soon.",
+          family: "Sending lots of love and healing thoughts your way, " + name + "! 💐 Rest up and feel better soon.",
+          partner: "Take all the rest you need, " + name + ". 💐 Sending you love and wishing you a gentle, speedy recovery.",
+          colleague: "Wishing you a speedy recovery, " + name + "! 💐 Take good care of yourself and feel better soon.",
+          client: "Wishing you a swift and comfortable recovery, " + name + ". 💐 Sending warm thoughts your way."
+        },
+        fun: {
+          friend: "Sending sunshine and good healing vibes your way, " + name + "! 💐 Hope you're back on your feet in no time.",
+          family: "Rest up and let everyone pamper you, " + name + "! 💐 Wishing you a quick and cozy recovery.",
+          partner: "Doctor's orders: extra rest and zero chores, " + name + "! 💐 Hope you feel much better very soon.",
+          colleague: "Hope you're feeling 100% again soon, " + name + "! 💐 Take it easy and get plenty of rest.",
+          client: "Sending bright, encouraging thoughts for a quick recovery, " + name + "! 💐 Wishing you better days ahead."
+        },
+        formal: {
+          friend: "Wishing you a swift and full recovery, " + name + ". Please take good care of yourself.",
+          family: "Sending warm wishes for your health and a smooth recovery, " + name + ".",
+          partner: "Wishing you comfort, rest, and a speedy return to good health, " + name + ".",
+          colleague: "Wishing you a smooth and speedy recovery, " + name + ". Take all the time you need to rest.",
+          client: "Wishing you a swift and complete recovery, " + name + ". Sending our warmest regards for your health."
+        }
+      },
+      thank_you: {
+        warm: {
+          friend: "Thank you so much, " + name + "! 🙏 I truly appreciate your kindness and everything you do.",
+          family: "Thank you from the bottom of my heart, " + name + "! 🙏 So grateful for your love and generosity.",
+          partner: "Thank you for being so thoughtful and wonderful, " + name + "! 🙏 I appreciate you more than words can say.",
+          colleague: "Thank you so much for your help and support, " + name + "! 🙏 Truly appreciate working with you.",
+          client: "Thank you for your trust and continued partnership, " + name + "! 🙏 We truly appreciate you."
+        },
+        fun: {
+          friend: "You're the best, " + name + "! 🙏 Huge thank you for coming through—I appreciate you!",
+          family: "Big thanks to you, " + name + "! 🙏 Don't know what I'd do without you!",
+          partner: "Huge thank you, " + name + "! 🙏 You always make everything brighter—so grateful for you!",
+          colleague: "Major shoutout and thank you, " + name + "! 🙏 Really appreciate all your help!",
+          client: "A big thank you from all of us, " + name + "! 🙏 We truly appreciate working together!"
+        },
+        formal: {
+          friend: "Please accept my sincere thanks, " + name + ". Your thoughtfulness is deeply appreciated.",
+          family: "Thank you sincerely for your generosity and kindness, " + name + ".",
+          partner: "Thank you deeply for your support and thoughtfulness, " + name + ".",
+          colleague: "Thank you very much for your assistance and collaboration, " + name + ". It is sincerely appreciated.",
+          client: "Thank you for your valued partnership and support, " + name + ". We sincerely appreciate your trust."
+        }
       },
       milestone: {
         warm: {
@@ -2669,6 +2818,10 @@
       case "boss_day": return "👔";
       case "hanukkah": return "🕎";
       case "independence_day": return "🎆";
+      case "memorial_day": return "🇺🇸";
+      case "sympathy": return "🤍";
+      case "get_well": return "💐";
+      case "thank_you": return "🙏";
       case "milestone": return "✨";
       default: return "🎂";
     }

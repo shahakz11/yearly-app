@@ -1213,9 +1213,17 @@ function getUpcomingCelebrations(days, customNow) {
           giftLink: defaultGiftUrl
         })
       : defaultGiftUrl;
-    var emailSubject = celebrationType === 'anniversary'
-      ? 'Happy Anniversary, ' + recipientName + '!'
-      : 'Happy Birthday, ' + recipientName + '!';
+    var emailSubject = celebrationType === 'sympathy'
+      ? 'Thinking of you, ' + recipientName
+      : celebrationType === 'get_well'
+        ? 'Get Well Soon, ' + recipientName
+        : celebrationType === 'thank_you'
+          ? 'Thank You, ' + recipientName + '!'
+          : celebrationType === 'memorial_day'
+            ? 'Memorial Day Wishes, ' + recipientName
+            : celebrationType === 'anniversary'
+              ? 'Happy Anniversary, ' + recipientName + '!'
+              : 'Happy Birthday, ' + recipientName + '!';
     var emailShareUrl = (core && typeof core.buildEmailShareUrl === 'function')
       ? core.buildEmailShareUrl({
           greeting: greeting,
