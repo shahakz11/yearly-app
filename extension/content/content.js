@@ -1503,7 +1503,7 @@
       giftCardsTabBtn.setAttribute('aria-selected', 'true');
       giftCardsTabBtn.setAttribute('aria-controls', 'autogifter-panel-giftcards');
       giftCardsTabBtn.setAttribute('tabindex', '0');
-      giftCardsTabBtn.textContent = '🎁 Gift Cards ($15–$100)';
+      giftCardsTabBtn.textContent = '🎁 Digital Gift Cards ($15–$100)';
 
       var flowersTabBtn = document.createElement('button');
       flowersTabBtn.id = 'autogifter-tab-flowers';

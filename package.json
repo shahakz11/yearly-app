@@ -7,6 +7,7 @@
   },
   "scripts": {
     "build:core": "node scripts/sync-core-engine.js",
+    "build:tokens": "node scripts/sync-design-tokens.mjs",
     "catalog:generate": "node scripts/generate-catalog.mjs",
     "pretest": "npm run build:core",
     "test": "jest --runInBand",
@@ -32,7 +33,7 @@
     "format:check": "prettier --check .",
     "prepare": "husky",
     "extension:package": "npm run package:extension",
-    "package:extension": "npm run build:core && node scripts/package-extension.mjs",
+    "package:extension": "npm run build:core && npm run build:tokens && node scripts/package-extension.mjs",
     "gas:login": "npx @google/clasp login",
     "gas:verify": "if [ -f gas/CoreEngine.js ]; then diff -u shared/CoreEngine.js gas/CoreEngine.js; fi && npm test && diff -u shared/CoreEngine.js gas/CoreEngine.js",
     "gas:staging:status": "npx @google/clasp --project .clasp.staging.json --ignore .claspignore status",

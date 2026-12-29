@@ -1,4 +1,4 @@
-/* Auto-Gifter Calendar Content Script Styles */
+/* Yearly Calendar Content Script Styles */
 
 /* 1. Injected 🎁 Badge inside Event Chip */
 [data-autogifter-injected="true"] {
@@ -60,17 +60,17 @@
 .autogifter-modal-backdrop {
   --ag-modal-gutter: 16px;
   --ag-thumb-size: 96px;
-  --ag-modal-bg: #ffffff;
-  --ag-surface-bg: #f8fafc;
-  --ag-surface-muted: #f1f5f9;
-  --ag-border: #e2e8f0;
-  --ag-border-strong: #cbd5e1;
-  --ag-text-primary: #0f172a;
-  --ag-text-body: #1e293b;
-  --ag-text-secondary: #334155;
-  --ag-text-muted: #475569;
-  --ag-text-subtle: #64748b;
-  --ag-focus-ring: #be123c;
+  --ag-modal-bg: var(--yearly-slate-white, #ffffff);
+  --ag-surface-bg: var(--yearly-slate-50, #f8fafc);
+  --ag-surface-muted: var(--yearly-slate-100, #f1f5f9);
+  --ag-border: var(--yearly-slate-200, #e2e8f0);
+  --ag-border-strong: var(--yearly-slate-300, #cbd5e1);
+  --ag-text-primary: var(--yearly-slate-900, #0f172a);
+  --ag-text-body: var(--yearly-slate-neutral, #1e293b);
+  --ag-text-secondary: var(--yearly-slate-700, #334155);
+  --ag-text-muted: var(--yearly-slate-600, #475569);
+  --ag-text-subtle: var(--yearly-slate-500, #64748b);
+  --ag-focus-ring: var(--yearly-focus-ring, #be123c);
   color-scheme: light dark;
 }
 
@@ -203,8 +203,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   align-items: center;
   padding: 2px 9px;
   border-radius: 9999px;
-  background: #ffe4e6;
-  color: #9f1239;
+  background: var(--yearly-rose-light);
+  color: var(--yearly-rose-dark);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.2px;
@@ -298,14 +298,14 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-tone-pill:hover {
-  border-color: #e11d48;
-  color: #be123c;
+  border-color: var(--yearly-rose-primary);
+  color: var(--yearly-rose-hover);
 }
 
 .autogifter-tone-pill.active {
-  background: #e11d48;
-  border-color: #e11d48;
-  color: #ffffff;
+  background: var(--yearly-rose-primary);
+  border-color: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white);
 }
 
 .autogifter-relationship-select {
@@ -695,10 +695,10 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-btn-email {
-  background: #2f6af2;
-  color: #ffffff !important;
+  background: var(--yearly-slate-neutral);
+  color: var(--yearly-slate-white) !important;
   border: none;
-  box-shadow: 0 2px 5px rgba(47, 106, 242, 0.22);
+  box-shadow: 0 2px 5px rgba(30, 41, 59, 0.22);
 }
 
 .autogifter-btn-whatsapp:hover,
@@ -812,9 +812,9 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-region-pill.active {
-  background: #0f766e;
-  border-color: #0f766e;
-  color: #ffffff;
+  background: var(--yearly-rose-primary);
+  border-color: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white);
 }
 
 .autogifter-tabs-row {
@@ -840,9 +840,9 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-tab-btn.active {
-  background: #e11d48;
-  border-color: #e11d48;
-  color: #ffffff;
+  background: var(--yearly-rose-primary);
+  border-color: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white);
   box-shadow: 0 2px 6px rgba(225, 29, 72, 0.22);
 }
 
@@ -885,15 +885,15 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-tier-pill:hover {
-  border-color: #0f766e;
-  color: #0f766e;
+  border-color: var(--yearly-rose-primary);
+  color: var(--yearly-rose-hover);
 }
 
 .autogifter-tier-pill.active {
-  background: #0f766e;
-  border-color: #0f766e;
-  color: #ffffff;
-  box-shadow: 0 2px 5px rgba(15, 118, 110, 0.25);
+  background: var(--yearly-rose-primary);
+  border-color: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white);
+  box-shadow: 0 2px 5px rgba(225, 29, 72, 0.25);
 }
 
 .autogifter-partners-list {
@@ -919,14 +919,14 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-partner-card:hover {
-  border-color: #e11d48;
+  border-color: var(--yearly-rose-primary);
   box-shadow: 0 3px 10px rgba(225, 29, 72, 0.08);
 }
 
 .autogifter-partner-card.active {
-  border-color: #e11d48;
-  background: #fff5f6;
-  box-shadow: 0 0 0 1px #e11d48, 0 3px 10px rgba(225, 29, 72, 0.12);
+  border-color: var(--yearly-rose-primary);
+  background: var(--yearly-rose-subtle);
+  box-shadow: 0 0 0 1px var(--yearly-rose-primary), 0 3px 10px rgba(225, 29, 72, 0.12);
 }
 
 .autogifter-partner-info {
@@ -958,8 +958,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-partner-region.global {
-  background: #ccfbf1;
-  color: #0f766e;
+  background: var(--yearly-rose-light);
+  color: var(--yearly-rose-dark);
 }
 
 .autogifter-partner-tagline {
@@ -975,17 +975,17 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   justify-content: center;
   padding: 8px 12px;
   border-radius: 9px;
-  background: #0f766e;
-  color: #ffffff !important;
+  background: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white) !important;
   font-size: 12px;
   font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
-  transition: filter 0.15s ease, transform 0.1s ease;
+  transition: background-color 0.15s ease, transform 0.1s ease;
 }
 
 .autogifter-btn-giftcard:hover {
-  filter: brightness(0.92);
+  background: var(--yearly-rose-hover);
   transform: translateY(-1px);
 }
 
@@ -1536,8 +1536,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   }
 
   .autogifter-tier-pill:hover {
-    border-color: #2dd4bf;
-    color: #99f6e4;
+    border-color: var(--yearly-rose-soft);
+    color: var(--yearly-rose-border);
   }
 
   .autogifter-btn-regenerate:hover,
@@ -1556,16 +1556,16 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 
   .autogifter-region-pill.active,
   .autogifter-tier-pill.active {
-    background: #0f766e;
-    border-color: #14b8a6;
-    color: #ffffff;
+    background: var(--yearly-rose-primary);
+    border-color: var(--yearly-rose-accent);
+    color: var(--yearly-slate-white);
   }
 
   .autogifter-tab-btn.active,
   .autogifter-tone-pill.active {
-    background: #e11d48;
-    border-color: #f43f5e;
-    color: #ffffff;
+    background: var(--yearly-rose-primary);
+    border-color: var(--yearly-rose-accent);
+    color: var(--yearly-slate-white);
   }
 
   .autogifter-partner-card,
@@ -1618,8 +1618,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   }
 
   .autogifter-partner-region.global {
-    background: rgba(19, 78, 74, 0.55);
-    color: #99f6e4;
+    background: rgba(159, 18, 57, 0.55);
+    color: var(--yearly-rose-border);
   }
 
   .autogifter-region-notice {
