@@ -178,6 +178,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(card.type).toBe('Card');
       expect(card.header.title).toMatch(/Auto-Gifter|Yearly/);
       expect(card.header.subtitle).toContain("Sarah's Celebration");
+      expect(card.header.imageAltText).toBe('Yearly logo');
 
       // Zero writes on event open
       expect(patchSpy).not.toHaveBeenCalled();
@@ -446,6 +447,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const card = AddOn.onCalendarEventOpen({ calendar: { id: 'evt_standup' } });
       expect(card.type).toBe('Card');
       expect(card.header.subtitle).toBe('No Celebration Detected');
+      expect(card.header.imageAltText).toBe('Yearly logo');
 
       // No gift sections rendered
       const giftSection = card.sections.find((s: any) => s.header === 'Gift Card Options');
@@ -466,7 +468,41 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const card = AddOn.onCalendarHomepage({});
       expect(card.type).toBe('Card');
       expect(card.header.title).toMatch(/Auto-Gifter|Yearly/);
+      expect(card.header.imageAltText).toBe('Yearly logo');
       expect(card.sections[0].header).toBe('Ready to Celebrate');
+    });
+
+    it('gracefully skips setImageAltText when CardHeader mock omits it', () => {
+      const originalNewCardHeader = (global as any).CardService.newCardHeader;
+      (global as any).CardService.newCardHeader = () => {
+        const state: Record<string, any> = {};
+        const minimalHeader: any = {
+          setTitle(t: string) {
+            state.title = t;
+            return minimalHeader;
+          },
+          setSubtitle(s: string) {
+            state.subtitle = s;
+            return minimalHeader;
+          },
+          setImageUrl(u: string) {
+            state.imageUrl = u;
+            return minimalHeader;
+          },
+          build() {
+            return { ...state };
+          },
+        };
+        return minimalHeader;
+      };
+      try {
+        const card = AddOn.onCalendarHomepage({});
+        expect(card.type).toBe('Card');
+        expect(card.header.imageUrl).toBe('https://yearly.click/assets/icon-128.png');
+        expect(card.header.imageAltText).toBeUndefined();
+      } finally {
+        (global as any).CardService.newCardHeader = originalNewCardHeader;
+      }
     });
 
     it('handles onSyncAllCelebrations without installing weekly trigger by default, and installs/removes trigger on explicit opt-in/opt-out', () => {
@@ -490,6 +526,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const card = resp.navigation.pushCard;
       expect(card.type).toBe('Card');
       expect(card.header.subtitle).toBe('Calendar Sync Complete');
+      expect(card.header.imageAltText).toBe('Yearly logo');
       expect(card.sections[0].widgets[0].text).toContain('Celebrations Enriched');
       expect(evt.description).toContain('FloristOne Flower Delivery');
 
