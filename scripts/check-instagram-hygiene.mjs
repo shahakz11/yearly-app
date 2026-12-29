@@ -1,0 +1,631 @@
+#!/usr/bin/env node
+/**
+ * Instagram profile & Reels caption registry hygiene verification.
+ *
+ * Static checks against marketing-kit/instagram-reels-caption-registry.md:
+ *   1. Zero unchecked `[ ] ARCHIVE` rows in the manual grid cleanup runbook
+ *   2. Canonical HTTPS UTM bio URL configured and checked off in Section 6
+ *   3. Zero duplicate verbatim captions in the active log / publishing log
+ *   4. At least one logged non-AI Reel published within the last 14 days
+ *
+ * Optional live check:
+ *   - Uses `--snapshot <path>` JSON file when provided, or
+ *   - Queries the read-only Instagram Graph API when `IG_ACCESS_TOKEN` is set
+ *   - Falls back to static validation without failing when `IG_ACCESS_TOKEN` is absent
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+export const CANONICAL_BIO_URL =
+  'https://yearly.click/quiz/?utm_source=instagram&utm_medium=bio&utm_campaign=quiz_funnel';
+export const DEFAULT_MAX_DORMANCY_DAYS = 14;
+export const DEFAULT_REGISTRY_PATH = path.join(
+  ROOT_DIR,
+  'marketing-kit',
+  'instagram-reels-caption-registry.md',
+);
+
+function normalizeCell(cell) {
+  return cell
+    .trim()
+    .replace(/^[_*`]+|[_*`]+$/g, '')
+    .trim();
+}
+
+function normalizeCaptionText(text) {
+  return text.replace(/\r\n/g, '\n').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function parseSection(markdown, headingRegex) {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const startIdx = lines.findIndex((line) => headingRegex.test(line));
+  if (startIdx === -1) return '';
+
+  const startLevelMatch = /^(#+)\s/.exec(lines[startIdx]);
+  const startLevel = startLevelMatch ? startLevelMatch[1].length : 2;
+
+  let endIdx = lines.length;
+  for (let i = startIdx + 1; i < lines.length; i += 1) {
+    const levelMatch = /^(#+)\s/.exec(lines[i]);
+    if (levelMatch && levelMatch[1].length <= startLevel) {
+      endIdx = i;
+      break;
+    }
+  }
+  return lines.slice(startIdx, endIdx).join('\n');
+}
+
+function parseIsoDateMs(dateStr) {
+  if (!dateStr || typeof dateStr !== 'string') return null;
+  const trimmed = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const ms = Date.parse(`${trimmed}T00:00:00Z`);
+    return Number.isNaN(ms) ? null : ms;
+  }
+  const ms = Date.parse(trimmed);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function daysBetween(olderMs, newerMs) {
+  const diffMs = newerMs - olderMs;
+  if (diffMs <= 0) return 0;
+  return Math.floor(diffMs / 86_400_000);
+}
+
+/**
+ * Parse marketing-kit/instagram-reels-caption-registry.md into structured data.
+ */
+export function parseRegistry(markdown) {
+  const normalized = markdown.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+
+  // 1. Unchecked archive rows
+  const uncheckedArchiveRows = [];
+  const checkedArchiveRows = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line.trim().startsWith('|')) continue;
+    const cells = line
+      .split('|')
+      .slice(1, -1)
+      .map((c) => c.trim());
+    if (cells.length < 3) continue;
+    const actionCell = cells[0];
+    if (/\[\s\]\s*(?:\*\*)?ARCHIVE(?:\*\*)?/i.test(actionCell)) {
+      uncheckedArchiveRows.push({
+        line: i + 1,
+        date: normalizeCell(cells[1] || ''),
+        mediaId: normalizeCell(cells[2] || ''),
+      });
+    } else if (/\[[xX]\]\s*(?:\*\*)?ARCHIVE(?:\*\*)?/i.test(actionCell)) {
+      checkedArchiveRows.push({
+        line: i + 1,
+        date: normalizeCell(cells[1] || ''),
+        mediaId: normalizeCell(cells[2] || ''),
+      });
+    }
+  }
+
+  // 2. Section 4: Historical Caption Log & Full Verbatim Captions
+  const section4 = parseSection(normalized, /^##\s+4\.\s+/);
+  const historicalKeepRows = [];
+  const historicalArchiveRows = [];
+  const s4Lines = section4.split('\n');
+  for (const line of s4Lines) {
+    if (!line.trim().startsWith('|')) continue;
+    const cells = line
+      .split('|')
+      .slice(1, -1)
+      .map((c) => c.trim());
+    if (cells.length < 7) continue;
+    if (!/^\d+$/.test(cells[0])) continue;
+
+    const row = {
+      index: Number.parseInt(cells[0], 10),
+      date: normalizeCell(cells[1]),
+      mediaId: normalizeCell(cells[2]),
+      permalink: normalizeCell(cells[3]),
+      groupTag: normalizeCell(cells[4]),
+      gridAction: normalizeCell(cells[5]).toUpperCase(),
+      openingLine: cells[6].trim(),
+    };
+    if (row.gridAction.includes('KEEP')) {
+      historicalKeepRows.push(row);
+    } else if (row.gridAction.includes('ARCHIVE')) {
+      historicalArchiveRows.push(row);
+    }
+  }
+
+  // Parse Full Verbatim Captions blocks in Section 4 (if present)
+  const verbatimCaptions = [];
+  const captionBlockRe =
+    /####\s+Caption\s+\d+[^\n]*\n-\s+\*\*Posts:\*\*\s*([^\n]+)\n+```(?:text)?\n([\s\S]*?)```/g;
+  let capMatch;
+  while ((capMatch = captionBlockRe.exec(section4)) !== null) {
+    const postsLine = capMatch[1];
+    const body = capMatch[2].trim();
+    const keepMediaIds = [];
+    const postEntryRe = /`([^`]+)`\s*\(([^)]*)\)/g;
+    let postMatch;
+    while ((postMatch = postEntryRe.exec(postsLine)) !== null) {
+      const mediaId = postMatch[1].trim();
+      const meta = postMatch[2].toUpperCase();
+      if (meta.includes('KEEP')) {
+        keepMediaIds.push(mediaId);
+      }
+    }
+    verbatimCaptions.push({
+      keepMediaIds,
+      body,
+      normalizedBody: normalizeCaptionText(body),
+    });
+  }
+
+  // 3. Section 5: New Reels Publishing Log
+  const section5 = parseSection(normalized, /^##\s+5\.\s+/);
+  const publishedReels = [];
+  for (const line of section5.split('\n')) {
+    if (!line.trim().startsWith('|')) continue;
+    const cells = line
+      .split('|')
+      .slice(1, -1)
+      .map((c) => c.trim());
+    if (cells.length < 10) continue;
+    if (!/^\d+$/.test(cells[0])) continue;
+
+    const publishDate = normalizeCell(cells[1]);
+    const permalink = normalizeCell(cells[2]);
+    const isAiRaw = normalizeCell(cells[6]).toLowerCase();
+    const openingLine = normalizeCell(cells[9]);
+
+    const hasValidDate = /^\d{4}-\d{2}-\d{2}$/.test(publishDate);
+    const hasPermalink =
+      Boolean(permalink) &&
+      permalink.toLowerCase() !== 'pending' &&
+      permalink.toLowerCase() !== 'tbd' &&
+      permalink !== '—';
+
+    if (hasValidDate && hasPermalink) {
+      publishedReels.push({
+        index: Number.parseInt(cells[0], 10),
+        date: publishDate,
+        permalink,
+        format: normalizeCell(cells[3]),
+        duration: normalizeCell(cells[4]),
+        visualSource: normalizeCell(cells[5]),
+        isAiGenerated: isAiRaw === 'yes' || isAiRaw === 'true',
+        openingLine,
+      });
+    }
+  }
+
+  // 4. Section 6: Bio Website HTTPS UTM Update
+  const section6 = parseSection(normalized, /^##\s+6\.\s+/);
+  const bioWithMatch =
+    /-\s+\*\*With:\*\*\s*`([^`]+)`/.exec(section6) ||
+    /-\s+\*\*With:\*\*\s*(https?:\/\/\S+)/i.exec(section6);
+  const bioTargetUrl = bioWithMatch ? bioWithMatch[1].trim() : null;
+
+  const bioUpdatedChecked =
+    /-\s+\[[xX]\]\s+Updated\b[^\n]*bio\s+website/i.test(section6);
+  const bioUpdatedUnchecked =
+    /-\s+\[\s\]\s+Updated\b[^\n]*bio\s+website/i.test(section6);
+
+  return {
+    uncheckedArchiveRows,
+    checkedArchiveRows,
+    historicalKeepRows,
+    historicalArchiveRows,
+    verbatimCaptions,
+    publishedReels,
+    bioTargetUrl,
+    bioUpdatedChecked,
+    bioUpdatedUnchecked,
+  };
+}
+
+/**
+ * Evaluate static registry state and optional live Instagram snapshot.
+ */
+export function evaluateInstagramHygiene({
+  registryMarkdown,
+  liveSnapshot = null,
+  now = new Date(),
+  maxDormancyDays = DEFAULT_MAX_DORMANCY_DAYS,
+  canonicalBioUrl = CANONICAL_BIO_URL,
+}) {
+  const nowMs = now instanceof Date ? now.getTime() : parseIsoDateMs(String(now));
+  if (nowMs === null) {
+    throw new Error(`Invalid reference timestamp: ${now}`);
+  }
+
+  const parsed = parseRegistry(registryMarkdown);
+  const checks = [];
+
+  function addPass(id, message) {
+    checks.push({ id, ok: true, message });
+  }
+  function addFail(id, message) {
+    checks.push({ id, ok: false, message });
+  }
+
+  // Check 1: Zero unchecked `[ ] ARCHIVE` rows
+  if (parsed.uncheckedArchiveRows.length > 0) {
+    const sampleIds = parsed.uncheckedArchiveRows
+      .slice(0, 5)
+      .map((r) => r.mediaId || `line:${r.line}`)
+      .join(', ');
+    const more =
+      parsed.uncheckedArchiveRows.length > 5
+        ? ` (+${parsed.uncheckedArchiveRows.length - 5} more)`
+        : '';
+    addFail(
+      'archive_runbook',
+      `${parsed.uncheckedArchiveRows.length} unchecked [ ] ARCHIVE row(s) remain in the manual cleanup runbook (${sampleIds}${more}).`,
+    );
+  } else {
+    addPass(
+      'archive_runbook',
+      `Zero unchecked [ ] ARCHIVE rows remain (${parsed.checkedArchiveRows.length} archived).`,
+    );
+  }
+
+  // Check 2: Bio URL is canonical HTTPS UTM URL and checked off
+  if (!parsed.bioTargetUrl) {
+    addFail(
+      'bio_url',
+      `Missing target bio website URL in Section 6 (expected ${canonicalBioUrl}).`,
+    );
+  } else if (/^http:\/\//i.test(parsed.bioTargetUrl)) {
+    addFail(
+      'bio_url',
+      `Cleartext HTTP bio URL detected in Section 6: ${parsed.bioTargetUrl} (expected ${canonicalBioUrl}).`,
+    );
+  } else if (parsed.bioTargetUrl !== canonicalBioUrl) {
+    addFail(
+      'bio_url',
+      `Bio target URL mismatch in Section 6: found ${parsed.bioTargetUrl}, expected ${canonicalBioUrl}.`,
+    );
+  } else if (!parsed.bioUpdatedChecked) {
+    addFail(
+      'bio_url',
+      `Bio target URL matches canonical HTTPS UTM URL (${canonicalBioUrl}), but the Instagram app update checkbox in Section 6 is still unchecked.`,
+    );
+  } else {
+    addPass(
+      'bio_url',
+      `Canonical HTTPS UTM bio URL is configured and checked off (${canonicalBioUrl}).`,
+    );
+  }
+
+  // Check 3: Zero duplicate captions in active log
+  const duplicateIssues = [];
+
+  if (parsed.verbatimCaptions.length > 0) {
+    const seenNormalizedBodies = new Map();
+    for (const entry of parsed.verbatimCaptions) {
+      if (entry.keepMediaIds.length > 1) {
+        duplicateIssues.push(
+          `Verbatim caption shared by ${entry.keepMediaIds.length} KEEP posts (${entry.keepMediaIds.join(', ')})`,
+        );
+      }
+      if (entry.keepMediaIds.length > 0) {
+        const prev = seenNormalizedBodies.get(entry.normalizedBody);
+        if (prev) {
+          duplicateIssues.push(
+            `Duplicate verbatim caption body between KEEP posts ${prev.join(', ')} and ${entry.keepMediaIds.join(', ')}`,
+          );
+        } else {
+          seenNormalizedBodies.set(entry.normalizedBody, entry.keepMediaIds);
+        }
+      }
+    }
+  } else {
+    // Fallback when registry does not include Full Verbatim Captions section:
+    // detect duplicate opening lines among active KEEP rows.
+    const seenHistorical = new Map();
+    for (const row of parsed.historicalKeepRows) {
+      const key = normalizeCaptionText(row.openingLine);
+      if (!key) continue;
+      if (seenHistorical.has(key)) {
+        duplicateIssues.push(
+          `Duplicate active caption "${row.openingLine}" on KEEP rows ${seenHistorical.get(key)} and ${row.mediaId}`,
+        );
+      } else {
+        seenHistorical.set(key, row.mediaId);
+      }
+    }
+  }
+
+  // Also check Section 5 published Reels for duplicate captions against each other and historical KEEP rows
+  const historicalKeepOpenings = new Set(
+    parsed.historicalKeepRows
+      .map((r) => normalizeCaptionText(r.openingLine))
+      .filter(Boolean),
+  );
+  const seenPublishedOpenings = new Map();
+  for (const reel of parsed.publishedReels) {
+    const key = normalizeCaptionText(reel.openingLine);
+    if (!key || key === 'tbd') continue;
+    if (seenPublishedOpenings.has(key)) {
+      duplicateIssues.push(
+        `Duplicate published Reel caption "${reel.openingLine}" (rows #${seenPublishedOpenings.get(key)} and #${reel.index})`,
+      );
+    } else {
+      seenPublishedOpenings.set(key, reel.index);
+    }
+    if (historicalKeepOpenings.has(key)) {
+      duplicateIssues.push(
+        `Published Reel row #${reel.index} reuses historical KEEP caption "${reel.openingLine}"`,
+      );
+    }
+  }
+
+  if (duplicateIssues.length > 0) {
+    addFail(
+      'duplicate_captions',
+      `Duplicate active caption(s) detected: ${duplicateIssues.join('; ')}.`,
+    );
+  } else {
+    addPass(
+      'duplicate_captions',
+      `Zero duplicate captions across ${parsed.historicalKeepRows.length} active historical KEEP posts and ${parsed.publishedReels.length} published Reels.`,
+    );
+  }
+
+  // Check 4: At least one logged non-AI Reel published within the last 14 days
+  const nonAiReels = parsed.publishedReels
+    .filter((r) => !r.isAiGenerated)
+    .map((r) => ({ ...r, dateMs: parseIsoDateMs(r.date) }))
+    .filter((r) => r.dateMs !== null)
+    .sort((a, b) => b.dateMs - a.dateMs);
+
+  if (nonAiReels.length === 0) {
+    addFail(
+      'non_ai_cadence',
+      `No published non-AI Reel logged in Section 5 (expected at least 1 within the last ${maxDormancyDays} days).`,
+    );
+  } else {
+    const latest = nonAiReels[0];
+    const ageDays = daysBetween(latest.dateMs, nowMs);
+    if (ageDays > maxDormancyDays) {
+      addFail(
+        'non_ai_cadence',
+        `Latest logged non-AI Reel (${latest.date}, ${latest.permalink}) is ${ageDays} days old (exceeds ${maxDormancyDays}-day dormancy limit).`,
+      );
+    } else {
+      addPass(
+        'non_ai_cadence',
+        `Latest logged non-AI Reel published ${latest.date} (${ageDays}d ago, within ${maxDormancyDays}d limit).`,
+      );
+    }
+  }
+
+  // Optional Check 5: Live Instagram snapshot validation
+  const expectedMediaCount =
+    parsed.historicalKeepRows.length + parsed.publishedReels.length;
+
+  if (liveSnapshot) {
+    const liveWebsite =
+      typeof liveSnapshot.website === 'string' ? liveSnapshot.website.trim() : '';
+    if (!liveWebsite) {
+      addFail(
+        'live_website',
+        `Live Instagram profile website is empty (expected ${canonicalBioUrl}).`,
+      );
+    } else if (/^http:\/\//i.test(liveWebsite)) {
+      addFail(
+        'live_website',
+        `Live Instagram profile uses cleartext HTTP bio URL: ${liveWebsite} (expected ${canonicalBioUrl}).`,
+      );
+    } else if (liveWebsite !== canonicalBioUrl) {
+      addFail(
+        'live_website',
+        `Live Instagram profile website mismatch: found ${liveWebsite}, expected ${canonicalBioUrl}.`,
+      );
+    } else {
+      addPass('live_website', `Live Instagram profile website matches ${canonicalBioUrl}.`);
+    }
+
+    if (typeof liveSnapshot.media_count === 'number') {
+      if (liveSnapshot.media_count !== expectedMediaCount) {
+        addFail(
+          'live_media_count',
+          `Live media_count (${liveSnapshot.media_count}) does not match active registry count (${expectedMediaCount} = ${parsed.historicalKeepRows.length} KEEP + ${parsed.publishedReels.length} new).`,
+        );
+      } else {
+        addPass(
+          'live_media_count',
+          `Live media_count (${liveSnapshot.media_count}) matches active registry count.`,
+        );
+      }
+    }
+
+    let latestLiveTimestamp = liveSnapshot.latest_post_timestamp || null;
+    if (!latestLiveTimestamp && Array.isArray(liveSnapshot.media) && liveSnapshot.media.length > 0) {
+      const timestamps = liveSnapshot.media
+        .map((m) => m && m.timestamp)
+        .filter((ts) => parseIsoDateMs(ts) !== null)
+        .sort((a, b) => parseIsoDateMs(b) - parseIsoDateMs(a));
+      latestLiveTimestamp = timestamps[0] || null;
+    }
+
+    if (latestLiveTimestamp) {
+      const latestLiveMs = parseIsoDateMs(latestLiveTimestamp);
+      if (latestLiveMs === null) {
+        addFail('live_dormancy', `Invalid live latest_post_timestamp: ${latestLiveTimestamp}`);
+      } else {
+        const liveAgeDays = daysBetween(latestLiveMs, nowMs);
+        if (liveAgeDays > maxDormancyDays) {
+          addFail(
+            'live_dormancy',
+            `Live account dormancy is ${liveAgeDays} days (latest post ${latestLiveTimestamp}, limit ${maxDormancyDays} days).`,
+          );
+        } else {
+          addPass(
+            'live_dormancy',
+            `Live account dormancy is ${liveAgeDays} days (latest post ${latestLiveTimestamp}, within ${maxDormancyDays}-day limit).`,
+          );
+        }
+      }
+    }
+  }
+
+  const failures = checks.filter((c) => !c.ok);
+  const passed = checks.filter((c) => c.ok);
+
+  return {
+    ok: failures.length === 0,
+    passedCount: passed.length,
+    failedCount: failures.length,
+    expectedMediaCount,
+    checks,
+    failures,
+  };
+}
+
+/**
+ * Fetch a read-only live profile and recent media snapshot from Instagram Graph API.
+ */
+export async function fetchLiveSnapshot({
+  accessToken,
+  accountId = 'me',
+  fetchImpl = globalThis.fetch,
+}) {
+  const encodedAccount = encodeURIComponent(accountId);
+  const profileUrl = `https://graph.instagram.com/v21.0/${encodedAccount}?fields=id,username,website,media_count&access_token=${encodeURIComponent(accessToken)}`;
+  const mediaUrl = `https://graph.instagram.com/v21.0/${encodedAccount}/media?fields=id,timestamp,media_product_type,permalink&limit=5&access_token=${encodeURIComponent(accessToken)}`;
+
+  const profileRes = await fetchImpl(profileUrl);
+  if (!profileRes.ok) {
+    throw new Error(`Instagram profile API returned HTTP ${profileRes.status}`);
+  }
+  const profileData = await profileRes.json();
+
+  const mediaRes = await fetchImpl(mediaUrl);
+  if (!mediaRes.ok) {
+    throw new Error(`Instagram media API returned HTTP ${mediaRes.status}`);
+  }
+  const mediaData = await mediaRes.json();
+  const mediaList = Array.isArray(mediaData?.data) ? mediaData.data : [];
+
+  return {
+    id: profileData.id,
+    username: profileData.username,
+    website: profileData.website ?? '',
+    media_count:
+      typeof profileData.media_count === 'number'
+        ? profileData.media_count
+        : Number(profileData.media_count),
+    media: mediaList,
+  };
+}
+
+function parseCliArgs(argv) {
+  const args = {
+    registry: DEFAULT_REGISTRY_PATH,
+    snapshot: null,
+    now: new Date(),
+    maxDormancyDays: DEFAULT_MAX_DORMANCY_DAYS,
+    json: false,
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--registry' && argv[i + 1]) {
+      args.registry = path.resolve(argv[++i]);
+    } else if (arg === '--snapshot' && argv[i + 1]) {
+      args.snapshot = path.resolve(argv[++i]);
+    } else if (arg === '--now' && argv[i + 1]) {
+      args.now = argv[++i];
+    } else if (arg === '--max-dormancy-days' && argv[i + 1]) {
+      args.maxDormancyDays = Number.parseInt(argv[++i], 10);
+    } else if (arg === '--json') {
+      args.json = true;
+    } else if (arg === '--help' || arg === '-h') {
+      args.help = true;
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return args;
+}
+
+export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
+  const args = parseCliArgs(argv);
+  if (args.help) {
+    console.log(
+      'Usage: node scripts/check-instagram-hygiene.mjs [--registry <path>] [--snapshot <path>] [--now <iso-or-YYYY-MM-DD>] [--max-dormancy-days <n>] [--json]',
+    );
+    return 0;
+  }
+
+  if (!fs.existsSync(args.registry)) {
+    console.error(`  ✗ Registry file not found: ${args.registry}`);
+    return 1;
+  }
+
+  const registryMarkdown = fs.readFileSync(args.registry, 'utf8');
+  let liveSnapshot = null;
+  let liveModeNote =
+    'Live Instagram API check skipped (IG_ACCESS_TOKEN not set); static registry validation only.';
+
+  if (args.snapshot) {
+    liveSnapshot = JSON.parse(fs.readFileSync(args.snapshot, 'utf8'));
+    liveModeNote = `Live snapshot loaded from ${args.snapshot}`;
+  } else if (process.env.IG_ACCESS_TOKEN) {
+    const accountId = process.env.IG_ACCOUNT_ID || 'me';
+    try {
+      liveSnapshot = await fetchLiveSnapshot({
+        accessToken: process.env.IG_ACCESS_TOKEN,
+        accountId,
+      });
+      liveModeNote = `Live Instagram API snapshot fetched for account '${accountId}'`;
+    } catch (err) {
+      console.error(`  ✗ Failed to fetch live Instagram API snapshot: ${err.message}`);
+      return 1;
+    }
+  }
+
+  const result = evaluateInstagramHygiene({
+    registryMarkdown,
+    liveSnapshot,
+    now: args.now,
+    maxDormancyDays: args.maxDormancyDays,
+  });
+
+  if (args.json) {
+    console.log(JSON.stringify({ ...result, liveModeNote }, null, 2));
+  } else {
+    console.log('=== Running Instagram Hygiene Checks ===');
+    console.log(`  ℹ ${liveModeNote}`);
+    for (const check of result.checks) {
+      if (check.ok) {
+        console.log(`  ✓ ${check.message}`);
+      } else {
+        console.error(`  ✗ ${check.message}`);
+      }
+    }
+    console.log(
+      `\nSummary: ${result.passedCount} passed, ${result.failedCount} failed.`,
+    );
+  }
+
+  return result.ok ? 0 : 1;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  runInstagramHygieneCheck()
+    .then((code) => {
+      process.exit(code);
+    })
+    .catch((err) => {
+      console.error(`Instagram hygiene check error: ${err.message}`);
+      process.exit(1);
+    });
+}
