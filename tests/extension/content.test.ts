@@ -1519,7 +1519,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     });
 
     expect(qsaSpy).toHaveBeenCalledTimes(1);
-    expect(classifySpy).toHaveBeenCalledTimes(4);
+    expect(classifySpy).toHaveBeenCalledTimes(0);
     expect(responseData).not.toBeNull();
     expect(responseData.ok).toBe(true);
     expect(responseData.count).toBe(2);
@@ -1547,5 +1547,197 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(thumb.getAttribute('src')?.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
       expect(thumb.onerror).toBeNull();
     });
+  });
+
+  it('caches chip classifications in WeakMap across 10 rescans of a 100-chip fixture (100 calls instead of 1,000)', () => {
+    const grid = env.document.createElement('div');
+    grid.setAttribute('role', 'main');
+
+    for (let i = 0; i < 100; i++) {
+      const chip = env.document.createElement('div');
+      chip.setAttribute('data-eventchip', 'true');
+      chip.setAttribute('data-eventid', `evt-bench-${i}`);
+      chip.setAttribute('role', 'button');
+      const isCeleb = i % 10 === 0;
+      const title = isCeleb ? `Person${i}'s Birthday 🎂` : `Team Standup ${i}`;
+      chip.setAttribute('aria-label', `${title}, 10:00am, Monday, October 5, 2026`);
+      const span = env.document.createElement('span');
+      span.textContent = title;
+      chip.appendChild(span);
+      grid.appendChild(chip);
+    }
+    env.document.body.appendChild(grid);
+
+    const classifySpy = jest.spyOn(core, 'classifyEvent');
+    try {
+      const firstInjected = content.scanAndInjectBadges(env.document.body);
+      expect(firstInjected).toBe(10);
+
+      for (let scan = 1; scan < 10; scan++) {
+        expect(content.scanAndInjectBadges(env.document.body)).toBe(0);
+      }
+
+      expect(classifySpy).toHaveBeenCalledTimes(100);
+
+      // Reusing the same cache in scanCelebrationEvents should also avoid reclassifying unchanged chips
+      const celebrations = content.scanCelebrationEvents(env.document.body);
+      expect(celebrations.length).toBe(10);
+      expect(classifySpy).toHaveBeenCalledTimes(100);
+    } finally {
+      classifySpy.mockRestore();
+    }
+  });
+
+  it('invalidates WeakMap cache on in-place chip edits to inject new badges and remove stale badges', () => {
+    const { birthdayChip, standupChip } = createCalendarGrid();
+
+    expect(content.scanAndInjectBadges(env.document.body)).toBe(2);
+    expect(standupChip.querySelector('.autogifter-badge')).toBeNull();
+    expect(birthdayChip.querySelector('.autogifter-badge')).not.toBeNull();
+
+    // Edit non-celebration chip in place into a celebration
+    standupChip.setAttribute('aria-label', "Alex's Birthday 🎂, All day, Monday, October 5, 2026");
+    standupChip.querySelector('span')!.textContent = "Alex's Birthday 🎂";
+
+    // Edit badged celebration chip in place into a non-celebration
+    birthdayChip.setAttribute(
+      'aria-label',
+      'Weekly Planning Sync, 11:00am, Friday, October 2, 2026'
+    );
+    const birthdayTextSpan = birthdayChip
+      .querySelectorAll('span')
+      .find((s: MockElement) => !s.classList.contains('autogifter-badge'));
+    expect(birthdayTextSpan).toBeDefined();
+    birthdayTextSpan!.textContent = 'Weekly Planning Sync';
+
+    const classifySpy = jest.spyOn(core, 'classifyEvent');
+    try {
+      const injected = content.scanAndInjectBadges(env.document.body);
+      expect(injected).toBe(1);
+      // Only the 2 edited chips should be reclassified; unchanged chips stay cached
+      expect(classifySpy).toHaveBeenCalledTimes(2);
+
+      // Newly edited celebration chip gets a badge
+      expect(standupChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+      expect(standupChip.getAttribute('data-autogifter-injected')).toBe('true');
+
+      // Reused chip edited to non-celebration has stale badge & attributes removed
+      expect(birthdayChip.querySelector('.autogifter-badge')).toBeNull();
+      expect(birthdayChip.getAttribute('data-autogifter-injected')).toBeNull();
+      expect(birthdayChip.getAttribute('data-yearly-badge')).toBeNull();
+
+      // Subsequent scan hits cache with 0 classifications
+      classifySpy.mockClear();
+      expect(content.scanAndInjectBadges(env.document.body)).toBe(0);
+      expect(classifySpy).toHaveBeenCalledTimes(0);
+    } finally {
+      classifySpy.mockRestore();
+    }
+  });
+
+  it('runs initial startup scan before observing and ignores .autogifter-badge and #autogifter-modal mutations', () => {
+    jest.useFakeTimers();
+    const { birthdayChip } = createCalendarGrid();
+
+    const events: string[] = [];
+    const origClassify = core.classifyEvent;
+    const classifySpy = jest.spyOn(core, 'classifyEvent').mockImplementation((...args: any[]) => {
+      events.push('classify');
+      return origClassify.apply(core, args);
+    });
+
+    const OrigMutationObserver = (global as any).MutationObserver;
+    const observeSpy = jest.fn((_target: any, _options: any) => {
+      events.push('observe');
+    });
+    (global as any).MutationObserver = class TrackingMutationObserver extends OrigMutationObserver {
+      observe(target: any, options: any) {
+        observeSpy(target, options);
+        super.observe(target, options);
+      }
+    };
+
+    try {
+      const observer = content.initCalendarObserver(env.document.body);
+      expect(observer).not.toBeNull();
+      expect(observeSpy).toHaveBeenCalledTimes(1);
+      expect(classifySpy).toHaveBeenCalledTimes(4);
+      // All 4 startup classifications happen BEFORE observe() attaches
+      expect(events).toEqual(['classify', 'classify', 'classify', 'classify', 'observe']);
+
+      const qsaBodySpy = jest.spyOn(env.document.body, 'querySelectorAll');
+      classifySpy.mockClear();
+
+      // 1. Badge mutation must be ignored (no scheduled rescan)
+      const badgeEl = birthdayChip.querySelector('.autogifter-badge')!;
+      observer.trigger([
+        {
+          type: 'childList',
+          target: birthdayChip,
+          addedNodes: [badgeEl],
+          removedNodes: [],
+        },
+      ]);
+
+      // 2. Modal add/remove mutations must be ignored (no scheduled rescan)
+      const modalEl = env.document.createElement('dialog');
+      modalEl.id = 'autogifter-modal';
+      const modalChild = env.document.createElement('div');
+      modalEl.appendChild(modalChild);
+      observer.trigger([
+        {
+          type: 'childList',
+          target: env.document.body,
+          addedNodes: [modalEl],
+          removedNodes: [],
+        },
+        {
+          type: 'childList',
+          target: modalEl,
+          addedNodes: [modalChild],
+          removedNodes: [],
+        },
+        {
+          type: 'childList',
+          target: env.document.body,
+          addedNodes: [],
+          removedNodes: [modalEl],
+        },
+      ]);
+
+      jest.advanceTimersByTime(300);
+      expect(qsaBodySpy).not.toHaveBeenCalled();
+      expect(classifySpy).not.toHaveBeenCalled();
+
+      // 3. Adding a new celebration chip scans only that mutated subtree, not document.body
+      const newChip = env.document.createElement('div');
+      newChip.setAttribute('data-eventid', 'evt-subtree-500');
+      newChip.setAttribute('role', 'button');
+      newChip.setAttribute('aria-label', "Elena's Birthday 🎂, All day");
+      const span = env.document.createElement('span');
+      span.textContent = "Elena's Birthday 🎂";
+      newChip.appendChild(span);
+      env.document.body.appendChild(newChip);
+
+      observer.trigger([
+        {
+          type: 'childList',
+          target: env.document.body,
+          addedNodes: [newChip],
+          removedNodes: [],
+        },
+      ]);
+      jest.advanceTimersByTime(200);
+
+      expect(qsaBodySpy).not.toHaveBeenCalled();
+      expect(classifySpy).toHaveBeenCalledTimes(1);
+      expect(newChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+
+      qsaBodySpy.mockRestore();
+    } finally {
+      (global as any).MutationObserver = OrigMutationObserver;
+      classifySpy.mockRestore();
+      jest.useRealTimers();
+    }
   });
 });

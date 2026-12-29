@@ -190,8 +190,12 @@
 
   <!-- Shared Responsive Base CSS -->
   <link rel="stylesheet" href="assets/responsive-base.css">
+
+  <!-- Shared Accessibility Navigation & Focus CSS -->
+  <link rel="stylesheet" href="assets/a11y-nav.css">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+  <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <!-- Header -->
   <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200">
@@ -199,14 +203,14 @@
       <div class="flex items-center justify-between h-16">
         <!-- Brand -->
         <a href="/" class="flex items-center gap-2.5 group shrink-0">
-          <img src="assets/icon-128.png" alt="Yearly Logo" width="36" height="36" class="w-9 h-9 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain" />
+          <img src="assets/icon-128.png" alt="" width="36" height="36" class="w-9 h-9 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain" />
           <div class="flex items-baseline gap-1">
             <span class="font-extrabold text-xl text-slate-900 tracking-tight">Yearly</span>
           </div>
         </a>
 
         <!-- Desktop Nav -->
-        <nav class="hidden lg:flex items-center space-x-3.5 xl:space-x-6 text-xs xl:text-sm font-medium text-slate-600">
+        <nav aria-label="Primary" class="hidden lg:flex items-center space-x-3.5 xl:space-x-6 text-xs xl:text-sm font-medium text-slate-600">
           <a href="/" class="hover:text-rose-600 transition whitespace-nowrap">Home</a>
           <a href="/#how-it-works" class="hover:text-rose-600 transition whitespace-nowrap">How It Works</a>
           <a href="/#bouquets" class="hover:text-rose-600 transition whitespace-nowrap">Curated Bouquets</a>
@@ -222,8 +226,8 @@
           <a href="/#install" class="hidden sm:inline-flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
             Add to Calendar
           </a>
-          <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation" class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 focus:outline-none">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobile-menu" class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100">
+            <svg aria-hidden="true" focusable="false" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
             </svg>
           </button>
@@ -232,21 +236,24 @@
     </div>
 
     <!-- Mobile Drawer -->
-    <div id="mobile-menu" class="hidden lg:hidden px-4 pt-2 pb-4 space-y-2 border-b border-slate-200 bg-white">
-      <a href="/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Home</a>
-      <a href="/#how-it-works" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">How It Works</a>
-      <a href="/#bouquets" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Curated Bouquets</a>
-      <a href="/#chrome-extension" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Chrome Extension</a>
-      <a href="/quiz/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Birthday Memory Quiz</a>
-      <a href="support.html" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-600 bg-rose-50">Support &amp; FAQ</a>
-      <a href="privacy.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Privacy Policy</a>
-      <a href="terms.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Terms of Service</a>
-      <a href="/#install" class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">Add to Calendar</a>
+    <div id="mobile-menu" class="hidden lg:hidden px-4 pt-2 pb-4 border-b border-slate-200 bg-white">
+      <nav aria-label="Mobile navigation" class="space-y-2">
+        <a href="/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Home</a>
+        <a href="/#how-it-works" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">How It Works</a>
+        <a href="/#bouquets" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Curated Bouquets</a>
+        <a href="/#chrome-extension" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Chrome Extension</a>
+        <a href="/quiz/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Birthday Memory Quiz</a>
+        <a href="support.html" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-600 bg-rose-50">Support &amp; FAQ</a>
+        <a href="privacy.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Privacy Policy</a>
+        <a href="terms.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Terms of Service</a>
+        <a href="/#install" class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">Add to Calendar</a>
+        <p class="mobile-menu-esc-hint">Press Esc to close</p>
+      </nav>
     </div>
   </header>
 
   <!-- Main Content -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14">
+  <main id="main-content" tabindex="-1" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14">
     <!-- Breadcrumb -->
     <nav class="flex text-xs text-slate-500 mb-6 gap-2" aria-label="Breadcrumb">
       <a href="/" class="hover:text-slate-800">Home</a>
@@ -270,7 +277,7 @@
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
         <div class="flex items-start gap-5">
           <div class="p-3.5 bg-rose-600 text-white rounded-2xl shadow-sm flex items-center justify-center shrink-0">
-            <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg aria-hidden="true" focusable="false" class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path>
             </svg>
           </div>
@@ -293,7 +300,7 @@
         <div class="shrink-0">
           <a href="mailto:support@yearly.click?subject=Yearly%20Support%20Inquiry" class="inline-flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm px-6 py-3.5 rounded-xl shadow-sm transition w-full md:w-auto">
             <span>Send Email Message</span>
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg aria-hidden="true" focusable="false" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>
             </svg>
           </a>
@@ -349,7 +356,7 @@
             <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
               <span class="text-base">1. What Google Calendar™ permissions does Yearly require, and why?</span>
               <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
               </span>
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed space-y-2 border-t border-slate-100 pt-3">
@@ -370,7 +377,7 @@
             <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
               <span class="text-base">2. Does Yearly read or access all my private calendar appointments?</span>
               <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
               </span>
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -385,7 +392,7 @@
             <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
               <span class="text-base">3. How do I disconnect Yearly or revoke permissions from my Google Account™?</span>
               <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
               </span>
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -400,7 +407,7 @@
             <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
               <span class="text-base">4. Does Yearly work on both desktop and mobile Google Calendar™?</span>
               <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
               </span>
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -427,7 +434,7 @@
             <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
               <span class="text-base">5. How does 1-click cart checkout with FloristOne work?</span>
               <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
               </span>
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -442,7 +449,7 @@
             <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
               <span class="text-base">6. Who prepares and delivers the flower arrangements?</span>
               <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
               </span>
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -457,7 +464,7 @@
             <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
               <span class="text-base">7. What happens if there is an issue with my flower delivery?</span>
               <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
               </span>
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -472,7 +479,7 @@
             <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
               <span class="text-base">8. Are there any hidden fees or price markups on bouquets?</span>
               <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
               </span>
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -499,7 +506,7 @@
             <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
               <span class="text-base">9. Does Yearly sell or monetize my personal calendar data?</span>
               <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
               </span>
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -514,7 +521,7 @@
           <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
             <span class="text-base">10. Where is my celebration and gift history stored?</span>
             <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+              <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
             </span>
           </summary>
           <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -529,7 +536,7 @@
           <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
             <span class="text-base">11. Is Yearly compliant with GDPR and CCPA/CPRA?</span>
             <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+              <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
             </span>
           </summary>
           <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -544,7 +551,7 @@
           <summary class="flex items-center justify-between cursor-pointer list-none font-semibold text-slate-900 group-open:text-rose-600">
             <span class="text-base">12. How does Yearly's greeting personalization handle privacy?</span>
             <span class="ml-4 shrink-0 text-slate-400 group-open:rotate-180 transition-transform">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+              <svg aria-hidden="true" focusable="false" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
             </span>
           </summary>
           <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
@@ -566,7 +573,7 @@
         <!-- Brand -->
         <div class="space-y-3">
           <div class="flex items-center gap-2.5">
-            <img src="assets/icon-128.png" alt="Yearly Logo" width="32" height="32" loading="lazy" class="w-8 h-8 rounded-lg shadow-sm object-contain" />
+            <img src="assets/icon-128.png" alt="" width="32" height="32" loading="lazy" class="w-8 h-8 rounded-lg shadow-sm object-contain" />
             <span class="font-bold text-xl text-white">Yearly</span>
           </div>
           <p class="text-xs leading-relaxed text-slate-400">
@@ -627,15 +634,7 @@
     </div>
   </footer>
 
-  <!-- Mobile Menu Script -->
-  <script>
-    const btn = document.getElementById('mobile-menu-btn');
-    const menu = document.getElementById('mobile-menu');
-    if (btn && menu) {
-      btn.addEventListener('click', () => {
-        menu.classList.toggle('hidden');
-      });
-    }
-  </script>
+  <!-- Shared Accessible Navigation Script -->
+  <script src="assets/a11y-nav.js" defer></script>
 </body>
 </html>

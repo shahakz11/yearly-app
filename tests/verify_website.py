@@ -24,8 +24,8 @@ Validates the static website in docs/:
      - Validates every hash anchor (#id) resolves to a matching id or name in the target DOM.
      - Zero 404s, broken links, or missing anchor targets.
   4. Verbatim Legal & Regulatory Compliance:
-     - docs/privacy.html: Verbatim Google API Services User Data Policy / Limited Use statement,
-       official policy hyperlink, and 4 core negative covenants.
+     - docs/privacy.html: Verbatim Google Workspace APIs Limited Use statement,
+       official policy hyperlink, and 5 core operational guarantees.
      - docs/privacy.html: FTC 16 CFR Part 255 affiliate disclosure.
      - docs/terms.html: FTC 16 CFR Part 255 affiliate disclosure with verbatim trigger phrase.
   5. Cross-Device Responsive Layout & Zero Overflow via Playwright:
@@ -113,15 +113,36 @@ DESCRIPTION_MAX_LEN = 160
 GOOGLE_LIMITED_USE_POLICY_URL = "https://developers.google.com/terms/api-services-user-data-policy"
 
 GOOGLE_LIMITED_USE_STATEMENT = (
-    "use and transfer to any other app of information received from Google APIs "
-    "will adhere to the Google API Services User Data Policy, including the Limited Use requirements"
+    "The use of raw or derived user data received from Workspace APIs "
+    "will adhere to the Google User Data Policy, including the Limited Use requirements"
 )
 
 GOOGLE_NEGATIVE_COVENANTS = [
-    ("Limited Access", "only access Google Calendar data", "upcoming celebrations"),
-    ("No Transfer or Sale", "not transfer, sell, or disclose", "Google Calendar data to third parties"),
-    ("No Advertising", "not use Google user data for serving advertisements", ""),
-    ("No Human Access", "not allow humans to read", "Google Calendar data"),
+    (
+        "Principle of Least Privilege",
+        "request only the narrowest, most granular permissions",
+        "celebration detection and calendar reminder features",
+    ),
+    (
+        "Prohibited AI/ML Model Training",
+        "never used to develop, train, improve, or fine-tune",
+        "artificial intelligence (AI) and/or machine learning (ML) models",
+    ),
+    (
+        "Prohibited Transfer to Third-Party AI/ML Services",
+        "never transferred or sold to third parties",
+        "external AI platforms for model training or profiling purposes",
+    ),
+    (
+        "No Prohibited Uses & No Advertising",
+        "never used for serving advertisements",
+        "credit scoring, data broking, or commercial cold messaging",
+    ),
+    (
+        "No Human Access",
+        "No human is permitted to read your Google Calendar data",
+        "explicit affirmative consent",
+    ),
 ]
 
 FTC_TRIGGER_PHRASE = "affiliate commission or referral fee at no extra cost to you"
@@ -150,8 +171,8 @@ def normalize_text(text: str) -> str:
     """Collapses whitespace and normalizes punctuation for reliable text comparison."""
     if not text:
         return ""
-    # Replace non-breaking spaces and common unicode quotes/dashes
-    text = text.replace("\u00a0", " ").replace("\u201c", '"').replace("\u201d", '"')
+    # Replace non-breaking spaces, trademark symbols, and common unicode quotes/dashes
+    text = text.replace("\u00a0", " ").replace("\u2122", "").replace("\u201c", '"').replace("\u201d", '"')
     text = text.replace("\u2018", "'").replace("\u2019", "'").replace("\u2014", "--")
     # Collapse multiple whitespaces
     text = re.sub(r"\s+", " ", text).strip()
@@ -263,7 +284,7 @@ class WebsiteVerifier:
                         f"Missing required link to {GOOGLE_LIMITED_USE_POLICY_URL}",
                     )
 
-                # 4 Negative Covenants
+                # 5 Operational Guarantees / Negative Covenants
                 for covenant_name, phrase_a, phrase_b in GOOGLE_NEGATIVE_COVENANTS:
                     matched_a = phrase_a.lower() in norm_page_text.lower()
                     matched_b = phrase_b.lower() in norm_page_text.lower() if phrase_b else True
@@ -954,12 +975,13 @@ def run_self_test() -> int:
   <h1>Privacy Policy</h1>
   <div id="google-limited-use">
     <h3>Google API Services User Data Policy Compliance</h3>
-    <p>Yearly's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+    <p>&ldquo;The use of raw or derived user data received from Workspace APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google User Data Policy</a>, including the Limited Use requirements.&rdquo;</p>
     <ul>
-      <li>We only access Google Calendar data necessary to identify upcoming celebrations.</li>
-      <li>We do not transfer, sell, or disclose your Google Calendar data to third parties.</li>
-      <li>We do not use Google user data for serving advertisements.</li>
-      <li>We do not allow humans to read your Google Calendar data.</li>
+      <li><strong>Principle of Least Privilege:</strong> We request only the narrowest, most granular permissions required to execute user-facing celebration detection and calendar reminder features.</li>
+      <li><strong>Prohibited AI/ML Model Training:</strong> Raw and aggregated/anonymized Google Workspace™ user data is <strong>never</strong> used to develop, train, improve, or fine-tune generalized or foundation artificial intelligence (AI) and/or machine learning (ML) models.</li>
+      <li><strong>Prohibited Transfer to Third-Party AI/ML Services:</strong> Google Workspace™ user data received via Google™ APIs is never transferred or sold to third parties or external AI platforms for model training or profiling purposes.</li>
+      <li><strong>No Prohibited Uses &amp; No Advertising:</strong> Google™ user data is never used for serving advertisements (including personalized, re-targeted, or interest-based ads), credit scoring, data broking, or commercial cold messaging.</li>
+      <li><strong>No Human Access:</strong> No human is permitted to read your Google Calendar™ data unless we have obtained your explicit affirmative consent for technical support, it is required for security audits/investigations, to comply with applicable law, or where data is fully aggregated and anonymized for internal operations.</li>
     </ul>
   </div>
   <div id="affiliate">

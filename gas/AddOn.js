@@ -91,6 +91,9 @@ function releaseUserLock(lock) {
  * @return {boolean}
  */
 function isAlreadyEnriched(notes) {
+  if (_batchSyncHelper && typeof _batchSyncHelper.isDescriptionEnriched === 'function') {
+    return _batchSyncHelper.isDescriptionEnriched(notes);
+  }
   return Boolean(
     notes &&
     notes.indexOf('<a href="https://www.floristone.com') !== -1 &&
@@ -128,6 +131,19 @@ var _reminderHelper =
       ? (function () {
           try {
             return require('./ReminderHelper');
+          } catch (_) {
+            return null;
+          }
+        })()
+      : null;
+
+var _batchSyncHelper =
+  typeof BatchSyncHelper !== 'undefined'
+    ? BatchSyncHelper
+    : typeof require !== 'undefined'
+      ? (function () {
+          try {
+            return require('./BatchSyncHelper');
           } catch (_) {
             return null;
           }
@@ -395,6 +411,9 @@ function listEventsInRange(calendarId, startDate, endDate) {
  * @return {boolean}
  */
 function isCalendarReadOnly(calEntry, calendarId) {
+  if (_batchSyncHelper && typeof _batchSyncHelper.isReadOnlyCalendar === 'function') {
+    return _batchSyncHelper.isReadOnlyCalendar(calEntry, calendarId);
+  }
   if (calEntry && calEntry.accessRole) {
     if (calEntry.accessRole !== 'owner' && calEntry.accessRole !== 'writer') {
       return true;
@@ -759,6 +778,9 @@ function buildPopupRemindersPayload(event, reminders) {
  */
 function remindersAlreadyMatch(event, reminders) {
   var list = Array.isArray(reminders) ? reminders : getUserReminderSettings();
+  if (_batchSyncHelper && typeof _batchSyncHelper.remindersAlreadyMatch === 'function') {
+    return _batchSyncHelper.remindersAlreadyMatch(event, list, getReminderMinutesFor11Am);
+  }
   if (list.length === 0) {
     return true;
   }
@@ -865,6 +887,13 @@ function enrichCalendarEvent(
   var targetEventId = event.id || eventId;
   var isReadOnly = isCalendarReadOnly(cal || event._calendar, targetCalId);
 
+  if (isReadOnly && !allowReadOnlyBridge) {
+    logAddOnInfo(
+      '[Auto-Gifter] Read-only event detected; skipping silent primary calendar bridge until user opts in.'
+    );
+    return false;
+  }
+
   // 1. Build rich description with verified digital gift cards & Top 5 FloristOne bouquets
   var affiliateId = getConfiguredFloristAffiliateId(core);
   var enrichedDescription = core.buildEnrichedEventDescription({
@@ -912,11 +941,6 @@ function enrichCalendarEvent(
         logAddOnInfo('[Auto-Gifter] Recurring series note: ' + err);
       }
     }
-  } else if (isReadOnly && !allowReadOnlyBridge) {
-    logAddOnInfo(
-      '[Auto-Gifter] Read-only event detected; skipping silent primary calendar bridge until user opts in.'
-    );
-    return false;
   }
 
   // 4. Only create/update an editable companion event on primary calendar when explicitly requested by user
@@ -944,67 +968,75 @@ function enrichCalendarEvent(
       var eventYear = startTime.getFullYear();
       var eventMonth = startTime.getMonth();
       var eventDay = startTime.getDate();
+      var dateKey = formatDateYMD(eventYear, eventMonth, eventDay);
 
-      var searchStart = new Date(eventYear, eventMonth, eventDay, 0, 0, 0);
-      var searchEnd = new Date(eventYear, eventMonth, eventDay, 23, 59, 59);
-      var existingPrimaryEvents = listEventsInRange('primary', searchStart, searchEnd);
       var targetEvent = null;
-
-      var searchName = (classification.recipientName || '').toLowerCase();
-      var cleanTitleWithoutEmoji = rawTitle
-        .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '')
-        .toLowerCase();
-
-      for (var k = 0; k < existingPrimaryEvents.length; k++) {
-        var pe = existingPrimaryEvents[k];
-        var pTitle = (pe.summary || '').toLowerCase();
-        var pDesc = pe.description || '';
-        if (pe.id !== event.id) {
-          if (
-            (searchName && pTitle.indexOf(searchName) !== -1) ||
-            (cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1) ||
-            (pDesc.indexOf('FloristOne') !== -1 &&
-              ((searchName && pDesc.indexOf(searchName) !== -1) ||
-                (cleanTitleWithoutEmoji && pTitle.indexOf(cleanTitleWithoutEmoji) !== -1)))
-          ) {
-            targetEvent = pe;
-            break;
-          }
+      if (
+        opts.primaryEventsByDate &&
+        typeof opts.primaryEventsByDate === 'object' &&
+        _batchSyncHelper &&
+        typeof _batchSyncHelper.findCompanionEventInIndex === 'function'
+      ) {
+        targetEvent = _batchSyncHelper.findCompanionEventInIndex(
+          opts.primaryEventsByDate,
+          event,
+          classification,
+          dateKey
+        );
+      } else {
+        var searchStart = new Date(eventYear, eventMonth, eventDay, 0, 0, 0);
+        var searchEnd = new Date(eventYear, eventMonth, eventDay, 23, 59, 59);
+        var existingPrimaryEvents = listEventsInRange('primary', searchStart, searchEnd);
+        if (_batchSyncHelper && typeof _batchSyncHelper.findCompanionEventInList === 'function') {
+          targetEvent = _batchSyncHelper.findCompanionEventInList(
+            existingPrimaryEvents,
+            event,
+            classification
+          );
         }
       }
 
       if (targetEvent && typeof Calendar.Events.patch === 'function') {
-        var targetNotes = targetEvent.description || existingNotes;
-        var targetDescription = core.buildEnrichedEventDescription({
-          recipientName: recipientName,
-          celebrationType: celebrationType,
-          occasionCategory: occasionCategory,
-          existingNotes: targetNotes,
-          reminders: reminderDays,
-          locale: userLocale,
-          affiliateId: affiliateId,
-          surface: 'cal_desc',
-        });
-        var targetReminders = buildPopupRemindersPayload(targetEvent, reminderDays);
-        var targetPatch = { description: targetDescription };
-        if (targetReminders) {
-          targetPatch.reminders = targetReminders;
+        if (isAlreadyEnriched(targetEvent.description || '')) {
+          // Companion event is already enriched: skip rewriting description and reconcile reminders once
+          applyPopupReminders(targetEvent, reminderDays, 'primary');
+          if (opts.result && typeof opts.result === 'object') {
+            opts.result.alreadyEnriched = true;
+          }
+          success = true;
+        } else {
+          var targetNotes = targetEvent.description || existingNotes;
+          var targetDescription = core.buildEnrichedEventDescription({
+            recipientName: recipientName,
+            celebrationType: celebrationType,
+            occasionCategory: occasionCategory,
+            existingNotes: targetNotes,
+            reminders: reminderDays,
+            locale: userLocale,
+            affiliateId: affiliateId,
+            surface: 'cal_desc',
+          });
+          var targetReminders = buildPopupRemindersPayload(targetEvent, reminderDays);
+          var targetPatch = { description: targetDescription };
+          if (targetReminders) {
+            targetPatch.reminders = targetReminders;
+          }
+          Calendar.Events.patch(targetPatch, 'primary', targetEvent.id);
+          targetEvent.description = targetDescription;
+          if (targetReminders) {
+            targetEvent.reminders = targetReminders;
+          }
+          logAddOnInfo(
+            '[Auto-Gifter] Enriched existing editable celebration event on primary calendar (celebrationType=' +
+              celebrationType +
+              ').'
+          );
+          success = true;
         }
-        Calendar.Events.patch(targetPatch, 'primary', targetEvent.id);
-        targetEvent.description = targetDescription;
-        if (targetReminders) {
-          targetEvent.reminders = targetReminders;
-        }
-        logAddOnInfo(
-          '[Auto-Gifter] Enriched existing editable celebration event on primary calendar (celebrationType=' +
-            celebrationType +
-            ').'
-        );
-        success = true;
       } else if (typeof Calendar.Events.insert === 'function') {
         var newEventResource;
         if (isAllDay) {
-          var startDateStr = formatDateYMD(eventYear, eventMonth, eventDay);
+          var startDateStr = dateKey;
           var nextDay = new Date(eventYear, eventMonth, eventDay + 1, 12, 0, 0);
           var endDateStr = formatDateYMD(
             nextDay.getFullYear(),
@@ -1032,6 +1064,14 @@ function enrichCalendarEvent(
 
         var created = Calendar.Events.insert(newEventResource, 'primary');
         if (created) {
+          if (
+            opts.primaryEventsByDate &&
+            typeof opts.primaryEventsByDate === 'object' &&
+            _batchSyncHelper &&
+            typeof _batchSyncHelper.addEventToDateIndex === 'function'
+          ) {
+            _batchSyncHelper.addEventToDateIndex(opts.primaryEventsByDate, created, dateKey);
+          }
           logAddOnInfo(
             '[Auto-Gifter] Created new enriched celebration on primary calendar with ' +
               reminderDays.join(',') +
@@ -2967,6 +3007,7 @@ function onSyncAllCelebrations(e) {
     var scannedCount = 0;
     var matchedItems = [];
     var processedIds = {};
+    var primaryEventsByDate = {};
 
     for (var c = 0; c < cals.length; c++) {
       var cal = cals[c];
@@ -2983,6 +3024,14 @@ function onSyncAllCelebrations(e) {
         continue;
       }
       scannedCount += events.length;
+
+      if (
+        calId === 'primary' &&
+        _batchSyncHelper &&
+        typeof _batchSyncHelper.buildPrimaryEventsDateIndex === 'function'
+      ) {
+        primaryEventsByDate = _batchSyncHelper.buildPrimaryEventsDateIndex(events);
+      }
 
       for (var i = 0; i < events.length; i++) {
         var event = events[i];
@@ -3049,8 +3098,8 @@ function onSyncAllCelebrations(e) {
       if (item.isAlreadyEnriched) {
         alreadyActiveCount++;
         itemStatus = 'Active';
-        // Skip reminder writes when reminders already match or calendar is read-only
-        if (withinBudget && !itemIsReadOnly && !remindersAlreadyMatch(item.event, userReminders)) {
+        // Single-pass reminder reconciliation when reminders differ and calendar is editable
+        if (withinBudget && !itemIsReadOnly) {
           try {
             applyPopupReminders(item.event, userReminders, item.calId);
           } catch (_) {}
@@ -3071,7 +3120,9 @@ function onSyncAllCelebrations(e) {
             item.classification,
             item.notes,
             core,
-            userReminders
+            userReminders,
+            null,
+            { primaryEventsByDate: primaryEventsByDate }
           );
           if (ok) {
             newlyEnrichedCount++;
@@ -3506,6 +3557,7 @@ function autoSyncWeeklyTrigger() {
       var future = new Date(now.getTime() + syncWindowDays * 24 * 60 * 60 * 1000);
 
       var processedIds = {};
+      var primaryEventsByDate = {};
 
       for (var c = 0; c < cals.length; c++) {
         if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
@@ -3517,6 +3569,7 @@ function autoSyncWeeklyTrigger() {
         if (!cal) continue;
 
         var calId = cal.primary ? 'primary' : cal.id || 'primary';
+        var calIsReadOnly = isCalendarReadOnly(cal, calId);
         var events = [];
         try {
           events = listEventsInRange(calId, startDate, future);
@@ -3538,6 +3591,14 @@ function autoSyncWeeklyTrigger() {
         }
         totalScanned += events.length;
 
+        if (
+          calId === 'primary' &&
+          _batchSyncHelper &&
+          typeof _batchSyncHelper.buildPrimaryEventsDateIndex === 'function'
+        ) {
+          primaryEventsByDate = _batchSyncHelper.buildPrimaryEventsDateIndex(events);
+        }
+
         for (var i = 0; i < events.length; i++) {
           if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
             budgetExhausted = true;
@@ -3557,10 +3618,7 @@ function autoSyncWeeklyTrigger() {
           if (classification && classification.isCelebration) {
             if (isAlreadyEnriched(notes)) {
               alreadyEnriched++;
-              if (
-                !isCalendarReadOnly(cal, calId) &&
-                Date.now() - syncStartTime < WEEKLY_SYNC_BUDGET_MS
-              ) {
+              if (!calIsReadOnly && Date.now() - syncStartTime < WEEKLY_SYNC_BUDGET_MS) {
                 try {
                   applyPopupReminders(event, userReminders, calId);
                 } catch (remErr) {
@@ -3582,6 +3640,10 @@ function autoSyncWeeklyTrigger() {
               continue;
             }
 
+            if (calIsReadOnly) {
+              continue;
+            }
+
             if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
               budgetExhausted = true;
               skippedBudget++;
@@ -3597,7 +3659,9 @@ function autoSyncWeeklyTrigger() {
                 classification,
                 notes,
                 core,
-                userReminders
+                userReminders,
+                null,
+                { primaryEventsByDate: primaryEventsByDate }
               );
               if (ok) newlyEnriched++;
             } catch (err) {

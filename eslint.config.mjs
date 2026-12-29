@@ -165,6 +165,7 @@ export default [
         Observability: 'readonly',
         PiiRedactor: 'readonly',
         ReminderHelper: 'readonly',
+        BatchSyncHelper: 'readonly',
         globalThis: 'readonly',
       },
     },

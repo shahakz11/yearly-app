@@ -184,18 +184,25 @@ jobs:
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/lint.yml
 
+  verify-website:
+    name: Production Gate — Verify Website
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/verify-website.yml
+
   deploy-pages:
     name: Deploy GitHub Pages (yearly.click)
     runs-on: ubuntu-latest
     needs:
       - ci-gate
       - lint-gate
+      - verify-website
       - deploy-pr-verification-gate
       - verify-pages-bundle
     if: >-
       github.event_name != 'pull_request' &&
       needs.ci-gate.result == 'success' &&
       needs.lint-gate.result == 'success' &&
+      needs.verify-website.result == 'success' &&
       needs.deploy-pr-verification-gate.result == 'success' &&
       (github.event_name == 'workflow_dispatch' || needs.verify-pages-bundle.outputs.pages_changed == 'true')
     permissions:

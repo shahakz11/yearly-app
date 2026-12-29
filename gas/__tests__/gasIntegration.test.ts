@@ -15,6 +15,7 @@ setupGasGlobals();
 
 const AutoGifterCore = require('../CoreEngine');
 const Observability = require('../Observability');
+const BatchSyncHelper = require('../BatchSyncHelper');
 const AddOn = require('../AddOn');
 
 describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service', () => {
@@ -1824,6 +1825,256 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(serialized).toContain('Calendar Homepage');
       } finally {
         propsSpy.mockRestore();
+      }
+    });
+  });
+
+  // =========================================================================
+  // 11. Shared BatchSyncHelper, Indexed Enrichment & Single-Pass Reconciliation
+  // =========================================================================
+  describe('11. Shared BatchSyncHelper, Indexed Enrichment & Single-Pass Reconciliation', () => {
+    const ENRICHED_HTML =
+      '<b>🌸 FloristOne Flower Delivery</b>\n<a href="https://www.floristone.com/cart.cfm?code=T1-1&affiliateid=2026097209">Order</a>';
+
+    function futureDateStrings(offsetDays: number) {
+      const start = new Date();
+      start.setDate(start.getDate() + offsetDays);
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+      const fmt = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return { startDate: fmt(start), endDate: fmt(end) };
+    }
+
+    it('shares canonical isDescriptionEnriched and isReadOnlyCalendar predicates across BatchSyncHelper and AddOn', () => {
+      expect(BatchSyncHelper.isDescriptionEnriched(ENRICHED_HTML)).toBe(true);
+      expect(AddOn.isAlreadyEnriched(ENRICHED_HTML)).toBe(true);
+      expect(BatchSyncHelper.isDescriptionEnriched('Plain user note')).toBe(false);
+      expect(
+        BatchSyncHelper.isDescriptionEnriched(
+          '<a href="https://www.floristone.com/x">Order</a> 🔔 Reminder'
+        )
+      ).toBe(false);
+
+      const contactsCal = {
+        id: 'addressbook#contacts@group.v.calendar.google.com',
+        accessRole: 'reader',
+      };
+      const primaryCal = { id: 'primary', accessRole: 'owner' };
+      expect(BatchSyncHelper.isReadOnlyCalendar(contactsCal, contactsCal.id)).toBe(true);
+      expect(AddOn.isCalendarReadOnly(contactsCal, contactsCal.id)).toBe(true);
+      expect(BatchSyncHelper.isReadOnlyCalendar(primaryCal, 'primary')).toBe(false);
+      expect(AddOn.isCalendarReadOnly(primaryCal, 'primary')).toBe(false);
+    });
+
+    it('uses primaryEventsByDate index for read-only bridging with 0 in-loop Calendar.Events.list calls, updates index on insert, and skips rewriting already-enriched companions', () => {
+      const roCal = {
+        id: 'addressbook#contacts@group.v.calendar.google.com',
+        summary: 'Birthdays',
+        accessRole: 'reader' as const,
+      };
+      MockCalendarAdvancedService.addCalendar(roCal);
+
+      const roEvents: any[] = [];
+      for (let i = 1; i <= 5; i++) {
+        const d = futureDateStrings(10 + i);
+        roEvents.push(
+          MockCalendarAdvancedService.addEvent(roCal.id, {
+            id: `evt_ro_bday_${i}`,
+            summary: `Contact${i}'s Birthday`,
+            description: '',
+            start: { date: d.startDate },
+            end: { date: d.endDate },
+          })
+        );
+      }
+
+      const primaryIndex = BatchSyncHelper.buildPrimaryEventsDateIndex(
+        MockCalendarAdvancedService.getEventsForCalendar('primary')
+      );
+
+      const listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      const insertSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'insert');
+
+      try {
+        // Initial pass: creates 5 companion events with 0 Calendar.Events.list calls and populates primaryIndex immediately
+        for (const evt of roEvents) {
+          const cls = AutoGifterCore.classifyEvent(evt.summary, evt.description || '');
+          const ok = AddOn.enrichCalendarEvent(
+            evt,
+            roCal,
+            roCal.id,
+            evt.id,
+            cls,
+            '',
+            AutoGifterCore,
+            [7, 3],
+            'en-US',
+            { allowReadOnlyBridge: true, primaryEventsByDate: primaryIndex }
+          );
+          expect(ok).toBe(true);
+        }
+
+        expect(listSpy).not.toHaveBeenCalled();
+        expect(insertSpy).toHaveBeenCalledTimes(5);
+        expect(patchSpy).not.toHaveBeenCalled();
+
+        // Repeat pass using the updated in-memory index: 0 list calls, 0 inserts, 0 description patches
+        insertSpy.mockClear();
+        patchSpy.mockClear();
+        for (const evt of roEvents) {
+          const cls = AutoGifterCore.classifyEvent(evt.summary, evt.description || '');
+          const meta: { alreadyEnriched?: boolean } = {};
+          const ok = AddOn.enrichCalendarEvent(
+            evt,
+            roCal,
+            roCal.id,
+            evt.id,
+            cls,
+            '',
+            AutoGifterCore,
+            [7, 3],
+            'en-US',
+            { allowReadOnlyBridge: true, primaryEventsByDate: primaryIndex, result: meta }
+          );
+          expect(ok).toBe(true);
+          expect(meta.alreadyEnriched).toBe(true);
+        }
+
+        expect(listSpy).not.toHaveBeenCalled();
+        expect(insertSpy).not.toHaveBeenCalled();
+        expect(patchSpy).not.toHaveBeenCalled();
+
+        // If user changes reminder preferences to [14], companion gets 1 reminder-only patch (no description rewrite)
+        const firstCls = AutoGifterCore.classifyEvent(roEvents[0].summary, '');
+        AddOn.enrichCalendarEvent(
+          roEvents[0],
+          roCal,
+          roCal.id,
+          roEvents[0].id,
+          firstCls,
+          '',
+          AutoGifterCore,
+          [14],
+          'en-US',
+          { allowReadOnlyBridge: true, primaryEventsByDate: primaryIndex }
+        );
+        expect(listSpy).not.toHaveBeenCalled();
+        expect(patchSpy).toHaveBeenCalledTimes(1);
+        expect(patchSpy.mock.calls[0][0]).not.toHaveProperty('description');
+        expect(patchSpy.mock.calls[0][0]).toHaveProperty('reminders');
+      } finally {
+        listSpy.mockRestore();
+        patchSpy.mockRestore();
+        insertSpy.mockRestore();
+      }
+    });
+
+    it('preserves fallback single-day Calendar.Events.list lookup when single-event callers provide no primaryEventsByDate index', () => {
+      const d = futureDateStrings(5);
+      const roCal = {
+        id: 'addressbook#contacts@group.v.calendar.google.com',
+        summary: 'Birthdays',
+        accessRole: 'reader' as const,
+      };
+      MockCalendarAdvancedService.addCalendar(roCal);
+      MockCalendarAdvancedService.addEvent(roCal.id, {
+        id: 'evt_ro_single',
+        summary: "Maya's Birthday",
+        description: '',
+        start: { date: d.startDate },
+        end: { date: d.endDate },
+      });
+
+      const listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
+      try {
+        AddOn.onCreateEditableReminderCopy({
+          parameters: { calendarId: roCal.id, eventId: 'evt_ro_single' },
+        });
+        expect(listSpy).toHaveBeenCalledWith('primary', expect.any(Object));
+      } finally {
+        listSpy.mockRestore();
+      }
+    });
+
+    it('30-day dataset (12 enriched owned, 8 unenriched owned, 5 read-only birthdays) has 0 starvation, 0 redundant description patches, and 0 in-loop primary list RPCs across AddOn batch sync entry points', () => {
+      function seedDataset() {
+        resetGasGlobals();
+        (global as any).AutoGifterCore = AutoGifterCore;
+        MockCalendarAdvancedService.addCalendar({
+          id: 'addressbook#contacts@group.v.calendar.google.com',
+          summary: 'Birthdays',
+          accessRole: 'reader',
+        });
+        for (let i = 1; i <= 12; i++) {
+          const d = futureDateStrings(i);
+          MockCalendarAdvancedService.addEvent('primary', {
+            id: `bench_enriched_${i}`,
+            summary: `Enriched${i}'s Birthday 🎂`,
+            description: ENRICHED_HTML,
+            start: { date: d.startDate },
+            end: { date: d.endDate },
+            reminders: {
+              useDefault: false,
+              overrides: [
+                { method: 'popup', minutes: 9420 },
+                { method: 'popup', minutes: 3660 },
+              ],
+            },
+          });
+        }
+        for (let i = 1; i <= 8; i++) {
+          const d = futureDateStrings(12 + i);
+          MockCalendarAdvancedService.addEvent('primary', {
+            id: `bench_new_${i}`,
+            summary: `Unenriched${i}'s Birthday 🎂`,
+            description: '',
+            start: { date: d.startDate },
+            end: { date: d.endDate },
+          });
+        }
+        for (let i = 1; i <= 5; i++) {
+          const d = futureDateStrings(20 + i);
+          MockCalendarAdvancedService.addEvent('addressbook#contacts@group.v.calendar.google.com', {
+            id: `bench_ro_${i}`,
+            summary: `ReadOnly${i}'s Birthday`,
+            description: '',
+            start: { date: d.startDate },
+            end: { date: d.endDate },
+          });
+        }
+      }
+
+      // 1. AddOn.onSyncAllCelebrations
+      seedDataset();
+      let listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
+      let patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      try {
+        AddOn.onSyncAllCelebrations({});
+        expect(listSpy.mock.calls.filter((c) => c[0] === 'primary')).toHaveLength(1);
+        expect(patchSpy).toHaveBeenCalledTimes(8);
+        expect(
+          MockCalendarAdvancedService.getEventsForCalendar('primary').filter(
+            (e) => e.id.startsWith('bench_new_') && !e.description
+          )
+        ).toHaveLength(0);
+      } finally {
+        listSpy.mockRestore();
+        patchSpy.mockRestore();
+      }
+
+      // 2. AddOn.autoSyncWeeklyTrigger
+      seedDataset();
+      listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
+      patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      try {
+        const weeklyRes = AddOn.autoSyncWeeklyTrigger();
+        expect(listSpy.mock.calls.filter((c) => c[0] === 'primary')).toHaveLength(1);
+        expect(patchSpy).toHaveBeenCalledTimes(8);
+        expect(weeklyRes).toMatchObject({ newlyEnriched: 8, alreadyEnriched: 12 });
+      } finally {
+        listSpy.mockRestore();
+        patchSpy.mockRestore();
       }
     });
   });
