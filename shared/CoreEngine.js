@@ -291,6 +291,9 @@
       'i'
     );
 
+    var PERSONAL_CELEBRATION_OVERRIDE_RE =
+      /(?:'|\u2019)s\s+(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|b-?day|anniversary|wedding(?:\s+anniversary)?|memorial(?:\s+service)?|funeral(?:\s+service)?)\b|\bwedding\s+anniversary\b|\b(?:memorial|funeral)\s+service\b/i;
+
     function hasNegativeTitleKeyword(title) {
       if (!title) return false;
       var stripped = title.replace(/\b(?:memorial|funeral)\s+service\b/gi, '');
@@ -299,11 +302,11 @@
 
     var BIRTHDAY_KEYWORD_RE =
       /\b(b(irth)?day|b-day|bday|born|cumpleaños|cumple|anniversaire|geburtstag|compleanno)\b|יום\s*הולדת|יומולדת|יום-הולדת/i;
-    var BIRTHDAY_EMOJI_RE = /[\u{1F382}\u{1F388}\u{1F370}\u{1F389}]/u;
+    var BIRTHDAY_EMOJI_RE = /[\u{1F382}\u{1F388}\u{1F370}]/u;
 
     var ANNIVERSARY_KEYWORD_RE =
       /\b(anniversary|anniv|wedding|years together|wedding day|aniversario|jubiläum)\b|יום\s*נישואין|יום\s*נישואים/i;
-    var ANNIVERSARY_EMOJI_RE = /[\u{1F48D}\u{1F942}\u{1F491}\u{1F492}\u{2764}]/u;
+    var ANNIVERSARY_EMOJI_RE = /[\u{1F48D}\u{1F491}\u{1F492}]/u;
 
     var VALENTINES_KEYWORD_RE =
       /\b(valentine'?s?\s*day|valentines\s*day|val\s*day|valentine'?s?|d[ií]a\s+de\s+san\s+valent[ií]n|san\s+valent[ií]n|d[ií]a\s+de\s+los\s+enamorados)\b|יום\s*האהבה|ולנטיין/iu;
@@ -323,7 +326,7 @@
 
     var CHRISTMAS_KEYWORD_RE =
       /\b(christmas(?: eve| day)?|xmas|yuletide|holiday season|winter holiday|nochebuena|navidad|d[ií]a\s+de\s+navidad)\b|חג\s*המולד|כריסמס/iu;
-    var CHRISTMAS_EMOJI_RE = /[\u{1F384}\u{2744}\u{1F385}\u{1F381}]/u;
+    var CHRISTMAS_EMOJI_RE = /[\u{1F384}\u{1F385}]/u;
 
     var EASTER_KEYWORD_RE =
       /\b(easter(?: sunday| monday)?|good friday|pascha|pascua|domingo\s+de\s+resurrecci[oó]n|viernes\s+santo)\b|פסחא/iu;
@@ -344,7 +347,7 @@
 
     var WOMENS_DAY_KEYWORD_RE =
       /\b(women'?s?\s*day|international\s+women'?s?\s*day|d[ií]a\s+(?:internacional\s+)?de\s+la\s+mujer)\b|יום\s*האישה/iu;
-    var WOMENS_DAY_EMOJI_RE = /[\u{1F338}\u{1F469}\u{2728}]/u;
+    var WOMENS_DAY_EMOJI_RE = /[\u{1F338}\u{1F469}]/u;
 
     var GRANDPARENTS_DAY_KEYWORD_RE =
       /\b(grandparent'?s?\s*day|grandparents\s*day|grandma'?s?\s*day|grandpa'?s?\s*day|d[ií]a\s+de\s+los\s+abuelos)\b|יום\s*הסבא|יום\s*הסבתא/iu;
@@ -352,7 +355,7 @@
 
     var BOSS_DAY_KEYWORD_RE =
       /\b(boss'?s?\s*day|bosses\s*day|administrative\s+professionals?\s*day|secretar(?:y|ies)'?\s*day|d[ií]a\s+del\s+jefe|d[ií]a\s+de\s+la\s+secretaria)\b/iu;
-    var BOSS_DAY_EMOJI_RE = /[\u{1F454}\u{1F4BC}]/u;
+    var BOSS_DAY_EMOJI_RE = /[\u{1F454}]/u;
 
     var HANUKKAH_KEYWORD_RE =
       /\b(hanukkah|chanukah|chanuka|hanuka|passover|pesach|purim|sukkot)\b|חנוכה|פסח|פורים|סוכות/iu;
@@ -364,7 +367,7 @@
 
     var MILESTONE_KEYWORD_RE =
       /\b(graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|celebration)\b/i;
-    var MILESTONE_EMOJI_RE = /[\u{1F393}\u{1F476}\u{1F3E1}\u{1F37E}\u{2728}]/u;
+    var MILESTONE_EMOJI_RE = /[\u{1F393}\u{1F476}\u{1F3E1}\u{1F37E}]/u;
 
     var ALL_KEYWORD_RES = [
       BIRTHDAY_KEYWORD_RE,
@@ -750,6 +753,15 @@
         };
       }
 
+      if (hasNegativeTitleKeyword(safeTitle) && !PERSONAL_CELEBRATION_OVERRIDE_RE.test(safeTitle)) {
+        return {
+          isCelebration: false,
+          celebrationType: null,
+          recipientName: null,
+          confidenceScore: 0,
+        };
+      }
+
       var celebrationType = null;
       var matchedKeyword = '';
       var baseConfidence = 0.9;
@@ -770,13 +782,6 @@
         var kwAT = safeTitle.match(ANNIVERSARY_KEYWORD_RE);
         var emAT = safeTitle.match(ANNIVERSARY_EMOJI_RE);
         matchedKeyword = kwAT ? kwAT[0] : emAT ? emAT[0] : 'anniversary';
-      } else if (hasNegativeTitleKeyword(safeTitle)) {
-        return {
-          isCelebration: false,
-          celebrationType: null,
-          recipientName: null,
-          confidenceScore: 0,
-        };
       } else if (BIRTHDAY_KEYWORD_RE.test(combined) || BIRTHDAY_EMOJI_RE.test(combined)) {
         celebrationType = 'birthday';
         var kwB = combined.match(BIRTHDAY_KEYWORD_RE);
