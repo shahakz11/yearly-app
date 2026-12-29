@@ -1432,7 +1432,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     await popup.init();
     const statusPill = env.document.getElementById('statusPill')!;
-    expect(statusPill.textContent).toContain('Not synced');
+    expect(statusPill.textContent).toContain('Not Connected');
     expect(statusPill.classList.contains('idle')).toBe(true);
     expect(statusPill.classList.contains('connected')).toBe(false);
 
@@ -2151,6 +2151,148 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       } else {
         (global as any).ResizeObserver = OriginalResizeObserver;
       }
+    }
+  });
+
+  it('displays active account email in settings drawer & status tooltip, switches accounts, and disconnects with keep/clear cache choice', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+
+    const accountSection = env.document.createElement('div');
+    accountSection.id = 'accountSection';
+    const accountSectionLabel = env.document.createElement('span');
+    accountSectionLabel.id = 'accountSectionLabel';
+    const accountAvatar = env.document.createElement('div');
+    accountAvatar.id = 'accountAvatar';
+    const accountEmail = env.document.createElement('span');
+    accountEmail.id = 'accountEmail';
+    const accountSubtext = env.document.createElement('span');
+    accountSubtext.id = 'accountSubtext';
+    const connectedActions = env.document.createElement('div');
+    connectedActions.id = 'accountConnectedActions';
+    const switchAccountBtn = env.document.createElement('button');
+    switchAccountBtn.id = 'switchAccountBtn';
+    const disconnectAccountBtn = env.document.createElement('button');
+    disconnectAccountBtn.id = 'disconnectAccountBtn';
+    connectedActions.appendChild(switchAccountBtn);
+    connectedActions.appendChild(disconnectAccountBtn);
+
+    const disconnectedActions = env.document.createElement('div');
+    disconnectedActions.id = 'accountDisconnectedActions';
+    const connectAccountDrawerBtn = env.document.createElement('button');
+    connectAccountDrawerBtn.id = 'connectAccountDrawerBtn';
+    disconnectedActions.appendChild(connectAccountDrawerBtn);
+
+    const clearCacheRow = env.document.createElement('label');
+    clearCacheRow.id = 'clearCacheOnDisconnectRow';
+    const clearCacheCheckbox = env.document.createElement('input') as any;
+    clearCacheCheckbox.id = 'clearCacheOnDisconnectCheckbox';
+    clearCacheCheckbox.type = 'checkbox';
+    clearCacheRow.appendChild(clearCacheCheckbox);
+
+    accountSection.appendChild(accountSectionLabel);
+    accountSection.appendChild(accountAvatar);
+    accountSection.appendChild(accountEmail);
+    accountSection.appendChild(accountSubtext);
+    accountSection.appendChild(connectedActions);
+    accountSection.appendChild(disconnectedActions);
+    accountSection.appendChild(clearCacheRow);
+    settingsDrawer.appendChild(accountSection);
+
+    const switchSpy = jest.spyOn(storage, 'switchGoogleAccount').mockResolvedValueOnce({
+      ok: true,
+      email: 'alex.personal@gmail.com',
+      syncResult: {
+        ok: true,
+        lastSyncedAt: Date.now(),
+        data: {
+          sync: {
+            calendarsScanned: 1,
+            syncWindowDays: 365,
+            events: [
+              {
+                id: 'evt-p1',
+                recipientName: 'Sarah Chen',
+                celebrationType: 'birthday',
+                date: '2026-10-15',
+                daysUntil: 4,
+              },
+            ],
+          },
+        },
+      },
+    });
+    const disconnectSpy = jest
+      .spyOn(storage, 'disconnectGoogleAccount')
+      .mockResolvedValueOnce({ ok: true, clearedCache: false, revokedTokensCount: 1 })
+      .mockResolvedValueOnce({ ok: true, clearedCache: true, revokedTokensCount: 1 });
+
+    try {
+      await popup.init();
+
+      // Switch Account updates email, avatar, tooltip, and status pill
+      await popup.handleSwitchAccount();
+      expect(switchSpy).toHaveBeenCalledTimes(1);
+
+      const statusPill = env.document.getElementById('statusPill')!;
+      expect(statusPill.textContent).toContain('Connected');
+      expect(statusPill.title).toContain('alex.personal@gmail.com');
+      expect(accountEmail.textContent).toBe('alex.personal@gmail.com');
+      expect(accountAvatar.textContent).toBe('A');
+      expect(connectedActions.classList.contains('hidden')).toBe(false);
+      expect(disconnectedActions.classList.contains('hidden')).toBe(true);
+
+      // Disconnect with clearCache unchecked keeps celebrations and resets badge to Not Connected
+      clearCacheCheckbox.checked = false;
+      await popup.handleDisconnectAccount();
+      expect(disconnectSpy).toHaveBeenNthCalledWith(1, { clearCache: false });
+      expect(statusPill.textContent).toContain('Not Connected');
+      expect(statusPill.classList.contains('connected')).toBe(false);
+      expect(accountEmail.textContent).toBe('Not Connected');
+      expect(
+        env.document.getElementById('celebrationsList')?.querySelectorAll('.celebration-card')
+          .length
+      ).toBe(1);
+
+      // Disconnect with clearCache checked clears celebrations list
+      clearCacheCheckbox.checked = true;
+      await popup.handleDisconnectAccount();
+      expect(disconnectSpy).toHaveBeenNthCalledWith(2, { clearCache: true });
+      expect(
+        env.document.getElementById('celebrationsList')?.querySelectorAll('.celebration-card')
+          .length
+      ).toBe(0);
+    } finally {
+      switchSpy.mockRestore();
+      disconnectSpy.mockRestore();
+    }
+  });
+
+  it('clears connected badge state to Sync Error and shows Reconnect button on HTTP 401 or rejected sync', async () => {
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncFeedback);
+
+    const statusPill = env.document.getElementById('statusPill')!;
+    popup.setStatusPill('connected');
+    expect(statusPill.classList.contains('connected')).toBe(true);
+
+    const syncSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValueOnce({
+      ok: false,
+      error: 'Google Calendar API error (HTTP 401)',
+    });
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+
+      expect(statusPill.classList.contains('connected')).toBe(false);
+      expect(statusPill.classList.contains('error')).toBe(true);
+      expect(statusPill.textContent).toContain('Sync Error');
+
+      const reconnectBtn = syncFeedback.querySelector('#reconnectSyncBtn') as any;
+      expect(reconnectBtn).not.toBeNull();
+      expect(reconnectBtn.textContent).toBe('Reconnect');
+    } finally {
+      syncSpy.mockRestore();
     }
   });
 });

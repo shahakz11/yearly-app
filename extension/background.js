@@ -333,7 +333,8 @@ function performBackgroundSync(options) {
     ? opts.selectedCalendarIds
     : null;
   var isInteractive = opts.interactive === true;
-  var isForced = opts.force === true;
+  var isSelectAccount = opts.selectAccount === true;
+  var isForced = opts.force === true || isSelectAccount;
   var shouldOpenCalendar = opts.openCalendar === true;
 
   // Join any currently running in-flight sync in this service worker
@@ -463,6 +464,9 @@ function performBackgroundSync(options) {
           broadcastSyncProgress(progress, syncStartTime);
         },
       };
+      if (isSelectAccount) {
+        oauthOpts.selectAccount = true;
+      }
       if (selectedCalendarIds !== null) {
         oauthOpts.selectedCalendarIds = selectedCalendarIds;
       }
@@ -549,6 +553,27 @@ function performBackgroundSync(options) {
   return runPromise;
 }
 
+async function shouldRunSilentBackgroundSync() {
+  var storage = typeof AutoGifterStorage !== 'undefined' ? AutoGifterStorage : null;
+  if (!storage && typeof require !== 'undefined') {
+    try {
+      storage = require('./storage.js');
+    } catch (_) {}
+  }
+  if (storage && typeof storage.getSettings === 'function') {
+    try {
+      var settings = await storage.getSettings();
+      if (settings && settings.hasConnectedCalendar === false) {
+        return false;
+      }
+      if (settings && settings.hasConnectedCalendar === true) {
+        return true;
+      }
+    } catch (_) {}
+  }
+  return true;
+}
+
 if (typeof chrome !== 'undefined' && chrome.runtime) {
   if (chrome.runtime.onInstalled) {
     chrome.runtime.onInstalled.addListener(function (details) {
@@ -574,12 +599,18 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         );
       }
 
-      // Automatically open or focus Google Calendar when first installed
+      // Automatically open or focus Google Calendar when first installed;
+      // skip silent OAuth sync until the user explicitly connects an account.
       if (details && details.reason === 'install') {
         openOrFocusGoogleCalendar();
+        return;
       }
 
-      performBackgroundSync();
+      shouldRunSilentBackgroundSync().then(function (canSync) {
+        if (canSync) {
+          performBackgroundSync();
+        }
+      });
     });
   }
 
@@ -661,6 +692,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           ? message.selectedCalendarIds
           : undefined;
         var openCalendar = message.openCalendar === true;
+        var selectAccount = message.selectAccount === true;
 
         (async function () {
           try {
@@ -669,6 +701,9 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
               force: force,
               openCalendar: openCalendar,
             };
+            if (selectAccount) {
+              syncPayload.selectAccount = true;
+            }
             if (days !== undefined) {
               syncPayload.days = days;
             }

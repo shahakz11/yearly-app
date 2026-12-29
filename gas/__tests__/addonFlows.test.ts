@@ -468,4 +468,42 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(decodeURIComponent(editedWaBtn.openLink.url)).toContain(customText);
     expect(decodeURIComponent(editedEmailBtn.openLink.url)).toContain(customText);
   });
+
+  it('onCalendarHomepage renders Account & Authorization section with active identity and Re-authorize Calendar Access button wired to onForceReauthorization', () => {
+    const invalidateAuthMock = jest.fn();
+    (global as any).ScriptApp.invalidateAuth = invalidateAuthMock;
+    (global as any).Session = {
+      getActiveUser: () => ({ getEmail: () => 'alex.workspace@company.com' }),
+    };
+
+    try {
+      const card = AddOn.onCalendarHomepage({});
+      const accountSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('Account & Authorization')
+      );
+      expect(accountSection).toBeDefined();
+
+      const identityWidget = accountSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(identityWidget).toBeDefined();
+      expect(identityWidget.text).toContain('alex.workspace@company.com');
+
+      const btnSet = accountSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(btnSet).toBeDefined();
+      const reauthBtn = btnSet.buttons.find((b: any) =>
+        b.text.includes('Re-authorize Calendar Access')
+      );
+      expect(reauthBtn).toBeDefined();
+      expect(reauthBtn.onClickAction.functionName).toBe('onForceReauthorization');
+
+      const actionResp = AddOn.onForceReauthorization({});
+      expect(invalidateAuthMock).toHaveBeenCalledTimes(1);
+      expect(actionResp.type).toBe('ActionResponse');
+      expect(actionResp.notification.text).toContain('authorization refreshed');
+      expect(actionResp.navigation.type).toBe('Navigation');
+      expect(actionResp.navigation.updateCard.type).toBe('Card');
+    } finally {
+      delete (global as any).ScriptApp.invalidateAuth;
+      delete (global as any).Session;
+    }
+  });
 });

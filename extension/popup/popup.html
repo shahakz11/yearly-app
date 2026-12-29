@@ -20,7 +20,7 @@
         </div>
       </div>
       <div class="header-controls">
-        <span id="statusPill" class="status-pill idle" title="Not synced yet. Connect Google Calendar to sync celebrations.">○ Not synced</span>
+        <span id="statusPill" class="status-pill idle not-connected" title="Not connected. Connect Google Calendar to sync celebrations.">○ Not Connected</span>
         <button id="settingsToggleBtn" class="icon-button" title="Configure Settings" aria-label="Settings" aria-expanded="false" aria-controls="settingsDrawer">⚙️</button>
       </div>
     </header>
@@ -28,9 +28,34 @@
     <!-- Settings Drawer -->
     <section id="settingsDrawer" class="settings-drawer hidden" role="region" aria-label="Celebration reminder settings">
       <div class="drawer-header">
-        <h2>Sync Scope &amp; Calendars</h2>
+        <h2>Settings</h2>
         <button id="closeSettingsBtn" class="icon-button" aria-label="Close settings">&times;</button>
       </div>
+
+      <!-- Connected Account Section -->
+      <div id="accountSection" class="account-card" aria-label="Google account settings">
+        <span id="accountSectionLabel" class="account-section-label">Google Account</span>
+        <div class="account-identity-row">
+          <div id="accountAvatar" class="account-avatar disconnected" aria-hidden="true">?</div>
+          <div class="account-identity-text">
+            <span id="accountEmail" class="account-email">Not Connected</span>
+            <span id="accountSubtext" class="account-subtext">Connect a Google account to sync celebrations</span>
+          </div>
+        </div>
+        <div id="accountConnectedActions" class="account-actions-row hidden">
+          <button type="button" id="switchAccountBtn" class="btn btn-account-switch">Switch Account</button>
+          <button type="button" id="disconnectAccountBtn" class="btn btn-account-disconnect">Disconnect</button>
+        </div>
+        <div id="accountDisconnectedActions" class="account-actions-row">
+          <button type="button" id="connectAccountDrawerBtn" class="btn btn-account-switch">Connect Google Account</button>
+        </div>
+        <label id="clearCacheOnDisconnectRow" class="account-cache-checkbox hidden">
+          <input type="checkbox" id="clearCacheOnDisconnectCheckbox" />
+          <span>Clear cached celebrations on disconnect</span>
+        </label>
+      </div>
+
+      <hr class="drawer-divider" />
 
       <!-- Sync Window Segmented Control -->
       <div class="settings-group">
