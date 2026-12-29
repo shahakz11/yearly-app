@@ -684,7 +684,8 @@
             (core.resolveOccasionCategory
               ? core.resolveOccasionCategory(cType, title)
               : 'everyday');
-          var dedupKey = rName + '_' + cType + '_' + occasionCategory;
+          var dateInfo = extractDateFromChip(chip, referenceDate);
+          var dedupKey = rName + '_' + cType + '_' + occasionCategory + '_' + (dateInfo.date || '');
           if (seenKeys[dedupKey]) continue;
           seenKeys[dedupKey] = true;
 
@@ -704,8 +705,10 @@
             rawTitle: title,
             suggestedBrandId: suggestedBrand,
             suggestedAmount: 25,
-            date: eventDateInfo.date,
-            daysUntil: eventDateInfo.daysUntil,
+            date: dateInfo.date,
+            daysUntil: dateInfo.daysUntil,
+            dateSource: dateInfo.dateSource,
+            source: 'dom',
           });
         }
       }
@@ -717,7 +720,25 @@
         chrome.storage.local &&
         celebrations.length > 0
       ) {
-        chrome.storage.local.set({ autogifter_cached_celebrations: celebrations }, function () {});
+        if (typeof chrome.storage.local.get === 'function') {
+          try {
+            chrome.storage.local.get(['autogifter_cached_celebrations'], function (res) {
+              var existing = res && res.autogifter_cached_celebrations;
+              if (hasDatedOAuthCache(existing)) {
+                return;
+              }
+              chrome.storage.local.set(
+                { autogifter_cached_celebrations: celebrations },
+                function () {}
+              );
+            });
+          } catch (_) {}
+        } else {
+          chrome.storage.local.set(
+            { autogifter_cached_celebrations: celebrations },
+            function () {}
+          );
+        }
       }
 
       return { injectedCount: injectedCount, celebrations: celebrations };
@@ -1960,6 +1981,230 @@
       return currentObserver;
     }
 
+    var MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+    var CHIP_MONTH_NAME_MAP = {
+      january: 1,
+      jan: 1,
+      enero: 1,
+      janvier: 1,
+      february: 2,
+      feb: 2,
+      febrero: 2,
+      fevrier: 2,
+      février: 2,
+      march: 3,
+      mar: 3,
+      marzo: 3,
+      mars: 3,
+      april: 4,
+      apr: 4,
+      abril: 4,
+      avril: 4,
+      may: 5,
+      mayo: 5,
+      mai: 5,
+      june: 6,
+      jun: 6,
+      junio: 6,
+      juin: 6,
+      july: 7,
+      jul: 7,
+      julio: 7,
+      juillet: 7,
+      august: 8,
+      aug: 8,
+      agosto: 8,
+      aout: 8,
+      août: 8,
+      september: 9,
+      sep: 9,
+      sept: 9,
+      septiembre: 9,
+      septembre: 9,
+      october: 10,
+      oct: 10,
+      octubre: 10,
+      octobre: 10,
+      november: 11,
+      nov: 11,
+      noviembre: 11,
+      novembre: 11,
+      december: 12,
+      dec: 12,
+      diciembre: 12,
+      decembre: 12,
+      décembre: 12,
+    };
+
+    function buildChipDateResult(year, month, day, referenceNow) {
+      if (
+        !isFinite(year) ||
+        !isFinite(month) ||
+        !isFinite(day) ||
+        year < 1970 ||
+        year > 2100 ||
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > 31
+      ) {
+        return null;
+      }
+      var check = new Date(Date.UTC(year, month - 1, day));
+      if (
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day
+      ) {
+        return null;
+      }
+      var now =
+        referenceNow instanceof Date && !isNaN(referenceNow.getTime()) ? referenceNow : new Date();
+      var targetDayUtc = Date.UTC(year, month - 1, day);
+      var todayDayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      var daysUntil = Math.round((targetDayUtc - todayDayUtc) / MS_PER_DAY);
+      var mm = month < 10 ? '0' + month : String(month);
+      var dd = day < 10 ? '0' + day : String(day);
+      return {
+        date: year + '-' + mm + '-' + dd,
+        daysUntil: daysUntil,
+        dateSource: 'dom_parsed',
+      };
+    }
+
+    function parseChipDateFromText(text, referenceNow) {
+      if (!text || typeof text !== 'string') return null;
+      var now =
+        referenceNow instanceof Date && !isNaN(referenceNow.getTime()) ? referenceNow : new Date();
+
+      // 1. ISO YYYY-MM-DD
+      var isoMatch = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+      if (isoMatch) {
+        return buildChipDateResult(
+          parseInt(isoMatch[1], 10),
+          parseInt(isoMatch[2], 10),
+          parseInt(isoMatch[3], 10),
+          now
+        );
+      }
+
+      // 2. Spanish: "14 de octubre de 2026" or "14 de octubre"
+      var esMatch = text.match(
+        /\b(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?:\s+de\s+(\d{4}))?\b/i
+      );
+      if (esMatch) {
+        var esMonth = CHIP_MONTH_NAME_MAP[esMatch[2].toLowerCase()];
+        var esYear = esMatch[3] ? parseInt(esMatch[3], 10) : now.getFullYear();
+        return buildChipDateResult(esYear, esMonth, parseInt(esMatch[1], 10), now);
+      }
+
+      // 3. English Month Day, Year or Month Day (e.g. "October 2, 2026", "Dec 11")
+      var enMonthFirst = text.match(
+        /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i
+      );
+      if (enMonthFirst) {
+        var mKey = enMonthFirst[1].toLowerCase();
+        var enMonth = CHIP_MONTH_NAME_MAP[mKey];
+        var enYear = enMonthFirst[3] ? parseInt(enMonthFirst[3], 10) : now.getFullYear();
+        return buildChipDateResult(enYear, enMonth, parseInt(enMonthFirst[2], 10), now);
+      }
+
+      // 4. Day Month Year (English or French, e.g. "2 October 2026", "14 octobre 2026")
+      var dayFirst = text.match(
+        /\b(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(\d{4}))?\b/i
+      );
+      if (dayFirst) {
+        var dfMonth = CHIP_MONTH_NAME_MAP[dayFirst[2].toLowerCase()];
+        var dfYear = dayFirst[3] ? parseInt(dayFirst[3], 10) : now.getFullYear();
+        return buildChipDateResult(dfYear, dfMonth, parseInt(dayFirst[1], 10), now);
+      }
+
+      return null;
+    }
+
+    function parseDateFromAttrValue(val, referenceNow) {
+      if (!val || typeof val !== 'string') return null;
+      var trimmed = val.trim();
+      var iso = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (iso) {
+        return buildChipDateResult(
+          parseInt(iso[1], 10),
+          parseInt(iso[2], 10),
+          parseInt(iso[3], 10),
+          referenceNow
+        );
+      }
+      var compact = trimmed.match(/^(\d{4})(\d{2})(\d{2})$/);
+      if (compact) {
+        return buildChipDateResult(
+          parseInt(compact[1], 10),
+          parseInt(compact[2], 10),
+          parseInt(compact[3], 10),
+          referenceNow
+        );
+      }
+      // Google Calendar packed datekey: ((year - 1970) << 9) | (month << 5) | day
+      if (/^\d{4,6}$/.test(trimmed)) {
+        var key = parseInt(trimmed, 10);
+        if (key > 0) {
+          var decodedYear = (key >> 9) + 1970;
+          var decodedMonth = (key >> 5) & 15;
+          var decodedDay = key & 31;
+          var decoded = buildChipDateResult(decodedYear, decodedMonth, decodedDay, referenceNow);
+          if (decoded) return decoded;
+        }
+      }
+      return null;
+    }
+
+    function extractDateFromChip(chip, referenceNow) {
+      var unknown = { date: null, daysUntil: null, dateSource: 'dom_unknown' };
+      if (!chip || typeof chip.getAttribute !== 'function') return unknown;
+
+      var ariaLabel = chip.getAttribute('aria-label');
+      if (ariaLabel) {
+        var fromAria = parseChipDateFromText(ariaLabel, referenceNow);
+        if (fromAria) return fromAria;
+      }
+
+      var node = chip;
+      var depth = 0;
+      while (node && depth <= 6) {
+        if (typeof node.getAttribute === 'function') {
+          var attrs = ['data-date', 'data-iso-date', 'data-datekey'];
+          for (var a = 0; a < attrs.length; a++) {
+            var attrVal = node.getAttribute(attrs[a]);
+            if (attrVal) {
+              var parsedAttr = parseDateFromAttrValue(attrVal, referenceNow);
+              if (parsedAttr) return parsedAttr;
+            }
+          }
+        }
+        node = node.parentNode || null;
+        depth += 1;
+      }
+
+      return unknown;
+    }
+
+    function hasDatedOAuthCache(list) {
+      if (!Array.isArray(list) || list.length === 0) return false;
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        if (
+          item &&
+          item.date &&
+          item.source !== 'dom' &&
+          item.dateSource !== 'dom_unknown' &&
+          item.dateSource !== 'dom_parsed'
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     function scanCelebrationEvents(rootElement, referenceDate) {
       return scanCalendarChips(rootElement, {
         injectBadges: false,
@@ -2002,6 +2247,7 @@
 
     return {
       extractTitleFromChip: extractTitleFromChip,
+      extractDateFromChip: extractDateFromChip,
       extractEventDateFromChip: extractEventDateFromChip,
       injectBadge: injectBadge,
       scanAndInjectBadges: scanAndInjectBadges,
