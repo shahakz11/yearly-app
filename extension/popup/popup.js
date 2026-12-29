@@ -6,11 +6,13 @@
  */
 (function (root, factory) {
   if (typeof exports === 'object' && typeof module !== 'undefined') {
-    module.exports = factory();
+    module.exports = factory(root);
   } else if (typeof define === 'function' && define.amd) {
-    define([], factory);
+    define([], function () {
+      return factory(root);
+    });
   } else {
-    var popupModule = factory();
+    var popupModule = factory(root);
     root.AutoGifterPopup = popupModule;
     if (typeof globalThis !== 'undefined') {
       globalThis.AutoGifterPopup = popupModule;
@@ -24,7 +26,7 @@
       : typeof window !== 'undefined'
         ? window
         : this,
-  function () {
+  function (root) {
     'use strict';
 
     function normalizeHttpsUrl(url) {
@@ -35,10 +37,7 @@
     }
 
     function getCoreEngine() {
-      if (typeof AutoGifterCore !== 'undefined') return AutoGifterCore;
-      if (typeof window !== 'undefined' && window.AutoGifterCore) return window.AutoGifterCore;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterCore)
-        return globalThis.AutoGifterCore;
+      if (root && root.AutoGifterCore) return root.AutoGifterCore;
       try {
         return require('../core/CoreEngine.js');
       } catch (_e) {
@@ -1200,7 +1199,6 @@
 
     async function refreshCelebrations(customFetcher, forceRefresh) {
       var storage = getStorage();
-      var statusPill = document.getElementById('statusPill');
       var loadingIndicator = document.getElementById('loadingIndicator');
 
       // Only show loading indicator if we don't already have data displayed
@@ -1213,14 +1211,12 @@
       var nextCelebrations = result.celebrations || [];
       loadedCelebrations = nextCelebrations;
 
-      if (statusPill) {
-        if (result.source === 'gas' || result.source === 'oauth' || isGoogleAuthorized) {
-          setStatusPill('connected');
-        } else if (nextCelebrations.length > 0) {
-          setStatusPill('cached', 'Showing cached celebrations');
-        } else {
-          setStatusPill('not_connected');
-        }
+      if (result.source === 'gas' || result.source === 'oauth' || isGoogleAuthorized) {
+        setStatusPill('connected');
+      } else if (nextCelebrations.length > 0) {
+        setStatusPill('cached', 'Showing cached celebrations');
+      } else {
+        setStatusPill('not_connected');
       }
 
       if (loadingIndicator) loadingIndicator.classList.add('hidden');
