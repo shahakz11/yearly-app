@@ -1024,7 +1024,7 @@
               method: 'POST',
               headers: { 'Content-Type': 'application/json; charset=UTF-8' },
               body: JSON.stringify({
-                text: '🚨 Auto-Gifter Extension Test Alert delivered directly to Google Chat!'
+                text: '🚨 Yearly Extension Test Alert delivered directly to Google Chat!'
               })
             });
             if (feedbackBox) {
