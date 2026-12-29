@@ -110,19 +110,25 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       }
     });
 
-    it('rejects unauthenticated doGet action=health_logs with 401', () => {
+    it('rejects retired doGet action=health_logs as an unknown action', () => {
       configureTelemetryToken();
       const resp = WebApp.doGet({
-        parameter: { action: 'health_logs', token: 'wrong-token' }
+        parameter: { action: 'health_logs', token: TEST_TOKEN }
       });
       const body = JSON.parse(resp.getContent());
       expect(body.status).toBe('error');
-      expect(body.code).toBe(401);
+      expect(body.error).toContain('Unknown action: health_logs');
     });
 
     it('fails closed when no telemetry token is configured in PropertiesService', () => {
-      const resp = WebApp.doGet({
-        parameter: { action: 'health_logs', token: 'any-token' }
+      const resp = WebApp.doPost({
+        postData: {
+          contents: JSON.stringify({
+            action: 'telemetry',
+            token: 'any-token',
+            logs: [{ severity: 'INFO', component: 'Popup', message: 'Should fail closed' }]
+          })
+        }
       });
       const body = JSON.parse(resp.getContent());
       expect(body.status).toBe('error');
@@ -164,7 +170,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(MockUrlFetchApp.requests.length).toBe(0);
     });
 
-    it('doPost authorizes telemetry and health_logs with AUTOGIFTER_API_TOKEN while keeping test_alert removed', () => {
+    it('doPost authorizes telemetry with AUTOGIFTER_API_TOKEN while keeping test_alert and health_logs removed', () => {
       const apiToken = `obs-api-token-${Date.now()}`;
       MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', apiToken);
 
@@ -211,26 +217,8 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         parameter: { action: 'health_logs', limit: '5', token: apiToken }
       });
       const healthBody = JSON.parse(healthResp.getContent());
-      expect(healthBody.status).toBe('ok');
-      expect(healthBody.logs).toEqual([]);
-    });
-
-    it('doGet returns empty logs array with authenticated action=health_logs in zero-database mode', () => {
-      configureTelemetryToken();
-      const getEvent = {
-        parameter: {
-          action: 'health_logs',
-          token: TEST_TOKEN,
-          limit: '5'
-        }
-      };
-
-      const resp = WebApp.doGet(getEvent);
-      expect(resp).toBeDefined();
-      const body = JSON.parse(resp.getContent());
-      expect(body.status).toBe('ok');
-      expect(Array.isArray(body.logs)).toBe(true);
-      expect(body.logs).toHaveLength(0);
+      expect(healthBody.status).toBe('error');
+      expect(healthBody.error).toContain('Unknown action: health_logs');
     });
 
     it('doGet and doPost reject removed action=test_alert with zero outbound webhook calls', () => {

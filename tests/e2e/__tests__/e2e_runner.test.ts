@@ -213,9 +213,8 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       const postResp = WebApp.doPost({
         postData: {
           contents: JSON.stringify({
-            action: 'log_gift',
-            eventId: 'sarah-chip',
-            recipientName: 'Sarah',
+            action: 'telemetry',
+            logs: [{ severity: 'INFO', component: 'E2E', message: 'Gift flow completed' }],
             token: 'e2e-test-api-token'
           })
         }

@@ -8,12 +8,9 @@
  * - Authenticated read-only endpoints (doGet, requires AUTOGIFTER_API_TOKEN):
  *   - ?action=events&days=14&token=...: Scans Google Calendar for celebrations in the next N days
  *   - ?action=get_settings&token=...: Reads reminder settings
- *   - ?action=history&token=...: Retrieves logged celebrations audit trail
- *   - ?action=health_logs&token=...: Retrieves diagnostic logs
  * - Authenticated state-changing & telemetry endpoints (doPost, JSON body with token):
  *   - action=save_settings: Saves reminder settings
  *   - action=sync_all: Batch enriches upcoming celebrations
- *   - action=log_gift: Logs a gift send
  *   - action=telemetry: Ingests structured telemetry logs
  */
 
@@ -280,7 +277,7 @@ function authorizeRequest(source) {
 
 /**
  * Validates the caller-supplied token against AUTOGIFTER_API_TOKEN or AUTOGIFTER_TELEMETRY_TOKEN
- * for telemetry/diagnostic endpoints (health_logs, telemetry).
+ * for telemetry endpoints (telemetry).
  * Fails closed when neither server-side token is configured.
  *
  * @param {Object} source Request parameters (GET) or JSON body (POST)
@@ -391,8 +388,7 @@ function doGet(e) {
       }
 
       case 'save_settings':
-      case 'sync_all':
-      case 'log_gift': {
+      case 'sync_all': {
         var mutateAuth = authorizeRequest(params);
         if (!mutateAuth.authorized) {
           return jsonResponse({
@@ -444,38 +440,6 @@ function doGet(e) {
         });
       }
 
-      case 'history': {
-        var historyAuth = authorizeRequest(params);
-        if (!historyAuth.authorized) {
-          return jsonResponse({
-            status: 'error',
-            code: historyAuth.statusCode,
-            error: historyAuth.error
-          }, historyAuth.statusCode);
-        }
-        return jsonResponse({
-          status: 'ok',
-          count: 0,
-          history: []
-        });
-      }
-
-      case 'health_logs': {
-        var healthAuth = authorizeTelemetryOrApiRequest(params);
-        if (!healthAuth.authorized) {
-          return jsonResponse({
-            status: 'error',
-            code: healthAuth.statusCode,
-            error: healthAuth.error
-          }, healthAuth.statusCode);
-        }
-        return jsonResponse({
-          status: 'ok',
-          count: 0,
-          logs: []
-        });
-      }
-
       default:
         return jsonResponse({
           status: 'error',
@@ -523,7 +487,7 @@ function doPost(e) {
     }
 
     var action = (typeof payload.action === 'string' && payload.action)
-      || ((e && e.parameter && e.parameter.action) || 'log_gift');
+      || ((e && e.parameter && e.parameter.action) || '');
 
     var auth;
     if (action === 'telemetry') {
@@ -622,14 +586,6 @@ function doPost(e) {
       return jsonResponse({
         status: 'ok',
         sync: syncResult
-      });
-    }
-
-    if (action === 'log_gift') {
-      return jsonResponse({
-        status: 'ok',
-        logged: false,
-        message: 'Google Sheets logging is disabled (least-privilege zero-database mode).'
       });
     }
 
