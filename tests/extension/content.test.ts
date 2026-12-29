@@ -12,7 +12,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     core = require('../../extension/core/CoreEngine.js');
     (global as any).AutoGifterCore = core;
     delete require.cache[require.resolve('../../extension/content/dialogController.js')];
-    (global as any).AutoGifterDialogController = require('../../extension/content/dialogController.js');
+    (
+      global as any
+    ).AutoGifterDialogController = require('../../extension/content/dialogController.js');
     // Load content script
     content = require('../../extension/content/content.js');
   });
@@ -35,7 +37,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     birthdayChip.setAttribute('data-eventchip', 'true');
     birthdayChip.setAttribute('data-eventid', 'evt-sarah-101');
     birthdayChip.setAttribute('role', 'button');
-    birthdayChip.setAttribute('aria-label', "Sarah's Birthday 🎂, All day, Friday, October 2, 2026, Calendar: Personal");
+    birthdayChip.setAttribute(
+      'aria-label',
+      "Sarah's Birthday 🎂, All day, Friday, October 2, 2026, Calendar: Personal"
+    );
     const bSpan = env.document.createElement('span');
     bSpan.textContent = "Sarah's Birthday 🎂";
     birthdayChip.appendChild(bSpan);
@@ -45,9 +50,12 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     anniversaryChip.setAttribute('data-eventchip', 'true');
     anniversaryChip.setAttribute('data-eventid', 'evt-anniv-102');
     anniversaryChip.setAttribute('role', 'button');
-    anniversaryChip.setAttribute('aria-label', "Wedding Anniversary 💍, 7:00pm, Sunday, October 4, 2026");
+    anniversaryChip.setAttribute(
+      'aria-label',
+      'Wedding Anniversary 💍, 7:00pm, Sunday, October 4, 2026'
+    );
     const aSpan = env.document.createElement('span');
-    aSpan.textContent = "Wedding Anniversary 💍";
+    aSpan.textContent = 'Wedding Anniversary 💍';
     anniversaryChip.appendChild(aSpan);
 
     // Negative: Team Standup
@@ -55,9 +63,12 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     standupChip.setAttribute('data-eventchip', 'true');
     standupChip.setAttribute('data-eventid', 'evt-standup-103');
     standupChip.setAttribute('role', 'button');
-    standupChip.setAttribute('aria-label', "Team Standup, 10:00am to 10:30am, Monday, October 5, 2026");
+    standupChip.setAttribute(
+      'aria-label',
+      'Team Standup, 10:00am to 10:30am, Monday, October 5, 2026'
+    );
     const sSpan = env.document.createElement('span');
-    sSpan.textContent = "Team Standup";
+    sSpan.textContent = 'Team Standup';
     standupChip.appendChild(sSpan);
 
     // Negative: Doctor Appointment
@@ -65,9 +76,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     doctorChip.setAttribute('data-eventchip', 'true');
     doctorChip.setAttribute('data-eventid', 'evt-doc-104');
     doctorChip.setAttribute('role', 'button');
-    doctorChip.setAttribute('aria-label', "Doctor Appointment, 2:00pm, Wednesday, October 7, 2026");
+    doctorChip.setAttribute('aria-label', 'Doctor Appointment, 2:00pm, Wednesday, October 7, 2026');
     const dSpan = env.document.createElement('span');
-    dSpan.textContent = "Doctor Appointment";
+    dSpan.textContent = 'Doctor Appointment';
     doctorChip.appendChild(dSpan);
 
     grid.appendChild(birthdayChip);
@@ -187,7 +198,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     complexChip.setAttribute('data-eventchip', 'true');
     complexChip.setAttribute('data-eventid', 'evt-complex-105');
     complexChip.setAttribute('role', 'button');
-    complexChip.setAttribute('aria-label', "🎂 Omer ArvivTodo el día, 🎂 Omer Arviv, Shahak Zukerman, Sin ubicación, 14 de octubre de 2026");
+    complexChip.setAttribute(
+      'aria-label',
+      '🎂 Omer ArvivTodo el día, 🎂 Omer Arviv, Shahak Zukerman, Sin ubicación, 14 de octubre de 2026'
+    );
 
     const title = content.extractTitleFromChip(complexChip);
     expect(title).toBe('🎂 Omer Arviv');
@@ -196,7 +210,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     sarahChip.setAttribute('data-eventchip', 'true');
     sarahChip.setAttribute('data-eventid', 'evt-sarah-106');
     sarahChip.setAttribute('role', 'button');
-    sarahChip.setAttribute('aria-label', "🎂 Sarah's Birthday 🎂, Shahak Zukerman, Sin ubicación, 12 de octubre de 2026");
+    sarahChip.setAttribute(
+      'aria-label',
+      "🎂 Sarah's Birthday 🎂, Shahak Zukerman, Sin ubicación, 12 de octubre de 2026"
+    );
 
     const sarahTitle = content.extractTitleFromChip(sarahChip);
     expect(sarahTitle).toBe("🎂 Sarah's Birthday 🎂");
@@ -206,7 +223,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const modal = content.openGiftModal({
       recipientName: 'Omer Arviv',
       celebrationType: 'birthday',
-      rawTitle: '🎂 Omer ArvivTodo el día, Shahak Zukerman, Sin ubicación, 14 de octubre de 2026'
+      rawTitle: '🎂 Omer ArvivTodo el día, Shahak Zukerman, Sin ubicación, 14 de octubre de 2026',
     });
 
     const titleEl = modal?.querySelector('.autogifter-modal-title');
@@ -242,20 +259,16 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
   });
 
   it('scans DOM celebrations into structured items and responds to scan_calendar message', () => {
-    const { birthdayChip, anniversaryChip } = createCalendarGrid();
+    createCalendarGrid();
     const items = content.scanCelebrationEvents(env.document.body);
     expect(items.length).toBe(2);
     expect(items[0].recipientName).toBe('Sarah');
     expect(items[1].celebrationType).toBe('anniversary');
 
     let responseData: any = null;
-    content.handleRuntimeMessage(
-      { action: 'scan_calendar' },
-      {},
-      (res: any) => {
-        responseData = res;
-      }
-    );
+    content.handleRuntimeMessage({ action: 'scan_calendar' }, {}, (res: any) => {
+      responseData = res;
+    });
 
     expect(responseData).not.toBeNull();
     expect(responseData.ok).toBe(true);
@@ -267,7 +280,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const modal = content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
-      rawTitle: "Sarah's Birthday 🎂"
+      rawTitle: "Sarah's Birthday 🎂",
     });
     expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
 
@@ -286,7 +299,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
-      rawTitle: "Sarah's Birthday 🎂"
+      rawTitle: "Sarah's Birthday 🎂",
     });
     expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
 
@@ -367,7 +380,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const modal = content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
-      rawTitle: "Sarah's Birthday 🎂"
+      rawTitle: "Sarah's Birthday 🎂",
     });
 
     const greetingInput = modal.querySelector('.autogifter-greeting-input') as any;
@@ -449,7 +462,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       recipientName: 'Sarah',
       celebrationType: 'birthday',
       rawTitle: "Sarah's Birthday 🎂",
-      region: 'US'
+      region: 'US',
     });
 
     const tierPills = modal?.querySelectorAll('.autogifter-tier-pill') || [];
@@ -472,7 +485,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const updatedLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
     expect(updatedLinks[0].getAttribute('href')).toContain('amount=50');
 
-    const intlBtn = modal?.querySelectorAll('.autogifter-region-pill').find((b: any) => b.dataset.region === 'GLOBAL');
+    const intlBtn = modal
+      ?.querySelectorAll('.autogifter-region-pill')
+      .find((b: any) => b.dataset.region === 'GLOBAL');
     intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
     const intlNotice = modal?.querySelector('.autogifter-region-notice');
     expect(intlNotice?.textContent).toContain('US & Canada delivery only');
@@ -485,7 +500,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     (global as any).AutoGifterTelemetry = {
       logOutboundClick: jest.fn((payload: any) => {
         loggedClicks.push(payload);
-      })
+      }),
     };
 
     try {
@@ -493,7 +508,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         recipientName: 'Sarah Connor',
         celebrationType: 'anniversary',
         rawTitle: "Sarah Connor's Anniversary",
-        affiliateId: '777888999'
+        affiliateId: '777888999',
       });
 
       const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
@@ -530,7 +545,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         surface: 'ext_modal',
         occasion: 'anniversary',
         slot: 'slot1',
-        actionType: 'order'
+        actionType: 'order',
       });
       expect(loggedClicks[0].sku).toBeTruthy();
       expect(loggedClicks[1]).toEqual({
@@ -538,7 +553,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         occasion: 'anniversary',
         slot: 'browse',
         actionType: 'browse',
-        sku: null
+        sku: null,
       });
       expect(JSON.stringify(loggedClicks)).not.toContain('Sarah');
     } finally {
@@ -553,14 +568,14 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       getFloristOneCartUrl: (code: string) =>
         `http://www.floristone.com/cart.cfm?dcode=${code}&source_id=aff&affiliateid=2026097209`,
       getFloristOneBrowseUrl: () =>
-        'HTTP://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209'
+        'HTTP://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209',
     };
 
     try {
       const modal = content.openGiftModal({
         recipientName: 'Sarah',
         celebrationType: 'birthday',
-        rawTitle: "Sarah's Birthday"
+        rawTitle: "Sarah's Birthday",
       });
 
       const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
@@ -623,7 +638,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const closeBtn = modal.querySelector('.autogifter-modal-close')!;
     const browseLink = modal.querySelector('.autogifter-browse-all-link')!;
     const regionPills = modal.querySelectorAll('.autogifter-region-pill');
-    const flowersTabBtn = modal.querySelectorAll('.autogifter-tab-btn').find((b: any) => b.dataset.tab === 'flowers')!;
+    const flowersTabBtn = modal
+      .querySelectorAll('.autogifter-tab-btn')
+      .find((b: any) => b.dataset.tab === 'flowers')!;
     const toggles = modal.querySelectorAll('.autogifter-bouquet-toggle');
 
     expect(env.document.activeElement).toBe(closeBtn);
@@ -714,7 +731,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       triggerElement: trigger,
       onClose: () => {
         closedCallbackFired = true;
-      }
+      },
     });
     ctrl.open();
 
@@ -742,7 +759,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const modal = content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
-      rawTitle: "Sarah's Birthday"
+      rawTitle: "Sarah's Birthday",
     });
 
     const cards = modal.querySelectorAll('.autogifter-bouquet-card');
@@ -794,7 +811,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const modal = content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
-      rawTitle: "Sarah's Birthday"
+      rawTitle: "Sarah's Birthday",
     });
 
     const thumbs = modal?.querySelectorAll('.autogifter-bouquet-thumb') || [];
@@ -815,13 +832,13 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       core.getBestsellers = () => [
         {
           ...bestsellers[0],
-          thumbnailImage: ''
-        }
+          thumbnailImage: '',
+        },
       ];
       const fallbackModal = content.openGiftModal({
         recipientName: 'Sarah',
         celebrationType: 'birthday',
-        rawTitle: "Sarah's Birthday"
+        rawTitle: "Sarah's Birthday",
       });
       const fallbackThumb = fallbackModal?.querySelector('.autogifter-bouquet-thumb');
       expect(fallbackThumb).not.toBeNull();
@@ -839,7 +856,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const modal = content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
-      rawTitle: "Sarah's Birthday"
+      rawTitle: "Sarah's Birthday",
     });
     expect(modal).not.toBeNull();
 
@@ -881,7 +898,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     // Gift Cards vs Flowers tabs exist and switch active panel
     const giftTabs = modal?.querySelectorAll('.autogifter-tab-btn') || [];
     expect(giftTabs.length).toBe(2);
-    const giftCardsTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'giftcards') as any;
+    const giftCardsTab = Array.from(giftTabs).find(
+      (t: any) => t.dataset.tab === 'giftcards'
+    ) as any;
     const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
     expect(giftCardsTab).toBeDefined();
     expect(flowersTab).toBeDefined();
@@ -911,7 +930,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const modal = content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
-      rawTitle: "Sarah's Birthday"
+      rawTitle: "Sarah's Birthday",
     });
 
     const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
@@ -941,21 +960,25 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         { ...baseItem, name: 'Pink Posh Bouquet', price: 89.95 },
         { ...baseItem, id: 'B99', name: 'Name Only Bouquet', price: undefined },
         { ...baseItem, id: 'B98', name: '', price: 74.5 },
-        { ...baseItem, id: 'B97', name: '', price: undefined }
-      ]
+        { ...baseItem, id: 'B97', name: '', price: undefined },
+      ],
     };
 
     try {
       const modal = content.openGiftModal({
         recipientName: 'Sarah',
         celebrationType: 'birthday',
-        rawTitle: "Sarah's Birthday"
+        rawTitle: "Sarah's Birthday",
       });
 
       const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
       expect(orderLinks).toHaveLength(4);
-      expect(orderLinks[0].getAttribute('aria-label')).toBe('Order on FloristOne: Pink Posh Bouquet ($89.95)');
-      expect(orderLinks[1].getAttribute('aria-label')).toBe('Order on FloristOne: Name Only Bouquet');
+      expect(orderLinks[0].getAttribute('aria-label')).toBe(
+        'Order on FloristOne: Pink Posh Bouquet ($89.95)'
+      );
+      expect(orderLinks[1].getAttribute('aria-label')).toBe(
+        'Order on FloristOne: Name Only Bouquet'
+      );
       expect(orderLinks[2].getAttribute('aria-label')).toBe('Order on FloristOne ($74.50)');
       expect(orderLinks[3].getAttribute('aria-label')).toBe('Order on FloristOne');
     } finally {

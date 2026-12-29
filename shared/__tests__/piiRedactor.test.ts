@@ -32,12 +32,14 @@ describe('Shared PII Redaction Pipeline (shared/piiRedactor.js)', () => {
 
   it('sanitizes URLs to origin + pathname without query parameters or hash fragments', () => {
     expect(
-      PiiRedactor.sanitizeUrl('https://calendar.google.com/calendar/u/0/r/week?pli=1&eid=abc#section')
+      PiiRedactor.sanitizeUrl(
+        'https://calendar.google.com/calendar/u/0/r/week?pli=1&eid=abc#section'
+      )
     ).toBe('https://calendar.google.com/calendar/u/0/r/week');
 
-    expect(
-      PiiRedactor.sanitizeUrl('https://yearly.click/quiz?utm_source=ig#top')
-    ).toBe('https://yearly.click/quiz');
+    expect(PiiRedactor.sanitizeUrl('https://yearly.click/quiz?utm_source=ig#top')).toBe(
+      'https://yearly.click/quiz'
+    );
 
     expect(PiiRedactor.sanitizeUrl('')).toBe('unknown');
   });
@@ -55,13 +57,13 @@ describe('Shared PII Redaction Pipeline (shared/piiRedactor.js)', () => {
         email: 'elena@example.com',
         token: 'super-secret-token',
         durationMs: 245,
-        confidence: 0.95
+        confidence: 0.95,
       },
       error: {
         name: 'Error',
         message: 'Failed on Elena Rostova at https://calendar.google.com/calendar/r?eid=xyz',
-        stack: 'Error: Failed on Elena Rostova\n    at enrich (AddOn.js:10:5)'
-      }
+        stack: 'Error: Failed on Elena Rostova\n    at enrich (AddOn.js:10:5)',
+      },
     };
 
     const redacted = PiiRedactor.redactEntry(entry);

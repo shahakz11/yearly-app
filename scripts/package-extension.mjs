@@ -4,7 +4,8 @@
  * and generates a matching .sha256 checksum file.
  *
  * Also validates:
- * - extension/manifest.json version format & monotonic release floor (>= 1.0.7)
+ * - extension/manifest.json version format & monotonic release floor (>= 1.0.8)
+ * - extension/_locales/en/messages.json extName (<= 75 chars) & extDescription (<= 132 chars)
  * - No stale *.zip archives in the repository root
  * - Telemetry & privacy alignment (no remote telemetry POSTs or embedded GA secrets)
  */
@@ -17,10 +18,27 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
-const EXT_DIR = path.join(ROOT_DIR, 'extension');
-const DIST_DIR = path.join(ROOT_DIR, 'dist');
 
-const MIN_RELEASE_VERSION = [1, 0, 7];
+function parseCliArgs(argv) {
+  let extDir = path.join(ROOT_DIR, 'extension');
+  let distDir = path.join(ROOT_DIR, 'dist');
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--ext-dir' && argv[i + 1]) {
+      extDir = path.resolve(argv[i + 1]);
+      i += 1;
+    } else if (argv[i] === '--dist-dir' && argv[i + 1]) {
+      distDir = path.resolve(argv[i + 1]);
+      i += 1;
+    }
+  }
+  return { extDir, distDir };
+}
+
+const { extDir: EXT_DIR, distDir: DIST_DIR } = parseCliArgs(process.argv.slice(2));
+
+const MIN_RELEASE_VERSION = [1, 0, 8];
+const MAX_EXT_NAME_LENGTH = 75;
+const MAX_EXT_DESCRIPTION_LENGTH = 132;
 const FIXED_MTIME = new Date('2026-01-01T00:00:00.000Z');
 
 function parseVersionTuple(ver) {
@@ -49,7 +67,8 @@ function shouldExclude(relPath) {
 }
 
 function collectFilesSorted(baseDir, currentDir = baseDir, results = []) {
-  const entries = fs.readdirSync(currentDir, { withFileTypes: true })
+  const entries = fs
+    .readdirSync(currentDir, { withFileTypes: true })
     .sort((a, b) => a.name.localeCompare(b.name, 'en'));
   for (const entry of entries) {
     const abs = path.join(currentDir, entry.name);
@@ -64,7 +83,7 @@ function collectFilesSorted(baseDir, currentDir = baseDir, results = []) {
   return results;
 }
 
-// 1. Validate manifest.json exists & version is monotonic above live CWS 1.0.6
+// 1. Validate manifest.json exists & version is monotonic above live CWS 1.0.7
 const manifestPath = path.join(EXT_DIR, 'manifest.json');
 if (!fs.existsSync(manifestPath)) {
   console.error('Error: extension/manifest.json not found.');
@@ -80,7 +99,50 @@ if (!parsedVersion) {
 }
 if (compareVersionTuples(parsedVersion, MIN_RELEASE_VERSION) < 0) {
   console.error(
-    `Error: extension/manifest.json version ${version} must be >= ${MIN_RELEASE_VERSION.join('.')} (above live CWS 1.0.6).`,
+    `Error: extension/manifest.json version ${version} must be >= ${MIN_RELEASE_VERSION.join('.')} (above live CWS 1.0.7).`
+  );
+  process.exit(1);
+}
+
+// 1b. Validate _locales/en/messages.json store metadata character limits
+const localeMessagesPath = path.join(EXT_DIR, '_locales', 'en', 'messages.json');
+if (!fs.existsSync(localeMessagesPath)) {
+  console.error('Error: extension/_locales/en/messages.json not found.');
+  process.exit(1);
+}
+
+let localeMessages;
+try {
+  localeMessages = JSON.parse(fs.readFileSync(localeMessagesPath, 'utf8'));
+} catch (err) {
+  console.error(`Error: Failed to parse extension/_locales/en/messages.json: ${err.message}`);
+  process.exit(1);
+}
+
+const extName = localeMessages?.extName?.message;
+if (typeof extName !== 'string' || extName.trim().length === 0) {
+  console.error(
+    'Error: extension/_locales/en/messages.json must define a non-empty extName.message.'
+  );
+  process.exit(1);
+}
+if (extName.length > MAX_EXT_NAME_LENGTH) {
+  console.error(
+    `Error: extension/_locales/en/messages.json extName.message is ${extName.length} characters (max ${MAX_EXT_NAME_LENGTH}).`
+  );
+  process.exit(1);
+}
+
+const extDescription = localeMessages?.extDescription?.message;
+if (typeof extDescription !== 'string' || extDescription.trim().length === 0) {
+  console.error(
+    'Error: extension/_locales/en/messages.json must define a non-empty extDescription.message.'
+  );
+  process.exit(1);
+}
+if (extDescription.length > MAX_EXT_DESCRIPTION_LENGTH) {
+  console.error(
+    `Error: extension/_locales/en/messages.json extDescription.message is ${extDescription.length} characters (max ${MAX_EXT_DESCRIPTION_LENGTH}).`
   );
   process.exit(1);
 }
@@ -89,7 +151,7 @@ if (compareVersionTuples(parsedVersion, MIN_RELEASE_VERSION) < 0) {
 const rootZips = fs.readdirSync(ROOT_DIR).filter((name) => name.toLowerCase().endsWith('.zip'));
 if (rootZips.length > 0) {
   console.error(
-    `Error: Stale ZIP archive(s) found in repository root: ${rootZips.join(', ')}. Use dist/ via npm run package:extension.`,
+    `Error: Stale ZIP archive(s) found in repository root: ${rootZips.join(', ')}. Use dist/ via npm run package:extension.`
   );
   process.exit(1);
 }
@@ -99,7 +161,9 @@ const telemetryPath = path.join(EXT_DIR, 'core', 'telemetry.js');
 if (fs.existsSync(telemetryPath)) {
   const telemetrySrc = fs.readFileSync(telemetryPath, 'utf8');
   if (/\bfetch\s*\(/.test(telemetrySrc)) {
-    console.error('Error: extension/core/telemetry.js must not perform automatic remote fetch() POSTs in production builds.');
+    console.error(
+      'Error: extension/core/telemetry.js must not perform automatic remote fetch() POSTs in production builds.'
+    );
     process.exit(1);
   }
 }
@@ -146,6 +210,7 @@ try {
 
   const requiredEntries = [
     'manifest.json',
+    '_locales/en/messages.json',
     'background.js',
     'core/CoreEngine.js',
     'core/telemetry.js',
@@ -162,11 +227,11 @@ try {
 
   // Verify packaged manifest version matches source manifest
   const packagedManifest = JSON.parse(
-    execFileSync('unzip', ['-p', zipPath, 'manifest.json'], { encoding: 'utf8' }),
+    execFileSync('unzip', ['-p', zipPath, 'manifest.json'], { encoding: 'utf8' })
   );
   if (packagedManifest.version !== version) {
     console.error(
-      `Error: Packaged manifest version (${packagedManifest.version}) does not match extension/manifest.json (${version}).`,
+      `Error: Packaged manifest version (${packagedManifest.version}) does not match extension/manifest.json (${version}).`
     );
     process.exit(1);
   }

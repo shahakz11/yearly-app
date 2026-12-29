@@ -1,12 +1,12 @@
 /**
  * Tier 3: Cross-Feature Combinations & Pipelines (Shipped Extension & GAS Modules)
  */
-import { setupMockEnvironment, MockEvent } from '../../extension/helpers/domMock';
+import { setupMockEnvironment } from '../../extension/helpers/domMock';
 import {
   setupGasGlobals,
   resetGasGlobals,
   MockCalendarAdvancedService,
-  MockPropertiesService
+  MockPropertiesService,
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
@@ -46,12 +46,12 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
     const greeting = extCore.generateGreeting({
       recipientName: classification.recipientName,
       celebrationType: classification.celebrationType,
-      tone: 'warm'
+      tone: 'warm',
     });
     const bestsellers = extCore.getBestsellers('birthday', 1);
     const shareUrl = extCore.buildWhatsAppShareUrl({
       greeting,
-      giftLink: bestsellers[0].cartUrl
+      giftLink: bestsellers[0].cartUrl,
     });
 
     expect(shareUrl.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
@@ -63,9 +63,14 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
   it('C2: Calendar API OAuth Sync -> Background Badge -> Storage Cache -> Popup Load', async () => {
     const soon = new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0];
     (global as any).fetch = jest.fn().mockImplementation((url: string, opts?: any) => {
-      if (opts?.method === 'PATCH') return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      if (opts?.method === 'PATCH')
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
       if (url.includes('/calendarList')) {
-        return Promise.resolve({ ok: true, status: 200, json: async () => ({ items: [{ id: 'primary' }] }) });
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ items: [{ id: 'primary' }] }),
+        });
       }
       return Promise.resolve({
         ok: true,
@@ -73,9 +78,9 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
         json: async () => ({
           items: [
             { id: 'c2-1', summary: "Sarah's Birthday 🎂", start: { date: soon } },
-            { id: 'c2-2', summary: 'Anniversaire de Luc 💍', start: { date: soon } }
-          ]
-        })
+            { id: 'c2-2', summary: 'Anniversaire de Luc 💍', start: { date: soon } },
+          ],
+        }),
       });
     });
 
@@ -99,7 +104,7 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
       id: 'evt_c3_sarah',
       summary: "Sarah's Birthday 🎂",
       start: { date: dateStr },
-      end: { date: nextStr }
+      end: { date: nextStr },
     });
 
     MockPropertiesService.getScriptProperties().setProperty(
@@ -107,7 +112,7 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
       'tier3-test-api-token'
     );
     const getResp = WebApp.doGet({
-      parameter: { action: 'events', days: '14', token: 'tier3-test-api-token' }
+      parameter: { action: 'events', days: '14', token: 'tier3-test-api-token' },
     });
     const getData = JSON.parse(getResp.getContent());
     expect(getData.status).toBe('ok');
@@ -119,7 +124,7 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
     const modal = content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
-      rawTitle: "Sarah's Birthday 🎂"
+      rawTitle: "Sarah's Birthday 🎂",
     });
     const orderLinks = modal.querySelectorAll('.autogifter-btn-order');
     expect(orderLinks.length).toBeGreaterThanOrEqual(4);
@@ -128,14 +133,14 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
       eventId: 'evt_c3_sarah',
       recipientName: 'Sarah',
       brandChosen: 'FloristOne',
-      amount: 59.99
+      amount: 59.99,
     });
     expect(logRes.ok).toBe(true);
 
     // Cross-surface note preservation parity
     const enriched = gasCore.buildEnrichedEventDescription({
       recipientName: 'Sarah',
-      existingNotes: 'User custom note'
+      existingNotes: 'User custom note',
     });
     expect(extCore.inspectEventDescription(enriched).userNotes).toBe('User custom note');
   });

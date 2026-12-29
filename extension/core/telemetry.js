@@ -22,7 +22,9 @@
     if (typeof AutoGifterPiiRedactor !== 'undefined') return AutoGifterPiiRedactor;
     if (typeof PiiRedactor !== 'undefined') return PiiRedactor;
     if (typeof require !== 'undefined') {
-      try { return require('./piiRedactor.js'); } catch (_) {}
+      try {
+        return require('./piiRedactor.js');
+      } catch (_) {}
     }
     return null;
   }
@@ -62,11 +64,17 @@
     var entry = {
       traceId: generateTraceId(),
       timestamp: new Date().toISOString(),
-      surface: surface || (typeof window !== 'undefined' && window.location && window.location.href.indexOf('calendar.google.com') !== -1 ? 'extension_content' : 'extension_popup'),
+      surface:
+        surface ||
+        (typeof window !== 'undefined' &&
+        window.location &&
+        window.location.href.indexOf('calendar.google.com') !== -1
+          ? 'extension_content'
+          : 'extension_popup'),
       severity: severity || 'INFO',
       component: component || 'General',
       message: message || '',
-      meta: meta || {}
+      meta: meta || {},
     };
 
     if (meta && typeof meta.durationMs === 'number') {
@@ -77,7 +85,7 @@
       entry.error = {
         name: error.name || 'Error',
         message: error.message || String(error),
-        stack: error.stack || null
+        stack: error.stack || null,
       };
     }
 
@@ -104,7 +112,7 @@
       .replace(/[^a-zA-Z0-9_-]+/g, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 64);
-    return cleaned || (fallback || '');
+    return cleaned || fallback || '';
   }
 
   /**
@@ -114,21 +122,26 @@
    * Flushes asynchronously so it never blocks or cancels native link navigation.
    */
   function logOutboundClick(details) {
-    var d = (details && typeof details === 'object') ? details : {};
-    var defaultSurface = (typeof window !== 'undefined' && window.location && window.location.href.indexOf('calendar.google.com') !== -1)
-      ? 'ext_modal'
-      : 'ext_popup';
+    var d = details && typeof details === 'object' ? details : {};
+    var defaultSurface =
+      typeof window !== 'undefined' &&
+      window.location &&
+      window.location.href.indexOf('calendar.google.com') !== -1
+        ? 'ext_modal'
+        : 'ext_popup';
 
     var surface = sanitizeTelemetryToken(d.surface, defaultSurface);
     var occasion = sanitizeTelemetryToken(String(d.occasion || 'general').toLowerCase(), 'general');
-    var rawSlot = (typeof d.slot === 'number' && isFinite(d.slot))
-      ? ('slot' + Math.max(1, Math.floor(d.slot)))
-      : String(d.slot || 'unknown').toLowerCase();
+    var rawSlot =
+      typeof d.slot === 'number' && isFinite(d.slot)
+        ? 'slot' + Math.max(1, Math.floor(d.slot))
+        : String(d.slot || 'unknown').toLowerCase();
     var slot = sanitizeTelemetryToken(rawSlot, 'unknown');
     var actionType = sanitizeTelemetryToken(String(d.actionType || 'order').toLowerCase(), 'order');
-    var sku = (d.sku !== undefined && d.sku !== null && String(d.sku).trim() !== '')
-      ? (sanitizeTelemetryToken(String(d.sku), '') || null)
-      : null;
+    var sku =
+      d.sku !== undefined && d.sku !== null && String(d.sku).trim() !== ''
+        ? sanitizeTelemetryToken(String(d.sku), '') || null
+        : null;
 
     var clickMeta = {
       eventType: 'outbound_click',
@@ -136,16 +149,18 @@
       occasion: occasion,
       slot: slot,
       actionType: actionType,
-      sku: sku
+      sku: sku,
     };
 
     var entry = log('INFO', 'AffiliateClick', 'outbound_click', clickMeta, null, surface);
 
     // Asynchronously persist click without blocking native link navigation
     try {
-      Promise.resolve().then(function () {
-        return flush();
-      }).catch(function () {});
+      Promise.resolve()
+        .then(function () {
+          return flush();
+        })
+        .catch(function () {});
     } catch (_) {}
 
     return entry;
@@ -158,7 +173,7 @@
       bySurface: {},
       byOccasion: {},
       bySlot: {},
-      byGroup: {}
+      byGroup: {},
     };
 
     for (var i = 0; i < list.length; i++) {
@@ -188,37 +203,79 @@
   }
 
   function measure(component, actionName, fn) {
-    var start = (typeof performance !== 'undefined' && performance.now) ? performance.now() : new Date().getTime();
+    var start =
+      typeof performance !== 'undefined' && performance.now
+        ? performance.now()
+        : new Date().getTime();
     try {
       var result = fn();
-      var duration = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : new Date().getTime()) - start);
+      var duration = Math.round(
+        (typeof performance !== 'undefined' && performance.now
+          ? performance.now()
+          : new Date().getTime()) - start
+      );
       if (duration > 300) {
-        log('WARN', component, actionName + ' completed with high latency (' + duration + 'ms)', { durationMs: duration });
+        log('WARN', component, actionName + ' completed with high latency (' + duration + 'ms)', {
+          durationMs: duration,
+        });
       }
       return result;
     } catch (err) {
-      var errDuration = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : new Date().getTime()) - start);
-      log('ERROR', component, actionName + ' failed (' + errDuration + 'ms): ' + (err && err.message ? err.message : err), { durationMs: errDuration }, err);
+      var errDuration = Math.round(
+        (typeof performance !== 'undefined' && performance.now
+          ? performance.now()
+          : new Date().getTime()) - start
+      );
+      log(
+        'ERROR',
+        component,
+        actionName + ' failed (' + errDuration + 'ms): ' + (err && err.message ? err.message : err),
+        { durationMs: errDuration },
+        err
+      );
       throw err;
     }
   }
 
   function measureAsync(component, actionName, asyncFn) {
-    var start = (typeof performance !== 'undefined' && performance.now) ? performance.now() : new Date().getTime();
+    var start =
+      typeof performance !== 'undefined' && performance.now
+        ? performance.now()
+        : new Date().getTime();
     return Promise.resolve()
       .then(function () {
         return asyncFn();
       })
       .then(function (res) {
-        var duration = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : new Date().getTime()) - start);
+        var duration = Math.round(
+          (typeof performance !== 'undefined' && performance.now
+            ? performance.now()
+            : new Date().getTime()) - start
+        );
         if (duration > 500) {
-          log('WARN', component, actionName + ' took ' + duration + 'ms (threshold: 500ms)', { durationMs: duration });
+          log('WARN', component, actionName + ' took ' + duration + 'ms (threshold: 500ms)', {
+            durationMs: duration,
+          });
         }
         return res;
       })
       .catch(function (err) {
-        var errDuration = Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : new Date().getTime()) - start);
-        log('ERROR', component, actionName + ' failed (' + errDuration + 'ms): ' + (err && err.message ? err.message : err), { durationMs: errDuration }, err);
+        var errDuration = Math.round(
+          (typeof performance !== 'undefined' && performance.now
+            ? performance.now()
+            : new Date().getTime()) - start
+        );
+        log(
+          'ERROR',
+          component,
+          actionName +
+            ' failed (' +
+            errDuration +
+            'ms): ' +
+            (err && err.message ? err.message : err),
+          { durationMs: errDuration },
+          err
+        );
         throw err;
       });
   }
@@ -298,7 +355,7 @@
     var list = Array.isArray(logs) ? logs.map(redactEntrySafe) : [];
     var payload = {
       action: 'telemetry',
-      logs: list
+      logs: list,
     };
     if (typeof authToken === 'string' && authToken.trim()) {
       payload.token = authToken.trim();
@@ -307,23 +364,26 @@
   }
 
   function exportDiagnosticsJson() {
-    return flush().then(function () {
-      return getStoredLogs();
-    }).then(function (logs) {
-      var rawHref = (typeof window !== 'undefined' && window.location && window.location.href) || '';
-      var redactedLogs = Array.isArray(logs) ? logs.map(redactEntrySafe) : [];
-      var dump = {
-        exportedAt: new Date().toISOString(),
-        environment: {
-          userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || 'unknown',
-          url: rawHref ? sanitizePageUrl(rawHref) : 'unknown'
-        },
-        logCount: redactedLogs.length,
-        outboundClicks: summarizeOutboundClicks(redactedLogs),
-        logs: redactedLogs
-      };
-      return JSON.stringify(dump, null, 2);
-    });
+    return flush()
+      .then(function () {
+        return getStoredLogs();
+      })
+      .then(function (logs) {
+        var rawHref =
+          (typeof window !== 'undefined' && window.location && window.location.href) || '';
+        var redactedLogs = Array.isArray(logs) ? logs.map(redactEntrySafe) : [];
+        var dump = {
+          exportedAt: new Date().toISOString(),
+          environment: {
+            userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || 'unknown',
+            url: rawHref ? sanitizePageUrl(rawHref) : 'unknown',
+          },
+          logCount: redactedLogs.length,
+          outboundClicks: summarizeOutboundClicks(redactedLogs),
+          logs: redactedLogs,
+        };
+        return JSON.stringify(dump, null, 2);
+      });
   }
 
   // Setup Global Error Listeners in Browser
@@ -333,7 +393,7 @@
       captureError('WindowGlobal', event.error || new Error(event.message), {
         filename: event.filename,
         lineno: event.lineno,
-        colno: event.colno
+        colno: event.colno,
       });
     });
 
@@ -358,11 +418,11 @@
     exportDiagnosticsJson: exportDiagnosticsJson,
     buildAuthenticatedTelemetryPayload: buildAuthenticatedTelemetryPayload,
     sanitizePageUrl: sanitizePageUrl,
-    LOGS_STORAGE_KEY: LOGS_STORAGE_KEY
+    LOGS_STORAGE_KEY: LOGS_STORAGE_KEY,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = Telemetry;
   }
   global.AutoGifterTelemetry = Telemetry;
-})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));
+})(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

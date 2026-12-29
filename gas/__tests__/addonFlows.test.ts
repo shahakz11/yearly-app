@@ -2,7 +2,7 @@ import {
   setupGasGlobals,
   resetGasGlobals,
   MockCalendarAdvancedService,
-  MockPropertiesService
+  MockPropertiesService,
 } from './mocks/GasMocks';
 
 setupGasGlobals();
@@ -23,11 +23,11 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       summary: "Sarah's Birthday 🎂",
       description: 'Dinner at 7pm',
       start: { date: '2026-10-15' },
-      end: { date: '2026-10-16' }
+      end: { date: '2026-10-16' },
     });
 
     const card = AddOn.onCalendarEventOpen({
-      calendar: { calendarId: 'primary', id: 'evt_a1_sarah' }
+      calendar: { calendarId: 'primary', id: 'evt_a1_sarah' },
     });
 
     expect(card.type).toBe('Card');
@@ -44,11 +44,11 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       id: 'evt_a2_budget',
       summary: 'Quarterly Budget Review',
       start: { dateTime: '2026-10-15T14:00:00Z' },
-      end: { dateTime: '2026-10-15T15:00:00Z' }
+      end: { dateTime: '2026-10-15T15:00:00Z' },
     });
 
     const card = AddOn.onCalendarEventOpen({
-      calendar: { calendarId: 'primary', id: 'evt_a2_budget' }
+      calendar: { calendarId: 'primary', id: 'evt_a2_budget' },
     });
 
     expect(card.type).toBe('Card');
@@ -62,14 +62,16 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       id: 'evt_a3_sarah',
       summary: "Sarah's Birthday 🎂",
       start: { date: '2026-10-15' },
-      end: { date: '2026-10-16' }
+      end: { date: '2026-10-16' },
     });
 
     const card = AddOn.onCalendarEventOpen({
-      calendar: { calendarId: 'primary', id: 'evt_a3_sarah' }
+      calendar: { calendarId: 'primary', id: 'evt_a3_sarah' },
     });
 
-    const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+    const floristSection = card.sections.find(
+      (s: any) => s.header && s.header.includes('FloristOne')
+    );
     expect(floristSection).toBeDefined();
 
     const imageWidgets = floristSection.widgets.filter((w: any) => w.type === 'Image');
@@ -87,14 +89,22 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
 
   it('A5: Algorithmic Greeting Customization regenerates personalized message with celebrant name', () => {
     const resp = AddOn.onRegenerateGreeting({
-      parameters: { recipientName: 'Sarah', celebrationType: 'birthday' }
+      parameters: { recipientName: 'Sarah', celebrationType: 'birthday' },
     });
 
     expect(resp.type).toBe('ActionResponse');
     expect(resp.notification.text).toContain('greeting');
 
-    const warm = AutoGifterCore.generateGreeting({ recipientName: 'Sarah', celebrationType: 'birthday', tone: 'warm' });
-    const fun = AutoGifterCore.generateGreeting({ recipientName: 'Sarah', celebrationType: 'birthday', tone: 'fun' });
+    const warm = AutoGifterCore.generateGreeting({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      tone: 'warm',
+    });
+    const fun = AutoGifterCore.generateGreeting({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      tone: 'fun',
+    });
     expect(warm).toContain('Sarah');
     expect(fun).toContain('Sarah');
     expect(warm).not.toBe(fun);
@@ -102,10 +112,13 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
 
   it('A6: 1-Tap WhatsApp Share Link builds URL-encoded greeting + FloristOne bouquet link', () => {
     const bestsellers = AutoGifterCore.getBestsellers('birthday', 1);
-    const greeting = AutoGifterCore.generateGreeting({ recipientName: 'Sarah', celebrationType: 'birthday' });
+    const greeting = AutoGifterCore.generateGreeting({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+    });
     const waUrl = AutoGifterCore.buildWhatsAppShareUrl({
       greeting,
-      giftLink: bestsellers[0].cartUrl
+      giftLink: bestsellers[0].cartUrl,
     });
 
     expect(waUrl.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
@@ -117,20 +130,31 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
   it('A7: Calendar Event Note & 11:00 AM Daytime Reminder Enrichment computes (days * 24 - 11) * 60 for 14d, 7d, 3d, 1d', () => {
     // Configure user reminder preference to [14, 7, 3, 1]
     AddOn.onSaveAddonSettings({
-      formInputs: { reminders: ['14', '7', '3', '1'] }
+      formInputs: { reminders: ['14', '7', '3', '1'] },
     });
-    expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe('[14,7,3,1]');
+    expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe(
+      '[14,7,3,1]'
+    );
 
     const evt = MockCalendarAdvancedService.addEvent('primary', {
       id: 'evt_a7_reminders',
       summary: "Sarah's Birthday 🎂",
       description: 'Original user note',
       start: { date: '2026-10-15' },
-      end: { date: '2026-10-16' }
+      end: { date: '2026-10-16' },
     });
 
     AddOn.onCalendarEventOpen({
-      calendar: { calendarId: 'primary', id: 'evt_a7_reminders' }
+      calendar: { calendarId: 'primary', id: 'evt_a7_reminders' },
+    });
+
+    // Zero writes on event open
+    expect(evt.description).toBe('Original user note');
+    expect(evt.reminders).toBeUndefined();
+
+    // Explicit enrichment applies links + 11:00 AM daytime reminders
+    AddOn.onEnrichCalendarEvent({
+      parameters: { calendarId: 'primary', eventId: 'evt_a7_reminders' },
     });
 
     expect(evt.description).toContain('Original user note');
@@ -140,10 +164,10 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       useDefault: false,
       overrides: [
         { method: 'popup', minutes: (14 * 24 - 11) * 60 }, // 19500
-        { method: 'popup', minutes: (7 * 24 - 11) * 60 },  // 9420
-        { method: 'popup', minutes: (3 * 24 - 11) * 60 },  // 3660
-        { method: 'popup', minutes: (1 * 24 - 11) * 60 }   // 780
-      ]
+        { method: 'popup', minutes: (7 * 24 - 11) * 60 }, // 9420
+        { method: 'popup', minutes: (3 * 24 - 11) * 60 }, // 3660
+        { method: 'popup', minutes: (1 * 24 - 11) * 60 }, // 780
+      ],
     });
   });
 
@@ -151,7 +175,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     MockCalendarAdvancedService.addCalendar({
       id: 'read.only#holiday@group.v.calendar.google.com',
       summary: 'Read-Only Holidays',
-      accessRole: 'reader'
+      accessRole: 'reader',
     });
 
     const future = new Date(Date.now() + 5 * 86400000);
@@ -164,14 +188,14 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       summary: "Valentina's Birthday 🎂",
       description: 'Bring balloons',
       start: { date: fmt(future) },
-      end: { date: fmt(nextDay) }
+      end: { date: fmt(nextDay) },
     });
 
     MockCalendarAdvancedService.addEvent('read.only#holiday@group.v.calendar.google.com', {
       id: 'evt_a8_holiday',
       summary: "Mother's Day",
       start: { date: fmt(future) },
-      end: { date: fmt(nextDay) }
+      end: { date: fmt(nextDay) },
     });
 
     // Run twice to verify strict idempotency / deduplication
@@ -198,9 +222,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         contents: JSON.stringify({
           action: 'sync_all',
           days: 30,
-          token: 'test-api-token-sync'
-        })
-      }
+          token: 'test-api-token-sync',
+        }),
+      },
     });
     const syncData = JSON.parse(syncPostResp.getContent());
     expect(syncData.status).toBe('ok');
@@ -215,9 +239,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         contents: JSON.stringify({
           action: 'test_alert',
           token: 'test-api-token-sync',
-          url: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t'
-        })
-      }
+          url: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t',
+        }),
+      },
     });
     const removedAlertData = JSON.parse(removedAlertResp.getContent());
     expect(removedAlertData.status).toBe('error');
@@ -232,9 +256,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         contents: JSON.stringify({
           action: 'telemetry',
           token: 'test-secret-token-123',
-          logs: [{ severity: 'INFO', component: 'AddOnFlow', message: 'Flow check' }]
-        })
-      }
+          logs: [{ severity: 'INFO', component: 'AddOnFlow', message: 'Flow check' }],
+        }),
+      },
     });
     const telemetryData = JSON.parse(telemetryPostResp.getContent());
     expect(telemetryData.status).toBe('ok');
@@ -246,11 +270,11 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       id: 'evt_greet_1',
       summary: "Sarah's Birthday 🎂",
       start: { date: '2026-10-15' },
-      end: { date: '2026-10-16' }
+      end: { date: '2026-10-16' },
     });
 
     const card = AddOn.onCalendarEventOpen({
-      calendar: { calendarId: 'primary', id: 'evt_greet_1' }
+      calendar: { calendarId: 'primary', id: 'evt_greet_1' },
     });
 
     // Section 0: Suggested Greeting
@@ -281,7 +305,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
 
     // Invoking onRegenerateGreeting cycles tone and returns a Navigation updateCard response
     const regenResponse = AddOn.onRegenerateGreeting({
-      parameters: regenBtn.onClickAction.parameters
+      parameters: regenBtn.onClickAction.parameters,
     });
     expect(regenResponse.type).toBe('ActionResponse');
     expect(regenResponse.notification.text).toContain('fun');
@@ -290,7 +314,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
 
     const updatedCard = regenResponse.navigation.updateCard;
     expect(updatedCard).not.toBeNull();
-    const updatedGreetingWidget = updatedCard.sections[0].widgets.find((w: any) => w.type === 'DecoratedText');
+    const updatedGreetingWidget = updatedCard.sections[0].widgets.find(
+      (w: any) => w.type === 'DecoratedText'
+    );
     expect(updatedGreetingWidget.topLabel).toContain('Fun');
     expect(updatedGreetingWidget.text).not.toBe(greetingWidget.text);
     expect(updatedGreetingWidget.text).toContain('Sarah');
