@@ -22,6 +22,7 @@ const REQUIRED_FILES = [
   'how-to-never-forget-birthdays/index.html',
   'yearly-vs-calendar-reminders-and-florists/index.html',
   'assets/styles.css',
+  'assets/analytics.js',
   'CNAME',
   'site.webmanifest',
   'robots.txt',
