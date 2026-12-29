@@ -31,6 +31,9 @@ npm test
 Depending on the files you modify, also run the matching workflow checks from `.github/workflows/ci.yml` and `.github/workflows/lint.yml`:
 
 ```bash
+# Git ignore hygiene (verifies no tracked or staged files match .gitignore; matches .github/workflows/git-hygiene.yml)
+npm run check:git-ignore
+
 # Repository hygiene, JSON/manifest validation, JS syntax & CoreEngine parity
 npm run lint:hygiene
 
@@ -61,3 +64,4 @@ npm run test:e2e
 - **No skipped required checks**: Do not add `paths` or `paths-ignore` filters to `.github/workflows/ci.yml` or `.github/workflows/lint.yml` so required branch-protection checks always report.
 - **Compiler & test strictness**: Keep `tsconfig.json` (`strict: true`) and `jest.config.js` (hermetic `node` test environment) intact.
 - **CoreEngine parity**: Keep `shared/CoreEngine.js`, `gas/CoreEngine.js`, and `extension/core/CoreEngine.js` byte-identical (enforced by `npm run lint:hygiene`).
+- **Git ignore hygiene & local setup**: Never track or force-add files matched by `.gitignore` (enforced locally via `.githooks/pre-commit`, wired by `npm run prepare`, and in CI via `.github/workflows/git-hygiene.yml` running `npm run check:git-ignore`). For local Google Apps Script (`gas:*`) commands, copy `.clasp.json.example` to `.clasp.json` and fill in your local `scriptId`.
