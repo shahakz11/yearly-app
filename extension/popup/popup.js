@@ -195,12 +195,16 @@
         item.suggestedBrandId && core && typeof core.getPartnerById === 'function'
           ? core.getPartnerById(item.suggestedBrandId)
           : null;
-      var selectedBrandId =
-        resolvedSuggested && resolvedSuggested.active && resolvedSuggested.verified
-          ? resolvedSuggested.id
-          : digitalPartners.length > 0
-            ? digitalPartners[0].id
-            : 'giftcards_com';
+      var isSuggestedEnabled =
+        resolvedSuggested &&
+        core &&
+        typeof core.isPartnerEnabled === 'function' &&
+        core.isPartnerEnabled(resolvedSuggested);
+      var selectedBrandId = isSuggestedEnabled
+        ? resolvedSuggested.id
+        : digitalPartners.length > 0
+          ? digitalPartners[0].id
+          : 'floristone';
       var standardAmounts =
         core && Array.isArray(core.STANDARD_AMOUNTS) ? core.STANDARD_AMOUNTS : [15, 25, 50, 100];
       var selectedAmount =
@@ -254,7 +258,8 @@
       var toneIndex = 0;
       var activeTone = greetingTones[0];
       var activeRelationship = 'friend';
-      var activeGiftTab = digitalPartners.length > 0 ? 'giftcards' : 'flowers';
+      var activeGiftTab =
+        digitalPartners.length > 0 && !surfaceInfo.isNorthAmerica ? 'giftcards' : 'flowers';
 
       function buildCurrentPopupGreeting() {
         if (core && typeof core.generateGreeting === 'function') {
@@ -511,18 +516,18 @@
 
         var popupGcTab = document.createElement('button');
         popupGcTab.type = 'button';
-        popupGcTab.className = 'popup-gift-tab active';
+        popupGcTab.className = 'popup-gift-tab' + (activeGiftTab === 'giftcards' ? ' active' : '');
         popupGcTab.dataset.tab = 'giftcards';
         popupGcTab.setAttribute('role', 'tab');
-        popupGcTab.setAttribute('aria-selected', 'true');
+        popupGcTab.setAttribute('aria-selected', activeGiftTab === 'giftcards' ? 'true' : 'false');
         popupGcTab.textContent = '🎁 Gift Cards ($15–$100)';
 
         var popupFlTab = document.createElement('button');
         popupFlTab.type = 'button';
-        popupFlTab.className = 'popup-gift-tab';
+        popupFlTab.className = 'popup-gift-tab' + (activeGiftTab === 'flowers' ? ' active' : '');
         popupFlTab.dataset.tab = 'flowers';
         popupFlTab.setAttribute('role', 'tab');
-        popupFlTab.setAttribute('aria-selected', 'false');
+        popupFlTab.setAttribute('aria-selected', activeGiftTab === 'flowers' ? 'true' : 'false');
         popupFlTab.textContent = '💐 Flower Bouquets';
 
         function syncPopupGiftTabs() {
@@ -564,7 +569,8 @@
       // --- SECTION 1: DIGITAL GIFT CARDS ($15-$100, global-first) ---
       if (digitalPartners.length > 0) {
         giftCardSection = document.createElement('div');
-        giftCardSection.className = 'giftcard-section';
+        giftCardSection.className =
+          'giftcard-section' + (activeGiftTab !== 'giftcards' ? ' popup-panel-hidden' : '');
         giftCardSection.dataset.panel = 'giftcards';
 
         var gcHeaderRow = document.createElement('div');
@@ -602,7 +608,7 @@
           }
 
           partnerChipsRow.innerHTML = '';
-          digitalPartners.forEach(function (partner) {
+          digitalPartners.forEach(function (partner, partnerIdx) {
             var url =
               core && typeof core.buildPartnerUrl === 'function'
                 ? core.buildPartnerUrl(partner.id, {
@@ -636,6 +642,18 @@
               e.stopPropagation();
               selectedBrandId = partner.id;
               updatePopupShareLinks();
+              var telemetry = getTelemetry();
+              if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+                try {
+                  telemetry.logOutboundClick({
+                    surface: 'ext_popup',
+                    occasion: celebrationType,
+                    slot: 'giftcard_' + (partnerIdx + 1),
+                    actionType: 'giftcard',
+                    sku: partner.id,
+                  });
+                } catch (_) {}
+              }
             });
             partnerChipsRow.appendChild(pLink);
           });
@@ -666,7 +684,7 @@
       if (bestsellers && bestsellers.length > 0) {
         flowerSection = document.createElement('div');
         flowerSection.className =
-          'flowers-section' + (digitalPartners.length > 0 ? ' popup-panel-hidden' : '');
+          'flowers-section' + (activeGiftTab !== 'flowers' ? ' popup-panel-hidden' : '');
         flowerSection.dataset.panel = 'flowers';
 
         var flowerHeaderRow = document.createElement('div');

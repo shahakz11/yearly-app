@@ -490,7 +490,7 @@
       var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
       var selectedItemId = selectedItem ? selectedItem.id : 'B07';
       var selectedPartner = null;
-      var activeTab = 'giftcards';
+      var activeTab = 'flowers';
 
       var dialog = document.createElement('dialog');
       dialog.id = 'autogifter-modal';
@@ -1174,7 +1174,16 @@
         // Render verified partner cards
         partnersList.innerHTML = '';
         var partners = surfaceInfo.digitalGiftCards || [];
-        partners.forEach(function (partner) {
+        if (partners.length === 0) {
+          giftCardsTabBtn.classList.add('autogifter-panel-hidden');
+          giftCardsTabBtn.disabled = true;
+          selectedPartner = null;
+          activeTab = 'flowers';
+        } else {
+          giftCardsTabBtn.classList.remove('autogifter-panel-hidden');
+          giftCardsTabBtn.disabled = false;
+        }
+        partners.forEach(function (partner, partnerIdx) {
           var isPartnerSelected = Boolean(selectedPartner && selectedPartner.id === partner.id);
           var pCard = document.createElement('div');
           pCard.className = 'autogifter-partner-card' + (isPartnerSelected ? ' active' : '');
@@ -1222,6 +1231,18 @@
           ctaLink.textContent = 'Send $' + selectedAmount + ' eGift →';
           ctaLink.addEventListener('click', function (e) {
             e.stopPropagation();
+            var telemetry = getTelemetry();
+            if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+              try {
+                telemetry.logOutboundClick({
+                  surface: 'ext_modal',
+                  occasion: celebrationType,
+                  slot: 'giftcard_' + (partnerIdx + 1),
+                  actionType: 'giftcard',
+                  sku: partner.id,
+                });
+              } catch (_) {}
+            }
           });
 
           pCard.addEventListener('click', function () {
@@ -1234,10 +1255,12 @@
           pCard.appendChild(ctaLink);
           partnersList.appendChild(pCard);
         });
+        updateTabVisibility();
       }
 
       giftCardsTabBtn.addEventListener('click', function (e) {
         e.stopPropagation();
+        if (giftCardsTabBtn.disabled) return;
         activeTab = 'giftcards';
         updateTabVisibility();
       });
@@ -1252,14 +1275,22 @@
         e.stopPropagation();
         activeRegion = 'US';
         renderGiftCardPartners();
+        updateShareLinks();
       });
 
       intlRegionBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         activeRegion = 'GLOBAL';
-        activeTab = 'giftcards';
+        var intlInfo =
+          core && typeof core.getPartnersForSurface === 'function'
+            ? core.getPartnersForSurface({ region: 'GLOBAL' })
+            : { digitalGiftCards: [] };
+        activeTab =
+          intlInfo.digitalGiftCards && intlInfo.digitalGiftCards.length > 0
+            ? 'giftcards'
+            : 'flowers';
         renderGiftCardPartners();
-        updateTabVisibility();
+        updateShareLinks();
       });
 
       renderGiftCardPartners();
