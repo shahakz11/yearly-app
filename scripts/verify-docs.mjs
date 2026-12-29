@@ -26,6 +26,8 @@ const REQUIRED_FILES = [
   'site.webmanifest',
   'robots.txt',
   'sitemap.xml',
+  'llms.txt',
+  'llms-full.txt',
 ];
 
 const HTML_PAGES = [
