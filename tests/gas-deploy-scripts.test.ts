@@ -210,5 +210,17 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       expect(deployYml).toContain('if [[ "${ERROR_CODES}" == "ITEM_NOT_UPDATABLE" ]]; then');
       expect(deployYml).toContain('::warning::Skipping Chrome Web Store publish:');
     });
+
+    it('falls back to secrets.CLASPRC_JSON in deploy-gas.yml when CLASP_AUTH_JSON is unset', () => {
+      const deployGasYml = fs.readFileSync(
+        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy-gas.yml'),
+        'utf8'
+      );
+
+      const matches = deployGasYml.match(
+        /CLASP_AUTH_JSON: \$\{\{ secrets\.CLASP_AUTH_JSON \|\| secrets\.CLASPRC_JSON \}\}/g
+      );
+      expect(matches).toHaveLength(2);
+    });
   });
 });

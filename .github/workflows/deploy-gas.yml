@@ -212,7 +212,7 @@ jobs:
       - name: Push, create immutable version, and redeploy staging Add-on
         id: deploy
         env:
-          CLASP_AUTH_JSON: ${{ secrets.CLASP_AUTH_JSON }}
+          CLASP_AUTH_JSON: ${{ secrets.CLASP_AUTH_JSON || secrets.CLASPRC_JSON }}
           GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
           GAS_ADDON_DEPLOYMENT_ID: ${{ secrets.GAS_ADDON_DEPLOYMENT_ID || vars.GAS_ADDON_DEPLOYMENT_ID }}
           GIT_SHA: ${{ github.sha }}
@@ -347,7 +347,7 @@ jobs:
       - name: Push, create immutable version, and redeploy production Add-on
         id: deploy
         env:
-          CLASP_AUTH_JSON: ${{ secrets.CLASP_AUTH_JSON }}
+          CLASP_AUTH_JSON: ${{ secrets.CLASP_AUTH_JSON || secrets.CLASPRC_JSON }}
           GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
           GAS_ADDON_DEPLOYMENT_ID: ${{ secrets.GAS_ADDON_DEPLOYMENT_ID || vars.GAS_ADDON_DEPLOYMENT_ID }}
           GIT_REF_NAME: ${{ github.ref_name }}
