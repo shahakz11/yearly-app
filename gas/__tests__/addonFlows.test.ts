@@ -348,4 +348,74 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(updatedGreetingWidget.text).not.toBe(greetingWidget.text);
     expect(updatedGreetingWidget.text).toContain('Sarah');
   });
+
+  it('renders greeting tone dropdown and editable greeting input; selecting Formal or editing text updates card and share links in place', () => {
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_greet_2',
+      summary: "Alex's Birthday 🎂",
+      start: { date: '2026-11-20' },
+      end: { date: '2026-11-21' },
+    });
+
+    const card = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_greet_2' },
+    });
+
+    const greetingSection = card.sections[0];
+    const toneSelector = greetingSection.widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
+    );
+    const textInput = greetingSection.widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+
+    expect(toneSelector).toBeDefined();
+    expect(toneSelector.inputType).toBe('DROPDOWN');
+    expect(toneSelector.items.map((i: any) => i.value)).toEqual(['warm', 'fun', 'formal']);
+    expect(toneSelector.onChangeAction.functionName).toBe('onSelectGreetingTone');
+
+    expect(textInput).toBeDefined();
+    expect(textInput.multiline).toBe(true);
+    expect(textInput.value).toContain('Alex');
+    expect(textInput.onChangeAction.functionName).toBe('onGreetingTextChange');
+
+    // Selecting Formal directly rebuilds card with Formal tone & updated share links
+    const formalResp = AddOn.onSelectGreetingTone({
+      parameters: toneSelector.onChangeAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingTone: { stringInputs: { value: ['formal'] } },
+        },
+      },
+    });
+    expect(formalResp.type).toBe('ActionResponse');
+    expect(formalResp.navigation.type).toBe('Navigation');
+    const formalCard = formalResp.navigation.updateCard;
+    const formalDecorated = formalCard.sections[0].widgets.find(
+      (w: any) => w.type === 'DecoratedText'
+    );
+    const formalInput = formalCard.sections[0].widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+    const formalBtnSet = formalCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+    const formalEmailBtn = formalBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+    expect(formalDecorated.topLabel).toContain('Formal');
+    expect(formalInput.value).toContain('continued success');
+    expect(decodeURIComponent(formalEmailBtn.openLink.url)).toContain('continued success');
+
+    // Editing greeting text updates WhatsApp and Email share URLs with the custom text
+    const customText = 'Warmest birthday wishes, Alex! Enjoy your special day 🎉';
+    const editedResp = AddOn.onGreetingTextChange({
+      parameters: textInput.onChangeAction.parameters,
+      formInput: { greetingText: customText },
+    });
+    const editedCard = editedResp.navigation.updateCard;
+    const editedBtnSet = editedCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+    const editedWaBtn = editedBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+    const editedEmailBtn = editedBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+    expect(decodeURIComponent(editedWaBtn.openLink.url)).toContain(customText);
+    expect(decodeURIComponent(editedEmailBtn.openLink.url)).toContain(customText);
+  });
 });

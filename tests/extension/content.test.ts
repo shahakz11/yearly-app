@@ -1076,6 +1076,37 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     }
   });
 
+  it('clears bouquet link from WhatsApp and Email share URLs when the user deselects the active bouquet', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday",
+    });
+
+    const bouquetCards = modal?.querySelectorAll('.autogifter-bouquet-card') || [];
+    const waLink = modal?.querySelector('.autogifter-btn-whatsapp') as any;
+    const emailLink = modal?.querySelector('.autogifter-btn-email') as any;
+    const textarea = modal?.querySelector('.autogifter-greeting-input') as any;
+
+    expect(bouquetCards.length).toBeGreaterThanOrEqual(2);
+    // Initially first bouquet is selected and included in share URLs
+    expect(decodeURIComponent(waLink.href)).toContain('floristone.com');
+    expect(decodeURIComponent(emailLink.href)).toContain('floristone.com');
+
+    // Clicking the active first bouquet clears selection -> greeting-only share URLs
+    bouquetCards[0].click();
+    expect(decodeURIComponent(waLink.href)).toContain(textarea.value);
+    expect(decodeURIComponent(waLink.href)).not.toContain('floristone.com');
+    expect(decodeURIComponent(emailLink.href)).toContain(textarea.value);
+    expect(decodeURIComponent(emailLink.href)).not.toContain('floristone.com');
+
+    // Selecting the second bouquet pairs its FloristOne URL into the share links
+    bouquetCards[1].click();
+    expect(decodeURIComponent(waLink.href)).toContain('floristone.com');
+    expect(decodeURIComponent(waLink.href)).toContain(bouquetCards[1].dataset.itemId);
+    expect(decodeURIComponent(emailLink.href)).toContain(bouquetCards[1].dataset.itemId);
+  });
+
   it('runs a single DOM query and single classifyEvent pass per chip in initCalendarObserver and scan_calendar', () => {
     const { birthdayChip, anniversaryChip } = createCalendarGrid();
     const qsaSpy = jest.spyOn(env.document.body, 'querySelectorAll');

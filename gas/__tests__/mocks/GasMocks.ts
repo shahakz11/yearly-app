@@ -115,6 +115,7 @@ export class MockSelectionInput {
   public fieldName: string = '';
   public title: string = '';
   public items: { text: string; value: string; selected: boolean }[] = [];
+  public onChangeAction: any = null;
 
   setType(t: string) {
     this.type = t;
@@ -134,6 +135,25 @@ export class MockSelectionInput {
   addItem(text: string, value: string, selected = false) {
     this.items.push({ text, value, selected });
     return this;
+  }
+
+  setOnChangeAction(action: any) {
+    this.onChangeAction = action;
+    return this;
+  }
+
+  build() {
+    return {
+      type: 'SelectionInput',
+      inputType: this.type,
+      fieldName: this.fieldName,
+      title: this.title,
+      items: this.items.slice(),
+      onChangeAction:
+        this.onChangeAction && typeof this.onChangeAction.build === 'function'
+          ? this.onChangeAction.build()
+          : this.onChangeAction,
+    };
   }
 }
 
@@ -320,6 +340,7 @@ export class MockTextInput {
   private title = '';
   private value = '';
   private multiline = false;
+  private onChangeAction: any = null;
 
   setFieldName(name: string) {
     this.fieldName = name;
@@ -345,6 +366,11 @@ export class MockTextInput {
     return this;
   }
 
+  setOnChangeAction(action: any) {
+    this.onChangeAction = action;
+    return this;
+  }
+
   build() {
     return {
       type: 'TextInput',
@@ -352,6 +378,10 @@ export class MockTextInput {
       title: this.title,
       value: this.value,
       multiline: this.multiline,
+      onChangeAction:
+        this.onChangeAction && typeof this.onChangeAction.build === 'function'
+          ? this.onChangeAction.build()
+          : this.onChangeAction,
     };
   }
 }

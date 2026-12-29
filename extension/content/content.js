@@ -832,11 +832,31 @@
             };
           }
         }
-        var bouquetUrl = normalizeHttpsUrl(
-          selectedItem && selectedItem.cartUrl ? selectedItem.cartUrl : browseUrl
-        );
+        if (selectedItem) {
+          var selectedSlot = 'slot1';
+          for (var bi = 0; bi < bestsellers.length; bi++) {
+            if (bestsellers[bi] && bestsellers[bi].id === selectedItem.id) {
+              selectedSlot = 'slot' + (bi + 1);
+              break;
+            }
+          }
+          var rawBouquetUrl =
+            core && typeof core.getFloristOneCartUrl === 'function'
+              ? core.getFloristOneCartUrl(selectedItem.id, {
+                  affiliateId: affiliateId,
+                  surface: 'ext_modal',
+                  occasion: celebrationType,
+                  slot: selectedSlot,
+                })
+              : selectedItem.cartUrl || '';
+          return {
+            giftLink: normalizeHttpsUrl(rawBouquetUrl || selectedItem.cartUrl || ''),
+            brandName: undefined,
+            amount: undefined,
+          };
+        }
         return {
-          giftLink: bouquetUrl,
+          giftLink: '',
           brandName: undefined,
           amount: undefined,
         };
