@@ -33,7 +33,10 @@ export default function EventGiftScreen() {
 
   const recipientName = params.name || 'Friend';
   const eventType: EventType =
-    params.type === 'anniversary' || params.type === 'birthday' || params.type === 'other'
+    params.type === 'anniversary' ||
+    params.type === 'birthday' ||
+    params.type === 'holiday' ||
+    params.type === 'custom'
       ? params.type
       : 'birthday';
 
