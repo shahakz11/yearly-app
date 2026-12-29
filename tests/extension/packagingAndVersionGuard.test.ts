@@ -6,7 +6,9 @@ import * as path from 'path';
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const EXT_DIR = path.join(ROOT_DIR, 'extension');
 const PACKAGE_SCRIPT = path.join(ROOT_DIR, 'scripts', 'package-extension.mjs');
+const TAG_VERIFY_SCRIPT = path.join(ROOT_DIR, 'scripts', 'verify-extension-tag.mjs');
 const VERSION_GUARD_SCRIPT = path.join(ROOT_DIR, 'scripts', 'check-extension-version-bump.mjs');
+const RELEASE_WORKFLOW_PATH = path.join(ROOT_DIR, '.github', 'workflows', 'release-extension.yml');
 
 function runNode(scriptPath: string, args: string[] = [], cwd = ROOT_DIR) {
   return spawnSync(process.execPath, [scriptPath, ...args], {
@@ -148,6 +150,78 @@ describe('scripts/package-extension.mjs', () => {
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
+  });
+
+  it('excludes OS metadata files and test directories from the packaged zip', () => {
+    const { tempRoot, extDir, distDir } = createTempExtensionCopy();
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
+      fs.writeFileSync(path.join(extDir, '.DS_Store'), 'junk', 'utf8');
+      fs.writeFileSync(path.join(extDir, 'Thumbs.db'), 'junk', 'utf8');
+      fs.writeFileSync(path.join(extDir, '._background.js'), 'junk', 'utf8');
+      fs.mkdirSync(path.join(extDir, '__tests__'), { recursive: true });
+      fs.writeFileSync(path.join(extDir, '__tests__', 'sample.test.js'), 'test', 'utf8');
+      fs.mkdirSync(path.join(extDir, 'tests'), { recursive: true });
+      fs.writeFileSync(path.join(extDir, 'tests', 'helper.js'), 'test', 'utf8');
+
+      const res = runNode(PACKAGE_SCRIPT, ['--ext-dir', extDir, '--dist-dir', distDir]);
+      expect(res.status).toBe(0);
+
+      const zipPath = path.join(distDir, `yearly-extension-v${manifest.version}.zip`);
+      const listRes = spawnSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' });
+      expect(listRes.status).toBe(0);
+      const entries = listRes.stdout.split(/\r?\n/).filter(Boolean);
+
+      expect(entries).toContain('manifest.json');
+      expect(entries).not.toContain('.DS_Store');
+      expect(entries).not.toContain('Thumbs.db');
+      expect(entries).not.toContain('._background.js');
+      expect(entries.some((e) => e.includes('__tests__'))).toBe(false);
+      expect(entries.some((e) => e.startsWith('tests/'))).toBe(false);
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('scripts/verify-extension-tag.mjs', () => {
+  it('passes when tag matches extension/manifest.json version', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8'));
+    const res = runNode(TAG_VERIFY_SCRIPT, ['--tag', `extension-v${manifest.version}`]);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain(`extension-v${manifest.version}`);
+  });
+
+  it('fails fast when tag version disagrees with extension/manifest.json', () => {
+    const res = runNode(TAG_VERIFY_SCRIPT, ['--tag', 'extension-v9.9.9']);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('does not match extension/manifest.json version');
+  });
+
+  it('rejects malformed release tags', () => {
+    for (const badTag of ['v1.0.11', 'extension-v1.0', 'extension-v1.0.11-rc1', 'release-1.0.11']) {
+      const res = runNode(TAG_VERIFY_SCRIPT, ['--tag', badTag]);
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('does not match required format');
+    }
+  });
+});
+
+describe('.github/workflows/release-extension.yml guardrails', () => {
+  it('exists with read-only default permissions, scoped release write permissions, and provenance attestation', () => {
+    expect(fs.existsSync(RELEASE_WORKFLOW_PATH)).toBe(true);
+    const content = fs.readFileSync(RELEASE_WORKFLOW_PATH, 'utf8');
+
+    expect(content).toContain("tags:\n      - 'extension-v*'");
+    expect(content).toContain('workflow_dispatch:');
+    expect(content).toContain('permissions:\n  contents: read');
+    expect(content).toContain('contents: write');
+    expect(content).toContain('id-token: write');
+    expect(content).toContain('attestations: write');
+    expect(content).toContain('actions/attest-build-provenance@');
+    expect(content).toContain('scripts/verify-extension-tag.mjs');
+    // Ensure untrusted ref names are passed via env vars rather than interpolated into shell run blocks
+    expect(content).not.toMatch(/run:.*\$\{\{\s*github\.ref_name\s*\}\}/);
   });
 });
 

@@ -985,4 +985,36 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       (global as any).AutoGifterCore = originalCore;
     }
   });
+
+  it('runs a single DOM query and single classifyEvent pass per chip in initCalendarObserver and scan_calendar', () => {
+    const { birthdayChip, anniversaryChip } = createCalendarGrid();
+    const qsaSpy = jest.spyOn(env.document.body, 'querySelectorAll');
+    const classifySpy = jest.spyOn(core, 'classifyEvent');
+
+    const observer = content.initCalendarObserver(env.document.body);
+    expect(observer).not.toBeNull();
+    expect(qsaSpy).toHaveBeenCalledTimes(1);
+    expect(classifySpy).toHaveBeenCalledTimes(4);
+    expect(birthdayChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+    expect(anniversaryChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+
+    qsaSpy.mockClear();
+    classifySpy.mockClear();
+
+    let responseData: any = null;
+    content.handleRuntimeMessage({ action: 'scan_calendar' }, {}, (res: any) => {
+      responseData = res;
+    });
+
+    expect(qsaSpy).toHaveBeenCalledTimes(1);
+    expect(classifySpy).toHaveBeenCalledTimes(4);
+    expect(responseData).not.toBeNull();
+    expect(responseData.ok).toBe(true);
+    expect(responseData.count).toBe(2);
+    expect(birthdayChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+    expect(anniversaryChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+
+    qsaSpy.mockRestore();
+    classifySpy.mockRestore();
+  });
 });

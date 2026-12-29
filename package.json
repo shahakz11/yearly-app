@@ -31,6 +31,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky",
+    "extension:package": "npm run package:extension",
     "package:extension": "npm run build:core && node scripts/package-extension.mjs",
     "gas:login": "npx @google/clasp login",
     "gas:verify": "if [ -f gas/CoreEngine.js ]; then diff -u shared/CoreEngine.js gas/CoreEngine.js; fi && npm test && diff -u shared/CoreEngine.js gas/CoreEngine.js",
