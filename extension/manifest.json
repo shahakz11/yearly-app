@@ -26,6 +26,7 @@
         "core/telemetry.js",
         "core/CoreEngine.js",
         "content/dialogController.js",
+        "content/calendarDomAdapter.js",
         "content/content.js"
       ],
       "css": ["content/content.css"],
