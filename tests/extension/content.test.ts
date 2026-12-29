@@ -985,4 +985,94 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       (global as any).AutoGifterCore = originalCore;
     }
   });
+
+  it('extracts real dates from chip aria-label and ancestor data-date / data-datekey attributes', () => {
+    const enChip = env.document.createElement('div');
+    enChip.setAttribute('aria-label', "Mom's Birthday, December 14, 2026");
+    expect(content.extractDateFromChip(enChip)).toMatchObject({
+      date: '2026-12-14',
+      dateSource: 'dom_parsed',
+    });
+
+    const esChip = env.document.createElement('div');
+    esChip.setAttribute('aria-label', 'Cumpleaños de Ana, 5 de octubre de 2026');
+    expect(content.extractDateFromChip(esChip)).toMatchObject({
+      date: '2026-10-05',
+      dateSource: 'dom_parsed',
+    });
+
+    const frChip = env.document.createElement('div');
+    frChip.setAttribute('aria-label', 'Anniversaire de Luc, 19 mars 2026');
+    expect(content.extractDateFromChip(frChip)).toMatchObject({
+      date: '2026-03-19',
+      dateSource: 'dom_parsed',
+    });
+
+    const cell = env.document.createElement('div');
+    cell.setAttribute('data-date', '20261225');
+    const nestedChip = env.document.createElement('div');
+    nestedChip.textContent = "Alex's Birthday";
+    cell.appendChild(nestedChip);
+    expect(content.extractDateFromChip(nestedChip)).toMatchObject({
+      date: '2026-12-25',
+      dateSource: 'dom_parsed',
+    });
+
+    // Google Calendar packed datekey: ((year - 1970) << 9) | (month << 5) | day
+    const packedDateKey = ((2026 - 1970) << 9) | (11 << 5) | 18;
+    const keyCell = env.document.createElement('div');
+    keyCell.setAttribute('data-datekey', String(packedDateKey));
+    const keyChip = env.document.createElement('div');
+    keyChip.textContent = "Sam's Anniversary";
+    keyCell.appendChild(keyChip);
+    expect(content.extractDateFromChip(keyChip)).toMatchObject({
+      date: '2026-11-18',
+      dateSource: 'dom_parsed',
+    });
+  });
+
+  it('stores date: null and dateSource: dom_unknown when no date is present and never overwrites valid dated OAuth cache', async () => {
+    const existingOAuthEvents = [
+      {
+        id: 'oauth-bday-1',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        date: '2026-12-30',
+        daysUntil: 1,
+        calendarId: 'primary',
+      },
+    ];
+    await new Promise<void>((resolve) =>
+      env.chrome.storage.local.set({ autogifter_cached_celebrations: existingOAuthEvents }, () =>
+        resolve()
+      )
+    );
+
+    const grid = env.document.createElement('div');
+    grid.setAttribute('role', 'main');
+    const undatedChip = env.document.createElement('div');
+    undatedChip.setAttribute('data-eventchip', 'true');
+    undatedChip.setAttribute('data-eventid', 'evt-noah-undated');
+    undatedChip.setAttribute('role', 'button');
+    const span = env.document.createElement('span');
+    span.textContent = "Noah's Birthday";
+    undatedChip.appendChild(span);
+    grid.appendChild(undatedChip);
+    env.document.body.appendChild(grid);
+
+    const scanned = content.scanCelebrationEvents(env.document.body);
+    expect(scanned).toHaveLength(1);
+    expect(scanned[0]).toMatchObject({
+      recipientName: 'Noah',
+      date: null,
+      daysUntil: null,
+      dateSource: 'dom_unknown',
+    });
+
+    // Valid dated OAuth cache in chrome.storage.local must remain untouched
+    const stored: any = await new Promise((resolve) =>
+      env.chrome.storage.local.get(['autogifter_cached_celebrations'], resolve)
+    );
+    expect(stored.autogifter_cached_celebrations).toEqual(existingOAuthEvents);
+  });
 });

@@ -128,6 +128,213 @@
       }
     }
 
+    var SHORT_MONTH_NAMES = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+
+    function parseLocalYyyyMmDd(dateStr) {
+      if (typeof dateStr !== 'string') return null;
+      var match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!match) return null;
+      var year = parseInt(match[1], 10);
+      var month = parseInt(match[2], 10);
+      var day = parseInt(match[3], 10);
+      if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+      var check = new Date(Date.UTC(year, month - 1, day));
+      if (
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day
+      ) {
+        return null;
+      }
+      return { year: year, month: month, day: day };
+    }
+
+    function computeDynamicDaysUntil(dateStr, referenceNow) {
+      if (!dateStr) return null;
+      var storage = null;
+      try {
+        storage = getStorage();
+      } catch (_) {}
+      if (storage && typeof storage.computeDaysUntilLocalDate === 'function') {
+        return storage.computeDaysUntilLocalDate(dateStr, referenceNow);
+      }
+      var now =
+        referenceNow instanceof Date && !isNaN(referenceNow.getTime()) ? referenceNow : new Date();
+      var parsed = parseLocalYyyyMmDd(String(dateStr));
+      if (!parsed) {
+        var dt = new Date(dateStr);
+        if (isNaN(dt.getTime())) return null;
+        parsed = { year: dt.getFullYear(), month: dt.getMonth() + 1, day: dt.getDate() };
+      }
+      var targetDayUtc = Date.UTC(parsed.year, parsed.month - 1, parsed.day);
+      var todayDayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      return Math.round((targetDayUtc - todayDayUtc) / (24 * 60 * 60 * 1000));
+    }
+
+    function formatShortLocalDate(dateStr) {
+      var parsed = parseLocalYyyyMmDd(String(dateStr || ''));
+      if (parsed) {
+        return SHORT_MONTH_NAMES[parsed.month - 1] + ' ' + parsed.day;
+      }
+      var dt = new Date(dateStr);
+      if (!isNaN(dt.getTime())) {
+        return SHORT_MONTH_NAMES[dt.getMonth()] + ' ' + dt.getDate();
+      }
+      return String(dateStr || '');
+    }
+
+    function formatCelebrationDateLabel(item, referenceNow) {
+      var rawDate =
+        item && (item.date || item.eventDate) ? String(item.date || item.eventDate) : '';
+      if (!rawDate) {
+        if (item && (item.dateSource === 'dom_unknown' || item.source === 'dom')) {
+          return 'Date unavailable · Scanned from open tab';
+        }
+        return 'Date unavailable';
+      }
+
+      var daysUntil = computeDynamicDaysUntil(rawDate, referenceNow);
+      if (daysUntil === null) {
+        if (item && (item.dateSource === 'dom_unknown' || item.source === 'dom')) {
+          return 'Date unavailable · Scanned from open tab';
+        }
+        return 'Date unavailable';
+      }
+
+      var shortDate = formatShortLocalDate(rawDate);
+      var countdownText = '';
+      if (daysUntil === 0) {
+        countdownText = 'Today';
+      } else if (daysUntil === 1) {
+        countdownText = 'Tomorrow';
+      } else if (daysUntil > 1) {
+        countdownText = 'in ' + daysUntil + 'd';
+      } else {
+        countdownText = 'Passed';
+      }
+      return shortDate + ' · ' + countdownText;
+    }
+
+    function summarizeSyncError(rawError) {
+      if (!rawError) {
+        return 'Google Calendar could not be reached.';
+      }
+      var text = String(rawError).split(/\r?\n/)[0].trim();
+      if (/cancel|denied|not granted|interaction required|user did not approve/i.test(text)) {
+        return 'Google Calendar authorization was not completed.';
+      }
+      if (/401|expired|invalid credentials|token/i.test(text)) {
+        return 'Google Calendar access expired.';
+      }
+      if (/403|insufficient permission|forbidden/i.test(text)) {
+        return 'Google Calendar permission was denied.';
+      }
+      if (/429|rate limit|quota/i.test(text)) {
+        return 'Google Calendar rate limit was reached. Please try again shortly.';
+      }
+      if (/network|failed to fetch|offline|timeout/i.test(text)) {
+        return 'Could not reach Google Calendar. Check your internet connection.';
+      }
+      if (/5\d\d|unavailable|internal/i.test(text)) {
+        return 'Google Calendar is temporarily unavailable.';
+      }
+      return 'Could not refresh from Google Calendar.';
+    }
+
+    function setStatusPill(state, customTitle) {
+      if (typeof document === 'undefined') return;
+      var statusPill = document.getElementById('statusPill');
+      if (!statusPill) return;
+
+      var config = {
+        checking: {
+          text: '● Checking',
+          className: 'status-pill checking',
+          title: 'Checking Google Calendar connection...',
+        },
+        connected: {
+          text: '● Connected',
+          className: 'status-pill connected',
+          title: 'Google Calendar connected',
+        },
+        cached: {
+          text: '⏱ Cached',
+          className: 'status-pill cached',
+          title: 'Showing cached celebrations',
+        },
+        not_connected: {
+          text: '○ Not Connected',
+          className: 'status-pill not-connected',
+          title: 'Connect Google Calendar to sync celebrations',
+        },
+        sync_failed: {
+          text: '✕ Sync Failed',
+          className: 'status-pill error',
+          title: 'Google Calendar sync failed',
+        },
+      };
+
+      var target = config[state] || config.not_connected;
+      statusPill.textContent = target.text;
+      statusPill.className = target.className;
+      statusPill.title = customTitle || target.title;
+      statusPill.dataset.status = state;
+    }
+
+    function renderSyncFeedbackBanner(type, message, showRetry) {
+      if (typeof document === 'undefined') return;
+      var syncFeedback = document.getElementById('syncFeedback');
+      if (!syncFeedback) return;
+
+      syncFeedback.innerHTML = '';
+      syncFeedback.className = 'sync-feedback ' + type;
+      syncFeedback.classList.remove('hidden');
+
+      if (!showRetry) {
+        syncFeedback.textContent = message;
+        return;
+      }
+
+      var body = document.createElement('div');
+      body.className = 'sync-feedback-body';
+
+      var icon = document.createElement('span');
+      icon.className = 'sync-feedback-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = type === 'warning' ? '⚠️' : '✕';
+
+      var textEl = document.createElement('span');
+      textEl.className = 'sync-feedback-text';
+      textEl.textContent = message;
+
+      body.appendChild(icon);
+      body.appendChild(textEl);
+      syncFeedback.appendChild(body);
+
+      var retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.id = 'retrySyncBtn';
+      retryBtn.className = 'btn-retry-sync';
+      retryBtn.textContent = 'Retry Sync';
+      retryBtn.addEventListener('click', function () {
+        handleSyncAllEvents(true, true);
+      });
+      syncFeedback.appendChild(retryBtn);
+    }
+
     function formatCelebrationTypeBadge(type, occasionCategory) {
       var lower = String(type || 'birthday').toLowerCase();
       var occ = String(occasionCategory || '').toLowerCase();
@@ -180,8 +387,6 @@
         (core.resolveOccasionCategory
           ? core.resolveOccasionCategory(celebrationType, item.rawTitle || item.title)
           : celebrationType);
-      var eventDate = item.date || item.eventDate || '';
-      var daysUntil = item.daysUntil !== undefined ? item.daysUntil : null;
 
       var region = getActiveRegion();
       var surfaceInfo =
@@ -225,7 +430,7 @@
       nameHeading.textContent = recipientName;
       var dateSpan = document.createElement('span');
       dateSpan.className = 'card-date';
-      dateSpan.textContent = eventDate + (daysUntil !== null ? ' (in ' + daysUntil + 'd)' : '');
+      dateSpan.textContent = formatCelebrationDateLabel(item);
       recipientInfo.appendChild(nameHeading);
       recipientInfo.appendChild(dateSpan);
 
@@ -1005,22 +1210,20 @@
 
       var result = await storage.loadCelebrations(customFetcher, forceRefresh);
 
+      var nextCelebrations = result.celebrations || [];
+      loadedCelebrations = nextCelebrations;
+
       if (statusPill) {
-        if (result.celebrations && result.celebrations.length > 0) {
-          statusPill.textContent = '● Calendar Ready';
-          statusPill.className = 'status-pill connected';
-          statusPill.title = 'Active calendar events loaded';
+        if (result.source === 'gas' || result.source === 'oauth' || isGoogleAuthorized) {
+          setStatusPill('connected');
+        } else if (nextCelebrations.length > 0) {
+          setStatusPill('cached', 'Showing cached celebrations');
         } else {
-          statusPill.textContent = '● Ready to Sync';
-          statusPill.className = 'status-pill connected';
-          statusPill.title = 'Click Sync to scan your Google Calendar';
+          setStatusPill('not_connected');
         }
       }
 
       if (loadingIndicator) loadingIndicator.classList.add('hidden');
-
-      var nextCelebrations = result.celebrations || [];
-      loadedCelebrations = nextCelebrations;
 
       var celebrationsList = document.getElementById('celebrationsList');
       var hasRenderedSameList = Boolean(
@@ -1139,7 +1342,7 @@
       }
     }
 
-    function updateSyncProgress(pct, statusText) {
+    function updateSyncProgress(progressOrPct, statusText) {
       var container = document.getElementById('syncProgressContainer');
       var bar = document.getElementById('syncProgressBar');
       var pctElem = document.getElementById('syncProgressPercent');
@@ -1148,13 +1351,51 @@
       if (container && container.classList.contains('hidden')) {
         container.classList.remove('hidden');
       }
-      if (bar) bar.style.width = Math.min(100, Math.max(0, pct)) + '%';
-      if (pctElem) pctElem.textContent = Math.round(pct) + '%';
-      if (statusElem && statusText) statusElem.textContent = statusText;
+
+      var isObj = progressOrPct && typeof progressOrPct === 'object';
+      var indeterminate = isObj ? progressOrPct.indeterminate === true : false;
+      var label = isObj ? progressOrPct.label || '' : statusText || '';
+      var pct = isObj
+        ? typeof progressOrPct.percent === 'number'
+          ? progressOrPct.percent
+          : 0
+        : Number(progressOrPct) || 0;
+      var hasCounts =
+        isObj &&
+        typeof progressOrPct.current === 'number' &&
+        typeof progressOrPct.total === 'number';
+
+      if (bar) {
+        if (indeterminate) {
+          bar.classList.add('indeterminate');
+          bar.style.width = '40%';
+        } else {
+          bar.classList.remove('indeterminate');
+          bar.style.width = Math.min(100, Math.max(0, pct)) + '%';
+        }
+      }
+
+      if (pctElem) {
+        if (indeterminate) {
+          pctElem.textContent = '';
+        } else if (hasCounts) {
+          pctElem.textContent = progressOrPct.current + '/' + progressOrPct.total;
+        } else {
+          pctElem.textContent = Math.round(pct) + '%';
+        }
+      }
+
+      if (statusElem && label) {
+        statusElem.textContent = label;
+      }
     }
 
     function hideSyncProgress() {
       var container = document.getElementById('syncProgressContainer');
+      var bar = document.getElementById('syncProgressBar');
+      if (bar) {
+        bar.classList.remove('indeterminate');
+      }
       if (container) {
         container.classList.add('hidden');
       }
@@ -1164,100 +1405,98 @@
       var storage = getStorage();
       var syncBtn = document.getElementById('syncAllEventsBtn');
       var connectBtn = document.getElementById('connectCalendarBtn');
-      var syncFeedback = document.getElementById('syncFeedback');
 
       var interactive = isInteractive !== false;
       var openCal = shouldOpenCalendar !== false;
 
-      if (syncFeedback) {
-        syncFeedback.className = 'sync-feedback info';
-        syncFeedback.textContent = '⏳ Calendar sync in progress...';
-        syncFeedback.classList.remove('hidden');
-      }
+      renderSyncFeedbackBanner('info', '⏳ Calendar sync in progress...', false);
       if (syncBtn) syncBtn.disabled = true;
       if (connectBtn) connectBtn.disabled = true;
 
-      // Start animated progress
-      var currentPct = 5;
-      updateSyncProgress(currentPct, '🔍 Scanning Google Calendar (30 days)...');
-
-      var progressInterval = setInterval(function () {
-        if (currentPct < 30) {
-          currentPct += 4;
-          updateSyncProgress(currentPct, '🔍 Scanning Google Calendar (30 days)...');
-        } else if (currentPct < 65) {
-          currentPct += 3;
-          updateSyncProgress(currentPct, '🌸 Matching celebrations & birthdays...');
-        } else if (currentPct < 92) {
-          currentPct += 1.5;
-          updateSyncProgress(currentPct, '✨ Preparing upcoming celebrations...');
-        }
-      }, 400);
+      updateSyncProgress({
+        stage: 'auth',
+        label: 'Connecting to Google Calendar...',
+        indeterminate: true,
+      });
 
       try {
         var res = await storage.syncAllCelebrations(30, {
           interactive: interactive,
           force: interactive,
           openCalendar: openCal,
+          onProgress: function (progress) {
+            updateSyncProgress(progress);
+          },
         });
 
-        clearInterval(progressInterval);
-
         if (res && res.ok) {
-          isGoogleAuthorized = true;
-          try {
-            await storage.saveSettings({ hasConnectedCalendar: true });
-          } catch (_) {}
-          updateSyncProgress(100, '✨ Sync complete!');
-          var syncEvents = (res.data && res.data.sync && res.data.sync.events) || [];
-          var enrichedCount =
-            (res.data && res.data.sync && res.data.sync.enriched) || syncEvents.length;
-          loadedCelebrations = syncEvents;
-          renderCelebrationsPage();
+          var syncData = (res.data && res.data.sync) || {};
+          var syncEvents = syncData.events || [];
+          var isFromCache = Boolean(res.fromCache || syncData.fromCache);
+          var syncSource = res.source || syncData.source || (isFromCache ? 'cache' : 'oauth');
+          var syncError = res.error || syncData.error || '';
 
-          var statusPill = document.getElementById('statusPill');
-          if (statusPill) {
-            if (syncEvents.length > 0) {
-              statusPill.textContent = '● Calendar Ready';
-              statusPill.className = 'status-pill connected';
-              statusPill.title = 'Active calendar events loaded';
+          if (isFromCache) {
+            hideSyncProgress();
+            loadedCelebrations = syncEvents;
+            renderCelebrationsPage();
+            setStatusPill('cached', 'Showing cached celebrations');
+            var reasonSummary = summarizeSyncError(syncError);
+            var warningText = 'Showing cached celebrations. Live sync failed: ' + reasonSummary;
+            renderSyncFeedbackBanner('warning', warningText, true);
+          } else {
+            if (syncSource !== 'dom_tab') {
+              isGoogleAuthorized = true;
+              try {
+                await storage.saveSettings({ hasConnectedCalendar: true });
+              } catch (_) {}
+              setStatusPill('connected');
             } else {
-              statusPill.textContent = '● Ready to Sync';
-              statusPill.className = 'status-pill connected';
-              statusPill.title = 'Click Sync to scan your Google Calendar';
+              setStatusPill(
+                isGoogleAuthorized ? 'connected' : 'cached',
+                isGoogleAuthorized
+                  ? 'Google Calendar connected'
+                  : 'Scanned from open Google Calendar tab'
+              );
             }
-          }
 
-          if (syncFeedback) {
-            syncFeedback.className = 'sync-feedback success';
+            updateSyncProgress({
+              stage: 'complete',
+              label: '✨ Sync complete!',
+              indeterminate: false,
+              percent: 100,
+            });
+            var enrichedCount = syncData.enriched || syncEvents.length;
+            loadedCelebrations = syncEvents;
+            renderCelebrationsPage();
+
             if (enrichedCount > 0) {
-              syncFeedback.textContent =
-                '✓ Synced! ' + enrichedCount + ' celebration(s) found in Google Calendar.';
+              renderSyncFeedbackBanner(
+                'success',
+                '✓ Synced! ' + enrichedCount + ' celebration(s) found in Google Calendar.',
+                false
+              );
             } else {
-              syncFeedback.textContent =
-                '✓ Scan complete: No upcoming celebration events found in open Google Calendar tabs.';
+              renderSyncFeedbackBanner(
+                'success',
+                '✓ Scan complete: No upcoming celebration events found in Google Calendar.',
+                false
+              );
             }
+            setTimeout(hideSyncProgress, 2500);
           }
-          setTimeout(hideSyncProgress, 2500);
         } else {
-          clearInterval(progressInterval);
           hideSyncProgress();
-          var syncErrText = (res && res.error) || 'Make sure Google Calendar is open in a tab.';
-          if (syncFeedback) {
-            syncFeedback.className = 'sync-feedback error';
-            syncFeedback.textContent = 'Sync issue: ' + syncErrText;
-          }
+          setStatusPill(loadedCelebrations.length > 0 ? 'cached' : 'sync_failed');
+          var syncErrSummary = summarizeSyncError(res && res.error);
+          renderSyncFeedbackBanner('error', 'Live sync failed: ' + syncErrSummary, true);
         }
       } catch (err) {
-        clearInterval(progressInterval);
         hideSyncProgress();
-        var caughtErrText = err.message || String(err);
-        if (syncFeedback) {
-          syncFeedback.className = 'sync-feedback error';
-          syncFeedback.textContent = 'Error: ' + caughtErrText;
-        }
+        setStatusPill(loadedCelebrations.length > 0 ? 'cached' : 'sync_failed');
+        var caughtSummary = summarizeSyncError(err && err.message ? err.message : String(err));
+        renderSyncFeedbackBanner('error', 'Live sync failed: ' + caughtSummary, true);
       } finally {
-        clearInterval(progressInterval);
         if (syncBtn) syncBtn.disabled = false;
         if (connectBtn) connectBtn.disabled = false;
       }
@@ -1265,6 +1504,8 @@
 
     async function init() {
       var storage = getStorage();
+
+      setStatusPill('checking');
 
       // 1. Instant 0ms synchronous render from cache
       var fastCached = storage.getCachedCelebrations();
@@ -1325,14 +1566,27 @@
 
       setupDrawerEvents();
 
-      // Check if user previously connected calendar
-      var hasConnected = !!(settings && settings.hasConnectedCalendar);
-      isGoogleAuthorized = hasConnected;
+      // Determine real Google OAuth status via non-interactive token check
+      var tokenAvailable = false;
+      if (storage && typeof storage.getGoogleAuthToken === 'function') {
+        try {
+          var authCheck = await storage.getGoogleAuthToken(false);
+          tokenAvailable = Boolean(authCheck && authCheck.ok && authCheck.token);
+        } catch (_) {
+          tokenAvailable = false;
+        }
+      }
+      isGoogleAuthorized = tokenAvailable;
 
       await refreshCelebrations();
 
-      // If previously connected and empty, auto-sync silently without requiring another click
-      if (hasConnected && (!loadedCelebrations || loadedCelebrations.length === 0)) {
+      // If authorized and empty, auto-sync silently without requiring another click
+      var hasConnected = !!(settings && settings.hasConnectedCalendar);
+      if (
+        tokenAvailable &&
+        hasConnected &&
+        (!loadedCelebrations || loadedCelebrations.length === 0)
+      ) {
         handleSyncAllEvents(false, false);
       }
     }
@@ -1368,6 +1622,9 @@
       renderCelebrationCard: renderCelebrationCard,
       renderCelebrationsPage: renderCelebrationsPage,
       formatCelebrationTypeBadge: formatCelebrationTypeBadge,
+      formatCelebrationDateLabel: formatCelebrationDateLabel,
+      setStatusPill: setStatusPill,
+      summarizeSyncError: summarizeSyncError,
     };
   }
 );
