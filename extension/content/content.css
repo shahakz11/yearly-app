@@ -109,7 +109,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(820px, calc(100vw - 2 * var(--ag-modal-gutter)));
+  width: min(540px, calc(100vw - 2 * var(--ag-modal-gutter)));
   max-width: 100%;
   max-height: calc(100vh - 2 * var(--ag-modal-gutter));
   max-height: calc(100dvh - 2 * var(--ag-modal-gutter));
@@ -117,7 +117,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   background: #ffffff;
   border-radius: 18px;
   box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.35), 0 0 1px 1px rgba(0, 0, 0, 0.05);
-  padding: 20px 24px;
+  padding: 14px 20px 12px;
   box-sizing: border-box;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   color: #1e293b;
@@ -137,8 +137,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 
 .autogifter-modal-close {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: 12px;
+  right: 12px;
   z-index: 2;
   background: #f1f5f9;
   border: none;
@@ -148,8 +148,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   cursor: pointer;
   padding: 0;
   border-radius: 50%;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -172,9 +172,9 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
   padding-right: 36px;
   border-bottom: 1px solid #e2e8f0;
 }
@@ -205,20 +205,48 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   flex-shrink: 0;
 }
 
-.autogifter-modal-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
+.autogifter-modal-body {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 6px 6px;
+  margin: 0 -6px;
+  box-sizing: border-box;
+}
+
+.autogifter-modal-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.autogifter-modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.autogifter-modal-body::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+
+.autogifter-modal-body::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.65);
+}
+
+.autogifter-modal-columns {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 0 0 auto;
+  overflow: visible;
 }
 
 .autogifter-gift-column {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
+  flex: 0 0 auto;
+  overflow: visible;
 }
 
 .autogifter-column-title {
@@ -302,28 +330,28 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 
 .autogifter-modal-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
   color: #0f172a;
-  line-height: 1.25;
+  line-height: 1.2;
   white-space: normal;
   word-break: break-word;
 }
 
 .autogifter-modal-subtitle {
-  margin: 3px 0 0;
-  font-size: 12.5px;
+  margin: 2px 0 0;
+  font-size: 12px;
   color: #64748b;
   font-weight: 500;
+  line-height: 1.3;
 }
 
 .autogifter-section {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-  margin-bottom: 12px;
+  flex: 0 0 auto;
+  overflow: visible;
+  margin-bottom: 0;
 }
 
 .autogifter-section-label {
@@ -339,22 +367,21 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 .autogifter-bouquets-list {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 auto;
   gap: 10px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-right: 6px;
+  overflow: visible;
+  padding-right: 0;
 }
 
 .autogifter-greeting-section {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
+  flex: 0 0 auto;
+  overflow: visible;
   margin-top: 0;
   margin-bottom: 0;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
 }
 
 .autogifter-greeting-header {
@@ -404,15 +431,6 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 .autogifter-greeting-input:focus {
   outline: none;
   background: #ffffff;
-}
-
-.autogifter-bouquets-list::-webkit-scrollbar {
-  width: 6px;
-}
-
-.autogifter-bouquets-list::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 3px;
 }
 
 .autogifter-bouquet-card {
@@ -749,9 +767,9 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   justify-content: space-between;
   flex-shrink: 0;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 6px 10px;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 4px 10px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
@@ -770,7 +788,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-region-pill {
-  padding: 4px 9px;
+  padding: 3px 9px;
   font-size: 11px;
   font-weight: 600;
   border-radius: 9999px;
@@ -791,13 +809,15 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   display: flex;
   flex-shrink: 0;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .autogifter-tab-btn {
   flex: 1;
-  padding: 9px 10px;
-  font-size: 12.5px;
+  padding: 7px 10px;
+  font-size: 12px;
   font-weight: 700;
   border-radius: 10px;
   border: 1.5px solid #e2e8f0;
@@ -867,12 +887,10 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 .autogifter-partners-list {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 auto;
   gap: 9px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-right: 4px;
+  overflow: visible;
+  padding-right: 0;
 }
 
 .autogifter-partner-card {
@@ -992,27 +1010,15 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   outline-offset: 2px;
 }
 
-/* Collapse two-column modal into single column on medium/narrow viewports */
+/* Medium/narrow viewport modal sizing */
 @media (max-width: 720px) {
   .autogifter-modal-card {
     width: min(520px, calc(100vw - 2 * var(--ag-modal-gutter)));
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden;
   }
 
   .autogifter-modal-columns {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-    overflow: visible;
-    flex: 0 0 auto;
-  }
-
-  .autogifter-gift-column,
-  .autogifter-section,
-  .autogifter-partners-list,
-  .autogifter-bouquets-list {
-    flex: 0 0 auto;
-    overflow: visible;
+    gap: 12px;
   }
 }
 
@@ -1024,60 +1030,45 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   }
 
   .autogifter-modal-card {
-    padding: 16px 14px;
+    padding: 12px 14px 10px;
     border-radius: 14px;
-    overflow-y: auto;
-    overflow-x: hidden;
-  }
-
-  .autogifter-section {
-    flex: 0 0 auto;
-    overflow: visible;
-  }
-
-  .autogifter-partners-list,
-  .autogifter-bouquets-list {
-    flex: 0 0 auto;
-    overflow-y: visible;
-    overflow-x: hidden;
+    overflow: hidden;
   }
 
   .autogifter-modal-close {
-    position: sticky;
-    top: 0;
-    right: auto;
-    align-self: flex-end;
-    flex-shrink: 0;
-    margin-bottom: -30px;
+    position: absolute;
+    top: 10px;
+    right: 10px;
   }
 
   .autogifter-modal-header {
-    gap: 10px;
-    margin-bottom: 12px;
+    gap: 8px;
+    margin-bottom: 6px;
+    padding-bottom: 6px;
     padding-right: 34px;
   }
 
   .autogifter-modal-icon {
-    font-size: 24px;
+    font-size: 20px;
   }
 
   .autogifter-modal-title {
-    font-size: 16px;
+    font-size: 15.5px;
   }
 
   .autogifter-region-bar {
     gap: 6px;
-    margin-bottom: 8px;
-    padding: 6px 8px;
+    margin-bottom: 6px;
+    padding: 4px 8px;
   }
 
   .autogifter-tabs-row {
     gap: 6px;
-    margin-bottom: 8px;
+    padding-bottom: 8px;
   }
 
   .autogifter-tab-btn {
-    padding: 7px 8px;
+    padding: 6px 8px;
     font-size: 11.5px;
     white-space: normal;
   }
@@ -1090,11 +1081,6 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   .autogifter-tier-pill {
     padding: 4px 10px;
     font-size: 12px;
-  }
-
-  .autogifter-partners-list,
-  .autogifter-bouquets-list {
-    padding-right: 2px;
   }
 
   .autogifter-partner-card {
@@ -1145,16 +1131,16 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   }
 
   .autogifter-greeting-section {
-    margin-top: 8px;
-    margin-bottom: 8px;
+    padding-top: 10px;
   }
 
   .autogifter-share-row {
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 10px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding-top: 10px;
   }
 
+  .autogifter-btn-copy,
   .autogifter-btn-whatsapp,
   .autogifter-btn-email {
     white-space: normal;
@@ -1170,49 +1156,36 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   }
 
   .autogifter-modal-card {
-    padding: 12px 14px;
-    overflow-y: auto;
-    overflow-x: hidden;
-  }
-
-  .autogifter-section {
-    flex: 0 0 auto;
-    overflow: visible;
-    margin-bottom: 8px;
-  }
-
-  .autogifter-partners-list,
-  .autogifter-bouquets-list {
-    flex: 0 0 auto;
-    overflow-y: visible;
-    overflow-x: hidden;
+    padding: 10px 14px 8px;
+    overflow: hidden;
   }
 
   .autogifter-modal-close {
-    position: sticky;
-    top: 0;
-    right: auto;
-    align-self: flex-end;
-    flex-shrink: 0;
-    margin-bottom: -30px;
+    position: absolute;
+    top: 8px;
+    right: 8px;
+  }
+
+  .autogifter-modal-body {
+    padding-top: 8px;
   }
 
   .autogifter-greeting-section {
-    margin-top: 6px;
-    margin-bottom: 6px;
+    padding-top: 8px;
   }
 
   .autogifter-share-row {
-    margin-top: 8px;
+    padding-top: 8px;
   }
 
   .autogifter-modal-header {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
+    padding-bottom: 6px;
     gap: 8px;
   }
 
   .autogifter-modal-icon {
-    font-size: 22px;
+    font-size: 18px;
   }
 
   .autogifter-modal-title {
@@ -1220,16 +1193,16 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   }
 
   .autogifter-modal-subtitle {
-    font-size: 11.5px;
+    font-size: 11px;
   }
 
   .autogifter-region-bar {
     margin-bottom: 6px;
-    padding: 4px 8px;
+    padding: 3px 8px;
   }
 
   .autogifter-tabs-row {
-    margin-bottom: 6px;
+    padding-bottom: 6px;
   }
 
   .autogifter-tab-btn {
@@ -1247,12 +1220,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
     font-size: 10.5px;
   }
 
-  .autogifter-section {
-    margin-bottom: 8px;
-  }
-
   .autogifter-modal-footer {
-    margin-top: 6px;
+    margin-top: 8px;
     padding-top: 8px;
   }
 
@@ -1276,32 +1245,15 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   }
 
   .autogifter-modal-card {
-    padding: 8px 10px;
+    padding: 8px 10px 6px;
     border-radius: 12px;
-    overflow-y: auto;
-    overflow-x: hidden;
-  }
-
-  .autogifter-section {
-    flex: 0 0 auto;
-    overflow: visible;
-    margin-bottom: 4px;
-  }
-
-  .autogifter-partners-list,
-  .autogifter-bouquets-list {
-    flex: 0 0 auto;
-    overflow-y: visible;
-    overflow-x: hidden;
+    overflow: hidden;
   }
 
   .autogifter-modal-close {
-    position: sticky;
-    top: 0;
-    right: auto;
-    align-self: flex-end;
-    flex-shrink: 0;
-    margin-bottom: -26px;
+    position: absolute;
+    top: 6px;
+    right: 6px;
     width: 26px;
     height: 26px;
     font-size: 18px;
@@ -1309,12 +1261,13 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 
   .autogifter-modal-header {
     margin-bottom: 4px;
+    padding-bottom: 4px;
     gap: 6px;
-    padding-right: 28px;
+    padding-right: 30px;
   }
 
   .autogifter-modal-icon {
-    font-size: 18px;
+    font-size: 16px;
   }
 
   .autogifter-modal-title {
@@ -1324,13 +1277,13 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 
   .autogifter-modal-subtitle {
     margin-top: 1px;
-    font-size: 10.5px;
+    font-size: 10px;
     line-height: 1.2;
   }
 
   .autogifter-region-bar {
     margin-bottom: 4px;
-    padding: 3px 6px;
+    padding: 2px 6px;
     gap: 4px;
   }
 
@@ -1344,13 +1297,17 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   }
 
   .autogifter-tabs-row {
-    margin-bottom: 4px;
+    padding-bottom: 4px;
     gap: 4px;
   }
 
   .autogifter-tab-btn {
     padding: 4px 6px;
     font-size: 10.5px;
+  }
+
+  .autogifter-modal-body {
+    padding-top: 6px;
   }
 
   .autogifter-tier-row {
@@ -1374,13 +1331,9 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
     line-height: 1.2;
   }
 
-  .autogifter-section {
-    margin-bottom: 4px;
-  }
-
   .autogifter-modal-footer {
-    margin-top: 4px;
-    padding-top: 4px;
+    margin-top: 6px;
+    padding-top: 6px;
   }
 
   .autogifter-browse-all-link {

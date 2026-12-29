@@ -1230,4 +1230,70 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       copySpy.mockRestore();
     }
   });
+
+  it('syncs aria-pressed on popup region toggle buttons and exposes role="group" + aria-pressed on budget tier pills', async () => {
+    const regionToggle = env.document.createElement('div');
+    regionToggle.className = 'popup-region-toggle';
+    regionToggle.setAttribute('role', 'group');
+    regionToggle.setAttribute('aria-label', 'Recipient region');
+
+    const usBtn = env.document.createElement('button');
+    usBtn.id = 'regionUSBtn';
+    usBtn.className = 'popup-region-btn active';
+    usBtn.dataset.region = 'US';
+    usBtn.setAttribute('aria-pressed', 'true');
+
+    const globalBtn = env.document.createElement('button');
+    globalBtn.id = 'regionGlobalBtn';
+    globalBtn.className = 'popup-region-btn';
+    globalBtn.dataset.region = 'GLOBAL';
+    globalBtn.setAttribute('aria-pressed', 'false');
+
+    regionToggle.appendChild(usBtn);
+    regionToggle.appendChild(globalBtn);
+    env.document.body.appendChild(regionToggle);
+
+    await popup.init();
+    await popup.refreshCelebrations(
+      jest.fn().mockResolvedValue([
+        {
+          id: 'evt-aria-1',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: '2026-10-15',
+          daysUntil: 3,
+        },
+      ])
+    );
+
+    popup.setRegion('GLOBAL');
+    expect(globalBtn.classList.contains('active')).toBe(true);
+    expect(globalBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(usBtn.classList.contains('active')).toBe(false);
+    expect(usBtn.getAttribute('aria-pressed')).toBe('false');
+
+    popup.setRegion('US');
+    expect(usBtn.classList.contains('active')).toBe(true);
+    expect(usBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(globalBtn.classList.contains('active')).toBe(false);
+    expect(globalBtn.getAttribute('aria-pressed')).toBe('false');
+
+    const card = env.document
+      .getElementById('celebrationsList')
+      ?.querySelector('.celebration-card');
+    expect(card).not.toBeNull();
+    const tierGroup = card?.querySelector('.tier-chips-row');
+    expect(tierGroup?.getAttribute('role')).toBe('group');
+    expect(tierGroup?.getAttribute('aria-label')).toBe('Gift card budget');
+
+    const tierBtns = card?.querySelectorAll('.tier-chip') || [];
+    const tier25 = tierBtns.find((b: any) => b.dataset.amount === '25');
+    const tier100 = tierBtns.find((b: any) => b.dataset.amount === '100');
+    expect(tier25?.getAttribute('aria-pressed')).toBe('true');
+    expect(tier100?.getAttribute('aria-pressed')).toBe('false');
+
+    tier100?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(tier25?.getAttribute('aria-pressed')).toBe('false');
+    expect(tier100?.getAttribute('aria-pressed')).toBe('true');
+  });
 });

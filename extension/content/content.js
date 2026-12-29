@@ -574,17 +574,21 @@
 
       var regionToggleGroup = document.createElement('div');
       regionToggleGroup.className = 'autogifter-region-pills';
+      regionToggleGroup.setAttribute('role', 'group');
+      regionToggleGroup.setAttribute('aria-label', 'Recipient region');
 
       var usRegionBtn = document.createElement('button');
       usRegionBtn.type = 'button';
       usRegionBtn.className = 'autogifter-region-pill';
       usRegionBtn.dataset.region = 'US';
+      usRegionBtn.setAttribute('aria-pressed', 'true');
       usRegionBtn.textContent = '🇺🇸🇨🇦 US & Canada';
 
       var intlRegionBtn = document.createElement('button');
       intlRegionBtn.type = 'button';
       intlRegionBtn.className = 'autogifter-region-pill';
       intlRegionBtn.dataset.region = 'GLOBAL';
+      intlRegionBtn.setAttribute('aria-pressed', 'false');
       intlRegionBtn.textContent = '🌍 International';
 
       regionToggleGroup.appendChild(usRegionBtn);
@@ -872,45 +876,49 @@
       greetingSection.appendChild(shareRow);
 
       // =========================================================================
-      // RIGHT COLUMN (BELOW ON MOBILE): OPTIONAL GIFT (GIFT CARDS VS BOUQUETS)
+      // OPTIONAL GIFT (GIFT CARDS VS BOUQUETS) & PINNED CATEGORY TABS
       // =========================================================================
       var giftColumn = document.createElement('section');
       giftColumn.className = 'autogifter-gift-column';
 
-      var giftColTitle = document.createElement('h4');
-      giftColTitle.className = 'autogifter-column-title';
-      giftColTitle.textContent = 'Optional Gift';
-      giftColumn.appendChild(giftColTitle);
-
-      // Tiered Category Tabs
+      // Tiered Category Tabs (pinned above .autogifter-modal-body)
       var tabsRow = document.createElement('div');
       tabsRow.className = 'autogifter-tabs-row';
       tabsRow.setAttribute('role', 'tablist');
+      tabsRow.setAttribute('aria-label', 'Gift categories');
 
       var giftCardsTabBtn = document.createElement('button');
+      giftCardsTabBtn.id = 'autogifter-tab-giftcards';
       giftCardsTabBtn.type = 'button';
       giftCardsTabBtn.className = 'autogifter-tab-btn active';
       giftCardsTabBtn.dataset.tab = 'giftcards';
       giftCardsTabBtn.setAttribute('role', 'tab');
       giftCardsTabBtn.setAttribute('aria-selected', 'true');
+      giftCardsTabBtn.setAttribute('aria-controls', 'autogifter-panel-giftcards');
+      giftCardsTabBtn.setAttribute('tabindex', '0');
       giftCardsTabBtn.textContent = '🎁 Gift Cards ($15–$100)';
 
       var flowersTabBtn = document.createElement('button');
+      flowersTabBtn.id = 'autogifter-tab-flowers';
       flowersTabBtn.type = 'button';
       flowersTabBtn.className = 'autogifter-tab-btn';
       flowersTabBtn.dataset.tab = 'flowers';
       flowersTabBtn.setAttribute('role', 'tab');
       flowersTabBtn.setAttribute('aria-selected', 'false');
+      flowersTabBtn.setAttribute('aria-controls', 'autogifter-panel-flowers');
+      flowersTabBtn.setAttribute('tabindex', '-1');
       flowersTabBtn.textContent = '💐 Flower Bouquets';
 
       tabsRow.appendChild(giftCardsTabBtn);
       tabsRow.appendChild(flowersTabBtn);
-      giftColumn.appendChild(tabsRow);
 
       // --- PANEL 1: DIGITAL GIFT CARDS ($15-$100) ---
       var giftCardsSection = document.createElement('div');
+      giftCardsSection.id = 'autogifter-panel-giftcards';
       giftCardsSection.className = 'autogifter-section autogifter-giftcards-panel';
       giftCardsSection.dataset.panel = 'giftcards';
+      giftCardsSection.setAttribute('role', 'tabpanel');
+      giftCardsSection.setAttribute('aria-labelledby', 'autogifter-tab-giftcards');
 
       var tierRow = document.createElement('div');
       tierRow.className = 'autogifter-tier-row';
@@ -921,11 +929,14 @@
 
       var tierBtnsWrap = document.createElement('div');
       tierBtnsWrap.className = 'autogifter-tier-pills';
+      tierBtnsWrap.setAttribute('role', 'group');
+      tierBtnsWrap.setAttribute('aria-label', 'Gift card budget');
       standardAmounts.forEach(function (amt) {
         var pill = document.createElement('button');
         pill.type = 'button';
         pill.className = 'autogifter-tier-pill' + (amt === selectedAmount ? ' active' : '');
         pill.dataset.amount = String(amt);
+        pill.setAttribute('aria-pressed', amt === selectedAmount ? 'true' : 'false');
         pill.textContent = '$' + amt;
         pill.addEventListener('click', function (e) {
           e.stopPropagation();
@@ -944,9 +955,12 @@
 
       // --- PANEL 2: FLORISTONE TOP 5 BOUQUETS ($89.95+) ---
       var bouquetSection = document.createElement('div');
+      bouquetSection.id = 'autogifter-panel-flowers';
       bouquetSection.className =
         'autogifter-section autogifter-flowers-panel autogifter-panel-hidden';
       bouquetSection.dataset.panel = 'flowers';
+      bouquetSection.setAttribute('role', 'tabpanel');
+      bouquetSection.setAttribute('aria-labelledby', 'autogifter-tab-flowers');
 
       var floralNoticeBanner = document.createElement('div');
       floralNoticeBanner.className = 'autogifter-region-notice';
@@ -1130,6 +1144,8 @@
           flowersTabBtn.classList.remove('active');
           giftCardsTabBtn.setAttribute('aria-selected', 'true');
           flowersTabBtn.setAttribute('aria-selected', 'false');
+          giftCardsTabBtn.setAttribute('tabindex', '0');
+          flowersTabBtn.setAttribute('tabindex', '-1');
           giftCardsSection.classList.remove('autogifter-panel-hidden');
           bouquetSection.classList.add('autogifter-panel-hidden');
         } else {
@@ -1137,6 +1153,8 @@
           giftCardsTabBtn.classList.remove('active');
           flowersTabBtn.setAttribute('aria-selected', 'true');
           giftCardsTabBtn.setAttribute('aria-selected', 'false');
+          flowersTabBtn.setAttribute('tabindex', '0');
+          giftCardsTabBtn.setAttribute('tabindex', '-1');
           bouquetSection.classList.remove('autogifter-panel-hidden');
           giftCardsSection.classList.add('autogifter-panel-hidden');
         }
@@ -1152,11 +1170,15 @@
         if (surfaceInfo.isNorthAmerica) {
           usRegionBtn.classList.add('active');
           intlRegionBtn.classList.remove('active');
+          usRegionBtn.setAttribute('aria-pressed', 'true');
+          intlRegionBtn.setAttribute('aria-pressed', 'false');
           floralNoticeBanner.className = 'autogifter-region-notice';
           floralNoticeBanner.textContent = '🇺🇸🇨🇦 ' + surfaceInfo.floralNotice;
         } else {
           intlRegionBtn.classList.add('active');
           usRegionBtn.classList.remove('active');
+          intlRegionBtn.setAttribute('aria-pressed', 'true');
+          usRegionBtn.setAttribute('aria-pressed', 'false');
           floralNoticeBanner.className = 'autogifter-region-notice warning';
           floralNoticeBanner.textContent = '⚠️ ' + surfaceInfo.floralNotice;
         }
@@ -1164,10 +1186,13 @@
         // Update tier pills active state
         var pills = tierBtnsWrap.querySelectorAll('.autogifter-tier-pill');
         for (var p = 0; p < pills.length; p++) {
-          if (Number(pills[p].dataset.amount) === selectedAmount) {
+          var isSelectedTier = Number(pills[p].dataset.amount) === selectedAmount;
+          if (isSelectedTier) {
             pills[p].classList.add('active');
+            pills[p].setAttribute('aria-pressed', 'true');
           } else {
             pills[p].classList.remove('active');
+            pills[p].setAttribute('aria-pressed', 'false');
           }
         }
 
@@ -1236,6 +1261,42 @@
         });
       }
 
+      var tabButtons = [giftCardsTabBtn, flowersTabBtn];
+
+      function activateTabByIndex(index, shouldFocus) {
+        var targetBtn = tabButtons[index];
+        if (!targetBtn) return;
+        activeTab = targetBtn.dataset.tab || 'giftcards';
+        updateTabVisibility();
+        if (shouldFocus && typeof targetBtn.focus === 'function') {
+          targetBtn.focus();
+        }
+      }
+
+      tabsRow.addEventListener('keydown', function (e) {
+        var key = e && e.key;
+        if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        var currentIndex = activeTab === 'flowers' ? 1 : 0;
+        if (e.target === giftCardsTabBtn) currentIndex = 0;
+        if (e.target === flowersTabBtn) currentIndex = 1;
+
+        var nextIndex = currentIndex;
+        if (key === 'ArrowRight') {
+          nextIndex = (currentIndex + 1) % tabButtons.length;
+        } else if (key === 'ArrowLeft') {
+          nextIndex = (currentIndex - 1 + tabButtons.length) % tabButtons.length;
+        } else if (key === 'Home') {
+          nextIndex = 0;
+        } else if (key === 'End') {
+          nextIndex = tabButtons.length - 1;
+        }
+        activateTabByIndex(nextIndex, true);
+      });
+
       giftCardsTabBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         activeTab = 'giftcards';
@@ -1267,13 +1328,18 @@
 
       var columnsContainer = document.createElement('div');
       columnsContainer.className = 'autogifter-modal-columns';
-      columnsContainer.appendChild(greetingSection);
       columnsContainer.appendChild(giftColumn);
+      columnsContainer.appendChild(greetingSection);
+
+      var modalBody = document.createElement('div');
+      modalBody.className = 'autogifter-modal-body';
+      modalBody.appendChild(columnsContainer);
 
       card.appendChild(closeBtn);
       card.appendChild(header);
       card.appendChild(regionBar);
-      card.appendChild(columnsContainer);
+      card.appendChild(tabsRow);
+      card.appendChild(modalBody);
 
       // Browse all other flowers and gifts link
       var browseFooter = document.createElement('div');
@@ -1308,7 +1374,7 @@
         '<span class="autogifter-disclosure-icon" aria-hidden="true">ℹ️</span> Yearly is free &amp; supported by affiliate partnerships (Giftcards.com, Amazon, FloristOne &amp; more). We may earn a commission on qualifying purchases at no extra cost to you.';
       browseFooter.appendChild(disclosureNote);
 
-      card.appendChild(browseFooter);
+      modalBody.appendChild(browseFooter);
 
       dialog.appendChild(card);
 

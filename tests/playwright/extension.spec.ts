@@ -315,4 +315,103 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(popupPage.locator('#remind3d')).not.toBeChecked();
     await expect(popupPage.locator('#remind1d')).not.toBeChecked();
   });
+
+  test('Modal single-scroll body at 1280x600 & 640x400: unclipped cards, >=260px scroll viewport, WAI-ARIA tabs, and aria-pressed toggles', async () => {
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto('https://calendar.google.com/calendar/u/0/r', {
+      waitUntil: 'domcontentloaded',
+    });
+
+    const sarahBadge = page.locator('[data-eventid="evt-sarah-bday"] .autogifter-badge');
+    await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+    await sarahBadge.click();
+
+    const modal = page.locator('#autogifter-modal');
+    await expect(modal).toBeVisible();
+
+    // Verify Digital Gift Cards tab at 1280x600: >=260px modal body, no nested scrollbar, >=2 full partner cards above fold
+    const gcMetrics = await page.evaluate(() => {
+      const body = document.querySelector('.autogifter-modal-body');
+      const partners = document.querySelector('.autogifter-partners-list');
+      const cards = Array.from(document.querySelectorAll('.autogifter-partner-card'));
+      if (!body || !partners) return null;
+      const bodyRect = body.getBoundingClientRect();
+      const visibleCards = cards.filter((c) => {
+        const r = c.getBoundingClientRect();
+        return r.height > 0 && r.top >= bodyRect.top - 1 && r.bottom <= bodyRect.bottom + 1;
+      }).length;
+      return {
+        bodyHeight: Math.round(bodyRect.height),
+        partnersOverflowY: getComputedStyle(partners).overflowY,
+        visibleCards,
+      };
+    });
+    expect(gcMetrics).not.toBeNull();
+    expect(gcMetrics!.bodyHeight).toBeGreaterThanOrEqual(260);
+    expect(gcMetrics!.partnersOverflowY).toBe('visible');
+    expect(gcMetrics!.visibleCards).toBeGreaterThanOrEqual(2);
+
+    // Verify keyboard tab navigation via ArrowRight -> Flowers tab
+    const gcTab = modal.locator('#autogifter-tab-giftcards');
+    const flTab = modal.locator('#autogifter-tab-flowers');
+    await expect(gcTab).toHaveAttribute('aria-selected', 'true');
+    await expect(gcTab).toHaveAttribute('tabindex', '0');
+    await expect(flTab).toHaveAttribute('tabindex', '-1');
+
+    await gcTab.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(flTab).toHaveAttribute('aria-selected', 'true');
+    await expect(flTab).toHaveAttribute('tabindex', '0');
+    await expect(gcTab).toHaveAttribute('aria-selected', 'false');
+    await expect(gcTab).toHaveAttribute('tabindex', '-1');
+
+    // Verify Flowers tab at 1280x600: full expanded first bouquet card visible, no nested scrollbar
+    const flMetrics = await page.evaluate(() => {
+      const body = document.querySelector('.autogifter-modal-body');
+      const bouquets = document.querySelector('.autogifter-bouquets-list');
+      const firstCard = document.querySelector('.autogifter-bouquet-card');
+      if (!body || !bouquets || !firstCard) return null;
+      const bodyRect = body.getBoundingClientRect();
+      const firstRect = firstCard.getBoundingClientRect();
+      return {
+        bodyHeight: Math.round(bodyRect.height),
+        bouquetsOverflowY: getComputedStyle(bouquets).overflowY,
+        firstCardFullyVisible:
+          firstRect.top >= bodyRect.top - 1 && firstRect.bottom <= bodyRect.bottom + 1,
+      };
+    });
+    expect(flMetrics).not.toBeNull();
+    expect(flMetrics!.bodyHeight).toBeGreaterThanOrEqual(260);
+    expect(flMetrics!.bouquetsOverflowY).toBe('visible');
+    expect(flMetrics!.firstCardFullyVisible).toBe(true);
+
+    // Verify region & budget pill aria-pressed updates
+    const intlPill = modal.locator('.autogifter-region-pill[data-region="GLOBAL"]');
+    const usPill = modal.locator('.autogifter-region-pill[data-region="US"]');
+    await expect(usPill).toHaveAttribute('aria-pressed', 'true');
+    await expect(intlPill).toHaveAttribute('aria-pressed', 'false');
+    await intlPill.click();
+    await expect(intlPill).toHaveAttribute('aria-pressed', 'true');
+    await expect(usPill).toHaveAttribute('aria-pressed', 'false');
+
+    const tier50 = modal.locator('.autogifter-tier-pill[data-amount="50"]');
+    await tier50.click();
+    await expect(tier50).toHaveAttribute('aria-pressed', 'true');
+
+    // Verify short viewport (@media max-height: 420px) keeps close button visible & pinned
+    await page.setViewportSize({ width: 640, height: 400 });
+    await page.evaluate(() => {
+      const body = document.querySelector('.autogifter-modal-body');
+      if (body) body.scrollTop = body.scrollHeight;
+    });
+    const closeBtn = modal.locator('.autogifter-modal-close');
+    await expect(closeBtn).toBeVisible();
+    const closeBox = await closeBtn.boundingBox();
+    expect(closeBox).not.toBeNull();
+    expect(closeBox!.y).toBeGreaterThanOrEqual(0);
+    expect(closeBox!.y + closeBox!.height).toBeLessThanOrEqual(400);
+
+    await page.close();
+  });
 });
