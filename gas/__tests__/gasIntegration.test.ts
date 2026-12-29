@@ -1422,6 +1422,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(continueBtn.onClickAction.parameters).toEqual({
         isContinuation: 'true',
         syncWindowDays: '365',
+        cursorCalendarIndex: '0',
+        cursorEventOffset: '10',
       });
     });
 
@@ -1536,6 +1538,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(nextBtn1.onClickAction.parameters).toEqual({
         isContinuation: 'true',
         syncWindowDays: '30',
+        cursorCalendarIndex: '0',
+        cursorEventOffset: '10',
       });
       expect(backBtn1).toBeDefined();
       expect(backBtn1.onClickAction.functionName).toBe('onBackToHome');
@@ -1589,7 +1593,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
 
-    it('skips applyPopupReminders and Calendar.Events.patch for read-only holiday/contacts events and reports Failed status without hanging Sync Next Batch', () => {
+    it('skips applyPopupReminders and Calendar.Events.patch for read-only holiday/contacts events and reports Read-only status without hanging Sync Next Batch', () => {
       const d = futureDateStrings(4);
       MockCalendarAdvancedService.addCalendar({
         id: 'en.usa#holiday@group.v.calendar.google.com',
@@ -1610,15 +1614,17 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(patchSpy).not.toHaveBeenCalled();
 
         const card = resp.navigation.pushCard;
-        expect(card.sections[0].widgets[0].bottomLabel).toContain('Failed: 1');
+        expect(card.sections[0].widgets[0].bottomLabel).toContain('Read-only: 1');
+        expect(card.sections[0].widgets[0].bottomLabel).not.toContain('Failed:');
         expect(card.sections[0].widgets[0].bottomLabel).not.toContain('Pending:');
 
-        // Sync Next Batch must not appear for read-only failures
+        // Sync Next Batch must not appear for read-only events
         const navBtnSet = card.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
         expect(navBtnSet.buttons.some((b: any) => b.text.includes('Sync Next Batch'))).toBe(false);
 
         const row = card.sections[1].widgets[0];
-        expect(row.bottomLabel).toContain('Failed');
+        expect(row.bottomLabel).toContain('🔒 Read-only calendar');
+        expect(row.bottomLabel).not.toContain('Failed');
         expect(row.onClickAction.functionName).toBe('onOpenCelebrationFromSync');
         expect(row.onClickAction.parameters).toEqual({
           calendarId: 'en.usa#holiday@group.v.calendar.google.com',
@@ -1692,10 +1698,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         )
       ).toBe(true);
 
-      // Clicking Back to Home returns popToRoot navigation
+      // Clicking Back to Home pops to root and replaces card with homepage
       const backResp = AddOn.onBackToHome({});
       expect(backResp.type).toBe('ActionResponse');
       expect(backResp.navigation.popToRoot).toBe(true);
+      expect(backResp.navigation.updateCard).toBeDefined();
+      expect(backResp.navigation.updateCard.sections[0].header).toBe('Ready to Celebrate');
     });
 
     it('respects 90-day and 365-day scan windows selected from the homepage dropdown', () => {
@@ -2778,6 +2786,362 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(selectedValues).toEqual(['14']);
       } finally {
         getPropSpy.mockRestore();
+      }
+    });
+  });
+
+  // =========================================================================
+  // 15. Batch Sync Read-Only Status, Pagination, Emojis, State Refresh & Cursors
+  // =========================================================================
+  describe('15. Batch Sync Read-Only Status, Pagination, Emojis, State Refresh & Cursors', () => {
+    const ENRICHED_COMPANION_DESC =
+      '🌸 FloristOne Flower Delivery:\n<a href="https://www.floristone.com/cart.cfm?code=T1-1&affiliateid=2026097209">Order</a>';
+
+    function makeFutureDate(daysAhead: number) {
+      const start = new Date();
+      start.setDate(start.getDate() + daysAhead);
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+      const fmt = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return { startDate: fmt(start), endDate: fmt(end) };
+    }
+
+    it('separates read-only calendar status from failures and marks read-only events with an enriched primary companion as Active', () => {
+      const d1 = makeFutureDate(3);
+      const d2 = makeFutureDate(5);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'en.usa#holiday@group.v.calendar.google.com',
+        summary: 'Holidays in United States',
+        accessRole: 'reader',
+        timeZone: 'America/New_York',
+      });
+
+      // Enriched companion on primary for Mother's Day
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_primary_mothers_companion',
+        summary: "💐 Mother's Day",
+        description: ENRICHED_COMPANION_DESC,
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      // Read-only Mother's Day (has enriched companion -> Active)
+      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
+        id: 'evt_ro_mothers_bridged',
+        summary: "Mother's Day",
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      // Read-only Memorial Day (no companion -> ReadOnly)
+      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
+        id: 'evt_ro_memorial_unbridged',
+        summary: 'Memorial Day',
+        description: '',
+        start: { date: d2.startDate },
+        end: { date: d2.endDate },
+      });
+
+      const resp = AddOn.onSyncAllCelebrations({});
+      const card = resp.navigation.pushCard;
+      const summaryLabel = card.sections[0].widgets[0].bottomLabel;
+
+      expect(summaryLabel).toContain('Already active: 2');
+      expect(summaryLabel).toContain('Read-only: 1');
+      expect(summaryLabel).not.toContain('Failed:');
+
+      const listWidgets = card.sections[1].widgets;
+      const bridgedRow = listWidgets.find(
+        (w: any) => w.onClickAction?.parameters?.eventId === 'evt_ro_mothers_bridged'
+      );
+      const unbridgedRow = listWidgets.find(
+        (w: any) => w.onClickAction?.parameters?.eventId === 'evt_ro_memorial_unbridged'
+      );
+
+      expect(bridgedRow).toBeDefined();
+      expect(bridgedRow.bottomLabel).toContain('✅ Active');
+      expect(unbridgedRow).toBeDefined();
+      expect(unbridgedRow.bottomLabel).toContain('🔒 Read-only calendar');
+      expect(unbridgedRow.bottomLabel).not.toContain('Failed');
+    });
+
+    it('paginates 120 matched celebrations to stay well under the 100-widget card limit and clamps out-of-range pageOffset', () => {
+      for (let i = 1; i <= 120; i++) {
+        const d = makeFutureDate(i);
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_page_${i}`,
+          summary: `Friend ${i}'s Birthday`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+
+      // Page 1 (1–25 of 120)
+      const resp1 = AddOn.onSyncAllCelebrations({});
+      const card1 = resp1.navigation.pushCard;
+      const totalWidgets1 = card1.sections.reduce(
+        (sum: number, sec: any) => sum + sec.widgets.length,
+        0
+      );
+      expect(totalWidgets1).toBeLessThan(100);
+
+      const listSec1 = card1.sections[1];
+      expect(listSec1.header).toBe('📋 Celebrations Found (1–25 of 120)');
+      const rows1 = listSec1.widgets.filter((w: any) => w.type === 'DecoratedText');
+      expect(rows1).toHaveLength(25);
+      const pageBtnSet1 = listSec1.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(pageBtnSet1).toBeDefined();
+      expect(pageBtnSet1.buttons.some((b: any) => b.text === 'Previous')).toBe(false);
+      const nextBtn1 = pageBtnSet1.buttons.find((b: any) => b.text === 'Next');
+      expect(nextBtn1).toBeDefined();
+      expect(nextBtn1.onClickAction.parameters.pageOffset).toBe('25');
+
+      // Page 2 via Next button (26–50 of 120) — read-only pagination does not patch events
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      try {
+        const resp2 = AddOn.onSyncAllCelebrations({
+          parameters: nextBtn1.onClickAction.parameters,
+        });
+        expect(patchSpy).not.toHaveBeenCalled();
+        const card2 = resp2.navigation.updateCard;
+        const listSec2 = card2.sections[1];
+        expect(listSec2.header).toBe('📋 Celebrations Found (26–50 of 120)');
+        const rows2 = listSec2.widgets.filter((w: any) => w.type === 'DecoratedText');
+        expect(rows2).toHaveLength(25);
+        const pageBtnSet2 = listSec2.widgets.find((w: any) => w.type === 'ButtonSet');
+        expect(pageBtnSet2.buttons.some((b: any) => b.text === 'Previous')).toBe(true);
+        expect(pageBtnSet2.buttons.some((b: any) => b.text === 'Next')).toBe(true);
+
+        // Out-of-range pageOffset clamps cleanly to the last valid page (101–120 of 120)
+        const respClamped = AddOn.onSyncAllCelebrations({
+          parameters: {
+            isContinuation: 'true',
+            isPagination: 'true',
+            syncWindowDays: '365',
+            pageOffset: '999',
+          },
+        });
+        const cardClamped = respClamped.navigation.updateCard;
+        const listSecClamped = cardClamped.sections[1];
+        expect(listSecClamped.header).toBe('📋 Celebrations Found (101–120 of 120)');
+        const rowsClamped = listSecClamped.widgets.filter((w: any) => w.type === 'DecoratedText');
+        expect(rowsClamped).toHaveLength(20);
+        const pageBtnSetClamped = listSecClamped.widgets.find((w: any) => w.type === 'ButtonSet');
+        expect(pageBtnSetClamped.buttons.some((b: any) => b.text === 'Previous')).toBe(true);
+        expect(pageBtnSetClamped.buttons.some((b: any) => b.text === 'Next')).toBe(false);
+      } finally {
+        patchSpy.mockRestore();
+      }
+    });
+
+    it('renders shared occasion emojis for Sympathy and Memorial Day via core.getCelebrationEmoji with safe fallback', () => {
+      const d1 = makeFutureDate(2);
+      const d2 = makeFutureDate(4);
+      const d3 = makeFutureDate(6);
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_sympathy',
+        summary: 'In Memory of Grandpa Sympathy',
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_memorial',
+        summary: 'Memorial Day',
+        description: '',
+        start: { date: d2.startDate },
+        end: { date: d2.endDate },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_mothers',
+        summary: "Mother's Day",
+        description: '',
+        start: { date: d3.startDate },
+        end: { date: d3.endDate },
+      });
+
+      const resp = AddOn.onSyncAllCelebrations({});
+      const rows = resp.navigation.pushCard.sections[1].widgets;
+      const sympathyRow = rows.find(
+        (w: any) => w.onClickAction?.parameters?.eventId === 'evt_sympathy'
+      );
+      const memorialRow = rows.find(
+        (w: any) => w.onClickAction?.parameters?.eventId === 'evt_memorial'
+      );
+      const mothersRow = rows.find(
+        (w: any) => w.onClickAction?.parameters?.eventId === 'evt_mothers'
+      );
+
+      expect(sympathyRow.text).toContain('🤍');
+      expect(memorialRow.text).toContain('🇺🇸');
+      expect(mothersRow.text).toContain('💐');
+    });
+
+    it('sets setStateChanged(true) on detail card mutation handlers (enrich, remove links, create editable copy)', () => {
+      const d = makeFutureDate(5);
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_state_mut',
+        summary: "Maya's Birthday",
+        description: 'Family dinner',
+        start: { date: d.startDate },
+        end: { date: d.endDate },
+      });
+
+      const enrichResp = AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_state_mut' },
+      });
+      expect(enrichResp.stateChanged).toBe(true);
+
+      const removeResp = AddOn.onRemoveYearlyLinks({
+        parameters: { calendarId: 'primary', eventId: 'evt_state_mut', recipientName: 'Maya' },
+      });
+      expect(removeResp.stateChanged).toBe(true);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'en.usa#holiday@group.v.calendar.google.com',
+        summary: 'Holidays in United States',
+        accessRole: 'reader',
+        timeZone: 'America/New_York',
+      });
+      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
+        id: 'evt_ro_copy_state',
+        summary: "Mother's Day",
+        description: '',
+        start: { date: d.startDate },
+        end: { date: d.endDate },
+      });
+
+      const copyResp = AddOn.onCreateEditableReminderCopy({
+        parameters: {
+          calendarId: 'en.usa#holiday@group.v.calendar.google.com',
+          eventId: 'evt_ro_copy_state',
+        },
+      });
+      expect(copyResp.stateChanged).toBe(true);
+    });
+
+    it('onBackToHome from event settings replaces the root card with onCalendarHomepage instead of returning to an event card', () => {
+      const backResp = AddOn.onBackToHome({
+        calendar: { calendarId: 'primary', id: 'evt_some_event' },
+      });
+      expect(backResp.type).toBe('ActionResponse');
+      expect(backResp.navigation.popToRoot).toBe(true);
+      expect(backResp.navigation.updateCard).toBeDefined();
+      expect(backResp.navigation.updateCard.header.title).toContain('Yearly');
+      expect(backResp.navigation.updateCard.sections[0].header).toBe('Ready to Celebrate');
+    });
+
+    it('persists continuation cursor across batches, starts enrichment budget after scanning, clears cursor on completion, and resets cleanly if calendar list changes', () => {
+      MockCalendarAdvancedService.addCalendar({
+        id: 'secondary_owned@example.com',
+        summary: 'Family Celebrations',
+        accessRole: 'owner',
+        timeZone: 'America/New_York',
+      });
+
+      // 10 events on primary, 5 on secondary_owned
+      for (let i = 1; i <= 10; i++) {
+        const d = makeFutureDate(i);
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_cur_p_${i}`,
+          summary: `Primary Friend ${i}'s Birthday`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+      for (let j = 1; j <= 5; j++) {
+        const d = makeFutureDate(10 + j);
+        MockCalendarAdvancedService.addEvent('secondary_owned@example.com', {
+          id: `evt_cur_s_${j}`,
+          summary: `Family Member ${j}'s Birthday`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+
+      // Simulate slow calendar listing (>3500ms) during Batch 1 to verify budget starts AFTER scan
+      let fakeNow = Date.now();
+      const dateNowSpy = jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+      const origList = MockCalendarAdvancedService.Events.list;
+      const listSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation((calId: string, opts?: any) => {
+          fakeNow += 2000; // 2 calendars = 4000ms > 3500ms budget if budget started before scan
+          return origList(calId, opts);
+        });
+
+      try {
+        // Batch 1 enriches 10 on primary and saves cursor at (1, 0) for secondary_owned
+        const batch1 = AddOn.onSyncAllCelebrations({});
+        const card1 = batch1.navigation.pushCard;
+        expect(card1.sections[0].widgets[0].text).toContain('10 Celebrations Enriched');
+        expect(card1.sections[0].widgets[0].bottomLabel).toContain('Pending: 5');
+
+        const savedRaw =
+          MockPropertiesService.getUserProperties().getProperty('autogifter_sync_cursor');
+        expect(savedRaw).toBeTruthy();
+        const saved = JSON.parse(savedRaw as string);
+        expect(saved.cursorCalendarIndex).toBe(1);
+        expect(saved.cursorEventOffset).toBe(0);
+
+        const navBtnSet1 = card1.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+        const nextBatchBtn = navBtnSet1.buttons.find((b: any) =>
+          b.text.includes('Sync Next Batch')
+        );
+        expect(nextBatchBtn.onClickAction.parameters.cursorCalendarIndex).toBe('1');
+        expect(nextBatchBtn.onClickAction.parameters.cursorEventOffset).toBe('0');
+
+        // Batch 2 resumes from calendar index 1 (skips listing primary!) and enriches remaining 5
+        listSpy.mockClear();
+        const batch2 = AddOn.onSyncAllCelebrations({
+          parameters: nextBatchBtn.onClickAction.parameters,
+        });
+        expect(listSpy).toHaveBeenCalledTimes(1);
+        expect(listSpy).toHaveBeenCalledWith('secondary_owned@example.com', expect.anything());
+
+        const card2 = batch2.navigation.updateCard;
+        expect(card2.sections[0].widgets[0].text).toContain('5 Celebrations Enriched');
+        expect(card2.sections[0].widgets[0].bottomLabel).toContain('Already active: 10');
+        expect(card2.sections[0].widgets[0].bottomLabel).not.toContain('Pending:');
+
+        // Saved cursor is cleared once pendingCount reaches 0
+        expect(
+          MockPropertiesService.getUserProperties().getProperty('autogifter_sync_cursor')
+        ).toBeNull();
+
+        // Test calendar list invalidation: save a cursor pointing to calendar index 3 (out of bounds)
+        MockPropertiesService.getUserProperties().setProperty(
+          'autogifter_sync_cursor',
+          JSON.stringify({
+            cursorCalendarIndex: 3,
+            cursorEventOffset: 2,
+            calendarIds: ['primary', 'cal_a', 'cal_b', 'cal_removed'],
+            windowDays: 365,
+            carriedActiveCount: 5,
+          })
+        );
+        const invalidResp = AddOn.onSyncAllCelebrations({
+          parameters: {
+            isContinuation: 'true',
+            syncWindowDays: '365',
+            cursorCalendarIndex: '3',
+            cursorEventOffset: '2',
+          },
+        });
+        expect(invalidResp.notification).not.toBeNull();
+        expect(invalidResp.notification.text).toContain('calendar list changed');
+        expect(
+          MockPropertiesService.getUserProperties().getProperty('autogifter_sync_cursor')
+        ).toBeNull();
+      } finally {
+        listSpy.mockRestore();
+        dateNowSpy.mockRestore();
       }
     });
   });
