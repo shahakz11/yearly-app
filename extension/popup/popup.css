@@ -17,6 +17,7 @@
   --popup-count-text: var(--yearly-rose-dark, #9f1239);
   --popup-count-border: transparent;
   --focus-ring: var(--yearly-focus-ring, #be123c);
+  --focus-ring-inner: var(--yearly-slate-white, #ffffff);
   --sticky-header-offset: 76px;
 }
 
@@ -28,6 +29,18 @@
 
 .hidden {
   display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 html {
@@ -166,6 +179,10 @@ body {
   border: none;
   font-size: 16px;
   cursor: pointer;
+  min-width: 28px;
+  min-height: 28px;
+  width: 28px;
+  height: 28px;
   padding: 4px;
   border-radius: 6px;
   color: #64748b;
@@ -272,6 +289,7 @@ body {
 
 .btn-retry-sync {
   flex-shrink: 0;
+  min-height: 24px;
   padding: 4px 10px;
   border-radius: 6px;
   background: #ffffff;
@@ -410,7 +428,7 @@ body {
   flex-direction: column;
   gap: 8px;
   background: #f8fafc;
-  padding: 10px 12px;
+  padding: 10px 10px;
   border-radius: 8px;
   border: 1px solid #e2e8f0;
 }
@@ -418,18 +436,27 @@ body {
 .reminder-checkbox-label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  min-height: 30px;
+  padding: 4px 6px;
+  border-radius: 6px;
   font-size: 12.5px;
   font-weight: 500;
   color: #334155;
   cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.reminder-checkbox-label:hover {
+  background: #f1f5f9;
 }
 
 .reminder-checkbox-label input[type="checkbox"] {
   cursor: pointer;
   accent-color: var(--yearly-rose-primary);
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 
 .drawer-buttons {
@@ -673,6 +700,10 @@ body {
 
 .chip {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
   border: 1px solid #cbd5e1;
   background: #f8fafc;
   color: #334155;
@@ -829,6 +860,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 5px;
   width: 100%;
   box-sizing: border-box;
   padding: 7px 10px;
@@ -1007,6 +1039,12 @@ body {
 }
 
 .popup-region-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 24px;
+  min-height: 24px;
   border: none;
   background: transparent;
   color: #475569;
@@ -1044,6 +1082,8 @@ body {
 }
 
 .tier-chip {
+  min-width: 24px;
+  min-height: 24px;
   padding: 3px 9px;
   font-size: 11px;
   font-weight: 700;
@@ -1177,6 +1217,8 @@ body {
 }
 
 .popup-tone-pill {
+  min-width: 24px;
+  min-height: 24px;
   padding: 2px 8px;
   font-size: 10.5px;
   font-weight: 600;
@@ -1195,6 +1237,7 @@ body {
 }
 
 .popup-relationship-select {
+  min-height: 24px;
   padding: 2px 6px;
   font-size: 10.5px;
   font-weight: 600;
@@ -1206,6 +1249,7 @@ body {
 }
 
 .popup-btn-regenerate {
+  min-height: 24px;
   padding: 2px 7px;
   font-size: 10.5px;
   font-weight: 600;
@@ -1339,8 +1383,8 @@ body {
 .toggle-switch {
   position: relative;
   display: inline-block;
-  width: 38px;
-  height: 22px;
+  width: 40px;
+  height: 24px;
   flex-shrink: 0;
   cursor: pointer;
 }
@@ -1363,8 +1407,8 @@ body {
 .toggle-slider::before {
   content: "";
   position: absolute;
-  height: 16px;
-  width: 16px;
+  height: 18px;
+  width: 18px;
   left: 3px;
   bottom: 3px;
   background-color: #ffffff;
@@ -1384,6 +1428,7 @@ body {
 .toggle-switch input:focus-visible + .toggle-slider {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner);
 }
 
 /* Per-Event Explicit Calendar Actions */
@@ -1672,12 +1717,13 @@ body {
   font-weight: 500;
 }
 
-/* Unified Keyboard Focus Rings (:focus-visible) */
+/* Unified Two-Color Keyboard Focus Rings (:focus-visible, WCAG 2.2 C40/C45) */
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
+[tabindex]:focus-visible,
 .celebration-card:focus-visible,
 .icon-button:focus-visible,
 .btn:focus-visible,
@@ -1686,6 +1732,7 @@ textarea:focus-visible,
 .btn-connect:focus-visible,
 .btn-load-more:focus-visible,
 .btn-save-sync:focus-visible,
+.btn-retry-sync:focus-visible,
 .sync-window-btn:focus-visible,
 .reminders-toggle-row:focus-visible,
 .calendar-option-card input[type="checkbox"]:focus-visible,
@@ -1707,6 +1754,7 @@ textarea:focus-visible,
 .reminder-checkbox-label input[type="checkbox"]:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner);
 }
 
 /* System Dark Mode (WCAG 2.2 AA Contrast) */
@@ -1726,7 +1774,8 @@ textarea:focus-visible,
     --popup-count-bg: #1e293b;
     --popup-count-text: #e2e8f0;
     --popup-count-border: #334155;
-    --focus-ring: #fb7185;
+    --focus-ring: var(--yearly-rose-soft, #fb7185);
+    --focus-ring-inner: var(--yearly-slate-900, #0f172a);
   }
 
   .popup-header {
@@ -1852,6 +1901,10 @@ textarea:focus-visible,
   .reminder-checkbox-label,
   .settings-toggle-label {
     color: var(--popup-text-secondary);
+  }
+
+  .reminder-checkbox-label:hover {
+    background: var(--popup-surface-muted);
   }
 
   .reminder-checkbox-label input[type="checkbox"] {
