@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
   <title>Milestone Memory Quiz — Yearly for Google Calendar™</title>
   <meta name="description"
-    content="Take the 60-second Milestone Memory Quiz to test your birthday recall, diagnose panic risk, and see if your Google Calendar™ reminders are ready.">
+    content="Take the 6-question Milestone Memory Quiz to compare your birthday and anniversary habits to automated Google Calendar™ reminders. Runs locally.">
   <link rel="canonical" href="https://yearly.click/quiz/">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="theme-color" content="#f43f5e">
@@ -29,24 +29,24 @@
   <meta property="og:site_name" content="Yearly">
   <meta property="og:title" content="Milestone Memory Quiz — Yearly for Google Calendar™">
   <meta property="og:description"
-    content="Take the 60-second diagnostic test. Discover your Milestone Memory Tier, calculate your birthday panic risk, and stop scrambling at 9:00 PM!">
+    content="Take the 6-question self-check to see how your birthday and anniversary reminder habits compare to automated Google Calendar™ alerts. Runs 100% locally in your browser.">
   <meta property="og:url" content="https://yearly.click/quiz/">
   <meta property="og:image" content="https://yearly.click/assets/og-card-quiz.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt"
-    content="Yearly Milestone Memory Quiz — 6-question diagnostic quiz to test your birthday and anniversary recall and panic risk.">
+    content="Yearly Milestone Memory Quiz — 6-question self-check for your birthday and anniversary reminder habits.">
   <meta property="og:locale" content="en_US">
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Milestone Memory Quiz — Yearly for Google Calendar™">
   <meta name="twitter:description"
-    content="6 quick questions to diagnose if you're a Milestone Master or an Amnesiac living on convenience store gift cards.">
+    content="6 quick questions to see how your current birthday and anniversary reminder habits compare to automated calendar alerts.">
   <meta name="twitter:image" content="https://yearly.click/assets/og-card-quiz.png">
   <meta name="twitter:image:alt"
-    content="Yearly Milestone Memory Quiz — 6-question diagnostic quiz to test your birthday and anniversary recall and panic risk.">
+    content="Yearly Milestone Memory Quiz — 6-question self-check for your birthday and anniversary reminder habits.">
 
   <!-- Structured Data JSON-LD -->
   <script type="application/ld+json">
@@ -58,7 +58,7 @@
         "@id": "https://yearly.click/quiz/#webpage",
         "url": "https://yearly.click/quiz/",
         "name": "Milestone Memory Quiz — Yearly for Google Calendar™",
-        "description": "Take the 60-second Milestone Memory Quiz to test your birthday recall, diagnose panic risk, and see if your Google Calendar™ reminders are ready.",
+        "description": "Take the 6-question Milestone Memory Quiz to see how your birthday and anniversary reminder habits compare to automated Google Calendar™ alerts.",
         "isPartOf": {
           "@id": "https://yearly.click/#website"
         },
@@ -91,8 +91,8 @@
         "@type": "Quiz",
         "@id": "https://yearly.click/quiz/#quiz",
         "url": "https://yearly.click/quiz/",
-        "name": "The Milestone Memory Test: Can You Actually Remember Your Loved Ones' Birthdays?",
-        "description": "An interactive 6-question diagnostic quiz evaluating birthday and anniversary recall, gift readiness, and milestone panic risk.",
+        "name": "Yearly Milestone Check: How Do You Track Birthdays and Anniversaries?",
+        "description": "An interactive 6-question self-check evaluating birthday and anniversary reminder habits, advance planning, and calendar automation.",
         "educationalUse": "Assessment",
         "isPartOf": {
           "@id": "https://yearly.click/#website"
@@ -178,8 +178,8 @@
   </div>
 
   <!-- Announcement Trust Bar -->
-  <div class="bg-rose-50 border-b border-rose-100/80 py-2 px-4 text-center text-xs sm:text-sm font-medium text-rose-800">
-    🌸 <span class="font-semibold">The Milestone Memory Test</span> • 60-Second Relationship Safety Diagnosis • 100% Free &amp; Private
+  <div class="bg-rose-50 border-b border-rose-100/80 py-2 px-4 text-center text-xs sm:text-sm font-semibold text-rose-900 tracking-tight">
+    Yearly Milestone Check • 6 Quick Questions • Runs 100% Locally in Your Browser
   </div>
 
   <!-- Header -->
@@ -198,13 +198,13 @@
 
       <!-- Header CTAs -->
       <div class="flex items-center gap-2 sm:gap-3">
-        <button id="btn-toggle-motion" type="button" aria-pressed="false"
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50 whitespace-nowrap cursor-pointer">
+        <button id="btn-toggle-motion" type="button" aria-pressed="false" aria-label="Pause animations"
+          class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50 whitespace-nowrap cursor-pointer">
           <svg id="motion-toggle-icon" aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="currentColor" viewBox="0 0 24 24">
             <rect x="6" y="4" width="4" height="16" rx="1"></rect>
             <rect x="14" y="4" width="4" height="16" rx="1"></rect>
           </svg>
-          <span id="motion-toggle-label">Pause animations</span>
+          <span id="motion-toggle-label" class="hidden sm:inline">Pause animations</span>
         </button>
         <a href="/" class="hidden sm:inline-flex text-xs font-semibold text-slate-600 hover:text-rose-600 transition whitespace-nowrap">
           ← Back to Yearly.click
@@ -240,11 +240,10 @@
       <!-- ========================================== -->
       <!-- SCREEN 0: INTRO SCREEN                    -->
       <!-- ========================================== -->
-      <section id="screen-intro" class="bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/50 p-6 sm:p-10 text-center relative overflow-hidden transition-all duration-300 animate-fade-in">
+      <section id="screen-intro" aria-labelledby="intro-heading" class="bg-white rounded-[28px] border border-rose-100/80 shadow-xl shadow-rose-500/5 px-6 py-10 sm:px-12 sm:py-12 text-center relative overflow-hidden transition-all duration-300 animate-fade-in">
         <!-- Badge -->
-        <div class="inline-flex items-center gap-2 bg-rose-50 border border-rose-200/80 text-rose-700 text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-full mb-6">
-          <span class="animate-bounce" aria-hidden="true">🧠</span>
-          <span>Diagnostic Memory Assessment • 2026 Edition</span>
+        <div class="inline-flex items-center justify-center bg-rose-50 border border-rose-100 text-rose-700 text-xs font-semibold px-4 py-1.5 rounded-full mb-6 tracking-tight">
+          <span>Self-Check • 6 Quick Questions</span>
         </div>
 
         <!-- Incoming Friend Challenge Banner (populated safely via textContent when valid query params exist) -->
@@ -260,48 +259,55 @@
           </div>
         </div>
 
-        <h1 id="intro-heading" tabindex="-1" class="text-3xl sm:text-4xl md:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight mb-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
-          The Milestone <br class="hidden sm:inline">
-          <span class="bg-gradient-to-r from-rose-600 to-indigo-600 bg-clip-text text-transparent">Memory Test</span>
+        <h1 id="intro-heading" tabindex="-1" class="text-4xl sm:text-[44px] font-extrabold text-slate-900 tracking-tight leading-[1.12] mb-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
+          How Do You<br>
+          <span class="bg-gradient-to-r from-rose-600 via-fuchsia-600 to-indigo-600 bg-clip-text text-transparent">Track Milestones?</span>
         </h1>
 
-        <p class="text-base sm:text-lg text-slate-600 max-w-lg mx-auto mb-8 leading-relaxed">
-          Can you <span class="font-semibold text-slate-900">actually</span> remember your loved ones' birthdays? Take this 60-second test to calculate your panic risk before an accidental relationship catastrophe strikes.
+        <p class="text-base sm:text-[17px] text-slate-500 max-w-[500px] mx-auto mb-8 leading-relaxed">
+          See how your current birthday and anniversary habits compare to automated calendar reminders. Takes under a minute with no account required.
         </p>
 
         <!-- Feature Pills -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-8 text-left">
-          <div class="flex items-center gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs sm:text-sm font-medium text-slate-700">
-            <span class="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center font-bold text-xs shrink-0">6</span>
-            <span>Relatable diagnostic questions</span>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-9 text-left">
+          <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-100">
+            <span aria-hidden="true" class="w-8 h-8 rounded-lg bg-rose-100/80 text-rose-600 flex items-center justify-center font-bold text-xs shrink-0">6</span>
+            <span class="text-xs font-semibold text-slate-700 leading-snug">6 practical questions</span>
           </div>
-          <div class="flex items-center gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs sm:text-sm font-medium text-slate-700">
-            <span class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs shrink-0">⚡</span>
-            <span>Takes under 60 seconds</span>
+          <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-100">
+            <span aria-hidden="true" class="w-8 h-8 rounded-lg bg-indigo-100/80 text-indigo-600 flex items-center justify-center shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+            </span>
+            <span class="text-xs font-semibold text-slate-700 leading-snug">Instant results, no waiting</span>
           </div>
-          <div class="flex items-center gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs sm:text-sm font-medium text-slate-700">
-            <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">🎯</span>
-            <span>Instant score &amp; viral tier</span>
+          <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-100">
+            <span aria-hidden="true" class="w-8 h-8 rounded-lg bg-emerald-100/80 text-emerald-600 flex items-center justify-center shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+            </span>
+            <span class="text-xs font-semibold text-slate-700 leading-snug">100% private in your browser</span>
           </div>
         </div>
 
         <!-- Start CTA Button -->
         <button id="btn-start-quiz" type="button"
-          class="w-full sm:w-auto inline-flex items-center justify-center gap-3 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold text-base sm:text-lg px-8 py-4 rounded-2xl shadow-lg shadow-rose-600/30 hover:shadow-rose-600/50 transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer">
-          <span id="btn-start-quiz-label">Start Memory Quiz</span>
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 7l5 5m0 0l-5 5m5-5H6" />
-          </svg>
+          class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-semibold text-base px-8 py-4 rounded-2xl shadow-lg shadow-rose-500/25 hover:shadow-rose-500/40 transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+          <span id="btn-start-quiz-label">Start Milestone Check</span>
+          <span aria-hidden="true">→</span>
         </button>
 
-        <!-- Social Proof Micro-quote -->
-        <div class="mt-8 pt-6 border-t border-slate-100 flex items-center justify-center gap-3 text-xs text-slate-500">
-          <div class="flex -space-x-1.5 overflow-hidden">
-            <span class="inline-block h-6 w-6 rounded-full bg-rose-200 text-[10px] font-bold text-rose-800 flex items-center justify-center ring-2 ring-white">MT</span>
-            <span class="inline-block h-6 w-6 rounded-full bg-indigo-200 text-[10px] font-bold text-indigo-800 flex items-center justify-center ring-2 ring-white">SK</span>
-            <span class="inline-block h-6 w-6 rounded-full bg-emerald-200 text-[10px] font-bold text-emerald-800 flex items-center justify-center ring-2 ring-white">AL</span>
-          </div>
-          <span>Over <strong>14,200+</strong> calendar owners have taken the milestone safety test.</span>
+        <!-- Quiet Privacy Assurance Footer -->
+        <div class="mt-8 pt-6 border-t border-slate-100">
+          <p class="text-xs text-slate-500 flex items-center justify-center gap-1.5">
+            <svg aria-hidden="true" class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+              <rect height="11" rx="2" ry="2" width="18" x="3" y="11"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span>Private by design — your answers stay in this browser tab and are never sent to a server.</span>
+          </p>
         </div>
       </section>
 
@@ -329,7 +335,7 @@
             </h2>
 
             <!-- Options Container (Native Radio Group) -->
-            <fieldset id="options-container" aria-labelledby="question-title" class="space-y-3 border-0 p-0 m-0">
+            <fieldset id="options-container" role="radiogroup" aria-labelledby="question-title" class="space-y-3 border-0 p-0 m-0">
               <!-- Injected by JavaScript -->
             </fieldset>
           </div>
@@ -356,27 +362,7 @@
       </section>
 
       <!-- ========================================== -->
-      <!-- SCREEN 2: ANALYZING INTERSTITIAL          -->
-      <!-- ========================================== -->
-      <section id="screen-analyzing" class="hidden bg-white rounded-3xl border border-slate-200/90 shadow-xl shadow-slate-200/50 p-8 sm:p-14 text-center transition-all duration-300">
-        <div class="w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-6 relative" aria-hidden="true">
-          <div class="absolute inset-0 rounded-full border-4 border-slate-100"></div>
-          <div class="absolute inset-0 rounded-full border-4 border-rose-600 border-t-transparent animate-spin"></div>
-          <div class="absolute inset-0 flex items-center justify-center text-xl sm:text-2xl animate-pulse">🧠</div>
-        </div>
-
-        <h2 id="analyzing-heading" tabindex="-1" class="text-xl sm:text-2xl font-bold text-slate-900 mb-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">Analyzing Your Milestone Memory...</h2>
-        <p id="analyzing-status" role="status" aria-live="polite" aria-atomic="true" class="text-sm font-medium text-rose-600 h-6 transition-all duration-300">
-          Calculating temporal recall neurons...
-        </p>
-
-        <div id="analyzing-progress-track" role="progressbar" aria-label="Analysis progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="max-w-xs mx-auto mt-6 bg-slate-100 h-1.5 rounded-full overflow-hidden">
-          <div id="analyzing-progress-bar" class="bg-rose-600 h-full w-0 transition-all duration-1000 ease-out"></div>
-        </div>
-      </section>
-
-      <!-- ========================================== -->
-      <!-- SCREEN 3: DYNAMIC RESULTS                  -->
+      <!-- SCREEN 2: DYNAMIC RESULTS                  -->
       <!-- ========================================== -->
       <section id="screen-results" class="hidden space-y-6 transition-all duration-300 animate-fade-in">
         
@@ -419,9 +405,9 @@
 
             <!-- Tier Title & Tagline -->
             <div class="text-center sm:text-left space-y-2">
-              <div class="text-xs font-bold text-slate-400 uppercase tracking-widest" id="result-tier-label">Diagnostic Diagnosis</div>
+              <div class="text-xs font-bold text-slate-400 uppercase tracking-widest" id="result-tier-label">Your Reminder Profile</div>
               <h2 id="result-tier-title" tabindex="-1" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
-                Your Milestone Memory Tier
+                Your Milestone Reminder Profile
               </h2>
               <p id="result-tier-tagline" class="text-sm sm:text-base font-semibold text-rose-600">
                 <!-- Tagline (JS) -->
@@ -429,30 +415,30 @@
             </div>
           </div>
 
-          <!-- Diagnostic Insight Description -->
+          <!-- Habit Breakdown Description -->
           <div class="space-y-4 mb-8">
-            <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">The Clinical Breakdown</h3>
+            <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider">Your Habit Breakdown</h3>
             <p id="result-tier-description" class="text-sm sm:text-base text-slate-700 leading-relaxed bg-slate-50 p-4 sm:p-5 rounded-2xl border border-slate-100">
               <!-- Injected by JavaScript -->
             </p>
           </div>
 
-          <!-- 3 Diagnostic Score Metrics -->
+          <!-- 3 Habit Snapshot Metrics -->
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-8">
             <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-              <div class="text-[11px] font-bold text-slate-400 uppercase">Panic Probability</div>
-              <div id="metric-panic" class="text-lg font-extrabold text-slate-900 mt-0.5">Calculating...</div>
-              <div class="text-[11px] text-slate-500 mt-1">Last-minute adrenaline factor</div>
+              <div class="text-[11px] font-bold text-slate-400 uppercase">Reminder Lead Time</div>
+              <div id="metric-panic" class="text-lg font-extrabold text-slate-900 mt-0.5">Not calculated yet</div>
+              <div class="text-[11px] text-slate-500 mt-1">How early you typically prepare</div>
             </div>
             <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
               <div class="text-[11px] font-bold text-slate-400 uppercase">Gifting Readiness</div>
-              <div id="metric-gift" class="text-lg font-extrabold text-slate-900 mt-0.5">Calculating...</div>
-              <div class="text-[11px] text-slate-500 mt-1">Preparation vs drugstore rush</div>
+              <div id="metric-gift" class="text-lg font-extrabold text-slate-900 mt-0.5">Not calculated yet</div>
+              <div class="text-[11px] text-slate-500 mt-1">Planning ahead for thoughtful gifts</div>
             </div>
             <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-              <div class="text-[11px] font-bold text-slate-400 uppercase">Recall Autonomy</div>
-              <div id="metric-autonomy" class="text-lg font-extrabold text-slate-900 mt-0.5">Calculating...</div>
-              <div class="text-[11px] text-slate-500 mt-1">Cognitive load &amp; alert safety</div>
+              <div class="text-[11px] font-bold text-slate-400 uppercase">Calendar Automation</div>
+              <div id="metric-autonomy" class="text-lg font-extrabold text-slate-900 mt-0.5">Not calculated yet</div>
+              <div class="text-[11px] text-slate-500 mt-1">Reliance on memory vs. reminders</div>
             </div>
           </div>
 
@@ -554,12 +540,12 @@
 
           <div class="relative z-10 space-y-6">
             <div class="inline-flex items-center gap-2 bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-semibold px-3 py-1 rounded-full">
-              <span>🛡️ The Permanent Solution</span>
+              <span>🗓️ Automated Calendar Reminders</span>
             </div>
 
             <div class="space-y-2">
               <h3 id="cta-headline" class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
-                Never gamble with milestones again.
+                Keep every milestone on your calendar automatically.
               </h3>
               <p id="cta-subcopy" class="text-slate-300 text-sm sm:text-base max-w-xl leading-relaxed">
                 Meet <span class="text-white font-semibold">Yearly — Google Calendar Assistant</span>. Automatically detects birthdays &amp; anniversaries via a weekly 30-day calendar sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).
@@ -578,7 +564,7 @@
                 <svg class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
                 </svg>
-                <span>1-Click FloristOne flower deliveries (US &amp; CA)</span>
+                <span>Pre-loaded FloristOne bouquet checkout links (US &amp; CA)</span>
               </div>
               <div class="flex items-center gap-2">
                 <svg class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -658,11 +644,13 @@
                     <span aria-hidden="true">💬</span>
                     <span>Text myself</span>
                   </a>
-                  <button id="btn-handoff-ics" type="button"
-                    class="bg-slate-700/60 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/60 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer">
+                  <a id="btn-handoff-ics"
+                    href="https://calendar.google.com/calendar/render?action=TEMPLATE&amp;text=Install%20Yearly%20Chrome%20Extension%20on%20Desktop"
+                    target="_blank" rel="noopener noreferrer"
+                    class="bg-slate-700/60 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/60 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition text-center">
                     <span aria-hidden="true">📅</span>
                     <span>Calendar reminder</span>
-                  </button>
+                  </a>
                   <button id="btn-handoff-copy" type="button"
                     class="bg-slate-700/60 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/60 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer">
                     <span aria-hidden="true">🔗</span>
@@ -688,8 +676,10 @@
             </div>
 
             <div id="result-trust-bar" class="flex items-center justify-center sm:justify-start gap-2 text-[11px] text-slate-400 pt-3 border-t border-white/10">
-              <div class="flex text-amber-400">★★★★★</div>
-              <span>Works directly inside calendar.google.com</span>
+              <svg aria-hidden="true" class="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              <span>Works directly inside calendar.google.com • Local-first with no external database</span>
             </div>
           </div>
         </div>
@@ -710,7 +700,7 @@
             What the Milestone Memory Test Measures
           </h2>
           <p class="text-sm sm:text-base text-slate-600 leading-relaxed">
-            The Milestone Memory Quiz is a 6-question self-assessment calibrated from 0 to 24 points. Each question evaluates a real-world habit behind remembering birthdays, anniversaries, and personal celebrations so you can see where your calendar workflow is strong and where last-minute panic sneaks in.
+            The Milestone Memory Quiz is a 6-question self-check calibrated from 0 to 24 points. Each question looks at a practical habit behind remembering birthdays, anniversaries, and personal celebrations so you can see where your calendar workflow already works well and where automated reminders can help.
           </p>
         </div>
 
@@ -718,7 +708,7 @@
           <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
             <h3 class="text-sm font-bold text-slate-900">1. Recall Timing</h3>
             <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Measures whether you notice a close friend's birthday two weeks ahead or only when social media recaps appear late at night.
+              Checks whether you notice a close friend's birthday two weeks ahead or only when reminders pop up on the day itself.
             </p>
           </article>
           <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
@@ -728,27 +718,27 @@
             </p>
           </article>
           <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
-            <h3 class="text-sm font-bold text-slate-900">3. Panic Quotient</h3>
+            <h3 class="text-sm font-bold text-slate-900">3. Advance Planning</h3>
             <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Quantifies how frequently you scramble at 9:00 PM the evening before an anniversary or birthday trying to find a thoughtful gift.
+              Looks at how often you have time to plan ahead versus shopping the evening before an anniversary or birthday.
             </p>
           </article>
           <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
-            <h3 class="text-sm font-bold text-slate-900">4. Tracking Architecture</h3>
+            <h3 class="text-sm font-bold text-slate-900">4. Tracking Setup</h3>
             <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Compares automated Google Calendar™ reminders (14d, 7d, 3d, and 1d early; defaulting to 7d and 3d) against sticky notes, group chats, and luck.
+              Compares automated Google Calendar™ reminders (14d, 7d, 3d, and 1d early; defaulting to 7d and 3d) against sticky notes, group chats, and manual memory.
             </p>
           </article>
           <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
             <h3 class="text-sm font-bold text-slate-900">5. Gift Preparedness</h3>
             <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Evaluates whether you keep curated gift ideas ready year-round or default to generic convenience store cards under pressure.
+              Evaluates whether you keep gift ideas handy year-round or look for something quick on short notice.
             </p>
           </article>
           <article class="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
-            <h3 class="text-sm font-bold text-slate-900">6. Nightmare Scenario</h3>
+            <h3 class="text-sm font-bold text-slate-900">6. Biggest Reminder Challenge</h3>
             <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Identifies your biggest milestone anxiety—from forgetting a partner's anniversary to sending a hurried late-day text.
+              Identifies what makes keeping up with birthdays and anniversaries hardest during busy weeks.
             </p>
           </article>
         </div>
@@ -759,48 +749,48 @@
         <div class="space-y-2">
           <p class="text-xs font-bold text-indigo-600 uppercase tracking-widest">Score Breakdown</p>
           <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            The 4 Milestone Memory Result Tiers
+            The 4 Milestone Reminder Profiles
           </h2>
           <p class="text-sm sm:text-base text-slate-600 leading-relaxed">
-            Your answers convert into a percentage score and assign one of four diagnostic profiles, each paired with a Panic Probability, Gifting Readiness rating, and Recall Autonomy estimate.
+            Your answers convert into a percentage score and match one of four practical reminder profiles, each paired with lead-time, gifting readiness, and calendar automation snapshots.
           </p>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <article class="p-5 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-2">
             <div class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
-              80%–100% • Top 4%
+              80%–100% • Proactive Planner
             </div>
             <h3 class="text-base sm:text-lg font-bold text-slate-900">The Milestone Master</h3>
             <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
-              Proactive and prepared with only a 5% panic probability. Even organized planners benefit from automated calendar alerts during busy travel or deadline weeks.
+              Proactive and prepared with strong reminder habits. Automated Google Calendar™ alerts keep your routine effortless even during busy travel or deadline weeks.
             </p>
           </article>
           <article class="p-5 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-2">
             <div class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
-              50%–79% • Close Call Zone
+              50%–79% • Almost Automated
             </div>
-            <h3 class="text-base sm:text-lg font-bold text-slate-900">The Dangerously Close Improviser</h3>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900">The Last-Minute Improviser</h3>
             <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
-              You care deeply and usually pull through, but 48% panic probability and last-minute heroics mean one hectic week can turn a close call into a missed date.
+              You usually remember in time, and adding a calm 7-day calendar reminder gives you extra breathing room whenever a hectic week hits.
             </p>
           </article>
           <article class="p-5 rounded-2xl bg-orange-50/60 border border-orange-200 space-y-2">
             <div class="inline-flex items-center gap-1.5 text-xs font-bold text-orange-800 bg-orange-100 px-2.5 py-0.5 rounded-full">
-              20%–49% • High Stress Zone
+              20%–49% • Ready for Automation
             </div>
-            <h3 class="text-base sm:text-lg font-bold text-slate-900">The Last-Minute Scrambler</h3>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900">The Busy Juggler</h3>
             <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
-              At 76% panic probability, late apology texts and quick drugstore runs have become routine because human memory was not built to juggle dozens of annual dates.
+              Busy schedules make it hard to track dozens of annual dates manually. Moving reminders into Google Calendar™ turns short-notice errands into planned moments.
             </p>
           </article>
           <article class="p-5 rounded-2xl bg-rose-50/60 border border-rose-200 space-y-2">
             <div class="inline-flex items-center gap-1.5 text-xs font-bold text-rose-800 bg-rose-100 px-2.5 py-0.5 rounded-full">
-              0%–19% • Code Red
+              0%–19% • Fresh Start
             </div>
-            <h3 class="text-base sm:text-lg font-bold text-slate-900">The Milestone Amnesiac</h3>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900">The Clean-Slate Tracker</h3>
             <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">
-              With 99% panic probability, relying on memory alone puts important relationships at risk. Automating reminders directly inside Google Calendar™ removes the guesswork.
+              Starting without a reminder system makes it easy to set up automated alerts directly inside Google Calendar™ and take the guesswork out of recurring dates.
             </p>
           </article>
         </div>
@@ -866,7 +856,7 @@
             class="p-4 rounded-2xl border border-slate-200 hover:border-rose-300 bg-slate-50 transition block space-y-1">
             <div class="text-xs font-bold text-indigo-600 uppercase">Calendar Gifting</div>
             <div class="font-bold text-slate-900">Send Flowers From Google Calendar™ &rarr;</div>
-            <p class="text-xs text-slate-600">Order curated local FloristOne bouquets in one click across the US &amp; Canada.</p>
+            <p class="text-xs text-slate-600">Open pre-loaded local FloristOne bouquet checkout links across the US &amp; Canada.</p>
           </a>
           <a href="../yearly-vs-calendar-reminders-and-florists/"
             class="p-4 rounded-2xl border border-slate-200 hover:border-rose-300 bg-slate-50 transition block space-y-1">
@@ -878,6 +868,51 @@
       </div>
     </section>
   </main>
+
+  <!-- Story Card Inline Preview Modal (WebView & Fallback Safe) -->
+  <div id="story-preview-modal" role="dialog" aria-modal="true" aria-labelledby="story-preview-modal-title" aria-describedby="story-preview-modal-desc"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm">
+    <div id="story-preview-modal-panel"
+      class="w-full max-w-xs sm:max-w-sm bg-slate-900 text-white rounded-3xl border border-slate-700/80 shadow-2xl p-4 sm:p-5 space-y-3.5 max-h-[92vh] flex flex-col">
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="story-preview-modal-title" class="text-base font-extrabold text-white tracking-tight">
+            Your 9:16 Story Card
+          </h3>
+          <p id="story-preview-modal-desc" class="text-xs font-medium text-rose-200 mt-0.5">
+            Press and hold the image to save to Photos
+          </p>
+        </div>
+        <button id="btn-close-story-modal" type="button" aria-label="Close Story card preview"
+          class="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 flex items-center justify-center shrink-0 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
+          <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="flex-1 min-h-0 flex items-center justify-center bg-slate-950/60 rounded-2xl p-2 border border-slate-800 overflow-hidden">
+        <img id="story-preview-image" width="1080" height="1920" alt="Generated 9:16 Milestone Memory Quiz Story card"
+          class="max-h-[58vh] w-auto max-w-full rounded-xl shadow-lg object-contain select-none" />
+      </div>
+
+      <div class="flex flex-col gap-2 pt-1">
+        <button id="btn-story-modal-download" type="button"
+          class="hidden w-full h-11 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-bold text-sm items-center justify-center gap-2 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
+          <svg aria-hidden="true" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" x2="12" y1="15" y2="3"></line>
+          </svg>
+          <span>Download PNG</span>
+        </button>
+        <button id="btn-story-modal-done" type="button"
+          class="w-full h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-semibold text-xs sm:text-sm transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
+          Done
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- Toast Notification -->
   <div id="toast" role="status" aria-live="polite" aria-atomic="true" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-2xl shadow-2xl transition-all duration-300 opacity-0 pointer-events-none z-50 flex items-center gap-2">
@@ -918,18 +953,18 @@
   <!-- ========================================== -->
   <script>
     // -------------------------------------------------------------
-    // Quiz Questions Data (Diagnostically calibrated 0 to 24 points)
+    // Quiz Questions Data (Calibrated 0 to 24 points)
     // -------------------------------------------------------------
     const questions = [
       {
         id: 1,
         category: "Recall Timing",
-        title: "Your best friend's birthday is next Tuesday. When do you realize it?",
+        title: "Your close friend's birthday is next Tuesday. When do you usually notice it?",
         options: [
-          { text: "2 weeks ahead — my gift is already picked or on its way.", score: 4 },
-          { text: "The morning of, when I spot an Instagram or Facebook story.", score: 2 },
-          { text: "Around 11:30 PM when they post a 'Thanks for the birthday love' recap.", score: 1 },
-          { text: "Tuesday? Wait... which Tuesday? Is it today?!", score: 0 }
+          { text: "1 to 2 weeks ahead — my message or gift is already planned.", score: 4 },
+          { text: "The morning of, when I see a calendar alert or social post.", score: 2 },
+          { text: "Late in the evening when I check messages or social updates.", score: 1 },
+          { text: "Usually a day or two later when it comes up in conversation.", score: 0 }
         ]
       },
       {
@@ -937,54 +972,54 @@
         category: "Date Precision",
         title: "Can you name your partner or closest friend's exact birthdate without checking a phone or calendar?",
         options: [
-          { text: "Instantly without a single millisecond of hesitation.", score: 4 },
-          { text: "Give me 10 seconds to buffer and mental-math it.", score: 2 },
-          { text: "I know the month with confidence; the day is... fuzzy.", score: 1 },
-          { text: "I am respectfully pleading the fifth to protect my safety.", score: 0 }
+          { text: "Yes, right away without needing to double-check.", score: 4 },
+          { text: "Usually, after pausing for a few seconds to think.", score: 2 },
+          { text: "I remember the month, though I often verify the exact day.", score: 1 },
+          { text: "I usually need to check my phone or messages to be sure.", score: 0 }
         ]
       },
       {
         id: 3,
-        category: "Panic Quotient",
-        title: "Have you ever scrambled for a last-minute gift at 9:00 PM the night before an anniversary or birthday?",
+        category: "Advance Planning",
+        title: "How often do you find yourself looking for a gift the evening before a birthday or anniversary?",
         options: [
-          { text: "Never. I am chronically prepared and stress-free.", score: 4 },
-          { text: "Once or twice... pure frantic adrenaline rush.", score: 2 },
-          { text: "Almost every single milestone. It's a miracle I survive.", score: 1 },
-          { text: "That is literally my standard baseline lifestyle.", score: 0 }
+          { text: "Rarely — I like having a week or two of lead time.", score: 4 },
+          { text: "Once or twice a year during especially busy weeks.", score: 2 },
+          { text: "Pretty regularly, even when I mean to shop earlier.", score: 1 },
+          { text: "Almost every time — short-notice shopping is my usual pattern.", score: 0 }
         ]
       },
       {
         id: 4,
-        category: "Tracking Architecture",
+        category: "Tracking Setup",
         title: "How do you currently track birthdays and anniversaries?",
         options: [
           { text: "Automated calendar reminders timed 14d, 7d, & 3d in advance.", score: 4 },
-          { text: "Scattered Facebook pings, group chats, and sticky notes.", score: 2 },
-          { text: "My organic human brain (which is visibly malfunctioning).", score: 1 },
-          { text: "What reminders? I rely on divine intervention and luck.", score: 0 }
+          { text: "A mix of social notifications, group chats, and notes.", score: 2 },
+          { text: "Mostly from memory without dedicated reminders.", score: 1 },
+          { text: "I don't have a consistent tracking system yet.", score: 0 }
         ]
       },
       {
         id: 5,
         category: "Gift Preparedness",
-        title: "If someone asked you what your mom, dad, or partner wants for their next milestone right now, could you answer?",
+        title: "If someone asked what your mom, dad, or partner would enjoy for their next milestone, could you answer?",
         options: [
-          { text: "Yes, I maintain an active, curated wish list year-round.", score: 4 },
-          { text: "I have a general directional idea (e.g. 'something cozy').", score: 2 },
-          { text: "Dead silence accompanied by instant cold sweats.", score: 1 },
-          { text: "A generic convenience store gift card it is!", score: 0 }
+          { text: "Yes, I keep a running list of gift ideas throughout the year.", score: 4 },
+          { text: "I have a general direction in mind (like something cozy or practical).", score: 2 },
+          { text: "I would need some time to brainstorm or ask around.", score: 1 },
+          { text: "I usually pick up a quick gift card at the last minute.", score: 0 }
         ]
       },
       {
         id: 6,
-        category: "Nightmare Scenario",
-        title: "What is your biggest milestone-related anxiety?",
+        category: "Biggest Reminder Challenge",
+        title: "What is the hardest part of keeping up with birthdays and anniversaries?",
         options: [
-          { text: "I have zero anxiety — my calendar warnings give me plenty of runway.", score: 4 },
-          { text: "Forgetting my partner's anniversary and dealing with the fallout.", score: 2 },
-          { text: "Looking like an uncaring friend by sending a late-day text.", score: 2 },
-          { text: "All of the above — the guilt keeps me up at night.", score: 0 }
+          { text: "Nothing major — early calendar reminders give me plenty of runway.", score: 4 },
+          { text: "Finding time to plan a thoughtful gift during busy work weeks.", score: 2 },
+          { text: "Remembering early enough to reach out before the day gets away.", score: 2 },
+          { text: "Keeping all the dates organized in one reliable place.", score: 0 }
         ]
       }
     ];
@@ -995,59 +1030,59 @@
     const tiers = {
       master: {
         min: 80,
-        badge: "🏆 Rare Breed (Top 4%)",
+        badge: "🏆 Proactive Planner",
         badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
         color: "#10b981",
         title: "The Milestone Master",
-        tagline: "Your memory is remarkable — but human memory always drops the ball eventually.",
-        description: "You take relationships seriously and rarely miss a beat. Your friends probably think you have a secret database or photographic recall. However, even the sharpest minds get caught off-guard during frantic work deadlines, travel delays, or chaotic weeks. Why burn cognitive RAM on dates when Yearly can silently automate your 14d, 7d, 3d, and 1d reminder runway (defaulting to 7d and 3d) with a weekly 30-day sync in Google Calendar?",
-        ctaHeadline: "Protect your 100% streak on autopilot.",
-        ctaSubcopy: "Even top-4% memories hit chaotic weeks. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and alerts you 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) so you never drop the ball.",
-        panicMetric: "5% (Low Risk)",
-        giftMetric: "Proactive & Curated",
-        autonomyMetric: "95% Self-Reliant"
+        tagline: "You already have strong habits — automated reminders can keep them effortless.",
+        description: "You stay ahead of important dates and rarely feel rushed. Even with great habits, busy travel weeks or work deadlines can still crowd out manual tracking. Yearly can quietly run a weekly 30-day sync in Google Calendar and send reminders 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) so you never have to double-check manually.",
+        ctaHeadline: "Keep your milestone streak effortless.",
+        ctaSubcopy: "Even organized planners run into busy weeks. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and alerts you 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) right inside Google Calendar.",
+        panicMetric: "1–2 Weeks Ahead",
+        giftMetric: "Proactive & Thoughtful",
+        autonomyMetric: "Well-Structured"
       },
       improviser: {
         min: 50,
-        badge: "⚡ Close Call Zone (Top 38%)",
+        badge: "⚡ Almost Automated",
         badgeClass: "bg-amber-100 text-amber-800 border-amber-200",
         color: "#f59e0b",
-        title: "The Dangerously Close Improviser",
-        tagline: "You usually survive, but near-misses and midnight stress are exhausting your nervous system.",
-        description: "You care deeply about the people in your life, but modern life is noisy. You've definitely texted 'Happy Birthday!' at 11:45 PM while sweating, or frantic-ordered flowers hoping they arrive before dinner. You're surviving on adrenaline instead of an automated system. One unexpectedly busy Monday is all it takes to turn a close call into a painful relationship catastrophe.",
-        ctaHeadline: "Trade midnight close calls for calm 7-day runways.",
-        ctaSubcopy: "Stop relying on adrenaline and last-minute heroics. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).",
-        panicMetric: "48% (Moderate Panic)",
-        giftMetric: "Last-Minute Heroics",
-        autonomyMetric: "52% Reliability"
+        title: "The Last-Minute Improviser",
+        tagline: "You usually remember in time, and a few early alerts would make it much calmer.",
+        description: "You care about showing up for the people in your life, but busy schedules make manual tracking easy to overlook until the day arrives. Shifting from day-of reminders to a calm 7-day lead time gives you breathing room to pick a thoughtful note or gift without rushing.",
+        ctaHeadline: "Trade day-of rushes for calm 7-day reminders.",
+        ctaSubcopy: "Give yourself breathing room before every celebration. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).",
+        panicMetric: "Day-Of / Short Notice",
+        giftMetric: "Occasional Rush",
+        autonomyMetric: "Partially Tracked"
       },
       scrambler: {
         min: 20,
-        badge: "🏃 High Stress Zone",
+        badge: "🗓️ Ready for Automation",
         badgeClass: "bg-orange-100 text-orange-800 border-orange-200",
         color: "#f97316",
-        title: "The Last-Minute Scrambler",
-        tagline: "You are living on borrowed time, drugstore chocolates, and pure luck.",
-        description: "Let's be real: late-night digital gift cards, desperate CVS floral runs, and 'so sorry for the late text, crazy week!' apologies are your unofficial signature. You don't forget because you don't care — you forget because you're human and your brain wasn't designed to track 40 birthdays simultaneously without a dedicated tool. Put an end to the scramble today.",
-        ctaHeadline: "End the 9 PM gift scramble for good.",
+        title: "The Busy Juggler",
+        tagline: "Juggling dates in your head is tough — automated calendar alerts can do the heavy lifting.",
+        description: "With work, family, and daily notifications competing for attention, it is completely normal for recurring dates to slip past until the evening before. Moving birthdays and anniversaries out of memory and into automated Google Calendar reminders turns short-notice errands into simple, planned moments.",
+        ctaHeadline: "Let your calendar remember every date for you.",
         ctaSubcopy: "Meet Yearly — Google Calendar Assistant. Automatically detects birthdays & anniversaries via a weekly 30-day calendar sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).",
-        panicMetric: "76% (High Danger)",
-        giftMetric: "Convenience Store Special",
-        autonomyMetric: "28% Reliability"
+        panicMetric: "Same-Day / Late Notice",
+        giftMetric: "Last-Minute Pickups",
+        autonomyMetric: "Manual Memory"
       },
       amnesiac: {
         min: 0,
-        badge: "🚨 Critical Relationship Emergency",
+        badge: "🌱 Fresh Start",
         badgeClass: "bg-rose-100 text-rose-800 border-rose-200",
         color: "#f43f5e",
-        title: "The Milestone Amnesiac (Code Red)",
-        tagline: "Your relationships are in active, immediate danger!",
-        description: "Houston, we have a catastrophic emergency. You aren't just forgetting birthdays — you're playing Russian roulette with the people you care about most. Your loved ones are quietly lowering their expectations, and your guilt level is through the roof. It's time to admit defeat: your brain cannot do this alone. Install Yearly right now before you accidentally commit relationship treason.",
-        ctaHeadline: "Stop the milestone emergencies starting today.",
-        ctaSubcopy: "Take the pressure off your memory immediately. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and sends alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) inside Google Calendar.",
-        panicMetric: "99% (Critical)",
-        giftMetric: "Emergency Triage Only",
-        autonomyMetric: "8% Reliability"
+        title: "The Clean-Slate Tracker",
+        tagline: "No system yet? That makes it easy to set up automated reminders from day one.",
+        description: "Human memory was never meant to track dozens of annual dates alongside a full schedule. Starting fresh with automated reminders inside Google Calendar lets you build a reliable, stress-free routine in minutes — with early alerts that give you plenty of time to reach out or plan a gift.",
+        ctaHeadline: "Build a calm milestone routine in minutes.",
+        ctaSubcopy: "Take the pressure off your memory. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and sends alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) inside Google Calendar.",
+        panicMetric: "Needs Early Alerts",
+        giftMetric: "Ready for a System",
+        autonomyMetric: "Starting Fresh"
       }
     };
 
@@ -1060,13 +1095,11 @@
     // DOM Elements
     const screenIntro = document.getElementById('screen-intro');
     const screenQuestions = document.getElementById('screen-questions');
-    const screenAnalyzing = document.getElementById('screen-analyzing');
     const screenResults = document.getElementById('screen-results');
-    const allScreens = [screenIntro, screenQuestions, screenAnalyzing, screenResults];
+    const allScreens = [screenIntro, screenQuestions, screenResults];
 
     const introHeading = document.getElementById('intro-heading');
     const questionTitle = document.getElementById('question-title');
-    const analyzingHeading = document.getElementById('analyzing-heading');
     const resultTierTitle = document.getElementById('result-tier-title');
 
     const btnToggleMotion = document.getElementById('btn-toggle-motion');
@@ -1083,10 +1116,6 @@
     const quizProgressBar = document.getElementById('quiz-progress-bar');
     const progressBarFill = document.getElementById('progress-bar-fill');
     const optionsContainer = document.getElementById('options-container');
-
-    const analyzingStatus = document.getElementById('analyzing-status');
-    const analyzingProgressTrack = document.getElementById('analyzing-progress-track');
-    const analyzingProgressBar = document.getElementById('analyzing-progress-bar');
 
     const btnCopyScore = document.getElementById('btn-copy-score');
     const btnNativeShare = document.getElementById('btn-native-share');
@@ -1106,12 +1135,22 @@
     const resultChallengeVerdictText = document.getElementById('result-challenge-verdict-text');
     const toast = document.getElementById('toast');
     const toastMessage = document.getElementById('toast-message');
+    const storyPreviewModal = document.getElementById('story-preview-modal');
+    const storyPreviewModalPanel = document.getElementById('story-preview-modal-panel');
+    const storyPreviewImage = document.getElementById('story-preview-image');
+    const btnCloseStoryModal = document.getElementById('btn-close-story-modal');
+    const btnStoryModalDownload = document.getElementById('btn-story-modal-download');
+    const btnStoryModalDone = document.getElementById('btn-story-modal-done');
 
     let currentCalculatedScore = 0;
     let currentTierKey = null;
     let currentTierData = null;
     let incomingChallenge = null;
     let toastTimeoutId = null;
+    let currentStoryPreviewUrl = null;
+    let currentStoryPreviewBlob = null;
+    let currentStoryPreviewFilename = 'yearly-milestone-memory-score.png';
+    let storyPreviewTriggerEl = null;
 
     const ALLOWED_TIER_KEYS = new Set(['master', 'improviser', 'scrambler', 'amnesiac']);
     const QUIZ_CANONICAL_URL = 'https://yearly.click/quiz/';
@@ -1122,10 +1161,20 @@
     let userToggledMotion = false;
     let confettiAnimationFrame = null;
     let scoreCountUpTimer = null;
-    let analyzingTimeouts = [];
+    let gaugeAnimationTimer = null;
+    let transitionLockTimer = null;
+    let isTransitioning = false;
+    const GAUGE_CIRCUMFERENCE = '314.159';
+
+    function prefersReducedMotion() {
+      return Boolean(
+        isMotionPaused ||
+        (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      );
+    }
 
     function getScrollBehavior() {
-      return isMotionPaused ? 'auto' : 'smooth';
+      return prefersReducedMotion() ? 'auto' : 'smooth';
     }
 
     function stopConfetti() {
@@ -1140,15 +1189,48 @@
       }
     }
 
-    function clearAnalyzingTimers() {
-      analyzingTimeouts.forEach((id) => clearTimeout(id));
-      analyzingTimeouts = [];
+    function clearTransitionLock() {
+      if (transitionLockTimer !== null) {
+        clearTimeout(transitionLockTimer);
+        transitionLockTimer = null;
+      }
+      isTransitioning = false;
+    }
+
+    function lockTransitionBriefly() {
+      clearTransitionLock();
+      isTransitioning = true;
+      transitionLockTimer = setTimeout(() => {
+        transitionLockTimer = null;
+        isTransitioning = false;
+      }, 120);
+    }
+
+    function resetResultVisuals() {
+      stopConfetti();
+      if (scoreCountUpTimer !== null) {
+        clearInterval(scoreCountUpTimer);
+        scoreCountUpTimer = null;
+      }
+      if (gaugeAnimationTimer !== null) {
+        clearTimeout(gaugeAnimationTimer);
+        gaugeAnimationTimer = null;
+      }
+      const circle = document.getElementById('score-gauge-circle');
+      if (circle) {
+        circle.style.strokeDashoffset = GAUGE_CIRCUMFERENCE;
+      }
+      const scoreDisplay = document.getElementById('score-number-display');
+      if (scoreDisplay) {
+        scoreDisplay.textContent = '0%';
+      }
     }
 
     function syncMotionUI() {
       document.documentElement.classList.toggle('reduce-motion', isMotionPaused);
       if (btnToggleMotion) {
         btnToggleMotion.setAttribute('aria-pressed', String(isMotionPaused));
+        btnToggleMotion.setAttribute('aria-label', isMotionPaused ? 'Resume animations' : 'Pause animations');
       }
       if (motionToggleLabel) {
         motionToggleLabel.textContent = isMotionPaused ? 'Resume animations' : 'Pause animations';
@@ -1261,7 +1343,7 @@
       }
       if (!incomingChallenge) {
         introChallengeBanner.classList.add('hidden');
-        if (btnStartQuizLabel) btnStartQuizLabel.textContent = 'Start Memory Quiz';
+        if (btnStartQuizLabel) btnStartQuizLabel.textContent = 'Start Milestone Check';
         return;
       }
 
@@ -1420,9 +1502,39 @@
       }
     }
 
+    function formatCalendarUtcDate(date) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+    }
+
+    function buildGoogleCalendarReminderUrl(scorePercent, tier) {
+      const now = new Date();
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 10, 0, 0);
+      const end = new Date(start.getTime() + 15 * 60 * 1000);
+      const safeScore = Number.isFinite(scorePercent)
+        ? Math.min(100, Math.max(0, Math.round(scorePercent)))
+        : currentCalculatedScore;
+      const tierTitle = (tier && tier.title) || (currentTierData && currentTierData.title) || 'Milestone Memory Quiz';
+      const details = [
+        `Open on desktop Chrome to install Yearly (Free): ${CHROME_STORE_URL}`,
+        '',
+        `Quiz result: ${tierTitle} (${safeScore}%).`,
+        `Or add directly to Google Calendar: ${WORKSPACE_ADDON_URL}`
+      ].join('\n');
+
+      const params = new URLSearchParams({
+        action: 'TEMPLATE',
+        text: 'Install Yearly Chrome Extension on Desktop',
+        dates: `${formatCalendarUtcDate(start)}/${formatCalendarUtcDate(end)}`,
+        details
+      });
+      return `https://calendar.google.com/calendar/render?${params.toString()}`;
+    }
+
     function updateHandoffActions(scorePercent, tier) {
       const emailBtn = document.getElementById('btn-handoff-email');
       const smsBtn = document.getElementById('btn-handoff-sms');
+      const calendarBtn = document.getElementById('btn-handoff-ics');
       const fallbackBox = document.getElementById('handoff-copy-fallback');
 
       const subject = `Install Yearly Chrome Extension on Desktop (Quiz: ${scorePercent}%)`;
@@ -1435,57 +1547,12 @@
       if (smsBtn) {
         smsBtn.href = `sms:?&body=${encodeURIComponent(smsBody)}`;
       }
+      if (calendarBtn) {
+        calendarBtn.href = buildGoogleCalendarReminderUrl(scorePercent, tier);
+      }
       if (fallbackBox) {
         fallbackBox.classList.add('hidden');
       }
-    }
-
-    function formatIcsUtcDate(date) {
-      const pad = (n) => String(n).padStart(2, '0');
-      return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
-    }
-
-    function downloadDesktopReminderIcs() {
-      const now = new Date();
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 10, 0, 0);
-      const end = new Date(start.getTime() + 15 * 60 * 1000);
-      const tierTitle = currentTierData ? currentTierData.title : 'Milestone Memory Quiz';
-
-      const icsLines = [
-        'BEGIN:VCALENDAR',
-        'VERSION:2.0',
-        'PRODID:-//Yearly//Milestone Memory Quiz Desktop Handoff//EN',
-        'CALSCALE:GREGORIAN',
-        'METHOD:PUBLISH',
-        'BEGIN:VEVENT',
-        `UID:yearly-desktop-install-${now.getTime()}@yearly.click`,
-        `DTSTAMP:${formatIcsUtcDate(now)}`,
-        `DTSTART:${formatIcsUtcDate(start)}`,
-        `DTEND:${formatIcsUtcDate(end)}`,
-        'SUMMARY:Install Yearly Chrome Extension on Desktop',
-        `URL:${CHROME_STORE_URL}`,
-        `DESCRIPTION:Open on desktop Chrome to install Yearly (Free): ${CHROME_STORE_URL}\\n\\nQuiz result: ${tierTitle} (${currentCalculatedScore}%).\\nOr add directly to Google Calendar: ${WORKSPACE_ADDON_URL}`,
-        'BEGIN:VALARM',
-        'TRIGGER:-PT10M',
-        'ACTION:DISPLAY',
-        'DESCRIPTION:Install Yearly Chrome Extension on Desktop',
-        'END:VALARM',
-        'END:VEVENT',
-        'END:VCALENDAR',
-      ];
-
-      const blob = new Blob([icsLines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = 'yearly-desktop-install-reminder.ics';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-
-      showToast('Calendar reminder (.ics) downloaded! 📅');
-      trackHandoffAction('ics');
     }
 
     async function copyDesktopInstallLink() {
@@ -1555,13 +1622,31 @@
     // -------------------------------------------------------------
     // Quiz Lifecycle Controllers
     // -------------------------------------------------------------
+    function isValidAnswerForQuestion(qIdx) {
+      const q = questions[qIdx];
+      const idx = userAnswers[qIdx];
+      return Boolean(q && Number.isInteger(idx) && idx >= 0 && idx < q.options.length);
+    }
+
+    function findFirstUnansweredIndex() {
+      for (let i = 0; i < questions.length; i++) {
+        if (!isValidAnswerForQuestion(i)) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
     btnStart.addEventListener('click', () => {
       trackQuizEvent('quiz_start', {
         'event_category': 'quiz',
         'device_type': deviceContext.browserType
       });
-      clearAnalyzingTimers();
-      stopConfetti();
+      clearTransitionLock();
+      resetResultVisuals();
+      currentCalculatedScore = 0;
+      currentTierKey = null;
+      currentTierData = null;
       currentQuestionIndex = 0;
       userAnswers.length = 0;
       renderQuestion();
@@ -1569,6 +1654,7 @@
     });
 
     btnPrev.addEventListener('click', () => {
+      clearTransitionLock();
       if (currentQuestionIndex > 0) {
         currentQuestionIndex--;
         renderQuestion();
@@ -1577,23 +1663,25 @@
     });
 
     btnNext.addEventListener('click', () => {
-      if (userAnswers[currentQuestionIndex] === undefined) return;
+      if (isTransitioning) return;
+      if (!isValidAnswerForQuestion(currentQuestionIndex)) return;
+      lockTransitionBriefly();
       if (currentQuestionIndex < questions.length - 1) {
         currentQuestionIndex++;
         renderQuestion();
         transitionToScreen(screenQuestions, questionTitle, false);
       } else {
+        clearTransitionLock();
         finishQuiz();
       }
     });
 
     btnRetake.addEventListener('click', () => {
-      clearAnalyzingTimers();
-      stopConfetti();
-      if (scoreCountUpTimer !== null) {
-        clearInterval(scoreCountUpTimer);
-        scoreCountUpTimer = null;
-      }
+      clearTransitionLock();
+      resetResultVisuals();
+      currentCalculatedScore = 0;
+      currentTierKey = null;
+      currentTierData = null;
       currentQuestionIndex = 0;
       userAnswers.length = 0;
       transitionToScreen(screenIntro, introHeading, true);
@@ -1745,15 +1833,22 @@
 
     // Handle Option Selection (no auto-advance; explicit Next Question required)
     function selectOption(optionIndex) {
+      const q = questions[currentQuestionIndex];
+      if (!q || !Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= q.options.length) {
+        return;
+      }
       userAnswers[currentQuestionIndex] = optionIndex;
       updateOptionSelectionUI();
     }
 
-    // Scoped, modifier-safe keyboard shortcuts (1-4 or A-D) inside options container only
-    optionsContainer.addEventListener('keydown', (e) => {
+    // Scoped, modifier-safe keyboard shortcuts (1-4 or A-D) on the question screen
+    screenQuestions.addEventListener('keydown', (e) => {
       if (screenQuestions.classList.contains('hidden')) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (!optionsContainer.contains(document.activeElement)) return;
+      const activeTag = document.activeElement ? document.activeElement.tagName : '';
+      if (activeTag === 'TEXTAREA' || (activeTag === 'INPUT' && document.activeElement.type !== 'radio')) {
+        return;
+      }
 
       const key = e.key.toUpperCase();
       let optionIndex = -1;
@@ -1773,64 +1868,34 @@
     });
 
     // -------------------------------------------------------------
-    // Analyzing Transition & Calculation
+    // Immediate Quiz Completion & Score Calculation
     // -------------------------------------------------------------
     function finishQuiz() {
-      clearAnalyzingTimers();
-      analyzingStatus.textContent = 'Calculating temporal recall neurons...';
-      analyzingProgressBar.style.width = '0%';
-      if (analyzingProgressTrack) {
-        analyzingProgressTrack.setAttribute('aria-valuenow', '0');
-      }
-
-      transitionToScreen(screenAnalyzing, analyzingHeading, true);
-
-      // Animate analysis states
-      const steps = [
-        { text: "Scanning calendar recall synapses...", pct: "35%", valueNow: 35 },
-        { text: "Auditing emergency florist dispatch frequency...", pct: "70%", valueNow: 70 },
-        { text: "Calculating relationship catastrophe risk...", pct: "100%", valueNow: 100 }
-      ];
-
-      analyzingTimeouts.push(setTimeout(() => {
-        analyzingStatus.textContent = steps[0].text;
-        analyzingProgressBar.style.width = steps[0].pct;
-        if (analyzingProgressTrack) analyzingProgressTrack.setAttribute('aria-valuenow', String(steps[0].valueNow));
-      }, 300));
-
-      analyzingTimeouts.push(setTimeout(() => {
-        analyzingStatus.textContent = steps[1].text;
-        analyzingProgressBar.style.width = steps[1].pct;
-        if (analyzingProgressTrack) analyzingProgressTrack.setAttribute('aria-valuenow', String(steps[1].valueNow));
-      }, 750));
-
-      analyzingTimeouts.push(setTimeout(() => {
-        analyzingStatus.textContent = steps[2].text;
-        analyzingProgressBar.style.width = steps[2].pct;
-        if (analyzingProgressTrack) analyzingProgressTrack.setAttribute('aria-valuenow', String(steps[2].valueNow));
-      }, 1200));
-
-      analyzingTimeouts.push(setTimeout(() => {
-        computeAndShowResults();
-      }, 1700));
+      computeAndShowResults();
     }
 
     // -------------------------------------------------------------
     // Score Calculation & Tier Rendering
     // -------------------------------------------------------------
     function computeAndShowResults() {
-      clearAnalyzingTimers();
-      if (scoreCountUpTimer !== null) {
-        clearInterval(scoreCountUpTimer);
-        scoreCountUpTimer = null;
+      const unansweredIdx = findFirstUnansweredIndex();
+      if (unansweredIdx !== -1) {
+        currentQuestionIndex = unansweredIdx;
+        renderQuestion();
+        transitionToScreen(screenQuestions, questionTitle, true);
+        showToast('Please answer all 6 questions to see your results.');
+        return;
       }
 
-      // Calculate total points
+      clearTransitionLock();
+      resetResultVisuals();
+
+      // Calculate total points (every answer is verified above; never default missing answers)
       let rawScore = 0;
       const maxPossibleRaw = 24; // 6 questions * max 4 points
 
       questions.forEach((q, qIdx) => {
-        const selectedOptIdx = userAnswers[qIdx] ?? 0;
+        const selectedOptIdx = userAnswers[qIdx];
         rawScore += q.options[selectedOptIdx].score;
       });
 
@@ -1881,11 +1946,11 @@
       const circumference = 2 * Math.PI * 50; // ~314.159
       const targetOffset = circumference - (scorePercent / 100) * circumference;
 
-      if (isMotionPaused) {
+      if (prefersReducedMotion()) {
         scoreDisplay.textContent = `${scorePercent}%`;
         circle.style.strokeDashoffset = targetOffset;
       } else {
-        circle.style.strokeDashoffset = circumference;
+        circle.style.strokeDashoffset = GAUGE_CIRCUMFERENCE;
         scoreDisplay.textContent = '0%';
         let currentNumber = 0;
         const stepDuration = 1200 / (scorePercent || 1);
@@ -1900,7 +1965,8 @@
           }
         }, stepDuration);
 
-        setTimeout(() => {
+        gaugeAnimationTimer = setTimeout(() => {
+          gaugeAnimationTimer = null;
           circle.style.strokeDashoffset = targetOffset;
         }, 50);
       }
@@ -1923,7 +1989,7 @@
       transitionToScreen(screenResults, resultTierTitle, true);
 
       // Trigger Confetti (skipped automatically when motion is paused / reduced)
-      if (!isMotionPaused) {
+      if (!prefersReducedMotion()) {
         triggerConfetti(tierKey === 'master' || tierKey === 'improviser');
       }
     }
@@ -2035,7 +2101,30 @@
       return lines;
     }
 
-    function generateStoryCardBlob(score, tier) {
+    async function waitForFontsReady(timeoutMs = 1500) {
+      if (!document.fonts || !document.fonts.ready) {
+        return;
+      }
+      let timeoutId = null;
+      try {
+        await Promise.race([
+          document.fonts.ready,
+          new Promise((resolve) => {
+            timeoutId = setTimeout(resolve, timeoutMs);
+          })
+        ]);
+      } catch (_err) {
+        // Proceed with fallback fonts if font loading rejects
+      } finally {
+        if (timeoutId !== null) {
+          clearTimeout(timeoutId);
+        }
+      }
+    }
+
+    async function generateStoryCardBlob(score, tier) {
+      await waitForFontsReady(1500);
+
       return new Promise((resolve, reject) => {
         const width = 1080;
         const height = 1920;
@@ -2071,8 +2160,11 @@
         ctx.fillStyle = bottomGlow;
         ctx.fillRect(0, 0, width, height);
 
-        // Inner glass card
-        drawRoundedRect(ctx, 72, 110, width - 144, height - 220, 56);
+        // Inner glass card (y: 110..1810)
+        const cardTop = 110;
+        const cardHeight = height - 220;
+        const cardBottom = cardTop + cardHeight;
+        drawRoundedRect(ctx, 72, cardTop, width - 144, cardHeight, 56);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
         ctx.fill();
         ctx.lineWidth = 2;
@@ -2083,7 +2175,7 @@
         const brandPillW = 620;
         const brandPillH = 74;
         const brandPillX = (width - brandPillW) / 2;
-        const brandPillY = 190;
+        const brandPillY = 185;
         drawRoundedRect(ctx, brandPillX, brandPillY, brandPillW, brandPillH, 37);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
         ctx.fill();
@@ -2100,7 +2192,7 @@
         const badgePillW = Math.min(width - 200, Math.max(420, badgeTextW + 90));
         const badgePillH = 78;
         const badgePillX = (width - badgePillW) / 2;
-        const badgePillY = 310;
+        const badgePillY = 298;
         drawRoundedRect(ctx, badgePillX, badgePillY, badgePillW, badgePillH, 39);
         ctx.fillStyle = tier.color || '#f43f5e';
         ctx.fill();
@@ -2109,8 +2201,8 @@
 
         // Circular score gauge
         const cx = width / 2;
-        const cy = 670;
-        const radius = 210;
+        const cy = 645;
+        const radius = 205;
         const ringWidth = 34;
 
         // Track circle
@@ -2143,29 +2235,45 @@
         ctx.font = `700 30px ${fontStack}`;
         ctx.fillText('MEMORY SCORE', cx, cy + 78);
 
-        // Diagnostic label + Tier Title
+        // Diagnostic label + Tier Title (adaptive spacing for 1-3 wrapped lines)
         ctx.fillStyle = '#fda4af';
         ctx.font = `700 28px ${fontStack}`;
-        ctx.fillText('DIAGNOSTIC TIER', cx, 975);
+        ctx.fillText('DIAGNOSTIC TIER', cx, 932);
 
         ctx.fillStyle = '#ffffff';
-        ctx.font = `800 66px ${fontStack}`;
-        const titleLines = wrapCanvasText(ctx, tier.title, width - 220);
-        let cursorY = 1060;
-        titleLines.forEach((line) => {
+        ctx.font = `800 64px ${fontStack}`;
+        let titleLines = wrapCanvasText(ctx, tier.title, width - 220);
+        let titleLineHeight = 76;
+        if (titleLines.length >= 3) {
+          ctx.font = `800 58px ${fontStack}`;
+          titleLines = wrapCanvasText(ctx, tier.title, width - 210);
+          titleLineHeight = 68;
+        }
+        let cursorY = 1006;
+        let lastTitleY = cursorY;
+        titleLines.slice(0, 3).forEach((line) => {
           ctx.fillText(line, cx, cursorY);
-          cursorY += 80;
+          lastTitleY = cursorY;
+          cursorY += titleLineHeight;
         });
 
         // Tagline
         ctx.fillStyle = '#e2e8f0';
-        ctx.font = `500 34px ${fontStack}`;
-        const taglineLines = wrapCanvasText(ctx, tier.tagline, width - 240);
-        cursorY += 16;
-        taglineLines.slice(0, 3).forEach((line) => {
+        ctx.font = `500 33px ${fontStack}`;
+        const taglineLines = wrapCanvasText(ctx, tier.tagline, width - 240).slice(0, 3);
+        const taglineLineHeight = 45;
+        cursorY = lastTitleY + (titleLines.length >= 3 ? 62 : 68);
+        let lastTaglineY = cursorY;
+        taglineLines.forEach((line) => {
           ctx.fillText(line, cx, cursorY);
-          cursorY += 48;
+          lastTaglineY = cursorY;
+          cursorY += taglineLineHeight;
         });
+
+        const contentBottomY = lastTaglineY + 22;
+        const ctaH = 236;
+        const maxCtaBottom = cardBottom - 40; // Keep >= 40px inside inner glass card (1770)
+        let ctaY = Math.max(contentBottomY + 44, 1490);
 
         // Optional Head-to-Head pill if friend challenge is active
         if (incomingChallenge) {
@@ -2174,10 +2282,21 @@
             : (score === incomingChallenge.score
               ? `TIED FRIEND'S ${incomingChallenge.score}% SCORE`
               : `CHALLENGED FRIEND'S ${incomingChallenge.score}% SCORE`);
-          const h2hW = 720;
+          ctx.font = `700 28px ${fontStack}`;
+          const h2hW = Math.min(width - 200, Math.max(720, ctx.measureText(h2hText).width + 88));
           const h2hH = 72;
           const h2hX = (width - h2hW) / 2;
-          const h2hY = Math.max(cursorY + 24, 1340);
+          const minGapAboveH2h = 28;
+          const minGapBelowH2h = 32;
+
+          let h2hY = Math.max(contentBottomY + minGapAboveH2h, 1340);
+          ctaY = Math.max(h2hY + h2hH + minGapBelowH2h, 1490);
+
+          if (ctaY + ctaH > maxCtaBottom) {
+            ctaY = maxCtaBottom - ctaH;
+            h2hY = Math.max(contentBottomY + 22, ctaY - minGapBelowH2h - h2hH);
+          }
+
           drawRoundedRect(ctx, h2hX, h2hY, h2hW, h2hH, 36);
           ctx.fillStyle = 'rgba(129, 140, 248, 0.25)';
           ctx.fill();
@@ -2185,15 +2304,14 @@
           ctx.strokeStyle = 'rgba(165, 180, 252, 0.6)';
           ctx.stroke();
           ctx.fillStyle = '#e0e7ff';
-          ctx.font = `700 28px ${fontStack}`;
           ctx.fillText(h2hText, cx, h2hY + h2hH / 2 + 2);
+        } else if (ctaY + ctaH > maxCtaBottom) {
+          ctaY = maxCtaBottom - ctaH;
         }
 
         // Bottom CTA card with yearly.click/quiz branding
         const ctaX = 128;
-        const ctaY = 1490;
         const ctaW = width - 256;
-        const ctaH = 240;
         drawRoundedRect(ctx, ctaX, ctaY, ctaW, ctaH, 40);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
         ctx.fill();
@@ -2203,13 +2321,13 @@
 
         ctx.fillStyle = '#ffffff';
         ctx.font = `700 38px ${fontStack}`;
-        ctx.fillText(`Can you beat my ${score}% score?`, cx, ctaY + 72);
+        ctx.fillText(`Can you beat my ${score}% score?`, cx, ctaY + 70);
 
         // URL pill
         const urlPillW = 540;
         const urlPillH = 84;
         const urlPillX = (width - urlPillW) / 2;
-        const urlPillY = ctaY + 122;
+        const urlPillY = ctaY + 120;
         drawRoundedRect(ctx, urlPillX, urlPillY, urlPillW, urlPillH, 42);
         ctx.fillStyle = '#e11d48';
         ctx.fill();
@@ -2225,6 +2343,66 @@
           }
         }, 'image/png');
       });
+    }
+
+    function isIosOrSocialWebView() {
+      const ua = navigator.userAgent || '';
+      const isSocialInApp = /Instagram|FBAN|FBAV|FB_IAB|FBIOS|Line\/|MicroMessenger|TikTok|BytedanceWebview|Snapchat|LinkedInApp/i.test(ua);
+      const isIos = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+      const isIosWebView = isIos && !/Safari\//i.test(ua);
+      return isSocialInApp || isIosWebView;
+    }
+
+    function revokeStoryPreviewUrl() {
+      if (currentStoryPreviewUrl) {
+        URL.revokeObjectURL(currentStoryPreviewUrl);
+        currentStoryPreviewUrl = null;
+      }
+    }
+
+    function openStoryPreviewModal(blob, filename) {
+      if (!storyPreviewModal || !storyPreviewImage) {
+        return;
+      }
+      revokeStoryPreviewUrl();
+      currentStoryPreviewBlob = blob;
+      currentStoryPreviewFilename = filename;
+      currentStoryPreviewUrl = URL.createObjectURL(blob);
+
+      storyPreviewTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : btnDownloadStory;
+      storyPreviewImage.src = currentStoryPreviewUrl;
+
+      if (btnStoryModalDownload) {
+        const allowDirectDownload = !deviceContext.isMobile && !isIosOrSocialWebView();
+        btnStoryModalDownload.classList.toggle('hidden', !allowDirectDownload);
+        btnStoryModalDownload.classList.toggle('inline-flex', allowDirectDownload);
+      }
+
+      storyPreviewModal.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+
+      if (btnCloseStoryModal && typeof btnCloseStoryModal.focus === 'function') {
+        btnCloseStoryModal.focus();
+      }
+    }
+
+    function closeStoryPreviewModal() {
+      if (!storyPreviewModal || storyPreviewModal.classList.contains('hidden')) {
+        return;
+      }
+      storyPreviewModal.classList.add('hidden');
+      document.body.style.overflow = '';
+      if (storyPreviewImage) {
+        storyPreviewImage.removeAttribute('src');
+      }
+      revokeStoryPreviewUrl();
+      currentStoryPreviewBlob = null;
+
+      const returnTarget = storyPreviewTriggerEl || btnDownloadStory;
+      storyPreviewTriggerEl = null;
+      if (returnTarget && typeof returnTarget.focus === 'function') {
+        returnTarget.focus();
+      }
     }
 
     function triggerBlobDownload(blob, filename) {
@@ -2244,8 +2422,8 @@
         const blob = await generateStoryCardBlob(score, tier);
         const filename = `yearly-milestone-memory-score-${score}.png`;
 
-        // Use Web Share API file sharing when supported (iOS/Android mobile browsers)
-        if (typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
+        // Use Web Share API file sharing when supported outside restricted social/iOS WebViews
+        if (!isIosOrSocialWebView() && typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
           const cardFile = new File([blob], filename, { type: 'image/png' });
           let canShareFiles = false;
           try {
@@ -2267,13 +2445,12 @@
               if (shareErr && shareErr.name === 'AbortError') {
                 return;
               }
-              // Fall through to direct download on non-abort share error
+              // Fall through to inline preview modal on non-abort share error
             }
           }
         }
 
-        triggerBlobDownload(blob, filename);
-        showToast('9:16 Story card saved! 📸');
+        openStoryPreviewModal(blob, filename);
       } catch (_err) {
         showToast('Could not generate Story card — try again');
       }
@@ -2380,7 +2557,7 @@
     // Lightweight Canvas Confetti Engine (Zero Dependencies)
     // -------------------------------------------------------------
     function triggerConfetti(isHighTier) {
-      if (isMotionPaused) return;
+      if (prefersReducedMotion()) return;
       stopConfetti();
       const canvas = document.getElementById('confetti-canvas');
       if (!canvas) return;
@@ -2473,8 +2650,55 @@
 
       const icsHandoffBtn = document.getElementById('btn-handoff-ics');
       if (icsHandoffBtn) {
-        icsHandoffBtn.addEventListener('click', downloadDesktopReminderIcs);
+        icsHandoffBtn.href = buildGoogleCalendarReminderUrl(currentCalculatedScore, currentTierData);
+        icsHandoffBtn.addEventListener('click', () => trackHandoffAction('calendar'));
       }
+
+      if (btnCloseStoryModal) {
+        btnCloseStoryModal.addEventListener('click', closeStoryPreviewModal);
+      }
+      if (btnStoryModalDone) {
+        btnStoryModalDone.addEventListener('click', closeStoryPreviewModal);
+      }
+      if (btnStoryModalDownload) {
+        btnStoryModalDownload.addEventListener('click', () => {
+          if (!currentStoryPreviewBlob) return;
+          triggerBlobDownload(currentStoryPreviewBlob, currentStoryPreviewFilename);
+          showToast('9:16 Story card saved! 📸');
+        });
+      }
+      if (storyPreviewModal) {
+        storyPreviewModal.addEventListener('click', (event) => {
+          if (event.target === storyPreviewModal) {
+            closeStoryPreviewModal();
+          }
+        });
+      }
+      document.addEventListener('keydown', (event) => {
+        if (!storyPreviewModal || storyPreviewModal.classList.contains('hidden')) {
+          return;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          closeStoryPreviewModal();
+          return;
+        }
+        if (event.key === 'Tab' && storyPreviewModalPanel) {
+          const focusables = Array.from(
+            storyPreviewModalPanel.querySelectorAll('button:not([disabled]):not(.hidden), a[href]:not(.hidden), [tabindex]:not([tabindex="-1"])')
+          ).filter((el) => el.offsetParent !== null);
+          if (focusables.length === 0) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+      });
 
       const copyHandoffBtn = document.getElementById('btn-handoff-copy');
       if (copyHandoffBtn) {

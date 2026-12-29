@@ -60,17 +60,28 @@
     return null;
   }
 
+  function detectDefaultSurface() {
+    if (typeof window !== 'undefined') {
+      if (
+        window.location &&
+        window.location.href &&
+        window.location.href.indexOf('calendar.google.com') !== -1
+      ) {
+        return 'extension_content';
+      }
+      return 'extension_popup';
+    }
+    if (typeof self !== 'undefined') {
+      return 'extension_background';
+    }
+    return 'extension_popup';
+  }
+
   function log(severity, component, message, meta, error, surface) {
     var entry = {
       traceId: generateTraceId(),
       timestamp: new Date().toISOString(),
-      surface:
-        surface ||
-        (typeof window !== 'undefined' &&
-        window.location &&
-        window.location.href.indexOf('calendar.google.com') !== -1
-          ? 'extension_content'
-          : 'extension_popup'),
+      surface: surface || detectDefaultSurface(),
       severity: severity || 'INFO',
       component: component || 'General',
       message: message || '',
@@ -198,8 +209,8 @@
     return summary;
   }
 
-  function captureError(component, error, meta) {
-    return log('ERROR', component, (error && error.message) || String(error), meta, error);
+  function captureError(component, error, meta, surface) {
+    return log('ERROR', component, (error && error.message) || String(error), meta, error, surface);
   }
 
   function measure(component, actionName, fn) {
@@ -281,8 +292,12 @@
   }
 
   function bufferLog(entry) {
-    inMemoryBuffer.push(redactEntrySafe(entry));
-    if (inMemoryBuffer.length >= FLUSH_BATCH_SIZE) {
+    var redacted = redactEntrySafe(entry);
+    inMemoryBuffer.push(redacted);
+    if (
+      inMemoryBuffer.length >= FLUSH_BATCH_SIZE ||
+      (redacted && (redacted.severity === 'ERROR' || redacted.severity === 'CRITICAL'))
+    ) {
       flush();
     }
   }
@@ -386,21 +401,64 @@
       });
   }
 
-  // Setup Global Error Listeners in Browser
+  // Setup Global Error & Lifecycle Flush Listeners in Browser / Service Worker
   if (typeof window !== 'undefined') {
-    window.addEventListener('error', function (event) {
-      if (event.error && event.error.__autogifterHandled) return;
-      captureError('WindowGlobal', event.error || new Error(event.message), {
-        filename: event.filename,
-        lineno: event.lineno,
-        colno: event.colno,
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('error', function (event) {
+        if (event && event.error && event.error.__autogifterHandled) return;
+        captureError(
+          'WindowGlobal',
+          (event && event.error) || new Error((event && event.message) || 'Unknown error'),
+          {
+            filename: event && event.filename,
+            lineno: event && event.lineno,
+            colno: event && event.colno,
+          }
+        );
       });
+
+      window.addEventListener('unhandledrejection', function (event) {
+        var reason = event && event.reason;
+        var err = reason instanceof Error ? reason : new Error(String(reason));
+        captureError('UnhandledPromise', err, { rawReason: String(reason) });
+      });
+
+      window.addEventListener('pagehide', function () {
+        flush();
+      });
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') {
+          flush();
+        }
+      });
+    }
+  } else if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') {
+    self.addEventListener('error', function (event) {
+      if (event && event.error && event.error.__autogifterHandled) return;
+      captureError(
+        'ServiceWorkerGlobal',
+        (event && event.error) || new Error((event && event.message) || 'Worker error'),
+        {
+          filename: event && event.filename,
+          lineno: event && event.lineno,
+          colno: event && event.colno,
+        },
+        'extension_background'
+      );
     });
 
-    window.addEventListener('unhandledrejection', function (event) {
-      var reason = event.reason;
+    self.addEventListener('unhandledrejection', function (event) {
+      var reason = event && event.reason;
       var err = reason instanceof Error ? reason : new Error(String(reason));
-      captureError('UnhandledPromise', err, { rawReason: String(reason) });
+      captureError(
+        'ServiceWorkerUnhandledPromise',
+        err,
+        { rawReason: String(reason) },
+        'extension_background'
+      );
     });
   }
 

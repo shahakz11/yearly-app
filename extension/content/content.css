@@ -60,6 +60,18 @@
 .autogifter-modal-backdrop {
   --ag-modal-gutter: 16px;
   --ag-thumb-size: 96px;
+  --ag-modal-bg: #ffffff;
+  --ag-surface-bg: #f8fafc;
+  --ag-surface-muted: #f1f5f9;
+  --ag-border: #e2e8f0;
+  --ag-border-strong: #cbd5e1;
+  --ag-text-primary: #0f172a;
+  --ag-text-body: #1e293b;
+  --ag-text-secondary: #334155;
+  --ag-text-muted: #475569;
+  --ag-text-subtle: #64748b;
+  --ag-focus-ring: #be123c;
+  color-scheme: light dark;
 }
 
 dialog#autogifter-modal {
@@ -1465,5 +1477,242 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
     padding: 3px 6px;
     font-size: 9.5px;
     line-height: 1.2;
+  }
+}
+
+/* 7. System Dark Mode for Injected Calendar Modal (WCAG 2.2 AA Contrast) */
+@media (prefers-color-scheme: dark) {
+  .autogifter-modal-backdrop {
+    --ag-modal-bg: #1e293b;
+    --ag-surface-bg: #0f172a;
+    --ag-surface-muted: #334155;
+    --ag-border: #334155;
+    --ag-border-strong: #475569;
+    --ag-text-primary: #f8fafc;
+    --ag-text-body: #f1f5f9;
+    --ag-text-secondary: #e2e8f0;
+    --ag-text-muted: #cbd5e1;
+    --ag-text-subtle: #94a3b8;
+    --ag-focus-ring: #fb7185;
+  }
+
+  dialog#autogifter-modal {
+    color: var(--ag-text-body);
+  }
+
+  dialog#autogifter-modal::backdrop,
+  dialog#autogifter-modal[data-autogifter-fallback="true"] {
+    background: rgba(2, 6, 23, 0.78);
+  }
+
+  .autogifter-modal-card {
+    background: var(--ag-modal-bg);
+    color: var(--ag-text-body);
+    box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(148, 163, 184, 0.22);
+  }
+
+  .autogifter-modal-close {
+    background: var(--ag-surface-muted);
+    color: var(--ag-text-secondary);
+  }
+
+  .autogifter-modal-close:hover {
+    background: #475569;
+    color: var(--ag-text-primary);
+  }
+
+  .autogifter-modal-close:focus-visible {
+    outline: 2.5px solid var(--ag-focus-ring);
+    outline-offset: 2px;
+    background: #475569;
+    color: var(--ag-text-primary);
+  }
+
+  .autogifter-modal-header {
+    border-bottom-color: var(--ag-border);
+  }
+
+  .autogifter-brand-pill {
+    background: rgba(159, 18, 57, 0.5);
+    color: #fecdd3;
+  }
+
+  .autogifter-modal-title,
+  .autogifter-column-title,
+  .autogifter-partner-name,
+  .autogifter-bouquet-name {
+    color: var(--ag-text-primary);
+  }
+
+  .autogifter-modal-subtitle,
+  .autogifter-section-label,
+  .autogifter-partner-tagline,
+  .autogifter-bouquet-desc {
+    color: var(--ag-text-subtle);
+  }
+
+  .autogifter-region-bar,
+  .autogifter-message-card,
+  .autogifter-modal-disclosure {
+    background: var(--ag-surface-bg);
+    border-color: var(--ag-border);
+    color: var(--ag-text-muted);
+  }
+
+  .autogifter-region-label,
+  .autogifter-tier-label {
+    color: var(--ag-text-muted);
+  }
+
+  .autogifter-region-pill,
+  .autogifter-tab-btn,
+  .autogifter-tier-pill,
+  .autogifter-tone-pill,
+  .autogifter-relationship-select,
+  .autogifter-btn-regenerate,
+  .autogifter-btn-copy,
+  .autogifter-browse-all-link {
+    background: var(--ag-surface-bg);
+    border-color: var(--ag-border-strong);
+    color: var(--ag-text-secondary);
+  }
+
+  .autogifter-tone-pill:hover {
+    border-color: #fb7185;
+    color: #fecdd3;
+  }
+
+  .autogifter-tier-pill:hover {
+    border-color: #2dd4bf;
+    color: #99f6e4;
+  }
+
+  .autogifter-btn-regenerate:hover,
+  .autogifter-btn-copy:hover,
+  .autogifter-browse-all-link:hover {
+    background: var(--ag-surface-muted);
+    border-color: #64748b;
+    color: var(--ag-text-primary);
+  }
+
+  .autogifter-btn-copy.copied {
+    background: rgba(6, 78, 59, 0.55);
+    border-color: #34d399;
+    color: #a7f3d0;
+  }
+
+  .autogifter-region-pill.active,
+  .autogifter-tier-pill.active {
+    background: #0f766e;
+    border-color: #14b8a6;
+    color: #ffffff;
+  }
+
+  .autogifter-tab-btn.active,
+  .autogifter-tone-pill.active {
+    background: #e11d48;
+    border-color: #f43f5e;
+    color: #ffffff;
+  }
+
+  .autogifter-partner-card,
+  .autogifter-bouquet-card {
+    background: var(--ag-surface-bg);
+    border-color: var(--ag-border);
+  }
+
+  .autogifter-partner-card:hover,
+  .autogifter-bouquet-card:hover {
+    background: #162032;
+    border-color: #64748b;
+  }
+
+  .autogifter-partner-card.active,
+  .autogifter-bouquet-card.active {
+    border-color: #fb7185;
+    background: rgba(136, 19, 55, 0.35);
+    box-shadow: 0 0 0 1px #fb7185, 0 4px 12px rgba(244, 63, 94, 0.2);
+  }
+
+  .autogifter-bouquet-card.active .autogifter-bouquet-desc {
+    color: var(--ag-text-secondary);
+  }
+
+  .autogifter-bouquet-img-wrap {
+    background: var(--ag-surface-muted);
+  }
+
+  .autogifter-bouquet-toggle:hover {
+    background: rgba(248, 250, 252, 0.06);
+  }
+
+  .autogifter-bouquet-price {
+    color: #fecdd3;
+    background: rgba(159, 18, 57, 0.55);
+  }
+
+  .autogifter-bouquet-chevron {
+    color: var(--ag-text-muted);
+  }
+
+  .autogifter-bouquet-toggle[aria-expanded="true"] .autogifter-bouquet-chevron {
+    color: #fb7185;
+  }
+
+  .autogifter-partner-region {
+    background: var(--ag-surface-muted);
+    color: var(--ag-text-muted);
+  }
+
+  .autogifter-partner-region.global {
+    background: rgba(19, 78, 74, 0.55);
+    color: #99f6e4;
+  }
+
+  .autogifter-region-notice {
+    background: rgba(6, 78, 59, 0.5);
+    border-color: rgba(52, 211, 153, 0.4);
+    color: #a7f3d0;
+  }
+
+  .autogifter-region-notice.warning {
+    background: rgba(120, 53, 15, 0.5);
+    border-color: rgba(251, 191, 36, 0.4);
+    color: #fde68a;
+  }
+
+  .autogifter-greeting-input {
+    color: var(--ag-text-primary);
+    background: transparent;
+  }
+
+  .autogifter-greeting-input:focus {
+    background: var(--ag-modal-bg);
+  }
+
+  .autogifter-modal-footer {
+    border-top-color: var(--ag-border);
+  }
+
+  .autogifter-bouquets-list::-webkit-scrollbar-thumb {
+    background: #475569;
+  }
+
+  .autogifter-bouquet-toggle:focus-visible,
+  .autogifter-btn-order:focus-visible,
+  .autogifter-browse-all-link:focus-visible,
+  .autogifter-region-pill:focus-visible,
+  .autogifter-tab-btn:focus-visible,
+  .autogifter-tier-pill:focus-visible,
+  .autogifter-tone-pill:focus-visible,
+  .autogifter-relationship-select:focus-visible,
+  .autogifter-btn-copy:focus-visible,
+  .autogifter-btn-email:focus-visible,
+  .autogifter-btn-giftcard:focus-visible,
+  .autogifter-btn-regenerate:focus-visible,
+  .autogifter-greeting-input:focus-visible,
+  .autogifter-btn-whatsapp:focus-visible {
+    outline: 2.5px solid var(--ag-focus-ring);
+    outline-offset: 2px;
   }
 }

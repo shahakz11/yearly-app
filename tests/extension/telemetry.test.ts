@@ -267,4 +267,132 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
       parsed.logs.some((l: any) => l.severity === 'ERROR' && l.message === 'Existing error log')
     ).toBe(true);
   });
+
+  it('flushes single ERROR and CRITICAL log entries immediately without waiting for 5 buffered entries', async () => {
+    Telemetry.log('ERROR', 'PopupController', 'Immediate error failure');
+    let stored = await Telemetry.getStoredLogs();
+    expect(stored).toHaveLength(1);
+    expect(stored[0].severity).toBe('ERROR');
+    expect(stored[0].message).toBe('Immediate error failure');
+
+    Telemetry.log('CRITICAL', 'AuthEngine', 'Immediate critical failure');
+    stored = await Telemetry.getStoredLogs();
+    expect(stored).toHaveLength(2);
+    expect(stored[1].severity).toBe('CRITICAL');
+    expect(stored[1].message).toBe('Immediate critical failure');
+  });
+
+  it('flushes buffered INFO and WARN entries on pagehide and visibilitychange to hidden', async () => {
+    const windowListeners: Record<string, Array<(...args: any[]) => void>> = {};
+    const documentListeners: Record<string, Array<(...args: any[]) => void>> = {};
+    const prevWindow = (global as any).window;
+    const prevDocument = (global as any).document;
+
+    (global as any).window = {
+      location: { href: 'chrome-extension://test/popup/popup.html' },
+      addEventListener: jest.fn((event: string, fn: (...args: any[]) => void) => {
+        windowListeners[event] = windowListeners[event] || [];
+        windowListeners[event].push(fn);
+      }),
+    };
+    (global as any).document = {
+      visibilityState: 'visible',
+      addEventListener: jest.fn((event: string, fn: (...args: any[]) => void) => {
+        documentListeners[event] = documentListeners[event] || [];
+        documentListeners[event].push(fn);
+      }),
+    };
+
+    try {
+      jest.resetModules();
+      const BrowserTelemetry = require('../../extension/core/telemetry.js');
+      await BrowserTelemetry.clearStoredLogs();
+
+      // Buffered INFO entry should not flush yet (< 5 entries)
+      BrowserTelemetry.log('INFO', 'Popup', 'Opened settings drawer');
+      expect(mockStorageStore[BrowserTelemetry.LOGS_STORAGE_KEY] || []).toHaveLength(0);
+
+      // pagehide should flush buffered logs immediately
+      expect(windowListeners.pagehide).toBeDefined();
+      windowListeners.pagehide.forEach((fn) => fn());
+      expect(mockStorageStore[BrowserTelemetry.LOGS_STORAGE_KEY]).toHaveLength(1);
+      expect(mockStorageStore[BrowserTelemetry.LOGS_STORAGE_KEY][0].message).toBe(
+        'Opened settings drawer'
+      );
+
+      // Buffered WARN entry should not flush on visible visibilitychange, but MUST flush on hidden
+      BrowserTelemetry.log('WARN', 'Popup', 'Slow render detected');
+      expect(mockStorageStore[BrowserTelemetry.LOGS_STORAGE_KEY]).toHaveLength(1);
+
+      expect(documentListeners.visibilitychange).toBeDefined();
+      documentListeners.visibilitychange.forEach((fn) => fn());
+      expect(mockStorageStore[BrowserTelemetry.LOGS_STORAGE_KEY]).toHaveLength(1);
+
+      (global as any).document.visibilityState = 'hidden';
+      documentListeners.visibilitychange.forEach((fn) => fn());
+      expect(mockStorageStore[BrowserTelemetry.LOGS_STORAGE_KEY]).toHaveLength(2);
+      expect(mockStorageStore[BrowserTelemetry.LOGS_STORAGE_KEY][1].severity).toBe('WARN');
+    } finally {
+      if (prevWindow === undefined) delete (global as any).window;
+      else (global as any).window = prevWindow;
+      if (prevDocument === undefined) delete (global as any).document;
+      else (global as any).document = prevDocument;
+    }
+  });
+
+  it('defaults surface to extension_background and attaches self error and unhandledrejection listeners in MV3 service worker contexts', async () => {
+    const selfListeners: Record<string, Array<(...args: any[]) => void>> = {};
+    const prevWindow = (global as any).window;
+    const prevSelf = (global as any).self;
+
+    delete (global as any).window;
+    (global as any).self = {
+      addEventListener: jest.fn((event: string, fn: (...args: any[]) => void) => {
+        selfListeners[event] = selfListeners[event] || [];
+        selfListeners[event].push(fn);
+      }),
+    };
+
+    try {
+      jest.resetModules();
+      const WorkerTelemetry = require('../../extension/core/telemetry.js');
+      await WorkerTelemetry.clearStoredLogs();
+
+      const infoEntry = WorkerTelemetry.log('INFO', 'BackgroundSync', 'Alarm fired');
+      expect(infoEntry.surface).toBe('extension_background');
+
+      expect(selfListeners.error).toBeDefined();
+      expect(selfListeners.unhandledrejection).toBeDefined();
+
+      selfListeners.error.forEach((fn) =>
+        fn({
+          error: new Error('Worker crash for alice@example.com'),
+          filename: 'background.js',
+          lineno: 42,
+          colno: 7,
+        })
+      );
+      selfListeners.unhandledrejection.forEach((fn) =>
+        fn({ reason: new Error('Unhandled background promise failure') })
+      );
+
+      const stored = await WorkerTelemetry.getStoredLogs();
+      expect(stored.some((e: any) => e.component === 'ServiceWorkerGlobal')).toBe(true);
+      expect(stored.some((e: any) => e.component === 'ServiceWorkerUnhandledPromise')).toBe(true);
+      expect(
+        stored
+          .filter(
+            (e: any) =>
+              e.component === 'ServiceWorkerGlobal' ||
+              e.component === 'ServiceWorkerUnhandledPromise'
+          )
+          .every((e: any) => e.surface === 'extension_background')
+      ).toBe(true);
+      expect(JSON.stringify(stored)).not.toContain('alice@example.com');
+    } finally {
+      if (prevWindow !== undefined) (global as any).window = prevWindow;
+      if (prevSelf === undefined) delete (global as any).self;
+      else (global as any).self = prevSelf;
+    }
+  });
 });

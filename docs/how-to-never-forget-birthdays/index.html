@@ -483,46 +483,11 @@
     </div>
   </footer>
 
-  <!-- Release Flag, Tracking & Mobile Menu Script -->
+  <!-- Shared Marketplace Release Flag Script -->
+  <script src="../assets/gwm-release-flag.js"></script>
+
+  <!-- Mobile Menu Script -->
   <script>
-    if (typeof window.YEARLY_GWM_MARKETPLACE_APPROVED === 'undefined') {
-      window.YEARLY_GWM_MARKETPLACE_APPROVED = true;
-    }
-    const GWM_MARKETPLACE_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
-
-    function applyGwmReleaseFlag(isApproved) {
-      document.querySelectorAll('[data-gwm-cta]').forEach((el) => {
-        const showClass = el.getAttribute('data-gwm-show-class');
-        const responsiveShow = el.getAttribute('data-gwm-responsive-show');
-        if (isApproved) {
-          el.setAttribute('href', GWM_MARKETPLACE_URL);
-          el.setAttribute('target', '_blank');
-          el.setAttribute('rel', 'noopener noreferrer');
-          if (responsiveShow) {
-            el.classList.add('hidden');
-            responsiveShow.split(' ').forEach((cls) => cls && el.classList.add(cls));
-          } else {
-            el.classList.remove('hidden');
-            if (showClass) showClass.split(' ').forEach((cls) => cls && el.classList.add(cls));
-          }
-        } else {
-          el.removeAttribute('href');
-          el.removeAttribute('target');
-          el.removeAttribute('rel');
-          el.classList.add('hidden');
-          if (responsiveShow) responsiveShow.split(' ').forEach((cls) => cls && el.classList.remove(cls));
-          if (showClass) showClass.split(' ').forEach((cls) => cls && el.classList.remove(cls));
-        }
-      });
-
-      document.querySelectorAll('[data-gwm-prerelease]').forEach((el) => {
-        el.classList.toggle('hidden', isApproved);
-      });
-      document.querySelectorAll('[data-gwm-approved]').forEach((el) => {
-        el.classList.toggle('hidden', !isApproved);
-      });
-    }
-
     const btn = document.getElementById('mobile-menu-btn');
     const menu = document.getElementById('mobile-menu');
     if (btn && menu) {
@@ -530,10 +495,6 @@
         menu.classList.toggle('hidden');
       });
     }
-
-    document.addEventListener('DOMContentLoaded', () => {
-      applyGwmReleaseFlag(Boolean(window.YEARLY_GWM_MARKETPLACE_APPROVED));
-    });
   </script>
 </body>
 

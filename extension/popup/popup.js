@@ -119,10 +119,14 @@
       if (usBtn && globalBtn) {
         if (isNA) {
           usBtn.classList.add('active');
+          usBtn.setAttribute('aria-pressed', 'true');
           globalBtn.classList.remove('active');
+          globalBtn.setAttribute('aria-pressed', 'false');
         } else {
           globalBtn.classList.add('active');
+          globalBtn.setAttribute('aria-pressed', 'true');
           usBtn.classList.remove('active');
+          usBtn.setAttribute('aria-pressed', 'false');
         }
       }
     }
@@ -216,12 +220,16 @@
         item.suggestedBrandId && core && typeof core.getPartnerById === 'function'
           ? core.getPartnerById(item.suggestedBrandId)
           : null;
-      var selectedBrandId =
-        resolvedSuggested && resolvedSuggested.active && resolvedSuggested.verified
-          ? resolvedSuggested.id
-          : digitalPartners.length > 0
-            ? digitalPartners[0].id
-            : 'giftcards_com';
+      var isSuggestedEnabled =
+        resolvedSuggested &&
+        core &&
+        typeof core.isPartnerEnabled === 'function' &&
+        core.isPartnerEnabled(resolvedSuggested);
+      var selectedBrandId = isSuggestedEnabled
+        ? resolvedSuggested.id
+        : digitalPartners.length > 0
+          ? digitalPartners[0].id
+          : 'floristone';
       var standardAmounts =
         core && Array.isArray(core.STANDARD_AMOUNTS) ? core.STANDARD_AMOUNTS : [15, 25, 50, 100];
       var selectedAmount =
@@ -311,7 +319,8 @@
       var toneIndex = 0;
       var activeTone = greetingTones[0];
       var activeRelationship = 'friend';
-      var activeGiftTab = digitalPartners.length > 0 ? 'giftcards' : 'flowers';
+      var activeGiftTab =
+        digitalPartners.length > 0 && !surfaceInfo.isNorthAmerica ? 'giftcards' : 'flowers';
 
       function buildCurrentPopupGreeting() {
         if (core && typeof core.generateGreeting === 'function') {
@@ -568,18 +577,18 @@
 
         var popupGcTab = document.createElement('button');
         popupGcTab.type = 'button';
-        popupGcTab.className = 'popup-gift-tab active';
+        popupGcTab.className = 'popup-gift-tab' + (activeGiftTab === 'giftcards' ? ' active' : '');
         popupGcTab.dataset.tab = 'giftcards';
         popupGcTab.setAttribute('role', 'tab');
-        popupGcTab.setAttribute('aria-selected', 'true');
+        popupGcTab.setAttribute('aria-selected', activeGiftTab === 'giftcards' ? 'true' : 'false');
         popupGcTab.textContent = '🎁 Gift Cards ($15–$100)';
 
         var popupFlTab = document.createElement('button');
         popupFlTab.type = 'button';
-        popupFlTab.className = 'popup-gift-tab';
+        popupFlTab.className = 'popup-gift-tab' + (activeGiftTab === 'flowers' ? ' active' : '');
         popupFlTab.dataset.tab = 'flowers';
         popupFlTab.setAttribute('role', 'tab');
-        popupFlTab.setAttribute('aria-selected', 'false');
+        popupFlTab.setAttribute('aria-selected', activeGiftTab === 'flowers' ? 'true' : 'false');
         popupFlTab.textContent = '💐 Flower Bouquets';
 
         function syncPopupGiftTabs() {
@@ -621,7 +630,8 @@
       // --- SECTION 1: DIGITAL GIFT CARDS ($15-$100, global-first) ---
       if (digitalPartners.length > 0) {
         giftCardSection = document.createElement('div');
-        giftCardSection.className = 'giftcard-section';
+        giftCardSection.className =
+          'giftcard-section' + (activeGiftTab !== 'giftcards' ? ' popup-panel-hidden' : '');
         giftCardSection.dataset.panel = 'giftcards';
 
         var gcHeaderRow = document.createElement('div');
@@ -659,7 +669,7 @@
           }
 
           partnerChipsRow.innerHTML = '';
-          digitalPartners.forEach(function (partner) {
+          digitalPartners.forEach(function (partner, partnerIdx) {
             var url =
               core && typeof core.buildPartnerUrl === 'function'
                 ? core.buildPartnerUrl(partner.id, {
@@ -693,6 +703,18 @@
               e.stopPropagation();
               selectedBrandId = partner.id;
               updatePopupShareLinks();
+              var telemetry = getTelemetry();
+              if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+                try {
+                  telemetry.logOutboundClick({
+                    surface: 'ext_popup',
+                    occasion: celebrationType,
+                    slot: 'giftcard_' + (partnerIdx + 1),
+                    actionType: 'giftcard',
+                    sku: partner.id,
+                  });
+                } catch (_) {}
+              }
             });
             partnerChipsRow.appendChild(pLink);
           });
@@ -723,7 +745,7 @@
       if (bestsellers && bestsellers.length > 0) {
         flowerSection = document.createElement('div');
         flowerSection.className =
-          'flowers-section' + (digitalPartners.length > 0 ? ' popup-panel-hidden' : '');
+          'flowers-section' + (activeGiftTab !== 'flowers' ? ' popup-panel-hidden' : '');
         flowerSection.dataset.panel = 'flowers';
 
         var flowerHeaderRow = document.createElement('div');
@@ -1003,6 +1025,7 @@
       var celebrationsList = document.getElementById('celebrationsList');
       var emptyState = document.getElementById('emptyState');
       var welcomeCard = document.getElementById('welcomeCard');
+      var syncAllEventsBtn = document.getElementById('syncAllEventsBtn');
       var celebrationCount = document.getElementById('celebrationCount');
       var loadMoreContainer = document.getElementById('loadMoreContainer');
       var loadMoreBtn = document.getElementById('loadMoreBtn');
@@ -1017,14 +1040,15 @@
         if (celebrationsList) celebrationsList.innerHTML = '';
         renderedCount = 0;
         renderedCelebrationsRef = loadedCelebrations || [];
-        if (welcomeCard) {
-          if (!isGoogleAuthorized) {
-            welcomeCard.classList.remove('hidden');
-          } else {
-            welcomeCard.classList.add('hidden');
-          }
+        if (!isGoogleAuthorized) {
+          if (welcomeCard) welcomeCard.classList.remove('hidden');
+          if (emptyState) emptyState.classList.add('hidden');
+          if (syncAllEventsBtn) syncAllEventsBtn.classList.add('hidden');
+        } else {
+          if (welcomeCard) welcomeCard.classList.add('hidden');
+          if (emptyState) emptyState.classList.remove('hidden');
+          if (syncAllEventsBtn) syncAllEventsBtn.classList.remove('hidden');
         }
-        if (emptyState) emptyState.classList.remove('hidden');
         if (loadMoreContainer) loadMoreContainer.classList.add('hidden');
         return;
       }
@@ -1043,6 +1067,7 @@
 
       if (welcomeCard) welcomeCard.classList.add('hidden');
       if (emptyState) emptyState.classList.add('hidden');
+      if (syncAllEventsBtn) syncAllEventsBtn.classList.remove('hidden');
 
       var startIndex = shouldAppend ? renderedCount : 0;
       var toDisplay = loadedCelebrations.slice(startIndex, currentLimit);
@@ -1154,11 +1179,87 @@
         feedbackBox.style.display = 'block';
         feedbackBox.textContent =
           reminders.length === 0
-            ? '✓ Settings saved: Reminders turned off.'
+            ? '✓ Reminders paused. Settings saved: Reminders turned off.'
             : '✓ Reminder settings saved successfully.';
         setTimeout(function () {
           if (feedbackBox) feedbackBox.style.display = 'none';
         }, 3000);
+      }
+    }
+
+    function showConnectionFeedback(type, message) {
+      var feedbackBox = document.getElementById('connectionFeedback');
+      if (!feedbackBox) return;
+      feedbackBox.className = 'feedback-box ' + type;
+      feedbackBox.style.display = 'block';
+      feedbackBox.textContent = message;
+    }
+
+    async function handleExportDiagnostics() {
+      var exportBtn = document.getElementById('exportDiagnosticsBtn');
+      if (exportBtn) {
+        exportBtn.disabled = true;
+      }
+      try {
+        var telemetry = getTelemetry();
+        if (!telemetry || typeof telemetry.exportDiagnosticsJson !== 'function') {
+          showConnectionFeedback('error', 'Diagnostics export is unavailable.');
+          return;
+        }
+        var jsonStr = await telemetry.exportDiagnosticsJson();
+        var blob = new Blob([jsonStr], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'yearly-diagnostics-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showConnectionFeedback('success', '✓ Diagnostics exported locally (PII-redacted JSON).');
+      } catch (err) {
+        console.warn('Diagnostics export error:', err);
+        showConnectionFeedback(
+          'error',
+          'Failed to export diagnostics: ' + ((err && err.message) || String(err))
+        );
+      } finally {
+        if (exportBtn) {
+          exportBtn.disabled = false;
+        }
+      }
+    }
+
+    var boundKeydownDocument = null;
+
+    function openSettingsDrawer() {
+      var settingsToggleBtn = document.getElementById('settingsToggleBtn');
+      var settingsDrawer = document.getElementById('settingsDrawer');
+      var closeSettingsBtn = document.getElementById('closeSettingsBtn');
+      var firstReminderCheckbox = document.getElementById('remind14d');
+
+      if (!settingsDrawer) return;
+      settingsDrawer.classList.remove('hidden');
+      if (settingsToggleBtn) {
+        settingsToggleBtn.setAttribute('aria-expanded', 'true');
+      }
+      var focusTarget = closeSettingsBtn || firstReminderCheckbox;
+      if (focusTarget && typeof focusTarget.focus === 'function') {
+        focusTarget.focus();
+      }
+    }
+
+    function closeSettingsDrawer(restoreFocus) {
+      var settingsToggleBtn = document.getElementById('settingsToggleBtn');
+      var settingsDrawer = document.getElementById('settingsDrawer');
+
+      if (!settingsDrawer) return;
+      settingsDrawer.classList.add('hidden');
+      if (settingsToggleBtn) {
+        settingsToggleBtn.setAttribute('aria-expanded', 'false');
+        if (restoreFocus && typeof settingsToggleBtn.focus === 'function') {
+          settingsToggleBtn.focus();
+        }
       }
     }
 
@@ -1167,41 +1268,76 @@
       var closeSettingsBtn = document.getElementById('closeSettingsBtn');
       var settingsDrawer = document.getElementById('settingsDrawer');
       var saveSettingsBtn = document.getElementById('saveSettingsBtn');
+      var exportDiagnosticsBtn = document.getElementById('exportDiagnosticsBtn');
       var loadMoreBtn = document.getElementById('loadMoreBtn');
 
-      if (settingsToggleBtn && settingsDrawer) {
+      if (settingsToggleBtn && settingsDrawer && !settingsToggleBtn.dataset.drawerBound) {
+        settingsToggleBtn.dataset.drawerBound = 'true';
+        settingsToggleBtn.setAttribute(
+          'aria-expanded',
+          settingsDrawer.classList.contains('hidden') ? 'false' : 'true'
+        );
         settingsToggleBtn.addEventListener('click', function () {
-          settingsDrawer.classList.toggle('hidden');
+          if (settingsDrawer.classList.contains('hidden')) {
+            openSettingsDrawer();
+          } else {
+            closeSettingsDrawer(false);
+          }
+        });
+      }
+
+      if (typeof document !== 'undefined' && boundKeydownDocument !== document) {
+        boundKeydownDocument = document;
+        document.addEventListener('keydown', function (e) {
+          if (e && e.key === 'Escape') {
+            var activeDrawer = document.getElementById('settingsDrawer');
+            if (activeDrawer && !activeDrawer.classList.contains('hidden')) {
+              if (typeof e.preventDefault === 'function') e.preventDefault();
+              closeSettingsDrawer(true);
+            }
+          }
         });
       }
 
       var regionUSBtn = document.getElementById('regionUSBtn');
       var regionGlobalBtn = document.getElementById('regionGlobalBtn');
-      if (regionUSBtn) {
+      if (regionUSBtn && !regionUSBtn.dataset.regionBound) {
+        regionUSBtn.dataset.regionBound = 'true';
         regionUSBtn.addEventListener('click', function () {
           setRegion('US');
         });
       }
-      if (regionGlobalBtn) {
+      if (regionGlobalBtn && !regionGlobalBtn.dataset.regionBound) {
+        regionGlobalBtn.dataset.regionBound = 'true';
         regionGlobalBtn.addEventListener('click', function () {
           setRegion('GLOBAL');
         });
       }
       updateRegionToggleButtons();
 
-      if (closeSettingsBtn && settingsDrawer) {
+      if (closeSettingsBtn && settingsDrawer && !closeSettingsBtn.dataset.drawerBound) {
+        closeSettingsBtn.dataset.drawerBound = 'true';
         closeSettingsBtn.addEventListener('click', function () {
-          settingsDrawer.classList.add('hidden');
+          closeSettingsDrawer(true);
         });
       }
 
-      if (saveSettingsBtn) {
+      if (saveSettingsBtn && !saveSettingsBtn.dataset.saveBound) {
+        saveSettingsBtn.dataset.saveBound = 'true';
         saveSettingsBtn.addEventListener('click', function () {
           savePopupSettings();
         });
       }
 
-      if (loadMoreBtn) {
+      if (exportDiagnosticsBtn && !exportDiagnosticsBtn.dataset.diagnosticsBound) {
+        exportDiagnosticsBtn.dataset.diagnosticsBound = 'true';
+        exportDiagnosticsBtn.addEventListener('click', function () {
+          handleExportDiagnostics();
+        });
+      }
+
+      if (loadMoreBtn && !loadMoreBtn.dataset.loadMoreBound) {
+        loadMoreBtn.dataset.loadMoreBound = 'true';
         loadMoreBtn.addEventListener('click', function () {
           currentLimit += PAGE_SIZE;
           renderCelebrationsPage(true);
@@ -1209,7 +1345,8 @@
       }
 
       var connectCalendarBtn = document.getElementById('connectCalendarBtn');
-      if (connectCalendarBtn) {
+      if (connectCalendarBtn && !connectCalendarBtn.dataset.connectBound) {
+        connectCalendarBtn.dataset.connectBound = 'true';
         connectCalendarBtn.addEventListener('click', function () {
           handleSyncAllEvents(true, true);
         });
@@ -1439,6 +1576,7 @@
       refreshCelebrations: refreshCelebrations,
       handleSyncAllEvents: handleSyncAllEvents,
       savePopupSettings: savePopupSettings,
+      handleExportDiagnostics: handleExportDiagnostics,
       renderCelebrationCard: renderCelebrationCard,
       renderCelebrationsPage: renderCelebrationsPage,
       formatCelebrationTypeBadge: formatCelebrationTypeBadge,

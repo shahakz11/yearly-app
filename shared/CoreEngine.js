@@ -25,6 +25,13 @@
     var STANDARD_AMOUNTS = [15, 25, 50, 100];
     var DEFAULT_GIFT_CARD_AMOUNT = 25;
     var NORTH_AMERICA_REGIONS = ['US', 'CA'];
+    var PLACEHOLDER_AFFILIATE_IDS = [
+      'autogifter-20',
+      'yearly_gc_partner',
+      'yearlygifts-20',
+      'yearly_impact_sbux',
+      'yearly_cj_dd',
+    ];
     var runtimePartnerCredentials = {};
 
     function configurePartnerCredentials(credentials) {
@@ -52,9 +59,9 @@
         primaryColor: '#0F766E',
         network: 'giftcards_com',
         affiliateIdEnvKey: 'GIFTCARDS_COM_AFFILIATE_ID',
-        defaultAffiliateId: 'yearly_gc_partner',
-        verified: true,
-        active: true,
+        defaultAffiliateId: '',
+        verified: false,
+        active: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
@@ -75,9 +82,9 @@
         primaryColor: '#FF9900',
         network: 'amazon_associates',
         affiliateIdEnvKey: 'AMAZON_ASSOCIATES_TAG',
-        defaultAffiliateId: 'yearlygifts-20',
-        verified: true,
-        active: true,
+        defaultAffiliateId: '',
+        verified: false,
+        active: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
@@ -98,17 +105,16 @@
         primaryColor: '#006241',
         network: 'impact',
         affiliateIdEnvKey: 'IMPACT_PARTNER_ID',
-        defaultAffiliateId: 'yearly_impact_sbux',
-        verified: true,
-        active: true,
+        defaultAffiliateId: '',
+        verified: false,
+        active: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 15,
         minPrice: 15,
         supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'EU'],
         isGlobal: true,
         regionLabel: 'Global Digital Delivery',
-        affiliateUrlTemplate:
-          'https://www.giftcards.com/starbucks-gift-card?amount={amount}&partnerId={affiliateId}&subId={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
+        affiliateUrlTemplate: '',
       },
       {
         id: 'doordash_egift',
@@ -121,17 +127,16 @@
         primaryColor: '#FF3008',
         network: 'cj_affiliate',
         affiliateIdEnvKey: 'CJ_PUBLISHER_ID',
-        defaultAffiliateId: 'yearly_cj_dd',
-        verified: true,
-        active: true,
+        defaultAffiliateId: '',
+        verified: false,
+        active: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
         supportedRegions: ['US', 'CA', 'AU'],
         isGlobal: false,
         regionLabel: 'US, CA & AU Digital',
-        affiliateUrlTemplate:
-          'https://www.giftcards.com/doordash-gift-card?amount={amount}&partnerId={affiliateId}&subId={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
+        affiliateUrlTemplate: '',
       },
       {
         id: 'target_egift',
@@ -3370,7 +3375,14 @@
       return clean || fb;
     }
 
-    function resolvePartnerAffiliateId(partner, overrides, explicitAffiliateId) {
+    function isPlaceholderAffiliateId(value) {
+      if (typeof value !== 'string') return true;
+      var trimmed = value.trim();
+      if (!trimmed) return true;
+      return PLACEHOLDER_AFFILIATE_IDS.indexOf(trimmed.toLowerCase()) !== -1;
+    }
+
+    function resolveInjectedPartnerAffiliateId(partner, overrides, explicitAffiliateId) {
       if (!partner) return '';
       var envVal;
       if (typeof process !== 'undefined' && process.env && partner.affiliateIdEnvKey) {
@@ -3385,12 +3397,11 @@
           : undefined,
         runtimePartnerCredentials[partner.id],
         envVal,
-        partner.defaultAffiliateId,
       ];
       for (var i = 0; i < candidates.length; i++) {
         if (typeof candidates[i] === 'string') {
           var trimmed = candidates[i].trim();
-          if (trimmed && trimmed.toLowerCase() !== 'autogifter-20') {
+          if (trimmed && !isPlaceholderAffiliateId(trimmed)) {
             return trimmed;
           }
         }
@@ -3398,15 +3409,34 @@
       return '';
     }
 
+    function resolvePartnerAffiliateId(partner, overrides, explicitAffiliateId) {
+      if (!partner) return '';
+      var injected = resolveInjectedPartnerAffiliateId(partner, overrides, explicitAffiliateId);
+      if (injected) return injected;
+      if (typeof partner.defaultAffiliateId === 'string') {
+        var defaultTrimmed = partner.defaultAffiliateId.trim();
+        if (defaultTrimmed && !isPlaceholderAffiliateId(defaultTrimmed)) {
+          return defaultTrimmed;
+        }
+      }
+      return '';
+    }
+
     function isPartnerEnabled(partner, overrides, explicitAffiliateId) {
-      if (!partner || !partner.active || !partner.verified) return false;
+      if (!partner) return false;
       if (
         !partner.affiliateUrlTemplate ||
         !/^https:\/\//i.test(String(partner.affiliateUrlTemplate).trim())
       ) {
         return false;
       }
-      return Boolean(resolvePartnerAffiliateId(partner, overrides, explicitAffiliateId));
+      if (partner.active && partner.verified) {
+        return Boolean(resolvePartnerAffiliateId(partner, overrides, explicitAffiliateId));
+      }
+      if (partner.category === 'digital_gift_card') {
+        return Boolean(resolveInjectedPartnerAffiliateId(partner, overrides, explicitAffiliateId));
+      }
+      return false;
     }
 
     function detectUserRegion(localeOrRegion) {
@@ -3506,13 +3536,17 @@
       });
 
       return filtered.sort(function (a, b) {
-        if (!isNA) {
-          var aGlobalCard = a.category === 'digital_gift_card' && a.isGlobal ? 0 : 1;
-          var bGlobalCard = b.category === 'digital_gift_card' && b.isGlobal ? 0 : 1;
-          if (aGlobalCard !== bGlobalCard) return aGlobalCard - bGlobalCard;
+        if (isNA) {
+          if (a.category !== b.category) {
+            return a.category === 'flowers' ? -1 : 1;
+          }
+          return 0;
         }
+        var aGlobalCard = a.category === 'digital_gift_card' && a.isGlobal ? 0 : 1;
+        var bGlobalCard = b.category === 'digital_gift_card' && b.isGlobal ? 0 : 1;
+        if (aGlobalCard !== bGlobalCard) return aGlobalCard - bGlobalCard;
         if (a.category !== b.category) {
-          return a.category === 'digital_gift_card' ? -1 : 1;
+          return a.category === 'flowers' ? -1 : 1;
         }
         return 0;
       });
@@ -3764,13 +3798,15 @@
       return {
         region: region,
         isNorthAmerica: isNA,
-        prioritizeDigitalGiftCards: !isNA,
+        prioritizeDigitalGiftCards: !isNA && digitalGiftCards.length > 0,
         digitalGiftCards: digitalGiftCards,
         floralPartners: floralPartners,
         floralAvailableInRegion: isNA,
         floralNotice: isNA
           ? 'Hand-delivered across the US & Canada • Starting at $79.95'
-          : 'US & Canada delivery only • Global digital gift cards recommended for your region',
+          : digitalGiftCards.length > 0
+            ? 'US & Canada delivery only • Global digital gift cards recommended for your region'
+            : 'US & Canada delivery only • Flowers are hand-delivered across the US & Canada',
       };
     }
 
