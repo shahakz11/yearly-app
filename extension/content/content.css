@@ -644,12 +644,64 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   outline-offset: 2px;
 }
 
+.autogifter-share-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 2px 0;
+}
+
+.autogifter-share-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  user-select: none;
+}
+
+.autogifter-include-gift-checkbox {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--yearly-rose, #e11d48);
+  cursor: pointer;
+}
+
+.autogifter-include-gift-checkbox:focus-visible {
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
+  outline-offset: 2px;
+}
+
+.autogifter-share-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+  white-space: nowrap;
+}
+
+.autogifter-share-status-badge.greeting-only {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
 .autogifter-share-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-top: auto;
-  padding-top: 12px;
+  padding-top: 8px;
 }
 
 .autogifter-btn-copy,

@@ -373,6 +373,16 @@
           usBtn.setAttribute('aria-pressed', 'false');
         }
       }
+      var browseAllFlowersBtn = document.getElementById('browseAllFlowersBtn');
+      if (browseAllFlowersBtn) {
+        if (isNA) {
+          browseAllFlowersBtn.classList.remove('hidden');
+          browseAllFlowersBtn.hidden = false;
+        } else {
+          browseAllFlowersBtn.classList.add('hidden');
+          browseAllFlowersBtn.hidden = true;
+        }
+      }
     }
 
     var SHORT_MONTH_NAMES = [
@@ -904,6 +914,32 @@
         updatePopupShareLinks();
       });
 
+      var includeGiftLink = true;
+      var shareToggleRow = document.createElement('div');
+      shareToggleRow.className = 'popup-share-toggle-row';
+
+      var includeGiftLabel = document.createElement('label');
+      includeGiftLabel.className = 'popup-share-toggle-label';
+
+      var includeGiftCheckbox = document.createElement('input');
+      includeGiftCheckbox.type = 'checkbox';
+      includeGiftCheckbox.className = 'popup-include-gift-checkbox';
+      includeGiftCheckbox.checked = includeGiftLink;
+      includeGiftCheckbox.setAttribute('aria-label', 'Include gift link for ' + recipientName);
+
+      var includeGiftText = document.createElement('span');
+      includeGiftText.textContent = 'Include gift link';
+
+      includeGiftLabel.appendChild(includeGiftCheckbox);
+      includeGiftLabel.appendChild(includeGiftText);
+
+      var shareStatusBadge = document.createElement('span');
+      shareStatusBadge.className = 'popup-share-status-badge';
+      shareStatusBadge.setAttribute('aria-live', 'polite');
+
+      shareToggleRow.appendChild(includeGiftLabel);
+      shareToggleRow.appendChild(shareStatusBadge);
+
       var shareBar = document.createElement('div');
       shareBar.className = 'popup-share-bar';
 
@@ -948,52 +984,37 @@
       });
 
       function getActivePopupGiftContext() {
-        if (
-          activeGiftTab === 'giftcards' &&
-          digitalPartners.length > 0 &&
-          core &&
-          typeof core.buildPartnerUrl === 'function'
-        ) {
-          var chosenPartner = null;
-          for (var pi = 0; pi < digitalPartners.length; pi++) {
-            if (digitalPartners[pi].id === selectedBrandId) {
-              chosenPartner = digitalPartners[pi];
-              break;
-            }
-          }
-          chosenPartner = chosenPartner || digitalPartners[0];
-          var pUrl = core.buildPartnerUrl(chosenPartner.id, {
-            amount: selectedAmount,
-            surface: 'chrome_popup',
-            occasion: occasionCategory || celebrationType,
+        if (core && typeof core.resolveShareGiftContext === 'function') {
+          return core.resolveShareGiftContext({
+            region: getActiveRegion(),
+            activeTab: activeGiftTab,
+            includeGiftLink: includeGiftLink,
+            digitalPartners: digitalPartners,
+            selectedBrandId: selectedBrandId,
+            selectedAmount: selectedAmount,
+            selectedItem: bestsellers && bestsellers.length > 0 ? bestsellers[0] : null,
+            surface: 'ext_popup',
+            partnerSurface: 'chrome_popup',
+            occasion:
+              activeGiftTab === 'giftcards' ? occasionCategory || celebrationType : celebrationType,
             recipientName: recipientName,
+            affiliateId: affiliateId,
+            slot: 'slot1',
           });
-          if (pUrl) {
-            return {
-              giftLink: normalizeHttpsUrl(pUrl),
-              brandName: chosenPartner.name,
-              amount: selectedAmount,
-            };
-          }
         }
-        if (bestsellers && bestsellers.length > 0) {
-          var fUrl =
-            core && typeof core.getFloristOneCartUrl === 'function'
-              ? core.getFloristOneCartUrl(bestsellers[0].id, {
-                  affiliateId: affiliateId,
-                  surface: 'ext_popup',
-                  occasion: celebrationType,
-                  slot: 'slot1',
-                })
-              : bestsellers[0].cartUrl || '';
-          return { giftLink: normalizeHttpsUrl(fUrl), brandName: undefined, amount: undefined };
-        }
-        return { giftLink: '', brandName: undefined, amount: undefined };
+        return { giftLink: '', brandName: undefined, amount: undefined, source: 'none' };
       }
 
       function updatePopupShareLinks() {
         var msg = greetingInput.value || '';
         var ctx = getActivePopupGiftContext();
+        if (ctx && ctx.giftLink) {
+          shareStatusBadge.textContent = 'Gift link included';
+          shareStatusBadge.classList.remove('greeting-only');
+        } else {
+          shareStatusBadge.textContent = 'Greeting only';
+          shareStatusBadge.classList.add('greeting-only');
+        }
         var waUrl =
           core && typeof core.buildWhatsAppShareUrl === 'function'
             ? core.buildWhatsAppShareUrl({
@@ -1037,6 +1058,11 @@
         emailShareLink.href = mailUrl;
         emailShareLink.setAttribute('href', mailUrl);
       }
+      includeGiftCheckbox.addEventListener('change', function (e) {
+        e.stopPropagation();
+        includeGiftLink = Boolean(includeGiftCheckbox.checked);
+        updatePopupShareLinks();
+      });
       updatePopupShareLinks();
 
       shareBar.appendChild(copyGreetingBtn);
@@ -1045,6 +1071,7 @@
 
       greetingBox.appendChild(greetingTopBar);
       greetingBox.appendChild(greetingInput);
+      greetingBox.appendChild(shareToggleRow);
       greetingBox.appendChild(shareBar);
       card.appendChild(greetingBox);
 
@@ -2327,6 +2354,7 @@
         : null;
       updateSyncWindowButtons();
       updateRemindersSummaryText();
+      updateRegionToggleButtons();
 
       var cachedCalendars = [];
       if (storage && typeof storage.getCachedCalendarsAsync === 'function') {

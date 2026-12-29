@@ -1164,6 +1164,8 @@
       var selectedItemId = selectedItem ? selectedItem.id : 'B07';
       var selectedPartner = null;
       var activeTab = 'flowers';
+      var includeGiftLink = true;
+      var browseLink = null;
 
       var dialog = document.createElement('dialog');
       dialog.id = 'autogifter-modal';
@@ -1436,6 +1438,36 @@
       messageCard.appendChild(greetingTextarea);
       greetingSection.appendChild(messageCard);
 
+      // Include gift link toggle row + Greeting-only status indicator
+      var shareToggleRow = document.createElement('div');
+      shareToggleRow.className = 'autogifter-share-toggle-row';
+
+      var includeGiftLabel = document.createElement('label');
+      includeGiftLabel.className = 'autogifter-share-toggle-label';
+
+      var includeGiftCheckbox = document.createElement('input');
+      includeGiftCheckbox.type = 'checkbox';
+      includeGiftCheckbox.className = 'autogifter-include-gift-checkbox';
+      includeGiftCheckbox.checked = includeGiftLink;
+      includeGiftCheckbox.setAttribute(
+        'aria-label',
+        'Include gift link in WhatsApp and Email share'
+      );
+
+      var includeGiftText = document.createElement('span');
+      includeGiftText.textContent = 'Include gift link';
+
+      includeGiftLabel.appendChild(includeGiftCheckbox);
+      includeGiftLabel.appendChild(includeGiftText);
+
+      var shareStatusBadge = document.createElement('span');
+      shareStatusBadge.className = 'autogifter-share-status-badge';
+      shareStatusBadge.setAttribute('aria-live', 'polite');
+
+      shareToggleRow.appendChild(includeGiftLabel);
+      shareToggleRow.appendChild(shareStatusBadge);
+      greetingSection.appendChild(shareToggleRow);
+
       // One-Tap Share Action Bar: Copy, WhatsApp, Email
       var shareRow = document.createElement('div');
       shareRow.className = 'autogifter-share-row';
@@ -1456,54 +1488,49 @@
       emailLink.textContent = '✉️ Email';
 
       function getActiveShareContext() {
-        if (selectedPartner && core && typeof core.buildPartnerUrl === 'function') {
-          var partnerShareUrl = core.buildPartnerUrl(selectedPartner.id, {
-            amount: selectedAmount,
-            surface: 'chrome_modal',
-            occasion: celebrationType,
-            recipientName: recipientName,
-          });
-          if (partnerShareUrl) {
-            return {
-              giftLink: normalizeHttpsUrl(partnerShareUrl),
-              brandName: selectedPartner.name,
-              amount: selectedAmount,
-            };
-          }
-        }
+        var selectedSlot = 'slot1';
         if (selectedItem) {
-          var selectedSlot = 'slot1';
           for (var bi = 0; bi < bestsellers.length; bi++) {
             if (bestsellers[bi] && bestsellers[bi].id === selectedItem.id) {
               selectedSlot = 'slot' + (bi + 1);
               break;
             }
           }
-          var rawBouquetUrl =
-            core && typeof core.getFloristOneCartUrl === 'function'
-              ? core.getFloristOneCartUrl(selectedItem.id, {
-                  affiliateId: affiliateId,
-                  surface: 'ext_modal',
-                  occasion: celebrationType,
-                  slot: selectedSlot,
-                })
-              : selectedItem.cartUrl || '';
-          return {
-            giftLink: normalizeHttpsUrl(rawBouquetUrl || selectedItem.cartUrl || ''),
-            brandName: undefined,
-            amount: undefined,
-          };
+        }
+        if (core && typeof core.resolveShareGiftContext === 'function') {
+          return core.resolveShareGiftContext({
+            region: activeRegion,
+            activeTab: activeTab,
+            includeGiftLink: includeGiftLink,
+            selectedPartner: selectedPartner,
+            selectedAmount: selectedAmount,
+            selectedItem: selectedItem,
+            surface: 'ext_modal',
+            partnerSurface: 'chrome_modal',
+            occasion: celebrationType,
+            recipientName: recipientName,
+            affiliateId: affiliateId,
+            slot: selectedSlot,
+          });
         }
         return {
           giftLink: '',
           brandName: undefined,
           amount: undefined,
+          source: 'none',
         };
       }
 
       function updateShareLinks() {
         var msg = greetingTextarea.value || '';
         var ctx = getActiveShareContext();
+        if (ctx && ctx.giftLink) {
+          shareStatusBadge.textContent = 'Gift link included';
+          shareStatusBadge.classList.remove('greeting-only');
+        } else {
+          shareStatusBadge.textContent = 'Greeting only';
+          shareStatusBadge.classList.add('greeting-only');
+        }
         var shareOptions = {
           greeting: msg,
           giftLink: ctx.giftLink,
@@ -1548,6 +1575,11 @@
         emailLink.href = mailUrl;
         emailLink.setAttribute('href', mailUrl);
       }
+      includeGiftCheckbox.addEventListener('change', function (e) {
+        e.stopPropagation();
+        includeGiftLink = Boolean(includeGiftCheckbox.checked);
+        updateShareLinks();
+      });
       updateShareLinks();
 
       copyBtn.addEventListener('click', function (e) {
@@ -1953,7 +1985,7 @@
           digitalFallbackLink.setAttribute('href', normalizeHttpsUrl(fallbackUrl));
         }
 
-        // Update region pills & floral notice banner
+        // Update region pills, floral notice banner & FloristOne footer visibility
         if (surfaceInfo.isNorthAmerica) {
           usRegionBtn.classList.add('active');
           intlRegionBtn.classList.remove('active');
@@ -1968,6 +2000,15 @@
           usRegionBtn.setAttribute('aria-pressed', 'false');
           floralNoticeBanner.className = 'autogifter-region-notice warning';
           floralNoticeBanner.textContent = '⚠️ ' + surfaceInfo.floralNotice;
+        }
+        if (browseLink) {
+          if (surfaceInfo.isNorthAmerica) {
+            browseLink.classList.remove('autogifter-panel-hidden');
+            browseLink.hidden = false;
+          } else {
+            browseLink.classList.add('autogifter-panel-hidden');
+            browseLink.hidden = true;
+          }
         }
 
         // Update tier pills active state
@@ -2081,6 +2122,7 @@
         if (!targetBtn || targetBtn.disabled) return;
         activeTab = targetBtn.dataset.tab || 'flowers';
         updateTabVisibility();
+        updateShareLinks();
         if (shouldFocus && typeof targetBtn.focus === 'function') {
           targetBtn.focus();
         }
@@ -2125,17 +2167,23 @@
         if (giftCardsTabBtn.disabled) return;
         activeTab = 'giftcards';
         updateTabVisibility();
+        updateShareLinks();
       });
 
       flowersTabBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         activeTab = 'flowers';
         updateTabVisibility();
+        updateShareLinks();
       });
 
       usRegionBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         activeRegion = 'US';
+        if (!selectedItem && bestsellers.length > 0) {
+          selectedItem = bestsellers[0];
+          selectedItemId = selectedItem.id;
+        }
         renderGiftCardPartners();
         updateShareLinks();
       });
@@ -2143,6 +2191,8 @@
       intlRegionBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         activeRegion = 'GLOBAL';
+        selectedItem = null;
+        selectedItemId = '';
         var intlInfo =
           core && typeof core.getPartnersForSurface === 'function'
             ? core.getPartnersForSurface({ region: 'GLOBAL' })
@@ -2174,16 +2224,24 @@
       card.appendChild(tabsRow);
       card.appendChild(modalBody);
 
-      // Browse all other flowers and gifts link
+      // Browse all other flowers and gifts link (US & Canada only)
       var browseFooter = document.createElement('div');
       browseFooter.className = 'autogifter-modal-footer';
-      var browseLink = document.createElement('a');
+      browseLink = document.createElement('a');
       browseLink.href = browseUrl;
       browseLink.setAttribute('href', browseUrl);
       browseLink.target = '_blank';
       browseLink.rel = 'noopener noreferrer';
       browseLink.className = 'autogifter-browse-all-link';
       browseLink.textContent = '💐 Browse All Flowers on FloristOne (US & Canada)';
+      var isInitialNorthAmerica =
+        core && typeof core.isNorthAmericaRegion === 'function'
+          ? core.isNorthAmericaRegion(activeRegion)
+          : activeRegion === 'US' || activeRegion === 'CA';
+      if (!isInitialNorthAmerica) {
+        browseLink.classList.add('autogifter-panel-hidden');
+        browseLink.hidden = true;
+      }
       browseLink.addEventListener('click', function (e) {
         e.stopPropagation();
         var telemetry = getTelemetry();
