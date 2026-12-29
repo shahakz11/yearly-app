@@ -377,8 +377,8 @@ function doGet(e) {
       case 'ping':
         return jsonResponse({
           status: 'ok',
-          service: 'Auto-Gifter GAS Backend',
-          version: '1.0.0',
+          service: 'Yearly GAS Backend',
+          version: '1.0.7',
           timestamp: new Date().toISOString()
         });
 

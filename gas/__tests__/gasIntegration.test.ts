@@ -401,8 +401,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(resp.getMimeType()).toBe('application/json');
       const data = JSON.parse(resp.getContent());
       expect(data.status).toBe('ok');
-      expect(data.service).toBe('Auto-Gifter GAS Backend');
-      expect(data.version).toBe('1.0.0');
+      expect(data.service).toBe('Yearly GAS Backend');
+      expect(data.version).toBe('1.0.7');
       expect(data.timestamp).toBeDefined();
     });
 

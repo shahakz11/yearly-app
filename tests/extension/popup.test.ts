@@ -833,6 +833,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe('https://chat.googleapis.com/v1/spaces/DIRECT/messages?key=abc');
+    const directPayload = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(directPayload.text).toBe('🚨 Yearly Extension Test Alert delivered directly to Google Chat!');
+    expect(directPayload.text).not.toContain('Auto-Gifter');
     expect(env.document.getElementById('connectionFeedback')?.className).toContain('success');
 
     // Non-OK HTTP status surfaces error
