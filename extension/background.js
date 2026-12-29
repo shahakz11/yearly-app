@@ -294,6 +294,32 @@ async function openOrFocusGoogleCalendar() {
   });
 }
 
+function broadcastSyncProgress(progress, startTime) {
+  if (!progress || typeof progress !== 'object') return;
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    chrome.storage.local.set({
+      yearly_sync_status: {
+        inProgress: true,
+        startTime: startTime,
+        stage: progress.stage || 'syncing',
+        progress: progress,
+        lastError: null,
+      },
+    });
+  }
+  if (
+    typeof chrome !== 'undefined' &&
+    chrome.runtime &&
+    typeof chrome.runtime.sendMessage === 'function'
+  ) {
+    try {
+      chrome.runtime.sendMessage({ action: 'sync_progress', progress: progress }, function () {
+        void (chrome.runtime && chrome.runtime.lastError);
+      });
+    } catch (_) {}
+  }
+}
+
 /**
  * Executes a calendar sync with optional user interactivity, cooldown enforcement,
  * in-flight promise deduplication, and optional calendar tab launch.
@@ -400,11 +426,12 @@ function performBackgroundSync(options) {
         return { ok: false, error: 'Storage module unavailable' };
       }
 
+      var syncStartTime = Date.now();
       if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
         chrome.storage.local.set({
           yearly_sync_status: {
             inProgress: true,
-            startTime: Date.now(),
+            startTime: syncStartTime,
             lastError: null,
           },
         });
@@ -431,12 +458,15 @@ function performBackgroundSync(options) {
             ? savedSettings.selectedCalendarIds
             : null;
 
-      var res =
-        selectedCalendarIds !== null
-          ? await storage.fetchCalendarEventsViaOAuth(syncDays, isInteractive, {
-              selectedCalendarIds: selectedCalendarIds,
-            })
-          : await storage.fetchCalendarEventsViaOAuth(syncDays, isInteractive);
+      var oauthOpts = {
+        onProgress: function (progress) {
+          broadcastSyncProgress(progress, syncStartTime);
+        },
+      };
+      if (selectedCalendarIds !== null) {
+        oauthOpts.selectedCalendarIds = selectedCalendarIds;
+      }
+      var res = await storage.fetchCalendarEventsViaOAuth(syncDays, isInteractive, oauthOpts);
 
       if (res && res.ok && res.data && res.data.sync) {
         var events = res.data.sync.events || [];

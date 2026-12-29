@@ -1823,6 +1823,19 @@
         chrome.runtime &&
         typeof chrome.runtime.sendMessage === 'function'
       ) {
+        var progressListener = null;
+        if (
+          onProgress &&
+          chrome.runtime.onMessage &&
+          typeof chrome.runtime.onMessage.addListener === 'function'
+        ) {
+          progressListener = function (message) {
+            if (message && message.action === 'sync_progress' && message.progress) {
+              emitProgress(message.progress);
+            }
+          };
+          chrome.runtime.onMessage.addListener(progressListener);
+        }
         try {
           emitProgress({
             stage: 'fetching',
@@ -1880,7 +1893,16 @@
               oauthError = bgResult.error;
             }
           }
-        } catch (_) {}
+        } catch (_) {
+        } finally {
+          if (
+            progressListener &&
+            chrome.runtime.onMessage &&
+            typeof chrome.runtime.onMessage.removeListener === 'function'
+          ) {
+            chrome.runtime.onMessage.removeListener(progressListener);
+          }
+        }
       }
 
       // 2. Fallback: Direct Google Calendar API with OAuth when no background listener responded

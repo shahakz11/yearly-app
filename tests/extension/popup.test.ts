@@ -202,19 +202,33 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const firstCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
     expect(firstCard).toBeDefined();
 
-    // Check FloristOne flower links
-    const chips = firstCard?.querySelectorAll('.chip') || [];
-    const flowerChips = chips.filter((c: any) =>
-      (c.getAttribute('href') || '').includes('floristone.com/cart.cfm')
-    );
-    expect(flowerChips.length).toBeGreaterThanOrEqual(1);
+    // Check visual FloristOne bouquet cards (3 thumbnails + https:// 1-click cart URLs)
+    const bouquetCards = firstCard?.querySelectorAll('.bouquet-card') || [];
+    expect(bouquetCards.length).toBe(3);
 
-    flowerChips.forEach((chip: any) => {
-      const url = chip.getAttribute('href') || '';
+    bouquetCards.forEach((bouquetCard: any) => {
+      const url = bouquetCard.getAttribute('href') || '';
       expect(url.startsWith('https://')).toBe(true);
+      expect(url).toContain('floristone.com/cart.cfm');
       expect(url).toContain('source_id=aff');
       expect(url).toContain('affiliateid=2026097209');
+
+      const img = bouquetCard.querySelector('.bouquet-thumb');
+      expect(img).not.toBeNull();
+      expect(img?.tagName).toBe('IMG');
+      expect((img?.getAttribute('src') || '').startsWith('https://')).toBe(true);
+      expect(img?.getAttribute('loading')).toBe('lazy');
+      expect(img?.getAttribute('width')).toBe('96');
+      expect(img?.getAttribute('height')).toBe('96');
+      expect(img?.getAttribute('alt')).toContain('floral bouquet');
     });
+
+    // Verify image error triggers clean floral fallback placeholder
+    const firstThumbWrap = bouquetCards[0].querySelector('.bouquet-thumb-wrap');
+    const firstImg = bouquetCards[0].querySelector('.bouquet-thumb');
+    firstImg?.dispatchEvent(new MockEvent('error'));
+    expect(firstImg?.classList.contains('hidden')).toBe(true);
+    expect(firstThumbWrap?.classList.contains('is-fallback')).toBe(true);
   });
 
   it('toggles the settings drawer when settings button is clicked', async () => {
@@ -892,24 +906,21 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
       const celebrationsList = env.document.getElementById('celebrationsList');
       const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
-      const chips = card?.querySelectorAll('.chip') || [];
-      const orderChips = chips.filter((c: any) =>
-        (c.getAttribute('href') || '').includes('floristone.com/cart.cfm')
-      );
+      const orderCards = card?.querySelectorAll('.bouquet-card') || [];
       const browseChip = card?.querySelector('.chip-more');
 
-      expect(orderChips.length).toBeGreaterThanOrEqual(2);
-      expect(orderChips[0].getAttribute('href')).toContain('https://www.floristone.com/cart.cfm?');
-      expect(orderChips[0].getAttribute('href')).toContain('affiliateid=33445566');
-      expect(orderChips[0].getAttribute('href')).toContain('sub_id=ext_popup__birthday__slot1');
-      expect(orderChips[1].getAttribute('href')).toContain('sub_id=ext_popup__birthday__slot2');
+      expect(orderCards.length).toBe(3);
+      expect(orderCards[0].getAttribute('href')).toContain('https://www.floristone.com/cart.cfm?');
+      expect(orderCards[0].getAttribute('href')).toContain('affiliateid=33445566');
+      expect(orderCards[0].getAttribute('href')).toContain('sub_id=ext_popup__birthday__slot1');
+      expect(orderCards[1].getAttribute('href')).toContain('sub_id=ext_popup__birthday__slot2');
 
       expect(browseChip?.getAttribute('href')).toBe(
         'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=33445566&sub_id=ext_popup__birthday__browse'
       );
 
       const orderEvt = new MockEvent('click', { bubbles: true });
-      orderChips[0].dispatchEvent(orderEvt);
+      orderCards[0].dispatchEvent(orderEvt);
       expect(orderEvt.propagationStopped).toBe(true);
       expect(orderEvt.defaultPrevented).toBe(false);
 
@@ -966,14 +977,11 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
       const celebrationsList = env.document.getElementById('celebrationsList');
       const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
-      const chips = card?.querySelectorAll('.chip') || [];
-      const orderChips = chips.filter((c: any) =>
-        (c.getAttribute('href') || '').includes('floristone.com/cart.cfm')
-      );
+      const orderCards = card?.querySelectorAll('.bouquet-card') || [];
 
-      expect(orderChips.length).toBeGreaterThanOrEqual(1);
-      orderChips.forEach((chip: any) => {
-        const href = chip.getAttribute('href') || '';
+      expect(orderCards.length).toBe(3);
+      orderCards.forEach((bouquetCard: any) => {
+        const href = bouquetCard.getAttribute('href') || '';
         expect(href.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
       });
 
@@ -1338,7 +1346,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
-  it('recomputes dynamic local countdowns and formats Today, Tomorrow, in Nd, and Date unavailable without (in 0d)', () => {
+  it('recomputes dynamic local countdowns and formats Today, Tomorrow, In N days, and Date unavailable without (in 0d)', () => {
     const refNow = new Date(2026, 11, 10, 22, 15, 0); // Dec 10, 2026 22:15 local
     expect(popup.formatCelebrationDateLabel({ date: '2026-12-10', daysUntil: 99 }, refNow)).toBe(
       'Dec 10 · Today'
@@ -1347,7 +1355,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       'Dec 11 · Tomorrow'
     );
     expect(popup.formatCelebrationDateLabel({ date: '2026-12-14', daysUntil: 1 }, refNow)).toBe(
-      'Dec 14 · in 4d'
+      'Dec 14 · In 4 days'
     );
     expect(
       popup.formatCelebrationDateLabel(
@@ -1373,8 +1381,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     await popup.init();
     const statusPill = env.document.getElementById('statusPill')!;
-    expect(statusPill.textContent).toContain('Not Connected');
-    expect(statusPill.className).toContain('not-connected');
+    expect(statusPill.textContent).toContain('Not synced');
+    expect(statusPill.classList.contains('idle')).toBe(true);
+    expect(statusPill.classList.contains('connected')).toBe(false);
 
     // Now seed cache while still unauthenticated -> should show Cached pill
     const futureDate = storage.formatLocalDateString(
@@ -1484,7 +1493,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
-  it('drives progress bar from stage-based onProgress callbacks without setInterval', async () => {
+  it('drives progress bar from stage-based onProgress callbacks without setInterval and hides #syncFeedback during active sync', async () => {
     const progressContainer = env.document.createElement('div');
     progressContainer.id = 'syncProgressContainer';
     progressContainer.classList.add('hidden');
@@ -1494,13 +1503,24 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     progressPct.id = 'syncProgressPercent';
     const progressStatus = env.document.createElement('span');
     progressStatus.id = 'syncProgressStatus';
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    syncFeedback.className = 'sync-feedback success';
+    syncFeedback.textContent = 'Stale message';
     env.document.body.appendChild(progressContainer);
     env.document.body.appendChild(progressBar);
     env.document.body.appendChild(progressPct);
     env.document.body.appendChild(progressStatus);
+    env.document.body.appendChild(syncFeedback);
 
     const setIntervalSpy = jest.spyOn(global, 'setInterval');
-    const observedStates: Array<{ indeterminate: boolean; pct: string; status: string }> = [];
+    const observedStates: Array<{
+      indeterminate: boolean;
+      pct: string;
+      status: string;
+      feedbackHidden: boolean;
+      progressHidden: boolean;
+    }> = [];
 
     const syncSpy = jest
       .spyOn(storage, 'syncAllCelebrations')
@@ -1514,6 +1534,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
           indeterminate: progressBar.classList.contains('indeterminate'),
           pct: progressPct.textContent || '',
           status: progressStatus.textContent || '',
+          feedbackHidden: syncFeedback.classList.contains('hidden'),
+          progressHidden: progressContainer.classList.contains('hidden'),
         });
 
         opts.onProgress({
@@ -1528,6 +1550,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
           indeterminate: progressBar.classList.contains('indeterminate'),
           pct: progressPct.textContent || '',
           status: progressStatus.textContent || '',
+          feedbackHidden: syncFeedback.classList.contains('hidden'),
+          progressHidden: progressContainer.classList.contains('hidden'),
         });
 
         return {
@@ -1544,12 +1568,20 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         indeterminate: true,
         pct: '',
         status: 'Scanning Google Calendar...',
+        feedbackHidden: true,
+        progressHidden: false,
       });
       expect(observedStates[1]).toEqual({
         indeterminate: false,
         pct: '2/4',
         status: 'Enriching 2 of 4 celebrations...',
+        feedbackHidden: true,
+        progressHidden: false,
       });
+      // After completion: progress hides immediately and single summary banner appears
+      expect(progressContainer.classList.contains('hidden')).toBe(true);
+      expect(syncFeedback.classList.contains('hidden')).toBe(false);
+      expect(syncFeedback.className).toContain('success');
     } finally {
       setIntervalSpy.mockRestore();
       syncSpy.mockRestore();
@@ -1583,8 +1615,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(banner?.dataset.cutoffStatus).toBe('scheduled_open');
 
       const flowerSection = futureCard.querySelector('.flowers-section');
-      const flowerChip = flowerSection?.querySelector('.chip');
-      expect(flowerChip?.getAttribute('href')).toContain('delivery_date=2026-12-12');
+      const flowerCard = flowerSection?.querySelector('.bouquet-card');
+      expect(flowerCard?.getAttribute('href')).toContain('delivery_date=2026-12-12');
 
       const fallbackLink = futureCard.querySelector('.popup-digital-fallback-link');
       expect(fallbackLink).not.toBeNull();
@@ -1704,7 +1736,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       listContainer
     );
     expect(mayaCard.querySelector('.card-date')!.textContent).toBe(
-      'Dec 19 · in 9d · Contacts Birthdays'
+      'Dec 19 · In 9 days · Contacts Birthdays'
     );
   });
 

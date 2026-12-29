@@ -1,5 +1,5 @@
 /**
- * Auto-Gifter Popup Controller
+ * Yearly Popup Controller
  *
  * Manages the toolbar popup UI: fetches upcoming celebrations,
  * renders curated FloristOne flower and gift links, and configures reminder settings.
@@ -420,7 +420,7 @@
       } else if (daysUntil === 1) {
         countdownText = 'Tomorrow';
       } else if (daysUntil > 1) {
-        countdownText = 'in ' + daysUntil + 'd';
+        countdownText = 'In ' + daysUntil + ' days';
       } else {
         countdownText = 'Passed';
       }
@@ -474,10 +474,15 @@
           className: 'status-pill cached',
           title: 'Showing cached celebrations',
         },
+        idle: {
+          text: '○ Not synced',
+          className: 'status-pill idle',
+          title: 'Not synced yet. Connect Google Calendar to sync celebrations.',
+        },
         not_connected: {
-          text: '○ Not Connected',
-          className: 'status-pill not-connected',
-          title: 'Connect Google Calendar to sync celebrations',
+          text: '○ Not synced',
+          className: 'status-pill idle not-connected',
+          title: 'Not synced yet. Connect Google Calendar to sync celebrations.',
         },
         sync_failed: {
           text: '✕ Sync Failed',
@@ -486,7 +491,7 @@
         },
       };
 
-      var target = config[state] || config.not_connected;
+      var target = config[state] || config.idle;
       statusPill.textContent = target.text;
       statusPill.className = target.className;
       statusPill.title = customTitle || target.title;
@@ -1180,8 +1185,8 @@
         flowerHeaderRow.appendChild(floralRegionBadge);
         flowerSection.appendChild(flowerHeaderRow);
 
-        var flowerRow = document.createElement('div');
-        flowerRow.className = 'chips-row';
+        var bouquetGrid = document.createElement('div');
+        bouquetGrid.className = 'bouquet-grid';
         bestsellers.forEach(function (b, index) {
           var slot = 'slot' + (index + 1);
           var rawCartUrl =
@@ -1205,15 +1210,79 @@
                   )
                 : b.cartUrl || '';
           var cartUrl = normalizeHttpsUrl(rawCartUrl || b.cartUrl || '');
-          var flowerBtn = document.createElement('a');
-          flowerBtn.href = cartUrl;
-          flowerBtn.setAttribute('href', cartUrl);
-          flowerBtn.target = '_blank';
-          flowerBtn.rel = 'noopener noreferrer';
-          flowerBtn.className = 'chip';
-          flowerBtn.style.textDecoration = 'none';
-          flowerBtn.textContent = '💐 ' + b.name + ' ($' + b.price.toFixed(2) + ')';
-          flowerBtn.addEventListener('click', function (e) {
+          var thumbSrc = normalizeHttpsUrl(b.thumbnailImage || b.detailImage || '');
+          var priceText = '$' + b.price.toFixed(2);
+
+          var bouquetCard = document.createElement('a');
+          bouquetCard.href = cartUrl;
+          bouquetCard.setAttribute('href', cartUrl);
+          bouquetCard.target = '_blank';
+          bouquetCard.rel = 'noopener noreferrer';
+          bouquetCard.className = 'bouquet-card';
+          bouquetCard.dataset.sku = b.id || '';
+          bouquetCard.setAttribute(
+            'aria-label',
+            'Order ' + b.name + ' (' + priceText + ') on FloristOne'
+          );
+
+          var thumbWrap = document.createElement('div');
+          thumbWrap.className = 'bouquet-thumb-wrap';
+
+          var img = document.createElement('img');
+          img.className = 'bouquet-thumb';
+          img.src = thumbSrc;
+          img.setAttribute('src', thumbSrc);
+          img.alt = b.name + ' floral bouquet';
+          img.setAttribute('alt', b.name + ' floral bouquet');
+          img.loading = 'lazy';
+          img.setAttribute('loading', 'lazy');
+          img.width = 96;
+          img.height = 96;
+          img.setAttribute('width', '96');
+          img.setAttribute('height', '96');
+
+          var fallbackEl = document.createElement('span');
+          fallbackEl.className = 'bouquet-thumb-fallback';
+          fallbackEl.setAttribute('aria-hidden', 'true');
+          fallbackEl.textContent = '💐';
+
+          var activateFallback = function () {
+            img.onerror = null;
+            img.classList.add('hidden');
+            thumbWrap.classList.add('is-fallback');
+          };
+          img.onerror = activateFallback;
+          img.addEventListener('error', activateFallback);
+          if (!thumbSrc) {
+            activateFallback();
+          }
+
+          thumbWrap.appendChild(img);
+          thumbWrap.appendChild(fallbackEl);
+
+          var infoEl = document.createElement('div');
+          infoEl.className = 'bouquet-info';
+
+          var nameEl = document.createElement('span');
+          nameEl.className = 'bouquet-name';
+          nameEl.textContent = b.name;
+
+          var priceEl = document.createElement('span');
+          priceEl.className = 'bouquet-price';
+          priceEl.textContent = priceText;
+
+          var ctaEl = document.createElement('span');
+          ctaEl.className = 'bouquet-cta';
+          ctaEl.textContent = 'Order ↗';
+
+          infoEl.appendChild(nameEl);
+          infoEl.appendChild(priceEl);
+          infoEl.appendChild(ctaEl);
+
+          bouquetCard.appendChild(thumbWrap);
+          bouquetCard.appendChild(infoEl);
+
+          bouquetCard.addEventListener('click', function (e) {
             e.stopPropagation();
             var telemetry = getTelemetry();
             if (telemetry && typeof telemetry.logOutboundClick === 'function') {
@@ -1228,8 +1297,10 @@
               } catch (_) {}
             }
           });
-          flowerRow.appendChild(flowerBtn);
+          bouquetGrid.appendChild(bouquetCard);
         });
+
+        flowerSection.appendChild(bouquetGrid);
 
         var browseUrl = normalizeHttpsUrl(
           core.getFloristOneBrowseUrl({
@@ -1239,6 +1310,8 @@
             affiliateId: affiliateId,
           })
         );
+        var browseRow = document.createElement('div');
+        browseRow.className = 'bouquet-browse-row';
         var moreFlowerBtn = document.createElement('a');
         moreFlowerBtn.href = browseUrl;
         moreFlowerBtn.setAttribute('href', browseUrl);
@@ -1262,9 +1335,9 @@
             } catch (_) {}
           }
         });
-        flowerRow.appendChild(moreFlowerBtn);
+        browseRow.appendChild(moreFlowerBtn);
 
-        flowerSection.appendChild(flowerRow);
+        flowerSection.appendChild(browseRow);
 
         if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
           var fallbackPartnerUrl = core.buildPartnerUrl(digitalPartners[0].id, {
@@ -1528,12 +1601,16 @@
       var nextCelebrations = result.celebrations || [];
       loadedCelebrations = nextCelebrations;
 
-      if (result.source === 'gas' || result.source === 'oauth' || isGoogleAuthorized) {
+      if (
+        result.source === 'gas' ||
+        result.source === 'oauth' ||
+        (isGoogleAuthorized && nextCelebrations.length > 0)
+      ) {
         setStatusPill('connected');
       } else if (nextCelebrations.length > 0) {
         setStatusPill('cached', 'Showing cached celebrations');
       } else {
-        setStatusPill('not_connected');
+        setStatusPill('idle');
       }
 
       if (loadingIndicator) loadingIndicator.classList.add('hidden');
@@ -1880,6 +1957,14 @@
       }
     }
 
+    function hideSyncFeedback() {
+      if (typeof document === 'undefined') return;
+      var syncFeedback = document.getElementById('syncFeedback');
+      if (!syncFeedback) return;
+      syncFeedback.innerHTML = '';
+      syncFeedback.className = 'sync-feedback hidden';
+    }
+
     function formatSyncSummaryText(syncData, fallbackDays) {
       var sync = syncData || {};
       var events = Array.isArray(sync.events) ? sync.events : [];
@@ -1960,7 +2045,7 @@
             ? selectedCalendarIdSet
             : null;
 
-      renderSyncFeedbackBanner('info', '⏳ Calendar sync in progress...', false);
+      hideSyncFeedback();
       if (syncBtn) syncBtn.disabled = true;
       if (connectBtn) connectBtn.disabled = true;
 
@@ -2036,8 +2121,8 @@
               }
             }
 
+            hideSyncProgress();
             renderSyncFeedbackBanner('success', formatSyncSummaryText(syncData, syncDays), false);
-            setTimeout(hideSyncProgress, 2500);
           }
         } else {
           hideSyncProgress();
@@ -2059,12 +2144,15 @@
     async function init() {
       var storage = getStorage();
 
-      setStatusPill('checking');
-
-      // 1. Instant 0ms synchronous render from cache
+      // 1. Instant 0ms synchronous render from cache (or empty state when unsynced)
       var fastCached = storage.getCachedCelebrations();
       if (Array.isArray(fastCached) && fastCached.length > 0) {
+        setStatusPill('checking');
         loadedCelebrations = fastCached;
+        renderCelebrationsPage();
+      } else {
+        setStatusPill('idle');
+        loadedCelebrations = [];
         renderCelebrationsPage();
       }
 

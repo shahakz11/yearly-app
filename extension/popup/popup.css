@@ -1,4 +1,4 @@
-/* Auto-Gifter Toolbar Popup Styling */
+/* Yearly Toolbar Popup Styling */
 
 :root {
   color-scheme: light dark;
@@ -31,8 +31,10 @@
 
 body {
   width: 380px;
+  max-width: 100%;
   min-height: 480px;
   max-height: 600px;
+  overflow-x: hidden;
   overflow-y: auto;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   background-color: var(--popup-bg);
@@ -123,6 +125,7 @@ body {
   border: 1px solid #bbf7d0;
 }
 
+.status-pill.idle,
 .status-pill.not-connected {
   background: #f1f5f9;
   color: #64748b;
@@ -832,6 +835,115 @@ body {
 .chip-more:hover {
   background: #fce7f3 !important;
   border-color: #f472b6 !important;
+}
+
+/* Visual 3-Column Bouquet Grid */
+.bouquet-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  width: 100%;
+}
+
+.bouquet-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.bouquet-card:hover {
+  border-color: #f43f5e;
+  box-shadow: 0 3px 8px rgba(225, 29, 72, 0.12);
+  transform: translateY(-1px);
+}
+
+.bouquet-thumb-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: #fff1f2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.bouquet-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bouquet-thumb-fallback {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 26px;
+  background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
+  color: #be123c;
+}
+
+.bouquet-thumb-wrap.is-fallback .bouquet-thumb {
+  display: none;
+}
+
+.bouquet-thumb-wrap.is-fallback .bouquet-thumb-fallback {
+  display: flex;
+}
+
+.bouquet-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.bouquet-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.bouquet-price {
+  font-size: 11px;
+  font-weight: 700;
+  color: #be123c;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.bouquet-cta {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.bouquet-browse-row {
+  margin-top: 7px;
+  display: flex;
+}
+
+.bouquet-browse-row .chip-more {
+  width: 100%;
+  text-align: center;
 }
 
 .empty-hint {
@@ -1586,6 +1698,7 @@ textarea:focus-visible,
 .popup-gift-tab:focus-visible,
 .tier-chip:focus-visible,
 .chip:focus-visible,
+.bouquet-card:focus-visible,
 .btn-enrich-event:focus-visible,
 .btn-create-copy:focus-visible,
 .btn-remove-links:focus-visible,
@@ -1637,6 +1750,13 @@ textarea:focus-visible,
     background: rgba(120, 53, 15, 0.6);
     color: #fbbf24;
     border-color: rgba(245, 158, 11, 0.35);
+  }
+
+  .status-pill.idle,
+  .status-pill.not-connected {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-muted);
+    border-color: var(--popup-border-strong);
   }
 
   .icon-button {
@@ -1940,6 +2060,34 @@ textarea:focus-visible,
   .chip-more:hover {
     background: rgba(157, 23, 77, 0.6) !important;
     border-color: #f472b6 !important;
+  }
+
+  .bouquet-card {
+    background: var(--popup-bg);
+    border-color: var(--popup-border-strong);
+  }
+
+  .bouquet-card:hover {
+    border-color: #fb7185;
+    box-shadow: 0 3px 8px rgba(251, 113, 133, 0.2);
+  }
+
+  .bouquet-thumb-wrap,
+  .bouquet-thumb-fallback {
+    background: rgba(136, 19, 55, 0.35);
+    color: #fecdd3;
+  }
+
+  .bouquet-name {
+    color: var(--popup-text-primary);
+  }
+
+  .bouquet-price {
+    color: #fb7185;
+  }
+
+  .bouquet-cta {
+    color: var(--popup-text-subtle);
   }
 
   .region-pill-badge {
