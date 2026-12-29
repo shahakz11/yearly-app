@@ -330,7 +330,6 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         core,
         'primary',
         'evt_policy_sat',
-        null,
         'en-US'
       );
 
@@ -491,7 +490,6 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       CoreEngine,
       'primary',
       'evt_intl_1',
-      false,
       'en-GB'
     );
     const ukGreetingSection = ukCard.sections[1];
@@ -510,7 +508,6 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       CoreEngine,
       'primary',
       'evt_intl_1',
-      false,
       'en-US'
     );
     const usGreetingSection = usCard.sections[1];
