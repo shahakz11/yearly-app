@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository spans multiple surfaces (`shared/`, `gas/`, `extension/`, `src/`, `docs/`, and `tests/`). All contributors and coding agents must verify their local runtime and run the local CI parity checks below before committing or pushing changes.
+This repository spans multiple surfaces (`shared/`, `gas/`, `extension/`, `docs/`, and `tests/`). All contributors and coding agents must verify their local runtime and run the local CI parity checks below before committing or pushing changes.
 
 ## Local Runtime & Prerequisites
 
@@ -31,10 +31,14 @@ npm test
 Depending on the files you modify, also run the matching workflow checks from `.github/workflows/ci.yml` and `.github/workflows/lint.yml`:
 
 ```bash
+# Git ignore hygiene (verifies no tracked or staged files match .gitignore; matches .github/workflows/git-hygiene.yml)
+npm run check:git-ignore
+
 # Repository hygiene, JSON/manifest validation, JS syntax & CoreEngine parity
 npm run lint:hygiene
 
-# Docs static site, link, CNAME, disclosure & FAQ schema validation
+# Docs static site: compile shared Tailwind CSS first (required before local preview, verify:docs, or verify_website.py)
+npm run build:docs:css
 npm run verify:docs
 npm run verify:docs:parity
 python3 tests/verify_website.py --root <staged-dir> --forbid-markdown
@@ -60,3 +64,4 @@ npm run test:e2e
 - **No skipped required checks**: Do not add `paths` or `paths-ignore` filters to `.github/workflows/ci.yml` or `.github/workflows/lint.yml` so required branch-protection checks always report.
 - **Compiler & test strictness**: Keep `tsconfig.json` (`strict: true`) and `jest.config.js` (hermetic `node` test environment) intact.
 - **CoreEngine parity**: Keep `shared/CoreEngine.js`, `gas/CoreEngine.js`, and `extension/core/CoreEngine.js` byte-identical (enforced by `npm run lint:hygiene`).
+- **Git ignore hygiene & local setup**: Never track or force-add files matched by `.gitignore` (enforced locally via `.githooks/pre-commit`, wired by `npm run prepare`, and in CI via `.github/workflows/git-hygiene.yml` running `npm run check:git-ignore`). For local Google Apps Script (`gas:*`) commands, copy `.clasp.json.example` to `.clasp.json` and fill in your local `scriptId`.

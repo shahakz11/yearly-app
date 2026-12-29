@@ -74,11 +74,11 @@ if (!fs.existsSync(extManifestPath)) {
     fail(`extension/manifest.json version '${manifest.version}' must be X.Y.Z semver`);
   } else {
     const [, maj, min, pat] = versionMatch.map((n) => Number.parseInt(n, 10));
-    const isAboveLive106 = maj > 1 || (maj === 1 && (min > 0 || pat >= 7));
-    if (!isAboveLive106) {
-      fail(`extension/manifest.json version ${manifest.version} must be >= 1.0.7 (above live CWS 1.0.6)`);
+    const isAboveLive107 = maj > 1 || (maj === 1 && (min > 0 || pat >= 8));
+    if (!isAboveLive107) {
+      fail(`extension/manifest.json version ${manifest.version} must be >= 1.0.8 (above live CWS 1.0.7)`);
     } else {
-      pass(`extension/manifest.json version ${manifest.version} is monotonically >= 1.0.7`);
+      pass(`extension/manifest.json version ${manifest.version} is monotonically >= 1.0.8`);
     }
   }
 
@@ -150,6 +150,18 @@ if (!fs.existsSync(gasManifestPath)) {
     fail(`gas/appsscript.json expected runtimeVersion 'V8', got '${gasManifest.runtimeVersion}'`);
   } else {
     pass('gas/appsscript.json valid (V8 runtime)');
+  }
+}
+
+const claspExamplePath = path.join(ROOT_DIR, '.clasp.json.example');
+if (!fs.existsSync(claspExamplePath)) {
+  fail('Missing .clasp.json.example');
+} else {
+  const claspExample = JSON.parse(fs.readFileSync(claspExamplePath, 'utf8'));
+  if (!claspExample.scriptId || !claspExample.rootDir) {
+    fail('.clasp.json.example must define scriptId and rootDir');
+  } else {
+    pass(`.clasp.json.example valid (rootDir=${claspExample.rootDir})`);
   }
 }
 

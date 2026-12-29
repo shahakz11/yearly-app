@@ -111,99 +111,111 @@ function validateReelCaption(caption: string): { valid: boolean; errors: string[
   return { valid: errors.length === 0, errors };
 }
 
+const hasVideoAdPlayer = fs.existsSync(VIDEO_PLAYER_PATH);
+const describeVideoPlayer = hasVideoAdPlayer ? describe : describe.skip;
+
 describe('Video Ad Player & Reels Gate #5 Guardrails', () => {
-  const html = fs.readFileSync(VIDEO_PLAYER_PATH, 'utf8');
-  const presets = extractConstFromHtml<Record<string, StudioPreset>>(html, 'DEFAULT_PRESETS');
-  const builtinPresetIds = extractConstFromHtml<string[]>(html, 'BUILTIN_PRESET_IDS');
-  const presetEntries = Object.entries(presets);
+  describeVideoPlayer('Video Ad Player studio (when local gitignored HTML is present)', () => {
+    let html = '';
+    let presets: Record<string, StudioPreset> = {};
+    let builtinPresetIds: string[] = [];
+    let presetEntries: Array<[string, StudioPreset]> = [];
 
-  it('includes dedicated Milestone Memory Quiz and Google Workspace Add-on presets in DEFAULT_PRESETS, BUILTIN_PRESET_IDS, and #presetSelect', () => {
-    expect(presetEntries.length).toBeGreaterThanOrEqual(13);
+    beforeAll(() => {
+      html = fs.readFileSync(VIDEO_PLAYER_PATH, 'utf8');
+      presets = extractConstFromHtml<Record<string, StudioPreset>>(html, 'DEFAULT_PRESETS');
+      builtinPresetIds = extractConstFromHtml<string[]>(html, 'BUILTIN_PRESET_IDS');
+      presetEntries = Object.entries(presets);
+    });
 
-    const quizPreset = presetEntries.find(
-      ([, preset]) =>
-        /milestone memory quiz/i.test(preset.name) &&
-        /yearly\.click\/quiz/i.test(`${preset.payoffBody} ${preset.payoffBtn}`)
-    );
-    const workspacePreset = presetEntries.find(
-      ([, preset]) =>
-        /google workspace add-on/i.test(preset.name) &&
-        /google workspace add-on/i.test(`${preset.payoffBody} ${preset.defaultCopy?.tiktok?.caption || ''}`)
-    );
+    it('includes dedicated Milestone Memory Quiz and Google Workspace Add-on presets in DEFAULT_PRESETS, BUILTIN_PRESET_IDS, and #presetSelect', () => {
+      expect(presetEntries.length).toBeGreaterThanOrEqual(13);
 
-    expect(quizPreset).toBeDefined();
-    expect(workspacePreset).toBeDefined();
+      const quizPreset = presetEntries.find(
+        ([, preset]) =>
+          /milestone memory quiz/i.test(preset.name) &&
+          /yearly\.click\/quiz/i.test(`${preset.payoffBody} ${preset.payoffBtn}`)
+      );
+      const workspacePreset = presetEntries.find(
+        ([, preset]) =>
+          /google workspace add-on/i.test(preset.name) &&
+          /google workspace add-on/i.test(`${preset.payoffBody} ${preset.defaultCopy?.tiktok?.caption || ''}`)
+      );
 
-    for (const [id] of presetEntries) {
-      expect(builtinPresetIds).toContain(id);
-      expect(html).toContain(`<option value="${id}">`);
-    }
-  });
+      expect(quizPreset).toBeDefined();
+      expect(workspacePreset).toBeDefined();
 
-  it('routes default payoff overlay and every preset payoffHref to HTTPS /quiz/ UTM links from Section 6 of the caption registry', () => {
-    const defaultPayoffMatch = html.match(/<a id="uiPayoffBtn" href="([^"]+)"/);
-    expect(defaultPayoffMatch).not.toBeNull();
-    expect(defaultPayoffMatch?.[1]).toMatch(REEL_QUIZ_UTM_REGEX);
+      for (const [id] of presetEntries) {
+        expect(builtinPresetIds).toContain(id);
+        expect(html).toContain(`<option value="${id}">`);
+      }
+    });
 
-    for (const [id, preset] of presetEntries) {
-      expect({ id, payoffHref: preset.payoffHref }).toEqual({
-        id,
-        payoffHref: expect.stringMatching(REEL_QUIZ_UTM_REGEX),
-      });
-    }
-  });
+    it('routes default payoff overlay and every preset payoffHref to HTTPS /quiz/ UTM links from Section 6 of the caption registry', () => {
+      const defaultPayoffMatch = html.match(/<a id="uiPayoffBtn" href="([^"]+)"/);
+      expect(defaultPayoffMatch).not.toBeNull();
+      expect(defaultPayoffMatch?.[1]).toMatch(REEL_QUIZ_UTM_REGEX);
 
-  it('enforces Mandatory Gate #5 share/save CTA, HTTPS /quiz/ UTM links, and Gate #1 uniqueness across all TikTok/Reels preset captions and default copy card', () => {
-    const seenCaptions = new Set<string>();
+      for (const [id, preset] of presetEntries) {
+        expect({ id, payoffHref: preset.payoffHref }).toEqual({
+          id,
+          payoffHref: expect.stringMatching(REEL_QUIZ_UTM_REGEX),
+        });
+      }
+    });
 
-    for (const [id, preset] of presetEntries) {
-      const caption = preset.defaultCopy?.tiktok?.caption ?? '';
-      const result = validateReelCaption(caption);
-      expect({ id, ...result }).toEqual({ id, valid: true, errors: [] });
+    it('enforces Mandatory Gate #5 share/save CTA, HTTPS /quiz/ UTM links, and Gate #1 uniqueness across all TikTok/Reels preset captions and default copy card', () => {
+      const seenCaptions = new Set<string>();
 
-      const normalized = caption.trim().toLowerCase();
-      expect(seenCaptions.has(normalized)).toBe(false);
-      seenCaptions.add(normalized);
-    }
+      for (const [id, preset] of presetEntries) {
+        const caption = preset.defaultCopy?.tiktok?.caption ?? '';
+        const result = validateReelCaption(caption);
+        expect({ id, ...result }).toEqual({ id, valid: true, errors: [] });
 
-    const defaultCaptionMatch = html.match(
-      /<div class="copy-box" id="copyTikTokCaption">([\s\S]*?)<\/div>/
-    );
-    expect(defaultCaptionMatch).not.toBeNull();
-    const defaultCaptionResult = validateReelCaption(defaultCaptionMatch?.[1] ?? '');
-    expect(defaultCaptionResult).toEqual({ valid: true, errors: [] });
-  });
+        const normalized = caption.trim().toLowerCase();
+        expect(seenCaptions.has(normalized)).toBe(false);
+        seenCaptions.add(normalized);
+      }
 
-  it('updates generateCopywritingWithGroq and generateOfflineCopy for quiz, Workspace Add-on, Gate #5, and preserves accuracy and GWM approval guardrails', () => {
-    const groqStart = html.indexOf('async function generateCopywritingWithGroq()');
-    const offlineStart = html.indexOf('function generateOfflineCopy()');
-    const applyStart = html.indexOf('function applyGeneratedCopy(data)');
+      const defaultCaptionMatch = html.match(
+        /<div class="copy-box" id="copyTikTokCaption">([\s\S]*?)<\/div>/
+      );
+      expect(defaultCaptionMatch).not.toBeNull();
+      const defaultCaptionResult = validateReelCaption(defaultCaptionMatch?.[1] ?? '');
+      expect(defaultCaptionResult).toEqual({ valid: true, errors: [] });
+    });
 
-    expect(groqStart).toBeGreaterThan(-1);
-    expect(offlineStart).toBeGreaterThan(groqStart);
-    expect(applyStart).toBeGreaterThan(offlineStart);
+    it('updates generateCopywritingWithGroq and generateOfflineCopy for quiz, Workspace Add-on, Gate #5, and preserves accuracy and GWM approval guardrails', () => {
+      const groqStart = html.indexOf('async function generateCopywritingWithGroq()');
+      const offlineStart = html.indexOf('function generateOfflineCopy()');
+      const applyStart = html.indexOf('function applyGeneratedCopy(data)');
 
-    const groqBlock = html.slice(groqStart, offlineStart);
-    const offlineBlock = html.slice(offlineStart, applyStart);
+      expect(groqStart).toBeGreaterThan(-1);
+      expect(offlineStart).toBeGreaterThan(groqStart);
+      expect(applyStart).toBeGreaterThan(offlineStart);
 
-    // Accuracy & GWM approval guardrails
-    expect(groqBlock).toContain(
-      'Do NOT claim 1-click auto-ordering, zero-form checkout, or iOS push checkout.'
-    );
-    expect(html).not.toMatch(/workspace\.google\.com\/marketplace/i);
+      const groqBlock = html.slice(groqStart, offlineStart);
+      const offlineBlock = html.slice(offlineStart, applyStart);
 
-    // Quiz, Google Workspace Add-on, and Gate #5 coverage in Groq generator
-    expect(groqBlock).toMatch(/yearly\.click\/quiz/i);
-    expect(groqBlock).toMatch(/Milestone Memory Quiz/i);
-    expect(groqBlock).toMatch(/Google Workspace Add-on/i);
-    expect(groqBlock).toMatch(/Gate #5/i);
-    expect(groqBlock).toMatch(REEL_QUIZ_UTM_REGEX);
+      // Accuracy & GWM approval guardrails
+      expect(groqBlock).toContain(
+        'Do NOT claim 1-click auto-ordering, zero-form checkout, or iOS push checkout.'
+      );
+      expect(html).not.toMatch(/workspace\.google\.com\/marketplace/i);
 
-    // Quiz, Google Workspace Add-on, and Gate #5 coverage in Offline generator
-    expect(offlineBlock).toMatch(/yearly\.click\/quiz/i);
-    expect(offlineBlock).toMatch(/Milestone Memory Quiz/i);
-    expect(offlineBlock).toMatch(/Google Workspace Add-on/i);
-    expect(validateReelCaption(offlineBlock)).toEqual({ valid: true, errors: [] });
+      // Quiz, Google Workspace Add-on, and Gate #5 coverage in Groq generator
+      expect(groqBlock).toMatch(/yearly\.click\/quiz/i);
+      expect(groqBlock).toMatch(/Milestone Memory Quiz/i);
+      expect(groqBlock).toMatch(/Google Workspace Add-on/i);
+      expect(groqBlock).toMatch(/Gate #5/i);
+      expect(groqBlock).toMatch(REEL_QUIZ_UTM_REGEX);
+
+      // Quiz, Google Workspace Add-on, and Gate #5 coverage in Offline generator
+      expect(offlineBlock).toMatch(/yearly\.click\/quiz/i);
+      expect(offlineBlock).toMatch(/Milestone Memory Quiz/i);
+      expect(offlineBlock).toMatch(/Google Workspace Add-on/i);
+      expect(validateReelCaption(offlineBlock)).toEqual({ valid: true, errors: [] });
+    });
   });
 
   it('ensures all 3 standalone scripts in creative-strategy-and-video-scripts.md reference yearly.click/quiz and the Google Workspace Add-on', () => {
