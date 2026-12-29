@@ -12,7 +12,6 @@ setupGasGlobals();
 
 const core = require('../../../extension/core/CoreEngine.js');
 const AddOn = require('../../../gas/AddOn.js');
-const WebApp = require('../../../gas/WebApp.js');
 
 describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
   let env: ReturnType<typeof setupMockEnvironment>;
@@ -123,7 +122,7 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
     });
   });
 
-  describe('F7 & F8: Storage Settings Persistence & GAS WebApp API', () => {
+  describe('F7 & F8: Storage Settings Persistence & GAS Add-on', () => {
     it('persists reminder preferences and gchatWebhookUrl across storage reloads', async () => {
       await storage.saveSettings({
         reminders: [14, 1],
@@ -139,10 +138,7 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
       );
     });
 
-    it('GAS WebApp doGet(ping & catalog) and AddOn.onCalendarEventOpen operate on real calendar events', () => {
-      const ping = JSON.parse(WebApp.doGet({ parameter: { action: 'ping' } }).getContent());
-      expect(ping.status).toBe('ok');
-
+    it('AddOn.onCalendarEventOpen operates on real calendar events', () => {
       MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_t1_bday',
         summary: "Sarah's Birthday 🎂",

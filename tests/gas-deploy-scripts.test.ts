@@ -16,7 +16,7 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       );
     });
 
-    it('mints 1 immutable version and updates both configured Web App and Add-on deployments to that exact version', () => {
+    it('mints 1 immutable version and updates only the configured Add-on deployment to that exact version', () => {
       const calls: Array<{ cmd: string; args: string[] }> = [];
       const logs: string[] = [];
       const warnings: string[] = [];
@@ -41,20 +41,10 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
         expect(result.quotaWarning).toBeNull();
         expect(warnings).toHaveLength(0);
 
-        // Exactly 1 version call + 2 deploy calls = 3 clasp invocations
-        expect(calls).toHaveLength(3);
+        // Exactly 1 version call + 1 deploy call (AddOn only) = 2 clasp invocations
+        expect(calls).toHaveLength(2);
         expect(calls[0].args).toEqual(['@google/clasp', '--json', 'version', 'CI test release']);
         expect(calls[1].args).toEqual([
-          '@google/clasp',
-          'deploy',
-          '-i',
-          'AKfycbxj8A8nR6GWPae55H78tCM9g5d_pwzA7zMsdlcGAl6C8zdyjBBLVsV3Cwvy0vhwmtcI',
-          '-V',
-          '138',
-          '-d',
-          'Auto-deploy Web App (v138)',
-        ]);
-        expect(calls[2].args).toEqual([
           '@google/clasp',
           'deploy',
           '-i',
@@ -132,7 +122,7 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       },
     ];
 
-    it('archives only the 3 stale Oct 2026 deployments (v33, v35, v36) and strictly protects Web App, Add-on, and HEAD', () => {
+    it('archives stale non-production deployments (including retired Web App deployments) and strictly protects Add-on and HEAD', () => {
       const undeployCalls: string[] = [];
 
       const res = archiveStale.archiveStaleDeployments({
@@ -149,15 +139,15 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
         },
       });
 
-      expect(res.archived.map((d: any) => d.versionNumber)).toEqual([33, 35, 36]);
+      expect(res.archived.map((d: any) => d.versionNumber)).toEqual([33, 35, 36, 138]);
       expect(undeployCalls).toEqual([
         'AKfycbysnOIH2O1XRp79qeAhZAwuu9Mw8mH0L2bEldTA_X_9fBppWMaP2LkZx5xhzeJe485T',
         'AKfycbyZOUAQnz7IawRwS7ypBeG1WvvyckPdxhgd7iKfVD8nt4lcZ6uq8N3CtywHrVtmsRGU',
         'AKfycbx0mXRiHdlmwtfx8K82d4IB9u-WW6EYPb_FL4ryYcXBI-Trc4hPr41frFdj9TN4y2s5',
+        'AKfycbxj8A8nR6GWPae55H78tCM9g5d_pwzA7zMsdlcGAl6C8zdyjBBLVsV3Cwvy0vhwmtcI',
       ]);
       // Protected deployments are never undeployed
       expect(undeployCalls).not.toContain('AKfycbz7YOofTlYT7kr1P5IRwF9C64kCX_D1VhJPFrabD1Y');
-      expect(undeployCalls).not.toContain(deployGas.WEBAPP_DEPLOYMENT_ID);
       expect(undeployCalls).not.toContain(deployGas.ADDON_DEPLOYMENT_ID);
     });
 
@@ -173,7 +163,7 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       });
 
       expect(res.dryRun).toBe(true);
-      expect(res.archived).toHaveLength(3);
+      expect(res.archived).toHaveLength(4);
       expect(calls).toHaveLength(1); // Only `clasp --json deployments`
     });
   });

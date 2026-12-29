@@ -11,10 +11,6 @@
   },
   "exceptionLogging": "STACKDRIVER",
   "runtimeVersion": "V8",
-  "webapp": {
-    "access": "MYSELF",
-    "executeAs": "USER_ACCESSING"
-  },
   "oauthScopes": [
     "https://www.googleapis.com/auth/calendar.events",
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
