@@ -59,9 +59,19 @@ function compareVersionTuples(a, b) {
 
 function shouldExclude(relPath) {
   const normalized = relPath.split(path.sep).join('/');
+  const segments = normalized.split('/');
   const base = path.basename(normalized);
-  if (base === '.DS_Store') return true;
-  if (normalized.includes('__tests__')) return true;
+  if (
+    base === '.DS_Store' ||
+    base === 'Thumbs.db' ||
+    base === 'Desktop.ini' ||
+    base.startsWith('._')
+  ) {
+    return true;
+  }
+  if (segments.some((seg) => seg === '__tests__' || seg === 'tests' || seg === 'test')) {
+    return true;
+  }
   if (normalized.endsWith('.map')) return true;
   return false;
 }
