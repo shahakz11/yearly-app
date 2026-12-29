@@ -196,15 +196,27 @@ var BatchSyncHelper = (function () {
   }
 
   /**
-   * Returns true if the event already contains all target Yearly popup reminders
-   * (or if reminders are turned off), without requiring deletion of user's custom reminders.
+   * Returns true if the event already contains all target Yearly reminders
+   * (or is silenced when remindersMuted is true, or when reminders are turned off),
+   * without requiring deletion of user's custom reminders when active.
    *
    * @param {Object} event Calendar v3 Event resource
    * @param {number[]} reminders
    * @param {function(Object, number): number} getReminderMinutesFn
+   * @param {Object} [options] Optional `{ remindersMuted, reminderChannel }`
    * @return {boolean}
    */
-  function remindersAlreadyMatch(event, reminders, getReminderMinutesFn) {
+  function remindersAlreadyMatch(event, reminders, getReminderMinutesFn, options) {
+    var opts = options || {};
+    if (opts.remindersMuted === true) {
+      return Boolean(
+        event &&
+        event.reminders &&
+        event.reminders.useDefault === false &&
+        Array.isArray(event.reminders.overrides) &&
+        event.reminders.overrides.length === 0
+      );
+    }
     var list = Array.isArray(reminders) ? reminders : [];
     if (list.length === 0) {
       return true;
@@ -217,47 +229,54 @@ var BatchSyncHelper = (function () {
     ) {
       return false;
     }
-    var currentMins = event.reminders.overrides
-      .filter(function (o) {
-        return o && o.method === 'popup' && typeof o.minutes === 'number';
-      })
-      .map(function (o) {
-        return o.minutes;
-      });
+    var existingSet = {};
+    for (var i = 0; i < event.reminders.overrides.length; i++) {
+      var o = event.reminders.overrides[i];
+      if (!o || typeof o.minutes !== 'number') continue;
+      existingSet[String(o.method || 'popup').toLowerCase() + ':' + o.minutes] = true;
+    }
+    if (event.reminders.overrides.length >= 5) {
+      return true;
+    }
+    var channel =
+      opts.reminderChannel === 'email' || opts.reminderChannel === 'both'
+        ? opts.reminderChannel
+        : 'popup';
+    var methods = channel === 'both' ? ['popup', 'email'] : [channel];
     var calcFn =
       typeof getReminderMinutesFn === 'function'
         ? getReminderMinutesFn
         : function (_evt, days) {
             var d = Number(days);
-            if (isNaN(d) || d <= 0) d = 1;
-            return (d * 24 - 11) * 60;
+            if (isNaN(d) || d < 0) d = 0;
+            return Math.max(0, (d * 24 - 11) * 60);
           };
-    var targetMins = list
-      .map(function (d) {
-        return Number(d);
-      })
-      .filter(function (d) {
-        return !isNaN(d) && d > 0;
-      })
-      .map(function (d) {
-        return calcFn(event, d);
-      });
-    for (var m = 0; m < targetMins.length; m++) {
-      if (currentMins.indexOf(targetMins[m]) === -1) return false;
+    var targetEntries = [];
+    for (var j = 0; j < list.length; j++) {
+      var d = Number(list[j]);
+      if (isNaN(d) || d < 0) continue;
+      var mins = calcFn(event, d);
+      for (var mi = 0; mi < methods.length && targetEntries.length < 5; mi++) {
+        targetEntries.push(methods[mi] + ':' + mins);
+      }
+    }
+    for (var m = 0; m < targetEntries.length; m++) {
+      if (!existingSet[targetEntries[m]]) return false;
     }
     return true;
   }
 
   /**
-   * Single-pass popup reminder reconciliation for an editable event.
+   * Single-pass reminder reconciliation for an editable event.
    * Checks remindersAlreadyMatch at most once and patches via Calendar.Events.patch
    * only when required.
    *
    * @param {Object} event
    * @param {number[]} reminders
    * @param {string} calendarId
-   * @param {function(Object, number[]): (Object|null)} buildPayloadFn
+   * @param {function(Object, number[], Object=): (Object|null)} buildPayloadFn
    * @param {function(Object, number): number} getReminderMinutesFn
+   * @param {Object} [options] Optional `{ remindersMuted, reminderChannel }`
    * @return {boolean} true if Calendar.Events.patch was applied, false otherwise
    */
   function reconcileEventReminders(
@@ -265,7 +284,8 @@ var BatchSyncHelper = (function () {
     reminders,
     calendarId,
     buildPayloadFn,
-    getReminderMinutesFn
+    getReminderMinutesFn,
+    options
   ) {
     if (!event || !event.id) return false;
     if (
@@ -275,11 +295,12 @@ var BatchSyncHelper = (function () {
     ) {
       return false;
     }
+    var opts = options || {};
     var list = Array.isArray(reminders) ? reminders : [];
-    if (list.length === 0) return false;
-    if (remindersAlreadyMatch(event, list, getReminderMinutesFn)) return false;
+    if (opts.remindersMuted !== true && list.length === 0) return false;
+    if (remindersAlreadyMatch(event, list, getReminderMinutesFn, opts)) return false;
 
-    var payload = typeof buildPayloadFn === 'function' ? buildPayloadFn(event, list) : null;
+    var payload = typeof buildPayloadFn === 'function' ? buildPayloadFn(event, list, opts) : null;
     if (!payload) return false;
 
     var targetCalId = calendarId || event._calendarId || 'primary';

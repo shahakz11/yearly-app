@@ -358,34 +358,61 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
 
     await popupPage.locator('#remind14d').check();
     await popupPage.locator('#remind1d').check();
+    await popupPage.locator('#remind0d').check();
+    await popupPage.locator('#alertHourSelect').selectOption('9');
+    await popupPage.locator('#channelEmailBtn').click();
+    await expect(popupPage.locator('#channelEmailBtn')).toHaveAttribute('aria-checked', 'true');
     await popupPage.locator('#saveSettingsBtn').click();
     await expect(popupPage.locator('#connectionFeedback')).toContainText('Reminder settings saved');
 
+    await popupPage.screenshot({ path: '/tmp/popup-reminders-active.png' });
     await popupPage.screenshot({ path: '/tmp/playwright-popup.png' });
 
-    // Reload popup page and verify checkboxes persisted in chrome.storage.sync
+    // Reload popup page and verify all unified reminder preferences persisted in chrome.storage.sync
     await popupPage.reload({ waitUntil: 'domcontentloaded' });
     await popupPage.locator('#settingsToggleBtn').click();
+    await expect(popupPage.locator('#enableRemindersToggle')).toBeChecked();
     await expect(popupPage.locator('#remind14d')).toBeChecked();
     await expect(popupPage.locator('#remind1d')).toBeChecked();
+    await expect(popupPage.locator('#remind0d')).toBeChecked();
+    await expect(popupPage.locator('#alertHourSelect')).toHaveValue('9');
+    await expect(popupPage.locator('#channelEmailBtn')).toHaveAttribute('aria-checked', 'true');
+    await expect(popupPage.locator('#showBadgeToggle')).toBeChecked();
     await expect(popupPage.locator('#autoEnrichToggle')).not.toBeChecked();
 
-    // Uncheck all reminders and verify [] persists across reload with "Reminders turned off" banner
+    // Verify 5-override inline warning when Channel = Both with >2 lead days
+    await popupPage.locator('#channelBothBtn').click();
+    await expect(popupPage.locator('#reminderLimitWarning')).toBeVisible();
+    await expect(popupPage.locator('#reminderLimitWarning')).toContainText('5 reminders');
+    await expect(popupPage.locator('#saveSettingsBtn')).toBeDisabled();
+    await popupPage.screenshot({ path: '/tmp/popup-reminders-limit-warning.png' });
+
+    // Switch back to Popup and uncheck all reminders; verify muted state persists across reload
+    await popupPage.locator('#channelPopupBtn').click();
+    await expect(popupPage.locator('#reminderLimitWarning')).toBeHidden();
     await popupPage.locator('#remind14d').uncheck();
     await popupPage.locator('#remind7d').uncheck();
     await popupPage.locator('#remind3d').uncheck();
     await popupPage.locator('#remind1d').uncheck();
+    await popupPage.locator('#remind0d').uncheck();
+    await expect(popupPage.locator('#enableRemindersToggle')).not.toBeChecked();
+    await popupPage.locator('label[for="showBadgeToggle"]').click();
+    await expect(popupPage.locator('#showBadgeToggle')).not.toBeChecked();
     await popupPage.locator('#saveSettingsBtn').click();
     await expect(popupPage.locator('#connectionFeedback')).toContainText('Reminders turned off');
 
+    await popupPage.screenshot({ path: '/tmp/popup-reminders-muted.png' });
     await popupPage.screenshot({ path: '/tmp/popup-settings-reminders-off.png' });
 
     await popupPage.reload({ waitUntil: 'domcontentloaded' });
     await popupPage.locator('#settingsToggleBtn').click();
+    await expect(popupPage.locator('#enableRemindersToggle')).not.toBeChecked();
     await expect(popupPage.locator('#remind14d')).not.toBeChecked();
     await expect(popupPage.locator('#remind7d')).not.toBeChecked();
     await expect(popupPage.locator('#remind3d')).not.toBeChecked();
     await expect(popupPage.locator('#remind1d')).not.toBeChecked();
+    await expect(popupPage.locator('#remind0d')).not.toBeChecked();
+    await expect(popupPage.locator('#showBadgeToggle')).not.toBeChecked();
   });
 
   test('Modal single-scroll body at 1280x600 & 640x400: unclipped cards, >=260px scroll viewport, WAI-ARIA tabs, and aria-pressed toggles', async () => {

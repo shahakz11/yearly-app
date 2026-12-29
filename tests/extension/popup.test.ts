@@ -31,6 +31,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const closeSettingsBtn = env.document.createElement('button');
     closeSettingsBtn.id = 'closeSettingsBtn';
 
+    const enableRemindersToggle = env.document.createElement('input');
+    enableRemindersToggle.id = 'enableRemindersToggle';
+    enableRemindersToggle.type = 'checkbox';
+    enableRemindersToggle.checked = true;
+
+    const remindersControlsGroup = env.document.createElement('div');
+    remindersControlsGroup.id = 'remindersControlsGroup';
+
+    const remindersSummaryText = env.document.createElement('p');
+    remindersSummaryText.id = 'remindersSummaryText';
+
     const remind14d = env.document.createElement('input');
     remind14d.id = 'remind14d';
     remind14d.type = 'checkbox';
@@ -47,6 +58,48 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     remind1d.id = 'remind1d';
     remind1d.type = 'checkbox';
 
+    const remind0d = env.document.createElement('input');
+    remind0d.id = 'remind0d';
+    remind0d.type = 'checkbox';
+
+    const alertHourSelect = env.document.createElement('select');
+    alertHourSelect.id = 'alertHourSelect';
+    alertHourSelect.value = '11';
+
+    const reminderChannelGroup = env.document.createElement('div');
+    reminderChannelGroup.id = 'reminderChannelGroup';
+
+    const channelPopupBtn = env.document.createElement('button');
+    channelPopupBtn.id = 'channelPopupBtn';
+    channelPopupBtn.className = 'reminder-channel-btn active';
+    channelPopupBtn.setAttribute('data-channel', 'popup');
+    channelPopupBtn.setAttribute('aria-checked', 'true');
+
+    const channelEmailBtn = env.document.createElement('button');
+    channelEmailBtn.id = 'channelEmailBtn';
+    channelEmailBtn.className = 'reminder-channel-btn';
+    channelEmailBtn.setAttribute('data-channel', 'email');
+    channelEmailBtn.setAttribute('aria-checked', 'false');
+
+    const channelBothBtn = env.document.createElement('button');
+    channelBothBtn.id = 'channelBothBtn';
+    channelBothBtn.className = 'reminder-channel-btn';
+    channelBothBtn.setAttribute('data-channel', 'both');
+    channelBothBtn.setAttribute('aria-checked', 'false');
+
+    reminderChannelGroup.appendChild(channelPopupBtn);
+    reminderChannelGroup.appendChild(channelEmailBtn);
+    reminderChannelGroup.appendChild(channelBothBtn);
+
+    const reminderLimitWarning = env.document.createElement('div');
+    reminderLimitWarning.id = 'reminderLimitWarning';
+    reminderLimitWarning.className = 'reminder-limit-warning hidden';
+
+    const showBadgeToggle = env.document.createElement('input');
+    showBadgeToggle.id = 'showBadgeToggle';
+    showBadgeToggle.type = 'checkbox';
+    showBadgeToggle.checked = true;
+
     const autoEnrichToggle = env.document.createElement('input');
     autoEnrichToggle.id = 'autoEnrichToggle';
     autoEnrichToggle.type = 'checkbox';
@@ -61,10 +114,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     connectionFeedback.id = 'connectionFeedback';
 
     settingsDrawer.appendChild(closeSettingsBtn);
+    settingsDrawer.appendChild(enableRemindersToggle);
+    settingsDrawer.appendChild(remindersControlsGroup);
+    settingsDrawer.appendChild(remindersSummaryText);
     settingsDrawer.appendChild(remind14d);
     settingsDrawer.appendChild(remind7d);
     settingsDrawer.appendChild(remind3d);
     settingsDrawer.appendChild(remind1d);
+    settingsDrawer.appendChild(remind0d);
+    settingsDrawer.appendChild(alertHourSelect);
+    settingsDrawer.appendChild(reminderChannelGroup);
+    settingsDrawer.appendChild(reminderLimitWarning);
+    settingsDrawer.appendChild(showBadgeToggle);
     settingsDrawer.appendChild(autoEnrichToggle);
     settingsDrawer.appendChild(saveSettingsBtn);
     settingsDrawer.appendChild(exportDiagnosticsBtn);
@@ -2152,5 +2213,106 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         (global as any).ResizeObserver = OriginalResizeObserver;
       }
     }
+  });
+
+  it('persists alertHour, reminderChannel, Same Day (0), and immediately clears toolbar badge when showBadge is toggled off', async () => {
+    const badgeCalls: any[] = [];
+    env.chrome.action = {
+      setBadgeText: jest.fn((payload: any) => badgeCalls.push(payload)),
+      setBadgeBackgroundColor: jest.fn(),
+    };
+    await popup.init();
+
+    const enableToggle = env.document.getElementById('enableRemindersToggle') as any;
+    const r0 = env.document.getElementById('remind0d') as any;
+    const alertHourSelect = env.document.getElementById('alertHourSelect') as any;
+    const emailBtn = env.document.getElementById('channelEmailBtn') as any;
+    const showBadgeToggle = env.document.getElementById('showBadgeToggle') as any;
+
+    expect(enableToggle.checked).toBe(true);
+    expect(showBadgeToggle.checked).toBe(true);
+
+    r0.checked = true;
+    alertHourSelect.value = '9';
+    emailBtn.dispatchEvent(new MockEvent('click'));
+    showBadgeToggle.checked = false;
+
+    const saveRes = await popup.savePopupSettings();
+    expect(saveRes.ok).toBe(true);
+    expect(saveRes.settings.alertHour).toBe(9);
+    expect(saveRes.settings.reminderChannel).toBe('email');
+    expect(saveRes.settings.reminders).toEqual([7, 3, 0]);
+    expect(saveRes.settings.showBadge).toBe(false);
+    expect(badgeCalls[badgeCalls.length - 1]).toEqual({ text: '' });
+
+    await popup.init();
+    expect((env.document.getElementById('remind0d') as any).checked).toBe(true);
+    expect((env.document.getElementById('alertHourSelect') as any).value).toBe('9');
+    expect(env.document.getElementById('channelEmailBtn')!.getAttribute('aria-checked')).toBe(
+      'true'
+    );
+    expect((env.document.getElementById('showBadgeToggle') as any).checked).toBe(false);
+  });
+
+  it('shows inline 5-override limit warning and blocks save when Channel=Both has >2 lead days', async () => {
+    await popup.init();
+    const r14 = env.document.getElementById('remind14d') as any;
+    const r7 = env.document.getElementById('remind7d') as any;
+    const r3 = env.document.getElementById('remind3d') as any;
+    const bothBtn = env.document.getElementById('channelBothBtn') as any;
+    const warning = env.document.getElementById('reminderLimitWarning') as any;
+    const saveBtn = env.document.getElementById('saveSettingsBtn') as any;
+
+    r14.checked = true;
+    r7.checked = true;
+    r3.checked = true;
+    bothBtn.dispatchEvent(new MockEvent('click'));
+
+    expect(warning.classList.contains('hidden')).toBe(false);
+    expect(warning.textContent).toContain('5 reminders');
+    expect(saveBtn.disabled).toBe(true);
+
+    const blocked = await popup.savePopupSettings();
+    expect(blocked.ok).toBe(false);
+
+    // Reducing to 2 lead days clears the warning and enables saving
+    r14.checked = false;
+    r14.dispatchEvent(new MockEvent('change'));
+    expect(warning.classList.contains('hidden')).toBe(true);
+    expect(saveBtn.disabled).toBe(false);
+
+    const allowed = await popup.savePopupSettings();
+    expect(allowed.ok).toBe(true);
+    expect(allowed.settings.reminderChannel).toBe('both');
+    expect(allowed.settings.reminders).toEqual([7, 3]);
+  });
+
+  it('flips master Enable Reminders switch off when all lead days are unchecked and preserves muted state on reload', async () => {
+    await popup.init();
+    const enableToggle = env.document.getElementById('enableRemindersToggle') as any;
+    const r14 = env.document.getElementById('remind14d') as any;
+    const r7 = env.document.getElementById('remind7d') as any;
+    const r3 = env.document.getElementById('remind3d') as any;
+    const r1 = env.document.getElementById('remind1d') as any;
+    const r0 = env.document.getElementById('remind0d') as any;
+
+    r14.checked = false;
+    r7.checked = false;
+    r3.checked = false;
+    r1.checked = false;
+    r0.checked = false;
+    r3.dispatchEvent(new MockEvent('change'));
+
+    expect(enableToggle.checked).toBe(false);
+
+    const res = await popup.savePopupSettings();
+    expect(res.ok).toBe(true);
+    expect(res.settings.remindersMuted).toBe(true);
+    expect(res.settings.reminders).toEqual([]);
+
+    await popup.init();
+    expect((env.document.getElementById('enableRemindersToggle') as any).checked).toBe(false);
+    expect((env.document.getElementById('remind7d') as any).checked).toBe(false);
+    expect((env.document.getElementById('remind3d') as any).checked).toBe(false);
   });
 });
