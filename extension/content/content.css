@@ -51,9 +51,9 @@
 }
 
 .autogifter-badge:focus-visible {
-  outline: 2.5px solid #0f172a !important;
+  outline: 2px solid #be123c !important;
   outline-offset: 2px !important;
-  box-shadow: 0 0 0 2px #ffffff !important;
+  box-shadow: 0 0 0 3px #ffffff !important;
 }
 
 /* 2. Native Dialog Container & Backdrop */
@@ -70,7 +70,13 @@
   --ag-text-secondary: #334155;
   --ag-text-muted: #475569;
   --ag-text-subtle: #64748b;
-  --ag-focus-ring: #be123c;
+  --ag-rose-primary: #e11d48;
+  --ag-rose-hover: #be123c;
+  --ag-rose-dark: #9f1239;
+  --ag-rose-tint: #fff1f2;
+  --ag-rose-tint-hover: #ffe4e6;
+  --ag-rose-border: #fecdd3;
+  --ag-focus-ring: var(--ag-rose-hover);
   color-scheme: light dark;
 }
 
@@ -174,7 +180,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-modal-close:focus-visible {
-  outline: 2.5px solid #be123c;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
   background: #e2e8f0;
   color: #0f172a;
@@ -203,8 +209,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   align-items: center;
   padding: 2px 9px;
   border-radius: 9999px;
-  background: #ffe4e6;
-  color: #9f1239;
+  background: var(--ag-rose-tint-hover);
+  color: var(--ag-rose-dark);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.2px;
@@ -298,13 +304,13 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-tone-pill:hover {
-  border-color: #e11d48;
-  color: #be123c;
+  border-color: var(--ag-rose-primary);
+  color: var(--ag-rose-hover);
 }
 
 .autogifter-tone-pill.active {
-  background: #e11d48;
-  border-color: #e11d48;
+  background: var(--ag-rose-primary);
+  border-color: var(--ag-rose-primary);
   color: #ffffff;
 }
 
@@ -322,7 +328,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 
 .autogifter-relationship-select:focus {
   outline: none;
-  border-color: #e11d48;
+  border-color: var(--ag-rose-primary);
 }
 
 .autogifter-message-card {
@@ -466,9 +472,9 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-bouquet-card.active {
-  border-color: #E11D48;
-  background: #fff5f6;
-  box-shadow: 0 0 0 1px #E11D48, 0 4px 12px rgba(225, 29, 72, 0.12);
+  border-color: var(--ag-rose-primary);
+  background: var(--ag-rose-tint);
+  box-shadow: 0 0 0 1px var(--ag-rose-primary), 0 4px 12px rgba(225, 29, 72, 0.12);
 }
 
 .autogifter-bouquet-img-wrap {
@@ -534,7 +540,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-bouquet-toggle:focus-visible {
-  outline: 2.5px solid #be123c;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
   background: rgba(225, 29, 72, 0.06);
 }
@@ -559,8 +565,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 .autogifter-bouquet-price {
   font-size: 14px;
   font-weight: 800;
-  color: #be123c;
-  background: #ffe4e6;
+  color: var(--ag-rose-hover);
+  background: var(--ag-rose-tint-hover);
   padding: 2px 7px;
   border-radius: 6px;
   white-space: nowrap;
@@ -582,7 +588,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 
 .autogifter-bouquet-toggle[aria-expanded="true"] .autogifter-bouquet-chevron {
   transform: rotate(180deg);
-  color: #be123c;
+  color: var(--ag-rose-hover);
 }
 
 .autogifter-bouquet-desc {
@@ -618,7 +624,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   box-sizing: border-box;
   padding: 8px 12px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
+  background: linear-gradient(135deg, var(--ag-rose-primary) 0%, var(--ag-rose-hover) 100%);
   color: #ffffff !important;
   font-size: 12.5px;
   font-weight: 700;
@@ -630,7 +636,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-btn-order:hover {
-  background: linear-gradient(135deg, #be123c 0%, #9f1239 100%);
+  background: linear-gradient(135deg, var(--ag-rose-hover) 0%, var(--ag-rose-dark) 100%);
   box-shadow: 0 4px 8px rgba(225, 29, 72, 0.35);
   transform: translateY(-1px);
 }
@@ -640,7 +646,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-btn-order:focus-visible {
-  outline: 2.5px solid #0f172a;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
 }
 
@@ -746,7 +752,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-browse-all-link:focus-visible {
-  outline: 2.5px solid #be123c;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
   color: #0f172a;
 }
@@ -840,8 +846,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-tab-btn.active {
-  background: #e11d48;
-  border-color: #e11d48;
+  background: var(--ag-rose-primary);
+  border-color: var(--ag-rose-primary);
   color: #ffffff;
   box-shadow: 0 2px 6px rgba(225, 29, 72, 0.22);
 }
@@ -919,14 +925,14 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-partner-card:hover {
-  border-color: #e11d48;
+  border-color: var(--ag-rose-primary);
   box-shadow: 0 3px 10px rgba(225, 29, 72, 0.08);
 }
 
 .autogifter-partner-card.active {
-  border-color: #e11d48;
-  background: #fff5f6;
-  box-shadow: 0 0 0 1px #e11d48, 0 3px 10px rgba(225, 29, 72, 0.12);
+  border-color: var(--ag-rose-primary);
+  background: var(--ag-rose-tint);
+  box-shadow: 0 0 0 1px var(--ag-rose-primary), 0 3px 10px rgba(225, 29, 72, 0.12);
 }
 
 .autogifter-partner-info {
@@ -1069,15 +1075,22 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-digital-fallback-link:hover {
-  color: #e11d48;
+  color: var(--ag-rose-primary, #e11d48);
 }
 
 .autogifter-digital-fallback-link:focus-visible {
-  outline: 2.5px solid #be123c;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
   border-radius: 4px;
 }
 
+.autogifter-modal-card button:focus-visible,
+.autogifter-modal-card a:focus-visible,
+.autogifter-modal-card input:focus-visible,
+.autogifter-modal-card select:focus-visible,
+.autogifter-modal-card textarea:focus-visible,
+.autogifter-bouquet-card:focus-visible,
+.autogifter-partner-card:focus-visible,
 .autogifter-region-pill:focus-visible,
 .autogifter-tab-btn:focus-visible,
 .autogifter-tier-pill:focus-visible,
@@ -1089,7 +1102,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 .autogifter-btn-regenerate:focus-visible,
 .autogifter-greeting-input:focus-visible,
 .autogifter-btn-whatsapp:focus-visible {
-  outline: 2.5px solid #be123c;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
 }
 
@@ -1475,7 +1488,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   }
 
   .autogifter-modal-close:focus-visible {
-    outline: 2.5px solid var(--ag-focus-ring);
+    outline: 2px solid var(--ag-focus-ring);
     outline-offset: 2px;
     background: #475569;
     color: var(--ag-text-primary);
@@ -1656,6 +1669,13 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
     background: #475569;
   }
 
+  .autogifter-modal-card button:focus-visible,
+  .autogifter-modal-card a:focus-visible,
+  .autogifter-modal-card input:focus-visible,
+  .autogifter-modal-card select:focus-visible,
+  .autogifter-modal-card textarea:focus-visible,
+  .autogifter-bouquet-card:focus-visible,
+  .autogifter-partner-card:focus-visible,
   .autogifter-bouquet-toggle:focus-visible,
   .autogifter-btn-order:focus-visible,
   .autogifter-browse-all-link:focus-visible,
@@ -1670,7 +1690,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   .autogifter-btn-regenerate:focus-visible,
   .autogifter-greeting-input:focus-visible,
   .autogifter-btn-whatsapp:focus-visible {
-    outline: 2.5px solid var(--ag-focus-ring);
+    outline: 2px solid var(--ag-focus-ring);
     outline-offset: 2px;
   }
 }
