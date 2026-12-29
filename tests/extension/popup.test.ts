@@ -47,6 +47,10 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     remind1d.id = 'remind1d';
     remind1d.type = 'checkbox';
 
+    const autoEnrichToggle = env.document.createElement('input');
+    autoEnrichToggle.id = 'autoEnrichToggle';
+    autoEnrichToggle.type = 'checkbox';
+
     const saveSettingsBtn = env.document.createElement('button');
     saveSettingsBtn.id = 'saveSettingsBtn';
 
@@ -58,6 +62,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     settingsDrawer.appendChild(remind7d);
     settingsDrawer.appendChild(remind3d);
     settingsDrawer.appendChild(remind1d);
+    settingsDrawer.appendChild(autoEnrichToggle);
     settingsDrawer.appendChild(saveSettingsBtn);
     settingsDrawer.appendChild(connectionFeedback);
 
@@ -553,7 +558,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       return Promise.resolve({ ok: true, json: async () => ({}) });
     });
 
-    const res = await storage.fetchCalendarEventsViaOAuth(30, true);
+    const res = await storage.fetchCalendarEventsViaOAuth(30, true, { enrichEvents: true });
     expect(res.ok).toBe(true);
     expect(res.data.sync.events.length).toBe(2);
 
@@ -833,6 +838,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe('https://chat.googleapis.com/v1/spaces/DIRECT/messages?key=abc');
+    const directPayload = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(directPayload.text).toBe('🚨 Yearly Extension Test Alert delivered directly to Google Chat!');
+    expect(directPayload.text).not.toContain('Auto-Gifter');
     expect(env.document.getElementById('connectionFeedback')?.className).toContain('success');
 
     // Non-OK HTTP status surfaces error
@@ -1051,5 +1059,112 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
     flowersTab.dispatchEvent(new MockEvent('click'));
     expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('persists empty reminders [] and shows "Reminders turned off" when all reminder checkboxes are unchecked, and saves autoEnrichBackground toggle', async () => {
+    const r14 = env.document.getElementById('remind14d') as any;
+    const r7 = env.document.getElementById('remind7d') as any;
+    const r3 = env.document.getElementById('remind3d') as any;
+    const r1 = env.document.getElementById('remind1d') as any;
+    const autoEnrichToggle = env.document.getElementById('autoEnrichToggle') as any;
+    const feedback = env.document.getElementById('connectionFeedback') as any;
+
+    expect(autoEnrichToggle).not.toBeNull();
+    expect(autoEnrichToggle.checked).toBe(false);
+
+    r14.checked = false;
+    r7.checked = false;
+    r3.checked = false;
+    r1.checked = false;
+    autoEnrichToggle.checked = false;
+
+    await popup.savePopupSettings();
+
+    const saved = await storage.getSettings();
+    expect(saved.reminders).toEqual([]);
+    expect(saved.autoEnrichBackground).toBe(false);
+    expect(feedback.textContent).toContain('Reminders turned off');
+
+    // Enabling auto-enrich toggle persists true
+    autoEnrichToggle.checked = true;
+    await popup.savePopupSettings();
+    const updated = await storage.getSettings();
+    expect(updated.autoEnrichBackground).toBe(true);
+    expect(updated.reminders).toEqual([]);
+  });
+
+  it('renders per-event Add Links & Reminders / Remove Gift Links buttons on editable cards and Create Editable Reminder Copy on read-only cards', async () => {
+    const container = env.document.getElementById('celebrationsList')!;
+    container.innerHTML = '';
+
+    const enrichSpy = jest.spyOn(storage, 'enrichCalendarEvent').mockResolvedValue({
+      ok: true,
+      eventId: 'evt-editable-card',
+      description: 'User note\n<!-- autogifter:start -->links<!-- autogifter:end -->',
+      reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 9420 }] }
+    });
+    const removeSpy = jest.spyOn(storage, 'removeYearlyLinksFromEvent').mockResolvedValue({
+      ok: true,
+      eventId: 'evt-editable-card',
+      description: 'User note'
+    });
+    const copySpy = jest.spyOn(storage, 'createEditableReminderCopy').mockResolvedValue({
+      ok: true,
+      eventId: 'evt-copy-created'
+    });
+
+    try {
+      const editableCard = popup.renderCelebrationCard({
+        id: 'evt-editable-card',
+        calendarId: 'primary',
+        isReadOnly: false,
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        date: '2026-10-20',
+        daysUntil: 5,
+        description: 'User note'
+      }, container);
+
+      const enrichBtn = editableCard.querySelector('.btn-enrich-event') as any;
+      const removeBtn = editableCard.querySelector('.btn-remove-links') as any;
+      expect(enrichBtn).not.toBeNull();
+      expect(removeBtn).not.toBeNull();
+      expect(enrichBtn.textContent).toContain('Add Links & Reminders to Event');
+      expect(removeBtn.textContent).toContain('Remove Gift Links');
+
+      enrichBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(enrichSpy).toHaveBeenCalledTimes(1);
+      expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain('Gift links & reminders added');
+
+      removeBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(removeSpy).toHaveBeenCalledTimes(1);
+      expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain('Gift links removed');
+
+      const readOnlyCard = popup.renderCelebrationCard({
+        id: 'evt-ro-card',
+        calendarId: 'en.usa#holiday@group.v.calendar.google.com',
+        isReadOnly: true,
+        recipientName: 'Mom',
+        celebrationType: 'mothers_day',
+        date: '2026-05-10',
+        daysUntil: 8
+      }, container);
+
+      const copyBtn = readOnlyCard.querySelector('.btn-create-copy') as any;
+      expect(copyBtn).not.toBeNull();
+      expect(copyBtn.textContent).toContain('Create Editable Reminder Copy');
+      expect(readOnlyCard.querySelector('.btn-enrich-event')).toBeNull();
+
+      copyBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(copySpy).toHaveBeenCalledTimes(1);
+      expect(readOnlyCard.querySelector('.card-action-feedback')!.textContent).toContain('Editable reminder copy added');
+    } finally {
+      enrichSpy.mockRestore();
+      removeSpy.mockRestore();
+      copySpy.mockRestore();
+    }
   });
 });

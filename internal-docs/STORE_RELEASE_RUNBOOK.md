@@ -40,7 +40,7 @@ Prior to v1.0.7, the live Chrome Web Store served version `1.0.6` while Git (`ex
 
 Before uploading any release to Chrome Web Store or Google Workspace Marketplace:
 
-1. **Bump `extension/manifest.json`** (`"version"` must be monotonically higher than the currently published CWS version, starting at `1.0.7`).
+1. **Bump `extension/manifest.json`** (`"version"` must be monotonically higher than the currently published CWS version, starting at `1.0.8`; PRs modifying `extension/` are automatically checked by `scripts/check-extension-version-bump.mjs` in CI).
 2. **Run all local verification gates:**
    ```bash
    npm test
@@ -62,37 +62,42 @@ Before uploading any release to Chrome Web Store or Google Workspace Marketplace
 
 ## 3. Chrome Web Store Console Update Checklist (`lhifmijfheppabhbjphipdeafeklnpnn`)
 
-Apply every change below in the **Chrome Web Store Developer Dashboard** when submitting `yearly-extension-v1.0.7.zip`:
+Apply every change below in the **Chrome Web Store Developer Dashboard** when submitting `yearly-extension-v1.0.8.zip` (aligned with `marketing-kit/cws-store-listing.md`):
 
 | Field | Previous (Incorrect) | Required Value |
 |---|---|---|
-| **Package Version** | `1.0.6` (untracked drift) | `1.0.7` (built from `dist/yearly-extension-v1.0.7.zip`) |
-| **Category** | Shopping | **Productivity → Workflow & Planning** |
+| **Package Version** | `1.0.7` (live CWS without localized metadata/compliance updates) | **`1.0.8`** (built from `dist/yearly-extension-v1.0.8.zip`) |
+| **Store Title** | `Yearly` (6 chars) | **`Yearly — Birthday Reminders, Gifts & Flower Delivery for Google Calendar`** (72 chars, ≤ 75 limit; sourced from `extension/_locales/en/messages.json` `extName`) |
+| **Short Summary** | 66-char legacy summary | **`Never miss a birthday or anniversary. Spot celebrations in Google Calendar and send hand-delivered flowers or gifts in seconds.`** (127 chars, ≤ 132 limit; sourced from `extension/_locales/en/messages.json` `extDescription`) |
+| **Category** | Shopping | **`Productivity` → `Workflow & Planning`** |
 | **Developer Contact Email** | Personal Gmail address | **`support@yearly.click`** |
-| **Trader Status (EU DSA)** | Non-trader | **Trader** (commercial FloristOne affiliate revenue ~15–20%) |
-| **Homepage / Support URL** | `https://yearly.click` | `https://yearly.click` / `https://yearly.click/support.html` |
+| **Trader Status (EU DSA)** | Non-trader | **`Trader`** (commercial FloristOne affiliate partnership) |
+| **Homepage / Support URL** | `https://yearly.click/` | `https://yearly.click/` / `https://yearly.click/support.html` |
 | **Privacy Policy URL** | `https://yearly.click/privacy.html` | `https://yearly.click/privacy.html` |
 
 ### 3.1 Console-Ready Chrome Web Store Overview
 
-> Copy and paste the text below directly into the **Store Listing → Description** field. It aligns strictly with verified features in `extension/content/content.js`, `extension/popup/popup.js`, and `extension/popup/popup.html` (14, 7, 3, and 1-day reminders, FloristOne 1-click bouquet links, no unimplemented greeting generator or WhatsApp sharing claims) and includes a plain-language FTC affiliate disclosure.
+> Copy and paste the text below directly into the **Store Listing → Description** field. It matches `marketing-kit/cws-store-listing.md`, aligns strictly with verified features in `extension/content/content.js`, `extension/popup/popup.js`, and `extension/popup/popup.html` (14, 7, 3, and 1-day reminders, FloristOne 1-click bouquet links, no unimplemented greeting generator or WhatsApp sharing claims), and includes the required FTC 16 CFR Part 255 affiliate disclosure.
 
 ```text
-Never forget a birthday, anniversary, or family milestone again. Yearly connects directly to your Google Calendar to spot upcoming celebrations and help you send fresh flowers or gifts in seconds—without leaving your calendar.
+Never forget a birthday, anniversary, or family milestone again. Yearly connects directly to your Google Calendar to highlight upcoming celebrations, schedule advance reminders, and help you send fresh local flowers in seconds—without leaving your calendar.
 
 KEY FEATURES
-• Automatic Celebration Detection: Scans your Google Calendar events (including secondary birthday calendars) to highlight upcoming birthdays, anniversaries, and milestones right inside Google Calendar and the toolbar popup.
-• Customizable Advance Reminders: Choose when Google Calendar alerts you before an upcoming celebration—14 days, 7 days (default), 3 days (default), or 1 day in advance.
-• Curated FloristOne Bouquet & Gift Links: View curated flower arrangements and gift options for each detected celebration and open FloristOne's checkout directly in one click.
-• Direct Calendar Enrichment: Optionally enrich detected celebration events with advance popup reminders and quick gift links directly in your Google Calendar.
-• Privacy-First, Zero-Centralized-Database Design: Your Google Calendar data is processed locally in your browser via official Google OAuth (calendar.events scope). Yearly does not run an external user database, does not sell your data, and does not send analytics or error logs to third-party servers.
+• Automatic Celebration Detection: Scans your Google Calendar events (including secondary birthday calendars) to highlight upcoming birthdays, anniversaries, and personal milestones with an inline gift badge inside Google Calendar and a quick-access toolbar popup.
+• Customizable Advance Reminders: Choose when Google Calendar alerts you before each celebration—14 days, 7 days (default), 3 days (default), or 1 day in advance—so you always have time to prepare.
+• 1-Click Curated FloristOne Bouquets: Preview curated flower arrangements and gift options for each detected celebration and open FloristOne's secure checkout in one click (hand-delivered by local florists across the United States and Canada).
+• Direct Calendar Event Enrichment: Optionally enrich detected celebration events with your chosen advance reminders and quick FloristOne bouquet links directly inside your Google Calendar event notes.
+• Privacy-First, Zero-Centralized-Database Design: Your Google Calendar events are processed locally in your browser via official Google OAuth (calendar.events scope). Yearly operates no centralized user database, never sells your data, never serves ads, and never transmits analytics or calendar data to third-party servers.
 
-AFFILIATE DISCLOSURE
-Yearly is free to install and use. When you click FloristOne flower or gift links inside Yearly and complete a purchase, Yearly may earn an affiliate commission at no extra cost to you. Pricing and fulfillment are handled directly by FloristOne and its local florist network.
+AFFILIATE DISCLOSURE (FTC 16 CFR PART 255)
+Yearly is free to install and use. When you click FloristOne flower or gift links inside Yearly and complete a qualifying purchase, Yearly may earn an affiliate commission at no extra cost to you. Product pricing, payment processing, and delivery are handled directly by FloristOne and its independent local florist network.
 
 SUPPORT & PRIVACY
 Questions or feedback? Contact support@yearly.click or visit https://yearly.click/support.html.
 Privacy Policy: https://yearly.click/privacy.html
+
+TRADEMARK NOTICE
+Google Calendar™ and Google Chrome™ are trademarks of Google LLC. FloristOne is a trademark of Florist One. Yearly is an independent software application.
 ```
 
 ### 3.2 Chrome Web Store Privacy Tab Declarations
@@ -102,11 +107,10 @@ Match the **Privacy Practices** tab to the actual runtime behavior of `extension
 - **Single Purpose Description:**
   `Detect upcoming birthdays, anniversaries, and milestones in Google Calendar, configure advance reminder alerts (14, 7, 3, or 1 day before), and display curated FloristOne flower and gift links.`
 - **Permission Justifications:**
-  - `identity` + `oauth2` (`https://www.googleapis.com/auth/calendar.events`): Authenticates directly with Google Calendar API from the user's browser to read upcoming celebration events and apply user-requested reminder alerts and gift links.
+  - `identity` + `oauth2` (`https://www.googleapis.com/auth/calendar.events`, `https://www.googleapis.com/auth/calendar.calendarlist.readonly`): Authenticates directly with Google Calendar API from the user's browser to list secondary calendars, read upcoming celebration events, and apply user-requested reminder alerts and gift links.
   - `storage`: Stores user reminder preferences (`14/7/3/1` days), local celebration cache, and strictly local diagnostic logs (`chrome.storage.local` / `chrome.storage.sync`).
-  - `tabs`: Locates or focuses an active `calendar.google.com` tab during calendar sync and opens FloristOne checkout links when clicked by the user.
   - `alarms`: Schedules a daily background calendar sync (`yearly_periodic_sync`) to keep upcoming celebration badges up to date.
-  - Host permissions (`https://calendar.google.com/*`, `https://www.googleapis.com/*`): Injects celebration badges inside Google Calendar web UI and calls Google Calendar REST API directly from the client.
+  - Host permissions (`https://calendar.google.com/*`, `https://www.googleapis.com/calendar/v3/*`): Injects celebration badges inside Google Calendar web UI and calls Google Calendar v3 REST API directly from the client.
 - **Data Usage & Collection Disclosures:**
   - **Remote Telemetry / Analytics:** None. `extension/core/telemetry.js` stores diagnostic logs strictly locally in `chrome.storage.local` (never POSTed to remote servers), and no third-party analytics trackers are bundled.
   - **User Data Handling:** Calendar event metadata is accessed directly via Google OAuth (`calendar.events`) solely to provide the user-facing reminder and gifting UI inside the browser; it is never transferred to developer servers, never used for advertising, and never used to train AI/ML models.
@@ -155,11 +159,12 @@ Terms of Service: https://yearly.click/terms.html
 After submitting updates to both consoles and waiting for Google review approval:
 
 - [ ] Live Chrome Web Store (`https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn`) shows:
-  - [ ] Version **`1.0.7`** matching `extension/manifest.json`
+  - [ ] Version **`1.0.8`** matching `extension/manifest.json`
+  - [ ] Title **`Yearly — Birthday Reminders, Gifts & Flower Delivery for Google Calendar`** (72 chars) and 127-char summary from `extension/_locales/en/messages.json`
   - [ ] Category **`Workflow & Planning`** (under Productivity)
   - [ ] Developer email **`support@yearly.click`**
   - [ ] Trader status **`Trader`**
-  - [ ] Overview includes FTC FloristOne affiliate disclosure and omits unimplemented Heartfelt Greeting Generator / WhatsApp sharing claims
+  - [ ] Overview includes FTC 16 CFR Part 255 FloristOne affiliate disclosure and omits unimplemented Heartfelt Greeting Generator / WhatsApp sharing claims
   - [ ] Privacy tab matches local-only `extension/core/telemetry.js` and Google Calendar OAuth usage in `extension/storage.js`
 - [ ] Live Google Workspace Marketplace (`https://workspace.google.com/marketplace/app/yearly/729862306327`) shows:
   - [ ] Trader status **`Trader`**

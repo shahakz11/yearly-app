@@ -306,14 +306,14 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     });
   });
 
-  it('includes sm:hidden mobile quiz handoff card, analytics.js, and funnel hooks in docs/index.html and docs/quiz/index.html', () => {
+  it('includes sm:hidden mobile quiz handoff card, live GWM CTA flag, analytics.js, and funnel hooks in docs/index.html and docs/quiz/index.html', () => {
     const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
     const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
 
     expect(indexHtml).toContain('id="mobile-quiz-handoff"');
     expect(indexHtml).toContain('class="sm:hidden');
     expect(indexHtml).toContain('id="hero-mobile-quiz-cta" href="quiz/"');
-    expect(indexHtml).toContain('window.YEARLY_GWM_MARKETPLACE_APPROVED = false');
+    expect(indexHtml).toContain('window.YEARLY_GWM_MARKETPLACE_APPROVED = true');
     expect(indexHtml).toContain('<script src="assets/analytics.js"></script>');
     expect(indexHtml).toContain("window.YearlyAnalytics.trackEvent('mobile_quiz_handoff_click'");
     expect(quizHtml).toContain('<script src="../assets/analytics.js"></script>');
