@@ -526,7 +526,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await popupPage.setViewportSize({ width: 380, height: 600 });
     await popupPage.emulateMedia({ colorScheme: 'light' });
     await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
-      waitUntil: 'domcontentloaded',
+      waitUntil: 'load',
     });
 
     const sixCelebrations = [
@@ -576,16 +576,21 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
 
     await popupPage.evaluate(async (events) => {
       const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      const nowTs = Date.now() + 60000;
       localStorage.setItem('autogifter_cached_celebrations', JSON.stringify(events));
+      localStorage.setItem('autogifter_cache_updated_at', String(nowTs));
       await new Promise<void>((resolve) =>
         chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
       );
       await new Promise<void>((resolve) =>
-        chromeApi.storage.local.set({ autogifter_cached_celebrations: events }, () => resolve())
+        chromeApi.storage.local.set(
+          { autogifter_cached_celebrations: events, autogifter_cache_updated_at: nowTs },
+          () => resolve()
+        )
       );
     }, sixCelebrations);
 
-    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+    await popupPage.reload({ waitUntil: 'load' });
     const loadMoreBtn = popupPage.locator('#loadMoreBtn');
     if (await loadMoreBtn.isVisible()) {
       await loadMoreBtn.click();
