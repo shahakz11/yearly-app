@@ -542,6 +542,50 @@ function saveUserReminderSettings(reminders) {
 }
 
 /**
+ * Default sync window in days for the Workspace Add-on (full year).
+ */
+var DEFAULT_SYNC_WINDOW_DAYS = 365;
+
+/**
+ * Helper to get user-configured sync window days from persistent PropertiesService.
+ * Defaults to 365 days (full year).
+ *
+ * @return {number}
+ */
+function getUserSyncWindowDays() {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var raw = PropertiesService.getUserProperties().getProperty('autogifter_sync_window_days');
+      if (raw !== null && raw !== undefined && raw !== '') {
+        var parsed = parseInt(raw, 10);
+        if (!isNaN(parsed) && parsed > 0) {
+          return parsed;
+        }
+      }
+    }
+  } catch (_) {}
+  return DEFAULT_SYNC_WINDOW_DAYS;
+}
+
+/**
+ * Helper to persist user-configured sync window days in PropertiesService.
+ *
+ * @param {number|string} days
+ */
+function saveUserSyncWindowDays(days) {
+  var parsed = parseInt(days, 10);
+  var validDays = !isNaN(parsed) && parsed > 0 ? parsed : DEFAULT_SYNC_WINDOW_DAYS;
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      PropertiesService.getUserProperties().setProperty(
+        'autogifter_sync_window_days',
+        String(validDays)
+      );
+    }
+  } catch (_) {}
+}
+
+/**
  * Helper to check whether the user explicitly opted into weekly automatic background sync.
  * Defaults to false (opt-in only).
  *
@@ -1210,7 +1254,7 @@ function buildCardHeader(title, subtitle) {
 }
 
 /**
- * Parses the requested sync scan window (30, 90, or 365 days; defaults to 30)
+ * Parses the requested sync scan window (30, 90, or 365 days; defaults to user setting / 365)
  * from CardService action parameters or form inputs.
  *
  * @param {Object} e CardService event
@@ -1242,7 +1286,7 @@ function parseSyncWindowDays(e) {
   if (parsed === 30 || parsed === 90 || parsed === 365) {
     return parsed;
   }
-  return 30;
+  return getUserSyncWindowDays();
 }
 
 /**
@@ -1253,7 +1297,7 @@ function parseSyncWindowDays(e) {
  */
 function onCalendarHomepage(_e) {
   try {
-    var defaultWindowDays = 30;
+    var defaultWindowDays = getUserSyncWindowDays();
     var card = CardService.newCardBuilder().setHeader(
       buildCardHeader('Yearly 🌸', 'Calendar Gifting Assistant')
     );
@@ -1284,9 +1328,13 @@ function onCalendarHomepage(_e) {
     if (typeof windowSelect.setTitle === 'function') {
       windowSelect.setTitle('Scan Window');
     }
-    windowSelect.addItem('Next 30 Days (Default)', '30', true);
-    windowSelect.addItem('Next 90 Days', '90', false);
-    windowSelect.addItem('Next 365 Days', '365', false);
+    windowSelect.addItem('Next 30 Days', '30', defaultWindowDays === 30);
+    windowSelect.addItem('Next 90 Days', '90', defaultWindowDays === 90);
+    windowSelect.addItem(
+      'Next 365 Days (Default)',
+      '365',
+      defaultWindowDays !== 30 && defaultWindowDays !== 90
+    );
     section.addWidget(windowSelect);
 
     var syncBtn = CardService.newTextButton()
@@ -1364,8 +1412,31 @@ function createReminderSettingsSection(currentReminders) {
   try {
     var reminders = Array.isArray(currentReminders) ? currentReminders : getUserReminderSettings();
     var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
+    var syncWindowDays = getUserSyncWindowDays();
 
     var settingsSection = CardService.newCardSection().setHeader('⚙️ Reminder & Sync Settings');
+
+    var windowInput = CardService.newSelectionInput().setFieldName('syncWindowDays');
+    var dropdownType =
+      typeof CardService !== 'undefined' &&
+      CardService.SelectionInputType &&
+      (CardService.SelectionInputType.DROPDOWN ||
+        CardService.SelectionInputType.RADIO_BUTTON ||
+        CardService.SelectionInputType.CHECK_BOX);
+    if (dropdownType && typeof windowInput.setType === 'function') {
+      windowInput.setType(dropdownType);
+    }
+    if (typeof windowInput.setTitle === 'function') {
+      windowInput.setTitle('Sync Window');
+    }
+    windowInput.addItem('30 Days', '30', syncWindowDays === 30);
+    windowInput.addItem('90 Days', '90', syncWindowDays === 90);
+    windowInput.addItem(
+      '365 Days (Full Year)',
+      '365',
+      syncWindowDays !== 30 && syncWindowDays !== 90
+    );
+    settingsSection.addWidget(windowInput);
 
     var selectionInput = CardService.newSelectionInput().setFieldName('reminders');
 
@@ -1537,6 +1608,14 @@ function onSaveAddonSettings(e) {
     });
 
   saveUserReminderSettings(numList);
+
+  var rawSyncWindow = formInputs.syncWindowDays;
+  if (Array.isArray(rawSyncWindow)) {
+    rawSyncWindow = rawSyncWindow[0];
+  }
+  if (rawSyncWindow !== undefined && rawSyncWindow !== null && rawSyncWindow !== '') {
+    saveUserSyncWindowDays(rawSyncWindow);
+  }
 
   var rawWeekly = formInputs.weeklyAutoSync;
   var weeklyEnabled = false;
@@ -3439,11 +3518,12 @@ function autoSyncWeeklyTrigger() {
       pruneObsoleteTriggers(true);
 
       var userReminders = getUserReminderSettings();
+      var syncWindowDays = getUserSyncWindowDays();
       var cals = getCalendarsToScan();
 
       var now = new Date();
       var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-      var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      var future = new Date(now.getTime() + syncWindowDays * 24 * 60 * 60 * 1000);
 
       var processedIds = {};
 
@@ -3752,6 +3832,8 @@ if (typeof module !== 'undefined' && module.exports) {
     onViewHealthLogsCard: onViewHealthLogsCard,
     getUserReminderSettings: getUserReminderSettings,
     saveUserReminderSettings: saveUserReminderSettings,
+    getUserSyncWindowDays: getUserSyncWindowDays,
+    saveUserSyncWindowDays: saveUserSyncWindowDays,
     getWeeklyAutoSyncEnabled: getWeeklyAutoSyncEnabled,
     saveWeeklyAutoSyncEnabled: saveWeeklyAutoSyncEnabled,
     pruneObsoleteTriggers: pruneObsoleteTriggers,

@@ -88,6 +88,202 @@
 
     var currentSettings = null;
     var activeRegion = null;
+    var selectedSyncWindowDays = 365;
+    var selectedCalendarIdSet = null;
+
+    var DEFAULT_FALLBACK_CALENDARS = [
+      {
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        isReadOnly: false,
+        selected: true,
+      },
+      {
+        id: 'addressbook#contacts@group.v.calendar.google.com',
+        summary: 'Contacts Birthdays',
+        primary: false,
+        accessRole: 'reader',
+        isReadOnly: true,
+        selected: true,
+      },
+    ];
+
+    function normalizeWindowDays(days) {
+      var num = Number(days);
+      if (num === 30 || num === 90 || num === 365) {
+        return num;
+      }
+      if (isFinite(num) && num > 0) {
+        return Math.round(num);
+      }
+      return 365;
+    }
+
+    function updateSyncWindowButtons() {
+      if (typeof document === 'undefined') return;
+      var group = document.getElementById('syncWindowGroup');
+      if (!group || typeof group.querySelectorAll !== 'function') return;
+      var btns = group.querySelectorAll('.sync-window-btn');
+      for (var i = 0; i < btns.length; i++) {
+        var btnDays = Number(btns[i].dataset && btns[i].dataset.days);
+        var isActive = btnDays === selectedSyncWindowDays;
+        if (isActive) {
+          btns[i].classList.add('active');
+          btns[i].setAttribute('aria-checked', 'true');
+        } else {
+          btns[i].classList.remove('active');
+          btns[i].setAttribute('aria-checked', 'false');
+        }
+      }
+    }
+
+    function updateRemindersSummaryText() {
+      if (typeof document === 'undefined') return;
+      var summaryEl = document.getElementById('remindersSummaryText');
+      if (!summaryEl) return;
+      var r14 = document.getElementById('remind14d');
+      var r7 = document.getElementById('remind7d');
+      var r3 = document.getElementById('remind3d');
+      var r1 = document.getElementById('remind1d');
+      var active = [];
+      if (r14 && r14.checked) active.push('14 days');
+      if (r7 && r7.checked) active.push('7 days');
+      if (r3 && r3.checked) active.push('3 days');
+      if (r1 && r1.checked) active.push('1 day');
+      summaryEl.textContent =
+        active.length > 0
+          ? 'Celebration Reminders: ' + active.join(', ') + ' before'
+          : 'Celebration Reminders: Off';
+    }
+
+    function updateSaveSyncButtonLabel() {
+      if (typeof document === 'undefined') return;
+      var saveBtn = document.getElementById('saveSettingsBtn');
+      var calList = document.getElementById('calendarsList');
+      if (!saveBtn || !calList || typeof calList.querySelectorAll !== 'function') return;
+      var checkboxes = calList.querySelectorAll('.calendar-checkbox');
+      if (!checkboxes || checkboxes.length === 0) return;
+      var checkedCount = 0;
+      for (var i = 0; i < checkboxes.length; i++) {
+        if (checkboxes[i].checked) checkedCount += 1;
+      }
+      saveBtn.textContent =
+        '↻ Save & Sync ' + checkedCount + ' Calendar' + (checkedCount === 1 ? '' : 's');
+    }
+
+    function isCalendarChecked(cal, selectedIds) {
+      if (!cal || !cal.id) return false;
+      if (Array.isArray(selectedIds)) {
+        var idLower = String(cal.id).toLowerCase();
+        for (var i = 0; i < selectedIds.length; i++) {
+          var sel = String(selectedIds[i] || '').toLowerCase();
+          if (sel === idLower || (cal.primary && sel === 'primary')) {
+            return true;
+          }
+        }
+        return false;
+      }
+      return cal.primary === true || cal.selected !== false;
+    }
+
+    function countCelebrationsForCalendar(calId) {
+      if (!Array.isArray(loadedCelebrations) || !calId) return 0;
+      var target = String(calId).toLowerCase();
+      var count = 0;
+      for (var i = 0; i < loadedCelebrations.length; i++) {
+        var ev = loadedCelebrations[i];
+        if (ev && ev.calendarId && String(ev.calendarId).toLowerCase() === target) {
+          count += 1;
+        }
+      }
+      return count;
+    }
+
+    function renderCalendarsList(calendars, selectedIds) {
+      if (typeof document === 'undefined') return;
+      var listEl = document.getElementById('calendarsList');
+      if (!listEl) return;
+
+      var sourceCals =
+        Array.isArray(calendars) && calendars.length > 0 ? calendars : DEFAULT_FALLBACK_CALENDARS;
+      listEl.innerHTML = '';
+
+      sourceCals.forEach(function (cal) {
+        var row = document.createElement('label');
+        row.className = 'calendar-option-card';
+
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'calendar-checkbox';
+        cb.dataset.calendarId = cal.id;
+        cb.value = cal.id;
+        cb.checked = isCalendarChecked(cal, selectedIds);
+        cb.addEventListener('change', function () {
+          selectedCalendarIdSet = getCheckedCalendarIds();
+          updateSaveSyncButtonLabel();
+        });
+
+        var body = document.createElement('div');
+        body.className = 'calendar-option-body';
+
+        var header = document.createElement('div');
+        header.className = 'calendar-option-header';
+
+        var nameSpan = document.createElement('span');
+        nameSpan.className = 'calendar-option-name';
+        nameSpan.textContent = cal.summary || (cal.primary ? 'Primary Calendar' : cal.id);
+        header.appendChild(nameSpan);
+
+        if (cal.isReadOnly) {
+          var roBadge = document.createElement('span');
+          roBadge.className = 'calendar-readonly-badge';
+          roBadge.textContent = 'Read-only';
+          header.appendChild(roBadge);
+        }
+
+        var subSpan = document.createElement('span');
+        subSpan.className = 'calendar-option-sub';
+        if (cal.isReadOnly) {
+          subSpan.textContent = 'Synced to list • No calendar edits';
+        } else if (cal.primary) {
+          subSpan.textContent = 'Writable • Enriches descriptions & reminders';
+        } else {
+          var upcomingCount = countCelebrationsForCalendar(cal.id);
+          subSpan.textContent =
+            upcomingCount > 0
+              ? 'Writable • ' +
+                upcomingCount +
+                ' upcoming celebration' +
+                (upcomingCount === 1 ? '' : 's')
+              : 'Writable • Enriches descriptions & reminders';
+        }
+
+        body.appendChild(header);
+        body.appendChild(subSpan);
+        row.appendChild(cb);
+        row.appendChild(body);
+        listEl.appendChild(row);
+      });
+
+      updateSaveSyncButtonLabel();
+    }
+
+    function getCheckedCalendarIds() {
+      if (typeof document === 'undefined') return null;
+      var listEl = document.getElementById('calendarsList');
+      if (!listEl || typeof listEl.querySelectorAll !== 'function') return null;
+      var checkboxes = listEl.querySelectorAll('.calendar-checkbox');
+      if (!checkboxes || checkboxes.length === 0) return null;
+      var ids = [];
+      for (var i = 0; i < checkboxes.length; i++) {
+        if (checkboxes[i].checked && checkboxes[i].value) {
+          ids.push(checkboxes[i].value);
+        }
+      }
+      return ids;
+    }
 
     function getActiveRegion() {
       if (activeRegion) return activeRegion;
@@ -254,7 +450,11 @@
       nameHeading.textContent = recipientName;
       var dateSpan = document.createElement('span');
       dateSpan.className = 'card-date';
-      dateSpan.textContent = eventDate + (daysUntil !== null ? ' (in ' + daysUntil + 'd)' : '');
+      var dateText = eventDate + (daysUntil !== null ? ' (in ' + daysUntil + 'd)' : '');
+      if (item.calendarName) {
+        dateText += ' · ' + item.calendarName;
+      }
+      dateSpan.textContent = dateText;
       recipientInfo.appendChild(nameHeading);
       recipientInfo.appendChild(dateSpan);
 
@@ -1172,13 +1372,20 @@
       if (r3 && r3.checked) reminders.push(3);
       if (r1 && r1.checked) reminders.push(1);
 
+      var checkedCalIds = getCheckedCalendarIds();
       var settingsUpdate = {
         reminders: reminders,
         autoEnrichBackground: Boolean(autoEnrichToggle && autoEnrichToggle.checked),
+        syncWindowDays: normalizeWindowDays(selectedSyncWindowDays),
       };
+      if (Array.isArray(checkedCalIds)) {
+        settingsUpdate.selectedCalendarIds = checkedCalIds;
+        selectedCalendarIdSet = checkedCalIds;
+      }
 
       await storage.saveSettings(settingsUpdate);
       currentSettings = Object.assign({}, currentSettings || {}, settingsUpdate);
+      updateRemindersSummaryText();
 
       if (feedbackBox) {
         feedbackBox.className = 'feedback-box success';
@@ -1330,10 +1537,57 @@
 
       if (saveSettingsBtn && !saveSettingsBtn.dataset.saveBound) {
         saveSettingsBtn.dataset.saveBound = 'true';
-        saveSettingsBtn.addEventListener('click', function () {
-          savePopupSettings();
+        saveSettingsBtn.addEventListener('click', async function () {
+          await savePopupSettings();
+          if (isGoogleAuthorized) {
+            handleSyncAllEvents(false, false);
+          }
         });
       }
+
+      var syncWindowGroup = document.getElementById('syncWindowGroup');
+      if (syncWindowGroup && typeof syncWindowGroup.querySelectorAll === 'function') {
+        var winBtns = syncWindowGroup.querySelectorAll('.sync-window-btn');
+        for (var wi = 0; wi < winBtns.length; wi++) {
+          (function (btn) {
+            if (btn.dataset && btn.dataset.windowBound) return;
+            if (btn.dataset) btn.dataset.windowBound = 'true';
+            btn.addEventListener('click', function () {
+              var chosenDays = Number(btn.dataset && btn.dataset.days);
+              if (isFinite(chosenDays) && chosenDays > 0) {
+                selectedSyncWindowDays = chosenDays;
+                updateSyncWindowButtons();
+              }
+            });
+          })(winBtns[wi]);
+        }
+      }
+
+      var remindersToggle = document.getElementById('remindersToggle');
+      var remindersPanel = document.getElementById('remindersPanel');
+      var remindersChevron = document.getElementById('remindersChevron');
+      if (remindersToggle && remindersPanel && !remindersToggle.dataset.toggleBound) {
+        remindersToggle.dataset.toggleBound = 'true';
+        remindersToggle.addEventListener('click', function () {
+          var isHidden = remindersPanel.classList.toggle('hidden');
+          remindersToggle.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+          if (remindersChevron) {
+            if (isHidden) {
+              remindersChevron.classList.remove('expanded');
+            } else {
+              remindersChevron.classList.add('expanded');
+            }
+          }
+        });
+      }
+
+      ['remind14d', 'remind7d', 'remind3d', 'remind1d'].forEach(function (remId) {
+        var el = document.getElementById(remId);
+        if (el && !el.dataset.summaryBound) {
+          el.dataset.summaryBound = 'true';
+          el.addEventListener('change', updateRemindersSummaryText);
+        }
+      });
 
       if (exportDiagnosticsBtn && !exportDiagnosticsBtn.dataset.diagnosticsBound) {
         exportDiagnosticsBtn.dataset.diagnosticsBound = 'true';
@@ -1388,6 +1642,61 @@
       }
     }
 
+    function formatSyncSummaryText(syncData, fallbackDays) {
+      var sync = syncData || {};
+      var events = Array.isArray(sync.events) ? sync.events : [];
+      var totalCount = events.length;
+      var windowDays = normalizeWindowDays(sync.syncWindowDays || fallbackDays);
+      var calendarsScanned =
+        typeof sync.calendarsScanned === 'number' && sync.calendarsScanned >= 0
+          ? sync.calendarsScanned
+          : 1;
+      var readOnlyCount =
+        typeof sync.readOnlyCount === 'number'
+          ? sync.readOnlyCount
+          : events.filter(function (ev) {
+              return ev && ev.isReadOnly;
+            }).length;
+      var enrichedCount =
+        typeof sync.enrichedCount === 'number'
+          ? sync.enrichedCount
+          : typeof sync.patched === 'number' && sync.patched > 0
+            ? sync.patched + (sync.alreadyEnrichedCount || 0)
+            : events.filter(function (ev) {
+                return ev && !ev.isReadOnly && ev.hasYearlyLinks;
+              }).length;
+
+      if (totalCount === 0) {
+        return (
+          '✓ Synced ' +
+          calendarsScanned +
+          ' calendar' +
+          (calendarsScanned === 1 ? '' : 's') +
+          ' (' +
+          windowDays +
+          ' days) · No upcoming celebrations found.'
+        );
+      }
+
+      return (
+        '✓ Synced ' +
+        calendarsScanned +
+        ' calendar' +
+        (calendarsScanned === 1 ? '' : 's') +
+        ' (' +
+        windowDays +
+        ' days) · ' +
+        totalCount +
+        ' celebration' +
+        (totalCount === 1 ? '' : 's') +
+        ' found (' +
+        enrichedCount +
+        ' enriched, ' +
+        readOnlyCount +
+        ' read-only)'
+      );
+    }
+
     async function handleSyncAllEvents(isInteractive, shouldOpenCalendar) {
       var storage = getStorage();
       var syncBtn = document.getElementById('syncAllEventsBtn');
@@ -1396,6 +1705,23 @@
 
       var interactive = isInteractive !== false;
       var openCal = shouldOpenCalendar !== false;
+
+      var activeSettings = currentSettings;
+      if (!activeSettings && storage && typeof storage.getSettings === 'function') {
+        try {
+          activeSettings = await storage.getSettings();
+          currentSettings = activeSettings;
+        } catch (_) {}
+      }
+      var syncDays = normalizeWindowDays(
+        (activeSettings && activeSettings.syncWindowDays) || selectedSyncWindowDays
+      );
+      var selectedIds =
+        activeSettings && Array.isArray(activeSettings.selectedCalendarIds)
+          ? activeSettings.selectedCalendarIds
+          : Array.isArray(selectedCalendarIdSet)
+            ? selectedCalendarIdSet
+            : null;
 
       if (syncFeedback) {
         syncFeedback.className = 'sync-feedback info';
@@ -1407,12 +1733,12 @@
 
       // Start animated progress
       var currentPct = 5;
-      updateSyncProgress(currentPct, '🔍 Scanning Google Calendar (30 days)...');
+      updateSyncProgress(currentPct, '🔍 Scanning Google Calendar (' + syncDays + ' days)...');
 
       var progressInterval = setInterval(function () {
         if (currentPct < 30) {
           currentPct += 4;
-          updateSyncProgress(currentPct, '🔍 Scanning Google Calendar (30 days)...');
+          updateSyncProgress(currentPct, '🔍 Scanning Google Calendar (' + syncDays + ' days)...');
         } else if (currentPct < 65) {
           currentPct += 3;
           updateSyncProgress(currentPct, '🌸 Matching celebrations & birthdays...');
@@ -1423,11 +1749,15 @@
       }, 400);
 
       try {
-        var res = await storage.syncAllCelebrations(30, {
+        var syncOptions = {
           interactive: interactive,
           force: interactive,
           openCalendar: openCal,
-        });
+        };
+        if (Array.isArray(selectedIds)) {
+          syncOptions.selectedCalendarIds = selectedIds;
+        }
+        var res = await storage.syncAllCelebrations(syncDays, syncOptions);
 
         clearInterval(progressInterval);
 
@@ -1437,23 +1767,28 @@
             await storage.saveSettings({ hasConnectedCalendar: true });
           } catch (_) {}
           updateSyncProgress(100, '✨ Sync complete!');
-          var syncEvents = (res.data && res.data.sync && res.data.sync.events) || [];
-          var enrichedCount =
-            (res.data && res.data.sync && res.data.sync.enriched) || syncEvents.length;
+          var syncInfo = (res.data && res.data.sync) || {};
+          var syncEvents = syncInfo.events || [];
           loadedCelebrations = syncEvents;
           renderCelebrationsPage();
+
+          if (
+            Array.isArray(syncInfo.discoveredCalendars) &&
+            syncInfo.discoveredCalendars.length > 0
+          ) {
+            renderCalendarsList(syncInfo.discoveredCalendars, selectedIds);
+          } else if (storage && typeof storage.getCachedCalendarsAsync === 'function') {
+            var refreshedCals = await storage.getCachedCalendarsAsync();
+            if (Array.isArray(refreshedCals) && refreshedCals.length > 0) {
+              renderCalendarsList(refreshedCals, selectedIds);
+            }
+          }
 
           updateStatusPill(syncEvents.length > 0);
 
           if (syncFeedback) {
             syncFeedback.className = 'sync-feedback success';
-            if (enrichedCount > 0) {
-              syncFeedback.textContent =
-                '✓ Synced! ' + enrichedCount + ' celebration(s) found in Google Calendar.';
-            } else {
-              syncFeedback.textContent =
-                '✓ Scan complete: No upcoming celebration events found in open Google Calendar tabs.';
-            }
+            syncFeedback.textContent = formatSyncSummaryText(syncInfo, syncDays);
           }
           setTimeout(hideSyncProgress, 2500);
         } else {
@@ -1540,6 +1875,21 @@
       if (r1) r1.checked = reminders.indexOf(1) !== -1;
       if (autoEnrichToggle) autoEnrichToggle.checked = settings.autoEnrichBackground === true;
 
+      selectedSyncWindowDays = normalizeWindowDays(settings.syncWindowDays);
+      selectedCalendarIdSet = Array.isArray(settings.selectedCalendarIds)
+        ? settings.selectedCalendarIds
+        : null;
+      updateSyncWindowButtons();
+      updateRemindersSummaryText();
+
+      var cachedCalendars = [];
+      if (storage && typeof storage.getCachedCalendarsAsync === 'function') {
+        try {
+          cachedCalendars = await storage.getCachedCalendarsAsync();
+        } catch (_) {}
+      }
+      renderCalendarsList(cachedCalendars, selectedCalendarIdSet);
+
       setupDrawerEvents();
 
       // Check if user previously connected calendar
@@ -1582,6 +1932,8 @@
       refreshCelebrations: refreshCelebrations,
       handleSyncAllEvents: handleSyncAllEvents,
       savePopupSettings: savePopupSettings,
+      renderCalendarsList: renderCalendarsList,
+      formatSyncSummaryText: formatSyncSummaryText,
       handleExportDiagnostics: handleExportDiagnostics,
       renderCelebrationCard: renderCelebrationCard,
       renderCelebrationsPage: renderCelebrationsPage,
