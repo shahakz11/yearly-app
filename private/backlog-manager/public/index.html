@@ -413,7 +413,12 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ fileName, mimeType: mimeType || 'image/png', base64Data })
                     });
-                    if (!res.ok) throw new Error('Upload failed with status ' + res.status);
+                    if (!res.ok) {
+                        if (res.status === 413) {
+                            throw new Error('File exceeds the 10 MB upload limit.');
+                        }
+                        throw new Error('Upload failed with status ' + res.status);
+                    }
                     const data = await res.json();
 
                     const idx = currentAttachments.findIndex(a => a.tempId === tempId);
