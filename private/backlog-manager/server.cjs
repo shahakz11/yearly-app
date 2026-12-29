@@ -207,6 +207,130 @@ function isAllowedSameOriginRequest(req, port) {
     return true;
 }
 
+// ── Request Size Limits ──────────────────────────────────────────────────────
+const MAX_JSON_BODY_BYTES = 1 * 1024 * 1024; // 1 MiB for /api/tasks and /api/config
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MiB decoded upload limit
+const MAX_UPLOAD_BODY_BYTES = 14 * 1024 * 1024; // ~14 MiB JSON body limit for base64-encoded 10 MiB upload
+
+class PayloadTooLargeError extends Error {
+    constructor(maxBytes, message) {
+        super(message || `Payload Too Large: request exceeds limit of ${maxBytes} bytes`);
+        this.name = 'PayloadTooLargeError';
+        this.statusCode = 413;
+        this.code = 'PAYLOAD_TOO_LARGE';
+        this.maxBytes = maxBytes;
+    }
+}
+
+function readJsonBody(req, maxBytes) {
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const chunks = [];
+        let receivedBytes = 0;
+
+        function cleanup() {
+            req.removeListener('data', onData);
+            req.removeListener('end', onEnd);
+            req.removeListener('error', onError);
+        }
+
+        function failTooLarge() {
+            if (settled) return;
+            settled = true;
+            chunks.length = 0;
+            cleanup();
+            // Swallow subsequent stream errors after pausing/tearing down oversized requests
+            req.on('error', () => {});
+            req.pause();
+            reject(new PayloadTooLargeError(maxBytes));
+        }
+
+        const contentLengthHeader = req.headers && req.headers['content-length'];
+        if (contentLengthHeader !== undefined) {
+            const declaredLength = Number.parseInt(String(contentLengthHeader), 10);
+            if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+                failTooLarge();
+                return;
+            }
+        }
+
+        function onData(chunk) {
+            if (settled) return;
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            receivedBytes += buf.length;
+            if (receivedBytes > maxBytes) {
+                failTooLarge();
+                return;
+            }
+            chunks.push(buf);
+        }
+
+        function onEnd() {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            try {
+                const rawBody = Buffer.concat(chunks, receivedBytes).toString('utf8');
+                chunks.length = 0;
+                resolve(JSON.parse(rawBody));
+            } catch (err) {
+                chunks.length = 0;
+                reject(err);
+            }
+        }
+
+        function onError(err) {
+            if (settled) return;
+            settled = true;
+            chunks.length = 0;
+            cleanup();
+            reject(err);
+        }
+
+        req.on('data', onData);
+        req.on('end', onEnd);
+        req.on('error', onError);
+    });
+}
+
+function sendErrorResponse(req, res, err) {
+    if (res.headersSent || res.writableEnded) return;
+    if (err instanceof PayloadTooLargeError || (err && err.statusCode === 413)) {
+        const message = err.message || 'Payload Too Large';
+        // Discard any already in-flight TCP bytes without buffering them in memory
+        // so the client reliably reads the 413 response instead of hitting EPIPE/RST,
+        // and close the socket once the stream finishes or after a short grace window.
+        if (req && !req.destroyed) {
+            req.on('error', () => {});
+            req.resume();
+            const destroyTimer = setTimeout(() => {
+                if (!req.destroyed) {
+                    req.destroy();
+                }
+            }, 250);
+            if (typeof destroyTimer.unref === 'function') {
+                destroyTimer.unref();
+            }
+            const clearTimer = () => clearTimeout(destroyTimer);
+            req.once('end', () => {
+                clearTimer();
+                if (req.socket && !req.socket.destroyed) {
+                    req.socket.end();
+                }
+            });
+            res.once('close', clearTimer);
+        }
+        res.writeHead(413, {
+            'Content-Type': 'text/plain',
+            'Content-Length': Buffer.byteLength(message)
+        });
+        res.end(message);
+        return;
+    }
+    res.writeHead(500, { 'Content-Type': 'text/plain' });
+    res.end(err && err.message ? err.message : 'Internal Server Error');
+}
+
 // ── HTTP Server ──────────────────────────────────────────────────────────────
 let activePort = DEFAULT_PORT;
 
@@ -247,43 +371,29 @@ const server = http.createServer((req, res) => {
             res.end(err.message);
         }
     } else if (req.url === '/api/tasks' && req.method === 'POST') {
-        let body = '';
-        req.on('data', chunk => { body += chunk.toString(); });
-        req.on('end', () => {
-            try {
-                const tasks = JSON.parse(body);
+        readJsonBody(req, MAX_JSON_BODY_BYTES)
+            .then(tasks => {
                 saveBacklog(tasks);
                 res.writeHead(200);
                 res.end('Saved');
-            } catch (err) {
-                res.writeHead(500);
-                res.end(err.message);
-            }
-        });
+            })
+            .catch(err => sendErrorResponse(req, res, err));
     } else if (req.url === '/api/config' && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(getConfig()));
     } else if (req.url === '/api/config' && req.method === 'POST') {
-        let body = '';
-        req.on('data', chunk => { body += chunk.toString(); });
-        req.on('end', () => {
-            try {
-                const config = JSON.parse(body);
+        readJsonBody(req, MAX_JSON_BODY_BYTES)
+            .then(config => {
                 saveConfig(config);
                 res.writeHead(200);
                 res.end('Config Saved');
-            } catch (err) {
-                res.writeHead(500);
-                res.end(err.message);
-            }
-        });
+            })
+            .catch(err => sendErrorResponse(req, res, err));
     } else if (req.url === '/api/upload' && req.method === 'POST') {
-        let body = '';
-        req.on('data', chunk => { body += chunk.toString(); });
-        req.on('end', () => {
-            try {
-                const { fileName, mimeType, base64Data } = JSON.parse(body);
-                if (!base64Data || !mimeType) {
+        readJsonBody(req, MAX_UPLOAD_BODY_BYTES)
+            .then(payload => {
+                const { fileName, mimeType, base64Data } = payload && typeof payload === 'object' ? payload : {};
+                if (!base64Data || !mimeType || typeof base64Data !== 'string' || typeof mimeType !== 'string') {
                     res.writeHead(400);
                     return res.end('Missing base64Data or mimeType');
                 }
@@ -299,6 +409,13 @@ const server = http.createServer((req, res) => {
                 const cleanBase64 = base64Data.replace(/^data:[^;]+;base64,/, '');
                 const buffer = Buffer.from(cleanBase64, 'base64');
 
+                if (buffer.length > MAX_UPLOAD_BYTES) {
+                    throw new PayloadTooLargeError(
+                        MAX_UPLOAD_BYTES,
+                        `Payload Too Large: decoded upload exceeds limit of ${MAX_UPLOAD_BYTES} bytes`
+                    );
+                }
+
                 fs.writeFileSync(targetPath, buffer);
 
                 const isVideo = mimeType.startsWith('video/') || ['.mp4', '.webm', '.mov', '.ogv'].includes(safeExt);
@@ -306,11 +423,8 @@ const server = http.createServer((req, res) => {
 
                 res.writeHead(200, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ url: fileUrl, name: fileName || uniqueName, type: isVideo ? 'video' : 'image' }));
-            } catch (err) {
-                res.writeHead(500);
-                res.end(err.message);
-            }
-        });
+            })
+            .catch(err => sendErrorResponse(req, res, err));
     } else {
         let reqUrl = req.url;
         try { reqUrl = decodeURIComponent(reqUrl); } catch (e) { }
@@ -358,5 +472,10 @@ module.exports = {
     findFreePort,
     LOOPBACK_HOST,
     isValidHost,
-    isAllowedSameOriginRequest
+    isAllowedSameOriginRequest,
+    MAX_JSON_BODY_BYTES,
+    MAX_UPLOAD_BYTES,
+    MAX_UPLOAD_BODY_BYTES,
+    PayloadTooLargeError,
+    readJsonBody
 };
