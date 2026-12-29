@@ -2048,4 +2048,58 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(r3.checked).toBe(false);
     expect(r1.checked).toBe(false);
   });
+
+  it('updates --sticky-header-offset from .popup-header height and reacts to ResizeObserver', () => {
+    const header = env.document.createElement('header') as any;
+    header.className = 'popup-header';
+    let currentHeight = 66.2;
+    header.getBoundingClientRect = () => ({ height: currentHeight });
+    env.document.body.appendChild(header);
+
+    const cssVars: Record<string, string> = {};
+    (env.document as any).documentElement = {
+      style: {
+        setProperty: (name: string, value: string) => {
+          cssVars[name] = value;
+        },
+      },
+    };
+
+    let resizeCallback: (() => void) | null = null;
+    const observeMock = jest.fn();
+    const disconnectMock = jest.fn();
+    const OriginalResizeObserver = (global as any).ResizeObserver;
+
+    class MockResizeObserver {
+      constructor(cb: () => void) {
+        resizeCallback = cb;
+      }
+      observe = observeMock;
+      disconnect = disconnectMock;
+    }
+
+    (global as any).ResizeObserver = MockResizeObserver;
+    try {
+      const observer = popup.setupStickyHeaderOffsetObserver();
+      expect(observer).toBeTruthy();
+      expect(observeMock).toHaveBeenCalledWith(header, { box: 'border-box' });
+      expect(cssVars['--sticky-header-offset']).toBe('77px');
+
+      // Simulate header growing taller under increased font size / zoom
+      currentHeight = 94.4;
+      expect(resizeCallback).not.toBeNull();
+      resizeCallback!();
+      expect(cssVars['--sticky-header-offset']).toBe('105px');
+
+      // Re-attaching disconnects the previous observer
+      popup.setupStickyHeaderOffsetObserver();
+      expect(disconnectMock).toHaveBeenCalledTimes(1);
+    } finally {
+      if (OriginalResizeObserver === undefined) {
+        delete (global as any).ResizeObserver;
+      } else {
+        (global as any).ResizeObserver = OriginalResizeObserver;
+      }
+    }
+  });
 });

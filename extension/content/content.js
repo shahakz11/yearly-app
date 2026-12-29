@@ -50,18 +50,25 @@
       }
     }
 
-    var EVENT_CHIP_SELECTORS = [
-      'div[data-eventid]',
-      'div[role="button"][data-eventid]',
-      '.FaVP5e',
-      '.N4MHg',
-      'div[jsname][data-eventid]',
-      '.g3dbUc',
-      'div[role="button"][data-eventchip]',
-    ];
+    function getCalendarDomAdapter() {
+      if (typeof AutoGifterCalendarDomAdapter !== 'undefined') return AutoGifterCalendarDomAdapter;
+      if (root && root.AutoGifterCalendarDomAdapter) return root.AutoGifterCalendarDomAdapter;
+      if (typeof window !== 'undefined' && window.AutoGifterCalendarDomAdapter)
+        return window.AutoGifterCalendarDomAdapter;
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterCalendarDomAdapter)
+        return globalThis.AutoGifterCalendarDomAdapter;
+      try {
+        return require('./calendarDomAdapter.js');
+      } catch (_e) {
+        throw new Error('AutoGifterCalendarDomAdapter not available');
+      }
+    }
 
     var currentObserver = null;
+    var mainContainerObserver = null;
     var debounceTimer = null;
+    var cacheRefreshTimer = null;
+    var lastCachedCelebrationsSignature = null;
     var cachedAffiliateId = null;
     var chipClassificationCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
 
@@ -232,57 +239,12 @@
 
     function extractTitleFromChip(chip) {
       if (!chip) return '';
-
-      // Check specific Google Calendar title elements first
-      var titleEl = chip.querySelector(
-        '.FA1g1e, .tD12ae, .l9uCfc, .I5hhAf, .WBiqje, .ef2AEc, .g3dbUc, .event-title, .FaVP5e'
-      );
-      if (titleEl) {
-        var text = (titleEl.textContent || '').trim();
-        var clean = cleanCelebrationTitle(text);
-        if (clean && clean.length >= 2 && !isTimeOnly(clean) && !isDateOnly(clean)) {
-          return clean;
-        }
-      }
-
-      var ariaLabel = chip.getAttribute('aria-label');
-      if (ariaLabel && ariaLabel.trim()) {
-        var cleanedAria = cleanCelebrationTitle(ariaLabel);
-        if (
-          cleanedAria &&
-          cleanedAria.length >= 2 &&
-          !isTimeOnly(cleanedAria) &&
-          !isDateOnly(cleanedAria)
-        ) {
-          return cleanedAria;
-        }
-      }
-
-      var textNodes = chip.querySelectorAll('span, div');
-      for (var i = 0; i < textNodes.length; i++) {
-        var node = textNodes[i];
-        if (node.classList && node.classList.contains('autogifter-badge')) continue;
-        var t = (node.textContent || '').trim();
-        var cleanNode = cleanCelebrationTitle(t);
-        if (
-          cleanNode &&
-          cleanNode.length >= 2 &&
-          !isTimeOnly(cleanNode) &&
-          !isDateOnly(cleanNode)
-        ) {
-          return cleanNode;
-        }
-      }
-
-      var directText = (chip.textContent || '').trim();
-      if (directText) {
-        var cleanDirect = cleanCelebrationTitle(directText);
-        if (cleanDirect && !isTimeOnly(cleanDirect) && !isDateOnly(cleanDirect)) {
-          return cleanDirect;
-        }
-      }
-
-      return '';
+      var adapter = getCalendarDomAdapter();
+      return adapter.extractTitleFromChip(chip, {
+        cleanTitle: cleanCelebrationTitle,
+        isTimeOnly: isTimeOnly,
+        isDateOnly: isDateOnly,
+      });
     }
 
     function isTimeOnly(str) {
@@ -603,10 +565,8 @@
         }
       });
 
-      var targetEl =
-        chip.querySelector(
-          '.FA1g1e, .tD12ae, .l9uCfc, .I5hhAf, .WBiqje, .ef2AEc, .g3dbUc, .event-title'
-        ) || chip;
+      var adapter = getCalendarDomAdapter();
+      var targetEl = adapter.findBadgeAnchor(chip, { isTimeOnly: isTimeOnly }) || chip;
       if (targetEl.firstChild) {
         targetEl.insertBefore(badge, targetEl.firstChild);
       } else {
@@ -711,59 +671,11 @@
     }
 
     function isChipElement(node) {
-      if (!node) return false;
-      if (typeof node.matches === 'function') {
-        try {
-          return node.matches(EVENT_CHIP_SELECTORS.join(', '));
-        } catch (_) {}
-      }
-      var tag = node.tagName ? String(node.tagName).toUpperCase() : '';
-      if (node.classList && typeof node.classList.contains === 'function') {
-        if (
-          node.classList.contains('FaVP5e') ||
-          node.classList.contains('N4MHg') ||
-          node.classList.contains('g3dbUc')
-        ) {
-          return true;
-        }
-      }
-      if (tag === 'DIV' && typeof node.getAttribute === 'function') {
-        if (node.getAttribute('data-eventid') !== null) {
-          return true;
-        }
-        if (
-          node.getAttribute('role') === 'button' &&
-          node.getAttribute('data-eventchip') !== null
-        ) {
-          return true;
-        }
-      }
-      return false;
+      return getCalendarDomAdapter().isEventChip(node);
     }
 
     function isAutoGifterUiNode(node) {
-      var current = node;
-      while (current) {
-        if (current.id === 'autogifter-modal') {
-          return true;
-        }
-        if (
-          current.classList &&
-          typeof current.classList.contains === 'function' &&
-          current.classList.contains('autogifter-badge')
-        ) {
-          return true;
-        }
-        if (typeof current.matches === 'function') {
-          try {
-            if (current.matches('.autogifter-badge, #autogifter-modal')) {
-              return true;
-            }
-          } catch (_) {}
-        }
-        current = current.parentNode;
-      }
-      return false;
+      return getCalendarDomAdapter().isYearlyUiNode(node);
     }
 
     function findChipAncestor(node, stopAt) {
@@ -777,6 +689,60 @@
       return null;
     }
 
+    function serializeCelebrationsSignature(celebrations) {
+      if (!Array.isArray(celebrations) || celebrations.length === 0) return '';
+      try {
+        return JSON.stringify(celebrations);
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function persistCelebrationsCache(celebrations) {
+      if (
+        !Array.isArray(celebrations) ||
+        celebrations.length === 0 ||
+        typeof chrome === 'undefined' ||
+        !chrome.storage ||
+        !chrome.storage.local ||
+        typeof chrome.storage.local.set !== 'function'
+      ) {
+        return false;
+      }
+
+      var signature = serializeCelebrationsSignature(celebrations);
+      if (signature && signature === lastCachedCelebrationsSignature) {
+        return false;
+      }
+
+      if (typeof chrome.storage.local.get === 'function') {
+        try {
+          chrome.storage.local.get(['autogifter_cached_celebrations'], function (res) {
+            var existing = res && res.autogifter_cached_celebrations;
+            if (hasDatedOAuthCache(existing)) {
+              return;
+            }
+            if (signature && serializeCelebrationsSignature(existing) === signature) {
+              lastCachedCelebrationsSignature = signature;
+              return;
+            }
+            lastCachedCelebrationsSignature = signature;
+            chrome.storage.local.set(
+              { autogifter_cached_celebrations: celebrations },
+              function () {}
+            );
+          });
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      lastCachedCelebrationsSignature = signature;
+      chrome.storage.local.set({ autogifter_cached_celebrations: celebrations }, function () {});
+      return true;
+    }
+
     function scanCalendarChips(rootElement, options) {
       var opts = options || {};
       var shouldInject = opts.injectBadges !== false;
@@ -785,17 +751,7 @@
       var rootEl = rootElement || (typeof document !== 'undefined' ? document.body : null);
       if (!rootEl) return { injectedCount: 0, celebrations: [] };
 
-      var queriedChips =
-        typeof rootEl.querySelectorAll === 'function'
-          ? rootEl.querySelectorAll(EVENT_CHIP_SELECTORS.join(', '))
-          : [];
-      var chips = [];
-      if (isChipElement(rootEl)) {
-        chips.push(rootEl);
-      }
-      for (var q = 0; q < queriedChips.length; q++) {
-        chips.push(queriedChips[q]);
-      }
+      var chips = getCalendarDomAdapter().findEventChips(rootEl);
 
       var core = getCoreEngine();
       var injectedCount = 0;
@@ -890,32 +846,8 @@
         }
       }
 
-      if (
-        shouldCollect &&
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.local &&
-        celebrations.length > 0
-      ) {
-        if (typeof chrome.storage.local.get === 'function') {
-          try {
-            chrome.storage.local.get(['autogifter_cached_celebrations'], function (res) {
-              var existing = res && res.autogifter_cached_celebrations;
-              if (hasDatedOAuthCache(existing)) {
-                return;
-              }
-              chrome.storage.local.set(
-                { autogifter_cached_celebrations: celebrations },
-                function () {}
-              );
-            });
-          } catch (_) {}
-        } else {
-          chrome.storage.local.set(
-            { autogifter_cached_celebrations: celebrations },
-            function () {}
-          );
-        }
+      if (shouldCollect) {
+        persistCelebrationsCache(celebrations);
       }
 
       return { injectedCount: injectedCount, celebrations: celebrations };
@@ -2115,13 +2047,28 @@
         currentObserver.disconnect();
         currentObserver = null;
       }
+      if (mainContainerObserver) {
+        mainContainerObserver.disconnect();
+        mainContainerObserver = null;
+      }
       if (debounceTimer) {
         clearTimeout(debounceTimer);
         debounceTimer = null;
       }
+      if (cacheRefreshTimer) {
+        clearTimeout(cacheRefreshTimer);
+        cacheRefreshTimer = null;
+      }
+      lastCachedCelebrationsSignature = null;
 
-      var target = targetNode || (typeof document !== 'undefined' ? document.body : null);
+      var adapter = getCalendarDomAdapter();
+      var doc = typeof document !== 'undefined' ? document : null;
+      var target = adapter.resolveObserverTarget(targetNode, doc);
       if (!target) return null;
+
+      var isAutoScoped = !targetNode;
+      var calendarMain = isAutoScoped && doc ? adapter.findCalendarMain(doc) : null;
+      var isObservingMain = Boolean(calendarMain && target === calendarMain);
 
       scanCalendarChips(target, { injectBadges: true, collectCelebrations: true });
 
@@ -2151,8 +2098,41 @@
           }
         };
 
+        var scheduleCelebrationCacheRefresh = function () {
+          if (cacheRefreshTimer) return;
+          cacheRefreshTimer = setTimeout(function () {
+            cacheRefreshTimer = null;
+            var refreshRoot = target;
+            if (isAutoScoped && doc) {
+              var latestMain = adapter.findCalendarMain(doc);
+              if (latestMain && latestMain !== target) {
+                initCalendarObserver();
+                return;
+              }
+              if (!adapter.isNodeConnected(target, doc)) {
+                initCalendarObserver();
+                return;
+              }
+              refreshRoot = latestMain || target;
+            }
+            scanCelebrationEvents(refreshRoot);
+          }, 400);
+        };
+
         var flushPendingScans = function () {
           debounceTimer = null;
+          if (isAutoScoped && doc) {
+            var latestMain = adapter.findCalendarMain(doc);
+            if (latestMain && latestMain !== target) {
+              initCalendarObserver();
+              return;
+            }
+            if (!adapter.isNodeConnected(target, doc)) {
+              initCalendarObserver();
+              return;
+            }
+          }
+
           var shouldScanFull = fallbackToFullTarget;
           var roots = pendingRoots ? Array.from(pendingRoots) : pendingRootsList.slice();
           fallbackToFullTarget = false;
@@ -2168,8 +2148,8 @@
           }
 
           for (var r = 0; r < roots.length; r++) {
-            var root = roots[r];
-            if (typeof target.contains === 'function' && !target.contains(root)) {
+            var rootNode = roots[r];
+            if (typeof target.contains === 'function' && !target.contains(rootNode)) {
               continue;
             }
             var coveredByAncestor = false;
@@ -2178,14 +2158,14 @@
                 other !== r &&
                 roots[other] &&
                 typeof roots[other].contains === 'function' &&
-                roots[other].contains(root)
+                roots[other].contains(rootNode)
               ) {
                 coveredByAncestor = true;
                 break;
               }
             }
             if (!coveredByAncestor) {
-              scanAndInjectBadges(root);
+              scanAndInjectBadges(rootNode);
             }
           }
         };
@@ -2197,7 +2177,7 @@
 
           for (var m = 0; m < mutations.length; m++) {
             var mutation = mutations[m];
-            if (!mutation) continue;
+            if (!mutation || adapter.isSelfMutationRecord(mutation)) continue;
 
             var addedNodes = mutation.addedNodes || [];
             var removedNodes = mutation.removedNodes || [];
@@ -2254,14 +2234,47 @@
 
           if (!hasRelevantMutation) return;
 
+          if (isAutoScoped && !isObservingMain && doc) {
+            var appearedMain = adapter.findCalendarMain(doc);
+            if (appearedMain && appearedMain !== target) {
+              initCalendarObserver();
+              return;
+            }
+          }
+
           if (debounceTimer) clearTimeout(debounceTimer);
           debounceTimer = setTimeout(flushPendingScans, 150);
+          scheduleCelebrationCacheRefresh();
         });
 
         currentObserver.observe(target, {
           childList: true,
           subtree: true,
         });
+
+        if (isObservingMain && target.parentNode && doc) {
+          var mainParent = target.parentNode;
+          mainContainerObserver = new MutationObserver(function (mutations) {
+            if (!mutations || mutations.length === 0) return;
+            var hasNonSelf = false;
+            for (var i = 0; i < mutations.length; i++) {
+              if (!adapter.isSelfMutationRecord(mutations[i])) {
+                hasNonSelf = true;
+                break;
+              }
+            }
+            if (!hasNonSelf) return;
+
+            var latestMain = adapter.findCalendarMain(doc);
+            if ((latestMain && latestMain !== target) || !adapter.isNodeConnected(target, doc)) {
+              initCalendarObserver();
+            }
+          });
+          mainContainerObserver.observe(mainParent, {
+            childList: true,
+            subtree: false,
+          });
+        }
       }
 
       return currentObserver;

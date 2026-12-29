@@ -189,8 +189,31 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       }
     );
 
+    // Semantic-only chip without .event-title or Closure classes anchors badge inside leaf span
+    await page.evaluate(() => {
+      const cell = document.getElementById('dynamicDayCell');
+      if (!cell) return;
+      const chip = document.createElement('div');
+      chip.setAttribute('jsname', 'eventChip');
+      chip.setAttribute('data-eventid', 'evt-jordan-semantic');
+      chip.setAttribute('aria-label', "Jordan's Birthday 🎂, All day, Friday, October 16, 2026");
+      const wrapper = document.createElement('div');
+      const leaf = document.createElement('span');
+      leaf.setAttribute('data-testid', 'semantic-leaf');
+      leaf.textContent = "Jordan's Birthday 🎂";
+      wrapper.appendChild(leaf);
+      chip.appendChild(wrapper);
+      cell.appendChild(chip);
+    });
+    const jordanChip = page.locator('[data-eventid="evt-jordan-semantic"]');
+    await expect(jordanChip).toHaveAttribute('data-yearly-badge', 'true', { timeout: 3000 });
+    await expect(jordanChip.locator('[data-testid="semantic-leaf"] .autogifter-badge')).toHaveCount(
+      1
+    );
+
     // Save screenshot of injected calendar badges
     await page.screenshot({ path: '/tmp/playwright-calendar-badges.png' });
+    await page.screenshot({ path: '/tmp/after-calendar-badges.png' });
 
     // Rapid clicking / idempotency: triple-clicking badge still opens only ONE modal
     await sarahBadge.click();
@@ -558,5 +581,314 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       () => getComputedStyle(document.querySelector('.autogifter-modal-card')!).backgroundColor
     );
     expect(darkModalBg).toBe('rgb(30, 41, 59)');
+  });
+
+  test('Scoped observer re-attaches on [role="main"] view navigation and refreshes popup celebration count', async () => {
+    for (const existingPage of context.pages()) {
+      if (existingPage.url().startsWith('https://calendar.google.com/')) {
+        await existingPage.close();
+      }
+    }
+
+    const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 420, height: 680 });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      localStorage.clear();
+      await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+    });
+
+    const calPage = await context.newPage();
+    await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(calPage.locator('[data-eventid="evt-sarah-bday"]')).toHaveAttribute(
+      'data-yearly-badge',
+      'true',
+      { timeout: 5000 }
+    );
+
+    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+    const countBadge = popupPage.locator('[data-testid="celebration-count"]');
+    await expect(countBadge).toHaveText('4', { timeout: 5000 });
+
+    // 1. Simulate Google Calendar replacing [role="main"] during month navigation
+    await calPage.evaluate(() => {
+      const oldMain = document.querySelector('[role="main"]');
+      const nextMain = document.createElement('main');
+      nextMain.setAttribute('role', 'main');
+      nextMain.className = 'cal-grid';
+      nextMain.id = 'calendarGridNov';
+
+      const cell = document.createElement('div');
+      cell.className = 'cal-cell';
+      cell.id = 'novCell';
+
+      const liamChip = document.createElement('div');
+      liamChip.setAttribute('role', 'button');
+      liamChip.setAttribute('data-eventid', 'evt-nov-liam');
+      liamChip.setAttribute('aria-label', "Liam's Birthday 🎂, All day, November 8, 2026");
+      const liamSpan = document.createElement('span');
+      liamSpan.textContent = "Liam's Birthday 🎂";
+      liamChip.appendChild(liamSpan);
+
+      const chloeChip = document.createElement('div');
+      chloeChip.setAttribute('jsname', 'eventChip');
+      chloeChip.setAttribute('data-eventid', 'evt-nov-chloe');
+      chloeChip.setAttribute('aria-label', "Chloe's Anniversary 💍, All day, November 14, 2026");
+      const chloeSpan = document.createElement('span');
+      chloeSpan.textContent = "Chloe's Anniversary 💍";
+      chloeChip.appendChild(chloeSpan);
+
+      cell.appendChild(liamChip);
+      cell.appendChild(chloeChip);
+      nextMain.appendChild(cell);
+
+      if (oldMain && oldMain.parentNode) {
+        oldMain.parentNode.replaceChild(nextMain, oldMain);
+      }
+    });
+
+    await expect(calPage.locator('[data-eventid="evt-nov-liam"]')).toHaveAttribute(
+      'data-yearly-badge',
+      'true',
+      { timeout: 3000 }
+    );
+    await expect(calPage.locator('[data-eventid="evt-nov-chloe"]')).toHaveAttribute(
+      'data-yearly-badge',
+      'true',
+      { timeout: 3000 }
+    );
+
+    // Popup celebration count updates to 2 for the new month view
+    await expect(countBadge).toHaveText('2', { timeout: 5000 });
+
+    // 2. Dynamic chip insertion inside the replaced [role="main"] refreshes count to 3
+    await calPage.evaluate(() => {
+      const cell = document.getElementById('novCell');
+      if (!cell) return;
+      const miaChip = document.createElement('div');
+      miaChip.setAttribute('role', 'button');
+      miaChip.setAttribute('data-eventchip', 'true');
+      miaChip.setAttribute('data-eventid', 'evt-nov-mia');
+      miaChip.setAttribute('aria-label', "Mia's Birthday 🎂, All day, November 20, 2026");
+      const miaSpan = document.createElement('span');
+      miaSpan.textContent = "Mia's Birthday 🎂";
+      miaChip.appendChild(miaSpan);
+      cell.appendChild(miaChip);
+    });
+
+    await expect(calPage.locator('[data-eventid="evt-nov-mia"] .autogifter-badge')).toHaveCount(1, {
+      timeout: 3000,
+    });
+    await expect(countBadge).toHaveText('3', { timeout: 5000 });
+
+    await calPage.close();
+    await popupPage.close();
+  });
+
+  test('WCAG 2.2 SC 2.4.11/2.4.12: Reverse-tabbing and enlarged font size keep all popup controls visible below sticky .popup-header', async () => {
+    const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 380, height: 600 });
+    await popupPage.emulateMedia({ colorScheme: 'light' });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'load',
+    });
+
+    const sixCelebrations = [
+      {
+        id: 'c1',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        date: '2026-10-15',
+        daysUntil: 2,
+      },
+      {
+        id: 'c2',
+        recipientName: 'Alex & Jordan',
+        celebrationType: 'anniversary',
+        date: '2026-10-17',
+        daysUntil: 4,
+      },
+      {
+        id: 'c3',
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        date: '2026-10-20',
+        daysUntil: 7,
+      },
+      {
+        id: 'c4',
+        recipientName: 'Liam',
+        celebrationType: 'milestone',
+        date: '2026-10-23',
+        daysUntil: 10,
+      },
+      {
+        id: 'c5',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        date: '2026-10-26',
+        daysUntil: 13,
+      },
+      {
+        id: 'c6',
+        recipientName: 'Noah',
+        celebrationType: 'anniversary',
+        date: '2026-10-29',
+        daysUntil: 16,
+      },
+    ];
+
+    await popupPage.evaluate(async (events) => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      const nowTs = Date.now() + 60000;
+      localStorage.setItem('autogifter_cached_celebrations', JSON.stringify(events));
+      localStorage.setItem('autogifter_cache_updated_at', String(nowTs));
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+      );
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set(
+          { autogifter_cached_celebrations: events, autogifter_cache_updated_at: nowTs },
+          () => resolve()
+        )
+      );
+    }, sixCelebrations);
+
+    await popupPage.reload({ waitUntil: 'load' });
+    const loadMoreBtn = popupPage.locator('#loadMoreBtn');
+    if (await loadMoreBtn.isVisible()) {
+      await loadMoreBtn.click();
+    }
+    await expect(popupPage.locator('.celebration-card')).toHaveCount(6, { timeout: 5000 });
+
+    const auditReverseTab = async (screenshotPath?: string) => {
+      // Scroll to bottom and focus the last focusable element in #celebrationsContainer
+      const totalFocusable = await popupPage.evaluate(() => {
+        document.body.scrollTop = document.body.scrollHeight;
+        document.documentElement.scrollTop = document.documentElement.scrollHeight;
+        const nodes = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => {
+          const st = getComputedStyle(el);
+          return (
+            st.display !== 'none' && st.visibility !== 'hidden' && el.getClientRects().length > 0
+          );
+        });
+        if (nodes.length > 0) {
+          nodes[nodes.length - 1].focus();
+        }
+        return nodes.length;
+      });
+
+      const completelyObscured: string[] = [];
+      const partiallyObscured: string[] = [];
+      let captured = false;
+
+      for (let i = 0; i < totalFocusable; i += 1) {
+        const check = await popupPage.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          const header = document.querySelector('.popup-header') as HTMLElement | null;
+          if (!el || !header || el === document.body || header.contains(el)) {
+            return { skip: true, label: '', isChip: false, scrolled: false };
+          }
+          const hRect = header.getBoundingClientRect();
+          const r = el.getBoundingClientRect();
+          const label = `${el.tagName}.${el.className || ''}(${(el.textContent || '').trim().slice(0, 24)})`;
+          return {
+            skip: false,
+            label,
+            isChip: el.classList.contains('chip'),
+            scrolled: (document.body.scrollTop || document.documentElement.scrollTop) > 100,
+            completelyHidden: r.bottom <= hRect.bottom,
+            partiallyHidden: r.top < hRect.bottom && r.bottom > hRect.bottom,
+          };
+        });
+
+        if (!check.skip) {
+          if (check.completelyHidden) completelyObscured.push(check.label);
+          else if (check.partiallyHidden) partiallyObscured.push(check.label);
+
+          if (screenshotPath && !captured && check.isChip && check.scrolled) {
+            await popupPage.screenshot({ path: screenshotPath });
+            captured = true;
+          }
+        }
+
+        await popupPage.keyboard.press('Shift+Tab');
+      }
+
+      return { totalFocusable, completelyObscured, partiallyObscured };
+    };
+
+    const baselineAudit = await auditReverseTab('/tmp/popup-reverse-tab-visible.png');
+    expect(baselineAudit.totalFocusable).toBeGreaterThanOrEqual(20);
+    expect(baselineAudit.completelyObscured).toEqual([]);
+    expect(baselineAudit.partiallyObscured).toEqual([]);
+
+    // Increase root font size & header height to simulate 200% text scaling and verify ResizeObserver updates --sticky-header-offset
+    await popupPage.evaluate(() => {
+      document.documentElement.style.fontSize = '24px';
+      const header = document.querySelector('.popup-header') as HTMLElement | null;
+      if (header) {
+        header.style.paddingTop = '24px';
+        header.style.paddingBottom = '24px';
+      }
+    });
+
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(() => {
+          const raw = getComputedStyle(document.documentElement)
+            .getPropertyValue('--sticky-header-offset')
+            .trim();
+          const header = document.querySelector('.popup-header') as HTMLElement | null;
+          const headerHeight = header ? header.getBoundingClientRect().height : 0;
+          return parseFloat(raw) >= headerHeight + 10;
+        })
+      )
+      .toBe(true);
+
+    const resizedMetrics = await popupPage.evaluate(() => {
+      const raw = getComputedStyle(document.documentElement)
+        .getPropertyValue('--sticky-header-offset')
+        .trim();
+      const header = document.querySelector('.popup-header') as HTMLElement | null;
+      const headerHeight = header ? header.getBoundingClientRect().height : 0;
+      return { offsetPx: parseFloat(raw), headerHeight };
+    });
+    expect(resizedMetrics.offsetPx).toBeGreaterThanOrEqual(resizedMetrics.headerHeight + 10);
+
+    const zoomedAudit = await auditReverseTab('/tmp/popup-zoomed-focus-visible.png');
+    expect(zoomedAudit.completelyObscured).toEqual([]);
+    expect(zoomedAudit.partiallyObscured).toEqual([]);
+
+    // Also verify forward Tab navigation from top keeps all controls visible below .popup-header
+    await popupPage.evaluate(() => {
+      document.body.scrollTop = 0;
+      document.documentElement.scrollTop = 0;
+      const toggle = document.getElementById('settingsToggleBtn');
+      if (toggle) toggle.focus();
+    });
+    for (let i = 0; i < zoomedAudit.totalFocusable; i += 1) {
+      await popupPage.keyboard.press('Tab');
+      const hidden = await popupPage.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        const header = document.querySelector('.popup-header') as HTMLElement | null;
+        if (!el || !header || el === document.body || header.contains(el)) return false;
+        const hRect = header.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return r.top < hRect.bottom;
+      });
+      expect(hidden).toBe(false);
+    }
+
+    await popupPage.close();
   });
 });
