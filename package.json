@@ -31,6 +31,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky",
+    "extension:package": "npm run package:extension",
     "package:extension": "npm run build:core && node scripts/package-extension.mjs",
     "gas:login": "npx @google/clasp login",
     "gas:status": "npx @google/clasp status",

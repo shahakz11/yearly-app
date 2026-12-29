@@ -480,6 +480,27 @@
           </details>
         </div>
 
+        <!-- In-Page Birthday Memory Quiz Callout -->
+        <aside id="hub-quiz-callout" aria-label="Birthday Memory Quiz"
+          class="mt-12 rounded-2xl border border-rose-200 bg-gradient-to-r from-rose-50 via-white to-indigo-50/70 p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div class="space-y-1">
+            <div class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-rose-700">
+              <span>🧠</span> 60-Second Memory Quiz &bull; Free
+            </div>
+            <p class="text-lg font-extrabold text-slate-900 leading-snug">
+              How reliable is your birthday recall?
+            </p>
+            <p class="text-sm text-slate-600 leading-relaxed">
+              Take the 6-question Birthday Memory Quiz to see your milestone panic-risk score before installing.
+            </p>
+          </div>
+          <a href="../quiz/"
+            class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold px-5 py-3 shadow-sm transition">
+            <span>Take the Memory Quiz</span>
+            <span aria-hidden="true">&rarr;</span>
+          </a>
+        </aside>
+
         <!-- Related Guides -->
         <div class="mt-12 grid grid-cols-1 sm:grid-cols-3 gap-4">
           <a href="../send-flowers-from-google-calendar/" class="p-4 rounded-2xl border border-slate-200 hover:border-rose-300 bg-slate-50 transition">
@@ -544,46 +565,11 @@
     </div>
   </footer>
 
-  <!-- Release Flag, Tracking & Mobile Menu Script -->
+  <!-- Shared Marketplace Release Flag Script -->
+  <script src="../assets/gwm-release-flag.js"></script>
+
+  <!-- Mobile Menu Script -->
   <script>
-    if (typeof window.YEARLY_GWM_MARKETPLACE_APPROVED === 'undefined') {
-      window.YEARLY_GWM_MARKETPLACE_APPROVED = true;
-    }
-    const GWM_MARKETPLACE_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
-
-    function applyGwmReleaseFlag(isApproved) {
-      document.querySelectorAll('[data-gwm-cta]').forEach((el) => {
-        const showClass = el.getAttribute('data-gwm-show-class');
-        const responsiveShow = el.getAttribute('data-gwm-responsive-show');
-        if (isApproved) {
-          el.setAttribute('href', GWM_MARKETPLACE_URL);
-          el.setAttribute('target', '_blank');
-          el.setAttribute('rel', 'noopener noreferrer');
-          if (responsiveShow) {
-            el.classList.add('hidden');
-            responsiveShow.split(' ').forEach((cls) => cls && el.classList.add(cls));
-          } else {
-            el.classList.remove('hidden');
-            if (showClass) showClass.split(' ').forEach((cls) => cls && el.classList.add(cls));
-          }
-        } else {
-          el.removeAttribute('href');
-          el.removeAttribute('target');
-          el.removeAttribute('rel');
-          el.classList.add('hidden');
-          if (responsiveShow) responsiveShow.split(' ').forEach((cls) => cls && el.classList.remove(cls));
-          if (showClass) showClass.split(' ').forEach((cls) => cls && el.classList.remove(cls));
-        }
-      });
-
-      document.querySelectorAll('[data-gwm-prerelease]').forEach((el) => {
-        el.classList.toggle('hidden', isApproved);
-      });
-      document.querySelectorAll('[data-gwm-approved]').forEach((el) => {
-        el.classList.toggle('hidden', !isApproved);
-      });
-    }
-
     const btn = document.getElementById('mobile-menu-btn');
     const menu = document.getElementById('mobile-menu');
     if (btn && menu) {
@@ -591,10 +577,6 @@
         menu.classList.toggle('hidden');
       });
     }
-
-    document.addEventListener('DOMContentLoaded', () => {
-      applyGwmReleaseFlag(Boolean(window.YEARLY_GWM_MARKETPLACE_APPROVED));
-    });
   </script>
 </body>
 

@@ -399,6 +399,32 @@
     </div>
   </section>
 
+  <!-- Desktop & Tablet In-Page Memory Quiz Band (>= 640px only; avoids duplicating #mobile-quiz-handoff) -->
+  <aside id="desktop-quiz-band" aria-label="Birthday Memory Quiz"
+    class="hidden sm:block py-6 bg-white border-t border-slate-200/70">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div
+        class="rounded-2xl border border-rose-200 bg-gradient-to-r from-rose-50 via-white to-indigo-50/70 px-6 py-5 shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div class="space-y-1 max-w-2xl">
+          <div class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-700">
+            <span>🧠</span> 60-Second Quiz &bull; Free
+          </div>
+          <p class="text-lg font-extrabold text-slate-900 leading-snug">
+            Not ready to install yet? Take the Birthday Memory Quiz
+          </p>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            Test your milestone recall in 6 quick questions and see your personal panic-risk score.
+          </p>
+        </div>
+        <a id="desktop-quiz-band-cta" href="quiz/"
+          class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold px-5 py-3 shadow-sm transition">
+          <span>Start Memory Quiz</span>
+          <span aria-hidden="true">&rarr;</span>
+        </a>
+      </div>
+    </div>
+  </aside>
+
   <!-- Section: How It Works (#how-it-works) -->
   <section id="how-it-works" class="py-16 md:py-24 bg-white border-t border-slate-100">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -804,7 +830,10 @@
                   <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer" class="text-rose-600 font-semibold hover:underline">Chrome Web Store</a> (Live, Free)
                 </td>
                 <td class="py-3.5 px-4 sm:px-6">
-                  <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer" class="text-indigo-600 font-semibold hover:underline">Google Workspace™ Marketplace</a> (Live, Free)
+                  <span data-gwm-prerelease class="hidden">Google Workspace™ Marketplace (Coming Soon — Under Review)</span>
+                  <span data-gwm-approved>
+                    <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer" class="text-indigo-600 font-semibold hover:underline">Google Workspace™ Marketplace</a> (Live, Free)
+                  </span>
                 </td>
               </tr>
               <tr class="hover:bg-slate-50/70 transition">
@@ -1110,78 +1139,11 @@
     </div>
   </footer>
 
-  <!-- Release Flag, Tracking & Mobile Menu Script -->
+  <!-- Shared Marketplace Release Flag Script -->
+  <script src="assets/gwm-release-flag.js"></script>
+
+  <!-- Mobile Menu & Handoff Click Script -->
   <script>
-    // Single Release Flag: enabled because Google Workspace™ Marketplace project 729862306327 is live.
-    if (typeof window.YEARLY_GWM_MARKETPLACE_APPROVED === 'undefined') {
-      window.YEARLY_GWM_MARKETPLACE_APPROVED = true;
-    }
-    const GWM_MARKETPLACE_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
-
-    function applyGwmReleaseFlag(isApproved) {
-      document.querySelectorAll('[data-gwm-cta]').forEach((el) => {
-        const showClass = el.getAttribute('data-gwm-show-class');
-        const responsiveShow = el.getAttribute('data-gwm-responsive-show');
-        if (isApproved) {
-          el.setAttribute('href', GWM_MARKETPLACE_URL);
-          el.setAttribute('target', '_blank');
-          el.setAttribute('rel', 'noopener noreferrer');
-          if (responsiveShow) {
-            el.classList.add('hidden');
-            responsiveShow.split(' ').forEach((cls) => cls && el.classList.add(cls));
-          } else {
-            el.classList.remove('hidden');
-            if (showClass) {
-              showClass.split(' ').forEach((cls) => cls && el.classList.add(cls));
-            }
-          }
-        } else {
-          el.removeAttribute('href');
-          el.removeAttribute('target');
-          el.removeAttribute('rel');
-          el.classList.add('hidden');
-          if (responsiveShow) {
-            responsiveShow.split(' ').forEach((cls) => cls && el.classList.remove(cls));
-          }
-          if (showClass) {
-            showClass.split(' ').forEach((cls) => cls && el.classList.remove(cls));
-          }
-        }
-      });
-
-      document.querySelectorAll('[data-gwm-cta-container]').forEach((el) => {
-        el.classList.toggle('hidden', !isApproved);
-      });
-
-      document.querySelectorAll('[data-gwm-prerelease]').forEach((el) => {
-        el.classList.toggle('hidden', isApproved);
-      });
-
-      document.querySelectorAll('[data-gwm-approved]').forEach((el) => {
-        el.classList.toggle('hidden', !isApproved);
-      });
-
-      const jsonLdEl = document.getElementById('yearly-jsonld');
-      if (jsonLdEl) {
-        try {
-          const data = JSON.parse(jsonLdEl.textContent);
-          const appNode = Array.isArray(data['@graph'])
-            ? data['@graph'].find((item) => item['@type'] === 'SoftwareApplication')
-            : null;
-          if (appNode && Array.isArray(appNode.installUrl)) {
-            const filtered = appNode.installUrl.filter((url) => url !== GWM_MARKETPLACE_URL);
-            if (isApproved) {
-              filtered.push(GWM_MARKETPLACE_URL);
-            }
-            appNode.installUrl = filtered;
-            jsonLdEl.textContent = JSON.stringify(data, null, 2);
-          }
-        } catch (_) {
-          // Ignore malformed JSON-LD
-        }
-      }
-    }
-
     const btn = document.getElementById('mobile-menu-btn');
     const menu = document.getElementById('mobile-menu');
     if (btn && menu) {
@@ -1190,10 +1152,8 @@
       });
     }
 
-    // Apply Marketplace release flag & track mobile quiz handoff clicks (store CTA tracking handled by assets/analytics.js)
+    // Track mobile quiz handoff clicks (store CTA tracking handled by assets/analytics.js)
     document.addEventListener('DOMContentLoaded', () => {
-      applyGwmReleaseFlag(Boolean(window.YEARLY_GWM_MARKETPLACE_APPROVED));
-
       const mobileQuizCta = document.getElementById('hero-mobile-quiz-cta');
       if (mobileQuizCta) {
         mobileQuizCta.addEventListener('click', () => {

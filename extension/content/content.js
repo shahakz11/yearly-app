@@ -7,11 +7,13 @@
  */
 (function (root, factory) {
   if (typeof exports === 'object' && typeof module !== 'undefined') {
-    module.exports = factory();
+    module.exports = factory(root);
   } else if (typeof define === 'function' && define.amd) {
-    define([], factory);
+    define([], function () {
+      return factory(root);
+    });
   } else {
-    var contentModule = factory();
+    var contentModule = factory(root);
     root.AutoGifterContent = contentModule;
     if (typeof globalThis !== 'undefined') {
       globalThis.AutoGifterContent = contentModule;
@@ -25,7 +27,7 @@
       : typeof window !== 'undefined'
         ? window
         : this,
-  function () {
+  function (root) {
     'use strict';
 
     function normalizeHttpsUrl(url) {
@@ -36,10 +38,7 @@
     }
 
     function getCoreEngine() {
-      if (typeof AutoGifterCore !== 'undefined') return AutoGifterCore;
-      if (typeof window !== 'undefined' && window.AutoGifterCore) return window.AutoGifterCore;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterCore)
-        return globalThis.AutoGifterCore;
+      if (root && root.AutoGifterCore) return root.AutoGifterCore;
       try {
         return require('../core/CoreEngine.js');
       } catch (_e) {
@@ -372,38 +371,105 @@
       }
     }
 
-    function scanAndInjectBadges(rootElement) {
-      var telemetry = getTelemetry();
-      var root = rootElement || (typeof document !== 'undefined' ? document.body : null);
-      if (!root) return 0;
+    function scanCalendarChips(rootElement, options) {
+      var opts = options || {};
+      var shouldInject = opts.injectBadges !== false;
+      var shouldCollect = opts.collectCelebrations === true;
+      var rootEl = rootElement || (typeof document !== 'undefined' ? document.body : null);
+      if (!rootEl) return { injectedCount: 0, celebrations: [] };
 
-      function doScan() {
-        var selectorStr = EVENT_CHIP_SELECTORS.join(', ');
-        var chips = root.querySelectorAll(selectorStr);
-        var core = getCoreEngine();
-        var injectedCount = 0;
+      var chips = rootEl.querySelectorAll(EVENT_CHIP_SELECTORS.join(', '));
+      var core = getCoreEngine();
+      var injectedCount = 0;
+      var celebrations = [];
+      var seenKeys = {};
+      var suggestedBrand = null;
+      var todayStr = null;
 
-        for (var i = 0; i < chips.length; i++) {
-          var chip = chips[i];
-          if (
-            chip.querySelector('.autogifter-badge') ||
+      for (var i = 0; i < chips.length; i++) {
+        var chip = chips[i];
+        var isAlreadyBadged = shouldInject
+          ? Boolean(chip.querySelector('.autogifter-badge')) ||
             chip.getAttribute('data-autogifter-injected') === 'true' ||
             chip.getAttribute('data-yearly-badge') === 'true'
-          ) {
-            continue;
-          }
+          : false;
 
-          var title = extractTitleFromChip(chip);
-          if (!title) continue;
-
-          var result = core.classifyEvent(title);
-          if (result && result.isCelebration) {
-            injectBadge(chip, result, title);
-            injectedCount++;
-          }
+        if (!shouldCollect && isAlreadyBadged) {
+          continue;
         }
 
-        return injectedCount;
+        var title = extractTitleFromChip(chip);
+        if (!title) continue;
+
+        var result = core.classifyEvent(title);
+        if (!result || !result.isCelebration) continue;
+
+        if (shouldInject && !isAlreadyBadged) {
+          injectBadge(chip, result, title);
+          injectedCount++;
+        }
+
+        if (shouldCollect) {
+          var eventId = chip.getAttribute('data-eventid') || 'dom-evt-' + i;
+          var rName = result.recipientName || result.name || 'Friend';
+          var cType = result.celebrationType || result.type || 'birthday';
+          var occasionCategory =
+            result.occasionCategory ||
+            (core.resolveOccasionCategory
+              ? core.resolveOccasionCategory(cType, title)
+              : 'everyday');
+          var dedupKey = rName + '_' + cType + '_' + occasionCategory;
+          if (seenKeys[dedupKey]) continue;
+          seenKeys[dedupKey] = true;
+
+          if (suggestedBrand === null) {
+            var activeCards =
+              core && typeof core.getActivePartners === 'function'
+                ? core.getActivePartners({ category: 'digital_gift_card' })
+                : [];
+            suggestedBrand = activeCards.length > 0 ? activeCards[0].id : 'giftcards_com';
+          }
+          if (todayStr === null) {
+            todayStr = new Date().toISOString().split('T')[0];
+          }
+
+          celebrations.push({
+            id: eventId,
+            recipientName: rName,
+            celebrationType: cType,
+            occasionCategory: occasionCategory,
+            rawTitle: title,
+            suggestedBrandId: suggestedBrand,
+            suggestedAmount: 25,
+            date: todayStr,
+            daysUntil: 0,
+          });
+        }
+      }
+
+      if (
+        shouldCollect &&
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        celebrations.length > 0
+      ) {
+        chrome.storage.local.set({ autogifter_cached_celebrations: celebrations }, function () {});
+      }
+
+      return { injectedCount: injectedCount, celebrations: celebrations };
+    }
+
+    function scanAndInjectBadges(rootElement) {
+      var telemetry = getTelemetry();
+      var rootEl = rootElement || (typeof document !== 'undefined' ? document.body : null);
+      if (!rootEl) return 0;
+
+      function doScan() {
+        return scanCalendarChips(rootEl, {
+          injectBadges: true,
+          collectCelebrations: false,
+        }).injectedCount;
       }
 
       if (telemetry && typeof telemetry.measure === 'function') {
@@ -1362,76 +1428,23 @@
         });
       }
 
-      scanAndInjectBadges(target);
-      scanCelebrationEvents(target);
+      scanCalendarChips(target, { injectBadges: true, collectCelebrations: true });
       return currentObserver;
     }
 
     function scanCelebrationEvents(rootElement) {
-      var root = rootElement || (typeof document !== 'undefined' ? document.body : null);
-      if (!root) return [];
-
-      var selectorStr = EVENT_CHIP_SELECTORS.join(', ');
-      var chips = root.querySelectorAll(selectorStr);
-      var core = getCoreEngine();
-      var celebrations = [];
-      var seenKeys = {};
-
-      for (var i = 0; i < chips.length; i++) {
-        var chip = chips[i];
-        var title = extractTitleFromChip(chip);
-        if (!title) continue;
-
-        var result = core.classifyEvent(title);
-        if (result && result.isCelebration) {
-          var eventId = chip.getAttribute('data-eventid') || 'dom-evt-' + i;
-          var rName = result.recipientName || result.name || 'Friend';
-          var cType = result.celebrationType || result.type || 'birthday';
-          var occasionCategory =
-            result.occasionCategory ||
-            (core.resolveOccasionCategory
-              ? core.resolveOccasionCategory(cType, title)
-              : 'everyday');
-          var dedupKey = rName + '_' + cType + '_' + occasionCategory;
-          if (seenKeys[dedupKey]) continue;
-          seenKeys[dedupKey] = true;
-
-          var activeCards =
-            core && typeof core.getActivePartners === 'function'
-              ? core.getActivePartners({ category: 'digital_gift_card' })
-              : [];
-          var suggestedBrand = activeCards.length > 0 ? activeCards[0].id : 'giftcards_com';
-
-          celebrations.push({
-            id: eventId,
-            recipientName: rName,
-            celebrationType: cType,
-            occasionCategory: occasionCategory,
-            rawTitle: title,
-            suggestedBrandId: suggestedBrand,
-            suggestedAmount: 25,
-            date: new Date().toISOString().split('T')[0],
-            daysUntil: 0,
-          });
-        }
-      }
-
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.local &&
-        celebrations.length > 0
-      ) {
-        chrome.storage.local.set({ autogifter_cached_celebrations: celebrations }, function () {});
-      }
-
-      return celebrations;
+      return scanCalendarChips(rootElement, {
+        injectBadges: false,
+        collectCelebrations: true,
+      }).celebrations;
     }
 
     function handleRuntimeMessage(request, sender, sendResponse) {
       if (request && request.action === 'scan_calendar') {
-        scanAndInjectBadges();
-        var detected = scanCelebrationEvents();
+        var detected = scanCalendarChips(null, {
+          injectBadges: true,
+          collectCelebrations: true,
+        }).celebrations;
         if (typeof sendResponse === 'function') {
           sendResponse({ ok: true, celebrations: detected, count: detected.length });
         }
