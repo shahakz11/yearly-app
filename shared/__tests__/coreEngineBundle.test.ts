@@ -934,4 +934,105 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       );
     });
   });
+
+  describe('Hot-Path Performance & Allocation Guardrails', () => {
+    it('cleanExistingNotes calls String.prototype.toLowerCase at most once per event and preserves earliest-match legacy stripping', () => {
+      const toLowerSpy = jest.spyOn(String.prototype, 'toLowerCase');
+      try {
+        toLowerSpy.mockClear();
+        const routineResult = AutoGifterCore.cleanExistingNotes(
+          'Weekly sync agenda:\n1. Review roadmap\n2. Confirm release checklist\nZoom: https://zoom.us/j/123456'
+        );
+        expect(routineResult).toContain('Weekly sync agenda:');
+        expect(toLowerSpy.mock.calls.length).toBeLessThanOrEqual(1);
+
+        // Multiple legacy markers out of array order: earliest marker must win
+        toLowerSpy.mockClear();
+        const multiLegacy = [
+          'Bring dessert!',
+          '--------------------',
+          'Some middle text',
+          '🌸 FLORISTONE FLOWER DELIVERY FOR MOM 🌸',
+          'Top 5 hand-delivered flower bouquets:',
+        ].join('\n');
+        expect(AutoGifterCore.cleanExistingNotes(multiLegacy)).toBe('Bring dessert!');
+        expect(toLowerSpy.mock.calls.length).toBeLessThanOrEqual(1);
+
+        // Structured delimiter block should strip cleanly without lowercasing the entire description
+        toLowerSpy.mockClear();
+        const structured = [
+          'User note before',
+          '<!-- autogifter:start -->',
+          '🌸 FloristOne Flower Delivery',
+          '<!-- autogifter:end -->',
+          'User note after',
+        ].join('\n');
+        const cleanedStructured = AutoGifterCore.cleanExistingNotes(structured);
+        expect(cleanedStructured).toContain('User note before');
+        expect(cleanedStructured).toContain('User note after');
+        expect(cleanedStructured).not.toContain('FloristOne');
+        expect(toLowerSpy.mock.calls.length).toBe(0);
+      } finally {
+        toLowerSpy.mockRestore();
+      }
+    });
+
+    it('cleanAndValidateName does not compile a new RegExp on each invocation', () => {
+      const OrigRegExp = global.RegExp;
+      let dynamicCompilations = 0;
+      const TrackedRegExp = function (pattern: string | RegExp, flags?: string) {
+        dynamicCompilations += 1;
+        return new OrigRegExp(pattern, flags);
+      };
+      TrackedRegExp.prototype = OrigRegExp.prototype;
+      global.RegExp = TrackedRegExp as unknown as RegExpConstructor;
+
+      try {
+        expect(AutoGifterCore.cleanAndValidateName('Sarah!')).toBe('Sarah');
+        expect(AutoGifterCore.cleanAndValidateName('🎉 Dave & Alice ✨')).toBe('Dave & Alice');
+        expect(AutoGifterCore.cleanAndValidateName('שי בוש')).toBe('שי בוש');
+        expect(dynamicCompilations).toBe(0);
+      } finally {
+        global.RegExp = OrigRegExp;
+      }
+    });
+
+    it('classifyEvent runs at most 2 RegExp.prototype.test calls on routine events', () => {
+      const testSpy = jest.spyOn(RegExp.prototype, 'test');
+      try {
+        const routineCases: Array<{ title: string; notes?: string }> = [
+          { title: 'Weekly Engineering Sync' },
+          {
+            title: 'Sprint Planning & Backlog Grooming',
+            notes: 'Agenda:\n1. Review sprint velocity\n2. Assign P1 tickets\nZoom link: https://zoom.us/j/987654',
+          },
+          { title: 'Doctor Appointment', notes: 'Bring insurance card and photo ID' },
+        ];
+
+        for (const evt of routineCases) {
+          testSpy.mockClear();
+          const res = AutoGifterCore.classifyEvent(evt.title, evt.notes);
+          expect(res.isCelebration).toBe(false);
+          expect(res.celebrationType).toBeNull();
+          expect(testSpy.mock.calls.length).toBeLessThanOrEqual(2);
+        }
+      } finally {
+        testSpy.mockRestore();
+      }
+    });
+
+    it('preserves celebration precedence (birthday > anniversary > holidays > milestone) when prefilter matches', () => {
+      const bdayVsAnniv = AutoGifterCore.classifyEvent("Sarah's Birthday & Anniversary Celebration");
+      expect(bdayVsAnniv.isCelebration).toBe(true);
+      expect(bdayVsAnniv.celebrationType).toBe('birthday');
+
+      const annivVsHoliday = AutoGifterCore.classifyEvent('Christmas Wedding Anniversary Celebration');
+      expect(annivVsHoliday.isCelebration).toBe(true);
+      expect(annivVsHoliday.celebrationType).toBe('anniversary');
+
+      const holidayVsMilestone = AutoGifterCore.classifyEvent('Hanukkah Celebration Party');
+      expect(holidayVsMilestone.isCelebration).toBe(true);
+      expect(holidayVsMilestone.celebrationType).toBe('hanukkah');
+    });
+  });
 });

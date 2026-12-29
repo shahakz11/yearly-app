@@ -15,18 +15,12 @@
     "access": "MYSELF",
     "executeAs": "USER_ACCESSING"
   },
-  "urlFetchWhitelist": [
-    "https://chat.googleapis.com/",
-    "https://discord.com/api/webhooks/",
-    "https://hooks.slack.com/",
-    "https://ntfy.sh/"
-  ],
   "oauthScopes": [
     "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     "https://www.googleapis.com/auth/calendar.addons.execute",
     "https://www.googleapis.com/auth/calendar.addons.current.event.read",
     "https://www.googleapis.com/auth/calendar.addons.current.event.write",
-    "https://www.googleapis.com/auth/script.external_request",
     "https://www.googleapis.com/auth/script.scriptapp"
   ],
   "addOns": {

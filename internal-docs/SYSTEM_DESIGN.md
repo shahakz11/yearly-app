@@ -1,5 +1,7 @@
 # Auto-gifter — System Design & Architecture Specification
 
+> **Historical / Deprecated:** This document describes the retired React Native / Expo mobile app prototype and is retained for historical reference only. The active Yearly product surfaces are the Google Workspace Add-on (`gas/`), Chrome Extension (`extension/`), and shared core engine (`shared/`).
+
 ## 1. Executive Summary & Understanding
 * **Product:** Auto-gifter is a high-delight mobile assistant that connects to users' calendars (Apple Calendar / Google Calendar), detects upcoming birthdays, anniversaries, and milestones, and enables 1-tap gifting through curated digital gift cards, experiences, and personalized AI greetings.
 * **Target Audience:** Consumer / B2C — individuals celebrating friends, family, partners, and colleagues.

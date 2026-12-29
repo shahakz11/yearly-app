@@ -4,12 +4,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-  <title>How to Never Forget Birthdays &amp; Anniversaries Again — Step-by-Step System | Yearly</title>
+  <title>How to Never Forget Birthdays &amp; Anniversaries | Yearly</title>
   <meta name="description"
     content="Always forgetting birthdays or anniversaries? Build a stress-free Google Calendar™ milestone system with 14d, 7d, 3d, and 1d alerts and 1-click flower gifting.">
   <link rel="canonical" href="https://yearly.click/how-to-never-forget-birthdays/">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="theme-color" content="#f43f5e">
+
+  <!-- Shared Analytics, Consent Mode v2, GA4 & Attribution -->
+  <script src="../assets/analytics.js"></script>
 
   <!-- Favicon & Touch Icons -->
   <link rel="shortcut icon" href="../favicon.ico">
@@ -29,9 +32,12 @@
   <meta property="og:description"
     content="A practical 5-step playbook for busy partners and families to remember every birthday and anniversary without last-minute panic.">
   <meta property="og:url" content="https://yearly.click/how-to-never-forget-birthdays/">
-  <meta property="og:image" content="https://yearly.click/assets/banner.png">
+  <meta property="og:image" content="https://yearly.click/assets/og-card-default.png">
+  <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt"
+    content="Yearly — 5-step Google Calendar™ system to never forget birthdays or anniversaries again.">
   <meta property="og:locale" content="en_US">
 
   <!-- Twitter Card -->
@@ -39,7 +45,9 @@
   <meta name="twitter:title" content="How to Never Forget Birthdays &amp; Anniversaries Again | Yearly">
   <meta name="twitter:description"
     content="Stop scrambling at 9 PM. Learn how to automate birthday and anniversary reminders inside Google Calendar™.">
-  <meta name="twitter:image" content="https://yearly.click/assets/banner.png">
+  <meta name="twitter:image" content="https://yearly.click/assets/og-card-default.png">
+  <meta name="twitter:image:alt"
+    content="Yearly — 5-step Google Calendar™ system to never forget birthdays or anniversaries again.">
 
   <!-- Structured Data / JSON-LD -->
   <script type="application/ld+json" id="yearly-jsonld">
@@ -158,29 +166,8 @@
   <!-- Compiled Tailwind CSS -->
   <link rel="stylesheet" href="../assets/styles.css">
 
-  <!-- Anti-overflow CSS Reset -->
-  <style>
-    html,
-    body {
-      width: 100%;
-      max-width: 100%;
-      overflow-x: hidden;
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
-
-    *,
-    *::before,
-    *::after {
-      box-sizing: border-box;
-    }
-
-    details summary::-webkit-details-marker {
-      display: none;
-    }
-  </style>
+  <!-- Shared Responsive Base CSS -->
+  <link rel="stylesheet" href="../assets/responsive-base.css">
 </head>
 
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
@@ -194,14 +181,14 @@
   <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="flex items-center justify-between h-16">
-        <a href="../index.html" class="flex items-center gap-2.5 group">
-          <img src="../assets/icon-128.png" alt="Yearly Logo"
+        <a href="/" class="flex items-center gap-2.5 group">
+          <img src="../assets/icon-128.png" alt="Yearly Logo" width="36" height="36"
             class="w-9 h-9 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain" />
           <span class="font-extrabold text-xl text-slate-900 tracking-tight">Yearly</span>
         </a>
 
         <nav class="hidden lg:flex items-center space-x-6 text-sm font-medium text-slate-600">
-          <a href="../index.html" class="hover:text-rose-600 transition">Home</a>
+          <a href="/" class="hover:text-rose-600 transition">Home</a>
           <a href="../google-calendar-birthday-reminders/" class="hover:text-rose-600 transition">Birthday Reminders</a>
           <a href="../send-flowers-from-google-calendar/" class="hover:text-rose-600 transition">Calendar Gifting</a>
           <a href="../how-to-never-forget-birthdays/" class="text-rose-600 font-semibold" aria-current="page">Never Forget Guide</a>
@@ -230,7 +217,7 @@
 
     <!-- Mobile Drawer -->
     <div id="mobile-menu" class="hidden lg:hidden px-4 pt-2 pb-4 space-y-2 border-b border-slate-200 bg-white">
-      <a href="../index.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Home</a>
+      <a href="/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Home</a>
       <a href="../google-calendar-birthday-reminders/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Birthday Reminders</a>
       <a href="../send-flowers-from-google-calendar/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Calendar Gifting</a>
       <a href="../how-to-never-forget-birthdays/" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-600 bg-rose-50">Never Forget Guide</a>
@@ -250,7 +237,7 @@
     <section class="pt-10 pb-14 md:pt-16 md:pb-20 bg-gradient-to-b from-white via-rose-50/30 to-slate-50">
       <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <nav class="flex text-xs text-slate-500 mb-6 gap-2" aria-label="Breadcrumb">
-          <a href="../index.html" class="hover:text-slate-800">Home</a>
+          <a href="/" class="hover:text-slate-800">Home</a>
           <span>/</span>
           <span class="text-slate-800 font-medium">How to Never Forget Birthdays</span>
         </nav>
@@ -457,7 +444,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 mb-10">
         <div class="space-y-3">
           <div class="flex items-center gap-2.5">
-            <img src="../assets/icon-128.png" alt="Yearly Logo" class="w-8 h-8 rounded-lg object-contain" />
+            <img src="../assets/icon-128.png" alt="Yearly Logo" width="32" height="32" loading="lazy" class="w-8 h-8 rounded-lg object-contain" />
             <span class="font-bold text-xl text-white">Yearly</span>
           </div>
           <p class="text-xs leading-relaxed">Never miss a milestone. Smart reminders and 1-click flower gifting right inside Google Calendar™.</p>
@@ -474,9 +461,9 @@
         <div>
           <h3 class="text-xs font-semibold text-white uppercase tracking-wider mb-3">Product</h3>
           <ul class="space-y-2 text-xs">
-            <li><a href="../index.html" class="hover:text-white transition">Home</a></li>
-            <li><a href="../index.html#reminders" class="hover:text-white transition">Milestone Alerts</a></li>
-            <li><a href="../index.html#gifting" class="hover:text-white transition">Curated Bouquets</a></li>
+            <li><a href="/" class="hover:text-white transition">Home</a></li>
+            <li><a href="/#reminders" class="hover:text-white transition">Milestone Alerts</a></li>
+            <li><a href="/#gifting" class="hover:text-white transition">Curated Bouquets</a></li>
             <li><a href="../quiz/" class="hover:text-white transition">Memory Quiz</a></li>
           </ul>
         </div>

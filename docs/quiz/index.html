@@ -11,6 +11,9 @@
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="theme-color" content="#f43f5e">
 
+  <!-- Shared Analytics, Consent Mode v2, GA4 & Attribution -->
+  <script src="../assets/analytics.js"></script>
+
   <!-- Favicon & Touch Icons -->
   <link rel="shortcut icon" href="../favicon.ico">
   <link rel="icon" type="image/x-icon" href="../favicon.ico">
@@ -44,11 +47,6 @@
   <meta name="twitter:image" content="https://yearly.click/assets/og-card-quiz.png">
   <meta name="twitter:image:alt"
     content="Yearly Milestone Memory Quiz — 6-question diagnostic quiz to test your birthday and anniversary recall and panic risk.">
-
-  <!-- Google Font: Plus Jakarta Sans -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
   <!-- Structured Data JSON-LD -->
   <script type="application/ld+json">
@@ -116,19 +114,10 @@
   <!-- Compiled Tailwind CSS -->
   <link rel="stylesheet" href="../assets/styles.css">
 
+  <!-- Shared Responsive Base CSS -->
+  <link rel="stylesheet" href="../assets/responsive-base.css">
+
   <style>
-    html, body {
-      width: 100%;
-      max-width: 100%;
-      overflow-x: hidden;
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    *, *::before, *::after {
-      box-sizing: border-box;
-    }
     /* Confetti Canvas overlay */
     #confetti-canvas {
       position: fixed;
@@ -632,6 +621,26 @@
                 Works inside Google Calendar on phone or any browser.
               </p>
 
+              <!-- Secondary Direct Gifting CTA -->
+              <div id="result-gifting-cta-block" class="pt-4 border-t border-white/10 space-y-2">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                  <p class="text-xs sm:text-sm text-slate-200 font-medium text-center sm:text-left">
+                    Need a gift today? Send hand-arranged flowers right away.
+                  </p>
+                  <a id="result-gifting-cta"
+                    href="https://www.floristone.com/index.cfm?source_id=aff&amp;affiliateid=2026097209"
+                    target="_blank" rel="noopener noreferrer sponsored"
+                    class="inline-flex items-center justify-center gap-1.5 bg-white/10 hover:bg-white/15 active:bg-white/20 text-rose-100 border border-rose-300/30 hover:border-rose-300/50 text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900">
+                    <span aria-hidden="true">💐</span>
+                    <span>Send flowers via FloristOne</span>
+                    <span aria-hidden="true">&rarr;</span>
+                  </a>
+                </div>
+                <p id="result-gifting-affiliate-note" class="text-[11px] text-slate-300 text-center sm:text-left">
+                  Affiliate link: Yearly may earn a commission on FloristOne purchases at no extra cost to you.
+                </p>
+              </div>
+
               <!-- Mobile One-Tap Send-to-Desktop Handoff Card (Zero-Backend, Zero-PII) -->
               <div id="mobile-handoff-card" class="hidden bg-slate-800/60 backdrop-blur-sm border border-slate-700/70 rounded-2xl p-4 space-y-3">
                 <div>
@@ -825,6 +834,46 @@
               Yes, Yearly is completely free with no subscriptions or hidden markups. You only pay standard merchant prices if you choose to send a local florist bouquet through FloristOne. Explore full details on <a href="/" class="text-rose-600 font-semibold hover:underline">Yearly.click</a> or review our <a href="../support.html" class="text-rose-600 font-semibold hover:underline">Support &amp; FAQ Center</a>.
             </p>
           </div>
+        </div>
+      </div>
+
+      <!-- Contextual Guides & Comparisons -->
+      <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-10 space-y-6">
+        <div class="space-y-2">
+          <p class="text-xs font-bold text-indigo-600 uppercase tracking-widest">Next Steps</p>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            Explore Milestone Reminder &amp; Gifting Guides
+          </h2>
+          <p class="text-sm sm:text-base text-slate-600 leading-relaxed">
+            Ready to turn your quiz score into a stress-free calendar habit? Dive into our step-by-step guides.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <a href="../google-calendar-birthday-reminders/"
+            class="p-4 rounded-2xl border border-slate-200 hover:border-rose-300 bg-slate-50 transition block space-y-1">
+            <div class="text-xs font-bold text-rose-600 uppercase">Setup Guide</div>
+            <div class="font-bold text-slate-900">Google Calendar™ Birthday Reminders &rarr;</div>
+            <p class="text-xs text-slate-600">Automate 14d, 7d, 3d, and 1d advance alerts inside Google Calendar™.</p>
+          </a>
+          <a href="../how-to-never-forget-birthdays/"
+            class="p-4 rounded-2xl border border-slate-200 hover:border-rose-300 bg-slate-50 transition block space-y-1">
+            <div class="text-xs font-bold text-emerald-600 uppercase">Playbook</div>
+            <div class="font-bold text-slate-900">How to Never Forget Birthdays &rarr;</div>
+            <p class="text-xs text-slate-600">A 5-step system to replace last-minute scrambling with calm reminders.</p>
+          </a>
+          <a href="../send-flowers-from-google-calendar/"
+            class="p-4 rounded-2xl border border-slate-200 hover:border-rose-300 bg-slate-50 transition block space-y-1">
+            <div class="text-xs font-bold text-indigo-600 uppercase">Calendar Gifting</div>
+            <div class="font-bold text-slate-900">Send Flowers From Google Calendar™ &rarr;</div>
+            <p class="text-xs text-slate-600">Order curated local FloristOne bouquets in one click across the US &amp; Canada.</p>
+          </a>
+          <a href="../yearly-vs-calendar-reminders-and-florists/"
+            class="p-4 rounded-2xl border border-slate-200 hover:border-rose-300 bg-slate-50 transition block space-y-1">
+            <div class="text-xs font-bold text-amber-600 uppercase">Comparison</div>
+            <div class="font-bold text-slate-900">Yearly vs Reminders &amp; Florists &rarr;</div>
+            <p class="text-xs text-slate-600">See how Yearly compares to native alerts, task apps, and online florists.</p>
+          </a>
         </div>
       </div>
     </section>
@@ -1361,6 +1410,14 @@
         if (resultLearnMoreMobile) resultLearnMoreMobile.classList.add('hidden');
         if (mobileHandoffCard) mobileHandoffCard.classList.add('hidden');
       }
+
+      if (window.YearlyAnalytics) {
+        window.YearlyAnalytics.setContext({
+          device_type: deviceContext.browserType,
+          quiz_tier: currentTierKey || 'pre_result'
+        });
+        window.YearlyAnalytics.decorateLinks();
+      }
     }
 
     function updateHandoffActions(scorePercent, tier) {
@@ -1428,6 +1485,7 @@
       setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 
       showToast('Calendar reminder (.ics) downloaded! 📅');
+      trackHandoffAction('ics');
     }
 
     async function copyDesktopInstallLink() {
@@ -1454,6 +1512,7 @@
             copyLabel.textContent = 'Copy link';
           }, 2500);
         }
+        trackHandoffAction('copy');
       } else {
         // Restricted WebView fallback: surface selectable link instead of a false success toast
         if (fallbackBox) fallbackBox.classList.remove('hidden');
@@ -1463,13 +1522,44 @@
           fallbackInput.select();
         }
         showToast('Tap & hold the link below to copy');
+        trackHandoffAction('copy_fallback');
       }
+    }
+
+    function trackQuizEvent(eventName, params) {
+      if (window.YearlyAnalytics && typeof window.YearlyAnalytics.trackEvent === 'function') {
+        window.YearlyAnalytics.trackEvent(eventName, params);
+      } else if (typeof gtag === 'function') {
+        gtag('event', eventName, params || {});
+      }
+    }
+
+    function trackHandoffAction(action) {
+      const tierLabel = currentTierKey || 'unknown';
+      trackQuizEvent('quiz_desktop_handoff_click', {
+        'event_category': 'mobile_handoff',
+        'event_label': `quiz_handoff_${action}`,
+        'handoff_action': action,
+        'device_type': deviceContext.browserType,
+        'quiz_tier': tierLabel,
+        'transport_type': 'beacon'
+      });
+      trackQuizEvent(`quiz_handoff_${action}`, {
+        'event_category': 'mobile_handoff',
+        'device_type': deviceContext.browserType,
+        'quiz_tier': tierLabel,
+        'transport_type': 'beacon'
+      });
     }
 
     // -------------------------------------------------------------
     // Quiz Lifecycle Controllers
     // -------------------------------------------------------------
     btnStart.addEventListener('click', () => {
+      trackQuizEvent('quiz_start', {
+        'event_category': 'quiz',
+        'device_type': deviceContext.browserType
+      });
       clearAnalyzingTimers();
       stopConfetti();
       currentQuestionIndex = 0;
@@ -1819,6 +1909,16 @@
       renderResultChallengeVerdict(scorePercent);
       updateShareLinks(scorePercent, tier);
 
+      // Emit GA4 quiz_complete event with score and tier
+      trackQuizEvent('quiz_complete', {
+        'event_category': 'quiz',
+        'score': scorePercent,
+        'quiz_score': scorePercent,
+        'quiz_tier': tierKey,
+        'quiz_tier_title': tier.title,
+        'device_type': deviceContext.browserType
+      });
+
       // Reveal results screen and transfer focus to the results heading
       transitionToScreen(screenResults, resultTierTitle, true);
 
@@ -1841,6 +1941,17 @@
         utm_medium: 'referral'
       });
       return `${QUIZ_CANONICAL_URL}?${params.toString()}`;
+    }
+
+    function trackShareEvent(method, score) {
+      trackQuizEvent('quiz_share', {
+        'event_category': 'quiz',
+        'method': method,
+        'share_channel': method,
+        'score': score,
+        'quiz_tier': currentTierKey || 'unknown',
+        'transport_type': 'beacon'
+      });
     }
 
     async function copyShareLinkToClipboard(textToCopy, fallbackUrl) {
@@ -2128,6 +2239,7 @@
     }
 
     async function handleDownloadStoryCard(score, tier, shareUrl) {
+      trackShareEvent('story_card', score);
       try {
         const blob = await generateStoryCardBlob(score, tier);
         const filename = `yearly-milestone-memory-score-${score}.png`;
@@ -2189,6 +2301,7 @@
       if (btnNativeShare) {
         btnNativeShare.onclick = async () => {
           if (typeof navigator.share === 'function') {
+            trackShareEvent('native_share', score);
             try {
               await navigator.share({
                 title: `Milestone Memory Quiz — ${score}% Score`,
@@ -2202,6 +2315,8 @@
               }
               // Non-abort error: fall back cleanly to clipboard copy
             }
+          } else {
+            trackShareEvent('native_share_fallback', score);
           }
           await copyShareLinkToClipboard(fullShareText, shareUrl);
         };
@@ -2217,21 +2332,31 @@
       // SMS Link
       if (btnShareSms) {
         btnShareSms.href = `sms:?&body=${encodeURIComponent(fullShareText)}`;
+        btnShareSms.onclick = () => {
+          trackShareEvent('sms', score);
+        };
       }
 
       // WhatsApp Web Intent
       if (btnShareWhatsapp) {
         btnShareWhatsapp.href = `https://api.whatsapp.com/send?text=${encodeURIComponent(fullShareText)}`;
+        btnShareWhatsapp.onclick = () => {
+          trackShareEvent('whatsapp', score);
+        };
       }
 
       // X / Twitter Web Intent
       if (btnShareTwitter) {
         btnShareTwitter.href = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareMessage)}&url=${encodeURIComponent(shareUrl)}`;
+        btnShareTwitter.onclick = () => {
+          trackShareEvent('twitter', score);
+        };
       }
 
       // Copy Link Button
       if (btnCopyScore) {
         btnCopyScore.onclick = async () => {
+          trackShareEvent('clipboard', score);
           await copyShareLinkToClipboard(shareUrl, shareUrl);
         };
       }
@@ -2333,6 +2458,17 @@
 
       if (shareCopyFallbackInput) {
         shareCopyFallbackInput.addEventListener('click', () => shareCopyFallbackInput.select());
+      }
+
+      // Track & handle mobile send-to-desktop handoff actions
+      const emailHandoffBtn = document.getElementById('btn-handoff-email');
+      if (emailHandoffBtn) {
+        emailHandoffBtn.addEventListener('click', () => trackHandoffAction('email'));
+      }
+
+      const smsHandoffBtn = document.getElementById('btn-handoff-sms');
+      if (smsHandoffBtn) {
+        smsHandoffBtn.addEventListener('click', () => trackHandoffAction('sms'));
       }
 
       const icsHandoffBtn = document.getElementById('btn-handoff-ics');
