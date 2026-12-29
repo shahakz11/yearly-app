@@ -1520,6 +1520,22 @@
         updateBouquetSelection();
       }
 
+      var FLORAL_PLACEHOLDER_SVG =
+        'data:image/svg+xml;charset=utf-8,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">' +
+            '<rect width="96" height="96" rx="10" fill="#fff1f2"/>' +
+            '<g transform="translate(48 48)" fill="#e11d48">' +
+            '<circle cx="0" cy="-14" r="10" opacity="0.85"/>' +
+            '<circle cx="13.3" cy="-4.3" r="10" opacity="0.85"/>' +
+            '<circle cx="8.2" cy="11.3" r="10" opacity="0.85"/>' +
+            '<circle cx="-8.2" cy="11.3" r="10" opacity="0.85"/>' +
+            '<circle cx="-13.3" cy="-4.3" r="10" opacity="0.85"/>' +
+            '<circle cx="0" cy="0" r="7" fill="#ffe4e6"/>' +
+            '</g>' +
+            '</svg>'
+        );
+
       bestsellers.forEach(function (item, index) {
         var slot = 'slot' + (index + 1);
         var isExpanded = item.id === selectedItemId;
@@ -1535,12 +1551,17 @@
         imgWrap.className = 'autogifter-bouquet-img-wrap';
         var thumb = document.createElement('img');
         thumb.className = 'autogifter-bouquet-thumb';
-        thumb.src = item.thumbnailImage || item.detailImage;
+        thumb.src = item.thumbnailImage || item.detailImage || FLORAL_PLACEHOLDER_SVG;
         thumb.alt = item.name;
         thumb.loading = 'lazy';
         thumb.decoding = 'async';
         thumb.width = 96;
         thumb.height = 96;
+        thumb.onerror = function () {
+          thumb.onerror = null;
+          thumb.src = FLORAL_PLACEHOLDER_SVG;
+          thumb.setAttribute('src', FLORAL_PLACEHOLDER_SVG);
+        };
         imgWrap.appendChild(thumb);
         itemCard.appendChild(imgWrap);
 

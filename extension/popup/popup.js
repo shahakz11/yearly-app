@@ -1211,7 +1211,9 @@
                 : b.cartUrl || '';
           var cartUrl = normalizeHttpsUrl(rawCartUrl || b.cartUrl || '');
           var thumbSrc = normalizeHttpsUrl(b.thumbnailImage || b.detailImage || '');
-          var priceText = '$' + b.price.toFixed(2);
+          var hasPrice = typeof b.price === 'number' && isFinite(b.price);
+          var priceText = hasPrice ? '$' + b.price.toFixed(2) : '';
+          var bouquetName = b.name || 'Bouquet';
 
           var bouquetCard = document.createElement('a');
           bouquetCard.href = cartUrl;
@@ -1222,7 +1224,7 @@
           bouquetCard.dataset.sku = b.id || '';
           bouquetCard.setAttribute(
             'aria-label',
-            'Order ' + b.name + ' (' + priceText + ') on FloristOne'
+            'Order ' + bouquetName + (priceText ? ' (' + priceText + ')' : '') + ' on FloristOne'
           );
 
           var thumbWrap = document.createElement('div');
@@ -1232,10 +1234,11 @@
           img.className = 'bouquet-thumb';
           img.src = thumbSrc;
           img.setAttribute('src', thumbSrc);
-          img.alt = b.name + ' floral bouquet';
-          img.setAttribute('alt', b.name + ' floral bouquet');
+          img.alt = bouquetName + ' floral bouquet';
+          img.setAttribute('alt', bouquetName + ' floral bouquet');
           img.loading = 'lazy';
           img.setAttribute('loading', 'lazy');
+          img.decoding = 'async';
           img.width = 96;
           img.height = 96;
           img.setAttribute('width', '96');
@@ -1265,18 +1268,19 @@
 
           var nameEl = document.createElement('span');
           nameEl.className = 'bouquet-name';
-          nameEl.textContent = b.name;
+          nameEl.textContent = bouquetName;
 
-          var priceEl = document.createElement('span');
-          priceEl.className = 'bouquet-price';
-          priceEl.textContent = priceText;
+          infoEl.appendChild(nameEl);
+          if (priceText) {
+            var priceEl = document.createElement('span');
+            priceEl.className = 'bouquet-price';
+            priceEl.textContent = priceText;
+            infoEl.appendChild(priceEl);
+          }
 
           var ctaEl = document.createElement('span');
           ctaEl.className = 'bouquet-cta';
           ctaEl.textContent = 'Order ↗';
-
-          infoEl.appendChild(nameEl);
-          infoEl.appendChild(priceEl);
           infoEl.appendChild(ctaEl);
 
           bouquetCard.appendChild(thumbWrap);
@@ -1301,43 +1305,6 @@
         });
 
         flowerSection.appendChild(bouquetGrid);
-
-        var browseUrl = normalizeHttpsUrl(
-          core.getFloristOneBrowseUrl({
-            surface: 'ext_popup',
-            occasion: celebrationType,
-            slot: 'browse',
-            affiliateId: affiliateId,
-          })
-        );
-        var browseRow = document.createElement('div');
-        browseRow.className = 'bouquet-browse-row';
-        var moreFlowerBtn = document.createElement('a');
-        moreFlowerBtn.href = browseUrl;
-        moreFlowerBtn.setAttribute('href', browseUrl);
-        moreFlowerBtn.target = '_blank';
-        moreFlowerBtn.rel = 'noopener noreferrer';
-        moreFlowerBtn.className = 'chip chip-more';
-        moreFlowerBtn.style.textDecoration = 'none';
-        moreFlowerBtn.textContent = '🎁 Browse All Flowers (US & CA)';
-        moreFlowerBtn.addEventListener('click', function (e) {
-          e.stopPropagation();
-          var telemetry = getTelemetry();
-          if (telemetry && typeof telemetry.logOutboundClick === 'function') {
-            try {
-              telemetry.logOutboundClick({
-                surface: 'ext_popup',
-                occasion: celebrationType,
-                slot: 'browse',
-                actionType: 'browse',
-                sku: null,
-              });
-            } catch (_) {}
-          }
-        });
-        browseRow.appendChild(moreFlowerBtn);
-
-        flowerSection.appendChild(browseRow);
 
         if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
           var fallbackPartnerUrl = core.buildPartnerUrl(digitalPartners[0].id, {
