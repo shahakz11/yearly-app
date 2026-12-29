@@ -1,1 +1,2 @@
+npm run check:git-ignore
 npx lint-staged

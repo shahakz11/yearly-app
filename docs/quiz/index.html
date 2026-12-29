@@ -52,29 +52,62 @@
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "Quiz",
-    "@id": "https://yearly.click/quiz/#quiz",
-    "url": "https://yearly.click/quiz/",
-    "name": "The Milestone Memory Test: Can You Actually Remember Your Loved Ones' Birthdays?",
-    "description": "An interactive 6-question diagnostic quiz evaluating birthday and anniversary recall, gift readiness, and milestone panic risk.",
-    "educationalUse": "Assessment",
-    "isPartOf": {
-      "@id": "https://yearly.click/#website"
-    },
-    "publisher": {
-      "@id": "https://yearly.click/#organization"
-    },
-    "provider": {
-      "@id": "https://yearly.click/#organization"
-    },
-    "about": {
-      "@type": "SoftwareApplication",
-      "@id": "https://yearly.click/#app",
-      "name": "Yearly for Google Calendar",
-      "applicationCategory": "ProductivityApplication",
-      "operatingSystem": "Google Workspace™ / Google Chrome™",
-      "url": "https://yearly.click/"
-    }
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://yearly.click/quiz/#webpage",
+        "url": "https://yearly.click/quiz/",
+        "name": "Milestone Memory Quiz — Yearly for Google Calendar™",
+        "description": "Take the 60-second Milestone Memory Quiz to test your birthday recall, diagnose panic risk, and see if your Google Calendar™ reminders are ready.",
+        "isPartOf": {
+          "@id": "https://yearly.click/#website"
+        },
+        "publisher": {
+          "@id": "https://yearly.click/#organization"
+        },
+        "about": {
+          "@id": "https://yearly.click/#app"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://yearly.click/quiz/#breadcrumb",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://yearly.click/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Milestone Memory Quiz",
+            "item": "https://yearly.click/quiz/"
+          }
+        ]
+      },
+      {
+        "@type": "Quiz",
+        "@id": "https://yearly.click/quiz/#quiz",
+        "url": "https://yearly.click/quiz/",
+        "name": "The Milestone Memory Test: Can You Actually Remember Your Loved Ones' Birthdays?",
+        "description": "An interactive 6-question diagnostic quiz evaluating birthday and anniversary recall, gift readiness, and milestone panic risk.",
+        "educationalUse": "Assessment",
+        "isPartOf": {
+          "@id": "https://yearly.click/#website"
+        },
+        "publisher": {
+          "@id": "https://yearly.click/#organization"
+        },
+        "provider": {
+          "@id": "https://yearly.click/#organization"
+        },
+        "about": {
+          "@id": "https://yearly.click/#app"
+        }
+      }
+    ]
   }
   </script>
 

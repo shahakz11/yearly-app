@@ -10,7 +10,10 @@ const BACKLOG_PATH = path.join(BACKLOG_DIR, 'BACKLOG.md');
 const CONFIG_PATH = path.join(BACKLOG_DIR, 'backlog-config.json');
 const UPLOADS_DIR = path.join(BACKLOG_DIR, 'public', 'uploads');
 
-const backlogServer = require(SERVER_PATH) as {
+const hasBacklogServer =
+  fs.existsSync(SERVER_PATH) && fs.existsSync(BACKLOG_PATH) && fs.existsSync(CONFIG_PATH);
+
+type BacklogServerModule = {
   LOOPBACK_HOST: string;
   MAX_JSON_BODY_BYTES: number;
   MAX_UPLOAD_BYTES: number;
@@ -37,6 +40,10 @@ const backlogServer = require(SERVER_PATH) as {
     | { ok: true; safeExt: string; normalizedMime: string; buffer: Buffer; isVideo: boolean }
     | { ok: false; statusCode: number; error: string };
 };
+
+const backlogServer: BacklogServerModule | null = hasBacklogServer
+  ? (require(SERVER_PATH) as BacklogServerModule)
+  : null;
 
 interface HttpResponse {
   statusCode: number;
@@ -215,7 +222,9 @@ function startBacklogServer(startPort: number): Promise<{ child: ChildProcess; p
   });
 }
 
-describe('Backlog server loopback & same-origin hardening', () => {
+const describeBacklog = hasBacklogServer ? describe : describe.skip;
+
+describeBacklog('Backlog server loopback & same-origin hardening', () => {
   let child: ChildProcess | null = null;
   let port = 0;
   let originalBacklog = '';
@@ -248,55 +257,55 @@ describe('Backlog server loopback & same-origin hardening', () => {
 
   describe('validation helpers', () => {
     it('binds to IPv4 loopback only', () => {
-      expect(backlogServer.LOOPBACK_HOST).toBe('127.0.0.1');
+      expect(backlogServer!.LOOPBACK_HOST).toBe('127.0.0.1');
     });
 
     it('validates Host header strictly against localhost:<port> and 127.0.0.1:<port>', () => {
-      expect(backlogServer.isValidHost('localhost:3030', 3030)).toBe(true);
-      expect(backlogServer.isValidHost('LOCALHOST:3030', 3030)).toBe(true);
-      expect(backlogServer.isValidHost('127.0.0.1:3030', 3030)).toBe(true);
-      expect(backlogServer.isValidHost('localhost:3031', 3030)).toBe(false);
-      expect(backlogServer.isValidHost('evil.example:3030', 3030)).toBe(false);
-      expect(backlogServer.isValidHost('localhost.evil.example:3030', 3030)).toBe(false);
-      expect(backlogServer.isValidHost(undefined, 3030)).toBe(false);
+      expect(backlogServer!.isValidHost('localhost:3030', 3030)).toBe(true);
+      expect(backlogServer!.isValidHost('LOCALHOST:3030', 3030)).toBe(true);
+      expect(backlogServer!.isValidHost('127.0.0.1:3030', 3030)).toBe(true);
+      expect(backlogServer!.isValidHost('localhost:3031', 3030)).toBe(false);
+      expect(backlogServer!.isValidHost('evil.example:3030', 3030)).toBe(false);
+      expect(backlogServer!.isValidHost('localhost.evil.example:3030', 3030)).toBe(false);
+      expect(backlogServer!.isValidHost(undefined, 3030)).toBe(false);
     });
 
     it('validates Origin and Sec-Fetch-Site headers strictly', () => {
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { origin: 'http://localhost:3030', 'sec-fetch-site': 'same-origin' } },
           3030
         )
       ).toBe(true);
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { origin: 'http://127.0.0.1:3030' } },
           3030
         )
       ).toBe(true);
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { origin: 'https://localhost:3030' } },
           3030
         )
       ).toBe(false);
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { origin: 'https://untrusted.example' } },
           3030
         )
       ).toBe(false);
-      expect(backlogServer.isAllowedSameOriginRequest({ headers: { origin: 'null' } }, 3030)).toBe(
+      expect(backlogServer!.isAllowedSameOriginRequest({ headers: { origin: 'null' } }, 3030)).toBe(
         false
       );
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { 'sec-fetch-site': 'cross-site' } },
           3030
         )
       ).toBe(false);
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { 'sec-fetch-site': 'same-site' } },
           3030
         )
@@ -507,16 +516,16 @@ describe('Backlog server loopback & same-origin hardening', () => {
 
   describe('request body and upload size limits', () => {
     it('exports expected size limit constants and enforces them in readJsonBody', async () => {
-      expect(backlogServer.MAX_JSON_BODY_BYTES).toBe(1 * 1024 * 1024);
-      expect(backlogServer.MAX_UPLOAD_BYTES).toBe(10 * 1024 * 1024);
-      expect(backlogServer.MAX_UPLOAD_BODY_BYTES).toBe(14 * 1024 * 1024);
+      expect(backlogServer!.MAX_JSON_BODY_BYTES).toBe(1 * 1024 * 1024);
+      expect(backlogServer!.MAX_UPLOAD_BYTES).toBe(10 * 1024 * 1024);
+      expect(backlogServer!.MAX_UPLOAD_BODY_BYTES).toBe(14 * 1024 * 1024);
 
       // Rejects immediately when Content-Length exceeds maxBytes
       const oversizedHeaderReq = Object.assign(new EventEmitter(), {
         headers: { 'content-length': '2048' },
         pause: jest.fn(),
       });
-      await expect(backlogServer.readJsonBody(oversizedHeaderReq, 1024)).rejects.toMatchObject({
+      await expect(backlogServer!.readJsonBody(oversizedHeaderReq, 1024)).rejects.toMatchObject({
         statusCode: 413,
         code: 'PAYLOAD_TOO_LARGE',
       });
@@ -529,7 +538,7 @@ describe('Backlog server loopback & same-origin hardening', () => {
         headers: {},
         pause: jest.fn(),
       });
-      const promise = backlogServer.readJsonBody(chunkedReq, 16);
+      const promise = backlogServer!.readJsonBody(chunkedReq, 16);
       chunkedReq.emit('data', Buffer.from('{"a":"1234567890'));
       chunkedReq.emit('data', Buffer.from('1234567890"}'));
       await expect(promise).rejects.toMatchObject({
@@ -657,7 +666,7 @@ describe('Backlog server loopback & same-origin hardening', () => {
         mimeType: 'image/png',
         base64Data: uploadBase64,
       });
-      expect(Buffer.byteLength(uploadPayload)).toBeLessThan(backlogServer.MAX_UPLOAD_BODY_BYTES);
+      expect(Buffer.byteLength(uploadPayload)).toBeLessThan(backlogServer!.MAX_UPLOAD_BODY_BYTES);
 
       const res = await httpRequest(
         port,
@@ -704,7 +713,7 @@ describe('Backlog server loopback & same-origin hardening', () => {
     }
 
     it('restricts UPLOAD_MIME_TYPES strictly to safe raster images and videos', () => {
-      expect(Object.keys(backlogServer.UPLOAD_MIME_TYPES).sort()).toEqual([
+      expect(Object.keys(backlogServer!.UPLOAD_MIME_TYPES).sort()).toEqual([
         '.gif',
         '.jpeg',
         '.jpg',
@@ -715,10 +724,10 @@ describe('Backlog server loopback & same-origin hardening', () => {
         '.webm',
         '.webp',
       ]);
-      expect(backlogServer.UPLOAD_MIME_TYPES['.html']).toBeUndefined();
-      expect(backlogServer.UPLOAD_MIME_TYPES['.svg']).toBeUndefined();
-      expect(backlogServer.UPLOAD_MIME_TYPES['.js']).toBeUndefined();
-      expect(backlogServer.MAX_UPLOAD_BYTES).toBeGreaterThan(0);
+      expect(backlogServer!.UPLOAD_MIME_TYPES['.html']).toBeUndefined();
+      expect(backlogServer!.UPLOAD_MIME_TYPES['.svg']).toBeUndefined();
+      expect(backlogServer!.UPLOAD_MIME_TYPES['.js']).toBeUndefined();
+      expect(backlogServer!.MAX_UPLOAD_BYTES).toBeGreaterThan(0);
     });
 
     it('rejects active web content uploads (.html, .svg, .js, uppercase, double extensions, missing fileName) with 415', async () => {
@@ -785,7 +794,7 @@ describe('Backlog server loopback & same-origin hardening', () => {
       );
       expect(missingFieldsRes.statusCode).toBe(400);
 
-      const oversizedBuffer = Buffer.alloc(backlogServer.MAX_UPLOAD_BYTES + 1024, 0x41);
+      const oversizedBuffer = Buffer.alloc(backlogServer!.MAX_UPLOAD_BYTES + 1024, 0x41);
       const oversizedRes = await httpRequest(
         port,
         'POST',

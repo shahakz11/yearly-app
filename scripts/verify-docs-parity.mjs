@@ -5,6 +5,9 @@
  *  2. Google Ads gtag.js & gtag_report_conversion disclosure alignment in docs/privacy.html
  *  3. Rejection of banned obsolete terms (CelebrationLog, Google Sheets, Gemini, legacy gift card brands, 15,000 florists, stale daily triggers)
  *  4. Cross-page reminder cadence alignment (14d, 7d, 3d, 1d defaulting to 7d and 3d; weekly 30-day sync)
+ *  5. Sitemap-to-llms.txt and llms-full.txt canonical URL parity
+ *  6. Manifest-to-docs permission & OAuth scope parity (extension/manifest.json & gas/appsscript.json)
+ *  7. Cross-page #app JSON-LD entity integrity & Quiz @graph structure
  *
  * Zero external dependencies — runs cleanly in Node.js >= 18.
  */
@@ -13,7 +16,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_DOCS_DIR = path.resolve(__dirname, '..', 'docs');
+const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..');
+const DEFAULT_DOCS_DIR = path.resolve(DEFAULT_REPO_ROOT, 'docs');
+const APP_ENTITY_ID = 'https://yearly.click/#app';
 
 export const PUBLIC_HTML_PAGES = [
   'index.html',
@@ -176,7 +181,59 @@ export function extractLocalScriptSrcs(html) {
   return srcs;
 }
 
-export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
+export function extractSitemapUrls(sitemapXml) {
+  return [...String(sitemapXml || '').matchAll(/<loc>([^<]+)<\/loc>/gi)]
+    .map((m) => m[1].trim())
+    .filter(Boolean);
+}
+
+export function shortScopeName(scopeUri) {
+  return String(scopeUri || '').replace(/^https:\/\/www\.googleapis\.com\/auth\//, '');
+}
+
+export function extractTableFirstColumnByAriaLabel(html, ariaLabel) {
+  const escapedLabel = ariaLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regionRe = new RegExp(
+    `aria-label\\s*=\\s*["']${escapedLabel}["'][^>]*>[\\s\\S]*?<tbody[^>]*>([\\s\\S]*?)<\\/tbody>`,
+    'i'
+  );
+  const regionMatch = regionRe.exec(String(html || ''));
+  if (!regionMatch) return null;
+
+  const tbody = regionMatch[1];
+  const values = [];
+  const rowRe = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+  let rowMatch;
+  while ((rowMatch = rowRe.exec(tbody)) !== null) {
+    const tdMatch = /<td\b[^>]*>([\s\S]*?)<\/td>/i.exec(rowMatch[1]);
+    if (tdMatch) {
+      values.push(normalizeHtmlText(tdMatch[1]));
+    }
+  }
+  return values;
+}
+
+export function findJsonLdObjectsById(value, targetId, results = []) {
+  if (!value || typeof value !== 'object') return results;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      findJsonLdObjectsById(item, targetId, results);
+    }
+    return results;
+  }
+  if (value['@id'] === targetId) {
+    results.push(value);
+  }
+  for (const child of Object.values(value)) {
+    if (child && typeof child === 'object') {
+      findJsonLdObjectsById(child, targetId, results);
+    }
+  }
+  return results;
+}
+
+export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
+  const repoRoot = options.repoRoot ? path.resolve(options.repoRoot) : DEFAULT_REPO_ROOT;
   const passes = [];
   const failures = [];
 
@@ -459,103 +516,196 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
     }
   }
 
-  // 5. Manifest-to-privacy and CWS listing OAuth scope/permission parity (when running against repo root)
-  const repoRoot = path.resolve(resolvedDocsDir, '..');
-  const gasManifestPath = path.join(repoRoot, 'gas', 'appsscript.json');
+  // 5. Sitemap-to-llms.txt and llms-full.txt canonical URL parity
+  const sitemapPath = path.join(docsDir, 'sitemap.xml');
+  const llmsPath = path.join(docsDir, 'llms.txt');
+  const llmsFullPath = path.join(docsDir, 'llms-full.txt');
+
+  if (!fs.existsSync(sitemapPath)) {
+    fail('Missing docs/sitemap.xml for llms URL parity check');
+  } else {
+    const sitemapUrls = extractSitemapUrls(fs.readFileSync(sitemapPath, 'utf8'));
+    if (sitemapUrls.length === 0) {
+      fail('docs/sitemap.xml contains zero <loc> URLs');
+    } else {
+      for (const [label, filePath] of [
+        ['llms.txt', llmsPath],
+        ['llms-full.txt', llmsFullPath],
+      ]) {
+        if (!fs.existsSync(filePath)) {
+          fail(`Missing docs/${label} for sitemap URL parity check`);
+          continue;
+        }
+        const content = fs.readFileSync(filePath, 'utf8');
+        const missingUrls = sitemapUrls.filter((url) => !content.includes(url));
+        if (missingUrls.length === 0) {
+          pass(
+            `docs/${label}: indexes all ${sitemapUrls.length} canonical URLs from docs/sitemap.xml`
+          );
+        } else {
+          fail(`docs/${label}: missing canonical sitemap URL(s): ${missingUrls.join(', ')}`);
+        }
+      }
+    }
+  }
+
+  // 6. Manifest-to-docs permission & OAuth scope parity (extension/manifest.json & gas/appsscript.json)
   const extManifestPath = path.join(repoRoot, 'extension', 'manifest.json');
-  const cwsListingPath = path.join(repoRoot, 'marketing-kit', 'cws-store-listing.md');
+  const gasManifestPath = path.join(repoRoot, 'gas', 'appsscript.json');
 
-  if (
-    privacyHtml &&
-    fs.existsSync(gasManifestPath) &&
-    fs.existsSync(extManifestPath) &&
-    fs.existsSync(cwsListingPath)
-  ) {
-    const extractFirstCol = (html, ariaLabel) => {
-      const escaped = ariaLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const m = new RegExp(
-        `aria-label=["']${escaped}["'][^>]*>[\\s\\S]*?<tbody[^>]*>([\\s\\S]*?)<\\/tbody>`,
-        'i'
-      ).exec(html);
-      if (!m) return null;
-      const items = [];
-      const rowRe = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
-      let rm;
-      while ((rm = rowRe.exec(m[1])) !== null) {
-        const td = /<td\b[^>]*>([\s\S]*?)<\/td>/i.exec(rm[1]);
-        if (td) {
-          const val = td[1].replace(/<[^>]+>/g, '').trim();
-          if (val) items.push(val);
+  if (!fs.existsSync(extManifestPath)) {
+    fail(`Missing Chrome Extension manifest at ${extManifestPath}`);
+  } else if (!fs.existsSync(gasManifestPath)) {
+    fail(`Missing Google Apps Script manifest at ${gasManifestPath}`);
+  } else {
+    const extManifest = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
+    const gasManifest = JSON.parse(fs.readFileSync(gasManifestPath, 'utf8'));
+
+    const extPermissions = Array.isArray(extManifest.permissions) ? extManifest.permissions : [];
+    const extScopes = Array.isArray(extManifest.oauth2?.scopes) ? extManifest.oauth2.scopes : [];
+    const extHostPermissions = Array.isArray(extManifest.host_permissions)
+      ? extManifest.host_permissions
+      : [];
+    const gasScopes = Array.isArray(gasManifest.oauthScopes) ? gasManifest.oauthScopes : [];
+
+    // 6a. docs/llms-full.txt permissions & scopes parity
+    if (fs.existsSync(llmsFullPath)) {
+      const llmsFullContent = fs.readFileSync(llmsFullPath, 'utf8');
+      if (/\btabs\b/i.test(llmsFullContent)) {
+        fail('docs/llms-full.txt: contains undeclared Chrome Extension "tabs" permission');
+      } else {
+        pass('docs/llms-full.txt: contains no undeclared "tabs" permission reference');
+      }
+
+      const permRowMatch = /^\|\s*\*\*Permissions\s*\/\s*Scopes\*\*\s*\|([^|]+)\|([^|]+)\|/im.exec(
+        llmsFullContent
+      );
+      if (!permRowMatch) {
+        fail('docs/llms-full.txt: missing "| **Permissions / Scopes** |" platform comparison row');
+      } else {
+        const extCol = permRowMatch[1];
+        const gasCol = permRowMatch[2];
+
+        const missingExtItems = [
+          ...extPermissions.filter(
+            (p) => !new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(extCol)
+          ),
+          ...extScopes.map(shortScopeName).filter((s) => !extCol.includes(s)),
+        ];
+        if (missingExtItems.length === 0) {
+          pass(
+            `docs/llms-full.txt: Chrome Extension permissions & scopes match extension/manifest.json (${extPermissions.length} permissions, ${extScopes.length} scopes)`
+          );
+        } else {
+          fail(
+            `docs/llms-full.txt: Chrome Extension row missing item(s) from extension/manifest.json: ${missingExtItems.join(', ')}`
+          );
+        }
+
+        const missingGasScopes = gasScopes.map(shortScopeName).filter((s) => !gasCol.includes(s));
+        if (missingGasScopes.length === 0) {
+          pass(
+            `docs/llms-full.txt: Google Workspace Add-on row lists all ${gasScopes.length} OAuth scopes from gas/appsscript.json`
+          );
+        } else {
+          fail(
+            `docs/llms-full.txt: Google Workspace Add-on row missing scope(s) from gas/appsscript.json: ${missingGasScopes.join(', ')}`
+          );
         }
       }
-      return [...new Set(items)].sort();
-    };
+    }
 
-    const compareSets = (label, expected, actual) => {
-      const expSet = new Set(expected);
-      const actSet = new Set(actual);
-      let ok = true;
-      for (const item of expected) {
-        if (!actSet.has(item)) {
-          ok = false;
-          fail(`${label}: missing "${item}"`);
-        }
-      }
-      for (const item of actual) {
-        if (!expSet.has(item)) {
-          ok = false;
-          fail(`${label}: unexpected extra "${item}"`);
-        }
-      }
-      if (ok) {
-        pass(`${label}: exact 1-to-1 parity (${expected.length} entries)`);
-      }
-    };
-
-    try {
-      const gasManifest = JSON.parse(fs.readFileSync(gasManifestPath, 'utf8'));
-      const extManifest = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
-      const cwsMarkdown = fs.readFileSync(cwsListingPath, 'utf8');
-
-      const gasScopes = [...new Set(gasManifest.oauthScopes || [])].sort();
-      const privacyGasScopes = extractFirstCol(privacyHtml, 'Google Workspace Add-on OAuth Scopes');
-      if (!privacyGasScopes) {
+    // 6b. docs/privacy.html Section 3.1 GAS OAuth scopes exact parity
+    if (privacyHtml) {
+      const documentedGasScopes = extractTableFirstColumnByAriaLabel(
+        privacyHtml,
+        'Google Workspace Add-on OAuth Scopes'
+      );
+      if (!documentedGasScopes) {
         fail('docs/privacy.html: missing Google Workspace Add-on OAuth Scopes table');
       } else {
-        compareSets(
-          'docs/privacy.html Section 3.1 vs gas/appsscript.json',
-          gasScopes,
-          privacyGasScopes
+        const gasSet = new Set(gasScopes);
+        const docGasSet = new Set(documentedGasScopes);
+        const missingGas = gasScopes.filter((s) => !docGasSet.has(s));
+        const extraGas = documentedGasScopes.filter((s) => !gasSet.has(s));
+        const hasDuplicates = documentedGasScopes.length !== docGasSet.size;
+
+        if (missingGas.length === 0 && extraGas.length === 0 && !hasDuplicates) {
+          pass(
+            `docs/privacy.html: Section 3.1 matches all ${gasScopes.length} OAuth scopes in gas/appsscript.json exactly`
+          );
+        } else {
+          const details = [];
+          if (missingGas.length > 0) details.push(`missing: ${missingGas.join(', ')}`);
+          if (extraGas.length > 0) details.push(`extra/stale: ${extraGas.join(', ')}`);
+          if (hasDuplicates) details.push('contains duplicate scope rows');
+          fail(
+            `docs/privacy.html: Section 3.1 GAS OAuth scopes diverge from gas/appsscript.json (${details.join('; ')})`
+          );
+        }
+      }
+
+      const scopeCountMatches = [...privacyText.matchAll(/\b(\d+)\s+OAuth\s+scopes\b/gi)];
+      const wrongCounts = scopeCountMatches
+        .map((m) => Number(m[1]))
+        .filter((n) => n !== gasScopes.length);
+      if (scopeCountMatches.length === 0) {
+        fail(
+          `docs/privacy.html: missing explicit "${gasScopes.length} OAuth scopes" count in Section 3 summary`
+        );
+      } else if (wrongCounts.length > 0) {
+        fail(
+          `docs/privacy.html: states stale OAuth scope count (${wrongCounts.join(', ')}) instead of ${gasScopes.length}`
+        );
+      } else {
+        pass(
+          `docs/privacy.html: Section 3 summary states exact GAS OAuth scope count (${gasScopes.length})`
         );
       }
 
-      const extEntries = [
-        ...new Set([
-          ...(extManifest.permissions || []),
-          ...(extManifest.oauth2?.scopes || []),
-          ...(extManifest.host_permissions || []),
-        ]),
-      ].sort();
-      const privacyExtEntries = extractFirstCol(
+      // 6c. docs/privacy.html Section 3.2 Chrome Extension permissions & scopes exact parity
+      const documentedExtItems = extractTableFirstColumnByAriaLabel(
         privacyHtml,
         'Google Chrome Extension Manifest V3 Permissions'
       );
-      if (!privacyExtEntries) {
+      if (!documentedExtItems) {
         fail('docs/privacy.html: missing Google Chrome Extension Manifest V3 Permissions table');
       } else {
-        compareSets(
-          'docs/privacy.html Section 3.2 vs extension/manifest.json',
-          extEntries,
-          privacyExtEntries
-        );
-      }
+        const expectedExtItems = [...extPermissions, ...extScopes, ...extHostPermissions];
+        const expectedExtSet = new Set(expectedExtItems);
+        const docExtSet = new Set(documentedExtItems);
+        const missingExt = expectedExtItems.filter((item) => !docExtSet.has(item));
+        const extraExt = documentedExtItems.filter((item) => !expectedExtSet.has(item));
+        const hasDuplicates = documentedExtItems.length !== docExtSet.size;
 
+        if (missingExt.length === 0 && extraExt.length === 0 && !hasDuplicates) {
+          pass(
+            `docs/privacy.html: Section 3.2 matches all ${expectedExtItems.length} permissions, OAuth scopes, and host permissions in extension/manifest.json`
+          );
+        } else {
+          const details = [];
+          if (missingExt.length > 0) details.push(`missing: ${missingExt.join(', ')}`);
+          if (extraExt.length > 0) details.push(`extra/stale: ${extraExt.join(', ')}`);
+          if (hasDuplicates) details.push('contains duplicate permission rows');
+          fail(
+            `docs/privacy.html: Section 3.2 Chrome Extension permissions diverge from extension/manifest.json (${details.join('; ')})`
+          );
+        }
+      }
+    }
+
+    // 6d. marketing-kit/cws-store-listing.md Section 4 Manifest V3 Permission parity
+    const cwsListingPath = path.join(repoRoot, 'marketing-kit', 'cws-store-listing.md');
+    if (fs.existsSync(cwsListingPath)) {
+      const cwsMarkdown = fs.readFileSync(cwsListingPath, 'utf8');
       const sec4Match = /##\s*4\.\s*Manifest V3 Permission[\s\S]*?(?=\n---|\n##\s*5\.|$)/i.exec(
         cwsMarkdown
       );
       if (!sec4Match) {
         fail('marketing-kit/cws-store-listing.md: missing Section 4 Manifest V3 Permission table');
       } else {
+        const expectedExtItems = [...extPermissions, ...extScopes, ...extHostPermissions];
+        const expectedExtSet = new Set(expectedExtItems);
         const cwsEntries = [
           ...new Set(
             sec4Match[0]
@@ -563,15 +713,127 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
               .map((line) => /^\|\s*`([^`]+)`\s*\|/.exec(line.trim())?.[1]?.trim())
               .filter(Boolean)
           ),
-        ].sort();
-        compareSets(
-          'marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json',
-          extEntries,
-          cwsEntries
-        );
+        ];
+        const cwsSet = new Set(cwsEntries);
+        const missingCws = expectedExtItems.filter((item) => !cwsSet.has(item));
+        const extraCws = cwsEntries.filter((item) => !expectedExtSet.has(item));
+
+        if (missingCws.length === 0 && extraCws.length === 0) {
+          pass(
+            `marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json: exact 1-to-1 parity (${expectedExtItems.length} entries)`
+          );
+        } else {
+          const details = [];
+          if (missingCws.length > 0) details.push(`missing: ${missingCws.join(', ')}`);
+          if (extraCws.length > 0) details.push(`unexpected extra: ${extraCws.join(', ')}`);
+          fail(
+            `marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json: ${details.join('; ')}`
+          );
+        }
       }
+    }
+  }
+
+  // 7. Cross-page #app JSON-LD entity integrity & Quiz @graph verification
+  const requiredAppFields = [
+    'name',
+    'softwareVersion',
+    'applicationCategory',
+    'operatingSystem',
+    'publisher',
+    'sameAs',
+    'areaServed',
+    'offers',
+    'description',
+    'installUrl',
+  ];
+  const pagesRequiringAppRef = new Set([
+    'google-calendar-birthday-reminders/index.html',
+    'send-flowers-from-google-calendar/index.html',
+    'quiz/index.html',
+  ]);
+
+  for (const [page, html] of pageContents.entries()) {
+    const blocks = extractJsonLdBlocks(html);
+    let parsedBlocks;
+    try {
+      parsedBlocks = blocks.map((raw) => JSON.parse(raw));
     } catch (err) {
-      fail(`Manifest-to-disclosure parity check error: ${err.message}`);
+      fail(`docs/${page}: invalid JSON-LD (${err.message})`);
+      continue;
+    }
+
+    const appNodes = parsedBlocks.flatMap((parsed) => findJsonLdObjectsById(parsed, APP_ENTITY_ID));
+
+    if (page === 'index.html') {
+      const fullAppNodes = appNodes.filter((n) => n['@type'] === 'SoftwareApplication');
+      if (fullAppNodes.length !== 1) {
+        fail(
+          `docs/index.html: expected exactly 1 canonical SoftwareApplication node for ${APP_ENTITY_ID}, found ${fullAppNodes.length}`
+        );
+      } else {
+        const missingFields = requiredAppFields.filter((field) => !fullAppNodes[0][field]);
+        if (missingFields.length === 0) {
+          pass(
+            `docs/index.html: defines canonical ${APP_ENTITY_ID} SoftwareApplication with all required fields`
+          );
+        } else {
+          fail(
+            `docs/index.html: canonical ${APP_ENTITY_ID} SoftwareApplication missing field(s): ${missingFields.join(', ')}`
+          );
+        }
+      }
+    } else {
+      const invalidAppNodes = appNodes.filter((n) => {
+        const keys = Object.keys(n);
+        return keys.length !== 1 || keys[0] !== '@id';
+      });
+      if (invalidAppNodes.length > 0) {
+        const extraKeys = [
+          ...new Set(invalidAppNodes.flatMap((n) => Object.keys(n).filter((k) => k !== '@id'))),
+        ];
+        fail(
+          `docs/${page}: re-declares ${APP_ENTITY_ID} with non-@id field(s) (${extraKeys.join(', ')}); subpages must reference ${APP_ENTITY_ID} by @id only`
+        );
+      } else if (pagesRequiringAppRef.has(page) && appNodes.length === 0) {
+        fail(`docs/${page}: missing @id reference to ${APP_ENTITY_ID}`);
+      } else {
+        pass(`docs/${page}: ${APP_ENTITY_ID} JSON-LD entity integrity verified`);
+      }
+    }
+
+    if (page === 'quiz/index.html') {
+      const graphNodes = parsedBlocks.flatMap((parsed) =>
+        Array.isArray(parsed['@graph']) ? parsed['@graph'] : []
+      );
+      const hasWebPage = graphNodes.some((n) => n && n['@type'] === 'WebPage' && n.url && n.name);
+      const hasBreadcrumb = graphNodes.some(
+        (n) =>
+          n &&
+          n['@type'] === 'BreadcrumbList' &&
+          Array.isArray(n.itemListElement) &&
+          n.itemListElement.length >= 2
+      );
+      const quizNode = graphNodes.find((n) => n && n['@type'] === 'Quiz' && n.url && n.name);
+      const quizRefsAppById =
+        quizNode &&
+        quizNode.about &&
+        typeof quizNode.about === 'object' &&
+        quizNode.about['@id'] === APP_ENTITY_ID &&
+        Object.keys(quizNode.about).length === 1;
+
+      if (hasWebPage && hasBreadcrumb && quizNode && quizRefsAppById) {
+        pass(
+          'docs/quiz/index.html: valid @graph with WebPage, BreadcrumbList, and Quiz referencing #app by @id'
+        );
+      } else {
+        const missing = [];
+        if (!hasWebPage) missing.push('WebPage');
+        if (!hasBreadcrumb) missing.push('BreadcrumbList');
+        if (!quizNode) missing.push('Quiz');
+        if (quizNode && !quizRefsAppById) missing.push('Quiz.about @id-only reference to #app');
+        fail(`docs/quiz/index.html: JSON-LD @graph missing or invalid (${missing.join(', ')})`);
+      }
     }
   }
 

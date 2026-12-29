@@ -25,6 +25,7 @@
     "verify:docs:parity": "node scripts/verify-docs-parity.mjs",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
+    "check:git-ignore": "node scripts/check-git-ignore.mjs",
     "verify:instagram": "node scripts/check-instagram-hygiene.mjs",
     "lint:hygiene": "npm run build:core && node scripts/verify-repo-hygiene.mjs",
     "format": "prettier --write .",

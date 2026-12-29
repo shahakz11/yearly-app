@@ -163,6 +163,18 @@ if (!fs.existsSync(gasManifestPath)) {
   }
 }
 
+const claspExamplePath = path.join(ROOT_DIR, '.clasp.json.example');
+if (!fs.existsSync(claspExamplePath)) {
+  fail('Missing .clasp.json.example');
+} else {
+  const claspExample = JSON.parse(fs.readFileSync(claspExamplePath, 'utf8'));
+  if (!claspExample.scriptId || !claspExample.rootDir) {
+    fail('.clasp.json.example must define scriptId and rootDir');
+  } else {
+    pass(`.clasp.json.example valid (rootDir=${claspExample.rootDir})`);
+  }
+}
+
 const claspPath = path.join(ROOT_DIR, '.clasp.json');
 if (fs.existsSync(claspPath)) {
   const clasp = JSON.parse(fs.readFileSync(claspPath, 'utf8'));
