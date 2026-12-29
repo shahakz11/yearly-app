@@ -564,7 +564,7 @@
                 <svg class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
                 </svg>
-                <span>1-Click FloristOne flower deliveries (US &amp; CA)</span>
+                <span>Pre-loaded FloristOne bouquet checkout links (US &amp; CA)</span>
               </div>
               <div class="flex items-center gap-2">
                 <svg class="w-4 h-4 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -644,11 +644,13 @@
                     <span aria-hidden="true">💬</span>
                     <span>Text myself</span>
                   </a>
-                  <button id="btn-handoff-ics" type="button"
-                    class="bg-slate-700/60 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/60 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer">
+                  <a id="btn-handoff-ics"
+                    href="https://calendar.google.com/calendar/render?action=TEMPLATE&amp;text=Install%20Yearly%20Chrome%20Extension%20on%20Desktop"
+                    target="_blank" rel="noopener noreferrer"
+                    class="bg-slate-700/60 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/60 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition text-center">
                     <span aria-hidden="true">📅</span>
                     <span>Calendar reminder</span>
-                  </button>
+                  </a>
                   <button id="btn-handoff-copy" type="button"
                     class="bg-slate-700/60 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/60 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer">
                     <span aria-hidden="true">🔗</span>
@@ -854,7 +856,7 @@
             class="p-4 rounded-2xl border border-slate-200 hover:border-rose-300 bg-slate-50 transition block space-y-1">
             <div class="text-xs font-bold text-indigo-600 uppercase">Calendar Gifting</div>
             <div class="font-bold text-slate-900">Send Flowers From Google Calendar™ &rarr;</div>
-            <p class="text-xs text-slate-600">Order curated local FloristOne bouquets in one click across the US &amp; Canada.</p>
+            <p class="text-xs text-slate-600">Open pre-loaded local FloristOne bouquet checkout links across the US &amp; Canada.</p>
           </a>
           <a href="../yearly-vs-calendar-reminders-and-florists/"
             class="p-4 rounded-2xl border border-slate-200 hover:border-rose-300 bg-slate-50 transition block space-y-1">
@@ -866,6 +868,51 @@
       </div>
     </section>
   </main>
+
+  <!-- Story Card Inline Preview Modal (WebView & Fallback Safe) -->
+  <div id="story-preview-modal" role="dialog" aria-modal="true" aria-labelledby="story-preview-modal-title" aria-describedby="story-preview-modal-desc"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm">
+    <div id="story-preview-modal-panel"
+      class="w-full max-w-xs sm:max-w-sm bg-slate-900 text-white rounded-3xl border border-slate-700/80 shadow-2xl p-4 sm:p-5 space-y-3.5 max-h-[92vh] flex flex-col">
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="story-preview-modal-title" class="text-base font-extrabold text-white tracking-tight">
+            Your 9:16 Story Card
+          </h3>
+          <p id="story-preview-modal-desc" class="text-xs font-medium text-rose-200 mt-0.5">
+            Press and hold the image to save to Photos
+          </p>
+        </div>
+        <button id="btn-close-story-modal" type="button" aria-label="Close Story card preview"
+          class="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 flex items-center justify-center shrink-0 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
+          <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="flex-1 min-h-0 flex items-center justify-center bg-slate-950/60 rounded-2xl p-2 border border-slate-800 overflow-hidden">
+        <img id="story-preview-image" width="1080" height="1920" alt="Generated 9:16 Milestone Memory Quiz Story card"
+          class="max-h-[58vh] w-auto max-w-full rounded-xl shadow-lg object-contain select-none" />
+      </div>
+
+      <div class="flex flex-col gap-2 pt-1">
+        <button id="btn-story-modal-download" type="button"
+          class="hidden w-full h-11 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-bold text-sm items-center justify-center gap-2 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
+          <svg aria-hidden="true" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" x2="12" y1="15" y2="3"></line>
+          </svg>
+          <span>Download PNG</span>
+        </button>
+        <button id="btn-story-modal-done" type="button"
+          class="w-full h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-semibold text-xs sm:text-sm transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400">
+          Done
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- Toast Notification -->
   <div id="toast" role="status" aria-live="polite" aria-atomic="true" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-2xl shadow-2xl transition-all duration-300 opacity-0 pointer-events-none z-50 flex items-center gap-2">
@@ -1088,12 +1135,22 @@
     const resultChallengeVerdictText = document.getElementById('result-challenge-verdict-text');
     const toast = document.getElementById('toast');
     const toastMessage = document.getElementById('toast-message');
+    const storyPreviewModal = document.getElementById('story-preview-modal');
+    const storyPreviewModalPanel = document.getElementById('story-preview-modal-panel');
+    const storyPreviewImage = document.getElementById('story-preview-image');
+    const btnCloseStoryModal = document.getElementById('btn-close-story-modal');
+    const btnStoryModalDownload = document.getElementById('btn-story-modal-download');
+    const btnStoryModalDone = document.getElementById('btn-story-modal-done');
 
     let currentCalculatedScore = 0;
     let currentTierKey = null;
     let currentTierData = null;
     let incomingChallenge = null;
     let toastTimeoutId = null;
+    let currentStoryPreviewUrl = null;
+    let currentStoryPreviewBlob = null;
+    let currentStoryPreviewFilename = 'yearly-milestone-memory-score.png';
+    let storyPreviewTriggerEl = null;
 
     const ALLOWED_TIER_KEYS = new Set(['master', 'improviser', 'scrambler', 'amnesiac']);
     const QUIZ_CANONICAL_URL = 'https://yearly.click/quiz/';
@@ -1445,9 +1502,39 @@
       }
     }
 
+    function formatCalendarUtcDate(date) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+    }
+
+    function buildGoogleCalendarReminderUrl(scorePercent, tier) {
+      const now = new Date();
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 10, 0, 0);
+      const end = new Date(start.getTime() + 15 * 60 * 1000);
+      const safeScore = Number.isFinite(scorePercent)
+        ? Math.min(100, Math.max(0, Math.round(scorePercent)))
+        : currentCalculatedScore;
+      const tierTitle = (tier && tier.title) || (currentTierData && currentTierData.title) || 'Milestone Memory Quiz';
+      const details = [
+        `Open on desktop Chrome to install Yearly (Free): ${CHROME_STORE_URL}`,
+        '',
+        `Quiz result: ${tierTitle} (${safeScore}%).`,
+        `Or add directly to Google Calendar: ${WORKSPACE_ADDON_URL}`
+      ].join('\n');
+
+      const params = new URLSearchParams({
+        action: 'TEMPLATE',
+        text: 'Install Yearly Chrome Extension on Desktop',
+        dates: `${formatCalendarUtcDate(start)}/${formatCalendarUtcDate(end)}`,
+        details
+      });
+      return `https://calendar.google.com/calendar/render?${params.toString()}`;
+    }
+
     function updateHandoffActions(scorePercent, tier) {
       const emailBtn = document.getElementById('btn-handoff-email');
       const smsBtn = document.getElementById('btn-handoff-sms');
+      const calendarBtn = document.getElementById('btn-handoff-ics');
       const fallbackBox = document.getElementById('handoff-copy-fallback');
 
       const subject = `Install Yearly Chrome Extension on Desktop (Quiz: ${scorePercent}%)`;
@@ -1460,57 +1547,12 @@
       if (smsBtn) {
         smsBtn.href = `sms:?&body=${encodeURIComponent(smsBody)}`;
       }
+      if (calendarBtn) {
+        calendarBtn.href = buildGoogleCalendarReminderUrl(scorePercent, tier);
+      }
       if (fallbackBox) {
         fallbackBox.classList.add('hidden');
       }
-    }
-
-    function formatIcsUtcDate(date) {
-      const pad = (n) => String(n).padStart(2, '0');
-      return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
-    }
-
-    function downloadDesktopReminderIcs() {
-      const now = new Date();
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 10, 0, 0);
-      const end = new Date(start.getTime() + 15 * 60 * 1000);
-      const tierTitle = currentTierData ? currentTierData.title : 'Milestone Memory Quiz';
-
-      const icsLines = [
-        'BEGIN:VCALENDAR',
-        'VERSION:2.0',
-        'PRODID:-//Yearly//Milestone Memory Quiz Desktop Handoff//EN',
-        'CALSCALE:GREGORIAN',
-        'METHOD:PUBLISH',
-        'BEGIN:VEVENT',
-        `UID:yearly-desktop-install-${now.getTime()}@yearly.click`,
-        `DTSTAMP:${formatIcsUtcDate(now)}`,
-        `DTSTART:${formatIcsUtcDate(start)}`,
-        `DTEND:${formatIcsUtcDate(end)}`,
-        'SUMMARY:Install Yearly Chrome Extension on Desktop',
-        `URL:${CHROME_STORE_URL}`,
-        `DESCRIPTION:Open on desktop Chrome to install Yearly (Free): ${CHROME_STORE_URL}\\n\\nQuiz result: ${tierTitle} (${currentCalculatedScore}%).\\nOr add directly to Google Calendar: ${WORKSPACE_ADDON_URL}`,
-        'BEGIN:VALARM',
-        'TRIGGER:-PT10M',
-        'ACTION:DISPLAY',
-        'DESCRIPTION:Install Yearly Chrome Extension on Desktop',
-        'END:VALARM',
-        'END:VEVENT',
-        'END:VCALENDAR',
-      ];
-
-      const blob = new Blob([icsLines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = 'yearly-desktop-install-reminder.ics';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-
-      showToast('Calendar reminder (.ics) downloaded! 📅');
-      trackHandoffAction('ics');
     }
 
     async function copyDesktopInstallLink() {
@@ -2059,7 +2101,30 @@
       return lines;
     }
 
-    function generateStoryCardBlob(score, tier) {
+    async function waitForFontsReady(timeoutMs = 1500) {
+      if (!document.fonts || !document.fonts.ready) {
+        return;
+      }
+      let timeoutId = null;
+      try {
+        await Promise.race([
+          document.fonts.ready,
+          new Promise((resolve) => {
+            timeoutId = setTimeout(resolve, timeoutMs);
+          })
+        ]);
+      } catch (_err) {
+        // Proceed with fallback fonts if font loading rejects
+      } finally {
+        if (timeoutId !== null) {
+          clearTimeout(timeoutId);
+        }
+      }
+    }
+
+    async function generateStoryCardBlob(score, tier) {
+      await waitForFontsReady(1500);
+
       return new Promise((resolve, reject) => {
         const width = 1080;
         const height = 1920;
@@ -2095,8 +2160,11 @@
         ctx.fillStyle = bottomGlow;
         ctx.fillRect(0, 0, width, height);
 
-        // Inner glass card
-        drawRoundedRect(ctx, 72, 110, width - 144, height - 220, 56);
+        // Inner glass card (y: 110..1810)
+        const cardTop = 110;
+        const cardHeight = height - 220;
+        const cardBottom = cardTop + cardHeight;
+        drawRoundedRect(ctx, 72, cardTop, width - 144, cardHeight, 56);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
         ctx.fill();
         ctx.lineWidth = 2;
@@ -2107,7 +2175,7 @@
         const brandPillW = 620;
         const brandPillH = 74;
         const brandPillX = (width - brandPillW) / 2;
-        const brandPillY = 190;
+        const brandPillY = 185;
         drawRoundedRect(ctx, brandPillX, brandPillY, brandPillW, brandPillH, 37);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
         ctx.fill();
@@ -2124,7 +2192,7 @@
         const badgePillW = Math.min(width - 200, Math.max(420, badgeTextW + 90));
         const badgePillH = 78;
         const badgePillX = (width - badgePillW) / 2;
-        const badgePillY = 310;
+        const badgePillY = 298;
         drawRoundedRect(ctx, badgePillX, badgePillY, badgePillW, badgePillH, 39);
         ctx.fillStyle = tier.color || '#f43f5e';
         ctx.fill();
@@ -2133,8 +2201,8 @@
 
         // Circular score gauge
         const cx = width / 2;
-        const cy = 670;
-        const radius = 210;
+        const cy = 645;
+        const radius = 205;
         const ringWidth = 34;
 
         // Track circle
@@ -2167,29 +2235,45 @@
         ctx.font = `700 30px ${fontStack}`;
         ctx.fillText('MEMORY SCORE', cx, cy + 78);
 
-        // Diagnostic label + Tier Title
+        // Diagnostic label + Tier Title (adaptive spacing for 1-3 wrapped lines)
         ctx.fillStyle = '#fda4af';
         ctx.font = `700 28px ${fontStack}`;
-        ctx.fillText('DIAGNOSTIC TIER', cx, 975);
+        ctx.fillText('DIAGNOSTIC TIER', cx, 932);
 
         ctx.fillStyle = '#ffffff';
-        ctx.font = `800 66px ${fontStack}`;
-        const titleLines = wrapCanvasText(ctx, tier.title, width - 220);
-        let cursorY = 1060;
-        titleLines.forEach((line) => {
+        ctx.font = `800 64px ${fontStack}`;
+        let titleLines = wrapCanvasText(ctx, tier.title, width - 220);
+        let titleLineHeight = 76;
+        if (titleLines.length >= 3) {
+          ctx.font = `800 58px ${fontStack}`;
+          titleLines = wrapCanvasText(ctx, tier.title, width - 210);
+          titleLineHeight = 68;
+        }
+        let cursorY = 1006;
+        let lastTitleY = cursorY;
+        titleLines.slice(0, 3).forEach((line) => {
           ctx.fillText(line, cx, cursorY);
-          cursorY += 80;
+          lastTitleY = cursorY;
+          cursorY += titleLineHeight;
         });
 
         // Tagline
         ctx.fillStyle = '#e2e8f0';
-        ctx.font = `500 34px ${fontStack}`;
-        const taglineLines = wrapCanvasText(ctx, tier.tagline, width - 240);
-        cursorY += 16;
-        taglineLines.slice(0, 3).forEach((line) => {
+        ctx.font = `500 33px ${fontStack}`;
+        const taglineLines = wrapCanvasText(ctx, tier.tagline, width - 240).slice(0, 3);
+        const taglineLineHeight = 45;
+        cursorY = lastTitleY + (titleLines.length >= 3 ? 62 : 68);
+        let lastTaglineY = cursorY;
+        taglineLines.forEach((line) => {
           ctx.fillText(line, cx, cursorY);
-          cursorY += 48;
+          lastTaglineY = cursorY;
+          cursorY += taglineLineHeight;
         });
+
+        const contentBottomY = lastTaglineY + 22;
+        const ctaH = 236;
+        const maxCtaBottom = cardBottom - 40; // Keep >= 40px inside inner glass card (1770)
+        let ctaY = Math.max(contentBottomY + 44, 1490);
 
         // Optional Head-to-Head pill if friend challenge is active
         if (incomingChallenge) {
@@ -2198,10 +2282,21 @@
             : (score === incomingChallenge.score
               ? `TIED FRIEND'S ${incomingChallenge.score}% SCORE`
               : `CHALLENGED FRIEND'S ${incomingChallenge.score}% SCORE`);
-          const h2hW = 720;
+          ctx.font = `700 28px ${fontStack}`;
+          const h2hW = Math.min(width - 200, Math.max(720, ctx.measureText(h2hText).width + 88));
           const h2hH = 72;
           const h2hX = (width - h2hW) / 2;
-          const h2hY = Math.max(cursorY + 24, 1340);
+          const minGapAboveH2h = 28;
+          const minGapBelowH2h = 32;
+
+          let h2hY = Math.max(contentBottomY + minGapAboveH2h, 1340);
+          ctaY = Math.max(h2hY + h2hH + minGapBelowH2h, 1490);
+
+          if (ctaY + ctaH > maxCtaBottom) {
+            ctaY = maxCtaBottom - ctaH;
+            h2hY = Math.max(contentBottomY + 22, ctaY - minGapBelowH2h - h2hH);
+          }
+
           drawRoundedRect(ctx, h2hX, h2hY, h2hW, h2hH, 36);
           ctx.fillStyle = 'rgba(129, 140, 248, 0.25)';
           ctx.fill();
@@ -2209,15 +2304,14 @@
           ctx.strokeStyle = 'rgba(165, 180, 252, 0.6)';
           ctx.stroke();
           ctx.fillStyle = '#e0e7ff';
-          ctx.font = `700 28px ${fontStack}`;
           ctx.fillText(h2hText, cx, h2hY + h2hH / 2 + 2);
+        } else if (ctaY + ctaH > maxCtaBottom) {
+          ctaY = maxCtaBottom - ctaH;
         }
 
         // Bottom CTA card with yearly.click/quiz branding
         const ctaX = 128;
-        const ctaY = 1490;
         const ctaW = width - 256;
-        const ctaH = 240;
         drawRoundedRect(ctx, ctaX, ctaY, ctaW, ctaH, 40);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
         ctx.fill();
@@ -2227,13 +2321,13 @@
 
         ctx.fillStyle = '#ffffff';
         ctx.font = `700 38px ${fontStack}`;
-        ctx.fillText(`Can you beat my ${score}% score?`, cx, ctaY + 72);
+        ctx.fillText(`Can you beat my ${score}% score?`, cx, ctaY + 70);
 
         // URL pill
         const urlPillW = 540;
         const urlPillH = 84;
         const urlPillX = (width - urlPillW) / 2;
-        const urlPillY = ctaY + 122;
+        const urlPillY = ctaY + 120;
         drawRoundedRect(ctx, urlPillX, urlPillY, urlPillW, urlPillH, 42);
         ctx.fillStyle = '#e11d48';
         ctx.fill();
@@ -2249,6 +2343,66 @@
           }
         }, 'image/png');
       });
+    }
+
+    function isIosOrSocialWebView() {
+      const ua = navigator.userAgent || '';
+      const isSocialInApp = /Instagram|FBAN|FBAV|FB_IAB|FBIOS|Line\/|MicroMessenger|TikTok|BytedanceWebview|Snapchat|LinkedInApp/i.test(ua);
+      const isIos = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+      const isIosWebView = isIos && !/Safari\//i.test(ua);
+      return isSocialInApp || isIosWebView;
+    }
+
+    function revokeStoryPreviewUrl() {
+      if (currentStoryPreviewUrl) {
+        URL.revokeObjectURL(currentStoryPreviewUrl);
+        currentStoryPreviewUrl = null;
+      }
+    }
+
+    function openStoryPreviewModal(blob, filename) {
+      if (!storyPreviewModal || !storyPreviewImage) {
+        return;
+      }
+      revokeStoryPreviewUrl();
+      currentStoryPreviewBlob = blob;
+      currentStoryPreviewFilename = filename;
+      currentStoryPreviewUrl = URL.createObjectURL(blob);
+
+      storyPreviewTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : btnDownloadStory;
+      storyPreviewImage.src = currentStoryPreviewUrl;
+
+      if (btnStoryModalDownload) {
+        const allowDirectDownload = !deviceContext.isMobile && !isIosOrSocialWebView();
+        btnStoryModalDownload.classList.toggle('hidden', !allowDirectDownload);
+        btnStoryModalDownload.classList.toggle('inline-flex', allowDirectDownload);
+      }
+
+      storyPreviewModal.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+
+      if (btnCloseStoryModal && typeof btnCloseStoryModal.focus === 'function') {
+        btnCloseStoryModal.focus();
+      }
+    }
+
+    function closeStoryPreviewModal() {
+      if (!storyPreviewModal || storyPreviewModal.classList.contains('hidden')) {
+        return;
+      }
+      storyPreviewModal.classList.add('hidden');
+      document.body.style.overflow = '';
+      if (storyPreviewImage) {
+        storyPreviewImage.removeAttribute('src');
+      }
+      revokeStoryPreviewUrl();
+      currentStoryPreviewBlob = null;
+
+      const returnTarget = storyPreviewTriggerEl || btnDownloadStory;
+      storyPreviewTriggerEl = null;
+      if (returnTarget && typeof returnTarget.focus === 'function') {
+        returnTarget.focus();
+      }
     }
 
     function triggerBlobDownload(blob, filename) {
@@ -2268,8 +2422,8 @@
         const blob = await generateStoryCardBlob(score, tier);
         const filename = `yearly-milestone-memory-score-${score}.png`;
 
-        // Use Web Share API file sharing when supported (iOS/Android mobile browsers)
-        if (typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
+        // Use Web Share API file sharing when supported outside restricted social/iOS WebViews
+        if (!isIosOrSocialWebView() && typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
           const cardFile = new File([blob], filename, { type: 'image/png' });
           let canShareFiles = false;
           try {
@@ -2291,13 +2445,12 @@
               if (shareErr && shareErr.name === 'AbortError') {
                 return;
               }
-              // Fall through to direct download on non-abort share error
+              // Fall through to inline preview modal on non-abort share error
             }
           }
         }
 
-        triggerBlobDownload(blob, filename);
-        showToast('9:16 Story card saved! 📸');
+        openStoryPreviewModal(blob, filename);
       } catch (_err) {
         showToast('Could not generate Story card — try again');
       }
@@ -2497,8 +2650,55 @@
 
       const icsHandoffBtn = document.getElementById('btn-handoff-ics');
       if (icsHandoffBtn) {
-        icsHandoffBtn.addEventListener('click', downloadDesktopReminderIcs);
+        icsHandoffBtn.href = buildGoogleCalendarReminderUrl(currentCalculatedScore, currentTierData);
+        icsHandoffBtn.addEventListener('click', () => trackHandoffAction('calendar'));
       }
+
+      if (btnCloseStoryModal) {
+        btnCloseStoryModal.addEventListener('click', closeStoryPreviewModal);
+      }
+      if (btnStoryModalDone) {
+        btnStoryModalDone.addEventListener('click', closeStoryPreviewModal);
+      }
+      if (btnStoryModalDownload) {
+        btnStoryModalDownload.addEventListener('click', () => {
+          if (!currentStoryPreviewBlob) return;
+          triggerBlobDownload(currentStoryPreviewBlob, currentStoryPreviewFilename);
+          showToast('9:16 Story card saved! 📸');
+        });
+      }
+      if (storyPreviewModal) {
+        storyPreviewModal.addEventListener('click', (event) => {
+          if (event.target === storyPreviewModal) {
+            closeStoryPreviewModal();
+          }
+        });
+      }
+      document.addEventListener('keydown', (event) => {
+        if (!storyPreviewModal || storyPreviewModal.classList.contains('hidden')) {
+          return;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          closeStoryPreviewModal();
+          return;
+        }
+        if (event.key === 'Tab' && storyPreviewModalPanel) {
+          const focusables = Array.from(
+            storyPreviewModalPanel.querySelectorAll('button:not([disabled]):not(.hidden), a[href]:not(.hidden), [tabindex]:not([tabindex="-1"])')
+          ).filter((el) => el.offsetParent !== null);
+          if (focusables.length === 0) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+      });
 
       const copyHandoffBtn = document.getElementById('btn-handoff-copy');
       if (copyHandoffBtn) {
