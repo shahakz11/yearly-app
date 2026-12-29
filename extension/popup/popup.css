@@ -252,9 +252,9 @@ body {
   color: #653e00;
   border: 1px solid #ffb95f;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
 }
 
 .sync-feedback.error {
@@ -262,9 +262,9 @@ body {
   color: #991b1b;
   border: 1px solid #fecaca;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
 }
 
 .sync-feedback-body {
@@ -287,7 +287,18 @@ body {
   font-weight: 500;
 }
 
-.btn-retry-sync {
+.sync-feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-retry-sync,
+.sync-feedback-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   min-height: 24px;
   padding: 4px 10px;
@@ -297,21 +308,25 @@ body {
   color: #653e00;
   font-size: 11px;
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.15s ease;
 }
 
-.btn-retry-sync:hover {
+.btn-retry-sync:hover,
+.sync-feedback-link:hover {
   background: #fff7ed;
 }
 
-.sync-feedback.error .btn-retry-sync {
+.sync-feedback.error .btn-retry-sync,
+.sync-feedback.error .sync-feedback-link {
   border-color: #fca5a5;
   color: #991b1b;
 }
 
-.sync-feedback.error .btn-retry-sync:hover {
+.sync-feedback.error .btn-retry-sync:hover,
+.sync-feedback.error .sync-feedback-link:hover {
   background: #fef2f2;
 }
 
@@ -985,6 +1000,49 @@ body {
   margin: 4px 0 0;
 }
 
+.empty-state-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  width: 100%;
+  max-width: 240px;
+}
+
+.btn-empty-calendar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: var(--popup-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-empty-calendar:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.empty-support-link {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--yearly-rose-primary, #e11d48);
+  text-decoration: none;
+}
+
+.empty-support-link:hover {
+  color: var(--yearly-rose-hover, #be123c);
+  text-decoration: underline;
+}
+
 /* Footer */
 .popup-footer {
   text-align: center;
@@ -1027,6 +1085,17 @@ body {
   font-size: 10px;
   color: var(--yearly-text-muted, #475569);
   letter-spacing: 0.2px;
+}
+
+.footer-support-link {
+  color: var(--yearly-rose-primary, #e11d48);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.footer-support-link:hover {
+  color: var(--yearly-rose-hover, #be123c);
+  text-decoration: underline;
 }
 
 /* Multi-Partner Gift Card Tiered UI in Popup */
@@ -1876,6 +1945,35 @@ textarea:focus-visible,
     border-color: rgba(248, 113, 113, 0.4);
   }
 
+  .sync-feedback.warning {
+    background: rgba(120, 53, 15, 0.55);
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.4);
+  }
+
+  .btn-retry-sync,
+  .sync-feedback-link {
+    background: var(--popup-surface);
+    border-color: rgba(251, 191, 36, 0.45);
+    color: #fde68a;
+  }
+
+  .btn-retry-sync:hover,
+  .sync-feedback-link:hover {
+    background: var(--popup-surface-muted);
+  }
+
+  .sync-feedback.error .btn-retry-sync,
+  .sync-feedback.error .sync-feedback-link {
+    border-color: rgba(248, 113, 113, 0.5);
+    color: #fecaca;
+  }
+
+  .sync-feedback.error .btn-retry-sync:hover,
+  .sync-feedback.error .sync-feedback-link:hover {
+    background: rgba(127, 29, 29, 0.75);
+  }
+
   .settings-drawer {
     background: var(--popup-surface);
     border-bottom-color: var(--popup-border);
@@ -1992,6 +2090,26 @@ textarea:focus-visible,
 
   .empty-hint {
     color: var(--popup-text-subtle);
+  }
+
+  .btn-empty-calendar {
+    background: var(--popup-surface);
+    border-color: var(--popup-border-strong);
+    color: var(--popup-text-primary);
+  }
+
+  .btn-empty-calendar:hover {
+    background: var(--popup-surface-muted);
+  }
+
+  .empty-support-link,
+  .footer-support-link {
+    color: #fb7185;
+  }
+
+  .empty-support-link:hover,
+  .footer-support-link:hover {
+    color: #fda4af;
   }
 
   .celebration-card {

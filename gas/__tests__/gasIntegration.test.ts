@@ -3145,4 +3145,150 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
   });
+
+  describe('Manual Celebration Override, Retry Actions & Help Center Links', () => {
+    it('buildNonCelebrationCard renders Treat as Celebration override button and Support & FAQ link', () => {
+      const card = AddOn.buildNonCelebrationCard(
+        { id: 'evt_mom_60', summary: "Mom's Big 60" },
+        { isCelebration: false },
+        'primary',
+        'evt_mom_60'
+      );
+
+      expect(card.type).toBe('Card');
+      const section = card.sections[0];
+      expect(section.widgets[0].text).toContain('Mom&#39;s Big 60');
+      expect(section.widgets[0].wrapText).toBe(true);
+
+      const allButtons = section.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons);
+
+      const overrideBtn = allButtons.find((b: any) => b.text.includes('Treat as Celebration'));
+      expect(overrideBtn).toBeDefined();
+      expect(overrideBtn.style).toBe('FILLED');
+      expect(overrideBtn.onClickAction.functionName).toBe('onTreatAsCelebration');
+      expect(overrideBtn.onClickAction.parameters).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_mom_60',
+      });
+
+      const supportBtn = allButtons.find((b: any) => b.text === 'Support & FAQ');
+      expect(supportBtn).toBeDefined();
+      expect(supportBtn.openLink.url).toBe('https://yearly.click/support.html');
+    });
+
+    it('onCalendarEventOpen passes calendarId and eventId to buildNonCelebrationCard and buildEmptyCard', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_informal_60',
+        summary: "Mom's Big 60",
+        start: { date: '2026-11-10' },
+        end: { date: '2026-11-11' },
+      });
+
+      const nonCelCard = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_informal_60' },
+      });
+      const nonCelBtnSet = nonCelCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+      const overrideBtn = nonCelBtnSet.buttons.find((b: any) =>
+        b.text.includes('Treat as Celebration')
+      );
+      expect(overrideBtn.onClickAction.parameters).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_informal_60',
+      });
+
+      const missingEventCard = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'work_cal', id: 'evt_missing_123' },
+      });
+      const emptyBtnSet = missingEventCard.sections[0].widgets.find(
+        (w: any) => w.type === 'ButtonSet'
+      );
+      const retryBtn = emptyBtnSet.buttons.find((b: any) => b.text.includes('Retry'));
+      expect(retryBtn.onClickAction.functionName).toBe('onCalendarEventOpen');
+      expect(retryBtn.onClickAction.parameters).toEqual({
+        calendarId: 'work_cal',
+        eventId: 'evt_missing_123',
+      });
+    });
+
+    it('onOverrideAsCelebration enriches an editable unmatched event and updates card to buildCelebrationCard', () => {
+      const event = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_mom_big_60',
+        summary: "Mom's Big 60",
+        description: 'Dinner at 7pm',
+        start: { date: '2026-12-01' },
+        end: { date: '2026-12-02' },
+      });
+
+      const response = AddOn.onOverrideAsCelebration({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_mom_big_60',
+        },
+      });
+
+      expect(response.type).toBe('ActionResponse');
+      expect(response.notification.text).toContain("Mom's Big 60");
+      expect(response.navigation).toBeDefined();
+      expect(response.navigation.updateCard).toBeDefined();
+      expect(response.navigation.updateCard.header.subtitle).toContain("Mom's Big 60");
+      expect(event.description).toContain('Dinner at 7pm');
+      expect(event.description).toContain('Yearly');
+    });
+
+    it('onOverrideAsCelebration shows notification and keeps card stable when event or AutoGifterCore is unavailable', () => {
+      const noIdRes = AddOn.onOverrideAsCelebration({ parameters: {} });
+      expect(noIdRes.notification.text).toContain('No calendar event selected');
+      expect(noIdRes.navigation).toBeNull();
+
+      const missingEvtRes = AddOn.onOverrideAsCelebration({
+        parameters: { calendarId: 'primary', eventId: 'evt_does_not_exist' },
+      });
+      expect(missingEvtRes.notification.text).toContain('could not be found');
+      expect(missingEvtRes.navigation).toBeNull();
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_no_core',
+        summary: "Mom's Big 60",
+        start: { date: '2026-12-01' },
+        end: { date: '2026-12-02' },
+      });
+      const origCore = (global as any).AutoGifterCore;
+      (global as any).AutoGifterCore = null;
+      try {
+        const noCoreRes = AddOn.onOverrideAsCelebration({
+          parameters: { calendarId: 'primary', eventId: 'evt_no_core' },
+        });
+        expect(noCoreRes.notification.text).toContain('could not finish loading');
+        expect(noCoreRes.navigation).toBeNull();
+      } finally {
+        (global as any).AutoGifterCore = origCore;
+      }
+    });
+
+    it('buildEmptyCard supports positional retry params, Back to Home, and Support & FAQ link', () => {
+      const withEventCard = AddOn.buildEmptyCard('Temporary load error', 'primary', 'evt_retry_1');
+      const withEventButtons = withEventCard.sections[0].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons);
+      const retryWithEvent = withEventButtons.find((b: any) => b.text.includes('Retry'));
+      expect(retryWithEvent.onClickAction.functionName).toBe('onCalendarEventOpen');
+      expect(retryWithEvent.onClickAction.parameters).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_retry_1',
+      });
+      const supportWithEvent = withEventButtons.find((b: any) => b.text === 'Support & FAQ');
+      expect(supportWithEvent.openLink.url).toBe('https://yearly.click/support.html');
+
+      const noEventCard = AddOn.buildEmptyCard('No calendar event selected.');
+      const noEventButtons = noEventCard.sections[0].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons);
+      const homeNoEvent = noEventButtons.find((b: any) => b.text.includes('Back to Home'));
+      expect(homeNoEvent.onClickAction.functionName).toBe('onCalendarHomepage');
+      const supportNoEvent = noEventButtons.find((b: any) => b.text === 'Support & FAQ');
+      expect(supportNoEvent.openLink.url).toBe('https://yearly.click/support.html');
+    });
+  });
 });
