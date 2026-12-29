@@ -9,10 +9,11 @@
 
 ## 1. Setup Instructions (Prerequisites)
 
-1. **Push Apps Script Code**: Deploy or pull latest Google Apps Script code into the target GAS project via `npx clasp push -f` from the repository root.
-2. **Install Test Deployment**: In the Google Cloud Console / Apps Script editor, create or install the test deployment from `appsscript.json` manifest via Google Workspace Marketplace SDK / Test Deployments.
+1. **Use the Staging Deployment (`gas-staging`)**: Do **not** push directly to production. Wait for the `Deploy Google Apps Script` workflow (`.github/workflows/deploy-gas.yml`) to deploy your merged `main` commit to the `gas-staging` environment (or trigger it via `workflow_dispatch` with `environment=gas-staging`), and confirm the post-deploy `?action=ping` health check passed in the job summary.
+   - If you need to push a local branch to your personal staging script for ad-hoc QA, copy `.clasp.example.json` to `.clasp.staging.json` with your staging `scriptId` and run `npm run gas:staging:push` (which runs `npm run gas:verify` first and pushes without `-f`).
+2. **Install Staging Test Deployment**: In the Google Cloud Console / Apps Script editor for the **staging** project, inspect the `gas-staging` deployment URL and install the test deployment from `gas/appsscript.json` via **Deploy > Test deployments** (or Google Workspace Marketplace SDK test deployment).
 3. **Open Google Calendar Companion Bar**: Open Google Calendar (`https://calendar.google.com/`) in Google Chrome. Locate the **Yearly** icon in the right-side companion bar.
-4. **Grant OAuth Permissions**: Click the Yearly icon to expand the sidebar card and authorize the requested OAuth scopes (`calendar`, `calendar.events`, `script.external_request`).
+4. **Grant OAuth Permissions**: Click the Yearly icon to expand the sidebar card and authorize the requested OAuth scopes (`calendar.events`, `calendar.calendarlist.readonly`, `calendar.addons.execute`, `calendar.addons.current.event.read`, `calendar.addons.current.event.write`, `script.scriptapp`).
 
 ---
 
