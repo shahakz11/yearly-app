@@ -11,6 +11,9 @@
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="theme-color" content="#f43f5e">
 
+  <!-- Shared Analytics, Consent Mode v2, GA4 & Attribution -->
+  <script src="../assets/analytics.js"></script>
+
   <!-- Favicon & Touch Icons -->
   <link rel="shortcut icon" href="../favicon.ico">
   <link rel="icon" type="image/x-icon" href="../favicon.ico">
@@ -1374,6 +1377,14 @@
         if (resultLearnMoreMobile) resultLearnMoreMobile.classList.add('hidden');
         if (mobileHandoffCard) mobileHandoffCard.classList.add('hidden');
       }
+
+      if (window.YearlyAnalytics) {
+        window.YearlyAnalytics.setContext({
+          device_type: deviceContext.browserType,
+          quiz_tier: currentTierKey || 'pre_result'
+        });
+        window.YearlyAnalytics.decorateLinks();
+      }
     }
 
     function updateHandoffActions(scorePercent, tier) {
@@ -1441,6 +1452,7 @@
       setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 
       showToast('Calendar reminder (.ics) downloaded! 📅');
+      trackHandoffAction('ics');
     }
 
     async function copyDesktopInstallLink() {
@@ -1467,6 +1479,7 @@
             copyLabel.textContent = 'Copy link';
           }, 2500);
         }
+        trackHandoffAction('copy');
       } else {
         // Restricted WebView fallback: surface selectable link instead of a false success toast
         if (fallbackBox) fallbackBox.classList.remove('hidden');
@@ -1476,13 +1489,44 @@
           fallbackInput.select();
         }
         showToast('Tap & hold the link below to copy');
+        trackHandoffAction('copy_fallback');
       }
+    }
+
+    function trackQuizEvent(eventName, params) {
+      if (window.YearlyAnalytics && typeof window.YearlyAnalytics.trackEvent === 'function') {
+        window.YearlyAnalytics.trackEvent(eventName, params);
+      } else if (typeof gtag === 'function') {
+        gtag('event', eventName, params || {});
+      }
+    }
+
+    function trackHandoffAction(action) {
+      const tierLabel = currentTierKey || 'unknown';
+      trackQuizEvent('quiz_desktop_handoff_click', {
+        'event_category': 'mobile_handoff',
+        'event_label': `quiz_handoff_${action}`,
+        'handoff_action': action,
+        'device_type': deviceContext.browserType,
+        'quiz_tier': tierLabel,
+        'transport_type': 'beacon'
+      });
+      trackQuizEvent(`quiz_handoff_${action}`, {
+        'event_category': 'mobile_handoff',
+        'device_type': deviceContext.browserType,
+        'quiz_tier': tierLabel,
+        'transport_type': 'beacon'
+      });
     }
 
     // -------------------------------------------------------------
     // Quiz Lifecycle Controllers
     // -------------------------------------------------------------
     btnStart.addEventListener('click', () => {
+      trackQuizEvent('quiz_start', {
+        'event_category': 'quiz',
+        'device_type': deviceContext.browserType
+      });
       clearAnalyzingTimers();
       stopConfetti();
       currentQuestionIndex = 0;
@@ -1832,6 +1876,16 @@
       renderResultChallengeVerdict(scorePercent);
       updateShareLinks(scorePercent, tier);
 
+      // Emit GA4 quiz_complete event with score and tier
+      trackQuizEvent('quiz_complete', {
+        'event_category': 'quiz',
+        'score': scorePercent,
+        'quiz_score': scorePercent,
+        'quiz_tier': tierKey,
+        'quiz_tier_title': tier.title,
+        'device_type': deviceContext.browserType
+      });
+
       // Reveal results screen and transfer focus to the results heading
       transitionToScreen(screenResults, resultTierTitle, true);
 
@@ -1854,6 +1908,17 @@
         utm_medium: 'referral'
       });
       return `${QUIZ_CANONICAL_URL}?${params.toString()}`;
+    }
+
+    function trackShareEvent(method, score) {
+      trackQuizEvent('quiz_share', {
+        'event_category': 'quiz',
+        'method': method,
+        'share_channel': method,
+        'score': score,
+        'quiz_tier': currentTierKey || 'unknown',
+        'transport_type': 'beacon'
+      });
     }
 
     async function copyShareLinkToClipboard(textToCopy, fallbackUrl) {
@@ -2141,6 +2206,7 @@
     }
 
     async function handleDownloadStoryCard(score, tier, shareUrl) {
+      trackShareEvent('story_card', score);
       try {
         const blob = await generateStoryCardBlob(score, tier);
         const filename = `yearly-milestone-memory-score-${score}.png`;
@@ -2202,6 +2268,7 @@
       if (btnNativeShare) {
         btnNativeShare.onclick = async () => {
           if (typeof navigator.share === 'function') {
+            trackShareEvent('native_share', score);
             try {
               await navigator.share({
                 title: `Milestone Memory Quiz — ${score}% Score`,
@@ -2215,6 +2282,8 @@
               }
               // Non-abort error: fall back cleanly to clipboard copy
             }
+          } else {
+            trackShareEvent('native_share_fallback', score);
           }
           await copyShareLinkToClipboard(fullShareText, shareUrl);
         };
@@ -2230,21 +2299,31 @@
       // SMS Link
       if (btnShareSms) {
         btnShareSms.href = `sms:?&body=${encodeURIComponent(fullShareText)}`;
+        btnShareSms.onclick = () => {
+          trackShareEvent('sms', score);
+        };
       }
 
       // WhatsApp Web Intent
       if (btnShareWhatsapp) {
         btnShareWhatsapp.href = `https://api.whatsapp.com/send?text=${encodeURIComponent(fullShareText)}`;
+        btnShareWhatsapp.onclick = () => {
+          trackShareEvent('whatsapp', score);
+        };
       }
 
       // X / Twitter Web Intent
       if (btnShareTwitter) {
         btnShareTwitter.href = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareMessage)}&url=${encodeURIComponent(shareUrl)}`;
+        btnShareTwitter.onclick = () => {
+          trackShareEvent('twitter', score);
+        };
       }
 
       // Copy Link Button
       if (btnCopyScore) {
         btnCopyScore.onclick = async () => {
+          trackShareEvent('clipboard', score);
           await copyShareLinkToClipboard(shareUrl, shareUrl);
         };
       }
@@ -2346,6 +2425,17 @@
 
       if (shareCopyFallbackInput) {
         shareCopyFallbackInput.addEventListener('click', () => shareCopyFallbackInput.select());
+      }
+
+      // Track & handle mobile send-to-desktop handoff actions
+      const emailHandoffBtn = document.getElementById('btn-handoff-email');
+      if (emailHandoffBtn) {
+        emailHandoffBtn.addEventListener('click', () => trackHandoffAction('email'));
+      }
+
+      const smsHandoffBtn = document.getElementById('btn-handoff-sms');
+      if (smsHandoffBtn) {
+        smsHandoffBtn.addEventListener('click', () => trackHandoffAction('sms'));
       }
 
       const icsHandoffBtn = document.getElementById('btn-handoff-ics');
