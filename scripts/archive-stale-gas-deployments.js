@@ -3,13 +3,12 @@
 
 /**
  * Maintenance script to archive/undeploy stale Google Apps Script deployments
- * (such as the 3 stale Oct 2026 deployments at v33, v35, v36) while strictly
- * protecting the active Web App, Add-on, and HEAD deployments.
+ * while strictly protecting the active Add-on and HEAD deployments.
  */
 const { execFileSync } = require('node:child_process');
-const { WEBAPP_DEPLOYMENT_ID, ADDON_DEPLOYMENT_ID } = require('./deploy-gas');
+const { ADDON_DEPLOYMENT_ID } = require('./deploy-gas');
 
-const PROTECTED_DEPLOYMENT_IDS = new Set([WEBAPP_DEPLOYMENT_ID, ADDON_DEPLOYMENT_ID]);
+const PROTECTED_DEPLOYMENT_IDS = new Set([ADDON_DEPLOYMENT_ID]);
 
 /**
  * Parses `clasp --json deployments` output (with fallback for plain-text output).
@@ -67,7 +66,7 @@ function findStaleDeployments(deployments, protectedIds = PROTECTED_DEPLOYMENT_I
     if (!d || !d.deploymentId) return false;
     // Never archive HEAD deployments (versionNumber === null)
     if (d.versionNumber === null || d.versionNumber === undefined) return false;
-    // Never archive configured production Web App or Add-on deployments
+    // Never archive configured production Add-on deployment
     if (protectedIds.has(d.deploymentId)) return false;
     return true;
   });
@@ -100,7 +99,7 @@ function archiveStaleDeployments(options = {}) {
   const stale = findStaleDeployments(allDeployments);
 
   if (stale.length === 0) {
-    log('No stale Apps Script deployments found. Only active Web App, Add-on, and HEAD remain.');
+    log('No stale Apps Script deployments found. Only active Add-on and HEAD remain.');
     return { dryRun, total: allDeployments.length, archived: [] };
   }
 

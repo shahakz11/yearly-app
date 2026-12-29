@@ -6,14 +6,12 @@ import {
   setupGasGlobals,
   resetGasGlobals,
   MockCalendarAdvancedService,
-  MockPropertiesService,
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
 
 const extCore = require('../../../extension/core/CoreEngine.js');
 const gasCore = require('../../../gas/CoreEngine.js');
-const WebApp = require('../../../gas/WebApp.js');
 const AddOn = require('../../../gas/AddOn.js');
 
 describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)', () => {
@@ -95,7 +93,7 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
     );
   });
 
-  it('C3: GAS WebApp events -> Extension Modal Selection -> Local Gift Log -> GAS AddOn Enrichment', async () => {
+  it('C3: Calendar Event -> GAS AddOn Card -> Extension Modal Selection -> Cross-Surface Enrichment Parity', async () => {
     const future = new Date(Date.now() + 4 * 86400000);
     const dateStr = future.toISOString().split('T')[0];
     const nextStr = new Date(future.getTime() + 86400000).toISOString().split('T')[0];
@@ -106,17 +104,6 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
       start: { date: dateStr },
       end: { date: nextStr },
     });
-
-    MockPropertiesService.getScriptProperties().setProperty(
-      'AUTOGIFTER_API_TOKEN',
-      'tier3-test-api-token'
-    );
-    const getResp = WebApp.doGet({
-      parameter: { action: 'events', days: '14', token: 'tier3-test-api-token' },
-    });
-    const getData = JSON.parse(getResp.getContent());
-    expect(getData.status).toBe('ok');
-    expect(getData.events.some((e: any) => e.recipientName === 'Sarah')).toBe(true);
 
     const card = AddOn.onCalendarEventOpen({ calendar: { id: 'evt_c3_sarah' } });
     expect(card.type).toBe('Card');

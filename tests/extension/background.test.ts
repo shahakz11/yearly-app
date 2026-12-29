@@ -56,7 +56,7 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       await new Promise((r) => setTimeout(r, 10));
       expect(env.openedUrls).toContain('https://calendar.google.com/');
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(30, false);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(365, false);
     });
 
     it('onInstalled does NOT open a new calendar tab on extension update', async () => {
@@ -65,7 +65,7 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       await new Promise((r) => setTimeout(r, 10));
       expect(env.openedUrls).toHaveLength(0);
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(30, false);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(365, false);
     });
 
     it('onStartup recreates periodic alarm when missing and runs background sync', async () => {
@@ -77,7 +77,7 @@ describe('Background Service Worker (extension/background.js)', () => {
         periodInMinutes: 1440,
       });
       await new Promise((r) => setTimeout(r, 10));
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(30, false);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(365, false);
     });
 
     it('onStartup preserves existing periodic alarm without recreating it', async () => {
@@ -95,7 +95,7 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       env.chrome.alarms.onAlarm._trigger({ name: bg.ALARM_NAME });
       await new Promise((r) => setTimeout(r, 10));
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(30, false);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(365, false);
     });
   });
 
@@ -104,7 +104,7 @@ describe('Background Service Worker (extension/background.js)', () => {
       const res = await bg.performBackgroundSync({ interactive: true, openCalendar: true });
 
       expect(res.ok).toBe(true);
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(30, true);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(365, true);
       expect(env.chrome.action._badgeText).toBe('2');
       expect(env.chrome.action._badgeColor).toBe('#e11d48');
       expect(env.chrome.storage._localMap.yearly_sync_status).toMatchObject({
@@ -129,6 +129,19 @@ describe('Background Service Worker (extension/background.js)', () => {
       const res = await bg.performBackgroundSync();
       expect(res.ok).toBe(true);
       expect(env.chrome.action._badgeText).toBe('');
+    });
+
+    it('reads saved syncWindowDays and selectedCalendarIds from storage.getSettings()', async () => {
+      mockStorage.getSettings = jest.fn().mockResolvedValue({
+        syncWindowDays: 90,
+        selectedCalendarIds: ['primary', 'family@group.calendar.google.com'],
+      });
+
+      const res = await bg.performBackgroundSync({ force: true });
+      expect(res.ok).toBe(true);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(90, false, {
+        selectedCalendarIds: ['primary', 'family@group.calendar.google.com'],
+      });
     });
 
     it('records error in yearly_sync_status when fetchCalendarEventsViaOAuth returns ok=false', async () => {
@@ -245,6 +258,28 @@ describe('Background Service Worker (extension/background.js)', () => {
         env.chrome.runtime.onMessage._trigger({ action: 'unknown_action' }, {}, sendResponse)
       ).toBe(false);
       expect(sendResponse).not.toHaveBeenCalled();
+    });
+
+    it('forwards explicit days and selectedCalendarIds from sync_calendar_events message', async () => {
+      const sendResponse = jest.fn();
+      const asyncFlag = env.chrome.runtime.onMessage._trigger(
+        {
+          action: 'sync_calendar_events',
+          interactive: true,
+          force: true,
+          days: 90,
+          selectedCalendarIds: ['primary', 'contacts@group.v.calendar.google.com'],
+        },
+        {},
+        sendResponse
+      );
+      expect(asyncFlag).toBe(true);
+
+      await new Promise((r) => setTimeout(r, 15));
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(90, true, {
+        selectedCalendarIds: ['primary', 'contacts@group.v.calendar.google.com'],
+      });
+      expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
     });
   });
 });

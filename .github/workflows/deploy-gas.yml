@@ -209,17 +209,16 @@ jobs:
           mkdir -p "${DEPLOY_SRC}"
           tar -C "${DEPLOY_SRC}" -xzf "${RUNNER_TEMP}/gas-bundle/${BUNDLE_FILENAME}"
 
-      - name: Push, create immutable version, and redeploy staging targets
+      - name: Push, create immutable version, and redeploy staging Add-on
         id: deploy
         env:
           CLASP_AUTH_JSON: ${{ secrets.CLASP_AUTH_JSON }}
           GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
-          GAS_WEBAPP_DEPLOYMENT_ID: ${{ secrets.GAS_WEBAPP_DEPLOYMENT_ID || vars.GAS_WEBAPP_DEPLOYMENT_ID }}
           GAS_ADDON_DEPLOYMENT_ID: ${{ secrets.GAS_ADDON_DEPLOYMENT_ID || vars.GAS_ADDON_DEPLOYMENT_ID }}
           GIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          for var_name in CLASP_AUTH_JSON GAS_SCRIPT_ID GAS_WEBAPP_DEPLOYMENT_ID GAS_ADDON_DEPLOYMENT_ID; do
+          for var_name in CLASP_AUTH_JSON GAS_SCRIPT_ID GAS_ADDON_DEPLOYMENT_ID; do
             if [[ -z "${!var_name}" ]]; then
               echo "::error::Missing required gas-staging secret/variable: ${var_name}"
               exit 1
@@ -270,35 +269,11 @@ jobs:
             --project "${PROJECT_FILE}" \
             --ignore "${GITHUB_WORKSPACE}/.claspignore" \
             deploy \
-            -i "${GAS_WEBAPP_DEPLOYMENT_ID}" \
-            -V "${VERSION_NUMBER}" \
-            -d "Web App staging ${SHORT_SHA} (v${VERSION_NUMBER})"
-
-          npx --no-install @google/clasp \
-            --auth "${AUTH_FILE}" \
-            --project "${PROJECT_FILE}" \
-            --ignore "${GITHUB_WORKSPACE}/.claspignore" \
-            deploy \
             -i "${GAS_ADDON_DEPLOYMENT_ID}" \
             -V "${VERSION_NUMBER}" \
             -d "Calendar Add-on staging ${SHORT_SHA} (v${VERSION_NUMBER})"
 
           echo "version_number=${VERSION_NUMBER}" >> "${GITHUB_OUTPUT}"
-
-      - name: Smoke test staging Web App ?action=ping endpoint
-        env:
-          GAS_WEBAPP_DEPLOYMENT_ID: ${{ secrets.GAS_WEBAPP_DEPLOYMENT_ID || vars.GAS_WEBAPP_DEPLOYMENT_ID }}
-          GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL || vars.GAS_WEBAPP_URL }}
-        run: |
-          set -euo pipefail
-          BASE_URL="${GAS_WEBAPP_URL:-https://script.google.com/macros/s/${GAS_WEBAPP_DEPLOYMENT_ID}/exec}"
-          PING_RESPONSE="$(curl -sSfL "${BASE_URL}?action=ping")"
-          PING_STATUS="$(printf '%s' "${PING_RESPONSE}" | jq -r '.status // empty')"
-          if [[ "${PING_STATUS}" != "ok" ]]; then
-            echo "::error::Staging ?action=ping smoke test failed (expected status 'ok', got '${PING_STATUS}'): ${PING_RESPONSE}"
-            exit 1
-          fi
-          echo "Staging ?action=ping verified: status=ok"
 
       - name: Record staging deployment summary
         env:
@@ -312,7 +287,6 @@ jobs:
             echo "- **Environment:** \`gas-staging\`"
             echo "- **Commit SHA:** \`${GIT_SHA}\`"
             echo "- **Apps Script Version:** \`${VERSION_NUMBER}\`"
-            echo "- **Health Check (?action=ping):** \`ok\`"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Clean up temporary clasp credentials and config
@@ -370,18 +344,17 @@ jobs:
           mkdir -p "${DEPLOY_SRC}"
           tar -C "${DEPLOY_SRC}" -xzf "${RUNNER_TEMP}/gas-bundle/${BUNDLE_FILENAME}"
 
-      - name: Push, create immutable version, and redeploy production targets
+      - name: Push, create immutable version, and redeploy production Add-on
         id: deploy
         env:
           CLASP_AUTH_JSON: ${{ secrets.CLASP_AUTH_JSON }}
           GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
-          GAS_WEBAPP_DEPLOYMENT_ID: ${{ secrets.GAS_WEBAPP_DEPLOYMENT_ID || vars.GAS_WEBAPP_DEPLOYMENT_ID }}
           GAS_ADDON_DEPLOYMENT_ID: ${{ secrets.GAS_ADDON_DEPLOYMENT_ID || vars.GAS_ADDON_DEPLOYMENT_ID }}
           GIT_REF_NAME: ${{ github.ref_name }}
           GIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          for var_name in CLASP_AUTH_JSON GAS_SCRIPT_ID GAS_WEBAPP_DEPLOYMENT_ID GAS_ADDON_DEPLOYMENT_ID; do
+          for var_name in CLASP_AUTH_JSON GAS_SCRIPT_ID GAS_ADDON_DEPLOYMENT_ID; do
             if [[ -z "${!var_name}" ]]; then
               echo "::error::Missing required gas-production secret/variable: ${var_name}"
               exit 1
@@ -432,35 +405,11 @@ jobs:
             --project "${PROJECT_FILE}" \
             --ignore "${GITHUB_WORKSPACE}/.claspignore" \
             deploy \
-            -i "${GAS_WEBAPP_DEPLOYMENT_ID}" \
-            -V "${VERSION_NUMBER}" \
-            -d "Web App production ${GIT_REF_NAME} ${SHORT_SHA} (v${VERSION_NUMBER})"
-
-          npx --no-install @google/clasp \
-            --auth "${AUTH_FILE}" \
-            --project "${PROJECT_FILE}" \
-            --ignore "${GITHUB_WORKSPACE}/.claspignore" \
-            deploy \
             -i "${GAS_ADDON_DEPLOYMENT_ID}" \
             -V "${VERSION_NUMBER}" \
             -d "Calendar Add-on production ${GIT_REF_NAME} ${SHORT_SHA} (v${VERSION_NUMBER})"
 
           echo "version_number=${VERSION_NUMBER}" >> "${GITHUB_OUTPUT}"
-
-      - name: Smoke test production Web App ?action=ping endpoint
-        env:
-          GAS_WEBAPP_DEPLOYMENT_ID: ${{ secrets.GAS_WEBAPP_DEPLOYMENT_ID || vars.GAS_WEBAPP_DEPLOYMENT_ID }}
-          GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL || vars.GAS_WEBAPP_URL }}
-        run: |
-          set -euo pipefail
-          BASE_URL="${GAS_WEBAPP_URL:-https://script.google.com/macros/s/${GAS_WEBAPP_DEPLOYMENT_ID}/exec}"
-          PING_RESPONSE="$(curl -sSfL "${BASE_URL}?action=ping")"
-          PING_STATUS="$(printf '%s' "${PING_RESPONSE}" | jq -r '.status // empty')"
-          if [[ "${PING_STATUS}" != "ok" ]]; then
-            echo "::error::Production ?action=ping smoke test failed (expected status 'ok', got '${PING_STATUS}'): ${PING_RESPONSE}"
-            exit 1
-          fi
-          echo "Production ?action=ping verified: status=ok"
 
       - name: Record production deployment summary
         env:
@@ -476,7 +425,6 @@ jobs:
             echo "- **Ref:** \`${GIT_REF_NAME}\`"
             echo "- **Commit SHA:** \`${GIT_SHA}\`"
             echo "- **Apps Script Version:** \`${VERSION_NUMBER}\`"
-            echo "- **Health Check (?action=ping):** \`ok\`"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Clean up temporary clasp credentials and config
