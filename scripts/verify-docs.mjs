@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkDocsParity } from './verify-docs-parity.mjs';
+import { checkDocsParity, decodeHtmlEntities } from './verify-docs-parity.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -17,11 +17,13 @@ const REQUIRED_FILES = [
   'privacy.html',
   'terms.html',
   'support.html',
+  'quiz/index.html',
   'google-calendar-birthday-reminders/index.html',
   'send-flowers-from-google-calendar/index.html',
   'how-to-never-forget-birthdays/index.html',
   'yearly-vs-calendar-reminders-and-florists/index.html',
   'assets/styles.css',
+  'assets/analytics.js',
   'CNAME',
   'site.webmanifest',
   'robots.txt',
@@ -33,11 +35,17 @@ const HTML_PAGES = [
   'privacy.html',
   'terms.html',
   'support.html',
+  'quiz/index.html',
   'google-calendar-birthday-reminders/index.html',
   'send-flowers-from-google-calendar/index.html',
   'how-to-never-forget-birthdays/index.html',
   'yearly-vs-calendar-reminders-and-florists/index.html',
 ];
+
+const SITE_ORIGIN = 'https://yearly.click/';
+const MAX_TITLE_LENGTH = 60;
+const MAX_DESCRIPTION_LENGTH = 160;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const REQUIRED_HOMEPAGE_ANCHORS = [
   'how-it-works',
@@ -118,6 +126,51 @@ function extractHrefs(html) {
     hrefs.push((m[1] ?? m[2] ?? '').trim());
   }
   return hrefs;
+}
+
+function extractMetaTags(html) {
+  const tags = [];
+  const metaRe = /<meta\b[^>]*>/gi;
+  let m;
+  while ((m = metaRe.exec(html)) !== null) {
+    const tag = m[0];
+    const nameMatch = tag.match(/\bname\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const propMatch = tag.match(/\bproperty\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const contentMatch = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    tags.push({
+      name: (nameMatch?.[1] ?? nameMatch?.[2] ?? '').trim().toLowerCase(),
+      property: (propMatch?.[1] ?? propMatch?.[2] ?? '').trim().toLowerCase(),
+      content: decodeHtmlEntities((contentMatch?.[1] ?? contentMatch?.[2] ?? '').trim()).replace(/\s+/g, ' '),
+    });
+  }
+  return tags;
+}
+
+function getMetaContent(metaTags, key) {
+  const target = key.toLowerCase();
+  const found = metaTags.find((t) => t.property === target || t.name === target);
+  return found ? found.content : '';
+}
+
+function extractDecodedTitle(html) {
+  const m = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  if (!m) return '';
+  return decodeHtmlEntities(m[1]).replace(/\s+/g, ' ').trim();
+}
+
+function readPngDimensions(filePath) {
+  const buf = fs.readFileSync(filePath);
+  if (buf.length < 24 || !buf.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    throw new Error('not a valid PNG file (invalid signature)');
+  }
+  const chunkType = buf.subarray(12, 16).toString('ascii');
+  if (chunkType !== 'IHDR') {
+    throw new Error(`expected IHDR chunk at byte 12, found '${chunkType}'`);
+  }
+  return {
+    width: buf.readUInt32BE(16),
+    height: buf.readUInt32BE(20),
+  };
 }
 
 console.log('=== Verifying docs/ Static Website (yearly.click) ===');
@@ -212,7 +265,7 @@ for (const [page, data] of pageCache.entries()) {
     if (
       !href ||
       href === '#' ||
-      /^(mailto:|tel:|javascript:|https?:\/\/|\/\/)/i.test(href)
+      /^(mailto:|tel:|sms:|javascript:|https?:\/\/|\/\/)/i.test(href)
     ) {
       continue;
     }
@@ -260,6 +313,102 @@ for (const [page, data] of pageCache.entries()) {
 
   if (brokenOnPage === 0) {
     pass(`docs/${page}: all ${data.hrefs.length} links & anchors verified`);
+  }
+
+  // 5a-2. Reject non-canonical index.html in internal hrefs
+  const nonCanonicalIndexHrefs = data.hrefs.filter(
+    (href) =>
+      href &&
+      !/^(mailto:|tel:|sms:|javascript:|https?:\/\/|\/\/)/i.test(href) &&
+      /(?:^|\/)index\.html(?:[?#]|$)/i.test(href),
+  );
+  if (nonCanonicalIndexHrefs.length === 0) {
+    pass(`docs/${page}: zero non-canonical index.html internal links`);
+  } else {
+    fail(
+      `docs/${page}: contains ${nonCanonicalIndexHrefs.length} non-canonical index.html link(s): ${nonCanonicalIndexHrefs.join(', ')}`,
+    );
+  }
+
+  // 5a-3. Verify SEO title & meta description decoded lengths
+  const title = extractDecodedTitle(data.html);
+  if (!title) {
+    fail(`docs/${page}: missing <title>`);
+  } else if (title.length > MAX_TITLE_LENGTH) {
+    fail(`docs/${page}: decoded <title> is ${title.length} chars (max ${MAX_TITLE_LENGTH}): "${title}"`);
+  } else {
+    pass(`docs/${page}: decoded <title> length OK (${title.length}/${MAX_TITLE_LENGTH} chars)`);
+  }
+
+  const metaTags = extractMetaTags(data.html);
+  const description = getMetaContent(metaTags, 'description');
+  if (!description) {
+    fail(`docs/${page}: missing <meta name="description">`);
+  } else if (description.length > MAX_DESCRIPTION_LENGTH) {
+    fail(
+      `docs/${page}: decoded <meta name="description"> is ${description.length} chars (max ${MAX_DESCRIPTION_LENGTH})`,
+    );
+  } else {
+    pass(`docs/${page}: decoded meta description length OK (${description.length}/${MAX_DESCRIPTION_LENGTH} chars)`);
+  }
+
+  // 5a-4. Verify OG & Twitter image existence, PNG IHDR dimensions, and alt text
+  const ogImage = getMetaContent(metaTags, 'og:image');
+  const ogWidth = Number.parseInt(getMetaContent(metaTags, 'og:image:width'), 10);
+  const ogHeight = Number.parseInt(getMetaContent(metaTags, 'og:image:height'), 10);
+  const ogAlt = getMetaContent(metaTags, 'og:image:alt');
+  const twitterImage = getMetaContent(metaTags, 'twitter:image');
+  const twitterAlt = getMetaContent(metaTags, 'twitter:image:alt');
+
+  if (!ogImage || !ogImage.startsWith(SITE_ORIGIN)) {
+    fail(`docs/${page}: missing or non-canonical og:image ('${ogImage}')`);
+  } else {
+    const relImgPath = ogImage.slice(SITE_ORIGIN.length);
+    const absImgPath = path.resolve(DOCS_DIR, relImgPath);
+    if (!absImgPath.startsWith(`${DOCS_DIR}${path.sep}`) || !fs.existsSync(absImgPath)) {
+      fail(`docs/${page}: og:image file does not exist at docs/${relImgPath}`);
+    } else {
+      try {
+        const dims = readPngDimensions(absImgPath);
+        if (dims.width === ogWidth && dims.height === ogHeight) {
+          pass(`docs/${page}: og:image docs/${relImgPath} PNG dimensions verified (${dims.width}x${dims.height})`);
+        } else {
+          fail(
+            `docs/${page}: og:image docs/${relImgPath} actual PNG is ${dims.width}x${dims.height} but declared ${ogWidth}x${ogHeight}`,
+          );
+        }
+      } catch (err) {
+        fail(`docs/${page}: failed reading og:image PNG header (${err.message})`);
+      }
+    }
+  }
+
+  if (!twitterImage || !twitterImage.startsWith(SITE_ORIGIN)) {
+    fail(`docs/${page}: missing or non-canonical twitter:image ('${twitterImage}')`);
+  } else {
+    const relTwPath = twitterImage.slice(SITE_ORIGIN.length);
+    const absTwPath = path.resolve(DOCS_DIR, relTwPath);
+    if (!absTwPath.startsWith(`${DOCS_DIR}${path.sep}`) || !fs.existsSync(absTwPath)) {
+      fail(`docs/${page}: twitter:image file does not exist at docs/${relTwPath}`);
+    }
+  }
+
+  if (ogAlt && twitterAlt) {
+    pass(`docs/${page}: og:image:alt and twitter:image:alt present`);
+  } else {
+    if (!ogAlt) fail(`docs/${page}: missing non-empty og:image:alt`);
+    if (!twitterAlt) fail(`docs/${page}: missing non-empty twitter:image:alt`);
+  }
+
+  // 5a-5. Verify all <img> tags declare explicit width and height
+  const imgTags = [...data.html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
+  const unsizedImgs = imgTags.filter(
+    (tag) => !/\bwidth\s*=\s*["']\d+["']/i.test(tag) || !/\bheight\s*=\s*["']\d+["']/i.test(tag),
+  );
+  if (unsizedImgs.length === 0) {
+    pass(`docs/${page}: all ${imgTags.length} <img> element(s) declare explicit width and height`);
+  } else {
+    fail(`docs/${page}: ${unsizedImgs.length} <img> element(s) missing explicit width or height`);
   }
 }
 
@@ -320,6 +469,50 @@ if (indexData) {
       } else {
         fail(`docs/index.html: ${invalidImgs.length} #bouquets <img> element(s) missing loading="lazy", decoding="async", width, or height`);
       }
+    }
+  }
+
+  // 5b-3. Verify <h1> precedes any <h2> on docs/index.html
+  const indexVisibleHtml = indexHtml
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ');
+  const firstH1Idx = indexVisibleHtml.search(/<h1\b/i);
+  const firstH2Idx = indexVisibleHtml.search(/<h2\b/i);
+  if (firstH1Idx !== -1 && (firstH2Idx === -1 || firstH1Idx < firstH2Idx)) {
+    pass('docs/index.html: <h1> precedes any <h2> in document order');
+  } else {
+    fail('docs/index.html: <h1> must appear before any <h2> in document order');
+  }
+}
+
+// 5b-4. Verify FloristOne CDN preconnect and lazy bouquet images on send-flowers-from-google-calendar/index.html
+const sendFlowersData = pageCache.get('send-flowers-from-google-calendar/index.html');
+if (sendFlowersData) {
+  const sfHtml = sendFlowersData.html;
+  const sfHeadMatch = sfHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+  const sfHeadHtml = sfHeadMatch ? sfHeadMatch[1] : '';
+  if (/<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/cdn\.floristone\.com["'][^>]*>/i.test(sfHeadHtml)) {
+    pass('docs/send-flowers-from-google-calendar/index.html: <head> contains preconnect to https://cdn.floristone.com');
+  } else {
+    fail('docs/send-flowers-from-google-calendar/index.html: missing <link rel="preconnect" href="https://cdn.floristone.com" crossorigin> in <head>');
+  }
+
+  const sfBouquetImgs = [...sfHtml.matchAll(/<img\b[^>]*cdn\.floristone\.com[^>]*>/gi)].map((m) => m[0]);
+  if (sfBouquetImgs.length !== 4) {
+    fail(`docs/send-flowers-from-google-calendar/index.html: expected 4 FloristOne bouquet <img> elements, found ${sfBouquetImgs.length}`);
+  } else {
+    const invalidSfImgs = sfBouquetImgs.filter(
+      (tag) =>
+        !/\bloading\s*=\s*["']lazy["']/i.test(tag) ||
+        !/\bdecoding\s*=\s*["']async["']/i.test(tag) ||
+        !/\bwidth\s*=\s*["']\d+["']/i.test(tag) ||
+        !/\bheight\s*=\s*["']\d+["']/i.test(tag),
+    );
+    if (invalidSfImgs.length === 0) {
+      pass('docs/send-flowers-from-google-calendar/index.html: all 4 FloristOne bouquet <img> elements have loading="lazy", decoding="async", width, and height');
+    } else {
+      fail(`docs/send-flowers-from-google-calendar/index.html: ${invalidSfImgs.length} bouquet <img> element(s) missing loading="lazy", decoding="async", width, or height`);
     }
   }
 }
