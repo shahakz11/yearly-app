@@ -100,6 +100,16 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     wrapper.appendChild(statusPill);
     wrapper.appendChild(settingsToggleBtn);
     wrapper.appendChild(settingsDrawer);
+
+    const browseAllFlowersBtn = env.document.createElement('a');
+    browseAllFlowersBtn.id = 'browseAllFlowersBtn';
+    browseAllFlowersBtn.className = 'btn btn-browse';
+    browseAllFlowersBtn.setAttribute(
+      'href',
+      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&subid=yearly_chrome_popup_browse'
+    );
+    wrapper.appendChild(browseAllFlowersBtn);
+
     wrapper.appendChild(celebrationsContainer);
     env.document.body.appendChild(wrapper);
 
@@ -897,15 +907,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         (c.getAttribute('href') || '').includes('floristone.com/cart.cfm')
       );
       const browseChip = card?.querySelector('.chip-more');
+      const topBrowseBtn = env.document.getElementById('browseAllFlowersBtn');
 
-      expect(orderChips.length).toBeGreaterThanOrEqual(2);
+      expect(browseChip).toBeNull();
+      expect(orderChips.length).toBe(3);
       expect(orderChips[0].getAttribute('href')).toContain('https://www.floristone.com/cart.cfm?');
       expect(orderChips[0].getAttribute('href')).toContain('affiliateid=33445566');
       expect(orderChips[0].getAttribute('href')).toContain('sub_id=ext_popup__birthday__slot1');
       expect(orderChips[1].getAttribute('href')).toContain('sub_id=ext_popup__birthday__slot2');
 
-      expect(browseChip?.getAttribute('href')).toBe(
-        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=33445566&sub_id=ext_popup__birthday__browse'
+      expect(topBrowseBtn?.getAttribute('href')).toBe(
+        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=33445566&sub_id=ext_popup__all__browse'
       );
 
       const orderEvt = new MockEvent('click', { bubbles: true });
@@ -914,7 +926,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(orderEvt.defaultPrevented).toBe(false);
 
       const browseEvt = new MockEvent('click', { bubbles: true });
-      browseChip?.dispatchEvent(browseEvt);
+      topBrowseBtn?.dispatchEvent(browseEvt);
       expect(browseEvt.propagationStopped).toBe(true);
       expect(browseEvt.defaultPrevented).toBe(false);
 
@@ -928,7 +940,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(loggedClicks[0].sku).toBeTruthy();
       expect(loggedClicks[1]).toEqual({
         surface: 'ext_popup',
-        occasion: 'birthday',
+        occasion: 'all',
         slot: 'browse',
         actionType: 'browse',
         sku: null,
@@ -938,6 +950,42 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     } finally {
       delete (global as any).AutoGifterTelemetry;
     }
+  });
+
+  it('renders compact bouquet rows with thumbnails, names, prices, and floral SVG fallback on image error', async () => {
+    await popup.init();
+    await popup.refreshCelebrations(
+      jest.fn().mockResolvedValue([
+        {
+          id: 'evt-thumb-1',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: '2026-10-15',
+          daysUntil: 3,
+        },
+      ])
+    );
+
+    const celebrationsList = env.document.getElementById('celebrationsList');
+    const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+    expect(card?.querySelector('.chip-more')).toBeNull();
+
+    const rows = card?.querySelectorAll('.popup-bouquet-row') || [];
+    expect(rows).toHaveLength(3);
+
+    rows.forEach((row: any) => {
+      const thumb = row.querySelector('.popup-bouquet-thumb');
+      const nameEl = row.querySelector('.popup-bouquet-name');
+      const priceEl = row.querySelector('.popup-bouquet-price');
+      expect(thumb).not.toBeNull();
+      expect(nameEl?.textContent).toBeTruthy();
+      expect(priceEl?.textContent).toMatch(/^\$\d+\.\d{2}$/);
+      expect(typeof thumb.onerror).toBe('function');
+
+      thumb.onerror();
+      expect(thumb.src.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+      expect(thumb.onerror).toBeNull();
+    });
   });
 
   it('upgrades cleartext http:// checkout and browse URLs to https:// in the popup UI', async () => {
@@ -977,8 +1025,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         expect(href.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
       });
 
-      const browseChip = card?.querySelector('.chip-more');
-      expect(browseChip?.getAttribute('href')).toBe(
+      expect(card?.querySelector('.chip-more')).toBeNull();
+      const topBrowseBtn = env.document.getElementById('browseAllFlowersBtn');
+      expect(topBrowseBtn?.getAttribute('href')).toBe(
         'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209'
       );
     } finally {

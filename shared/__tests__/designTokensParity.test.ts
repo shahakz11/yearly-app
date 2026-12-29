@@ -62,6 +62,7 @@ function createTempHygieneFixture(): string {
     'extension/core/piiRedactor.js',
     'extension/core/telemetry.js',
     'extension/content/dialogController.js',
+    'extension/content/calendarDomAdapter.js',
     'extension/content/content.js',
     'extension/content/content.css',
     'extension/popup/popup.html',
@@ -152,10 +153,10 @@ describe('Shared Yearly Design Tokens & Automated Parity Checks', () => {
     expect(contentCss).toContain('var(--yearly-slate-neutral)');
   });
 
-  it('sets gas/appsscript.json layoutProperties to Yearly rose primary and slate neutral secondary', () => {
+  it('sets gas/appsscript.json layoutProperties to Yearly rose primary and rose dark secondary', () => {
     const gasManifest = JSON.parse(fs.readFileSync(GAS_MANIFEST_PATH, 'utf8'));
     expect(gasManifest.addOns.common.layoutProperties.primaryColor).toBe('#E11D48');
-    expect(gasManifest.addOns.common.layoutProperties.secondaryColor).toBe('#1E293B');
+    expect(gasManifest.addOns.common.layoutProperties.secondaryColor).toBe('#9F1239');
   });
 
   it('passes scripts/verify-repo-hygiene.mjs on the live repository', () => {

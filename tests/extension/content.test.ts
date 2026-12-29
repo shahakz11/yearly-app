@@ -15,6 +15,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     (
       global as any
     ).AutoGifterDialogController = require('../../extension/content/dialogController.js');
+    delete require.cache[require.resolve('../../extension/content/calendarDomAdapter.js')];
+    (
+      global as any
+    ).AutoGifterCalendarDomAdapter = require('../../extension/content/calendarDomAdapter.js');
     // Load content script
     content = require('../../extension/content/content.js');
   });
@@ -1530,6 +1534,25 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     classifySpy.mockRestore();
   });
 
+  it('replaces broken bouquet thumbnail URLs with an inline floral SVG placeholder via onerror', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday",
+    });
+
+    const thumbs = modal?.querySelectorAll('.autogifter-bouquet-thumb') || [];
+    expect(thumbs.length).toBeGreaterThanOrEqual(1);
+
+    thumbs.forEach((thumb: any) => {
+      expect(typeof thumb.onerror).toBe('function');
+      thumb.onerror();
+      expect(thumb.src.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+      expect(thumb.getAttribute('src')?.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+      expect(thumb.onerror).toBeNull();
+    });
+  });
+
   it('caches chip classifications in WeakMap across 10 rescans of a 100-chip fixture (100 calls instead of 1,000)', () => {
     const grid = env.document.createElement('div');
     grid.setAttribute('role', 'main');
@@ -1717,6 +1740,257 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       qsaBodySpy.mockRestore();
     } finally {
       (global as any).MutationObserver = OrigMutationObserver;
+      classifySpy.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('discovers semantic-only chips without Closure classes, prioritizes aria-label, and anchors badges in .event-title, leaf container, or chip fallback', () => {
+    const main = env.document.createElement('main');
+    main.setAttribute('role', 'main');
+
+    // 1. aria-label takes precedence over generic text; anchors inside .event-title
+    const ariaChip = env.document.createElement('div');
+    ariaChip.setAttribute('role', 'button');
+    ariaChip.setAttribute('data-eventid', 'evt-sem-aria');
+    ariaChip.setAttribute('aria-label', "Hannah's Birthday 🎂, All day, October 12, 2026");
+    const eventTitleSpan = env.document.createElement('span');
+    eventTitleSpan.className = 'event-title';
+    eventTitleSpan.textContent = '10:00am';
+    ariaChip.appendChild(eventTitleSpan);
+
+    // 2. No aria-label, no .event-title -> falls back to non-badge leaf text container for title & anchor
+    const leafChip = env.document.createElement('div');
+    leafChip.setAttribute('jsname', 'eventChip');
+    leafChip.setAttribute('data-eventid', 'evt-sem-leaf');
+    const wrapper = env.document.createElement('div');
+    const timeLeaf = env.document.createElement('span');
+    timeLeaf.textContent = '7:00pm';
+    const titleLeaf = env.document.createElement('span');
+    titleLeaf.textContent = "Jordan's Anniversary 💍";
+    wrapper.appendChild(timeLeaf);
+    wrapper.appendChild(titleLeaf);
+    leafChip.appendChild(wrapper);
+
+    // 3. No child containers -> falls back to chip element itself
+    const directChip = env.document.createElement('div');
+    directChip.setAttribute('role', 'button');
+    directChip.setAttribute('data-eventchip', 'true');
+    directChip.setAttribute('aria-label', "Noah's Birthday 🎂, All day");
+    directChip.textContent = "Noah's Birthday 🎂";
+
+    main.appendChild(ariaChip);
+    main.appendChild(leafChip);
+    main.appendChild(directChip);
+    env.document.body.appendChild(main);
+
+    expect(content.extractTitleFromChip(ariaChip)).toBe("Hannah's Birthday 🎂");
+    expect(content.extractTitleFromChip(leafChip)).toBe("Jordan's Anniversary 💍");
+    expect(content.extractTitleFromChip(directChip)).toBe("Noah's Birthday 🎂");
+
+    const injected = content.scanAndInjectBadges(main);
+    expect(injected).toBe(3);
+
+    // Badge anchored inside .event-title
+    expect(eventTitleSpan.querySelector('.autogifter-badge')).not.toBeNull();
+    expect(ariaChip.getAttribute('data-yearly-badge')).toBe('true');
+
+    // Badge anchored inside non-time leaf container
+    expect(titleLeaf.querySelector('.autogifter-badge')).not.toBeNull();
+    expect(timeLeaf.querySelector('.autogifter-badge')).toBeNull();
+    expect(leafChip.getAttribute('data-yearly-badge')).toBe('true');
+
+    // Badge anchored directly on chip fallback
+    expect(directChip.querySelector('.autogifter-badge')?.parentNode).toBe(directChip);
+    expect(directChip.getAttribute('data-yearly-badge')).toBe('true');
+  });
+
+  it('scopes initCalendarObserver to [role="main"], falls back to document.body, and re-attaches when [role="main"] is replaced', () => {
+    const observedTargets: Array<{ target: any; options: any; instance: any }> = [];
+    const OrigMutationObserver = (global as any).MutationObserver;
+    (global as any).MutationObserver = class ScopedTrackingObserver extends OrigMutationObserver {
+      observe(target: any, options: any) {
+        observedTargets.push({ target, options, instance: this });
+        super.observe(target, options);
+      }
+    };
+
+    try {
+      // 1. Without [role="main"], falls back to document.body
+      const fallbackObserver = content.initCalendarObserver();
+      expect(fallbackObserver).not.toBeNull();
+      expect(observedTargets[0].target).toBe(env.document.body);
+
+      // 2. With [role="main"] present, scopes primary observer to [role="main"]
+      observedTargets.length = 0;
+      const firstMain = env.document.createElement('main');
+      firstMain.setAttribute('role', 'main');
+      const octChip = env.document.createElement('div');
+      octChip.setAttribute('data-eventid', 'evt-oct-1');
+      octChip.setAttribute('role', 'button');
+      octChip.setAttribute('aria-label', "Sarah's Birthday 🎂, All day, October 12, 2026");
+      const octSpan = env.document.createElement('span');
+      octSpan.textContent = "Sarah's Birthday 🎂";
+      octChip.appendChild(octSpan);
+      firstMain.appendChild(octChip);
+      env.document.body.appendChild(firstMain);
+
+      content.initCalendarObserver();
+      expect(observedTargets.length).toBe(2);
+      expect(observedTargets[0].target).toBe(firstMain);
+      expect(observedTargets[0].options).toEqual({ childList: true, subtree: true });
+      // Shallow parent watcher detects [role="main"] replacement
+      expect(observedTargets[1].target).toBe(env.document.body);
+      expect(observedTargets[1].options).toEqual({ childList: true, subtree: false });
+
+      const parentWatcher = observedTargets[1].instance;
+      expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(1);
+      expect(env.chrome.storage._localMap.autogifter_cached_celebrations[0].recipientName).toBe(
+        'Sarah'
+      );
+
+      // 3. Simulate Google Calendar replacing [role="main"] during view navigation
+      observedTargets.length = 0;
+      env.document.body.removeChild(firstMain);
+      const nextMain = env.document.createElement('main');
+      nextMain.setAttribute('role', 'main');
+      const novChip = env.document.createElement('div');
+      novChip.setAttribute('data-eventid', 'evt-nov-1');
+      novChip.setAttribute('role', 'button');
+      novChip.setAttribute('aria-label', "Liam's Birthday 🎂, All day, November 8, 2026");
+      const novSpan = env.document.createElement('span');
+      novSpan.textContent = "Liam's Birthday 🎂";
+      novChip.appendChild(novSpan);
+      nextMain.appendChild(novChip);
+      env.document.body.appendChild(nextMain);
+
+      parentWatcher.trigger([
+        {
+          type: 'childList',
+          target: env.document.body,
+          addedNodes: [nextMain],
+          removedNodes: [firstMain],
+        },
+      ]);
+
+      expect(observedTargets.length).toBeGreaterThanOrEqual(1);
+      expect(observedTargets[0].target).toBe(nextMain);
+      expect(novChip.querySelectorAll('.autogifter-badge')).toHaveLength(1);
+      expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(1);
+      expect(env.chrome.storage._localMap.autogifter_cached_celebrations[0].recipientName).toBe(
+        'Liam'
+      );
+    } finally {
+      (global as any).MutationObserver = OrigMutationObserver;
+    }
+  });
+
+  it('ignores Yearly data-attribute self-mutations and refreshes cached celebrations on navigation while skipping duplicate and empty writes', () => {
+    jest.useFakeTimers();
+    const { birthdayChip } = createCalendarGrid();
+    const setSpy = jest.spyOn(env.chrome.storage.local, 'set');
+    const classifySpy = jest.spyOn(core, 'classifyEvent');
+
+    try {
+      const main = env.document.querySelector('[role="main"]')!;
+      const observer = content.initCalendarObserver();
+      expect(observer).not.toBeNull();
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(2);
+
+      setSpy.mockClear();
+      classifySpy.mockClear();
+
+      // 1. Yearly data-attribute mutations must be ignored (zero rescans, zero storage writes)
+      observer.trigger([
+        {
+          type: 'attributes',
+          target: birthdayChip,
+          attributeName: 'data-yearly-badge',
+        },
+        {
+          type: 'attributes',
+          target: birthdayChip,
+          attributeName: 'data-autogifter-injected',
+        },
+        {
+          type: 'attributes',
+          target: birthdayChip,
+          attributeName: 'data-autogifter-title',
+        },
+      ]);
+      jest.advanceTimersByTime(500);
+      expect(classifySpy).not.toHaveBeenCalled();
+      expect(setSpy).not.toHaveBeenCalled();
+
+      // 2. Non-self mutation adding a non-celebration chip does not rewrite unchanged cache signature
+      const meetingChip = env.document.createElement('div');
+      meetingChip.setAttribute('data-eventid', 'evt-sync-300');
+      meetingChip.setAttribute('role', 'button');
+      meetingChip.setAttribute('aria-label', 'Weekly Sync, 3:00pm, October 8, 2026');
+      const mSpan = env.document.createElement('span');
+      mSpan.textContent = 'Weekly Sync';
+      meetingChip.appendChild(mSpan);
+      main.appendChild(meetingChip);
+
+      observer.trigger([
+        {
+          type: 'childList',
+          target: main,
+          addedNodes: [meetingChip],
+          removedNodes: [],
+        },
+      ]);
+      jest.advanceTimersByTime(500);
+      expect(setSpy).not.toHaveBeenCalled();
+
+      // 3. Navigation mutation adding a new celebration chip refreshes autogifter_cached_celebrations
+      const nextMonthChip = env.document.createElement('div');
+      nextMonthChip.setAttribute('data-eventid', 'evt-nov-birthday');
+      nextMonthChip.setAttribute('role', 'button');
+      nextMonthChip.setAttribute('aria-label', "Clara's Birthday 🎂, All day, November 10, 2026");
+      const cSpan = env.document.createElement('span');
+      cSpan.textContent = "Clara's Birthday 🎂";
+      nextMonthChip.appendChild(cSpan);
+      main.appendChild(nextMonthChip);
+
+      observer.trigger([
+        {
+          type: 'childList',
+          target: main,
+          addedNodes: [nextMonthChip],
+          removedNodes: [],
+        },
+      ]);
+      jest.advanceTimersByTime(500);
+
+      expect(nextMonthChip.querySelectorAll('.autogifter-badge')).toHaveLength(1);
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(3);
+      expect(
+        env.chrome.storage._localMap.autogifter_cached_celebrations.map((c: any) => c.recipientName)
+      ).toContain('Clara');
+
+      // 4. Transient empty loading state (0 chips) must NOT overwrite existing cached celebrations
+      setSpy.mockClear();
+      const removedChildren = [...main.children];
+      for (const child of removedChildren) {
+        main.removeChild(child);
+      }
+      observer.trigger([
+        {
+          type: 'childList',
+          target: main,
+          addedNodes: [],
+          removedNodes: removedChildren,
+        },
+      ]);
+      jest.advanceTimersByTime(500);
+
+      expect(setSpy).not.toHaveBeenCalled();
+      expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(3);
+    } finally {
+      setSpy.mockRestore();
       classifySpy.mockRestore();
       jest.useRealTimers();
     }

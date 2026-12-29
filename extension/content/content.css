@@ -51,8 +51,8 @@
 }
 
 .autogifter-badge:focus-visible {
-  outline: 2px solid #0f172a !important;
-  outline-offset: 1px !important;
+  outline: 2px solid #be123c !important;
+  outline-offset: 2px !important;
   box-shadow: 0 0 0 3px #ffffff !important;
 }
 
@@ -174,7 +174,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-modal-close:focus-visible {
-  outline: 2.5px solid #be123c;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
   background: #e2e8f0;
   color: #0f172a;
@@ -322,7 +322,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 
 .autogifter-relationship-select:focus {
   outline: none;
-  border-color: #e11d48;
+  border-color: var(--yearly-rose-primary);
 }
 
 .autogifter-message-card {
@@ -466,9 +466,9 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-bouquet-card.active {
-  border-color: #E11D48;
-  background: #fff5f6;
-  box-shadow: 0 0 0 1px #E11D48, 0 4px 12px rgba(225, 29, 72, 0.12);
+  border-color: var(--yearly-rose-primary);
+  background: var(--yearly-rose-subtle);
+  box-shadow: 0 0 0 1px var(--yearly-rose-primary), 0 4px 12px rgba(225, 29, 72, 0.12);
 }
 
 .autogifter-bouquet-img-wrap {
@@ -534,7 +534,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-bouquet-toggle:focus-visible {
-  outline: 2.5px solid #be123c;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
   background: rgba(225, 29, 72, 0.06);
 }
@@ -559,8 +559,8 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 .autogifter-bouquet-price {
   font-size: 14px;
   font-weight: 800;
-  color: #be123c;
-  background: #ffe4e6;
+  color: var(--yearly-rose-hover);
+  background: var(--yearly-rose-light);
   padding: 2px 7px;
   border-radius: 6px;
   white-space: nowrap;
@@ -582,7 +582,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 
 .autogifter-bouquet-toggle[aria-expanded="true"] .autogifter-bouquet-chevron {
   transform: rotate(180deg);
-  color: #be123c;
+  color: var(--yearly-rose-hover);
 }
 
 .autogifter-bouquet-desc {
@@ -618,7 +618,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   box-sizing: border-box;
   padding: 8px 12px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
+  background: linear-gradient(135deg, var(--yearly-rose-primary) 0%, var(--yearly-rose-hover) 100%);
   color: #ffffff !important;
   font-size: 12.5px;
   font-weight: 700;
@@ -630,7 +630,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-btn-order:hover {
-  background: linear-gradient(135deg, #be123c 0%, #9f1239 100%);
+  background: linear-gradient(135deg, var(--yearly-rose-hover) 0%, var(--yearly-rose-dark) 100%);
   box-shadow: 0 4px 8px rgba(225, 29, 72, 0.35);
   transform: translateY(-1px);
 }
@@ -640,7 +640,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-btn-order:focus-visible {
-  outline: 2.5px solid #0f172a;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
 }
 
@@ -746,7 +746,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-browse-all-link:focus-visible {
-  outline: 2.5px solid #be123c;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
   color: #0f172a;
 }
@@ -1069,15 +1069,22 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 }
 
 .autogifter-digital-fallback-link:hover {
-  color: #e11d48;
+  color: var(--yearly-rose-primary, #e11d48);
 }
 
 .autogifter-digital-fallback-link:focus-visible {
-  outline: 2.5px solid #be123c;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
   border-radius: 4px;
 }
 
+.autogifter-modal-card button:focus-visible,
+.autogifter-modal-card a:focus-visible,
+.autogifter-modal-card input:focus-visible,
+.autogifter-modal-card select:focus-visible,
+.autogifter-modal-card textarea:focus-visible,
+.autogifter-bouquet-card:focus-visible,
+.autogifter-partner-card:focus-visible,
 .autogifter-region-pill:focus-visible,
 .autogifter-tab-btn:focus-visible,
 .autogifter-tier-pill:focus-visible,
@@ -1089,7 +1096,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
 .autogifter-btn-regenerate:focus-visible,
 .autogifter-greeting-input:focus-visible,
 .autogifter-btn-whatsapp:focus-visible {
-  outline: 2.5px solid #be123c;
+  outline: 2px solid var(--ag-focus-ring, #e11d48);
   outline-offset: 2px;
 }
 
@@ -1475,7 +1482,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   }
 
   .autogifter-modal-close:focus-visible {
-    outline: 2.5px solid var(--ag-focus-ring);
+    outline: 2px solid var(--ag-focus-ring);
     outline-offset: 2px;
     background: #475569;
     color: var(--ag-text-primary);
@@ -1656,6 +1663,13 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
     background: #475569;
   }
 
+  .autogifter-modal-card button:focus-visible,
+  .autogifter-modal-card a:focus-visible,
+  .autogifter-modal-card input:focus-visible,
+  .autogifter-modal-card select:focus-visible,
+  .autogifter-modal-card textarea:focus-visible,
+  .autogifter-bouquet-card:focus-visible,
+  .autogifter-partner-card:focus-visible,
   .autogifter-bouquet-toggle:focus-visible,
   .autogifter-btn-order:focus-visible,
   .autogifter-browse-all-link:focus-visible,
@@ -1670,7 +1684,7 @@ dialog#autogifter-modal[data-autogifter-fallback="true"] {
   .autogifter-btn-regenerate:focus-visible,
   .autogifter-greeting-input:focus-visible,
   .autogifter-btn-whatsapp:focus-visible {
-    outline: 2.5px solid var(--ag-focus-ring);
+    outline: 2px solid var(--ag-focus-ring);
     outline-offset: 2px;
   }
 }
