@@ -3,6 +3,20 @@ import * as os from 'os';
 import * as path from 'path';
 import { test, expect, chromium, BrowserContext } from '@playwright/test';
 
+interface ChromeStorageArea {
+  clear(callback: () => void): void;
+  set(items: Record<string, unknown>, callback: () => void): void;
+}
+
+interface ChromeExtensionGlobal {
+  chrome: {
+    storage: {
+      local: ChromeStorageArea;
+      sync: ChromeStorageArea;
+    };
+  };
+}
+
 const EXTENSION_DIR = path.resolve(__dirname, '../../extension');
 const FIXTURE_HTML = fs.readFileSync(
   path.resolve(__dirname, './fixtures/google-calendar.html'),
@@ -314,5 +328,141 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(popupPage.locator('#remind7d')).not.toBeChecked();
     await expect(popupPage.locator('#remind3d')).not.toBeChecked();
     await expect(popupPage.locator('#remind1d')).not.toBeChecked();
+  });
+
+  test('Onboarding exclusivity, settings drawer ARIA/Escape, focus-visible rings, and dark mode (popup & calendar modal)', async () => {
+    const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 380, height: 600 });
+    await popupPage.emulateMedia({ colorScheme: 'light' });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+
+    // Clear storage to simulate unauthorized first-run state
+    await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      localStorage.clear();
+      await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+      await new Promise<void>((resolve) => chromeApi.storage.sync.clear(() => resolve()));
+    });
+    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+
+    // Unauthorized first-run shows only #welcomeCard, hides #emptyState and #syncAllEventsBtn, and fits <= 600px
+    await expect(popupPage.locator('#welcomeCard')).toBeVisible();
+    await expect(popupPage.locator('#emptyState')).toBeHidden();
+    await expect(popupPage.locator('#syncAllEventsBtn')).toBeHidden();
+    const scrollHeight = await popupPage.evaluate(() => document.body.scrollHeight);
+    expect(scrollHeight).toBeLessThanOrEqual(600);
+
+    // Settings drawer ARIA attributes, focus shift on open, and Escape dismissal
+    const toggleBtn = popupPage.locator('#settingsToggleBtn');
+    const drawer = popupPage.locator('#settingsDrawer');
+    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggleBtn).toHaveAttribute('aria-controls', 'settingsDrawer');
+    await expect(drawer).toHaveAttribute('role', 'region');
+    await expect(drawer).toHaveAttribute('aria-label', 'Celebration reminder settings');
+
+    await toggleBtn.click();
+    await expect(drawer).toBeVisible();
+    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    const activeAfterOpen = await popupPage.evaluate(() => document.activeElement?.id);
+    expect(activeAfterOpen).toBe('closeSettingsBtn');
+
+    await popupPage.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    const activeAfterEsc = await popupPage.evaluate(() => document.activeElement?.id);
+    expect(activeAfterEsc).toBe('settingsToggleBtn');
+
+    // Keyboard :focus-visible outline in light and dark modes
+    await popupPage.keyboard.press('Tab');
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          const st = el ? getComputedStyle(el) : null;
+          return {
+            style: st?.outlineStyle,
+            width: parseFloat(st?.outlineWidth || '0'),
+            color: st?.outlineColor,
+          };
+        })
+      )
+      .toEqual({ style: 'solid', width: expect.any(Number), color: 'rgb(190, 18, 60)' });
+
+    const lightFocusWidth = await popupPage.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      return el ? parseFloat(getComputedStyle(el).outlineWidth || '0') : 0;
+    });
+    expect(lightFocusWidth).toBeGreaterThanOrEqual(2);
+
+    await popupPage.emulateMedia({ colorScheme: 'dark' });
+    const darkPopupBg = await popupPage.evaluate(
+      () => getComputedStyle(document.body).backgroundColor
+    );
+    expect(darkPopupBg).toBe('rgb(15, 23, 42)');
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          return el ? getComputedStyle(el).outlineColor : null;
+        })
+      )
+      .toBe('rgb(251, 113, 133)');
+
+    // Authorized empty state hides #welcomeCard and shows #emptyState and #syncAllEventsBtn
+    await popupPage.addInitScript(() => {
+      const g = globalThis as any;
+      if (g.chrome && g.chrome.identity) {
+        Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+          configurable: true,
+          writable: true,
+          value: (_opts: any, cb: (token: string) => void) => {
+            if (typeof cb === 'function') cb('mock-playwright-oauth-token');
+          },
+        });
+      }
+      const origFetch = g.fetch;
+      g.fetch = (input: any, init?: any) => {
+        const url = typeof input === 'string' ? input : input?.url || '';
+        if (url.includes('googleapis.com/calendar/v3')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            })
+          );
+        }
+        return origFetch ? origFetch(input, init) : Promise.reject(new Error('fetch unavailable'));
+      };
+    });
+    await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+      );
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set({ autogifter_cached_celebrations: [] }, () => resolve())
+      );
+    });
+    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+    await expect(popupPage.locator('#welcomeCard')).toBeHidden();
+    await expect(popupPage.locator('#emptyState')).toBeVisible();
+    await expect(popupPage.locator('#syncAllEventsBtn')).toBeVisible();
+
+    // Calendar modal adapts to dark mode
+    const calPage = await context.newPage();
+    await calPage.emulateMedia({ colorScheme: 'dark' });
+    await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+      waitUntil: 'domcontentloaded',
+    });
+    const sarahBadge = calPage.locator('[data-eventid="evt-sarah-bday"] .autogifter-badge');
+    await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+    await sarahBadge.click();
+    await expect(calPage.locator('#autogifter-modal')).toBeVisible();
+    const darkModalBg = await calPage.evaluate(
+      () => getComputedStyle(document.querySelector('.autogifter-modal-card')!).backgroundColor
+    );
+    expect(darkModalBg).toBe('rgb(30, 41, 59)');
   });
 });

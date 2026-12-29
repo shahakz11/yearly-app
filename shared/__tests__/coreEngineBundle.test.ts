@@ -39,27 +39,36 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     expect(doc.isCelebration).toBe(false);
   });
 
-  it('should provide catalog and build gift URLs in CoreEngine.js', () => {
-    const catalog = AutoGifterCore.getCatalog();
-    expect(catalog.length).toBeGreaterThanOrEqual(4);
+  it('should provide catalog and build gift URLs in CoreEngine.js when real credentials are configured', () => {
+    AutoGifterCore.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
+    try {
+      const catalog = AutoGifterCore.getCatalog();
+      expect(catalog.length).toBeGreaterThanOrEqual(2);
 
-    const brand = AutoGifterCore.getBrand('starbucks');
-    expect(brand).toBeDefined();
-    expect(brand.name).toBe('Starbucks eGift');
+      const brand = AutoGifterCore.getBrand('giftcards_com');
+      expect(brand).toBeDefined();
+      expect(brand.name).toBe('Giftcards.com eGift');
 
-    const url = AutoGifterCore.buildGiftUrl(
-      'starbucks',
-      25,
-      'sub_123',
-      'Bob',
-      undefined,
-      'chrome_modal'
-    );
-    expect(url.startsWith('https://')).toBe(true);
-    expect(url).toContain('amount=25');
-    expect(url).toContain('subId=sub_123');
-    expect(url).toContain('utm_campaign=chrome_modal');
-    expect(url).not.toContain('autogifter-20');
+      const url = AutoGifterCore.buildGiftUrl(
+        'giftcards_com',
+        25,
+        'sub_123',
+        'Bob',
+        undefined,
+        'chrome_modal'
+      );
+      expect(url.startsWith('https://')).toBe(true);
+      expect(url).toContain('amount=25');
+      expect(url).toContain('partnerId=prod_gc_123');
+      expect(url).toContain('subId=sub_123');
+      expect(url).toContain('utm_campaign=chrome_modal');
+      expect(url).not.toContain('autogifter-20');
+    } finally {
+      AutoGifterCore.resetPartnerCredentials();
+    }
   });
 
   it('should generate greetings and WhatsApp URLs in CoreEngine.js', () => {
@@ -481,26 +490,102 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       AutoGifterCore.resetPartnerCredentials();
     });
 
-    it('should define verified digital gift card partners alongside FloristOne with region and tier metadata', () => {
+    it('should return zero placeholder affiliate IDs and default to FloristOne when no real gift card credentials are injected', () => {
+      const placeholderIds = [
+        'yearly_gc_partner',
+        'yearlygifts-20',
+        'yearly_impact_sbux',
+        'yearly_cj_dd',
+        'autogifter-20',
+      ];
+
+      const activeDefault = AutoGifterCore.getActivePartners();
+      expect(activeDefault.length).toBe(1);
+      expect(activeDefault[0].id).toBe('floristone');
+
+      const digitalDefault = AutoGifterCore.getActivePartners({ category: 'digital_gift_card' });
+      expect(digitalDefault).toEqual([]);
+
+      // Verify zero placeholder IDs in PARTNER_REGISTRY defaults or buildPartnerUrl() output
+      AutoGifterCore.PARTNER_REGISTRY.forEach(
+        (partner: { id: string; defaultAffiliateId: string }) => {
+          placeholderIds.forEach((ph) => {
+            expect(partner.defaultAffiliateId).not.toBe(ph);
+          });
+          const url = AutoGifterCore.buildPartnerUrl(partner.id, {
+            amount: 25,
+            surface: 'chrome_modal',
+            occasion: 'birthday',
+          });
+          placeholderIds.forEach((ph) => {
+            expect(url).not.toContain(ph);
+          });
+          if (partner.id !== 'floristone') {
+            expect(url).toBe('');
+          }
+        }
+      );
+
+      // Even if placeholder credentials are injected at runtime, partners remain disabled
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'yearly_gc_partner',
+        AMAZON_ASSOCIATES_TAG: 'yearlygifts-20',
+        IMPACT_PARTNER_ID: 'yearly_impact_sbux',
+        CJ_PUBLISHER_ID: 'yearly_cj_dd',
+      });
+      expect(AutoGifterCore.getActivePartners({ category: 'digital_gift_card' })).toEqual([]);
+      expect(AutoGifterCore.buildPartnerUrl('giftcards_com', { amount: 25 })).toBe('');
+      expect(AutoGifterCore.buildPartnerUrl('amazon_egift', { amount: 25 })).toBe('');
+
+      // starbucks_egift (impact) and doordash_egift (cj_affiliate) never route into giftcards.com
+      AutoGifterCore.resetPartnerCredentials();
+      AutoGifterCore.configurePartnerCredentials({
+        IMPACT_PARTNER_ID: 'real_impact_id_999',
+        CJ_PUBLISHER_ID: 'real_cj_id_888',
+      });
+      const sbuxPartner = AutoGifterCore.getPartnerById('starbucks_egift');
+      const ddPartner = AutoGifterCore.getPartnerById('doordash_egift');
+      expect(sbuxPartner.affiliateUrlTemplate).not.toContain('giftcards.com');
+      expect(ddPartner.affiliateUrlTemplate).not.toContain('giftcards.com');
+      expect(
+        AutoGifterCore.buildPartnerUrl('starbucks_egift', {
+          amount: 25,
+          affiliateId: 'real_impact_id_999',
+        })
+      ).toBe('');
+      expect(
+        AutoGifterCore.buildPartnerUrl('doordash_egift', {
+          amount: 25,
+          affiliateId: 'real_cj_id_888',
+        })
+      ).toBe('');
+    });
+
+    it('should activate verified digital gift card partners alongside FloristOne when real credentials are configured and sort FloristOne first in North America', () => {
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+      });
+
       const digitalPartners = AutoGifterCore.getActivePartners({ category: 'digital_gift_card' });
       const floralPartners = AutoGifterCore.getActivePartners({ category: 'flowers' });
 
-      expect(digitalPartners.length).toBeGreaterThanOrEqual(2);
-      expect(floralPartners.length).toBeGreaterThanOrEqual(1);
+      expect(digitalPartners.length).toBe(2);
+      expect(floralPartners.length).toBe(1);
       expect(floralPartners[0].id).toBe('floristone');
+
+      // North America sorts FloristOne flowers first ahead of digital gift cards
+      const naActive = AutoGifterCore.getActivePartners({ region: 'US' });
+      expect(naActive[0].id).toBe('floristone');
 
       digitalPartners.forEach(
         (partner: {
-          verified: boolean;
-          active: boolean;
           minPrice: number;
           supportedAmounts: number[];
           supportedRegions: string[];
           regionLabel: string;
           affiliateUrlTemplate: string;
         }) => {
-          expect(partner.verified).toBe(true);
-          expect(partner.active).toBe(true);
           expect(partner.minPrice).toBeLessThan(60);
           expect(partner.supportedAmounts).toEqual(AutoGifterCore.STANDARD_AMOUNTS);
           expect(partner.supportedRegions.length).toBeGreaterThan(0);
@@ -534,7 +619,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       ).toBe('');
     });
 
-    it('should support runtime credential configuration and reject autogifter-20 overrides', () => {
+    it('should support runtime credential configuration and reject placeholder overrides', () => {
       AutoGifterCore.configurePartnerCredentials({ GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_999' });
       const url = AutoGifterCore.buildPartnerUrl('giftcards_com', {
         amount: 25,
@@ -548,12 +633,16 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         surface: 'chrome_popup',
         affiliateId: 'autogifter-20',
       });
-      expect(rejectedOverride).not.toContain('autogifter-20');
+      expect(rejectedOverride).toBe('');
     });
 
     it('should provide required visual metadata and standard amount chips across active catalog brands', () => {
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+      });
       const catalog = AutoGifterCore.getCatalog();
-      expect(catalog.length).toBeGreaterThanOrEqual(3);
+      expect(catalog.length).toBeGreaterThanOrEqual(2);
 
       catalog.forEach(
         (brand: {
@@ -573,7 +662,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       );
     });
 
-    it('should detect US/CA vs international locales, prioritize global digital cards, and filter by maxPrice', () => {
+    it('should detect US/CA vs international locales, prioritize global digital cards when enabled, and filter by maxPrice', () => {
       expect(AutoGifterCore.detectUserRegion('en-US')).toBe('US');
       expect(AutoGifterCore.detectUserRegion('en-CA')).toBe('CA');
       expect(AutoGifterCore.detectUserRegion('en-GB')).toBe('GB');
@@ -586,6 +675,18 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(AutoGifterCore.isNorthAmericaRegion('en-GB')).toBe(false);
       expect(AutoGifterCore.isNorthAmericaRegion('he-IL')).toBe(false);
 
+      // Without credentials, international surface does not prioritize empty gift cards
+      const intlNoCreds = AutoGifterCore.getPartnersForSurface({ locale: 'en-GB' });
+      expect(intlNoCreds.isNorthAmerica).toBe(false);
+      expect(intlNoCreds.prioritizeDigitalGiftCards).toBe(false);
+      expect(intlNoCreds.digitalGiftCards).toEqual([]);
+      expect(intlNoCreds.floralNotice.toLowerCase()).toContain('us & canada delivery only');
+
+      // With verified credentials, international surface prioritizes global digital gift cards
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+      });
       const intl = AutoGifterCore.getPartnersForSurface({ locale: 'en-GB' });
       expect(intl.isNorthAmerica).toBe(false);
       expect(intl.prioritizeDigitalGiftCards).toBe(true);
@@ -608,10 +709,18 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     });
 
     it('should retrieve active partners case-insensitively and return undefined for unknown or disabled IDs', () => {
-      const starbucks = AutoGifterCore.getBrand('Starbucks');
-      expect(starbucks).toBeDefined();
-      expect(starbucks.id).toBe('starbucks_egift');
-      expect(starbucks.name).toBe('Starbucks eGift');
+      // Disabled by default without credentials
+      expect(AutoGifterCore.getBrand('giftcards_com')).toBeUndefined();
+      expect(AutoGifterCore.getBrand('Starbucks')).toBeUndefined();
+
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+      });
+      const amazon = AutoGifterCore.getBrand('Amazon');
+      expect(amazon).toBeDefined();
+      expect(amazon.id).toBe('amazon_egift');
+      expect(amazon.name).toBe('Amazon eGift Card');
 
       const gc = AutoGifterCore.getBrand('giftcards_com');
       expect(gc).toBeDefined();
@@ -623,6 +732,9 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     });
 
     it('should build HTTPS partner URLs, FloristOne cart URLs, and return empty string for invalid/unverified brands', () => {
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      });
       const partnerUrl = AutoGifterCore.buildPartnerUrl('giftcards_com', {
         amount: 25,
         surface: 'chrome_modal',
@@ -630,6 +742,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       });
       expect(partnerUrl.startsWith('https://')).toBe(true);
       expect(partnerUrl).toContain('amount=25');
+      expect(partnerUrl).toContain('partnerId=prod_gc_123');
       expect(partnerUrl).toContain('utm_campaign=chrome_modal');
       expect(partnerUrl).toContain('subId=yearly_chrome_modal_birthday');
       expect(partnerUrl).not.toContain('autogifter-20');
@@ -671,7 +784,11 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(AutoGifterCore.buildGiftUrl('target', 25)).toBe('');
     });
 
-    it('should build enriched descriptions with digital gift cards, international prioritization, and safe note stripping', () => {
+    it('should build enriched descriptions with digital gift cards when enabled, international prioritization, and safe note stripping', () => {
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+      });
       const enrichedUS = AutoGifterCore.buildEnrichedEventDescription({
         recipientName: 'Maya',
         celebrationType: 'birthday',
