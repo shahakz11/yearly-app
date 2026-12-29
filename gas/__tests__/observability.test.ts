@@ -71,9 +71,10 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
   });
 
   describe('3. Google Workspace AddOn Diagnostics Integration', () => {
-    it('does not expose external webhook configuration UI or handlers in AddOn', () => {
+    it('does not expose external webhook configuration or unreachable mark-sent handlers in AddOn', () => {
       expect(AddOn.createHealthAndAlertSettingsSection).toBeUndefined();
       expect(AddOn.onSaveAndTestChatWebhook).toBeUndefined();
+      expect(AddOn.onManualMarkSent).toBeUndefined();
     });
 
     it('onViewHealthLogsCard renders Cloud Logging diagnostics card without external webhooks', () => {
@@ -158,7 +159,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
     });
   });
   describe('6. Bounded UserProperties Ring Buffers & Explicit Storage Error Logging', () => {
-    it('persists health logs in UserProperties ring buffer strictly under 9 KB and renders them in onViewHealthLogsCard', () => {
+    it('persists health logs in UserProperties ring buffer strictly under 9 KB', () => {
       for (let i = 0; i < 40; i++) {
         Observability.log(
           'INFO',
@@ -181,11 +182,6 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(logs.length).toBeGreaterThan(0);
       expect(logs.length).toBeLessThanOrEqual(Observability.MAX_HEALTH_LOG_ENTRIES);
       expect(logs[0].message).toContain('Diagnostic entry #39');
-
-      const card = AddOn.onViewHealthLogsCard({});
-      expect(card.sections[0].header).toContain('Cloud Logging');
-      expect(card.sections[0].widgets.length).toBeGreaterThan(1);
-      expect(JSON.stringify(card)).toContain('Diagnostic entry #39');
     });
 
     it('getHealthLogs returns stored entries newest-first, respects limit, handles invalid limits, and returns empty array when unset', () => {
@@ -221,16 +217,15 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(Observability.getHealthLogs(100)).toHaveLength(12);
     });
 
-    it('onManualMarkSent writes bounded gift history records to UserProperties under 9 KB', () => {
+    it('recordGiftHistory writes bounded gift history records to UserProperties under 9 KB', () => {
       for (let i = 0; i < 45; i++) {
-        const resp = AddOn.onManualMarkSent({
-          parameters: {
-            eventId: `evt_${i}`,
-            recipientName: `Friend ${i}`,
-            celebrationType: 'birthday',
-          },
+        const persisted = Observability.recordGiftHistory({
+          eventId: `evt_${i}`,
+          recipientName: `Friend ${i}`,
+          celebrationType: 'birthday',
+          status: 'sent',
         });
-        expect(resp.type).toBe('ActionResponse');
+        expect(persisted).toBe(true);
       }
 
       const raw = MockPropertiesService.getUserProperties().getProperty(
@@ -268,8 +263,8 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
           null,
           'gas_addon'
         );
-        AddOn.onViewHealthLogsCard({});
-        AddOn.onManualMarkSent({ parameters: { recipientName: 'Alex', eventId: 'evt_err' } });
+        Observability.getHealthLogs();
+        Observability.recordGiftHistory({ recipientName: 'Alex', eventId: 'evt_err' });
 
         const errorMessages = errorSpy.mock.calls.map((args) => args.join(' ')).join('\n');
         expect(errorMessages).toContain('Simulated UserProperties');
