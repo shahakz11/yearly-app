@@ -249,14 +249,19 @@
                 </thead>
                 <tbody class="divide-y divide-slate-200 bg-white">
                   <tr>
-                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/userinfo.email</td>
-                    <td class="p-3 sm:p-4 font-medium text-slate-900">Identity</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used solely to identify the signed-in user and associate their local user properties and preferences.</td>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.events</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Events Access</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used during celebration scanning and the scheduled weekly background sync to inspect upcoming celebrations across the next 30 calendar days, enrich event descriptions with curated FloristOne bouquet links when requested, and apply your configured reminder notifications (14d, 7d, 3d, or 1d before each celebration; defaulting to 7d and 3d).</td>
                   </tr>
                   <tr>
-                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/userinfo.profile</td>
-                    <td class="p-3 sm:p-4 font-medium text-slate-900">Identity</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used solely to display the user's name on the personalized greeting preview card.</td>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.calendarlist.readonly</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Narrow / Read</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Read-only access to your list of Google Calendars so Yearly can discover secondary birthday and family calendars and resolve your primary calendar&rsquo;s local timezone for accurate daytime reminder scheduling.</td>
+                  </tr>
+                  <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.addons.execute</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">Structural</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Required by Google Workspace™ to execute the add-on and render contextual cards inside the right sidebar of Google Calendar™.</td>
                   </tr>
                   <tr>
                     <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.addons.current.event.read</td>
@@ -266,27 +271,7 @@
                   <tr>
                     <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.addons.current.event.write</td>
                     <td class="p-3 sm:p-4 font-medium text-slate-900">Narrow / Write</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Enables 1-click event enrichment when requested by the user, updating description notes with floral links or reminder alarms.</td>
-                  </tr>
-                  <tr>
-                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.addons.execute</td>
-                    <td class="p-3 sm:p-4 font-medium text-slate-900">Structural</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Required by Google Workspace™ to execute the add-on and render contextual cards inside the right sidebar of Google Calendar™.</td>
-                  </tr>
-                  <tr>
-                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.events</td>
-                    <td class="p-3 sm:p-4 font-medium text-slate-900">Events Access</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used solely during the scheduled weekly background sync to inspect upcoming celebrations across the next 30 calendar days and apply your configured reminder notifications (14d, 7d, 3d, or 1d before each celebration; defaulting to 7d and 3d).</td>
-                  </tr>
-                  <tr>
-                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar</td>
-                    <td class="p-3 sm:p-4 font-medium text-slate-900">Service API</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used by Google Apps Script™ runtime to instantiate Calendar service objects to manage calendar alerts and milestone reminders.</td>
-                  </tr>
-                  <tr>
-                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/script.external_request</td>
-                    <td class="p-3 sm:p-4 font-medium text-slate-900">Network</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used for real-time FloristOne floral catalog lookups to present accurate product recommendations and pricing.</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Enables 1-click event enrichment when requested by the user, updating description notes with FloristOne floral links or reminder alarms.</td>
                   </tr>
                   <tr>
                     <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/script.scriptapp</td>
@@ -334,6 +319,11 @@
                     <td class="p-3 sm:p-4 text-xs sm:text-sm">Reads upcoming calendar event titles and dates across your calendars to detect birthdays, anniversaries, and milestones, and applies your configured advance reminders and FloristOne bouquet links when you request enrichment.</td>
                   </tr>
                   <tr>
+                    <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.calendarlist.readonly</td>
+                    <td class="p-3 sm:p-4 font-medium text-slate-900">OAuth 2.0 Scope</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Read-only access to your Google Calendar™ list so the extension can discover secondary birthday and family calendars and resolve your primary calendar timezone without modifying calendar settings.</td>
+                  </tr>
+                  <tr>
                     <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://calendar.google.com/*</td>
                     <td class="p-3 sm:p-4 font-medium text-slate-900">Host Permission</td>
                     <td class="p-3 sm:p-4 text-xs sm:text-sm">Allows Yearly&rsquo;s content script to inject inline gift badges onto detected celebration events and render the curated FloristOne bouquet preview modal directly inside Google Calendar™.</td>
@@ -349,7 +339,7 @@
           </div>
 
           <p class="text-xs text-slate-600 leading-relaxed">
-            <strong>Chrome™ Extension vs. Google Workspace™ Add-on Architecture:</strong> The Google Workspace™ Add-on runs inside Google Apps Script™ using only the 9 OAuth scopes listed in Section 3.1 (limited strictly to Calendar, identity, and Apps Script execution scopes — with no spreadsheet or external generative AI API access) to render Calendar sidebar cards, enrich events, and run the weekly 30-day background sync. By contrast, the Chrome™ Extension runs locally in your Chrome browser on <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com</code> using the Manifest V3 permissions listed in Section 3.2 (<code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">storage</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">identity</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">alarms</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.events</code>, and host permissions for <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com/*</code> and <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">www.googleapis.com/calendar/v3/*</code>) to inject celebration badges, popup reminders (14d, 7d, 3d, 1d; defaulting to 7d and 3d), and 1-click FloristOne bouquet recommendations.
+            <strong>Chrome™ Extension vs. Google Workspace™ Add-on Architecture:</strong> The Google Workspace™ Add-on runs inside Google Apps Script™ using only the 6 OAuth scopes listed in Section 3.1 (limited strictly to Calendar and Apps Script execution scopes — with no identity, external network request, spreadsheet, or external generative AI API access) to render Calendar sidebar cards, discover secondary birthday and family calendars, enrich events, and run the weekly 30-day background sync. By contrast, the Chrome™ Extension runs locally in your Chrome browser on <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com</code> using the Manifest V3 permissions listed in Section 3.2 (<code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">storage</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">identity</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">alarms</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.events</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.calendarlist.readonly</code>, and host permissions for <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com/*</code> and <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">www.googleapis.com/calendar/v3/*</code>) to inject celebration badges, popup reminders (14d, 7d, 3d, 1d; defaulting to 7d and 3d), and 1-click FloristOne bouquet recommendations.
           </p>
         </section>
 

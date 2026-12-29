@@ -33,7 +33,7 @@ Below is our detailed response addressing every section of your evaluation crite
 ----------------------------------------------------------------------
 1. SCOPE CONFIGURATION & LEAST PRIVILEGE AUDIT
 ----------------------------------------------------------------------
-We audited our application and trimmed our requested scopes to the absolute minimum necessary to execute our core user-facing features. We migrated from `CalendarApp` to the Calendar Advanced Service (`Calendar.Events` and `Calendar.CalendarList`) and removed the broad `calendar`, `userinfo.email`, `userinfo.profile`, and Google Sheets (`spreadsheets`) scopes entirely.
+We audited our application and trimmed our requested scopes to the absolute minimum necessary to execute our core user-facing features. We migrated from `CalendarApp` to the Calendar Advanced Service (`Calendar.Events` and `Calendar.CalendarList`), moved diagnostics exclusively to Google Cloud Logging with zero external network requests, and removed all unneeded broad calendar, identity, and spreadsheet scopes entirely.
 
 Our trimmed, active OAuth scopes (6 total) are:
 1. https://www.googleapis.com/auth/calendar.addons.current.event.read
@@ -49,12 +49,12 @@ Our trimmed, active OAuth scopes (6 total) are:
    - Justification: Required core structural scope for any Google Workspace Calendar Add-on.
 
 4. https://www.googleapis.com/auth/calendar.events
-   - Feature: Calendar Advanced Service (`Calendar.Events` / `Calendar.CalendarList`) access for event lookup, popup reminder configuration, read-only holiday/observance bridging, and automated weekly background scans (`autoSyncWeeklyTrigger`) across the next 30 days.
-   - Justification: Required for event-level access and scheduled background triggers when no specific event card is actively open in the UI. Replaces the broader `https://www.googleapis.com/auth/calendar` scope.
+   - Feature: Calendar Advanced Service (`Calendar.Events`) access for event lookup, popup reminder configuration, read-only holiday/observance bridging, and automated weekly background scans (`autoSyncWeeklyTrigger`) across the next 30 days.
+   - Justification: Required for event-level access and scheduled background triggers when no specific event card is actively open in the UI.
 
-5. https://www.googleapis.com/auth/script.external_request
-   - Feature: Optional operational error/critical alert webhooks in `Observability.js` via `UrlFetchApp.fetch`, restricted via `urlFetchWhitelist` to `chat.googleapis.com`, `discord.com/api/webhooks`, `hooks.slack.com`, and `ntfy.sh`.
-   - Justification: Allows users who configure an alert webhook URL in settings to receive operational error alerts. (FloristOne links are opened directly via `CardService.newOpenLink()` permitted by `openLinkUrlPrefixes`, not via `UrlFetchApp`.)
+5. https://www.googleapis.com/auth/calendar.calendarlist.readonly
+   - Feature: Read-only access to the user's calendar list (`Calendar.CalendarList.list()` and `Calendar.CalendarList.get('primary')`) to discover secondary birthday and family calendars and resolve the primary calendar's local timezone for accurate daytime reminder scheduling.
+   - Justification: Narrowest read-only scope available to enumerate visible secondary calendars and read the user's primary timezone without modifying calendar list settings or requesting full calendar access.
 
 6. https://www.googleapis.com/auth/script.scriptapp
    - Feature: Installs and manages the automated weekly background trigger (`autoSyncWeeklyTrigger`) for reminder refreshes.

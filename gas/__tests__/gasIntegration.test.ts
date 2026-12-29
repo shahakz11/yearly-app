@@ -29,7 +29,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
   // 1. Manifest & Least-Privilege Compliance
   // =========================================================================
   describe('1. Manifest, Least-Privilege Compliance & Universal Engine Bundle', () => {
-    it('appsscript.json enables Calendar Advanced Service and declares least-privilege scopes, prefixes, universalActions, and whitelist', () => {
+    it('appsscript.json enables Calendar Advanced Service and declares least-privilege scopes, prefixes, and universalActions without external_request or urlFetchWhitelist', () => {
       const manifest = require('../appsscript.json');
       expect(manifest.runtimeVersion).toBe('V8');
 
@@ -48,10 +48,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       // Exact least-privilege OAuth scopes
       const expectedScopes = [
         'https://www.googleapis.com/auth/calendar.events',
+        'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
         'https://www.googleapis.com/auth/calendar.addons.execute',
         'https://www.googleapis.com/auth/calendar.addons.current.event.read',
         'https://www.googleapis.com/auth/calendar.addons.current.event.write',
-        'https://www.googleapis.com/auth/script.external_request',
         'https://www.googleapis.com/auth/script.scriptapp'
       ];
       expect(manifest.oauthScopes).toHaveLength(expectedScopes.length);
@@ -59,18 +59,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(manifest.oauthScopes).toContain(scope);
       });
 
-      // Pruned broad/unused scopes must not be present
+      // Pruned broad/unused scopes and urlFetchWhitelist must not be present
       expect(manifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/calendar');
       expect(manifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/userinfo.profile');
       expect(manifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/userinfo.email');
-
-      // urlFetchWhitelist contains only active webhook domains
-      expect(manifest.urlFetchWhitelist).toEqual([
-        'https://chat.googleapis.com/',
-        'https://discord.com/api/webhooks/',
-        'https://hooks.slack.com/',
-        'https://ntfy.sh/'
-      ]);
+      expect(manifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/script.external_request');
+      expect(manifest.urlFetchWhitelist).toBeUndefined();
 
       // Add-on common configuration: openLinkUrlPrefixes & universalActions
       expect(manifest.addOns).toBeDefined();
