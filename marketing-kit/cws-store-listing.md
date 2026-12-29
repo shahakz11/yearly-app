@@ -34,7 +34,7 @@ KEY FEATURES
 • Customizable Advance Reminders: Choose when Google Calendar alerts you before each celebration—14 days, 7 days (default), 3 days (default), or 1 day in advance—so you always have time to prepare.
 • 1-Click Curated FloristOne Bouquets: Preview curated flower arrangements and gift options for each detected celebration and open FloristOne's secure checkout in one click (hand-delivered by local florists across the United States and Canada).
 • Direct Calendar Event Enrichment: Optionally enrich detected celebration events with your chosen advance reminders and quick FloristOne bouquet links directly inside your Google Calendar event notes.
-• Privacy-First, Zero-Centralized-Database Design: Your Google Calendar events are processed locally in your browser via official Google OAuth (calendar.events scope). Yearly operates no centralized user database, never sells your data, never serves ads, and never transmits analytics or calendar data to third-party servers.
+• Privacy-First, Zero-Centralized-Database Design: Your Google Calendar events are processed locally in your browser via official Google OAuth (calendar.events and calendar.calendarlist.readonly scopes). Yearly operates no centralized user database, never sells your data, never serves ads, and never transmits analytics or calendar data to third-party servers.
 
 AFFILIATE DISCLOSURE (FTC 16 CFR PART 255)
 Yearly is free to install and use. When you click FloristOne flower or gift links inside Yearly and complete a qualifying purchase, Yearly may earn an affiliate commission at no extra cost to you. Product pricing, payment processing, and delivery are handled directly by FloristOne and its independent local florist network.
@@ -59,7 +59,7 @@ Yearly detects upcoming birthdays, anniversaries, and personal milestones in Goo
 
 ## 4. Manifest V3 Permission & Host Permission Justifications
 
-Every permission below matches `extension/manifest.json` **1-to-1**. No additional or unused permissions (such as `tabs` or broad `googleapis.com/*`) are requested.
+Every permission below matches `extension/manifest.json` **1-to-1**. No additional or unused browser permissions or broad host wildcards are requested.
 
 | Permission / Scope / Host | Type | Justification for CWS Reviewers |
 | :--- | :--- | :--- |
@@ -67,6 +67,7 @@ Every permission below matches `extension/manifest.json` **1-to-1**. No addition
 | `identity` | MV3 Permission | Runs Google's official OAuth 2.0 flow (`chrome.identity.getAuthToken`) directly from the browser to obtain a user-authorized access token for the Google Calendar REST API without any intermediate developer server. |
 | `alarms` | MV3 Permission | Schedules a periodic background sync (`yearly_periodic_sync`) in the MV3 service worker so detected celebration badges and upcoming event lists stay current without keeping a persistent background page open. |
 | `https://www.googleapis.com/auth/calendar.events` | OAuth 2.0 Scope | Reads upcoming calendar event titles and dates to detect birthdays, anniversaries, and milestones, and—only when requested by the user—updates those celebration events with configured advance reminders and FloristOne bouquet links. |
+| `https://www.googleapis.com/auth/calendar.calendarlist.readonly` | OAuth 2.0 Scope | Read-only access to the user's Google Calendar list to discover secondary birthday and family calendars and resolve the primary calendar's local timezone without modifying calendar settings. |
 | `https://calendar.google.com/*` | Host Permission | Allows the content script (`content/content.js`, `content/content.css`) to inject inline gift badges onto detected celebration event chips and render the in-calendar FloristOne bouquet preview modal on Google Calendar. |
 | `https://www.googleapis.com/calendar/v3/*` | Host Permission | Enables direct HTTPS calls from the extension scoped strictly to the Google Calendar v3 REST API using the user's OAuth 2.0 token to list upcoming celebrations and apply user-requested event reminders and enrichment. |
 
@@ -80,7 +81,7 @@ Every permission below matches `extension/manifest.json` **1-to-1**. No addition
 ### Data Usage & Collection Disclosures
 - **Personally identifiable information:** Not collected or transmitted to developer servers.
 - **Health, financial/payment, authentication credentials, personal communications, location, web history, user activity:** Not collected. FloristOne handles checkout and payment directly on `floristone.com` only if the user clicks through to order.
-- **Website content (Google Calendar event titles & dates):** Accessed locally in the user's browser via Google Calendar DOM inspection on `calendar.google.com` and the Google Calendar API (`calendar.events` scope) solely to detect celebrations and configure user-requested reminders and bouquet links. Never transmitted to developer servers or third-party analytics endpoints.
+- **Website content (Google Calendar event titles & dates):** Accessed locally in the user's browser via Google Calendar DOM inspection on `calendar.google.com` and the Google Calendar API (`calendar.events` and `calendar.calendarlist.readonly` scopes) solely to detect celebrations across primary and secondary calendars and configure user-requested reminders and bouquet links. Never transmitted to developer servers or third-party analytics endpoints.
 - **Remote Telemetry / Analytics:** None. `extension/core/telemetry.js` stores diagnostic entries strictly locally in `chrome.storage.local` and never performs remote `fetch()` POSTs.
 
 ### Limited Use & Data Handling Certifications

@@ -410,6 +410,105 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
     }
   }
 
+  // 5. Manifest-to-privacy and CWS listing OAuth scope/permission parity (when running against repo root)
+  const repoRoot = path.resolve(resolvedDocsDir, '..');
+  const gasManifestPath = path.join(repoRoot, 'gas', 'appsscript.json');
+  const extManifestPath = path.join(repoRoot, 'extension', 'manifest.json');
+  const cwsListingPath = path.join(repoRoot, 'marketing-kit', 'cws-store-listing.md');
+
+  if (
+    privacyHtml &&
+    fs.existsSync(gasManifestPath) &&
+    fs.existsSync(extManifestPath) &&
+    fs.existsSync(cwsListingPath)
+  ) {
+    const extractFirstCol = (html, ariaLabel) => {
+      const escaped = ariaLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const m = new RegExp(
+        `aria-label=["']${escaped}["'][^>]*>[\\s\\S]*?<tbody[^>]*>([\\s\\S]*?)<\\/tbody>`,
+        'i',
+      ).exec(html);
+      if (!m) return null;
+      const items = [];
+      const rowRe = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+      let rm;
+      while ((rm = rowRe.exec(m[1])) !== null) {
+        const td = /<td\b[^>]*>([\s\S]*?)<\/td>/i.exec(rm[1]);
+        if (td) {
+          const val = td[1].replace(/<[^>]+>/g, '').trim();
+          if (val) items.push(val);
+        }
+      }
+      return [...new Set(items)].sort();
+    };
+
+    const compareSets = (label, expected, actual) => {
+      const expSet = new Set(expected);
+      const actSet = new Set(actual);
+      let ok = true;
+      for (const item of expected) {
+        if (!actSet.has(item)) {
+          ok = false;
+          fail(`${label}: missing "${item}"`);
+        }
+      }
+      for (const item of actual) {
+        if (!expSet.has(item)) {
+          ok = false;
+          fail(`${label}: unexpected extra "${item}"`);
+        }
+      }
+      if (ok) {
+        pass(`${label}: exact 1-to-1 parity (${expected.length} entries)`);
+      }
+    };
+
+    try {
+      const gasManifest = JSON.parse(fs.readFileSync(gasManifestPath, 'utf8'));
+      const extManifest = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
+      const cwsMarkdown = fs.readFileSync(cwsListingPath, 'utf8');
+
+      const gasScopes = [...new Set(gasManifest.oauthScopes || [])].sort();
+      const privacyGasScopes = extractFirstCol(privacyHtml, 'Google Workspace Add-on OAuth Scopes');
+      if (!privacyGasScopes) {
+        fail('docs/privacy.html: missing Google Workspace Add-on OAuth Scopes table');
+      } else {
+        compareSets('docs/privacy.html Section 3.1 vs gas/appsscript.json', gasScopes, privacyGasScopes);
+      }
+
+      const extEntries = [
+        ...new Set([
+          ...(extManifest.permissions || []),
+          ...(extManifest.oauth2?.scopes || []),
+          ...(extManifest.host_permissions || []),
+        ]),
+      ].sort();
+      const privacyExtEntries = extractFirstCol(privacyHtml, 'Google Chrome Extension Manifest V3 Permissions');
+      if (!privacyExtEntries) {
+        fail('docs/privacy.html: missing Google Chrome Extension Manifest V3 Permissions table');
+      } else {
+        compareSets('docs/privacy.html Section 3.2 vs extension/manifest.json', extEntries, privacyExtEntries);
+      }
+
+      const sec4Match = /##\s*4\.\s*Manifest V3 Permission[\s\S]*?(?=\n---|\n##\s*5\.|$)/i.exec(cwsMarkdown);
+      if (!sec4Match) {
+        fail('marketing-kit/cws-store-listing.md: missing Section 4 Manifest V3 Permission table');
+      } else {
+        const cwsEntries = [
+          ...new Set(
+            sec4Match[0]
+              .split(/\r?\n/)
+              .map((line) => /^\|\s*`([^`]+)`\s*\|/.exec(line.trim())?.[1]?.trim())
+              .filter(Boolean),
+          ),
+        ].sort();
+        compareSets('marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json', extEntries, cwsEntries);
+      }
+    } catch (err) {
+      fail(`Manifest-to-disclosure parity check error: ${err.message}`);
+    }
+  }
+
   return { passes, failures };
 }
 
