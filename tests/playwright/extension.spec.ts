@@ -555,4 +555,206 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     );
     expect(darkModalBg).toBe('rgb(30, 41, 59)');
   });
+
+  test('WCAG 2.2 SC 2.4.11/2.4.12: Reverse-tabbing and enlarged font size keep all popup controls visible below sticky .popup-header', async () => {
+    const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 380, height: 600 });
+    await popupPage.emulateMedia({ colorScheme: 'light' });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'load',
+    });
+
+    const sixCelebrations = [
+      {
+        id: 'c1',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        date: '2026-10-15',
+        daysUntil: 2,
+      },
+      {
+        id: 'c2',
+        recipientName: 'Alex & Jordan',
+        celebrationType: 'anniversary',
+        date: '2026-10-17',
+        daysUntil: 4,
+      },
+      {
+        id: 'c3',
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        date: '2026-10-20',
+        daysUntil: 7,
+      },
+      {
+        id: 'c4',
+        recipientName: 'Liam',
+        celebrationType: 'milestone',
+        date: '2026-10-23',
+        daysUntil: 10,
+      },
+      {
+        id: 'c5',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        date: '2026-10-26',
+        daysUntil: 13,
+      },
+      {
+        id: 'c6',
+        recipientName: 'Noah',
+        celebrationType: 'anniversary',
+        date: '2026-10-29',
+        daysUntil: 16,
+      },
+    ];
+
+    await popupPage.evaluate(async (events) => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      const nowTs = Date.now() + 60000;
+      localStorage.setItem('autogifter_cached_celebrations', JSON.stringify(events));
+      localStorage.setItem('autogifter_cache_updated_at', String(nowTs));
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+      );
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set(
+          { autogifter_cached_celebrations: events, autogifter_cache_updated_at: nowTs },
+          () => resolve()
+        )
+      );
+    }, sixCelebrations);
+
+    await popupPage.reload({ waitUntil: 'load' });
+    const loadMoreBtn = popupPage.locator('#loadMoreBtn');
+    if (await loadMoreBtn.isVisible()) {
+      await loadMoreBtn.click();
+    }
+    await expect(popupPage.locator('.celebration-card')).toHaveCount(6, { timeout: 5000 });
+
+    const auditReverseTab = async (screenshotPath?: string) => {
+      // Scroll to bottom and focus the last focusable element in #celebrationsContainer
+      const totalFocusable = await popupPage.evaluate(() => {
+        document.body.scrollTop = document.body.scrollHeight;
+        document.documentElement.scrollTop = document.documentElement.scrollHeight;
+        const nodes = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => {
+          const st = getComputedStyle(el);
+          return (
+            st.display !== 'none' && st.visibility !== 'hidden' && el.getClientRects().length > 0
+          );
+        });
+        if (nodes.length > 0) {
+          nodes[nodes.length - 1].focus();
+        }
+        return nodes.length;
+      });
+
+      const completelyObscured: string[] = [];
+      const partiallyObscured: string[] = [];
+      let captured = false;
+
+      for (let i = 0; i < totalFocusable; i += 1) {
+        const check = await popupPage.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          const header = document.querySelector('.popup-header') as HTMLElement | null;
+          if (!el || !header || el === document.body || header.contains(el)) {
+            return { skip: true, label: '', isChip: false, scrolled: false };
+          }
+          const hRect = header.getBoundingClientRect();
+          const r = el.getBoundingClientRect();
+          const label = `${el.tagName}.${el.className || ''}(${(el.textContent || '').trim().slice(0, 24)})`;
+          return {
+            skip: false,
+            label,
+            isChip: el.classList.contains('chip'),
+            scrolled: (document.body.scrollTop || document.documentElement.scrollTop) > 100,
+            completelyHidden: r.bottom <= hRect.bottom,
+            partiallyHidden: r.top < hRect.bottom && r.bottom > hRect.bottom,
+          };
+        });
+
+        if (!check.skip) {
+          if (check.completelyHidden) completelyObscured.push(check.label);
+          else if (check.partiallyHidden) partiallyObscured.push(check.label);
+
+          if (screenshotPath && !captured && check.isChip && check.scrolled) {
+            await popupPage.screenshot({ path: screenshotPath });
+            captured = true;
+          }
+        }
+
+        await popupPage.keyboard.press('Shift+Tab');
+      }
+
+      return { totalFocusable, completelyObscured, partiallyObscured };
+    };
+
+    const baselineAudit = await auditReverseTab('/tmp/popup-reverse-tab-visible.png');
+    expect(baselineAudit.totalFocusable).toBeGreaterThanOrEqual(20);
+    expect(baselineAudit.completelyObscured).toEqual([]);
+    expect(baselineAudit.partiallyObscured).toEqual([]);
+
+    // Increase root font size & header height to simulate 200% text scaling and verify ResizeObserver updates --sticky-header-offset
+    await popupPage.evaluate(() => {
+      document.documentElement.style.fontSize = '24px';
+      const header = document.querySelector('.popup-header') as HTMLElement | null;
+      if (header) {
+        header.style.paddingTop = '24px';
+        header.style.paddingBottom = '24px';
+      }
+    });
+
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(() => {
+          const raw = getComputedStyle(document.documentElement)
+            .getPropertyValue('--sticky-header-offset')
+            .trim();
+          const header = document.querySelector('.popup-header') as HTMLElement | null;
+          const headerHeight = header ? header.getBoundingClientRect().height : 0;
+          return parseFloat(raw) >= headerHeight + 10;
+        })
+      )
+      .toBe(true);
+
+    const resizedMetrics = await popupPage.evaluate(() => {
+      const raw = getComputedStyle(document.documentElement)
+        .getPropertyValue('--sticky-header-offset')
+        .trim();
+      const header = document.querySelector('.popup-header') as HTMLElement | null;
+      const headerHeight = header ? header.getBoundingClientRect().height : 0;
+      return { offsetPx: parseFloat(raw), headerHeight };
+    });
+    expect(resizedMetrics.offsetPx).toBeGreaterThanOrEqual(resizedMetrics.headerHeight + 10);
+
+    const zoomedAudit = await auditReverseTab('/tmp/popup-zoomed-focus-visible.png');
+    expect(zoomedAudit.completelyObscured).toEqual([]);
+    expect(zoomedAudit.partiallyObscured).toEqual([]);
+
+    // Also verify forward Tab navigation from top keeps all controls visible below .popup-header
+    await popupPage.evaluate(() => {
+      document.body.scrollTop = 0;
+      document.documentElement.scrollTop = 0;
+      const toggle = document.getElementById('settingsToggleBtn');
+      if (toggle) toggle.focus();
+    });
+    for (let i = 0; i < zoomedAudit.totalFocusable; i += 1) {
+      await popupPage.keyboard.press('Tab');
+      const hidden = await popupPage.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        const header = document.querySelector('.popup-header') as HTMLElement | null;
+        if (!el || !header || el === document.body || header.contains(el)) return false;
+        const hRect = header.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return r.top < hRect.bottom;
+      });
+      expect(hidden).toBe(false);
+    }
+
+    await popupPage.close();
+  });
 });

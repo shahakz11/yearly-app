@@ -2150,7 +2150,60 @@
       }
     }
 
+    var headerResizeObserver = null;
+    var STICKY_HEADER_BUFFER_PX = 10;
+
+    function updateStickyHeaderOffset(headerEl) {
+      if (typeof document === 'undefined' || !document.documentElement) return null;
+      var header =
+        headerEl || (document.querySelector ? document.querySelector('.popup-header') : null);
+      if (!header || typeof header.getBoundingClientRect !== 'function') return null;
+      var rect = header.getBoundingClientRect();
+      var height = rect && typeof rect.height === 'number' ? rect.height : 0;
+      if (!height || height <= 0) return null;
+      var offsetPx = Math.ceil(height + STICKY_HEADER_BUFFER_PX) + 'px';
+      if (
+        document.documentElement.style &&
+        typeof document.documentElement.style.setProperty === 'function'
+      ) {
+        document.documentElement.style.setProperty('--sticky-header-offset', offsetPx);
+      }
+      return offsetPx;
+    }
+
+    function setupStickyHeaderOffsetObserver() {
+      if (typeof document === 'undefined' || !document.querySelector) return null;
+      var header = document.querySelector('.popup-header');
+      if (!header) return null;
+
+      updateStickyHeaderOffset(header);
+
+      if (headerResizeObserver && typeof headerResizeObserver.disconnect === 'function') {
+        headerResizeObserver.disconnect();
+        headerResizeObserver = null;
+      }
+
+      var ResizeObserverCtor =
+        (typeof ResizeObserver === 'function' && ResizeObserver) ||
+        (root && typeof root.ResizeObserver === 'function' && root.ResizeObserver) ||
+        null;
+
+      if (ResizeObserverCtor) {
+        headerResizeObserver = new ResizeObserverCtor(function () {
+          updateStickyHeaderOffset(header);
+        });
+        try {
+          headerResizeObserver.observe(header, { box: 'border-box' });
+        } catch (_err) {
+          headerResizeObserver.observe(header);
+        }
+      }
+
+      return headerResizeObserver;
+    }
+
     async function init() {
+      setupStickyHeaderOffsetObserver();
       var storage = getStorage();
 
       setStatusPill('checking');
@@ -2288,6 +2341,8 @@
       renderCelebrationCard: renderCelebrationCard,
       renderCelebrationsPage: renderCelebrationsPage,
       formatCelebrationTypeBadge: formatCelebrationTypeBadge,
+      updateStickyHeaderOffset: updateStickyHeaderOffset,
+      setupStickyHeaderOffsetObserver: setupStickyHeaderOffsetObserver,
       formatCelebrationDateLabel: formatCelebrationDateLabel,
       setStatusPill: setStatusPill,
       summarizeSyncError: summarizeSyncError,
