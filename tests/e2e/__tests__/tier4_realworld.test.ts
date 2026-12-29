@@ -67,16 +67,7 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
     modal.dispatchEvent(new MockEvent('click', { bubbles: true }));
     expect(env.document.getElementById('autogifter-modal')).toBeNull();
 
-    // 5. Log gift locally and verify GAS enrichment coexistence
-    await storage.logGiftSent({
-      eventId: 'evt-sarah-2026',
-      recipientName: 'Sarah',
-      brandChosen: 'FloristOne',
-      amount: 49.99
-    });
-    const history = await storage.getCelebrationHistory();
-    expect(history[0].recipientName).toBe('Sarah');
-
+    // 5. Verify GAS enrichment coexistence
     const gasEvt = MockCalendarAdvancedService.addEvent('primary', {
       id: 'evt-sarah-2026',
       summary: "Sarah's Birthday 🎂",

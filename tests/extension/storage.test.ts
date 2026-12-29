@@ -202,7 +202,7 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
     });
   });
 
-  describe('syncAllCelebrations fallback chain & parseJsonResponse', () => {
+  describe('syncAllCelebrations fallback chain', () => {
     it('falls back to cached celebrations when OAuth and active tab scan are unavailable', async () => {
       env.chrome.identity._mockToken = null;
       env.chrome.tabs._mockTabs = [];
@@ -223,20 +223,6 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
       const res = await storage.syncAllCelebrations(30);
       expect(res.ok).toBe(false);
       expect(res.error).toBeTruthy();
-    });
-
-    it('parseJsonResponse rejects generic HTML and invalid JSON', async () => {
-      await expect(
-        storage.parseJsonResponse({ text: async () => '<html><body>Error 500</body></html>' })
-      ).rejects.toThrow('HTML page instead of JSON');
-
-      await expect(
-        storage.parseJsonResponse({ text: async () => '{broken json' })
-      ).rejects.toThrow('Invalid JSON response');
-
-      await expect(
-        storage.parseJsonResponse({ json: async () => ({ ok: true }) })
-      ).resolves.toEqual({ ok: true });
     });
   });
 });
@@ -671,20 +657,4 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect.objectContaining({ eventId: 'evt-always-503', status: 503 })
     ]);
   }, 15000);
-
-  it('stores gasApiToken only in chrome.storage.local (not chrome.storage.sync or localStorage) and round-trips via getSettings', async () => {
-    const ephemeralToken = `ext-secret-${Date.now()}`;
-    await storage.saveSettings({
-      gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
-      gasApiToken: ephemeralToken
-    });
-
-    expect(localStore.gasApiToken).toBe(ephemeralToken);
-    expect(syncStore.gasApiToken).toBeUndefined();
-    expect(JSON.stringify(localStorageMap)).not.toContain(ephemeralToken);
-
-    const loaded = await storage.getSettings();
-    expect(loaded.gasWebAppUrl).toBe('https://script.google.com/macros/s/demo/exec');
-    expect(loaded.gasApiToken).toBe(ephemeralToken);
-  });
 });

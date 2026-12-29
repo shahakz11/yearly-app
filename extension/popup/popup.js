@@ -150,19 +150,6 @@
     return { label: '🎂 Birthday', className: 'birthday' };
   }
 
-  function openExternalUrl(url) {
-    if (typeof window !== 'undefined' && window.__testEnv && window.__testEnv.openedUrls) {
-      window.__testEnv.openedUrls.push(url);
-    }
-    if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
-      chrome.tabs.create({ url: url });
-      return;
-    }
-    if (typeof window !== 'undefined' && window.open) {
-      window.open(url, '_blank');
-    }
-  }
-
   function renderCelebrationCard(item, container) {
     var core = getCoreEngine();
     var recipientName = item.recipientName || 'Friend';
@@ -860,26 +847,6 @@
       reminders: reminders
     };
 
-    var gchatInput = document.getElementById('gchatWebhookInput');
-    if (gchatInput) {
-      settingsUpdate.gchatWebhookUrl = gchatInput.value.trim();
-    }
-
-    var gasUrlInput = document.getElementById('gasWebAppUrlInput');
-    if (gasUrlInput) {
-      settingsUpdate.gasWebAppUrl = gasUrlInput.value.trim();
-    }
-
-    var gasTokenInput = document.getElementById('gasApiTokenInput');
-    if (gasTokenInput) {
-      settingsUpdate.gasApiToken = gasTokenInput.value.trim();
-    }
-
-    var tokenInput = document.getElementById('telemetryAuthTokenInput');
-    if (tokenInput) {
-      settingsUpdate.telemetryAuthToken = tokenInput.value.trim();
-    }
-
     await storage.saveSettings(settingsUpdate);
 
     if (feedbackBox) {
@@ -898,8 +865,6 @@
     var settingsDrawer = document.getElementById('settingsDrawer');
     var saveSettingsBtn = document.getElementById('saveSettingsBtn');
     var loadMoreBtn = document.getElementById('loadMoreBtn');
-    var exportDiagnosticsBtn = document.getElementById('exportDiagnosticsBtn');
-    var testAlertBtn = document.getElementById('testAlertBtn');
 
     if (settingsToggleBtn && settingsDrawer) {
       settingsToggleBtn.addEventListener('click', function () {
@@ -930,122 +895,6 @@
     if (saveSettingsBtn) {
       saveSettingsBtn.addEventListener('click', function () {
         savePopupSettings();
-      });
-    }
-
-    if (exportDiagnosticsBtn) {
-      exportDiagnosticsBtn.addEventListener('click', async function () {
-        try {
-          var telemetry = (typeof AutoGifterTelemetry !== 'undefined') ? AutoGifterTelemetry : null;
-          if (!telemetry && typeof require !== 'undefined') {
-            try { telemetry = require('../core/telemetry.js'); } catch (_) {}
-          }
-          if (telemetry && telemetry.exportDiagnosticsJson) {
-            var jsonStr = await telemetry.exportDiagnosticsJson();
-            var blob = new Blob([jsonStr], { type: 'application/json' });
-            var url = URL.createObjectURL(blob);
-            var a = document.createElement('a');
-            a.href = url;
-            a.download = 'autogifter-diagnostics-' + new Date().toISOString().slice(0, 10) + '.json';
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-          }
-        } catch (e) {
-          console.warn('Diagnostics export error:', e);
-        }
-      });
-    }
-
-    if (testAlertBtn) {
-      testAlertBtn.addEventListener('click', async function () {
-        var gchatInput = document.getElementById('gchatWebhookInput');
-        var webhookUrl = gchatInput ? gchatInput.value.trim() : '';
-        var feedbackBox = document.getElementById('connectionFeedback');
-
-        if (!webhookUrl) {
-          if (feedbackBox) {
-            feedbackBox.className = 'feedback-box error';
-            feedbackBox.style.display = 'block';
-            feedbackBox.textContent = 'Please enter a Google Chat Webhook URL first.';
-          }
-          return;
-        }
-
-        testAlertBtn.disabled = true;
-        testAlertBtn.textContent = '⏳ Sending...';
-
-        try {
-          var storage = getStorage();
-          var settings = await storage.getSettings();
-          var gasUrl = settings.gasWebAppUrl;
-          var gasApiToken = settings.gasApiToken;
-
-          if (gasUrl) {
-            var gasTokenInput = document.getElementById('gasApiTokenInput');
-            var tokenInput = document.getElementById('telemetryAuthTokenInput');
-            var authToken = (gasTokenInput && gasTokenInput.value.trim())
-              || gasApiToken
-              || (tokenInput && tokenInput.value.trim())
-              || settings.telemetryAuthToken
-              || '';
-            if (!authToken) {
-              if (feedbackBox) {
-                feedbackBox.className = 'feedback-box error';
-                feedbackBox.style.display = 'block';
-                feedbackBox.textContent = 'Please configure your Apps Script API token before sending a test alert.';
-              }
-              return;
-            }
-            var res = await fetch(gasUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'test_alert', url: webhookUrl, token: authToken })
-            });
-            var data = await res.json();
-            if (feedbackBox) {
-              feedbackBox.className = data.status === 'ok' ? 'feedback-box success' : 'feedback-box error';
-              feedbackBox.style.display = 'block';
-              feedbackBox.textContent = data.status === 'ok'
-                ? (data.message || 'Alert sent to Google Chat!')
-                : (data.message || data.error || 'Failed to send test alert.');
-            }
-          } else {
-            if (!/^https:\/\//i.test(webhookUrl)) {
-              if (feedbackBox) {
-                feedbackBox.className = 'feedback-box error';
-                feedbackBox.style.display = 'block';
-                feedbackBox.textContent = 'Webhook URL must use HTTPS.';
-              }
-              return;
-            }
-            var directRes = await fetch(webhookUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-              body: JSON.stringify({
-                text: '🚨 Auto-Gifter Extension Test Alert delivered directly to Google Chat!'
-              })
-            });
-            if (feedbackBox) {
-              var ok = Boolean(directRes && (directRes.ok || (typeof directRes.status === 'number' && directRes.status >= 200 && directRes.status < 300)));
-              feedbackBox.className = ok ? 'feedback-box success' : 'feedback-box error';
-              feedbackBox.style.display = 'block';
-              feedbackBox.textContent = ok
-                ? '✓ Direct test alert sent to Google Chat!'
-                : 'Failed to deliver direct test alert (HTTP ' + (directRes && directRes.status ? directRes.status : 'error') + ').';
-            }
-          }
-        } catch (err) {
-          if (feedbackBox) {
-            feedbackBox.className = 'feedback-box error';
-            feedbackBox.style.display = 'block';
-            feedbackBox.textContent = 'Failed to send alert: ' + (err.message || err);
-          }
-        } finally {
-          testAlertBtn.disabled = false;
-          testAlertBtn.textContent = '🚨 Test Alert';
-        }
       });
     }
 
@@ -1248,26 +1097,6 @@
     if (r7) r7.checked = reminders.indexOf(7) !== -1;
     if (r3) r3.checked = reminders.indexOf(3) !== -1;
     if (r1) r1.checked = reminders.indexOf(1) !== -1;
-
-    var gchatInput = document.getElementById('gchatWebhookInput');
-    if (gchatInput && settings.gchatWebhookUrl) {
-      gchatInput.value = settings.gchatWebhookUrl;
-    }
-
-    var gasUrlInput = document.getElementById('gasWebAppUrlInput');
-    if (gasUrlInput && settings.gasWebAppUrl) {
-      gasUrlInput.value = settings.gasWebAppUrl;
-    }
-
-    var gasTokenInput = document.getElementById('gasApiTokenInput');
-    if (gasTokenInput && settings.gasApiToken) {
-      gasTokenInput.value = settings.gasApiToken;
-    }
-
-    var tokenInput = document.getElementById('telemetryAuthTokenInput');
-    if (tokenInput && settings.telemetryAuthToken) {
-      tokenInput.value = settings.telemetryAuthToken;
-    }
 
     setupDrawerEvents();
 

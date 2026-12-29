@@ -219,10 +219,6 @@
     return '';
   }
 
-  function cleanAriaLabel(aria) {
-    return cleanCelebrationTitle(aria);
-  }
-
   function isTimeOnly(str) {
     return /^(\d{1,2}(:\d{2})?\s*(am|pm|AM|PM)?(\s*[-–]\s*\d{1,2}(:\d{2})?\s*(am|pm|AM|PM)?)?)$/.test(str.trim());
   }
@@ -381,19 +377,6 @@
       return 'Order on FloristOne (' + priceText + ')';
     }
     return 'Order on FloristOne';
-  }
-
-  function openExternalUrl(url) {
-    if (typeof window !== 'undefined' && window.__testEnv && window.__testEnv.openedUrls) {
-      window.__testEnv.openedUrls.push(url);
-    }
-    if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
-      chrome.tabs.create({ url: url });
-      return;
-    }
-    if (typeof window !== 'undefined' && window.open) {
-      window.open(url, '_blank');
-    }
   }
 
   function openGiftModal(params) {

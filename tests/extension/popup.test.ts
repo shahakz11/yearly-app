@@ -449,32 +449,6 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     await storage.clearSettings();
   });
 
-  it('records sent gifts locally in storage without external server dependencies', async () => {
-    const giftRecord = {
-      recipientName: 'Sarah',
-      celebrationType: 'birthday',
-      brandChosen: 'starbucks',
-      amount: 25,
-      greetingUsed: 'Happy Birthday Sarah!'
-    };
-
-    const logRes = await storage.logGiftSent(giftRecord);
-    expect(logRes.ok).toBe(true);
-    expect(logRes.record.recipientName).toBe('Sarah');
-
-    const history = await storage.getCelebrationHistory();
-    expect(history.length).toBeGreaterThan(0);
-    expect(history[0].recipientName).toBe('Sarah');
-  });
-
-  it('parseJsonResponse diagnoses Google permission/auth HTML pages', async () => {
-    const mockResponse = {
-      text: async () => '<html><head><title>Google Drive</title></head><body><div class="header">דרושה לך הרשאת גישה</div></body></html>'
-    };
-
-    await expect(storage.parseJsonResponse(mockResponse)).rejects.toThrow('Google Apps Script permission denied');
-  });
-
   it('passes occasionCategory to getBestsellers in popup cards for sympathy and holiday events', async () => {
     const mockEvents = [
       {
@@ -616,40 +590,6 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(intlCard?.textContent).toContain('US & Canada only');
   });
 
-  it('sends configured telemetryAuthToken when posting test_alert to GAS Web App', async () => {
-    const gchatInput = env.document.createElement('input');
-    gchatInput.id = 'gchatWebhookInput';
-    gchatInput.value = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-
-    const testAlertBtn = env.document.createElement('button');
-    testAlertBtn.id = 'testAlertBtn';
-
-    const drawer = env.document.getElementById('settingsDrawer');
-    drawer?.appendChild(gchatInput);
-    drawer?.appendChild(testAlertBtn);
-
-    await storage.saveSettings({
-      gasWebAppUrl: 'https://script.google.com/macros/s/test-deploy/exec',
-      telemetryAuthToken: 'popup-secret-token-42'
-    });
-
-    await popup.init();
-
-    const fetchMock = (global as any).fetch as jest.Mock;
-    fetchMock.mockClear();
-
-    testAlertBtn.dispatchEvent(new MockEvent('click'));
-    await new Promise(resolve => setTimeout(resolve, 20));
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [calledUrl, calledInit] = fetchMock.mock.calls[0];
-    expect(calledUrl).toBe('https://script.google.com/macros/s/test-deploy/exec');
-    const sentBody = JSON.parse(calledInit.body);
-    expect(sentBody.action).toBe('test_alert');
-    expect(sentBody.url).toBe('https://chat.googleapis.com/v1/spaces/AAA/messages?key=123');
-    expect(sentBody.token).toBe('popup-secret-token-42');
-  });
-
   it('renders popup order and browse links with ext_popup sub_id, configured floristAffiliateId, and click telemetry', async () => {
     const loggedClicks: any[] = [];
     (global as any).AutoGifterTelemetry = {
@@ -759,88 +699,6 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     } finally {
       (global as any).AutoGifterCore = originalCore;
     }
-  });
-
-  it('sends gasApiToken in JSON POST body for test_alert and blocks unauthenticated GAS requests when token is missing', async () => {
-    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
-    const gchatInput = env.document.createElement('input');
-    gchatInput.id = 'gchatWebhookInput';
-    gchatInput.value = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123';
-    const testAlertBtn = env.document.createElement('button');
-    testAlertBtn.id = 'testAlertBtn';
-    settingsDrawer.appendChild(gchatInput);
-    settingsDrawer.appendChild(testAlertBtn);
-
-    const fetchMock = jest.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({ status: 'ok', message: 'Alert delivered' })
-    });
-    (global as any).fetch = fetchMock;
-
-    // 1. Missing gasApiToken blocks sending to GAS
-    await storage.saveSettings({
-      gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
-      gasApiToken: ''
-    });
-    await popup.init();
-
-    testAlertBtn.dispatchEvent(new MockEvent('click'));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(env.document.getElementById('connectionFeedback')?.textContent).toContain('API token');
-
-    // 2. Configured gasApiToken is included in the JSON POST body
-    const ephemeralToken = `popup-secret-${Date.now()}`;
-    await storage.saveSettings({
-      gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
-      gasApiToken: ephemeralToken
-    });
-
-    testAlertBtn.dispatchEvent(new MockEvent('click'));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, initOpts] = fetchMock.mock.calls[0];
-    expect(url).toBe('https://script.google.com/macros/s/demo/exec');
-    expect(initOpts.method).toBe('POST');
-    expect(JSON.parse(initOpts.body)).toEqual({
-      action: 'test_alert',
-      url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
-      token: ephemeralToken
-    });
-  });
-
-  it('delivers test alert directly to configured HTTPS webhook when gasWebAppUrl is not set and surfaces HTTP errors', async () => {
-    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
-    const gchatInput = env.document.createElement('input');
-    gchatInput.id = 'gchatWebhookInput';
-    gchatInput.value = 'https://chat.googleapis.com/v1/spaces/DIRECT/messages?key=abc';
-    const testAlertBtn = env.document.createElement('button');
-    testAlertBtn.id = 'testAlertBtn';
-    settingsDrawer.appendChild(gchatInput);
-    settingsDrawer.appendChild(testAlertBtn);
-
-    const fetchMock = jest.fn()
-      .mockResolvedValueOnce({ ok: true, status: 200 })
-      .mockResolvedValueOnce({ ok: false, status: 403 });
-    (global as any).fetch = fetchMock;
-
-    await storage.saveSettings({ gasWebAppUrl: '', gasApiToken: '' });
-    await popup.init();
-
-    // Direct HTTPS webhook succeeds
-    testAlertBtn.dispatchEvent(new MockEvent('click'));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('https://chat.googleapis.com/v1/spaces/DIRECT/messages?key=abc');
-    expect(env.document.getElementById('connectionFeedback')?.className).toContain('success');
-
-    // Non-OK HTTP status surfaces error
-    testAlertBtn.dispatchEvent(new MockEvent('click'));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(env.document.getElementById('connectionFeedback')?.className).toContain('error');
-    expect(env.document.getElementById('connectionFeedback')?.textContent).toContain('403');
   });
 
   it('skips duplicate render during cached init() while updating status pill', async () => {
