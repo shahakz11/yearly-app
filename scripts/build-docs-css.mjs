@@ -25,6 +25,24 @@ const compileV4 =
       ? tailwindPkg.default.compile
       : null;
 
+function resolveV3Config(tailwindConfig) {
+  if (!tailwindConfig || !Array.isArray(tailwindConfig.content)) {
+    return tailwindConfig;
+  }
+  return {
+    ...tailwindConfig,
+    content: tailwindConfig.content.map((entry) => {
+      if (typeof entry !== 'string' || path.isAbsolute(entry)) {
+        return entry;
+      }
+      const isNegated = entry.startsWith('!');
+      const rawPattern = isNegated ? entry.slice(1) : entry;
+      const resolved = path.join(ROOT_DIR, rawPattern).split(path.sep).join('/');
+      return isNegated ? `!${resolved}` : resolved;
+    }),
+  };
+}
+
 function findHtmlFiles(dir, results = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
@@ -66,12 +84,15 @@ function extractCandidates(htmlFiles, safelist = []) {
 }
 
 function normalizeInputCssForV3(inputCss) {
-  let css = inputCss.replace(
-    /@import\s+['"]tailwindcss['"]\s*;/g,
-    '@tailwind base;\n@tailwind components;\n@tailwind utilities;'
-  );
-  css = css.replace(/@config\s+['"][^'"]+['"]\s*;/g, '');
-  return css;
+  if (/@tailwind\s+(base|components|utilities)\b/.test(inputCss)) {
+    return inputCss;
+  }
+  return inputCss
+    .replace(/@config\s+['"][^'"]+['"]\s*;?\s*/g, '')
+    .replace(
+      /@import\s+['"]tailwindcss['"]\s*;?/g,
+      '@tailwind base;\n@tailwind components;\n@tailwind utilities;'
+    );
 }
 
 async function buildCssWithV4(inputCss, tailwindConfig, htmlFiles) {
@@ -120,9 +141,11 @@ async function buildCssWithV4(inputCss, tailwindConfig, htmlFiles) {
 }
 
 async function buildCssWithV3(inputCss, tailwindConfig) {
-  const postcss = require('postcss');
+  const twRequire = createRequire(require.resolve('tailwindcss/package.json'));
+  const postcss = twRequire('postcss');
   const v3Css = normalizeInputCssForV3(inputCss);
-  const result = await postcss([tailwindPkg(tailwindConfig)]).process(v3Css, {
+  const resolvedConfig = resolveV3Config(tailwindConfig);
+  const result = await postcss([tailwindPkg(resolvedConfig)]).process(v3Css, {
     from: INPUT_CSS,
     to: OUTPUT_CSS,
   });
