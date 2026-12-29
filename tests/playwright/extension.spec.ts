@@ -491,6 +491,31 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       .toBe('rgb(251, 113, 133)');
 
     // Authorized empty state hides #welcomeCard and shows #emptyState and #syncAllEventsBtn
+    await popupPage.addInitScript(() => {
+      const g = globalThis as any;
+      if (g.chrome && g.chrome.identity) {
+        Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+          configurable: true,
+          writable: true,
+          value: (_opts: any, cb: (token: string) => void) => {
+            if (typeof cb === 'function') cb('mock-playwright-oauth-token');
+          },
+        });
+      }
+      const origFetch = g.fetch;
+      g.fetch = (input: any, init?: any) => {
+        const url = typeof input === 'string' ? input : input?.url || '';
+        if (url.includes('googleapis.com/calendar/v3')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ items: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            })
+          );
+        }
+        return origFetch ? origFetch(input, init) : Promise.reject(new Error('fetch unavailable'));
+      };
+    });
     await popupPage.evaluate(async () => {
       const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
       await new Promise<void>((resolve) =>
