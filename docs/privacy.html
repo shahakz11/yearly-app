@@ -94,6 +94,9 @@
 
   <!-- Shared Accessibility Navigation & Focus CSS -->
   <link rel="stylesheet" href="assets/a11y-nav.css">
+
+  <!-- Shared Semantic Contrast Tokens -->
+  <link rel="stylesheet" href="assets/contrast-tokens.css">
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
   <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -145,7 +148,7 @@
         <a href="/#chrome-extension" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Chrome Extension</a>
         <a href="/quiz/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Birthday Memory Quiz</a>
         <a href="support.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
-        <a href="privacy.html" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-600 bg-rose-50">Privacy Policy</a>
+        <a href="privacy.html" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-700 yearly-text-rose-accent bg-rose-50">Privacy Policy</a>
         <a href="terms.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Terms of Service</a>
         <a href="/#install" class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">Add to Calendar</a>
         <p class="mobile-menu-esc-hint">Press Esc to close</p>
@@ -156,10 +159,10 @@
   <!-- Main Content -->
   <main id="main-content" tabindex="-1" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-14">
     <!-- Breadcrumb -->
-    <nav class="flex text-xs text-slate-500 mb-6 gap-2" aria-label="Breadcrumb">
+    <nav class="flex text-xs text-slate-600 yearly-text-muted mb-6 gap-2" aria-label="Breadcrumb">
       <a href="/" class="hover:text-slate-800">Home</a>
       <span>/</span>
-      <span class="text-slate-400">Legal</span>
+      <span class="text-slate-600 yearly-text-muted">Legal</span>
       <span>/</span>
       <span class="text-slate-800 font-medium">Privacy Policy</span>
     </nav>

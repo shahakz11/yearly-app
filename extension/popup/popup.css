@@ -11,8 +11,8 @@
   --popup-text-primary: var(--yearly-slate-900, #0f172a);
   --popup-text-body: var(--yearly-slate-neutral, #1e293b);
   --popup-text-secondary: var(--yearly-slate-700, #334155);
-  --popup-text-muted: var(--yearly-slate-600, #475569);
-  --popup-text-subtle: var(--yearly-slate-500, #64748b);
+  --popup-text-muted: var(--yearly-text-muted, #475569);
+  --popup-text-subtle: var(--yearly-text-muted, #475569);
   --popup-count-bg: var(--yearly-rose-light, #ffe4e6);
   --popup-count-text: var(--yearly-rose-dark, #9f1239);
   --popup-count-border: transparent;
@@ -105,7 +105,7 @@ body {
 
 .header-subtitle {
   font-size: 11px;
-  color: #64748b;
+  color: var(--yearly-text-muted, #475569);
   font-weight: 500;
 }
 
@@ -148,7 +148,7 @@ body {
 
 .status-pill.not-connected {
   background: #f1f5f9;
-  color: #64748b;
+  color: var(--yearly-text-muted, #475569);
   border: 1px solid #cbd5e1;
 }
 
@@ -560,7 +560,7 @@ body {
   justify-content: center;
   padding: 40px 16px;
   gap: 12px;
-  color: #64748b;
+  color: var(--yearly-text-muted, #475569);
   font-size: 13px;
 }
 
@@ -624,7 +624,7 @@ body {
 
 .card-date {
   font-size: 12px;
-  color: #64748b;
+  color: var(--yearly-text-muted, #475569);
 }
 
 .badge-tag {
@@ -656,7 +656,7 @@ body {
 .section-label {
   font-size: 11px;
   font-weight: 600;
-  color: #64748b;
+  color: var(--yearly-text-muted, #475569);
   text-transform: uppercase;
   letter-spacing: 0.4px;
   margin-bottom: 4px;
@@ -805,19 +805,19 @@ body {
   box-sizing: border-box;
   padding: 10px 14px;
   border-radius: 8px;
-  background: #25D366;
-  color: #ffffff;
+  background: var(--yearly-whatsapp-bg, #117a3e);
+  color: var(--yearly-whatsapp-fg, #ffffff);
   font-size: 13px;
   font-weight: 700;
   text-decoration: none;
   cursor: pointer;
   border: none;
-  box-shadow: 0 2px 4px rgba(37, 211, 102, 0.25);
+  box-shadow: 0 2px 4px rgba(17, 122, 62, 0.25);
   transition: background-color 0.15s ease;
 }
 
 .btn-whatsapp-share:hover {
-  background: #20ba5a;
+  background: var(--yearly-whatsapp-bg-hover, #0e6633);
 }
 
 .welcome-card {
@@ -893,7 +893,7 @@ body {
 
 .welcome-hint {
   font-size: 11px;
-  color: #64748b;
+  color: var(--yearly-text-muted, #475569);
   margin: 0;
 }
 
@@ -903,7 +903,7 @@ body {
   align-items: center;
   justify-content: center;
   padding: 48px 16px;
-  color: #94a3b8;
+  color: var(--yearly-text-muted, #475569);
   text-align: center;
   gap: 8px;
 }
@@ -937,7 +937,7 @@ body {
 
 .empty-hint {
   font-size: 12px;
-  color: #64748b;
+  color: var(--yearly-text-muted, #475569);
   margin: 4px 0 0;
 }
 
@@ -946,7 +946,7 @@ body {
   text-align: center;
   padding: 10px 14px;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--yearly-text-muted, #475569);
   border-top: 1px solid #e2e8f0;
   background: #f8fafc;
   margin-top: auto;
@@ -964,7 +964,7 @@ body {
   padding: 6px 8px;
   border-radius: 6px;
   border: 1px solid #e2e8f0;
-  color: #64748b;
+  color: var(--yearly-text-muted, #475569);
   font-size: 10.5px;
   line-height: 1.35;
 }
@@ -981,7 +981,7 @@ body {
 
 .footer-meta {
   font-size: 10px;
-  color: #94a3b8;
+  color: var(--yearly-text-muted, #475569);
   letter-spacing: 0.2px;
 }
 
@@ -1243,8 +1243,8 @@ body {
 }
 
 .btn-popup-whatsapp {
-  background: #006e2f;
-  color: #ffffff;
+  background: var(--yearly-whatsapp-bg, #117a3e);
+  color: var(--yearly-whatsapp-fg, #ffffff);
   border: none;
 }
 
@@ -1288,7 +1288,7 @@ body {
 /* Opt-in Reminder & Sync Settings Controls */
 .settings-helper-note {
   font-size: 11px;
-  color: #64748b;
+  color: var(--yearly-text-muted, #475569);
   line-height: 1.4;
   margin: -4px 0 0 0;
 }
@@ -1320,7 +1320,7 @@ body {
 
 .settings-toggle-hint {
   font-size: 10.5px;
-  color: #64748b;
+  color: var(--yearly-text-muted, #475569);
   line-height: 1.3;
 }
 
