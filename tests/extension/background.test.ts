@@ -259,6 +259,28 @@ describe('Background Service Worker (extension/background.js)', () => {
       ).toBe(false);
       expect(sendResponse).not.toHaveBeenCalled();
     });
+
+    it('forwards explicit days and selectedCalendarIds from sync_calendar_events message', async () => {
+      const sendResponse = jest.fn();
+      const asyncFlag = env.chrome.runtime.onMessage._trigger(
+        {
+          action: 'sync_calendar_events',
+          interactive: true,
+          force: true,
+          days: 90,
+          selectedCalendarIds: ['primary', 'contacts@group.v.calendar.google.com'],
+        },
+        {},
+        sendResponse
+      );
+      expect(asyncFlag).toBe(true);
+
+      await new Promise((r) => setTimeout(r, 15));
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(90, true, {
+        selectedCalendarIds: ['primary', 'contacts@group.v.calendar.google.com'],
+      });
+      expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+    });
   });
 });
 
