@@ -93,23 +93,46 @@ body {
 }
 
 .status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 9999px;
   user-select: none;
+  white-space: nowrap;
 }
 
-.status-pill.demo {
-  background: #fef3c7;
-  color: #b45309;
-  border: 1px solid #fde68a;
+.status-pill.checking {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.status-pill.demo,
+.status-pill.cached {
+  background: #ffddb8;
+  color: #653e00;
+  border: 1px solid #ffb95f;
 }
 
 .status-pill.connected {
   background: #dcfce7;
   color: #15803d;
   border: 1px solid #bbf7d0;
+}
+
+.status-pill.not-connected {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #cbd5e1;
+}
+
+.status-pill.error {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
 }
 
 .icon-button {
@@ -160,8 +183,13 @@ body {
 
 .sync-feedback {
   font-size: 12px;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  line-height: 1.35;
+}
+
+.sync-feedback.hidden {
+  display: none !important;
 }
 
 .sync-feedback.success {
@@ -176,10 +204,71 @@ body {
   border: 1px solid #bae6fd;
 }
 
+.sync-feedback.warning {
+  background: #ffddb8;
+  color: #653e00;
+  border: 1px solid #ffb95f;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .sync-feedback.error {
   background: #fee2e2;
   color: #991b1b;
   border: 1px solid #fecaca;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sync-feedback-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sync-feedback-icon {
+  flex-shrink: 0;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.sync-feedback-text {
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.btn-retry-sync {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #ffb95f;
+  color: #653e00;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+
+.btn-retry-sync:hover {
+  background: #fff7ed;
+}
+
+.sync-feedback.error .btn-retry-sync {
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.sync-feedback.error .btn-retry-sync:hover {
+  background: #fef2f2;
 }
 
 /* Sync Progress Bar with Live % */
@@ -222,6 +311,7 @@ body {
 }
 
 .sync-progress-track {
+  position: relative;
   width: 100%;
   height: 6px;
   background: #e2e8f0;
@@ -234,6 +324,21 @@ body {
   background: linear-gradient(90deg, #e11d48 0%, #f43f5e 50%, #fb7185 100%);
   border-radius: 9999px;
   transition: width 0.25s ease-out;
+}
+
+.sync-progress-bar.indeterminate {
+  width: 40% !important;
+  transition: none;
+  animation: yearly-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes yearly-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
 }
 
 .icon-button:hover {
