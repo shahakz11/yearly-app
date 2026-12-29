@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -6,32 +6,20 @@ import {
   TouchableOpacity,
   TextInput,
   StyleSheet,
-  Alert,
   Share,
   Linking,
-  Platform,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import * as Clipboard from 'expo-clipboard';
-import {
-  Gift,
-  Sparkles,
-  Share2,
-  Copy,
-  ExternalLink,
-  Check,
-  Heart,
-  MessageCircle,
-} from 'lucide-react-native';
+import { Sparkles, Copy, ExternalLink, Check, MessageCircle } from 'lucide-react-native';
 import { GIFT_BRANDS } from '@/constants/giftBrands';
-import { GiftBrand } from '@/types';
+import { EventType, GiftBrand } from '@/types';
 import { generateGreeting, GreetingTone, formatShareableMessage } from '@/services/aiGreeting';
 import { buildPartnerCheckoutUrl } from '@/services/deeplink';
 import { recordGiftSent } from '@/services/db';
 
 export default function EventGiftScreen() {
-  const router = useRouter();
   const params = useLocalSearchParams<{
     id: string;
     title: string;
@@ -44,7 +32,10 @@ export default function EventGiftScreen() {
   }>();
 
   const recipientName = params.name || 'Friend';
-  const eventType = (params.type as any) || 'birthday';
+  const eventType: EventType =
+    params.type === 'anniversary' || params.type === 'birthday' || params.type === 'other'
+      ? params.type
+      : 'birthday';
 
   // State
   const [selectedBrand, setSelectedBrand] = useState<GiftBrand>(GIFT_BRANDS[0]);
@@ -52,25 +43,44 @@ export default function EventGiftScreen() {
   const [customAmountText, setCustomAmountText] = useState<string>('');
   const [isCustomAmount, setIsCustomAmount] = useState<boolean>(false);
   const [greetingTone, setGreetingTone] = useState<GreetingTone>('warm');
-  const [greetingText, setGreetingText] = useState<string>('');
-  const [copied, setCopied] = useState<boolean>(false);
-
-  // Generate greeting on mount or tone change
-  useEffect(() => {
-    const text = generateGreeting({
+  const [greetingText, setGreetingText] = useState<string>(() =>
+    generateGreeting({
       recipientName,
       eventType,
-      tone: greetingTone,
-      brandName: selectedBrand.name,
-      amount: selectedAmount,
-    });
-    setGreetingText(text);
-  }, [recipientName, eventType, greetingTone, selectedBrand.name, selectedAmount]);
+      tone: 'warm',
+      brandName: GIFT_BRANDS[0].name,
+      amount: 25,
+    })
+  );
+  const [copied, setCopied] = useState<boolean>(false);
+
+  const updateGreeting = (tone: GreetingTone, brandName: string, amount: number) => {
+    setGreetingText(
+      generateGreeting({
+        recipientName,
+        eventType,
+        tone,
+        brandName,
+        amount,
+      })
+    );
+  };
+
+  const handleSelectBrand = (brand: GiftBrand) => {
+    setSelectedBrand(brand);
+    updateGreeting(greetingTone, brand.name, selectedAmount);
+  };
+
+  const handleSelectTone = (tone: GreetingTone) => {
+    setGreetingTone(tone);
+    updateGreeting(tone, selectedBrand.name, selectedAmount);
+  };
 
   const handleSelectAmount = (amount: number) => {
     setSelectedAmount(amount);
     setIsCustomAmount(false);
     setCustomAmountText('');
+    updateGreeting(greetingTone, selectedBrand.name, amount);
   };
 
   const handleCustomAmountChange = (text: string) => {
@@ -79,6 +89,7 @@ export default function EventGiftScreen() {
     if (!isNaN(parsed) && parsed > 0) {
       setSelectedAmount(parsed);
       setIsCustomAmount(true);
+      updateGreeting(greetingTone, selectedBrand.name, parsed);
     }
   };
 
@@ -205,7 +216,7 @@ export default function EventGiftScreen() {
                   styles.brandCard,
                   isSelected && { borderColor: brand.primaryColor, borderWidth: 2 },
                 ]}
-                onPress={() => setSelectedBrand(brand)}
+                onPress={() => handleSelectBrand(brand)}
               >
                 <View style={[styles.brandLogoCircle, { backgroundColor: brand.primaryColor }]}>
                   <Text style={styles.brandEmoji}>{brand.logoEmoji}</Text>
@@ -269,7 +280,7 @@ export default function EventGiftScreen() {
             <TouchableOpacity
               key={t}
               style={[styles.toneChip, greetingTone === t && styles.toneChipActive]}
-              onPress={() => setGreetingTone(t)}
+              onPress={() => handleSelectTone(t)}
             >
               <Text style={[styles.toneText, greetingTone === t && styles.toneTextActive]}>
                 {t === 'warm' && 'Warm ❤️'}

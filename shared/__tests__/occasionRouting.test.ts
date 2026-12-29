@@ -1,16 +1,17 @@
 import fs from 'fs';
 import path from 'path';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const CoreEngine = require('../CoreEngine.js');
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const catalogJson: Record<string, Array<{
-  id: string;
-  name: string;
-  description: string;
-  cartUrl: string;
-  detailUrl: string;
-}>> = require('../catalog.json');
+const catalogJson: Record<
+  string,
+  Array<{
+    id: string;
+    name: string;
+    description: string;
+    cartUrl: string;
+    detailUrl: string;
+  }>
+> = require('../catalog.json');
 
 const {
   classifyEvent,
@@ -80,33 +81,73 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
     expectedOccasion: string;
   }> = [
     { title: "Sarah's Birthday 🎂", expectedType: 'birthday', expectedOccasion: 'birthday' },
-    { title: 'Wedding Anniversary 💍', expectedType: 'anniversary', expectedOccasion: 'anniversary' },
+    {
+      title: 'Wedding Anniversary 💍',
+      expectedType: 'anniversary',
+      expectedOccasion: 'anniversary',
+    },
     { title: "Valentine's Day", expectedType: 'valentines', expectedOccasion: 'love' },
     { title: "Mother's Day", expectedType: 'mothers_day', expectedOccasion: 'mothers_day' },
     { title: "Father's Day", expectedType: 'fathers_day', expectedOccasion: 'everyday' },
     { title: 'Christmas Eve Dinner', expectedType: 'christmas', expectedOccasion: 'christmas' },
-    { title: 'Thanksgiving Family Dinner', expectedType: 'thanksgiving', expectedOccasion: 'thanksgiving' },
+    {
+      title: 'Thanksgiving Family Dinner',
+      expectedType: 'thanksgiving',
+      expectedOccasion: 'thanksgiving',
+    },
     { title: 'Easter Sunday Brunch', expectedType: 'easter', expectedOccasion: 'easter' },
     { title: 'Halloween Costume Party', expectedType: 'halloween', expectedOccasion: 'halloween' },
-    { title: '4th of July Celebration', expectedType: 'independence_day', expectedOccasion: 'patriotic' },
-    { title: 'Independence Day Fireworks', expectedType: 'independence_day', expectedOccasion: 'patriotic' },
+    {
+      title: '4th of July Celebration',
+      expectedType: 'independence_day',
+      expectedOccasion: 'patriotic',
+    },
+    {
+      title: 'Independence Day Fireworks',
+      expectedType: 'independence_day',
+      expectedOccasion: 'patriotic',
+    },
     { title: 'Memorial Day BBQ', expectedType: 'independence_day', expectedOccasion: 'patriotic' },
     { title: "New Year's Eve Toast", expectedType: 'new_year', expectedOccasion: 'new_year' },
-    { title: "International Women's Day", expectedType: 'womens_day', expectedOccasion: 'everyday' },
-    { title: 'Grandparents Day Visit', expectedType: 'grandparents_day', expectedOccasion: 'everyday' },
+    {
+      title: "International Women's Day",
+      expectedType: 'womens_day',
+      expectedOccasion: 'everyday',
+    },
+    {
+      title: 'Grandparents Day Visit',
+      expectedType: 'grandparents_day',
+      expectedOccasion: 'everyday',
+    },
     { title: "Boss's Day Lunch", expectedType: 'boss_day', expectedOccasion: 'everyday' },
     { title: 'Hanukkah Celebration', expectedType: 'hanukkah', expectedOccasion: 'hanukkah' },
     // Milestone subtypes
     { title: 'Get Well Soon Mom', expectedType: 'milestone', expectedOccasion: 'get_well' },
-    { title: 'Thank You Dinner for Alex', expectedType: 'milestone', expectedOccasion: 'thank_you' },
-    { title: "Sympathy for Sarah's Family", expectedType: 'milestone', expectedOccasion: 'sympathy' },
+    {
+      title: 'Thank You Dinner for Alex',
+      expectedType: 'milestone',
+      expectedOccasion: 'thank_you',
+    },
+    {
+      title: "Sympathy for Sarah's Family",
+      expectedType: 'milestone',
+      expectedOccasion: 'sympathy',
+    },
     { title: "Uncle Arthur's Funeral", expectedType: 'milestone', expectedOccasion: 'sympathy' },
-    { title: 'Memorial Service for David', expectedType: 'milestone', expectedOccasion: 'sympathy' },
+    {
+      title: 'Memorial Service for David',
+      expectedType: 'milestone',
+      expectedOccasion: 'sympathy',
+    },
     { title: 'Bereavement Support Visit', expectedType: 'milestone', expectedOccasion: 'sympathy' },
     { title: 'New Baby Welcome', expectedType: 'milestone', expectedOccasion: 'new_baby' },
     { title: "Emma's Baby Shower", expectedType: 'milestone', expectedOccasion: 'new_baby' },
     { title: "Alex's Graduation Party", expectedType: 'milestone', expectedOccasion: 'everyday' },
-    { title: "Tom's Retirement Celebration", expectedType: 'milestone', expectedOccasion: 'everyday' },
+    {
+      title: "Tom's Retirement Celebration",
+      expectedType: 'milestone',
+      expectedOccasion: 'everyday',
+    },
   ];
 
   describe('Canonical CelebrationType -> CatalogOccasionKey parity (CoreEngine & catalog.json)', () => {
@@ -136,11 +177,13 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
   });
 
   describe('Sensitive & Seasonal Guardrails', () => {
-    const PATRIOTIC_RE = /\b(fourth of july|july 4|independence|american flag|patriotic|american glory)\b/i;
+    const PATRIOTIC_RE =
+      /\b(fourth of july|july 4|independence|american flag|patriotic|american glory)\b/i;
     const CHRISTMAS_RE = /\b(christmas|poinsettia|yuletide|holly|pinecone|santa)\b/i;
 
     it('contains zero Fourth of July or patriotic SKUs in sympathy', () => {
-      const sympathyItems: Array<{ id: string; name: string; description: string }> = getBestsellers('sympathy', 10);
+      const sympathyItems: Array<{ id: string; name: string; description: string }> =
+        getBestsellers('sympathy', 10);
       expect(sympathyItems.length).toBeGreaterThanOrEqual(5);
 
       const bannedPatrioticIds = new Set(['B30-4341', 'B30-4433', 'B30-4434']);
@@ -154,7 +197,14 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
     });
 
     it('never serves Christmas or poinsettia SKUs for non-Christmas holidays', () => {
-      const nonChristmasHolidays = ['thanksgiving', 'easter', 'halloween', 'new_year', 'hanukkah', 'patriotic'];
+      const nonChristmasHolidays = [
+        'thanksgiving',
+        'easter',
+        'halloween',
+        'new_year',
+        'hanukkah',
+        'patriotic',
+      ];
       nonChristmasHolidays.forEach((occ) => {
         const items: Array<{ name: string; description: string }> = getBestsellers(occ, 10);
         expect(items.length).toBeGreaterThanOrEqual(5);
@@ -166,7 +216,9 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
 
     it('falls back to neutral everyday bouquets for unknown occasions (never holiday or birthday-only)', () => {
       const everydayIds = getBestsellers('everyday', 5).map((i: { id: string }) => i.id);
-      const unknownCore = getBestsellers('totally_unknown_occasion', 5).map((i: { id: string }) => i.id);
+      const unknownCore = getBestsellers('totally_unknown_occasion', 5).map(
+        (i: { id: string }) => i.id
+      );
       const legacyHolidayCore = getBestsellers('holiday', 5).map((i: { id: string }) => i.id);
 
       expect(unknownCore).toEqual(everydayIds);

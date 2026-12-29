@@ -25,7 +25,7 @@ export async function scanCalendarEvents(daysAhead = 90): Promise<CalendarSyncRe
     return {
       events: getSampleEvents(),
       permissionGranted: false,
-      error: 'Calendar permission not granted'
+      error: 'Calendar permission not granted',
     };
   }
 
@@ -56,7 +56,7 @@ export async function scanCalendarEvents(daysAhead = 90): Promise<CalendarSyncRe
           daysUntil: days,
           recurrence: raw.recurrenceRule ? 'annual' : 'once',
           confidenceScore: classification.confidenceScore,
-          notes: raw.notes || undefined
+          notes: raw.notes || undefined,
         });
       }
     }
@@ -65,14 +65,14 @@ export async function scanCalendarEvents(daysAhead = 90): Promise<CalendarSyncRe
 
     return {
       events: classifiedEvents.length > 0 ? classifiedEvents : getSampleEvents(),
-      permissionGranted: true
+      permissionGranted: true,
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Error scanning calendars:', err);
     return {
       events: getSampleEvents(),
       permissionGranted: true,
-      error: err.message
+      error: err instanceof Error ? err.message : String(err),
     };
   }
 }
@@ -98,7 +98,7 @@ export function getSampleEvents(): CalendarEventItem[] {
       daysUntil: 3,
       recurrence: 'annual',
       confidenceScore: 0.98,
-      notes: 'Loves DoorDash sushi and Starbucks iced lattes!'
+      notes: 'Loves DoorDash sushi and Starbucks iced lattes!',
     },
     {
       id: 'sample-2',
@@ -110,7 +110,7 @@ export function getSampleEvents(): CalendarEventItem[] {
       daysUntil: 7,
       recurrence: 'annual',
       confidenceScore: 0.95,
-      notes: 'Favorite store is Target & loves Sephora skincare'
+      notes: 'Favorite store is Target & loves Sephora skincare',
     },
     {
       id: 'sample-3',
@@ -121,7 +121,7 @@ export function getSampleEvents(): CalendarEventItem[] {
       daysUntil: 14,
       recurrence: 'annual',
       confidenceScore: 0.92,
-      notes: 'Celebration dinner'
+      notes: 'Celebration dinner',
     },
     {
       id: 'sample-4',
@@ -132,7 +132,7 @@ export function getSampleEvents(): CalendarEventItem[] {
       eventDate: makeDateStr(28),
       daysUntil: 28,
       recurrence: 'annual',
-      confidenceScore: 0.96
-    }
+      confidenceScore: 0.96,
+    },
   ];
 }

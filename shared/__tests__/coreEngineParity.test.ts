@@ -84,7 +84,7 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
       });
 
       it('extracts name from "Happy Birthday, Carlos! 🎂🎉" pattern', () => {
-        const title = "🎁 Happy Birthday, Carlos! 🎂🎉";
+        const title = '🎁 Happy Birthday, Carlos! 🎂🎉';
         const coreRes = sharedCore.classifyEvent(title);
         expect(coreRes.isCelebration).toBe(true);
         expect(coreRes.celebrationType).toBe('birthday');
@@ -101,8 +101,8 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
 
     describe('1.3 Multi-Line Notes & Secondary Descriptions', () => {
       it('extracts name from multi-line notes when title is generic: "Surprise Celebration 🎉"', () => {
-        const title = "Surprise Celebration 🎉";
-        const notes = "Birthday for Alexander\nBring cake and drinks\nBudget $50";
+        const title = 'Surprise Celebration 🎉';
+        const notes = 'Birthday for Alexander\nBring cake and drinks\nBudget $50';
 
         const coreRes = sharedCore.classifyEvent(title, notes);
         expect(coreRes.isCelebration).toBe(true);
@@ -111,8 +111,9 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
       });
 
       it('extracts couple name from bulleted multi-line notes: "Celebration Dinner"', () => {
-        const title = "Celebration Dinner";
-        const notes = "Notes:\n- Celebrating Dave & Alice's 10th Anniversary 💍\n- Dinner starts at 7pm\n- Table reserved for 8";
+        const title = 'Celebration Dinner';
+        const notes =
+          "Notes:\n- Celebrating Dave & Alice's 10th Anniversary 💍\n- Dinner starts at 7pm\n- Table reserved for 8";
 
         const coreRes = sharedCore.classifyEvent(title, notes);
         expect(coreRes.isCelebration).toBe(true);
@@ -121,8 +122,8 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
       });
 
       it('extracts graduation milestone from multi-line notes', () => {
-        const title = "Milestone Party";
-        const notes = "Graduation for Sophia\nLocation: University Quad\nWear graduation cap!";
+        const title = 'Milestone Party';
+        const notes = 'Graduation for Sophia\nLocation: University Quad\nWear graduation cap!';
 
         const coreRes = sharedCore.classifyEvent(title, notes);
         expect(coreRes.isCelebration).toBe(true);
@@ -141,7 +142,7 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
       });
 
       it('extracts joint celebration names: "Birthday for Lucas and Olivia 🎂"', () => {
-        const title = "Birthday for Lucas and Olivia 🎂";
+        const title = 'Birthday for Lucas and Olivia 🎂';
         const coreRes = sharedCore.classifyEvent(title);
         expect(coreRes.isCelebration).toBe(true);
         expect(coreRes.celebrationType).toBe('birthday');
@@ -149,7 +150,7 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
       });
 
       it('extracts celebrant while ignoring organizer parenthetical: "Birthday celebration for Maya (Organized by John)"', () => {
-        const title = "Birthday celebration for Maya (Organized by John)";
+        const title = 'Birthday celebration for Maya (Organized by John)';
         const coreRes = sharedCore.classifyEvent(title);
         expect(coreRes.isCelebration).toBe(true);
         expect(coreRes.celebrationType).toBe('birthday');
@@ -157,7 +158,7 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
       });
 
       it('extracts joint recipients from delimiter syntax: "Graduation: Alex & Sam 🎓"', () => {
-        const title = "Graduation: Alex & Sam 🎓";
+        const title = 'Graduation: Alex & Sam 🎓';
         const coreRes = sharedCore.classifyEvent(title);
         expect(coreRes.isCelebration).toBe(true);
         expect(coreRes.celebrationType).toBe('milestone');
@@ -167,13 +168,13 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
 
     describe('1.5 Negative Rejection Under Adversarial Noise', () => {
       const noisyNegatives = [
-        "*** Team Standup ***",
-        "Doctor Appointment \u200B - Dr. Day",
-        "Dental Checkup [URGENT] 9:00 AM",
-        "1:1 with Alex\nNotes: Quarterly performance review",
-        "All-Hands Strategy Meeting (Room 402)",
-        "Sprint Planning & Retrospective",
-        "Morning Gym Workout - Leg Day",
+        '*** Team Standup ***',
+        'Doctor Appointment \u200B - Dr. Day',
+        'Dental Checkup [URGENT] 9:00 AM',
+        '1:1 with Alex\nNotes: Quarterly performance review',
+        'All-Hands Strategy Meeting (Room 402)',
+        'Sprint Planning & Retrospective',
+        'Morning Gym Workout - Leg Day',
       ];
 
       noisyNegatives.forEach((title) => {
@@ -211,15 +212,15 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
     it('2.2: all 3 engine instances produce bit-identical classification across a test matrix', () => {
       const testScenarios: Array<{ title: string; notes?: string }> = [
         { title: "Sarah's Birthday 🎂" },
-        { title: "Wedding Anniversary 💍" },
-        { title: "Team Standup" },
-        { title: "Doctor Appointment" },
+        { title: 'Wedding Anniversary 💍' },
+        { title: 'Team Standup' },
+        { title: 'Doctor Appointment' },
         { title: "Zoë's Birthday 🎂" },
         { title: "José's Bday 🎉" },
         { title: "🎉✨ [VIP] Sarah's 30th Birthday Party!!! 🎂🥂" },
         { title: "Dave & Alice's 10th Wedding Anniversary 💍" },
-        { title: "Birthday for Lucas and Olivia 🎂" },
-        { title: "Surprise Celebration 🎉", notes: "Birthday for Alexander\nBring cake" },
+        { title: 'Birthday for Lucas and Olivia 🎂' },
+        { title: 'Surprise Celebration 🎉', notes: 'Birthday for Alexander\nBring cake' },
         { title: 'Cumpleaños de Valentina 🎂' },
         { title: 'Anniversaire de Luc 💍' },
         { title: "D'Angelo's Birthday Party 🎂" },

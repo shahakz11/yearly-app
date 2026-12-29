@@ -5,7 +5,7 @@ import { setupMockEnvironment, MockEvent } from '../../extension/helpers/domMock
 import {
   setupGasGlobals,
   resetGasGlobals,
-  MockCalendarAdvancedService
+  MockCalendarAdvancedService,
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
@@ -38,26 +38,26 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
       expect(core.classifyEvent("Sarah's Birthday 🎂")).toMatchObject({
         isCelebration: true,
         celebrationType: 'birthday',
-        recipientName: 'Sarah'
+        recipientName: 'Sarah',
       });
       expect(core.classifyEvent("Bob's 30th Bday")).toMatchObject({
         isCelebration: true,
         celebrationType: 'birthday',
-        recipientName: 'Bob'
+        recipientName: 'Bob',
       });
       expect(core.classifyEvent("Dave & Alice's Wedding Anniversary 💍")).toMatchObject({
         isCelebration: true,
         celebrationType: 'anniversary',
-        recipientName: 'Dave & Alice'
+        recipientName: 'Dave & Alice',
       });
       expect(core.classifyEvent('Cumpleaños de Valentina 🎂')).toMatchObject({
         isCelebration: true,
         celebrationType: 'birthday',
-        recipientName: 'Valentina'
+        recipientName: 'Valentina',
       });
       expect(core.classifyEvent('Anniversaire de Luc 💍')).toMatchObject({
         isCelebration: true,
-        recipientName: 'Luc'
+        recipientName: 'Luc',
       });
     });
 
@@ -68,7 +68,7 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
         'Sprint Planning',
         'Dentist Appointment',
         'Weekly 1:1 with Alex',
-        'Quarterly Financial Review'
+        'Quarterly Financial Review',
       ];
       for (const title of negatives) {
         const res = core.classifyEvent(title);
@@ -83,7 +83,7 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
       const modal = content.openGiftModal({
         recipientName: 'Sarah',
         celebrationType: 'birthday',
-        rawTitle: "Sarah's Birthday 🎂"
+        rawTitle: "Sarah's Birthday 🎂",
       });
 
       const cards = modal.querySelectorAll('.autogifter-bouquet-card');
@@ -108,7 +108,7 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
       const modal = content.openGiftModal({
         recipientName: 'Sarah',
         celebrationType: 'birthday',
-        rawTitle: "Sarah's Birthday 🎂"
+        rawTitle: "Sarah's Birthday 🎂",
       });
       modal.dispatchEvent(new MockEvent('click', { bubbles: true }));
       expect(env.document.getElementById('autogifter-modal')).toBeNull();
@@ -116,7 +116,7 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
       content.openGiftModal({
         recipientName: 'Sarah',
         celebrationType: 'birthday',
-        rawTitle: "Sarah's Birthday 🎂"
+        rawTitle: "Sarah's Birthday 🎂",
       });
       env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
       expect(env.document.getElementById('autogifter-modal')).toBeNull();
@@ -127,14 +127,16 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
     it('persists reminder preferences and gchatWebhookUrl across storage reloads', async () => {
       await storage.saveSettings({
         reminders: [14, 1],
-        gchatWebhookUrl: 'https://chat.googleapis.com/v1/spaces/T1/messages?key=k'
+        gchatWebhookUrl: 'https://chat.googleapis.com/v1/spaces/T1/messages?key=k',
       });
 
       jest.resetModules();
       const reloadedStorage = require('../../../extension/storage.js');
       const settings = await reloadedStorage.getSettings();
       expect(settings.reminders).toEqual([14, 1]);
-      expect(settings.gchatWebhookUrl).toBe('https://chat.googleapis.com/v1/spaces/T1/messages?key=k');
+      expect(settings.gchatWebhookUrl).toBe(
+        'https://chat.googleapis.com/v1/spaces/T1/messages?key=k'
+      );
     });
 
     it('GAS WebApp doGet(ping & catalog) and AddOn.onCalendarEventOpen operate on real calendar events', () => {
@@ -145,7 +147,7 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
         id: 'evt_t1_bday',
         summary: "Sarah's Birthday 🎂",
         start: { date: '2026-10-15' },
-        end: { date: '2026-10-16' }
+        end: { date: '2026-10-16' },
       });
       const card = AddOn.onCalendarEventOpen({ calendar: { id: 'evt_t1_bday' } });
       expect(card.type).toBe('Card');

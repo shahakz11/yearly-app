@@ -66,7 +66,19 @@ export async function recordGiftSent(record: GiftRecord): Promise<void> {
 export async function getGiftsHistory(): Promise<GiftRecord[]> {
   try {
     const database = await getDb();
-    const rows = await database.getAllAsync<any>(
+    interface GiftHistoryRow {
+      id: string;
+      event_id: string;
+      contact_id: string;
+      recipient_name: string;
+      brand_id: string;
+      brand_name: string;
+      amount: number;
+      greeting_sent: string;
+      delivered_via: GiftRecord['deliveredVia'];
+      created_at: string;
+    }
+    const rows = await database.getAllAsync<GiftHistoryRow>(
       'SELECT * FROM gifts_history ORDER BY created_at DESC'
     );
 

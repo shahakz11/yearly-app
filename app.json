@@ -25,11 +25,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "permissions": [
-        "READ_CALENDAR",
-        "WRITE_CALENDAR",
-        "READ_CONTACTS"
-      ]
+      "permissions": ["READ_CALENDAR", "WRITE_CALENDAR", "READ_CONTACTS"]
     },
     "web": {
       "favicon": "./assets/favicon.png",

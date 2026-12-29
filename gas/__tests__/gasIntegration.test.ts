@@ -7,7 +7,7 @@ import {
   MockPropertiesService,
   MockScriptApp,
   MockLockService,
-  MockSession
+  MockSession,
 } from './mocks/GasMocks';
 
 // Setup GAS globals before requiring GAS source modules
@@ -40,8 +40,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           expect.objectContaining({
             userSymbol: 'Calendar',
             version: 'v3',
-            serviceId: 'calendar'
-          })
+            serviceId: 'calendar',
+          }),
         ])
       );
 
@@ -52,16 +52,18 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'https://www.googleapis.com/auth/calendar.addons.current.event.read',
         'https://www.googleapis.com/auth/calendar.addons.current.event.write',
         'https://www.googleapis.com/auth/script.external_request',
-        'https://www.googleapis.com/auth/script.scriptapp'
+        'https://www.googleapis.com/auth/script.scriptapp',
       ];
       expect(manifest.oauthScopes).toHaveLength(expectedScopes.length);
-      expectedScopes.forEach(scope => {
+      expectedScopes.forEach((scope) => {
         expect(manifest.oauthScopes).toContain(scope);
       });
 
       // Pruned broad/unused scopes must not be present
       expect(manifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/calendar');
-      expect(manifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/userinfo.profile');
+      expect(manifest.oauthScopes).not.toContain(
+        'https://www.googleapis.com/auth/userinfo.profile'
+      );
       expect(manifest.oauthScopes).not.toContain('https://www.googleapis.com/auth/userinfo.email');
 
       // urlFetchWhitelist contains only active webhook domains
@@ -69,7 +71,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'https://chat.googleapis.com/',
         'https://discord.com/api/webhooks/',
         'https://hooks.slack.com/',
-        'https://ntfy.sh/'
+        'https://ntfy.sh/',
       ]);
 
       // Add-on common configuration: openLinkUrlPrefixes & universalActions
@@ -78,14 +80,23 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect.arrayContaining([
           'https://www.floristone.com/',
           'https://floristone.com/',
-          'https://yearly.click/'
+          'https://yearly.click/',
         ])
       );
       expect(manifest.addOns.common.universalActions).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ label: 'Privacy Policy', openLink: 'https://yearly.click/privacy.html' }),
-          expect.objectContaining({ label: 'Terms of Service', openLink: 'https://yearly.click/terms.html' }),
-          expect.objectContaining({ label: 'Support', openLink: 'https://yearly.click/support.html' })
+          expect.objectContaining({
+            label: 'Privacy Policy',
+            openLink: 'https://yearly.click/privacy.html',
+          }),
+          expect.objectContaining({
+            label: 'Terms of Service',
+            openLink: 'https://yearly.click/terms.html',
+          }),
+          expect.objectContaining({
+            label: 'Support',
+            openLink: 'https://yearly.click/support.html',
+          }),
         ])
       );
 
@@ -96,13 +107,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       // Web App must be locked down to MYSELF + USER_ACCESSING
       expect(manifest.webapp).toEqual({
         access: 'MYSELF',
-        executeAs: 'USER_ACCESSING'
+        executeAs: 'USER_ACCESSING',
       });
     });
 
     it('no active file in gas/ calls CalendarApp, SpreadsheetApp, or MailApp', () => {
       const gasDir = path.resolve(__dirname, '..');
-      const gasFiles = fs.readdirSync(gasDir).filter(f => f.endsWith('.js'));
+      const gasFiles = fs.readdirSync(gasDir).filter((f) => f.endsWith('.js'));
       expect(gasFiles.length).toBeGreaterThan(0);
 
       for (const file of gasFiles) {
@@ -133,14 +144,14 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: "Sarah's Birthday 🎂",
         description: 'Remember to celebrate!',
         start: { date: '2026-10-01' },
-        end: { date: '2026-10-02' }
+        end: { date: '2026-10-02' },
       });
 
       const triggerEvent = {
         calendar: {
           calendarId: 'primary',
-          id: 'evt_sarah_bday'
-        }
+          id: 'evt_sarah_bday',
+        },
       };
 
       const card = AddOn.onCalendarEventOpen(triggerEvent);
@@ -156,15 +167,17 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         useDefault: false,
         overrides: [
           { method: 'popup', minutes: 9420 },
-          { method: 'popup', minutes: 3660 }
-        ]
+          { method: 'popup', minutes: 3660 },
+        ],
       });
 
       // Verify sections
       expect(card.sections.length).toBeGreaterThanOrEqual(2);
 
       // Section 1: FloristOne Bestsellers (1-Click Order Buttons & Images)
-      const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+      const floristSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
       expect(floristSection).toBeDefined();
       const floristButtons = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
       expect(floristButtons.length).toBeGreaterThanOrEqual(1);
@@ -178,12 +191,14 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         id: 'evt_anniv',
         summary: 'Wedding Anniversary 💍',
         start: { date: '2026-10-05' },
-        end: { date: '2026-10-06' }
+        end: { date: '2026-10-06' },
       });
 
       const card = AddOn.onCalendarEventOpen({ calendar: { id: 'evt_anniv' } });
       expect(card.type).toBe('Card');
-      const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+      const floristSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
       expect(floristSection).toBeDefined();
     });
 
@@ -197,7 +212,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'evt_thumb_test'
       );
 
-      const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+      const floristSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
       expect(floristSection).toBeDefined();
       const imageWidgets = floristSection.widgets.filter((w: any) => w.type === 'Image');
       expect(imageWidgets.length).toBe(bestsellers.length);
@@ -212,9 +229,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         getBestsellers: () => [
           {
             ...bestsellers[0],
-            thumbnailImage: ''
-          }
-        ]
+            thumbnailImage: '',
+          },
+        ],
       };
       const fallbackCard = AddOn.buildCelebrationCard(
         { id: 'evt_fallback_test', summary: "Alex's Birthday 🎂" },
@@ -223,7 +240,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'primary',
         'evt_fallback_test'
       );
-      const fallbackSection = fallbackCard.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+      const fallbackSection = fallbackCard.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
       const fallbackImages = fallbackSection.widgets.filter((w: any) => w.type === 'Image');
       expect(fallbackImages).toHaveLength(1);
       expect(fallbackImages[0].imageUrl).toBe(bestsellers[0].detailImage);
@@ -242,7 +261,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           `evt_${occasion}_labels`
         );
 
-        const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+        const floristSection = card.sections.find(
+          (s: any) => s.header && s.header.includes('FloristOne')
+        );
         expect(floristSection).toBeDefined();
         const buttonSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
         expect(buttonSets).toHaveLength(5);
@@ -252,7 +273,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
         labels.forEach((label: string, idx: number) => {
           const item = bestsellers[idx];
-          expect(label).toBe(AutoGifterCore.formatFloristOneOrderLabel(item, { includeEmoji: true }));
+          expect(label).toBe(
+            AutoGifterCore.formatFloristOneOrderLabel(item, { includeEmoji: true })
+          );
           expect(label).toContain(item.name);
           expect(label).toContain(`$${item.price.toFixed(2)}`);
         });
@@ -268,8 +291,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           { ...sample, name: 'Pink Posh Bouquet', price: 89.95 },
           { ...sample, id: 'B99', name: 'Name Only Bouquet', price: undefined },
           { ...sample, id: 'B98', name: '', price: 65 },
-          { ...sample, id: 'B97', name: '', price: undefined }
-        ]
+          { ...sample, id: 'B97', name: '', price: undefined },
+        ],
       };
 
       const card = AddOn.buildCelebrationCard(
@@ -280,13 +303,15 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'evt_fallback_labels'
       );
 
-      const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+      const floristSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
       const buttonSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
       expect(buttonSets.map((bs: any) => bs.buttons[0].text)).toEqual([
         '🛒 Order on FloristOne: Pink Posh Bouquet ($89.95)',
         '🛒 Order on FloristOne: Name Only Bouquet',
         '🛒 Order on FloristOne ($65.00)',
-        '🛒 Order on FloristOne'
+        '🛒 Order on FloristOne',
       ]);
     });
 
@@ -295,7 +320,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         id: 'evt_standup',
         summary: 'Team Standup',
         start: { dateTime: '2026-10-02T09:00:00Z' },
-        end: { dateTime: '2026-10-02T09:30:00Z' }
+        end: { dateTime: '2026-10-02T09:30:00Z' },
       });
 
       const card = AddOn.onCalendarEventOpen({ calendar: { id: 'evt_standup' } });
@@ -336,7 +361,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         id: 'evt_sync_test',
         summary: "Daniel's Birthday 🎂",
         start: { date: `${yyyy}-${mm}-${dd}` },
-        end: { date: endStr }
+        end: { date: endStr },
       });
 
       const card = AddOn.onSyncAllCelebrations({});
@@ -346,7 +371,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.description).toContain('FloristOne Flower Delivery');
 
       const triggers = MockScriptApp.getProjectTriggers();
-      expect(triggers.some(t => t.getHandlerFunction() === 'autoSyncWeeklyTrigger')).toBe(true);
+      expect(triggers.some((t) => t.getHandlerFunction() === 'autoSyncWeeklyTrigger')).toBe(true);
     });
 
     it('autoSyncWeeklyTrigger scans and enriches upcoming celebrations in background', () => {
@@ -361,7 +386,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         id: 'evt_weekly_bg',
         summary: "Maya's Birthday 🎂",
         start: { date: `${yyyy}-${mm}-${dd}` },
-        end: { date: endStr }
+        end: { date: endStr },
       });
 
       AddOn.autoSyncWeeklyTrigger();
@@ -371,22 +396,24 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
     it('handles action callbacks onRegenerateGreeting, onManualMarkSent, and onSaveAddonSettings', () => {
       const regResp = AddOn.onRegenerateGreeting({
-        parameters: { recipientName: 'Sarah', celebrationType: 'birthday' }
+        parameters: { recipientName: 'Sarah', celebrationType: 'birthday' },
       });
       expect(regResp.type).toBe('ActionResponse');
       expect(regResp.notification.text).toContain('greeting');
 
       const markResp = AddOn.onManualMarkSent({
-        parameters: { eventId: 'evt_sarah_1', recipientName: 'Sarah', celebrationType: 'birthday' }
+        parameters: { eventId: 'evt_sarah_1', recipientName: 'Sarah', celebrationType: 'birthday' },
       });
       expect(markResp.type).toBe('ActionResponse');
       expect(markResp.notification.text).toContain('Sarah');
 
       const saveResp = AddOn.onSaveAddonSettings({
-        formInputs: { reminders: ['14', '3'] }
+        formInputs: { reminders: ['14', '3'] },
       });
       expect(saveResp.type).toBe('ActionResponse');
-      expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe('[14,3]');
+      expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe(
+        '[14,3]'
+      );
     });
   });
 
@@ -433,12 +460,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: "Oliver's Birthday 🎂",
         description: 'Bring birthday cake!',
         start: { date: '2026-11-10' },
-        end: { date: '2026-11-11' }
+        end: { date: '2026-11-11' },
       });
 
       const card = AddOn.onCalendarEventOpen({
         calendar: { calendarId: 'primary', id: 'evt_intl_bday' },
-        commonEventObject: { userLocale: 'en-GB' }
+        commonEventObject: { userLocale: 'en-GB' },
       });
 
       expect(card.sections.length).toBeGreaterThanOrEqual(4);
@@ -475,7 +502,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         id: 'evt_unconfigured',
         summary: "Claire's Birthday 🎂",
         start: { dateTime: futureDate.toISOString() },
-        end: { dateTime: new Date(futureDate.getTime() + 3600000).toISOString() }
+        end: { dateTime: new Date(futureDate.getTime() + 3600000).toISOString() },
       });
 
       const listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
@@ -490,7 +517,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           { action: 'sync_all', days: '30' },
           { action: 'log_gift', eventId: 'evt_1' },
           { action: 'history' },
-          { action: 'health_logs' }
+          { action: 'health_logs' },
         ];
 
         for (const params of privilegedGetActions) {
@@ -505,12 +532,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           { action: 'test_alert', url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=1' },
           { action: 'save_settings', reminders: [1, 2] },
           { action: 'sync_all', days: 30 },
-          { action: 'log_gift', eventId: 'evt_post_1', recipientName: 'Alice' }
+          { action: 'log_gift', eventId: 'evt_post_1', recipientName: 'Alice' },
         ];
 
         for (const payload of privilegedPostPayloads) {
           const resp = WebApp.doPost({
-            postData: { contents: JSON.stringify(payload) }
+            postData: { contents: JSON.stringify(payload) },
           });
           const data = JSON.parse(resp.getContent());
           expect(data.status).toBe('error');
@@ -532,7 +559,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const secret = createTestToken();
       MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
 
-      const badGet = WebApp.doGet({ parameter: { action: 'events', days: '14', token: 'wrong-token' } });
+      const badGet = WebApp.doGet({
+        parameter: { action: 'events', days: '14', token: 'wrong-token' },
+      });
       const badGetData = JSON.parse(badGet.getContent());
       expect(badGetData.status).toBe('error');
       expect(badGetData.error).toMatch(/Unauthorized/i);
@@ -541,12 +570,14 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       // Query-string token on doPost must NOT authenticate a POST request
       const queryTokenPost = WebApp.doPost({
         parameter: { token: secret },
-        postData: { contents: JSON.stringify({ action: 'save_settings', reminders: [1, 2] }) }
+        postData: { contents: JSON.stringify({ action: 'save_settings', reminders: [1, 2] }) },
       });
       const queryTokenPostData = JSON.parse(queryTokenPost.getContent());
       expect(queryTokenPostData.status).toBe('error');
       expect(queryTokenPostData.error).toMatch(/Unauthorized/i);
-      expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBeNull();
+      expect(
+        MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')
+      ).toBeNull();
     });
 
     it('rejects state-changing actions over doGet even with a valid token (405 Method Not Allowed)', () => {
@@ -559,7 +590,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(data.status).toBe('error');
         expect(data.error).toMatch(/POST/i);
       }
-      expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBeNull();
+      expect(
+        MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')
+      ).toBeNull();
     });
 
     it('doGet(?action=events&days=14&token=...) scans calendar via Calendar.Events.list and returns upcoming celebrations', () => {
@@ -570,7 +603,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         id: 'evt_claire',
         summary: "Claire's Birthday 🎂",
         start: { dateTime: bday.toISOString() },
-        end: { dateTime: new Date(bday.getTime() + 3600000).toISOString() }
+        end: { dateTime: new Date(bday.getTime() + 3600000).toISOString() },
       });
 
       const resp = WebApp.doGet({ parameter: { action: 'events', days: '14', token: secret } });
@@ -596,7 +629,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         id: 'evt_sync_web',
         summary: "Emma's Birthday 🎂",
         start: { dateTime: futureDate.toISOString() },
-        end: { dateTime: new Date(futureDate.getTime() + 3600000).toISOString() }
+        end: { dateTime: new Date(futureDate.getTime() + 3600000).toISOString() },
       });
 
       const resp = WebApp.doPost({
@@ -605,9 +638,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
             action: 'sync_all',
             days: 90,
             reminders: [14, 3],
-            token: secret
-          })
-        }
+            token: secret,
+          }),
+        },
       });
       const data = JSON.parse(resp.getContent());
       expect(data.status).toBe('ok');
@@ -615,7 +648,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(data.sync.scanned).toBeGreaterThanOrEqual(1);
       expect(data.sync.enriched).toBeGreaterThanOrEqual(1);
       expect(evt.description).toContain('FloristOne Flower Delivery');
-      expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe('[14,3]');
+      expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe(
+        '[14,3]'
+      );
     });
 
     it('doPost(action=save_settings) and doGet(?action=get_settings) work with valid token', () => {
@@ -627,9 +662,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           contents: JSON.stringify({
             action: 'save_settings',
             reminders: [14, 7, 1],
-            token: secret
-          })
-        }
+            token: secret,
+          }),
+        },
       });
       const saveData = JSON.parse(saveResp.getContent());
       expect(saveData.status).toBe('ok');
@@ -652,9 +687,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
             action: 'log_gift',
             eventId: 'evt_post_2',
             recipientName: 'Sophia',
-            token: secret
-          })
-        }
+            token: secret,
+          }),
+        },
       });
       const postData = JSON.parse(postResp.getContent());
       expect(postData.status).toBe('ok');
@@ -684,11 +719,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
   // 4. Observance Calendar Date Accuracy & Holiday Scanning
   // =========================================================================
   describe('4. Observance Calendar Date Accuracy & Holiday Scanning', () => {
-    it('creates bridged celebration event on the EXACT date (not off by one day) for New Year\'s Eve', () => {
+    it("creates bridged celebration event on the EXACT date (not off by one day) for New Year's Eve", () => {
       MockCalendarAdvancedService.addCalendar({
         id: 'en.usa#holiday@group.v.calendar.google.com',
         summary: 'Holidays in United States',
-        accessRole: 'reader'
+        accessRole: 'reader',
       });
 
       MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
@@ -696,14 +731,14 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: "New Year's Eve",
         description: 'Holiday observance',
         start: { date: '2026-12-31' },
-        end: { date: '2027-01-01' }
+        end: { date: '2027-01-01' },
       });
 
       const triggerEvent = {
         calendar: {
           calendarId: 'en.usa#holiday@group.v.calendar.google.com',
-          id: 'evt_nye_2026'
-        }
+          id: 'evt_nye_2026',
+        },
       };
 
       const card = AddOn.onCalendarEventOpen(triggerEvent);
@@ -720,11 +755,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(bridgedNye.reminders?.overrides?.length).toBe(2);
     });
 
-    it('scans observance and holiday calendars during onSyncAllCelebrations and bridges Mother\'s Day & Father\'s Day', () => {
+    it("scans observance and holiday calendars during onSyncAllCelebrations and bridges Mother's Day & Father's Day", () => {
       MockCalendarAdvancedService.addCalendar({
         id: 'es.spain#holiday@group.v.calendar.google.com',
         summary: 'Festivos en España',
-        accessRole: 'reader'
+        accessRole: 'reader',
       });
 
       const now = new Date();
@@ -738,7 +773,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: 'Día de la Madre',
         description: 'Observance',
         start: { date: fmt(mothersDayDate) },
-        end: { date: fmt(mothersDayEnd) }
+        end: { date: fmt(mothersDayEnd) },
       });
 
       const fathersDayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 10);
@@ -748,7 +783,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: "Father's Day",
         description: 'Observance',
         start: { date: fmt(fathersDayDate) },
-        end: { date: fmt(fathersDayEnd) }
+        end: { date: fmt(fathersDayEnd) },
       });
 
       const resp = AddOn.onSyncAllCelebrations({});
@@ -756,11 +791,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
       // Check that events were bridged to primary calendar with exact dates
       const primaryEvents = MockCalendarAdvancedService.getEventsForCalendar('primary');
-      const mBridged = primaryEvents.find(e => e.summary.includes('Día de la Madre'));
+      const mBridged = primaryEvents.find((e) => e.summary.includes('Día de la Madre'));
       expect(mBridged).toBeDefined();
       expect(mBridged?.start.date).toBe(fmt(mothersDayDate));
 
-      const fBridged = primaryEvents.find(e => e.summary.includes("Father's Day"));
+      const fBridged = primaryEvents.find((e) => e.summary.includes("Father's Day"));
       expect(fBridged).toBeDefined();
       expect(fBridged?.start.date).toBe(fmt(fathersDayDate));
     });
@@ -773,11 +808,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: 'Wedding Anniversary 💍',
         description: '',
         start: { date: '2026-10-05' },
-        end: { date: '2026-10-06' }
+        end: { date: '2026-10-06' },
       });
 
       const card = AddOn.onCalendarEventOpen({
-        calendar: { calendarId: 'primary', id: 'evt_aff_anniv' }
+        calendar: { calendarId: 'primary', id: 'evt_aff_anniv' },
       });
 
       // Enriched calendar description should use cal_desc surface + configured affiliateId over HTTPS
@@ -787,17 +822,27 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(event.description).toContain('sub_id=cal_desc__anniversary__browse');
 
       // Sidebar bouquet order buttons should use gas_addon surface + slot index
-      const floristSection = card.sections.find((s: any) => s.header && s.header.includes('FloristOne'));
+      const floristSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
       expect(floristSection).toBeDefined();
       const orderBtnSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
       expect(orderBtnSets.length).toBeGreaterThanOrEqual(2);
-      expect(orderBtnSets[0].buttons[0].openLink.url).toContain('https://www.floristone.com/cart.cfm?');
+      expect(orderBtnSets[0].buttons[0].openLink.url).toContain(
+        'https://www.floristone.com/cart.cfm?'
+      );
       expect(orderBtnSets[0].buttons[0].openLink.url).toContain('affiliateid=88776655');
-      expect(orderBtnSets[0].buttons[0].openLink.url).toContain('sub_id=gas_addon__anniversary__slot1');
-      expect(orderBtnSets[1].buttons[0].openLink.url).toContain('sub_id=gas_addon__anniversary__slot2');
+      expect(orderBtnSets[0].buttons[0].openLink.url).toContain(
+        'sub_id=gas_addon__anniversary__slot1'
+      );
+      expect(orderBtnSets[1].buttons[0].openLink.url).toContain(
+        'sub_id=gas_addon__anniversary__slot2'
+      );
 
       // Sidebar browse button should use core.getFloristOneBrowseUrl with gas_addon__anniversary__browse
-      const moreSection = card.sections.find((s: any) => s.header && s.header.includes('More Gifts'));
+      const moreSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('More Gifts')
+      );
       expect(moreSection).toBeDefined();
       const browseBtnSet = moreSection.widgets.find((w: any) => w.type === 'ButtonSet');
       expect(browseBtnSet.buttons[0].openLink.url).toBe(
@@ -827,7 +872,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(AddOn.isAlreadyEnriched('')).toBe(false);
       expect(AddOn.isAlreadyEnriched('Just a birthday note')).toBe(false);
       expect(AddOn.isAlreadyEnriched(ENRICHED_DESC + '\n🔔 Reminder')).toBe(false);
-      expect(AddOn.isAlreadyEnriched('<a href="https://www.floristone.com/x">x</a> http://www.floristone.com/index.cfm')).toBe(false);
+      expect(
+        AddOn.isAlreadyEnriched(
+          '<a href="https://www.floristone.com/x">x</a> http://www.floristone.com/index.cfm'
+        )
+      ).toBe(false);
     });
 
     it('onSyncAllCelebrations acquires and releases LockService.getUserLock() and notifies when already locked', () => {
@@ -863,9 +912,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           useDefault: false,
           overrides: [
             { method: 'popup', minutes: 9420 },
-            { method: 'popup', minutes: 3660 }
-          ]
-        }
+            { method: 'popup', minutes: 3660 },
+          ],
+        },
       });
 
       const enrichEvt = MockCalendarAdvancedService.addEvent('primary', {
@@ -873,7 +922,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: "Bob's Birthday 🎂",
         description: '',
         start: { date: d2.startDate },
-        end: { date: d2.endDate }
+        end: { date: d2.endDate },
       });
 
       const pendingEvt = MockCalendarAdvancedService.addEvent('primary', {
@@ -881,40 +930,45 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: "Clara's Birthday 🎂",
         description: '',
         start: { date: d3.startDate },
-        end: { date: d3.endDate }
+        end: { date: d3.endDate },
       });
 
       let fakeNow = Date.now();
       const dateNowSpy = jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
       const origPatch = MockCalendarAdvancedService.Events.patch;
-      const patchCalls: Array<{ eventId: string; hasDescription: boolean; hasReminders: boolean }> = [];
-      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch').mockImplementation((patch: any, calId: string, eventId: string) => {
-        patchCalls.push({
-          eventId,
-          hasDescription: Boolean(patch && patch.description),
-          hasReminders: Boolean(patch && patch.reminders)
+      const patchCalls: Array<{ eventId: string; hasDescription: boolean; hasReminders: boolean }> =
+        [];
+      const patchSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'patch')
+        .mockImplementation((patch: any, calId: string, eventId: string) => {
+          patchCalls.push({
+            eventId,
+            hasDescription: Boolean(patch && patch.description),
+            hasReminders: Boolean(patch && patch.reminders),
+          });
+          const res = origPatch(patch, calId, eventId);
+          // Simulate 3600ms elapsed right after enriching Bob's Birthday
+          if (eventId === 'evt_will_enrich' && patch && patch.description) {
+            fakeNow += 3600;
+          }
+          return res;
         });
-        const res = origPatch(patch, calId, eventId);
-        // Simulate 3600ms elapsed right after enriching Bob's Birthday
-        if (eventId === 'evt_will_enrich' && patch && patch.description) {
-          fakeNow += 3600;
-        }
-        return res;
-      });
 
       try {
         const card = AddOn.onSyncAllCelebrations({});
         expect(card.type).toBe('Card');
 
         // Alice's already-enriched event must NOT have its description rewritten
-        expect(patchCalls.some(c => c.eventId === 'evt_already_active' && c.hasDescription)).toBe(false);
+        expect(patchCalls.some((c) => c.eventId === 'evt_already_active' && c.hasDescription)).toBe(
+          false
+        );
         expect(alreadyEvt.description).toBe(ENRICHED_DESC);
 
         // Bob's event should be enriched
         expect(enrichEvt.description).toContain('FloristOne Flower Delivery');
 
         // Clara's event must NOT receive reminder or description writes after 3500ms budget expires
-        expect(patchCalls.some(c => c.eventId === 'evt_budget_pending')).toBe(false);
+        expect(patchCalls.some((c) => c.eventId === 'evt_budget_pending')).toBe(false);
         expect(pendingEvt.description).toBe('');
         expect(pendingEvt.reminders).toBeUndefined();
 
@@ -926,7 +980,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(summarySection.widgets[0].bottomLabel).toContain('Pending: 1');
 
         // Verify pending note widget is shown
-        const pendingNote = summarySection.widgets.find((w: any) => w.topLabel === 'Remaining Celebrations');
+        const pendingNote = summarySection.widgets.find(
+          (w: any) => w.topLabel === 'Remaining Celebrations'
+        );
         expect(pendingNote).toBeDefined();
         expect(pendingNote.text).toContain('1 pending');
 
@@ -974,9 +1030,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           useDefault: false,
           overrides: [
             { method: 'popup', minutes: 9420 },
-            { method: 'popup', minutes: 3660 }
-          ]
-        }
+            { method: 'popup', minutes: 3660 },
+          ],
+        },
       });
 
       const enrichEvt = MockCalendarAdvancedService.addEvent('primary', {
@@ -984,7 +1040,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: "Marco's Birthday 🎂",
         description: '',
         start: { date: d2.startDate },
-        end: { date: d2.endDate }
+        end: { date: d2.endDate },
       });
 
       const budgetEvt = MockCalendarAdvancedService.addEvent('primary', {
@@ -992,7 +1048,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: "Nora's Birthday 🎂",
         description: '',
         start: { date: d3.startDate },
-        end: { date: d3.endDate }
+        end: { date: d3.endDate },
       });
 
       let fakeNow = Date.now();
@@ -1001,14 +1057,16 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const logSpy = jest.spyOn(Observability, 'log');
       const origPatch = MockCalendarAdvancedService.Events.patch;
       const patchCalls: Array<{ eventId: string; hasDescription: boolean }> = [];
-      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch').mockImplementation((patch: any, calId: string, eventId: string) => {
-        patchCalls.push({ eventId, hasDescription: Boolean(patch && patch.description) });
-        const res = origPatch(patch, calId, eventId);
-        if (eventId === 'evt_wk_new') {
-          fakeNow += 275000;
-        }
-        return res;
-      });
+      const patchSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'patch')
+        .mockImplementation((patch: any, calId: string, eventId: string) => {
+          patchCalls.push({ eventId, hasDescription: Boolean(patch && patch.description) });
+          const res = origPatch(patch, calId, eventId);
+          if (eventId === 'evt_wk_new') {
+            fakeNow += 275000;
+          }
+          return res;
+        });
 
       try {
         const result = AddOn.autoSyncWeeklyTrigger();
@@ -1020,21 +1078,23 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(userLock.hasLock()).toBe(false);
 
         // Already enriched event skipped
-        expect(patchCalls.some(c => c.eventId === 'evt_wk_active' && c.hasDescription)).toBe(false);
+        expect(patchCalls.some((c) => c.eventId === 'evt_wk_active' && c.hasDescription)).toBe(
+          false
+        );
         expect(alreadyEvt.description).toBe(ENRICHED_DESC);
 
         // New event enriched before budget expired
         expect(enrichEvt.description).toContain('FloristOne Flower Delivery');
 
         // Event after 270000ms budget was skipped
-        expect(patchCalls.some(c => c.eventId === 'evt_wk_budget')).toBe(false);
+        expect(patchCalls.some((c) => c.eventId === 'evt_wk_budget')).toBe(false);
         expect(budgetEvt.description).toBe('');
 
         expect(result).toMatchObject({
           totalScanned: 3,
           newlyEnriched: 1,
           alreadyEnriched: 1,
-          budgetExhausted: true
+          budgetExhausted: true,
         });
 
         // Observability.measure invoked with 'gas_trigger'
@@ -1077,19 +1137,22 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       MockCalendarAdvancedService.addCalendar({
         id: 'secondary@group.calendar.google.com',
         summary: 'Family Calendar',
-        accessRole: 'owner'
+        accessRole: 'owner',
       });
       MockCalendarAdvancedService.addEvent('secondary@group.calendar.google.com', {
         id: 'evt_family_bday',
         summary: "Mom's Birthday 🎂",
         start: { date: '2026-11-10' },
-        end: { date: '2026-11-11' }
+        end: { date: '2026-11-11' },
       });
 
       const listCalSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'list');
       try {
         // Direct hit on secondary calendar -> zero CalendarList.list calls
-        const direct = AddOn.findCalendarEvent('secondary@group.calendar.google.com', 'evt_family_bday');
+        const direct = AddOn.findCalendarEvent(
+          'secondary@group.calendar.google.com',
+          'evt_family_bday'
+        );
         expect(direct).not.toBeNull();
         expect(direct.id).toBe('evt_family_bday');
         expect(direct._calendarId).toBe('secondary@group.calendar.google.com');
@@ -1112,7 +1175,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         id: 'evt_webapp_share',
         summary: "Elena's Birthday 🎂",
         start: { dateTime: bday.toISOString() },
-        end: { dateTime: new Date(bday.getTime() + 3600000).toISOString() }
+        end: { dateTime: new Date(bday.getTime() + 3600000).toISOString() },
       });
 
       const celebrations = WebApp.getUpcomingCelebrations(14);
@@ -1145,15 +1208,17 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(getPingData.code).toBe(401);
         expect(getPingData.error).toMatch(/Unauthorized/i);
 
-        const getEvents = WebApp.doGet({ parameter: { action: 'events', days: '14', token: secret } });
+        const getEvents = WebApp.doGet({
+          parameter: { action: 'events', days: '14', token: secret },
+        });
         const getEventsData = JSON.parse(getEvents.getContent());
         expect(getEventsData.status).toBe('error');
         expect(getEventsData.code).toBe(401);
 
         const postSave = WebApp.doPost({
           postData: {
-            contents: JSON.stringify({ action: 'save_settings', reminders: [1, 2], token: secret })
-          }
+            contents: JSON.stringify({ action: 'save_settings', reminders: [1, 2], token: secret }),
+          },
         });
         const postSaveData = JSON.parse(postSave.getContent());
         expect(postSaveData.status).toBe('error');
@@ -1175,7 +1240,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         id: 'evt_tz_test',
         summary: "Mia's Birthday Dinner",
         start: { dateTime: '2026-07-15T18:00:00Z' },
-        end: { dateTime: '2026-07-15T20:00:00Z' }
+        end: { dateTime: '2026-07-15T20:00:00Z' },
       };
 
       // Negative UTC offset: America/New_York
@@ -1184,7 +1249,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: 'Primary Calendar',
         primary: true,
         accessRole: 'owner',
-        timeZone: 'America/New_York'
+        timeZone: 'America/New_York',
       });
       expect(AddOn.getReminderMinutesFor11Am(timedEvent, 1)).toBe(1620);
       expect(WebApp.getReminderMinutesFor11Am(timedEvent, 1)).toBe(1620);
@@ -1198,7 +1263,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: 'Primary Calendar',
         primary: true,
         accessRole: 'owner',
-        timeZone: 'Asia/Tokyo'
+        timeZone: 'Asia/Tokyo',
       });
       expect(AddOn.getReminderMinutesFor11Am(timedEvent, 1)).toBe(960);
       expect(WebApp.getReminderMinutesFor11Am(timedEvent, 1)).toBe(960);
@@ -1209,9 +1274,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
     it('falls back to Session.getScriptTimeZone() when primary calendar timezone is unavailable', () => {
       MockSession.setScriptTimeZone('Europe/London');
-      const getSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'get').mockImplementation(() => {
-        throw new Error('CalendarList unavailable');
-      });
+      const getSpy = jest
+        .spyOn(MockCalendarAdvancedService.CalendarList, 'get')
+        .mockImplementation(() => {
+          throw new Error('CalendarList unavailable');
+        });
       try {
         expect(AddOn.resolveUserTimeZone()).toBe('Europe/London');
       } finally {
@@ -1225,7 +1292,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         summary: 'Primary Calendar',
         primary: true,
         accessRole: 'owner',
-        timeZone: 'Asia/Tokyo'
+        timeZone: 'Asia/Tokyo',
       });
 
       AddOn.ensureWeeklyTriggerInstalled();

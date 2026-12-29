@@ -1,16 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  Switch,
-  StyleSheet,
-  TouchableOpacity,
-  Alert,
-} from 'react-native';
-import { Bell, ShieldCheck, Calendar, Heart, ExternalLink } from 'lucide-react-native';
+import { View, Text, ScrollView, Switch, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { ShieldCheck, ExternalLink } from 'lucide-react-native';
 import { getPreferences, savePreferences } from '@/services/db';
-import { UserPreferences } from '@/types';
 import { requestCalendarPermissions } from '@/services/calendar';
 import { requestNotificationPermissions } from '@/services/notifications';
 
@@ -164,8 +155,8 @@ export default function SettingsScreen() {
             Auto-gifter v1.0.0 (MVP)
             {'\n\n'}
             Disclosure: Auto-gifter partners with brands via affiliate networks (e.g. Giftcards.com,
-            DoorDash, Starbucks, Amazon). When you purchase a gift card through partner links, we may
-            earn a commission at no additional cost to you.
+            DoorDash, Starbucks, Amazon). When you purchase a gift card through partner links, we
+            may earn a commission at no additional cost to you.
           </Text>
         </View>
       </View>

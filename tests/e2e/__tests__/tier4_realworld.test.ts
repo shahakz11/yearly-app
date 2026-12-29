@@ -6,7 +6,7 @@ import {
   setupGasGlobals,
   resetGasGlobals,
   MockCalendarAdvancedService,
-  MockPropertiesService
+  MockPropertiesService,
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
@@ -72,7 +72,7 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
       eventId: 'evt-sarah-2026',
       recipientName: 'Sarah',
       brandChosen: 'FloristOne',
-      amount: 49.99
+      amount: 49.99,
     });
     const history = await storage.getCelebrationHistory();
     expect(history[0].recipientName).toBe('Sarah');
@@ -81,7 +81,7 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
       id: 'evt-sarah-2026',
       summary: "Sarah's Birthday 🎂",
       start: { date: '2026-10-15' },
-      end: { date: '2026-10-16' }
+      end: { date: '2026-10-16' },
     });
     AddOn.onCalendarEventOpen({ calendar: { id: 'evt-sarah-2026' } });
     expect(gasEvt.description).toContain('FloristOne Flower Delivery');
@@ -96,7 +96,7 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
       { id: 'm3', title: 'Quarterly Budget Review', celebrate: false },
       { id: 'm4', title: 'Cumpleaños de Valentina 🎂', celebrate: true },
       { id: 'm5', title: 'Anniversaire de Luc 💍', celebrate: true },
-      { id: 'm6', title: 'Dentist Appointment', celebrate: false }
+      { id: 'm6', title: 'Dentist Appointment', celebrate: false },
     ];
 
     const chips: Record<string, any> = {};
@@ -125,9 +125,9 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
         contents: JSON.stringify({
           action: 'sync_all',
           days: 30,
-          token: 'tier4-test-api-token'
-        })
-      }
+          token: 'tier4-test-api-token',
+        }),
+      },
     });
     expect(JSON.parse(syncResp.getContent()).status).toBe('ok');
   });

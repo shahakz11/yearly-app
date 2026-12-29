@@ -38,7 +38,10 @@ export const BANNED_TERMS = [
   { name: 'Starbucks gift card brand', pattern: /\bStarbucks\b/i },
   { name: 'Target gift card brand', pattern: /\bTarget\b/i },
   { name: 'Unverified 15,000 florists claim', pattern: /15,000[^.\n]*florist/i },
-  { name: 'Stale daily background trigger', pattern: /\b(?:scheduled\s+)?daily\s+(?:background\s+)?trigger\b/i },
+  {
+    name: 'Stale daily background trigger',
+    pattern: /\b(?:scheduled\s+)?daily\s+(?:background\s+)?trigger\b/i,
+  },
   { name: 'Stale 14-30 day range', pattern: /\b14[–-]30\b/ },
 ];
 
@@ -74,7 +77,7 @@ export function normalizeHtmlText(html) {
   // Remove inline formatting tags without inserting extra spaces around punctuation
   const withoutInlineTags = withoutNonVisible.replace(
     /<\/?(?:a|strong|b|em|i|code|span|small|mark|u|sub|sup)\b[^>]*>/gi,
-    '',
+    ''
   );
 
   // Replace remaining structural/block tags with spaces
@@ -214,10 +217,14 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
 
     const visibleEntries = extractFaqDetails(html);
     if (jsonLdEntries.length !== expectedCount) {
-      fail(`docs/${page}: expected ${expectedCount} FAQPage JSON-LD questions, found ${jsonLdEntries.length}`);
+      fail(
+        `docs/${page}: expected ${expectedCount} FAQPage JSON-LD questions, found ${jsonLdEntries.length}`
+      );
     }
     if (visibleEntries.length !== expectedCount) {
-      fail(`docs/${page}: expected ${expectedCount} visible <details> FAQ panels, found ${visibleEntries.length}`);
+      fail(
+        `docs/${page}: expected ${expectedCount} visible <details> FAQ panels, found ${visibleEntries.length}`
+      );
     }
 
     const pairCount = Math.min(jsonLdEntries.length, visibleEntries.length);
@@ -230,13 +237,13 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
       if (schemaItem.question !== domItem.question) {
         mismatches += 1;
         fail(
-          `docs/${page} FAQ Q${idx} question mismatch:\n    JSON-LD: ${schemaItem.question}\n    Visible: ${domItem.question}`,
+          `docs/${page} FAQ Q${idx} question mismatch:\n    JSON-LD: ${schemaItem.question}\n    Visible: ${domItem.question}`
         );
       }
       if (schemaItem.answer !== domItem.answer) {
         mismatches += 1;
         fail(
-          `docs/${page} FAQ Q${idx} answer mismatch:\n    JSON-LD: ${schemaItem.answer}\n    Visible: ${domItem.answer}`,
+          `docs/${page} FAQ Q${idx} answer mismatch:\n    JSON-LD: ${schemaItem.answer}\n    Visible: ${domItem.answer}`
         );
       }
     }
@@ -246,7 +253,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
       jsonLdEntries.length === expectedCount &&
       visibleEntries.length === expectedCount
     ) {
-      pass(`docs/${page}: all ${expectedCount} FAQPage JSON-LD entries match visible <details> verbatim`);
+      pass(
+        `docs/${page}: all ${expectedCount} FAQPage JSON-LD entries match visible <details> verbatim`
+      );
     }
   }
 
@@ -270,11 +279,15 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
       const hasWebPage = nodes.some((n) => n && n['@type'] === 'WebPage' && n.url && n.name);
       const howToNode = nodes.find((n) => n && n['@type'] === 'HowTo');
       const hasValidHowTo =
-        !requireHowTo || (howToNode && howToNode.name && Array.isArray(howToNode.step) && howToNode.step.length >= 3);
+        !requireHowTo ||
+        (howToNode &&
+          howToNode.name &&
+          Array.isArray(howToNode.step) &&
+          howToNode.step.length >= 3);
 
       if (hasWebPage && hasValidHowTo) {
         pass(
-          `docs/${page}: valid WebPage${requireHowTo ? ' + HowTo' : ''} JSON-LD schema verified`,
+          `docs/${page}: valid WebPage${requireHowTo ? ' + HowTo' : ''} JSON-LD schema verified`
         );
       } else {
         if (!hasWebPage) fail(`docs/${page}: missing valid WebPage JSON-LD node`);
@@ -322,7 +335,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
           scriptAbs,
           fs.existsSync(scriptAbs) && fs.statSync(scriptAbs).isFile()
             ? fs.readFileSync(scriptAbs, 'utf8')
-            : null,
+            : null
         );
       }
       const scriptContent = localScriptCache.get(scriptAbs);
@@ -343,16 +356,22 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
   if (activeTagMap.size > 0 || hasAnalyticsScriptRef) {
     for (const [tagId, pages] of activeTagMap.entries()) {
       if (privacyText.includes(tagId)) {
-        pass(`docs/privacy.html discloses active gtag.js ID ${tagId} (used on ${pages.join(', ')})`);
+        pass(
+          `docs/privacy.html discloses active gtag.js ID ${tagId} (used on ${pages.join(', ')})`
+        );
       } else {
-        fail(`docs/privacy.html does not disclose active gtag.js ID ${tagId} found on ${pages.join(', ')}`);
+        fail(
+          `docs/privacy.html does not disclose active gtag.js ID ${tagId} found on ${pages.join(', ')}`
+        );
       }
     }
 
     if (privacyText.includes('gtag.js')) {
       pass('docs/privacy.html explicitly discloses gtag.js');
     } else {
-      fail('docs/privacy.html missing explicit gtag.js disclosure while gtag.js is active on public pages');
+      fail(
+        'docs/privacy.html missing explicit gtag.js disclosure while gtag.js is active on public pages'
+      );
     }
 
     if (usesConversionHelper) {
@@ -366,7 +385,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
     const contradictoryZeroTrackingRe =
       /no\s+[^.]*third-party\s+tracking\s+pixels\s+exist\s+within\s+our\s+client\s+extensions\s+or\s+web\s+pages/i;
     if (contradictoryZeroTrackingRe.test(privacyText)) {
-      fail('docs/privacy.html still contains contradictory zero-tracking-pixels-on-web-pages claim');
+      fail(
+        'docs/privacy.html still contains contradictory zero-tracking-pixels-on-web-pages claim'
+      );
     } else {
       pass('docs/privacy.html contains no contradictory zero-tracking-pixels claim for web pages');
     }
@@ -395,12 +416,16 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR) {
   // 4. Cross-page reminder cadence consistency (14d, 7d, 3d, 1d; defaulting to 7d and 3d; weekly 30-day sync)
   for (const [page, html] of pageContents.entries()) {
     const text = normalizeHtmlText(html);
-    const hasOptions = /\b14d\b/i.test(text) && /\b7d\b/i.test(text) && /\b3d\b/i.test(text) && /\b1d\b/i.test(text);
+    const hasOptions =
+      /\b14d\b/i.test(text) && /\b7d\b/i.test(text) && /\b3d\b/i.test(text) && /\b1d\b/i.test(text);
     const hasDefaults = /defaulting\s+to\s+7d\s+and\s+3d/i.test(text);
-    const hasWeekly30 = /weekly/i.test(text) && /\b30(?:-day|\s+calendar\s+days|\s+days)\b/i.test(text);
+    const hasWeekly30 =
+      /weekly/i.test(text) && /\b30(?:-day|\s+calendar\s+days|\s+days)\b/i.test(text);
 
     if (hasOptions && hasDefaults && hasWeekly30) {
-      pass(`docs/${page}: reminder cadence aligned (14d/7d/3d/1d, defaulting to 7d and 3d, weekly 30-day sync)`);
+      pass(
+        `docs/${page}: reminder cadence aligned (14d/7d/3d/1d, defaulting to 7d and 3d, weekly 30-day sync)`
+      );
     } else {
       const missing = [];
       if (!hasOptions) missing.push('14d/7d/3d/1d options');

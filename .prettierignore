@@ -1,0 +1,32 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+build/
+coverage/
+playwright-report/
+test-results/
+.expo/
+*.zip
+
+# Generated / non-source directories
+docs/
+marketing-kit/
+private/
+scratch/
+mcp_servers/
+internal-docs/
+marketplace-assets/
+assets/
+
+# Lockfile & non-JS/TS/JSON files
+package-lock.json
+*.md
+*.html
+*.css
+*.py
+*.csv
+*.pdf
+*.png
+*.mp4
+*.yml
+*.yaml

@@ -49,7 +49,8 @@ function shouldExclude(relPath) {
 }
 
 function collectFilesSorted(baseDir, currentDir = baseDir, results = []) {
-  const entries = fs.readdirSync(currentDir, { withFileTypes: true })
+  const entries = fs
+    .readdirSync(currentDir, { withFileTypes: true })
     .sort((a, b) => a.name.localeCompare(b.name, 'en'));
   for (const entry of entries) {
     const abs = path.join(currentDir, entry.name);
@@ -80,7 +81,7 @@ if (!parsedVersion) {
 }
 if (compareVersionTuples(parsedVersion, MIN_RELEASE_VERSION) < 0) {
   console.error(
-    `Error: extension/manifest.json version ${version} must be >= ${MIN_RELEASE_VERSION.join('.')} (above live CWS 1.0.6).`,
+    `Error: extension/manifest.json version ${version} must be >= ${MIN_RELEASE_VERSION.join('.')} (above live CWS 1.0.6).`
   );
   process.exit(1);
 }
@@ -89,7 +90,7 @@ if (compareVersionTuples(parsedVersion, MIN_RELEASE_VERSION) < 0) {
 const rootZips = fs.readdirSync(ROOT_DIR).filter((name) => name.toLowerCase().endsWith('.zip'));
 if (rootZips.length > 0) {
   console.error(
-    `Error: Stale ZIP archive(s) found in repository root: ${rootZips.join(', ')}. Use dist/ via npm run package:extension.`,
+    `Error: Stale ZIP archive(s) found in repository root: ${rootZips.join(', ')}. Use dist/ via npm run package:extension.`
   );
   process.exit(1);
 }
@@ -99,7 +100,9 @@ const telemetryPath = path.join(EXT_DIR, 'core', 'telemetry.js');
 if (fs.existsSync(telemetryPath)) {
   const telemetrySrc = fs.readFileSync(telemetryPath, 'utf8');
   if (/\bfetch\s*\(/.test(telemetrySrc)) {
-    console.error('Error: extension/core/telemetry.js must not perform automatic remote fetch() POSTs in production builds.');
+    console.error(
+      'Error: extension/core/telemetry.js must not perform automatic remote fetch() POSTs in production builds.'
+    );
     process.exit(1);
   }
 }
@@ -162,11 +165,11 @@ try {
 
   // Verify packaged manifest version matches source manifest
   const packagedManifest = JSON.parse(
-    execFileSync('unzip', ['-p', zipPath, 'manifest.json'], { encoding: 'utf8' }),
+    execFileSync('unzip', ['-p', zipPath, 'manifest.json'], { encoding: 'utf8' })
   );
   if (packagedManifest.version !== version) {
     console.error(
-      `Error: Packaged manifest version (${packagedManifest.version}) does not match extension/manifest.json (${version}).`,
+      `Error: Packaged manifest version (${packagedManifest.version}) does not match extension/manifest.json (${version}).`
     );
     process.exit(1);
   }

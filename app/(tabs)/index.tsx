@@ -9,7 +9,13 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Calendar as CalendarIcon, Gift, Sparkles, RefreshCw, AlertCircle } from 'lucide-react-native';
+import {
+  Calendar as CalendarIcon,
+  Gift,
+  Sparkles,
+  RefreshCw,
+  AlertCircle,
+} from 'lucide-react-native';
 import { CalendarEventItem } from '@/types';
 import { scanCalendarEvents, getSampleEvents } from '@/services/calendar';
 
@@ -36,8 +42,30 @@ export default function UpcomingEventsScreen() {
   }, []);
 
   useEffect(() => {
-    loadEvents();
-  }, [loadEvents]);
+    let active = true;
+    void (async () => {
+      try {
+        const result = await scanCalendarEvents(90);
+        if (active) {
+          setEvents(result.events);
+          setPermissionGranted(result.permissionGranted);
+        }
+      } catch (e) {
+        console.warn('Failed to load events:', e);
+        if (active) {
+          setEvents(getSampleEvents());
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const onRefresh = () => {
     setRefreshing(true);

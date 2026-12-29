@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Search, Gift, Phone, Mail, UserPlus, Heart } from 'lucide-react-native';
+import { Search, Gift, Phone, Mail } from 'lucide-react-native';
 import { CalendarEventItem } from '@/types';
 import { scanCalendarEvents, getSampleEvents } from '@/services/calendar';
 

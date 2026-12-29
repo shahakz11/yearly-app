@@ -40,7 +40,10 @@ export async function findMatchingContact(searchName: string): Promise<ContactPr
       return {
         id: match.id || Math.random().toString(36).substring(7),
         name: match.name || searchName,
-        phone: match.phoneNumbers && match.phoneNumbers.length > 0 ? match.phoneNumbers[0].number : undefined,
+        phone:
+          match.phoneNumbers && match.phoneNumbers.length > 0
+            ? match.phoneNumbers[0].number
+            : undefined,
         email: match.emails && match.emails.length > 0 ? match.emails[0].email : undefined,
         avatarUri: match.image ? match.image.uri : undefined,
       };

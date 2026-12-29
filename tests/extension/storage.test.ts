@@ -33,7 +33,7 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
       await storage.saveSettings({
         reminders: [14, 1],
         gchatWebhookUrl: webhook,
-        hasConnectedCalendar: true
+        hasConnectedCalendar: true,
       });
 
       // Reload extension/storage.js to wipe in-memory memoryStorage cache
@@ -48,7 +48,7 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
     it('clears persisted settings and cached celebrations via clearSettings()', async () => {
       await storage.saveSettings({
         reminders: [14],
-        gchatWebhookUrl: 'https://chat.googleapis.com/v1/spaces/BBB/messages'
+        gchatWebhookUrl: 'https://chat.googleapis.com/v1/spaces/BBB/messages',
       });
       storage.saveCachedCelebrations([{ id: 'c1', recipientName: 'Sarah' }]);
 
@@ -100,7 +100,7 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
       expect(launchSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           interactive: false,
-          url: expect.not.stringContaining('prompt=consent')
+          url: expect.not.stringContaining('prompt=consent'),
         }),
         expect.any(Function)
       );
@@ -147,8 +147,8 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
             ok: true,
             status: 200,
             json: async () => ({
-              items: [{ id: 'primary' }, { id: 'PRIMARY' }] // tests deduplication
-            })
+              items: [{ id: 'primary' }, { id: 'PRIMARY' }], // tests deduplication
+            }),
           });
         }
         if (url.includes('pageToken=page-2-token')) {
@@ -160,10 +160,10 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
                 {
                   id: 'evt-page-2',
                   summary: 'Cumpleaños de Valentina 🎂',
-                  start: { date: futureDate }
-                }
-              ]
-            })
+                  start: { date: futureDate },
+                },
+              ],
+            }),
           });
         }
         return Promise.resolve({
@@ -175,15 +175,15 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
               {
                 id: 'evt-page-1',
                 summary: "Sarah's Birthday 🎂",
-                start: { date: futureDate }
+                start: { date: futureDate },
               },
               {
                 id: 'evt-work-1',
                 summary: 'Team Standup',
-                start: { dateTime: `${futureDate}T10:00:00Z` }
-              }
-            ]
-          })
+                start: { dateTime: `${futureDate}T10:00:00Z` },
+              },
+            ],
+          }),
         });
       });
 
@@ -207,7 +207,12 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
       env.chrome.identity._mockToken = null;
       env.chrome.tabs._mockTabs = [];
       storage.saveCachedCelebrations([
-        { id: 'cached-1', recipientName: 'CachedFriend', celebrationType: 'birthday', daysUntil: 3 }
+        {
+          id: 'cached-1',
+          recipientName: 'CachedFriend',
+          celebrationType: 'birthday',
+          daysUntil: 3,
+        },
       ]);
 
       const res = await storage.syncAllCelebrations(30);
@@ -230,9 +235,9 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
         storage.parseJsonResponse({ text: async () => '<html><body>Error 500</body></html>' })
       ).rejects.toThrow('HTML page instead of JSON');
 
-      await expect(
-        storage.parseJsonResponse({ text: async () => '{broken json' })
-      ).rejects.toThrow('Invalid JSON response');
+      await expect(storage.parseJsonResponse({ text: async () => '{broken json' })).rejects.toThrow(
+        'Invalid JSON response'
+      );
 
       await expect(
         storage.parseJsonResponse({ json: async () => ({ ok: true }) })
@@ -262,10 +267,10 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       ok: status >= 200 && status < 300,
       status,
       headers: {
-        get: (name: string) => headers[name] || headers[name.toLowerCase()] || null
+        get: (name: string) => headers[name] || headers[name.toLowerCase()] || null,
       },
       json: async () => body,
-      text: async () => JSON.stringify(body)
+      text: async () => JSON.stringify(body),
     };
   }
 
@@ -278,10 +283,17 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
     (global as any).localStorage = {
-      getItem: (k: string) => (Object.prototype.hasOwnProperty.call(localStorageMap, k) ? localStorageMap[k] : null),
-      setItem: (k: string, v: string) => { localStorageMap[k] = String(v); },
-      removeItem: (k: string) => { delete localStorageMap[k]; },
-      clear: () => { localStorageMap = {}; }
+      getItem: (k: string) =>
+        Object.prototype.hasOwnProperty.call(localStorageMap, k) ? localStorageMap[k] : null,
+      setItem: (k: string, v: string) => {
+        localStorageMap[k] = String(v);
+      },
+      removeItem: (k: string) => {
+        delete localStorageMap[k];
+      },
+      clear: () => {
+        localStorageMap = {};
+      },
     };
 
     const manifestJson = JSON.parse(
@@ -292,13 +304,13 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       runtime: {
         id: 'unknown-dev-extension-id',
         lastError: null as any,
-        getManifest: jest.fn(() => manifestJson)
+        getManifest: jest.fn(() => manifestJson),
       },
       identity: {
         getAuthToken: jest.fn((_opts: any, cb: (token: string | null) => void) => cb(null)),
         removeCachedAuthToken: jest.fn((_opts: any, cb: () => void) => cb()),
         launchWebAuthFlow: jest.fn((_opts: any, cb: (url: string | null) => void) => cb(null)),
-        getRedirectURL: jest.fn(() => 'https://unknown-dev-extension-id.chromiumapp.org/')
+        getRedirectURL: jest.fn(() => 'https://unknown-dev-extension-id.chromiumapp.org/'),
       },
       storage: {
         session: {
@@ -316,7 +328,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
           remove: jest.fn((keys: string[], cb?: () => void) => {
             for (const k of keys) delete sessionStore[k];
             if (cb) cb();
-          })
+          }),
         },
         local: {
           get: jest.fn((keys: string[], cb: (res: Record<string, any>) => void) => {
@@ -333,7 +345,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
           clear: jest.fn((cb?: () => void) => {
             localStore = {};
             if (cb) cb();
-          })
+          }),
         },
         sync: {
           get: jest.fn((keys: string[], cb: (res: Record<string, any>) => void) => {
@@ -350,9 +362,9 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
           clear: jest.fn((cb?: () => void) => {
             syncStore = {};
             if (cb) cb();
-          })
-        }
-      }
+          }),
+        },
+      },
     };
 
     (global as any).chrome = mockChrome;
@@ -377,17 +389,21 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(storage.getOAuthClientId()).toBe(manifestJson.oauth2.client_id);
 
     mockChrome.runtime.getManifest.mockReturnValue({
-      oauth2: { client_id: 'custom-manifest-client-id.apps.googleusercontent.com' }
+      oauth2: { client_id: 'custom-manifest-client-id.apps.googleusercontent.com' },
     });
     expect(storage.getOAuthClientId()).toBe('custom-manifest-client-id.apps.googleusercontent.com');
   });
 
   it('caches launchWebAuthFlow token with expires_in in chrome.storage.session and reuses it during non-interactive syncs without prompt=consent', async () => {
     const authUrls: string[] = [];
-    mockChrome.identity.launchWebAuthFlow.mockImplementation((opts: any, cb: (url: string | null) => void) => {
-      authUrls.push(opts.url);
-      cb('https://unknown-dev-extension-id.chromiumapp.org/#access_token=web-token-1&expires_in=3600');
-    });
+    mockChrome.identity.launchWebAuthFlow.mockImplementation(
+      (opts: any, cb: (url: string | null) => void) => {
+        authUrls.push(opts.url);
+        cb(
+          'https://unknown-dev-extension-id.chromiumapp.org/#access_token=web-token-1&expires_in=3600'
+        );
+      }
+    );
 
     // 1. Initial interactive login prompts consent and caches token in session storage
     const first = await storage.getGoogleAuthToken(true);
@@ -396,7 +412,9 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(authUrls[0]).toContain('prompt=consent');
     expect(sessionStore.yearly_oauth_session_token).toBeDefined();
     expect(sessionStore.yearly_oauth_session_token.token).toBe('web-token-1');
-    expect(sessionStore.yearly_oauth_session_token.expiresAt).toBeGreaterThan(Date.now() + 3500 * 1000);
+    expect(sessionStore.yearly_oauth_session_token.expiresAt).toBeGreaterThan(
+      Date.now() + 3500 * 1000
+    );
     // Must not leak raw token into localStorage
     expect(JSON.stringify(localStorageMap)).not.toContain('web-token-1');
 
@@ -409,11 +427,15 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
 
     // 3. When cached token is near expiry (within 60s margin), silent refresh runs without prompt=consent
     sessionStore.yearly_oauth_session_token.expiresAt = Date.now() + 30 * 1000;
-    mockChrome.identity.launchWebAuthFlow.mockImplementation((opts: any, cb: (url: string | null) => void) => {
-      authUrls.push(opts.url);
-      expect(opts.interactive).toBe(false);
-      cb('https://unknown-dev-extension-id.chromiumapp.org/#access_token=web-token-2&expires_in=3600');
-    });
+    mockChrome.identity.launchWebAuthFlow.mockImplementation(
+      (opts: any, cb: (url: string | null) => void) => {
+        authUrls.push(opts.url);
+        expect(opts.interactive).toBe(false);
+        cb(
+          'https://unknown-dev-extension-id.chromiumapp.org/#access_token=web-token-2&expires_in=3600'
+        );
+      }
+    );
 
     const third = await storage.getGoogleAuthToken(false);
     expect(third.ok).toBe(true);
@@ -422,10 +444,14 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
 
     // 4. Interactive call after prior consent also omits prompt=consent
     sessionStore.yearly_oauth_session_token.expiresAt = Date.now() - 1000;
-    mockChrome.identity.launchWebAuthFlow.mockImplementation((opts: any, cb: (url: string | null) => void) => {
-      authUrls.push(opts.url);
-      cb('https://unknown-dev-extension-id.chromiumapp.org/#access_token=web-token-3&expires_in=3600');
-    });
+    mockChrome.identity.launchWebAuthFlow.mockImplementation(
+      (opts: any, cb: (url: string | null) => void) => {
+        authUrls.push(opts.url);
+        cb(
+          'https://unknown-dev-extension-id.chromiumapp.org/#access_token=web-token-3&expires_in=3600'
+        );
+      }
+    );
     const fourth = await storage.getGoogleAuthToken(true);
     expect(fourth.ok).toBe(true);
     expect(fourth.token).toBe('web-token-3');
@@ -436,16 +462,18 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     let tokenCallCount = 0;
     let removalCompleted = false;
 
-    mockChrome.identity.getAuthToken.mockImplementation((_opts: any, cb: (token: string | null) => void) => {
-      tokenCallCount += 1;
-      if (tokenCallCount === 1) {
-        cb('expired-token');
-      } else {
-        // Fresh token must only be requested AFTER removeCachedAuthToken finished
-        expect(removalCompleted).toBe(true);
-        cb('fresh-token');
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => {
+        tokenCallCount += 1;
+        if (tokenCallCount === 1) {
+          cb('expired-token');
+        } else {
+          // Fresh token must only be requested AFTER removeCachedAuthToken finished
+          expect(removalCompleted).toBe(true);
+          cb('fresh-token');
+        }
       }
-    });
+    );
 
     mockChrome.identity.removeCachedAuthToken.mockImplementation((opts: any, cb: () => void) => {
       expect(opts.token).toBe('expired-token');
@@ -464,7 +492,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
           return makeResponse(401, { error: { code: 401 } });
         }
         return makeResponse(200, {
-          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }]
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
         });
       }
       if (url.includes('/calendars/primary/events') && (!opts?.method || opts.method === 'GET')) {
@@ -474,9 +502,9 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
             {
               id: 'evt-401-recovery',
               summary: "Maya's Birthday",
-              start: { date: futureDate }
-            }
-          ]
+              start: { date: futureDate },
+            },
+          ],
         });
       }
       if (opts?.method === 'PATCH') {
@@ -495,31 +523,33 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
   });
 
   it('enumerates selected secondary calendars, paginates past 250 events via nextPageToken without duplicates, and falls back to primary on 403', async () => {
-    mockChrome.identity.getAuthToken.mockImplementation((_opts: any, cb: (token: string | null) => void) => cb('valid-token'));
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
     const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
     const page1Events = Array.from({ length: 250 }, (_, idx) => ({
       id: `filler-${idx}`,
       summary: `Standup ${idx}`,
-      start: { date: futureDate }
+      start: { date: futureDate },
     }));
     page1Events.push({
       id: 'bday-page1',
       summary: "Alice's Birthday",
-      start: { date: futureDate }
+      start: { date: futureDate },
     });
 
     const page2Events = [
       {
         id: 'bday-page1', // duplicate across pages should be deduplicated
         summary: "Alice's Birthday",
-        start: { date: futureDate }
+        start: { date: futureDate },
       },
       {
         id: 'bday-page2',
         summary: "Bob's Birthday",
-        start: { date: futureDate }
-      }
+        start: { date: futureDate },
+      },
     ];
 
     const fetchedCalendars: string[] = [];
@@ -530,8 +560,8 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
           items: [
             { id: 'primary', primary: true, selected: true, accessRole: 'owner' },
             { id: 'family@group.calendar.google.com', selected: true, accessRole: 'writer' },
-            { id: 'hidden@group.calendar.google.com', selected: false, accessRole: 'reader' }
-          ]
+            { id: 'hidden@group.calendar.google.com', selected: false, accessRole: 'reader' },
+          ],
         });
       }
       if (url.includes('/calendars/primary/events') && (!opts?.method || opts.method === 'GET')) {
@@ -541,16 +571,19 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
         }
         return makeResponse(200, { items: page1Events, nextPageToken: 'token-page-2' });
       }
-      if (url.includes(encodeURIComponent('family@group.calendar.google.com')) && (!opts?.method || opts.method === 'GET')) {
+      if (
+        url.includes(encodeURIComponent('family@group.calendar.google.com')) &&
+        (!opts?.method || opts.method === 'GET')
+      ) {
         fetchedCalendars.push('family');
         return makeResponse(200, {
           items: [
             {
               id: 'anniv-family',
               summary: 'Mom & Dad Anniversary',
-              start: { date: futureDate }
-            }
-          ]
+              start: { date: futureDate },
+            },
+          ],
         });
       }
       if (opts?.method === 'PATCH') {
@@ -576,7 +609,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       }
       if (url.includes('/calendars/primary/events') && (!opts?.method || opts.method === 'GET')) {
         return makeResponse(200, {
-          items: [{ id: 'primary-only', summary: "Dan's Birthday", start: { date: futureDate } }]
+          items: [{ id: 'primary-only', summary: "Dan's Birthday", start: { date: futureDate } }],
         });
       }
       if (opts?.method === 'PATCH') {
@@ -592,36 +625,39 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
   });
 
   it('skips PATCH when event already has autogifter:start marker and matching reminders, and retries PATCH with exponential backoff on 429/503', async () => {
-    mockChrome.identity.getAuthToken.mockImplementation((_opts: any, cb: (token: string | null) => void) => cb('valid-token'));
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
     const futureDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
     // Default reminders [7, 3] for all-day events => ((7*24-11)*60)=9420 and ((3*24-11)*60)=3660
     const alreadyEnrichedEvent = {
       id: 'evt-already-enriched',
       summary: "Sarah's Birthday",
-      description: 'Personal note\n\n<!-- autogifter:start -->\nFloristOne...\n<!-- autogifter:end -->',
+      description:
+        'Personal note\n\n<!-- autogifter:start -->\nFloristOne...\n<!-- autogifter:end -->',
       start: { date: futureDate },
       reminders: {
         useDefault: false,
         overrides: [
           { method: 'popup', minutes: 3660 },
-          { method: 'popup', minutes: 9420 }
-        ]
-      }
+          { method: 'popup', minutes: 9420 },
+        ],
+      },
     };
 
     const retryThenSucceedEvent = {
       id: 'evt-retry-ok',
       summary: "Liam's Birthday",
       description: '',
-      start: { date: futureDate }
+      start: { date: futureDate },
     };
 
     const always503Event = {
       id: 'evt-always-503',
       summary: "Noah's Birthday",
       description: '',
-      start: { date: futureDate }
+      start: { date: futureDate },
     };
 
     const patchAttempts: Record<string, number> = {};
@@ -629,12 +665,12 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     (global as any).fetch = jest.fn(async (url: string, opts: any) => {
       if (url.includes('/users/me/calendarList')) {
         return makeResponse(200, {
-          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }]
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
         });
       }
       if (url.includes('/calendars/primary/events') && (!opts?.method || opts.method === 'GET')) {
         return makeResponse(200, {
-          items: [alreadyEnrichedEvent, retryThenSucceedEvent, always503Event]
+          items: [alreadyEnrichedEvent, retryThenSucceedEvent, always503Event],
         });
       }
       if (opts?.method === 'PATCH') {
@@ -668,7 +704,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     // 503 retried 3 times (1 initial + 3 retries = 4 total) and reported in patchFailures
     expect(patchAttempts['evt-always-503']).toBe(4);
     expect(res.data.sync.patchFailures).toEqual([
-      expect.objectContaining({ eventId: 'evt-always-503', status: 503 })
+      expect.objectContaining({ eventId: 'evt-always-503', status: 503 }),
     ]);
   }, 15000);
 
@@ -676,7 +712,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     const ephemeralToken = `ext-secret-${Date.now()}`;
     await storage.saveSettings({
       gasWebAppUrl: 'https://script.google.com/macros/s/demo/exec',
-      gasApiToken: ephemeralToken
+      gasApiToken: ephemeralToken,
     });
 
     expect(localStore.gasApiToken).toBe(ephemeralToken);

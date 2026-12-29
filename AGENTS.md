@@ -19,12 +19,24 @@ node -v
 # 2. Install dependencies deterministically from package-lock.json
 npm ci
 
-# 3. Run strict TypeScript typechecking (tsc --noEmit)
+# 3. Run strict ESLint 9 checks (zero errors, zero warnings)
+npm run lint
+
+# 4. Verify Prettier formatting across all tracked source, test, and config files
+npm run format:check
+
+# 5. Run strict TypeScript typechecking (tsc --noEmit)
 npm run typecheck
 
-# 4. Run the full Jest test suite across all surfaces (Unit + Integration + E2E; jest --runInBand)
+# 6. Run the full Jest test suite across all surfaces (Unit + Integration + E2E; jest --runInBand)
 npm test
 ```
+
+## Auto-Fixing & Pre-Commit Hooks (ESLint 9, Prettier, Husky)
+
+- **Auto-fix lint issues**: `npm run lint:fix`
+- **Format files with Prettier**: `npm run format` (run `npm run build:core` afterwards if `shared/CoreEngine.js` changed so `gas/CoreEngine.js` and `extension/core/CoreEngine.js` stay byte-identical)
+- **Husky pre-commit guardrails**: Installed automatically via `npm run prepare` (`husky`). On every commit, `.husky/pre-commit` runs `npx lint-staged`, enforcing `eslint --max-warnings 0 --no-warn-ignored` and `prettier --check` on staged `.ts`, `.tsx`, `.js`, and `.mjs` files and `prettier --check` on staged `.json` files. Do not bypass hooks with `--no-verify`.
 
 ## Additional CI & Lint Parity Checks
 

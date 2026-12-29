@@ -30,7 +30,11 @@ function resolveUserTimeZone() {
   } catch (_) {}
 
   try {
-    if (typeof Session !== 'undefined' && Session && typeof Session.getScriptTimeZone === 'function') {
+    if (
+      typeof Session !== 'undefined' &&
+      Session &&
+      typeof Session.getScriptTimeZone === 'function'
+    ) {
       var scriptTz = Session.getScriptTimeZone();
       if (typeof scriptTz === 'string' && scriptTz.trim()) {
         return scriptTz.trim();
@@ -49,14 +53,14 @@ function resolveUserTimeZone() {
  * @return {{ hour: number, minute: number }}
  */
 function getLocalHourMinute(date, timeZone) {
-  var tz = (typeof timeZone === 'string' && timeZone.trim()) ? timeZone.trim() : 'Etc/UTC';
+  var tz = typeof timeZone === 'string' && timeZone.trim() ? timeZone.trim() : 'Etc/UTC';
   try {
     if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
       var formatter = new Intl.DateTimeFormat('en-US', {
         timeZone: tz,
         hour: '2-digit',
         minute: '2-digit',
-        hourCycle: 'h23'
+        hourCycle: 'h23',
       });
       var parts = formatter.formatToParts(date);
       var hour = NaN;
@@ -77,7 +81,7 @@ function getLocalHourMinute(date, timeZone) {
 
   return {
     hour: date.getUTCHours(),
-    minute: date.getUTCMinutes()
+    minute: date.getUTCMinutes(),
   };
 }
 
@@ -107,10 +111,12 @@ function getReminderMinutesFor11Am(event, days, timeZone) {
       if (!isNaN(st.getTime())) {
         var resolvedTz =
           (typeof timeZone === 'string' && timeZone.trim()) ||
-          (event.start.timeZone && typeof event.start.timeZone === 'string' && event.start.timeZone.trim()) ||
+          (event.start.timeZone &&
+            typeof event.start.timeZone === 'string' &&
+            event.start.timeZone.trim()) ||
           resolveUserTimeZone();
         var localParts = getLocalHourMinute(st, resolvedTz);
-        var totalMinutes = (d * 24 * 60) + (localParts.hour * 60 + localParts.minute) - (11 * 60);
+        var totalMinutes = d * 24 * 60 + (localParts.hour * 60 + localParts.minute) - 11 * 60;
         if (totalMinutes > 0) return totalMinutes;
       }
     } catch (_) {}
@@ -122,7 +128,7 @@ function getReminderMinutesFor11Am(event, days, timeZone) {
 var ReminderHelper = {
   resolveUserTimeZone: resolveUserTimeZone,
   getLocalHourMinute: getLocalHourMinute,
-  getReminderMinutesFor11Am: getReminderMinutesFor11Am
+  getReminderMinutesFor11Am: getReminderMinutesFor11Am,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

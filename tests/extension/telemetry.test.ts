@@ -1,5 +1,3 @@
-import * as path from 'path';
-
 describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () => {
   let mockStorageStore: Record<string, any> = {};
   let Telemetry: any;
@@ -12,7 +10,7 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
         local: {
           get: jest.fn((keys: string[], callback: (res: any) => void) => {
             const result: Record<string, any> = {};
-            keys.forEach(k => {
+            keys.forEach((k) => {
               if (mockStorageStore[k] !== undefined) {
                 result[k] = mockStorageStore[k];
               }
@@ -22,9 +20,9 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
           set: jest.fn((items: Record<string, any>, callback?: () => void) => {
             Object.assign(mockStorageStore, items);
             if (callback) callback();
-          })
-        }
-      }
+          }),
+        },
+      },
     };
 
     Telemetry = require('../../extension/core/telemetry.js');
@@ -38,7 +36,7 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
   it('generates structured log entries with traceId and redacts PII metadata', () => {
     const entry = Telemetry.log('INFO', 'ContentScript', 'Injected badge for event', {
       recipient: 'Alex',
-      confidence: 0.95
+      confidence: 0.95,
     });
 
     expect(entry).toBeDefined();
@@ -127,8 +125,8 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
     const prevWindow = (global as any).window;
     (global as any).window = {
       location: {
-        href: 'https://calendar.google.com/calendar/u/0/r/eventedit/abc?eid=secretValue&pli=1#frag'
-      }
+        href: 'https://calendar.google.com/calendar/u/0/r/eventedit/abc?eid=secretValue&pli=1#frag',
+      },
     };
 
     try {
@@ -140,7 +138,7 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
           recipientName: 'Marcus Vance',
           eventTitle: "Marcus Vance's Birthday",
           email: 'marcus.vance@example.com',
-          durationMs: 42
+          durationMs: 42,
         },
         new Error('Error handling Marcus Vance (marcus.vance@example.com)')
       );
@@ -149,7 +147,9 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
       const jsonStr = await Telemetry.exportDiagnosticsJson();
       const parsed = JSON.parse(jsonStr);
 
-      expect(parsed.environment.url).toBe('https://calendar.google.com/calendar/u/0/r/eventedit/abc');
+      expect(parsed.environment.url).toBe(
+        'https://calendar.google.com/calendar/u/0/r/eventedit/abc'
+      );
       expect(parsed.environment.url).not.toContain('?');
       expect(parsed.environment.url).not.toContain('#');
       expect(jsonStr).not.toContain('Marcus Vance');
@@ -176,8 +176,8 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
           severity: 'ERROR',
           component: 'Popup',
           message: "Error on Clara Oswald's Birthday (clara@example.com)",
-          meta: { recipientName: 'Clara Oswald' }
-        }
+          meta: { recipientName: 'Clara Oswald' },
+        },
       ],
       'shared-secret-123'
     );
@@ -200,7 +200,7 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
       recipientName: 'Sarah Connor',
       eventTitle: "Sarah's 40th Birthday",
       email: 'sarah@example.com',
-      eventId: 'evt-secret-123'
+      eventId: 'evt-secret-123',
     });
 
     expect(entry.component).toBe('AffiliateClick');
@@ -211,7 +211,7 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
       occasion: 'birthday',
       slot: 'slot1',
       actionType: 'order',
-      sku: 'B07'
+      sku: 'B07',
     });
 
     const serialized = JSON.stringify(entry);
@@ -220,9 +220,11 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
     expect(serialized).not.toContain('evt-secret-123');
     expect(serialized).not.toContain('40th');
 
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const stored = await Telemetry.getStoredLogs();
-    expect(stored.some((e: any) => e.component === 'AffiliateClick' && e.meta.sku === 'B07')).toBe(true);
+    expect(stored.some((e: any) => e.component === 'AffiliateClick' && e.meta.sku === 'B07')).toBe(
+      true
+    );
   });
 
   it('includes grouped outbound click counts in exportDiagnosticsJson without breaking error logs', async () => {
@@ -232,21 +234,21 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
       occasion: 'birthday',
       slot: 'slot1',
       actionType: 'order',
-      sku: 'B07'
+      sku: 'B07',
     });
     Telemetry.logOutboundClick({
       surface: 'ext_modal',
       occasion: 'birthday',
       slot: 'slot1',
       actionType: 'order',
-      sku: 'B07'
+      sku: 'B07',
     });
     Telemetry.logOutboundClick({
       surface: 'ext_popup',
       occasion: 'anniversary',
       slot: 'browse',
       actionType: 'browse',
-      sku: null
+      sku: null,
     });
 
     const jsonStr = await Telemetry.exportDiagnosticsJson();
@@ -259,9 +261,11 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
       bySlot: { slot1: 2, browse: 1 },
       byGroup: {
         ext_modal__birthday__slot1: 2,
-        ext_popup__anniversary__browse: 1
-      }
+        ext_popup__anniversary__browse: 1,
+      },
     });
-    expect(parsed.logs.some((l: any) => l.severity === 'ERROR' && l.message === 'Existing error log')).toBe(true);
+    expect(
+      parsed.logs.some((l: any) => l.severity === 'ERROR' && l.message === 'Existing error log')
+    ).toBe(true);
   });
 });

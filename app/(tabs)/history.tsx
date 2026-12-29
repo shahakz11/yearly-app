@@ -1,14 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  FlatList,
-  StyleSheet,
-  TouchableOpacity,
-  RefreshControl,
-} from 'react-native';
+import { View, Text, FlatList, StyleSheet, TouchableOpacity, RefreshControl } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Gift, CheckCircle, Clock, ArrowUpRight } from 'lucide-react-native';
+import { Gift, CheckCircle, Clock } from 'lucide-react-native';
 import { GiftRecord } from '@/types';
 import { getGiftsHistory } from '@/services/db';
 
@@ -24,8 +17,18 @@ export default function GiftHistoryScreen() {
   }, []);
 
   useEffect(() => {
-    loadHistory();
-  }, [loadHistory]);
+    let active = true;
+    void (async () => {
+      const records = await getGiftsHistory();
+      if (active) {
+        setHistory(records);
+        setRefreshing(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const onRefresh = () => {
     setRefreshing(true);

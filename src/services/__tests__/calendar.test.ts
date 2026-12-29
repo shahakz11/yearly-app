@@ -11,7 +11,7 @@ describe('Calendar Event Classifier', () => {
     expect(res2.eventType).toBe('birthday');
     expect(res2.extractedName).toBe('Dad');
 
-    const res3 = classifyEventTitle("Birthday for Sarah");
+    const res3 = classifyEventTitle('Birthday for Sarah');
     expect(res3.eventType).toBe('birthday');
     expect(res3.extractedName).toBe('Sarah');
   });
@@ -23,7 +23,7 @@ describe('Calendar Event Classifier', () => {
   });
 
   test('flags generic events as custom with low confidence', () => {
-    const res = classifyEventTitle("Team Sync Meeting");
+    const res = classifyEventTitle('Team Sync Meeting');
     expect(res.eventType).toBe('custom');
     expect(res.confidenceScore).toBeLessThan(0.5);
   });
@@ -42,7 +42,7 @@ describe('Calendar Event Classifier', () => {
     const resN = classifyEventTitle("New Year's Eve 🥂");
     expect(resN.eventType).toBe('holiday');
 
-    const resS = classifyEventTitle("Día de la Madre");
+    const resS = classifyEventTitle('Día de la Madre');
     expect(resS.eventType).toBe('holiday');
   });
 

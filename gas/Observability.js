@@ -10,11 +10,18 @@
 
 /* global Utilities, console, PiiRedactor, PropertiesService */
 
-var _pii = (typeof PiiRedactor !== 'undefined')
-  ? PiiRedactor
-  : (typeof require !== 'undefined' ? (function () {
-      try { return require('./PiiRedactor'); } catch (_) { return null; }
-    })() : null);
+var _pii =
+  typeof PiiRedactor !== 'undefined'
+    ? PiiRedactor
+    : typeof require !== 'undefined'
+      ? (function () {
+          try {
+            return require('./PiiRedactor');
+          } catch (_) {
+            return null;
+          }
+        })()
+      : null;
 
 function getPiiRedactor() {
   if (_pii) return _pii;
@@ -51,7 +58,11 @@ function utf8ByteLength(str) {
  * @return {Array<Object>}
  */
 function readBoundedUserRingBuffer(propKey) {
-  if (typeof PropertiesService === 'undefined' || !PropertiesService || !PropertiesService.getUserProperties) {
+  if (
+    typeof PropertiesService === 'undefined' ||
+    !PropertiesService ||
+    !PropertiesService.getUserProperties
+  ) {
     return [];
   }
   try {
@@ -60,7 +71,12 @@ function readBoundedUserRingBuffer(propKey) {
     var parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch (err) {
-    console.error('[Observability] Failed to read user property "' + propKey + '": ' + (err && err.message ? err.message : String(err)));
+    console.error(
+      '[Observability] Failed to read user property "' +
+        propKey +
+        '": ' +
+        (err && err.message ? err.message : String(err))
+    );
     return [];
   }
 }
@@ -76,7 +92,11 @@ function readBoundedUserRingBuffer(propKey) {
  * @return {boolean}
  */
 function appendBoundedUserRingBuffer(propKey, record, maxEntries) {
-  if (typeof PropertiesService === 'undefined' || !PropertiesService || !PropertiesService.getUserProperties) {
+  if (
+    typeof PropertiesService === 'undefined' ||
+    !PropertiesService ||
+    !PropertiesService.getUserProperties
+  ) {
     return false;
   }
   try {
@@ -90,7 +110,12 @@ function appendBoundedUserRingBuffer(propKey, record, maxEntries) {
           existing = parsed;
         }
       } catch (parseErr) {
-        console.error('[Observability] Corrupted JSON in user property "' + propKey + '", resetting ring buffer: ' + (parseErr && parseErr.message ? parseErr.message : String(parseErr)));
+        console.error(
+          '[Observability] Corrupted JSON in user property "' +
+            propKey +
+            '", resetting ring buffer: ' +
+            (parseErr && parseErr.message ? parseErr.message : String(parseErr))
+        );
         existing = [];
       }
     }
@@ -114,7 +139,12 @@ function appendBoundedUserRingBuffer(propKey, record, maxEntries) {
     userProps.setProperty(propKey, serialized);
     return true;
   } catch (err) {
-    console.error('[Observability] Failed to persist user property "' + propKey + '": ' + (err && err.message ? err.message : String(err)));
+    console.error(
+      '[Observability] Failed to persist user property "' +
+        propKey +
+        '": ' +
+        (err && err.message ? err.message : String(err))
+    );
     return false;
   }
 }
@@ -127,14 +157,14 @@ function appendBoundedUserRingBuffer(propKey, record, maxEntries) {
  */
 function recordHealthLog(entry) {
   var redactor = getPiiRedactor();
-  var safe = (redactor && redactor.redactEntry) ? redactor.redactEntry(entry || {}) : (entry || {});
+  var safe = redactor && redactor.redactEntry ? redactor.redactEntry(entry || {}) : entry || {};
   var compact = {
     traceId: String(safe.traceId || '').slice(0, 12),
     timestamp: String(safe.timestamp || new Date().toISOString()).slice(0, 32),
     surface: String(safe.surface || 'gas_addon').slice(0, 24),
     severity: String(safe.severity || 'INFO').slice(0, 12),
     component: String(safe.component || 'General').slice(0, 60),
-    message: String(safe.message || '').slice(0, 200)
+    message: String(safe.message || '').slice(0, 200),
   };
   if (typeof safe.durationMs === 'number') {
     compact.durationMs = safe.durationMs;
@@ -170,7 +200,7 @@ function recordGiftHistory(record) {
     eventId: String(item.eventId || '').slice(0, 64),
     recipientName: String(item.recipientName || 'Friend').slice(0, 60),
     celebrationType: String(item.celebrationType || 'birthday').slice(0, 32),
-    status: String(item.status || 'sent').slice(0, 24)
+    status: String(item.status || 'sent').slice(0, 24),
   };
   return appendBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, compact, MAX_GIFT_HISTORY_ENTRIES);
 }
@@ -222,7 +252,7 @@ function log(severity, component, message, meta, error, surface) {
     severity: severity || 'INFO',
     component: component || 'General',
     message: message || '',
-    meta: meta || {}
+    meta: meta || {},
   };
 
   if (meta && typeof meta.durationMs === 'number') {
@@ -233,7 +263,7 @@ function log(severity, component, message, meta, error, surface) {
     entry.error = {
       name: error.name || 'Error',
       message: error.message || String(error),
-      stack: error.stack || null
+      stack: error.stack || null,
     };
   }
 
@@ -257,9 +287,11 @@ function log(severity, component, message, meta, error, surface) {
   try {
     recordHealthLog(entry);
   } catch (persistErr) {
-    console.error('[Observability] Failed to record health log: ' + (persistErr && persistErr.message ? persistErr.message : String(persistErr)));
+    console.error(
+      '[Observability] Failed to record health log: ' +
+        (persistErr && persistErr.message ? persistErr.message : String(persistErr))
+    );
   }
-
 
   return entry;
 }
@@ -278,11 +310,25 @@ function measure(component, operationName, fn, surface) {
   try {
     var result = fn();
     var duration = new Date().getTime() - start;
-    log('INFO', component, operationName + ' succeeded (' + duration + 'ms)', { durationMs: duration }, null, surface);
+    log(
+      'INFO',
+      component,
+      operationName + ' succeeded (' + duration + 'ms)',
+      { durationMs: duration },
+      null,
+      surface
+    );
     return result;
   } catch (err) {
     var errDuration = new Date().getTime() - start;
-    log('ERROR', component, operationName + ' failed (' + errDuration + 'ms): ' + (err.message || err), { durationMs: errDuration }, err, surface);
+    log(
+      'ERROR',
+      component,
+      operationName + ' failed (' + errDuration + 'ms): ' + (err.message || err),
+      { durationMs: errDuration },
+      err,
+      surface
+    );
     throw err;
   }
 }
@@ -298,7 +344,7 @@ var Observability = {
   recordHealthLog: recordHealthLog,
   getHealthLogs: getHealthLogs,
   recordGiftHistory: recordGiftHistory,
-  getGiftHistory: getGiftHistory
+  getGiftHistory: getGiftHistory,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

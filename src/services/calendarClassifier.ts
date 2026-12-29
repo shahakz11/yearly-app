@@ -1,18 +1,8 @@
-import { CalendarEventItem, EventType } from '../types';
+import { EventType } from '../types';
 
-const BIRTHDAY_KEYWORDS = [
-  /\b(b(irth)?day|b-day|bday)\b/i,
-  /🎂/,
-  /🎉/,
-  /🎈/,
-  /🎁/
-];
+const BIRTHDAY_KEYWORDS = [/\b(b(irth)?day|b-day|bday)\b/i, /🎂/, /🎉/, /🎈/, /🎁/];
 
-const ANNIVERSARY_KEYWORDS = [
-  /\b(anniversary|wedding|anniv)\b/i,
-  /💍/,
-  /❤️/
-];
+const ANNIVERSARY_KEYWORDS = [/\b(anniversary|wedding|anniv)\b/i, /💍/, /❤️/];
 
 const HOLIDAY_KEYWORDS = [
   /\b(mother'?s?\s*day|mom'?s?\s*day|mothers\s*day|d[ií]a\s+de\s+la\s+madre)\b/i,
@@ -24,7 +14,14 @@ const HOLIDAY_KEYWORDS = [
   /\b(halloween|noche de brujas)\b/i,
   /\b(new year'?s?(?: eve| day)?|happy new year|nochevieja|a[ñn]o nuevo)\b/i,
   /\b(women'?s?\s*day|grandparent'?s?\s*day|boss'?s?\s*day|hanukkah|chanukah)\b/i,
-  /🎄/, /🎅/, /🦃/, /🐰/, /🎃/, /🥂/, /💖/, /👑/
+  /🎄/,
+  /🎅/,
+  /🦃/,
+  /🐰/,
+  /🎃/,
+  /🥂/,
+  /💖/,
+  /👑/,
 ];
 
 export interface ClassificationResult {
@@ -48,7 +45,9 @@ export function classifyEventTitle(title: string): ClassificationResult {
   if (isBirthday) {
     let extractedName: string | undefined;
 
-    const possessiveMatch = cleanTitle.match(/^(.+?)(?:'s|’s)?\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day))/i);
+    const possessiveMatch = cleanTitle.match(
+      /^(.+?)(?:'s|’s)?\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day))/i
+    );
     if (possessiveMatch && possessiveMatch[1]) {
       extractedName = cleanName(possessiveMatch[1]);
     } else {
@@ -79,7 +78,9 @@ export function classifyEventTitle(title: string): ClassificationResult {
   const isAnniversary = ANNIVERSARY_KEYWORDS.some((regex) => regex.test(cleanTitle));
   if (isAnniversary) {
     let extractedName: string | undefined;
-    const coupleMatch = cleanTitle.match(/^(.+?)(?:'s|’s)?\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:anniversary|wedding))/i);
+    const coupleMatch = cleanTitle.match(
+      /^(.+?)(?:'s|’s)?\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:anniversary|wedding))/i
+    );
     if (coupleMatch && coupleMatch[1]) {
       extractedName = cleanName(coupleMatch[1]);
     }
@@ -99,7 +100,10 @@ export function classifyEventTitle(title: string): ClassificationResult {
 
 function cleanName(raw: string): string {
   return raw
-    .replace(/[\u{1F600}-\u{1F64F}|\u{1F300}-\u{1F5FF}|\u{1F680}-\u{1F6FF}|\u{1F1E0}-\u{1F1FF}]/gu, '')
+    .replace(
+      /[\u{1F600}-\u{1F64F}|\u{1F300}-\u{1F5FF}|\u{1F680}-\u{1F6FF}|\u{1F1E0}-\u{1F1FF}]/gu,
+      ''
+    )
     .replace(/[^\w\s&'-]/g, '')
     .trim();
 }
@@ -107,7 +111,11 @@ function cleanName(raw: string): string {
 /**
  * Calculates days remaining until the target date.
  */
-export function calculateDaysUntil(eventDateInput: string | Date, isAnnual = true, referenceDate = new Date()): number {
+export function calculateDaysUntil(
+  eventDateInput: string | Date,
+  isAnnual = true,
+  referenceDate = new Date()
+): number {
   const eventDate = typeof eventDateInput === 'string' ? new Date(eventDateInput) : eventDateInput;
   const currentYear = referenceDate.getFullYear();
 
@@ -115,7 +123,15 @@ export function calculateDaysUntil(eventDateInput: string | Date, isAnnual = tru
 
   // Reset times to midnight for precise day calculation
   nextDate.setHours(0, 0, 0, 0);
-  const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate(), 0, 0, 0, 0);
+  const today = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate(),
+    0,
+    0,
+    0,
+    0
+  );
 
   if (isAnnual && nextDate < today) {
     // Already happened this year -> calculate for next year

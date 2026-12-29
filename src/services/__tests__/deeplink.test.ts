@@ -10,7 +10,7 @@ describe('Deep-link URL Builder', () => {
       amount: 50,
       recipientName: 'Maya',
       recipientEmail: 'maya@example.com',
-      affiliateTag: 'partner-123'
+      affiliateTag: 'partner-123',
     });
 
     expect(url).toContain('https://www.doordash.com/gift-cards');

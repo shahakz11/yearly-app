@@ -168,7 +168,9 @@ if (fs.existsSync(privacyPath)) {
   const hrefs = extractHrefs(raw);
 
   if (norm.includes(GOOGLE_POLICY_PHRASE) && norm.includes(GOOGLE_LIMITED_USE_PHRASE)) {
-    pass('docs/privacy.html contains Google API Services User Data Policy & Limited Use disclosure');
+    pass(
+      'docs/privacy.html contains Google API Services User Data Policy & Limited Use disclosure'
+    );
   } else {
     fail('docs/privacy.html missing Google API Services User Data Policy & Limited Use disclosure');
   }
@@ -209,11 +211,7 @@ for (const page of HTML_PAGES) {
 for (const [page, data] of pageCache.entries()) {
   let brokenOnPage = 0;
   for (const href of data.hrefs) {
-    if (
-      !href ||
-      href === '#' ||
-      /^(mailto:|tel:|javascript:|https?:\/\/|\/\/)/i.test(href)
-    ) {
+    if (!href || href === '#' || /^(mailto:|tel:|javascript:|https?:\/\/|\/\/)/i.test(href)) {
       continue;
     }
 
@@ -244,7 +242,9 @@ for (const [page, data] of pageCache.entries()) {
 
     if (!targetAbs.startsWith(DOCS_DIR) || !fs.existsSync(targetAbs)) {
       brokenOnPage += 1;
-      fail(`${page}: broken relative link '${href}' (missing ${path.relative(DOCS_DIR, targetAbs)})`);
+      fail(
+        `${page}: broken relative link '${href}' (missing ${path.relative(DOCS_DIR, targetAbs)})`
+      );
       continue;
     }
 
@@ -268,7 +268,9 @@ const indexData = pageCache.get('index.html');
 if (indexData) {
   const missingAnchors = REQUIRED_HOMEPAGE_ANCHORS.filter((id) => !indexData.ids.has(id));
   if (missingAnchors.length === 0) {
-    pass(`docs/index.html: all ${REQUIRED_HOMEPAGE_ANCHORS.length} required section & sitelink anchors present`);
+    pass(
+      `docs/index.html: all ${REQUIRED_HOMEPAGE_ANCHORS.length} required section & sitelink anchors present`
+    );
   } else {
     fail(`docs/index.html: missing required anchor IDs: ${missingAnchors.join(', ')}`);
   }
@@ -277,13 +279,21 @@ if (indexData) {
   const indexHtml = indexData.html;
   const headMatch = indexHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
   const headHtml = headMatch ? headMatch[1] : '';
-  if (/<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/cdn\.floristone\.com["'][^>]*>/i.test(headHtml)) {
+  if (
+    /<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/cdn\.floristone\.com["'][^>]*>/i.test(
+      headHtml
+    )
+  ) {
     pass('docs/index.html: <head> contains preconnect to https://cdn.floristone.com');
   } else {
-    fail('docs/index.html: missing <link rel="preconnect" href="https://cdn.floristone.com" crossorigin> in <head>');
+    fail(
+      'docs/index.html: missing <link rel="preconnect" href="https://cdn.floristone.com" crossorigin> in <head>'
+    );
   }
 
-  const heroImgMatch = indexHtml.match(/<img\b[^>]*\bsrc\s*=\s*["']https:\/\/cdn\.floristone\.com\/small\/B07_t1\.jpg["'][^>]*>/i);
+  const heroImgMatch = indexHtml.match(
+    /<img\b[^>]*\bsrc\s*=\s*["']https:\/\/cdn\.floristone\.com\/small\/B07_t1\.jpg["'][^>]*>/i
+  );
   if (!heroImgMatch) {
     fail('docs/index.html: missing above-the-fold hero FloristOne preview <img>');
   } else {
@@ -294,13 +304,19 @@ if (indexData) {
       /\bdecoding\s*=\s*["']async["']/i.test(heroImgTag) &&
       !/\bloading\s*=\s*["']lazy["']/i.test(heroImgTag);
     if (heroOk) {
-      pass('docs/index.html: above-the-fold hero preview <img> is eager with width="64", height="64", decoding="async"');
+      pass(
+        'docs/index.html: above-the-fold hero preview <img> is eager with width="64", height="64", decoding="async"'
+      );
     } else {
-      fail('docs/index.html: hero preview <img> must be eager with width="64", height="64", and decoding="async"');
+      fail(
+        'docs/index.html: hero preview <img> must be eager with width="64", height="64", and decoding="async"'
+      );
     }
   }
 
-  const bouquetsMatch = indexHtml.match(/<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i);
+  const bouquetsMatch = indexHtml.match(
+    /<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i
+  );
   if (!bouquetsMatch) {
     fail('docs/index.html: missing #bouquets section');
   } else {
@@ -313,12 +329,16 @@ if (indexData) {
           !/\bloading\s*=\s*["']lazy["']/i.test(tag) ||
           !/\bdecoding\s*=\s*["']async["']/i.test(tag) ||
           !/\bwidth\s*=\s*["']\d+["']/i.test(tag) ||
-          !/\bheight\s*=\s*["']\d+["']/i.test(tag),
+          !/\bheight\s*=\s*["']\d+["']/i.test(tag)
       );
       if (invalidImgs.length === 0) {
-        pass('docs/index.html: all 4 #bouquets <img> elements have loading="lazy", decoding="async", width, and height');
+        pass(
+          'docs/index.html: all 4 #bouquets <img> elements have loading="lazy", decoding="async", width, and height'
+        );
       } else {
-        fail(`docs/index.html: ${invalidImgs.length} #bouquets <img> element(s) missing loading="lazy", decoding="async", width, or height`);
+        fail(
+          `docs/index.html: ${invalidImgs.length} #bouquets <img> element(s) missing loading="lazy", decoding="async", width, or height`
+        );
       }
     }
   }
@@ -334,7 +354,7 @@ if (fs.existsSync(sitemapPath)) {
     pass(`docs/sitemap.xml: all ${REQUIRED_SITEMAP_URLS.length} canonical URLs verified`);
   } else {
     fail(
-      `docs/sitemap.xml: expected ${REQUIRED_SITEMAP_URLS.length} canonical URLs (found ${locs.length}, missing: ${missingUrls.join(', ') || 'none'})`,
+      `docs/sitemap.xml: expected ${REQUIRED_SITEMAP_URLS.length} canonical URLs (found ${locs.length}, missing: ${missingUrls.join(', ') || 'none'})`
     );
   }
 }
@@ -355,7 +375,7 @@ function findMarkdownFiles(dir, results = []) {
 const markdownFiles = findMarkdownFiles(DOCS_DIR).sort();
 if (markdownFiles.length > 0) {
   fail(
-    `docs/ contains ${markdownFiles.length} Markdown file(s) that must live outside the GitHub Pages root: ${markdownFiles.join(', ')}`,
+    `docs/ contains ${markdownFiles.length} Markdown file(s) that must live outside the GitHub Pages root: ${markdownFiles.join(', ')}`
   );
 } else {
   pass('docs/ contains zero Markdown (.md) files');
@@ -383,7 +403,7 @@ for (const htmlFile of findHtmlFiles(DOCS_DIR).sort()) {
 }
 if (cdnViolations.length > 0) {
   fail(
-    `docs/ contains Tailwind Play CDN or inline tailwind.config in: ${cdnViolations.join(', ')}`,
+    `docs/ contains Tailwind Play CDN or inline tailwind.config in: ${cdnViolations.join(', ')}`
   );
 } else {
   pass('docs/ contains zero cdn.tailwindcss.com or inline tailwind.config references');

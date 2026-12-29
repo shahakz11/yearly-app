@@ -9,7 +9,6 @@ const BACKLOG_PATH = path.join(BACKLOG_DIR, 'BACKLOG.md');
 const CONFIG_PATH = path.join(BACKLOG_DIR, 'backlog-config.json');
 const UPLOADS_DIR = path.join(BACKLOG_DIR, 'public', 'uploads');
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const backlogServer = require(SERVER_PATH) as {
   LOOPBACK_HOST: string;
   findFreePort: (startPort: number) => Promise<number>;
@@ -82,7 +81,9 @@ function startBacklogServer(startPort: number): Promise<{ child: ChildProcess; p
       if (!settled) {
         settled = true;
         child.kill('SIGTERM');
-        reject(new Error(`Timed out starting backlog server.\nstdout: ${stdout}\nstderr: ${stderr}`));
+        reject(
+          new Error(`Timed out starting backlog server.\nstdout: ${stdout}\nstderr: ${stderr}`)
+        );
       }
     }, 10000);
 
@@ -104,7 +105,9 @@ function startBacklogServer(startPort: number): Promise<{ child: ChildProcess; p
       if (!settled) {
         settled = true;
         clearTimeout(timeout);
-        reject(new Error(`Backlog server exited prematurely with code ${code}.\nstderr: ${stderr}`));
+        reject(
+          new Error(`Backlog server exited prematurely with code ${code}.\nstderr: ${stderr}`)
+        );
       }
     });
   });
@@ -181,12 +184,9 @@ describe('Backlog server loopback & same-origin hardening', () => {
           3030
         )
       ).toBe(false);
-      expect(
-        backlogServer.isAllowedSameOriginRequest(
-          { headers: { origin: 'null' } },
-          3030
-        )
-      ).toBe(false);
+      expect(backlogServer.isAllowedSameOriginRequest({ headers: { origin: 'null' } }, 3030)).toBe(
+        false
+      );
       expect(
         backlogServer.isAllowedSameOriginRequest(
           { headers: { 'sec-fetch-site': 'cross-site' } },
@@ -391,7 +391,11 @@ describe('Backlog server loopback & same-origin hardening', () => {
         })
       );
       expect(postUploadRes.statusCode).toBe(200);
-      const uploaded = JSON.parse(postUploadRes.body) as { url: string; name: string; type: string };
+      const uploaded = JSON.parse(postUploadRes.body) as {
+        url: string;
+        name: string;
+        type: string;
+      };
       expect(uploaded.url).toMatch(/^\/uploads\/attach-.*\.png$/);
       const uploadedFilePath = path.join(BACKLOG_DIR, 'public', uploaded.url.replace(/^\//, ''));
       createdUploads.push(uploadedFilePath);
