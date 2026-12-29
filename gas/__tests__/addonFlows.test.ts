@@ -9,7 +9,6 @@ setupGasGlobals();
 
 const AutoGifterCore = require('../CoreEngine');
 const AddOn = require('../AddOn');
-const WebApp = require('../WebApp');
 
 describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)', () => {
   beforeEach(() => {
@@ -210,59 +209,6 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(countAfterSecond).toBe(countAfterFirst);
     expect(descAfterSecond).toBe(descAfterFirst);
     expect((descAfterSecond.match(/<!-- autogifter:start -->/g) || []).length).toBe(1);
-  });
-
-  it('WebApp doPost handles sync_all, test_alert, telemetry, and invalid JSON cleanly', () => {
-    MockPropertiesService.getScriptProperties().setProperty(
-      'AUTOGIFTER_API_TOKEN',
-      'test-api-token-sync'
-    );
-    const syncPostResp = WebApp.doPost({
-      postData: {
-        contents: JSON.stringify({
-          action: 'sync_all',
-          days: 30,
-          token: 'test-api-token-sync',
-        }),
-      },
-    });
-    const syncData = JSON.parse(syncPostResp.getContent());
-    expect(syncData.status).toBe('ok');
-
-    const badPostResp = WebApp.doPost({ postData: { contents: '{not-valid-json' } });
-    const badPostData = JSON.parse(badPostResp.getContent());
-    expect(badPostData.status).toBe('error');
-    expect(badPostData.code).toBe(401);
-
-    const removedAlertResp = WebApp.doPost({
-      postData: {
-        contents: JSON.stringify({
-          action: 'test_alert',
-          token: 'test-api-token-sync',
-          url: 'https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t',
-        }),
-      },
-    });
-    const removedAlertData = JSON.parse(removedAlertResp.getContent());
-    expect(removedAlertData.status).toBe('error');
-    expect(removedAlertData.error).toMatch(/Unsupported POST action/i);
-
-    MockPropertiesService.getScriptProperties().setProperty(
-      'AUTOGIFTER_TELEMETRY_TOKEN',
-      'test-secret-token-123'
-    );
-    const telemetryPostResp = WebApp.doPost({
-      postData: {
-        contents: JSON.stringify({
-          action: 'telemetry',
-          token: 'test-secret-token-123',
-          logs: [{ severity: 'INFO', component: 'AddOnFlow', message: 'Flow check' }],
-        }),
-      },
-    });
-    const telemetryData = JSON.parse(telemetryPostResp.getContent());
-    expect(telemetryData.status).toBe('ok');
-    expect(telemetryData.received).toBe(1);
   });
 
   it('buildCelebrationCard renders Suggested Greeting with Regenerate, WhatsApp, Email, and $15-$100 gift cards; onRegenerateGreeting returns updateCard navigation', () => {

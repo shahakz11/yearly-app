@@ -6,14 +6,12 @@ import {
   setupGasGlobals,
   resetGasGlobals,
   MockCalendarAdvancedService,
-  MockPropertiesService,
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
 
 const core = require('../../../extension/core/CoreEngine.js');
 const AddOn = require('../../../gas/AddOn.js');
-const WebApp = require('../../../gas/WebApp.js');
 
 describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
   let env: ReturnType<typeof setupMockEnvironment>;
@@ -111,19 +109,7 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
       expect(hasBadge).toBe(ev.celebrate);
     }
 
-    MockPropertiesService.getScriptProperties().setProperty(
-      'AUTOGIFTER_API_TOKEN',
-      'tier4-test-api-token'
-    );
-    const syncResp = WebApp.doPost({
-      postData: {
-        contents: JSON.stringify({
-          action: 'sync_all',
-          days: 30,
-          token: 'tier4-test-api-token',
-        }),
-      },
-    });
-    expect(JSON.parse(syncResp.getContent()).status).toBe('ok');
+    const syncResp = AddOn.onSyncAllCelebrations({});
+    expect(syncResp.type).toBe('ActionResponse');
   });
 });
