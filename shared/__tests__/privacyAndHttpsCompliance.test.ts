@@ -6,10 +6,15 @@ const CanonicalCoreEngine = require('../CoreEngine.js');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const DOCS_DIR = path.join(REPO_ROOT, 'docs');
+const EXTENSION_DIR = path.join(REPO_ROOT, 'extension');
+const GAS_DIR = path.join(REPO_ROOT, 'gas');
 
 function walkFiles(dir: string, exts: Set<string>, out: string[] = []): string[] {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === '__tests__' || entry.name === 'node_modules') {
+      continue;
+    }
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       walkFiles(full, exts, out);
@@ -21,8 +26,14 @@ function walkFiles(dir: string, exts: Set<string>, out: string[] = []): string[]
 }
 
 describe('Zero Tracking & HTTPS-Only Compliance Regression Suite', () => {
-  describe('1. Zero third-party tracking scripts across docs/', () => {
-    const FORBIDDEN_TRACKING_PATTERNS: Array<{ name: string; regex: RegExp }> = [
+  describe('1. Zero tracking in extension/ & gas/ and forbidden third-party ad pixels everywhere', () => {
+    const FORBIDDEN_AD_PIXEL_PATTERNS: Array<{ name: string; regex: RegExp }> = [
+      { name: 'Facebook Pixel', regex: /connect\.facebook\.net|\bfbq\s*\(/i },
+      { name: 'DoubleClick', regex: /doubleclick\.net/i },
+      { name: 'TikTok Pixel', regex: /analytics\.tiktok\.com/i },
+    ];
+
+    const FORBIDDEN_PRODUCT_TRACKING_PATTERNS: Array<{ name: string; regex: RegExp }> = [
       { name: 'googletagmanager.com', regex: /googletagmanager\.com/i },
       { name: 'google-analytics.com', regex: /google-analytics\.com/i },
       { name: 'gtag.js reference', regex: /gtag\.js/i },
@@ -31,31 +42,59 @@ describe('Zero Tracking & HTTPS-Only Compliance Regression Suite', () => {
       { name: 'assets/analytics.js script', regex: /analytics\.js/i },
       { name: 'Google Ads tag ID (AW-)', regex: /\bAW-\d{6,}\b/ },
       { name: 'GA4 measurement ID (G-)', regex: /\bG-[A-Z0-9]{8,}\b/ },
-      { name: 'Facebook Pixel', regex: /connect\.facebook\.net|\bfbq\s*\(/i },
-      { name: 'DoubleClick', regex: /doubleclick\.net/i },
-      { name: 'TikTok Pixel', regex: /analytics\.tiktok\.com/i },
+      ...FORBIDDEN_AD_PIXEL_PATTERNS,
     ];
 
-    it('docs/assets/analytics.js does not exist', () => {
-      expect(fs.existsSync(path.join(DOCS_DIR, 'assets', 'analytics.js'))).toBe(false);
+    it('zero tracking scripts or analytics tags exist anywhere in extension/ or gas/', () => {
+      const productFiles = [
+        ...walkFiles(EXTENSION_DIR, new Set(['.js', '.mjs', '.ts', '.html', '.json'])),
+        ...walkFiles(GAS_DIR, new Set(['.js', '.gs', '.mjs', '.ts', '.html', '.json'])),
+      ];
+      expect(productFiles.length).toBeGreaterThan(0);
+
+      const violations: string[] = [];
+      for (const file of productFiles) {
+        const rel = path.relative(REPO_ROOT, file);
+        const content = fs.readFileSync(file, 'utf8');
+        for (const { name, regex } of FORBIDDEN_PRODUCT_TRACKING_PATTERNS) {
+          if (regex.test(content)) {
+            violations.push(`${rel}: matched forbidden product tracking pattern (${name})`);
+          }
+        }
+      }
+
+      expect(violations).toEqual([]);
     });
 
-    it('no HTML, JS, or text file in docs/ loads or references tracking scripts', () => {
-      const files = walkFiles(DOCS_DIR, new Set(['.html', '.js', '.mjs', '.txt']));
+    it('forbids third-party ad pixels (Facebook, TikTok, DoubleClick) across docs/, extension/, and gas/', () => {
+      const files = [
+        ...walkFiles(DOCS_DIR, new Set(['.html', '.js', '.mjs', '.txt'])),
+        ...walkFiles(EXTENSION_DIR, new Set(['.js', '.mjs', '.ts', '.html', '.json'])),
+        ...walkFiles(GAS_DIR, new Set(['.js', '.gs', '.mjs', '.ts', '.html', '.json'])),
+      ];
       expect(files.length).toBeGreaterThanOrEqual(9);
 
       const violations: string[] = [];
       for (const file of files) {
         const rel = path.relative(REPO_ROOT, file);
         const content = fs.readFileSync(file, 'utf8');
-        for (const { name, regex } of FORBIDDEN_TRACKING_PATTERNS) {
+        for (const { name, regex } of FORBIDDEN_AD_PIXEL_PATTERNS) {
           if (regex.test(content)) {
-            violations.push(`${rel}: matched forbidden tracking pattern (${name})`);
+            violations.push(`${rel}: matched forbidden third-party ad pixel (${name})`);
           }
         }
       }
 
       expect(violations).toEqual([]);
+    });
+
+    it('allows opt-in Consent Mode v2 docs/assets/analytics.js strictly on docs/', () => {
+      const analyticsPath = path.join(DOCS_DIR, 'assets', 'analytics.js');
+      expect(fs.existsSync(analyticsPath)).toBe(true);
+      const src = fs.readFileSync(analyticsPath, 'utf8');
+      expect(src).toContain("gtag('consent', 'default'");
+      expect(src).toContain("ad_storage: 'denied'");
+      expect(src).toContain("analytics_storage: 'denied'");
     });
   });
 

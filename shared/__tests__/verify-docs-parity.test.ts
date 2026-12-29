@@ -39,7 +39,9 @@ describe('verify-docs-parity.mjs', () => {
     const res = runParityScript(DOCS_DIR);
     expect(res.status).toBe(0);
     expect(res.stdout).toContain('docs/support.html: all 12 FAQPage JSON-LD entries match visible <details> verbatim');
-    expect(res.stdout).toContain('zero third-party tracking scripts active across public docs/ pages');
+    expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID AW-18531225974');
+    expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID G-2KK154DBE3');
+    expect(res.stdout).toContain('docs/privacy.html explicitly discloses gtag.js');
   });
 
   it('exits non-zero when FAQPage JSON-LD diverges from visible <details> text', () => {
