@@ -36,6 +36,51 @@
         .replace(/^http:\/\//i, 'https://');
     }
 
+    function createIconText(icon, text) {
+      var fragment =
+        typeof document.createDocumentFragment === 'function'
+          ? document.createDocumentFragment()
+          : document.createElement('span');
+      if (icon) {
+        var iconSpan = document.createElement('span');
+        iconSpan.setAttribute('aria-hidden', 'true');
+        iconSpan.textContent = icon;
+        fragment.appendChild(iconSpan);
+      }
+      var textSpan = document.createElement('span');
+      textSpan.textContent = icon ? ' ' + text : text;
+      fragment.appendChild(textSpan);
+      return fragment;
+    }
+
+    function setIconText(el, icon, text) {
+      if (!el) return;
+      el.innerHTML = '';
+      el.appendChild(createIconText(icon, text));
+    }
+
+    function splitLeadingIcon(str, icons) {
+      var text = String(str || '');
+      for (var i = 0; i < icons.length; i++) {
+        var prefix = icons[i] + ' ';
+        if (text.indexOf(prefix) === 0) {
+          return { icon: icons[i], text: text.slice(prefix.length) };
+        }
+      }
+      return null;
+    }
+
+    function setLiveRegionRole(el, isError) {
+      if (!el) return;
+      if (isError) {
+        el.setAttribute('role', 'alert');
+        el.setAttribute('aria-live', 'assertive');
+      } else {
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
+      }
+    }
+
     function getCoreEngine() {
       if (root && root.AutoGifterCore) return root.AutoGifterCore;
       try {
@@ -169,8 +214,11 @@
       for (var i = 0; i < checkboxes.length; i++) {
         if (checkboxes[i].checked) checkedCount += 1;
       }
-      saveBtn.textContent =
-        '↻ Save & Sync ' + checkedCount + ' Calendar' + (checkedCount === 1 ? '' : 's');
+      setIconText(
+        saveBtn,
+        '↻',
+        'Save & Sync ' + checkedCount + ' Calendar' + (checkedCount === 1 ? '' : 's')
+      );
     }
 
     function isCalendarChecked(cal, selectedIds) {
@@ -464,39 +512,45 @@
 
       var config = {
         checking: {
-          text: '● Checking',
+          icon: '●',
+          label: 'Checking',
           className: 'status-pill checking',
           title: 'Checking Google Calendar connection...',
         },
         connected: {
-          text: '● Connected',
+          icon: '●',
+          label: 'Connected',
           className: 'status-pill connected',
           title: 'Google Calendar connected',
         },
         cached: {
-          text: '⏱ Cached',
+          icon: '⏱',
+          label: 'Cached',
           className: 'status-pill cached',
           title: 'Showing cached celebrations',
         },
         idle: {
-          text: '○ Not synced',
+          icon: '○',
+          label: 'Not synced',
           className: 'status-pill idle',
           title: 'Not synced yet. Connect Google Calendar to sync celebrations.',
         },
         not_connected: {
-          text: '○ Not synced',
+          icon: '○',
+          label: 'Not synced',
           className: 'status-pill idle not-connected',
           title: 'Not synced yet. Connect Google Calendar to sync celebrations.',
         },
         sync_failed: {
-          text: '✕ Sync Failed',
+          icon: '✕',
+          label: 'Sync Failed',
           className: 'status-pill error',
           title: 'Google Calendar sync failed',
         },
       };
 
       var target = config[state] || config.idle;
-      statusPill.textContent = target.text;
+      setIconText(statusPill, target.icon, target.label);
       statusPill.className = target.className;
       statusPill.title = customTitle || target.title;
       statusPill.dataset.status = state;
@@ -510,9 +564,16 @@
       syncFeedback.innerHTML = '';
       syncFeedback.className = 'sync-feedback ' + type;
       syncFeedback.classList.remove('hidden');
+      setLiveRegionRole(syncFeedback, type === 'error');
 
       if (!showRetry) {
-        syncFeedback.textContent = message;
+        var msgStr = String(message || '');
+        var leadingIcon = splitLeadingIcon(msgStr, ['⏳', '✓', '✕', '⚠️', '✨']);
+        if (leadingIcon) {
+          setIconText(syncFeedback, leadingIcon.icon, leadingIcon.text);
+        } else {
+          syncFeedback.textContent = msgStr;
+        }
         return;
       }
 
@@ -532,6 +593,9 @@
       body.appendChild(textEl);
       syncFeedback.appendChild(body);
 
+      var actionsRow = document.createElement('div');
+      actionsRow.className = 'sync-feedback-actions';
+
       var retryBtn = document.createElement('button');
       retryBtn.type = 'button';
       retryBtn.id = 'retrySyncBtn';
@@ -540,7 +604,27 @@
       retryBtn.addEventListener('click', function () {
         handleSyncAllEvents(true, true);
       });
-      syncFeedback.appendChild(retryBtn);
+      actionsRow.appendChild(retryBtn);
+
+      var openCalLink = document.createElement('a');
+      openCalLink.id = 'syncOpenCalendarLink';
+      openCalLink.className = 'sync-feedback-link btn-open-calendar';
+      openCalLink.href = 'https://calendar.google.com/';
+      openCalLink.target = '_blank';
+      openCalLink.rel = 'noopener noreferrer';
+      openCalLink.textContent = 'Open Google Calendar';
+      actionsRow.appendChild(openCalLink);
+
+      var supportLink = document.createElement('a');
+      supportLink.id = 'syncSupportLink';
+      supportLink.className = 'sync-feedback-link btn-support-link';
+      supportLink.href = 'https://yearly.click/support.html';
+      supportLink.target = '_blank';
+      supportLink.rel = 'noopener noreferrer';
+      supportLink.textContent = 'Support & FAQ';
+      actionsRow.appendChild(supportLink);
+
+      syncFeedback.appendChild(actionsRow);
     }
 
     function formatCelebrationTypeBadge(type, occasionCategory) {
@@ -677,7 +761,16 @@
       var badgeInfo = formatCelebrationTypeBadge(celebrationType, occasionCategory);
       var typeBadge = document.createElement('span');
       typeBadge.className = 'badge-tag ' + badgeInfo.className;
-      typeBadge.textContent = badgeInfo.label;
+      var badgeSpaceIdx = badgeInfo.label.indexOf(' ');
+      if (badgeSpaceIdx !== -1) {
+        setIconText(
+          typeBadge,
+          badgeInfo.label.slice(0, badgeSpaceIdx),
+          badgeInfo.label.slice(badgeSpaceIdx + 1)
+        );
+      } else {
+        typeBadge.textContent = badgeInfo.label;
+      }
 
       topRow.appendChild(recipientInfo);
       topRow.appendChild(typeBadge);
@@ -815,7 +908,7 @@
       var regenGreetingBtn = document.createElement('button');
       regenGreetingBtn.type = 'button';
       regenGreetingBtn.className = 'popup-btn-regenerate';
-      regenGreetingBtn.textContent = '🔄 Regenerate';
+      setIconText(regenGreetingBtn, '🔄', 'Regenerate');
       regenGreetingBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         toneIndex = (toneIndex + 1) % greetingTones.length;
@@ -844,7 +937,7 @@
       var copyGreetingBtn = document.createElement('button');
       copyGreetingBtn.type = 'button';
       copyGreetingBtn.className = 'btn-popup-copy';
-      copyGreetingBtn.textContent = '📋 Copy';
+      setIconText(copyGreetingBtn, '📋', 'Copy');
       copyGreetingBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         var txt = greetingInput.value || '';
@@ -857,10 +950,10 @@
             Promise.resolve(navigator.clipboard.writeText(txt)).catch(function () {});
           } catch (_) {}
         }
-        copyGreetingBtn.textContent = '✓ Copied!';
+        setIconText(copyGreetingBtn, '✓', 'Copied!');
         copyGreetingBtn.classList.add('copied');
         setTimeout(function () {
-          copyGreetingBtn.textContent = '📋 Copy';
+          setIconText(copyGreetingBtn, '📋', 'Copy');
           copyGreetingBtn.classList.remove('copied');
         }, 1500);
       });
@@ -869,14 +962,14 @@
       waShareLink.className = 'btn-popup-whatsapp';
       waShareLink.target = '_blank';
       waShareLink.rel = 'noopener noreferrer';
-      waShareLink.textContent = '💬 WhatsApp';
+      setIconText(waShareLink, '💬', 'WhatsApp');
       waShareLink.addEventListener('click', function (e) {
         e.stopPropagation();
       });
 
       var emailShareLink = document.createElement('a');
       emailShareLink.className = 'btn-popup-email';
-      emailShareLink.textContent = '✉️ Email';
+      setIconText(emailShareLink, '✉️', 'Email');
       emailShareLink.addEventListener('click', function (e) {
         e.stopPropagation();
       });
@@ -997,7 +1090,7 @@
         popupGcTab.dataset.tab = 'giftcards';
         popupGcTab.setAttribute('role', 'tab');
         popupGcTab.setAttribute('aria-selected', activeGiftTab === 'giftcards' ? 'true' : 'false');
-        popupGcTab.textContent = '🎁 Gift Cards ($15–$100)';
+        setIconText(popupGcTab, '🎁', 'Gift Cards ($15–$100)');
 
         var popupFlTab = document.createElement('button');
         popupFlTab.type = 'button';
@@ -1005,7 +1098,7 @@
         popupFlTab.dataset.tab = 'flowers';
         popupFlTab.setAttribute('role', 'tab');
         popupFlTab.setAttribute('aria-selected', activeGiftTab === 'flowers' ? 'true' : 'false');
-        popupFlTab.textContent = '💐 Flower Bouquets';
+        setIconText(popupFlTab, '💐', 'Flower Bouquets');
 
         function syncPopupGiftTabs() {
           if (activeGiftTab === 'giftcards') {
@@ -1055,9 +1148,11 @@
 
         var gcLabel = document.createElement('p');
         gcLabel.className = 'section-label';
-        gcLabel.textContent = surfaceInfo.isNorthAmerica
-          ? 'Digital Gift Cards ($15–$100):'
-          : '🌍 Global Digital Gift Cards ($15–$100):';
+        if (surfaceInfo.isNorthAmerica) {
+          gcLabel.textContent = 'Digital Gift Cards ($15–$100):';
+        } else {
+          setIconText(gcLabel, '🌍', 'Global Digital Gift Cards ($15–$100):');
+        }
         gcHeaderRow.appendChild(gcLabel);
 
         var gcRegionBadge = document.createElement('span');
@@ -1112,14 +1207,13 @@
             pLink.dataset.partnerId = partner.id;
             pLink.dataset.amount = String(selectedAmount);
             pLink.style.textDecoration = 'none';
-            pLink.textContent =
-              partner.logoEmoji +
-              ' ' +
-              partner.name +
-              ' ($' +
-              selectedAmount +
-              ')' +
-              (isRecommended ? ' ★' : '');
+            setIconText(pLink, partner.logoEmoji, partner.name + ' ($' + selectedAmount + ')');
+            if (isRecommended) {
+              var starSpan = document.createElement('span');
+              starSpan.setAttribute('aria-hidden', 'true');
+              starSpan.textContent = ' ★';
+              pLink.appendChild(starSpan);
+            }
             pLink.addEventListener('click', function (e) {
               e.stopPropagation();
               selectedBrandId = partner.id;
@@ -1183,9 +1277,11 @@
         var floralRegionBadge = document.createElement('span');
         floralRegionBadge.className =
           'region-pill-badge' + (surfaceInfo.isNorthAmerica ? '' : ' regional-only');
-        floralRegionBadge.textContent = surfaceInfo.isNorthAmerica
-          ? '🇺🇸🇨🇦 US & CA'
-          : '⚠️ US & CA only';
+        setIconText(
+          floralRegionBadge,
+          surfaceInfo.isNorthAmerica ? '🇺🇸🇨🇦' : '⚠️',
+          surfaceInfo.isNorthAmerica ? 'US & CA' : 'US & CA only'
+        );
         flowerHeaderRow.appendChild(floralRegionBadge);
         flowerSection.appendChild(flowerHeaderRow);
 
@@ -1344,8 +1440,11 @@
 
       var actionFeedback = document.createElement('div');
       actionFeedback.className = 'card-action-feedback hidden';
+      actionFeedback.setAttribute('role', 'status');
+      actionFeedback.setAttribute('aria-live', 'polite');
 
       function showCardFeedback(message, isError) {
+        setLiveRegionRole(actionFeedback, Boolean(isError));
         actionFeedback.textContent = message;
         actionFeedback.className = 'card-action-feedback ' + (isError ? 'error' : 'success');
       }
@@ -1355,7 +1454,7 @@
         createCopyBtn.type = 'button';
         createCopyBtn.className = 'btn-create-copy';
         createCopyBtn.dataset.action = 'create-copy';
-        createCopyBtn.textContent = '📅 Create Editable Reminder Copy';
+        setIconText(createCopyBtn, '📅', 'Create Editable Reminder Copy');
         createCopyBtn.addEventListener('click', async function (e) {
           e.stopPropagation();
           var storage = getStorage();
@@ -1364,7 +1463,7 @@
             return;
           }
           createCopyBtn.disabled = true;
-          createCopyBtn.textContent = '⏳ Creating Copy...';
+          setIconText(createCopyBtn, '⏳', 'Creating Copy...');
           try {
             var copyRes = await storage.createEditableReminderCopy(item, { interactive: true });
             if (copyRes && copyRes.ok) {
@@ -1379,7 +1478,7 @@
             showCardFeedback((err && err.message) || 'Could not create editable copy.', true);
           } finally {
             createCopyBtn.disabled = false;
-            createCopyBtn.textContent = '📅 Create Editable Reminder Copy';
+            setIconText(createCopyBtn, '📅', 'Create Editable Reminder Copy');
           }
         });
         actionsRow.appendChild(createCopyBtn);
@@ -1388,7 +1487,7 @@
         enrichBtn.type = 'button';
         enrichBtn.className = 'btn-enrich-event';
         enrichBtn.dataset.action = 'enrich-event';
-        enrichBtn.textContent = '📅 Add Links & Reminders to Event';
+        setIconText(enrichBtn, '📅', 'Add Links & Reminders to Event');
         enrichBtn.addEventListener('click', async function (e) {
           e.stopPropagation();
           var storage = getStorage();
@@ -1397,7 +1496,7 @@
             return;
           }
           enrichBtn.disabled = true;
-          enrichBtn.textContent = '⏳ Updating Event...';
+          setIconText(enrichBtn, '⏳', 'Updating Event...');
           try {
             var enrichRes = await storage.enrichCalendarEvent(item, { interactive: true });
             if (enrichRes && enrichRes.ok) {
@@ -1419,7 +1518,7 @@
             showCardFeedback((err && err.message) || 'Could not update calendar event.', true);
           } finally {
             enrichBtn.disabled = false;
-            enrichBtn.textContent = '📅 Add Links & Reminders to Event';
+            setIconText(enrichBtn, '📅', 'Add Links & Reminders to Event');
           }
         });
 
@@ -1549,8 +1648,11 @@
         if (loadedCelebrations.length > currentLimit) {
           var remaining = loadedCelebrations.length - currentLimit;
           var nextCount = Math.min(PAGE_SIZE, remaining);
-          loadMoreBtn.textContent =
-            '📅 Load More Celebrations (+' + nextCount + ' of ' + remaining + ')';
+          setIconText(
+            loadMoreBtn,
+            '📅',
+            'Load More Celebrations (+' + nextCount + ' of ' + remaining + ')'
+          );
           loadMoreContainer.classList.remove('hidden');
         } else {
           loadMoreContainer.classList.add('hidden');
@@ -1636,12 +1738,16 @@
       updateRemindersSummaryText();
 
       if (feedbackBox) {
+        setLiveRegionRole(feedbackBox, false);
         feedbackBox.className = 'feedback-box success';
         feedbackBox.style.display = 'block';
-        feedbackBox.textContent =
+        setIconText(
+          feedbackBox,
+          '✓',
           reminders.length === 0
-            ? '✓ Reminders paused. Settings saved: Reminders turned off.'
-            : '✓ Reminder settings saved successfully.';
+            ? 'Reminders paused. Settings saved: Reminders turned off.'
+            : 'Reminder settings saved successfully.'
+        );
         setTimeout(function () {
           if (feedbackBox) feedbackBox.style.display = 'none';
         }, 3000);
@@ -1651,9 +1757,16 @@
     function showConnectionFeedback(type, message) {
       var feedbackBox = document.getElementById('connectionFeedback');
       if (!feedbackBox) return;
+      setLiveRegionRole(feedbackBox, type === 'error');
       feedbackBox.className = 'feedback-box ' + type;
       feedbackBox.style.display = 'block';
-      feedbackBox.textContent = message;
+      var msgStr = String(message || '');
+      var leadingIcon = splitLeadingIcon(msgStr, ['✓', '✕', '⚠️']);
+      if (leadingIcon) {
+        setIconText(feedbackBox, leadingIcon.icon, leadingIcon.text);
+      } else {
+        feedbackBox.textContent = msgStr;
+      }
     }
 
     async function handleExportDiagnostics() {
@@ -1693,33 +1806,31 @@
 
     var boundKeydownDocument = null;
 
-    function openSettingsDrawer() {
+    function setDrawerOpen(isOpen, options) {
       var settingsToggleBtn = document.getElementById('settingsToggleBtn');
       var settingsDrawer = document.getElementById('settingsDrawer');
       var closeSettingsBtn = document.getElementById('closeSettingsBtn');
       var firstReminderCheckbox = document.getElementById('remind14d');
+      var shouldRestoreFocus = !options || options.restoreFocus !== false;
 
       if (!settingsDrawer) return;
-      settingsDrawer.classList.remove('hidden');
-      if (settingsToggleBtn) {
-        settingsToggleBtn.setAttribute('aria-expanded', 'true');
-      }
-      var focusTarget = closeSettingsBtn || firstReminderCheckbox;
-      if (focusTarget && typeof focusTarget.focus === 'function') {
-        focusTarget.focus();
-      }
-    }
 
-    function closeSettingsDrawer(restoreFocus) {
-      var settingsToggleBtn = document.getElementById('settingsToggleBtn');
-      var settingsDrawer = document.getElementById('settingsDrawer');
-
-      if (!settingsDrawer) return;
-      settingsDrawer.classList.add('hidden');
-      if (settingsToggleBtn) {
-        settingsToggleBtn.setAttribute('aria-expanded', 'false');
-        if (restoreFocus && typeof settingsToggleBtn.focus === 'function') {
-          settingsToggleBtn.focus();
+      if (isOpen) {
+        settingsDrawer.classList.remove('hidden');
+        if (settingsToggleBtn) {
+          settingsToggleBtn.setAttribute('aria-expanded', 'true');
+        }
+        var focusTarget = closeSettingsBtn || firstReminderCheckbox;
+        if (focusTarget && typeof focusTarget.focus === 'function') {
+          focusTarget.focus();
+        }
+      } else {
+        settingsDrawer.classList.add('hidden');
+        if (settingsToggleBtn) {
+          settingsToggleBtn.setAttribute('aria-expanded', 'false');
+          if (shouldRestoreFocus && typeof settingsToggleBtn.focus === 'function') {
+            settingsToggleBtn.focus();
+          }
         }
       }
     }
@@ -1739,11 +1850,8 @@
           settingsDrawer.classList.contains('hidden') ? 'false' : 'true'
         );
         settingsToggleBtn.addEventListener('click', function () {
-          if (settingsDrawer.classList.contains('hidden')) {
-            openSettingsDrawer();
-          } else {
-            closeSettingsDrawer(false);
-          }
+          var isCurrentlyHidden = settingsDrawer.classList.contains('hidden');
+          setDrawerOpen(isCurrentlyHidden, { restoreFocus: false });
         });
       }
 
@@ -1754,7 +1862,7 @@
             var activeDrawer = document.getElementById('settingsDrawer');
             if (activeDrawer && !activeDrawer.classList.contains('hidden')) {
               if (typeof e.preventDefault === 'function') e.preventDefault();
-              closeSettingsDrawer(true);
+              setDrawerOpen(false, { restoreFocus: true });
             }
           }
         });
@@ -1779,7 +1887,7 @@
       if (closeSettingsBtn && settingsDrawer && !closeSettingsBtn.dataset.drawerBound) {
         closeSettingsBtn.dataset.drawerBound = 'true';
         closeSettingsBtn.addEventListener('click', function () {
-          closeSettingsDrawer(true);
+          setDrawerOpen(false, { restoreFocus: true });
         });
       }
 
@@ -1882,23 +1990,28 @@
       var isObj = progressOrPct && typeof progressOrPct === 'object';
       var indeterminate = isObj ? progressOrPct.indeterminate === true : false;
       var label = isObj ? progressOrPct.label || '' : statusText || '';
-      var pct = isObj
-        ? typeof progressOrPct.percent === 'number'
-          ? progressOrPct.percent
-          : 0
-        : Number(progressOrPct) || 0;
       var hasCounts =
         isObj &&
         typeof progressOrPct.current === 'number' &&
         typeof progressOrPct.total === 'number';
+      var pct = isObj
+        ? typeof progressOrPct.percent === 'number'
+          ? progressOrPct.percent
+          : hasCounts && progressOrPct.total > 0
+            ? (progressOrPct.current / progressOrPct.total) * 100
+            : 0
+        : Number(progressOrPct) || 0;
+      var clampedPct = Math.round(Math.min(100, Math.max(0, pct)));
 
       if (bar) {
         if (indeterminate) {
           bar.classList.add('indeterminate');
           bar.style.width = '40%';
+          bar.removeAttribute('aria-valuenow');
         } else {
           bar.classList.remove('indeterminate');
-          bar.style.width = Math.min(100, Math.max(0, pct)) + '%';
+          bar.style.width = clampedPct + '%';
+          bar.setAttribute('aria-valuenow', String(clampedPct));
         }
       }
 
@@ -1908,12 +2021,17 @@
         } else if (hasCounts) {
           pctElem.textContent = progressOrPct.current + '/' + progressOrPct.total;
         } else {
-          pctElem.textContent = Math.round(pct) + '%';
+          pctElem.textContent = clampedPct + '%';
         }
       }
 
       if (statusElem && label) {
-        statusElem.textContent = label;
+        var statusIcon = splitLeadingIcon(label, ['🔍', '✨', '⏳', '📅']);
+        if (statusIcon) {
+          setIconText(statusElem, statusIcon.icon, statusIcon.text);
+        } else {
+          statusElem.textContent = label;
+        }
       }
     }
 
@@ -2311,6 +2429,9 @@
       formatCelebrationDateLabel: formatCelebrationDateLabel,
       setStatusPill: setStatusPill,
       summarizeSyncError: summarizeSyncError,
+      setDrawerOpen: setDrawerOpen,
+      updateSyncProgress: updateSyncProgress,
+      createIconText: createIconText,
     };
   }
 );
