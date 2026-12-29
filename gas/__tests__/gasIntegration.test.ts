@@ -1628,7 +1628,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(buttonSetIdx).toBeGreaterThan(selectorIdx);
 
       const selector = readySection.widgets[selectorIdx];
-      expect(selector.type).toBe('DROPDOWN');
+      expect(selector.type).toBe('SelectionInput');
+      expect(selector.inputType).toBe('DROPDOWN');
       expect(selector.items).toEqual([
         expect.objectContaining({ value: '30', selected: true }),
         expect.objectContaining({ value: '90', selected: false }),
@@ -1860,6 +1861,143 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(resp90.navigation.pushCard.sections[0].header).toBe('Sync Results (Next 90 Days)');
       expect(resp90.navigation.pushCard.sections[1].widgets).toHaveLength(1);
       expect(resp90.navigation.pushCard.sections[1].widgets[0].text).toContain("Noah's Birthday");
+    });
+  });
+
+  // =========================================================================
+  // 10. Self-Healing Trigger Cleanup & OAuth Re-authorization Cards
+  // =========================================================================
+  describe('10. Self-Healing Trigger Cleanup & OAuth Re-authorization Cards', () => {
+    it('ensureWeeklyTriggerInstalled deletes orphaned dailyCelebrationScan and duplicate autoSyncWeeklyTrigger triggers via ScriptApp.deleteTrigger while preserving 1 healthy weekly trigger and LockService.getUserLock()', () => {
+      // Seed 2 orphaned dailyCelebrationScan triggers and 3 autoSyncWeeklyTrigger entries
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+      expect(MockScriptApp.getProjectTriggers()).toHaveLength(5);
+
+      const deleteSpy = jest.spyOn(MockScriptApp, 'deleteTrigger');
+      const userLock = MockLockService.getUserLock();
+
+      try {
+        AddOn.ensureWeeklyTriggerInstalled();
+
+        // 2 dailyCelebrationScan + 2 duplicate autoSyncWeeklyTrigger = 4 deletions
+        expect(deleteSpy).toHaveBeenCalledTimes(4);
+        const remaining = MockScriptApp.getProjectTriggers();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].getHandlerFunction()).toBe('autoSyncWeeklyTrigger');
+
+        // Lock acquired once and released once
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it('ensureWeeklyTriggerInstalled deletes orphaned dailyCelebrationScan and installs 1 weekly trigger when none exists', () => {
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      const deleteSpy = jest.spyOn(MockScriptApp, 'deleteTrigger');
+
+      try {
+        AddOn.ensureWeeklyTriggerInstalled();
+
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        const remaining = MockScriptApp.getProjectTriggers();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].getHandlerFunction()).toBe('autoSyncWeeklyTrigger');
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it('autoSyncWeeklyTrigger self-heals by pruning dailyCelebrationScan and duplicate autoSyncWeeklyTrigger triggers during background runs', () => {
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+
+      const deleteSpy = jest.spyOn(MockScriptApp, 'deleteTrigger');
+      const userLock = MockLockService.getUserLock();
+
+      try {
+        AddOn.autoSyncWeeklyTrigger();
+
+        // 1 dailyCelebrationScan + 1 duplicate autoSyncWeeklyTrigger deleted
+        expect(deleteSpy).toHaveBeenCalledTimes(2);
+        const remaining = MockScriptApp.getProjectTriggers();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].getHandlerFunction()).toBe('autoSyncWeeklyTrigger');
+
+        // Single user lock acquisition/release preserved
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it('onCalendarEventOpen catches OAuth/authorization exceptions and returns a clear re-authorization card matching appsscript.json scopes and openLinkUrlPrefixes', () => {
+      const manifest = require('../appsscript.json');
+      const allowedPrefixes: string[] = manifest.addOns.common.openLinkUrlPrefixes;
+      const getSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'get')
+        .mockImplementation(() => {
+          throw new Error(
+            'Exception: You do not have permission to call Calendar.Events.get. Required permissions: https://www.googleapis.com/auth/calendar.events'
+          );
+        });
+
+      try {
+        const card = AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt_oauth_err' },
+        });
+
+        expect(card.type).toBe('Card');
+        expect(card.header.subtitle).toBe('Authorization Required');
+        const serialized = JSON.stringify(card);
+        expect(serialized).toContain('Re-authorize Yearly');
+        expect(serialized).toContain('Calendar events');
+        expect(serialized).toContain('Apps Script triggers');
+
+        // Verify any openLink URL in the re-authorization card is allowlisted in appsscript.json
+        const buttonSets = card.sections
+          .flatMap((s: any) => s.widgets)
+          .filter((w: any) => w.type === 'ButtonSet');
+        const openLinkUrls = buttonSets
+          .flatMap((bs: any) => bs.buttons)
+          .filter((b: any) => b.openLink && b.openLink.url)
+          .map((b: any) => b.openLink.url as string);
+        expect(openLinkUrls.length).toBeGreaterThanOrEqual(1);
+        for (const url of openLinkUrls) {
+          expect(allowedPrefixes.some((prefix) => url.startsWith(prefix))).toBe(true);
+        }
+      } finally {
+        getSpy.mockRestore();
+      }
+    });
+
+    it('onCalendarHomepage catches OAuth/authorization exceptions and returns a clear re-authorization card', () => {
+      const propsSpy = jest
+        .spyOn(MockPropertiesService, 'getUserProperties')
+        .mockImplementation(() => {
+          throw new Error('Authorization is required to perform that action.');
+        });
+
+      try {
+        const card = AddOn.onCalendarHomepage({});
+        expect(card.type).toBe('Card');
+        expect(card.header.subtitle).toBe('Authorization Required');
+        const serialized = JSON.stringify(card);
+        expect(serialized).toContain('Reconnect Google Calendar');
+        expect(serialized).toContain('Re-authorize Yearly');
+        expect(serialized).toContain('Calendar Homepage');
+      } finally {
+        propsSpy.mockRestore();
+      }
     });
   });
 });

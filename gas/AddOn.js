@@ -465,6 +465,9 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
           return event;
         }
       } catch (err) {
+        if (isAuthorizationError(err)) {
+          throw err;
+        }
         logAddOnInfo(
           '[Auto-Gifter] Calendar.Events.get note (' + calId + '/' + candidateId + '): ' + err
         );
@@ -516,7 +519,11 @@ function getUserReminderSettings() {
         if (Array.isArray(parsed)) return parsed;
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      throw err;
+    }
+  }
   return [7, 3];
 }
 
@@ -546,7 +553,11 @@ function getWeeklyAutoSyncEnabled() {
       var val = PropertiesService.getUserProperties().getProperty('autogifter_weekly_auto_sync');
       return val === 'true';
     }
-  } catch (_) {}
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      throw err;
+    }
+  }
   return false;
 }
 
@@ -1097,8 +1108,79 @@ function onCalendarEventOpen(e) {
         err
       );
     }
+    if (isAuthorizationError(err)) {
+      return buildReauthorizationCard('Calendar Event');
+    }
     return buildEmptyCard('Yearly: ' + (err && err.message ? err.message : String(err)));
   }
+}
+
+/**
+ * Detects whether an exception thrown by Google Apps Script / Workspace Add-ons
+ * indicates missing, expired, or revoked OAuth authorization.
+ *
+ * @param {*} err
+ * @return {boolean}
+ */
+function isAuthorizationError(err) {
+  if (!err) return false;
+  var name = err && err.name ? String(err.name) : '';
+  var message = err && err.message ? String(err.message) : '';
+  var combined = (name + ' ' + message + ' ' + String(err)).trim();
+  if (!combined) return false;
+  return /(authorization\s+is\s+required|you\s+do\s+not\s+have\s+permission|insufficient\s+(authentication\s+scopes|permissions?)|access\s+not\s+granted|oauth|auth\s*error|specified\s+permissions\s+are\s+not\s+sufficient|re-?authoriz|permission\s+denied|login\s+required|token\s+has\s+been\s+expired\s+or\s+revoked)/i.test(
+    combined
+  );
+}
+
+/**
+ * Builds a clear re-authorization card explaining the exact least-privilege scopes
+ * declared in gas/appsscript.json without requesting any additional scopes.
+ *
+ * @param {string} [contextLabel]
+ * @return {CardService.Card}
+ */
+function buildReauthorizationCard(contextLabel) {
+  var card = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Yearly 🌸', 'Authorization Required')
+  );
+
+  var section = CardService.newCardSection().setHeader('Reconnect Google Calendar');
+  section.addWidget(
+    CardService.newDecoratedText()
+      .setTopLabel(contextLabel || 'Yearly Add-on')
+      .setText('<b>Re-authorize Yearly to continue</b>')
+      .setBottomLabel(
+        'Your Google Workspace authorization for Yearly expired or is missing required permissions. Re-authorize the add-on so it can read celebrations, optionally add gift links/reminders, and manage weekly sync.'
+      )
+      .setWrapText(true)
+  );
+
+  section.addWidget(
+    CardService.newTextParagraph().setText(
+      '<b>Required permissions (gas/appsscript.json):</b><br>' +
+        '• Calendar events &amp; Calendar list (read-only) to detect celebrations<br>' +
+        '• Current Calendar event access to render sidebar cards and opt-in links<br>' +
+        '• Apps Script triggers to maintain or prune background weekly sync'
+    )
+  );
+
+  var retryBtn = CardService.newTextButton()
+    .setText('🔄 Retry Connection')
+    .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+    .setOnClickAction(CardService.newAction().setFunctionName('onCalendarHomepage'));
+
+  var helpBtn = CardService.newTextButton()
+    .setText('Re-authorization Help')
+    .setOpenLink(
+      CardService.newOpenLink()
+        .setUrl('https://yearly.click/support.html')
+        .setOpenAs(CardService.OpenAs.FULL_SIZE)
+    );
+
+  section.addWidget(CardService.newButtonSet().addButton(retryBtn).addButton(helpBtn));
+  card.addSection(section);
+  return card.build();
 }
 
 /**
@@ -1231,6 +1313,9 @@ function onCalendarHomepage(_e) {
         card.addSection(settingsSec);
       }
     } catch (sErr) {
+      if (isAuthorizationError(sErr)) {
+        throw sErr;
+      }
       logAddOnInfo('[Auto-Gifter] Note adding settings section: ' + sErr);
     }
 
@@ -1240,6 +1325,9 @@ function onCalendarHomepage(_e) {
         card.addSection(disclosureSec);
       }
     } catch (dErr) {
+      if (isAuthorizationError(dErr)) {
+        throw dErr;
+      }
       logAddOnInfo('[Auto-Gifter] Note adding disclosure section: ' + dErr);
     }
 
@@ -1248,6 +1336,9 @@ function onCalendarHomepage(_e) {
     logAddOnInfo('[Auto-Gifter] Error in onCalendarHomepage: ' + err);
     if (_obs) {
       _obs.log('ERROR', 'AddOn:onCalendarHomepage', (err && err.message) || String(err), {}, err);
+    }
+    if (isAuthorizationError(err)) {
+      return buildReauthorizationCard('Calendar Homepage');
     }
     var fallbackCard = CardService.newCardBuilder().setHeader(
       buildCardHeader('Yearly 🌸', 'Calendar Assistant')
@@ -1325,6 +1416,9 @@ function createReminderSettingsSection(currentReminders) {
     settingsSection.addWidget(CardService.newButtonSet().addButton(saveBtn));
     return settingsSection;
   } catch (err) {
+    if (isAuthorizationError(err)) {
+      throw err;
+    }
     logAddOnInfo('[Auto-Gifter] Error building reminder section: ' + err);
     return null;
   }
@@ -2959,8 +3053,104 @@ function onSyncAllCelebrations(e) {
   }
 }
 
+var OBSOLETE_TRIGGER_HANDLERS = ['dailyCelebrationScan'];
+
 /**
- * Removes any existing autoSyncWeeklyTrigger time-driven triggers from the project.
+ * Inspects all project triggers and deletes any obsolete legacy triggers
+ * (e.g., dailyCelebrationScan) as well as duplicate autoSyncWeeklyTrigger entries,
+ * keeping at most one healthy autoSyncWeeklyTrigger.
+ *
+ * @param {boolean} [alreadyLocked] True when caller already holds LockService.getUserLock()
+ * @return {{ prunedObsolete: number, prunedDuplicates: number, hasWeeklyTrigger: boolean }}
+ */
+function pruneObsoleteTriggers(alreadyLocked) {
+  var result = {
+    prunedObsolete: 0,
+    prunedDuplicates: 0,
+    hasWeeklyTrigger: false,
+  };
+  if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getProjectTriggers !== 'function') {
+    return result;
+  }
+
+  var lock = alreadyLocked ? null : acquireUserLock(2000);
+  if (lock === false) {
+    logAddOnInfo(
+      '[Auto-Gifter] pruneObsoleteTriggers skipped: another execution holds the user lock.'
+    );
+    return result;
+  }
+
+  try {
+    var triggers = ScriptApp.getProjectTriggers() || [];
+    var seenWeekly = false;
+    for (var i = 0; i < triggers.length; i++) {
+      var trigger = triggers[i];
+      var handler =
+        trigger && typeof trigger.getHandlerFunction === 'function'
+          ? trigger.getHandlerFunction()
+          : '';
+      if (!handler) continue;
+
+      if (OBSOLETE_TRIGGER_HANDLERS.indexOf(handler) !== -1) {
+        if (typeof ScriptApp.deleteTrigger === 'function') {
+          try {
+            ScriptApp.deleteTrigger(trigger);
+            result.prunedObsolete++;
+          } catch (delErr) {
+            logAddOnInfo(
+              '[Auto-Gifter] Note deleting obsolete trigger (' + handler + '): ' + delErr
+            );
+          }
+        }
+      } else if (handler === 'autoSyncWeeklyTrigger') {
+        if (seenWeekly) {
+          if (typeof ScriptApp.deleteTrigger === 'function') {
+            try {
+              ScriptApp.deleteTrigger(trigger);
+              result.prunedDuplicates++;
+            } catch (dupErr) {
+              logAddOnInfo('[Auto-Gifter] Note deleting duplicate weekly trigger: ' + dupErr);
+            }
+          }
+        } else {
+          seenWeekly = true;
+        }
+      }
+    }
+    result.hasWeeklyTrigger = seenWeekly;
+
+    if (result.prunedObsolete > 0 || result.prunedDuplicates > 0) {
+      logAddOnInfo(
+        '[Auto-Gifter] Pruned ' +
+          result.prunedObsolete +
+          ' obsolete trigger(s) and ' +
+          result.prunedDuplicates +
+          ' duplicate autoSyncWeeklyTrigger trigger(s).'
+      );
+      var obs = getObservability();
+      if (obs && typeof obs.log === 'function') {
+        obs.log(
+          'INFO',
+          'AddOn:pruneObsoleteTriggers',
+          'Pruned obsolete or duplicate project triggers',
+          result,
+          null,
+          'gas_trigger'
+        );
+      }
+    }
+  } catch (err) {
+    logAddOnInfo('[Auto-Gifter] Note pruning triggers: ' + err);
+  } finally {
+    releaseUserLock(lock);
+  }
+  return result;
+}
+
+/**
+ * Removes any existing autoSyncWeeklyTrigger and obsolete legacy time-driven triggers
+ * from the project.
  *
  * @param {boolean} [alreadyLocked] True when caller already holds LockService.getUserLock()
  * @return {number} Count of deleted triggers
@@ -2981,10 +3171,13 @@ function removeWeeklyTrigger(alreadyLocked) {
   try {
     var triggers = ScriptApp.getProjectTriggers() || [];
     for (var i = 0; i < triggers.length; i++) {
+      var handler =
+        triggers[i] && typeof triggers[i].getHandlerFunction === 'function'
+          ? triggers[i].getHandlerFunction()
+          : '';
       if (
-        triggers[i] &&
-        triggers[i].getHandlerFunction &&
-        triggers[i].getHandlerFunction() === 'autoSyncWeeklyTrigger'
+        handler === 'autoSyncWeeklyTrigger' ||
+        OBSOLETE_TRIGGER_HANDLERS.indexOf(handler) !== -1
       ) {
         if (typeof ScriptApp.deleteTrigger === 'function') {
           ScriptApp.deleteTrigger(triggers[i]);
@@ -2993,7 +3186,7 @@ function removeWeeklyTrigger(alreadyLocked) {
       }
     }
     if (deleted > 0) {
-      logAddOnInfo('[Auto-Gifter] Removed ' + deleted + ' autoSyncWeeklyTrigger trigger(s).');
+      logAddOnInfo('[Auto-Gifter] Removed ' + deleted + ' weekly/obsolete time-driven trigger(s).');
     }
   } catch (err) {
     logAddOnInfo('[Auto-Gifter] Note removing weekly trigger: ' + err);
@@ -3004,8 +3197,8 @@ function removeWeeklyTrigger(alreadyLocked) {
 }
 
 /**
- * Automatically ensures a weekly time-driven trigger is registered
- * so celebrations across the next 30 days are automatically synced every week.
+ * Automatically ensures a single healthy weekly time-driven trigger is registered
+ * and prunes any orphaned dailyCelebrationScan or duplicate autoSyncWeeklyTrigger triggers.
  *
  * @param {boolean} [alreadyLocked] True when caller already holds LockService.getUserLock()
  */
@@ -3022,18 +3215,8 @@ function ensureWeeklyTriggerInstalled(alreadyLocked) {
   }
 
   try {
-    var triggers = ScriptApp.getProjectTriggers() || [];
-    var exists = false;
-    for (var i = 0; i < triggers.length; i++) {
-      if (
-        triggers[i].getHandlerFunction &&
-        triggers[i].getHandlerFunction() === 'autoSyncWeeklyTrigger'
-      ) {
-        exists = true;
-        break;
-      }
-    }
-    if (!exists && typeof ScriptApp.newTrigger === 'function') {
+    var pruneResult = pruneObsoleteTriggers(true);
+    if (!pruneResult.hasWeeklyTrigger && typeof ScriptApp.newTrigger === 'function') {
       var userTimeZone = resolveUserTimeZone();
       var triggerBuilder = ScriptApp.newTrigger('autoSyncWeeklyTrigger')
         .timeBased()
@@ -3102,6 +3285,9 @@ function autoSyncWeeklyTrigger() {
     var budgetExhausted = false;
 
     try {
+      // Self-heal obsolete/duplicate triggers on every background run without requiring manual sync
+      pruneObsoleteTriggers(true);
+
       var userReminders = getUserReminderSettings();
       var cals = getCalendarsToScan();
 
@@ -3408,6 +3594,8 @@ if (typeof module !== 'undefined' && module.exports) {
     buildCelebrationCard: buildCelebrationCard,
     buildNonCelebrationCard: buildNonCelebrationCard,
     buildEmptyCard: buildEmptyCard,
+    isAuthorizationError: isAuthorizationError,
+    buildReauthorizationCard: buildReauthorizationCard,
     createReminderSettingsSection: createReminderSettingsSection,
     onSaveAddonSettings: onSaveAddonSettings,
     onViewHealthLogsCard: onViewHealthLogsCard,
@@ -3415,6 +3603,7 @@ if (typeof module !== 'undefined' && module.exports) {
     saveUserReminderSettings: saveUserReminderSettings,
     getWeeklyAutoSyncEnabled: getWeeklyAutoSyncEnabled,
     saveWeeklyAutoSyncEnabled: saveWeeklyAutoSyncEnabled,
+    pruneObsoleteTriggers: pruneObsoleteTriggers,
     removeWeeklyTrigger: removeWeeklyTrigger,
     ensureWeeklyTriggerInstalled: ensureWeeklyTriggerInstalled,
     autoSyncWeeklyTrigger: autoSyncWeeklyTrigger,
