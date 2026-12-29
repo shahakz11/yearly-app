@@ -5,14 +5,11 @@
  * Single-version Google Apps Script deployment script.
  *
  * Creates ONE immutable Apps Script version via `clasp version` and deploys
- * both the Web App and Add-on production deployments to that exact version
- * number so each GAS release consumes 1 version instead of 2.
+ * the active Google Calendar Add-on production deployment to that exact version.
  */
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 
-const WEBAPP_DEPLOYMENT_ID =
-  'AKfycbxj8A8nR6GWPae55H78tCM9g5d_pwzA7zMsdlcGAl6C8zdyjBBLVsV3Cwvy0vhwmtcI';
 const ADDON_DEPLOYMENT_ID =
   'AKfycbz6HLaUuVMPfzcdryqjXcYRmtgCCifgWsFuq9HT8JRu5ghBB3q9UwLN2EFBHqKC9cRc';
 
@@ -77,7 +74,7 @@ function checkVersionQuota(versionNumber) {
 }
 
 /**
- * Builds the exact clasp deploy argument lists for both configured production deployments.
+ * Builds the exact clasp deploy argument list for the active Add-on production deployment.
  *
  * @param {number} versionNumber
  * @return {Array<{ label: string, deploymentId: string, args: string[] }>}
@@ -87,20 +84,6 @@ function buildDeployPlan(versionNumber) {
     throw new Error(`Invalid version number: ${versionNumber}`);
   }
   return [
-    {
-      label: 'Web App',
-      deploymentId: WEBAPP_DEPLOYMENT_ID,
-      args: [
-        '@google/clasp',
-        'deploy',
-        '-i',
-        WEBAPP_DEPLOYMENT_ID,
-        '-V',
-        String(versionNumber),
-        '-d',
-        `Auto-deploy Web App (v${versionNumber})`,
-      ],
-    },
     {
       label: 'AddOn',
       deploymentId: ADDON_DEPLOYMENT_ID,
@@ -126,7 +109,7 @@ function defaultExec(cmd, args) {
 }
 
 /**
- * Mints one immutable Apps Script version and updates both Web App and Add-on deployments to it.
+ * Mints one immutable Apps Script version and updates the active Add-on deployment to it.
  *
  * @param {{
  *   description?: string,
@@ -138,7 +121,7 @@ function defaultExec(cmd, args) {
  * }} [options]
  */
 function runGasDeploy(options = {}) {
-  const description = options.description || 'Auto-deploy Web App & AddOn';
+  const description = options.description || 'Auto-deploy AddOn';
   const dryRun = Boolean(options.dryRun);
   const exec = options.exec || defaultExec;
   const log = options.log || console.log;
@@ -183,9 +166,7 @@ function runGasDeploy(options = {}) {
     }
   }
 
-  log(
-    `Successfully updated both Web App and Add-on deployments to version ${versionNumber} (1 version consumed).`
-  );
+  log(`Successfully updated Add-on deployment to version ${versionNumber} (1 version consumed).`);
   return {
     dryRun: false,
     versionNumber,
@@ -199,7 +180,7 @@ if (require.main === module) {
   const dryRun = argv.includes('--dry-run');
   const descIndex = argv.indexOf('--description');
   const description =
-    descIndex !== -1 && argv[descIndex + 1] ? argv[descIndex + 1] : 'Auto-deploy Web App & AddOn';
+    descIndex !== -1 && argv[descIndex + 1] ? argv[descIndex + 1] : 'Auto-deploy AddOn';
   try {
     runGasDeploy({ description, dryRun });
   } catch (err) {
@@ -209,7 +190,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  WEBAPP_DEPLOYMENT_ID,
   ADDON_DEPLOYMENT_ID,
   VERSION_WARN_THRESHOLD,
   VERSION_QUOTA_LIMIT,
