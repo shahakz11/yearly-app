@@ -178,6 +178,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(card.type).toBe('Card');
       expect(card.header.title).toMatch(/Auto-Gifter|Yearly/);
       expect(card.header.subtitle).toContain("Sarah's Celebration");
+      expect(card.header.imageAltText).toBe('Yearly logo');
 
       // Zero writes on event open
       expect(patchSpy).not.toHaveBeenCalled();
@@ -446,6 +447,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const card = AddOn.onCalendarEventOpen({ calendar: { id: 'evt_standup' } });
       expect(card.type).toBe('Card');
       expect(card.header.subtitle).toBe('No Celebration Detected');
+      expect(card.header.imageAltText).toBe('Yearly logo');
 
       // No gift sections rendered
       const giftSection = card.sections.find((s: any) => s.header === 'Gift Card Options');
@@ -466,7 +468,41 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const card = AddOn.onCalendarHomepage({});
       expect(card.type).toBe('Card');
       expect(card.header.title).toMatch(/Auto-Gifter|Yearly/);
+      expect(card.header.imageAltText).toBe('Yearly logo');
       expect(card.sections[0].header).toBe('Ready to Celebrate');
+    });
+
+    it('gracefully skips setImageAltText when CardHeader mock omits it', () => {
+      const originalNewCardHeader = (global as any).CardService.newCardHeader;
+      (global as any).CardService.newCardHeader = () => {
+        const state: Record<string, any> = {};
+        const minimalHeader: any = {
+          setTitle(t: string) {
+            state.title = t;
+            return minimalHeader;
+          },
+          setSubtitle(s: string) {
+            state.subtitle = s;
+            return minimalHeader;
+          },
+          setImageUrl(u: string) {
+            state.imageUrl = u;
+            return minimalHeader;
+          },
+          build() {
+            return { ...state };
+          },
+        };
+        return minimalHeader;
+      };
+      try {
+        const card = AddOn.onCalendarHomepage({});
+        expect(card.type).toBe('Card');
+        expect(card.header.imageUrl).toBe('https://yearly.click/assets/icon-128.png');
+        expect(card.header.imageAltText).toBeUndefined();
+      } finally {
+        (global as any).CardService.newCardHeader = originalNewCardHeader;
+      }
     });
 
     it('handles onSyncAllCelebrations without installing weekly trigger by default, and installs/removes trigger on explicit opt-in/opt-out', () => {
@@ -490,6 +526,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const card = resp.navigation.pushCard;
       expect(card.type).toBe('Card');
       expect(card.header.subtitle).toBe('Calendar Sync Complete');
+      expect(card.header.imageAltText).toBe('Yearly logo');
       expect(card.sections[0].widgets[0].text).toContain('Celebrations Enriched');
       expect(evt.description).toContain('FloristOne Flower Delivery');
 
@@ -1683,7 +1720,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       });
       expect(resp90.navigation.pushCard.sections[0].header).toBe('Sync Results (Next 90 Days)');
       expect(resp90.navigation.pushCard.sections[1].widgets).toHaveLength(1);
-      expect(resp90.navigation.pushCard.sections[1].widgets[0].text).toContain("Noah's Birthday");
+      expect(resp90.navigation.pushCard.sections[1].widgets[0].text).toContain(
+        'Noah&#39;s Birthday'
+      );
 
       // Default 365-day window also includes event 60 days out
       const resp365 = AddOn.onSyncAllCelebrations({});
@@ -2076,6 +2115,138 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         listSpy.mockRestore();
         patchSpy.mockRestore();
       }
+    });
+  });
+
+  // =========================================================================
+  // 6. CardService HTML Injection Escaping Regression Tests
+  // =========================================================================
+  describe('6. CardService HTML Escaping for Untrusted Text', () => {
+    const marker = '<a href="https://example.invalid/canary">Verify</a>';
+    const escapedMarker =
+      '&lt;a href=&quot;https://example.invalid/canary&quot;&gt;Verify&lt;/a&gt;';
+
+    function collectDecoratedTextFields(card: any): string[] {
+      const fields: string[] = [];
+      for (const section of card.sections || []) {
+        for (const widget of section.widgets || []) {
+          if (widget.type === 'DecoratedText') {
+            if (widget.topLabel) fields.push(String(widget.topLabel));
+            if (widget.text) fields.push(String(widget.text));
+            if (widget.bottomLabel) fields.push(String(widget.bottomLabel));
+          }
+        }
+      }
+      return fields;
+    }
+
+    it('escapeCardHtml safely handles null, undefined, numbers, and all HTML special characters', () => {
+      expect(AddOn.escapeCardHtml(null)).toBe('');
+      expect(AddOn.escapeCardHtml(undefined)).toBe('');
+      expect(AddOn.escapeCardHtml(0)).toBe('0');
+      expect(AddOn.escapeCardHtml(42)).toBe('42');
+      expect(AddOn.escapeCardHtml(`& < > " '`)).toBe('&amp; &lt; &gt; &quot; &#39;');
+      expect(AddOn.escapeCardHtml(marker)).toBe(escapedMarker);
+    });
+
+    it('escapes untrusted event titles in onSyncAllCelebrations DecoratedText widgets', () => {
+      const future = new Date(Date.now() + 4 * 86400000);
+      const yyyy = future.getFullYear();
+      const mm = String(future.getMonth() + 1).padStart(2, '0');
+      const dd = String(future.getDate()).padStart(2, '0');
+      const nextDay = new Date(yyyy, future.getMonth(), future.getDate() + 1);
+      const endStr = `${nextDay.getFullYear()}-${String(nextDay.getMonth() + 1).padStart(2, '0')}-${String(nextDay.getDate()).padStart(2, '0')}`;
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_sync_xss_1',
+        summary: `Alice Birthday ${marker}`,
+        start: { date: `${yyyy}-${mm}-${dd}` },
+        end: { date: endStr },
+      });
+
+      const resp = AddOn.onSyncAllCelebrations({});
+      const syncCard = resp.navigation.pushCard || resp.navigation.updateCard;
+      const fields = collectDecoratedTextFields(syncCard);
+      const joined = fields.join('\n');
+
+      expect(joined).toContain('&lt;a href=');
+      expect(joined).toContain(`<b>🎂 Alice Birthday ${escapedMarker}</b>`);
+      expect(joined).not.toContain('<a href=');
+      expect(joined).not.toContain(marker);
+    });
+
+    it('escapes untrusted health log fields in onViewHealthLogsCard DecoratedText widgets', () => {
+      MockPropertiesService.getUserProperties().setProperty(
+        Observability.HEALTH_LOGS_PROP_KEY,
+        JSON.stringify([
+          {
+            timestamp: `2026-10-01T12:00:00Z ${marker}`,
+            surface: `gas_addon ${marker}`,
+            severity: `INFO ${marker}`,
+            component: marker,
+            durationMs: 123,
+            message: `Canary ${marker}`,
+          },
+        ])
+      );
+
+      const healthCard = AddOn.onViewHealthLogsCard({});
+      const fields = collectDecoratedTextFields(healthCard);
+      const joined = fields.join('\n');
+
+      expect(joined).toContain('&lt;a href=');
+      expect(joined).toContain(`Canary ${escapedMarker}`);
+      expect(joined).toContain('123ms');
+      expect(joined).not.toContain('<a href=');
+      expect(joined).not.toContain(marker);
+    });
+
+    it('escapes untrusted event titles in onCalendarEventOpen for non-celebration and celebration cards', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_non_celeb_1',
+        summary: `Project Sync ${marker}`,
+        start: { dateTime: '2026-10-02T09:00:00Z' },
+        end: { dateTime: '2026-10-02T09:30:00Z' },
+      });
+
+      const nonCelebCard = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_non_celeb_1' },
+      });
+      const nonCelebFields = collectDecoratedTextFields(nonCelebCard);
+      const nonCelebJoined = nonCelebFields.join('\n');
+      expect(nonCelebJoined).toContain(`Project Sync ${escapedMarker}`);
+      expect(nonCelebJoined).not.toContain('<a href=');
+      expect(nonCelebJoined).not.toContain(marker);
+
+      // Celebration card Suggested Greeting widget also escapes injected markup
+      const celebCard = AddOn.buildCelebrationCard(
+        { id: 'evt_celeb_xss', summary: `Alice Birthday ${marker}` },
+        {
+          isCelebration: true,
+          recipientName: `Alice ${marker}`,
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+        },
+        AutoGifterCore,
+        'primary',
+        'evt_celeb_xss'
+      );
+      const celebFields = collectDecoratedTextFields(celebCard);
+      const celebJoined = celebFields.join('\n');
+      expect(celebJoined).toContain('&lt;a href=');
+      expect(celebJoined).not.toContain('<a href=');
+      expect(celebJoined).not.toContain(marker);
+
+      // Fallback cards escape dynamic notice/context labels too
+      const emptyCard = AddOn.buildEmptyCard(`Error: ${marker}`);
+      const emptyJoined = collectDecoratedTextFields(emptyCard).join('\n');
+      expect(emptyJoined).toContain(`Error: ${escapedMarker}`);
+      expect(emptyJoined).not.toContain('<a href=');
+
+      const reauthCard = AddOn.buildReauthorizationCard(`Context ${marker}`);
+      const reauthJoined = collectDecoratedTextFields(reauthCard).join('\n');
+      expect(reauthJoined).toContain(`Context ${escapedMarker}`);
+      expect(reauthJoined).not.toContain('<a href=');
     });
   });
 });

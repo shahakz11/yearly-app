@@ -94,27 +94,61 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     return { birthdayChip, anniversaryChip, standupChip, doctorChip };
   }
 
-  it('scans Google Calendar grid and injects 🎁 badges only on celebration events', () => {
+  function getSiblingBadges(chip: MockElement): MockElement[] {
+    if (!chip.parentNode) return [];
+    const key = chip.getAttribute('data-autogifter-chip-id') || chip.getAttribute('data-eventid');
+    return chip.parentNode.children.filter(
+      (child) =>
+        child.classList.contains('autogifter-badge') &&
+        (!key || child.getAttribute('data-autogifter-for') === key)
+    );
+  }
+
+  function getSiblingBadge(chip: MockElement): MockElement | null {
+    return getSiblingBadges(chip)[0] || null;
+  }
+
+  it('scans Google Calendar grid and injects 🎁 native sibling buttons only for celebration events', () => {
     const { birthdayChip, anniversaryChip, standupChip, doctorChip } = createCalendarGrid();
 
     const injected = content.scanAndInjectBadges(env.document.body);
     expect(injected).toBe(2);
 
-    const bBadge = birthdayChip.querySelector('.autogifter-badge');
+    // Badges must NOT be nested inside interactive div[role="button"] chips
+    expect(birthdayChip.querySelector('.autogifter-badge')).toBeNull();
+    expect(anniversaryChip.querySelector('.autogifter-badge')).toBeNull();
+    expect(birthdayChip.getAttribute('data-autogifter-title')).toBeNull();
+    expect(birthdayChip.querySelector('span')?.getAttribute('data-autogifter-title')).toBeNull();
+
+    const bBadge = getSiblingBadge(birthdayChip);
     expect(bBadge).not.toBeNull();
+    expect(bBadge?.tagName).toBe('BUTTON');
+    expect(bBadge?.getAttribute('type')).toBe('button');
+    expect(bBadge?.getAttribute('role')).toBeNull();
+    expect(bBadge?.getAttribute('tabindex')).toBeNull();
+    expect(bBadge?.getAttribute('aria-label')).toBe('Yearly: Prepare gift for Sarah');
+    expect(bBadge?.getAttribute('data-autogifter-for')).toBe('evt-sarah-101');
     expect(bBadge?.textContent).toBe('🎁');
+    expect(bBadge?.querySelector('span')?.getAttribute('aria-hidden')).toBe('true');
+    expect(bBadge?.parentNode).toBe(birthdayChip.parentNode);
+    expect(birthdayChip.parentNode?.children.indexOf(bBadge!)).toBe(
+      birthdayChip.parentNode!.children.indexOf(birthdayChip) + 1
+    );
     expect(birthdayChip.getAttribute('data-autogifter-injected')).toBe('true');
 
-    const aBadge = anniversaryChip.querySelector('.autogifter-badge');
+    const aBadge = getSiblingBadge(anniversaryChip);
     expect(aBadge).not.toBeNull();
+    expect(aBadge?.tagName).toBe('BUTTON');
+    expect(aBadge?.getAttribute('type')).toBe('button');
     expect(aBadge?.textContent).toBe('🎁');
+    expect(aBadge?.getAttribute('data-autogifter-for')).toBe('evt-anniv-102');
     expect(anniversaryChip.getAttribute('data-autogifter-injected')).toBe('true');
 
     // Negatives should NOT have badges
-    expect(standupChip.querySelector('.autogifter-badge')).toBeNull();
+    expect(getSiblingBadge(standupChip)).toBeNull();
     expect(standupChip.getAttribute('data-autogifter-injected')).toBeNull();
 
-    expect(doctorChip.querySelector('.autogifter-badge')).toBeNull();
+    expect(getSiblingBadge(doctorChip)).toBeNull();
     expect(doctorChip.getAttribute('data-autogifter-injected')).toBeNull();
   });
 
@@ -123,19 +157,19 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
 
     const firstPass = content.scanAndInjectBadges(env.document.body);
     expect(firstPass).toBe(2);
-    expect(birthdayChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+    expect(getSiblingBadges(birthdayChip).length).toBe(1);
 
     // Second pass must skip already-injected chips
     const secondPass = content.scanAndInjectBadges(env.document.body);
     expect(secondPass).toBe(0);
-    expect(birthdayChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+    expect(getSiblingBadges(birthdayChip).length).toBe(1);
   });
 
-  it('isolates click events on the badge with stopPropagation and preventDefault', () => {
+  it('isolates click events on the sibling badge with stopPropagation and preventDefault without firing chip handlers', () => {
     const { birthdayChip } = createCalendarGrid();
     content.scanAndInjectBadges(env.document.body);
 
-    const badge = birthdayChip.querySelector('.autogifter-badge');
+    const badge = getSiblingBadge(birthdayChip);
     expect(badge).not.toBeNull();
 
     let calendarChipClicked = false;
@@ -155,7 +189,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const { birthdayChip } = createCalendarGrid();
     content.scanAndInjectBadges(env.document.body);
 
-    const badge = birthdayChip.querySelector('.autogifter-badge');
+    const badge = getSiblingBadge(birthdayChip);
     const clickEvt = new MockEvent('click', { bubbles: true });
     badge?.dispatchEvent(clickEvt);
 
@@ -181,7 +215,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const { birthdayChip } = createCalendarGrid();
     content.scanAndInjectBadges(env.document.body);
 
-    const badge = birthdayChip.querySelector('.autogifter-badge');
+    const badge = getSiblingBadge(birthdayChip);
     badge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
 
     const modal = env.document.getElementById('autogifter-modal');
@@ -339,7 +373,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       observer.trigger([{ type: 'childList' }]);
       jest.advanceTimersByTime(200);
 
-      expect(dynamicChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+      expect(getSiblingBadges(dynamicChip).length).toBe(1);
       expect(dynamicChip.getAttribute('data-yearly-badge')).toBe('true');
     } finally {
       jest.useRealTimers();
@@ -375,9 +409,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const injected = content.scanAndInjectBadges(env.document.body);
     expect(injected).toBe(3);
 
-    expect(esChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe('Valentina');
-    expect(frChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe('Luc');
-    expect(apChip.querySelector('.autogifter-badge')?.dataset.recipientName).toBe("D'Angelo");
+    expect(getSiblingBadge(esChip)?.dataset.recipientName).toBe('Valentina');
+    expect(getSiblingBadge(frChip)?.dataset.recipientName).toBe('Luc');
+    expect(getSiblingBadge(apChip)?.dataset.recipientName).toBe("D'Angelo");
   });
 
   it('renders personalized greeting with Regenerate rotation and 1-tap WhatsApp share link', () => {
@@ -441,7 +475,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(thanksItem.occasionCategory).toBe('thanksgiving');
 
     // Click sympathy badge -> modal must show sympathy SKUs (zero patriotic or birthday fallback)
-    const sympBadge = sympathyChip.querySelector('.autogifter-badge');
+    const sympBadge = getSiblingBadge(sympathyChip);
     expect(sympBadge?.dataset.occasionCategory).toBe('sympathy');
     sympBadge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
 
@@ -451,7 +485,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(sympCards.map((c: any) => c.dataset.itemId)).toEqual(expectedSympIds);
 
     // Click Thanksgiving badge -> modal must show Thanksgiving SKUs (zero Christmas or birthday fallback)
-    const thanksBadge = thanksgivingChip.querySelector('.autogifter-badge');
+    const thanksBadge = getSiblingBadge(thanksgivingChip);
     expect(thanksBadge?.dataset.occasionCategory).toBe('thanksgiving');
     thanksBadge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
 
@@ -667,16 +701,19 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     }
   });
 
-  it('opens #autogifter-modal as a native <dialog> with ARIA labelling and moves focus inside on keyboard activation', () => {
+  it('opens #autogifter-modal as a native <dialog> with ARIA labelling and moves focus inside on native button activation', () => {
     const { birthdayChip } = createCalendarGrid();
     content.scanAndInjectBadges(env.document.body);
 
-    const badge = birthdayChip.querySelector('.autogifter-badge')!;
+    const badge = getSiblingBadge(birthdayChip)!;
+    expect(badge.tagName).toBe('BUTTON');
+    expect(badge.getAttribute('type')).toBe('button');
+    expect(badge.listeners['keydown']).toBeUndefined();
     badge.focus();
     expect(env.document.activeElement).toBe(badge);
 
-    const enterEvt = new MockEvent('keydown', { key: 'Enter', bubbles: true });
-    badge.dispatchEvent(enterEvt);
+    // Native <button type="button"> dispatches click on Enter/Space activation
+    badge.click();
 
     const modal = env.document.getElementById('autogifter-modal');
     expect(modal).not.toBeNull();
@@ -703,9 +740,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       calendarKeydownFired = true;
     });
 
-    const badge = birthdayChip.querySelector('.autogifter-badge')!;
+    const badge = getSiblingBadge(birthdayChip)!;
     badge.focus();
-    badge.dispatchEvent(new MockEvent('keydown', { key: ' ', bubbles: true }));
+    badge.click();
 
     const modal = env.document.getElementById('autogifter-modal')!;
     const closeBtn = modal.querySelector('.autogifter-modal-close')!;
@@ -753,7 +790,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
   it('dismisses #autogifter-modal on Escape, close button, and backdrop click while restoring focus to badge', () => {
     const { birthdayChip } = createCalendarGrid();
     content.scanAndInjectBadges(env.document.body);
-    const badge = birthdayChip.querySelector('.autogifter-badge')!;
+    const badge = getSiblingBadge(birthdayChip)!;
 
     // 1. Escape dismissal
     badge.focus();
@@ -1511,8 +1548,8 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(observer).not.toBeNull();
     expect(qsaSpy).toHaveBeenCalledTimes(1);
     expect(classifySpy).toHaveBeenCalledTimes(4);
-    expect(birthdayChip.querySelectorAll('.autogifter-badge').length).toBe(1);
-    expect(anniversaryChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+    expect(getSiblingBadges(birthdayChip).length).toBe(1);
+    expect(getSiblingBadges(anniversaryChip).length).toBe(1);
 
     qsaSpy.mockClear();
     classifySpy.mockClear();
@@ -1527,8 +1564,8 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(responseData).not.toBeNull();
     expect(responseData.ok).toBe(true);
     expect(responseData.count).toBe(2);
-    expect(birthdayChip.querySelectorAll('.autogifter-badge').length).toBe(1);
-    expect(anniversaryChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+    expect(getSiblingBadges(birthdayChip).length).toBe(1);
+    expect(getSiblingBadges(anniversaryChip).length).toBe(1);
 
     qsaSpy.mockRestore();
     classifySpy.mockRestore();
@@ -1596,8 +1633,8 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const { birthdayChip, standupChip } = createCalendarGrid();
 
     expect(content.scanAndInjectBadges(env.document.body)).toBe(2);
-    expect(standupChip.querySelector('.autogifter-badge')).toBeNull();
-    expect(birthdayChip.querySelector('.autogifter-badge')).not.toBeNull();
+    expect(getSiblingBadge(standupChip)).toBeNull();
+    expect(getSiblingBadge(birthdayChip)).not.toBeNull();
 
     // Edit non-celebration chip in place into a celebration
     standupChip.setAttribute('aria-label', "Alex's Birthday 🎂, All day, Monday, October 5, 2026");
@@ -1622,11 +1659,11 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(classifySpy).toHaveBeenCalledTimes(2);
 
       // Newly edited celebration chip gets a badge
-      expect(standupChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+      expect(getSiblingBadges(standupChip).length).toBe(1);
       expect(standupChip.getAttribute('data-autogifter-injected')).toBe('true');
 
       // Reused chip edited to non-celebration has stale badge & attributes removed
-      expect(birthdayChip.querySelector('.autogifter-badge')).toBeNull();
+      expect(getSiblingBadge(birthdayChip)).toBeNull();
       expect(birthdayChip.getAttribute('data-autogifter-injected')).toBeNull();
       expect(birthdayChip.getAttribute('data-yearly-badge')).toBeNull();
 
@@ -1673,11 +1710,11 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       classifySpy.mockClear();
 
       // 1. Badge mutation must be ignored (no scheduled rescan)
-      const badgeEl = birthdayChip.querySelector('.autogifter-badge')!;
+      const badgeEl = getSiblingBadge(birthdayChip)!;
       observer.trigger([
         {
           type: 'childList',
-          target: birthdayChip,
+          target: birthdayChip.parentNode,
           addedNodes: [badgeEl],
           removedNodes: [],
         },
@@ -1735,7 +1772,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
 
       expect(qsaBodySpy).not.toHaveBeenCalled();
       expect(classifySpy).toHaveBeenCalledTimes(1);
-      expect(newChip.querySelectorAll('.autogifter-badge').length).toBe(1);
+      expect(getSiblingBadges(newChip).length).toBe(1);
 
       qsaBodySpy.mockRestore();
     } finally {
@@ -1745,11 +1782,107 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     }
   });
 
-  it('discovers semantic-only chips without Closure classes, prioritizes aria-label, and anchors badges in .event-title, leaf container, or chip fallback', () => {
+  it('guards detached chips with null parentNode and does not throw', () => {
+    const detachedChip = env.document.createElement('div');
+    detachedChip.setAttribute('data-eventid', 'evt-detached-1');
+    detachedChip.setAttribute('role', 'button');
+    detachedChip.setAttribute('aria-label', "Sarah's Birthday 🎂");
+
+    const badge = content.injectBadge(
+      detachedChip,
+      { isCelebration: true, recipientName: 'Sarah', celebrationType: 'birthday' },
+      "Sarah's Birthday 🎂"
+    );
+    expect(badge).toBeNull();
+    expect(detachedChip.getAttribute('data-autogifter-injected')).toBeNull();
+  });
+
+  it('positions sibling badge using chip offset geometry and repositions on window resize', () => {
+    const { birthdayChip, anniversaryChip } = createCalendarGrid();
+
+    // All-day chip (short, 28px tall -> centered vertically, anchored at top-right)
+    Object.assign(birthdayChip as any, {
+      offsetLeft: 10,
+      offsetTop: 40,
+      offsetWidth: 180,
+      offsetHeight: 28,
+    });
+
+    // Tall timed chip (60px tall -> anchored 4px from top-right)
+    Object.assign(anniversaryChip as any, {
+      offsetLeft: 200,
+      offsetTop: 100,
+      offsetWidth: 160,
+      offsetHeight: 60,
+    });
+
+    content.initCalendarObserver(env.document.body);
+
+    const bBadge = getSiblingBadge(birthdayChip)!;
+    const aBadge = getSiblingBadge(anniversaryChip)!;
+
+    // left = 10 + 180 - 24 - 2 = 164px, top = 40 + round((28 - 24) / 2) = 42px
+    expect(bBadge.style.left).toBe('164px');
+    expect(bBadge.style.top).toBe('42px');
+
+    // left = 200 + 160 - 24 - 2 = 334px, top = 100 + 4 = 104px
+    expect(aBadge.style.left).toBe('334px');
+    expect(aBadge.style.top).toBe('104px');
+
+    // Simulate viewport resize changing chip width and narrow 18px month-view height
+    Object.assign(birthdayChip as any, {
+      offsetLeft: 12,
+      offsetTop: 50,
+      offsetWidth: 140,
+      offsetHeight: 18,
+    });
+    env.document.dispatchEvent(new MockEvent('resize'));
+
+    // left = 12 + 140 - 24 - 2 = 126px, top = 50 + round((18 - 24) / 2) = 47px (extends slightly beyond narrow chip)
+    expect(bBadge.style.left).toBe('126px');
+    expect(bBadge.style.top).toBe('47px');
+  });
+
+  it('prunes orphaned sibling badges when Google Calendar removes an event chip during scan or MutationObserver', () => {
+    jest.useFakeTimers();
+    try {
+      const { birthdayChip, anniversaryChip } = createCalendarGrid();
+      const grid = birthdayChip.parentNode!;
+      const observer = content.initCalendarObserver(env.document.body);
+
+      expect(getSiblingBadge(birthdayChip)).not.toBeNull();
+      expect(getSiblingBadge(anniversaryChip)).not.toBeNull();
+      expect(grid.querySelectorAll('.autogifter-badge').length).toBe(2);
+
+      // 1. Remove birthdayChip and trigger MutationObserver -> its sibling badge must be pruned
+      grid.removeChild(birthdayChip);
+      observer.trigger([
+        {
+          type: 'childList',
+          target: grid,
+          addedNodes: [],
+          removedNodes: [birthdayChip],
+        },
+      ]);
+      jest.advanceTimersByTime(200);
+
+      expect(grid.querySelectorAll('.autogifter-badge').length).toBe(1);
+      expect(getSiblingBadge(anniversaryChip)).not.toBeNull();
+
+      // 2. Remove anniversaryChip and call scanAndInjectBadges -> remaining orphan must be pruned
+      grid.removeChild(anniversaryChip);
+      content.scanAndInjectBadges(env.document.body);
+      expect(grid.querySelectorAll('.autogifter-badge').length).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('discovers semantic-only chips without Closure classes, prioritizes aria-label, and injects sibling button badges outside each chip', () => {
     const main = env.document.createElement('main');
     main.setAttribute('role', 'main');
 
-    // 1. aria-label takes precedence over generic text; anchors inside .event-title
+    // 1. aria-label takes precedence over generic text
     const ariaChip = env.document.createElement('div');
     ariaChip.setAttribute('role', 'button');
     ariaChip.setAttribute('data-eventid', 'evt-sem-aria');
@@ -1759,7 +1892,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     eventTitleSpan.textContent = '10:00am';
     ariaChip.appendChild(eventTitleSpan);
 
-    // 2. No aria-label, no .event-title -> falls back to non-badge leaf text container for title & anchor
+    // 2. No aria-label, no .event-title -> falls back to non-badge leaf text container for title
     const leafChip = env.document.createElement('div');
     leafChip.setAttribute('jsname', 'eventChip');
     leafChip.setAttribute('data-eventid', 'evt-sem-leaf');
@@ -1772,7 +1905,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     wrapper.appendChild(titleLeaf);
     leafChip.appendChild(wrapper);
 
-    // 3. No child containers -> falls back to chip element itself
+    // 3. No child containers -> falls back to chip element itself for title
     const directChip = env.document.createElement('div');
     directChip.setAttribute('role', 'button');
     directChip.setAttribute('data-eventchip', 'true');
@@ -1791,17 +1924,17 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const injected = content.scanAndInjectBadges(main);
     expect(injected).toBe(3);
 
-    // Badge anchored inside .event-title
-    expect(eventTitleSpan.querySelector('.autogifter-badge')).not.toBeNull();
+    // Each chip gets a native sibling <button> badge outside the chip
+    expect(getSiblingBadge(ariaChip)?.tagName).toBe('BUTTON');
+    expect(ariaChip.querySelector('.autogifter-badge')).toBeNull();
     expect(ariaChip.getAttribute('data-yearly-badge')).toBe('true');
 
-    // Badge anchored inside non-time leaf container
-    expect(titleLeaf.querySelector('.autogifter-badge')).not.toBeNull();
-    expect(timeLeaf.querySelector('.autogifter-badge')).toBeNull();
+    expect(getSiblingBadge(leafChip)?.tagName).toBe('BUTTON');
+    expect(leafChip.querySelector('.autogifter-badge')).toBeNull();
     expect(leafChip.getAttribute('data-yearly-badge')).toBe('true');
 
-    // Badge anchored directly on chip fallback
-    expect(directChip.querySelector('.autogifter-badge')?.parentNode).toBe(directChip);
+    expect(getSiblingBadge(directChip)?.tagName).toBe('BUTTON');
+    expect(directChip.querySelector('.autogifter-badge')).toBeNull();
     expect(directChip.getAttribute('data-yearly-badge')).toBe('true');
   });
 
@@ -1875,7 +2008,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
 
       expect(observedTargets.length).toBeGreaterThanOrEqual(1);
       expect(observedTargets[0].target).toBe(nextMain);
-      expect(novChip.querySelectorAll('.autogifter-badge')).toHaveLength(1);
+      expect(getSiblingBadges(novChip)).toHaveLength(1);
       expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(1);
       expect(env.chrome.storage._localMap.autogifter_cached_celebrations[0].recipientName).toBe(
         'Liam'
@@ -1964,7 +2097,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       ]);
       jest.advanceTimersByTime(500);
 
-      expect(nextMonthChip.querySelectorAll('.autogifter-badge')).toHaveLength(1);
+      expect(getSiblingBadges(nextMonthChip)).toHaveLength(1);
       expect(setSpy).toHaveBeenCalledTimes(1);
       expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(3);
       expect(

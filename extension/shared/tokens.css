@@ -1,0 +1,43 @@
+/* AUTO-GENERATED FILE — DO NOT EDIT DIRECTLY. */
+/* Source of truth: shared/tokens.json (run `npm run build:tokens`) */
+
+:root {
+  /* Yearly Rose Brand Palette */
+  --yearly-rose-primary: #E11D48;
+  --yearly-rose-hover: #BE123C;
+  --yearly-rose-dark: #9F1239;
+  --yearly-rose-accent: #F43F5E;
+  --yearly-rose-soft: #FB7185;
+  --yearly-rose-border-strong: #FDA4AF;
+  --yearly-rose-border: #FECDD3;
+  --yearly-rose-light: #FFE4E6;
+  --yearly-rose-subtle: #FFF1F2;
+
+  /* Yearly Slate Neutral Palette */
+  --yearly-slate-50: #F8FAFC;
+  --yearly-slate-100: #F1F5F9;
+  --yearly-slate-200: #E2E8F0;
+  --yearly-slate-300: #CBD5E1;
+  --yearly-slate-400: #94A3B8;
+  --yearly-slate-500: #64748B;
+  --yearly-slate-600: #475569;
+  --yearly-slate-700: #334155;
+  --yearly-slate-900: #0F172A;
+  --yearly-slate-neutral: #1E293B;
+  --yearly-slate-white: #FFFFFF;
+
+  /* Semantic Partner / Action Tokens */
+  --yearly-whatsapp: #25D366;
+  --yearly-whatsapp-hover: #20BA5A;
+  --yearly-whatsapp-dark: #006E2F;
+  --yearly-whatsapp-text: #15803D;
+
+  /* High-Level Semantic Aliases */
+  --yearly-brand-primary: var(--yearly-rose-primary);
+  --yearly-brand-primary-hover: var(--yearly-rose-hover);
+  --yearly-brand-primary-dark: var(--yearly-rose-dark);
+  --yearly-brand-primary-light: var(--yearly-rose-light);
+  --yearly-brand-primary-subtle: var(--yearly-rose-subtle);
+  --yearly-brand-secondary: var(--yearly-slate-neutral);
+  --yearly-focus-ring: var(--yearly-rose-hover);
+}
