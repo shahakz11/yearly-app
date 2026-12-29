@@ -1275,6 +1275,88 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.description).not.toContain('autogifter:start');
       expect(evt.reminders).toEqual(remindersAfterEnrich);
     });
+
+    it('onSyncAllCelebrations scans 365 days by default, enriches up to 10 celebrations out of 15, reports exact counts, and shows Continue Enriching button', () => {
+      const makeFutureDate = (daysAhead: number) => {
+        const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+        const next = new Date(d.getTime() + 24 * 60 * 60 * 1000);
+        const fmt = (dt: Date) =>
+          `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        return { startDate: fmt(d), endDate: fmt(next) };
+      };
+
+      expect(AddOn.getUserSyncWindowDays()).toBe(365);
+
+      for (let i = 1; i <= 15; i++) {
+        const d = makeFutureDate(i * 20); // Spread across 20..300 days (all within 365 days)
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_365_${i}`,
+          summary: `Friend${i}'s Birthday 🎂`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+
+      const resp = AddOn.onSyncAllCelebrations({});
+      expect(resp.type).toBe('ActionResponse');
+      const card = resp.navigation.pushCard;
+      expect(card.type).toBe('Card');
+
+      const summarySection = card.sections[0];
+      expect(summarySection.header).toBe('Sync Results (Next 365 Days)');
+      expect(summarySection.widgets[0].text).toContain('10 Celebrations Enriched');
+      expect(summarySection.widgets[0].bottomLabel).toContain('Newly enriched: 10');
+      expect(summarySection.widgets[0].bottomLabel).toContain('Already active: 0');
+      expect(summarySection.widgets[0].bottomLabel).toContain('Pending: 5');
+      expect(summarySection.widgets[0].bottomLabel).toContain('for the next 365 days');
+
+      const continueBtnSet = summarySection.widgets.find(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          Array.isArray(w.buttons) &&
+          w.buttons.some((b: any) => String(b.text || '').includes('Sync Next Batch'))
+      );
+      expect(continueBtnSet).toBeDefined();
+      const continueBtn = continueBtnSet.buttons.find((b: any) =>
+        String(b.text || '').includes('Sync Next Batch')
+      );
+      expect(continueBtn.text).toContain('5 left');
+      expect(continueBtn.onClickAction.functionName).toBe('onSyncAllCelebrations');
+      expect(continueBtn.onClickAction.parameters).toEqual({
+        isContinuation: 'true',
+        syncWindowDays: '365',
+      });
+    });
+
+    it('autoSyncWeeklyTrigger scans the full 365-day window and onSaveAddonSettings persists custom syncWindowDays', () => {
+      const d = new Date(Date.now() + 200 * 24 * 60 * 60 * 1000);
+      const next = new Date(d.getTime() + 24 * 60 * 60 * 1000);
+      const fmt = (dt: Date) =>
+        `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      const farDate = { startDate: fmt(d), endDate: fmt(next) };
+      const farEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_200d',
+        summary: "Nora's Birthday 🎂",
+        description: '',
+        start: { date: farDate.startDate },
+        end: { date: farDate.endDate },
+      });
+
+      const summary = AddOn.autoSyncWeeklyTrigger();
+      expect(summary.newlyEnriched).toBe(1);
+      expect(farEvt.description).toContain('FloristOne Flower Delivery');
+
+      // Persist custom 90-day window via onSaveAddonSettings
+      AddOn.onSaveAddonSettings({
+        formInputs: {
+          reminders: ['7', '3'],
+          syncWindowDays: ['90'],
+          weeklyAutoSync: [],
+        },
+      });
+      expect(AddOn.getUserSyncWindowDays()).toBe(90);
+    });
   });
 
   // =========================================================================
@@ -1295,9 +1377,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const readySection = card.sections[0];
       expect(readySection.header).toBe('Ready to Celebrate');
 
-      // Discloses default 30-day window and batch limit
+      // Discloses default 365-day window and batch limit
       const introWidget = readySection.widgets[0];
-      expect(introWidget.bottomLabel).toContain('30 days');
+      expect(introWidget.bottomLabel).toContain('365 days');
 
       // Window selector positioned above the Sync All Celebrations ButtonSet
       const selectorIdx = readySection.widgets.findIndex(
@@ -1311,9 +1393,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(selector.type).toBe('SelectionInput');
       expect(selector.inputType).toBe('DROPDOWN');
       expect(selector.items).toEqual([
-        expect.objectContaining({ value: '30', selected: true }),
+        expect.objectContaining({ value: '30', selected: false }),
         expect.objectContaining({ value: '90', selected: false }),
-        expect.objectContaining({ value: '365', selected: false }),
+        expect.objectContaining({ value: '365', selected: true }),
       ]);
     });
 
@@ -1529,8 +1611,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         end: { date: d60.endDate },
       });
 
-      // Default 30-day window does not include event 60 days out
-      const resp30 = AddOn.onSyncAllCelebrations({});
+      // Explicit 30-day window does not include event 60 days out
+      const resp30 = AddOn.onSyncAllCelebrations({
+        formInputs: { syncWindowDays: ['30'] },
+      });
       expect(resp30.navigation.pushCard.sections[0].header).toBe('Sync Results (Next 30 Days)');
       expect(resp30.navigation.pushCard.sections).toHaveLength(1);
 
@@ -1541,6 +1625,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(resp90.navigation.pushCard.sections[0].header).toBe('Sync Results (Next 90 Days)');
       expect(resp90.navigation.pushCard.sections[1].widgets).toHaveLength(1);
       expect(resp90.navigation.pushCard.sections[1].widgets[0].text).toContain("Noah's Birthday");
+
+      // Default 365-day window also includes event 60 days out
+      const resp365 = AddOn.onSyncAllCelebrations({});
+      expect(resp365.navigation.pushCard.sections[0].header).toBe('Sync Results (Next 365 Days)');
+      expect(resp365.navigation.pushCard.sections[1].widgets).toHaveLength(1);
     });
   });
 
