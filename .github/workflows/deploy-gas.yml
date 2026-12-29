@@ -14,8 +14,6 @@ on:
       - 'package-lock.json'
       - '.github/workflows/deploy-gas.yml'
   push:
-    branches:
-      - main
     tags:
       - 'v*'
   workflow_dispatch:

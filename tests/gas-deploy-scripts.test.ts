@@ -222,5 +222,26 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       );
       expect(matches).toHaveLength(2);
     });
+
+    it('runs CWS and GAS store deployments on a 48-hour schedule (or workflow_dispatch) and skips unchanged versions', () => {
+      const deployYml = fs.readFileSync(
+        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy.yml'),
+        'utf8'
+      );
+      const deployGasYml = fs.readFileSync(
+        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy-gas.yml'),
+        'utf8'
+      );
+
+      expect(deployYml).toContain("- cron: '0 6 */2 * *'");
+      expect(deployYml).toContain(
+        "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+      );
+      expect(deployYml).toContain('?projection=DRAFT');
+      expect(deployYml).toContain(
+        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&"
+      );
+      expect(deployGasYml).not.toMatch(/push:\s*\n\s*branches:\s*\n\s*-\s*main/);
+    });
   });
 });
