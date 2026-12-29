@@ -1,0 +1,53 @@
+name: Instagram Hygiene Check
+
+on:
+  schedule:
+    - cron: '0 14 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instagram-hygiene-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instagram-hygiene:
+    name: Verify @yearly.click Registry & Profile Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Run Instagram hygiene check
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_ACCOUNT_ID: ${{ secrets.IG_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          status=0
+          output=$(npm run verify:instagram 2>&1) || status=$?
+          printf '%s\n' "$output"
+          {
+            echo "## @yearly.click Instagram Hygiene Check"
+            echo ""
+            if [ "$status" -eq 0 ]; then
+              echo "Status: **PASS** — No unchecked archive items, bio URL drift, duplicate captions, or >14-day dormancy detected."
+            else
+              echo "Status: **ACTION REQUIRED** — Profile drift, unchecked runbook items, duplicate captions, or >14-day dormancy detected."
+            fi
+            echo ""
+            echo '```text'
+            printf '%s\n' "$output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=Instagram Hygiene Drift::@yearly.click hygiene check failed. Review unchecked runbook items, bio HTTPS UTM URL, or >14-day publishing dormancy."
+          fi
+          exit "$status"

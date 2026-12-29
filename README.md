@@ -1,13 +1,17 @@
-# Auto-Gifter 🎁
+# Yearly 🎁
 
-> **Zero-install dual-surface gifting assistant plugging directly into Google Calendar.**  
-> Seamlessly detects birthdays, anniversaries, and personal milestones, builds 1-tap WhatsApp greetings with curated affiliate gift cards, and maintains a zero-cost audit trail in Google Sheets.
+> **Smart birthday, anniversary, and milestone reminders with one-click flower bouquet gifting for Google Calendar™.**
+> Current version: **1.0.7**
+
+- **Website:** https://yearly.click/
+- **Chrome Web Store:** https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn
+- **Google Workspace Marketplace:** https://workspace.google.com/marketplace/app/yearly/729862306327
 
 ---
 
 ## 1. Architecture Overview
 
-Auto-Gifter solves the friction of forgotten celebrations by embedding gift recommendations directly into the user's primary calendar workflow with **zero standalone app installation required**. It operates across two complementary surfaces powered by a single universal core engine:
+Yearly helps you never forget a birthday, anniversary, or personal milestone by embedding smart celebration detection, advance calendar reminders, and curated FloristOne flower bouquet gifting directly into Google Calendar™. It runs with a **local-first, zero-centralized-database** privacy architecture across two surfaces powered by a shared universal core engine:
 
 ```
                           ┌──────────────────────────────────────────────┐
@@ -21,9 +25,10 @@ Auto-Gifter solves the friction of forgotten celebrations by embedding gift reco
     │  (Google Apps Script V8)    │                             │  (calendar.google.com)      │
     ├─────────────────────────────┤                             ├─────────────────────────────┤
     │ • CardService sidebar       │                             │ • 🎁 DOM badge injector     │
-    │ • onCalendarEventOpen hook  │                             │ • Click-on-badge modal      │
-    │ • 8:00 AM 14-day daily cron │                             │ • Toolbar quick-action popup│
-    │ • Headless WebApp JSON API  │                             │ • chrome.storage.sync       │
+    │ • onCalendarHomepage &      │                             │ • In-calendar gifting modal │
+    │   onCalendarEventOpen hooks │                             │ • Toolbar celebration popup │
+    │ • Automated reminder sync   │                             │ • chrome.storage local/sync │
+    │ • Headless WebApp JSON API  │                             │ • FloristOne 1-click links  │
     └──────────────┬──────────────┘                             └──────────────┬──────────────┘
                    │                                                           │
                    │               ┌───────────────────────────┐               │
@@ -32,87 +37,80 @@ Auto-Gifter solves the friction of forgotten celebrations by embedding gift reco
                                    ├───────────────────────────┤
                                    │ • Event Classification    │
                                    │ • Recipient Extraction    │
-                                   │ • Affiliate Brand Catalog │
+                                   │ • FloristOne Bouquet      │
+                                   │   Catalog & Cart URLs     │
                                    │ • Parameterized Greetings │
-                                   │ • 1-Tap WhatsApp Link     │
-                                   └─────────────┬─────────────┘
-                                                 │
-                                                 ▼
-                                   ┌───────────────────────────┐
-                                   │       Google Sheets       │
-                                   │     ("CelebrationLog")    │
-                                   ├───────────────────────────┤
-                                   │ • 9-column audit trail    │
-                                   │ • Event ID deduplication  │
-                                   │ • Send status tracking    │
+                                   │ • 1-Tap WhatsApp Sharing  │
                                    └───────────────────────────┘
 ```
 
 ### Surfaces & Capabilities
 
-1. **Google Workspace Add-on (`gas/`)**:
-   - Native Calendar contextual sidebar rendered via Google Apps Script `CardService` on desktop and mobile.
-   - Listens to calendar event open triggers (`onCalendarEventOpen`), detects celebrations, and displays brand chips ($15, $25, $50, $100), selectable greetings, and a 1-tap WhatsApp share link.
-   - Automated 8:00 AM daily trigger scanning the upcoming 14-day calendar window, logging newly discovered events to Google Sheets with dual-key deduplication (`Event ID` + `Date_RecipientName`).
-   - Exposes a token-authenticated headless JSON Web App API (`doGet`/`doPost`) where `ping` and `catalog` are public, read endpoints (`events`, `get_settings`, `history`, `health_logs`) require `AUTOGIFTER_API_TOKEN`, and state-changing endpoints (`save_settings`, `sync_all`, `log_gift`, `test_alert`, `telemetry`) require `POST` with `token` in the JSON body.
-
-2. **Chrome Extension (`extension/`)**:
+1. **Chrome Extension (`extension/`, Manifest V3 — v1.0.7)**:
    - Lightweight Manifest V3 extension active on `https://calendar.google.com/*`.
    - Content script injects visual 🎁 badges directly onto Google Calendar event chips via a debounced `MutationObserver` targeting stable ARIA and accessibility attributes (`div[data-eventchip]`, `div[role="button"]`).
-   - Clicking a 🎁 badge stops calendar event propagation and opens an in-page gifting modal with brand choices, amount chips, and 1-tap WhatsApp generation.
-   - Toolbar popup displays 14-day celebration feed, settings drawer, and offline demo mode fallback (`demoCelebrations.json`).
+   - Clicking a 🎁 badge opens an in-page gifting modal with curated FloristOne flower bouquets, personalized greeting templates, and 1-tap sharing.
+   - Toolbar popup displays upcoming celebrations, customizable advance reminder preferences (14d, 7d, 3d, 1d), Google Calendar sync, and an offline demo mode fallback (`extension/fixtures/demoCelebrations.json`).
+
+2. **Google Workspace Add-on (`gas/`)**:
+   - Native Google Calendar contextual sidebar rendered via Google Apps Script `CardService` on desktop and mobile (`onCalendarHomepage` and `onCalendarEventOpen`).
+   - Detects birthdays, anniversaries, and milestones, surfaces curated FloristOne flower bouquets with local florist delivery, customizable greeting templates, and 1-tap WhatsApp sharing.
+   - Supports customizable advance calendar popup reminders via `ReminderHelper.js` and local observability/PII redaction via `Observability.js` and `PiiRedactor.js`.
+   - Exposes a headless JSON Web App API (`WebApp.js` `doGet`/`doPost`) where `ping` and `catalog` are public, read endpoints (`events`, `get_settings`, `history`, `health_logs`) require `AUTOGIFTER_API_TOKEN`, and state-changing endpoints (`save_settings`, `sync_all`, `log_gift`, `test_alert`, `telemetry`) require `POST` with `token` in the JSON body.
 
 3. **Universal Core Engine (`shared/`)**:
    - Zero-dependency modules exportable to CommonJS, ESM, Google Apps Script V8 global scope, and Chrome MV3.
-   - Byte-identical bundle (`CoreEngine.js`) synced across `shared/`, `gas/`, and `extension/core/` to guarantee 100% bit-identical classification and URL generation.
-   - Curated affiliate brands: **Starbucks** (☕), **DoorDash** (🍕), **Amazon** (📦), and **Target** (🎯) with standard amount chips ($15, $25, $50, $100).
-   - Smart name extractor supporting possessives (`"Sarah's Birthday 🎂"` -> `"Sarah"`), markers (`"Birthday for Sarah"` -> `"Sarah"`), couple names (`"Dave & Alice"`), diacritics (`Zoë`, `José`), zero-width characters, and stop-word rejection (`"Surprise Birthday Party"` -> `null`).
+   - Byte-identical bundle (`CoreEngine.js`) synced across `shared/`, `gas/`, and `extension/core/` via `npm run build:core` to guarantee bit-identical classification, FloristOne checkout URL generation, and greeting formatting.
+   - Smart recipient name extractor supporting possessives (`"Sarah's Birthday 🎂"` -> `"Sarah"`), markers (`"Birthday for Sarah"` -> `"Sarah"`), couple names (`"Dave & Alice"`), diacritics (`Zoë`, `José`), zero-width characters, and stop-word rejection (`"Surprise Birthday Party"` -> `null`).
    - Strict negative filtering rejecting non-celebrations (`"Team Standup"`, `"Doctor Appointment"` -> `isCelebration: false`).
 
-4. **Audit Trail Persistence (`CelebrationLog`)**:
-   - Zero-maintenance Google Sheet storing all detected events and gift send records across 9 standard columns.
+4. **FloristOne Bouquet Gifting**:
+   - Curated occasion-matched FloristOne flower bouquets (birthdays, anniversaries, sympathy, holidays, and everyday milestones) with direct HTTPS 1-click checkout links (`https://www.floristone.com/cart.cfm?...`) for local florist delivery across the US and Canada.
 
 ---
 
 ## 2. Code Layout
 
 ```
-Auto-gifter/
+yearly-app/
 ├── shared/                       # Universal Core Engine (canonical source of truth)
-│   ├── catalog.json              # Curated brands, amounts, affiliate templates
+│   ├── catalog.json              # Curated gift catalog metadata
 │   ├── CoreEngine.js             # Universal zero-dependency standalone bundle
-│   └── __tests__/                # Shared unit test suites
+│   ├── piiRedactor.js            # Local PII redaction utilities
+│   └── __tests__/                # Shared unit & parity test suites
 ├── gas/                          # Google Workspace Add-on (Google Apps Script)
 │   ├── appsscript.json           # Add-on manifest with Calendar triggers & scopes
-│   ├── CoreEngine.js             # Generated byte-identical copy (via npm run build:core, gitignored)
-│   ├── AddOn.js                  # CardService sidebar card builder
-│   ├── SheetsLogger.js           # CelebrationLog provisioning, deduplication, & logging
+│   ├── CoreEngine.js             # Synced byte-identical copy (via npm run build:core)
+│   ├── AddOn.js                  # CardService sidebar & homepage card builder
+│   ├── ReminderHelper.js         # Advance calendar reminder scheduling helpers
+│   ├── Observability.js          # Local health/telemetry logging
+│   ├── PiiRedactor.js            # GAS PII redaction helper
 │   ├── WebApp.js                 # doGet/doPost JSON dispatcher
 │   └── __tests__/                # Hermetic in-memory GAS integration tests
-├── extension/                    # Chrome Extension Manifest V3
+├── extension/                    # Chrome Extension Manifest V3 (v1.0.7)
 │   ├── manifest.json             # Manifest V3 configuration
+│   ├── background.js             # MV3 service worker & calendar sync alarms
+│   ├── _locales/                 # Localized extension names and descriptions
 │   ├── core/
-│   │   └── CoreEngine.js         # Generated byte-identical copy (via npm run build:core, gitignored)
+│   │   ├── CoreEngine.js         # Synced byte-identical copy (via npm run build:core)
+│   │   ├── piiRedactor.js        # Local PII redaction helper
+│   │   └── telemetry.js          # Strictly local-only click telemetry
 │   ├── content/
 │   │   ├── content.js            # Calendar DOM observer & 🎁 badge injector
+│   │   ├── dialogController.js   # In-calendar gifting modal controller
 │   │   └── content.css           # Styling for 🎁 badge and in-calendar modal
 │   ├── popup/
 │   │   ├── popup.html            # Toolbar popup markup
 │   │   ├── popup.js              # Toolbar popup controller & settings drawer
-│   │   └── popup.css             # Glassmorphic UI styling
-│   ├── storage.js                # chrome.storage.sync abstraction with demo fallback
-│   ├── fixtures/
-│   │   └── demoCelebrations.json # Offline demo data for instant evaluation
+│   │   └── popup.css             # Popup UI styling
+│   ├── storage.js                # chrome.storage abstraction with demo fallback
+│   └── fixtures/
+│       └── demoCelebrations.json # Offline demo data for instant evaluation
+├── docs/                         # Public website (https://yearly.click/)
 ├── tests/
 │   └── extension/                # Chrome extension unit & integration tests
-│       ├── background.test.ts    # Service worker tests
-│       ├── content.test.ts       # Calendar DOM badge & modal tests
-│       ├── manifest.test.ts      # Manifest V3 compliance tests
-│       ├── popup.test.ts         # Toolbar popup UI & flow tests
-│       ├── storage.test.ts       # Storage & offline demo fallback tests
-│       └── telemetry.test.ts     # Local-only telemetry guardrail tests
-├── DEMO_GUIDE.md                 # 60-second zero-install evaluation guide
-└── README.md                     # Comprehensive project documentation
+├── DEMO_GUIDE.md                 # 60-second evaluation guide
+└── README.md                     # Project documentation
 ```
 
 ---
@@ -120,146 +118,104 @@ Auto-gifter/
 ## 3. Quickstart & Verification
 
 ### Prerequisites
-- Node.js (v20.5.0 or higher, v22 LTS recommended via .nvmrc)
-- npm (v9.0.0 or higher)
+- Node.js `>=20.5.0` (Node.js 22 LTS recommended via `.nvmrc`)
+- npm `>=9.0.0`
 
 ### Installation
 ```bash
 # Clone the repository
-git clone https://github.com/your-org/auto-gifter.git
-cd auto-gifter
+git clone https://github.com/shahakz11/yearly-app.git
+cd yearly-app
 
 # Install dependencies
-npm install
+npm ci
 ```
 
-### Running Tests
+### Running Tests & Checks
 ```bash
 # Run full repository test suite
 npm test
 
 # Run TypeScript type check
-npx tsc --noEmit
+npm run typecheck
+
+# Run repository hygiene, manifest, JS syntax & CoreEngine parity checks
+npm run lint:hygiene
 
 # Run shared core & cross-surface parity tests
 npm run test:shared
-
-# Run CoreEngine adversarial & cross-surface parity tests
-npx jest shared/__tests__/coreEngineParity.test.ts
 
 # Run Chrome extension tests
 npm run test:extension
 
 # Run Google Apps Script integration tests
 npm run test:gas
+
+# Verify docs/ static site links and disclosures
+npm run verify:docs
 ```
 
 ---
 
 ## 4. Google Workspace Add-on Setup
 
-The Workspace Add-on is defined in `/gas` and executes inside the Google Apps Script V8 runtime.
+The Google Workspace Add-on lives in `gas/` and runs on the Google Apps Script V8 runtime. You can install the published add-on from the [Google Workspace Marketplace](https://workspace.google.com/marketplace/app/yearly/729862306327) or deploy from source:
 
-### 1. Create Apps Script Project
-1. Visit [script.google.com](https://script.google.com) and create a new project named `Auto-Gifter Backend`.
+### 1. Create or Link an Apps Script Project
+1. Visit [script.google.com](https://script.google.com) and create a new project named `Yearly` (or push with `npm run gas:push` using `@google/clasp`).
 2. In Project Settings, enable **"Show 'appsscript.json' manifest file in editor"**.
-3. Replace the contents of `appsscript.json` with `/gas/appsscript.json`.
+3. Copy `gas/appsscript.json` and the source files (`CoreEngine.js`, `AddOn.js`, `ReminderHelper.js`, `Observability.js`, `PiiRedactor.js`, `WebApp.js`) into the project (run `npm run build:core` first to ensure `gas/CoreEngine.js` is synced).
 
-### 2. Copy Source Files
-Add the following files into your Apps Script editor:
-- `CoreEngine.gs` (paste contents of `gas/CoreEngine.js`)
-- `AddOn.gs` (paste contents of `gas/AddOn.js`)
-- `SheetsLogger.gs` (paste contents of `gas/SheetsLogger.js`)
-- `WebApp.gs` (paste contents of `gas/WebApp.js`)
-
-### 3. Install Add-on Triggers
-In the script editor, run `installDailyTrigger()` once. This schedules `dailyCelebrationScan()` to run automatically every morning at 8:00 AM, scanning the next 14 days and recording upcoming celebrations to your `CelebrationLog` sheet.
-
-### 4. Deploy Web App JSON API
-1. In the Apps Script editor, open **Project Settings** > **Script Properties** and add a strong random secret property named `AUTOGIFTER_API_TOKEN` (for example, a 32+ character random string). The Web App fails closed and rejects all privileged requests until `AUTOGIFTER_API_TOKEN` is configured.
-2. Click **Deploy** > **New deployment**.
-3. Select type: **Web app**.
-4. Set **Execute as**: *Me (your account)*.
-5. Set **Who has access**: *Anyone* (callers authenticate using `AUTOGIFTER_API_TOKEN` rather than interactive Google login).
-6. Click **Deploy** and copy your Web App URL (e.g. `https://script.google.com/macros/s/.../exec`).
-7. When calling the Web App API:
+### 2. Deploy the Web App JSON API (Optional)
+1. In the Apps Script editor, open **Project Settings** > **Script Properties** and add a strong random secret property named `AUTOGIFTER_API_TOKEN` (32+ random characters). The Web App fails closed and rejects privileged requests until `AUTOGIFTER_API_TOKEN` is configured.
+2. Click **Deploy** > **New deployment** > **Web app**.
+3. Copy your Web App URL (e.g. `https://script.google.com/macros/s/.../exec`).
+4. API authentication:
    - Public `GET` actions: `ping`, `catalog`.
    - Authenticated `GET` read actions (`events`, `get_settings`, `history`, `health_logs`): pass `token=<AUTOGIFTER_API_TOKEN>`.
    - Authenticated `POST` actions (`save_settings`, `sync_all`, `log_gift`, `test_alert`, `telemetry`): send a JSON body containing `"token": "<AUTOGIFTER_API_TOKEN>"`.
 
-### 5. Test Contextual Calendar Card
+### 3. Test the Contextual Calendar Card
 1. Open Google Calendar on web or mobile.
-2. Select any birthday or anniversary event (e.g. `"Sarah's Birthday 🎂"`).
-3. The Auto-Gifter right-sidebar card opens automatically showing:
-   - Celebration status and detected name.
-   - Gift brand chips ($15, $25, $50, $100).
-   - Pre-written greeting in a selectable text field.
-   - 1-tap **"Share via WhatsApp"** button.
+2. Open the **Yearly** sidebar or select any birthday or anniversary event (e.g. `"Sarah's Birthday 🎂"`).
+3. Verify the sidebar shows the detected recipient, curated FloristOne flower bouquets, a personalized greeting, and 1-tap sharing actions.
 
 ---
 
 ## 5. Chrome Extension Installation
 
-The extension runs on Manifest V3 and requires zero build steps or bundlers.
+You can install Yearly directly from the [Chrome Web Store](https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn), or load the unpacked Manifest V3 extension locally with zero build steps:
 
 ### 1. Load Unpacked Extension
-1. Open Google Chrome and navigate to `chrome://extensions/`.
-2. Toggle on **"Developer mode"** in the top-right corner.
-3. Click **"Load unpacked"** in the top-left toolbar.
-4. Select the `extension/` directory from this repository:
-   ```
-   /Users/ggbushi/Documents/Auto-gifter/extension
-   ```
-5. Confirm that **Auto-Gifter** appears in your extension list with version `1.0.0`.
+1. Run `npm run build:core` to ensure `extension/core/CoreEngine.js` is up to date.
+2. Open Google Chrome and navigate to `chrome://extensions/`.
+3. Toggle on **"Developer mode"** in the top-right corner.
+4. Click **"Load unpacked"** in the top-left toolbar.
+5. Select the `./extension` directory inside your local `yearly-app` clone.
+6. Confirm that **Yearly** appears in your extension list with version `1.0.7`.
 
-### 2. Configure Backend Connection (Optional)
-- By default, Auto-Gifter runs in **Offline Demo Mode**, serving synthetic celebrations from `extension/fixtures/demoCelebrations.json`.
-- To connect to your live Google Apps Script backend:
-  1. Click the Auto-Gifter 🎁 icon in Chrome's toolbar.
-  2. Click the gear icon (⚙️) to open Settings.
-  3. Paste your Apps Script Web App URL and your `AUTOGIFTER_API_TOKEN` (saved locally in `chrome.storage.local` as `gasApiToken`), then click **"Save & Connect"**.
+### 2. Connect Google Calendar or Evaluate Offline
+- By default, Yearly can run in **Offline Demo Mode**, serving synthetic celebrations from `extension/fixtures/demoCelebrations.json`.
+- Click the Yearly 🎁 icon in Chrome's toolbar to sync your Google Calendar, customize advance reminders, or optionally connect a Google Apps Script Web App URL and `AUTOGIFTER_API_TOKEN` in Settings.
 
 ### 3. Experience In-Calendar 🎁 Badges
 1. Navigate to [calendar.google.com](https://calendar.google.com).
-2. Any event chip matching a celebration pattern (e.g. `"Sarah's Birthday 🎂"`, `"Wedding Anniversary 💍"`) will display a prominent **🎁** badge.
-3. Non-celebration events (`"Team Standup"`, `"Doctor Appointment"`) will **never** display a badge.
-4. Click the 🎁 badge to open the inline gifting modal with instant 1-tap WhatsApp sharing.
+2. Celebration events (e.g. `"Sarah's Birthday 🎂"`, `"Wedding Anniversary 💍"`) display a **🎁** badge.
+3. Non-celebration events (`"Team Standup"`, `"Doctor Appointment"`) never display a badge.
+4. Click the 🎁 badge to open the inline modal with curated FloristOne flower bouquets and 1-tap greeting sharing.
 
 ---
 
-## 6. Google Sheets Audit Trail (`CelebrationLog`)
+## 6. Verification & Test Architecture
 
-All detected celebrations and sent gifts are recorded in a linked Google Sheet named `CelebrationLog`. If the sheet does not already exist, `SheetsLogger.js` automatically provisions it in the user's Google Drive.
-
-### Sheet Columns (9 Standard Headers)
-| # | Column Name | Type | Description | Example |
-|---|---|---|---|---|
-| 1 | `Date` | string (YYYY-MM-DD) | Calendar event start date | `2026-10-15` |
-| 2 | `Recipient Name` | string | Extracted celebrant name | `Sarah` |
-| 3 | `Event Type` | string | `birthday`, `anniversary`, or `milestone` | `birthday` |
-| 4 | `Gift Sent` | boolean | `TRUE` if gift was shared, else `FALSE` | `TRUE` |
-| 5 | `Greeting Used` | string | Text of message sent | `Happy Birthday Sarah! 🎂...` |
-| 6 | `Brand Chosen` | string | Selected affiliate gift brand | `Starbucks` |
-| 7 | `Amount` | number | Gift card dollar amount | `25` |
-| 8 | `Event ID` | string | Unique Google Calendar event ID | `cal_evt_sarah_001` |
-| 9 | `Last Updated` | string (ISO) | Last modification timestamp | `2026-10-15T08:00:00.000Z` |
-
-### Idempotency & Deduplication
-- Daily scans inspect the next 14 days and check for existing records using `Event ID` as primary key (with fallback to `Date_RecipientName`).
-- Running the scan repeatedly **never** creates duplicate rows.
-- Existing user edits and `Gift Sent = TRUE` flags are strictly preserved across recurring daily scans.
-
----
-
-## 7. Verification & Test Architecture
-
-The repository verifies production code directly across three active test suites:
+The repository verifies production code directly across three active Jest suites plus static site and hygiene checks:
 
 | Suite | Location | Scope | Command |
 |---|---|---|---|
-| **Shared & Core Engine** | `shared/__tests__/` | Classifier, catalog, greetings, WhatsApp links, bundle contract, adversarial inputs, and cross-surface `CoreEngine.js` parity | `npm run test:shared` |
+| **Shared & Core Engine** | `shared/__tests__/` | Classifier, catalog, greetings, FloristOne & WhatsApp links, bundle contract, adversarial inputs, and cross-surface `CoreEngine.js` parity | `npm run test:shared` |
 | **Chrome Extension** | `tests/extension/` | Manifest V3 compliance, content script badge injection, popup flows, storage, background service worker, and local telemetry | `npm run test:extension` |
-| **Google Apps Script** | `gas/__tests__/` | Hermetic GAS integration, CardService flows, Sheets logging, and observability | `npm run test:gas` |
+| **Google Apps Script** | `gas/__tests__/` | Hermetic GAS integration, CardService flows, reminders, WebApp API, and observability | `npm run test:gas` |
+| **Hygiene & Docs** | `scripts/` | JSON/manifest validation, JS syntax, `CoreEngine.js` parity, and `docs/` site checks | `npm run lint:hygiene` / `npm run verify:docs` |
 
 Run the complete test suite at any time:
 ```bash
@@ -268,6 +224,6 @@ npm test
 
 ---
 
-## 8. License
+## 7. License
 
-MIT License. Designed and engineered for seamless, zero-maintenance personal gifting.
+MIT License. Built for effortless, privacy-first personal gifting with [Yearly](https://yearly.click/).

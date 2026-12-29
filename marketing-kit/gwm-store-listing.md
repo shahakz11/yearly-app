@@ -2,7 +2,8 @@
 
 > **Google Cloud Project:** `yearly-app-prod-23354` (Project Number: `729862306327`)  
 > **Target Surface:** Google Workspace™ Marketplace — Google Calendar™ Add-on  
-> **Status:** Review-ready copy & scope parity checklist (keep `YEARLY_GWM_MARKETPLACE_APPROVED = false` in `docs/index.html` until Google approves the listing).
+> **Listing URL:** `https://workspace.google.com/marketplace/app/yearly/729862306327`  
+> **Status:** Live on Google Workspace™ Marketplace (`YEARLY_GWM_MARKETPLACE_APPROVED = true` across `docs/`). Keep Cloud Console metadata aligned with `internal-docs/STORE_RELEASE_RUNBOOK.md`.
 
 ---
 
@@ -15,6 +16,7 @@
 | **Primary Category** | `Productivity` | Standard Google Workspace™ Marketplace category |
 | **Supported Apps** | `Google Calendar™` | Native right-hand sidebar Add-on |
 | **Pricing** | `Free` | Free to install and use; standard merchant pricing applies only if ordering flowers via FloristOne |
+| **Trader Status (EU DSA)** | `Trader` | Commercial FloristOne affiliate revenue (~15–20% commission on qualifying orders) |
 | **Homepage URL** | `https://yearly.click/` | Public landing page |
 | **Privacy Policy URL** | `https://yearly.click/privacy.html` | Includes verbatim Google API Services User Data Policy & Limited Use disclosure |
 | **Terms of Service URL** | `https://yearly.click/terms.html` | Includes FTC 16 CFR Part 255 affiliate disclosure |
@@ -26,22 +28,22 @@
 ## 2. Detailed Description (Copy-Paste for Marketplace SDK)
 
 ```text
-Never forget a birthday, anniversary, or milestone again. Yearly for Google Calendar™ lives right inside your Google Calendar™ sidebar to help you prepare thoughtful greetings and floral gifts in seconds.
+Yearly is a Google Calendar™ add-on that helps you stay ahead of birthdays, anniversaries, and important milestones—right from your Google Calendar sidebar.
 
-KEY FEATURES
-• Smart Celebration Detection: Automatically identifies birthdays, anniversaries, and personal milestones when you open an event in Google Calendar™.
-• Proactive Reminder Alerts: Schedules timely 7-day and 3-day reminder notifications directly on your calendar so you always have time to prepare.
-• Handcrafted FloristOne Bouquets: Browse curated, seasonal flower arrangements delivered by local florists across the United States and Canada (delivery currently available in US & Canada).
-• 1-Click Event Enrichment: Save curated bouquet links and reminder details directly into your calendar event notes without leaving Google Calendar™.
-• Personalized Greetings: Generate warm, ready-to-send milestone greetings personalized with the celebrant's name.
+WHAT YEARLY DOES
+• Contextual Celebration Detection: Open any birthday, anniversary, or milestone event in Google Calendar to view curated flower and gift suggestions directly in the side panel.
+• Flexible Advance Reminders: Configure Google Calendar reminder notifications for 14 days, 7 days (recommended), 3 days, or 1 day before each upcoming celebration.
+• 1-Click Event Enrichment: Add advance reminder alerts and quick FloristOne gift links to your calendar events so you are ready before the day arrives.
+• Curated FloristOne Delivery: Browse hand-picked flower arrangements delivered by local florists across the United States and Canada and open FloristOne checkout in a single tap.
+• Privacy-First Architecture: Yearly adheres to the Google API Services User Data Policy, including the Limited Use requirements. Your calendar data is never sold, never used for advertising, and never used to train AI/ML models.
 
-PRIVACY-FIRST ARCHITECTURE
-• Zero Centralized Database: Yearly does not store, sell, or transfer your Google Calendar™ events or personal data to external databases or data brokers.
-• User-Owned Preferences: Settings are stored exclusively in your private Apps Script user properties.
-• Google Limited Use Compliance: Yearly's use and transfer of information received from Google APIs strictly adheres to the Google API Services User Data Policy, including the Limited Use requirements. User data is never used to train AI/ML models or serve advertisements.
+AFFILIATE DISCLOSURE
+Yearly is free to use. When you click FloristOne links inside Yearly and complete an order, Yearly may earn an affiliate commission at no extra cost to you. Product pricing, payment processing, and delivery are handled directly by FloristOne and its local florist network.
 
-FREE TO INSTALL
-Yearly is completely free to install and use with no subscriptions or hidden fees. You only pay standard merchant prices if you choose to place a flower order via FloristOne.
+SUPPORT & LEGAL
+Support: support@yearly.click | https://yearly.click/support.html
+Privacy Policy: https://yearly.click/privacy.html
+Terms of Service: https://yearly.click/terms.html
 
 TRADEMARK NOTICE
 Google Workspace™, Google Calendar™, and Google Chrome™ are trademarks of Google LLC. FloristOne is a trademark of Florist One. Yearly is an independent software application.
@@ -54,8 +56,8 @@ Google Workspace™, Google Calendar™, and Google Chrome™ are trademarks of 
 All required visual assets are version-controlled under `marketplace-assets/`:
 
 - **App Icons:** `icon-32x32.png`, `icon-48x48.png`, `icon-96x96.png`, `icon-128x128.png`, `icon-256x256.png`, `icon-512x512.png`
-- **Banners & Promo Tiles:** `banner-220x140.png`, `promo-small-440x280.png`, `promo-marquee-1400x560.png`
-- **Screenshots (1280×800):** `screenshot-1-1280x800.png`, `screenshot-2-1280x800.png`, `screenshot-3-1280x800.png`, `screenshot-4-1280x800.png` (JPG variants also available)
+- **Banners & Promo Tiles:** `banner-220x140.png` (220×140 RGB PNG, Yearly rose/slate branding, zero Google trademarks or fake UI controls), `promo-small-440x280.png`, `promo-marquee-1400x560.png`
+- **Dedicated Google Workspace™ Add-on Screenshots (1280×800):** `gwm-screenshot-1-1280x800.png`, `gwm-screenshot-2-1280x800.png`, `gwm-screenshot-3-1280x800.png` (JPG variants also available; native Google Calendar™ `CardService` sidebar views without Chrome Extension badges)
 
 ---
 
@@ -82,9 +84,10 @@ All **9 active OAuth scopes** declared in `gas/appsscript.json` (`L25-L35`) must
 
 ---
 
-## 5. Pre-Submission Checklist
+## 5. Store Listing Maintenance Checklist
 
-- [ ] Confirm `YEARLY_GWM_MARKETPLACE_APPROVED` in `docs/index.html` is `false` (zero live Marketplace links or `"Officially approved"` claims before approval).
+- [x] Confirm `YEARLY_GWM_MARKETPLACE_APPROVED` is `true` in `docs/index.html` and the four SEO guide pages so live Marketplace CTAs link to `https://workspace.google.com/marketplace/app/yearly/729862306327`.
+- [ ] Confirm EU DSA Trader status is set to **Trader** in Google Cloud Console → Google Workspace Marketplace SDK → Store Listing (matching `internal-docs/STORE_RELEASE_RUNBOOK.md`).
+- [ ] Confirm the Detailed Description includes the FTC affiliate disclosure for FloristOne orders and verified 14 / 7 / 3 / 1-day reminder options.
+- [ ] Upload the updated `marketplace-assets/banner-220x140.png` and `marketplace-assets/gwm-screenshot-{1,2,3}-1280x800.png` assets in Cloud Console.
 - [ ] Confirm all 9 scopes above match identically across `gas/appsscript.json`, Marketplace SDK, and OAuth Consent Screen (and no `spreadsheets` scope appears anywhere).
-- [ ] Confirm the unlisted YouTube demo video passes all checks in `internal-docs/VERIFICATION_EMAIL_REPLY.md`.
-- [ ] After Google approves project `729862306327`, flip `YEARLY_GWM_MARKETPLACE_APPROVED` to `true` in `docs/index.html` to restore the verified Marketplace CTAs.

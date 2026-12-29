@@ -218,7 +218,8 @@ describe('Centralized Background OAuth Sync Coordinator (extension/background.js
     delete (global as any).AutoGifterStorage;
   });
 
-  it('deduplicates cross-context background and popup overlap with 10 celebrations into 1 events GET and 10 PATCHes (0 duplicate writes)', async () => {
+  it('deduplicates cross-context background and popup overlap with 10 celebrations into 1 events GET and 10 PATCHes when autoEnrichBackground is enabled (0 duplicate writes)', async () => {
+    localStore.autoEnrichBackground = true;
     const { background, popupStorage } = loadBackgroundAndPopupStorage();
     const items = buildTenCelebrations();
 
@@ -275,6 +276,7 @@ describe('Centralized Background OAuth Sync Coordinator (extension/background.js
   });
 
   it('deduplicates same-context onStartup + onAlarm overlap and skips a 3rd automatic sync 50ms later due to 15-minute cooldown', async () => {
+    localStore.autoEnrichBackground = true;
     const { background } = loadBackgroundAndPopupStorage();
     const items = buildTenCelebrations();
 
@@ -325,6 +327,38 @@ describe('Centralized Background OAuth Sync Coordinator (extension/background.js
     expect(eventsGetCount).toBe(1);
     expect(patchCount).toBe(10);
     // Badge stays updated from cache during cooldown skip
+    expect(mockChrome.action.setBadgeText).toHaveBeenCalledWith({ text: '10' });
+  });
+
+  it('performs read-only background sync by default (0 PATCH requests) while updating popup cache and toolbar badge', async () => {
+    const { background } = loadBackgroundAndPopupStorage();
+    const items = buildTenCelebrations();
+
+    let eventsGetCount = 0;
+    let patchCount = 0;
+
+    (global as any).fetch = jest.fn(async (url: string, opts: any) => {
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+        });
+      }
+      if (url.includes('/calendars/primary/events') && (!opts?.method || opts.method === 'GET')) {
+        eventsGetCount += 1;
+        return makeResponse(200, { items });
+      }
+      if (opts?.method === 'PATCH') {
+        patchCount += 1;
+        return makeResponse(200, { ok: true });
+      }
+      return makeResponse(404, {});
+    });
+
+    const res = await background.performBackgroundSync({ interactive: false, force: false });
+    expect(res.ok).toBe(true);
+    expect(res.data.sync.events).toHaveLength(10);
+    expect(eventsGetCount).toBe(1);
+    expect(patchCount).toBe(0);
     expect(mockChrome.action.setBadgeText).toHaveBeenCalledWith({ text: '10' });
   });
 

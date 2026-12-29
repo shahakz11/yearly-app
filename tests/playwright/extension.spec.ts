@@ -269,9 +269,20 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       .getAttribute('href');
     expect(firstPopupFlowerHref).toContain('affiliateid=2026097209');
 
-    // F8: Open Settings Drawer, toggle 14-day and 1-day reminders, save, reload, and verify persistence
+    // Verify per-event explicit opt-in calendar action buttons on celebration cards
+    const firstEnrichBtn = popupPage.locator('.celebration-card .btn-enrich-event').first();
+    await expect(firstEnrichBtn).toContainText('Add Links & Reminders to Event');
+    await expect(popupPage.locator('.celebration-card .btn-remove-links').first()).toContainText(
+      'Remove Gift Links'
+    );
+    await firstEnrichBtn.scrollIntoViewIfNeeded();
+    await popupPage.screenshot({ path: '/tmp/popup-card-opt-in-actions.png' });
+    await popupPage.evaluate(() => window.scrollTo(0, 0));
+
+    // F8: Open Settings Drawer, verify auto-enrich defaults off, toggle 14-day and 1-day reminders, save, reload, and verify persistence
     await popupPage.locator('#settingsToggleBtn').click();
     await expect(popupPage.locator('#settingsDrawer')).not.toHaveClass(/hidden/);
+    await expect(popupPage.locator('#autoEnrichToggle')).not.toBeChecked();
 
     await popupPage.locator('#remind14d').check();
     await popupPage.locator('#remind1d').check();
@@ -285,5 +296,23 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await popupPage.locator('#settingsToggleBtn').click();
     await expect(popupPage.locator('#remind14d')).toBeChecked();
     await expect(popupPage.locator('#remind1d')).toBeChecked();
+    await expect(popupPage.locator('#autoEnrichToggle')).not.toBeChecked();
+
+    // Uncheck all reminders and verify [] persists across reload with "Reminders turned off" banner
+    await popupPage.locator('#remind14d').uncheck();
+    await popupPage.locator('#remind7d').uncheck();
+    await popupPage.locator('#remind3d').uncheck();
+    await popupPage.locator('#remind1d').uncheck();
+    await popupPage.locator('#saveSettingsBtn').click();
+    await expect(popupPage.locator('#connectionFeedback')).toContainText('Reminders turned off');
+
+    await popupPage.screenshot({ path: '/tmp/popup-settings-reminders-off.png' });
+
+    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+    await popupPage.locator('#settingsToggleBtn').click();
+    await expect(popupPage.locator('#remind14d')).not.toBeChecked();
+    await expect(popupPage.locator('#remind7d')).not.toBeChecked();
+    await expect(popupPage.locator('#remind3d')).not.toBeChecked();
+    await expect(popupPage.locator('#remind1d')).not.toBeChecked();
   });
 });

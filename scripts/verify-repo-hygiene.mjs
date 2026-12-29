@@ -77,13 +77,13 @@ if (!fs.existsSync(extManifestPath)) {
     fail(`extension/manifest.json version '${manifest.version}' must be X.Y.Z semver`);
   } else {
     const [, maj, min, pat] = versionMatch.map((n) => Number.parseInt(n, 10));
-    const isAboveLive106 = maj > 1 || (maj === 1 && (min > 0 || pat >= 7));
-    if (!isAboveLive106) {
+    const isAboveLive107 = maj > 1 || (maj === 1 && (min > 0 || pat >= 8));
+    if (!isAboveLive107) {
       fail(
-        `extension/manifest.json version ${manifest.version} must be >= 1.0.7 (above live CWS 1.0.6)`
+        `extension/manifest.json version ${manifest.version} must be >= 1.0.8 (above live CWS 1.0.7)`
       );
     } else {
-      pass(`extension/manifest.json version ${manifest.version} is monotonically >= 1.0.7`);
+      pass(`extension/manifest.json version ${manifest.version} is monotonically >= 1.0.8`);
     }
   }
 

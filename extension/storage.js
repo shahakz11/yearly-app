@@ -107,6 +107,7 @@
     var DEFAULT_SETTINGS = {
       defaultTone: 'warm',
       reminders: [7, 3],
+      autoEnrichBackground: false,
       floristAffiliateId: '2026097209',
       gasWebAppUrl: '',
       gasApiToken: '',
@@ -343,6 +344,7 @@
               'defaultTone',
               'demoMode',
               'reminders',
+              'autoEnrichBackground',
               'floristAffiliateId',
               'hasConnectedCalendar',
               'gasWebAppUrl',
@@ -369,6 +371,7 @@
               'defaultTone',
               'demoMode',
               'reminders',
+              'autoEnrichBackground',
               'floristAffiliateId',
               'hasConnectedCalendar',
               'gasWebAppUrl',
@@ -788,7 +791,80 @@
       });
     }
 
+    var MAX_REMINDER_OVERRIDES = 5;
+
+    function buildReminderOverridesForDays(reminderDays, isAllDay) {
+      if (!Array.isArray(reminderDays) || reminderDays.length === 0) {
+        return [];
+      }
+      var seen = {};
+      var overrides = [];
+      for (var i = 0; i < reminderDays.length; i++) {
+        var d = Number(reminderDays[i]);
+        if (!isFinite(d) || d <= 0) continue;
+        var mins = isAllDay ? (d * 24 - 11) * 60 : d * 24 * 60;
+        var clamped = Math.max(1, Math.round(mins));
+        if (!seen[clamped]) {
+          seen[clamped] = true;
+          overrides.push({ method: 'popup', minutes: clamped });
+        }
+      }
+      return overrides;
+    }
+
+    /**
+     * Additively merges desired Yearly popup reminders with an event's existing reminders.
+     * Preserves all pre-existing email, SMS, and popup alerts.
+     * Respects Google Calendar API's 5-override limit by prioritizing existing alerts.
+     * Returns null when desiredOverrides is empty (caller should omit `reminders` from PATCH).
+     */
+    function mergeEventReminders(existingReminders, desiredOverrides) {
+      if (!Array.isArray(desiredOverrides) || desiredOverrides.length === 0) {
+        return null;
+      }
+
+      var merged = [];
+      var seen = {};
+
+      var existingList =
+        existingReminders && Array.isArray(existingReminders.overrides)
+          ? existingReminders.overrides
+          : [];
+
+      for (var i = 0; i < existingList.length; i++) {
+        var ex = existingList[i];
+        if (!ex || typeof ex.minutes !== 'number' || !isFinite(ex.minutes)) continue;
+        var exMethod = String(ex.method || 'popup').toLowerCase();
+        var exMins = Math.max(0, Math.round(ex.minutes));
+        var exKey = exMethod + ':' + exMins;
+        if (!seen[exKey]) {
+          seen[exKey] = true;
+          merged.push({ method: exMethod, minutes: exMins });
+        }
+      }
+
+      for (var j = 0; j < desiredOverrides.length && merged.length < MAX_REMINDER_OVERRIDES; j++) {
+        var want = desiredOverrides[j];
+        if (!want || typeof want.minutes !== 'number' || !isFinite(want.minutes)) continue;
+        var wantMethod = String(want.method || 'popup').toLowerCase();
+        var wantMins = Math.max(1, Math.round(want.minutes));
+        var wantKey = wantMethod + ':' + wantMins;
+        if (!seen[wantKey]) {
+          seen[wantKey] = true;
+          merged.push({ method: wantMethod, minutes: wantMins });
+        }
+      }
+
+      return {
+        useDefault: false,
+        overrides: merged.slice(0, MAX_REMINDER_OVERRIDES),
+      };
+    }
+
     function remindersMatch(existingReminders, desiredOverrides) {
+      if (!Array.isArray(desiredOverrides) || desiredOverrides.length === 0) {
+        return true;
+      }
       if (
         !existingReminders ||
         existingReminders.useDefault !== false ||
@@ -796,29 +872,22 @@
       ) {
         return false;
       }
-      if (
-        !Array.isArray(desiredOverrides) ||
-        existingReminders.overrides.length !== desiredOverrides.length
-      ) {
-        return false;
+      var existingSet = {};
+      for (var i = 0; i < existingReminders.overrides.length; i++) {
+        var ex = existingReminders.overrides[i];
+        if (!ex) continue;
+        existingSet[String(ex.method || 'popup').toLowerCase() + ':' + Number(ex.minutes)] = true;
       }
-      function normalize(list) {
-        return list
-          .map(function (r) {
-            return {
-              method: String((r && r.method) || 'popup'),
-              minutes: Number(r && r.minutes),
-            };
-          })
-          .sort(function (a, b) {
-            if (a.method !== b.method) return a.method < b.method ? -1 : 1;
-            return a.minutes - b.minutes;
-          });
+      if (existingReminders.overrides.length >= MAX_REMINDER_OVERRIDES) {
+        return true;
       }
-      var cur = normalize(existingReminders.overrides);
-      var want = normalize(desiredOverrides);
-      for (var i = 0; i < want.length; i++) {
-        if (cur[i].method !== want[i].method || cur[i].minutes !== want[i].minutes) {
+      for (var j = 0; j < desiredOverrides.length; j++) {
+        var want = desiredOverrides[j];
+        var key =
+          String((want && want.method) || 'popup').toLowerCase() +
+          ':' +
+          Number(want && want.minutes);
+        if (!existingSet[key]) {
           return false;
         }
       }
@@ -986,8 +1055,11 @@
 
     /**
      * Triggers Google OAuth authentication and fetches events directly from Google Calendar REST API.
+     * Read-only by default (zero PATCH requests) unless the user has opted into
+     * `settings.autoEnrichBackground === true` or callers explicitly pass `{ enrichEvents: true }`.
      */
-    async function fetchCalendarEventsViaOAuth(days, interactive) {
+    async function fetchCalendarEventsViaOAuth(days, interactive, options) {
+      var opts = options || {};
       var syncStartedAt = Date.now();
       var authRes = await getGoogleAuthToken(interactive);
       if (!authRes.ok || !authRes.token) {
@@ -1157,10 +1229,11 @@
         var patchFailures = [];
 
         var settings = await getSettings();
-        var activeReminders =
-          Array.isArray(settings.reminders) && settings.reminders.length > 0
-            ? settings.reminders
-            : [7, 3];
+        var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+        var shouldEnrich =
+          typeof opts.enrichEvents === 'boolean'
+            ? opts.enrichEvents
+            : settings.autoEnrichBackground === true;
         var floristAffiliateId =
           settings.floristAffiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
 
@@ -1206,8 +1279,21 @@
                 : [];
             var suggestedBrand = activeCards.length > 0 ? activeCards[0].id : 'giftcards_com';
 
-            celebrations.push({
+            var eventCalId = item._calendarId || 'primary';
+            var calRole = calendarAccessRoles[eventCalId];
+            var isWritableCalendar = !calRole || calRole === 'owner' || calRole === 'writer';
+            var hasYearlyLinks = description.indexOf('autogifter:start') !== -1;
+
+            var celebrationEntry = {
               id: item.id || 'gcal-' + i,
+              calendarId: eventCalId,
+              isReadOnly: !isWritableCalendar,
+              isAllDay: isAllDay,
+              hasYearlyLinks: hasYearlyLinks,
+              description: description,
+              reminders: item.reminders || null,
+              start: item.start || null,
+              end: item.end || null,
               recipientName: rName || 'Friend',
               celebrationType: cType,
               occasionCategory: occasionCategory,
@@ -1216,19 +1302,19 @@
               suggestedAmount: 25,
               date: startDate || new Date().toISOString().split('T')[0],
               daysUntil: daysUntil,
-            });
+            };
+            celebrations.push(celebrationEntry);
 
-            // Enrich event description & apply reminders directly in Google Calendar
-            var eventCalId = item._calendarId || 'primary';
-            var calRole = calendarAccessRoles[eventCalId];
-            var isWritableCalendar = !calRole || calRole === 'owner' || calRole === 'writer';
-
-            if (item.id && isWritableCalendar && core && core.buildEnrichedEventDescription) {
+            // Only enrich event description & merge reminders when user explicitly opted in
+            if (
+              shouldEnrich &&
+              item.id &&
+              isWritableCalendar &&
+              core &&
+              core.buildEnrichedEventDescription
+            ) {
               try {
-                var reminderOverrides = activeReminders.map(function (d) {
-                  var mins = isAllDay ? (d * 24 - 11) * 60 : d * 24 * 60;
-                  return { method: 'popup', minutes: Math.max(1, mins) };
-                });
+                var reminderOverrides = buildReminderOverridesForDays(activeReminders, isAllDay);
 
                 if (isAlreadyEnriched(item, reminderOverrides)) {
                   skippedPatchCount += 1;
@@ -1244,6 +1330,14 @@
                   surface: 'cal_desc',
                 });
 
+                var patchBody = {
+                  description: updatedDescription,
+                };
+                var mergedReminders = mergeEventReminders(item.reminders, reminderOverrides);
+                if (mergedReminders !== null) {
+                  patchBody.reminders = mergedReminders;
+                }
+
                 var patchUrl =
                   'https://www.googleapis.com/calendar/v3/calendars/' +
                   encodeURIComponent(eventCalId) +
@@ -1256,13 +1350,7 @@
                     headers: {
                       'Content-Type': 'application/json',
                     },
-                    body: JSON.stringify({
-                      description: updatedDescription,
-                      reminders: {
-                        useDefault: false,
-                        overrides: reminderOverrides,
-                      },
-                    }),
+                    body: JSON.stringify(patchBody),
                   },
                   authState
                 );
@@ -1277,6 +1365,11 @@
                   console.warn('[Yearly] Event enrich failed:', item.id, 'HTTP', patchStatus);
                 } else {
                   patchedCount += 1;
+                  celebrationEntry.hasYearlyLinks = true;
+                  celebrationEntry.description = updatedDescription;
+                  if (mergedReminders !== null) {
+                    celebrationEntry.reminders = mergedReminders;
+                  }
                 }
               } catch (patchErr) {
                 patchFailures.push({
@@ -1472,6 +1565,295 @@
       };
     }
 
+    async function updateCachedCelebration(eventId, patchFields) {
+      if (!eventId) return;
+      var cached = await getCachedCelebrationsAsync();
+      if (!Array.isArray(cached) || cached.length === 0) return;
+      var updated = cached.map(function (ev) {
+        if (ev && ev.id === eventId) {
+          return Object.assign({}, ev, patchFields);
+        }
+        return ev;
+      });
+      await saveCachedCelebrations(updated);
+    }
+
+    /**
+     * Explicitly enriches a single editable Google Calendar event with Yearly gift links
+     * and additively merges user reminders (never deleting pre-existing email/SMS/popup alerts).
+     */
+    async function enrichCalendarEvent(eventItem, options) {
+      var opts = options || {};
+      if (!eventItem || !eventItem.id) {
+        return { ok: false, error: 'Missing calendar event ID.' };
+      }
+      if (eventItem.isReadOnly) {
+        return {
+          ok: false,
+          error: 'This calendar event is read-only. Create an editable reminder copy instead.',
+        };
+      }
+
+      var core = getCoreEngine();
+      if (!core || typeof core.buildEnrichedEventDescription !== 'function') {
+        return { ok: false, error: 'CoreEngine unavailable.' };
+      }
+
+      var authRes = await getGoogleAuthToken(opts.interactive !== false);
+      if (!authRes.ok || !authRes.token) {
+        return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
+      }
+
+      var authState = {
+        token: authRes.token,
+        interactive: opts.interactive !== false,
+        authRetried: false,
+      };
+
+      try {
+        var settings = await getSettings();
+        var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+        var floristAffiliateId =
+          settings.floristAffiliateId || core.FLORIST_ONE_AFFILIATE_ID || '2026097209';
+        var calendarId = eventItem.calendarId || 'primary';
+        var isAllDay = eventItem.isAllDay !== false;
+        var existingNotes = typeof eventItem.description === 'string' ? eventItem.description : '';
+
+        var updatedDescription = core.buildEnrichedEventDescription({
+          recipientName: eventItem.recipientName || 'Friend',
+          celebrationType: eventItem.celebrationType || 'birthday',
+          occasionCategory: eventItem.occasionCategory || 'everyday',
+          existingNotes: existingNotes,
+          affiliateId: floristAffiliateId,
+          surface: 'cal_desc',
+        });
+
+        var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay);
+        var mergedReminders = mergeEventReminders(eventItem.reminders, desiredOverrides);
+
+        var patchBody = {
+          description: updatedDescription,
+        };
+        if (mergedReminders !== null) {
+          patchBody.reminders = mergedReminders;
+        }
+
+        var patchUrl =
+          'https://www.googleapis.com/calendar/v3/calendars/' +
+          encodeURIComponent(calendarId) +
+          '/events/' +
+          encodeURIComponent(eventItem.id);
+        var patchRes = await fetchWithAuthAndRetry(
+          patchUrl,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patchBody),
+          },
+          authState
+        );
+
+        if (!patchRes || !patchRes.ok) {
+          var status = patchRes ? patchRes.status : 0;
+          return { ok: false, error: 'Google Calendar update failed (HTTP ' + status + ')' };
+        }
+
+        var cachePatch = {
+          hasYearlyLinks: true,
+          description: updatedDescription,
+        };
+        if (mergedReminders !== null) {
+          cachePatch.reminders = mergedReminders;
+        }
+        await updateCachedCelebration(eventItem.id, cachePatch);
+
+        return {
+          ok: true,
+          eventId: eventItem.id,
+          calendarId: calendarId,
+          description: updatedDescription,
+          reminders: mergedReminders,
+        };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }
+
+    /**
+     * Explicitly removes only the Yearly gift links marker block from a calendar event's
+     * description, preserving all user notes and leaving reminders untouched.
+     */
+    async function removeYearlyLinksFromEvent(eventItem, options) {
+      var opts = options || {};
+      if (!eventItem || !eventItem.id) {
+        return { ok: false, error: 'Missing calendar event ID.' };
+      }
+      if (eventItem.isReadOnly) {
+        return { ok: false, error: 'This calendar event is read-only and cannot be modified.' };
+      }
+
+      var core = getCoreEngine();
+      if (!core || typeof core.cleanExistingNotes !== 'function') {
+        return { ok: false, error: 'CoreEngine unavailable.' };
+      }
+
+      var authRes = await getGoogleAuthToken(opts.interactive !== false);
+      if (!authRes.ok || !authRes.token) {
+        return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
+      }
+
+      var authState = {
+        token: authRes.token,
+        interactive: opts.interactive !== false,
+        authRetried: false,
+      };
+
+      try {
+        var calendarId = eventItem.calendarId || 'primary';
+        var existingNotes = typeof eventItem.description === 'string' ? eventItem.description : '';
+        var cleanedDescription = core.cleanExistingNotes(existingNotes);
+
+        var patchUrl =
+          'https://www.googleapis.com/calendar/v3/calendars/' +
+          encodeURIComponent(calendarId) +
+          '/events/' +
+          encodeURIComponent(eventItem.id);
+        var patchRes = await fetchWithAuthAndRetry(
+          patchUrl,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              description: cleanedDescription,
+            }),
+          },
+          authState
+        );
+
+        if (!patchRes || !patchRes.ok) {
+          var status = patchRes ? patchRes.status : 0;
+          return { ok: false, error: 'Google Calendar update failed (HTTP ' + status + ')' };
+        }
+
+        await updateCachedCelebration(eventItem.id, {
+          hasYearlyLinks: false,
+          description: cleanedDescription,
+        });
+
+        return {
+          ok: true,
+          eventId: eventItem.id,
+          calendarId: calendarId,
+          description: cleanedDescription,
+        };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }
+
+    /**
+     * Explicitly creates an editable reminder copy on the user's primary calendar
+     * for a read-only calendar event (e.g., Contacts Birthdays or subscribed calendars).
+     */
+    async function createEditableReminderCopy(eventItem, options) {
+      var opts = options || {};
+      if (!eventItem) {
+        return { ok: false, error: 'Missing celebration event details.' };
+      }
+
+      var core = getCoreEngine();
+      if (!core || typeof core.buildEnrichedEventDescription !== 'function') {
+        return { ok: false, error: 'CoreEngine unavailable.' };
+      }
+
+      var authRes = await getGoogleAuthToken(opts.interactive !== false);
+      if (!authRes.ok || !authRes.token) {
+        return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
+      }
+
+      var authState = {
+        token: authRes.token,
+        interactive: opts.interactive !== false,
+        authRetried: false,
+      };
+
+      try {
+        var settings = await getSettings();
+        var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+        var floristAffiliateId =
+          settings.floristAffiliateId || core.FLORIST_ONE_AFFILIATE_ID || '2026097209';
+        var isAllDay = eventItem.isAllDay !== false;
+        var dateStr = eventItem.date || new Date().toISOString().split('T')[0];
+
+        var startObj = eventItem.start || { date: dateStr };
+        var endObj = eventItem.end;
+        if (!endObj) {
+          if (startObj.date) {
+            var nextDay = new Date(startObj.date + 'T00:00:00Z');
+            nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+            endObj = { date: nextDay.toISOString().split('T')[0] };
+          } else if (startObj.dateTime) {
+            var endDt = new Date(new Date(startObj.dateTime).getTime() + 60 * 60 * 1000);
+            endObj = { dateTime: endDt.toISOString() };
+          } else {
+            endObj = { date: dateStr };
+          }
+        }
+
+        var updatedDescription = core.buildEnrichedEventDescription({
+          recipientName: eventItem.recipientName || 'Friend',
+          celebrationType: eventItem.celebrationType || 'birthday',
+          occasionCategory: eventItem.occasionCategory || 'everyday',
+          existingNotes: typeof eventItem.description === 'string' ? eventItem.description : '',
+          affiliateId: floristAffiliateId,
+          surface: 'cal_desc',
+        });
+
+        var insertBody = {
+          summary: eventItem.rawTitle || (eventItem.recipientName || 'Friend') + "'s Celebration",
+          start: startObj,
+          end: endObj,
+          description: updatedDescription,
+        };
+
+        var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay);
+        var mergedReminders = mergeEventReminders(null, desiredOverrides);
+        if (mergedReminders !== null) {
+          insertBody.reminders = mergedReminders;
+        }
+
+        var insertUrl = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+        var insertRes = await fetchWithAuthAndRetry(
+          insertUrl,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(insertBody),
+          },
+          authState
+        );
+
+        if (!insertRes || !insertRes.ok) {
+          var status = insertRes ? insertRes.status : 0;
+          return { ok: false, error: 'Failed to create editable copy (HTTP ' + status + ')' };
+        }
+
+        var created = null;
+        try {
+          created = await insertRes.json();
+        } catch (_) {}
+
+        return {
+          ok: true,
+          eventId: created && created.id ? created.id : null,
+          calendarId: 'primary',
+          event: created,
+        };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }
+
     return {
       DEFAULT_SETTINGS: DEFAULT_SETTINGS,
       getOAuthClientId: getOAuthClientId,
@@ -1485,6 +1867,10 @@
       loadCelebrations: loadCelebrations,
       getGoogleAuthToken: getGoogleAuthToken,
       fetchCalendarEventsViaOAuth: fetchCalendarEventsViaOAuth,
+      mergeEventReminders: mergeEventReminders,
+      enrichCalendarEvent: enrichCalendarEvent,
+      removeYearlyLinksFromEvent: removeYearlyLinksFromEvent,
+      createEditableReminderCopy: createEditableReminderCopy,
       syncAllCelebrations: syncAllCelebrations,
       logGiftSent: logGiftSent,
       getCelebrationHistory: getCelebrationHistory,
