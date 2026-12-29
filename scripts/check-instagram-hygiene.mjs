@@ -27,7 +27,7 @@ export const DEFAULT_MAX_DORMANCY_DAYS = 14;
 export const DEFAULT_REGISTRY_PATH = path.join(
   ROOT_DIR,
   'marketing-kit',
-  'instagram-reels-caption-registry.md',
+  'instagram-reels-caption-registry.md'
 );
 
 function normalizeCell(cell) {
@@ -211,10 +211,8 @@ export function parseRegistry(markdown) {
     /-\s+\*\*With:\*\*\s*(https?:\/\/\S+)/i.exec(section6);
   const bioTargetUrl = bioWithMatch ? bioWithMatch[1].trim() : null;
 
-  const bioUpdatedChecked =
-    /-\s+\[[xX]\]\s+Updated\b[^\n]*bio\s+website/i.test(section6);
-  const bioUpdatedUnchecked =
-    /-\s+\[\s\]\s+Updated\b[^\n]*bio\s+website/i.test(section6);
+  const bioUpdatedChecked = /-\s+\[[xX]\]\s+Updated\b[^\n]*bio\s+website/i.test(section6);
+  const bioUpdatedUnchecked = /-\s+\[\s\]\s+Updated\b[^\n]*bio\s+website/i.test(section6);
 
   return {
     uncheckedArchiveRows,
@@ -266,12 +264,12 @@ export function evaluateInstagramHygiene({
         : '';
     addFail(
       'archive_runbook',
-      `${parsed.uncheckedArchiveRows.length} unchecked [ ] ARCHIVE row(s) remain in the manual cleanup runbook (${sampleIds}${more}).`,
+      `${parsed.uncheckedArchiveRows.length} unchecked [ ] ARCHIVE row(s) remain in the manual cleanup runbook (${sampleIds}${more}).`
     );
   } else {
     addPass(
       'archive_runbook',
-      `Zero unchecked [ ] ARCHIVE rows remain (${parsed.checkedArchiveRows.length} archived).`,
+      `Zero unchecked [ ] ARCHIVE rows remain (${parsed.checkedArchiveRows.length} archived).`
     );
   }
 
@@ -279,27 +277,27 @@ export function evaluateInstagramHygiene({
   if (!parsed.bioTargetUrl) {
     addFail(
       'bio_url',
-      `Missing target bio website URL in Section 6 (expected ${canonicalBioUrl}).`,
+      `Missing target bio website URL in Section 6 (expected ${canonicalBioUrl}).`
     );
   } else if (/^http:\/\//i.test(parsed.bioTargetUrl)) {
     addFail(
       'bio_url',
-      `Cleartext HTTP bio URL detected in Section 6: ${parsed.bioTargetUrl} (expected ${canonicalBioUrl}).`,
+      `Cleartext HTTP bio URL detected in Section 6: ${parsed.bioTargetUrl} (expected ${canonicalBioUrl}).`
     );
   } else if (parsed.bioTargetUrl !== canonicalBioUrl) {
     addFail(
       'bio_url',
-      `Bio target URL mismatch in Section 6: found ${parsed.bioTargetUrl}, expected ${canonicalBioUrl}.`,
+      `Bio target URL mismatch in Section 6: found ${parsed.bioTargetUrl}, expected ${canonicalBioUrl}.`
     );
   } else if (!parsed.bioUpdatedChecked) {
     addFail(
       'bio_url',
-      `Bio target URL matches canonical HTTPS UTM URL (${canonicalBioUrl}), but the Instagram app update checkbox in Section 6 is still unchecked.`,
+      `Bio target URL matches canonical HTTPS UTM URL (${canonicalBioUrl}), but the Instagram app update checkbox in Section 6 is still unchecked.`
     );
   } else {
     addPass(
       'bio_url',
-      `Canonical HTTPS UTM bio URL is configured and checked off (${canonicalBioUrl}).`,
+      `Canonical HTTPS UTM bio URL is configured and checked off (${canonicalBioUrl}).`
     );
   }
 
@@ -311,14 +309,14 @@ export function evaluateInstagramHygiene({
     for (const entry of parsed.verbatimCaptions) {
       if (entry.keepMediaIds.length > 1) {
         duplicateIssues.push(
-          `Verbatim caption shared by ${entry.keepMediaIds.length} KEEP posts (${entry.keepMediaIds.join(', ')})`,
+          `Verbatim caption shared by ${entry.keepMediaIds.length} KEEP posts (${entry.keepMediaIds.join(', ')})`
         );
       }
       if (entry.keepMediaIds.length > 0) {
         const prev = seenNormalizedBodies.get(entry.normalizedBody);
         if (prev) {
           duplicateIssues.push(
-            `Duplicate verbatim caption body between KEEP posts ${prev.join(', ')} and ${entry.keepMediaIds.join(', ')}`,
+            `Duplicate verbatim caption body between KEEP posts ${prev.join(', ')} and ${entry.keepMediaIds.join(', ')}`
           );
         } else {
           seenNormalizedBodies.set(entry.normalizedBody, entry.keepMediaIds);
@@ -334,7 +332,7 @@ export function evaluateInstagramHygiene({
       if (!key) continue;
       if (seenHistorical.has(key)) {
         duplicateIssues.push(
-          `Duplicate active caption "${row.openingLine}" on KEEP rows ${seenHistorical.get(key)} and ${row.mediaId}`,
+          `Duplicate active caption "${row.openingLine}" on KEEP rows ${seenHistorical.get(key)} and ${row.mediaId}`
         );
       } else {
         seenHistorical.set(key, row.mediaId);
@@ -344,9 +342,7 @@ export function evaluateInstagramHygiene({
 
   // Also check Section 5 published Reels for duplicate captions against each other and historical KEEP rows
   const historicalKeepOpenings = new Set(
-    parsed.historicalKeepRows
-      .map((r) => normalizeCaptionText(r.openingLine))
-      .filter(Boolean),
+    parsed.historicalKeepRows.map((r) => normalizeCaptionText(r.openingLine)).filter(Boolean)
   );
   const seenPublishedOpenings = new Map();
   for (const reel of parsed.publishedReels) {
@@ -354,14 +350,14 @@ export function evaluateInstagramHygiene({
     if (!key || key === 'tbd') continue;
     if (seenPublishedOpenings.has(key)) {
       duplicateIssues.push(
-        `Duplicate published Reel caption "${reel.openingLine}" (rows #${seenPublishedOpenings.get(key)} and #${reel.index})`,
+        `Duplicate published Reel caption "${reel.openingLine}" (rows #${seenPublishedOpenings.get(key)} and #${reel.index})`
       );
     } else {
       seenPublishedOpenings.set(key, reel.index);
     }
     if (historicalKeepOpenings.has(key)) {
       duplicateIssues.push(
-        `Published Reel row #${reel.index} reuses historical KEEP caption "${reel.openingLine}"`,
+        `Published Reel row #${reel.index} reuses historical KEEP caption "${reel.openingLine}"`
       );
     }
   }
@@ -369,12 +365,12 @@ export function evaluateInstagramHygiene({
   if (duplicateIssues.length > 0) {
     addFail(
       'duplicate_captions',
-      `Duplicate active caption(s) detected: ${duplicateIssues.join('; ')}.`,
+      `Duplicate active caption(s) detected: ${duplicateIssues.join('; ')}.`
     );
   } else {
     addPass(
       'duplicate_captions',
-      `Zero duplicate captions across ${parsed.historicalKeepRows.length} active historical KEEP posts and ${parsed.publishedReels.length} published Reels.`,
+      `Zero duplicate captions across ${parsed.historicalKeepRows.length} active historical KEEP posts and ${parsed.publishedReels.length} published Reels.`
     );
   }
 
@@ -388,7 +384,7 @@ export function evaluateInstagramHygiene({
   if (nonAiReels.length === 0) {
     addFail(
       'non_ai_cadence',
-      `No published non-AI Reel logged in Section 5 (expected at least 1 within the last ${maxDormancyDays} days).`,
+      `No published non-AI Reel logged in Section 5 (expected at least 1 within the last ${maxDormancyDays} days).`
     );
   } else {
     const latest = nonAiReels[0];
@@ -396,37 +392,35 @@ export function evaluateInstagramHygiene({
     if (ageDays > maxDormancyDays) {
       addFail(
         'non_ai_cadence',
-        `Latest logged non-AI Reel (${latest.date}, ${latest.permalink}) is ${ageDays} days old (exceeds ${maxDormancyDays}-day dormancy limit).`,
+        `Latest logged non-AI Reel (${latest.date}, ${latest.permalink}) is ${ageDays} days old (exceeds ${maxDormancyDays}-day dormancy limit).`
       );
     } else {
       addPass(
         'non_ai_cadence',
-        `Latest logged non-AI Reel published ${latest.date} (${ageDays}d ago, within ${maxDormancyDays}d limit).`,
+        `Latest logged non-AI Reel published ${latest.date} (${ageDays}d ago, within ${maxDormancyDays}d limit).`
       );
     }
   }
 
   // Optional Check 5: Live Instagram snapshot validation
-  const expectedMediaCount =
-    parsed.historicalKeepRows.length + parsed.publishedReels.length;
+  const expectedMediaCount = parsed.historicalKeepRows.length + parsed.publishedReels.length;
 
   if (liveSnapshot) {
-    const liveWebsite =
-      typeof liveSnapshot.website === 'string' ? liveSnapshot.website.trim() : '';
+    const liveWebsite = typeof liveSnapshot.website === 'string' ? liveSnapshot.website.trim() : '';
     if (!liveWebsite) {
       addFail(
         'live_website',
-        `Live Instagram profile website is empty (expected ${canonicalBioUrl}).`,
+        `Live Instagram profile website is empty (expected ${canonicalBioUrl}).`
       );
     } else if (/^http:\/\//i.test(liveWebsite)) {
       addFail(
         'live_website',
-        `Live Instagram profile uses cleartext HTTP bio URL: ${liveWebsite} (expected ${canonicalBioUrl}).`,
+        `Live Instagram profile uses cleartext HTTP bio URL: ${liveWebsite} (expected ${canonicalBioUrl}).`
       );
     } else if (liveWebsite !== canonicalBioUrl) {
       addFail(
         'live_website',
-        `Live Instagram profile website mismatch: found ${liveWebsite}, expected ${canonicalBioUrl}.`,
+        `Live Instagram profile website mismatch: found ${liveWebsite}, expected ${canonicalBioUrl}.`
       );
     } else {
       addPass('live_website', `Live Instagram profile website matches ${canonicalBioUrl}.`);
@@ -436,18 +430,22 @@ export function evaluateInstagramHygiene({
       if (liveSnapshot.media_count !== expectedMediaCount) {
         addFail(
           'live_media_count',
-          `Live media_count (${liveSnapshot.media_count}) does not match active registry count (${expectedMediaCount} = ${parsed.historicalKeepRows.length} KEEP + ${parsed.publishedReels.length} new).`,
+          `Live media_count (${liveSnapshot.media_count}) does not match active registry count (${expectedMediaCount} = ${parsed.historicalKeepRows.length} KEEP + ${parsed.publishedReels.length} new).`
         );
       } else {
         addPass(
           'live_media_count',
-          `Live media_count (${liveSnapshot.media_count}) matches active registry count.`,
+          `Live media_count (${liveSnapshot.media_count}) matches active registry count.`
         );
       }
     }
 
     let latestLiveTimestamp = liveSnapshot.latest_post_timestamp || null;
-    if (!latestLiveTimestamp && Array.isArray(liveSnapshot.media) && liveSnapshot.media.length > 0) {
+    if (
+      !latestLiveTimestamp &&
+      Array.isArray(liveSnapshot.media) &&
+      liveSnapshot.media.length > 0
+    ) {
       const timestamps = liveSnapshot.media
         .map((m) => m && m.timestamp)
         .filter((ts) => parseIsoDateMs(ts) !== null)
@@ -464,12 +462,12 @@ export function evaluateInstagramHygiene({
         if (liveAgeDays > maxDormancyDays) {
           addFail(
             'live_dormancy',
-            `Live account dormancy is ${liveAgeDays} days (latest post ${latestLiveTimestamp}, limit ${maxDormancyDays} days).`,
+            `Live account dormancy is ${liveAgeDays} days (latest post ${latestLiveTimestamp}, limit ${maxDormancyDays} days).`
           );
         } else {
           addPass(
             'live_dormancy',
-            `Live account dormancy is ${liveAgeDays} days (latest post ${latestLiveTimestamp}, within ${maxDormancyDays}-day limit).`,
+            `Live account dormancy is ${liveAgeDays} days (latest post ${latestLiveTimestamp}, within ${maxDormancyDays}-day limit).`
           );
         }
       }
@@ -560,7 +558,7 @@ export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
   const args = parseCliArgs(argv);
   if (args.help) {
     console.log(
-      'Usage: node scripts/check-instagram-hygiene.mjs [--registry <path>] [--snapshot <path>] [--now <iso-or-YYYY-MM-DD>] [--max-dormancy-days <n>] [--json]',
+      'Usage: node scripts/check-instagram-hygiene.mjs [--registry <path>] [--snapshot <path>] [--now <iso-or-YYYY-MM-DD>] [--max-dormancy-days <n>] [--json]'
     );
     return 0;
   }
@@ -611,9 +609,7 @@ export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
         console.error(`  ✗ ${check.message}`);
       }
     }
-    console.log(
-      `\nSummary: ${result.passedCount} passed, ${result.failedCount} failed.`,
-    );
+    console.log(`\nSummary: ${result.passedCount} passed, ${result.failedCount} failed.`);
   }
 
   return result.ok ? 0 : 1;

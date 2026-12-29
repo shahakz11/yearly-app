@@ -29,12 +29,12 @@ describe('Background Service Worker (extension/background.js)', () => {
             events: [
               { id: 'e1', recipientName: 'Sarah', celebrationType: 'birthday', daysUntil: 2 },
               { id: 'e2', recipientName: 'Alex', celebrationType: 'anniversary', daysUntil: 5 },
-              { id: 'e3', recipientName: 'Later', celebrationType: 'birthday', daysUntil: 20 }
-            ]
-          }
-        }
+              { id: 'e3', recipientName: 'Later', celebrationType: 'birthday', daysUntil: 20 },
+            ],
+          },
+        },
       }),
-      saveSettings: jest.fn().mockResolvedValue({})
+      saveSettings: jest.fn().mockResolvedValue({}),
     };
     bg = loadBackground();
   });
@@ -51,7 +51,7 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       expect(env.chrome.alarms._alarms[bg.ALARM_NAME]).toEqual({
         name: bg.ALARM_NAME,
-        periodInMinutes: 1440
+        periodInMinutes: 1440,
       });
 
       await new Promise((r) => setTimeout(r, 10));
@@ -74,7 +74,7 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       expect(env.chrome.alarms._alarms[bg.ALARM_NAME]).toEqual({
         name: bg.ALARM_NAME,
-        periodInMinutes: 1440
+        periodInMinutes: 1440,
       });
       await new Promise((r) => setTimeout(r, 10));
       expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(30, false);
@@ -110,7 +110,7 @@ describe('Background Service Worker (extension/background.js)', () => {
       expect(env.chrome.storage._localMap.yearly_sync_status).toMatchObject({
         inProgress: false,
         celebrationCount: 3,
-        lastError: null
+        lastError: null,
       });
       expect(mockStorage.saveSettings).toHaveBeenCalledWith({ hasConnectedCalendar: true });
       expect(env.chrome.windows._focusedWindowId).toBe(10);
@@ -121,9 +121,9 @@ describe('Background Service Worker (extension/background.js)', () => {
         ok: true,
         data: {
           sync: {
-            events: [{ id: 'far-1', recipientName: 'Far', daysUntil: 15 }]
-          }
-        }
+            events: [{ id: 'far-1', recipientName: 'Far', daysUntil: 15 }],
+          },
+        },
       });
 
       const res = await bg.performBackgroundSync();
@@ -134,14 +134,14 @@ describe('Background Service Worker (extension/background.js)', () => {
     it('records error in yearly_sync_status when fetchCalendarEventsViaOAuth returns ok=false', async () => {
       mockStorage.fetchCalendarEventsViaOAuth.mockResolvedValueOnce({
         ok: false,
-        error: 'OAuth consent cancelled'
+        error: 'OAuth consent cancelled',
       });
 
       const res = await bg.performBackgroundSync({ interactive: true });
       expect(res).toEqual({ ok: false, error: 'OAuth consent cancelled' });
       expect(env.chrome.storage._localMap.yearly_sync_status).toEqual({
         inProgress: false,
-        lastError: 'OAuth consent cancelled'
+        lastError: 'OAuth consent cancelled',
       });
     });
 
@@ -153,7 +153,7 @@ describe('Background Service Worker (extension/background.js)', () => {
       expect(res).toEqual({ ok: false, error: 'Network offline' });
       expect(env.chrome.storage._localMap.yearly_sync_status).toEqual({
         inProgress: false,
-        lastError: 'Network offline'
+        lastError: 'Network offline',
       });
       expect(warnSpy).toHaveBeenCalled();
     });
@@ -171,7 +171,7 @@ describe('Background Service Worker (extension/background.js)', () => {
       (global as any).fetch = jest.fn().mockResolvedValue({
         ok: true,
         status: 200,
-        json: async () => ({ items: [] })
+        json: async () => ({ items: [] }),
       });
 
       const res = await bgFallback.performBackgroundSync({ interactive: false });
@@ -182,7 +182,9 @@ describe('Background Service Worker (extension/background.js)', () => {
 
   describe('openOrFocusGoogleCalendar', () => {
     it('focuses an existing Google Calendar tab and its window', async () => {
-      env.chrome.tabs._mockTabs = [{ id: 42, windowId: 77, url: 'https://calendar.google.com/calendar/u/0/r' }];
+      env.chrome.tabs._mockTabs = [
+        { id: 42, windowId: 77, url: 'https://calendar.google.com/calendar/u/0/r' },
+      ];
       const tab = await bg.openOrFocusGoogleCalendar();
       expect(tab).toEqual({ id: 42, active: true });
       expect(env.chrome.windows._focusedWindowId).toBe(77);
@@ -239,7 +241,9 @@ describe('Background Service Worker (extension/background.js)', () => {
     it('ignores non-object or unknown messages', () => {
       const sendResponse = jest.fn();
       expect(env.chrome.runtime.onMessage._trigger(null, {}, sendResponse)).toBe(false);
-      expect(env.chrome.runtime.onMessage._trigger({ action: 'unknown_action' }, {}, sendResponse)).toBe(false);
+      expect(
+        env.chrome.runtime.onMessage._trigger({ action: 'unknown_action' }, {}, sendResponse)
+      ).toBe(false);
       expect(sendResponse).not.toHaveBeenCalled();
     });
   });
@@ -268,7 +272,7 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     listeners = {
       onInstalled: [],
       onStartup: [],
-      onAlarm: []
+      onAlarm: [],
     };
 
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -276,9 +280,9 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     mockStorage = {
       fetchCalendarEventsViaOAuth: jest.fn(async () => ({
         ok: true,
-        data: { status: 'ok', sync: { scanned: 1, enriched: 1, events: [] } }
+        data: { status: 'ok', sync: { scanned: 1, enriched: 1, events: [] } },
       })),
-      saveSettings: jest.fn(async () => ({}))
+      saveSettings: jest.fn(async () => ({})),
     };
     (global as any).AutoGifterStorage = mockStorage;
 
@@ -286,14 +290,14 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
       runtime: {
         lastError: null as any,
         onInstalled: {
-          addListener: jest.fn((fn: (details: any) => void) => listeners.onInstalled.push(fn))
+          addListener: jest.fn((fn: (details: any) => void) => listeners.onInstalled.push(fn)),
         },
         onStartup: {
-          addListener: jest.fn((fn: () => void) => listeners.onStartup.push(fn))
+          addListener: jest.fn((fn: () => void) => listeners.onStartup.push(fn)),
         },
         onMessage: {
-          addListener: jest.fn()
-        }
+          addListener: jest.fn(),
+        },
       },
       alarms: {
         create: jest.fn((_name: string, _info: any, cb?: () => void) => {
@@ -303,12 +307,12 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
           cb(null);
         }),
         onAlarm: {
-          addListener: jest.fn((fn: (alarm: any) => void) => listeners.onAlarm.push(fn))
-        }
+          addListener: jest.fn((fn: (alarm: any) => void) => listeners.onAlarm.push(fn)),
+        },
       },
       action: {
         setBadgeText: jest.fn(),
-        setBadgeBackgroundColor: jest.fn()
+        setBadgeBackgroundColor: jest.fn(),
       },
       storage: {
         session: {
@@ -326,15 +330,15 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
           remove: jest.fn((keys: string[], cb?: () => void) => {
             for (const k of keys) delete sessionStore[k];
             if (cb) cb();
-          })
+          }),
         },
         local: {
           set: jest.fn((items: Record<string, any>, cb?: () => void) => {
             Object.assign(localStore, items);
             if (cb) cb();
-          })
-        }
-      }
+          }),
+        },
+      },
     };
 
     (global as any).chrome = mockChrome;
@@ -349,7 +353,10 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
   it('prevents overlapping syncs when onInstalled, onStartup, and onAlarm fire close together', async () => {
     let resolveSync!: (value: any) => void;
     mockStorage.fetchCalendarEventsViaOAuth.mockImplementation(
-      () => new Promise((resolve) => { resolveSync = resolve; })
+      () =>
+        new Promise((resolve) => {
+          resolveSync = resolve;
+        })
     );
 
     const bg = loadBackground();
@@ -368,7 +375,10 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
 
     resolveSync({
       ok: true,
-      data: { status: 'ok', sync: { scanned: 2, enriched: 1, events: [{ id: '1', daysUntil: 2 }] } }
+      data: {
+        status: 'ok',
+        sync: { scanned: 2, enriched: 1, events: [{ id: '1', daysUntil: 2 }] },
+      },
     });
 
     await new Promise((r) => setTimeout(r, 10));
@@ -384,7 +394,7 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     // Active (non-stale) session lock
     sessionStore[bg.SYNC_LOCK_KEY] = {
       lockedAt: Date.now() - 5000,
-      lockId: 'other-worker-lock'
+      lockId: 'other-worker-lock',
     };
 
     const skippedRes = await bg.performBackgroundSync();
@@ -395,7 +405,7 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     // Stale session lock (older than SYNC_LOCK_STALE_MS)
     sessionStore[bg.SYNC_LOCK_KEY] = {
       lockedAt: Date.now() - (bg.SYNC_LOCK_STALE_MS + 10000),
-      lockId: 'stale-worker-lock'
+      lockId: 'stale-worker-lock',
     };
 
     const recoveredRes = await bg.performBackgroundSync();
@@ -415,7 +425,7 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     // Subsequent sync can acquire the lock and succeed
     mockStorage.fetchCalendarEventsViaOAuth.mockResolvedValueOnce({
       ok: true,
-      data: { status: 'ok', sync: { scanned: 0, enriched: 0, events: [] } }
+      data: { status: 'ok', sync: { scanned: 0, enriched: 0, events: [] } },
     });
     const nextRes = await bg.performBackgroundSync();
     expect(nextRes.ok).toBe(true);

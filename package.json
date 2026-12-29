@@ -23,8 +23,14 @@
     "web:css:watch": "tailwindcss -c ./tailwind.config.js -i ./styles/docs.css -o ./docs/assets/styles.css --watch",
     "verify:docs": "node scripts/verify-docs.mjs",
     "verify:docs:parity": "node scripts/verify-docs-parity.mjs",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "check:git-ignore": "node scripts/check-git-ignore.mjs",
     "verify:instagram": "node scripts/check-instagram-hygiene.mjs",
     "lint:hygiene": "npm run build:core && node scripts/verify-repo-hygiene.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky",
     "package:extension": "npm run build:core && node scripts/package-extension.mjs",
     "gas:login": "npx @google/clasp login",
     "gas:status": "npx @google/clasp status",
@@ -35,13 +41,31 @@
     "gas:ship": "npm run gas:push && npm run gas:deploy:all"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@google/clasp": "^3.4.1",
     "@playwright/test": "^1.66.1",
     "@types/jest": "^29.5.14",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
+    "husky": "^9.1.7",
     "jest": "^29.7.0",
+    "lint-staged": "^17.7.1",
+    "prettier": "^3.10.3",
     "tailwindcss": "^3.4.19",
     "ts-jest": "^29.4.15",
-    "typescript": "^5.3.3"
+    "typescript": "^5.3.3",
+    "typescript-eslint": "^8.79.0"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs}": [
+      "eslint --max-warnings 0 --no-warn-ignored",
+      "prettier --check"
+    ],
+    "*.json": [
+      "prettier --check"
+    ]
   },
   "private": true
 }

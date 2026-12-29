@@ -52,7 +52,7 @@ describe('Compiled Tailwind CSS guardrails for docs/', () => {
       const html = fs.readFileSync(file, 'utf8');
       const linkRe = new RegExp(
         `<link\\b[^>]*\\brel\\s*=\\s*["']stylesheet["'][^>]*\\bhref\\s*=\\s*["']${expectedHref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*>`,
-        'i',
+        'i'
       );
       if (!linkRe.test(html)) {
         missing.push(`${relPath} (expected ${expectedHref})`);
@@ -62,7 +62,6 @@ describe('Compiled Tailwind CSS guardrails for docs/', () => {
   });
 
   test('tailwind.config.js scans docs HTML, preserves custom theme/safelist, and does not override global fontFamily.sans', () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const config = require(path.join(ROOT_DIR, 'tailwind.config.js'));
     expect(config.content).toContain('./docs/**/*.html');
     expect(config.theme?.extend?.fontFamily?.sans).toBeUndefined();
@@ -73,12 +72,7 @@ describe('Compiled Tailwind CSS guardrails for docs/', () => {
     expect(config.theme?.extend?.animation?.['pulse-slow']).toBeDefined();
     expect(config.theme?.extend?.animation?.['fade-in']).toBeDefined();
     expect(config.safelist).toEqual(
-      expect.arrayContaining([
-        'bg-emerald-100',
-        'bg-amber-100',
-        'bg-orange-100',
-        'bg-rose-100',
-      ]),
+      expect.arrayContaining(['bg-emerald-100', 'bg-amber-100', 'bg-orange-100', 'bg-rose-100'])
     );
   });
 
@@ -90,12 +84,9 @@ describe('Compiled Tailwind CSS guardrails for docs/', () => {
   test('CI and Pages deploy workflows compile Tailwind CSS before verification and upload', () => {
     const deployYml = fs.readFileSync(
       path.join(ROOT_DIR, '.github', 'workflows', 'deploy.yml'),
-      'utf8',
+      'utf8'
     );
-    const ciYml = fs.readFileSync(
-      path.join(ROOT_DIR, '.github', 'workflows', 'ci.yml'),
-      'utf8',
-    );
+    const ciYml = fs.readFileSync(path.join(ROOT_DIR, '.github', 'workflows', 'ci.yml'), 'utf8');
 
     const buildIdx = deployYml.lastIndexOf('npm run build:docs:css');
     const uploadIdx = deployYml.indexOf('actions/upload-pages-artifact');

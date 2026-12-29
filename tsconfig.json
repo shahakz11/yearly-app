@@ -9,10 +9,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": [
-    "shared/**/*.ts",
-    "gas/**/*.ts",
-    "tests/**/*.ts",
-    "playwright.config.ts"
-  ]
+  "include": ["shared/**/*.ts", "gas/**/*.ts", "tests/**/*.ts", "playwright.config.ts"]
 }

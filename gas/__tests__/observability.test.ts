@@ -2,7 +2,7 @@ import {
   setupGasGlobals,
   resetGasGlobals,
   MockPropertiesService,
-  MockUrlFetchApp
+  MockUrlFetchApp,
 } from './mocks/GasMocks';
 
 setupGasGlobals();
@@ -20,7 +20,9 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
 
   describe('1. Structured Logging & Error Capture', () => {
     it('creates structured log entry with traceId, timestamp, and severity', () => {
-      const entry = Observability.log('INFO', 'TestComponent', 'Operation successful', { itemCount: 5 });
+      const entry = Observability.log('INFO', 'TestComponent', 'Operation successful', {
+        itemCount: 5,
+      });
       expect(entry).toBeDefined();
       expect(entry.traceId).toBeDefined();
       expect(entry.severity).toBe('INFO');
@@ -56,7 +58,13 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
     });
 
     it('sends zero UrlFetchApp requests when logging ERROR and CRITICAL events', () => {
-      Observability.log('ERROR', 'CelebrationScanner', 'Calendar quota reached', {}, new Error('QuotaExceeded'));
+      Observability.log(
+        'ERROR',
+        'CelebrationScanner',
+        'Calendar quota reached',
+        {},
+        new Error('QuotaExceeded')
+      );
       Observability.log('CRITICAL', 'AddOn', 'Unhandled failure', {}, new Error('CriticalFailure'));
 
       expect(MockUrlFetchApp.requests.length).toBe(0);
@@ -95,9 +103,9 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
           postData: {
             contents: JSON.stringify({
               action: 'telemetry',
-              logs: [{ severity: 'ERROR', component: 'Popup', message: 'Unauthorized probe' }]
-            })
-          }
+              logs: [{ severity: 'ERROR', component: 'Popup', message: 'Unauthorized probe' }],
+            }),
+          },
         };
         const resp = WebApp.doPost(postEvent);
         const body = JSON.parse(resp.getContent());
@@ -113,7 +121,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
     it('rejects unauthenticated doGet action=health_logs with 401', () => {
       configureTelemetryToken();
       const resp = WebApp.doGet({
-        parameter: { action: 'health_logs', token: 'wrong-token' }
+        parameter: { action: 'health_logs', token: 'wrong-token' },
       });
       const body = JSON.parse(resp.getContent());
       expect(body.status).toBe('error');
@@ -122,7 +130,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
 
     it('fails closed when no telemetry token is configured in PropertiesService', () => {
       const resp = WebApp.doGet({
-        parameter: { action: 'health_logs', token: 'any-token' }
+        parameter: { action: 'health_logs', token: 'any-token' },
       });
       const body = JSON.parse(resp.getContent());
       expect(body.status).toBe('error');
@@ -139,21 +147,21 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
             severity: 'ERROR',
             component: 'ContentScript',
             message: 'DOM injection selector failed',
-            surface: 'extension_content'
+            surface: 'extension_content',
           },
           {
             severity: 'WARN',
             component: 'Popup',
             message: 'Slow storage lookup',
-            surface: 'extension_popup'
-          }
-        ]
+            surface: 'extension_popup',
+          },
+        ],
       };
 
       const postEvent = {
         postData: {
-          contents: JSON.stringify(telemetryBatch)
-        }
+          contents: JSON.stringify(telemetryBatch),
+        },
       };
 
       const resp = WebApp.doPost(postEvent);
@@ -173,9 +181,9 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
           contents: JSON.stringify({
             action: 'telemetry',
             token: apiToken,
-            logs: [{ severity: 'INFO', component: 'Popup', message: 'Authorized via API token' }]
-          })
-        }
+            logs: [{ severity: 'INFO', component: 'Popup', message: 'Authorized via API token' }],
+          }),
+        },
       });
       expect(JSON.parse(telemetryResp.getContent())).toEqual({ status: 'ok', received: 1 });
 
@@ -183,9 +191,9 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         postData: {
           contents: JSON.stringify({
             action: 'test_alert',
-            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
-          })
-        }
+            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
+          }),
+        },
       });
       const unauthAlertBody = JSON.parse(unauthAlert.getContent());
       expect(unauthAlertBody.status).toBe('error');
@@ -198,9 +206,9 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
           contents: JSON.stringify({
             action: 'test_alert',
             url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
-            token: apiToken
-          })
-        }
+            token: apiToken,
+          }),
+        },
       });
       const removedAlertBody = JSON.parse(removedAlert.getContent());
       expect(removedAlertBody.status).toBe('error');
@@ -208,7 +216,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(MockUrlFetchApp.requests.length).toBe(0);
 
       const healthResp = WebApp.doGet({
-        parameter: { action: 'health_logs', limit: '5', token: apiToken }
+        parameter: { action: 'health_logs', limit: '5', token: apiToken },
       });
       const healthBody = JSON.parse(healthResp.getContent());
       expect(healthBody.status).toBe('ok');
@@ -221,8 +229,8 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         parameter: {
           action: 'health_logs',
           token: TEST_TOKEN,
-          limit: '5'
-        }
+          limit: '5',
+        },
       };
 
       const resp = WebApp.doGet(getEvent);
@@ -239,8 +247,8 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         parameter: {
           action: 'test_alert',
           token: TEST_TOKEN,
-          url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
-        }
+          url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
+        },
       });
       expect(JSON.parse(getResp.getContent()).status).toBe('error');
       expect(MockUrlFetchApp.requests.length).toBe(0);
@@ -250,9 +258,9 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
           contents: JSON.stringify({
             action: 'test_alert',
             token: TEST_TOKEN,
-            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123'
-          })
-        }
+            url: 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=123',
+          }),
+        },
       });
       expect(JSON.parse(postResp.getContent()).status).toBe('error');
       expect(MockUrlFetchApp.requests.length).toBe(0);
@@ -265,16 +273,16 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         const tooManyLogs = Array.from({ length: WebApp.MAX_TELEMETRY_BATCH_SIZE + 1 }, (_, i) => ({
           severity: 'INFO',
           component: 'Popup',
-          message: `msg ${i}`
+          message: `msg ${i}`,
         }));
         const batchResp = WebApp.doPost({
           postData: {
             contents: JSON.stringify({
               action: 'telemetry',
               token: TEST_TOKEN,
-              logs: tooManyLogs
-            })
-          }
+              logs: tooManyLogs,
+            }),
+          },
         });
         expect(JSON.parse(batchResp.getContent()).code).toBe(400);
         expect(logSpy).not.toHaveBeenCalled();
@@ -285,9 +293,9 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
             contents: JSON.stringify({
               action: 'telemetry',
               token: TEST_TOKEN,
-              logs: [{ severity: 'INFO', component: 'Popup', message: hugeMessage }]
-            })
-          }
+              logs: [{ severity: 'INFO', component: 'Popup', message: hugeMessage }],
+            }),
+          },
         });
         expect(JSON.parse(sizeResp.getContent()).code).toBe(413);
         expect(logSpy).not.toHaveBeenCalled();
@@ -306,9 +314,9 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
               contents: JSON.stringify({
                 action: 'telemetry',
                 token: TEST_TOKEN,
-                logs: []
-              })
-            }
+                logs: [],
+              }),
+            },
           });
           expect(JSON.parse(okTel.getContent()).status).toBe('ok');
         }
@@ -317,9 +325,9 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
             contents: JSON.stringify({
               action: 'telemetry',
               token: TEST_TOKEN,
-              logs: [{ severity: 'ERROR', component: 'Popup', message: 'Should not log' }]
-            })
-          }
+              logs: [{ severity: 'ERROR', component: 'Popup', message: 'Should not log' }],
+            }),
+          },
         });
         expect(JSON.parse(limitedTel.getContent()).code).toBe(429);
         expect(logSpy).not.toHaveBeenCalled();
@@ -333,8 +341,11 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
     it('redacts celebrant names, event titles, emails, and query URLs before Cloud Logging with zero external webhook requests', () => {
       const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
       try {
-        const err = new Error("Failed for Sarah Connor's Birthday (sarah@example.com) at https://calendar.google.com/calendar/r?eid=secret123");
-        err.stack = "Error: Failed for Sarah Connor's Birthday\n    at https://calendar.google.com/calendar/r?eid=secret123";
+        const err = new Error(
+          "Failed for Sarah Connor's Birthday (sarah@example.com) at https://calendar.google.com/calendar/r?eid=secret123"
+        );
+        err.stack =
+          "Error: Failed for Sarah Connor's Birthday\n    at https://calendar.google.com/calendar/r?eid=secret123";
 
         const entry = Observability.log(
           'ERROR',
@@ -344,7 +355,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
             recipientName: 'Sarah Connor',
             eventTitle: "Sarah Connor's Birthday",
             email: 'sarah@example.com',
-            durationMs: 120
+            durationMs: 120,
           },
           err
         );
@@ -372,11 +383,11 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
           summary: "Victoria Sterling's Birthday",
           description: 'Call victoria.sterling@example.com',
           start: { date: '2026-10-15' },
-          end: { date: '2026-10-16' }
+          end: { date: '2026-10-16' },
         });
 
         AddOn.onCalendarEventOpen({
-          calendar: { calendarId: 'primary', id: 'evt-pii-1' }
+          calendar: { calendarId: 'primary', id: 'evt-pii-1' },
         });
 
         AddOn.onEnrichCalendarEvent({
@@ -384,11 +395,11 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
             calendarId: 'primary',
             eventId: 'evt-pii-1',
             recipientName: 'Victoria Sterling',
-            celebrationType: 'birthday'
-          }
+            celebrationType: 'birthday',
+          },
         });
 
-        const allLogged = logSpy.mock.calls.map(c => c.join(' ')).join('\n');
+        const allLogged = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
         expect(allLogged).not.toContain('Victoria Sterling');
         expect(allLogged).not.toContain('victoria.sterling@example.com');
         expect(allLogged).toContain('hasTitle=true');
@@ -402,10 +413,19 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
   describe('6. Bounded UserProperties Ring Buffers & Explicit Storage Error Logging', () => {
     it('persists health logs in UserProperties ring buffer strictly under 9 KB and renders them in onViewHealthLogsCard', () => {
       for (let i = 0; i < 40; i++) {
-        Observability.log('INFO', 'RingBufferTest', `Diagnostic entry #${i} ` + 'x'.repeat(160), { durationMs: i }, null, 'gas_addon');
+        Observability.log(
+          'INFO',
+          'RingBufferTest',
+          `Diagnostic entry #${i} ` + 'x'.repeat(160),
+          { durationMs: i },
+          null,
+          'gas_addon'
+        );
       }
 
-      const raw = MockPropertiesService.getUserProperties().getProperty(Observability.HEALTH_LOGS_PROP_KEY);
+      const raw = MockPropertiesService.getUserProperties().getProperty(
+        Observability.HEALTH_LOGS_PROP_KEY
+      );
       expect(raw).toBeTruthy();
       expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThanOrEqual(Observability.MAX_PROPERTY_BYTES);
       expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThan(9216);
@@ -427,13 +447,15 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
           parameters: {
             eventId: `evt_${i}`,
             recipientName: `Friend ${i}`,
-            celebrationType: 'birthday'
-          }
+            celebrationType: 'birthday',
+          },
         });
         expect(resp.type).toBe('ActionResponse');
       }
 
-      const raw = MockPropertiesService.getUserProperties().getProperty(Observability.GIFT_HISTORY_PROP_KEY);
+      const raw = MockPropertiesService.getUserProperties().getProperty(
+        Observability.GIFT_HISTORY_PROP_KEY
+      );
       expect(raw).toBeTruthy();
       expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThanOrEqual(Observability.MAX_PROPERTY_BYTES);
       expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThan(9216);
@@ -446,19 +468,30 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
 
     it('logs persistence failures explicitly to console.error instead of silently swallowing them', () => {
       const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-      const setPropSpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'setProperty').mockImplementation(() => {
-        throw new Error('Simulated UserProperties quota exceeded');
-      });
-      const getPropSpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'getProperty').mockImplementation(() => {
-        throw new Error('Simulated UserProperties read failure');
-      });
+      const setPropSpy = jest
+        .spyOn(MockPropertiesService.getUserProperties(), 'setProperty')
+        .mockImplementation(() => {
+          throw new Error('Simulated UserProperties quota exceeded');
+        });
+      const getPropSpy = jest
+        .spyOn(MockPropertiesService.getUserProperties(), 'getProperty')
+        .mockImplementation(() => {
+          throw new Error('Simulated UserProperties read failure');
+        });
 
       try {
-        Observability.log('INFO', 'ErrorTest', 'Testing storage failure visibility', {}, null, 'gas_addon');
+        Observability.log(
+          'INFO',
+          'ErrorTest',
+          'Testing storage failure visibility',
+          {},
+          null,
+          'gas_addon'
+        );
         AddOn.onViewHealthLogsCard({});
         AddOn.onManualMarkSent({ parameters: { recipientName: 'Alex', eventId: 'evt_err' } });
 
-        const errorMessages = errorSpy.mock.calls.map(args => args.join(' ')).join('\n');
+        const errorMessages = errorSpy.mock.calls.map((args) => args.join(' ')).join('\n');
         expect(errorMessages).toContain('Simulated UserProperties');
       } finally {
         errorSpy.mockRestore();

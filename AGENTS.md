@@ -19,18 +19,33 @@ node -v
 # 2. Install dependencies deterministically from package-lock.json
 npm ci
 
-# 3. Run strict TypeScript typechecking (tsc --noEmit)
+# 3. Run strict ESLint 9 checks (zero errors, zero warnings)
+npm run lint
+
+# 4. Verify Prettier formatting across all tracked source, test, and config files
+npm run format:check
+
+# 5. Run strict TypeScript typechecking (tsc --noEmit)
 npm run typecheck
 
-# 4. Run the full Jest test suite across all surfaces (Unit + Integration + E2E; jest --runInBand)
+# 6. Run the full Jest test suite across all surfaces (Unit + Integration + E2E; jest --runInBand)
 npm test
 ```
+
+## Auto-Fixing & Pre-Commit Hooks (ESLint 9, Prettier, Husky)
+
+- **Auto-fix lint issues**: `npm run lint:fix`
+- **Format files with Prettier**: `npm run format` (run `npm run build:core` afterwards if `shared/CoreEngine.js` changed so `gas/CoreEngine.js` and `extension/core/CoreEngine.js` stay byte-identical)
+- **Husky pre-commit guardrails**: Installed automatically via `npm run prepare` (`husky`). On every commit, `.husky/pre-commit` runs `npm run check:git-ignore` and `npx lint-staged`, enforcing zero tracked git-ignored files, `eslint --max-warnings 0 --no-warn-ignored` and `prettier --check` on staged `.ts`, `.tsx`, `.js`, and `.mjs` files, and `prettier --check` on staged `.json` files. Do not bypass hooks with `--no-verify`.
 
 ## Additional CI & Lint Parity Checks
 
 Depending on the files you modify, also run the matching workflow checks from `.github/workflows/ci.yml` and `.github/workflows/lint.yml`:
 
 ```bash
+# Git ignore hygiene (verifies no tracked or staged files match .gitignore; matches .github/workflows/git-hygiene.yml)
+npm run check:git-ignore
+
 # Repository hygiene, JSON/manifest validation, JS syntax & CoreEngine parity
 npm run lint:hygiene
 
@@ -61,3 +76,4 @@ npm run test:e2e
 - **No skipped required checks**: Do not add `paths` or `paths-ignore` filters to `.github/workflows/ci.yml` or `.github/workflows/lint.yml` so required branch-protection checks always report.
 - **Compiler & test strictness**: Keep `tsconfig.json` (`strict: true`) and `jest.config.js` (hermetic `node` test environment) intact.
 - **CoreEngine parity**: Keep `shared/CoreEngine.js`, `gas/CoreEngine.js`, and `extension/core/CoreEngine.js` byte-identical (enforced by `npm run lint:hygiene`).
+- **Git ignore hygiene & local setup**: Never track or force-add files matched by `.gitignore` (enforced locally via `.husky/pre-commit`, wired by `npm run prepare`, and in CI via `.github/workflows/git-hygiene.yml` running `npm run check:git-ignore`). For local Google Apps Script (`gas:*`) commands, copy `.clasp.json.example` to `.clasp.json` and fill in your local `scriptId`.

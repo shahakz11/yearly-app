@@ -52,7 +52,9 @@ describe('verify-docs-parity.mjs', () => {
   it('exits with status 0 on the reconciled docs/ directory', () => {
     const res = runParityScript(DOCS_DIR);
     expect(res.status).toBe(0);
-    expect(res.stdout).toContain('docs/support.html: all 12 FAQPage JSON-LD entries match visible <details> verbatim');
+    expect(res.stdout).toContain(
+      'docs/support.html: all 12 FAQPage JSON-LD entries match visible <details> verbatim'
+    );
     expect(res.stdout).toContain('all 9 public HTML pages load assets/analytics.js');
     expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID G-2KK154DBE3');
     expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID AW-18531225974');
@@ -65,11 +67,17 @@ describe('verify-docs-parity.mjs', () => {
 
     const termsPath = path.join(tmpDir, 'terms.html');
     const html = fs.readFileSync(termsPath, 'utf8');
-    fs.writeFileSync(termsPath, html.replace('<script src="assets/analytics.js"></script>', ''), 'utf8');
+    fs.writeFileSync(
+      termsPath,
+      html.replace('<script src="assets/analytics.js"></script>', ''),
+      'utf8'
+    );
 
     const res = runParityScript(tmpDir);
     expect(res.status).not.toBe(0);
-    expect(res.stderr).toContain('public HTML page(s) missing assets/analytics.js include: terms.html');
+    expect(res.stderr).toContain(
+      'public HTML page(s) missing assets/analytics.js include: terms.html'
+    );
   });
 
   it('exits non-zero when FAQPage JSON-LD diverges from visible <details> text', () => {
@@ -80,7 +88,7 @@ describe('verify-docs-parity.mjs', () => {
     const html = fs.readFileSync(supportPath, 'utf8');
     const mutated = html.replace(
       'This ensures fresh flowers and supports local florists.',
-      'This ensures fresh flowers and supports local florists everywhere.',
+      'This ensures fresh flowers and supports local florists everywhere.'
     );
     expect(mutated).not.toBe(html);
     fs.writeFileSync(supportPath, mutated, 'utf8');
@@ -98,13 +106,15 @@ describe('verify-docs-parity.mjs', () => {
     const html = fs.readFileSync(termsPath, 'utf8');
     const mutated = html.replace(
       '</head>',
-      '<script async src="https://www.googletagmanager.com/gtag/js?id=AW-99999999999"></script>\n</head>',
+      '<script async src="https://www.googletagmanager.com/gtag/js?id=AW-99999999999"></script>\n</head>'
     );
     fs.writeFileSync(termsPath, mutated, 'utf8');
 
     const res = runParityScript(tmpDir);
     expect(res.status).not.toBe(0);
-    expect(res.stderr).toContain('docs/privacy.html does not disclose active gtag.js ID AW-99999999999');
+    expect(res.stderr).toContain(
+      'docs/privacy.html does not disclose active gtag.js ID AW-99999999999'
+    );
   });
 
   it('exits non-zero when privacy.html contains a contradictory zero-tracking-pixels claim while gtag.js is active', () => {
@@ -117,16 +127,16 @@ describe('verify-docs-parity.mjs', () => {
       indexPath,
       indexHtml.replace(
         '</head>',
-        '<script async src="https://www.googletagmanager.com/gtag/js?id=AW-18531225974"></script>\n</head>',
+        '<script async src="https://www.googletagmanager.com/gtag/js?id=AW-18531225974"></script>\n</head>'
       ),
-      'utf8',
+      'utf8'
     );
 
     const privacyPath = path.join(tmpDir, 'privacy.html');
     const html = fs.readFileSync(privacyPath, 'utf8');
     const mutated = html.replace(
       '</ul>',
-      '<li>No hardcoded administrative tokens or third-party tracking pixels exist within our client extensions or web pages.</li></ul>',
+      '<li>No hardcoded administrative tokens or third-party tracking pixels exist within our client extensions or web pages.</li></ul>'
     );
     fs.writeFileSync(privacyPath, mutated, 'utf8');
 
@@ -143,7 +153,7 @@ describe('verify-docs-parity.mjs', () => {
     const html = fs.readFileSync(privacyPath, 'utf8');
     const mutated = html.replace(
       '</body>',
-      '<p>Logged to CelebrationLog via Gemini with Amazon gift cards.</p></body>',
+      '<p>Logged to CelebrationLog via Gemini with Amazon gift cards.</p></body>'
     );
     fs.writeFileSync(privacyPath, mutated, 'utf8');
 
@@ -160,7 +170,10 @@ describe('verify-docs-parity.mjs', () => {
 
     const llmsPath = path.join(tmpDir, 'llms.txt');
     const content = fs.readFileSync(llmsPath, 'utf8');
-    const mutated = content.replace('https://yearly.click/google-calendar-birthday-reminders/', 'https://yearly.click/removed/');
+    const mutated = content.replace(
+      'https://yearly.click/google-calendar-birthday-reminders/',
+      'https://yearly.click/removed/'
+    );
     expect(mutated).not.toBe(content);
     fs.writeFileSync(llmsPath, mutated, 'utf8');
 
@@ -178,7 +191,7 @@ describe('verify-docs-parity.mjs', () => {
     const content = fs.readFileSync(llmsFullPath, 'utf8');
     const mutated = content.replace(
       '`calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`)',
-      '(plus extension permissions `storage`, `tabs`, `identity`, `alarms`)',
+      '(plus extension permissions `storage`, `tabs`, `identity`, `alarms`)'
     );
     expect(mutated).not.toBe(content);
     fs.writeFileSync(llmsFullPath, mutated, 'utf8');
@@ -198,7 +211,7 @@ describe('verify-docs-parity.mjs', () => {
     const mutated = html
       .replaceAll(
         'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
-        'https://www.googleapis.com/auth/calendar.readonly',
+        'https://www.googleapis.com/auth/calendar.readonly'
       )
       .replace('only the 6 OAuth scopes', 'only the 9 OAuth scopes');
     expect(mutated).not.toBe(html);
@@ -218,7 +231,7 @@ describe('verify-docs-parity.mjs', () => {
     const html = fs.readFileSync(subpagePath, 'utf8');
     const mutated = html.replace(
       '"about": {\n          "@id": "https://yearly.click/#app"\n        }',
-      '"about": {\n          "@type": "SoftwareApplication",\n          "@id": "https://yearly.click/#app",\n          "name": "Yearly"\n        }',
+      '"about": {\n          "@type": "SoftwareApplication",\n          "@id": "https://yearly.click/#app",\n          "name": "Yearly"\n        }'
     );
     expect(mutated).not.toBe(html);
     fs.writeFileSync(subpagePath, mutated, 'utf8');

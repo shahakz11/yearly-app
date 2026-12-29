@@ -248,17 +248,17 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     });
 
     expect(toQuizLink.getAttribute('href')).toBe(
-      '/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap',
+      '/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap'
     );
     expect(toHomeLink.getAttribute('href')).toBe(
-      '/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap',
+      '/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap'
     );
   });
 
   it('attaches parsed UTM parameters to trackEvent and store CTA gtag calls', () => {
     const cwsAnchor = createMockAnchor(
       'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn',
-      { 'data-cta-location': 'hero' },
+      { 'data-cta-location': 'hero' }
     );
 
     const { dataLayer, YearlyAnalytics, dispatchClick } = runAnalyticsSandbox({

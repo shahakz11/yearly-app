@@ -154,47 +154,49 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
   it('fails when unchecked [ ] ARCHIVE rows remain', () => {
     const registryPath = writeTempFile(
       'unchecked.md',
-      buildRegistryFixture({ uncheckedArchives: 2 }),
-    );
-    const { status, json } = runCheck(['--registry', registryPath, '--now', '2026-12-28']);
-
-    expect(status).toBe(1);
-    expect(json.ok).toBe(false);
-    expect(json.failures.some((f) => f.id === 'archive_runbook' && f.message.includes('2 unchecked'))).toBe(true);
-  });
-
-  it('fails when Section 6 bio URL is cleartext HTTP', () => {
-    const registryPath = writeTempFile(
-      'http-bio.md',
-      buildRegistryFixture({ bioUrl: 'http://Yearly.click', bioChecked: true }),
+      buildRegistryFixture({ uncheckedArchives: 2 })
     );
     const { status, json } = runCheck(['--registry', registryPath, '--now', '2026-12-28']);
 
     expect(status).toBe(1);
     expect(json.ok).toBe(false);
     expect(
-      json.failures.some((f) => f.id === 'bio_url' && f.message.includes('Cleartext HTTP')),
+      json.failures.some((f) => f.id === 'archive_runbook' && f.message.includes('2 unchecked'))
+    ).toBe(true);
+  });
+
+  it('fails when Section 6 bio URL is cleartext HTTP', () => {
+    const registryPath = writeTempFile(
+      'http-bio.md',
+      buildRegistryFixture({ bioUrl: 'http://Yearly.click', bioChecked: true })
+    );
+    const { status, json } = runCheck(['--registry', registryPath, '--now', '2026-12-28']);
+
+    expect(status).toBe(1);
+    expect(json.ok).toBe(false);
+    expect(
+      json.failures.some((f) => f.id === 'bio_url' && f.message.includes('Cleartext HTTP'))
     ).toBe(true);
   });
 
   it('fails when bio update checkbox is still unchecked', () => {
     const registryPath = writeTempFile(
       'unchecked-bio.md',
-      buildRegistryFixture({ bioUrl: CANONICAL_BIO_URL, bioChecked: false }),
+      buildRegistryFixture({ bioUrl: CANONICAL_BIO_URL, bioChecked: false })
     );
     const { status, json } = runCheck(['--registry', registryPath, '--now', '2026-12-28']);
 
     expect(status).toBe(1);
     expect(json.ok).toBe(false);
     expect(
-      json.failures.some((f) => f.id === 'bio_url' && f.message.includes('still unchecked')),
+      json.failures.some((f) => f.id === 'bio_url' && f.message.includes('still unchecked'))
     ).toBe(true);
   });
 
   it('detects duplicate captions in active historical KEEP posts and published Reels', () => {
     const histDupPath = writeTempFile(
       'dup-hist.md',
-      buildRegistryFixture({ duplicateHistoricalKeep: true }),
+      buildRegistryFixture({ duplicateHistoricalKeep: true })
     );
     const histRes = runCheck(['--registry', histDupPath, '--now', '2026-12-28']);
     expect(histRes.status).toBe(1);
@@ -202,7 +204,7 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
 
     const pubDupPath = writeTempFile(
       'dup-pub.md',
-      buildRegistryFixture({ duplicatePublishedCaption: true }),
+      buildRegistryFixture({ duplicatePublishedCaption: true })
     );
     const pubRes = runCheck(['--registry', pubDupPath, '--now', '2026-12-28']);
     expect(pubRes.status).toBe(1);
@@ -212,26 +214,26 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
   it('fails when publishing dormancy exceeds 14 days or no non-AI Reel is logged', () => {
     const stalePath = writeTempFile(
       'stale.md',
-      buildRegistryFixture({ publishedNonAiDate: '2026-12-01' }),
+      buildRegistryFixture({ publishedNonAiDate: '2026-12-01' })
     );
     const staleRes = runCheck(['--registry', stalePath, '--now', '2026-12-28']);
     expect(staleRes.status).toBe(1);
     expect(
       staleRes.json.failures.some(
-        (f) => f.id === 'non_ai_cadence' && f.message.includes('27 days old'),
-      ),
+        (f) => f.id === 'non_ai_cadence' && f.message.includes('27 days old')
+      )
     ).toBe(true);
 
     const emptyPath = writeTempFile(
       'empty-pub.md',
-      buildRegistryFixture({ publishedNonAiDate: null }),
+      buildRegistryFixture({ publishedNonAiDate: null })
     );
     const emptyRes = runCheck(['--registry', emptyPath, '--now', '2026-12-28']);
     expect(emptyRes.status).toBe(1);
     expect(
       emptyRes.json.failures.some(
-        (f) => f.id === 'non_ai_cadence' && f.message.includes('No published non-AI Reel'),
-      ),
+        (f) => f.id === 'non_ai_cadence' && f.message.includes('No published non-AI Reel')
+      )
     ).toBe(true);
   });
 
@@ -244,7 +246,7 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
         website: CANONICAL_BIO_URL,
         media_count: 3, // 2 KEEP + 1 published
         latest_post_timestamp: '2026-12-20T18:00:00Z',
-      }),
+      })
     );
     const cleanRes = runCheck([
       '--registry',
@@ -263,7 +265,7 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
         website: 'http://Yearly.click',
         media_count: 36,
         latest_post_timestamp: '2026-12-01T18:00:00Z',
-      }),
+      })
     );
     const driftRes = runCheck([
       '--registry',
@@ -275,7 +277,7 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
     ]);
     expect(driftRes.status).toBe(1);
     expect(driftRes.json.failures.map((f) => f.id)).toEqual(
-      expect.arrayContaining(['live_website', 'live_media_count', 'live_dormancy']),
+      expect.arrayContaining(['live_website', 'live_media_count', 'live_dormancy'])
     );
   });
 
@@ -283,7 +285,7 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
     const repoRegistryPath = path.join(
       ROOT_DIR,
       'marketing-kit',
-      'instagram-reels-caption-registry.md',
+      'instagram-reels-caption-registry.md'
     );
     const { json } = runCheck(['--registry', repoRegistryPath, '--now', '2026-12-28']);
 

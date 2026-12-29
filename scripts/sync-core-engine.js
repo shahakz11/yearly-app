@@ -11,10 +11,7 @@ const path = require('path');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const SOURCE_REL = 'shared/CoreEngine.js';
-const TARGET_RELS = [
-  'gas/CoreEngine.js',
-  'extension/core/CoreEngine.js',
-];
+const TARGET_RELS = ['gas/CoreEngine.js', 'extension/core/CoreEngine.js'];
 
 function sha256(filePath) {
   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
@@ -37,14 +34,14 @@ function main() {
     const targetHash = sha256(targetPath);
     if (targetHash !== sourceHash) {
       console.error(
-        `Error: SHA-256 mismatch after copying ${SOURCE_REL} -> ${targetRel} (${sourceHash} !== ${targetHash})`,
+        `Error: SHA-256 mismatch after copying ${SOURCE_REL} -> ${targetRel} (${sourceHash} !== ${targetHash})`
       );
       process.exit(1);
     }
   }
 
   console.log(
-    `Synced ${SOURCE_REL} -> ${TARGET_RELS.join(', ')} (sha256:${sourceHash.slice(0, 12)})`,
+    `Synced ${SOURCE_REL} -> ${TARGET_RELS.join(', ')} (sha256:${sourceHash.slice(0, 12)})`
   );
 }
 

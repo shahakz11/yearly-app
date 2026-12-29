@@ -15,7 +15,10 @@ const PLACEHOLDER_SVG =
   '<text x="48" y="58" font-size="38" text-anchor="middle">💐</text></svg>';
 
 function resolveChromiumExecutable(): string | undefined {
-  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH && fs.existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)) {
+  if (
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH &&
+    fs.existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)
+  ) {
     return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
   }
   const defaultPath = chromium.executablePath();
@@ -67,7 +70,11 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     // Offline routing: serve local Calendar fixture and stub all external domains
     await context.route('**/*', async (route) => {
       const url = route.request().url();
-      if (url.startsWith('chrome-extension://') || url.startsWith('data:') || url.startsWith('about:')) {
+      if (
+        url.startsWith('chrome-extension://') ||
+        url.startsWith('data:') ||
+        url.startsWith('about:')
+      ) {
         return route.continue();
       }
       if (url.startsWith('https://calendar.google.com/')) {
@@ -116,7 +123,9 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
 
   test('F1–F6 & Visual/Edge Checks: Badge injection, multilingual extraction, modal, backdrop/Escape close, FloristOne & WhatsApp links', async () => {
     const page = await context.newPage();
-    await page.goto('https://calendar.google.com/calendar/u/0/r', { waitUntil: 'domcontentloaded' });
+    await page.goto('https://calendar.google.com/calendar/u/0/r', {
+      waitUntil: 'domcontentloaded',
+    });
 
     // F1: Sarah's Birthday receives 🎁 badge within 2s
     const sarahChip = page.locator('[data-eventid="evt-sarah-bday"]');
@@ -133,18 +142,16 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(budgetChip.locator('.autogifter-badge')).toHaveCount(0);
 
     // Edge cases: Multilingual (Spanish & French) and apostrophe names extract cleanly
-    await expect(page.locator('[data-eventid="evt-valentina-es"] .autogifter-badge')).toHaveAttribute(
-      'data-recipient-name',
-      'Valentina'
-    );
+    await expect(
+      page.locator('[data-eventid="evt-valentina-es"] .autogifter-badge')
+    ).toHaveAttribute('data-recipient-name', 'Valentina');
     await expect(page.locator('[data-eventid="evt-luc-fr"] .autogifter-badge')).toHaveAttribute(
       'data-recipient-name',
       'Luc'
     );
-    await expect(page.locator('[data-eventid="evt-dangelo-apos"] .autogifter-badge')).toHaveAttribute(
-      'data-recipient-name',
-      "D'Angelo"
-    );
+    await expect(
+      page.locator('[data-eventid="evt-dangelo-apos"] .autogifter-badge')
+    ).toHaveAttribute('data-recipient-name', "D'Angelo");
 
     // MutationObserver: dynamically added celebration chip gets a single badge
     await page.evaluate(() => {
@@ -161,9 +168,12 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       chip.appendChild(span);
       cell.appendChild(chip);
     });
-    await expect(page.locator('[data-eventid="evt-maya-dynamic"] .autogifter-badge')).toHaveCount(1, {
-      timeout: 3000,
-    });
+    await expect(page.locator('[data-eventid="evt-maya-dynamic"] .autogifter-badge')).toHaveCount(
+      1,
+      {
+        timeout: 3000,
+      }
+    );
 
     // Save screenshot of injected calendar badges
     await page.screenshot({ path: '/tmp/playwright-calendar-badges.png' });
@@ -262,7 +272,9 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     // Verify per-event explicit opt-in calendar action buttons on celebration cards
     const firstEnrichBtn = popupPage.locator('.celebration-card .btn-enrich-event').first();
     await expect(firstEnrichBtn).toContainText('Add Links & Reminders to Event');
-    await expect(popupPage.locator('.celebration-card .btn-remove-links').first()).toContainText('Remove Gift Links');
+    await expect(popupPage.locator('.celebration-card .btn-remove-links').first()).toContainText(
+      'Remove Gift Links'
+    );
     await firstEnrichBtn.scrollIntoViewIfNeeded();
     await popupPage.screenshot({ path: '/tmp/popup-card-opt-in-actions.png' });
     await popupPage.evaluate(() => window.scrollTo(0, 0));
