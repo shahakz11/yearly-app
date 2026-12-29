@@ -103,7 +103,7 @@ jobs:
       - name: Validate GAS manifest, clasp config & JS syntax
         run: |
           set -euo pipefail
-          test -f .clasp.json
+          test -f .clasp.json.example
           test -f gas/appsscript.json
           npm run lint:hygiene
 

@@ -25,6 +25,8 @@
     "web:css:watch": "tailwindcss -c ./tailwind.config.js -i ./styles/docs.css -o ./docs/assets/styles.css --watch",
     "verify:docs": "node scripts/verify-docs.mjs",
     "verify:docs:parity": "node scripts/verify-docs-parity.mjs",
+    "prepare": "git config core.hooksPath .githooks",
+    "check:git-ignore": "node scripts/check-git-ignore.mjs",
     "lint:hygiene": "npm run build:core && node scripts/verify-repo-hygiene.mjs",
     "package:extension": "npm run build:core && node scripts/package-extension.mjs",
     "gas:login": "npx @google/clasp login",

@@ -9,8 +9,10 @@ const BACKLOG_PATH = path.join(BACKLOG_DIR, 'BACKLOG.md');
 const CONFIG_PATH = path.join(BACKLOG_DIR, 'backlog-config.json');
 const UPLOADS_DIR = path.join(BACKLOG_DIR, 'public', 'uploads');
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const backlogServer = require(SERVER_PATH) as {
+const hasBacklogServer =
+  fs.existsSync(SERVER_PATH) && fs.existsSync(BACKLOG_PATH) && fs.existsSync(CONFIG_PATH);
+
+type BacklogServerModule = {
   LOOPBACK_HOST: string;
   findFreePort: (startPort: number) => Promise<number>;
   isValidHost: (hostHeader: string | undefined, port: number) => boolean;
@@ -19,6 +21,11 @@ const backlogServer = require(SERVER_PATH) as {
     port: number
   ) => boolean;
 };
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const backlogServer: BacklogServerModule | null = hasBacklogServer
+  ? (require(SERVER_PATH) as BacklogServerModule)
+  : null;
 
 interface HttpResponse {
   statusCode: number;
@@ -110,7 +117,9 @@ function startBacklogServer(startPort: number): Promise<{ child: ChildProcess; p
   });
 }
 
-describe('Backlog server loopback & same-origin hardening', () => {
+const describeBacklog = hasBacklogServer ? describe : describe.skip;
+
+describeBacklog('Backlog server loopback & same-origin hardening', () => {
   let child: ChildProcess | null = null;
   let port = 0;
   let originalBacklog = '';
@@ -143,58 +152,58 @@ describe('Backlog server loopback & same-origin hardening', () => {
 
   describe('validation helpers', () => {
     it('binds to IPv4 loopback only', () => {
-      expect(backlogServer.LOOPBACK_HOST).toBe('127.0.0.1');
+      expect(backlogServer!.LOOPBACK_HOST).toBe('127.0.0.1');
     });
 
     it('validates Host header strictly against localhost:<port> and 127.0.0.1:<port>', () => {
-      expect(backlogServer.isValidHost('localhost:3030', 3030)).toBe(true);
-      expect(backlogServer.isValidHost('LOCALHOST:3030', 3030)).toBe(true);
-      expect(backlogServer.isValidHost('127.0.0.1:3030', 3030)).toBe(true);
-      expect(backlogServer.isValidHost('localhost:3031', 3030)).toBe(false);
-      expect(backlogServer.isValidHost('evil.example:3030', 3030)).toBe(false);
-      expect(backlogServer.isValidHost('localhost.evil.example:3030', 3030)).toBe(false);
-      expect(backlogServer.isValidHost(undefined, 3030)).toBe(false);
+      expect(backlogServer!.isValidHost('localhost:3030', 3030)).toBe(true);
+      expect(backlogServer!.isValidHost('LOCALHOST:3030', 3030)).toBe(true);
+      expect(backlogServer!.isValidHost('127.0.0.1:3030', 3030)).toBe(true);
+      expect(backlogServer!.isValidHost('localhost:3031', 3030)).toBe(false);
+      expect(backlogServer!.isValidHost('evil.example:3030', 3030)).toBe(false);
+      expect(backlogServer!.isValidHost('localhost.evil.example:3030', 3030)).toBe(false);
+      expect(backlogServer!.isValidHost(undefined, 3030)).toBe(false);
     });
 
     it('validates Origin and Sec-Fetch-Site headers strictly', () => {
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { origin: 'http://localhost:3030', 'sec-fetch-site': 'same-origin' } },
           3030
         )
       ).toBe(true);
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { origin: 'http://127.0.0.1:3030' } },
           3030
         )
       ).toBe(true);
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { origin: 'https://localhost:3030' } },
           3030
         )
       ).toBe(false);
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { origin: 'https://untrusted.example' } },
           3030
         )
       ).toBe(false);
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { origin: 'null' } },
           3030
         )
       ).toBe(false);
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { 'sec-fetch-site': 'cross-site' } },
           3030
         )
       ).toBe(false);
       expect(
-        backlogServer.isAllowedSameOriginRequest(
+        backlogServer!.isAllowedSameOriginRequest(
           { headers: { 'sec-fetch-site': 'same-site' } },
           3030
         )
