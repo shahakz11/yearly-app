@@ -375,10 +375,20 @@ function findHtmlFiles(dir, results = []) {
 }
 
 const cdnViolations = [];
+const missingStylesheetLinks = [];
 for (const htmlFile of findHtmlFiles(DOCS_DIR).sort()) {
+  const relPath = path.relative(DOCS_DIR, htmlFile).split(path.sep).join('/');
   const html = fs.readFileSync(htmlFile, 'utf8');
   if (/cdn\.tailwindcss\.com|tailwind\.config/i.test(html)) {
-    cdnViolations.push(path.relative(DOCS_DIR, htmlFile).split(path.sep).join('/'));
+    cdnViolations.push(relPath);
+  }
+  const expectedHref = relPath.includes('/') ? '../assets/styles.css' : 'assets/styles.css';
+  const linkRe = new RegExp(
+    `<link\\b[^>]*\\brel\\s*=\\s*["']stylesheet["'][^>]*\\bhref\\s*=\\s*["']${expectedHref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*>`,
+    'i',
+  );
+  if (!linkRe.test(html)) {
+    missingStylesheetLinks.push(`${relPath} (expected ${expectedHref})`);
   }
 }
 if (cdnViolations.length > 0) {
@@ -387,6 +397,13 @@ if (cdnViolations.length > 0) {
   );
 } else {
   pass('docs/ contains zero cdn.tailwindcss.com or inline tailwind.config references');
+}
+if (missingStylesheetLinks.length > 0) {
+  fail(
+    `docs/ HTML page(s) missing compiled Tailwind stylesheet link: ${missingStylesheetLinks.join(', ')}`,
+  );
+} else {
+  pass('docs/ HTML pages all link to compiled assets/styles.css');
 }
 
 // 7. Content, FAQ JSON-LD & tracking disclosure parity

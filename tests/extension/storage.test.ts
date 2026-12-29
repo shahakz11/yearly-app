@@ -187,7 +187,17 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
         });
       });
 
-      const res = await storage.fetchCalendarEventsViaOAuth(30, true);
+      // Default sync is read-only (zero PATCH requests)
+      const defaultRes = await storage.fetchCalendarEventsViaOAuth(30, true);
+      expect(defaultRes.ok).toBe(true);
+      expect(defaultRes.data.sync.scanned).toBe(3);
+      expect(defaultRes.data.sync.enriched).toBe(2);
+      expect(fetchedUrls.some((u) => u.includes('pageToken=page-2-token'))).toBe(true);
+      expect(fetchedUrls.filter((u) => u.startsWith('PATCH ')).length).toBe(0);
+
+      // Opt-in enrichment runs PATCH for both celebrations
+      fetchedUrls.length = 0;
+      const res = await storage.fetchCalendarEventsViaOAuth(30, true, { enrichEvents: true });
       expect(res.ok).toBe(true);
       expect(res.data.sync.scanned).toBe(3);
       expect(res.data.sync.enriched).toBe(2);
@@ -643,7 +653,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       return makeResponse(404, {});
     });
 
-    const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+    const res = await storage.fetchCalendarEventsViaOAuth(30, false, { enrichEvents: true });
     expect(res.ok).toBe(true);
     // Already enriched event produced ZERO PATCH calls
     expect(patchAttempts['evt-already-enriched']).toBeUndefined();
@@ -657,4 +667,103 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect.objectContaining({ eventId: 'evt-always-503', status: 503 })
     ]);
   }, 15000);
+  it('additively merges Yearly reminders while preserving existing email/SMS/popup alerts and respecting the 5-override cap', () => {
+    const existing = {
+      useDefault: false,
+      overrides: [
+        { method: 'email', minutes: 30 },
+        { method: 'sms', minutes: 60 },
+        { method: 'popup', minutes: 15 },
+        { method: 'email', minutes: 1440 }
+      ]
+    };
+    const desired = [
+      { method: 'popup', minutes: 9420 },
+      { method: 'popup', minutes: 3660 }
+    ];
+
+    const merged = storage.mergeEventReminders(existing, desired);
+    expect(merged).toEqual({
+      useDefault: false,
+      overrides: [
+        { method: 'email', minutes: 30 },
+        { method: 'sms', minutes: 60 },
+        { method: 'popup', minutes: 15 },
+        { method: 'email', minutes: 1440 },
+        { method: 'popup', minutes: 9420 } // 5th slot; 6th capped per Google Calendar API limit
+      ]
+    });
+
+    // Empty desired list returns null so PATCH omits reminders completely
+    expect(storage.mergeEventReminders(existing, [])).toBeNull();
+  });
+
+  it('supports explicit enrichCalendarEvent, removeYearlyLinksFromEvent, and createEditableReminderCopy while respecting zero reminders', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation((_opts: any, cb: (token: string | null) => void) => cb('valid-token'));
+    await storage.saveSettings({ reminders: [] });
+
+    const requests: Array<{ method: string; url: string; body: any }> = [];
+    (global as any).fetch = jest.fn(async (url: string, opts: any) => {
+      const method = (opts && opts.method) || 'GET';
+      requests.push({ method, url, body: opts && opts.body ? JSON.parse(opts.body) : null });
+      if (method === 'POST') {
+        return makeResponse(200, { id: 'created-copy-1', summary: 'Holiday Copy' });
+      }
+      return makeResponse(200, { ok: true });
+    });
+
+    const editableEvt = {
+      id: 'evt-edit-1',
+      calendarId: 'primary',
+      isReadOnly: false,
+      isAllDay: true,
+      recipientName: 'Alex',
+      celebrationType: 'birthday',
+      occasionCategory: 'birthday',
+      description: 'Bring chocolate cake',
+      reminders: { useDefault: false, overrides: [{ method: 'email', minutes: 30 }] }
+    };
+
+    // 1. Enrich with reminders: [] omits `reminders` from PATCH body
+    const enrichRes = await storage.enrichCalendarEvent(editableEvt, { interactive: true });
+    expect(enrichRes.ok).toBe(true);
+    expect(requests[0].method).toBe('PATCH');
+    expect(requests[0].body.description).toContain('Bring chocolate cake');
+    expect(requests[0].body.description).toContain('autogifter:start');
+    expect(requests[0].body.reminders).toBeUndefined();
+
+    // 2. Remove Gift Links strips only the Yearly marker block and preserves user notes
+    const removeRes = await storage.removeYearlyLinksFromEvent({
+      ...editableEvt,
+      description: requests[0].body.description
+    });
+    expect(removeRes.ok).toBe(true);
+    expect(requests[1].method).toBe('PATCH');
+    expect(requests[1].body.description).toBe('Bring chocolate cake');
+    expect(requests[1].body.reminders).toBeUndefined();
+
+    // 3. Read-only event rejects direct enrich and supports explicit createEditableReminderCopy
+    const readOnlyEvt = {
+      id: 'evt-ro-1',
+      calendarId: 'en.usa#holiday@group.v.calendar.google.com',
+      isReadOnly: true,
+      isAllDay: true,
+      rawTitle: "Mother's Day",
+      recipientName: 'Mom',
+      celebrationType: 'mothers_day',
+      date: '2026-05-10',
+      start: { date: '2026-05-10' },
+      end: { date: '2026-05-11' }
+    };
+    const roReject = await storage.enrichCalendarEvent(readOnlyEvt);
+    expect(roReject.ok).toBe(false);
+
+    const copyRes = await storage.createEditableReminderCopy(readOnlyEvt);
+    expect(copyRes.ok).toBe(true);
+    expect(copyRes.eventId).toBe('created-copy-1');
+    expect(requests[2].method).toBe('POST');
+    expect(requests[2].url).toContain('/calendars/primary/events');
+    expect(requests[2].body.start).toEqual({ date: '2026-05-10' });
+    expect(requests[2].body.reminders).toBeUndefined();
+  });
 });
