@@ -277,8 +277,18 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       calendar: { calendarId: 'primary', id: 'evt_greet_1' },
     });
 
-    // Section 0: Suggested Greeting
-    const greetingSection = card.sections[0];
+    // Section 0: Calendar Reminders & Gift Links (unenriched read-only notice + opt-in button)
+    const statusSection = card.sections[0];
+    expect(statusSection.header).toContain('Calendar Reminders & Gift Links');
+    const statusWidget = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
+    expect(statusWidget.text).toContain('Not yet added to this event');
+    const statusBtnSet = statusSection.widgets.find((w: any) => w.type === 'ButtonSet');
+    expect(
+      statusBtnSet.buttons.some((b: any) => b.text.includes('Add Yearly Reminders & Gift Links'))
+    ).toBe(true);
+
+    // Section 1: Suggested Greeting
+    const greetingSection = card.sections[1];
     expect(greetingSection.header).toContain('Suggested Greeting');
     const greetingWidget = greetingSection.widgets.find((w: any) => w.type === 'DecoratedText');
     expect(greetingWidget.text).toContain('Sarah');
@@ -293,8 +303,8 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(waBtn.openLink.url).toContain('https://api.whatsapp.com/send?text=');
     expect(emailBtn.openLink.url).toContain('mailto:?subject=');
 
-    // Section 1: FloristOne Bouquets render first, and no Digital Gift Card section renders when unverified
-    const floristSection = card.sections[1];
+    // Section 2: FloristOne Bouquets render first, and no Digital Gift Card section renders when unverified
+    const floristSection = card.sections[2];
     expect(floristSection.header).toContain('FloristOne');
     const giftCardSectionWhenDisabled = card.sections.find(
       (s: any) => s.header && s.header.includes('Digital Gift Cards')
@@ -316,7 +326,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       const gcIdx = cardWithGc.sections.findIndex(
         (s: any) => s.header && s.header.includes('$15–$100')
       );
-      expect(floristIdx).toBe(1);
+      expect(floristIdx).toBe(2);
       expect(gcIdx).toBeGreaterThan(floristIdx);
 
       const gcSection = cardWithGc.sections[gcIdx];
@@ -341,7 +351,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
 
     const updatedCard = regenResponse.navigation.updateCard;
     expect(updatedCard).not.toBeNull();
-    const updatedGreetingWidget = updatedCard.sections[0].widgets.find(
+    const updatedGreetingWidget = updatedCard.sections[1].widgets.find(
       (w: any) => w.type === 'DecoratedText'
     );
     expect(updatedGreetingWidget.topLabel).toContain('Fun');
@@ -411,6 +421,38 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     }
   });
 
+  it('onCalendarEventOpen renders Reminders Active with configured days for already-enriched events without patching', () => {
+    AddOn.onSaveAddonSettings({
+      formInputs: { reminders: ['14', '3'] },
+    });
+
+    const evt = MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_already_enriched_card',
+      summary: "Maya's Birthday 🎂",
+      description:
+        'Bring flowers\n<a href="https://www.floristone.com/cart.cfm?pid=1&affiliateid=2026097209">Order</a>',
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' },
+    });
+
+    const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+    try {
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_already_enriched_card' },
+      });
+
+      expect(patchSpy).not.toHaveBeenCalled();
+      expect(evt.description).toContain('Bring flowers');
+      const statusSection = card.sections[0];
+      expect(statusSection.header).toContain('Calendar Reminders & Gift Links');
+      const statusWidget = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(statusWidget.text).toContain('Reminders Active');
+      expect(statusWidget.bottomLabel).toContain('14d, 3d');
+    } finally {
+      patchSpy.mockRestore();
+    }
+  });
+
   it('renders greeting tone dropdown and editable greeting input; selecting Formal or editing text updates card and share links in place', () => {
     MockCalendarAdvancedService.addEvent('primary', {
       id: 'evt_greet_2',
@@ -423,7 +465,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       calendar: { calendarId: 'primary', id: 'evt_greet_2' },
     });
 
-    const greetingSection = card.sections[0];
+    const greetingSection = card.sections[1];
     const toneSelector = greetingSection.widgets.find(
       (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
     );
@@ -453,13 +495,13 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(formalResp.type).toBe('ActionResponse');
     expect(formalResp.navigation.type).toBe('Navigation');
     const formalCard = formalResp.navigation.updateCard;
-    const formalDecorated = formalCard.sections[0].widgets.find(
+    const formalDecorated = formalCard.sections[1].widgets.find(
       (w: any) => w.type === 'DecoratedText'
     );
-    const formalInput = formalCard.sections[0].widgets.find(
+    const formalInput = formalCard.sections[1].widgets.find(
       (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
     );
-    const formalBtnSet = formalCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+    const formalBtnSet = formalCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
     const formalEmailBtn = formalBtnSet.buttons.find((b: any) => b.text.includes('Email'));
 
     expect(formalDecorated.topLabel).toContain('Formal');
@@ -473,7 +515,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       formInput: { greetingText: customText },
     });
     const editedCard = editedResp.navigation.updateCard;
-    const editedBtnSet = editedCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+    const editedBtnSet = editedCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
     const editedWaBtn = editedBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
     const editedEmailBtn = editedBtnSet.buttons.find((b: any) => b.text.includes('Email'));
 
