@@ -306,14 +306,17 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     });
   });
 
-  it('includes sm:hidden mobile quiz handoff card, live GWM CTA flag, analytics.js, and funnel hooks in docs/index.html and docs/quiz/index.html', () => {
+  it('includes sm:hidden mobile quiz handoff card, hidden sm:block desktop quiz band, shared GWM flag script, analytics.js, and funnel hooks in docs/index.html and docs/quiz/index.html', () => {
     const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
     const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
 
     expect(indexHtml).toContain('id="mobile-quiz-handoff"');
     expect(indexHtml).toContain('class="sm:hidden');
+    expect(indexHtml).toContain('id="desktop-quiz-band"');
+    expect(indexHtml).toContain('class="hidden sm:block');
     expect(indexHtml).toContain('id="hero-mobile-quiz-cta" href="quiz/"');
-    expect(indexHtml).toContain('window.YEARLY_GWM_MARKETPLACE_APPROVED = true');
+    expect(indexHtml).toContain('<script src="assets/gwm-release-flag.js"></script>');
+    expect(indexHtml).not.toContain('YEARLY_GWM_MARKETPLACE_APPROVED = false');
     expect(indexHtml).toContain('<script src="assets/analytics.js"></script>');
     expect(indexHtml).toContain("window.YearlyAnalytics.trackEvent('mobile_quiz_handoff_click'");
     expect(quizHtml).toContain('<script src="../assets/analytics.js"></script>');
@@ -322,5 +325,112 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(quizHtml).toContain("trackQuizEvent('quiz_share'");
     expect(quizHtml).toContain("trackQuizEvent('quiz_desktop_handoff_click'");
     expect(quizHtml).toContain('trackQuizEvent(`quiz_handoff_${action}`');
+  });
+});
+
+describe('Shared Google Workspace Marketplace release flag (docs/assets/gwm-release-flag.js)', () => {
+  const GWM_FLAG_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'gwm-release-flag.js');
+  const GWM_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
+
+  function createMockElement(
+    initialAttrs: Record<string, string> = {},
+    initialClasses: string[] = []
+  ) {
+    const attrs: Record<string, string> = { ...initialAttrs };
+    const classSet = new Set<string>(initialClasses);
+    return {
+      attrs,
+      classList: {
+        add: (...cls: string[]) => cls.forEach((c) => classSet.add(c)),
+        remove: (...cls: string[]) => cls.forEach((c) => classSet.delete(c)),
+        toggle: (c: string, force?: boolean) => {
+          const shouldAdd = typeof force === 'boolean' ? force : !classSet.has(c);
+          if (shouldAdd) classSet.add(c);
+          else classSet.delete(c);
+        },
+        contains: (c: string) => classSet.has(c),
+      },
+      getAttribute: (name: string) =>
+        Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null,
+      setAttribute: (name: string, val: string) => {
+        attrs[name] = String(val);
+      },
+      removeAttribute: (name: string) => {
+        delete attrs[name];
+      },
+    };
+  }
+
+  it('defaults YEARLY_GWM_MARKETPLACE_APPROVED to true, unhides CTAs, toggles prerelease/approved copy, updates JSON-LD, and has zero tracking hooks', () => {
+    const scriptCode = fs.readFileSync(GWM_FLAG_PATH, 'utf8');
+    expect(scriptCode).not.toMatch(/analytics\.js|gtag|googletagmanager|YearlyAnalytics/i);
+
+    const headerCta = createMockElement(
+      { 'data-gwm-cta': 'header', 'data-gwm-responsive-show': 'md:inline-flex' },
+      ['hidden']
+    );
+    const heroCta = createMockElement(
+      { 'data-gwm-cta': 'hero', 'data-gwm-show-class': 'inline-flex' },
+      ['hidden']
+    );
+    const footerContainer = createMockElement({ 'data-gwm-cta-container': 'footer' }, ['hidden']);
+    const prereleaseEl = createMockElement({ 'data-gwm-prerelease': '' }, []);
+    const approvedEl = createMockElement({ 'data-gwm-approved': '' }, ['hidden']);
+    const jsonLdEl = {
+      textContent: JSON.stringify({
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'SoftwareApplication',
+            installUrl: [
+              'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn',
+            ],
+          },
+        ],
+      }),
+    };
+
+    const documentMock = {
+      readyState: 'complete',
+      addEventListener: () => {},
+      getElementById: (id: string) => (id === 'yearly-jsonld' ? jsonLdEl : null),
+      querySelectorAll: (selector: string) => {
+        if (selector === '[data-gwm-cta]') return [headerCta, heroCta];
+        if (selector === '[data-gwm-cta-container]') return [footerContainer];
+        if (selector === '[data-gwm-prerelease]') return [prereleaseEl];
+        if (selector === '[data-gwm-approved]') return [approvedEl];
+        return [];
+      },
+    };
+
+    const windowMock: Record<string, unknown> = { document: documentMock };
+    windowMock.window = windowMock;
+
+    vm.runInNewContext(scriptCode, windowMock, { filename: 'gwm-release-flag.js' });
+
+    expect(windowMock.YEARLY_GWM_MARKETPLACE_APPROVED).toBe(true);
+    expect(headerCta.getAttribute('href')).toBe(GWM_URL);
+    expect(headerCta.classList.contains('md:inline-flex')).toBe(true);
+    expect(heroCta.getAttribute('href')).toBe(GWM_URL);
+    expect(heroCta.classList.contains('hidden')).toBe(false);
+    expect(heroCta.classList.contains('inline-flex')).toBe(true);
+    expect(footerContainer.classList.contains('hidden')).toBe(false);
+    expect(prereleaseEl.classList.contains('hidden')).toBe(true);
+    expect(approvedEl.classList.contains('hidden')).toBe(false);
+
+    const parsedApproved = JSON.parse(jsonLdEl.textContent);
+    expect(parsedApproved['@graph'][0].installUrl).toContain(GWM_URL);
+
+    // Toggle back to false and verify prerelease fallback still works cleanly
+    const applyFlag = windowMock.applyGwmReleaseFlag as (approved: boolean) => void;
+    applyFlag(false);
+    expect(heroCta.getAttribute('href')).toBeNull();
+    expect(heroCta.classList.contains('hidden')).toBe(true);
+    expect(footerContainer.classList.contains('hidden')).toBe(true);
+    expect(prereleaseEl.classList.contains('hidden')).toBe(false);
+    expect(approvedEl.classList.contains('hidden')).toBe(true);
+
+    const parsedPrerelease = JSON.parse(jsonLdEl.textContent);
+    expect(parsedPrerelease['@graph'][0].installUrl).not.toContain(GWM_URL);
   });
 });
