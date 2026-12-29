@@ -3872,7 +3872,7 @@ function forceReauthorization() {
     );
   } else {
     logAddOnInfo(
-      'Please visit https://myaccount.google.com/connections to remove Auto-Gifter permissions and re-authorize.'
+      'Please visit https://myaccount.google.com/connections to remove Yearly permissions and re-authorize.'
     );
   }
 }

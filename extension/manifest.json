@@ -29,7 +29,7 @@
         "content/calendarDomAdapter.js",
         "content/content.js"
       ],
-      "css": ["content/content.css"],
+      "css": ["shared/tokens.css", "content/content.css"],
       "run_at": "document_idle"
     }
   ],
