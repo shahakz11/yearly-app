@@ -2128,4 +2128,44 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       jest.useRealTimers();
     }
   });
+
+  it('deduplicates badges and collected celebrations across multi-day split chips sharing the same data-eventid', () => {
+    const main = env.document.createElement('div');
+    main.setAttribute('role', 'main');
+
+    const cells: MockElement[] = [];
+    const chips: MockElement[] = [];
+    for (let day = 1; day <= 3; day += 1) {
+      const cell = env.document.createElement('div');
+      cell.className = 'cal-cell';
+      const chip = env.document.createElement('div');
+      chip.setAttribute('role', 'button');
+      chip.setAttribute('data-eventchip', 'true');
+      chip.setAttribute('data-eventid', 'evt-elena-3day');
+      chip.setAttribute('aria-label', `Elena's Birthday 🎂, All day, October ${11 + day}, 2026`);
+      const span = env.document.createElement('span');
+      span.textContent = "Elena's Birthday 🎂";
+      chip.appendChild(span);
+      cell.appendChild(chip);
+      main.appendChild(cell);
+      cells.push(cell);
+      chips.push(chip);
+    }
+    env.document.body.appendChild(main);
+
+    // Full scan injects exactly 1 badge on the primary chip and collects 1 celebration
+    const injected = content.scanAndInjectBadges(main);
+    expect(injected).toBe(1);
+    expect(getSiblingBadges(chips[0])).toHaveLength(1);
+    expect(getSiblingBadges(chips[1])).toHaveLength(0);
+    expect(getSiblingBadges(chips[2])).toHaveLength(0);
+
+    // Incremental sub-root scan on split day 2 cell does NOT inject a duplicate badge
+    expect(content.scanAndInjectBadges(cells[1])).toBe(0);
+    expect(getSiblingBadges(chips[1])).toHaveLength(0);
+
+    // Celebration collection also deduplicates across split chips
+    const celebrations = content.scanCelebrationEvents(main);
+    expect(celebrations.filter((c: any) => c.recipientName === 'Elena')).toHaveLength(1);
+  });
 });

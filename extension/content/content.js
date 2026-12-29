@@ -922,6 +922,24 @@
       return true;
     }
 
+    function hasOtherBadgedChipForEventId(chip, normalizedEventId) {
+      if (!normalizedEventId) return false;
+      for (var i = 0; i < activeBadgePairs.length; i++) {
+        var pair = activeBadgePairs[i];
+        if (!pair || !pair.chip || pair.chip === chip || !pair.badge || !pair.badge.parentNode) {
+          continue;
+        }
+        var pairId =
+          typeof pair.chip.getAttribute === 'function'
+            ? pair.chip.getAttribute('data-eventid')
+            : null;
+        if (pairId && String(pairId).trim() === normalizedEventId) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     function scanCalendarChips(rootElement, options) {
       var opts = options || {};
       var shouldInject = opts.injectBadges !== false;
@@ -940,6 +958,8 @@
       var injectedCount = 0;
       var celebrations = [];
       var seenKeys = {};
+      var seenBadgeEventIds = {};
+      var seenCollectedEventIds = {};
       var suggestedBrand = null;
 
       for (var i = 0; i < chips.length; i++) {
@@ -961,13 +981,30 @@
           continue;
         }
 
+        var rawEventId =
+          typeof chip.getAttribute === 'function' ? chip.getAttribute('data-eventid') : null;
+        var normalizedEventId = rawEventId ? String(rawEventId).trim() : '';
+
+        var isDuplicateSplitChip = Boolean(
+          normalizedEventId &&
+          (seenBadgeEventIds[normalizedEventId] ||
+            hasOtherBadgedChipForEventId(chip, normalizedEventId))
+        );
+        if (normalizedEventId && !isDuplicateSplitChip) {
+          seenBadgeEventIds[normalizedEventId] = true;
+        }
+
         var needsBadgeInjection = false;
         if (shouldInject) {
           var existingBadge = findBadgeForChip(chip);
           var hasInjectedAttr =
             chip.getAttribute('data-autogifter-injected') === 'true' ||
             chip.getAttribute('data-yearly-badge') === 'true';
-          if (existingBadge && hasInjectedAttr) {
+          if (isDuplicateSplitChip) {
+            if ((existingBadge || hasInjectedAttr) && removeStaleBadge(chip)) {
+              updateChipCacheEntry(chip, title, result, false);
+            }
+          } else if (existingBadge && hasInjectedAttr) {
             positionBadgeForChip(chip, existingBadge);
             if (!classified.cacheHit || !classified.badged) {
               updateChipCacheEntry(chip, title, result, true);
@@ -991,7 +1028,11 @@
         }
 
         if (shouldCollect) {
-          var eventId = chip.getAttribute('data-eventid') || 'dom-evt-' + i;
+          var eventId = normalizedEventId || 'dom-evt-' + i;
+          if (normalizedEventId) {
+            if (seenCollectedEventIds[normalizedEventId]) continue;
+            seenCollectedEventIds[normalizedEventId] = true;
+          }
           var rName = result.recipientName || result.name || 'Friend';
           var cType = result.celebrationType || result.type || 'birthday';
           var occasionCategory =
