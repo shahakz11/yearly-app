@@ -8,9 +8,33 @@
  * Automatically opens or focuses Google Calendar upon installation or sync.
  */
 try {
-  importScripts('core/CoreEngine.js', 'storage.js');
+  importScripts('core/piiRedactor.js', 'core/telemetry.js', 'core/CoreEngine.js', 'storage.js');
 } catch (_e) {
   // Module environment fallback
+}
+
+function reportBackgroundIssue(severity, message, meta, error) {
+  var telemetry =
+    typeof AutoGifterTelemetry !== 'undefined'
+      ? AutoGifterTelemetry
+      : typeof globalThis !== 'undefined' && globalThis.AutoGifterTelemetry
+        ? globalThis.AutoGifterTelemetry
+        : null;
+  if (!telemetry) return;
+  try {
+    if (error && typeof telemetry.captureError === 'function') {
+      telemetry.captureError('BackgroundWorker', error, meta || {}, 'extension_background');
+    } else if (typeof telemetry.log === 'function') {
+      telemetry.log(
+        severity || 'WARN',
+        'BackgroundWorker',
+        message,
+        meta || {},
+        null,
+        'extension_background'
+      );
+    }
+  } catch (_) {}
 }
 
 var ALARM_NAME = 'yearly_periodic_sync';
@@ -146,6 +170,11 @@ function acquireSyncLock() {
             '[Yearly Background] Failed to read sync lock:',
             chrome.runtime.lastError.message
           );
+          reportBackgroundIssue(
+            'WARN',
+            'Failed to read sync lock: ' + chrome.runtime.lastError.message,
+            { phase: 'acquireSyncLock', operation: 'get' }
+          );
           resolve(lockId);
           return;
         }
@@ -174,12 +203,18 @@ function acquireSyncLock() {
               '[Yearly Background] Failed to set sync lock:',
               chrome.runtime.lastError.message
             );
+            reportBackgroundIssue(
+              'WARN',
+              'Failed to set sync lock: ' + chrome.runtime.lastError.message,
+              { phase: 'acquireSyncLock', operation: 'set' }
+            );
           }
           resolve(lockId);
         });
       });
     } catch (err) {
       console.warn('[Yearly Background] Sync lock acquire error:', err);
+      reportBackgroundIssue('ERROR', 'Sync lock acquire error', { phase: 'acquireSyncLock' }, err);
       resolve(lockId);
     }
   });
@@ -205,11 +240,17 @@ function releaseSyncLock() {
             '[Yearly Background] Failed to release sync lock:',
             chrome.runtime.lastError.message
           );
+          reportBackgroundIssue(
+            'WARN',
+            'Failed to release sync lock: ' + chrome.runtime.lastError.message,
+            { phase: 'releaseSyncLock', operation: 'remove' }
+          );
         }
         resolve();
       });
     } catch (err) {
       console.warn('[Yearly Background] Sync lock release error:', err);
+      reportBackgroundIssue('ERROR', 'Sync lock release error', { phase: 'releaseSyncLock' }, err);
       resolve();
     }
   });
@@ -391,6 +432,12 @@ function performBackgroundSync(options) {
         return res;
       } else {
         var errMsg = (res && res.error) || 'Failed to sync calendar events';
+        reportBackgroundIssue(
+          'ERROR',
+          'Background sync failed: ' + errMsg,
+          { interactive: isInteractive, days: syncDays },
+          new Error(errMsg)
+        );
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
           chrome.storage.local.set({
             yearly_sync_status: {
@@ -404,6 +451,12 @@ function performBackgroundSync(options) {
     } catch (err) {
       var caughtMsg = err && err.message ? err.message : String(err);
       console.warn('[Yearly Background] Sync notice:', err);
+      reportBackgroundIssue(
+        'ERROR',
+        'Background sync exception',
+        { interactive: isInteractive, days: syncDays },
+        err
+      );
       if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
         chrome.storage.local.set({
           yearly_sync_status: {
@@ -444,6 +497,11 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
                 '[Yearly Background] Failed to create periodic sync alarm:',
                 chrome.runtime.lastError.message
               );
+              reportBackgroundIssue(
+                'ERROR',
+                'Failed to create periodic sync alarm: ' + chrome.runtime.lastError.message,
+                { hook: 'onInstalled', alarmName: ALARM_NAME }
+              );
             }
           }
         );
@@ -467,6 +525,11 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
               '[Yearly Background] Failed to check periodic sync alarm:',
               chrome.runtime.lastError.message
             );
+            reportBackgroundIssue(
+              'ERROR',
+              'Failed to check periodic sync alarm: ' + chrome.runtime.lastError.message,
+              { hook: 'onStartup', alarmName: ALARM_NAME }
+            );
             return;
           }
           if (!alarm && chrome.alarms.create) {
@@ -480,6 +543,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
                   console.warn(
                     '[Yearly Background] Failed to create periodic sync alarm on startup:',
                     chrome.runtime.lastError.message
+                  );
+                  reportBackgroundIssue(
+                    'ERROR',
+                    'Failed to create periodic sync alarm on startup: ' +
+                      chrome.runtime.lastError.message,
+                    { hook: 'onStartup', alarmName: ALARM_NAME }
                   );
                 }
               }
@@ -495,6 +564,11 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     chrome.alarms.onAlarm.addListener(function (alarm) {
       if (chrome.runtime && chrome.runtime.lastError) {
         console.warn('[Yearly Background] Alarm listener error:', chrome.runtime.lastError.message);
+        reportBackgroundIssue(
+          'ERROR',
+          'Alarm listener error: ' + chrome.runtime.lastError.message,
+          { hook: 'onAlarm' }
+        );
         return;
       }
       if (alarm && alarm.name === ALARM_NAME) {
