@@ -10,6 +10,8 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     expect(typeof AutoGifterCore.classifyEvent).toBe('function');
     expect(typeof AutoGifterCore.generateGreeting).toBe('function');
     expect(typeof AutoGifterCore.buildWhatsAppShareUrl).toBe('function');
+    expect(typeof AutoGifterCore.buildEmailShareUrl).toBe('function');
+    expect(typeof AutoGifterCore.buildGmailComposeUrl).toBe('function');
     expect(typeof AutoGifterCore.sanitizePhoneNumber).toBe('function');
     expect(typeof AutoGifterCore.getActivePartners).toBe('function');
     expect(typeof AutoGifterCore.getPartnersForSurface).toBe('function');
@@ -1236,6 +1238,87 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(emailUrl).toContain(
         encodeURIComponent('https://www.floristone.com/cart.cfm?dcode=B07')
       );
+
+      const gmailUrl = AutoGifterCore.buildGmailComposeUrl({
+        subject: 'Happy Birthday Sarah!',
+        greeting: 'Happy Birthday, Sarah! 🎂',
+        giftLink: 'https://www.floristone.com/cart.cfm?dcode=B07',
+      });
+      expect(
+        gmailUrl.startsWith(
+          'https://mail.google.com/mail/?view=cm&fs=1&su=Happy%20Birthday%20Sarah!&body='
+        )
+      ).toBe(true);
+      expect(gmailUrl).toContain(
+        encodeURIComponent('https://www.floristone.com/cart.cfm?dcode=B07')
+      );
+      expect(decodeURIComponent(gmailUrl)).toContain('Happy Birthday, Sarah! 🎂');
+    });
+
+    it('supports variantIndex templates per tone with occasion fallback and modulo wrap-around in generateGreeting', () => {
+      const tones = ['warm', 'fun', 'formal'];
+      const occasions = ['birthday', 'anniversary', 'milestone', 'christmas', 'everyday'];
+
+      for (const occasion of occasions) {
+        for (const tone of tones) {
+          const v0 = AutoGifterCore.generateGreeting({
+            recipientName: 'Sarah',
+            celebrationType: occasion,
+            tone,
+            relationship: 'friend',
+            variantIndex: 0,
+          });
+          const v1 = AutoGifterCore.generateGreeting({
+            recipientName: 'Sarah',
+            celebrationType: occasion,
+            tone,
+            relationship: 'friend',
+            variantIndex: 1,
+          });
+          expect(v0).toContain('Sarah');
+          expect(v1).toContain('Sarah');
+          expect(v1).not.toBe(v0);
+
+          // High variantIndex wraps cleanly via modulo and always returns a valid greeting
+          const vHigh = AutoGifterCore.generateGreeting({
+            recipientName: 'Sarah',
+            celebrationType: occasion,
+            tone,
+            relationship: 'friend',
+            variantIndex: 99,
+          });
+          expect(vHigh).toContain('Sarah');
+          expect(vHigh.length).toBeGreaterThan(15);
+        }
+      }
+
+      // Birthday warm has 3 variants (0, 1, 2) and wraps at 3 back to 0
+      const b0 = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        variantIndex: 0,
+      });
+      const b1 = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        variantIndex: 1,
+      });
+      const b2 = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        variantIndex: 2,
+      });
+      const b3 = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        variantIndex: 3,
+      });
+      expect(new Set([b0, b1, b2]).size).toBe(3);
+      expect(b3).toBe(b0);
     });
 
     it('supports all 5 relationship types, everyday templates, and recipient names on anniversaries in generateGreeting', () => {

@@ -76,6 +76,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect.arrayContaining([
           'https://www.floristone.com/',
           'https://floristone.com/',
+          'https://api.whatsapp.com/',
+          'https://mail.google.com/',
           'https://yearly.click/',
         ])
       );
@@ -578,12 +580,32 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders?.overrides?.length).toBe(2);
     });
 
-    it('handles action callbacks onRegenerateGreeting, onManualMarkSent, and onSaveAddonSettings', () => {
+    it('handles action callbacks onRegenerateGreeting, onShareGreetingWhatsApp, onShareGreetingEmail, onManualMarkSent, and onSaveAddonSettings', () => {
       const regResp = AddOn.onRegenerateGreeting({
-        parameters: { recipientName: 'Sarah', celebrationType: 'birthday' },
+        parameters: { recipientName: 'Sarah', celebrationType: 'birthday', currentTone: 'warm' },
       });
       expect(regResp.type).toBe('ActionResponse');
-      expect(regResp.notification.text).toContain('greeting');
+      expect(regResp.notification.text).toContain('warm');
+
+      const waResp = AddOn.onShareGreetingWhatsApp({
+        parameters: { recipientName: 'Sarah', celebrationType: 'birthday' },
+        formInput: { greetingText: 'Live WhatsApp greeting for Sarah!' },
+      });
+      expect(waResp.type).toBe('ActionResponse');
+      expect(waResp.openLink.url).toContain('https://api.whatsapp.com/send?text=');
+      expect(decodeURIComponent(waResp.openLink.url)).toContain(
+        'Live WhatsApp greeting for Sarah!'
+      );
+
+      const emailResp = AddOn.onShareGreetingEmail({
+        parameters: { recipientName: 'Sarah', celebrationType: 'birthday' },
+        formInput: { greetingText: 'Live Gmail greeting for Sarah!' },
+      });
+      expect(emailResp.type).toBe('ActionResponse');
+      expect(emailResp.openLink.url).toContain('https://mail.google.com/mail/?view=cm&fs=1&su=');
+      expect(decodeURIComponent(emailResp.openLink.url)).toContain(
+        'Live Gmail greeting for Sarah!'
+      );
 
       const markResp = AddOn.onManualMarkSent({
         parameters: { eventId: 'evt_sarah_1', recipientName: 'Sarah', celebrationType: 'birthday' },
@@ -2218,7 +2240,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(nonCelebJoined).not.toContain('<a href=');
       expect(nonCelebJoined).not.toContain(marker);
 
-      // Celebration card Suggested Greeting widget also escapes injected markup
+      // Celebration card renders greeting only in plain-text TextInput (no DecoratedText markup injection)
       const celebCard = AddOn.buildCelebrationCard(
         { id: 'evt_celeb_xss', summary: `Alice Birthday ${marker}` },
         {
@@ -2233,9 +2255,15 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       );
       const celebFields = collectDecoratedTextFields(celebCard);
       const celebJoined = celebFields.join('\n');
-      expect(celebJoined).toContain('&lt;a href=');
       expect(celebJoined).not.toContain('<a href=');
       expect(celebJoined).not.toContain(marker);
+      const greetingTextWidget = celebCard.sections[1].widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+      );
+      expect(greetingTextWidget).toBeDefined();
+      expect(
+        celebCard.sections[1].widgets.find((w: any) => w.type === 'DecoratedText')
+      ).toBeUndefined();
 
       // Fallback cards escape dynamic notice/context labels too
       const emptyCard = AddOn.buildEmptyCard(`Error: ${marker}`);

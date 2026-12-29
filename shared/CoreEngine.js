@@ -2033,6 +2033,11 @@
       var relationship = String(options.relationship || 'friend')
         .toLowerCase()
         .trim();
+      var parsedVariant =
+        options.variantIndex !== undefined && options.variantIndex !== null
+          ? parseInt(options.variantIndex, 10)
+          : 0;
+      var variantIdx = isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant;
 
       if (GREETING_TONES.indexOf(tone) === -1) {
         tone = 'warm';
@@ -2632,10 +2637,156 @@
 
       var categoryGreetings = greetings[type] || greetings.everyday;
       var toneEntry = categoryGreetings[tone] || categoryGreetings.warm;
-      if (typeof toneEntry === 'string') {
-        return toneEntry;
-      }
-      return toneEntry[relationship] || toneEntry.friend;
+      var primaryGreeting =
+        typeof toneEntry === 'string' ? toneEntry : toneEntry[relationship] || toneEntry.friend;
+
+      var altGreetings = {
+        birthday: {
+          warm: [
+            'Wishing you the happiest of birthdays, ' +
+              name +
+              '! 🎂 Hope your day is as bright and wonderful as you are.',
+            'Warmest birthday wishes, ' +
+              name +
+              '! 🎂 May the year ahead bring you joy, health, and great moments.',
+          ],
+          fun: [
+            'Cheers to another trip around the sun, ' +
+              name +
+              '! 🎉 Have an awesome birthday full of laughs and cake!',
+            'Happy Birthday, ' +
+              name +
+              '! 🥳 Wishing you zero stress, extra frosting, and an unforgettable celebration!',
+          ],
+          formal: [
+            'Warmest birthday wishes, ' +
+              name +
+              '. Wishing you a pleasant celebration and a prosperous year ahead.',
+            'Please accept my best wishes on your birthday, ' +
+              name +
+              '. May the coming year be rewarding and fulfilling.',
+          ],
+        },
+        anniversary: {
+          warm: [
+            'Happy Anniversary, ' +
+              name +
+              '! 💍 Wishing you many more years of love, laughter, and shared happiness.',
+            'Warmest anniversary wishes, ' +
+              name +
+              '! 💍 Celebrating the wonderful memories you have built together.',
+          ],
+          fun: [
+            'Happy Anniversary, ' +
+              name +
+              '! 🥂 Still an unbeatable duo—hope you celebrate in style today!',
+            'Cheers to another amazing year together, ' +
+              name +
+              '! 🎊 Here is to even more adventures ahead!',
+          ],
+          formal: [
+            'Congratulations on your anniversary, ' +
+              name +
+              '. Wishing you continued happiness and many memorable years ahead.',
+            'Warmest regards on your anniversary, ' +
+              name +
+              '. May the coming year bring you lasting joy.',
+          ],
+        },
+        milestone: {
+          warm: [
+            'Congratulations on this wonderful milestone, ' +
+              name +
+              '! ✨ So proud of all you have accomplished.',
+          ],
+          fun: [
+            'Way to go, ' +
+              name +
+              '! 🎉 Huge congratulations on crushing this milestone—time to celebrate!',
+          ],
+          formal: [
+            'Please accept my sincere congratulations on this milestone, ' +
+              name +
+              '. Wishing you continued success.',
+          ],
+        },
+        sympathy: {
+          warm: [
+            'Sending heartfelt condolences and gentle thoughts to you, ' +
+              name +
+              '. 🤍 Wishing you comfort and peace.',
+          ],
+          fun: [
+            'Holding you close in my thoughts today, ' +
+              name +
+              '. 🤍 Wishing you strength and comfort.',
+          ],
+          formal: [
+            'Please accept my sincere condolences, ' +
+              name +
+              '. Wishing you and your family peace during this difficult time.',
+          ],
+        },
+        get_well: {
+          warm: [
+            'Thinking of you and wishing you a smooth, speedy recovery, ' +
+              name +
+              '. 💐 Take good care of yourself!',
+          ],
+          fun: [
+            'Sending good vibes and a speedy recovery your way, ' +
+              name +
+              '! 💐 Hope you are back on your feet soon!',
+          ],
+          formal: [
+            'Wishing you a swift and comfortable recovery, ' +
+              name +
+              '. Please take all the time you need to rest.',
+          ],
+        },
+        thank_you: {
+          warm: [
+            'Thank you so much, ' +
+              name +
+              '! 🙏 Your kindness and support truly mean a great deal.',
+          ],
+          fun: [
+            'You are the best, ' +
+              name +
+              '! 🙌 Thanks a million for everything—you really made my day!',
+          ],
+          formal: [
+            'Please accept my sincere thanks, ' +
+              name +
+              '. Your generosity and assistance are greatly appreciated.',
+          ],
+        },
+        everyday: {
+          warm: [
+            'Thinking of you today, ' +
+              name +
+              '! 💛 Wishing you a bright, peaceful, and joyful day ahead.',
+            'Sending warm wishes your way, ' +
+              name +
+              '! 💛 Hope today brings plenty of reasons to smile.',
+          ],
+          fun: [
+            'Hey ' + name + '! 🎉 Sending awesome vibes your way—hope you have a fantastic day!',
+            'Cheers to a great day, ' + name + '! ✨ Hope something fun makes you smile today!',
+          ],
+          formal: [
+            'Warmest regards, ' +
+              name +
+              '. Wishing you a pleasant day and continued success in the weeks ahead.',
+            'Best wishes to you, ' + name + '. Hoping this note finds you well and thriving.',
+          ],
+        },
+      };
+
+      var altCategory = altGreetings[type] || altGreetings.everyday;
+      var altList = altCategory[tone] || altCategory.warm || [];
+      var variants = [primaryGreeting].concat(altList);
+      return variants[variantIdx % variants.length];
     }
 
     function getCelebrationEmoji(type) {
@@ -2733,6 +2884,18 @@
       );
     }
 
+    function buildGmailComposeUrl(options) {
+      options = options || {};
+      var message = buildWhatsAppTextMessage(options);
+      var subject = options.subject || 'A gift for you!';
+      return (
+        'https://mail.google.com/mail/?view=cm&fs=1&su=' +
+        encodeURIComponent(subject) +
+        '&body=' +
+        encodeURIComponent(message)
+      );
+    }
+
     return {
       FLORIST_ONE_AFFILIATE_ID: FLORIST_ONE_AFFILIATE_ID,
       STANDARD_AMOUNTS: STANDARD_AMOUNTS,
@@ -2782,6 +2945,7 @@
       buildWhatsAppTextMessage: buildWhatsAppTextMessage,
       buildWhatsAppShareUrl: buildWhatsAppShareUrl,
       buildEmailShareUrl: buildEmailShareUrl,
+      buildGmailComposeUrl: buildGmailComposeUrl,
     };
   }
 );
