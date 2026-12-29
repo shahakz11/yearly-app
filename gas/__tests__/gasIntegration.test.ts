@@ -2020,4 +2020,274 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
   });
+
+  // =========================================================================
+  // 12. Redundant Apps Script RPC Elimination on Event Open & Enrichment
+  // =========================================================================
+  describe('12. Redundant Apps Script RPC Elimination on Event Open & Enrichment', () => {
+    it('onCalendarEventOpen on an already-enriched recurring primary celebration skips CalendarList.list, skips Calendar writes, and reads autogifter_reminders only once', () => {
+      MockPropertiesService.getUserProperties().setProperty('autogifter_reminders', '[14,3]');
+
+      const enrichedDesc = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        existingNotes: 'Remember to bring cake!',
+        reminders: [14, 3],
+        locale: 'en-US',
+        affiliateId: AutoGifterCore.FLORIST_ONE_AFFILIATE_ID,
+        surface: 'cal_desc',
+      });
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_recurring_sarah_20261001',
+        recurringEventId: 'evt_recurring_sarah_master',
+        summary: "Sarah's Birthday 🎂",
+        description: enrichedDesc,
+        start: { date: '2026-10-01' },
+        end: { date: '2026-10-02' },
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: 'popup', minutes: (14 * 24 - 11) * 60 },
+            { method: 'popup', minutes: (3 * 24 - 11) * 60 },
+          ],
+        },
+      });
+
+      const getSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'get');
+      const listCalSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'list');
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      const insertSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'insert');
+      const userProps = MockPropertiesService.getUserProperties();
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+
+      try {
+        const card = AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt_recurring_sarah_20261001' },
+        });
+
+        expect(card.type).toBe('Card');
+        expect(card.header.subtitle).toContain("Sarah's Celebration");
+        expect(getSpy).toHaveBeenCalledTimes(1);
+        expect(listCalSpy).not.toHaveBeenCalled();
+        expect(patchSpy).not.toHaveBeenCalled();
+        expect(insertSpy).not.toHaveBeenCalled();
+
+        // autogifter_reminders must be read exactly once (reused by createReminderSettingsSection)
+        const reminderReads = getPropSpy.mock.calls.filter((c) => c[0] === 'autogifter_reminders');
+        expect(reminderReads).toHaveLength(1);
+
+        // Card renders configured reminders accurately in both status and settings sections
+        const statusDecor = card.sections[0].widgets.find((w: any) => w.type === 'DecoratedText');
+        expect(statusDecor.text).toContain('Reminders Active');
+        expect(statusDecor.bottomLabel).toContain('14d, 3d');
+
+        const settingsSection = card.sections.find(
+          (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+        );
+        expect(settingsSection).toBeDefined();
+        const remindersInput = settingsSection.widgets.find(
+          (w: any) => w.fieldName === 'reminders'
+        );
+        const selectedValues = remindersInput.items
+          .filter((item: any) => item.selected)
+          .map((item: any) => item.value);
+        expect(selectedValues).toEqual(['14', '3']);
+      } finally {
+        getSpy.mockRestore();
+        listCalSpy.mockRestore();
+        patchSpy.mockRestore();
+        insertSpy.mockRestore();
+        getPropSpy.mockRestore();
+      }
+    });
+
+    it('onCalendarEventOpen on a non-celebration primary event performs 1 Events.get, 0 CalendarList.list, 0 patches, and 0 PropertiesService reads', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_weekly_sync',
+        summary: 'Weekly Engineering Sync',
+        start: { dateTime: '2026-10-05T10:00:00Z' },
+        end: { dateTime: '2026-10-05T10:30:00Z' },
+      });
+
+      const getSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'get');
+      const listCalSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'list');
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      const userProps = MockPropertiesService.getUserProperties();
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+
+      try {
+        const card = AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt_weekly_sync' },
+        });
+        expect(card.type).toBe('Card');
+        expect(card.header.subtitle).toBe('No Celebration Detected');
+        expect(getSpy).toHaveBeenCalledTimes(1);
+        expect(listCalSpy).not.toHaveBeenCalled();
+        expect(patchSpy).not.toHaveBeenCalled();
+        expect(getPropSpy.mock.calls.filter((c) => c[0] === 'autogifter_reminders')).toHaveLength(
+          0
+        );
+      } finally {
+        getSpy.mockRestore();
+        listCalSpy.mockRestore();
+        patchSpy.mockRestore();
+        getPropSpy.mockRestore();
+      }
+    });
+
+    it('enrichCalendarEvent and onEnrichCalendarEvent skip redundant instance and recurring master patches when description and reminders already match, and reuse userReminders in card refresh', () => {
+      MockPropertiesService.getUserProperties().setProperty('autogifter_reminders', '[7,3]');
+
+      const enrichedDesc = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Liam',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        existingNotes: 'Likes jazz vinyl',
+        reminders: [7, 3],
+        locale: '',
+        affiliateId: AutoGifterCore.FLORIST_ONE_AFFILIATE_ID,
+        surface: 'cal_desc',
+      });
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_liam_master',
+        summary: "Liam's Birthday 🎂",
+        description: enrichedDesc,
+        start: { date: '2026-11-15' },
+        end: { date: '2026-11-16' },
+      });
+      const instance = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_liam_20261115',
+        recurringEventId: 'evt_liam_master',
+        summary: "Liam's Birthday 🎂",
+        description: enrichedDesc,
+        start: { date: '2026-11-15' },
+        end: { date: '2026-11-16' },
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: 'popup', minutes: (7 * 24 - 11) * 60 },
+            { method: 'popup', minutes: (3 * 24 - 11) * 60 },
+          ],
+        },
+      });
+
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      const insertSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'insert');
+      const userProps = MockPropertiesService.getUserProperties();
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+
+      try {
+        // 1. Direct enrichCalendarEvent on already-identical recurring event -> 0 patches, returns true, 0 duplicates
+        const cls = AutoGifterCore.classifyEvent(instance.summary, instance.description || '');
+        const directOk = AddOn.enrichCalendarEvent(
+          instance,
+          null,
+          'primary',
+          instance.id,
+          cls,
+          instance.description || '',
+          AutoGifterCore,
+          [7, 3],
+          '',
+          { allowReadOnlyBridge: true }
+        );
+        expect(directOk).toBe(true);
+        expect(patchSpy).not.toHaveBeenCalled();
+        expect(insertSpy).not.toHaveBeenCalled();
+
+        // 2. onEnrichCalendarEvent on same event -> 0 patches and exactly 1 autogifter_reminders read across enrich + card rebuild
+        getPropSpy.mockClear();
+        const resp = AddOn.onEnrichCalendarEvent({
+          parameters: { calendarId: 'primary', eventId: 'evt_liam_20261115' },
+        });
+        expect(resp.type).toBe('ActionResponse');
+        expect(resp.navigation.updateCard).not.toBeNull();
+        expect(patchSpy).not.toHaveBeenCalled();
+        expect(insertSpy).not.toHaveBeenCalled();
+        expect(getPropSpy.mock.calls.filter((c) => c[0] === 'autogifter_reminders')).toHaveLength(
+          1
+        );
+
+        // 3. Changing reminder settings updates only reminders on both instance and recurring master without rewriting description
+        const remOk = AddOn.enrichCalendarEvent(
+          instance,
+          null,
+          'primary',
+          instance.id,
+          cls,
+          instance.description || '',
+          AutoGifterCore,
+          [14, 7, 3],
+          ''
+        );
+        expect(remOk).toBe(true);
+        expect(patchSpy).toHaveBeenCalledTimes(2);
+        expect(patchSpy.mock.calls[0][0]).not.toHaveProperty('description');
+        expect(patchSpy.mock.calls[0][0]).toHaveProperty('reminders');
+        expect(patchSpy.mock.calls[0][2]).toBe('evt_liam_20261115');
+        expect(patchSpy.mock.calls[1][2]).toBe('evt_liam_master');
+
+        // 4. Editing user notes to unenriched text updates description on both instance and recurring master without re-sending matching reminders
+        patchSpy.mockClear();
+        const editedNotes = 'Likes jazz vinyl & espresso';
+        instance.description = editedNotes;
+        const notesOk = AddOn.enrichCalendarEvent(
+          instance,
+          null,
+          'primary',
+          instance.id,
+          cls,
+          editedNotes,
+          AutoGifterCore,
+          [14, 7, 3],
+          ''
+        );
+        expect(notesOk).toBe(true);
+        expect(patchSpy).toHaveBeenCalledTimes(2);
+        expect(patchSpy.mock.calls[0][0]).toHaveProperty('description');
+        expect(patchSpy.mock.calls[0][0]).not.toHaveProperty('reminders');
+        expect(patchSpy.mock.calls[0][2]).toBe('evt_liam_20261115');
+        expect(patchSpy.mock.calls[1][2]).toBe('evt_liam_master');
+      } finally {
+        patchSpy.mockRestore();
+        insertSpy.mockRestore();
+        getPropSpy.mockRestore();
+      }
+    });
+
+    it('buildCelebrationCard falls back to getUserReminderSettings when userReminders is omitted and reads autogifter_reminders only once', () => {
+      MockPropertiesService.getUserProperties().setProperty('autogifter_reminders', '[14]');
+      const userProps = MockPropertiesService.getUserProperties();
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+
+      try {
+        const card = AddOn.buildCelebrationCard(
+          { id: 'evt_fallback_rem', summary: "Ava's Birthday 🎂", description: '' },
+          { recipientName: 'Ava', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_fallback_rem'
+        );
+        expect(card.type).toBe('Card');
+        expect(getPropSpy.mock.calls.filter((c) => c[0] === 'autogifter_reminders')).toHaveLength(
+          1
+        );
+        const settingsSection = card.sections.find(
+          (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+        );
+        const remindersInput = settingsSection.widgets.find(
+          (w: any) => w.fieldName === 'reminders'
+        );
+        const selectedValues = remindersInput.items
+          .filter((item: any) => item.selected)
+          .map((item: any) => item.value);
+        expect(selectedValues).toEqual(['14']);
+      } finally {
+        getPropSpy.mockRestore();
+      }
+    });
+  });
 });
