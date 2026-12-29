@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository spans multiple surfaces (`shared/`, `gas/`, `extension/`, `src/`, `docs/`, and `tests/`). All contributors and coding agents must verify their local runtime and run the local CI parity checks below before committing or pushing changes.
+This repository spans multiple surfaces (`shared/`, `gas/`, `extension/`, `docs/`, and `tests/`). All contributors and coding agents must verify their local runtime and run the local CI parity checks below before committing or pushing changes.
 
 ## Local Runtime & Prerequisites
 

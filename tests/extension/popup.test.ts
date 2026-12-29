@@ -529,6 +529,25 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(cards[1].textContent).not.toContain('Best Day Bouquet');
   });
 
+  it('formats badges directly by type for sympathy, get_well, thank_you, and memorial_day', () => {
+    expect(popup.formatCelebrationTypeBadge('sympathy')).toEqual({
+      label: '🤍 Sympathy',
+      className: 'milestone',
+    });
+    expect(popup.formatCelebrationTypeBadge('get_well')).toEqual({
+      label: '💐 Get Well',
+      className: 'milestone',
+    });
+    expect(popup.formatCelebrationTypeBadge('thank_you')).toEqual({
+      label: '🙏 Thank You',
+      className: 'milestone',
+    });
+    expect(popup.formatCelebrationTypeBadge('memorial_day')).toEqual({
+      label: '🇺🇸 Memorial Day',
+      className: 'milestone',
+    });
+  });
+
   it('preserves occasionCategory and passes it to buildEnrichedEventDescription during OAuth calendar sync', async () => {
     env.chrome.identity.getAuthToken = (_options: any, cb: (token: string | null) => void) =>
       cb('mock-oauth-token-occ');

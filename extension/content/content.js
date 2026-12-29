@@ -794,11 +794,19 @@
         whatsappLink.setAttribute('href', waUrl);
 
         var emailSubject =
-          'Happy ' +
-          (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') +
-          ', ' +
-          recipientName +
-          '!';
+          celebrationType === 'sympathy'
+            ? 'Thinking of you, ' + recipientName
+            : celebrationType === 'get_well'
+              ? 'Get Well Soon, ' + recipientName
+              : celebrationType === 'thank_you'
+                ? 'Thank You, ' + recipientName + '!'
+                : celebrationType === 'memorial_day'
+                  ? 'Memorial Day Wishes, ' + recipientName
+                  : 'Happy ' +
+                    (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') +
+                    ', ' +
+                    recipientName +
+                    '!';
         var mailUrl =
           core && typeof core.buildEmailShareUrl === 'function'
             ? core.buildEmailShareUrl({

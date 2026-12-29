@@ -2457,8 +2457,120 @@ CTA Button: Install Free / Learn More</div>
       }
     }
 
-    function getAssetSrc(url) {
-      return url;
+    const ALLOWED_MESSAGE_TYPES = new Set(['receive', 'send', 'draft', 'notif', 'payoff', 'time']);
+    const MESSAGE_TYPE_OPTIONS = [
+      { value: 'receive', label: 'Incoming' },
+      { value: 'send', label: 'Outgoing' },
+      { value: 'draft', label: 'Typing Draft' },
+      { value: 'notif', label: 'Calendar Alert' },
+      { value: 'payoff', label: 'Payoff Reveal' },
+      { value: 'time', label: 'Timestamp' }
+    ];
+    const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+    const SAFE_RELATIVE_IMAGE_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]*\.(?:png|jpe?g|gif|webp|avif)$/i;
+    const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
+
+    function getAssetSrc(url, fallback = 'avatar-husband.jpg') {
+      if (typeof url === 'string') {
+        const trimmed = url.trim();
+        if (trimmed) {
+          if (typeof ASSETS_BASE64 === 'object' && ASSETS_BASE64 !== null && Object.prototype.hasOwnProperty.call(ASSETS_BASE64, trimmed)) {
+            return ASSETS_BASE64[trimmed];
+          }
+          if (SAFE_DATA_IMAGE_RE.test(trimmed)) {
+            return trimmed;
+          }
+          const isKnownAsset =
+            AVATAR_ASSETS.some(a => a.url === trimmed) ||
+            PAYOFF_ASSETS.some(p => p.url === trimmed);
+          if (isKnownAsset && !trimmed.includes('..') && !/["'<>\\]/.test(trimmed)) {
+            return trimmed;
+          }
+          if (SAFE_RELATIVE_IMAGE_RE.test(trimmed) && !trimmed.includes('..')) {
+            return trimmed;
+          }
+        }
+      }
+      return fallback;
+    }
+
+    function toSafeString(val, fallback = '') {
+      if (typeof val === 'string') return val;
+      if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+      return fallback;
+    }
+
+    function toSafeNumber(val, fallback = 0) {
+      const n = Number(val);
+      return Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
+    }
+
+    function sanitizeTemplate(raw, fallbackName = 'Custom Template') {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return null;
+      }
+      const chatType = raw.chatType === 'group' ? 'group' : 'personal';
+      const safeZoneMode = raw.safeZoneMode === 'full' ? 'full' : 'reels';
+      const avatarFallback = chatType === 'group' ? 'avatar-family.jpg' : 'avatar-husband.jpg';
+
+      const sanitized = {
+        name: toSafeString(raw.name, fallbackName) || fallbackName,
+        chatType,
+        contactName: toSafeString(raw.contactName, ''),
+        statusText: toSafeString(raw.statusText, 'iMessage'),
+        avatarUrl: getAssetSrc(raw.avatarUrl, avatarFallback),
+        payoffUrl: getAssetSrc(raw.payoffUrl, 'bouquet-pink-posh.jpg'),
+        safeZoneMode,
+        payoffTitle: toSafeString(raw.payoffTitle, 'Saved at the Buzzer 🚀'),
+        payoffBody: toSafeString(raw.payoffBody, 'Google Calendar reminders (7d & 3d defaults) + FloristOne flower carts.'),
+        payoffBtn: toSafeString(raw.payoffBtn, 'Install Yearly Free'),
+        notifTitle: toSafeString(raw.notifTitle, ''),
+        notifBody: toSafeString(raw.notifBody, ''),
+        notifBtn: toSafeString(raw.notifBtn, ''),
+        messages: []
+      };
+
+      if (typeof raw.defaultHook === 'string') {
+        sanitized.defaultHook = raw.defaultHook;
+      }
+
+      if (Array.isArray(raw.messages)) {
+        sanitized.messages = raw.messages
+          .filter(m => m && typeof m === 'object' && !Array.isArray(m) && ALLOWED_MESSAGE_TYPES.has(m.type))
+          .map(m => ({
+            type: m.type,
+            text: toSafeString(m.text, ''),
+            senderName: toSafeString(m.senderName, ''),
+            delay: toSafeNumber(m.delay, 0)
+          }));
+      }
+
+      if (raw.defaultCopy && typeof raw.defaultCopy === 'object' && !Array.isArray(raw.defaultCopy)) {
+        const copy = {};
+        if (raw.defaultCopy.tiktok && typeof raw.defaultCopy.tiktok === 'object' && !Array.isArray(raw.defaultCopy.tiktok)) {
+          copy.tiktok = {
+            hooks: toSafeString(raw.defaultCopy.tiktok.hooks, ''),
+            caption: toSafeString(raw.defaultCopy.tiktok.caption, '')
+          };
+        }
+        if (raw.defaultCopy.youtube && typeof raw.defaultCopy.youtube === 'object' && !Array.isArray(raw.defaultCopy.youtube)) {
+          copy.youtube = {
+            titles: toSafeString(raw.defaultCopy.youtube.titles, ''),
+            description: toSafeString(raw.defaultCopy.youtube.description, '')
+          };
+        }
+        if (raw.defaultCopy.ads && typeof raw.defaultCopy.ads === 'object' && !Array.isArray(raw.defaultCopy.ads)) {
+          copy.ads = {
+            primary: toSafeString(raw.defaultCopy.ads.primary, ''),
+            headline: toSafeString(raw.defaultCopy.ads.headline, '')
+          };
+        }
+        if (Object.keys(copy).length > 0) {
+          sanitized.defaultCopy = copy;
+        }
+      }
+
+      return sanitized;
     }
 
     // ========================================================
@@ -2478,23 +2590,31 @@ CTA Button: Install Free / Learn More</div>
             'ad-creative-sibling-savior.jpg': 'realistic-anniversary-surprise.jpg',
             'ad-creative-tuesday-trap.jpg': 'realistic-couple-roses.jpg'
           };
-          Object.keys(parsed).forEach(k => {
-            if (BUILTIN_PRESET_IDS.includes(k)) {
-              needsCleanup = true;
-              return;
-            }
-            const tpl = parsed[k];
-            if (tpl && typeof tpl === 'object') {
-              if (legacyPayoffMap[tpl.payoffUrl]) {
-                tpl.payoffUrl = legacyPayoffMap[tpl.payoffUrl];
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            Object.keys(parsed).forEach(k => {
+              if (FORBIDDEN_KEYS.has(k) || BUILTIN_PRESET_IDS.includes(k)) {
+                needsCleanup = true;
+                return;
+              }
+              const tpl = parsed[k];
+              if (tpl && typeof tpl === 'object' && !Array.isArray(tpl)) {
+                if (legacyPayoffMap[tpl.payoffUrl]) {
+                  tpl.payoffUrl = legacyPayoffMap[tpl.payoffUrl];
+                  needsCleanup = true;
+                }
+                const sanitized = sanitizeTemplate(tpl, 'Template ' + k);
+                if (sanitized) {
+                  allPresets[k] = sanitized;
+                } else {
+                  needsCleanup = true;
+                }
+              } else {
                 needsCleanup = true;
               }
-              if (!tpl.safeZoneMode) {
-                tpl.safeZoneMode = 'reels';
-              }
-              allPresets[k] = tpl;
-            }
-          });
+            });
+          } else {
+            needsCleanup = true;
+          }
           if (needsCleanup) {
             persistCustomTemplates();
           }
@@ -2507,9 +2627,15 @@ CTA Button: Install Free / Learn More</div>
 
     function renderPresetSelectOptions() {
       const sel = document.getElementById('presetSelect');
-      sel.innerHTML = Object.keys(allPresets).map(k => `
-        <option value="${k}" ${k === currentPresetId ? 'selected' : ''}>${allPresets[k].name || 'Template ' + k}</option>
-      `).join('');
+      sel.replaceChildren();
+      Object.keys(allPresets).forEach(k => {
+        if (FORBIDDEN_KEYS.has(k)) return;
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = allPresets[k].name || ('Template ' + k);
+        opt.selected = (k === currentPresetId);
+        sel.appendChild(opt);
+      });
 
       const isCustom = !BUILTIN_PRESET_IDS.includes(currentPresetId);
       document.getElementById('deleteTemplateBtn').style.display = isCustom ? 'inline-flex' : 'none';
@@ -2581,7 +2707,16 @@ CTA Button: Install Free / Learn More</div>
       reader.onload = (e) => {
         try {
           const imported = JSON.parse(e.target.result);
-          Object.assign(allPresets, imported);
+          if (!imported || typeof imported !== 'object' || Array.isArray(imported)) {
+            throw new Error("Expected a JSON object mapping template IDs to template objects.");
+          }
+          Object.keys(imported).forEach(k => {
+            if (FORBIDDEN_KEYS.has(k) || BUILTIN_PRESET_IDS.includes(k)) return;
+            const sanitized = sanitizeTemplate(imported[k], 'Template ' + k);
+            if (sanitized) {
+              allPresets[k] = sanitized;
+            }
+          });
           persistCustomTemplates();
           renderPresetSelectOptions();
           showToast("📥 Templates imported successfully!");
@@ -2770,35 +2905,61 @@ CTA Button: Install Free / Learn More</div>
 
     function renderAssetGrids() {
       const avGrid = document.getElementById('avatarGrid');
-      avGrid.innerHTML = AVATAR_ASSETS.map(a => `
-        <div class="asset-card ${state.avatarUrl === a.url ? 'active' : ''}" onclick="selectAvatar('${a.url}')">
-          <img src="${getAssetSrc(a.url)}" alt="${a.label}">
-          <div class="label">${a.label}</div>
-        </div>
-      `).join('');
+      avGrid.replaceChildren();
+      AVATAR_ASSETS.forEach(a => {
+        const card = document.createElement('div');
+        card.className = 'asset-card' + (state.avatarUrl === a.url ? ' active' : '');
+        card.addEventListener('click', () => selectAvatar(a.url));
+
+        const img = document.createElement('img');
+        img.src = getAssetSrc(a.url, 'avatar-husband.jpg');
+        img.alt = toSafeString(a.label, 'Avatar');
+
+        const label = document.createElement('div');
+        label.className = 'label';
+        label.textContent = toSafeString(a.label, '');
+
+        card.appendChild(img);
+        card.appendChild(label);
+        avGrid.appendChild(card);
+      });
 
       const poGrid = document.getElementById('payoffGrid');
-      poGrid.innerHTML = PAYOFF_ASSETS.map(p => `
-        <div class="asset-card ${state.payoffUrl === p.url ? 'active' : ''}" onclick="selectPayoff('${p.url}')">
-          <img src="${getAssetSrc(p.url)}" alt="${p.label}">
-          <div class="label">${p.label}</div>
-        </div>
-      `).join('');
+      poGrid.replaceChildren();
+      PAYOFF_ASSETS.forEach(p => {
+        const card = document.createElement('div');
+        card.className = 'asset-card' + (state.payoffUrl === p.url ? ' active' : '');
+        card.addEventListener('click', () => selectPayoff(p.url));
+
+        const img = document.createElement('img');
+        img.src = getAssetSrc(p.url, 'bouquet-pink-posh.jpg');
+        img.alt = toSafeString(p.label, 'Bouquet');
+
+        const label = document.createElement('div');
+        label.className = 'label';
+        label.textContent = toSafeString(p.label, '');
+
+        card.appendChild(img);
+        card.appendChild(label);
+        poGrid.appendChild(card);
+      });
     }
 
     function selectAvatar(url) {
-      state.avatarUrl = url;
+      const safeUrl = getAssetSrc(url, state.chatType === 'group' ? 'avatar-family.jpg' : 'avatar-husband.jpg');
+      state.avatarUrl = safeUrl;
       renderAssetGrids();
       updateLiveHeader();
-      preloadImage(url);
+      preloadImage(safeUrl);
     }
 
     function selectPayoff(url) {
-      state.payoffUrl = url;
+      const safeUrl = getAssetSrc(url, 'bouquet-pink-posh.jpg');
+      state.payoffUrl = safeUrl;
       renderAssetGrids();
       const pImg = document.getElementById('uiPayoffImg');
-      if (pImg) pImg.src = getAssetSrc(url);
-      preloadImage(url);
+      if (pImg) pImg.src = safeUrl;
+      preloadImage(safeUrl);
     }
 
     function setChatType(type) {
@@ -2847,17 +3008,35 @@ CTA Button: Install Free / Learn More</div>
       document.getElementById('uiSubtext').textContent = state.statusText;
 
       const avContainer = document.getElementById('uiAvatarContainer');
+      avContainer.replaceChildren();
       if (state.chatType === 'group') {
-        avContainer.innerHTML = `
-          <div class="group-avatar-stack">
-            <img src="${getAssetSrc(state.avatarUrl || 'avatar-family.jpg')}" class="av1" alt="Avatar 1">
-            <img src="${getAssetSrc('avatar-wifey.jpg')}" class="av2" alt="Avatar 2">
-          </div>
-        `;
+        const stack = document.createElement('div');
+        stack.className = 'group-avatar-stack';
+
+        const av1 = document.createElement('img');
+        av1.src = getAssetSrc(state.avatarUrl, 'avatar-family.jpg');
+        av1.className = 'av1';
+        av1.alt = 'Avatar 1';
+
+        const av2 = document.createElement('img');
+        av2.src = getAssetSrc('avatar-wifey.jpg', 'avatar-wifey.jpg');
+        av2.className = 'av2';
+        av2.alt = 'Avatar 2';
+
+        stack.appendChild(av1);
+        stack.appendChild(av2);
+        avContainer.appendChild(stack);
       } else if (state.avatarUrl === 'messages ui.jpg') {
-        avContainer.innerHTML = `<div class="avatar-initials-circle">PS</div>`;
+        const initials = document.createElement('div');
+        initials.className = 'avatar-initials-circle';
+        initials.textContent = 'PS';
+        avContainer.appendChild(initials);
       } else {
-        avContainer.innerHTML = `<img class="avatar-img-circle" src="${getAssetSrc(state.avatarUrl)}" alt="Avatar">`;
+        const img = document.createElement('img');
+        img.className = 'avatar-img-circle';
+        img.src = getAssetSrc(state.avatarUrl, 'avatar-husband.jpg');
+        img.alt = 'Avatar';
+        avContainer.appendChild(img);
       }
     }
 
@@ -2880,14 +3059,14 @@ CTA Button: Install Free / Learn More</div>
       document.getElementById('uiPayoffBody').textContent = state.payoffBody;
       document.getElementById('uiPayoffBtn').textContent = state.payoffBtn;
       const pImg = document.getElementById('uiPayoffImg');
-      if (pImg) pImg.src = getAssetSrc(state.payoffUrl);
+      if (pImg) pImg.src = getAssetSrc(state.payoffUrl, 'bouquet-pink-posh.jpg');
     }
 
     let isRecording = false;
 
     function applyPreset(id) {
       if (isRecording) return;
-      if (!allPresets[id]) return;
+      if (FORBIDDEN_KEYS.has(id) || !Object.prototype.hasOwnProperty.call(allPresets, id)) return;
       currentPresetId = id;
       state = JSON.parse(JSON.stringify(allPresets[id]));
       const pSelect = document.getElementById('presetSelect');
@@ -2920,39 +3099,102 @@ CTA Button: Install Free / Learn More</div>
     // Message Sequence Editor
     function renderMessagesEditor() {
       const container = document.getElementById('messagesListContainer');
-      container.innerHTML = state.messages.map((m, idx) => `
-        <div class="msg-item">
-          <div class="msg-item-header">
-            <span class="msg-type-tag ${m.type}">${m.type.toUpperCase()}</span>
-            <span style="font-size: 11px; color: var(--text-muted);">${(m.delay / 1000).toFixed(1)}s</span>
-            <button class="msg-delete-btn" onclick="deleteMessage(${idx})">✕</button>
-          </div>
-          
-          <div style="display: flex; gap: 6px; margin-bottom: 6px;">
-            <select style="width: 105px;" onchange="updateMsgType(${idx}, this.value)">
-              <option value="receive" ${m.type === 'receive' ? 'selected' : ''}>Incoming</option>
-              <option value="send" ${m.type === 'send' ? 'selected' : ''}>Outgoing</option>
-              <option value="draft" ${m.type === 'draft' ? 'selected' : ''}>Typing Draft</option>
-              <option value="notif" ${m.type === 'notif' ? 'selected' : ''}>Calendar Alert</option>
-              <option value="payoff" ${m.type === 'payoff' ? 'selected' : ''}>Payoff Reveal</option>
-              <option value="time" ${m.type === 'time' ? 'selected' : ''}>Timestamp</option>
-            </select>
+      container.replaceChildren();
+      const messages = Array.isArray(state.messages) ? state.messages : [];
 
-            ${state.chatType === 'group' && m.type === 'receive' ? `
-              <input type="text" placeholder="Sender" value="${m.senderName || ''}" style="width: 80px;" class="input-field" oninput="updateMsgSender(${idx}, this.value)">
-            ` : ''}
+      messages.forEach((m, idx) => {
+        const msgType = ALLOWED_MESSAGE_TYPES.has(m.type) ? m.type : 'receive';
+        const delayNum = toSafeNumber(m.delay, 0);
 
-            <input type="number" placeholder="Delay" value="${m.delay}" style="width: 75px;" class="input-field" oninput="updateMsgDelay(${idx}, this.value)">
-          </div>
+        const item = document.createElement('div');
+        item.className = 'msg-item';
 
-          ${m.type !== 'notif' && m.type !== 'payoff' ? `
-            <input type="text" class="input-field" value="${m.text || ''}" oninput="updateMsgText(${idx}, this.value)">
-          ` : `<div style="font-size: 11px; color: var(--accent);">⚡ Triggers pop-up / payoff screen</div>`}
-        </div>
-      `).join('');
+        const header = document.createElement('div');
+        header.className = 'msg-item-header';
+
+        const typeTag = document.createElement('span');
+        typeTag.className = 'msg-type-tag ' + msgType;
+        typeTag.textContent = msgType.toUpperCase();
+
+        const delayTag = document.createElement('span');
+        delayTag.style.fontSize = '11px';
+        delayTag.style.color = 'var(--text-muted)';
+        delayTag.textContent = (delayNum / 1000).toFixed(1) + 's';
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'msg-delete-btn';
+        deleteBtn.textContent = '✕';
+        deleteBtn.addEventListener('click', () => deleteMessage(idx));
+
+        header.appendChild(typeTag);
+        header.appendChild(delayTag);
+        header.appendChild(deleteBtn);
+        item.appendChild(header);
+
+        const controls = document.createElement('div');
+        controls.style.display = 'flex';
+        controls.style.gap = '6px';
+        controls.style.marginBottom = '6px';
+
+        const typeSelect = document.createElement('select');
+        typeSelect.style.width = '105px';
+        MESSAGE_TYPE_OPTIONS.forEach(optDef => {
+          const opt = document.createElement('option');
+          opt.value = optDef.value;
+          opt.textContent = optDef.label;
+          opt.selected = (optDef.value === msgType);
+          typeSelect.appendChild(opt);
+        });
+        typeSelect.addEventListener('change', (e) => updateMsgType(idx, e.target.value));
+        controls.appendChild(typeSelect);
+
+        if (state.chatType === 'group' && msgType === 'receive') {
+          const senderInput = document.createElement('input');
+          senderInput.type = 'text';
+          senderInput.placeholder = 'Sender';
+          senderInput.value = toSafeString(m.senderName, '');
+          senderInput.style.width = '80px';
+          senderInput.className = 'input-field';
+          senderInput.addEventListener('input', (e) => updateMsgSender(idx, e.target.value));
+          controls.appendChild(senderInput);
+        }
+
+        const delayInput = document.createElement('input');
+        delayInput.type = 'number';
+        delayInput.placeholder = 'Delay';
+        delayInput.value = String(delayNum);
+        delayInput.style.width = '75px';
+        delayInput.className = 'input-field';
+        delayInput.addEventListener('input', (e) => updateMsgDelay(idx, e.target.value));
+        controls.appendChild(delayInput);
+
+        item.appendChild(controls);
+
+        if (msgType !== 'notif' && msgType !== 'payoff') {
+          const textInput = document.createElement('input');
+          textInput.type = 'text';
+          textInput.className = 'input-field';
+          textInput.value = toSafeString(m.text, '');
+          textInput.addEventListener('input', (e) => updateMsgText(idx, e.target.value));
+          item.appendChild(textInput);
+        } else {
+          const triggerHint = document.createElement('div');
+          triggerHint.style.fontSize = '11px';
+          triggerHint.style.color = 'var(--accent)';
+          triggerHint.textContent = '⚡ Triggers pop-up / payoff screen';
+          item.appendChild(triggerHint);
+        }
+
+        container.appendChild(item);
+      });
     }
 
-    function updateMsgType(idx, val) { state.messages[idx].type = val; renderMessagesEditor(); }
+    function updateMsgType(idx, val) {
+      if (!ALLOWED_MESSAGE_TYPES.has(val)) return;
+      state.messages[idx].type = val;
+      renderMessagesEditor();
+    }
     function updateMsgSender(idx, val) { state.messages[idx].senderName = val; }
     function updateMsgDelay(idx, val) { state.messages[idx].delay = parseInt(val) || 0; }
     function updateMsgText(idx, val) { state.messages[idx].text = val; }
@@ -3240,11 +3482,12 @@ Output valid JSON only.`;
 
       try {
         if (parsed) {
-          if (!parsed.avatarUrl) parsed.avatarUrl = 'avatar-husband.jpg';
-          if (!parsed.payoffUrl) parsed.payoffUrl = 'bouquet-pink-posh.jpg';
-
           const base = (state && typeof state === 'object') ? state : JSON.parse(JSON.stringify(DEFAULT_PRESETS[1]));
-          state = Object.assign({}, base, parsed);
+          const sanitizedParsed = sanitizeTemplate(parsed, 'AI Script');
+          if (!sanitizedParsed) {
+            throw new Error("AI response did not contain a valid template object.");
+          }
+          state = Object.assign({}, sanitizeTemplate(base, 'AI Script') || {}, sanitizedParsed);
           
           // Save as a new named template automatically
           const autoId = 'ai_' + Date.now();

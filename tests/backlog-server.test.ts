@@ -1,4 +1,5 @@
 import { spawn, ChildProcess } from 'child_process';
+import { EventEmitter } from 'events';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
@@ -11,6 +12,18 @@ const UPLOADS_DIR = path.join(BACKLOG_DIR, 'public', 'uploads');
 
 const backlogServer = require(SERVER_PATH) as {
   LOOPBACK_HOST: string;
+  MAX_JSON_BODY_BYTES: number;
+  MAX_UPLOAD_BYTES: number;
+  MAX_UPLOAD_BODY_BYTES: number;
+  PayloadTooLargeError: new (
+    maxBytes: number,
+    message?: string
+  ) => Error & {
+    statusCode: number;
+    code: string;
+    maxBytes: number;
+  };
+  readJsonBody: (req: unknown, maxBytes: number) => Promise<unknown>;
   findFreePort: (startPort: number) => Promise<number>;
   isValidHost: (hostHeader: string | undefined, port: number) => boolean;
   isAllowedSameOriginRequest: (
@@ -18,7 +31,6 @@ const backlogServer = require(SERVER_PATH) as {
     port: number
   ) => boolean;
   UPLOAD_MIME_TYPES: Record<string, string>;
-  MAX_UPLOAD_BYTES: number;
   validateUploadPayload: (
     payload: unknown
   ) =>
@@ -40,6 +52,8 @@ function httpRequest(
   body?: string
 ): Promise<HttpResponse> {
   return new Promise((resolve, reject) => {
+    let resolved = false;
+    let responseStarted = false;
     const req = http.request(
       {
         hostname: '127.0.0.1',
@@ -49,12 +63,14 @@ function httpRequest(
         headers,
       },
       (res) => {
+        responseStarted = true;
         let data = '';
         res.setEncoding('utf8');
         res.on('data', (chunk) => {
           data += chunk;
         });
         res.on('end', () => {
+          resolved = true;
           resolve({
             statusCode: res.statusCode ?? 0,
             headers: res.headers,
@@ -64,11 +80,90 @@ function httpRequest(
       }
     );
 
-    req.on('error', reject);
+    let writeError: NodeJS.ErrnoException | null = null;
+    req.on('error', (err: NodeJS.ErrnoException) => {
+      if (resolved) return;
+      // When the server rejects an oversized request early with 413 + Connection: close,
+      // the client write side may emit EPIPE/ECONNRESET before the 'response' event fires.
+      if (err.code === 'EPIPE' || err.code === 'ECONNRESET') {
+        writeError = err;
+        return;
+      }
+      reject(err);
+    });
+    req.on('close', () => {
+      if (!resolved && !responseStarted && writeError) {
+        reject(writeError);
+      }
+    });
     if (body !== undefined) {
       req.write(body);
     }
     req.end();
+  });
+}
+
+function httpChunkedRequest(
+  port: number,
+  method: string,
+  reqPath: string,
+  headers: Record<string, string>,
+  chunks: Buffer[]
+): Promise<HttpResponse> {
+  return new Promise((resolve, reject) => {
+    let resolved = false;
+    let responseStarted = false;
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port,
+        method,
+        path: reqPath,
+        headers: {
+          ...headers,
+          'Transfer-Encoding': 'chunked',
+        },
+      },
+      (res) => {
+        responseStarted = true;
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          data += chunk;
+        });
+        res.on('end', () => {
+          resolved = true;
+          resolve({
+            statusCode: res.statusCode ?? 0,
+            headers: res.headers,
+            body: data,
+          });
+        });
+      }
+    );
+
+    let writeError: NodeJS.ErrnoException | null = null;
+    req.on('error', (err: NodeJS.ErrnoException) => {
+      if (resolved) return;
+      if (err.code === 'EPIPE' || err.code === 'ECONNRESET') {
+        writeError = err;
+        return;
+      }
+      reject(err);
+    });
+    req.on('close', () => {
+      if (!resolved && !responseStarted && writeError) {
+        reject(writeError);
+      }
+    });
+
+    for (const chunk of chunks) {
+      if (req.destroyed || req.writableEnded) break;
+      req.write(chunk);
+    }
+    if (!req.destroyed && !req.writableEnded) {
+      req.end();
+    }
   });
 }
 
@@ -407,6 +502,190 @@ describe('Backlog server loopback & same-origin hardening', () => {
       const uploadedFilePath = path.join(BACKLOG_DIR, 'public', uploaded.url.replace(/^\//, ''));
       createdUploads.push(uploadedFilePath);
       expect(fs.existsSync(uploadedFilePath)).toBe(true);
+    });
+  });
+
+  describe('request body and upload size limits', () => {
+    it('exports expected size limit constants and enforces them in readJsonBody', async () => {
+      expect(backlogServer.MAX_JSON_BODY_BYTES).toBe(1 * 1024 * 1024);
+      expect(backlogServer.MAX_UPLOAD_BYTES).toBe(10 * 1024 * 1024);
+      expect(backlogServer.MAX_UPLOAD_BODY_BYTES).toBe(14 * 1024 * 1024);
+
+      // Rejects immediately when Content-Length exceeds maxBytes
+      const oversizedHeaderReq = Object.assign(new EventEmitter(), {
+        headers: { 'content-length': '2048' },
+        pause: jest.fn(),
+      });
+      await expect(backlogServer.readJsonBody(oversizedHeaderReq, 1024)).rejects.toMatchObject({
+        statusCode: 413,
+        code: 'PAYLOAD_TOO_LARGE',
+      });
+      expect(oversizedHeaderReq.pause).toHaveBeenCalledTimes(1);
+      // Emitting an error after pause/teardown must not throw an unhandled error
+      expect(() => oversizedHeaderReq.emit('error', new Error('aborted'))).not.toThrow();
+
+      // Rejects chunked streams without Content-Length when received bytes exceed maxBytes
+      const chunkedReq = Object.assign(new EventEmitter(), {
+        headers: {},
+        pause: jest.fn(),
+      });
+      const promise = backlogServer.readJsonBody(chunkedReq, 16);
+      chunkedReq.emit('data', Buffer.from('{"a":"1234567890'));
+      chunkedReq.emit('data', Buffer.from('1234567890"}'));
+      await expect(promise).rejects.toMatchObject({
+        statusCode: 413,
+        code: 'PAYLOAD_TOO_LARGE',
+      });
+      expect(chunkedReq.pause).toHaveBeenCalledTimes(1);
+      expect(() => chunkedReq.emit('error', new Error('reset'))).not.toThrow();
+    });
+
+    it('rejects oversized POST /api/tasks requests with 413 (Content-Length and chunked) without modifying BACKLOG.md', async () => {
+      const backlogBefore = fs.readFileSync(BACKLOG_PATH, 'utf8');
+      const fiveMiBPayload = JSON.stringify([
+        { id: '999', title: 'A'.repeat(5 * 1024 * 1024), status: 'backlog' },
+      ]);
+
+      const clRes = await httpRequest(
+        port,
+        'POST',
+        '/api/tasks',
+        {
+          Host: `localhost:${port}`,
+          Origin: `http://localhost:${port}`,
+          'Sec-Fetch-Site': 'same-origin',
+          'Content-Type': 'application/json',
+          'Content-Length': String(Buffer.byteLength(fiveMiBPayload)),
+        },
+        fiveMiBPayload
+      );
+      expect(clRes.statusCode).toBe(413);
+      expect(fs.readFileSync(BACKLOG_PATH, 'utf8')).toBe(backlogBefore);
+
+      // Chunked transfer encoding without Content-Length (> 1 MiB)
+      const chunk = Buffer.alloc(256 * 1024, 'x');
+      const chunkedRes = await httpChunkedRequest(
+        port,
+        'POST',
+        '/api/tasks',
+        {
+          Host: `localhost:${port}`,
+          Origin: `http://localhost:${port}`,
+          'Sec-Fetch-Site': 'same-origin',
+          'Content-Type': 'application/json',
+        },
+        [Buffer.from('["'), chunk, chunk, chunk, chunk, chunk, Buffer.from('"]')]
+      );
+      expect(chunkedRes.statusCode).toBe(413);
+      expect(fs.readFileSync(BACKLOG_PATH, 'utf8')).toBe(backlogBefore);
+    });
+
+    it('rejects oversized POST /api/config requests with 413 (Content-Length and chunked) without modifying backlog-config.json', async () => {
+      const configBefore = fs.readFileSync(CONFIG_PATH, 'utf8');
+      const fiveMiBPayload = JSON.stringify({
+        padding: 'B'.repeat(5 * 1024 * 1024),
+      });
+
+      const clRes = await httpRequest(
+        port,
+        'POST',
+        '/api/config',
+        {
+          Host: `localhost:${port}`,
+          Origin: `http://localhost:${port}`,
+          'Sec-Fetch-Site': 'same-origin',
+          'Content-Type': 'application/json',
+          'Content-Length': String(Buffer.byteLength(fiveMiBPayload)),
+        },
+        fiveMiBPayload
+      );
+      expect(clRes.statusCode).toBe(413);
+      expect(fs.readFileSync(CONFIG_PATH, 'utf8')).toBe(configBefore);
+
+      const chunk = Buffer.alloc(256 * 1024, 'y');
+      const chunkedRes = await httpChunkedRequest(
+        port,
+        'POST',
+        '/api/config',
+        {
+          Host: `localhost:${port}`,
+          Origin: `http://localhost:${port}`,
+          'Sec-Fetch-Site': 'same-origin',
+          'Content-Type': 'application/json',
+        },
+        [Buffer.from('{"p":"'), chunk, chunk, chunk, chunk, chunk, Buffer.from('"}')]
+      );
+      expect(chunkedRes.statusCode).toBe(413);
+      expect(fs.readFileSync(CONFIG_PATH, 'utf8')).toBe(configBefore);
+    });
+
+    it('rejects 12 MiB POST /api/upload payload with 413 and writes 0 files to public/uploads/', async () => {
+      const uploadsBefore = fs.existsSync(UPLOADS_DIR) ? fs.readdirSync(UPLOADS_DIR) : [];
+      const uploadBase64 = Buffer.alloc(12 * 1024 * 1024, 'A').toString('base64');
+      const uploadPayload = JSON.stringify({
+        fileName: 'canary.txt',
+        mimeType: 'text/plain',
+        base64Data: uploadBase64,
+      });
+
+      const res = await httpRequest(
+        port,
+        'POST',
+        '/api/upload',
+        {
+          Host: `localhost:${port}`,
+          Origin: `http://localhost:${port}`,
+          'Sec-Fetch-Site': 'same-origin',
+          'Content-Type': 'application/json',
+          'Content-Length': String(Buffer.byteLength(uploadPayload)),
+        },
+        uploadPayload
+      );
+      expect(res.statusCode).toBe(413);
+
+      const uploadsAfter = fs.existsSync(UPLOADS_DIR) ? fs.readdirSync(UPLOADS_DIR) : [];
+      expect(uploadsAfter).toEqual(uploadsBefore);
+    });
+
+    it('rejects POST /api/upload when JSON body is under 14 MiB but decoded buffer exceeds 10 MiB', async () => {
+      const uploadsBefore = fs.existsSync(UPLOADS_DIR) ? fs.readdirSync(UPLOADS_DIR) : [];
+      // 10.1 MiB raw -> ~13.47 MiB base64 (under 14 MiB JSON cap, over 10 MiB decoded cap)
+      const decodedBytes = Math.floor(10.1 * 1024 * 1024);
+      const uploadBase64 = Buffer.alloc(decodedBytes, 'B').toString('base64');
+      const uploadPayload = JSON.stringify({
+        fileName: 'over-decoded-limit.png',
+        mimeType: 'image/png',
+        base64Data: uploadBase64,
+      });
+      expect(Buffer.byteLength(uploadPayload)).toBeLessThan(backlogServer.MAX_UPLOAD_BODY_BYTES);
+
+      const res = await httpRequest(
+        port,
+        'POST',
+        '/api/upload',
+        {
+          Host: `localhost:${port}`,
+          Origin: `http://localhost:${port}`,
+          'Sec-Fetch-Site': 'same-origin',
+          'Content-Type': 'application/json',
+          'Content-Length': String(Buffer.byteLength(uploadPayload)),
+        },
+        uploadPayload
+      );
+      expect(res.statusCode).toBe(413);
+
+      const uploadsAfter = fs.existsSync(UPLOADS_DIR) ? fs.readdirSync(UPLOADS_DIR) : [];
+      expect(uploadsAfter).toEqual(uploadsBefore);
+    });
+
+    it('continues serving valid requests cleanly after rejecting oversized payloads', async () => {
+      const res = await httpRequest(port, 'GET', '/api/config', {
+        Host: `localhost:${port}`,
+        Origin: `http://localhost:${port}`,
+        'Sec-Fetch-Site': 'same-origin',
+      });
+      expect(res.statusCode).toBe(200);
+      expect(Array.isArray(JSON.parse(res.body).columns)).toBe(true);
     });
   });
 

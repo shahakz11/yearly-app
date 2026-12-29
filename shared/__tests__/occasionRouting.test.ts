@@ -107,7 +107,7 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
       expectedType: 'independence_day',
       expectedOccasion: 'patriotic',
     },
-    { title: 'Memorial Day BBQ', expectedType: 'independence_day', expectedOccasion: 'patriotic' },
+    { title: 'Memorial Day BBQ', expectedType: 'memorial_day', expectedOccasion: 'patriotic' },
     { title: "New Year's Eve Toast", expectedType: 'new_year', expectedOccasion: 'new_year' },
     {
       title: "International Women's Day",
@@ -121,25 +121,22 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
     },
     { title: "Boss's Day Lunch", expectedType: 'boss_day', expectedOccasion: 'everyday' },
     { title: 'Hanukkah Celebration', expectedType: 'hanukkah', expectedOccasion: 'hanukkah' },
-    // Milestone subtypes
-    { title: 'Get Well Soon Mom', expectedType: 'milestone', expectedOccasion: 'get_well' },
+    // Dedicated sensitive & appreciation occasions
+    { title: 'Get Well Soon Mom', expectedType: 'get_well', expectedOccasion: 'get_well' },
     {
       title: 'Thank You Dinner for Alex',
-      expectedType: 'milestone',
+      expectedType: 'thank_you',
       expectedOccasion: 'thank_you',
     },
     {
       title: "Sympathy for Sarah's Family",
-      expectedType: 'milestone',
+      expectedType: 'sympathy',
       expectedOccasion: 'sympathy',
     },
-    { title: "Uncle Arthur's Funeral", expectedType: 'milestone', expectedOccasion: 'sympathy' },
-    {
-      title: 'Memorial Service for David',
-      expectedType: 'milestone',
-      expectedOccasion: 'sympathy',
-    },
-    { title: 'Bereavement Support Visit', expectedType: 'milestone', expectedOccasion: 'sympathy' },
+    { title: "Uncle Arthur's Funeral", expectedType: 'sympathy', expectedOccasion: 'sympathy' },
+    { title: 'Memorial Service for David', expectedType: 'sympathy', expectedOccasion: 'sympathy' },
+    { title: 'Bereavement Support Visit', expectedType: 'sympathy', expectedOccasion: 'sympathy' },
+    // Milestone subtypes
     { title: 'New Baby Welcome', expectedType: 'milestone', expectedOccasion: 'new_baby' },
     { title: "Emma's Baby Shower", expectedType: 'milestone', expectedOccasion: 'new_baby' },
     { title: "Alex's Graduation Party", expectedType: 'milestone', expectedOccasion: 'everyday' },
@@ -243,6 +240,44 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
       expect(decHoliday.some((item) => CHRISTMAS_RE.test(`${item.name} ${item.description}`))).toBe(
         true
       );
+    });
+
+    it('generates gentle sympathy greetings with zero congratulatory words or party emojis across all tones and relationships', () => {
+      const CONGRATS_OR_PARTY_RE =
+        /\b(congratulations?|congrats|celebrate|celebration|happy|cheers|yay|woohoo|party)\b|[🎉🎂🍾🎈🥂]/iu;
+      const tones = ['warm', 'fun', 'formal'];
+      const relationships = ['friend', 'family', 'partner', 'colleague', 'client'];
+
+      tones.forEach((tone) => {
+        relationships.forEach((relationship) => {
+          const msg: string = CoreEngine.generateGreeting({
+            recipientName: 'Sarah',
+            celebrationType: 'sympathy',
+            tone,
+            relationship,
+          });
+          expect(msg).toContain('Sarah');
+          expect(CONGRATS_OR_PARTY_RE.test(msg)).toBe(false);
+        });
+      });
+    });
+
+    it('never returns Happy 4th of July greeting for Memorial Day', () => {
+      const res = classifyEvent('Memorial Day');
+      expect(res.isCelebration).toBe(true);
+      expect(res.celebrationType).toBe('memorial_day');
+      expect(res.recipientName).toBeNull();
+
+      for (const tone of ['warm', 'fun', 'formal']) {
+        const msg: string = CoreEngine.generateGreeting({
+          recipientName: res.recipientName,
+          celebrationType: res.celebrationType,
+          tone,
+        });
+        expect(msg.toLowerCase()).not.toContain('4th of july');
+        expect(msg.toLowerCase()).not.toContain('fireworks');
+        expect(msg.toLowerCase()).toContain('memorial day');
+      }
     });
   });
 

@@ -9,7 +9,6 @@ build/
 yearly-extension-*.zip
 yearly-chrome-extension.zip
 *.zip.sha256
-.expo/
 .turbo/
 *.tsbuildinfo
 coverage/
