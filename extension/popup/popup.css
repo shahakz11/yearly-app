@@ -1203,6 +1203,199 @@ body {
   border: 1px solid #fecaca;
 }
 
+/* Sync Scope & Calendars Drawer Controls */
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-group-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #5c3f40;
+}
+
+.sync-window-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #eff4ff;
+  border: 1px solid #e2e8f0;
+}
+
+.sync-window-btn {
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sync-window-btn:hover {
+  color: #0f172a;
+}
+
+.sync-window-btn.active {
+  background: #e11d48;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(225, 29, 72, 0.25);
+}
+
+.calendars-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #eff4ff;
+  border: 1px solid #e5bdbe;
+  border-radius: 10px;
+  padding: 8px;
+}
+
+.calendar-option-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.calendar-option-card:hover {
+  border-color: #e5bdbe;
+}
+
+.calendar-option-card input[type="checkbox"] {
+  margin-top: 2px;
+  width: 15px;
+  height: 15px;
+  accent-color: #e11d48;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.calendar-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.calendar-option-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.calendar-option-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.calendar-readonly-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #e5eeff;
+  color: #5c3f40;
+}
+
+.calendar-option-sub {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.3;
+}
+
+.reminders-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #eff4ff;
+  border: 1px solid #e2e8f0;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.reminders-toggle-row:hover {
+  background: #e5eeff;
+}
+
+.reminders-toggle-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.reminders-summary-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reminders-chevron {
+  font-size: 12px;
+  color: #64748b;
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+
+.reminders-chevron.expanded {
+  transform: rotate(180deg);
+}
+
+.reminders-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.reminders-panel.hidden {
+  display: none;
+}
+
+.btn-save-sync {
+  background: #e11d48;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12.5px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(225, 29, 72, 0.25);
+}
+
+.btn-save-sync:hover {
+  background: #be123c;
+}
+
+.drawer-buttons-stacked {
+  flex-direction: column;
+}
+
+.card-calendar-label {
+  color: #64748b;
+  font-weight: 500;
+}
+
 /* Unified Keyboard Focus Rings (:focus-visible) */
 button:focus-visible,
 a:focus-visible,
@@ -1215,6 +1408,10 @@ textarea:focus-visible,
 .btn-browse:focus-visible,
 .btn-connect:focus-visible,
 .btn-load-more:focus-visible,
+.btn-save-sync:focus-visible,
+.sync-window-btn:focus-visible,
+.reminders-toggle-row:focus-visible,
+.calendar-option-card input[type="checkbox"]:focus-visible,
 .popup-region-btn:focus-visible,
 .popup-tone-pill:focus-visible,
 .popup-relationship-select:focus-visible,
@@ -1635,7 +1832,50 @@ textarea:focus-visible,
   .footer-meta {
     color: var(--popup-text-subtle);
   }
-}
 
+  .settings-group-label {
+    color: var(--popup-text-secondary);
+  }
+
+  .sync-window-group,
+  .calendars-list,
+  .reminders-toggle-row {
+    background: var(--popup-surface-subtle);
+    border-color: var(--popup-border);
+    color: var(--popup-text-primary);
+  }
+
+  .sync-window-btn {
+    color: var(--popup-text-muted);
+  }
+
+  .sync-window-btn:hover {
+    color: var(--popup-text-primary);
+  }
+
+  .calendar-option-card {
+    background: var(--popup-surface);
+    border-color: var(--popup-border);
+  }
+
+  .calendar-option-name {
+    color: var(--popup-text-primary);
+  }
+
+  .calendar-readonly-badge {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-secondary);
+  }
+
+  .calendar-option-sub,
+  .reminders-chevron,
+  .card-calendar-label {
+    color: var(--popup-text-muted);
+  }
+
+  .reminders-toggle-row:hover {
+    background: var(--popup-surface-muted);
+  }
+}
 
 

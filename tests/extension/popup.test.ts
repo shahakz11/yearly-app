@@ -534,7 +534,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     env.chrome.runtime.sendMessage = jest.fn((msg: any, cb: (resp: any) => void) => {
       expect(msg).toMatchObject({
         action: 'sync_calendar_events',
-        days: 30,
+        days: 365,
         force: true,
         interactive: true,
       });
@@ -543,13 +543,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         data: {
           status: 'ok',
           sync: {
+            calendarsScanned: 2,
+            syncWindowDays: 365,
             scanned: 3,
             enriched: 1,
+            enrichedCount: 1,
+            readOnlyCount: 0,
             events: [
               {
                 id: 'bg-evt-1',
                 recipientName: 'Clara',
                 celebrationType: 'birthday',
+                calendarName: 'Primary Calendar',
                 date: '2026-10-22',
                 daysUntil: 4,
               },
@@ -566,13 +571,16 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(env.chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
     const celebrationsList = env.document.getElementById('celebrationsList');
     expect(celebrationsList?.textContent).toContain('Clara');
+    expect(celebrationsList?.textContent).toContain('Primary Calendar');
 
     const statusPill = env.document.getElementById('statusPill');
     expect(statusPill?.textContent).toContain('Calendar Ready');
     expect(statusPill?.className).toContain('connected');
 
     expect(syncFeedback.className).toContain('success');
-    expect(syncFeedback.textContent).toContain('1 celebration(s)');
+    expect(syncFeedback.textContent).toContain(
+      'Synced 2 calendars (365 days) · 1 celebration found (1 enriched, 0 read-only)'
+    );
     await storage.clearSettings();
   });
 
@@ -1306,6 +1314,101 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       removeSpy.mockRestore();
       copySpy.mockRestore();
     }
+  });
+
+  it('persists syncWindowDays (30/90/365) and selectedCalendarIds from Settings Drawer and displays calendar labels on cards', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+
+    const syncWindowGroup = env.document.createElement('div');
+    syncWindowGroup.id = 'syncWindowGroup';
+    [30, 90, 365].forEach((d) => {
+      const btn = env.document.createElement('button');
+      btn.className = 'sync-window-btn' + (d === 365 ? ' active' : '');
+      btn.dataset.days = String(d);
+      btn.textContent = `${d} days`;
+      syncWindowGroup.appendChild(btn);
+    });
+
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    settingsDrawer.appendChild(syncWindowGroup);
+    settingsDrawer.appendChild(calendarsList);
+
+    await storage.saveCachedCalendars([
+      {
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        isReadOnly: false,
+        selected: true,
+      },
+      {
+        id: 'addressbook#contacts@group.v.calendar.google.com',
+        summary: 'Contacts Birthdays',
+        primary: false,
+        accessRole: 'reader',
+        isReadOnly: true,
+        selected: true,
+      },
+      {
+        id: 'work@company.com',
+        summary: 'Work Calendar',
+        primary: false,
+        accessRole: 'writer',
+        isReadOnly: false,
+        selected: true,
+      },
+    ]);
+
+    await popup.init();
+
+    // Select 90-day window
+    const btn90 = Array.from(syncWindowGroup.querySelectorAll('.sync-window-btn')).find(
+      (b: any) => b.dataset.days === '90'
+    ) as any;
+    expect(btn90).toBeDefined();
+    btn90.dispatchEvent(new MockEvent('click'));
+
+    // Uncheck Work Calendar
+    const calCheckboxes = calendarsList.querySelectorAll('.calendar-checkbox') as any[];
+    expect(calCheckboxes).toHaveLength(3);
+    const workCb = calCheckboxes.find((cb: any) => cb.value === 'work@company.com');
+    expect(workCb).toBeDefined();
+    workCb.checked = false;
+    workCb.dispatchEvent(new MockEvent('change'));
+
+    const saveBtn = env.document.getElementById('saveSettingsBtn')!;
+    expect(saveBtn.textContent).toContain('Save & Sync 2 Calendars');
+
+    await popup.savePopupSettings();
+
+    const persisted = await storage.getSettings();
+    expect(persisted.syncWindowDays).toBe(90);
+    expect(persisted.selectedCalendarIds).toEqual([
+      'primary',
+      'addressbook#contacts@group.v.calendar.google.com',
+    ]);
+
+    // Verify source calendar label renders on read-only celebration card
+    const listContainer = env.document.getElementById('celebrationsList')!;
+    listContainer.innerHTML = '';
+    const mayaCard = popup.renderCelebrationCard(
+      {
+        id: 'evt-maya',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+        calendarName: 'Contacts Birthdays',
+        isReadOnly: true,
+        recipientName: 'Maya Chen',
+        celebrationType: 'birthday',
+        date: '2026-12-19',
+        daysUntil: 9,
+      },
+      listContainer
+    );
+    expect(mayaCard.querySelector('.card-date')!.textContent).toBe(
+      '2026-12-19 (in 9d) · Contacts Birthdays'
+    );
   });
 
   it('syncs aria-pressed on popup region toggle buttons and exposes role="group" + aria-pressed on budget tier pills', async () => {
