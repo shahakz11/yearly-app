@@ -34,7 +34,8 @@ Depending on the files you modify, also run the matching workflow checks from `.
 # Repository hygiene, JSON/manifest validation, JS syntax & CoreEngine parity
 npm run lint:hygiene
 
-# Docs static site, link, CNAME, disclosure & FAQ schema validation
+# Docs static site: compile shared Tailwind CSS first (required before local preview, verify:docs, or verify_website.py)
+npm run build:docs:css
 npm run verify:docs
 npm run verify:docs:parity
 python3 tests/verify_website.py --root <staged-dir> --forbid-markdown

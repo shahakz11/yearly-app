@@ -84,6 +84,8 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
       end: { date: '2026-10-16' }
     });
     AddOn.onCalendarEventOpen({ calendar: { id: 'evt-sarah-2026' } });
+    expect(gasEvt.description).toBeUndefined();
+    AddOn.onEnrichCalendarEvent({ parameters: { calendarId: 'primary', eventId: 'evt-sarah-2026' } });
     expect(gasEvt.description).toContain('FloristOne Flower Delivery');
 
     expect(Date.now() - startTime).toBeLessThan(1000);

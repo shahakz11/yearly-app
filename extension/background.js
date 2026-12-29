@@ -1,9 +1,10 @@
 /**
  * Yearly Extension Background Service Worker (Manifest V3)
  *
- * Runs scheduled daily/weekly background calendar syncs via chrome.alarms.
+ * Runs scheduled daily background calendar syncs via chrome.alarms.
  * Silently refreshes Google OAuth tokens, scans upcoming celebrations (30-day rolling window),
- * enriches descriptions with FloristOne bouquet links, and schedules Google Calendar reminder alarms.
+ * and updates the popup cache & toolbar badge. Read-only by default; calendar descriptions
+ * and reminders are only modified when the user opts in via Settings or per-event buttons.
  * Automatically opens or focuses Google Calendar upon installation or sync.
  */
 try {
