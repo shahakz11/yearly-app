@@ -183,5 +183,32 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
         "(github.event_name == 'workflow_dispatch' || needs.verify-gas-bundle.outputs.gas_changed == 'true')"
       );
     });
+
+    it('generates temporary .clasp.json from GAS_SCRIPT_ID and cleans up credentials in deploy-gas', () => {
+      const deployYml = fs.readFileSync(
+        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy.yml'),
+        'utf8'
+      );
+
+      expect(deployYml).toContain(
+        'GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}'
+      );
+      expect(deployYml).toContain('if [[ -z "${CLASPRC_JSON}" || -z "${GAS_SCRIPT_ID}" ]]; then');
+      expect(deployYml).toContain('\'{scriptId: $scriptId, rootDir: "./gas"}\' > .clasp.json');
+      expect(deployYml).toContain('trap \'rm -f "${HOME}/.clasprc.json" .clasp.json\' EXIT');
+    });
+
+    it('skips Chrome Web Store upload with a warning when ITEM_NOT_UPDATABLE is returned', () => {
+      const deployYml = fs.readFileSync(
+        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy.yml'),
+        'utf8'
+      );
+
+      expect(deployYml).toContain(
+        'ERROR_CODES="$(echo "${UPLOAD_RESP}" | jq -r \'[.itemError[]?.error_code] | join(",")\')"'
+      );
+      expect(deployYml).toContain('if [[ "${ERROR_CODES}" == "ITEM_NOT_UPDATABLE" ]]; then');
+      expect(deployYml).toContain('::warning::Skipping Chrome Web Store publish:');
+    });
   });
 });

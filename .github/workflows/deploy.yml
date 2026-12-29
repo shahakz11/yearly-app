@@ -365,6 +365,11 @@ jobs:
 
           UPLOAD_STATE="$(echo "${UPLOAD_RESP}" | jq -r '.uploadState // empty')"
           if [[ "${UPLOAD_STATE}" != "SUCCESS" ]]; then
+            ERROR_CODES="$(echo "${UPLOAD_RESP}" | jq -r '[.itemError[]?.error_code] | join(",")')"
+            if [[ "${ERROR_CODES}" == "ITEM_NOT_UPDATABLE" ]]; then
+              echo "::warning::Skipping Chrome Web Store publish: item ${CWS_EXTENSION_ID} is currently in pending review or ready to publish (ITEM_NOT_UPDATABLE). The packaged zip + SHA-256 checksum was still uploaded as a workflow artifact."
+              exit 0
+            fi
             echo "::error::Chrome Web Store upload failed: ${UPLOAD_RESP}"
             exit 1
           fi
@@ -403,15 +408,21 @@ jobs:
       - name: Push & Deploy via clasp (optional)
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
         run: |
           set -euo pipefail
-          if [[ -z "${CLASPRC_JSON}" ]]; then
-            echo "::notice::Skipping Google Apps Script deployment: set the CLASPRC_JSON repository secret (contents of ~/.clasprc.json from 'npm run gas:login') to enable automated clasp deploys."
+          if [[ -z "${CLASPRC_JSON}" || -z "${GAS_SCRIPT_ID}" ]]; then
+            echo "::notice::Skipping Google Apps Script deployment: set CLASPRC_JSON (contents of ~/.clasprc.json from 'npm run gas:login') and GAS_SCRIPT_ID (repository secret or variable) to enable automated clasp deploys."
             exit 0
           fi
 
           npm ci --no-audit --no-fund
+          umask 077
           printf '%s' "${CLASPRC_JSON}" > "${HOME}/.clasprc.json"
           chmod 600 "${HOME}/.clasprc.json"
-          trap 'rm -f "${HOME}/.clasprc.json"' EXIT
+          jq -n \
+            --arg scriptId "${GAS_SCRIPT_ID}" \
+            '{scriptId: $scriptId, rootDir: "./gas"}' > .clasp.json
+          chmod 600 .clasp.json
+          trap 'rm -f "${HOME}/.clasprc.json" .clasp.json' EXIT
           npm run gas:ship
