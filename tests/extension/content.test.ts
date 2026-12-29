@@ -985,4 +985,114 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       (global as any).AutoGifterCore = originalCore;
     }
   });
+
+  describe('Delivery Policy Banner & Event Date Extraction', () => {
+    it('extracts scheduled dates from aria-label, data-date, data-datekey, and ancestor elements', () => {
+      const refDate = new Date(2026, 9, 1, 10, 0, 0); // Oct 1, 2026
+
+      // 1. English aria-label
+      const enChip = env.document.createElement('div');
+      enChip.setAttribute(
+        'aria-label',
+        "Maya's Birthday 🎂, All day, Friday, October 16, 2026, Calendar: Personal"
+      );
+      expect(content.extractEventDateFromChip(enChip, refDate)).toEqual({
+        date: '2026-10-16',
+        daysUntil: 15,
+        extracted: true,
+      });
+
+      // 2. Direct data-date attribute
+      const attrChip = env.document.createElement('div');
+      attrChip.setAttribute('data-date', '2026-10-05');
+      expect(content.extractEventDateFromChip(attrChip, refDate)).toEqual({
+        date: '2026-10-05',
+        daysUntil: 4,
+        extracted: true,
+      });
+
+      // 3. Google Calendar packed data-datekey on ancestor cell (2026-12-12)
+      const dayCell = env.document.createElement('div');
+      const packedKey = ((2026 - 1970) << 9) | (12 << 5) | 12;
+      dayCell.setAttribute('data-datekey', String(packedKey));
+      const childChip = env.document.createElement('div');
+      dayCell.appendChild(childChip);
+      expect(content.extractEventDateFromChip(childChip, new Date(2026, 11, 10, 9, 0, 0))).toEqual({
+        date: '2026-12-12',
+        daysUntil: 2,
+        extracted: true,
+      });
+
+      // 4. Spanish aria-label
+      const esChip = env.document.createElement('div');
+      esChip.setAttribute('aria-label', 'Cumpleaños de Valentina, 14 de octubre de 2026');
+      expect(content.extractEventDateFromChip(esChip, refDate)).toEqual({
+        date: '2026-10-14',
+        daysUntil: 13,
+        extracted: true,
+      });
+
+      // 5. Safe fallback when chip has no date metadata
+      const bareChip = env.document.createElement('div');
+      bareChip.textContent = "Alex's Birthday";
+      expect(content.extractEventDateFromChip(bareChip, refDate)).toEqual({
+        date: '2026-10-01',
+        daysUntil: 0,
+        extracted: false,
+      });
+    });
+
+    it('resolves real future dates and daysUntil in scanCelebrationEvents instead of hardcoding daysUntil: 0', () => {
+      createCalendarGrid();
+      const refDate = new Date(2026, 8, 25, 10, 0, 0); // Sep 25, 2026
+      const events = content.scanCelebrationEvents(env.document.body, refDate);
+
+      expect(events.length).toBe(2);
+      const sarah = events.find((e: any) => e.recipientName === 'Sarah');
+      expect(sarah).toBeDefined();
+      expect(sarah.date).toBe('2026-10-02');
+      expect(sarah.daysUntil).toBe(7);
+
+      const anniv = events.find((e: any) => e.celebrationType === 'anniversary');
+      expect(anniv).toBeDefined();
+      expect(anniv.date).toBe('2026-10-04');
+      expect(anniv.daysUntil).toBe(9);
+    });
+
+    it('renders delivery policy banner, date-aware cart links, and digital gift card fallback in modal', () => {
+      // Saturday, Dec 12, 2026 at 11:00 AM local time
+      const modal = content.openGiftModal({
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        rawTitle: "Maya's Birthday",
+        eventDate: '2026-12-12',
+        region: 'US',
+        now: new Date(2026, 11, 12, 11, 0, 0),
+      });
+
+      const banner = modal?.querySelector('.autogifter-delivery-policy-banner');
+      expect(banner).not.toBeNull();
+      expect(banner?.textContent).toContain('US & Canada local florist delivery');
+      expect(banner?.textContent).toContain('Service fee applies at checkout');
+      expect(banner?.textContent).toContain('Sat, Dec 12');
+      expect(banner?.textContent).toContain('2:00 PM');
+      expect(banner?.dataset.cutoffStatus).toBe('same_day_open');
+
+      const firstOrderLink = modal?.querySelector('.autogifter-btn-order');
+      expect(firstOrderLink?.getAttribute('href')).toContain('delivery_date=2026-12-12');
+
+      const fallbackLink = modal?.querySelector('.autogifter-digital-fallback-link');
+      expect(fallbackLink).not.toBeNull();
+      expect(fallbackLink?.textContent).toContain('Switch to digital gift cards');
+      expect(fallbackLink?.getAttribute('href')).toMatch(/^https:\/\//);
+
+      // Toggling to International updates banner to warning & digital gift card emphasis
+      const regionPills = modal?.querySelectorAll('.autogifter-region-pill') || [];
+      const intlBtn = regionPills.find((el: MockElement) => el.dataset.region === 'GLOBAL');
+      expect(intlBtn).toBeDefined();
+      intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(banner?.classList.contains('warning')).toBe(true);
+      expect(banner?.textContent).toContain('US & Canada local florist delivery only');
+    });
+  });
 });

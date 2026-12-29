@@ -189,6 +189,28 @@
           ? core.getPartnersForSurface({ region: region })
           : { isNorthAmerica: true, digitalGiftCards: [], floralNotice: 'US & Canada delivery' };
       var digitalPartners = surfaceInfo.digitalGiftCards || [];
+      var deliveryPolicy =
+        core && typeof core.evaluateDeliveryPolicy === 'function'
+          ? core.evaluateDeliveryPolicy({
+              eventDate: eventDate,
+              region: region,
+              now: item.now,
+            })
+          : {
+              region: region,
+              isNorthAmerica: surfaceInfo.isNorthAmerica,
+              scopeAndFeeNotice:
+                'US & Canada local florist delivery · Service fee applies at checkout',
+              eventDate: eventDate || '',
+              cutoffStatus: 'unknown',
+              cutoffNotice:
+                'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time',
+              isPastCutoff: false,
+              recommendDigitalGiftCard: !surfaceInfo.isNorthAmerica,
+              digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
+            };
+      var deliveryDateForUrls =
+        deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
 
       // Connect suggestedBrandId and suggestedAmount from storage.js to pre-select partner & tier
       var resolvedSuggested =
@@ -237,6 +259,42 @@
       topRow.appendChild(recipientInfo);
       topRow.appendChild(typeBadge);
       card.appendChild(topRow);
+
+      // Compact Delivery Policy Banner (US & Canada scope, service fee disclosure & cutoff guidance)
+      var policyBanner = document.createElement('div');
+      policyBanner.className =
+        'popup-delivery-policy-banner' +
+        (deliveryPolicy.recommendDigitalGiftCard ? ' warning' : '');
+      policyBanner.dataset.cutoffStatus = deliveryPolicy.cutoffStatus || 'unknown';
+
+      var scopeLine = document.createElement('div');
+      scopeLine.className = 'popup-policy-line';
+      var scopeDot = document.createElement('span');
+      scopeDot.className =
+        'popup-policy-dot ' + (deliveryPolicy.isNorthAmerica ? 'scope' : 'warning');
+      scopeDot.setAttribute('aria-hidden', 'true');
+      var scopeText = document.createElement('span');
+      scopeText.textContent = deliveryPolicy.scopeAndFeeNotice;
+      scopeLine.appendChild(scopeDot);
+      scopeLine.appendChild(scopeText);
+
+      var cutoffLine = document.createElement('div');
+      cutoffLine.className = 'popup-policy-line';
+      var cutoffDot = document.createElement('span');
+      cutoffDot.className =
+        'popup-policy-dot ' +
+        (deliveryPolicy.isPastCutoff || deliveryPolicy.cutoffStatus === 'scheduled_sunday'
+          ? 'warning'
+          : 'cutoff');
+      cutoffDot.setAttribute('aria-hidden', 'true');
+      var cutoffText = document.createElement('span');
+      cutoffText.textContent = deliveryPolicy.cutoffNotice;
+      cutoffLine.appendChild(cutoffDot);
+      cutoffLine.appendChild(cutoffText);
+
+      policyBanner.appendChild(scopeLine);
+      policyBanner.appendChild(cutoffLine);
+      card.appendChild(policyBanner);
 
       var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 3) : [];
       var affiliateId = getConfiguredAffiliateId(core);
@@ -699,6 +757,7 @@
                   surface: 'ext_popup',
                   occasion: celebrationType,
                   slot: slot,
+                  deliveryDate: deliveryDateForUrls,
                 })
               : core && typeof core.buildGiftUrl === 'function'
                 ? core.buildGiftUrl(
@@ -706,7 +765,9 @@
                     undefined,
                     'ext_popup__' + celebrationType + '__' + slot,
                     undefined,
-                    affiliateId
+                    affiliateId,
+                    undefined,
+                    deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
                   )
                 : b.cartUrl || '';
           var cartUrl = normalizeHttpsUrl(rawCartUrl || b.cartUrl || '');
@@ -770,6 +831,29 @@
         flowerRow.appendChild(moreFlowerBtn);
 
         flowerSection.appendChild(flowerRow);
+
+        if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
+          var fallbackPartnerUrl = core.buildPartnerUrl(digitalPartners[0].id, {
+            amount: selectedAmount,
+            surface: 'chrome_popup',
+            occasion: occasionCategory || celebrationType,
+            recipientName: recipientName,
+          });
+          if (fallbackPartnerUrl) {
+            var popupFallbackLink = document.createElement('a');
+            popupFallbackLink.href = normalizeHttpsUrl(fallbackPartnerUrl);
+            popupFallbackLink.setAttribute('href', normalizeHttpsUrl(fallbackPartnerUrl));
+            popupFallbackLink.target = '_blank';
+            popupFallbackLink.rel = 'noopener noreferrer';
+            popupFallbackLink.className = 'popup-digital-fallback-link';
+            popupFallbackLink.textContent = deliveryPolicy.digitalFallbackCta;
+            popupFallbackLink.addEventListener('click', function (e) {
+              e.stopPropagation();
+            });
+            flowerSection.appendChild(popupFallbackLink);
+          }
+        }
+
         card.appendChild(flowerSection);
       }
 

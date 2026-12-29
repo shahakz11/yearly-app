@@ -1383,6 +1383,26 @@ function formatFloristOneOrderLabelFallback(item, options) {
   return opts.includeEmoji ? '🛒 ' + label : label;
 }
 
+function getEventStartDateForPolicy(event) {
+  if (!event) return null;
+  if (typeof event.getStartTime === 'function') {
+    try {
+      var legacyStart = event.getStartTime();
+      if (legacyStart instanceof Date && !isNaN(legacyStart.getTime())) {
+        return legacyStart;
+      }
+      if (legacyStart) {
+        var parsedLegacy = new Date(legacyStart);
+        if (!isNaN(parsedLegacy.getTime())) return parsedLegacy;
+      }
+    } catch (_) {}
+  }
+  if (event.start && (event.start.date || event.start.dateTime)) {
+    return getV3EventStartDate(event);
+  }
+  return null;
+}
+
 function buildCelebrationCard(
   event,
   classification,
@@ -1396,6 +1416,7 @@ function buildCelebrationCard(
   var recipientName = classification.recipientName || 'Friend';
   var celebrationType = classification.celebrationType || 'birthday';
   var occasionCategory = classification.occasionCategory || celebrationType;
+  var eventStartDate = getEventStartDateForPolicy(event);
 
   var surfaceInfo =
     core && typeof core.getPartnersForSurface === 'function'
@@ -1408,6 +1429,26 @@ function buildCelebrationCard(
           floralAvailableInRegion: true,
           floralNotice: 'Hand-delivered across the US & Canada • Starting at $79.95',
         };
+
+  var deliveryPolicy =
+    core && typeof core.evaluateDeliveryPolicy === 'function'
+      ? core.evaluateDeliveryPolicy({
+          eventDate: eventStartDate,
+          locale: userLocale,
+        })
+      : {
+          isNorthAmerica: surfaceInfo.isNorthAmerica,
+          scopeAndFeeNotice: 'US & Canada local florist delivery · Service fee applies at checkout',
+          eventDate: '',
+          cutoffStatus: 'unknown',
+          cutoffNotice:
+            'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time',
+          isPastCutoff: false,
+          recommendDigitalGiftCard: !surfaceInfo.isNorthAmerica,
+          digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
+        };
+  var deliveryDateForUrls =
+    deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
 
   // Fetch Top 5 FloristOne Bestsellers
   var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
@@ -1597,12 +1638,13 @@ function buildCelebrationCard(
 
     floristSection.addWidget(
       CardService.newDecoratedText()
-        .setText(
+        .setTopLabel(
           surfaceInfo.isNorthAmerica
-            ? '<b>🇺🇸🇨🇦 US &amp; Canada Hand-Delivery</b>'
-            : '<b>⚠️ US &amp; Canada Delivery Only</b>'
+            ? '🇺🇸🇨🇦 US & Canada Delivery Policy'
+            : '⚠️ US & Canada Delivery Only'
         )
-        .setBottomLabel(surfaceInfo.floralNotice)
+        .setText('<b>' + deliveryPolicy.scopeAndFeeNotice + '</b>')
+        .setBottomLabel(deliveryPolicy.cutoffNotice)
         .setWrapText(true)
     );
 
@@ -1644,13 +1686,16 @@ function buildCelebrationCard(
               surface: 'gas_addon',
               occasion: occasionCategory,
               slot: slot,
+              deliveryDate: deliveryDateForUrls,
             })
           : core.buildGiftUrl(
               item.id,
               undefined,
               'gas_addon__' + occasionCategory + '__' + slot,
               undefined,
-              affiliateId
+              affiliateId,
+              undefined,
+              deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
             );
       var orderButtonLabel =
         core && typeof core.formatFloristOneOrderLabel === 'function'
@@ -1686,16 +1731,36 @@ function buildCelebrationCard(
       )
     );
 
-    moreOptionsSection.addWidget(
-      CardService.newButtonSet().addButton(
-        CardService.newTextButton()
-          .setText('💐 Browse All Flowers on FloristOne')
-          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-          .setOpenLink(
-            CardService.newOpenLink().setUrl(browseUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
-          )
-      )
+    var moreBtnSet = CardService.newButtonSet().addButton(
+      CardService.newTextButton()
+        .setText('💐 Browse All Flowers on FloristOne')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOpenLink(
+          CardService.newOpenLink().setUrl(browseUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
+        )
     );
+
+    if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
+      var gasFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
+        amount: 25,
+        surface: 'gas_addon',
+        occasion: occasionCategory,
+        recipientName: recipientName,
+      });
+      if (gasFallbackUrl) {
+        moreBtnSet.addButton(
+          CardService.newTextButton()
+            .setText('🎁 Digital Gift Cards')
+            .setOpenLink(
+              CardService.newOpenLink()
+                .setUrl(gasFallbackUrl)
+                .setOpenAs(CardService.OpenAs.FULL_SIZE)
+            )
+        );
+      }
+    }
+
+    moreOptionsSection.addWidget(moreBtnSet);
 
     card.addSection(moreOptionsSection);
   }
