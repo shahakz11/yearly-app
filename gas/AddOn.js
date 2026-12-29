@@ -15,6 +15,7 @@
 var MANUAL_SYNC_BUDGET_MS = 3500;
 var MANUAL_SYNC_MAX_ENRICH = 10;
 var WEEKLY_SYNC_BUDGET_MS = 270000;
+var YEARLY_SUPPORT_URL = 'https://yearly.click/support.html';
 
 /**
  * Escapes HTML special characters in untrusted text before interpolation into
@@ -691,6 +692,32 @@ function getConfiguredFloristAffiliateId(core) {
 }
 
 /**
+ * Resolves the HTTPS FloristOne browse URL with configured affiliate attribution
+ * and optional tracking options, falling back safely if CoreEngine is unavailable.
+ *
+ * @param {Object|null} [core]
+ * @param {Object} [options]
+ * @return {string}
+ */
+function getBrowseFlowersUrl(core, options) {
+  var resolvedCore = core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core);
+  var opts = options || {};
+  var affiliateId = opts.affiliateId || getConfiguredFloristAffiliateId(resolvedCore);
+  if (resolvedCore && typeof resolvedCore.getFloristOneBrowseUrl === 'function') {
+    return resolvedCore.getFloristOneBrowseUrl({
+      surface: opts.surface || 'gas_addon',
+      occasion: opts.occasion || 'general',
+      slot: opts.slot !== undefined ? opts.slot : 'browse',
+      affiliateId: affiliateId,
+    });
+  }
+  return (
+    'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=' +
+    encodeURIComponent(affiliateId)
+  );
+}
+
+/**
  * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at
  * 11:00 AM in the user's Google Calendar timezone.
  */
@@ -1294,27 +1321,36 @@ function enrichCalendarEvent(
 function onCalendarEventOpen(e) {
   logAddOnInfo('[Auto-Gifter] === onCalendarEventOpen triggered ===');
   var start = new Date().getTime();
+  var calendarId = 'primary';
+  var eventId = '';
   try {
-    var calendarId = (e && e.calendar && e.calendar.calendarId) || (e && e.calendarId) || 'primary';
-    var eventId =
+    calendarId =
+      (e && e.calendar && e.calendar.calendarId) ||
+      (e && e.calendarId) ||
+      (e && e.parameters && e.parameters.calendarId) ||
+      'primary';
+    eventId =
       (e && e.calendar && (e.calendar.id || e.calendar.eventId)) ||
       (e && e.eventId) ||
-      (e && e.parameters && e.parameters.eventId);
+      (e && e.parameters && e.parameters.eventId) ||
+      '';
     if (calendarId === eventId) {
       calendarId = 'primary';
     }
-
     logAddOnInfo('[Auto-Gifter] calendarId: ' + calendarId + ', eventId: ' + eventId);
 
     if (!eventId) {
       logAddOnInfo('[Auto-Gifter] No event ID provided in trigger object.');
-      return buildEmptyCard('No calendar event selected.');
+      return buildEmptyCard('No calendar event selected.', calendarId, null);
     }
 
     var event = findCalendarEvent(calendarId, eventId);
     if (!event) {
       logAddOnInfo('[Auto-Gifter] Event could not be loaded for ID: ' + eventId);
-      return buildEmptyCard('Calendar event could not be found or loaded.');
+      return buildEmptyCard('Calendar event could not be found or loaded.', {
+        calendarId: calendarId,
+        eventId: eventId,
+      });
     }
 
     var resolvedCalId = event._calendarId || calendarId;
@@ -1335,7 +1371,11 @@ function onCalendarEventOpen(e) {
       logAddOnInfo('[Auto-Gifter] Error: CoreEngine is not loaded.');
       if (_obs) _obs.log('ERROR', 'AddOn:onCalendarEventOpen', 'CoreEngine is not loaded.');
       return buildEmptyCard(
-        'Yearly could not finish loading. Please refresh Google Calendar and try again.'
+        'Yearly could not finish loading. Please refresh Google Calendar and try again.',
+        {
+          calendarId: resolvedCalId,
+          eventId: event.id || eventId,
+        }
       );
     }
 
@@ -1370,7 +1410,13 @@ function onCalendarEventOpen(e) {
         alreadyEnriched
       );
     } else {
-      card = buildNonCelebrationCard(event, classification);
+      card = buildNonCelebrationCard(
+        event,
+        classification,
+        resolvedCalId,
+        event.id || eventId,
+        core
+      );
     }
 
     var duration = new Date().getTime() - start;
@@ -1395,10 +1441,44 @@ function onCalendarEventOpen(e) {
     if (isAuthorizationError(err)) {
       return buildReauthorizationCard('Calendar Event');
     }
-    return buildEmptyCard(
-      'Yearly ran into an unexpected issue loading this event. Please refresh Google Calendar and try again.'
-    );
+    var retryContext = eventId ? { calendarId: calendarId || 'primary', eventId: eventId } : null;
+    return buildEmptyCard(formatAddonErrorMessage(err), retryContext);
   }
+}
+
+/**
+ * Maps raw technical exceptions to plain, user-friendly guidance for Add-on cards
+ * without exposing stack traces or internal exception strings.
+ *
+ * @param {*} err
+ * @return {string}
+ */
+function formatAddonErrorMessage(err) {
+  var name = err && err.name ? String(err.name) : '';
+  var message = err && err.message ? String(err.message) : '';
+  var combined = (name + ' ' + message + ' ' + (err ? String(err) : '')).trim();
+
+  if (
+    /(permission|forbidden|unauthorized|access\s+denied|access\s+not\s+granted|insufficient|authorization|oauth|\b401\b|\b403\b)/i.test(
+      combined
+    )
+  ) {
+    return "Yearly doesn't have permission to access this calendar event. Please check your Google Calendar permissions and try again.";
+  }
+
+  if (
+    /(timeout|timed?\s*out|deadline|service\s+invoked\s+too\s+many\s+times|rate\s*limit|quota|temporarily\s+unavailable|network|\b429\b|\b503\b|\b504\b)/i.test(
+      combined
+    )
+  ) {
+    return 'Google Calendar took too long to respond. Please wait a moment and tap Retry.';
+  }
+
+  if (/(not\s+found|no\s+such\s+event|deleted|does\s+not\s+exist|\b404\b)/i.test(combined)) {
+    return "We couldn't find this calendar event. It may have been moved or deleted.";
+  }
+
+  return 'Something went wrong while loading this event. Please try again or return to Home.';
 }
 
 /**
@@ -1584,7 +1664,21 @@ function onCalendarHomepage(_e) {
       .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
       .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'));
 
-    section.addWidget(CardService.newButtonSet().addButton(syncBtn));
+    var browseFlowersBtn = CardService.newTextButton()
+      .setText('💐 Browse Flowers')
+      .setOpenLink(
+        CardService.newOpenLink()
+          .setUrl(
+            getBrowseFlowersUrl(null, {
+              surface: 'gas_addon',
+              occasion: 'general',
+              slot: 'browse',
+            })
+          )
+          .setOpenAs(CardService.OpenAs.FULL_SIZE)
+      );
+
+    section.addWidget(CardService.newButtonSet().addButton(syncBtn).addButton(browseFlowersBtn));
 
     var infoSection = CardService.newCardSection().setHeader('Single Event View');
 
@@ -2417,7 +2511,7 @@ function buildCelebrationCard(
 
   // --- SECTION 3: BROWSE ALL GIFTS & BOUQUETS ---
   if (bestsellers.length > 0) {
-    var browseUrl = core.getFloristOneBrowseUrl({
+    var browseUrl = getBrowseFlowersUrl(core, {
       surface: 'gas_addon',
       occasion: occasionCategory,
       slot: 'browse',
@@ -2820,14 +2914,20 @@ function onCreateEditableReminderCopy(e) {
 }
 
 /**
- * Builds non-celebration fallback card.
+ * Builds non-celebration fallback card with recovery, navigation, and Help Center actions.
  *
  * @param {Object} event Calendar v3 event resource
- * @param {Object} classification Classification result from AutoGifterCore
+ * @param {Object} _classification Classification result from AutoGifterCore
+ * @param {string} [calendarId]
+ * @param {string} [eventId]
+ * @param {Object|null} [core]
  * @return {CardService.Card}
  */
-function buildNonCelebrationCard(event, _classification) {
+function buildNonCelebrationCard(event, _classification, calendarId, eventId, core) {
   var title = event && event.summary ? event.summary : 'Event';
+  var resolvedCalendarId = calendarId || (event && event._calendarId) || 'primary';
+  var resolvedEventId = eventId || (event && event.id) || '';
+
   var card = CardService.newCardBuilder().setHeader(
     buildCardHeader('Yearly 🎁', 'No Celebration Detected')
   );
@@ -2836,21 +2936,289 @@ function buildNonCelebrationCard(event, _classification) {
   section.addWidget(
     CardService.newDecoratedText()
       .setText(escapeCardHtml(title))
-      .setBottomLabel('This event was not identified as a birthday or anniversary celebration.')
+      .setBottomLabel(
+        'This event was not identified as a birthday or anniversary celebration. Override it below to view curated bouquets and set reminders.'
+      )
       .setWrapText(true)
   );
 
+  var btnSet = CardService.newButtonSet();
+
+  if (resolvedEventId) {
+    btnSet.addButton(
+      CardService.newTextButton()
+        .setText('🎉 Treat as Celebration')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onTreatAsCelebration')
+            .setParameters({
+              calendarId: String(resolvedCalendarId),
+              eventId: String(resolvedEventId),
+            })
+        )
+    );
+  }
+
+  btnSet.addButton(
+    CardService.newTextButton()
+      .setText('💐 Browse Flowers')
+      .setOpenLink(
+        CardService.newOpenLink()
+          .setUrl(
+            getBrowseFlowersUrl(core, {
+              surface: 'gas_addon',
+              occasion: 'general',
+              slot: 'browse',
+            })
+          )
+          .setOpenAs(CardService.OpenAs.FULL_SIZE)
+      )
+  );
+
+  btnSet.addButton(
+    CardService.newTextButton()
+      .setText('⚡ Sync Calendar')
+      .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'))
+  );
+
+  section.addWidget(btnSet);
+
+  var helpBtnSet = CardService.newButtonSet().addButton(
+    CardService.newTextButton()
+      .setText('Support & FAQ')
+      .setOpenLink(
+        CardService.newOpenLink().setUrl(YEARLY_SUPPORT_URL).setOpenAs(CardService.OpenAs.FULL_SIZE)
+      )
+  );
+  section.addWidget(helpBtnSet);
   card.addSection(section);
   return card.build();
 }
 
 /**
- * Builds an informational/empty fallback card.
+ * Action callback to manually treat an unmatched calendar event as a celebration,
+ * enrich it if editable, and update the sidebar card to the full celebration view.
  *
- * @param {string} message
+ * @param {Object} e CardService action event
+ * @return {CardService.ActionResponse}
+ */
+function onOverrideAsCelebration(e) {
+  var params = (e && e.parameters) || {};
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId || '';
+  var userLocale =
+    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+
+  if (!eventId) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText('No calendar event selected.'))
+      .build();
+  }
+
+  var event = findCalendarEvent(calendarId, eventId);
+  if (!event) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText('Calendar event could not be found or loaded.')
+      )
+      .build();
+  }
+
+  var core = typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core;
+  if (!core) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Yearly could not finish loading. Please refresh Google Calendar and try again.'
+        )
+      )
+      .build();
+  }
+
+  var rawTitle = event.summary ? String(event.summary).trim() : '';
+  var existingNotes = event.description || '';
+  var detected =
+    typeof core.classifyEvent === 'function' ? core.classifyEvent(rawTitle, existingNotes) : null;
+  var fallbackRecipient =
+    rawTitle.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').trim() || 'Friend';
+  var recipientName =
+    params.recipientName || (detected && detected.recipientName) || fallbackRecipient;
+  var celebrationType =
+    params.celebrationType || (detected && detected.celebrationType) || 'birthday';
+  var occasionCategory =
+    params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
+
+  var classification = {
+    isCelebration: true,
+    recipientName: recipientName,
+    celebrationType: celebrationType,
+    occasionCategory: occasionCategory,
+    isManualOverride: true,
+  };
+
+  var resolvedCalId = event._calendarId || calendarId;
+  var resolvedCal = event._calendar || null;
+  var userReminders = getUserReminderSettings();
+  var enriched = enrichCalendarEvent(
+    event,
+    resolvedCal,
+    resolvedCalId,
+    event.id || eventId,
+    classification,
+    existingNotes,
+    core,
+    userReminders,
+    userLocale,
+    { allowReadOnlyBridge: false }
+  );
+
+  var alreadyEnriched = enriched || isAlreadyEnriched(event.description || existingNotes);
+  var notificationText = enriched
+    ? '✨ Treating as celebration & added gift links for ' + recipientName + '!'
+    : '✨ Treating as celebration for ' + recipientName + '!';
+
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText(notificationText)
+  );
+
+  if (
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    var updatedCard = buildCelebrationCard(
+      event,
+      classification,
+      core,
+      resolvedCalId,
+      event.id || eventId,
+      null,
+      userLocale,
+      null,
+      alreadyEnriched,
+      userReminders
+    );
+    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
+  }
+
+  return responseBuilder.build();
+}
+
+/**
+ * Action handler allowing the user to manually treat a non-celebration event
+ * as a celebration, enrich it with gift links & reminders, and view the celebration card.
+ *
+ * @param {Object} e CardService event with parameters.calendarId and parameters.eventId
  * @return {CardService.Card}
  */
-function buildEmptyCard(message) {
+function onTreatAsCelebration(e) {
+  var params = (e && e.parameters) || {};
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId || '';
+  var userLocale =
+    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+
+  try {
+    if (!eventId) {
+      return buildEmptyCard('No calendar event selected.');
+    }
+
+    var event = findCalendarEvent(calendarId, eventId);
+    if (!event) {
+      return buildEmptyCard(
+        "We couldn't find this calendar event. It may have been moved or deleted.",
+        { calendarId: calendarId, eventId: eventId }
+      );
+    }
+
+    var core = typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core;
+    if (!core) {
+      logAddOnInfo('[Auto-Gifter] Error: CoreEngine is not loaded in onTreatAsCelebration.');
+      if (_obs) _obs.log('ERROR', 'AddOn:onTreatAsCelebration', 'CoreEngine is not loaded.');
+      return buildEmptyCard('Yearly is still starting up. Please try again in a moment.', {
+        calendarId: calendarId,
+        eventId: eventId,
+      });
+    }
+
+    var resolvedCalId = event._calendarId || calendarId;
+    var resolvedCal = event._calendar || null;
+    var rawSummary = (event.summary || '').trim();
+    var existingNotes = event.description || '';
+    var detected =
+      typeof core.classifyEvent === 'function'
+        ? core.classifyEvent(rawSummary, existingNotes)
+        : null;
+
+    var recipientName = (detected && detected.recipientName) || rawSummary || 'Friend';
+    var celebrationType = (detected && detected.celebrationType) || 'birthday';
+    var occasionCategory = (detected && detected.occasionCategory) || celebrationType;
+
+    var classification = {
+      isCelebration: true,
+      recipientName: recipientName,
+      celebrationType: celebrationType,
+      occasionCategory: occasionCategory,
+      confidence: (detected && detected.confidence) || 1.0,
+    };
+
+    var userReminders = getUserReminderSettings();
+    var enriched = enrichCalendarEvent(
+      event,
+      resolvedCal,
+      resolvedCalId,
+      event.id || eventId,
+      classification,
+      existingNotes,
+      core,
+      userReminders,
+      userLocale,
+      { allowReadOnlyBridge: false }
+    );
+
+    var alreadyEnriched = Boolean(enriched) || isAlreadyEnriched(event.description || '');
+    return buildCelebrationCard(
+      event,
+      classification,
+      core,
+      resolvedCalId,
+      event.id || eventId,
+      null,
+      userLocale,
+      null,
+      alreadyEnriched
+    );
+  } catch (err) {
+    logAddOnInfo('[Auto-Gifter] Exception in onTreatAsCelebration: ' + err);
+    if (_obs) {
+      _obs.log('ERROR', 'AddOn:onTreatAsCelebration', (err && err.message) || String(err), {}, err);
+    }
+    if (isAuthorizationError(err)) {
+      return buildReauthorizationCard('Calendar Event');
+    }
+    var retryContext = eventId ? { calendarId: calendarId, eventId: eventId } : null;
+    return buildEmptyCard(formatAddonErrorMessage(err), retryContext);
+  }
+}
+
+/**
+ * Builds an informational/empty/error fallback card with recovery and Help Center actions.
+ *
+ * @param {string} message
+ * @param {{ calendarId?: string, eventId?: string }|string|null} [retryContext]
+ * @param {string} [eventId]
+ * @return {CardService.Card}
+ */
+function buildEmptyCard(message, retryContext, eventId) {
+  var resolvedCalendarId = 'primary';
+  var resolvedEventId = '';
+  if (retryContext && typeof retryContext === 'object') {
+    resolvedCalendarId = retryContext.calendarId || 'primary';
+    resolvedEventId = retryContext.eventId || '';
+  } else {
+    resolvedCalendarId = retryContext || 'primary';
+    resolvedEventId = eventId || '';
+  }
   var card = CardService.newCardBuilder().setHeader(buildCardHeader('Yearly 🎁', 'Assistant'));
 
   var section = CardService.newCardSection();
@@ -2861,6 +3229,40 @@ function buildEmptyCard(message) {
       .setWrapText(true)
   );
 
+  var btnSet = CardService.newButtonSet();
+
+  if (resolvedEventId) {
+    btnSet.addButton(
+      CardService.newTextButton()
+        .setText('🔄 Retry')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onCalendarEventOpen')
+            .setParameters({
+              calendarId: String(resolvedCalendarId),
+              eventId: String(resolvedEventId),
+            })
+        )
+    );
+  }
+
+  btnSet.addButton(
+    CardService.newTextButton()
+      .setText('🏠 Back to Home')
+      .setOnClickAction(CardService.newAction().setFunctionName('onCalendarHomepage'))
+  );
+
+  section.addWidget(btnSet);
+
+  var helpBtnSet = CardService.newButtonSet().addButton(
+    CardService.newTextButton()
+      .setText('Support & FAQ')
+      .setOpenLink(
+        CardService.newOpenLink().setUrl(YEARLY_SUPPORT_URL).setOpenAs(CardService.OpenAs.FULL_SIZE)
+      )
+  );
+  section.addWidget(helpBtnSet);
   card.addSection(section);
   return card.build();
 }
@@ -3339,7 +3741,7 @@ function onOpenCelebrationFromSync(e) {
           null,
           userLocale
         )
-      : buildNonCelebrationCard(event, classification);
+      : buildNonCelebrationCard(event, classification, resolvedCalId, event.id || eventId, core);
 
   var nav = CardService.newNavigation();
   if (typeof nav.pushCard === 'function') {
@@ -4297,7 +4699,11 @@ if (typeof module !== 'undefined' && module.exports) {
     onCalendarHomepage: onCalendarHomepage,
     buildCelebrationCard: buildCelebrationCard,
     buildNonCelebrationCard: buildNonCelebrationCard,
+    onOverrideAsCelebration: onOverrideAsCelebration,
     buildEmptyCard: buildEmptyCard,
+    getBrowseFlowersUrl: getBrowseFlowersUrl,
+    formatAddonErrorMessage: formatAddonErrorMessage,
+    onTreatAsCelebration: onTreatAsCelebration,
     isAuthorizationError: isAuthorizationError,
     buildReauthorizationCard: buildReauthorizationCard,
     createReminderSettingsSection: createReminderSettingsSection,
