@@ -381,14 +381,15 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
 
 /**
  * Helper to get user-configured reminder days from persistent PropertiesService.
+ * Preserves an explicitly saved empty array ([]) to represent reminders turned off.
  */
 function getUserReminderSettings() {
   try {
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
       var val = PropertiesService.getUserProperties().getProperty('autogifter_reminders');
-      if (val) {
+      if (val !== null && val !== undefined && val !== '') {
         var parsed = JSON.parse(val);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     }
   } catch (_) {}
@@ -401,7 +402,36 @@ function getUserReminderSettings() {
 function saveUserReminderSettings(reminders) {
   try {
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
-      PropertiesService.getUserProperties().setProperty('autogifter_reminders', JSON.stringify(reminders));
+      PropertiesService.getUserProperties().setProperty('autogifter_reminders', JSON.stringify(Array.isArray(reminders) ? reminders : []));
+    }
+  } catch (_) {}
+}
+
+/**
+ * Helper to check whether the user explicitly opted into weekly automatic background sync.
+ * Defaults to false (opt-in only).
+ *
+ * @return {boolean}
+ */
+function getWeeklyAutoSyncEnabled() {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var val = PropertiesService.getUserProperties().getProperty('autogifter_weekly_auto_sync');
+      return val === 'true';
+    }
+  } catch (_) {}
+  return false;
+}
+
+/**
+ * Helper to persist the user's weekly automatic background sync preference.
+ *
+ * @param {boolean} enabled
+ */
+function saveWeeklyAutoSyncEnabled(enabled) {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      PropertiesService.getUserProperties().setProperty('autogifter_weekly_auto_sync', enabled ? 'true' : 'false');
     }
   } catch (_) {}
 }
@@ -442,47 +472,104 @@ function getReminderMinutesFor11Am(event, days, timeZone) {
 }
 
 /**
- * Builds the Calendar API v3 reminders object for configured reminder days.
+ * Merges desired Yearly popup reminder offsets into an event's existing reminders
+ * without deleting any pre-existing email, SMS, or popup reminders.
+ * Returns null when desiredPopupMinutes is empty (reminders turned off), signaling
+ * that the caller must leave existing event reminders untouched.
  *
- * @param {Object} event Calendar v3 Event resource
- * @param {number[]} reminders
- * @return {Object} { useDefault: false, overrides: Array<{ method: 'popup', minutes: number }> }
+ * @param {Object|null|undefined} existingReminders Calendar v3 event.reminders object
+ * @param {number[]} desiredPopupMinutes Popup reminder offsets in minutes
+ * @return {Object|null}
  */
-function buildPopupRemindersPayload(event, reminders) {
-  var list = Array.isArray(reminders) && reminders.length > 0 ? reminders : [7, 3];
-  var overrides = [];
-  for (var i = 0; i < list.length; i++) {
-    var days = Number(list[i]);
-    if (!isNaN(days) && days > 0) {
-      overrides.push({
-        method: 'popup',
-        minutes: getReminderMinutesFor11Am(event, days)
-      });
+function mergeEventReminders(existingReminders, desiredPopupMinutes) {
+  var desired = Array.isArray(desiredPopupMinutes)
+    ? desiredPopupMinutes.filter(function (m) { return typeof m === 'number' && isFinite(m) && m > 0; })
+    : [];
+  if (desired.length === 0) {
+    return null;
+  }
+
+  var merged = [];
+  var seen = {};
+
+  if (existingReminders && Array.isArray(existingReminders.overrides)) {
+    for (var i = 0; i < existingReminders.overrides.length; i++) {
+      var existing = existingReminders.overrides[i];
+      if (!existing || !existing.method || typeof existing.minutes !== 'number' || !isFinite(existing.minutes)) {
+        continue;
+      }
+      var method = String(existing.method);
+      var mins = Number(existing.minutes);
+      var key = method + ':' + mins;
+      if (!seen[key]) {
+        seen[key] = true;
+        merged.push({ method: method, minutes: mins });
+      }
     }
   }
+
+  for (var j = 0; j < desired.length; j++) {
+    var popupMins = Number(desired[j]);
+    var popupKey = 'popup:' + popupMins;
+    if (!seen[popupKey] && merged.length < 5) {
+      seen[popupKey] = true;
+      merged.push({ method: 'popup', minutes: popupMins });
+    }
+  }
+
   return {
     useDefault: false,
-    overrides: overrides
+    overrides: merged
   };
 }
 
 /**
- * Returns true if the event's existing popup reminders already match the target reminder days.
+ * Builds the Calendar API v3 reminders object for configured reminder days,
+ * preserving any pre-existing email, SMS, or popup overrides on the event.
+ * Returns null when reminders are turned off ([]).
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @param {number[]} reminders
+ * @return {Object|null}
+ */
+function buildPopupRemindersPayload(event, reminders) {
+  var list = Array.isArray(reminders) ? reminders : getUserReminderSettings();
+  if (list.length === 0) {
+    return null;
+  }
+  var desiredMinutes = [];
+  for (var i = 0; i < list.length; i++) {
+    var days = Number(list[i]);
+    if (!isNaN(days) && days > 0) {
+      desiredMinutes.push(getReminderMinutesFor11Am(event, days));
+    }
+  }
+  return mergeEventReminders(event && event.reminders, desiredMinutes);
+}
+
+/**
+ * Returns true if the event already contains all target Yearly popup reminders
+ * (or if reminders are turned off), without requiring deletion of user's custom reminders.
  *
  * @param {Object} event Calendar v3 Event resource
  * @param {number[]} reminders
  * @return {boolean}
  */
 function remindersAlreadyMatch(event, reminders) {
-  var list = Array.isArray(reminders) && reminders.length > 0 ? reminders : [7, 3];
+  var list = Array.isArray(reminders) ? reminders : getUserReminderSettings();
+  if (list.length === 0) {
+    return true;
+  }
   if (!event || !event.reminders || event.reminders.useDefault !== false || !Array.isArray(event.reminders.overrides)) {
     return false;
   }
   var currentMins = event.reminders.overrides
     .filter(function (o) { return o && o.method === 'popup' && typeof o.minutes === 'number'; })
     .map(function (o) { return o.minutes; });
-  var targetMins = list.map(function (d) { return getReminderMinutesFor11Am(event, d); });
-  if (currentMins.length !== targetMins.length) return false;
+  var targetMins = list
+    .map(function (d) { return Number(d); })
+    .filter(function (d) { return !isNaN(d) && d > 0; })
+    .map(function (d) { return getReminderMinutesFor11Am(event, d); });
   for (var m = 0; m < targetMins.length; m++) {
     if (currentMins.indexOf(targetMins[m]) === -1) return false;
   }
@@ -490,18 +577,21 @@ function remindersAlreadyMatch(event, reminders) {
 }
 
 /**
- * Helper to apply popup reminders for specified days before an event at 11:00 AM
- * via Calendar.Events.patch, skipping redundant API calls when already matching.
+ * Helper to merge popup reminders for specified days before an event at 11:00 AM
+ * via Calendar.Events.patch, preserving existing user reminders and skipping when
+ * reminders are turned off ([]) or already present.
  */
 function applyPopupReminders(event, reminders, calendarId) {
   if (!event || !event.id) return;
   if (typeof Calendar === 'undefined' || !Calendar.Events || typeof Calendar.Events.patch !== 'function') return;
 
-  var list = Array.isArray(reminders) && reminders.length > 0 ? reminders : [7, 3];
+  var list = Array.isArray(reminders) ? reminders : getUserReminderSettings();
+  if (list.length === 0) return;
   if (remindersAlreadyMatch(event, list)) return;
 
   var targetCalId = calendarId || event._calendarId || 'primary';
   var remindersPayload = buildPopupRemindersPayload(event, list);
+  if (!remindersPayload) return;
 
   try {
     Calendar.Events.patch({ reminders: remindersPayload }, targetCalId, event.id);
@@ -514,16 +604,20 @@ function applyPopupReminders(event, reminders, calendarId) {
 
 /**
  * Helper to safely enrich event description and schedule reminders via Calendar Advanced Service.
+ * Preserves existing user notes and reminders. Never silently bridges read-only events to the
+ * primary calendar unless options.allowReadOnlyBridge === true (explicit user opt-in).
  */
-function enrichCalendarEvent(event, cal, calendarId, eventId, classification, existingNotes, core, customReminders, userLocale) {
+function enrichCalendarEvent(event, cal, calendarId, eventId, classification, existingNotes, core, customReminders, userLocale, options) {
   if (!event || !classification || !core) return false;
   if (typeof Calendar === 'undefined' || !Calendar.Events) return false;
+  var opts = options || {};
+  var allowReadOnlyBridge = opts.allowReadOnlyBridge === true;
   var success = false;
 
   var recipientName = classification.recipientName || 'Friend';
   var celebrationType = classification.celebrationType || 'birthday';
   var occasionCategory = classification.occasionCategory || celebrationType;
-  var reminderDays = (Array.isArray(customReminders) && customReminders.length > 0)
+  var reminderDays = Array.isArray(customReminders)
     ? customReminders
     : getUserReminderSettings();
 
@@ -547,14 +641,17 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
   var remindersPayload = buildPopupRemindersPayload(event, reminderDays);
 
   if (!isReadOnly && targetEventId && typeof Calendar.Events.patch === 'function') {
-    // 2. Patch description and popup reminders on owned/editable event
+    // 2. Patch description and merged reminders on owned/editable event
+    var patchBody = { description: enrichedDescription };
+    if (remindersPayload) {
+      patchBody.reminders = remindersPayload;
+    }
     try {
-      Calendar.Events.patch({
-        description: enrichedDescription,
-        reminders: remindersPayload
-      }, targetCalId, targetEventId);
+      Calendar.Events.patch(patchBody, targetCalId, targetEventId);
       event.description = enrichedDescription;
-      event.reminders = remindersPayload;
+      if (remindersPayload) {
+        event.reminders = remindersPayload;
+      }
       console.log('[Auto-Gifter] Calendar.Events.patch() applied successfully on owned event! (length: ' + enrichedDescription.length + ' chars)');
       success = true;
     } catch (err) {
@@ -564,23 +661,20 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
     // 3. Update recurring master event if applicable
     if (event.recurringEventId && event.recurringEventId !== targetEventId) {
       try {
-        Calendar.Events.patch({
-          description: enrichedDescription,
-          reminders: remindersPayload
-        }, targetCalId, event.recurringEventId);
+        Calendar.Events.patch(patchBody, targetCalId, event.recurringEventId);
         console.log('[Auto-Gifter] Recurring series description updated.');
         success = true;
       } catch (err) {
         console.log('[Auto-Gifter] Recurring series note: ' + err);
       }
     }
-  } else {
-    console.log('[Auto-Gifter] Read-only system event detected (hasSummary=' + Boolean(event.summary) + ', hasRecipient=' + Boolean(classification.recipientName) + '). Bridging to primary editable celebration...');
+  } else if (isReadOnly && !allowReadOnlyBridge) {
+    console.log('[Auto-Gifter] Read-only event detected; skipping silent primary calendar bridge until user opts in.');
+    return false;
   }
 
-  // 4. If event is read-only (Google Contacts Birthdays / Observances / Subscribed Calendars) or direct update failed,
-  // automatically create / update an editable companion celebration event on the user's primary calendar so they get popup alerts & gift links!
-  if (!success) {
+  // 4. Only create/update an editable companion event on primary calendar when explicitly requested by user
+  if (!success && allowReadOnlyBridge) {
     try {
       var isAllDay = isAllDayV3Event(event);
       var startTime = getV3EventStartDate(event);
@@ -627,11 +721,27 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
       }
 
       if (targetEvent && typeof Calendar.Events.patch === 'function') {
+        var targetNotes = targetEvent.description || existingNotes;
+        var targetDescription = core.buildEnrichedEventDescription({
+          recipientName: recipientName,
+          celebrationType: celebrationType,
+          occasionCategory: occasionCategory,
+          existingNotes: targetNotes,
+          reminders: reminderDays,
+          locale: userLocale,
+          affiliateId: affiliateId,
+          surface: 'cal_desc'
+        });
         var targetReminders = buildPopupRemindersPayload(targetEvent, reminderDays);
-        Calendar.Events.patch({
-          description: enrichedDescription,
-          reminders: targetReminders
-        }, 'primary', targetEvent.id);
+        var targetPatch = { description: targetDescription };
+        if (targetReminders) {
+          targetPatch.reminders = targetReminders;
+        }
+        Calendar.Events.patch(targetPatch, 'primary', targetEvent.id);
+        targetEvent.description = targetDescription;
+        if (targetReminders) {
+          targetEvent.reminders = targetReminders;
+        }
         console.log('[Auto-Gifter] Enriched existing editable celebration event on primary calendar (celebrationType=' + celebrationType + ').');
         success = true;
       } else if (typeof Calendar.Events.insert === 'function') {
@@ -644,8 +754,7 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
             summary: celebrantTitle,
             description: enrichedDescription,
             start: { date: startDateStr },
-            end: { date: endDateStr },
-            reminders: remindersPayload
+            end: { date: endDateStr }
           };
         } else {
           var endTime = getV3EventEndDate(event, startTime);
@@ -653,9 +762,11 @@ function enrichCalendarEvent(event, cal, calendarId, eventId, classification, ex
             summary: celebrantTitle,
             description: enrichedDescription,
             start: { dateTime: startTime.toISOString() },
-            end: { dateTime: endTime.toISOString() },
-            reminders: remindersPayload
+            end: { dateTime: endTime.toISOString() }
           };
+        }
+        if (remindersPayload) {
+          newEventResource.reminders = remindersPayload;
         }
 
         var created = Calendar.Events.insert(newEventResource, 'primary');
@@ -724,8 +835,7 @@ function onCalendarEventOpen(e) {
 
     var card;
     if (classification.isCelebration) {
-      // Automatically enrich calendar event with reminders, digital gift cards, and Top 5 FloristOne bouquets
-      enrichCalendarEvent(event, resolvedCal, resolvedCalId, event.id || eventId, classification, notes, core, null, userLocale);
+      // Strictly read-only on event open: never mutate calendar events until the user explicitly clicks an action button
       card = buildCelebrationCard(event, classification, core, resolvedCalId, event.id || eventId, null, userLocale);
     } else {
       card = buildNonCelebrationCard(event, classification);
@@ -796,7 +906,7 @@ function onCalendarHomepage(e) {
 
     infoSection.addWidget(CardService.newDecoratedText()
       .setText("Select any calendar event")
-      .setBottomLabel("Open any event in Google Calendar to view bouquets or re-enrich reminders automatically.")
+      .setBottomLabel("Open any event in Google Calendar to view bouquets and optionally add gift links or reminders.")
       .setWrapText(true));
 
     card.addSection(section);
@@ -838,16 +948,17 @@ function onCalendarHomepage(e) {
 }
 
 /**
- * Creates a reusable CardSection for reminder notification preferences in the sidebar.
+ * Creates a reusable CardSection for reminder notification & weekly sync preferences in the sidebar.
  */
 function createReminderSettingsSection(currentReminders) {
   try {
-    var reminders = (Array.isArray(currentReminders) && currentReminders.length > 0)
+    var reminders = Array.isArray(currentReminders)
       ? currentReminders
       : getUserReminderSettings();
+    var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
 
     var settingsSection = CardService.newCardSection()
-      .setHeader("⚙️ Reminder Notification Settings");
+      .setHeader("⚙️ Reminder & Sync Settings");
 
     var selectionInput = CardService.newSelectionInput()
       .setFieldName("reminders");
@@ -867,8 +978,23 @@ function createReminderSettingsSection(currentReminders) {
 
     settingsSection.addWidget(selectionInput);
 
+    settingsSection.addWidget(CardService.newTextParagraph()
+      .setText("Uncheck all options to turn Yearly reminders off. Your existing calendar alerts are never deleted."));
+
+    var weeklySwitch = CardService.newSelectionInput()
+      .setFieldName("weeklyAutoSync");
+    var switchType = (typeof CardService !== 'undefined' && CardService.SelectionInputType && (CardService.SelectionInputType.SWITCH || CardService.SelectionInputType.CHECK_BOX));
+    if (switchType && typeof weeklySwitch.setType === 'function') {
+      weeklySwitch.setType(switchType);
+    }
+    if (typeof weeklySwitch.setTitle === 'function') {
+      weeklySwitch.setTitle("Automatic Background Sync");
+    }
+    weeklySwitch.addItem("Enable weekly background sync (Mondays 2:00 AM)", "true", weeklyAutoSyncEnabled);
+    settingsSection.addWidget(weeklySwitch);
+
     var saveBtn = CardService.newTextButton()
-      .setText("💾 Save Reminder Settings")
+      .setText("💾 Save Settings")
       .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
       .setOnClickAction(CardService.newAction()
         .setFunctionName("onSaveAddonSettings"));
@@ -954,7 +1080,9 @@ function onViewHealthLogsCard(e) {
 }
 
 /**
- * Action callback to save reminder settings from the sidebar.
+ * Action callback to save reminder & weekly sync settings from the sidebar.
+ * Allows saving an empty reminder list ([]) to turn Yearly reminders off,
+ * and installs or removes autoSyncWeeklyTrigger based on the opt-in switch.
  */
 function onSaveAddonSettings(e) {
   var formInputs = (e && e.formInputs) || (e && e.formInput) || {};
@@ -962,13 +1090,33 @@ function onSaveAddonSettings(e) {
   if (!Array.isArray(rawSelected)) {
     rawSelected = [rawSelected];
   }
-  var numList = rawSelected.map(function (s) { return parseInt(s, 10); }).filter(function (n) { return !isNaN(n) && n > 0; });
-  if (numList.length === 0) {
-    numList = [7, 3];
-  }
+  var numList = rawSelected
+    .map(function (s) { return parseInt(s, 10); })
+    .filter(function (n) { return !isNaN(n) && n > 0; });
+
   saveUserReminderSettings(numList);
+
+  var rawWeekly = formInputs.weeklyAutoSync;
+  var weeklyEnabled = false;
+  if (Array.isArray(rawWeekly)) {
+    weeklyEnabled = rawWeekly.indexOf('true') !== -1 || rawWeekly.indexOf(true) !== -1;
+  } else if (rawWeekly === 'true' || rawWeekly === true) {
+    weeklyEnabled = true;
+  }
+  saveWeeklyAutoSyncEnabled(weeklyEnabled);
+
+  if (weeklyEnabled) {
+    ensureWeeklyTriggerInstalled();
+  } else {
+    removeWeeklyTrigger();
+  }
+
+  var notificationText = numList.length === 0
+    ? "✓ Settings saved: Reminders turned off."
+    : ("✓ Settings saved: " + numList.join(", ") + " days before.");
+
   return CardService.newActionResponseBuilder()
-    .setNotification(CardService.newNotification().setText("✓ Settings saved: " + numList.join(", ") + " days before."))
+    .setNotification(CardService.newNotification().setText(notificationText))
     .build();
 }
 
@@ -1016,7 +1164,7 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
         prioritizeDigitalGiftCards: false,
         digitalGiftCards: [],
         floralAvailableInRegion: true,
-        floralNotice: 'Hand-delivered across the US & Canada • Starting at $89.95'
+        floralNotice: 'Hand-delivered across the US & Canada • Starting at $79.95'
       };
 
   // Fetch Top 5 FloristOne Bestsellers
@@ -1272,6 +1420,58 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
     card.addSection(moreOptionsSection);
   }
 
+  // --- SECTION 4: EXPLICIT CALENDAR EVENT ACTIONS (OPT-IN WRITES) ---
+  var targetCalId = calendarId || (event && event._calendarId) || 'primary';
+  var targetEvtId = eventId || (event && event.id) || '';
+  var eventIsReadOnly = isCalendarReadOnly(event && event._calendar, targetCalId);
+  var eventActionParams = {
+    calendarId: String(targetCalId),
+    eventId: String(targetEvtId),
+    recipientName: String(recipientName),
+    celebrationType: String(celebrationType),
+    occasionCategory: String(occasionCategory),
+    userLocale: String(userLocale || '')
+  };
+
+  var calendarActionSection = CardService.newCardSection()
+    .setHeader("📅 Calendar Event Actions");
+
+  if (eventIsReadOnly) {
+    calendarActionSection.addWidget(CardService.newDecoratedText()
+      .setText("<b>Read-only calendar event</b>")
+      .setBottomLabel("Yearly leaves your primary calendar untouched unless you create an editable reminder copy below.")
+      .setWrapText(true));
+
+    calendarActionSection.addWidget(CardService.newButtonSet()
+      .addButton(CardService.newTextButton()
+        .setText("Create Editable Reminder Copy")
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(CardService.newAction()
+          .setFunctionName("onCreateEditableReminderCopy")
+          .setParameters(eventActionParams))));
+  } else {
+    calendarActionSection.addWidget(CardService.newDecoratedText()
+      .setText("<b>Optional event enrichment</b>")
+      .setBottomLabel("Add gift links and your configured Yearly reminders while preserving your existing notes and alerts.")
+      .setWrapText(true));
+
+    var eventActionBtnSet = CardService.newButtonSet()
+      .addButton(CardService.newTextButton()
+        .setText("Add Gift Links & Reminders")
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(CardService.newAction()
+          .setFunctionName("onEnrichCalendarEvent")
+          .setParameters(eventActionParams)))
+      .addButton(CardService.newTextButton()
+        .setText("Remove Gift Links")
+        .setOnClickAction(CardService.newAction()
+          .setFunctionName("onRemoveYearlyLinks")
+          .setParameters(eventActionParams)));
+
+    calendarActionSection.addWidget(eventActionBtnSet);
+  }
+
+  card.addSection(calendarActionSection);
   card.addSection(createReminderSettingsSection());
   var disclosureSection = createAffiliateDisclosureSection();
   if (disclosureSection) {
@@ -1281,16 +1481,14 @@ function buildCelebrationCard(event, classification, core, calendarId, eventId, 
 }
 
 /**
- * Action callback to enrich a calendar event with FloristOne Top 5 and set 7d + 3d reminders.
+ * Action callback to explicitly enrich an editable calendar event with gift links and merged reminders.
  */
 function onEnrichCalendarEvent(e) {
   var params = (e && e.parameters) || {};
-  console.log('[Auto-Gifter] onEnrichCalendarEvent triggered: hasEventId=' + Boolean(params.eventId) + ', hasCalendarId=' + Boolean(params.calendarId) + ', hasRecipient=' + Boolean(params.recipientName) + ', celebrationType=' + (params.celebrationType || 'birthday') + ', paramCount=' + Object.keys(params).length);
+  console.log('[Auto-Gifter] onEnrichCalendarEvent triggered: hasEventId=' + Boolean(params.eventId) + ', hasCalendarId=' + Boolean(params.calendarId) + ', hasRecipient=' + Boolean(params.recipientName) + ', celebrationType=' + (params.celebrationType || 'auto') + ', paramCount=' + Object.keys(params).length);
   var calendarId = params.calendarId || 'primary';
   var eventId = params.eventId;
-  var recipientName = params.recipientName || "Friend";
-  var celebrationType = params.celebrationType || "birthday";
-  var occasionCategory = params.occasionCategory || celebrationType;
+  var userLocale = params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
 
   if (!eventId) {
     return CardService.newActionResponseBuilder()
@@ -1312,6 +1510,13 @@ function onEnrichCalendarEvent(e) {
       .build();
   }
 
+  var detected = (typeof core.classifyEvent === 'function')
+    ? core.classifyEvent(event.summary || '', event.description || '')
+    : null;
+  var recipientName = params.recipientName || (detected && detected.recipientName) || "Friend";
+  var celebrationType = params.celebrationType || (detected && detected.celebrationType) || "birthday";
+  var occasionCategory = params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
+
   var classification = {
     isCelebration: true,
     recipientName: recipientName,
@@ -1322,11 +1527,151 @@ function onEnrichCalendarEvent(e) {
   var resolvedCalId = event._calendarId || calendarId;
   var resolvedCal = event._calendar || null;
   var existingNotes = event.description || '';
-  enrichCalendarEvent(event, resolvedCal, resolvedCalId, event.id || eventId, classification, existingNotes, core);
+  var userReminders = getUserReminderSettings();
+  var ok = enrichCalendarEvent(event, resolvedCal, resolvedCalId, event.id || eventId, classification, existingNotes, core, userReminders, userLocale, { allowReadOnlyBridge: false });
+
+  if (!ok) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification()
+        .setText("This event is read-only. Use \"Create Editable Reminder Copy\" to add a personal copy."))
+      .build();
+  }
+
+  var remLabel = userReminders.length > 0
+    ? (" & " + userReminders.join("d/") + "d reminders")
+    : " (reminders off)";
 
   return CardService.newActionResponseBuilder()
     .setNotification(CardService.newNotification()
-      .setText("✨ Enriched " + recipientName + "'s event with Top 5 Bouquets & 7d/3d reminders!"))
+      .setText("✨ Added gift links" + remLabel + " to " + recipientName + "'s event!"))
+    .build();
+}
+
+/**
+ * Action callback to strip only the Yearly marker block from an editable calendar event,
+ * preserving all user notes and reminders.
+ */
+function onRemoveYearlyLinks(e) {
+  var params = (e && e.parameters) || {};
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId;
+  var recipientName = params.recipientName || "Friend";
+
+  if (!eventId) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText("No event selected."))
+      .build();
+  }
+
+  var event = findCalendarEvent(calendarId, eventId);
+  if (!event) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText("Event not found."))
+      .build();
+  }
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (!core || typeof core.cleanExistingNotes !== 'function') {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText("Core Engine not available."))
+      .build();
+  }
+
+  var resolvedCalId = event._calendarId || calendarId;
+  var resolvedCal = event._calendar || null;
+  if (isCalendarReadOnly(resolvedCal, resolvedCalId) || typeof Calendar === 'undefined' || !Calendar.Events || typeof Calendar.Events.patch !== 'function') {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText("Cannot remove links from a read-only event."))
+      .build();
+  }
+
+  var targetEventId = event.id || eventId;
+  var cleanedDescription = core.cleanExistingNotes(event.description || '');
+  try {
+    Calendar.Events.patch({ description: cleanedDescription }, resolvedCalId, targetEventId);
+    event.description = cleanedDescription;
+
+    if (event.recurringEventId && event.recurringEventId !== targetEventId) {
+      try {
+        var masterEvent = typeof Calendar.Events.get === 'function'
+          ? Calendar.Events.get(resolvedCalId, event.recurringEventId)
+          : null;
+        var masterCleaned = masterEvent
+          ? core.cleanExistingNotes(masterEvent.description || '')
+          : cleanedDescription;
+        Calendar.Events.patch({ description: masterCleaned }, resolvedCalId, event.recurringEventId);
+      } catch (masterErr) {
+        console.log('[Auto-Gifter] Recurring series remove links note: ' + masterErr);
+      }
+    }
+  } catch (err) {
+    console.log('[Auto-Gifter] Note removing Yearly links: ' + err);
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText("Could not remove gift links from this event."))
+      .build();
+  }
+
+  return CardService.newActionResponseBuilder()
+    .setNotification(CardService.newNotification()
+      .setText("✓ Removed Yearly gift links from " + recipientName + "'s event (your notes were preserved)."))
+    .build();
+}
+
+/**
+ * Action callback to explicitly create (or update) an editable companion reminder copy
+ * on the user's primary calendar for a read-only celebration event.
+ */
+function onCreateEditableReminderCopy(e) {
+  var params = (e && e.parameters) || {};
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId;
+  var userLocale = params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+
+  if (!eventId) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText("No event selected."))
+      .build();
+  }
+
+  var event = findCalendarEvent(calendarId, eventId);
+  if (!event) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText("Event not found."))
+      .build();
+  }
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (!core) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText("Core Engine not available."))
+      .build();
+  }
+
+  var detected = (typeof core.classifyEvent === 'function')
+    ? core.classifyEvent(event.summary || '', event.description || '')
+    : null;
+  var recipientName = params.recipientName || (detected && detected.recipientName) || event.summary || "Friend";
+  var celebrationType = params.celebrationType || (detected && detected.celebrationType) || "birthday";
+  var occasionCategory = params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
+
+  var classification = {
+    isCelebration: true,
+    recipientName: recipientName,
+    celebrationType: celebrationType,
+    occasionCategory: occasionCategory
+  };
+
+  var resolvedCalId = event._calendarId || calendarId;
+  var resolvedCal = event._calendar || null;
+  var existingNotes = event.description || '';
+  var userReminders = getUserReminderSettings();
+  var ok = enrichCalendarEvent(event, resolvedCal, resolvedCalId, event.id || eventId, classification, existingNotes, core, userReminders, userLocale, { allowReadOnlyBridge: true });
+
+  return CardService.newActionResponseBuilder()
+    .setNotification(CardService.newNotification()
+      .setText(ok
+        ? ("✨ Created editable reminder copy for " + recipientName + " on your primary calendar!")
+        : "Could not create editable reminder copy."))
     .build();
 }
 
@@ -1635,7 +1980,10 @@ function onSyncAllCelebrations(e) {
     var enrichedDetails = [];
 
     var userReminders = getUserReminderSettings();
-    ensureWeeklyTriggerInstalled(true);
+    var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
+    if (weeklyAutoSyncEnabled) {
+      ensureWeeklyTriggerInstalled(true);
+    }
 
     for (var m = 0; m < matchedItems.length; m++) {
       var item = matchedItems[m];
@@ -1726,8 +2074,10 @@ function onSyncAllCelebrations(e) {
 
     section.addWidget(CardService.newDecoratedText()
       .setTopLabel("Automatic Background Sync")
-      .setText("🟢 Active on Autopilot")
-      .setBottomLabel("Yearly automatically scans and refreshes reminders weekly on Mondays at 2:00 AM in the background."));
+      .setText(weeklyAutoSyncEnabled ? "🟢 Active (Opt-in)" : "⚪ Off (Manual sync only)")
+      .setBottomLabel(weeklyAutoSyncEnabled
+        ? "Yearly refreshes your opted-in reminders weekly on Mondays at 2:00 AM."
+        : "Weekly background sync is off. Enable it in Reminder & Sync Settings if you want automatic weekly updates."));
 
     card.addSection(section);
 
@@ -1755,6 +2105,43 @@ function onSyncAllCelebrations(e) {
   } finally {
     releaseUserLock(lock);
   }
+}
+
+/**
+ * Removes any existing autoSyncWeeklyTrigger time-driven triggers from the project.
+ *
+ * @param {boolean} [alreadyLocked] True when caller already holds LockService.getUserLock()
+ * @return {number} Count of deleted triggers
+ */
+function removeWeeklyTrigger(alreadyLocked) {
+  if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getProjectTriggers !== 'function') return 0;
+
+  var lock = alreadyLocked ? null : acquireUserLock(2000);
+  if (lock === false) {
+    console.log('[Auto-Gifter] removeWeeklyTrigger skipped: another execution holds the user lock.');
+    return 0;
+  }
+
+  var deleted = 0;
+  try {
+    var triggers = ScriptApp.getProjectTriggers() || [];
+    for (var i = 0; i < triggers.length; i++) {
+      if (triggers[i] && triggers[i].getHandlerFunction && triggers[i].getHandlerFunction() === 'autoSyncWeeklyTrigger') {
+        if (typeof ScriptApp.deleteTrigger === 'function') {
+          ScriptApp.deleteTrigger(triggers[i]);
+          deleted++;
+        }
+      }
+    }
+    if (deleted > 0) {
+      console.log('[Auto-Gifter] Removed ' + deleted + ' autoSyncWeeklyTrigger trigger(s).');
+    }
+  } catch (err) {
+    console.log('[Auto-Gifter] Note removing weekly trigger: ' + err);
+  } finally {
+    releaseUserLock(lock);
+  }
+  return deleted;
 }
 
 /**
@@ -2063,6 +2450,7 @@ if (typeof module !== 'undefined' && module.exports) {
     enrichCalendarEvent: enrichCalendarEvent,
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
     resolveUserTimeZone: resolveUserTimeZone,
+    mergeEventReminders: mergeEventReminders,
     applyPopupReminders: applyPopupReminders,
     onCalendarEventOpen: onCalendarEventOpen,
     onCalendarHomepage: onCalendarHomepage,
@@ -2074,10 +2462,15 @@ if (typeof module !== 'undefined' && module.exports) {
     onViewHealthLogsCard: onViewHealthLogsCard,
     getUserReminderSettings: getUserReminderSettings,
     saveUserReminderSettings: saveUserReminderSettings,
+    getWeeklyAutoSyncEnabled: getWeeklyAutoSyncEnabled,
+    saveWeeklyAutoSyncEnabled: saveWeeklyAutoSyncEnabled,
+    removeWeeklyTrigger: removeWeeklyTrigger,
     ensureWeeklyTriggerInstalled: ensureWeeklyTriggerInstalled,
     autoSyncWeeklyTrigger: autoSyncWeeklyTrigger,
     runWeeklyTriggerNow: runWeeklyTriggerNow,
     onEnrichCalendarEvent: onEnrichCalendarEvent,
+    onRemoveYearlyLinks: onRemoveYearlyLinks,
+    onCreateEditableReminderCopy: onCreateEditableReminderCopy,
     onSyncAllCelebrations: onSyncAllCelebrations,
     onRegenerateGreeting: onRegenerateGreeting,
     onManualMarkSent: onManualMarkSent,

@@ -72,6 +72,7 @@ REQUIRED_FILES = [
     "terms.html",
     "support.html",
     "quiz/index.html",
+    "assets/styles.css",
     "CNAME",
 ]
 
@@ -793,10 +794,47 @@ class WebsiteVerifier:
             server.shutdown()
 
     # =========================================================================
-    # CHECK 7: No Internal Markdown Files in docs/
+    # CHECK 7: Compiled Tailwind CSS & Zero Play CDN
+    # =========================================================================
+    def check_compiled_tailwind_css(self):
+        print(f"\n[CHECK 7] Compiled Tailwind CSS & Zero Play CDN Across All {len(PAGES_TO_VERIFY)} Pages")
+        for page_name in PAGES_TO_VERIFY:
+            page_path = self.docs_dir / page_name
+            if not page_path.is_file():
+                self.record_fail(
+                    f"{page_name} Tailwind CSS check",
+                    f"File does not exist: docs/{page_name}",
+                )
+                continue
+
+            raw_html = page_path.read_text(encoding="utf-8")
+            if re.search(r"cdn\.tailwindcss\.com|tailwind\.config", raw_html, re.I):
+                self.record_fail(
+                    f"{page_name}: Tailwind Play CDN or inline tailwind.config found",
+                    "Remove cdn.tailwindcss.com and inline tailwind.config; use compiled assets/styles.css",
+                )
+            else:
+                self.record_pass(f"{page_name}: Zero cdn.tailwindcss.com or tailwind.config references")
+
+            expected_href = "../assets/styles.css" if "/" in page_name else "assets/styles.css"
+            soup = BeautifulSoup(raw_html, "html.parser")
+            has_compiled_link = any(
+                link.get("href", "").strip() == expected_href
+                for link in soup.find_all("link", rel=lambda v: v and "stylesheet" in (v if isinstance(v, list) else [v]))
+            )
+            if has_compiled_link:
+                self.record_pass(f"{page_name}: Links to compiled stylesheet '{expected_href}'")
+            else:
+                self.record_fail(
+                    f"{page_name}: missing compiled Tailwind stylesheet link",
+                    f"Expected <link rel=\"stylesheet\" href=\"{expected_href}\">",
+                )
+
+    # =========================================================================
+    # CHECK 8: No Internal Markdown Files in docs/
     # =========================================================================
     def check_no_markdown_files(self):
-        print("\n[CHECK 7] No Markdown (.md) Files Published Under docs/")
+        print("\n[CHECK 8] No Markdown (.md) Files Published Under docs/")
         markdown_files = sorted(
             str(path.relative_to(self.docs_dir).as_posix())
             for path in self.docs_dir.rglob("*")
@@ -827,6 +865,7 @@ class WebsiteVerifier:
         self.check_metadata_and_canonical_links()
         self.check_social_metadata()
         self.check_responsive_layout()
+        self.check_compiled_tailwind_css()
         if self.forbid_markdown:
             self.check_no_markdown_files()
 
@@ -880,6 +919,8 @@ def run_self_test() -> int:
     with tempfile.TemporaryDirectory() as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
         (tmp_dir / "CNAME").write_text("yearly.click\n", encoding="utf-8")
+        (tmp_dir / "assets").mkdir(parents=True, exist_ok=True)
+        (tmp_dir / "assets" / "styles.css").write_text("body{margin:0}\n", encoding="utf-8")
         _write_minimal_png(tmp_dir / "assets" / "og-card-default.png", 1200, 630)
         _write_minimal_png(tmp_dir / "assets" / "og-card-quiz.png", 1200, 630)
 
@@ -906,6 +947,7 @@ def run_self_test() -> int:
   <title>Privacy Policy — Yearly for Google Calendar</title>
   <meta name="description" content="Privacy Policy for Yearly, the Google Calendar gifting assistant. Learn how we protect your data under Google Limited Use, GDPR, and CCPA.">
 {_social_head("og-card-default.png", "Yearly Privacy Policy preview card")}
+  <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
   <nav><a href="/">Home</a> | <a href="/#how-it-works">How It Works</a> | <a href="/quiz/">Memory Quiz</a> | <a href="terms.html">Terms</a> | <a href="support.html">Support</a></nav>
@@ -939,6 +981,7 @@ def run_self_test() -> int:
   <title>Terms of Service — Yearly for Google Calendar</title>
   <meta name="description" content="Terms of Service for Yearly, the Google Calendar gifting assistant. Review usage terms, FTC affiliate disclosures, and FloristOne fulfillment.">
 {_social_head("og-card-default.png", "Yearly Terms of Service preview card")}
+  <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
   <nav><a href="/">Home</a> | <a href="/quiz/">Memory Quiz</a> | <a href="privacy.html">Privacy</a> | <a href="support.html">Support</a></nav>
@@ -962,6 +1005,7 @@ def run_self_test() -> int:
   <title>Support &amp; FAQ — Yearly for Google Calendar</title>
   <meta name="description" content="Yearly Help Center with 12 FAQs on Google Calendar permissions, FloristOne bouquet checkout, and privacy protections. Contact support@yearly.click.">
 {_social_head("og-card-default.png", "Yearly Support and FAQ preview card")}
+  <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
   <nav><a href="/">Home</a> | <a href="/quiz/">Memory Quiz</a> | <a href="privacy.html">Privacy</a> | <a href="terms.html">Terms</a></nav>
@@ -983,6 +1027,7 @@ def run_self_test() -> int:
   <title>Milestone Memory Quiz — Yearly for Google Calendar</title>
   <meta name="description" content="Take the 60-second Milestone Memory Quiz to test your birthday recall, diagnose panic risk, and see if your Google Calendar reminders are ready.">
 {_social_head("og-card-quiz.png", "Yearly Milestone Memory Quiz preview card")}
+  <link rel="stylesheet" href="../assets/styles.css">
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
   <nav><a href="/">Home</a> | <a href="/#how-it-works">How It Works</a> | <a href="../support.html">Support</a></nav>
@@ -1002,6 +1047,7 @@ def run_self_test() -> int:
   <title>Yearly — Birthday Reminders &amp; Gifts for Google Calendar</title>
   <meta name="description" content="Never forget a birthday or anniversary. Yearly adds smart milestone reminders to Google Calendar and lets you send curated flower bouquets in one click.">
 {_social_head("og-card-default.png", "Yearly home preview card")}
+  <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body style="margin: 0; padding: 20px; font-family: sans-serif; box-sizing: border-box;">
   <nav>

@@ -165,14 +165,23 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
       });
     });
 
-    it('falls back to neutral everyday bouquets for unknown occasions (never holiday or birthday-only)', () => {
+    it('falls back to neutral everyday bouquets for unknown occasions and rotates holiday by calendar month', () => {
       const everydayIds = getBestsellers('everyday', 5).map((i: { id: string }) => i.id);
       const unknownCore = getBestsellers('totally_unknown_occasion', 5).map((i: { id: string }) => i.id);
-      const legacyHolidayCore = getBestsellers('holiday', 5).map((i: { id: string }) => i.id);
 
       expect(unknownCore).toEqual(everydayIds);
-      expect(legacyHolidayCore).toEqual(everydayIds);
       expect(resolveOccasionCategory('unknown_event')).toBe('everyday');
+
+      // Holiday rotates by calendar month: zero Christmas items in spring/summer, winter holiday items in Dec
+      const springHoliday: Array<{ name: string; description: string }> = getBestsellers('holiday', 6, new Date('2026-05-15'));
+      expect(springHoliday.length).toBeGreaterThanOrEqual(5);
+      springHoliday.forEach((item) => {
+        expect(CHRISTMAS_RE.test(`${item.name} ${item.description}`)).toBe(false);
+      });
+
+      const decHoliday: Array<{ name: string; description: string }> = getBestsellers('holiday', 6, new Date('2026-12-10'));
+      expect(decHoliday.length).toBeGreaterThanOrEqual(5);
+      expect(decHoliday.some((item) => CHRISTMAS_RE.test(`${item.name} ${item.description}`))).toBe(true);
     });
 
     it('generates gentle sympathy greetings with zero congratulatory words or party emojis across all tones and relationships', () => {
