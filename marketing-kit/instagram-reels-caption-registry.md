@@ -465,7 +465,7 @@ Log every new Reel here immediately after passing the 6-point checklist in [`mar
 
 ### Profile Bio Website Update (Manual — Graph API is Read-Only)
 - **Replace:** `http://Yearly.click`
-- **With:** `https://yearly.click/quiz/?utm_source=instagram&utm_medium=social&utm_campaign=bio_link`
+- **With:** `https://yearly.click/quiz/?utm_source=instagram&utm_medium=bio&utm_campaign=quiz_funnel`
 - [ ] Updated `@yearly.click` bio website in the Instagram app to the HTTPS UTM quiz URL above.
 - [ ] Verified mobile bio tap opens `https://yearly.click/quiz/` over HTTPS with UTMs stored in `sessionStorage` and attached to `quiz_start` / store CTA `gtag` events.
 
