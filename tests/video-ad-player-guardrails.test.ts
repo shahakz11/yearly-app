@@ -4,7 +4,11 @@ import vm from 'node:vm';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const VIDEO_PLAYER_PATH = path.join(ROOT_DIR, 'marketing-kit', 'video-ad-player.html');
-const VIDEO_SCRIPTS_PATH = path.join(ROOT_DIR, 'marketing-kit', 'creative-strategy-and-video-scripts.md');
+const VIDEO_SCRIPTS_PATH = path.join(
+  ROOT_DIR,
+  'marketing-kit',
+  'creative-strategy-and-video-scripts.md'
+);
 
 interface PresetCopy {
   tiktok?: {
@@ -139,7 +143,9 @@ describe('Video Ad Player & Reels Gate #5 Guardrails', () => {
       const workspacePreset = presetEntries.find(
         ([, preset]) =>
           /google workspace add-on/i.test(preset.name) &&
-          /google workspace add-on/i.test(`${preset.payoffBody} ${preset.defaultCopy?.tiktok?.caption || ''}`)
+          /google workspace add-on/i.test(
+            `${preset.payoffBody} ${preset.defaultCopy?.tiktok?.caption || ''}`
+          )
       );
 
       expect(quizPreset).toBeDefined();

@@ -486,74 +486,96 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(data.timestamp).toBeDefined();
     });
 
-    it('doGet(?action=catalog) returns 4 affiliate gift brands with chips without requiring a token', () => {
-      const resp = WebApp.doGet({ parameter: { action: 'catalog' } });
-      const data = JSON.parse(resp.getContent());
-      expect(data.status).toBe('ok');
-      expect(Array.isArray(data.catalog)).toBe(true);
-      expect(data.catalog.length).toBeGreaterThanOrEqual(4);
+    it('doGet(?action=catalog) returns verified affiliate gift brands with chips when real credentials are configured', () => {
+      // Without real credentials, zero unverified placeholder gift card brands are returned
+      const defaultResp = WebApp.doGet({ parameter: { action: 'catalog' } });
+      const defaultData = JSON.parse(defaultResp.getContent());
+      expect(defaultData.status).toBe('ok');
+      expect(defaultData.catalog).toEqual([]);
 
-      const brandIds = data.catalog.map((b: any) => b.id);
-      expect(brandIds).toContain('giftcards_com');
-      expect(brandIds).toContain('amazon_egift');
-      expect(brandIds).toContain('starbucks_egift');
-      expect(brandIds).toContain('doordash_egift');
-      expect(brandIds).not.toContain('target_egift');
-
-      data.catalog.forEach((brand: any) => {
-        expect(brand.supportedAmounts).toEqual([15, 25, 50, 100]);
-        expect(brand.affiliateUrlTemplate).toContain('{affiliateId}');
-        expect(brand.affiliateUrlTemplate.startsWith('https://')).toBe(true);
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
       });
+      try {
+        const resp = WebApp.doGet({ parameter: { action: 'catalog' } });
+        const data = JSON.parse(resp.getContent());
+        expect(data.status).toBe('ok');
+        expect(Array.isArray(data.catalog)).toBe(true);
+        expect(data.catalog.length).toBe(2);
+
+        const brandIds = data.catalog.map((b: any) => b.id);
+        expect(brandIds).toContain('giftcards_com');
+        expect(brandIds).toContain('amazon_egift');
+        expect(brandIds).not.toContain('starbucks_egift');
+        expect(brandIds).not.toContain('doordash_egift');
+        expect(brandIds).not.toContain('target_egift');
+
+        data.catalog.forEach((brand: any) => {
+          expect(brand.supportedAmounts).toEqual([15, 25, 50, 100]);
+          expect(brand.affiliateUrlTemplate).toContain('{affiliateId}');
+          expect(brand.affiliateUrlTemplate.startsWith('https://')).toBe(true);
+        });
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
     });
 
-    it('renders tiered digital gift card section alongside FloristOne and prioritizes global gift cards for non-US/CA locales', () => {
-      const event = MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_intl_bday',
-        summary: "Oliver's Birthday 🎂",
-        description: 'Bring birthday cake!',
-        start: { date: '2026-11-10' },
-        end: { date: '2026-11-11' },
+    it('renders FloristOne ahead of tiered digital gift card section when real credentials are configured for non-US/CA locales', () => {
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
       });
-
-      const card = AddOn.onCalendarEventOpen({
-        calendar: { calendarId: 'primary', id: 'evt_intl_bday' },
-        commonEventObject: { userLocale: 'en-GB' },
-      });
-
-      expect(card.sections.length).toBeGreaterThanOrEqual(4);
-      // Section 0 is Suggested Greeting; Section 1 is Global Digital Gift Cards ahead of FloristOne
-      expect(card.sections[0].header).toContain('Suggested Greeting');
-      expect(card.sections[1].header).toContain('Global Digital Gift Cards');
-      expect(card.sections[2].header).toContain('US & Canada Only');
-
-      const gcButtonSets = card.sections[1].widgets.filter((w: any) => w.type === 'ButtonSet');
-      expect(gcButtonSets.length).toBeGreaterThanOrEqual(2);
-      gcButtonSets.forEach((bs: any) => {
-        expect(bs.buttons.length).toBe(4); // $15, $25, $50, $100
-        bs.buttons.forEach((btn: any) => {
-          const url = btn.openLink.url;
-          expect(url.startsWith('https://')).toBe(true);
-          expect(url).toContain('utm_campaign=gas_addon');
-          expect(url).not.toContain('autogifter-20');
+      try {
+        const event = MockCalendarAdvancedService.addEvent('primary', {
+          id: 'evt_intl_bday',
+          summary: "Oliver's Birthday 🎂",
+          description: 'Bring birthday cake!',
+          start: { date: '2026-11-10' },
+          end: { date: '2026-11-11' },
         });
-      });
 
-      // Zero writes on open; user explicitly clicks Add Gift Links & Reminders
-      expect(event.description).toBe('Bring birthday cake!');
-      AddOn.onEnrichCalendarEvent({
-        parameters: { calendarId: 'primary', eventId: 'evt_intl_bday' },
-        commonEventObject: { userLocale: 'en-GB' },
-      });
+        const card = AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt_intl_bday' },
+          commonEventObject: { userLocale: 'en-GB' },
+        });
 
-      // Enriched description preserves user notes and prioritizes global gift cards
-      const desc = event.description || '';
-      expect(desc.startsWith('Bring birthday cake!')).toBe(true);
-      expect(desc).toContain('🌍 Global Digital Gift Cards');
-      expect(desc).toContain('https://www.giftcards.com/');
-      expect(desc.indexOf('🌍 Global Digital Gift Cards')).toBeLessThan(
-        desc.indexOf('🌸 FloristOne Flower Delivery')
-      );
+        expect(card.sections.length).toBeGreaterThanOrEqual(4);
+        // Section 0 is Suggested Greeting; Section 1 is FloristOne; Section 2 is Global Digital Gift Cards
+        expect(card.sections[0].header).toContain('Suggested Greeting');
+        expect(card.sections[1].header).toContain('US & Canada Only');
+        expect(card.sections[2].header).toContain('Global Digital Gift Cards');
+
+        const gcButtonSets = card.sections[2].widgets.filter((w: any) => w.type === 'ButtonSet');
+        expect(gcButtonSets.length).toBe(2);
+        gcButtonSets.forEach((bs: any) => {
+          expect(bs.buttons.length).toBe(4); // $15, $25, $50, $100
+          bs.buttons.forEach((btn: any) => {
+            const url = btn.openLink.url;
+            expect(url.startsWith('https://')).toBe(true);
+            expect(url).toContain('utm_campaign=gas_addon');
+            expect(url).not.toContain('autogifter-20');
+          });
+        });
+
+        // Zero writes on open; user explicitly clicks Add Gift Links & Reminders
+        expect(event.description).toBe('Bring birthday cake!');
+        AddOn.onEnrichCalendarEvent({
+          parameters: { calendarId: 'primary', eventId: 'evt_intl_bday' },
+          commonEventObject: { userLocale: 'en-GB' },
+        });
+
+        // Enriched description preserves user notes and prioritizes global gift cards
+        const desc = event.description || '';
+        expect(desc.startsWith('Bring birthday cake!')).toBe(true);
+        expect(desc).toContain('🌍 Global Digital Gift Cards');
+        expect(desc).toContain('https://www.giftcards.com/');
+        expect(desc.indexOf('🌍 Global Digital Gift Cards')).toBeLessThan(
+          desc.indexOf('🌸 FloristOne Flower Delivery')
+        );
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
     });
 
     it('fails closed when AUTOGIFTER_API_TOKEN is unset for all privileged doGet and doPost actions', () => {
@@ -1606,7 +1628,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(buttonSetIdx).toBeGreaterThan(selectorIdx);
 
       const selector = readySection.widgets[selectorIdx];
-      expect(selector.type).toBe('DROPDOWN');
+      expect(selector.type).toBe('SelectionInput');
+      expect(selector.inputType).toBe('DROPDOWN');
       expect(selector.items).toEqual([
         expect.objectContaining({ value: '30', selected: true }),
         expect.objectContaining({ value: '90', selected: false }),
