@@ -20,16 +20,16 @@
         </div>
       </div>
       <div class="header-controls">
-        <span id="statusPill" class="status-pill idle" title="Not synced yet. Connect Google Calendar to sync celebrations.">○ Not synced</span>
-        <button id="settingsToggleBtn" class="icon-button" title="Configure Settings" aria-label="Settings" aria-expanded="false" aria-controls="settingsDrawer">⚙️</button>
+        <span id="statusPill" class="status-pill idle" title="Not synced yet. Connect Google Calendar to sync celebrations."><span aria-hidden="true">○</span> Not synced</span>
+        <button id="settingsToggleBtn" type="button" class="icon-button" title="Configure Settings" aria-label="Settings" aria-expanded="false" aria-controls="settingsDrawer"><span aria-hidden="true">⚙️</span></button>
       </div>
     </header>
 
     <!-- Settings Drawer -->
-    <section id="settingsDrawer" class="settings-drawer hidden" role="region" aria-label="Celebration reminder settings">
+    <section id="settingsDrawer" class="settings-drawer hidden" role="region" aria-labelledby="settingsDrawerHeading">
       <div class="drawer-header">
-        <h2>Sync Scope &amp; Calendars</h2>
-        <button id="closeSettingsBtn" class="icon-button" aria-label="Close settings">&times;</button>
+        <h2 id="settingsDrawerHeading">Sync Scope &amp; Calendars</h2>
+        <button id="closeSettingsBtn" type="button" class="icon-button" aria-label="Close settings"><span aria-hidden="true">&times;</span></button>
       </div>
 
       <!-- Sync Window Segmented Control -->
@@ -167,60 +167,65 @@
       </div>
 
       <div class="drawer-buttons drawer-buttons-stacked">
-        <button id="saveSettingsBtn" class="btn btn-save-sync" style="width:100%;">↻ Save &amp; Sync Calendars</button>
+        <button id="saveSettingsBtn" type="button" class="btn btn-save-sync" style="width:100%;"><span aria-hidden="true">↻</span> Save &amp; Sync Calendars</button>
         <button id="exportDiagnosticsBtn" type="button" class="btn btn-secondary" style="width:100%;">Export Diagnostics</button>
       </div>
 
-      <div id="connectionFeedback" class="feedback-box"></div>
+      <div id="connectionFeedback" class="feedback-box" role="status" aria-live="polite" aria-atomic="true"></div>
     </section>
 
     <!-- Quick Sync & Actions Bar -->
     <div class="sync-banner">
-      <button id="syncAllEventsBtn" class="btn btn-sync">⚡ Sync Calendar Celebrations</button>
-      <a id="browseAllFlowersBtn" class="btn btn-browse" href="https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&subid=yearly_chrome_popup_browse" target="_blank" rel="noopener noreferrer">💐 Browse Flowers (US &amp; Canada)</a>
+      <button id="syncAllEventsBtn" type="button" class="btn btn-sync"><span aria-hidden="true">⚡</span> Sync Calendar Celebrations</button>
+      <a id="browseAllFlowersBtn" class="btn btn-browse" href="https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&subid=yearly_chrome_popup_browse" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">💐</span> Browse Flowers (US &amp; Canada)</a>
       
       <!-- Progress Bar with Running % -->
       <div id="syncProgressContainer" class="sync-progress-container hidden">
         <div class="sync-progress-header">
-          <span id="syncProgressStatus" class="sync-progress-status">🔍 Scanning Google Calendar...</span>
+          <span id="syncProgressStatus" class="sync-progress-status"><span aria-hidden="true">🔍</span> Scanning Google Calendar...</span>
           <span id="syncProgressPercent" class="sync-progress-percent">0%</span>
         </div>
         <div class="sync-progress-track">
-          <div id="syncProgressBar" class="sync-progress-bar" style="width: 0%;"></div>
+          <div id="syncProgressBar" class="sync-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="syncProgressStatus" style="width: 0%;"></div>
         </div>
       </div>
 
-      <div id="syncFeedback" class="sync-feedback hidden"></div>
+      <div id="syncFeedback" class="sync-feedback hidden" role="status" aria-live="polite" aria-atomic="true"></div>
     </div>
 
     <!-- Celebrations Container -->
     <main id="celebrationsContainer" class="celebrations-container">
+      <h2 class="sr-only">Upcoming Celebrations</h2>
       <div class="celebrations-summary">
         <span>Upcoming Celebrations <span id="celebrationCount" class="celebration-count" data-testid="celebration-count">0</span></span>
         <div class="popup-region-toggle" role="group" aria-label="Recipient region">
-          <button type="button" id="regionUSBtn" class="popup-region-btn active" data-region="US" aria-pressed="true">🇺🇸 US/CA</button>
-          <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false">🌍 Global</button>
+          <button type="button" id="regionUSBtn" class="popup-region-btn active" data-region="US" aria-pressed="true"><span aria-hidden="true">🇺🇸</span> US/CA</button>
+          <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false"><span aria-hidden="true">🌍</span> Global</button>
         </div>
       </div>
-      <div id="loadingIndicator" class="loading-state hidden">
-        <div class="spinner"></div>
+      <div id="loadingIndicator" class="loading-state hidden" role="status" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
         <span>Scanning upcoming celebrations...</span>
       </div>
       <div id="celebrationsList" class="celebrations-list"></div>
       <div id="loadMoreContainer" class="load-more-container hidden">
-        <button id="loadMoreBtn" class="btn btn-load-more">📅 Load More Celebrations</button>
+        <button id="loadMoreBtn" type="button" class="btn btn-load-more"><span aria-hidden="true">📅</span> Load More Celebrations</button>
       </div>
       <div id="welcomeCard" class="welcome-card hidden">
-        <div class="welcome-icon">🌸</div>
+        <div class="welcome-icon" aria-hidden="true">🌸</div>
         <h2 class="welcome-title">Welcome to Yearly</h2>
         <p class="welcome-desc">Connect your Google Calendar to automatically discover birthdays, anniversaries, and prepare gift reminders.</p>
-        <button id="connectCalendarBtn" class="btn btn-connect">🗓️ Connect Google Calendar &amp; Sync</button>
-        <p class="welcome-hint">🔒 1-click Google sign-in. Syncs &amp; opens calendar automatically.</p>
+        <button id="connectCalendarBtn" type="button" class="btn btn-connect"><span aria-hidden="true">🗓️</span> Connect Google Calendar &amp; Sync</button>
+        <p class="welcome-hint"><span aria-hidden="true">🔒</span> 1-click Google sign-in. Syncs &amp; opens calendar automatically.</p>
       </div>
       <div id="emptyState" class="empty-state hidden">
-        <span class="empty-icon">📅</span>
+        <span class="empty-icon" aria-hidden="true">📅</span>
         <p>No celebrations found in your calendar.</p>
-        <p class="empty-hint">Click <b>"⚡ Sync Calendar Celebrations"</b> to scan your calendar.</p>
+        <p class="empty-hint">Click <b>"<span aria-hidden="true">⚡</span> Sync Calendar Celebrations"</b> to scan your calendar.</p>
+        <div class="empty-state-actions">
+          <a id="emptyOpenCalendarLink" class="btn btn-empty-calendar" href="https://calendar.google.com/" target="_blank" rel="noopener noreferrer">Open Google Calendar</a>
+          <a id="emptySupportLink" class="empty-support-link" href="https://yearly.click/support.html" target="_blank" rel="noopener noreferrer">Support &amp; FAQ</a>
+        </div>
       </div>
     </main>
 
@@ -230,7 +235,7 @@
         <span class="disclosure-icon" aria-hidden="true">ℹ️</span>
         <span class="disclosure-text">Yearly is free &amp; supported by affiliate links (Giftcards.com, Amazon, FloristOne &amp; more). We may earn a commission on qualifying purchases at no extra cost to you.</span>
       </div>
-      <div class="footer-meta">Yearly • 1-Tap Calendar Gifting</div>
+      <div class="footer-meta"><a id="footerSupportLink" class="footer-support-link" href="https://yearly.click/support.html" target="_blank" rel="noopener noreferrer">Support &amp; FAQ</a><span aria-hidden="true"> • </span>Yearly • 1-Tap Calendar Gifting</div>
     </footer>
   </div>
 
