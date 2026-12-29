@@ -98,9 +98,13 @@ jobs:
   verify-gas-bundle:
     name: Verify Google Apps Script Bundle (gas/)
     runs-on: ubuntu-latest
+    outputs:
+      gas_changed: ${{ steps.gas-changes.outputs.changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -113,6 +117,31 @@ jobs:
           test -f .clasp.json.example
           test -f gas/appsscript.json
           npm run lint:hygiene
+
+      - name: Detect Google Apps Script path changes
+        id: gas-changes
+        if: github.event_name == 'push'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          if [[ -z "${BEFORE_SHA}" || "${BEFORE_SHA}" == "${ZERO_SHA}" ]] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            echo "Base commit '${BEFORE_SHA}' unavailable; defaulting to deploy GAS."
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- gas/ shared/CoreEngine.js .clasp.json .clasp.json.example scripts/sync-core-engine.js scripts/deploy-gas.js scripts/archive-stale-gas-deployments.js)"
+          if [[ -n "${CHANGED_FILES}" ]]; then
+            echo "GAS-relevant files changed:"
+            printf '%s\n' "${CHANGED_FILES}"
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "No changes under gas/, shared/CoreEngine.js, .clasp.json, scripts/sync-core-engine.js, or GAS deploy scripts; skipping Google Apps Script deployment."
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+          fi
 
   deploy-pr-verification-gate:
     name: Deploy PR Verification Gate
@@ -347,11 +376,13 @@ jobs:
       - ci-gate
       - lint-gate
       - deploy-pr-verification-gate
+      - verify-gas-bundle
     if: >-
       github.event_name != 'pull_request' &&
       needs.ci-gate.result == 'success' &&
       needs.lint-gate.result == 'success' &&
-      needs.deploy-pr-verification-gate.result == 'success'
+      needs.deploy-pr-verification-gate.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' || needs.verify-gas-bundle.outputs.gas_changed == 'true')
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
