@@ -1,0 +1,281 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT_DIR = path.resolve(__dirname, '..');
+const SHARED_TOKENS_PATH = path.join(ROOT_DIR, 'shared', 'tokens', 'contrast-tokens.css');
+const DOCS_TOKENS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'contrast-tokens.css');
+const EXTENSION_TOKENS_PATH = path.join(ROOT_DIR, 'extension', 'core', 'contrast-tokens.css');
+
+const DOCS_PAGES = [
+  { relPath: 'docs/index.html', expectedHref: 'assets/contrast-tokens.css' },
+  { relPath: 'docs/quiz/index.html', expectedHref: '../assets/contrast-tokens.css' },
+  { relPath: 'docs/privacy.html', expectedHref: 'assets/contrast-tokens.css' },
+  { relPath: 'docs/terms.html', expectedHref: 'assets/contrast-tokens.css' },
+  { relPath: 'docs/support.html', expectedHref: 'assets/contrast-tokens.css' },
+];
+
+/**
+ * Parses `:root` CSS custom properties with hex color values from a stylesheet.
+ */
+function parseHexTokens(cssText: string): Record<string, string> {
+  const tokens: Record<string, string> = {};
+  const tokenRe = /(--yearly-[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\b/g;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(cssText)) !== null) {
+    tokens[match[1]] = match[2].toLowerCase();
+  }
+  return tokens;
+}
+
+/**
+ * Computes WCAG 2.2 relative luminance for a 6-digit hex color.
+ * https://www.w3.org/TR/WCAG22/#dfn-relative-luminance
+ */
+function relativeLuminance(hex: string): number {
+  const clean = hex.replace(/^#/, '');
+  const channels = [
+    parseInt(clean.slice(0, 2), 16) / 255,
+    parseInt(clean.slice(2, 4), 16) / 255,
+    parseInt(clean.slice(4, 6), 16) / 255,
+  ].map((c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+/**
+ * Computes WCAG 2.2 contrast ratio between two 6-digit hex colors.
+ * https://www.w3.org/TR/WCAG22/#dfn-contrast-ratio
+ */
+function contrastRatio(hexA: string, hexB: string): number {
+  const lumA = relativeLuminance(hexA);
+  const lumB = relativeLuminance(hexB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
+  const canonicalCss = fs.readFileSync(SHARED_TOKENS_PATH, 'utf8');
+  const tokens = parseHexTokens(canonicalCss);
+
+  test('distributed token copies in docs/assets/ and extension/core/ are byte-identical to shared/tokens/', () => {
+    const canonicalBuf = fs.readFileSync(SHARED_TOKENS_PATH);
+    const docsBuf = fs.readFileSync(DOCS_TOKENS_PATH);
+    const extBuf = fs.readFileSync(EXTENSION_TOKENS_PATH);
+
+    expect(docsBuf.equals(canonicalBuf)).toBe(true);
+    expect(extBuf.equals(canonicalBuf)).toBe(true);
+  });
+
+  const normalTextPairs: Array<{
+    label: string;
+    fg: string;
+    bg: string;
+    minRatio: number;
+  }> = [
+    {
+      label: 'muted text on light surface (#ffffff)',
+      fg: '--yearly-text-muted',
+      bg: '--yearly-surface-light',
+      minRatio: 4.5,
+    },
+    {
+      label: 'muted text on subtle slate surface (#f8fafc)',
+      fg: '--yearly-text-muted',
+      bg: '--yearly-surface-subtle',
+      minRatio: 4.5,
+    },
+    {
+      label: 'muted text on rose preview card (#fff5f6)',
+      fg: '--yearly-text-muted',
+      bg: '--yearly-surface-rose',
+      minRatio: 4.5,
+    },
+    {
+      label: 'muted text on rose tint (#fff1f2)',
+      fg: '--yearly-text-muted',
+      bg: '--yearly-surface-rose-tint',
+      minRatio: 4.5,
+    },
+    {
+      label: 'muted text on dark footer/surface (#0f172a)',
+      fg: '--yearly-text-muted-on-dark',
+      bg: '--yearly-surface-dark',
+      minRatio: 4.5,
+    },
+    {
+      label: 'emerald florist label on light surface (#ffffff)',
+      fg: '--yearly-text-emerald',
+      bg: '--yearly-surface-light',
+      minRatio: 4.5,
+    },
+    {
+      label: 'emerald florist label on subtle surface (#f8fafc)',
+      fg: '--yearly-text-emerald',
+      bg: '--yearly-surface-subtle',
+      minRatio: 4.5,
+    },
+    {
+      label: 'rose accent text on light surface (#ffffff)',
+      fg: '--yearly-text-rose-accent',
+      bg: '--yearly-surface-light',
+      minRatio: 4.5,
+    },
+    {
+      label: 'rose accent active mobile drawer link on rose-50 (#fff1f2)',
+      fg: '--yearly-text-rose-accent',
+      bg: '--yearly-surface-rose-tint',
+      minRatio: 4.5,
+    },
+    {
+      label: 'rose price badge text on rose-100 (#ffe4e6)',
+      fg: '--yearly-text-rose-accent',
+      bg: '--yearly-bg-rose-badge',
+      minRatio: 4.5,
+    },
+    {
+      label: 'amber accent text on light surface (#ffffff)',
+      fg: '--yearly-text-amber',
+      bg: '--yearly-surface-light',
+      minRatio: 4.5,
+    },
+    {
+      label: 'amber accent text on subtle surface (#f8fafc)',
+      fg: '--yearly-text-amber',
+      bg: '--yearly-surface-subtle',
+      minRatio: 4.5,
+    },
+    {
+      label: 'WhatsApp primary button text on WhatsApp green',
+      fg: '--yearly-whatsapp-fg',
+      bg: '--yearly-whatsapp-bg',
+      minRatio: 4.5,
+    },
+    {
+      label: 'WhatsApp primary button text on WhatsApp hover green',
+      fg: '--yearly-whatsapp-fg',
+      bg: '--yearly-whatsapp-bg-hover',
+      minRatio: 4.5,
+    },
+  ];
+
+  test.each(normalTextPairs)(
+    'SC 1.4.3 / G18 normal text contrast (>= $minRatio:1): $label',
+    ({ fg, bg, minRatio }) => {
+      expect(tokens[fg]).toBeDefined();
+      expect(tokens[bg]).toBeDefined();
+      const ratio = contrastRatio(tokens[fg], tokens[bg]);
+      expect(ratio).toBeGreaterThanOrEqual(minRatio);
+    }
+  );
+
+  const nonTextAndLargePairs: Array<{
+    label: string;
+    fg: string;
+    bg: string;
+    minRatio: number;
+  }> = [
+    {
+      label: 'unselected radio control border on #ffffff',
+      fg: '--yearly-ui-border-control',
+      bg: '--yearly-surface-light',
+      minRatio: 3.0,
+    },
+    {
+      label: 'quiz SVG score gauge track on #ffffff',
+      fg: '--yearly-gauge-track',
+      bg: '--yearly-surface-light',
+      minRatio: 3.0,
+    },
+    {
+      label: 'quiz SVG gauge tier stroke (master) on #ffffff',
+      fg: '--yearly-gauge-tier-master',
+      bg: '--yearly-surface-light',
+      minRatio: 3.0,
+    },
+    {
+      label: 'quiz SVG gauge tier stroke (improviser) on #ffffff',
+      fg: '--yearly-gauge-tier-improviser',
+      bg: '--yearly-surface-light',
+      minRatio: 3.0,
+    },
+    {
+      label: 'quiz SVG gauge tier stroke (scrambler) on #ffffff',
+      fg: '--yearly-gauge-tier-scrambler',
+      bg: '--yearly-surface-light',
+      minRatio: 3.0,
+    },
+    {
+      label: 'quiz SVG gauge tier stroke (amnesiac) on #ffffff',
+      fg: '--yearly-gauge-tier-amnesiac',
+      bg: '--yearly-surface-light',
+      minRatio: 3.0,
+    },
+  ];
+
+  test.each(nonTextAndLargePairs)(
+    'SC 1.4.11 / G145 / G207 non-text & large graphic contrast (>= $minRatio:1): $label',
+    ({ fg, bg, minRatio }) => {
+      expect(tokens[fg]).toBeDefined();
+      expect(tokens[bg]).toBeDefined();
+      const ratio = contrastRatio(tokens[fg], tokens[bg]);
+      expect(ratio).toBeGreaterThanOrEqual(minRatio);
+    }
+  );
+
+  test.each(DOCS_PAGES)('$relPath loads $expectedHref', ({ relPath, expectedHref }) => {
+    const html = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+    expect(html).toContain(`href="${expectedHref}"`);
+  });
+
+  test('Chrome extension manifest and popup HTML load core/contrast-tokens.css first', () => {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(ROOT_DIR, 'extension', 'manifest.json'), 'utf8')
+    );
+    const contentCss: string[] = manifest.content_scripts?.[0]?.css ?? [];
+    expect(contentCss[0]).toBe('core/contrast-tokens.css');
+    expect(contentCss).toContain('content/content.css');
+
+    const popupHtml = fs.readFileSync(
+      path.join(ROOT_DIR, 'extension', 'popup', 'popup.html'),
+      'utf8'
+    );
+    const tokensIdx = popupHtml.indexOf('href="../core/contrast-tokens.css"');
+    const popupCssIdx = popupHtml.indexOf('href="popup.css"');
+    expect(tokensIdx).toBeGreaterThan(-1);
+    expect(popupCssIdx).toBeGreaterThan(tokensIdx);
+  });
+
+  test('extension stylesheets reference shared contrast tokens instead of failing low-contrast hex values', () => {
+    const contentCss = fs.readFileSync(
+      path.join(ROOT_DIR, 'extension', 'content', 'content.css'),
+      'utf8'
+    );
+    const popupCss = fs.readFileSync(
+      path.join(ROOT_DIR, 'extension', 'popup', 'popup.css'),
+      'utf8'
+    );
+
+    expect(contentCss).toContain('var(--yearly-text-rose-accent');
+    expect(contentCss).toContain('var(--yearly-whatsapp-bg');
+    expect(contentCss).toContain('var(--yearly-text-muted');
+
+    expect(popupCss).toContain('var(--yearly-whatsapp-bg');
+    expect(popupCss).toContain('var(--yearly-whatsapp-bg-hover');
+    expect(popupCss).toContain('var(--yearly-text-muted');
+    expect(popupCss).not.toMatch(/#25D366/i);
+    expect(popupCss).not.toMatch(/#20ba5a/i);
+  });
+
+  test('docs/quiz/index.html uses accessible gauge track, tier strokes, and unselected radio borders', () => {
+    const quizHtml = fs.readFileSync(path.join(ROOT_DIR, 'docs', 'quiz', 'index.html'), 'utf8');
+
+    expect(quizHtml).toContain('stroke="var(--yearly-gauge-track, #64748b)"');
+    expect(quizHtml).toContain('color: "#047857"');
+    expect(quizHtml).toContain('color: "#b45309"');
+    expect(quizHtml).toContain('color: "#c2410c"');
+    expect(quizHtml).toContain('color: "#be123c"');
+    expect(quizHtml).toContain('yearly-control-border');
+    expect(quizHtml).not.toContain('stroke="#f1f5f9"');
+  });
+});
