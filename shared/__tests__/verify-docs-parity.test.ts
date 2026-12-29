@@ -15,7 +15,18 @@ function runParityScript(docsDir: string) {
 
 function createTempDocsCopy(): string {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-docs-parity-'));
-  const files = ['index.html', 'support.html', 'privacy.html', 'terms.html', 'quiz/index.html'];
+  const files = [
+    'index.html',
+    'support.html',
+    'privacy.html',
+    'terms.html',
+    'quiz/index.html',
+    'google-calendar-birthday-reminders/index.html',
+    'send-flowers-from-google-calendar/index.html',
+    'how-to-never-forget-birthdays/index.html',
+    'yearly-vs-calendar-reminders-and-florists/index.html',
+    'assets/analytics.js',
+  ];
   for (const rel of files) {
     const src = path.join(DOCS_DIR, rel);
     const dst = path.join(tmpDir, rel);
@@ -39,9 +50,23 @@ describe('verify-docs-parity.mjs', () => {
     const res = runParityScript(DOCS_DIR);
     expect(res.status).toBe(0);
     expect(res.stdout).toContain('docs/support.html: all 12 FAQPage JSON-LD entries match visible <details> verbatim');
-    expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID AW-18531225974');
+    expect(res.stdout).toContain('all 9 public HTML pages load assets/analytics.js');
     expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID G-2KK154DBE3');
-    expect(res.stdout).toContain('docs/privacy.html explicitly discloses gtag.js');
+    expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID AW-18531225974');
+    expect(res.stdout).toContain('docs/privacy.html explicitly discloses Google Consent Mode v2');
+  });
+
+  it('exits non-zero when a public page is missing assets/analytics.js', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const termsPath = path.join(tmpDir, 'terms.html');
+    const html = fs.readFileSync(termsPath, 'utf8');
+    fs.writeFileSync(termsPath, html.replace('<script src="assets/analytics.js"></script>', ''), 'utf8');
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain('public HTML page(s) missing assets/analytics.js include: terms.html');
   });
 
   it('exits non-zero when FAQPage JSON-LD diverges from visible <details> text', () => {

@@ -35,7 +35,7 @@ Yearly's use and transfer to any other app of information received from Google�
 ### B. Information We Do NOT Collect
 - We do **not** collect passwords, payment card details, bank credentials, or government IDs.
 - We do **not** operate centralized surveillance databases tracking your personal calendar schedules.
-- We do **not** load third-party tracking pixels, advertising tags, or analytics scripts inside our Chrome™ Extension or Google Workspace™ Add-on. (Separately, our public `yearly.click` marketing website uses opt-in Google Consent Mode v2 analytics as disclosed in Section 5.)
+- We do **not** load third-party tracking pixels, advertising tags, or analytics scripts inside the Chrome™ Extension or Google Workspace™ Add-on, and we never send Google Calendar™ data to website analytics.
 
 ---
 
@@ -55,7 +55,7 @@ We do not sell your personal data. We interact with the following third-party se
 - **Google Workspace™ & Google Cloud™**: Executes Google Apps Script™ code in Google's™ secure cloud container to inspect calendar items, update reminder alerts, and record structured runtime diagnostics in Google Cloud Logging (Stackdriver).
 - **FloristOne**: When you click an HTTPS bouquet or cart link (`https://www.floristone.com`), you are directed to FloristOne's encrypted checkout gateway. FloristOne handles payment processing, fulfillment, and delivery across local florist networks. Yearly may receive an affiliate commission or referral fee at no extra cost to you (FTC 16 CFR Part 255).
 - **Meta / WhatsApp**: When you click the WhatsApp share button, a client-side HTTPS deep link opens WhatsApp with pre-composed greeting text for your manual review and approval.
-- **Opt-In Website Analytics (`gtag.js` / `AW-18531225974` / `G-2KK154DBE3`)**: Public `yearly.click` web pages load `assets/analytics.js`, which initializes Google Consent Mode v2 with storage denied by default (`ad_storage`, `ad_user_data`, `ad_personalization`, and `analytics_storage` set to `denied`) before loading `gtag.js`. Storage is only granted if you explicitly opt in via the on-page consent control. This telemetry runs exclusively on public `yearly.click` web pages for aggregate visit, quiz, and store CTA measurement, never runs inside the Chrome™ Extension or Google Workspace™ Add-on, and never accesses Google Calendar™ data or personal information.
+- **Google Ads & Google Analytics 4 with Consent Mode v2 (`gtag.js` / `AW-18531225974` / `G-2KK154DBE3`)**: Our public `yearly.click` web pages load `assets/analytics.js`, which initializes Google Consent Mode v2 defaults (`ad_storage`, `ad_user_data`, `ad_personalization`, and `analytics_storage`) to `denied` before loading `gtag.js` and provides an opt-in consent banner and preference toggle (persisted in `localStorage`) to measure aggregate page views, quiz interactions, and outbound store install clicks. This measurement runs exclusively on public `yearly.click` web pages — it never runs inside the Chrome™ Extension or Google Workspace™ Add-on and never receives Google Calendar™ or Workspace user data.
 
 ---
 
@@ -82,7 +82,7 @@ We implement technical and organizational security controls:
 - All communication between your client and external services, including all outbound FloristOne links, occurs exclusively over TLS 1.3 encrypted HTTPS.
 - OAuth 2.0 least-privilege scoping is enforced.
 - Execution logic runs in sandboxed browser content scripts and Google Apps Script™ V8 runtimes.
-- Zero third-party tracking pixels, advertising tags, or analytics scripts run inside the Chrome™ Extension or Google Workspace™ Add-on. Public `yearly.click` web pages use opt-in Consent Mode v2 analytics (`gtag.js`, `AW-18531225974`, `G-2KK154DBE3`) isolated from Google Calendar™ data.
+- Zero third-party tracking pixels, advertising tags, or analytics scripts run inside the Chrome™ Extension or Google Workspace™ Add-on. Separately, our public `yearly.click` web pages use opt-in Google Consent Mode v2 analytics (`G-2KK154DBE3` and `AW-18531225974` via `gtag.js`, defaulting to `denied` until accepted) strictly for aggregate website and campaign measurement, completely isolated from Google Calendar™ data and personal information.
 - Diagnostic logs stay strictly local (`chrome.storage.local` or Google Cloud Logging) with zero automatic external error POSTs, webhook dispatches, or email alerts.
 
 ---

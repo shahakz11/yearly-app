@@ -87,7 +87,7 @@ KEY FEATURES
 • Customizable Advance Reminders: Choose when Google Calendar alerts you before each celebration—14 days, 7 days (default), 3 days (default), or 1 day in advance—so you always have time to prepare.
 • 1-Click Curated FloristOne Bouquets: Preview curated flower arrangements and gift options for each detected celebration and open FloristOne's secure checkout in one click (hand-delivered by local florists across the United States and Canada).
 • Direct Calendar Event Enrichment: Optionally enrich detected celebration events with your chosen advance reminders and quick FloristOne bouquet links directly inside your Google Calendar event notes.
-• Privacy-First, Zero-Centralized-Database Design: Your Google Calendar events are processed locally in your browser via official Google OAuth (calendar.events scope). Yearly operates no centralized user database, never sells your data, never serves ads, and never transmits analytics or calendar data to third-party servers.
+• Privacy-First, Zero-Centralized-Database Design: Your Google Calendar events are processed locally in your browser via official Google OAuth (calendar.events and calendar.calendarlist.readonly scopes). Yearly operates no centralized user database, never sells your data, never serves ads, and never transmits analytics or calendar data to third-party servers.
 
 AFFILIATE DISCLOSURE (FTC 16 CFR PART 255)
 Yearly is free to install and use. When you click FloristOne flower or gift links inside Yearly and complete a qualifying purchase, Yearly may earn an affiliate commission at no extra cost to you. Product pricing, payment processing, and delivery are handled directly by FloristOne and its independent local florist network.
@@ -107,13 +107,13 @@ Match the **Privacy Practices** tab to the actual runtime behavior of `extension
 - **Single Purpose Description:**
   `Detect upcoming birthdays, anniversaries, and milestones in Google Calendar, configure advance reminder alerts (14, 7, 3, or 1 day before), and display curated FloristOne flower and gift links.`
 - **Permission Justifications:**
-  - `identity` + `oauth2` (`https://www.googleapis.com/auth/calendar.events`, `https://www.googleapis.com/auth/calendar.calendarlist.readonly`): Authenticates directly with Google Calendar API from the user's browser to list secondary calendars, read upcoming celebration events, and apply user-requested reminder alerts and gift links.
+  - `identity` + `oauth2` (`https://www.googleapis.com/auth/calendar.events`, `https://www.googleapis.com/auth/calendar.calendarlist.readonly`): Authenticates directly with the Google Calendar API from the user's browser to discover primary and secondary birthday/family calendars, resolve the primary calendar timezone, read upcoming celebration events, and apply user-requested reminder alerts and gift links.
   - `storage`: Stores user reminder preferences (`14/7/3/1` days), local celebration cache, and strictly local diagnostic logs (`chrome.storage.local` / `chrome.storage.sync`).
-  - `alarms`: Schedules a daily background calendar sync (`yearly_periodic_sync`) to keep upcoming celebration badges up to date.
-  - Host permissions (`https://calendar.google.com/*`, `https://www.googleapis.com/calendar/v3/*`): Injects celebration badges inside Google Calendar web UI and calls Google Calendar v3 REST API directly from the client.
+  - `alarms`: Schedules a periodic background calendar sync (`yearly_periodic_sync`) to keep upcoming celebration badges up to date.
+  - Host permissions (`https://calendar.google.com/*`, `https://www.googleapis.com/calendar/v3/*`): Injects celebration badges inside the Google Calendar web UI and calls the Google Calendar v3 REST API directly from the client.
 - **Data Usage & Collection Disclosures:**
   - **Remote Telemetry / Analytics:** None. `extension/core/telemetry.js` stores diagnostic logs strictly locally in `chrome.storage.local` (never POSTed to remote servers), and no third-party analytics trackers are bundled.
-  - **User Data Handling:** Calendar event metadata is accessed directly via Google OAuth (`calendar.events`) solely to provide the user-facing reminder and gifting UI inside the browser; it is never transferred to developer servers, never used for advertising, and never used to train AI/ML models.
+  - **User Data Handling:** Calendar event metadata is accessed directly via Google OAuth (`calendar.events` and `calendar.calendarlist.readonly`) solely to provide the user-facing reminder and gifting UI inside the browser; it is never transferred to developer servers, never used for advertising, and never used to train AI/ML models.
   - **Certifications:** Check all three Limited Use / data-sale certifications (no sale to third parties, no use unrelated to core functionality, no creditworthiness/lending use).
 
 ---
