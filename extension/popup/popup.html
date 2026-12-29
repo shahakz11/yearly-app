@@ -26,47 +26,72 @@
     <!-- Settings Drawer -->
     <section id="settingsDrawer" class="settings-drawer hidden">
       <div class="drawer-header">
-        <h2>Celebration Reminders &amp; Sync</h2>
+        <h2>Sync Scope &amp; Calendars</h2>
         <button id="closeSettingsBtn" class="icon-button" aria-label="Close settings">&times;</button>
       </div>
-      <p class="settings-desc">Choose when Yearly alerts you before upcoming birthdays and celebrations:</p>
-      
-      <div class="reminder-options">
-        <label class="reminder-checkbox-label">
-          <input type="checkbox" id="remind14d" value="14" />
-          <span>📅 14 Days Before (Advance planning)</span>
-        </label>
-        <label class="reminder-checkbox-label">
-          <input type="checkbox" id="remind7d" value="7" checked />
-          <span>💐 7 Days Before (Default - Recommended)</span>
-        </label>
-        <label class="reminder-checkbox-label">
-          <input type="checkbox" id="remind3d" value="3" checked />
-          <span>⏰ 3 Days Before (Default - Last Chance Order)</span>
-        </label>
-        <label class="reminder-checkbox-label">
-          <input type="checkbox" id="remind1d" value="1" />
-          <span>⚡ 1 Day Before (Urgent Reminder)</span>
-        </label>
+
+      <!-- Sync Window Segmented Control -->
+      <div class="settings-group">
+        <span class="settings-group-label">Sync Window</span>
+        <div id="syncWindowGroup" class="sync-window-group" role="radiogroup" aria-label="Sync Window">
+          <button type="button" class="sync-window-btn" data-days="30" role="radio" aria-checked="false">30 days</button>
+          <button type="button" class="sync-window-btn" data-days="90" role="radio" aria-checked="false">90 days</button>
+          <button type="button" class="sync-window-btn active" data-days="365" role="radio" aria-checked="true">365 days</button>
+        </div>
       </div>
 
-      <p class="settings-helper-note">All unchecked: Yearly reminders are off. Your existing calendar alerts are never deleted.</p>
+      <!-- Calendars to Scan -->
+      <div class="settings-group">
+        <span class="settings-group-label">Calendars to Scan</span>
+        <div id="calendarsList" class="calendars-list"></div>
+      </div>
 
-      <div class="settings-toggle-row">
-        <div class="settings-toggle-text">
-          <label for="autoEnrichToggle" class="settings-toggle-label">Auto-enrich during background sync</label>
-          <span class="settings-toggle-hint">Off by default. Background sync only reads your calendar until enabled.</span>
+      <!-- Collapsible Celebration Reminders Row -->
+      <button type="button" id="remindersToggle" class="reminders-toggle-row" aria-expanded="true" aria-controls="remindersPanel">
+        <span class="reminders-toggle-left">
+          <span aria-hidden="true">🔔</span>
+          <span id="remindersSummaryText" class="reminders-summary-text">Celebration Reminders: 7 days, 3 days before</span>
+        </span>
+        <span id="remindersChevron" class="reminders-chevron expanded" aria-hidden="true">▾</span>
+      </button>
+
+      <div id="remindersPanel" class="reminders-panel">
+        <div class="reminder-options">
+          <label class="reminder-checkbox-label">
+            <input type="checkbox" id="remind14d" value="14" />
+            <span>📅 14 Days Before (Advance planning)</span>
+          </label>
+          <label class="reminder-checkbox-label">
+            <input type="checkbox" id="remind7d" value="7" checked />
+            <span>💐 7 Days Before (Default - Recommended)</span>
+          </label>
+          <label class="reminder-checkbox-label">
+            <input type="checkbox" id="remind3d" value="3" checked />
+            <span>⏰ 3 Days Before (Default - Last Chance Order)</span>
+          </label>
+          <label class="reminder-checkbox-label">
+            <input type="checkbox" id="remind1d" value="1" />
+            <span>⚡ 1 Day Before (Urgent Reminder)</span>
+          </label>
         </div>
-        <label class="toggle-switch" aria-label="Auto-enrich during background sync">
-          <input type="checkbox" id="autoEnrichToggle" />
-          <span class="toggle-slider"></span>
-        </label>
+
+        <p class="settings-helper-note">All unchecked: Yearly reminders are off. Your existing calendar alerts are never deleted.</p>
+
+        <div class="settings-toggle-row">
+          <div class="settings-toggle-text">
+            <label for="autoEnrichToggle" class="settings-toggle-label">Auto-enrich during background sync</label>
+            <span class="settings-toggle-hint">Off by default. Background sync only reads your calendar until enabled.</span>
+          </div>
+          <label class="toggle-switch" aria-label="Auto-enrich during background sync">
+            <input type="checkbox" id="autoEnrichToggle" />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
       </div>
 
       <div class="drawer-buttons">
-        <button id="saveSettingsBtn" class="btn btn-primary" style="width:100%;">Save Settings</button>
+        <button id="saveSettingsBtn" class="btn btn-save-sync" style="width:100%;">↻ Save &amp; Sync Calendars</button>
       </div>
-
 
       <div id="connectionFeedback" class="feedback-box"></div>
     </section>

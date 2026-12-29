@@ -1567,5 +1567,81 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const allPrimary = MockCalendarAdvancedService.getEventsForCalendar('primary');
       expect(allPrimary.some((e) => e.summary.includes("Mother's Day"))).toBe(false);
     });
+
+    it('onSyncAllCelebrations scans 365 days by default, enriches up to 10 celebrations out of 15, reports exact counts, and shows Continue Enriching button', () => {
+      const makeFutureDate = (daysAhead: number) => {
+        const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+        const next = new Date(d.getTime() + 24 * 60 * 60 * 1000);
+        const fmt = (dt: Date) =>
+          `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        return { startDate: fmt(d), endDate: fmt(next) };
+      };
+
+      expect(AddOn.getUserSyncWindowDays()).toBe(365);
+
+      for (let i = 1; i <= 15; i++) {
+        const d = makeFutureDate(i * 20); // Spread across 20..300 days (all within 365 days)
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_365_${i}`,
+          summary: `Friend${i}'s Birthday 🎂`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+
+      const card = AddOn.onSyncAllCelebrations({});
+      expect(card.type).toBe('Card');
+
+      const summarySection = card.sections[0];
+      expect(summarySection.header).toBe('Sync Results (Next 365 Days)');
+      expect(summarySection.widgets[0].text).toContain('10 Celebrations Enriched');
+      expect(summarySection.widgets[0].bottomLabel).toContain('Newly enriched: 10');
+      expect(summarySection.widgets[0].bottomLabel).toContain('Already active: 0');
+      expect(summarySection.widgets[0].bottomLabel).toContain('Pending: 5');
+      expect(summarySection.widgets[0].bottomLabel).toContain('over the next 365 days');
+
+      const continueBtnSet = summarySection.widgets.find(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          Array.isArray(w.buttons) &&
+          w.buttons.some((b: any) => String(b.text || '').includes('Continue Enriching'))
+      );
+      expect(continueBtnSet).toBeDefined();
+      const continueBtn = continueBtnSet.buttons.find((b: any) =>
+        String(b.text || '').includes('Continue Enriching')
+      );
+      expect(continueBtn.text).toContain('5 remaining');
+      expect(continueBtn.onClickAction.functionName).toBe('onSyncAllCelebrations');
+    });
+
+    it('autoSyncWeeklyTrigger scans the full 365-day window and onSaveAddonSettings persists custom syncWindowDays', () => {
+      const d = new Date(Date.now() + 200 * 24 * 60 * 60 * 1000);
+      const next = new Date(d.getTime() + 24 * 60 * 60 * 1000);
+      const fmt = (dt: Date) =>
+        `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      const farDate = { startDate: fmt(d), endDate: fmt(next) };
+      const farEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_200d',
+        summary: "Nora's Birthday 🎂",
+        description: '',
+        start: { date: farDate.startDate },
+        end: { date: farDate.endDate },
+      });
+
+      const summary = AddOn.autoSyncWeeklyTrigger();
+      expect(summary.newlyEnriched).toBe(1);
+      expect(farEvt.description).toContain('FloristOne Flower Delivery');
+
+      // Persist custom 90-day window via onSaveAddonSettings
+      AddOn.onSaveAddonSettings({
+        formInputs: {
+          reminders: ['7', '3'],
+          syncWindowDays: ['90'],
+          weeklyAutoSync: [],
+        },
+      });
+      expect(AddOn.getUserSyncWindowDays()).toBe(90);
+    });
   });
 });

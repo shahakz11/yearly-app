@@ -479,6 +479,50 @@ function saveUserReminderSettings(reminders) {
 }
 
 /**
+ * Default sync window in days for the Workspace Add-on (full year).
+ */
+var DEFAULT_SYNC_WINDOW_DAYS = 365;
+
+/**
+ * Helper to get user-configured sync window days from persistent PropertiesService.
+ * Defaults to 365 days (full year).
+ *
+ * @return {number}
+ */
+function getUserSyncWindowDays() {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var raw = PropertiesService.getUserProperties().getProperty('autogifter_sync_window_days');
+      if (raw !== null && raw !== undefined && raw !== '') {
+        var parsed = parseInt(raw, 10);
+        if (!isNaN(parsed) && parsed > 0) {
+          return parsed;
+        }
+      }
+    }
+  } catch (_) {}
+  return DEFAULT_SYNC_WINDOW_DAYS;
+}
+
+/**
+ * Helper to persist user-configured sync window days in PropertiesService.
+ *
+ * @param {number|string} days
+ */
+function saveUserSyncWindowDays(days) {
+  var parsed = parseInt(days, 10);
+  var validDays = !isNaN(parsed) && parsed > 0 ? parsed : DEFAULT_SYNC_WINDOW_DAYS;
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      PropertiesService.getUserProperties().setProperty(
+        'autogifter_sync_window_days',
+        String(validDays)
+      );
+    }
+  } catch (_) {}
+}
+
+/**
  * Helper to check whether the user explicitly opted into weekly automatic background sync.
  * Defaults to false (opt-in only).
  *
@@ -1157,8 +1201,31 @@ function createReminderSettingsSection(currentReminders) {
   try {
     var reminders = Array.isArray(currentReminders) ? currentReminders : getUserReminderSettings();
     var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
+    var syncWindowDays = getUserSyncWindowDays();
 
     var settingsSection = CardService.newCardSection().setHeader('⚙️ Reminder & Sync Settings');
+
+    var windowInput = CardService.newSelectionInput().setFieldName('syncWindowDays');
+    var dropdownType =
+      typeof CardService !== 'undefined' &&
+      CardService.SelectionInputType &&
+      (CardService.SelectionInputType.DROPDOWN ||
+        CardService.SelectionInputType.RADIO_BUTTON ||
+        CardService.SelectionInputType.CHECK_BOX);
+    if (dropdownType && typeof windowInput.setType === 'function') {
+      windowInput.setType(dropdownType);
+    }
+    if (typeof windowInput.setTitle === 'function') {
+      windowInput.setTitle('Sync Window');
+    }
+    windowInput.addItem('30 Days', '30', syncWindowDays === 30);
+    windowInput.addItem('90 Days', '90', syncWindowDays === 90);
+    windowInput.addItem(
+      '365 Days (Full Year)',
+      '365',
+      syncWindowDays !== 30 && syncWindowDays !== 90
+    );
+    settingsSection.addWidget(windowInput);
 
     var selectionInput = CardService.newSelectionInput().setFieldName('reminders');
 
@@ -1323,6 +1390,14 @@ function onSaveAddonSettings(e) {
     });
 
   saveUserReminderSettings(numList);
+
+  var rawSyncWindow = formInputs.syncWindowDays;
+  if (Array.isArray(rawSyncWindow)) {
+    rawSyncWindow = rawSyncWindow[0];
+  }
+  if (rawSyncWindow !== undefined && rawSyncWindow !== null && rawSyncWindow !== '') {
+    saveUserSyncWindowDays(rawSyncWindow);
+  }
 
   var rawWeekly = formInputs.weeklyAutoSync;
   var weeklyEnabled = false;
@@ -2303,9 +2378,10 @@ function onSyncAllCelebrations(_e) {
     // Retrieve primary and relevant celebration / observance calendars
     var cals = getCalendarsToScan();
 
+    var syncWindowDays = getUserSyncWindowDays();
     var now = new Date();
     var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-    var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    var future = new Date(now.getTime() + syncWindowDays * 24 * 60 * 60 * 1000);
 
     var scanStartTime = Date.now();
     var scannedCount = 0;
@@ -2372,7 +2448,7 @@ function onSyncAllCelebrations(_e) {
 
     var newlyEnrichedCount = 0;
     var alreadyEnrichedCount = 0;
-    var remainingCount = 0;
+    var pendingEnrichmentCount = 0;
     var enrichedDetails = [];
 
     var userReminders = getUserReminderSettings();
@@ -2420,17 +2496,17 @@ function onSyncAllCelebrations(_e) {
               newlyEnrichedCount++;
               itemStatus = 'Enriched';
             } else {
-              remainingCount++;
+              pendingEnrichmentCount++;
             }
           } catch (err) {
-            remainingCount++;
+            pendingEnrichmentCount++;
             logAddOnInfo('[Auto-Gifter] Sync enrich note: ' + err);
           }
         } else {
-          remainingCount++;
+          pendingEnrichmentCount++;
         }
       } else {
-        remainingCount++;
+        pendingEnrichmentCount++;
       }
 
       enrichedDetails.push({
@@ -2450,7 +2526,7 @@ function onSyncAllCelebrations(_e) {
         ', Already active: ' +
         alreadyEnrichedCount +
         ', Pending: ' +
-        remainingCount +
+        pendingEnrichmentCount +
         ' ==='
     );
 
@@ -2459,37 +2535,50 @@ function onSyncAllCelebrations(_e) {
       buildCardHeader('Yearly 🌸', 'Calendar Sync Complete')
     );
 
-    var section = CardService.newCardSection().setHeader('Sync Results (Next 30 Days)');
+    var section = CardService.newCardSection().setHeader(
+      'Sync Results (Next ' + syncWindowDays + ' Days)'
+    );
 
     var summaryParts = [
       'Newly enriched: ' + newlyEnrichedCount,
       'Already active: ' + alreadyEnrichedCount,
     ];
-    if (remainingCount > 0) {
-      summaryParts.push('Pending: ' + remainingCount);
+    if (pendingEnrichmentCount > 0) {
+      summaryParts.push('Pending: ' + pendingEnrichmentCount);
     }
 
     section.addWidget(
       CardService.newDecoratedText()
         .setText('<b>' + newlyEnrichedCount + ' Celebrations Enriched</b>')
         .setBottomLabel(
-          summaryParts.join(' • ') + ' (scanned ' + scannedCount + ' events over the next 30 days).'
+          summaryParts.join(' • ') +
+            ' (scanned ' +
+            scannedCount +
+            ' events over the next ' +
+            syncWindowDays +
+            ' days).'
         )
         .setWrapText(true)
     );
 
-    if (remainingCount > 0) {
+    if (pendingEnrichmentCount > 0) {
       section.addWidget(
         CardService.newDecoratedText()
           .setTopLabel('Remaining Celebrations')
-          .setText(remainingCount + ' pending due to sync limits')
+          .setText(pendingEnrichmentCount + ' pending due to sync limits')
           .setBottomLabel(
             'Manual sync enriches up to ' +
               MANUAL_SYNC_MAX_ENRICH +
-              ' celebrations within the 3.5s limit. Tap Sync again or let weekly autopilot finish the rest.'
+              ' celebrations within the 3.5s limit. Tap Continue Enriching or let weekly autopilot finish the rest.'
           )
           .setWrapText(true)
       );
+
+      var continueBtn = CardService.newTextButton()
+        .setText('▶ Continue Enriching (' + pendingEnrichmentCount + ' remaining)')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'));
+      section.addWidget(CardService.newButtonSet().addButton(continueBtn));
     }
 
     section.addWidget(
@@ -2681,11 +2770,12 @@ function autoSyncWeeklyTrigger() {
 
     try {
       var userReminders = getUserReminderSettings();
+      var syncWindowDays = getUserSyncWindowDays();
       var cals = getCalendarsToScan();
 
       var now = new Date();
       var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-      var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      var future = new Date(now.getTime() + syncWindowDays * 24 * 60 * 60 * 1000);
 
       var processedIds = {};
 
@@ -2991,6 +3081,8 @@ if (typeof module !== 'undefined' && module.exports) {
     onViewHealthLogsCard: onViewHealthLogsCard,
     getUserReminderSettings: getUserReminderSettings,
     saveUserReminderSettings: saveUserReminderSettings,
+    getUserSyncWindowDays: getUserSyncWindowDays,
+    saveUserSyncWindowDays: saveUserSyncWindowDays,
     getWeeklyAutoSyncEnabled: getWeeklyAutoSyncEnabled,
     saveWeeklyAutoSyncEnabled: saveWeeklyAutoSyncEnabled,
     removeWeeklyTrigger: removeWeeklyTrigger,

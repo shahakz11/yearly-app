@@ -2,7 +2,7 @@
  * Yearly Extension Background Service Worker (Manifest V3)
  *
  * Runs scheduled daily background calendar syncs via chrome.alarms.
- * Silently refreshes Google OAuth tokens, scans upcoming celebrations (30-day rolling window),
+ * Silently refreshes Google OAuth tokens, scans upcoming celebrations (configurable 365-day default),
  * and updates the popup cache & toolbar badge. Read-only by default; calendar descriptions
  * and reminders are only modified when the user opts in via Settings or per-event buttons.
  * Automatically opens or focuses Google Calendar upon installation or sync.
@@ -260,8 +260,11 @@ async function openOrFocusGoogleCalendar() {
  */
 function performBackgroundSync(options) {
   var opts = options || {};
-  var syncDays =
-    typeof opts.days === 'number' && isFinite(opts.days) && opts.days > 0 ? opts.days : 30;
+  var hasExplicitDays = typeof opts.days === 'number' && isFinite(opts.days) && opts.days > 0;
+  var explicitDays = hasExplicitDays ? Math.round(opts.days) : null;
+  var explicitSelectedCalendarIds = Array.isArray(opts.selectedCalendarIds)
+    ? opts.selectedCalendarIds
+    : null;
   var isInteractive = opts.interactive === true;
   var isForced = opts.force === true;
   var shouldOpenCalendar = opts.openCalendar === true;
@@ -274,12 +277,16 @@ function performBackgroundSync(options) {
     return existingPromise.then(async function (existingRes) {
       if (existingRes && existingRes.ok) {
         if (isForced && existingRes.fromCache) {
-          return performBackgroundSync({
-            days: syncDays,
+          var retryOpts = {
             interactive: isInteractive,
             force: true,
             openCalendar: shouldOpenCalendar,
-          });
+          };
+          if (hasExplicitDays) retryOpts.days = explicitDays;
+          if (explicitSelectedCalendarIds) {
+            retryOpts.selectedCalendarIds = explicitSelectedCalendarIds;
+          }
+          return performBackgroundSync(retryOpts);
         }
         if (shouldOpenCalendar) {
           await openOrFocusGoogleCalendar();
@@ -289,12 +296,16 @@ function performBackgroundSync(options) {
 
       // If an overlapping silent sync failed with an auth error, upgrade to one interactive sync
       if (isInteractive && !wasInteractive && isAuthError(existingRes && existingRes.error)) {
-        return performBackgroundSync({
-          days: syncDays,
+        var upgradeOpts = {
           interactive: true,
           force: true,
           openCalendar: shouldOpenCalendar,
-        });
+        };
+        if (hasExplicitDays) upgradeOpts.days = explicitDays;
+        if (explicitSelectedCalendarIds) {
+          upgradeOpts.selectedCalendarIds = explicitSelectedCalendarIds;
+        }
+        return performBackgroundSync(upgradeOpts);
       }
 
       return existingRes;
@@ -358,7 +369,33 @@ function performBackgroundSync(options) {
         });
       }
 
-      var res = await storage.fetchCalendarEventsViaOAuth(syncDays, isInteractive);
+      var savedSettings = null;
+      if (storage && typeof storage.getSettings === 'function') {
+        try {
+          savedSettings = await storage.getSettings();
+        } catch (_) {}
+      }
+      var defaultWindowDays =
+        savedSettings &&
+        typeof savedSettings.syncWindowDays === 'number' &&
+        isFinite(savedSettings.syncWindowDays) &&
+        savedSettings.syncWindowDays > 0
+          ? Math.round(savedSettings.syncWindowDays)
+          : 365;
+      var syncDays = hasExplicitDays ? explicitDays : defaultWindowDays;
+      var selectedCalendarIds =
+        explicitSelectedCalendarIds !== null
+          ? explicitSelectedCalendarIds
+          : savedSettings && Array.isArray(savedSettings.selectedCalendarIds)
+            ? savedSettings.selectedCalendarIds
+            : null;
+
+      var res =
+        selectedCalendarIds !== null
+          ? await storage.fetchCalendarEventsViaOAuth(syncDays, isInteractive, {
+              selectedCalendarIds: selectedCalendarIds,
+            })
+          : await storage.fetchCalendarEventsViaOAuth(syncDays, isInteractive);
 
       if (res && res.ok && res.data && res.data.sync) {
         var events = res.data.sync.events || [];
@@ -514,18 +551,27 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         var force = message.force !== undefined ? message.force === true : interactive;
         var days =
           typeof message.days === 'number' && isFinite(message.days) && message.days > 0
-            ? message.days
-            : 30;
+            ? Math.round(message.days)
+            : undefined;
+        var selectedCalendarIds = Array.isArray(message.selectedCalendarIds)
+          ? message.selectedCalendarIds
+          : undefined;
         var openCalendar = message.openCalendar === true;
 
         (async function () {
           try {
-            var syncRes = await performBackgroundSync({
-              days: days,
+            var syncPayload = {
               interactive: interactive,
               force: force,
               openCalendar: openCalendar,
-            });
+            };
+            if (days !== undefined) {
+              syncPayload.days = days;
+            }
+            if (selectedCalendarIds !== undefined) {
+              syncPayload.selectedCalendarIds = selectedCalendarIds;
+            }
+            var syncRes = await performBackgroundSync(syncPayload);
             sendResponse(syncRes);
           } catch (err) {
             sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
