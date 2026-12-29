@@ -440,7 +440,12 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
     await expect(toggleBtn).toHaveAttribute('aria-controls', 'settingsDrawer');
     await expect(drawer).toHaveAttribute('role', 'region');
-    await expect(drawer).toHaveAttribute('aria-label', 'Celebration reminder settings');
+    await expect(drawer).toHaveAttribute('aria-labelledby', 'settingsDrawerHeading');
+
+    const toggleBox = await toggleBtn.boundingBox();
+    expect(toggleBox).not.toBeNull();
+    expect(toggleBox!.width).toBeGreaterThanOrEqual(28);
+    expect(toggleBox!.height).toBeGreaterThanOrEqual(28);
 
     await toggleBtn.click();
     await expect(drawer).toBeVisible();
@@ -448,13 +453,18 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     const activeAfterOpen = await popupPage.evaluate(() => document.activeElement?.id);
     expect(activeAfterOpen).toBe('closeSettingsBtn');
 
+    const closeDrawerBox = await popupPage.locator('#closeSettingsBtn').boundingBox();
+    expect(closeDrawerBox).not.toBeNull();
+    expect(closeDrawerBox!.width).toBeGreaterThanOrEqual(28);
+    expect(closeDrawerBox!.height).toBeGreaterThanOrEqual(28);
+
     await popupPage.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
     await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
     const activeAfterEsc = await popupPage.evaluate(() => document.activeElement?.id);
     expect(activeAfterEsc).toBe('settingsToggleBtn');
 
-    // Keyboard :focus-visible outline in light and dark modes
+    // Keyboard two-color :focus-visible outline in light and dark modes
     await popupPage.keyboard.press('Tab');
     await expect
       .poll(async () =>
@@ -468,7 +478,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
           };
         })
       )
-      .toEqual({ style: 'solid', width: expect.any(Number), color: 'rgb(190, 18, 60)' });
+      .toEqual({ style: 'solid', width: expect.any(Number), color: 'rgb(37, 99, 235)' });
 
     const lightFocusWidth = await popupPage.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
@@ -488,7 +498,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
           return el ? getComputedStyle(el).outlineColor : null;
         })
       )
-      .toBe('rgb(251, 113, 133)');
+      .toBe('rgb(96, 165, 250)');
 
     // Authorized empty state hides #welcomeCard and shows #emptyState and #syncAllEventsBtn
     await popupPage.addInitScript(() => {
