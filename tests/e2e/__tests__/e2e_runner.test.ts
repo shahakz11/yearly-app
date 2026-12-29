@@ -219,14 +219,6 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       expect(waHref).toContain('https://api.whatsapp.com/send?text=');
       expect(decodeURIComponent(waHref)).toContain('affiliateid=2026097209');
 
-      const logRes = await storage.logGiftSent({
-        eventId: 'sarah-chip',
-        recipientName: 'Sarah',
-        brandChosen: 'FloristOne',
-        amount: 49.99,
-      });
-      expect(logRes.ok).toBe(true);
-
       MockPropertiesService.getScriptProperties().setProperty(
         'AUTOGIFTER_API_TOKEN',
         'e2e-test-api-token'

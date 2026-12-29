@@ -129,14 +129,6 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
     const orderLinks = modal.querySelectorAll('.autogifter-btn-order');
     expect(orderLinks.length).toBeGreaterThanOrEqual(4);
 
-    const logRes = await storage.logGiftSent({
-      eventId: 'evt_c3_sarah',
-      recipientName: 'Sarah',
-      brandChosen: 'FloristOne',
-      amount: 59.99,
-    });
-    expect(logRes.ok).toBe(true);
-
     // Cross-surface note preservation parity
     const enriched = gasCore.buildEnrichedEventDescription({
       recipientName: 'Sarah',

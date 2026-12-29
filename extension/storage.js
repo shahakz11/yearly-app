@@ -110,8 +110,6 @@
       reminders: [7, 3],
       autoEnrichBackground: false,
       floristAffiliateId: '2026097209',
-      gasWebAppUrl: '',
-      gasApiToken: '',
     };
 
     var CACHE_UPDATED_AT_KEY = 'autogifter_cache_updated_at';
@@ -343,15 +341,11 @@
             [
               'affiliateTag',
               'defaultTone',
-              'demoMode',
               'reminders',
               'autoEnrichBackground',
               'floristAffiliateId',
               'hasConnectedCalendar',
-              'gasWebAppUrl',
-              'gasApiToken',
               'gchatWebhookUrl',
-              'telemetryAuthToken',
             ],
             function (res) {
               if (!chrome.runtime || !chrome.runtime.lastError) {
@@ -370,12 +364,10 @@
             [
               'affiliateTag',
               'defaultTone',
-              'demoMode',
               'reminders',
               'autoEnrichBackground',
               'floristAffiliateId',
               'hasConnectedCalendar',
-              'gasWebAppUrl',
               'gchatWebhookUrl',
             ],
             function (res) {
@@ -399,13 +391,9 @@
           cachedCelebrationsData = null;
           Object.assign(memoryStorage, toSave);
 
-          var nonSecretSettings = Object.assign({}, toSave);
-          delete nonSecretSettings.gasApiToken;
-          delete nonSecretSettings.telemetryAuthToken;
-
           try {
             if (typeof localStorage !== 'undefined') {
-              localStorage.setItem('autogifter_settings', JSON.stringify(nonSecretSettings));
+              localStorage.setItem('autogifter_settings', JSON.stringify(toSave));
             }
           } catch (_) {}
 
@@ -414,7 +402,7 @@
               chrome.storage.local.set(toSave, function () {});
             }
             if (chrome.storage.sync) {
-              chrome.storage.sync.set(nonSecretSettings, function () {
+              chrome.storage.sync.set(toSave, function () {
                 resolve(toSave);
               });
               return;
@@ -448,111 +436,6 @@
         }
         resolve();
       });
-    }
-
-    /**
-     * Records a gift sent locally in chrome.storage.local
-     */
-    async function logGiftSent(giftRecord) {
-      var record = Object.assign({}, giftRecord, {
-        timestamp: new Date().toISOString(),
-        id: (giftRecord && giftRecord.id) || 'gift-' + Date.now(),
-      });
-
-      try {
-        if (typeof localStorage !== 'undefined') {
-          var existingRaw = localStorage.getItem('autogifter_gift_history');
-          var history = existingRaw ? JSON.parse(existingRaw) : [];
-          history.unshift(record);
-          localStorage.setItem('autogifter_gift_history', JSON.stringify(history));
-        }
-      } catch (_) {}
-
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        return new Promise(function (resolve) {
-          chrome.storage.local.get(['autogifter_gift_history'], function (res) {
-            var history = (res && res.autogifter_gift_history) || [];
-            history.unshift(record);
-            chrome.storage.local.set({ autogifter_gift_history: history }, function () {
-              resolve({ ok: true, record: record });
-            });
-          });
-        });
-      }
-
-      return { ok: true, record: record };
-    }
-
-    /**
-     * Retrieves gift history from local storage
-     */
-    async function getCelebrationHistory() {
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        return new Promise(function (resolve) {
-          chrome.storage.local.get(['autogifter_gift_history'], function (res) {
-            var history = (res && res.autogifter_gift_history) || [];
-            resolve(history);
-          });
-        });
-      }
-      try {
-        if (typeof localStorage !== 'undefined') {
-          var raw = localStorage.getItem('autogifter_gift_history');
-          if (raw) return JSON.parse(raw);
-        }
-      } catch (_) {}
-      return [];
-    }
-
-    /**
-     * Safely parses JSON response (retained for backward compatibility and test suites)
-     */
-    async function parseJsonResponse(response) {
-      var text = '';
-      if (typeof response.text === 'function') {
-        text = await response.text();
-      } else if (typeof response.json === 'function') {
-        return await response.json();
-      }
-
-      if (!text || typeof text !== 'string') {
-        throw new Error('Empty response from server');
-      }
-
-      var trimmed = text.trim();
-      if (trimmed.startsWith('<')) {
-        if (
-          trimmed.indexOf('accounts.google.com') !== -1 ||
-          trimmed.indexOf('ServiceLogin') !== -1 ||
-          trimmed.indexOf('הרשאת גישה') !== -1 ||
-          trimmed.indexOf('permission') !== -1 ||
-          trimmed.indexOf('drive-logo') !== -1 ||
-          trimmed.indexOf('request-access') !== -1
-        ) {
-          throw new Error(
-            'Google Apps Script permission denied. Please deploy your Apps Script Web App with "Execute as: Me" and "Who has access: Anyone".'
-          );
-        }
-        throw new Error(
-          'Google Apps Script returned an HTML page instead of JSON. Check your Web App deployment settings.'
-        );
-      }
-
-      try {
-        return JSON.parse(text);
-      } catch (_e) {
-        throw new Error(
-          'Invalid JSON response: ' +
-            (trimmed.length > 80 ? trimmed.substring(0, 80) + '...' : trimmed)
-        );
-      }
-    }
-
-    /**
-     * Test connection helper (pure client-side always ok)
-     */
-    async function testGasConnection(_gasUrl) {
-      return { ok: true, status: 'ok' };
     }
 
     /**
@@ -1866,7 +1749,6 @@
       getCachedCelebrations: getCachedCelebrations,
       getCachedCelebrationsAsync: getCachedCelebrationsAsync,
       saveCachedCelebrations: saveCachedCelebrations,
-      testGasConnection: testGasConnection,
       loadCelebrations: loadCelebrations,
       getGoogleAuthToken: getGoogleAuthToken,
       fetchCalendarEventsViaOAuth: fetchCalendarEventsViaOAuth,
@@ -1875,9 +1757,6 @@
       removeYearlyLinksFromEvent: removeYearlyLinksFromEvent,
       createEditableReminderCopy: createEditableReminderCopy,
       syncAllCelebrations: syncAllCelebrations,
-      logGiftSent: logGiftSent,
-      getCelebrationHistory: getCelebrationHistory,
-      parseJsonResponse: parseJsonResponse,
     };
   }
 );

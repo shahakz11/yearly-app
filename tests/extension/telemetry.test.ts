@@ -105,7 +105,6 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
   it('keeps ERROR and CRITICAL logs strictly local and never POSTs to remote endpoints', async () => {
     const fetchMock = jest.fn();
     (global as any).fetch = fetchMock;
-    mockStorageStore.autogifter_gas_webapp_url = 'https://script.google.com/macros/s/example/exec';
 
     try {
       Telemetry.log('ERROR', 'Storage', 'Simulated local error');
