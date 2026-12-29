@@ -165,24 +165,40 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(event.description).toBe('Remember to celebrate!');
       expect(event.reminders).toBeUndefined();
 
-      // Verify explicit Calendar Event Actions section with Add & Remove buttons
-      const actionsSection = card.sections.find(
-        (s: any) => s.header && s.header.includes('Calendar Event Actions')
+      // Verify top Calendar Reminders & Gift Links section (unenriched state)
+      const statusSection = card.sections[0];
+      expect(statusSection.header).toContain('Calendar Reminders & Gift Links');
+      const statusText = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(statusText.text).toContain('Not yet added to this event');
+      expect(statusText.bottomLabel).toContain('never edits your calendar');
+
+      const actionBtnSet = statusSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      const addBtn = actionBtnSet.buttons.find((b: any) =>
+        b.text.includes('Add Yearly Reminders & Gift Links')
       );
-      expect(actionsSection).toBeDefined();
-      const actionBtnSet = actionsSection.widgets.find((w: any) => w.type === 'ButtonSet');
-      expect(
-        actionBtnSet.buttons.some((b: any) => b.text.includes('Add Gift Links & Reminders'))
-      ).toBe(true);
-      expect(actionBtnSet.buttons.some((b: any) => b.text.includes('Remove Gift Links'))).toBe(
-        true
-      );
+      expect(addBtn).toBeDefined();
+      expect(addBtn.onClickAction.functionName).toBe('onEnrichCalendarEvent');
 
       // Explicitly opt in via onEnrichCalendarEvent
       const enrichResp = AddOn.onEnrichCalendarEvent({
         parameters: { calendarId: 'primary', eventId: 'evt_sarah_bday' },
       });
       expect(enrichResp.type).toBe('ActionResponse');
+      expect(enrichResp.notification.text).toContain('7d/3d reminders');
+      expect(enrichResp.navigation).not.toBeNull();
+      expect(enrichResp.navigation.type).toBe('Navigation');
+      const refreshedCard = enrichResp.navigation.updateCard;
+      expect(refreshedCard).not.toBeNull();
+      const refreshedStatus = refreshedCard.sections[0];
+      expect(refreshedStatus.header).toContain('Calendar Reminders & Gift Links');
+      const refreshedDecor = refreshedStatus.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(refreshedDecor.text).toContain('Reminders Active');
+      expect(refreshedDecor.bottomLabel).toContain('7d, 3d');
+      const refreshedBtnSet = refreshedStatus.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(refreshedBtnSet.buttons.some((b: any) => b.text.includes('Remove Gift Links'))).toBe(
+        true
+      );
+
       expect(event.description).toContain('Remember to celebrate!');
       expect(event.description).toContain('FloristOne Flower Delivery');
       expect(event.description).toContain('affiliateid=2026097209');
@@ -540,13 +556,15 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           commonEventObject: { userLocale: 'en-GB' },
         });
 
-        expect(card.sections.length).toBeGreaterThanOrEqual(4);
-        // Section 0 is Suggested Greeting; Section 1 is FloristOne; Section 2 is Global Digital Gift Cards
-        expect(card.sections[0].header).toContain('Suggested Greeting');
-        expect(card.sections[1].header).toContain('US & Canada Only');
-        expect(card.sections[2].header).toContain('Global Digital Gift Cards');
+        expect(card.sections.length).toBeGreaterThanOrEqual(5);
+        // Section 0 is Calendar Reminders & Gift Links; Section 1 is Suggested Greeting;
+        // Section 2 is FloristOne; Section 3 is Global Digital Gift Cards
+        expect(card.sections[0].header).toContain('Calendar Reminders & Gift Links');
+        expect(card.sections[1].header).toContain('Suggested Greeting');
+        expect(card.sections[2].header).toContain('US & Canada Only');
+        expect(card.sections[3].header).toContain('Global Digital Gift Cards');
 
-        const gcButtonSets = card.sections[2].widgets.filter((w: any) => w.type === 'ButtonSet');
+        const gcButtonSets = card.sections[3].widgets.filter((w: any) => w.type === 'ButtonSet');
         expect(gcButtonSets.length).toBe(2);
         gcButtonSets.forEach((bs: any) => {
           expect(bs.buttons.length).toBe(4); // $15, $25, $50, $100
@@ -822,11 +840,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       // Zero silent bridging on event open
       expect(MockCalendarAdvancedService.getEventsForCalendar('primary').length).toBe(0);
 
-      // Card renders explicit "Create Editable Reminder Copy" button for read-only event
-      const actionsSection = card.sections.find(
-        (s: any) => s.header && s.header.includes('Calendar Event Actions')
-      );
-      expect(actionsSection).toBeDefined();
+      // Card renders explicit "Create Editable Reminder Copy" button at top for read-only event
+      const actionsSection = card.sections[0];
+      expect(actionsSection.header).toContain('Calendar Reminders & Gift Links');
       const copyBtn = actionsSection.widgets
         .filter((w: any) => w.type === 'ButtonSet')
         .flatMap((w: any) => w.buttons)
@@ -1467,15 +1483,44 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders?.overrides?.length).toBe(5);
     });
 
-    it('persists empty reminders [] when all checkboxes are unchecked, shows "Reminders turned off", and omits reminders from PATCH', () => {
+    it('persists empty reminders [] when all checkboxes are unchecked, shows re-sync guidance, renders all checkboxes unchecked on reopen, and omits reminders from PATCH', () => {
       const saveResp = AddOn.onSaveAddonSettings({
         formInputs: {},
       });
       expect(saveResp.notification.text).toContain('Reminders turned off');
+      expect(saveResp.notification.text).toMatch(/re-sync/i);
       expect(AddOn.getUserReminderSettings()).toEqual([]);
       expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe(
         '[]'
       );
+
+      // Reopening settings must render all reminder checkboxes unchecked + Sync All Celebrations button
+      const settingsSection = AddOn.createReminderSettingsSection().build();
+      const remindersInput = settingsSection.widgets.find((w: any) => w.fieldName === 'reminders');
+      expect(remindersInput).toBeDefined();
+      expect(remindersInput.items).toHaveLength(4);
+      expect(remindersInput.items.every((item: any) => item.selected === false)).toBe(true);
+
+      const helperText = settingsSection.widgets.find((w: any) => w.type === 'TextParagraph');
+      expect(helperText).toBeDefined();
+      expect(helperText.text).toMatch(/re-sync/i);
+
+      const btnSet = settingsSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(btnSet).toBeDefined();
+      expect(
+        btnSet.buttons.some(
+          (b: any) =>
+            b.text.includes('Save Reminder Settings') &&
+            b.onClickAction.functionName === 'onSaveAddonSettings'
+        )
+      ).toBe(true);
+      expect(
+        btnSet.buttons.some(
+          (b: any) =>
+            b.text.includes('Sync All Celebrations') &&
+            b.onClickAction.functionName === 'onSyncAllCelebrations'
+        )
+      ).toBe(true);
 
       const existingReminders = {
         useDefault: false,
@@ -1490,9 +1535,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         reminders: existingReminders,
       });
 
-      AddOn.onEnrichCalendarEvent({
+      const enrichResp = AddOn.onEnrichCalendarEvent({
         parameters: { calendarId: 'primary', eventId: 'evt_zero_rem' },
       });
+      expect(enrichResp.notification.text).toContain('reminders off');
+      expect(enrichResp.navigation.updateCard.sections[0].widgets[0].text).toContain(
+        'Reminders Active'
+      );
 
       expect(evt.description).toContain('Cake order confirmed');
       expect(evt.description).toContain('autogifter:start');
@@ -1500,7 +1549,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders).toEqual(existingReminders);
     });
 
-    it('onRemoveYearlyLinks strips only the Yearly marker block and preserves user notes and reminders', () => {
+    it('onRemoveYearlyLinks strips only the Yearly marker block, preserves user notes and reminders, and refreshes the card back to unenriched', () => {
       const evt = MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_remove_links',
         summary: "Sam's Birthday 🎂",
@@ -1524,6 +1573,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       });
       expect(removeResp.type).toBe('ActionResponse');
       expect(removeResp.notification.text).toMatch(/removed/i);
+      expect(removeResp.navigation).not.toBeNull();
+      expect(removeResp.navigation.updateCard.sections[0].widgets[0].text).toContain(
+        'Not yet added to this event'
+      );
       expect(evt.description).toBe('Bring balloons and vegan cupcakes!');
       expect(evt.description).not.toContain('autogifter:start');
       expect(evt.reminders).toEqual(remindersAfterEnrich);
@@ -1710,6 +1763,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(buttonSetIdx).toBeGreaterThan(selectorIdx);
 
       const selector = readySection.widgets[selectorIdx];
+      expect(selector.type).toBe('SelectionInput');
       expect(selector.inputType).toBe('DROPDOWN');
       expect(selector.items).toEqual([
         expect.objectContaining({ value: '30', selected: false }),
@@ -1949,6 +2003,143 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const resp365 = AddOn.onSyncAllCelebrations({});
       expect(resp365.navigation.pushCard.sections[0].header).toBe('Sync Results (Next 365 Days)');
       expect(resp365.navigation.pushCard.sections[1].widgets).toHaveLength(1);
+    });
+  });
+
+  // =========================================================================
+  // 10. Self-Healing Trigger Cleanup & OAuth Re-authorization Cards
+  // =========================================================================
+  describe('10. Self-Healing Trigger Cleanup & OAuth Re-authorization Cards', () => {
+    it('ensureWeeklyTriggerInstalled deletes orphaned dailyCelebrationScan and duplicate autoSyncWeeklyTrigger triggers via ScriptApp.deleteTrigger while preserving 1 healthy weekly trigger and LockService.getUserLock()', () => {
+      // Seed 2 orphaned dailyCelebrationScan triggers and 3 autoSyncWeeklyTrigger entries
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+      expect(MockScriptApp.getProjectTriggers()).toHaveLength(5);
+
+      const deleteSpy = jest.spyOn(MockScriptApp, 'deleteTrigger');
+      const userLock = MockLockService.getUserLock();
+
+      try {
+        AddOn.ensureWeeklyTriggerInstalled();
+
+        // 2 dailyCelebrationScan + 2 duplicate autoSyncWeeklyTrigger = 4 deletions
+        expect(deleteSpy).toHaveBeenCalledTimes(4);
+        const remaining = MockScriptApp.getProjectTriggers();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].getHandlerFunction()).toBe('autoSyncWeeklyTrigger');
+
+        // Lock acquired once and released once
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it('ensureWeeklyTriggerInstalled deletes orphaned dailyCelebrationScan and installs 1 weekly trigger when none exists', () => {
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      const deleteSpy = jest.spyOn(MockScriptApp, 'deleteTrigger');
+
+      try {
+        AddOn.ensureWeeklyTriggerInstalled();
+
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        const remaining = MockScriptApp.getProjectTriggers();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].getHandlerFunction()).toBe('autoSyncWeeklyTrigger');
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it('autoSyncWeeklyTrigger self-heals by pruning dailyCelebrationScan and duplicate autoSyncWeeklyTrigger triggers during background runs', () => {
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+
+      const deleteSpy = jest.spyOn(MockScriptApp, 'deleteTrigger');
+      const userLock = MockLockService.getUserLock();
+
+      try {
+        AddOn.autoSyncWeeklyTrigger();
+
+        // 1 dailyCelebrationScan + 1 duplicate autoSyncWeeklyTrigger deleted
+        expect(deleteSpy).toHaveBeenCalledTimes(2);
+        const remaining = MockScriptApp.getProjectTriggers();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].getHandlerFunction()).toBe('autoSyncWeeklyTrigger');
+
+        // Single user lock acquisition/release preserved
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it('onCalendarEventOpen catches OAuth/authorization exceptions and returns a clear re-authorization card matching appsscript.json scopes and openLinkUrlPrefixes', () => {
+      const manifest = require('../appsscript.json');
+      const allowedPrefixes: string[] = manifest.addOns.common.openLinkUrlPrefixes;
+      const getSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'get')
+        .mockImplementation(() => {
+          throw new Error(
+            'Exception: You do not have permission to call Calendar.Events.get. Required permissions: https://www.googleapis.com/auth/calendar.events'
+          );
+        });
+
+      try {
+        const card = AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt_oauth_err' },
+        });
+
+        expect(card.type).toBe('Card');
+        expect(card.header.subtitle).toBe('Authorization Required');
+        const serialized = JSON.stringify(card);
+        expect(serialized).toContain('Re-authorize Yearly');
+        expect(serialized).toContain('Calendar events');
+        expect(serialized).toContain('Apps Script triggers');
+
+        // Verify any openLink URL in the re-authorization card is allowlisted in appsscript.json
+        const buttonSets = card.sections
+          .flatMap((s: any) => s.widgets)
+          .filter((w: any) => w.type === 'ButtonSet');
+        const openLinkUrls = buttonSets
+          .flatMap((bs: any) => bs.buttons)
+          .filter((b: any) => b.openLink && b.openLink.url)
+          .map((b: any) => b.openLink.url as string);
+        expect(openLinkUrls.length).toBeGreaterThanOrEqual(1);
+        for (const url of openLinkUrls) {
+          expect(allowedPrefixes.some((prefix) => url.startsWith(prefix))).toBe(true);
+        }
+      } finally {
+        getSpy.mockRestore();
+      }
+    });
+
+    it('onCalendarHomepage catches OAuth/authorization exceptions and returns a clear re-authorization card', () => {
+      const propsSpy = jest
+        .spyOn(MockPropertiesService, 'getUserProperties')
+        .mockImplementation(() => {
+          throw new Error('Authorization is required to perform that action.');
+        });
+
+      try {
+        const card = AddOn.onCalendarHomepage({});
+        expect(card.type).toBe('Card');
+        expect(card.header.subtitle).toBe('Authorization Required');
+        const serialized = JSON.stringify(card);
+        expect(serialized).toContain('Reconnect Google Calendar');
+        expect(serialized).toContain('Re-authorize Yearly');
+        expect(serialized).toContain('Calendar Homepage');
+      } finally {
+        propsSpy.mockRestore();
+      }
     });
   });
 });

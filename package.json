@@ -37,7 +37,14 @@
     "gas:verify": "if [ -f gas/CoreEngine.js ]; then diff -u shared/CoreEngine.js gas/CoreEngine.js; fi && npm test && diff -u shared/CoreEngine.js gas/CoreEngine.js",
     "gas:staging:status": "npx @google/clasp --project .clasp.staging.json --ignore .claspignore status",
     "gas:staging:push": "npm run gas:verify && npx @google/clasp --project .clasp.staging.json --ignore .claspignore push",
-    "gas:staging:deploy": "npm run gas:verify && npx @google/clasp --project .clasp.staging.json --ignore .claspignore deploy"
+    "gas:staging:deploy": "npm run gas:verify && npx @google/clasp --project .clasp.staging.json --ignore .claspignore deploy",
+    "gas:status": "npx @google/clasp status",
+    "gas:pull": "npx @google/clasp pull",
+    "gas:push": "npm run build:core && npx @google/clasp push -f",
+    "gas:deploy": "npx @google/clasp deploy",
+    "gas:deploy:all": "node scripts/deploy-gas.js",
+    "gas:archive:stale": "node scripts/archive-stale-gas-deployments.js",
+    "gas:ship": "npm run gas:push && npm run gas:deploy:all"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
