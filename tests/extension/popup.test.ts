@@ -54,6 +54,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const saveSettingsBtn = env.document.createElement('button');
     saveSettingsBtn.id = 'saveSettingsBtn';
 
+    const exportDiagnosticsBtn = env.document.createElement('button');
+    exportDiagnosticsBtn.id = 'exportDiagnosticsBtn';
+
     const connectionFeedback = env.document.createElement('div');
     connectionFeedback.id = 'connectionFeedback';
 
@@ -64,6 +67,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     settingsDrawer.appendChild(remind1d);
     settingsDrawer.appendChild(autoEnrichToggle);
     settingsDrawer.appendChild(saveSettingsBtn);
+    settingsDrawer.appendChild(exportDiagnosticsBtn);
     settingsDrawer.appendChild(connectionFeedback);
 
     // Main
@@ -731,16 +735,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(july4Desc).toContain(core.getBestsellers('patriotic', 1)[0].name);
   });
 
-  it('connects suggestedBrandId and suggestedAmount to pre-select digital gift card tier and partner in popup', async () => {
+  it('defaults to FloristOne flowers and hides gift card section when no verified gift card credentials exist', async () => {
     const mockEvents = [
       {
-        id: 'evt-budget',
+        id: 'evt-default-flowers',
         recipientName: 'Taylor',
         celebrationType: 'birthday',
         date: '2026-10-18',
         daysUntil: 5,
-        suggestedBrandId: 'amazon',
-        suggestedAmount: 50,
       },
     ];
     await popup.init();
@@ -749,34 +751,90 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const celebrationsList = env.document.getElementById('celebrationsList');
     const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
     expect(card).toBeDefined();
-    expect(card?.dataset.suggestedBrand).toBe('amazon_egift');
-    expect(card?.dataset.selectedAmount).toBe('50');
+    expect(card?.querySelector('.popup-gift-tabs')).toBeNull();
+    expect(card?.querySelector('.giftcard-section')).toBeNull();
+    const flowerSection = card?.querySelector('.flowers-section');
+    expect(flowerSection).not.toBeNull();
+    expect(flowerSection?.classList.contains('popup-panel-hidden')).toBe(false);
+    expect(card?.querySelectorAll('.chip-giftcard') || []).toHaveLength(0);
+  });
 
-    const tierChips = card?.querySelectorAll('.tier-chip') || [];
-    const activeTier = tierChips.find((t: any) => t.classList.contains('active'));
-    expect(activeTier?.textContent).toBe('$50');
+  it('connects suggestedBrandId and suggestedAmount to pre-select digital gift card tier, partner, and click telemetry in popup when real credentials are configured', async () => {
+    const loggedClicks: any[] = [];
+    (global as any).AutoGifterTelemetry = {
+      logOutboundClick: jest.fn((payload: any) => {
+        loggedClicks.push(payload);
+      }),
+    };
+    core.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
 
-    const giftCardChips = card?.querySelectorAll('.chip-giftcard') || [];
-    expect(giftCardChips.length).toBeGreaterThanOrEqual(2);
-    const recommendedChip = giftCardChips.find((c: any) =>
-      c.classList.contains('chip-recommended')
-    );
-    expect(recommendedChip?.dataset.partnerId).toBe('amazon_egift');
-    const href = recommendedChip?.getAttribute('href') || '';
-    expect(href.startsWith('https://')).toBe(true);
-    expect(href).toContain('amount=50');
-    expect(href).toContain('utm_campaign=chrome_popup');
-    expect(href).not.toContain('autogifter-20');
+    try {
+      const mockEvents = [
+        {
+          id: 'evt-budget',
+          recipientName: 'Taylor',
+          celebrationType: 'birthday',
+          date: '2026-10-18',
+          daysUntil: 5,
+          suggestedBrandId: 'amazon',
+          suggestedAmount: 50,
+        },
+      ];
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
 
-    const tier15 = tierChips.find((t: any) => t.textContent === '$15');
-    tier15?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    const updatedChips = card?.querySelectorAll('.chip-giftcard') || [];
-    expect(updatedChips[0].getAttribute('href')).toContain('amount=15');
+      const celebrationsList = env.document.getElementById('celebrationsList');
+      const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+      expect(card).toBeDefined();
+      expect(card?.dataset.suggestedBrand).toBe('amazon_egift');
+      expect(card?.dataset.selectedAmount).toBe('50');
 
-    popup.setRegion('GLOBAL');
-    const intlCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
-    expect(intlCard?.textContent).toContain('Global Digital Gift Cards');
-    expect(intlCard?.textContent).toContain('US & Canada only');
+      const tierChips = card?.querySelectorAll('.tier-chip') || [];
+      const activeTier = tierChips.find((t: any) => t.classList.contains('active'));
+      expect(activeTier?.textContent).toBe('$50');
+
+      const giftCardChips = card?.querySelectorAll('.chip-giftcard') || [];
+      expect(giftCardChips.length).toBeGreaterThanOrEqual(2);
+      const recommendedChip = giftCardChips.find((c: any) =>
+        c.classList.contains('chip-recommended')
+      );
+      expect(recommendedChip?.dataset.partnerId).toBe('amazon_egift');
+      const href = recommendedChip?.getAttribute('href') || '';
+      expect(href.startsWith('https://')).toBe(true);
+      expect(href).toContain('amount=50');
+      expect(href).toContain('utm_campaign=chrome_popup');
+      expect(href).not.toContain('autogifter-20');
+
+      // Clicking an enabled gift card link logs privacy-safe outbound click telemetry
+      const clickEvt = new MockEvent('click', { bubbles: true });
+      recommendedChip?.dispatchEvent(clickEvt);
+      expect(clickEvt.propagationStopped).toBe(true);
+      expect(clickEvt.defaultPrevented).toBe(false);
+      expect(loggedClicks).toHaveLength(1);
+      expect(loggedClicks[0]).toMatchObject({
+        surface: 'ext_popup',
+        occasion: 'birthday',
+        actionType: 'giftcard',
+        sku: 'amazon_egift',
+      });
+      expect(JSON.stringify(loggedClicks)).not.toContain('Taylor');
+
+      const tier15 = tierChips.find((t: any) => t.textContent === '$15');
+      tier15?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const updatedChips = card?.querySelectorAll('.chip-giftcard') || [];
+      expect(updatedChips[0].getAttribute('href')).toContain('amount=15');
+
+      popup.setRegion('GLOBAL');
+      const intlCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
+      expect(intlCard?.textContent).toContain('Global Digital Gift Cards');
+      expect(intlCard?.textContent).toContain('US & Canada only');
+    } finally {
+      core.resetPartnerCredentials();
+      delete (global as any).AutoGifterTelemetry;
+    }
   });
 
   it('renders popup order and browse links with ext_popup sub_id, configured floristAffiliateId, and click telemetry', async () => {
@@ -1100,16 +1158,35 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     regenBtn.dispatchEvent(new MockEvent('click'));
     expect(textarea.value).not.toBe(beforeRegen);
 
-    // Verify Gift Cards vs Flowers tabs and $15/$25/$50/$100 tiers
-    const giftTabs = card.querySelectorAll('.popup-gift-tab');
-    expect(giftTabs.length).toBe(2);
-    const tierPills = card.querySelectorAll('.tier-chip');
-    const tierTexts = Array.from(tierPills).map((p: any) => p.textContent);
-    expect(tierTexts).toEqual(expect.arrayContaining(['$15', '$25', '$50', '$100']));
+    // Verify Gift Cards vs Flowers tabs and $15/$25/$50/$100 tiers when verified gift cards are enabled
+    core.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
+    try {
+      const enabledCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-hub-2',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: '2026-10-15',
+          daysUntil: 3,
+        },
+        container
+      );
+      const giftTabs = enabledCard.querySelectorAll('.popup-gift-tab');
+      expect(giftTabs.length).toBe(2);
+      const tierPills = enabledCard.querySelectorAll('.tier-chip');
+      const tierTexts = Array.from(tierPills).map((p: any) => p.textContent);
+      expect(tierTexts).toEqual(expect.arrayContaining(['$15', '$25', '$50', '$100']));
 
-    const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
-    flowersTab.dispatchEvent(new MockEvent('click'));
-    expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+      const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
+      expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+      flowersTab.dispatchEvent(new MockEvent('click'));
+      expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+    } finally {
+      core.resetPartnerCredentials();
+    }
   });
 
   it('persists empty reminders [] and shows "Reminders turned off" when all reminder checkboxes are unchecked, and saves autoEnrichBackground toggle', async () => {
@@ -1232,68 +1309,299 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   });
 
   it('syncs aria-pressed on popup region toggle buttons and exposes role="group" + aria-pressed on budget tier pills', async () => {
-    const regionToggle = env.document.createElement('div');
-    regionToggle.className = 'popup-region-toggle';
-    regionToggle.setAttribute('role', 'group');
-    regionToggle.setAttribute('aria-label', 'Recipient region');
+    const partnersSpy = jest
+      .spyOn(core, 'getPartnersForSurface')
+      .mockImplementation(({ region }: any) => ({
+        region: region || 'US',
+        isNorthAmerica: region !== 'GLOBAL',
+        prioritizeDigitalGiftCards: false,
+        digitalGiftCards: [
+          {
+            id: 'amazon',
+            name: 'Amazon eGift Card',
+            tagline: 'Instant email delivery',
+            logoEmoji: '🎁',
+            isGlobal: region === 'GLOBAL',
+            regionLabel: region === 'GLOBAL' ? 'Global' : 'US',
+          },
+        ],
+        floralPartners: [],
+        floralAvailableInRegion: region !== 'GLOBAL',
+        floralNotice: 'US & Canada delivery',
+      }));
+    const buildUrlSpy = jest
+      .spyOn(core, 'buildPartnerUrl')
+      .mockReturnValue('https://example.com/egift');
 
-    const usBtn = env.document.createElement('button');
-    usBtn.id = 'regionUSBtn';
-    usBtn.className = 'popup-region-btn active';
-    usBtn.dataset.region = 'US';
-    usBtn.setAttribute('aria-pressed', 'true');
+    try {
+      const regionToggle = env.document.createElement('div');
+      regionToggle.className = 'popup-region-toggle';
+      regionToggle.setAttribute('role', 'group');
+      regionToggle.setAttribute('aria-label', 'Recipient region');
 
-    const globalBtn = env.document.createElement('button');
-    globalBtn.id = 'regionGlobalBtn';
-    globalBtn.className = 'popup-region-btn';
-    globalBtn.dataset.region = 'GLOBAL';
-    globalBtn.setAttribute('aria-pressed', 'false');
+      const usBtn = env.document.createElement('button');
+      usBtn.id = 'regionUSBtn';
+      usBtn.className = 'popup-region-btn active';
+      usBtn.dataset.region = 'US';
+      usBtn.setAttribute('aria-pressed', 'true');
 
-    regionToggle.appendChild(usBtn);
-    regionToggle.appendChild(globalBtn);
-    env.document.body.appendChild(regionToggle);
+      const globalBtn = env.document.createElement('button');
+      globalBtn.id = 'regionGlobalBtn';
+      globalBtn.className = 'popup-region-btn';
+      globalBtn.dataset.region = 'GLOBAL';
+      globalBtn.setAttribute('aria-pressed', 'false');
+
+      regionToggle.appendChild(usBtn);
+      regionToggle.appendChild(globalBtn);
+      env.document.body.appendChild(regionToggle);
+
+      await popup.init();
+      await popup.refreshCelebrations(
+        jest.fn().mockResolvedValue([
+          {
+            id: 'evt-aria-1',
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            date: '2026-10-15',
+            daysUntil: 3,
+          },
+        ])
+      );
+
+      popup.setRegion('GLOBAL');
+      expect(globalBtn.classList.contains('active')).toBe(true);
+      expect(globalBtn.getAttribute('aria-pressed')).toBe('true');
+      expect(usBtn.classList.contains('active')).toBe(false);
+      expect(usBtn.getAttribute('aria-pressed')).toBe('false');
+
+      popup.setRegion('US');
+      expect(usBtn.classList.contains('active')).toBe(true);
+      expect(usBtn.getAttribute('aria-pressed')).toBe('true');
+      expect(globalBtn.classList.contains('active')).toBe(false);
+      expect(globalBtn.getAttribute('aria-pressed')).toBe('false');
+
+      const card = env.document
+        .getElementById('celebrationsList')
+        ?.querySelector('.celebration-card');
+      expect(card).not.toBeNull();
+      const tierGroup = card?.querySelector('.tier-chips-row');
+      expect(tierGroup?.getAttribute('role')).toBe('group');
+      expect(tierGroup?.getAttribute('aria-label')).toBe('Gift card budget');
+
+      const tierBtns = card?.querySelectorAll('.tier-chip') || [];
+      const tier25 = tierBtns.find((b: any) => b.dataset.amount === '25');
+      const tier100 = tierBtns.find((b: any) => b.dataset.amount === '100');
+      expect(tier25?.getAttribute('aria-pressed')).toBe('true');
+      expect(tier100?.getAttribute('aria-pressed')).toBe('false');
+
+      tier100?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(tier25?.getAttribute('aria-pressed')).toBe('false');
+      expect(tier100?.getAttribute('aria-pressed')).toBe('true');
+    } finally {
+      partnersSpy.mockRestore();
+      buildUrlSpy.mockRestore();
+    }
+  });
+
+  it('exports PII-redacted local diagnostics JSON when #exportDiagnosticsBtn is clicked and shows success feedback', async () => {
+    const exportedJson = JSON.stringify({
+      exportedAt: '2026-12-29T12:00:00.000Z',
+      logCount: 2,
+      logs: [
+        { surface: 'extension_popup', severity: 'ERROR', message: 'Popup failure' },
+        { surface: 'extension_background', severity: 'ERROR', message: 'Sync failure' },
+      ],
+    });
+    const mockTelemetry = {
+      exportDiagnosticsJson: jest.fn().mockResolvedValue(exportedJson),
+    };
+    (global as any).AutoGifterTelemetry = mockTelemetry;
+
+    const createObjectURLSpy = jest.fn().mockReturnValue('blob:mock-diagnostics-url');
+    const revokeObjectURLSpy = jest.fn();
+    const prevCreateObjectURL = (URL as any).createObjectURL;
+    const prevRevokeObjectURL = (URL as any).revokeObjectURL;
+    (URL as any).createObjectURL = createObjectURLSpy;
+    (URL as any).revokeObjectURL = revokeObjectURLSpy;
+
+    const clickedDownloads: Array<{ href: string; download: string }> = [];
+    const origCreateElement = env.document.createElement.bind(env.document);
+    jest.spyOn(env.document, 'createElement').mockImplementation((tag: string) => {
+      const el: any = origCreateElement(tag);
+      if (tag.toLowerCase() === 'a') {
+        el.click = jest.fn(() => {
+          clickedDownloads.push({ href: el.href, download: el.download });
+        });
+      }
+      return el;
+    });
+
+    try {
+      await popup.init();
+      const exportBtn = env.document.getElementById('exportDiagnosticsBtn')!;
+      exportBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(mockTelemetry.exportDiagnosticsJson).toHaveBeenCalledTimes(1);
+      expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:mock-diagnostics-url');
+      expect(clickedDownloads).toHaveLength(1);
+      expect(clickedDownloads[0].href).toBe('blob:mock-diagnostics-url');
+      expect(clickedDownloads[0].download).toMatch(/^yearly-diagnostics-\d{4}-\d{2}-\d{2}\.json$/);
+
+      const feedback = env.document.getElementById('connectionFeedback')!;
+      expect(feedback.className).toContain('success');
+      expect(feedback.textContent).toContain('Diagnostics exported locally');
+    } finally {
+      delete (global as any).AutoGifterTelemetry;
+      (URL as any).createObjectURL = prevCreateObjectURL;
+      (URL as any).revokeObjectURL = prevRevokeObjectURL;
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('displays error feedback in #connectionFeedback when local diagnostics export fails', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const mockTelemetry = {
+      exportDiagnosticsJson: jest.fn().mockRejectedValue(new Error('Storage quota read failed')),
+    };
+    (global as any).AutoGifterTelemetry = mockTelemetry;
+
+    try {
+      await popup.init();
+      const exportBtn = env.document.getElementById('exportDiagnosticsBtn')!;
+      exportBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 15));
+
+      const feedback = env.document.getElementById('connectionFeedback')!;
+      expect(feedback.className).toContain('error');
+      expect(feedback.textContent).toContain('Storage quota read failed');
+      expect(exportBtn.disabled).toBe(false);
+    } finally {
+      delete (global as any).AutoGifterTelemetry;
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('shows only #welcomeCard and hides #emptyState and #syncAllEventsBtn when unauthorized with zero celebrations', async () => {
+    const syncBtn = env.document.createElement('button');
+    syncBtn.id = 'syncAllEventsBtn';
+    syncBtn.className = 'btn btn-sync';
+    const welcomeCard = env.document.createElement('div');
+    welcomeCard.id = 'welcomeCard';
+    welcomeCard.className = 'welcome-card hidden';
+    env.document.body.appendChild(syncBtn);
+    env.document.body.appendChild(welcomeCard);
+
+    env.document.readyState = 'loading';
+    jest.resetModules();
+    core = require('../../extension/core/CoreEngine.js');
+    (global as any).AutoGifterCore = core;
+    storage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    await storage.clearSettings();
+    await storage.saveSettings({ hasConnectedCalendar: false });
+    storage.saveCachedCelebrations([]);
+    popup = require('../../extension/popup/popup.js');
 
     await popup.init();
-    await popup.refreshCelebrations(
-      jest.fn().mockResolvedValue([
-        {
-          id: 'evt-aria-1',
-          recipientName: 'Sarah',
-          celebrationType: 'birthday',
-          date: '2026-10-15',
-          daysUntil: 3,
-        },
-      ])
-    );
 
-    popup.setRegion('GLOBAL');
-    expect(globalBtn.classList.contains('active')).toBe(true);
-    expect(globalBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(usBtn.classList.contains('active')).toBe(false);
-    expect(usBtn.getAttribute('aria-pressed')).toBe('false');
+    const emptyState = env.document.getElementById('emptyState')!;
+    expect(welcomeCard.classList.contains('hidden')).toBe(false);
+    expect(emptyState.classList.contains('hidden')).toBe(true);
+    expect(syncBtn.classList.contains('hidden')).toBe(true);
+  });
 
-    popup.setRegion('US');
-    expect(usBtn.classList.contains('active')).toBe(true);
-    expect(usBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(globalBtn.classList.contains('active')).toBe(false);
-    expect(globalBtn.getAttribute('aria-pressed')).toBe('false');
+  it('hides #welcomeCard and shows #emptyState and #syncAllEventsBtn when authorized with zero celebrations', async () => {
+    const syncBtn = env.document.createElement('button');
+    syncBtn.id = 'syncAllEventsBtn';
+    syncBtn.className = 'btn btn-sync hidden';
+    const welcomeCard = env.document.createElement('div');
+    welcomeCard.id = 'welcomeCard';
+    welcomeCard.className = 'welcome-card';
+    env.document.body.appendChild(syncBtn);
+    env.document.body.appendChild(welcomeCard);
 
-    const card = env.document
-      .getElementById('celebrationsList')
-      ?.querySelector('.celebration-card');
-    expect(card).not.toBeNull();
-    const tierGroup = card?.querySelector('.tier-chips-row');
-    expect(tierGroup?.getAttribute('role')).toBe('group');
-    expect(tierGroup?.getAttribute('aria-label')).toBe('Gift card budget');
+    env.chrome.identity.getAuthToken = (_options: any, cb: (token: string | null) => void) =>
+      cb(null);
+    env.chrome.tabs._messageHandler = () => ({ ok: true, celebrations: [] });
 
-    const tierBtns = card?.querySelectorAll('.tier-chip') || [];
-    const tier25 = tierBtns.find((b: any) => b.dataset.amount === '25');
-    const tier100 = tierBtns.find((b: any) => b.dataset.amount === '100');
-    expect(tier25?.getAttribute('aria-pressed')).toBe('true');
-    expect(tier100?.getAttribute('aria-pressed')).toBe('false');
+    env.document.readyState = 'loading';
+    jest.resetModules();
+    core = require('../../extension/core/CoreEngine.js');
+    (global as any).AutoGifterCore = core;
+    storage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    await storage.clearSettings();
+    await storage.saveSettings({ hasConnectedCalendar: true });
+    storage.saveCachedCelebrations([]);
+    popup = require('../../extension/popup/popup.js');
 
-    tier100?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    expect(tier25?.getAttribute('aria-pressed')).toBe('false');
-    expect(tier100?.getAttribute('aria-pressed')).toBe('true');
+    const setTimeoutSpy = jest.spyOn(global, 'setTimeout').mockImplementation((() => 0) as any);
+    try {
+      await popup.init();
+
+      const emptyState = env.document.getElementById('emptyState')!;
+      expect(welcomeCard.classList.contains('hidden')).toBe(true);
+      expect(emptyState.classList.contains('hidden')).toBe(false);
+      expect(syncBtn.classList.contains('hidden')).toBe(false);
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
+  it('manages settings drawer aria-expanded, moves focus on open, and closes on Escape restoring focus', async () => {
+    env.document.readyState = 'loading';
+    jest.resetModules();
+    core = require('../../extension/core/CoreEngine.js');
+    (global as any).AutoGifterCore = core;
+    storage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    popup = require('../../extension/popup/popup.js');
+
+    await popup.init();
+
+    const settingsToggleBtn = env.document.getElementById('settingsToggleBtn')!;
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+
+    expect(settingsToggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+
+    // Open drawer via toggle button
+    settingsToggleBtn.dispatchEvent(new MockEvent('click'));
+    expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+    expect(settingsToggleBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(env.document.activeElement?.id).toBe('closeSettingsBtn');
+
+    // Close drawer via Escape key and verify focus returns to toggle button
+    const escEvent = new MockEvent('keydown', { key: 'Escape' });
+    env.document.dispatchEvent(escEvent);
+    expect(escEvent.defaultPrevented).toBe(true);
+    expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+    expect(settingsToggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(env.document.activeElement?.id).toBe('settingsToggleBtn');
+  });
+
+  it('displays "Reminders paused" and keeps all checkboxes unchecked after init() reload when reminders is []', async () => {
+    const r14 = env.document.getElementById('remind14d') as any;
+    const r7 = env.document.getElementById('remind7d') as any;
+    const r3 = env.document.getElementById('remind3d') as any;
+    const r1 = env.document.getElementById('remind1d') as any;
+    const feedback = env.document.getElementById('connectionFeedback') as any;
+
+    r14.checked = false;
+    r7.checked = false;
+    r3.checked = false;
+    r1.checked = false;
+
+    await popup.savePopupSettings();
+    expect(feedback.textContent).toContain('Reminders paused');
+
+    // Re-initialize popup and verify empty reminders [] is preserved instead of reverting to [7, 3]
+    await popup.init();
+    expect(r14.checked).toBe(false);
+    expect(r7.checked).toBe(false);
+    expect(r3.checked).toBe(false);
+    expect(r1.checked).toBe(false);
   });
 });

@@ -556,7 +556,7 @@
       var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
       var selectedItemId = selectedItem ? selectedItem.id : 'B07';
       var selectedPartner = null;
-      var activeTab = 'giftcards';
+      var activeTab = 'flowers';
 
       var dialog = document.createElement('dialog');
       dialog.id = 'autogifter-modal';
@@ -836,11 +836,31 @@
             };
           }
         }
-        var bouquetUrl = normalizeHttpsUrl(
-          selectedItem && selectedItem.cartUrl ? selectedItem.cartUrl : browseUrl
-        );
+        if (selectedItem) {
+          var selectedSlot = 'slot1';
+          for (var bi = 0; bi < bestsellers.length; bi++) {
+            if (bestsellers[bi] && bestsellers[bi].id === selectedItem.id) {
+              selectedSlot = 'slot' + (bi + 1);
+              break;
+            }
+          }
+          var rawBouquetUrl =
+            core && typeof core.getFloristOneCartUrl === 'function'
+              ? core.getFloristOneCartUrl(selectedItem.id, {
+                  affiliateId: affiliateId,
+                  surface: 'ext_modal',
+                  occasion: celebrationType,
+                  slot: selectedSlot,
+                })
+              : selectedItem.cartUrl || '';
+          return {
+            giftLink: normalizeHttpsUrl(rawBouquetUrl || selectedItem.cartUrl || ''),
+            brandName: undefined,
+            amount: undefined,
+          };
+        }
         return {
-          giftLink: bouquetUrl,
+          giftLink: '',
           brandName: undefined,
           amount: undefined,
         };
@@ -1265,7 +1285,16 @@
         // Render verified partner cards
         partnersList.innerHTML = '';
         var partners = surfaceInfo.digitalGiftCards || [];
-        partners.forEach(function (partner) {
+        if (partners.length === 0) {
+          giftCardsTabBtn.classList.add('autogifter-panel-hidden');
+          giftCardsTabBtn.disabled = true;
+          selectedPartner = null;
+          activeTab = 'flowers';
+        } else {
+          giftCardsTabBtn.classList.remove('autogifter-panel-hidden');
+          giftCardsTabBtn.disabled = false;
+        }
+        partners.forEach(function (partner, partnerIdx) {
           var isPartnerSelected = Boolean(selectedPartner && selectedPartner.id === partner.id);
           var pCard = document.createElement('div');
           pCard.className = 'autogifter-partner-card' + (isPartnerSelected ? ' active' : '');
@@ -1313,6 +1342,18 @@
           ctaLink.textContent = 'Send $' + selectedAmount + ' eGift →';
           ctaLink.addEventListener('click', function (e) {
             e.stopPropagation();
+            var telemetry = getTelemetry();
+            if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+              try {
+                telemetry.logOutboundClick({
+                  surface: 'ext_modal',
+                  occasion: celebrationType,
+                  slot: 'giftcard_' + (partnerIdx + 1),
+                  actionType: 'giftcard',
+                  sku: partner.id,
+                });
+              } catch (_) {}
+            }
           });
 
           pCard.addEventListener('click', function () {
@@ -1325,14 +1366,20 @@
           pCard.appendChild(ctaLink);
           partnersList.appendChild(pCard);
         });
+        updateTabVisibility();
       }
 
       var tabButtons = [giftCardsTabBtn, flowersTabBtn];
 
-      function activateTabByIndex(index, shouldFocus) {
-        var targetBtn = tabButtons[index];
-        if (!targetBtn) return;
-        activeTab = targetBtn.dataset.tab || 'giftcards';
+      function getEnabledTabButtons() {
+        return tabButtons.filter(function (btn) {
+          return btn && !btn.disabled;
+        });
+      }
+
+      function activateTabButton(targetBtn, shouldFocus) {
+        if (!targetBtn || targetBtn.disabled) return;
+        activeTab = targetBtn.dataset.tab || 'flowers';
         updateTabVisibility();
         if (shouldFocus && typeof targetBtn.focus === 'function') {
           targetBtn.focus();
@@ -1346,25 +1393,36 @@
         }
         e.preventDefault();
         e.stopPropagation();
-        var currentIndex = activeTab === 'flowers' ? 1 : 0;
-        if (e.target === giftCardsTabBtn) currentIndex = 0;
-        if (e.target === flowersTabBtn) currentIndex = 1;
+        var enabledTabs = getEnabledTabButtons();
+        if (enabledTabs.length === 0) return;
+
+        var currentIndex = enabledTabs.indexOf(e.target);
+        if (currentIndex === -1) {
+          for (var ti = 0; ti < enabledTabs.length; ti++) {
+            if (enabledTabs[ti].dataset.tab === activeTab) {
+              currentIndex = ti;
+              break;
+            }
+          }
+          if (currentIndex === -1) currentIndex = 0;
+        }
 
         var nextIndex = currentIndex;
         if (key === 'ArrowRight') {
-          nextIndex = (currentIndex + 1) % tabButtons.length;
+          nextIndex = (currentIndex + 1) % enabledTabs.length;
         } else if (key === 'ArrowLeft') {
-          nextIndex = (currentIndex - 1 + tabButtons.length) % tabButtons.length;
+          nextIndex = (currentIndex - 1 + enabledTabs.length) % enabledTabs.length;
         } else if (key === 'Home') {
           nextIndex = 0;
         } else if (key === 'End') {
-          nextIndex = tabButtons.length - 1;
+          nextIndex = enabledTabs.length - 1;
         }
-        activateTabByIndex(nextIndex, true);
+        activateTabButton(enabledTabs[nextIndex], true);
       });
 
       giftCardsTabBtn.addEventListener('click', function (e) {
         e.stopPropagation();
+        if (giftCardsTabBtn.disabled) return;
         activeTab = 'giftcards';
         updateTabVisibility();
       });
@@ -1379,14 +1437,22 @@
         e.stopPropagation();
         activeRegion = 'US';
         renderGiftCardPartners();
+        updateShareLinks();
       });
 
       intlRegionBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         activeRegion = 'GLOBAL';
-        activeTab = 'giftcards';
+        var intlInfo =
+          core && typeof core.getPartnersForSurface === 'function'
+            ? core.getPartnersForSurface({ region: 'GLOBAL' })
+            : { digitalGiftCards: [] };
+        activeTab =
+          intlInfo.digitalGiftCards && intlInfo.digitalGiftCards.length > 0
+            ? 'giftcards'
+            : 'flowers';
         renderGiftCardPartners();
-        updateTabVisibility();
+        updateShareLinks();
       });
 
       renderGiftCardPartners();

@@ -3,6 +3,20 @@ import * as os from 'os';
 import * as path from 'path';
 import { test, expect, chromium, BrowserContext } from '@playwright/test';
 
+interface ChromeStorageArea {
+  clear(callback: () => void): void;
+  set(items: Record<string, unknown>, callback: () => void): void;
+}
+
+interface ChromeExtensionGlobal {
+  chrome: {
+    storage: {
+      local: ChromeStorageArea;
+      sync: ChromeStorageArea;
+    };
+  };
+}
+
 const EXTENSION_DIR = path.resolve(__dirname, '../../extension');
 const FIXTURE_HTML = fs.readFileSync(
   path.resolve(__dirname, './fixtures/google-calendar.html'),
@@ -330,43 +344,19 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     const modal = page.locator('#autogifter-modal');
     await expect(modal).toBeVisible();
 
-    // Verify Digital Gift Cards tab at 1280x600: >=260px modal body, no nested scrollbar, >=2 full partner cards above fold
-    const gcMetrics = await page.evaluate(() => {
-      const body = document.querySelector('.autogifter-modal-body');
-      const partners = document.querySelector('.autogifter-partners-list');
-      const cards = Array.from(document.querySelectorAll('.autogifter-partner-card'));
-      if (!body || !partners) return null;
-      const bodyRect = body.getBoundingClientRect();
-      const visibleCards = cards.filter((c) => {
-        const r = c.getBoundingClientRect();
-        return r.height > 0 && r.top >= bodyRect.top - 1 && r.bottom <= bodyRect.bottom + 1;
-      }).length;
-      return {
-        bodyHeight: Math.round(bodyRect.height),
-        partnersOverflowY: getComputedStyle(partners).overflowY,
-        visibleCards,
-      };
-    });
-    expect(gcMetrics).not.toBeNull();
-    expect(gcMetrics!.bodyHeight).toBeGreaterThanOrEqual(260);
-    expect(gcMetrics!.partnersOverflowY).toBe('visible');
-    expect(gcMetrics!.visibleCards).toBeGreaterThanOrEqual(2);
-
-    // Verify keyboard tab navigation via ArrowRight -> Flowers tab
-    const gcTab = modal.locator('#autogifter-tab-giftcards');
+    // Verify WAI-ARIA tablist/tab/tabpanel semantics with Flowers active by default
+    const tabsRow = modal.locator('.autogifter-tabs-row');
     const flTab = modal.locator('#autogifter-tab-flowers');
-    await expect(gcTab).toHaveAttribute('aria-selected', 'true');
-    await expect(gcTab).toHaveAttribute('tabindex', '0');
-    await expect(flTab).toHaveAttribute('tabindex', '-1');
-
-    await gcTab.focus();
-    await page.keyboard.press('ArrowRight');
+    const flPanel = modal.locator('#autogifter-panel-flowers');
+    await expect(tabsRow).toHaveAttribute('role', 'tablist');
+    await expect(tabsRow).toHaveAttribute('aria-label', 'Gift categories');
+    await expect(flTab).toHaveAttribute('role', 'tab');
     await expect(flTab).toHaveAttribute('aria-selected', 'true');
     await expect(flTab).toHaveAttribute('tabindex', '0');
-    await expect(gcTab).toHaveAttribute('aria-selected', 'false');
-    await expect(gcTab).toHaveAttribute('tabindex', '-1');
+    await expect(flPanel).toHaveAttribute('role', 'tabpanel');
+    await expect(flPanel).toHaveAttribute('aria-labelledby', 'autogifter-tab-flowers');
 
-    // Verify Flowers tab at 1280x600: full expanded first bouquet card visible, no nested scrollbar
+    // Verify Flowers tab at 1280x600: >=260px modal body, full expanded first bouquet card visible, no nested scrollbar
     const flMetrics = await page.evaluate(() => {
       const body = document.querySelector('.autogifter-modal-body');
       const bouquets = document.querySelector('.autogifter-bouquets-list');
@@ -386,7 +376,13 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     expect(flMetrics!.bouquetsOverflowY).toBe('visible');
     expect(flMetrics!.firstCardFullyVisible).toBe(true);
 
-    // Verify region & budget pill aria-pressed updates
+    // Verify keyboard navigation keeps enabled Flowers tab focused when Gift Cards tab is gated
+    await flTab.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(flTab).toHaveAttribute('aria-selected', 'true');
+    await expect(flTab).toHaveAttribute('tabindex', '0');
+
+    // Verify region pill aria-pressed updates
     const intlPill = modal.locator('.autogifter-region-pill[data-region="GLOBAL"]');
     const usPill = modal.locator('.autogifter-region-pill[data-region="US"]');
     await expect(usPill).toHaveAttribute('aria-pressed', 'true');
@@ -394,10 +390,9 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await intlPill.click();
     await expect(intlPill).toHaveAttribute('aria-pressed', 'true');
     await expect(usPill).toHaveAttribute('aria-pressed', 'false');
-
-    const tier50 = modal.locator('.autogifter-tier-pill[data-amount="50"]');
-    await tier50.click();
-    await expect(tier50).toHaveAttribute('aria-pressed', 'true');
+    await usPill.click();
+    await expect(usPill).toHaveAttribute('aria-pressed', 'true');
+    await expect(intlPill).toHaveAttribute('aria-pressed', 'false');
 
     // Verify short viewport (@media max-height: 420px) keeps close button visible & pinned
     await page.setViewportSize({ width: 640, height: 400 });
@@ -413,5 +408,116 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     expect(closeBox!.y + closeBox!.height).toBeLessThanOrEqual(400);
 
     await page.close();
+  });
+
+  test('Onboarding exclusivity, settings drawer ARIA/Escape, focus-visible rings, and dark mode (popup & calendar modal)', async () => {
+    const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 380, height: 600 });
+    await popupPage.emulateMedia({ colorScheme: 'light' });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+
+    // Clear storage to simulate unauthorized first-run state
+    await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      localStorage.clear();
+      await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+      await new Promise<void>((resolve) => chromeApi.storage.sync.clear(() => resolve()));
+    });
+    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+
+    // Unauthorized first-run shows only #welcomeCard, hides #emptyState and #syncAllEventsBtn, and fits <= 600px
+    await expect(popupPage.locator('#welcomeCard')).toBeVisible();
+    await expect(popupPage.locator('#emptyState')).toBeHidden();
+    await expect(popupPage.locator('#syncAllEventsBtn')).toBeHidden();
+    const scrollHeight = await popupPage.evaluate(() => document.body.scrollHeight);
+    expect(scrollHeight).toBeLessThanOrEqual(600);
+
+    // Settings drawer ARIA attributes, focus shift on open, and Escape dismissal
+    const toggleBtn = popupPage.locator('#settingsToggleBtn');
+    const drawer = popupPage.locator('#settingsDrawer');
+    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggleBtn).toHaveAttribute('aria-controls', 'settingsDrawer');
+    await expect(drawer).toHaveAttribute('role', 'region');
+    await expect(drawer).toHaveAttribute('aria-label', 'Celebration reminder settings');
+
+    await toggleBtn.click();
+    await expect(drawer).toBeVisible();
+    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    const activeAfterOpen = await popupPage.evaluate(() => document.activeElement?.id);
+    expect(activeAfterOpen).toBe('closeSettingsBtn');
+
+    await popupPage.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    const activeAfterEsc = await popupPage.evaluate(() => document.activeElement?.id);
+    expect(activeAfterEsc).toBe('settingsToggleBtn');
+
+    // Keyboard :focus-visible outline in light and dark modes
+    await popupPage.keyboard.press('Tab');
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          const st = el ? getComputedStyle(el) : null;
+          return {
+            style: st?.outlineStyle,
+            width: parseFloat(st?.outlineWidth || '0'),
+            color: st?.outlineColor,
+          };
+        })
+      )
+      .toEqual({ style: 'solid', width: expect.any(Number), color: 'rgb(190, 18, 60)' });
+
+    const lightFocusWidth = await popupPage.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      return el ? parseFloat(getComputedStyle(el).outlineWidth || '0') : 0;
+    });
+    expect(lightFocusWidth).toBeGreaterThanOrEqual(2);
+
+    await popupPage.emulateMedia({ colorScheme: 'dark' });
+    const darkPopupBg = await popupPage.evaluate(
+      () => getComputedStyle(document.body).backgroundColor
+    );
+    expect(darkPopupBg).toBe('rgb(15, 23, 42)');
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          return el ? getComputedStyle(el).outlineColor : null;
+        })
+      )
+      .toBe('rgb(251, 113, 133)');
+
+    // Authorized empty state hides #welcomeCard and shows #emptyState and #syncAllEventsBtn
+    await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+      );
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set({ autogifter_cached_celebrations: [] }, () => resolve())
+      );
+    });
+    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+    await expect(popupPage.locator('#welcomeCard')).toBeHidden();
+    await expect(popupPage.locator('#emptyState')).toBeVisible();
+    await expect(popupPage.locator('#syncAllEventsBtn')).toBeVisible();
+
+    // Calendar modal adapts to dark mode
+    const calPage = await context.newPage();
+    await calPage.emulateMedia({ colorScheme: 'dark' });
+    await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+      waitUntil: 'domcontentloaded',
+    });
+    const sarahBadge = calPage.locator('[data-eventid="evt-sarah-bday"] .autogifter-badge');
+    await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+    await sarahBadge.click();
+    await expect(calPage.locator('#autogifter-modal')).toBeVisible();
+    const darkModalBg = await calPage.evaluate(
+      () => getComputedStyle(document.querySelector('.autogifter-modal-card')!).backgroundColor
+    );
+    expect(darkModalBg).toBe('rgb(30, 41, 59)');
   });
 });

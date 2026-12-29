@@ -1,0 +1,10 @@
+# Exclude test suites and non-runtime files from Google Apps Script pushes
+gas/__tests__/**
+__tests__/**
+**/__tests__/**
+**/*.test.js
+**/*.test.ts
+**/*.spec.js
+**/*.spec.ts
+node_modules/**
+.git/**

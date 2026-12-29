@@ -19,12 +19,12 @@
       </div>
       <div class="header-controls">
         <span id="statusPill" class="status-pill connected" title="Google Calendar Sync">● Calendar Ready</span>
-        <button id="settingsToggleBtn" class="icon-button" title="Configure Settings" aria-label="Settings">⚙️</button>
+        <button id="settingsToggleBtn" class="icon-button" title="Configure Settings" aria-label="Settings" aria-expanded="false" aria-controls="settingsDrawer">⚙️</button>
       </div>
     </header>
 
     <!-- Settings Drawer -->
-    <section id="settingsDrawer" class="settings-drawer hidden">
+    <section id="settingsDrawer" class="settings-drawer hidden" role="region" aria-label="Celebration reminder settings">
       <div class="drawer-header">
         <h2>Celebration Reminders &amp; Sync</h2>
         <button id="closeSettingsBtn" class="icon-button" aria-label="Close settings">&times;</button>
@@ -64,7 +64,8 @@
       </div>
 
       <div class="drawer-buttons">
-        <button id="saveSettingsBtn" class="btn btn-primary" style="width:100%;">Save Settings</button>
+        <button id="saveSettingsBtn" class="btn btn-primary">Save Settings</button>
+        <button id="exportDiagnosticsBtn" type="button" class="btn btn-secondary">Export Diagnostics</button>
       </div>
 
 
@@ -92,8 +93,8 @@
 
     <!-- Celebrations Container -->
     <main id="celebrationsContainer" class="celebrations-container">
-      <div class="celebrations-summary" style="display:flex;justify-content:space-between;align-items:center;padding:4px 2px 8px 2px;font-size:12px;color:#475569;font-weight:600;">
-        <span>Upcoming Celebrations <span id="celebrationCount" class="celebration-count" data-testid="celebration-count" style="background:#e0f2fe;color:#0369a1;padding:1px 7px;border-radius:12px;font-size:11px;margin-left:4px;">0</span></span>
+      <div class="celebrations-summary">
+        <span>Upcoming Celebrations <span id="celebrationCount" class="celebration-count" data-testid="celebration-count">0</span></span>
         <div class="popup-region-toggle" role="group" aria-label="Recipient region">
           <button type="button" id="regionUSBtn" class="popup-region-btn active" data-region="US" aria-pressed="true">🇺🇸 US/CA</button>
           <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false">🌍 Global</button>
