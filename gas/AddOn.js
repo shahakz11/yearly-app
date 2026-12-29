@@ -1282,6 +1282,9 @@ function buildCardHeader(title, subtitle) {
     .setTitle(title)
     .setSubtitle(subtitle)
     .setImageUrl('https://yearly.click/assets/icon-128.png');
+  if (typeof header.setImageAltText === 'function') {
+    header.setImageAltText('Yearly logo');
+  }
   if (
     typeof CardService !== 'undefined' &&
     CardService.ImageStyle &&
