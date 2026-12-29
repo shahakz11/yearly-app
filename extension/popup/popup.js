@@ -111,13 +111,13 @@
   function formatCelebrationTypeBadge(type, occasionCategory) {
     var lower = String(type || 'birthday').toLowerCase();
     var occ = String(occasionCategory || '').toLowerCase();
-    if (occ === 'sympathy') {
+    if (lower === 'sympathy' || occ === 'sympathy') {
       return { label: '🤍 Sympathy', className: 'milestone' };
     }
-    if (occ === 'get_well') {
+    if (lower === 'get_well' || occ === 'get_well') {
       return { label: '💐 Get Well', className: 'milestone' };
     }
-    if (occ === 'thank_you') {
+    if (lower === 'thank_you' || occ === 'thank_you') {
       return { label: '🙏 Thank You', className: 'milestone' };
     }
     if (occ === 'new_baby') {
@@ -138,6 +138,7 @@
       easter: { label: '🐰 Easter', className: 'milestone' },
       halloween: { label: '🎃 Halloween', className: 'milestone' },
       independence_day: { label: '🎆 Independence Day', className: 'milestone' },
+      memorial_day: { label: '🇺🇸 Memorial Day', className: 'milestone' },
       new_year: { label: '🥂 New Year', className: 'milestone' },
       womens_day: { label: "🌸 Women's Day", className: 'milestone' },
       grandparents_day: { label: '💐 Grandparents Day', className: 'milestone' },
@@ -423,7 +424,15 @@
       waShareLink.href = waUrl;
       waShareLink.setAttribute('href', waUrl);
 
-      var mailSubject = 'Happy ' + (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') + ', ' + recipientName + '!';
+      var mailSubject = celebrationType === 'sympathy'
+        ? 'Thinking of you, ' + recipientName
+        : celebrationType === 'get_well'
+          ? 'Get Well Soon, ' + recipientName
+          : celebrationType === 'thank_you'
+            ? 'Thank You, ' + recipientName + '!'
+            : celebrationType === 'memorial_day'
+              ? 'Memorial Day Wishes, ' + recipientName
+              : 'Happy ' + (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') + ', ' + recipientName + '!';
       var mailUrl = (core && typeof core.buildEmailShareUrl === 'function')
         ? core.buildEmailShareUrl({
             greeting: msg,
@@ -613,7 +622,7 @@
       var flowerLabel = document.createElement('p');
       flowerLabel.className = 'section-label';
       flowerLabel.textContent = surfaceInfo.isNorthAmerica
-        ? 'FloristOne Flowers ($89.95+):'
+        ? 'FloristOne Flowers ($79.95+):'
         : 'FloristOne Flowers (US & Canada only):';
       flowerHeaderRow.appendChild(flowerLabel);
 
@@ -704,6 +713,129 @@
       flowerSection.appendChild(flowerRow);
       card.appendChild(flowerSection);
     }
+
+    // --- EXPLICIT OPT-IN CALENDAR EVENT ACTIONS ---
+    var calendarActionsSection = document.createElement('div');
+    calendarActionsSection.className = 'card-calendar-actions';
+
+    var actionsRow = document.createElement('div');
+    actionsRow.className = 'card-calendar-actions-row';
+
+    var actionFeedback = document.createElement('div');
+    actionFeedback.className = 'card-action-feedback hidden';
+
+    function showCardFeedback(message, isError) {
+      actionFeedback.textContent = message;
+      actionFeedback.className = 'card-action-feedback ' + (isError ? 'error' : 'success');
+    }
+
+    if (item.isReadOnly) {
+      var createCopyBtn = document.createElement('button');
+      createCopyBtn.type = 'button';
+      createCopyBtn.className = 'btn-create-copy';
+      createCopyBtn.dataset.action = 'create-copy';
+      createCopyBtn.textContent = '📅 Create Editable Reminder Copy';
+      createCopyBtn.addEventListener('click', async function (e) {
+        e.stopPropagation();
+        var storage = getStorage();
+        if (!storage || typeof storage.createEditableReminderCopy !== 'function') {
+          showCardFeedback('Calendar copy action unavailable.', true);
+          return;
+        }
+        createCopyBtn.disabled = true;
+        createCopyBtn.textContent = '⏳ Creating Copy...';
+        try {
+          var copyRes = await storage.createEditableReminderCopy(item, { interactive: true });
+          if (copyRes && copyRes.ok) {
+            showCardFeedback('✓ Editable reminder copy added to your primary calendar.', false);
+          } else {
+            showCardFeedback((copyRes && copyRes.error) || 'Could not create editable copy.', true);
+          }
+        } catch (err) {
+          showCardFeedback((err && err.message) || 'Could not create editable copy.', true);
+        } finally {
+          createCopyBtn.disabled = false;
+          createCopyBtn.textContent = '📅 Create Editable Reminder Copy';
+        }
+      });
+      actionsRow.appendChild(createCopyBtn);
+    } else {
+      var enrichBtn = document.createElement('button');
+      enrichBtn.type = 'button';
+      enrichBtn.className = 'btn-enrich-event';
+      enrichBtn.dataset.action = 'enrich-event';
+      enrichBtn.textContent = '📅 Add Links & Reminders to Event';
+      enrichBtn.addEventListener('click', async function (e) {
+        e.stopPropagation();
+        var storage = getStorage();
+        if (!storage || typeof storage.enrichCalendarEvent !== 'function') {
+          showCardFeedback('Calendar enrich action unavailable.', true);
+          return;
+        }
+        enrichBtn.disabled = true;
+        enrichBtn.textContent = '⏳ Updating Event...';
+        try {
+          var enrichRes = await storage.enrichCalendarEvent(item, { interactive: true });
+          if (enrichRes && enrichRes.ok) {
+            item.hasYearlyLinks = true;
+            if (typeof enrichRes.description === 'string') {
+              item.description = enrichRes.description;
+            }
+            if (enrichRes.reminders) {
+              item.reminders = enrichRes.reminders;
+            }
+            showCardFeedback('✓ Gift links & reminders added to event.', false);
+          } else {
+            showCardFeedback((enrichRes && enrichRes.error) || 'Could not update calendar event.', true);
+          }
+        } catch (err) {
+          showCardFeedback((err && err.message) || 'Could not update calendar event.', true);
+        } finally {
+          enrichBtn.disabled = false;
+          enrichBtn.textContent = '📅 Add Links & Reminders to Event';
+        }
+      });
+
+      var removeLinksBtn = document.createElement('button');
+      removeLinksBtn.type = 'button';
+      removeLinksBtn.className = 'btn-remove-links';
+      removeLinksBtn.dataset.action = 'remove-links';
+      removeLinksBtn.textContent = 'Remove Gift Links';
+      removeLinksBtn.addEventListener('click', async function (e) {
+        e.stopPropagation();
+        var storage = getStorage();
+        if (!storage || typeof storage.removeYearlyLinksFromEvent !== 'function') {
+          showCardFeedback('Remove action unavailable.', true);
+          return;
+        }
+        removeLinksBtn.disabled = true;
+        removeLinksBtn.textContent = 'Removing...';
+        try {
+          var removeRes = await storage.removeYearlyLinksFromEvent(item, { interactive: true });
+          if (removeRes && removeRes.ok) {
+            item.hasYearlyLinks = false;
+            if (typeof removeRes.description === 'string') {
+              item.description = removeRes.description;
+            }
+            showCardFeedback('✓ Gift links removed (your notes were preserved).', false);
+          } else {
+            showCardFeedback((removeRes && removeRes.error) || 'Could not remove gift links.', true);
+          }
+        } catch (err) {
+          showCardFeedback((err && err.message) || 'Could not remove gift links.', true);
+        } finally {
+          removeLinksBtn.disabled = false;
+          removeLinksBtn.textContent = 'Remove Gift Links';
+        }
+      });
+
+      actionsRow.appendChild(enrichBtn);
+      actionsRow.appendChild(removeLinksBtn);
+    }
+
+    calendarActionsSection.appendChild(actionsRow);
+    calendarActionsSection.appendChild(actionFeedback);
+    card.appendChild(calendarActionsSection);
 
     container.appendChild(card);
     return card;
@@ -845,6 +977,7 @@
     var r7 = document.getElementById('remind7d');
     var r3 = document.getElementById('remind3d');
     var r1 = document.getElementById('remind1d');
+    var autoEnrichToggle = document.getElementById('autoEnrichToggle');
 
     var reminders = [];
     if (r14 && r14.checked) reminders.push(14);
@@ -852,12 +985,9 @@
     if (r3 && r3.checked) reminders.push(3);
     if (r1 && r1.checked) reminders.push(1);
 
-    if (reminders.length === 0) {
-      reminders = [7, 3]; // fallback to defaults if none checked
-    }
-
     var settingsUpdate = {
-      reminders: reminders
+      reminders: reminders,
+      autoEnrichBackground: Boolean(autoEnrichToggle && autoEnrichToggle.checked)
     };
 
     var gchatInput = document.getElementById('gchatWebhookInput');
@@ -881,11 +1011,14 @@
     }
 
     await storage.saveSettings(settingsUpdate);
+    currentSettings = Object.assign({}, currentSettings || {}, settingsUpdate);
 
     if (feedbackBox) {
       feedbackBox.className = 'feedback-box success';
       feedbackBox.style.display = 'block';
-      feedbackBox.textContent = '✓ Reminder settings saved successfully.';
+      feedbackBox.textContent = reminders.length === 0
+        ? '✓ Settings saved: Reminders turned off.'
+        : '✓ Reminder settings saved successfully.';
       setTimeout(function () {
         if (feedbackBox) feedbackBox.style.display = 'none';
       }, 3000);
@@ -1024,7 +1157,7 @@
               method: 'POST',
               headers: { 'Content-Type': 'application/json; charset=UTF-8' },
               body: JSON.stringify({
-                text: '🚨 Auto-Gifter Extension Test Alert delivered directly to Google Chat!'
+                text: '🚨 Yearly Extension Test Alert delivered directly to Google Chat!'
               })
             });
             if (feedbackBox) {
@@ -1123,7 +1256,7 @@
         updateSyncProgress(currentPct, '🌸 Matching celebrations & birthdays...');
       } else if (currentPct < 92) {
         currentPct += 1.5;
-        updateSyncProgress(currentPct, '⏰ Applying reminder alerts & gift links...');
+        updateSyncProgress(currentPct, '✨ Preparing upcoming celebrations...');
       }
     }, 400);
 
@@ -1237,17 +1370,19 @@
       }
     }
 
-    // Populate reminder checkboxes
+    // Populate reminder checkboxes & auto-enrich toggle
     var reminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
     var r14 = document.getElementById('remind14d');
     var r7 = document.getElementById('remind7d');
     var r3 = document.getElementById('remind3d');
     var r1 = document.getElementById('remind1d');
+    var autoEnrichToggle = document.getElementById('autoEnrichToggle');
 
     if (r14) r14.checked = reminders.indexOf(14) !== -1;
     if (r7) r7.checked = reminders.indexOf(7) !== -1;
     if (r3) r3.checked = reminders.indexOf(3) !== -1;
     if (r1) r1.checked = reminders.indexOf(1) !== -1;
+    if (autoEnrichToggle) autoEnrichToggle.checked = settings.autoEnrichBackground === true;
 
     var gchatInput = document.getElementById('gchatWebhookInput');
     if (gchatInput && settings.gchatWebhookUrl) {

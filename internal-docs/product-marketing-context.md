@@ -102,12 +102,12 @@
 - **Previous URL (cleartext, no attribution):** `http://Yearly.click`
 - **Canonical HTTPS Bio URL:**
   ```text
-  https://yearly.click/quiz/?utm_source=instagram&utm_medium=social&utm_campaign=bio_link
+  https://yearly.click/quiz/?utm_source=instagram&utm_medium=bio&utm_campaign=quiz_funnel
   ```
 - **Verification Checklist:**
-  - [ ] Open Instagram app → `@yearly.click` profile → **Edit profile** → **Links** → update external website URL to `https://yearly.click/quiz/?utm_source=instagram&utm_medium=social&utm_campaign=bio_link`.
+  - [ ] Open Instagram app → `@yearly.click` profile → **Edit profile** → **Links** → update external website URL to `https://yearly.click/quiz/?utm_source=instagram&utm_medium=bio&utm_campaign=quiz_funnel`.
   - [ ] Tap the updated bio link from a mobile device and confirm it loads over **HTTPS** directly into the 60-second Birthday Memory Quiz with zero mixed-content warnings.
-  - [ ] Verify `sessionStorage.getItem('yearly_attribution_params')` contains `utm_source: "instagram"`, `utm_medium: "social"`, and `utm_campaign: "bio_link"`.
+  - [ ] Verify `sessionStorage.getItem('yearly_attribution_params')` contains `utm_source: "instagram"`, `utm_medium: "bio"`, and `utm_campaign: "quiz_funnel"`.
   - [ ] Confirm starting the quiz fires `quiz_start` with the Instagram UTM parameters attached and that navigating back to `https://yearly.click/` preserves the UTM query string.
 
 ### 2. Standard HTTPS UTM Parameter Schema
@@ -115,15 +115,15 @@
 | Parameter | Bio Link Value | Reel / Campaign Value | Notes |
 |---|---|---|---|
 | `utm_source` | `instagram` | `instagram` | Always lowercase `instagram` |
-| `utm_medium` | `social` | `reel` | Use `social` for profile bio, `reel` for Reel-specific links/DMs/Stories |
-| `utm_campaign` | `bio_link` | `<hook_slug>` | Lowercase `snake_case` hook identifier (e.g. `tuesday_trap`, `favorite_child`, `zoom_roses`) |
+| `utm_medium` | `bio` | `reel` | Use `bio` for profile bio, `reel` for Reel-specific links/DMs/Stories |
+| `utm_campaign` | `quiz_funnel` | `<hook_slug>` | Lowercase `snake_case` campaign/hook identifier (e.g. `quiz_funnel`, `tuesday_trap`, `favorite_child`, `zoom_roses`) |
 | `utm_content` *(optional)* | *(omit or variant)* | `<creative_variant>` | Differentiate A/B hook edits or caption variants (e.g. `v1_imessage`, `v2_twist`) |
 
 ### 3. Reusable HTTPS UTM URL Templates
 
 - **Instagram Profile Bio (Default Mobile Conversion Flow):**
   ```text
-  https://yearly.click/quiz/?utm_source=instagram&utm_medium=social&utm_campaign=bio_link
+  https://yearly.click/quiz/?utm_source=instagram&utm_medium=bio&utm_campaign=quiz_funnel
   ```
 - **Instagram Reel → Mobile Quiz (Story Sticker / DM Auto-Reply / Pinned Campaign Link):**
   ```text

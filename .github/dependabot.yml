@@ -22,15 +22,6 @@ updates:
     commit-message:
       prefix: "deps"
     groups:
-      expo-and-react-native:
-        dependency-type: "production"
-        patterns:
-          - "expo*"
-          - "react*"
-          - "lucide-react-native"
-        update-types:
-          - "minor"
-          - "patch"
       dev-dependencies:
         dependency-type: "development"
         update-types:
