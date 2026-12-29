@@ -165,24 +165,40 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(event.description).toBe('Remember to celebrate!');
       expect(event.reminders).toBeUndefined();
 
-      // Verify explicit Calendar Event Actions section with Add & Remove buttons
-      const actionsSection = card.sections.find(
-        (s: any) => s.header && s.header.includes('Calendar Event Actions')
+      // Verify top Calendar Reminders & Gift Links section (unenriched state)
+      const statusSection = card.sections[0];
+      expect(statusSection.header).toContain('Calendar Reminders & Gift Links');
+      const statusText = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(statusText.text).toContain('Not yet added to this event');
+      expect(statusText.bottomLabel).toContain('never edits your calendar');
+
+      const actionBtnSet = statusSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      const addBtn = actionBtnSet.buttons.find((b: any) =>
+        b.text.includes('Add Yearly Reminders & Gift Links')
       );
-      expect(actionsSection).toBeDefined();
-      const actionBtnSet = actionsSection.widgets.find((w: any) => w.type === 'ButtonSet');
-      expect(
-        actionBtnSet.buttons.some((b: any) => b.text.includes('Add Gift Links & Reminders'))
-      ).toBe(true);
-      expect(actionBtnSet.buttons.some((b: any) => b.text.includes('Remove Gift Links'))).toBe(
-        true
-      );
+      expect(addBtn).toBeDefined();
+      expect(addBtn.onClickAction.functionName).toBe('onEnrichCalendarEvent');
 
       // Explicitly opt in via onEnrichCalendarEvent
       const enrichResp = AddOn.onEnrichCalendarEvent({
         parameters: { calendarId: 'primary', eventId: 'evt_sarah_bday' },
       });
       expect(enrichResp.type).toBe('ActionResponse');
+      expect(enrichResp.notification.text).toContain('7d/3d reminders');
+      expect(enrichResp.navigation).not.toBeNull();
+      expect(enrichResp.navigation.type).toBe('Navigation');
+      const refreshedCard = enrichResp.navigation.updateCard;
+      expect(refreshedCard).not.toBeNull();
+      const refreshedStatus = refreshedCard.sections[0];
+      expect(refreshedStatus.header).toContain('Calendar Reminders & Gift Links');
+      const refreshedDecor = refreshedStatus.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(refreshedDecor.text).toContain('Reminders Active');
+      expect(refreshedDecor.bottomLabel).toContain('7d, 3d');
+      const refreshedBtnSet = refreshedStatus.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(refreshedBtnSet.buttons.some((b: any) => b.text.includes('Remove Gift Links'))).toBe(
+        true
+      );
+
       expect(event.description).toContain('Remember to celebrate!');
       expect(event.description).toContain('FloristOne Flower Delivery');
       expect(event.description).toContain('affiliateid=2026097209');
@@ -540,13 +556,15 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           commonEventObject: { userLocale: 'en-GB' },
         });
 
-        expect(card.sections.length).toBeGreaterThanOrEqual(4);
-        // Section 0 is Suggested Greeting; Section 1 is FloristOne; Section 2 is Global Digital Gift Cards
-        expect(card.sections[0].header).toContain('Suggested Greeting');
-        expect(card.sections[1].header).toContain('US & Canada Only');
-        expect(card.sections[2].header).toContain('Global Digital Gift Cards');
+        expect(card.sections.length).toBeGreaterThanOrEqual(5);
+        // Section 0 is Calendar Reminders & Gift Links; Section 1 is Suggested Greeting;
+        // Section 2 is FloristOne; Section 3 is Global Digital Gift Cards
+        expect(card.sections[0].header).toContain('Calendar Reminders & Gift Links');
+        expect(card.sections[1].header).toContain('Suggested Greeting');
+        expect(card.sections[2].header).toContain('US & Canada Only');
+        expect(card.sections[3].header).toContain('Global Digital Gift Cards');
 
-        const gcButtonSets = card.sections[2].widgets.filter((w: any) => w.type === 'ButtonSet');
+        const gcButtonSets = card.sections[3].widgets.filter((w: any) => w.type === 'ButtonSet');
         expect(gcButtonSets.length).toBe(2);
         gcButtonSets.forEach((bs: any) => {
           expect(bs.buttons.length).toBe(4); // $15, $25, $50, $100
@@ -822,11 +840,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       // Zero silent bridging on event open
       expect(MockCalendarAdvancedService.getEventsForCalendar('primary').length).toBe(0);
 
-      // Card renders explicit "Create Editable Reminder Copy" button for read-only event
-      const actionsSection = card.sections.find(
-        (s: any) => s.header && s.header.includes('Calendar Event Actions')
-      );
-      expect(actionsSection).toBeDefined();
+      // Card renders explicit "Create Editable Reminder Copy" button at top for read-only event
+      const actionsSection = card.sections[0];
+      expect(actionsSection.header).toContain('Calendar Reminders & Gift Links');
       const copyBtn = actionsSection.widgets
         .filter((w: any) => w.type === 'ButtonSet')
         .flatMap((w: any) => w.buttons)
@@ -1467,15 +1483,44 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders?.overrides?.length).toBe(5);
     });
 
-    it('persists empty reminders [] when all checkboxes are unchecked, shows "Reminders turned off", and omits reminders from PATCH', () => {
+    it('persists empty reminders [] when all checkboxes are unchecked, shows re-sync guidance, renders all checkboxes unchecked on reopen, and omits reminders from PATCH', () => {
       const saveResp = AddOn.onSaveAddonSettings({
         formInputs: {},
       });
       expect(saveResp.notification.text).toContain('Reminders turned off');
+      expect(saveResp.notification.text).toMatch(/re-sync/i);
       expect(AddOn.getUserReminderSettings()).toEqual([]);
       expect(MockPropertiesService.getUserProperties().getProperty('autogifter_reminders')).toBe(
         '[]'
       );
+
+      // Reopening settings must render all reminder checkboxes unchecked + Sync All Celebrations button
+      const settingsSection = AddOn.createReminderSettingsSection().build();
+      const remindersInput = settingsSection.widgets.find((w: any) => w.fieldName === 'reminders');
+      expect(remindersInput).toBeDefined();
+      expect(remindersInput.items).toHaveLength(4);
+      expect(remindersInput.items.every((item: any) => item.selected === false)).toBe(true);
+
+      const helperText = settingsSection.widgets.find((w: any) => w.type === 'TextParagraph');
+      expect(helperText).toBeDefined();
+      expect(helperText.text).toMatch(/re-sync/i);
+
+      const btnSet = settingsSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(btnSet).toBeDefined();
+      expect(
+        btnSet.buttons.some(
+          (b: any) =>
+            b.text.includes('Save Reminder Settings') &&
+            b.onClickAction.functionName === 'onSaveAddonSettings'
+        )
+      ).toBe(true);
+      expect(
+        btnSet.buttons.some(
+          (b: any) =>
+            b.text.includes('Sync All Celebrations') &&
+            b.onClickAction.functionName === 'onSyncAllCelebrations'
+        )
+      ).toBe(true);
 
       const existingReminders = {
         useDefault: false,
@@ -1490,9 +1535,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         reminders: existingReminders,
       });
 
-      AddOn.onEnrichCalendarEvent({
+      const enrichResp = AddOn.onEnrichCalendarEvent({
         parameters: { calendarId: 'primary', eventId: 'evt_zero_rem' },
       });
+      expect(enrichResp.notification.text).toContain('reminders off');
+      expect(enrichResp.navigation.updateCard.sections[0].widgets[0].text).toContain(
+        'Reminders Active'
+      );
 
       expect(evt.description).toContain('Cake order confirmed');
       expect(evt.description).toContain('autogifter:start');
@@ -1500,7 +1549,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders).toEqual(existingReminders);
     });
 
-    it('onRemoveYearlyLinks strips only the Yearly marker block and preserves user notes and reminders', () => {
+    it('onRemoveYearlyLinks strips only the Yearly marker block, preserves user notes and reminders, and refreshes the card back to unenriched', () => {
       const evt = MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_remove_links',
         summary: "Sam's Birthday 🎂",
@@ -1524,6 +1573,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       });
       expect(removeResp.type).toBe('ActionResponse');
       expect(removeResp.notification.text).toMatch(/removed/i);
+      expect(removeResp.navigation).not.toBeNull();
+      expect(removeResp.navigation.updateCard.sections[0].widgets[0].text).toContain(
+        'Not yet added to this event'
+      );
       expect(evt.description).toBe('Bring balloons and vegan cupcakes!');
       expect(evt.description).not.toContain('autogifter:start');
       expect(evt.reminders).toEqual(remindersAfterEnrich);

@@ -1076,6 +1076,7 @@ function onCalendarEventOpen(e) {
     var card;
     if (classification.isCelebration) {
       // Strictly read-only on event open: never mutate calendar events until the user explicitly clicks an action button
+      var alreadyEnriched = isAlreadyEnriched(notes);
       card = buildCelebrationCard(
         event,
         classification,
@@ -1083,7 +1084,9 @@ function onCalendarEventOpen(e) {
         resolvedCalId,
         event.id || eventId,
         null,
-        userLocale
+        userLocale,
+        null,
+        alreadyEnriched
       );
     } else {
       card = buildNonCelebrationCard(event, classification);
@@ -1386,7 +1389,7 @@ function createReminderSettingsSection(currentReminders) {
 
     settingsSection.addWidget(
       CardService.newTextParagraph().setText(
-        'Uncheck all options to turn Yearly reminders off. Your existing calendar alerts are never deleted.'
+        'Unchecking all turns Yearly reminders off. Changes apply to new enrichments or when you re-sync.'
       )
     );
 
@@ -1409,11 +1412,15 @@ function createReminderSettingsSection(currentReminders) {
     settingsSection.addWidget(weeklySwitch);
 
     var saveBtn = CardService.newTextButton()
-      .setText('💾 Save Settings')
+      .setText('Save Reminder Settings')
       .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
       .setOnClickAction(CardService.newAction().setFunctionName('onSaveAddonSettings'));
 
-    settingsSection.addWidget(CardService.newButtonSet().addButton(saveBtn));
+    var syncAllBtn = CardService.newTextButton()
+      .setText('Sync All Celebrations')
+      .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'));
+
+    settingsSection.addWidget(CardService.newButtonSet().addButton(saveBtn).addButton(syncAllBtn));
     return settingsSection;
   } catch (err) {
     if (isAuthorizationError(err)) {
@@ -1548,8 +1555,10 @@ function onSaveAddonSettings(e) {
 
   var notificationText =
     numList.length === 0
-      ? '✓ Settings saved: Reminders turned off.'
-      : '✓ Settings saved: ' + numList.join(', ') + ' days before.';
+      ? '✓ Settings saved: Reminders turned off. Existing enriched events update when you re-sync.'
+      : '✓ Settings saved: ' +
+        numList.join(', ') +
+        ' days before. Existing enriched events update when you re-sync.';
 
   return CardService.newActionResponseBuilder()
     .setNotification(CardService.newNotification().setText(notificationText))
@@ -1598,11 +1607,17 @@ function buildCelebrationCard(
   eventId,
   expandedItemId,
   userLocale,
-  greetingOptions
+  greetingOptions,
+  isEnriched
 ) {
   var recipientName = classification.recipientName || 'Friend';
   var celebrationType = classification.celebrationType || 'birthday';
   var occasionCategory = classification.occasionCategory || celebrationType;
+  var alreadyEnriched =
+    typeof isEnriched === 'boolean'
+      ? isEnriched
+      : isAlreadyEnriched((event && event.description) || '');
+  var userReminders = getUserReminderSettings();
 
   var surfaceInfo =
     core && typeof core.getPartnersForSurface === 'function'
@@ -1624,7 +1639,100 @@ function buildCelebrationCard(
     buildCardHeader('Yearly 🎁', recipientName + "'s Celebration")
   );
 
-  // --- SECTION 0: SUGGESTED GREETING + ONE-TAP SHARE (100% LOCAL) ---
+  // --- SECTION 0: CALENDAR REMINDERS & GIFT LINKS STATUS (EXPLICIT OPT-IN) ---
+  var targetCalId = calendarId || (event && event._calendarId) || 'primary';
+  var targetEvtId = eventId || (event && event.id) || '';
+  var eventIsReadOnly = isCalendarReadOnly(event && event._calendar, targetCalId);
+  var eventActionParams = {
+    calendarId: String(targetCalId),
+    eventId: String(targetEvtId),
+    recipientName: String(recipientName),
+    celebrationType: String(celebrationType),
+    occasionCategory: String(occasionCategory),
+    userLocale: String(userLocale || ''),
+  };
+
+  var statusSection = CardService.newCardSection().setHeader('📅 Calendar Reminders & Gift Links');
+
+  if (eventIsReadOnly) {
+    statusSection.addWidget(
+      CardService.newDecoratedText()
+        .setText('<b>Read-only calendar event</b>')
+        .setBottomLabel(
+          'Yearly leaves your primary calendar untouched unless you create an editable reminder copy below.'
+        )
+        .setWrapText(true)
+    );
+
+    statusSection.addWidget(
+      CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Create Editable Reminder Copy')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onCreateEditableReminderCopy')
+              .setParameters(eventActionParams)
+          )
+      )
+    );
+  } else if (alreadyEnriched) {
+    var activeBadgeText =
+      userReminders.length > 0
+        ? '<b>✅ Reminders Active</b>'
+        : '<b>✅ Reminders Active (Alerts Off)</b>';
+    var activeDetailText =
+      userReminders.length > 0
+        ? 'Configured alerts: ' +
+          userReminders.join('d, ') +
+          'd before • Yearly gift links are active on this event.'
+        : 'Yearly gift links are active on this event • Popup reminders are turned off in settings.';
+
+    statusSection.addWidget(
+      CardService.newDecoratedText()
+        .setText(activeBadgeText)
+        .setBottomLabel(activeDetailText)
+        .setWrapText(true)
+    );
+
+    statusSection.addWidget(
+      CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Remove Gift Links')
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onRemoveYearlyLinks')
+              .setParameters(eventActionParams)
+          )
+      )
+    );
+  } else {
+    statusSection.addWidget(
+      CardService.newDecoratedText()
+        .setText('<b>Not yet added to this event</b>')
+        .setBottomLabel(
+          'Opening an event never edits your calendar. Your existing custom reminders stay untouched.'
+        )
+        .setWrapText(true)
+    );
+
+    statusSection.addWidget(
+      CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Add Yearly Reminders & Gift Links')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onEnrichCalendarEvent')
+              .setParameters(eventActionParams)
+          )
+      )
+    );
+  }
+
+  card.addSection(statusSection);
+
+  // --- SECTION 1: SUGGESTED GREETING + ONE-TAP SHARE (100% LOCAL) ---
   var digitalPartners = surfaceInfo.digitalGiftCards || [];
   var selectedTone = (greetingOptions && greetingOptions.tone) || 'warm';
   var selectedRelationship = (greetingOptions && greetingOptions.relationship) || 'friend';
@@ -1945,78 +2053,6 @@ function buildCelebrationCard(
     card.addSection(moreOptionsSection);
   }
 
-  // --- SECTION 4: EXPLICIT CALENDAR EVENT ACTIONS (OPT-IN WRITES) ---
-  var targetCalId = calendarId || (event && event._calendarId) || 'primary';
-  var targetEvtId = eventId || (event && event.id) || '';
-  var eventIsReadOnly = isCalendarReadOnly(event && event._calendar, targetCalId);
-  var eventActionParams = {
-    calendarId: String(targetCalId),
-    eventId: String(targetEvtId),
-    recipientName: String(recipientName),
-    celebrationType: String(celebrationType),
-    occasionCategory: String(occasionCategory),
-    userLocale: String(userLocale || ''),
-  };
-
-  var calendarActionSection = CardService.newCardSection().setHeader('📅 Calendar Event Actions');
-
-  if (eventIsReadOnly) {
-    calendarActionSection.addWidget(
-      CardService.newDecoratedText()
-        .setText('<b>Read-only calendar event</b>')
-        .setBottomLabel(
-          'Yearly leaves your primary calendar untouched unless you create an editable reminder copy below.'
-        )
-        .setWrapText(true)
-    );
-
-    calendarActionSection.addWidget(
-      CardService.newButtonSet().addButton(
-        CardService.newTextButton()
-          .setText('Create Editable Reminder Copy')
-          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-          .setOnClickAction(
-            CardService.newAction()
-              .setFunctionName('onCreateEditableReminderCopy')
-              .setParameters(eventActionParams)
-          )
-      )
-    );
-  } else {
-    calendarActionSection.addWidget(
-      CardService.newDecoratedText()
-        .setText('<b>Optional event enrichment</b>')
-        .setBottomLabel(
-          'Add gift links and your configured Yearly reminders while preserving your existing notes and alerts.'
-        )
-        .setWrapText(true)
-    );
-
-    var eventActionBtnSet = CardService.newButtonSet()
-      .addButton(
-        CardService.newTextButton()
-          .setText('Add Gift Links & Reminders')
-          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-          .setOnClickAction(
-            CardService.newAction()
-              .setFunctionName('onEnrichCalendarEvent')
-              .setParameters(eventActionParams)
-          )
-      )
-      .addButton(
-        CardService.newTextButton()
-          .setText('Remove Gift Links')
-          .setOnClickAction(
-            CardService.newAction()
-              .setFunctionName('onRemoveYearlyLinks')
-              .setParameters(eventActionParams)
-          )
-      );
-
-    calendarActionSection.addWidget(eventActionBtnSet);
-  }
-
-  card.addSection(calendarActionSection);
   card.addSection(createReminderSettingsSection());
   var disclosureSection = createAffiliateDisclosureSection();
   if (disclosureSection) {
@@ -2116,13 +2152,31 @@ function onEnrichCalendarEvent(e) {
       ? ' & ' + userReminders.join('d/') + 'd reminders'
       : ' (reminders off)';
 
-  return CardService.newActionResponseBuilder()
-    .setNotification(
-      CardService.newNotification().setText(
-        '✨ Added gift links' + remLabel + ' to ' + recipientName + "'s event!"
-      )
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText(
+      '✨ Added gift links' + remLabel + ' to ' + recipientName + "'s event!"
     )
-    .build();
+  );
+
+  if (
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    var updatedCard = buildCelebrationCard(
+      event,
+      classification,
+      core,
+      resolvedCalId,
+      event.id || eventId,
+      null,
+      userLocale,
+      null,
+      true
+    );
+    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
+  }
+
+  return responseBuilder.build();
 }
 
 /**
@@ -2203,15 +2257,46 @@ function onRemoveYearlyLinks(e) {
       .build();
   }
 
-  return CardService.newActionResponseBuilder()
-    .setNotification(
-      CardService.newNotification().setText(
-        '✓ Removed Yearly gift links from ' +
-          recipientName +
-          "'s event (your notes were preserved)."
-      )
+  var userLocale =
+    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText(
+      '✓ Removed Yearly gift links from ' + recipientName + "'s event (your notes were preserved)."
     )
-    .build();
+  );
+
+  if (
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    var detected =
+      typeof core.classifyEvent === 'function'
+        ? core.classifyEvent(event.summary || '', cleanedDescription)
+        : null;
+    var celebrationType =
+      params.celebrationType || (detected && detected.celebrationType) || 'birthday';
+    var occasionCategory =
+      params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
+    var updatedCard = buildCelebrationCard(
+      event,
+      {
+        isCelebration: true,
+        recipientName: recipientName,
+        celebrationType: celebrationType,
+        occasionCategory: occasionCategory,
+      },
+      core,
+      resolvedCalId,
+      targetEventId,
+      null,
+      userLocale,
+      null,
+      false
+    );
+    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
+  }
+
+  return responseBuilder.build();
 }
 
 /**
@@ -3588,6 +3673,7 @@ if (typeof module !== 'undefined' && module.exports) {
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
     resolveUserTimeZone: resolveUserTimeZone,
     mergeEventReminders: mergeEventReminders,
+    buildPopupRemindersPayload: buildPopupRemindersPayload,
     applyPopupReminders: applyPopupReminders,
     onCalendarEventOpen: onCalendarEventOpen,
     onCalendarHomepage: onCalendarHomepage,
