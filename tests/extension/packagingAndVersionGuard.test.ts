@@ -59,13 +59,14 @@ function createTempGitRepo(baseVersion = '1.0.7'): string {
 }
 
 describe('scripts/package-extension.mjs', () => {
-  it('packages extension v1.0.8 deterministically with identical SHA-256 across repeated runs', () => {
+  it('packages extension deterministically with identical SHA-256 across repeated runs', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8'));
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-pkg-det-'));
     const distDir = path.join(tempRoot, 'dist');
     try {
       const run1 = runNode(PACKAGE_SCRIPT, ['--ext-dir', EXT_DIR, '--dist-dir', distDir]);
       expect(run1.status).toBe(0);
-      const zipPath = path.join(distDir, 'yearly-extension-v1.0.8.zip');
+      const zipPath = path.join(distDir, `yearly-extension-v${manifest.version}.zip`);
       const shaPath = `${zipPath}.sha256`;
       expect(fs.existsSync(zipPath)).toBe(true);
       expect(fs.existsSync(shaPath)).toBe(true);

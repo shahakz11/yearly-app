@@ -234,6 +234,38 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         expect(AutoGifterCore.classifyEvent('   ').isCelebration).toBe(false);
         expect(AutoGifterCore.classifyEvent(undefined, undefined).isCelebration).toBe(false);
       });
+
+      it('should reject routine work and medical titles even when they contain milestone or thank-you words', () => {
+        const falsePositives: Array<[string, string?]> = [
+          ['Sprint Milestone Review'],
+          ['Q3 Promotion Review Meeting'],
+          ['Team Standup', 'Thank you for the demo'],
+          ['Doctor Appointment', 'Get well soon'],
+          ['Quarterly Planning Celebration'],
+        ];
+
+        falsePositives.forEach(([title, notes]) => {
+          const result = AutoGifterCore.classifyEvent(title, notes);
+          expect(result.isCelebration).toBe(false);
+          expect(result.celebrationType).toBeNull();
+          expect(result.recipientName).toBeNull();
+          expect(result.confidenceScore).toBe(0);
+        });
+      });
+
+      it('should allow explicit birthday or anniversary titles even when notes contain routine words', () => {
+        const bday = AutoGifterCore.classifyEvent("Sarah's Birthday", 'Call restaurant or Hotel dinner');
+        expect(bday.isCelebration).toBe(true);
+        expect(bday.celebrationType).toBe('birthday');
+        expect(bday.occasionCategory).toBe('birthday');
+        expect(bday.recipientName).toBe('Sarah');
+
+        const anniv = AutoGifterCore.classifyEvent("David's Anniversary", 'Hotel check-in and flight details');
+        expect(anniv.isCelebration).toBe(true);
+        expect(anniv.celebrationType).toBe('anniversary');
+        expect(anniv.occasionCategory).toBe('anniversary');
+        expect(anniv.recipientName).toBe('David');
+      });
     });
 
     describe('Name Extraction Heuristics', () => {
@@ -329,6 +361,26 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         expect(retire.isCelebration).toBe(true);
         expect(retire.celebrationType).toBe('milestone');
         expect(retire.recipientName).toBe('Tom');
+      });
+
+      it('should classify sympathy, get_well, and thank_you as dedicated types with matching categories and names', () => {
+        const symp = AutoGifterCore.classifyEvent('Sympathy visit for Sarah');
+        expect(symp.isCelebration).toBe(true);
+        expect(symp.celebrationType).toBe('sympathy');
+        expect(symp.occasionCategory).toBe('sympathy');
+        expect(symp.recipientName).toBe('Sarah');
+
+        const getWell = AutoGifterCore.classifyEvent('Get well soon John');
+        expect(getWell.isCelebration).toBe(true);
+        expect(getWell.celebrationType).toBe('get_well');
+        expect(getWell.occasionCategory).toBe('get_well');
+        expect(getWell.recipientName).toBe('John');
+
+        const thankYou = AutoGifterCore.classifyEvent('Thank you dinner for Alex');
+        expect(thankYou.isCelebration).toBe(true);
+        expect(thankYou.celebrationType).toBe('thank_you');
+        expect(thankYou.occasionCategory).toBe('thank_you');
+        expect(thankYou.recipientName).toBe('Alex');
       });
     });
 
@@ -735,6 +787,31 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       });
       expect(milestone).toContain('Elena');
       expect(milestone).toContain('congratulations');
+
+      const sympathy = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'sympathy',
+        tone: 'warm',
+      });
+      expect(sympathy).toContain('Sarah');
+      expect(sympathy.toLowerCase()).toMatch(/condolences|sympathy|thinking of you/);
+      expect(sympathy.toLowerCase()).not.toMatch(/congrat|happy|celebrat/);
+
+      const getWell = AutoGifterCore.generateGreeting({
+        recipientName: 'John',
+        celebrationType: 'get_well',
+        tone: 'warm',
+      });
+      expect(getWell).toContain('John');
+      expect(getWell.toLowerCase()).toContain('recovery');
+
+      const thankYou = AutoGifterCore.generateGreeting({
+        recipientName: 'Alex',
+        celebrationType: 'thank_you',
+        tone: 'warm',
+      });
+      expect(thankYou).toContain('Alex');
+      expect(thankYou.toLowerCase()).toContain('thank you');
     });
 
     it('should return celebration emojis via getCelebrationEmoji', () => {
@@ -742,6 +819,10 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(AutoGifterCore.getCelebrationEmoji('anniversary')).toBe('💍');
       expect(AutoGifterCore.getCelebrationEmoji('mothers_day')).toBe('💐');
       expect(AutoGifterCore.getCelebrationEmoji('hanukkah')).toBe('🕎');
+      expect(AutoGifterCore.getCelebrationEmoji('sympathy')).toBe('🤍');
+      expect(AutoGifterCore.getCelebrationEmoji('get_well')).toBe('💐');
+      expect(AutoGifterCore.getCelebrationEmoji('thank_you')).toBe('🙏');
+      expect(AutoGifterCore.getCelebrationEmoji('memorial_day')).toBe('🇺🇸');
       expect(AutoGifterCore.getCelebrationEmoji('unknown')).toBe('🎂');
     });
 
