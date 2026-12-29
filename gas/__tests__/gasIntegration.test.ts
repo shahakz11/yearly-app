@@ -572,9 +572,6 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           { action: 'get_settings' },
           { action: 'save_settings', reminders: '[1,2]' },
           { action: 'sync_all', days: '30' },
-          { action: 'log_gift', eventId: 'evt_1' },
-          { action: 'history' },
-          { action: 'health_logs' },
         ];
 
         for (const params of privilegedGetActions) {
@@ -641,7 +638,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const secret = createTestToken();
       MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
 
-      for (const action of ['save_settings', 'sync_all', 'log_gift']) {
+      for (const action of ['save_settings', 'sync_all']) {
         const resp = WebApp.doGet({ parameter: { action, token: secret, reminders: '[1,2]' } });
         const data = JSON.parse(resp.getContent());
         expect(data.status).toBe('error');
@@ -734,34 +731,30 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(getData.reminders).toEqual([14, 7, 1]);
     });
 
-    it('doPost(action=log_gift) with valid token returns zero-database response without calling SheetsLogger', () => {
+    it('returns standard unknown-action error for retired Sheets actions (log_gift, history, health_logs)', () => {
       const secret = createTestToken();
       MockPropertiesService.getScriptProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
 
-      const postResp = WebApp.doPost({
-        postData: {
-          contents: JSON.stringify({
-            action: 'log_gift',
-            eventId: 'evt_post_2',
-            recipientName: 'Sophia',
-            token: secret,
-          }),
-        },
-      });
-      const postData = JSON.parse(postResp.getContent());
-      expect(postData.status).toBe('ok');
-      expect(postData.logged).toBe(false);
-    });
+      for (const retiredAction of ['log_gift', 'history', 'health_logs']) {
+        const getResp = WebApp.doGet({ parameter: { action: retiredAction, token: secret } });
+        const getData = JSON.parse(getResp.getContent());
+        expect(getData.status).toBe('error');
+        expect(getData.error).toContain('Unknown action: ' + retiredAction);
 
-    it('doGet(?action=history&token=...) returns empty history array in zero-database mode', () => {
-      const secret = createTestToken();
-      MockPropertiesService.getUserProperties().setProperty('AUTOGIFTER_API_TOKEN', secret);
-
-      const resp = WebApp.doGet({ parameter: { action: 'history', token: secret } });
-      const data = JSON.parse(resp.getContent());
-      expect(data.status).toBe('ok');
-      expect(Array.isArray(data.history)).toBe(true);
-      expect(data.history).toHaveLength(0);
+        const postResp = WebApp.doPost({
+          postData: {
+            contents: JSON.stringify({
+              action: retiredAction,
+              eventId: 'evt_retired',
+              recipientName: 'Sophia',
+              token: secret,
+            }),
+          },
+        });
+        const postData = JSON.parse(postResp.getContent());
+        expect(postData.status).toBe('error');
+        expect(postData.error).toContain('Unsupported POST action: ' + retiredAction);
+      }
     });
 
     it('returns error for unknown actions', () => {
