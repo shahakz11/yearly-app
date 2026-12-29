@@ -1,140 +1,41 @@
 #!/usr/bin/env node
 /**
- * Compiles docs/assets/styles.css using the Tailwind CSS v4 JS API.
- * Avoids requiring the separate @tailwindcss/cli binary while honoring
- * styles/docs.css and tailwind.config.js (including theme extensions and safelist).
+ * Compiles docs/assets/styles.css using the pinned Tailwind CSS v3 CLI.
+ * Honors styles/docs.css and tailwind.config.js (including theme extensions and safelist).
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compile } from 'tailwindcss';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DOCS_DIR = path.join(ROOT_DIR, 'docs');
+const CONFIG_PATH = path.join(ROOT_DIR, 'tailwind.config.js');
 const INPUT_CSS = path.join(ROOT_DIR, 'styles', 'docs.css');
 const OUTPUT_CSS = path.join(DOCS_DIR, 'assets', 'styles.css');
-const TAILWIND_DIR = path.join(ROOT_DIR, 'node_modules', 'tailwindcss');
+const TAILWIND_CLI = path.join(ROOT_DIR, 'node_modules', 'tailwindcss', 'lib', 'cli.js');
 
-const require = createRequire(import.meta.url);
-
-function findHtmlFiles(dir, results = []) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      findHtmlFiles(fullPath, results);
-    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.html')) {
-      results.push(fullPath);
-    }
-  }
-  return results;
+if (!fs.existsSync(TAILWIND_CLI)) {
+  console.error(`Missing Tailwind CSS CLI at ${TAILWIND_CLI}. Run "npm ci" first.`);
+  process.exit(1);
 }
 
-function extractCandidates(htmlFiles, safelist = []) {
-  const candidates = new Set();
+fs.mkdirSync(path.dirname(OUTPUT_CSS), { recursive: true });
 
-  for (const item of safelist) {
-    if (typeof item === 'string' && item.trim()) {
-      candidates.add(item.trim());
-    }
-  }
-
-  for (const file of htmlFiles) {
-    const content = fs.readFileSync(file, 'utf8');
-    // Split on whitespace, quotes, and HTML tag delimiters while keeping arbitrary values intact.
-    const rawTokens = content.split(/[\s"'`<>]+/);
-    for (const token of rawTokens) {
-      if (!token) continue;
-      candidates.add(token);
-      // Also add tokens stripped of trailing punctuation or split by common JS/CSS delimiters.
-      if (/[,;(){}]/.test(token)) {
-        for (const part of token.split(/[,;(){}]+/)) {
-          if (part) candidates.add(part);
-        }
-      }
-    }
-  }
-
-  return Array.from(candidates);
-}
-
-async function buildCss() {
-  const inputCss = fs.readFileSync(INPUT_CSS, 'utf8');
-  const configPath = path.join(ROOT_DIR, 'tailwind.config.js');
-  delete require.cache[require.resolve(configPath)];
-  const tailwindConfig = require(configPath);
-
-  const compiler = await compile(inputCss, {
-    base: path.dirname(INPUT_CSS),
-    from: INPUT_CSS,
-    loadStylesheet: async (id, base) => {
-      if (id === 'tailwindcss') {
-        const sheetPath = path.join(TAILWIND_DIR, 'index.css');
-        return {
-          path: sheetPath,
-          base: TAILWIND_DIR,
-          content: fs.readFileSync(sheetPath, 'utf8'),
-        };
-      }
-      if (id.startsWith('tailwindcss/')) {
-        const rel = id.slice('tailwindcss/'.length);
-        const sheetPath = path.join(TAILWIND_DIR, rel.endsWith('.css') ? rel : `${rel}.css`);
-        return {
-          path: sheetPath,
-          base: path.dirname(sheetPath),
-          content: fs.readFileSync(sheetPath, 'utf8'),
-        };
-      }
-      const resolved = path.resolve(base, id);
-      return {
-        path: resolved,
-        base: path.dirname(resolved),
-        content: fs.readFileSync(resolved, 'utf8'),
-      };
-    },
-    loadModule: async (id, base) => {
-      const resolved = path.resolve(base, id);
-      delete require.cache[require.resolve(resolved)];
-      const mod = require(resolved);
-      return {
-        path: resolved,
-        base: path.dirname(resolved),
-        module: mod?.default ?? mod,
-      };
-    },
-  });
-
-  const htmlFiles = findHtmlFiles(DOCS_DIR).sort();
-  const candidates = extractCandidates(htmlFiles, tailwindConfig?.safelist);
-  const compiledCss = compiler.build(candidates);
-
-  fs.mkdirSync(path.dirname(OUTPUT_CSS), { recursive: true });
-  fs.writeFileSync(OUTPUT_CSS, compiledCss, 'utf8');
-  console.log(
-    `Built ${path.relative(ROOT_DIR, OUTPUT_CSS)} (${compiledCss.length} bytes from ${htmlFiles.length} HTML files)`
-  );
-}
-
-await buildCss();
-
+const args = [TAILWIND_CLI, '-c', CONFIG_PATH, '-i', INPUT_CSS, '-o', OUTPUT_CSS];
 if (process.argv.includes('--watch')) {
-  let timer = null;
-  const schedule = () => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      buildCss().catch((err) => {
-        console.error('CSS rebuild failed:', err);
-      });
-    }, 100);
-  };
+  args.push('--watch');
+} else {
+  args.push('--minify');
+}
 
-  fs.watch(DOCS_DIR, { recursive: true }, (_event, filename) => {
-    if (filename && filename.endsWith('.html')) {
-      schedule();
-    }
-  });
-  fs.watch(INPUT_CSS, schedule);
-  fs.watch(path.join(ROOT_DIR, 'tailwind.config.js'), schedule);
-  console.log('Watching docs/**/*.html, styles/docs.css, and tailwind.config.js...');
+execFileSync(process.execPath, args, {
+  cwd: ROOT_DIR,
+  stdio: 'inherit',
+});
+
+if (!process.argv.includes('--watch') && fs.existsSync(OUTPUT_CSS)) {
+  const bytes = fs.statSync(OUTPUT_CSS).size;
+  console.log(`Built ${path.relative(ROOT_DIR, OUTPUT_CSS)} (${bytes} bytes)`);
 }
