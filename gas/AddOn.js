@@ -1202,13 +1202,12 @@ function onCalendarEventOpen(e) {
         core,
         resolvedCalId,
         event.id || eventId,
-        null,
         userLocale,
         null,
         alreadyEnriched
       );
     } else {
-      card = buildNonCelebrationCard(event, classification);
+      card = buildNonCelebrationCard(event);
     }
 
     var duration = new Date().getTime() - start;
@@ -1605,77 +1604,6 @@ function createAffiliateDisclosureSection() {
 }
 
 /**
- * Action callback to view system health diagnostics info in CardService.
- * Reads bounded recent health logs from PropertiesService.getUserProperties()
- * and logs any storage errors explicitly to Google Cloud Logging via console.error.
- */
-function onViewHealthLogsCard(_e) {
-  var card = CardService.newCardBuilder().setHeader(
-    buildCardHeader('Yearly 📊', 'System Health & Diagnostic Logs')
-  );
-
-  var section = CardService.newCardSection().setHeader('Cloud Logging (Stackdriver)');
-
-  section.addWidget(
-    CardService.newDecoratedText()
-      .setText(
-        'Diagnostic logs are recorded in Google Cloud Logging and recent entries are cached in your Google user properties.'
-      )
-      .setBottomLabel(
-        'Yearly operates in least-privilege zero-database mode without Google Sheets access.'
-      )
-      .setWrapText(true)
-  );
-
-  var recentLogs = [];
-  try {
-    var obs = getObservability();
-    if (obs && typeof obs.getHealthLogs === 'function') {
-      recentLogs = obs.getHealthLogs(10);
-    } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
-      var raw = PropertiesService.getUserProperties().getProperty('AUTOGIFTER_HEALTH_LOGS');
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          recentLogs = parsed.slice(-10).reverse();
-        }
-      }
-    }
-  } catch (err) {
-    console.error(
-      '[Auto-Gifter] Failed to read health logs from UserProperties: ' +
-        (err && err.message ? err.message : String(err))
-    );
-  }
-
-  if (recentLogs.length > 0) {
-    for (var i = 0; i < recentLogs.length; i++) {
-      var entry = recentLogs[i] || {};
-      var sev = escapeCardHtml(entry.severity || 'INFO');
-      var comp = escapeCardHtml(entry.component || 'System');
-      var msg = escapeCardHtml(entry.message || '');
-      var ts = escapeCardHtml(entry.timestamp || '');
-      var metaParts = [];
-      if (ts) metaParts.push(ts);
-      if (entry.surface) metaParts.push(escapeCardHtml(entry.surface));
-      if (entry.durationMs !== undefined && entry.durationMs !== null && entry.durationMs !== '') {
-        metaParts.push(escapeCardHtml(entry.durationMs) + 'ms');
-      }
-      section.addWidget(
-        CardService.newDecoratedText()
-          .setTopLabel(sev + ' • ' + comp)
-          .setText(msg)
-          .setBottomLabel(metaParts.join(' • '))
-          .setWrapText(true)
-      );
-    }
-  }
-
-  card.addSection(section);
-  return card.build();
-}
-
-/**
  * Action callback to save reminder & weekly sync settings from the sidebar.
  * Allows saving an empty reminder list ([]) to turn Yearly reminders off,
  * and installs or removes autoSyncWeeklyTrigger based on the opt-in switch.
@@ -1767,7 +1695,6 @@ function buildCelebrationCard(
   core,
   calendarId,
   eventId,
-  expandedItemId,
   userLocale,
   greetingOptions,
   isEnriched,
@@ -2375,7 +2302,6 @@ function onEnrichCalendarEvent(e) {
       core,
       resolvedCalId,
       event.id || eventId,
-      null,
       userLocale,
       null,
       true,
@@ -2496,7 +2422,6 @@ function onRemoveYearlyLinks(e) {
       core,
       resolvedCalId,
       targetEventId,
-      null,
       userLocale,
       null,
       false
@@ -2588,10 +2513,9 @@ function onCreateEditableReminderCopy(e) {
  * Builds non-celebration fallback card.
  *
  * @param {Object} event Calendar v3 event resource
- * @param {Object} classification Classification result from AutoGifterCore
  * @return {CardService.Card}
  */
-function buildNonCelebrationCard(event, _classification) {
+function buildNonCelebrationCard(event) {
   var title = event && event.summary ? event.summary : 'Event';
   var card = CardService.newCardBuilder().setHeader(
     buildCardHeader('Yearly 🎁', 'No Celebration Detected')
@@ -2679,7 +2603,6 @@ function onRegenerateGreeting(e) {
       core,
       calendarId,
       eventId || event.id,
-      undefined,
       userLocale,
       {
         tone: nextTone,
@@ -2749,7 +2672,6 @@ function buildUpdatedGreetingResponse(params, nextTone, relationship, greeting, 
       core,
       calendarId,
       eventId || event.id,
-      undefined,
       userLocale,
       {
         tone: nextTone,
@@ -2813,56 +2735,6 @@ function onGreetingTextChange(e) {
     editedGreeting || undefined,
     'Updated greeting share links!'
   );
-}
-
-/**
- * CardService action callback to manually acknowledge a gift as sent.
- * Persists a bounded gift history entry in PropertiesService.getUserProperties()
- * and logs any storage error explicitly to Google Cloud Logging via console.error.
- */
-function onManualMarkSent(e) {
-  var params = (e && e.parameters) || {};
-  var recipientName = params.recipientName || 'Friend';
-  var eventId = params.eventId || '';
-  var celebrationType = params.celebrationType || 'birthday';
-
-  try {
-    var obs = getObservability();
-    if (obs && typeof obs.recordGiftHistory === 'function') {
-      obs.recordGiftHistory({
-        timestamp: new Date().toISOString(),
-        eventId: eventId,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        status: 'sent',
-      });
-    } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
-      var userProps = PropertiesService.getUserProperties();
-      var raw = userProps.getProperty('AUTOGIFTER_GIFT_HISTORY');
-      var list = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(list)) list = [];
-      list.push({
-        timestamp: new Date().toISOString(),
-        eventId: eventId,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        status: 'sent',
-      });
-      if (list.length > 30) list = list.slice(-30);
-      userProps.setProperty('AUTOGIFTER_GIFT_HISTORY', JSON.stringify(list));
-    }
-  } catch (err) {
-    console.error(
-      '[Auto-Gifter] Failed to persist gift history to UserProperties: ' +
-        (err && err.message ? err.message : String(err))
-    );
-  }
-
-  return CardService.newActionResponseBuilder()
-    .setNotification(
-      CardService.newNotification().setText('Marked gift for ' + recipientName + ' as sent!')
-    )
-    .build();
 }
 
 /**
@@ -2969,10 +2841,9 @@ function onOpenCelebrationFromSync(e) {
           core,
           resolvedCalId,
           event.id || eventId,
-          null,
           userLocale
         )
-      : buildNonCelebrationCard(event, classification);
+      : buildNonCelebrationCard(event);
 
   var nav = CardService.newNavigation();
   if (typeof nav.pushCard === 'function') {
@@ -3927,7 +3798,6 @@ if (typeof module !== 'undefined' && module.exports) {
     buildReauthorizationCard: buildReauthorizationCard,
     createReminderSettingsSection: createReminderSettingsSection,
     onSaveAddonSettings: onSaveAddonSettings,
-    onViewHealthLogsCard: onViewHealthLogsCard,
     getUserReminderSettings: getUserReminderSettings,
     saveUserReminderSettings: saveUserReminderSettings,
     getUserSyncWindowDays: getUserSyncWindowDays,
@@ -3951,7 +3821,6 @@ if (typeof module !== 'undefined' && module.exports) {
     onRegenerateGreeting: onRegenerateGreeting,
     onSelectGreetingTone: onSelectGreetingTone,
     onGreetingTextChange: onGreetingTextChange,
-    onManualMarkSent: onManualMarkSent,
     testEnrichmentInEditor: testEnrichmentInEditor,
     forceReauthorization: forceReauthorization,
   };

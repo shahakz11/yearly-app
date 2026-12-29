@@ -414,7 +414,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(manifest.addOns.common.layoutProperties.primaryColor).toBe('#E11D48');
       expect(manifest.addOns.common.layoutProperties.secondaryColor).toBe('#9F1239');
 
-      const nonCelCard = AddOn.buildNonCelebrationCard({ summary: 'Team Standup' }, {});
+      const nonCelCard = AddOn.buildNonCelebrationCard({ summary: 'Team Standup' });
       expect(nonCelCard.sections[0].widgets[0].wrapText).toBe(true);
 
       const emptyCard = AddOn.buildEmptyCard('Sample notice');
@@ -578,18 +578,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders?.overrides?.length).toBe(2);
     });
 
-    it('handles action callbacks onRegenerateGreeting, onManualMarkSent, and onSaveAddonSettings', () => {
+    it('handles action callbacks onRegenerateGreeting and onSaveAddonSettings', () => {
       const regResp = AddOn.onRegenerateGreeting({
         parameters: { recipientName: 'Sarah', celebrationType: 'birthday' },
       });
       expect(regResp.type).toBe('ActionResponse');
       expect(regResp.notification.text).toContain('greeting');
-
-      const markResp = AddOn.onManualMarkSent({
-        parameters: { eventId: 'evt_sarah_1', recipientName: 'Sarah', celebrationType: 'birthday' },
-      });
-      expect(markResp.type).toBe('ActionResponse');
-      expect(markResp.notification.text).toContain('Sarah');
 
       const saveResp = AddOn.onSaveAddonSettings({
         formInputs: { reminders: ['14', '3'] },
@@ -2171,32 +2165,6 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
       expect(joined).toContain('&lt;a href=');
       expect(joined).toContain(`<b>🎂 Alice Birthday ${escapedMarker}</b>`);
-      expect(joined).not.toContain('<a href=');
-      expect(joined).not.toContain(marker);
-    });
-
-    it('escapes untrusted health log fields in onViewHealthLogsCard DecoratedText widgets', () => {
-      MockPropertiesService.getUserProperties().setProperty(
-        Observability.HEALTH_LOGS_PROP_KEY,
-        JSON.stringify([
-          {
-            timestamp: `2026-10-01T12:00:00Z ${marker}`,
-            surface: `gas_addon ${marker}`,
-            severity: `INFO ${marker}`,
-            component: marker,
-            durationMs: 123,
-            message: `Canary ${marker}`,
-          },
-        ])
-      );
-
-      const healthCard = AddOn.onViewHealthLogsCard({});
-      const fields = collectDecoratedTextFields(healthCard);
-      const joined = fields.join('\n');
-
-      expect(joined).toContain('&lt;a href=');
-      expect(joined).toContain(`Canary ${escapedMarker}`);
-      expect(joined).toContain('123ms');
       expect(joined).not.toContain('<a href=');
       expect(joined).not.toContain(marker);
     });
