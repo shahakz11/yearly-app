@@ -367,36 +367,42 @@ printable pdf calendar
 
 Ad assets dramatically improve ad real estate on desktop search results, increasing Quality Score and CTR while lowering average CPC.
 
-### Sitelink Assets (4 Complete Sitelinks)
+### Sitelink Assets (5 Complete Sitelinks)
 
 All sitelinks strictly conform to:
 * **Headline:** ≤ 25 characters
 * **Description Line 1:** ≤ 35 characters
 * **Description Line 2:** ≤ 35 characters
 
-#### Sitelink 1: Chrome Extension
-* **Link Text:** `Chrome Extension Free` (21 / 25 chars)
-* **Description Line 1:** `Add Yearly to Chrome in 10s.` (28 / 35 chars)
-* **Description Line 2:** `Detects birthdays automatically.` (32 / 35 chars)
-* **Final URL:** `https://yearly.click`
+#### Sitelink 1: Birthday Reminder Alerts
+* **Link Text:** `Birthday Reminder Alerts` (24 / 25 chars)
+* **Description Line 1:** `14, 7 & 1-day alerts in Calendar.` (33 / 35 chars)
+* **Description Line 2:** `Free Chrome & Workspace add-on.` (31 / 35 chars)
+* **Final URL:** `https://yearly.click/google-calendar-birthday-reminders/`
 
 #### Sitelink 2: 1-Click Flower Gifting
 * **Link Text:** `1-Click Flower Gifting` (22 / 25 chars)
 * **Description Line 1:** `Send fresh bouquets in seconds.` (31 / 35 chars)
-* **Description Line 2:** `Delivered by local florists.` (28 / 35 chars)
-* **Final URL:** `https://yearly.click/#bouquets`
+* **Description Line 2:** `Local US & CA florist delivery.` (31 / 35 chars)
+* **Final URL:** `https://yearly.click/send-flowers-from-google-calendar/`
 
-#### Sitelink 3: Milestone Alerts
-* **Link Text:** `Milestone Alerts (14d)` (22 / 25 chars)
-* **Description Line 1:** `Custom reminders before big days.` (33 / 35 chars)
-* **Description Line 2:** `Alerts at 14, 7, 3 and 1 day out.` (33 / 35 chars)
-* **Final URL:** `https://yearly.click/#how-it-works`
+#### Sitelink 3: Never Forget Birthdays
+* **Link Text:** `Never Forget Birthdays` (22 / 25 chars)
+* **Description Line 1:** `Simple system for busy schedules.` (33 / 35 chars)
+* **Description Line 2:** `Stop missing key family dates.` (30 / 35 chars)
+* **Final URL:** `https://yearly.click/how-to-never-forget-birthdays/`
 
-#### Sitelink 4: Workspace Add-On
-* **Link Text:** `Google Workspace Add-On` (23 / 25 chars)
-* **Description Line 1:** `Native Google Calendar sidebar.` (31 / 35 chars)
-* **Description Line 2:** `Zero-friction milestone tracking.` (33 / 35 chars)
-* **Final URL:** `https://yearly.click/#integrations`
+#### Sitelink 4: Compare Yearly vs Others
+* **Link Text:** `Compare Yearly vs Others` (24 / 25 chars)
+* **Description Line 1:** `See how Yearly beats basic alerts.` (34 / 35 chars)
+* **Description Line 2:** `Faster than online florist forms.` (33 / 35 chars)
+* **Final URL:** `https://yearly.click/yearly-vs-calendar-reminders-and-florists/`
+
+#### Sitelink 5: Milestone Memory Quiz
+* **Link Text:** `Milestone Memory Quiz` (21 / 25 chars)
+* **Description Line 1:** `Test how well you remember dates.` (33 / 35 chars)
+* **Description Line 2:** `Take the free 60-second quiz.` (29 / 35 chars)
+* **Final URL:** `https://yearly.click/quiz/`
 
 ---
 
@@ -482,7 +488,7 @@ Google's onboarding interface is designed to push advertisers into automated "Sm
 
 ### Step 7: Attach Ad Assets
 1. Under **Assets**, add:
-   * 4 Sitelinks (from Section 5)
+   * 5 Sitelinks (from Section 5)
    * 8 Callouts (from Section 5)
    * Structured Snippets (Services: Birthday Reminders, Anniversary Alerts, etc.)
 2. Click **Next**.
