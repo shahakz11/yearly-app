@@ -556,6 +556,67 @@ body {
   margin-left: 4px;
 }
 
+.popup-budget-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.popup-budget-bar.hidden {
+  display: none;
+}
+
+.popup-budget-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.popup-budget-chip {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 9999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.popup-budget-chip:hover {
+  border-color: var(--yearly-rose-primary);
+  color: var(--yearly-rose-hover);
+}
+
+.popup-budget-chip.active {
+  background: var(--yearly-rose-primary);
+  border-color: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white);
+}
+
+.popup-sort-select {
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: inherit;
+  color: #334155;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  cursor: pointer;
+  max-width: 100%;
+}
+
 .loading-state {
   display: flex;
   flex-direction: column;
@@ -1268,7 +1329,7 @@ body {
 
 .popup-gift-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border-radius: 8px;
@@ -1277,9 +1338,10 @@ body {
 }
 
 .popup-gift-tab {
-  padding: 5px 6px;
+  padding: 5px 4px;
   font-size: 11px;
   font-weight: 700;
+  white-space: nowrap;
   border: none;
   border-radius: 6px;
   background: transparent;

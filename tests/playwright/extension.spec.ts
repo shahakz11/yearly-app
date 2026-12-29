@@ -404,19 +404,25 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     const modal = page.locator('#autogifter-modal');
     await expect(modal).toBeVisible();
 
-    // Verify WAI-ARIA tablist/tab/tabpanel semantics with Flowers active by default
+    // Verify WAI-ARIA tablist/tab/tabpanel semantics with All Gifts active by default
     const tabsRow = modal.locator('.autogifter-tabs-row');
+    const allTab = modal.locator('#autogifter-tab-all');
+    const gcTab = modal.locator('#autogifter-tab-giftcards');
     const flTab = modal.locator('#autogifter-tab-flowers');
     const flPanel = modal.locator('#autogifter-panel-flowers');
     await expect(tabsRow).toHaveAttribute('role', 'tablist');
     await expect(tabsRow).toHaveAttribute('aria-label', 'Gift categories');
+    await expect(allTab).toHaveAttribute('role', 'tab');
+    await expect(allTab).toHaveAttribute('aria-selected', 'true');
+    await expect(allTab).toHaveAttribute('tabindex', '0');
+    await expect(gcTab).toHaveAttribute('role', 'tab');
+    await expect(gcTab).toHaveAttribute('aria-selected', 'false');
     await expect(flTab).toHaveAttribute('role', 'tab');
-    await expect(flTab).toHaveAttribute('aria-selected', 'true');
-    await expect(flTab).toHaveAttribute('tabindex', '0');
+    await expect(flTab).toHaveAttribute('aria-selected', 'false');
     await expect(flPanel).toHaveAttribute('role', 'tabpanel');
     await expect(flPanel).toHaveAttribute('aria-labelledby', 'autogifter-tab-flowers');
 
-    // Verify Flowers tab at 1280x600: >=260px modal body, full expanded first bouquet card visible, no nested scrollbar
+    // Verify All Gifts tab at 1280x600: >=260px modal body, full expanded first bouquet card visible, no nested scrollbar
     const flMetrics = await page.evaluate(() => {
       const body = document.querySelector('.autogifter-modal-body');
       const bouquets = document.querySelector('.autogifter-bouquets-list');
@@ -436,11 +442,34 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     expect(flMetrics!.bouquetsOverflowY).toBe('visible');
     expect(flMetrics!.firstCardFullyVisible).toBe(true);
 
-    // Verify keyboard navigation keeps enabled Flowers tab focused when Gift Cards tab is gated
-    await flTab.focus();
+    // Verify keyboard ArrowRight navigation cycles All Gifts -> Gift Cards -> Flowers
+    await allTab.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(gcTab).toHaveAttribute('aria-selected', 'true');
+    await expect(gcTab).toHaveAttribute('tabindex', '0');
     await page.keyboard.press('ArrowRight');
     await expect(flTab).toHaveAttribute('aria-selected', 'true');
     await expect(flTab).toHaveAttribute('tabindex', '0');
+    await allTab.click();
+    await expect(allTab).toHaveAttribute('aria-selected', 'true');
+
+    // Verify budget filter chip ("Under $30") hides flowers and updates inline denomination pills
+    const under30Chip = modal.locator('.autogifter-budget-chip[data-budget="under_30"]');
+    const allBudgetChip = modal.locator('.autogifter-budget-chip[data-budget="all"]');
+    await under30Chip.click();
+    await expect(under30Chip).toHaveAttribute('aria-pressed', 'true');
+    await expect(modal.locator('.autogifter-bouquets-list')).toBeHidden();
+    const firstCard15Pill = modal
+      .locator('.autogifter-partner-card')
+      .first()
+      .locator('.autogifter-denom-pill[data-amount="15"]');
+    await expect(firstCard15Pill).toBeVisible();
+    await firstCard15Pill.click();
+    await expect(
+      modal.locator('.autogifter-partner-card').first().locator('.autogifter-btn-giftcard')
+    ).toContainText('$15');
+    await allBudgetChip.click();
+    await expect(allBudgetChip).toHaveAttribute('aria-pressed', 'true');
 
     // Verify region pill aria-pressed updates
     const intlPill = modal.locator('.autogifter-region-pill[data-region="GLOBAL"]');

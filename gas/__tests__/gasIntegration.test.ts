@@ -628,14 +628,22 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(card.sections[3].header).toContain('Global Digital Gift Cards');
 
         const gcButtonSets = card.sections[3].widgets.filter((w: any) => w.type === 'ButtonSet');
-        expect(gcButtonSets.length).toBe(2);
-        gcButtonSets.forEach((bs: any) => {
+        expect(gcButtonSets.length).toBeGreaterThanOrEqual(2);
+        // First two verified affiliate partners carry gas_addon UTM attribution
+        gcButtonSets.slice(0, 2).forEach((bs: any) => {
           expect(bs.buttons.length).toBe(4); // $15, $25, $50, $100
           bs.buttons.forEach((btn: any) => {
             const url = btn.openLink.url;
             expect(url.startsWith('https://')).toBe(true);
             expect(url).toContain('utm_campaign=gas_addon');
             expect(url).not.toContain('autogifter-20');
+          });
+        });
+        gcButtonSets.forEach((bs: any) => {
+          expect(bs.buttons.length).toBe(4);
+          bs.buttons.forEach((btn: any) => {
+            expect(btn.openLink.url.startsWith('https://')).toBe(true);
+            expect(btn.openLink.url).not.toContain('autogifter-20');
           });
         });
 

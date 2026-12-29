@@ -277,10 +277,40 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
 
       const gcSection = cardWithGc.sections[gcIdx];
       const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
-      expect(gcBtnSets.length).toBe(2);
+      expect(gcBtnSets.length).toBeGreaterThanOrEqual(4);
       gcBtnSets.forEach((bs: any) => {
         const labels = bs.buttons.map((b: any) => b.text);
         expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
+      });
+
+      // Verify Budget Filter dropdown is wired to onSelectBudgetFilter and filters to Under $30
+      const budgetWidget = cardWithGc.sections[floristIdx].widgets.find(
+        (w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter'
+      );
+      expect(budgetWidget).toBeDefined();
+      expect(budgetWidget.onChangeAction.functionName).toBe('onSelectBudgetFilter');
+
+      const under30Response = AddOn.onSelectBudgetFilter({
+        parameters: budgetWidget.onChangeAction.parameters,
+        commonEventObject: {
+          formInputs: { budgetFilter: { stringInputs: { value: ['under_30'] } } },
+        },
+      });
+      expect(under30Response.type).toBe('ActionResponse');
+      expect(under30Response.notification.text).toContain('Under $30');
+      const under30Card = under30Response.navigation.updateCard;
+      const under30Florist = under30Card.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
+      expect(under30Florist).toBeUndefined();
+      const under30Gc = under30Card.sections.find(
+        (s: any) => s.header && s.header.includes('$15–$100')
+      );
+      expect(under30Gc).toBeDefined();
+      const under30BtnSets = under30Gc.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(under30BtnSets.length).toBeGreaterThanOrEqual(4);
+      under30BtnSets.forEach((bs: any) => {
+        expect(bs.buttons.map((b: any) => b.text)).toEqual(['Send $15', 'Send $25']);
       });
     } finally {
       AutoGifterCore.resetPartnerCredentials();
