@@ -309,8 +309,12 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   });
 
   it('fetches real Google Calendar events via chrome.identity OAuth and classifies celebrations', async () => {
-    (global as any).fetch = jest.fn().mockImplementation((url: string) => {
+    const eventsListGetUrls: string[] = [];
+    (global as any).fetch = jest.fn().mockImplementation((url: string, opts?: any) => {
       if (url.includes('googleapis.com/calendar/v3')) {
+        if (url.includes('/events?') && (!opts?.method || opts.method === 'GET')) {
+          eventsListGetUrls.push(url);
+        }
         return Promise.resolve({
           ok: true,
           status: 200,
@@ -339,6 +343,158 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(res.data.sync.events.length).toBe(1);
     expect(res.data.sync.events[0].recipientName).toBe('Emily');
     expect(res.data.sync.events[0].celebrationType).toBe('birthday');
+    expect(eventsListGetUrls.length).toBeGreaterThan(0);
+    const parsedUrl = new URL(eventsListGetUrls[0]);
+    expect(parsedUrl.searchParams.get('fields')).toBe(
+      'nextPageToken,items(id,summary,description,start,reminders)'
+    );
+  });
+
+  it('requests events.list with fields projection parameter including nextPageToken and reminders', async () => {
+    const eventsGetUrls: string[] = [];
+    (global as any).fetch = jest.fn().mockImplementation((url: string, opts?: any) => {
+      if (url.includes('/users/me/calendarList')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+          }),
+        });
+      }
+      if (url.includes('/calendars/primary/events?') && (!opts?.method || opts.method === 'GET')) {
+        eventsGetUrls.push(url);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [
+              {
+                id: 'evt-fields-1',
+                summary: "Alex's Birthday",
+                start: { date: '2026-11-01' },
+              },
+            ],
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, true);
+    expect(res.ok).toBe(true);
+    expect(eventsGetUrls).toHaveLength(1);
+    const parsed = new URL(eventsGetUrls[0]);
+    expect(parsed.searchParams.get('fields')).toBe(
+      'nextPageToken,items(id,summary,description,start,reminders)'
+    );
+    expect(parsed.searchParams.get('maxResults')).toBe('250');
+    expect(parsed.searchParams.get('singleEvents')).toBe('true');
+    expect(parsed.searchParams.get('orderBy')).toBe('startTime');
+  });
+
+  it('handles empty {} partial response from Google Calendar events.list when no events match', async () => {
+    (global as any).fetch = jest.fn().mockImplementation((url: string) => {
+      if (url.includes('/users/me/calendarList')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+          }),
+        });
+      }
+      if (url.includes('/calendars/primary/events?')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({}),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, true);
+    expect(res.ok).toBe(true);
+    expect(res.data.sync.scanned).toBe(0);
+    expect(res.data.sync.enriched).toBe(0);
+    expect(res.data.sync.events).toEqual([]);
+  });
+
+  it('handles partial-response events missing description, reminders, or start without throwing', async () => {
+    const patchCalls: any[] = [];
+    (global as any).fetch = jest.fn().mockImplementation((url: string, opts?: any) => {
+      if (url.includes('/users/me/calendarList')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+          }),
+        });
+      }
+      if (url.includes('/calendars/primary/events?') && (!opts?.method || opts.method === 'GET')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [
+              {
+                id: 'evt-no-desc-reminders',
+                summary: "Jordan's Birthday",
+                start: { date: '2026-11-05' },
+              },
+              {
+                id: 'evt-no-start',
+                summary: "Taylor's Anniversary",
+              },
+            ],
+          }),
+        });
+      }
+      if (opts?.method === 'PATCH') {
+        patchCalls.push({ url, body: JSON.parse(opts.body) });
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, true, { enrichEvents: true });
+    expect(res.ok).toBe(true);
+    expect(res.data.sync.scanned).toBe(2);
+    expect(res.data.sync.events).toHaveLength(2);
+    const names = res.data.sync.events.map((e: any) => e.recipientName);
+    expect(names).toContain('Jordan');
+    expect(names).toContain('Taylor');
+    expect(patchCalls).toHaveLength(2);
+  });
+
+  it('evicts cached OAuth token and returns error on HTTP 401 from events.list', async () => {
+    env.chrome.identity._mockToken = 'stale-oauth-token-401';
+    (global as any).fetch = jest.fn().mockImplementation((url: string) => {
+      if (url.includes('/users/me/calendarList')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+          }),
+        });
+      }
+      if (url.includes('/calendars/primary/events?')) {
+        return Promise.resolve({
+          ok: false,
+          status: 401,
+          json: async () => ({ error: { code: 401, message: 'Invalid Credentials' } }),
+        });
+      }
+      return Promise.resolve({ ok: false, status: 401, json: async () => ({}) });
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('HTTP 401');
+    expect(env.chrome.identity._removedTokens).toContain('stale-oauth-token-401');
   });
 
   it('syncs celebrations directly from open calendar tab or local cache when OAuth is unavailable', async () => {

@@ -39,6 +39,7 @@
     var MAX_BACKOFF_RETRIES = 3;
     var BACKOFF_BASE_DELAY_MS = 200;
     var MAX_PAGES_PER_CALENDAR = 20;
+    var EVENTS_LIST_FIELDS = 'nextPageToken,items(id,summary,description,start,reminders)';
 
     var OAUTH_CLIENT_MAP = {
       bgdgkpagkiklhpphioaoncmiajeglfeg:
@@ -1160,7 +1161,9 @@
             '&timeMin=' +
             encodeURIComponent(timeMin) +
             '&timeMax=' +
-            encodeURIComponent(timeMax);
+            encodeURIComponent(timeMax) +
+            '&fields=' +
+            encodeURIComponent(EVENTS_LIST_FIELDS);
           var pageToken = null;
           var seenPageTokens = {};
           var pageCount = 0;
