@@ -359,6 +359,68 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(updatedGreetingWidget.text).toContain('Sarah');
   });
 
+  test('Delivery policy banner & event.getStartTime() support in GAS celebration card', () => {
+    const core = require('../../shared/CoreEngine.js');
+    const legacyEvent = {
+      id: 'evt_policy_sat',
+      summary: "Maya's Birthday",
+      getStartTime: () => new Date(2026, 11, 12, 12, 0, 0),
+    };
+    const classification = {
+      isCelebration: true,
+      recipientName: 'Maya',
+      celebrationType: 'birthday',
+      occasionCategory: 'birthday',
+    };
+
+    core.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
+    try {
+      const card = AddOn.buildCelebrationCard(
+        legacyEvent,
+        classification,
+        core,
+        'primary',
+        'evt_policy_sat',
+        null,
+        'en-US'
+      );
+
+      const floristSection = card.sections.find((s: any) =>
+        String(s.header || '').includes('FloristOne')
+      );
+      expect(floristSection).toBeDefined();
+
+      const policyWidget = floristSection.widgets.find(
+        (w: any) =>
+          w.type === 'DecoratedText' &&
+          String(w.text || '').includes('Service fee applies at checkout')
+      );
+      expect(policyWidget).toBeDefined();
+      expect(policyWidget.text).toContain('US & Canada local florist delivery');
+      expect(policyWidget.bottomLabel).toContain('Sat, Dec 12');
+
+      const firstOrderBtn = floristSection.widgets.find((w: any) => w.type === 'ButtonSet')
+        .buttons[0];
+      expect(firstOrderBtn.openLink.url).toContain('delivery_date=2026-12-12');
+
+      const moreSection = card.sections.find((s: any) =>
+        String(s.header || '').includes('More Gifts')
+      );
+      expect(moreSection).toBeDefined();
+      const moreBtnSet = moreSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      const digitalFallbackBtn = moreBtnSet.buttons.find((b: any) =>
+        String(b.text || '').includes('Digital Gift Cards')
+      );
+      expect(digitalFallbackBtn).toBeDefined();
+      expect(digitalFallbackBtn.openLink.url).toMatch(/^https:\/\//);
+    } finally {
+      core.resetPartnerCredentials();
+    }
+  });
+
   it('onCalendarEventOpen renders Reminders Active with configured days for already-enriched events without patching', () => {
     AddOn.onSaveAddonSettings({
       formInputs: { reminders: ['14', '3'] },

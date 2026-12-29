@@ -1316,6 +1316,62 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
+  it('renders delivery policy banner, service fee notice, date-aware cart links, and digital fallback link on popup cards', () => {
+    core.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
+    try {
+      const container = env.document.createElement('div');
+      const futureCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-policy-future',
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          date: '2026-12-12',
+          daysUntil: 3,
+          now: new Date(2026, 11, 9, 10, 0, 0),
+        },
+        container
+      );
+
+      const banner = futureCard.querySelector('.popup-delivery-policy-banner');
+      expect(banner).not.toBeNull();
+      expect(banner?.textContent).toContain('US & Canada local florist delivery');
+      expect(banner?.textContent).toContain('Service fee applies at checkout');
+      expect(banner?.textContent).toContain('Sat, Dec 12 (in 3 days)');
+      expect(banner?.dataset.cutoffStatus).toBe('scheduled_open');
+
+      const flowerSection = futureCard.querySelector('.flowers-section');
+      const flowerChip = flowerSection?.querySelector('.chip');
+      expect(flowerChip?.getAttribute('href')).toContain('delivery_date=2026-12-12');
+
+      const fallbackLink = futureCard.querySelector('.popup-digital-fallback-link');
+      expect(fallbackLink).not.toBeNull();
+      expect(fallbackLink?.textContent).toContain('Switch to digital gift cards');
+      expect(fallbackLink?.getAttribute('href')).toMatch(/^https:\/\//);
+
+      // Past-cutoff same-day Saturday card shows warning banner and instant gift card CTA
+      const missedCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-policy-missed',
+          recipientName: 'Dan',
+          celebrationType: 'birthday',
+          date: '2026-12-12',
+          daysUntil: 0,
+          now: new Date(2026, 11, 12, 15, 30, 0),
+        },
+        container
+      );
+      const missedBanner = missedCard.querySelector('.popup-delivery-policy-banner');
+      expect(missedBanner?.classList.contains('warning')).toBe(true);
+      expect(missedBanner?.dataset.cutoffStatus).toBe('same_day_missed');
+      expect(missedBanner?.textContent).toContain('Past 2:00 PM cutoff');
+    } finally {
+      core.resetPartnerCredentials();
+    }
+  });
+
   it('persists syncWindowDays (30/90/365) and selectedCalendarIds from Settings Drawer and displays calendar labels on cards', async () => {
     const settingsDrawer = env.document.getElementById('settingsDrawer')!;
 
