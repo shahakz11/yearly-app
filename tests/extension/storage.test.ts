@@ -941,6 +941,174 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(res.data.sync.events[0].recipientName).toBe('Elena');
   });
 
+  it('defaults syncWindowDays to 365, discovers multi-calendar list, follows nextPageToken, deduplicates across calendars, skips PATCH on read-only calendars, and reports exact counts', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+
+    const futureDate = (offsetDays: number) =>
+      new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+    const alexDate = futureDate(20);
+    const samDate = futureDate(200);
+    const mayaDate = futureDate(310);
+    const momDate = futureDate(120);
+
+    const createMockResponse = (status: number, body: any) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: () => null },
+      json: async () => body,
+    });
+
+    const defaults = await storage.getSettings();
+    expect(defaults.syncWindowDays).toBe(365);
+    expect(defaults.selectedCalendarIds).toBeNull();
+
+    const fetchCalls: Array<{ url: string; method: string }> = [];
+    (global as any).fetch = jest.fn().mockImplementation(async (url: string, init?: any) => {
+      const method = (init && init.method) || 'GET';
+      fetchCalls.push({ url: String(url), method });
+
+      if (String(url).includes('/users/me/calendarList')) {
+        return createMockResponse(200, {
+          items: [
+            {
+              id: 'primary',
+              summary: 'Primary Calendar',
+              primary: true,
+              accessRole: 'owner',
+              selected: true,
+            },
+            {
+              id: 'addressbook#contacts@group.v.calendar.google.com',
+              summary: 'Contacts Birthdays',
+              accessRole: 'reader',
+              selected: true,
+            },
+            {
+              id: 'family@group.calendar.google.com',
+              summary: 'Family Shared Calendar',
+              accessRole: 'writer',
+              selected: true,
+            },
+          ],
+        });
+      }
+
+      if (method === 'PATCH') {
+        return createMockResponse(200, { id: 'patched' });
+      }
+
+      if (String(url).includes('/calendars/primary/events')) {
+        if (!String(url).includes('pageToken=')) {
+          return createMockResponse(200, {
+            nextPageToken: 'page-2',
+            items: [
+              {
+                id: 'evt-p1',
+                summary: "Alex's Birthday 🎂",
+                description: '',
+                start: { date: alexDate },
+              },
+            ],
+          });
+        }
+        return createMockResponse(200, {
+          items: [
+            {
+              id: 'evt-p2',
+              summary: "Sam's Anniversary 💍",
+              description: '<!-- autogifter:start -->already<!-- autogifter:end -->',
+              start: { date: samDate },
+              reminders: {
+                useDefault: false,
+                overrides: [
+                  { method: 'popup', minutes: 9420 },
+                  { method: 'popup', minutes: 3660 },
+                ],
+              },
+            },
+          ],
+        });
+      }
+
+      if (String(url).includes('addressbook%23contacts')) {
+        return createMockResponse(200, {
+          items: [
+            {
+              id: 'evt-ro-dup',
+              summary: "Alex's Birthday",
+              description: '',
+              start: { date: alexDate },
+            },
+            {
+              id: 'evt-ro-maya',
+              summary: "Maya Chen's Birthday",
+              description: '',
+              start: { date: mayaDate },
+            },
+          ],
+        });
+      }
+
+      if (String(url).includes('family%40group.calendar.google.com')) {
+        return createMockResponse(200, {
+          items: [
+            {
+              id: 'evt-fam-1',
+              summary: "Mom's Birthday",
+              description: '',
+              start: { date: momDate },
+            },
+          ],
+        });
+      }
+
+      return createMockResponse(200, { items: [] });
+    });
+
+    const res = await storage.fetchCalendarEventsViaOAuth(undefined, true, { enrichEvents: true });
+    expect(res.ok).toBe(true);
+    expect(res.data.sync.syncWindowDays).toBe(365);
+    expect(res.data.sync.calendarsScanned).toBe(3);
+    // 4 unique celebrations (Alex deduped across primary & contacts, Sam, Maya, Mom)
+    expect(res.data.sync.events).toHaveLength(4);
+    expect(res.data.sync.readOnlyCount).toBe(1);
+    expect(res.data.sync.patched).toBe(2); // Alex + Mom
+    expect(res.data.sync.alreadyEnrichedCount).toBe(1); // Sam
+    expect(res.data.sync.enrichedCount).toBe(3); // Alex + Mom + Sam
+
+    // Verify Maya is tagged with Contacts Birthdays and isReadOnly, and zero PATCH was sent for read-only calendar
+    const maya = res.data.sync.events.find((e: any) => e.id === 'evt-ro-maya');
+    expect(maya).toBeDefined();
+    expect(maya.isReadOnly).toBe(true);
+    expect(maya.calendarName).toBe('Contacts Birthdays');
+
+    const patchCalls = fetchCalls.filter((c) => c.method === 'PATCH');
+    expect(patchCalls).toHaveLength(2);
+    expect(patchCalls.some((c) => c.url.includes('addressbook%23contacts'))).toBe(false);
+
+    // Discovered calendars are cached for Settings Drawer
+    const cachedCals = await storage.getCachedCalendarsAsync();
+    expect(cachedCals).toHaveLength(3);
+    expect(cachedCals.find((c: any) => c.summary === 'Contacts Birthdays')?.isReadOnly).toBe(true);
+
+    // Respect selectedCalendarIds when user excludes a calendar and sets 90-day window
+    await storage.saveSettings({
+      syncWindowDays: 90,
+      selectedCalendarIds: ['primary'],
+    });
+    fetchCalls.length = 0;
+    const filteredRes = await storage.fetchCalendarEventsViaOAuth(undefined, true);
+    expect(filteredRes.ok).toBe(true);
+    expect(filteredRes.data.sync.syncWindowDays).toBe(90);
+    expect(filteredRes.data.sync.calendarsScanned).toBe(1);
+    expect(fetchCalls.some((c) => c.url.includes('family%40group.calendar.google.com'))).toBe(
+      false
+    );
+  });
+
   it('parses valid localStorage celebration cache and handles invalid JSON safely on init and lookup', () => {
     const store: Record<string, string> = {};
     const originalLocalStorage = (global as any).localStorage;

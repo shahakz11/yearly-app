@@ -296,12 +296,268 @@
       );
     }
 
-    function injectBadge(chip, classification, rawTitle) {
+    var MONTH_NAME_MAP = {
+      jan: 1,
+      january: 1,
+      enero: 1,
+      janvier: 1,
+      feb: 2,
+      february: 2,
+      febrero: 2,
+      fevrier: 2,
+      février: 2,
+      mar: 3,
+      march: 3,
+      marzo: 3,
+      mars: 3,
+      apr: 4,
+      april: 4,
+      abril: 4,
+      avril: 4,
+      may: 5,
+      mayo: 5,
+      mai: 5,
+      jun: 6,
+      june: 6,
+      junio: 6,
+      juin: 6,
+      jul: 7,
+      july: 7,
+      julio: 7,
+      juillet: 7,
+      aug: 8,
+      august: 8,
+      agosto: 8,
+      aout: 8,
+      août: 8,
+      sep: 9,
+      sept: 9,
+      september: 9,
+      septiembre: 9,
+      septembre: 9,
+      oct: 10,
+      october: 10,
+      octubre: 10,
+      octobre: 10,
+      nov: 11,
+      november: 11,
+      noviembre: 11,
+      novembre: 11,
+      dec: 12,
+      december: 12,
+      diciembre: 12,
+      decembre: 12,
+      décembre: 12,
+    };
+
+    function padTwo(n) {
+      return n < 10 ? '0' + n : String(n);
+    }
+
+    function formatLocalDateIso(d) {
+      return d.getFullYear() + '-' + padTwo(d.getMonth() + 1) + '-' + padTwo(d.getDate());
+    }
+
+    function buildValidDateResult(year, month, day, refDate) {
+      if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+      var candidate = new Date(year, month - 1, day, 12, 0, 0);
+      if (
+        candidate.getFullYear() !== year ||
+        candidate.getMonth() !== month - 1 ||
+        candidate.getDate() !== day
+      ) {
+        return null;
+      }
+      var eventUtc = Date.UTC(year, month - 1, day);
+      var refUtc = Date.UTC(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+      var daysUntil = Math.round((eventUtc - refUtc) / 86400000);
+      return {
+        date: year + '-' + padTwo(month) + '-' + padTwo(day),
+        daysUntil: daysUntil,
+        extracted: true,
+      };
+    }
+
+    function decodeGoogleCalendarDateKey(rawKey, refDate) {
+      if (!rawKey) return null;
+      var key = parseInt(String(rawKey).trim(), 10);
+      if (!isFinite(key) || key <= 0) return null;
+      var day = key & 31;
+      var month = (key >> 5) & 15;
+      var year = (key >> 9) + 1970;
+      if (year < 1970 || year > 2200) return null;
+      return buildValidDateResult(year, month, day, refDate);
+    }
+
+    function parseDateFromText(rawText, refDate) {
+      if (!rawText) return null;
+      var text = String(rawText).trim();
+      if (!text) return null;
+
+      // 1. ISO YYYY-MM-DD or compact YYYYMMDD
+      var isoMatch = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+      if (isoMatch) {
+        var isoRes = buildValidDateResult(
+          parseInt(isoMatch[1], 10),
+          parseInt(isoMatch[2], 10),
+          parseInt(isoMatch[3], 10),
+          refDate
+        );
+        if (isoRes) return isoRes;
+      }
+
+      var compactMatch = text.match(/^(\d{4})(\d{2})(\d{2})$/);
+      if (compactMatch) {
+        var compactRes = buildValidDateResult(
+          parseInt(compactMatch[1], 10),
+          parseInt(compactMatch[2], 10),
+          parseInt(compactMatch[3], 10),
+          refDate
+        );
+        if (compactRes) return compactRes;
+      }
+
+      // 2. English Month Day[, Year] (e.g. "October 2, 2026", "Dec 12", "Oct 16, 2026")
+      var enMonthFirst = text.match(
+        /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i
+      );
+      if (enMonthFirst) {
+        var m1 = MONTH_NAME_MAP[enMonthFirst[1].toLowerCase()];
+        var d1 = parseInt(enMonthFirst[2], 10);
+        var y1 = enMonthFirst[3] ? parseInt(enMonthFirst[3], 10) : refDate.getFullYear();
+        var enRes = buildValidDateResult(y1, m1, d1, refDate);
+        if (enRes) return enRes;
+      }
+
+      // 3. Spanish / French / Day-first formats (e.g. "14 de octubre de 2026", "15 octobre 2026", "2 October 2026")
+      var dayFirst = text.match(
+        /\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:de\s+)?(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\.?(?:\s+(?:de\s+)?(\d{4}))?\b/i
+      );
+      if (dayFirst) {
+        var m2 = MONTH_NAME_MAP[dayFirst[2].toLowerCase()];
+        var d2 = parseInt(dayFirst[1], 10);
+        var y2 = dayFirst[3] ? parseInt(dayFirst[3], 10) : refDate.getFullYear();
+        var dfRes = buildValidDateResult(y2, m2, d2, refDate);
+        if (dfRes) return dfRes;
+      }
+
+      // 4. Numeric slash date MM/DD/YYYY or YYYY/MM/DD
+      var slashYmd = text.match(/\b(\d{4})\/(\d{1,2})\/(\d{1,2})\b/);
+      if (slashYmd) {
+        var ymdRes = buildValidDateResult(
+          parseInt(slashYmd[1], 10),
+          parseInt(slashYmd[2], 10),
+          parseInt(slashYmd[3], 10),
+          refDate
+        );
+        if (ymdRes) return ymdRes;
+      }
+
+      var slashMdy = text.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
+      if (slashMdy) {
+        var mdyRes = buildValidDateResult(
+          parseInt(slashMdy[3], 10),
+          parseInt(slashMdy[1], 10),
+          parseInt(slashMdy[2], 10),
+          refDate
+        );
+        if (mdyRes) return mdyRes;
+      }
+
+      return null;
+    }
+
+    function extractDateFromElementAttrs(el, refDate) {
+      if (!el || typeof el.getAttribute !== 'function') return null;
+      var dateAttrs = [
+        'data-date',
+        'data-start-date',
+        'data-event-date',
+        'data-iso-date',
+        'datetime',
+      ];
+      for (var i = 0; i < dateAttrs.length; i++) {
+        var val = el.getAttribute(dateAttrs[i]);
+        if (val) {
+          var parsed = parseDateFromText(val, refDate);
+          if (parsed) return parsed;
+        }
+      }
+      var dateKey = el.getAttribute('data-datekey');
+      if (dateKey) {
+        var keyParsed = decodeGoogleCalendarDateKey(dateKey, refDate);
+        if (keyParsed) return keyParsed;
+      }
+      return null;
+    }
+
+    function extractEventDateFromChip(chip, referenceDate) {
+      var refDate =
+        referenceDate instanceof Date && !isNaN(referenceDate.getTime())
+          ? referenceDate
+          : referenceDate
+            ? new Date(referenceDate)
+            : new Date();
+      if (isNaN(refDate.getTime())) {
+        refDate = new Date();
+      }
+
+      var fallback = {
+        date: formatLocalDateIso(refDate),
+        daysUntil: 0,
+        extracted: false,
+      };
+      if (!chip) return fallback;
+
+      // 1. Check direct date attributes on chip
+      var directAttrDate = extractDateFromElementAttrs(chip, refDate);
+      if (directAttrDate) return directAttrDate;
+
+      // 2. Check chip aria-label (primary Google Calendar metadata source)
+      var ariaLabel =
+        typeof chip.getAttribute === 'function' ? chip.getAttribute('aria-label') : '';
+      if (ariaLabel) {
+        var ariaDate = parseDateFromText(ariaLabel, refDate);
+        if (ariaDate) return ariaDate;
+      }
+
+      // 3. Check child <time datetime="..."> element if present
+      if (typeof chip.querySelector === 'function') {
+        var timeEl = chip.querySelector('time[datetime]');
+        if (timeEl) {
+          var timeDate = extractDateFromElementAttrs(timeEl, refDate);
+          if (timeDate) return timeDate;
+        }
+      }
+
+      // 4. Walk up parentNode chain for Google Calendar day cell date metadata
+      var ancestor = chip.parentNode;
+      var depth = 0;
+      while (ancestor && depth < 6) {
+        var ancestorAttrDate = extractDateFromElementAttrs(ancestor, refDate);
+        if (ancestorAttrDate) return ancestorAttrDate;
+        if (typeof ancestor.getAttribute === 'function') {
+          var ancestorAria = ancestor.getAttribute('aria-label');
+          if (ancestorAria) {
+            var ancestorAriaDate = parseDateFromText(ancestorAria, refDate);
+            if (ancestorAriaDate) return ancestorAriaDate;
+          }
+        }
+        ancestor = ancestor.parentNode;
+        depth++;
+      }
+
+      return fallback;
+    }
+
+    function injectBadge(chip, classification, rawTitle, eventDateInfo) {
       if (!chip || !classification) return null;
 
       if (chip.querySelector('.autogifter-badge')) {
         return null;
       }
+
+      var dateInfo = eventDateInfo || extractEventDateFromChip(chip);
 
       var badge = document.createElement('span');
       badge.className = 'autogifter-badge';
@@ -319,6 +575,9 @@
       badge.dataset.occasionCategory = classification.occasionCategory || '';
       badge.dataset.confidenceScore = String(classification.confidenceScore || 0);
       badge.dataset.eventTitle = rawTitle || '';
+      if (dateInfo && dateInfo.extracted && dateInfo.date) {
+        badge.dataset.eventDate = dateInfo.date;
+      }
 
       badge.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -329,6 +588,8 @@
           occasionCategory: classification.occasionCategory,
           confidenceScore: classification.confidenceScore,
           rawTitle: rawTitle,
+          eventDate: dateInfo && dateInfo.extracted ? dateInfo.date : undefined,
+          daysUntil: dateInfo && dateInfo.extracted ? dateInfo.daysUntil : undefined,
           triggerElement: badge,
         });
       });
@@ -375,6 +636,7 @@
       var opts = options || {};
       var shouldInject = opts.injectBadges !== false;
       var shouldCollect = opts.collectCelebrations === true;
+      var referenceDate = opts.referenceDate;
       var rootEl = rootElement || (typeof document !== 'undefined' ? document.body : null);
       if (!rootEl) return { injectedCount: 0, celebrations: [] };
 
@@ -403,8 +665,13 @@
         var result = core.classifyEvent(title);
         if (!result || !result.isCelebration) continue;
 
+        var eventDateInfo = null;
+        if ((shouldInject && !isAlreadyBadged) || shouldCollect) {
+          eventDateInfo = extractEventDateFromChip(chip, referenceDate);
+        }
+
         if (shouldInject && !isAlreadyBadged) {
-          injectBadge(chip, result, title);
+          injectBadge(chip, result, title, eventDateInfo);
           injectedCount++;
         }
 
@@ -417,7 +684,7 @@
             (core.resolveOccasionCategory
               ? core.resolveOccasionCategory(cType, title)
               : 'everyday');
-          var dateInfo = extractDateFromChip(chip);
+          var dateInfo = extractDateFromChip(chip, referenceDate);
           var dedupKey = rName + '_' + cType + '_' + occasionCategory + '_' + (dateInfo.date || '');
           if (seenKeys[dedupKey]) continue;
           seenKeys[dedupKey] = true;
@@ -568,6 +835,38 @@
       var standardAmounts =
         core && Array.isArray(core.STANDARD_AMOUNTS) ? core.STANDARD_AMOUNTS : [15, 25, 50, 100];
       var affiliateId = getConfiguredAffiliateId(core, params.affiliateId);
+      var eventDateParam = params.eventDate || params.date || '';
+      var nowParam = params.now;
+
+      function getModalDeliveryPolicy() {
+        if (core && typeof core.evaluateDeliveryPolicy === 'function') {
+          return core.evaluateDeliveryPolicy({
+            eventDate: eventDateParam,
+            region: activeRegion,
+            now: nowParam,
+          });
+        }
+        return {
+          region: activeRegion,
+          isNorthAmerica: activeRegion === 'US' || activeRegion === 'CA',
+          regionScope: 'US and Canada',
+          serviceFeeDisclosure: 'Service fee applies at checkout',
+          scopeAndFeeNotice: 'US & Canada local florist delivery · Service fee applies at checkout',
+          eventDate: eventDateParam || '',
+          cutoffStatus: 'unknown',
+          cutoffNotice:
+            'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time',
+          isPastCutoff: false,
+          recommendDigitalGiftCard: activeRegion !== 'US' && activeRegion !== 'CA',
+          digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
+        };
+      }
+
+      var initialDeliveryPolicy = getModalDeliveryPolicy();
+      var deliveryDateForUrls =
+        initialDeliveryPolicy && initialDeliveryPolicy.eventDate
+          ? initialDeliveryPolicy.eventDate
+          : undefined;
 
       var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
       var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
@@ -677,6 +976,34 @@
       regionToggleGroup.appendChild(usRegionBtn);
       regionToggleGroup.appendChild(intlRegionBtn);
       regionBar.appendChild(regionToggleGroup);
+
+      // Compact Delivery Policy Strip (US & Canada scope, checkout service fee & cutoff guidance)
+      var deliveryPolicyBanner = document.createElement('div');
+      deliveryPolicyBanner.className = 'autogifter-delivery-policy-banner';
+      deliveryPolicyBanner.setAttribute('role', 'note');
+
+      var scopePolicyLine = document.createElement('div');
+      scopePolicyLine.className = 'autogifter-policy-line';
+      var scopeDot = document.createElement('span');
+      scopeDot.className = 'autogifter-policy-dot scope';
+      scopeDot.setAttribute('aria-hidden', 'true');
+      var scopePolicyText = document.createElement('span');
+      scopePolicyText.className = 'autogifter-policy-scope-text';
+      scopePolicyLine.appendChild(scopeDot);
+      scopePolicyLine.appendChild(scopePolicyText);
+
+      var cutoffPolicyLine = document.createElement('div');
+      cutoffPolicyLine.className = 'autogifter-policy-line';
+      var cutoffDot = document.createElement('span');
+      cutoffDot.className = 'autogifter-policy-dot cutoff';
+      cutoffDot.setAttribute('aria-hidden', 'true');
+      var cutoffPolicyText = document.createElement('span');
+      cutoffPolicyText.className = 'autogifter-policy-cutoff-text';
+      cutoffPolicyLine.appendChild(cutoffDot);
+      cutoffPolicyLine.appendChild(cutoffPolicyText);
+
+      deliveryPolicyBanner.appendChild(scopePolicyLine);
+      deliveryPolicyBanner.appendChild(cutoffPolicyLine);
 
       var browseUrl = normalizeHttpsUrl(
         core && typeof core.getFloristOneBrowseUrl === 'function'
@@ -1168,6 +1495,7 @@
                 surface: 'ext_modal',
                 occasion: celebrationType,
                 slot: slot,
+                deliveryDate: deliveryDateForUrls,
               })
             : core && typeof core.buildGiftUrl === 'function'
               ? core.buildGiftUrl(
@@ -1175,7 +1503,9 @@
                   undefined,
                   'ext_modal__' + celebrationType + '__' + slot,
                   undefined,
-                  affiliateId
+                  affiliateId,
+                  undefined,
+                  deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
                 )
               : item.cartUrl || '';
         var orderUrl = normalizeHttpsUrl(rawOrderUrl || item.cartUrl || '');
@@ -1263,13 +1593,55 @@
         }
       }
 
+      var digitalFallbackLink = document.createElement('a');
+      digitalFallbackLink.className = 'autogifter-digital-fallback-link';
+      digitalFallbackLink.target = '_blank';
+      digitalFallbackLink.rel = 'noopener noreferrer';
+      digitalFallbackLink.addEventListener('click', function (e) {
+        e.stopPropagation();
+      });
+
       function renderGiftCardPartners() {
         var surfaceInfo =
           core && typeof core.getPartnersForSurface === 'function'
             ? core.getPartnersForSurface({ region: activeRegion })
             : { isNorthAmerica: true, digitalGiftCards: [], floralNotice: 'US & Canada delivery' };
+        var deliveryPolicy = getModalDeliveryPolicy();
 
-        // Update region pills
+        // Update delivery policy strip
+        scopePolicyText.textContent = deliveryPolicy.scopeAndFeeNotice;
+        cutoffPolicyText.textContent = deliveryPolicy.cutoffNotice;
+        scopeDot.className =
+          'autogifter-policy-dot ' + (deliveryPolicy.isNorthAmerica ? 'scope' : 'warning');
+        cutoffDot.className =
+          'autogifter-policy-dot ' +
+          (deliveryPolicy.isPastCutoff || deliveryPolicy.cutoffStatus === 'scheduled_sunday'
+            ? 'warning'
+            : 'cutoff');
+        deliveryPolicyBanner.className =
+          'autogifter-delivery-policy-banner' +
+          (deliveryPolicy.recommendDigitalGiftCard ? ' warning' : '');
+        deliveryPolicyBanner.dataset.cutoffStatus = deliveryPolicy.cutoffStatus || 'unknown';
+
+        // Update secondary digital gift card fallback link
+        var partners = surfaceInfo.digitalGiftCards || [];
+        var fallbackPartner = partners.length > 0 ? partners[0] : null;
+        var fallbackUrl =
+          fallbackPartner && core && typeof core.buildPartnerUrl === 'function'
+            ? core.buildPartnerUrl(fallbackPartner.id, {
+                amount: selectedAmount,
+                surface: 'chrome_modal',
+                occasion: celebrationType,
+                recipientName: recipientName,
+              })
+            : '';
+        digitalFallbackLink.textContent = deliveryPolicy.digitalFallbackCta;
+        if (fallbackUrl) {
+          digitalFallbackLink.href = normalizeHttpsUrl(fallbackUrl);
+          digitalFallbackLink.setAttribute('href', normalizeHttpsUrl(fallbackUrl));
+        }
+
+        // Update region pills & floral notice banner
         if (surfaceInfo.isNorthAmerica) {
           usRegionBtn.classList.add('active');
           intlRegionBtn.classList.remove('active');
@@ -1301,7 +1673,6 @@
 
         // Render verified partner cards
         partnersList.innerHTML = '';
-        var partners = surfaceInfo.digitalGiftCards || [];
         if (partners.length === 0) {
           giftCardsTabBtn.classList.add('autogifter-panel-hidden');
           giftCardsTabBtn.disabled = true;
@@ -1482,6 +1853,7 @@
 
       var modalBody = document.createElement('div');
       modalBody.className = 'autogifter-modal-body';
+      modalBody.appendChild(deliveryPolicyBanner);
       modalBody.appendChild(columnsContainer);
 
       card.appendChild(closeBtn);
@@ -1515,6 +1887,13 @@
           } catch (_) {}
         }
       });
+      if (digitalFallbackLink.getAttribute('href')) {
+        var fallbackWrap = document.createElement('div');
+        fallbackWrap.className = 'autogifter-digital-fallback-wrap';
+        fallbackWrap.appendChild(digitalFallbackLink);
+        browseFooter.appendChild(fallbackWrap);
+      }
+
       browseFooter.appendChild(browseLink);
 
       var disclosureNote = document.createElement('div');
@@ -1583,7 +1962,7 @@
 
     var MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-    var MONTH_NAME_MAP = {
+    var CHIP_MONTH_NAME_MAP = {
       january: 1,
       jan: 1,
       enero: 1,
@@ -1637,7 +2016,7 @@
       décembre: 12,
     };
 
-    function buildValidDateResult(year, month, day, referenceNow) {
+    function buildChipDateResult(year, month, day, referenceNow) {
       if (
         !isFinite(year) ||
         !isFinite(month) ||
@@ -1673,7 +2052,7 @@
       };
     }
 
-    function parseDateFromText(text, referenceNow) {
+    function parseChipDateFromText(text, referenceNow) {
       if (!text || typeof text !== 'string') return null;
       var now =
         referenceNow instanceof Date && !isNaN(referenceNow.getTime()) ? referenceNow : new Date();
@@ -1681,7 +2060,7 @@
       // 1. ISO YYYY-MM-DD
       var isoMatch = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
       if (isoMatch) {
-        return buildValidDateResult(
+        return buildChipDateResult(
           parseInt(isoMatch[1], 10),
           parseInt(isoMatch[2], 10),
           parseInt(isoMatch[3], 10),
@@ -1694,9 +2073,9 @@
         /\b(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?:\s+de\s+(\d{4}))?\b/i
       );
       if (esMatch) {
-        var esMonth = MONTH_NAME_MAP[esMatch[2].toLowerCase()];
+        var esMonth = CHIP_MONTH_NAME_MAP[esMatch[2].toLowerCase()];
         var esYear = esMatch[3] ? parseInt(esMatch[3], 10) : now.getFullYear();
-        return buildValidDateResult(esYear, esMonth, parseInt(esMatch[1], 10), now);
+        return buildChipDateResult(esYear, esMonth, parseInt(esMatch[1], 10), now);
       }
 
       // 3. English Month Day, Year or Month Day (e.g. "October 2, 2026", "Dec 11")
@@ -1705,9 +2084,9 @@
       );
       if (enMonthFirst) {
         var mKey = enMonthFirst[1].toLowerCase();
-        var enMonth = MONTH_NAME_MAP[mKey];
+        var enMonth = CHIP_MONTH_NAME_MAP[mKey];
         var enYear = enMonthFirst[3] ? parseInt(enMonthFirst[3], 10) : now.getFullYear();
-        return buildValidDateResult(enYear, enMonth, parseInt(enMonthFirst[2], 10), now);
+        return buildChipDateResult(enYear, enMonth, parseInt(enMonthFirst[2], 10), now);
       }
 
       // 4. Day Month Year (English or French, e.g. "2 October 2026", "14 octobre 2026")
@@ -1715,9 +2094,9 @@
         /\b(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(\d{4}))?\b/i
       );
       if (dayFirst) {
-        var dfMonth = MONTH_NAME_MAP[dayFirst[2].toLowerCase()];
+        var dfMonth = CHIP_MONTH_NAME_MAP[dayFirst[2].toLowerCase()];
         var dfYear = dayFirst[3] ? parseInt(dayFirst[3], 10) : now.getFullYear();
-        return buildValidDateResult(dfYear, dfMonth, parseInt(dayFirst[1], 10), now);
+        return buildChipDateResult(dfYear, dfMonth, parseInt(dayFirst[1], 10), now);
       }
 
       return null;
@@ -1728,7 +2107,7 @@
       var trimmed = val.trim();
       var iso = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
       if (iso) {
-        return buildValidDateResult(
+        return buildChipDateResult(
           parseInt(iso[1], 10),
           parseInt(iso[2], 10),
           parseInt(iso[3], 10),
@@ -1737,7 +2116,7 @@
       }
       var compact = trimmed.match(/^(\d{4})(\d{2})(\d{2})$/);
       if (compact) {
-        return buildValidDateResult(
+        return buildChipDateResult(
           parseInt(compact[1], 10),
           parseInt(compact[2], 10),
           parseInt(compact[3], 10),
@@ -1751,7 +2130,7 @@
           var decodedYear = (key >> 9) + 1970;
           var decodedMonth = (key >> 5) & 15;
           var decodedDay = key & 31;
-          var decoded = buildValidDateResult(decodedYear, decodedMonth, decodedDay, referenceNow);
+          var decoded = buildChipDateResult(decodedYear, decodedMonth, decodedDay, referenceNow);
           if (decoded) return decoded;
         }
       }
@@ -1764,7 +2143,7 @@
 
       var ariaLabel = chip.getAttribute('aria-label');
       if (ariaLabel) {
-        var fromAria = parseDateFromText(ariaLabel, referenceNow);
+        var fromAria = parseChipDateFromText(ariaLabel, referenceNow);
         if (fromAria) return fromAria;
       }
 
@@ -1805,10 +2184,11 @@
       return false;
     }
 
-    function scanCelebrationEvents(rootElement) {
+    function scanCelebrationEvents(rootElement, referenceDate) {
       return scanCalendarChips(rootElement, {
         injectBadges: false,
         collectCelebrations: true,
+        referenceDate: referenceDate,
       }).celebrations;
     }
 
@@ -1847,6 +2227,7 @@
     return {
       extractTitleFromChip: extractTitleFromChip,
       extractDateFromChip: extractDateFromChip,
+      extractEventDateFromChip: extractEventDateFromChip,
       injectBadge: injectBadge,
       scanAndInjectBadges: scanAndInjectBadges,
       scanCelebrationEvents: scanCelebrationEvents,

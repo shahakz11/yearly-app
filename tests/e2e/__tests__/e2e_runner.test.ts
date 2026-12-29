@@ -9,7 +9,6 @@ import {
   setupGasGlobals,
   resetGasGlobals,
   MockCalendarAdvancedService,
-  MockPropertiesService,
 } from '../../../gas/__tests__/mocks/GasMocks';
 
 setupGasGlobals();
@@ -17,7 +16,6 @@ setupGasGlobals();
 const extCore = require('../../../extension/core/CoreEngine.js');
 const gasCore = require('../../../gas/CoreEngine.js');
 const AddOn = require('../../../gas/AddOn.js');
-const WebApp = require('../../../gas/WebApp.js');
 const shippedManifest = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, '../../../extension/manifest.json'), 'utf8')
 );
@@ -200,7 +198,7 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
   });
 
   describe('Acceptance Criterion 4: End-to-End Flow (< 60 Seconds)', () => {
-    it('AC4.1: Full Calendar -> Badge -> Modal -> FloristOne/WhatsApp -> GAS WebApp flow executes in < 1s', async () => {
+    it('AC4.1: Full Calendar -> Badge -> Modal -> FloristOne/WhatsApp -> GAS Add-on flow executes in < 1s', async () => {
       const t0 = Date.now();
 
       const chip = env.document.createElement('div');
@@ -219,20 +217,14 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       expect(waHref).toContain('https://api.whatsapp.com/send?text=');
       expect(decodeURIComponent(waHref)).toContain('affiliateid=2026097209');
 
-      MockPropertiesService.getScriptProperties().setProperty(
-        'AUTOGIFTER_API_TOKEN',
-        'e2e-test-api-token'
-      );
-      const postResp = WebApp.doPost({
-        postData: {
-          contents: JSON.stringify({
-            action: 'telemetry',
-            logs: [{ severity: 'INFO', component: 'E2E', message: 'Gift flow completed' }],
-            token: 'e2e-test-api-token',
-          }),
-        },
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt-e2e-sarah',
+        summary: "Sarah's Birthday 🎂",
+        start: { date: '2026-10-15' },
+        end: { date: '2026-10-16' },
       });
-      expect(JSON.parse(postResp.getContent()).status).toBe('ok');
+      const card = AddOn.onCalendarEventOpen({ calendar: { id: 'evt-e2e-sarah' } });
+      expect(card.type).toBe('Card');
 
       expect(Date.now() - t0).toBeLessThan(1000);
     });
