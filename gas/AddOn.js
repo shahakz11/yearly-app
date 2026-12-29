@@ -927,37 +927,51 @@ function enrichCalendarEvent(
   });
 
   var remindersPayload = buildPopupRemindersPayload(event, reminderDays);
+  var descriptionChanged = (existingNotes || '') !== enrichedDescription;
+  var remindersChanged = Boolean(remindersPayload) && !remindersAlreadyMatch(event, reminderDays);
 
   if (!isReadOnly && targetEventId && typeof Calendar.Events.patch === 'function') {
-    // 2. Patch description and merged reminders on owned/editable event
-    var patchBody = { description: enrichedDescription };
-    if (remindersPayload) {
-      patchBody.reminders = remindersPayload;
-    }
-    try {
-      Calendar.Events.patch(patchBody, targetCalId, targetEventId);
-      event.description = enrichedDescription;
-      if (remindersPayload) {
-        event.reminders = remindersPayload;
-      }
+    if (!descriptionChanged && !remindersChanged) {
       logAddOnInfo(
-        '[Auto-Gifter] Calendar.Events.patch() applied successfully on owned event! (length: ' +
-          enrichedDescription.length +
-          ' chars)'
+        '[Auto-Gifter] Event description and reminders already match; skipping redundant Calendar.Events.patch.'
       );
       success = true;
-    } catch (err) {
-      logAddOnInfo('[Auto-Gifter] Note updating event directly: ' + err);
-    }
-
-    // 3. Update recurring master event if applicable
-    if (event.recurringEventId && event.recurringEventId !== targetEventId) {
+    } else {
+      // 2. Patch only changed description and/or merged reminders on owned/editable event
+      var patchBody = {};
+      if (descriptionChanged) {
+        patchBody.description = enrichedDescription;
+      }
+      if (remindersChanged) {
+        patchBody.reminders = remindersPayload;
+      }
       try {
-        Calendar.Events.patch(patchBody, targetCalId, event.recurringEventId);
-        logAddOnInfo('[Auto-Gifter] Recurring series description updated.');
+        Calendar.Events.patch(patchBody, targetCalId, targetEventId);
+        if (descriptionChanged) {
+          event.description = enrichedDescription;
+        }
+        if (remindersChanged) {
+          event.reminders = remindersPayload;
+        }
+        logAddOnInfo(
+          '[Auto-Gifter] Calendar.Events.patch() applied successfully on owned event! (length: ' +
+            enrichedDescription.length +
+            ' chars)'
+        );
         success = true;
       } catch (err) {
-        logAddOnInfo('[Auto-Gifter] Recurring series note: ' + err);
+        logAddOnInfo('[Auto-Gifter] Note updating event directly: ' + err);
+      }
+
+      // 3. Update recurring master event if applicable
+      if (event.recurringEventId && event.recurringEventId !== targetEventId) {
+        try {
+          Calendar.Events.patch(patchBody, targetCalId, event.recurringEventId);
+          logAddOnInfo('[Auto-Gifter] Recurring series description updated.');
+          success = true;
+        } catch (err) {
+          logAddOnInfo('[Auto-Gifter] Recurring series note: ' + err);
+        }
       }
     }
   }
@@ -1756,7 +1770,8 @@ function buildCelebrationCard(
   expandedItemId,
   userLocale,
   greetingOptions,
-  isEnriched
+  isEnriched,
+  userReminders
 ) {
   var recipientName = classification.recipientName || 'Friend';
   var celebrationType = classification.celebrationType || 'birthday';
@@ -1766,7 +1781,9 @@ function buildCelebrationCard(
     typeof isEnriched === 'boolean'
       ? isEnriched
       : isAlreadyEnriched((event && event.description) || '');
-  var userReminders = getUserReminderSettings();
+  var resolvedUserReminders = Array.isArray(userReminders)
+    ? userReminders
+    : getUserReminderSettings();
 
   var surfaceInfo =
     core && typeof core.getPartnersForSurface === 'function'
@@ -1847,13 +1864,13 @@ function buildCelebrationCard(
     );
   } else if (alreadyEnriched) {
     var activeBadgeText =
-      userReminders.length > 0
+      resolvedUserReminders.length > 0
         ? '<b>✅ Reminders Active</b>'
         : '<b>✅ Reminders Active (Alerts Off)</b>';
     var activeDetailText =
-      userReminders.length > 0
+      resolvedUserReminders.length > 0
         ? 'Configured alerts: ' +
-          userReminders.join('d, ') +
+          resolvedUserReminders.join('d, ') +
           'd before • Yearly gift links are active on this event.'
         : 'Yearly gift links are active on this event • Popup reminders are turned off in settings.';
 
@@ -2240,7 +2257,7 @@ function buildCelebrationCard(
     card.addSection(moreOptionsSection);
   }
 
-  var reminderSettingsSection = createReminderSettingsSection();
+  var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders);
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
   }
@@ -2361,7 +2378,8 @@ function onEnrichCalendarEvent(e) {
       null,
       userLocale,
       null,
-      true
+      true,
+      userReminders
     );
     responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
   }
