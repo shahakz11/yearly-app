@@ -1534,6 +1534,25 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     classifySpy.mockRestore();
   });
 
+  it('replaces broken bouquet thumbnail URLs with an inline floral SVG placeholder via onerror', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday",
+    });
+
+    const thumbs = modal?.querySelectorAll('.autogifter-bouquet-thumb') || [];
+    expect(thumbs.length).toBeGreaterThanOrEqual(1);
+
+    thumbs.forEach((thumb: any) => {
+      expect(typeof thumb.onerror).toBe('function');
+      thumb.onerror();
+      expect(thumb.src.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+      expect(thumb.getAttribute('src')?.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+      expect(thumb.onerror).toBeNull();
+    });
+  });
+
   it('caches chip classifications in WeakMap across 10 rescans of a 100-chip fixture (100 calls instead of 1,000)', () => {
     const grid = env.document.createElement('div');
     grid.setAttribute('role', 'main');
