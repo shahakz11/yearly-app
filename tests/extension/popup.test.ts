@@ -2117,6 +2117,173 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(r1.checked).toBe(false);
   });
 
+  it('updates #syncProgressBar aria-valuenow on determinate progress and omits it while indeterminate', () => {
+    const progressContainer = env.document.createElement('div');
+    progressContainer.id = 'syncProgressContainer';
+    progressContainer.className = 'sync-progress-container hidden';
+
+    const progressBar = env.document.createElement('div');
+    progressBar.id = 'syncProgressBar';
+    progressBar.setAttribute('role', 'progressbar');
+    progressBar.setAttribute('aria-valuemin', '0');
+    progressBar.setAttribute('aria-valuemax', '100');
+    progressBar.setAttribute('aria-valuenow', '0');
+
+    const progressPct = env.document.createElement('span');
+    progressPct.id = 'syncProgressPercent';
+    const progressStatus = env.document.createElement('span');
+    progressStatus.id = 'syncProgressStatus';
+
+    progressContainer.appendChild(progressStatus);
+    progressContainer.appendChild(progressPct);
+    progressContainer.appendChild(progressBar);
+    env.document.body.appendChild(progressContainer);
+
+    // Determinate numeric progress
+    popup.updateSyncProgress(64, '🔍 Scanning Google Calendar...');
+    expect(progressContainer.classList.contains('hidden')).toBe(false);
+    expect(progressBar.getAttribute('aria-valuenow')).toBe('64');
+    expect(progressBar.style.width).toBe('64%');
+    expect(progressPct.textContent).toBe('64%');
+    const hiddenStatusIcons = progressStatus.querySelectorAll('[aria-hidden="true"]');
+    expect(hiddenStatusIcons.length).toBeGreaterThanOrEqual(1);
+
+    // Indeterminate progress removes aria-valuenow per ARIA 1.2
+    popup.updateSyncProgress({ indeterminate: true, label: 'Connecting...' });
+    expect(progressBar.classList.contains('indeterminate')).toBe(true);
+    expect(progressBar.getAttribute('aria-valuenow')).toBeNull();
+
+    // Clamped 100% completion restores aria-valuenow="100"
+    popup.updateSyncProgress({ percent: 120, indeterminate: false, label: '✨ Sync complete!' });
+    expect(progressBar.getAttribute('aria-valuenow')).toBe('100');
+    expect(progressBar.style.width).toBe('100%');
+  });
+
+  it('switches #syncFeedback and #connectionFeedback between polite status and assertive alert live regions', async () => {
+    const syncBtn = env.document.createElement('button');
+    syncBtn.id = 'syncAllEventsBtn';
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    syncFeedback.setAttribute('role', 'status');
+    syncFeedback.setAttribute('aria-live', 'polite');
+    env.document.body.appendChild(syncBtn);
+    env.document.body.appendChild(syncFeedback);
+
+    const connectionFeedback = env.document.getElementById('connectionFeedback')!;
+
+    // Saving settings sets polite status live region
+    await popup.savePopupSettings();
+    expect(connectionFeedback.getAttribute('role')).toBe('status');
+    expect(connectionFeedback.getAttribute('aria-live')).toBe('polite');
+
+    // Error during diagnostics export switches #connectionFeedback to role="alert"
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    (global as any).AutoGifterTelemetry = {
+      exportDiagnosticsJson: jest.fn().mockRejectedValue(new Error('Disk error')),
+    };
+    try {
+      await popup.handleExportDiagnostics();
+      expect(connectionFeedback.getAttribute('role')).toBe('alert');
+      expect(connectionFeedback.getAttribute('aria-live')).toBe('assertive');
+    } finally {
+      delete (global as any).AutoGifterTelemetry;
+      warnSpy.mockRestore();
+    }
+
+    // Failed sync switches #syncFeedback to role="alert"
+    const failSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValue({
+      ok: false,
+      error: 'HTTP 503 unavailable',
+    });
+    try {
+      await popup.handleSyncAllEvents(true, false);
+      expect(syncFeedback.getAttribute('role')).toBe('alert');
+      expect(syncFeedback.getAttribute('aria-live')).toBe('assertive');
+    } finally {
+      failSpy.mockRestore();
+    }
+
+    // Subsequent successful sync restores #syncFeedback to role="status" / polite
+    const okSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValue({
+      ok: true,
+      source: 'oauth',
+      data: { status: 'ok', sync: { calendarsScanned: 1, events: [] } },
+    });
+    const timeoutSpy = jest.spyOn(global, 'setTimeout').mockImplementation((() => 0) as any);
+    try {
+      await popup.handleSyncAllEvents(true, false);
+      expect(syncFeedback.getAttribute('role')).toBe('status');
+      expect(syncFeedback.getAttribute('aria-live')).toBe('polite');
+    } finally {
+      okSpy.mockRestore();
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it('closes #settingsDrawer via #closeSettingsBtn and restores focus to #settingsToggleBtn', async () => {
+    await popup.init();
+    const settingsToggleBtn = env.document.getElementById('settingsToggleBtn')!;
+    const closeSettingsBtn = env.document.getElementById('closeSettingsBtn')!;
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+
+    popup.setDrawerOpen(true);
+    expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+    expect(settingsToggleBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(env.document.activeElement?.id).toBe('closeSettingsBtn');
+
+    closeSettingsBtn.dispatchEvent(new MockEvent('click'));
+    expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+    expect(settingsToggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(env.document.activeElement?.id).toBe('settingsToggleBtn');
+  });
+
+  it('wraps decorative emojis in aria-hidden="true" spans inside rendered celebration cards and popup.html', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const popupHtml = fs.readFileSync(
+      path.resolve(__dirname, '../../extension/popup/popup.html'),
+      'utf8'
+    );
+
+    // Static popup.html WCAG 2.2 semantics checks
+    expect(popupHtml).toContain('aria-expanded="false"');
+    expect(popupHtml).toContain('aria-controls="settingsDrawer"');
+    expect(popupHtml).toContain('aria-labelledby="settingsDrawerHeading"');
+    expect(popupHtml).toContain('id="settingsDrawerHeading"');
+    expect(popupHtml).toContain('role="progressbar"');
+    expect(popupHtml).toContain('aria-valuemin="0"');
+    expect(popupHtml).toContain('aria-valuemax="100"');
+    expect(popupHtml).toContain('aria-valuenow="0"');
+    expect(popupHtml).toContain('aria-labelledby="syncProgressStatus"');
+    expect(popupHtml).toContain(
+      'id="connectionFeedback" class="feedback-box" role="status" aria-live="polite"'
+    );
+    expect(popupHtml).toContain(
+      'id="syncFeedback" class="sync-feedback hidden" role="status" aria-live="polite"'
+    );
+    expect(popupHtml).toContain(
+      'id="loadingIndicator" class="loading-state hidden" role="status" aria-live="polite"'
+    );
+    expect(popupHtml).toContain('<h2 class="sr-only">Upcoming Celebrations</h2>');
+
+    // Rendered celebration card wraps decorative emojis in aria-hidden="true" spans
+    const container = env.document.createElement('div');
+    const card = popup.renderCelebrationCard(
+      {
+        id: 'evt-emoji-check',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        date: '2026-10-15',
+        daysUntil: 3,
+      },
+      container
+    );
+    const hiddenIcons = card.querySelectorAll('[aria-hidden="true"]');
+    expect(hiddenIcons.length).toBeGreaterThanOrEqual(5);
+    const badgeHiddenIcon = card.querySelector('.badge-tag')?.querySelector('[aria-hidden="true"]');
+    expect(badgeHiddenIcon?.textContent).toBe('🎂');
+  });
+
   it('updates --sticky-header-offset from .popup-header height and reacts to ResizeObserver', () => {
     const header = env.document.createElement('header') as any;
     header.className = 'popup-header';
@@ -2169,5 +2336,67 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         (global as any).ResizeObserver = OriginalResizeObserver;
       }
     }
+  });
+
+  it('renders inline Retry Sync, Open Google Calendar, and Support & FAQ recovery controls in #syncFeedback on sync errors without injecting HTML', async () => {
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    syncFeedback.className = 'sync-feedback hidden';
+    env.document.body.appendChild(syncFeedback);
+
+    const syncSpy = jest
+      .spyOn(storage, 'syncAllCelebrations')
+      .mockRejectedValueOnce(new Error('<img src=x onerror=alert(1)> network timeout'));
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+
+      expect(syncFeedback.className).toContain('error');
+      expect(syncFeedback.classList.contains('hidden')).toBe(false);
+      expect(syncFeedback.querySelector('img')).toBeNull();
+
+      const retryBtn = syncFeedback.querySelector('#retrySyncBtn') as any;
+      expect(retryBtn).not.toBeNull();
+      expect(retryBtn.textContent).toBe('Retry Sync');
+
+      const openCalLink = syncFeedback.querySelector('#syncOpenCalendarLink') as any;
+      expect(openCalLink).not.toBeNull();
+      expect(openCalLink.textContent).toBe('Open Google Calendar');
+      expect(openCalLink.href).toBe('https://calendar.google.com/');
+      expect(openCalLink.target).toBe('_blank');
+      expect(openCalLink.rel).toBe('noopener noreferrer');
+
+      const supportLink = syncFeedback.querySelector('#syncSupportLink') as any;
+      expect(supportLink).not.toBeNull();
+      expect(supportLink.textContent).toBe('Support & FAQ');
+      expect(supportLink.href).toBe('https://yearly.click/support.html');
+      expect(supportLink.target).toBe('_blank');
+      expect(supportLink.rel).toBe('noopener noreferrer');
+    } finally {
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('includes Open Google Calendar and Support & FAQ links in popup.html #emptyState and Support & FAQ in .popup-footer', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(
+      path.resolve(__dirname, '../../extension/popup/popup.html'),
+      'utf8'
+    );
+
+    const emptyStateMatch = html.match(/<div id="emptyState"[\s\S]*?<\/div>\s*<\/main>/);
+    expect(emptyStateMatch).not.toBeNull();
+    const emptyStateHtml = emptyStateMatch![0];
+    expect(emptyStateHtml).toContain('href="https://calendar.google.com/"');
+    expect(emptyStateHtml).toContain('Open Google Calendar');
+    expect(emptyStateHtml).toContain('href="https://yearly.click/support.html"');
+    expect(emptyStateHtml).toContain('Support &amp; FAQ');
+
+    const footerMatch = html.match(/<footer class="popup-footer">[\s\S]*?<\/footer>/);
+    expect(footerMatch).not.toBeNull();
+    const footerHtml = footerMatch![0];
+    expect(footerHtml).toContain('href="https://yearly.click/support.html"');
+    expect(footerHtml).toContain('Support &amp; FAQ');
   });
 });
