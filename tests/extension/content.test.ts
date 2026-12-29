@@ -1166,6 +1166,190 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(stored.autogifter_cached_celebrations).toEqual(existingOAuthEvents);
   });
 
+  it('wraps gift panels, greeting section, and footer inside .autogifter-modal-body with header, region bar, and tabs pinned above', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday",
+    });
+
+    const card = modal.querySelector('.autogifter-modal-card')!;
+    const closeBtn = modal.querySelector('.autogifter-modal-close')!;
+    const header = modal.querySelector('.autogifter-modal-header')!;
+    const regionBar = modal.querySelector('.autogifter-region-bar')!;
+    const tabsRow = modal.querySelector('.autogifter-tabs-row')!;
+    const modalBody = modal.querySelector('.autogifter-modal-body')!;
+    const giftCardsPanel = modal.querySelector('.autogifter-giftcards-panel')!;
+    const flowersPanel = modal.querySelector('.autogifter-flowers-panel')!;
+    const greetingSection = modal.querySelector('.autogifter-greeting-section')!;
+    const footer = modal.querySelector('.autogifter-modal-footer')!;
+
+    expect(modalBody).not.toBeNull();
+    // Pinned chrome elements are direct children of card and NOT inside modalBody
+    expect(closeBtn.parentNode).toBe(card);
+    expect(header.parentNode).toBe(card);
+    expect(regionBar.parentNode).toBe(card);
+    expect(tabsRow.parentNode).toBe(card);
+    expect(modalBody.parentNode).toBe(card);
+    expect(modalBody.contains(header)).toBe(false);
+    expect(modalBody.contains(regionBar)).toBe(false);
+    expect(modalBody.contains(tabsRow)).toBe(false);
+
+    // Variable content sections live inside modalBody
+    expect(modalBody.contains(giftCardsPanel)).toBe(true);
+    expect(modalBody.contains(flowersPanel)).toBe(true);
+    expect(modalBody.contains(greetingSection)).toBe(true);
+    expect(modalBody.contains(footer)).toBe(true);
+  });
+
+  it('exposes WAI-ARIA tablist/tab/tabpanel semantics with roving tabindex and Arrow/Home/End keyboard navigation', () => {
+    const partnersSpy = jest.spyOn(core, 'getPartnersForSurface').mockReturnValue({
+      region: 'US',
+      isNorthAmerica: true,
+      prioritizeDigitalGiftCards: false,
+      digitalGiftCards: [
+        {
+          id: 'amazon',
+          name: 'Amazon eGift Card',
+          tagline: 'Instant email delivery',
+          logoEmoji: '🎁',
+          isGlobal: false,
+          regionLabel: 'US',
+        },
+      ],
+      floralPartners: [],
+      floralAvailableInRegion: true,
+      floralNotice: 'Hand-delivered across the US & Canada',
+    });
+
+    try {
+      const modal = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        rawTitle: "Sarah's Birthday",
+      });
+
+      const tabsRow = modal.querySelector('.autogifter-tabs-row')!;
+      const giftCardsTab = modal.querySelector('#autogifter-tab-giftcards')!;
+      const flowersTab = modal.querySelector('#autogifter-tab-flowers')!;
+      const giftCardsPanel = modal.querySelector('#autogifter-panel-giftcards')!;
+      const flowersPanel = modal.querySelector('#autogifter-panel-flowers')!;
+
+      expect(tabsRow.getAttribute('role')).toBe('tablist');
+      expect(tabsRow.getAttribute('aria-label')).toBe('Gift categories');
+
+      // Flowers is active by default
+      expect(flowersTab.getAttribute('role')).toBe('tab');
+      expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+      expect(flowersTab.getAttribute('aria-controls')).toBe('autogifter-panel-flowers');
+      expect(flowersTab.getAttribute('tabindex')).toBe('0');
+
+      expect(giftCardsTab.getAttribute('role')).toBe('tab');
+      expect(giftCardsTab.getAttribute('aria-selected')).toBe('false');
+      expect(giftCardsTab.getAttribute('aria-controls')).toBe('autogifter-panel-giftcards');
+      expect(giftCardsTab.getAttribute('tabindex')).toBe('-1');
+
+      expect(giftCardsPanel.getAttribute('role')).toBe('tabpanel');
+      expect(giftCardsPanel.getAttribute('aria-labelledby')).toBe('autogifter-tab-giftcards');
+      expect(flowersPanel.getAttribute('role')).toBe('tabpanel');
+      expect(flowersPanel.getAttribute('aria-labelledby')).toBe('autogifter-tab-flowers');
+
+      // ArrowLeft moves from Flowers to Gift Cards tab, updates ARIA/tabindex, and focuses Gift Cards tab
+      flowersTab.focus();
+      const leftEvt = new MockEvent('keydown', { key: 'ArrowLeft', bubbles: true });
+      flowersTab.dispatchEvent(leftEvt);
+      expect(leftEvt.defaultPrevented).toBe(true);
+      expect(giftCardsTab.getAttribute('aria-selected')).toBe('true');
+      expect(giftCardsTab.getAttribute('tabindex')).toBe('0');
+      expect(flowersTab.getAttribute('aria-selected')).toBe('false');
+      expect(flowersTab.getAttribute('tabindex')).toBe('-1');
+      expect(giftCardsPanel.classList.contains('autogifter-panel-hidden')).toBe(false);
+      expect(flowersPanel.classList.contains('autogifter-panel-hidden')).toBe(true);
+      expect(env.document.activeElement).toBe(giftCardsTab);
+
+      // ArrowRight moves back to Flowers tab
+      const rightEvt = new MockEvent('keydown', { key: 'ArrowRight', bubbles: true });
+      giftCardsTab.dispatchEvent(rightEvt);
+      expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+      expect(flowersTab.getAttribute('tabindex')).toBe('0');
+      expect(giftCardsTab.getAttribute('tabindex')).toBe('-1');
+      expect(env.document.activeElement).toBe(flowersTab);
+
+      // Home jumps to first tab (Gift Cards)
+      const homeEvt = new MockEvent('keydown', { key: 'Home', bubbles: true });
+      flowersTab.dispatchEvent(homeEvt);
+      expect(giftCardsTab.getAttribute('aria-selected')).toBe('true');
+      expect(env.document.activeElement).toBe(giftCardsTab);
+
+      // End jumps to last tab (Flowers)
+      const endEvt = new MockEvent('keydown', { key: 'End', bubbles: true });
+      giftCardsTab.dispatchEvent(endEvt);
+      expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+      expect(env.document.activeElement).toBe(flowersTab);
+    } finally {
+      partnersSpy.mockRestore();
+    }
+  });
+
+  it('skips disabled Gift Cards tab during keyboard navigation when digital gift cards are unavailable', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday",
+    });
+
+    const giftCardsTab = modal.querySelector('#autogifter-tab-giftcards') as any;
+    const flowersTab = modal.querySelector('#autogifter-tab-flowers')!;
+
+    expect(giftCardsTab.disabled).toBe(true);
+    expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+
+    flowersTab.focus();
+    const rightEvt = new MockEvent('keydown', { key: 'ArrowRight', bubbles: true });
+    flowersTab.dispatchEvent(rightEvt);
+    expect(rightEvt.defaultPrevented).toBe(true);
+    expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+    expect(giftCardsTab.getAttribute('aria-selected')).toBe('false');
+    expect(env.document.activeElement).toBe(flowersTab);
+  });
+
+  it('sets role="group", aria-label, and dynamic aria-pressed on modal region and budget tier pills', () => {
+    const modal = content.openGiftModal({
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      rawTitle: "Sarah's Birthday",
+      region: 'US',
+    });
+
+    const regionGroup = modal.querySelector('.autogifter-region-pills')!;
+    expect(regionGroup.getAttribute('role')).toBe('group');
+    expect(regionGroup.getAttribute('aria-label')).toBe('Recipient region');
+
+    const regionPills = modal.querySelectorAll('.autogifter-region-pill');
+    const usPill = regionPills.find((p: any) => p.dataset.region === 'US')!;
+    const intlPill = regionPills.find((p: any) => p.dataset.region === 'GLOBAL')!;
+    expect(usPill.getAttribute('aria-pressed')).toBe('true');
+    expect(intlPill.getAttribute('aria-pressed')).toBe('false');
+
+    intlPill.click();
+    expect(usPill.getAttribute('aria-pressed')).toBe('false');
+    expect(intlPill.getAttribute('aria-pressed')).toBe('true');
+
+    const tierGroup = modal.querySelector('.autogifter-tier-pills')!;
+    expect(tierGroup.getAttribute('role')).toBe('group');
+    expect(tierGroup.getAttribute('aria-label')).toBe('Gift card budget');
+
+    const tierPills = modal.querySelectorAll('.autogifter-tier-pill');
+    const tier25 = tierPills.find((p: any) => p.dataset.amount === '25')!;
+    const tier50 = tierPills.find((p: any) => p.dataset.amount === '50')!;
+    expect(tier25.getAttribute('aria-pressed')).toBe('true');
+    expect(tier50.getAttribute('aria-pressed')).toBe('false');
+
+    tier50.click();
+    expect(tier25.getAttribute('aria-pressed')).toBe('false');
+    expect(tier50.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('clears bouquet link from WhatsApp and Email share URLs when the user deselects the active bouquet', () => {
     const modal = content.openGiftModal({
       recipientName: 'Sarah',
