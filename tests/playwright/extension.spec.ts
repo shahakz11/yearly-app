@@ -189,8 +189,31 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       }
     );
 
+    // Semantic-only chip without .event-title or Closure classes anchors badge inside leaf span
+    await page.evaluate(() => {
+      const cell = document.getElementById('dynamicDayCell');
+      if (!cell) return;
+      const chip = document.createElement('div');
+      chip.setAttribute('jsname', 'eventChip');
+      chip.setAttribute('data-eventid', 'evt-jordan-semantic');
+      chip.setAttribute('aria-label', "Jordan's Birthday 🎂, All day, Friday, October 16, 2026");
+      const wrapper = document.createElement('div');
+      const leaf = document.createElement('span');
+      leaf.setAttribute('data-testid', 'semantic-leaf');
+      leaf.textContent = "Jordan's Birthday 🎂";
+      wrapper.appendChild(leaf);
+      chip.appendChild(wrapper);
+      cell.appendChild(chip);
+    });
+    const jordanChip = page.locator('[data-eventid="evt-jordan-semantic"]');
+    await expect(jordanChip).toHaveAttribute('data-yearly-badge', 'true', { timeout: 3000 });
+    await expect(jordanChip.locator('[data-testid="semantic-leaf"] .autogifter-badge')).toHaveCount(
+      1
+    );
+
     // Save screenshot of injected calendar badges
     await page.screenshot({ path: '/tmp/playwright-calendar-badges.png' });
+    await page.screenshot({ path: '/tmp/after-calendar-badges.png' });
 
     // Rapid clicking / idempotency: triple-clicking badge still opens only ONE modal
     await sarahBadge.click();
@@ -554,6 +577,113 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       () => getComputedStyle(document.querySelector('.autogifter-modal-card')!).backgroundColor
     );
     expect(darkModalBg).toBe('rgb(30, 41, 59)');
+  });
+
+  test('Scoped observer re-attaches on [role="main"] view navigation and refreshes popup celebration count', async () => {
+    for (const existingPage of context.pages()) {
+      if (existingPage.url().startsWith('https://calendar.google.com/')) {
+        await existingPage.close();
+      }
+    }
+
+    const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 420, height: 680 });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      localStorage.clear();
+      await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+    });
+
+    const calPage = await context.newPage();
+    await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(calPage.locator('[data-eventid="evt-sarah-bday"]')).toHaveAttribute(
+      'data-yearly-badge',
+      'true',
+      { timeout: 5000 }
+    );
+
+    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+    const countBadge = popupPage.locator('[data-testid="celebration-count"]');
+    await expect(countBadge).toHaveText('4', { timeout: 5000 });
+
+    // 1. Simulate Google Calendar replacing [role="main"] during month navigation
+    await calPage.evaluate(() => {
+      const oldMain = document.querySelector('[role="main"]');
+      const nextMain = document.createElement('main');
+      nextMain.setAttribute('role', 'main');
+      nextMain.className = 'cal-grid';
+      nextMain.id = 'calendarGridNov';
+
+      const cell = document.createElement('div');
+      cell.className = 'cal-cell';
+      cell.id = 'novCell';
+
+      const liamChip = document.createElement('div');
+      liamChip.setAttribute('role', 'button');
+      liamChip.setAttribute('data-eventid', 'evt-nov-liam');
+      liamChip.setAttribute('aria-label', "Liam's Birthday 🎂, All day, November 8, 2026");
+      const liamSpan = document.createElement('span');
+      liamSpan.textContent = "Liam's Birthday 🎂";
+      liamChip.appendChild(liamSpan);
+
+      const chloeChip = document.createElement('div');
+      chloeChip.setAttribute('jsname', 'eventChip');
+      chloeChip.setAttribute('data-eventid', 'evt-nov-chloe');
+      chloeChip.setAttribute('aria-label', "Chloe's Anniversary 💍, All day, November 14, 2026");
+      const chloeSpan = document.createElement('span');
+      chloeSpan.textContent = "Chloe's Anniversary 💍";
+      chloeChip.appendChild(chloeSpan);
+
+      cell.appendChild(liamChip);
+      cell.appendChild(chloeChip);
+      nextMain.appendChild(cell);
+
+      if (oldMain && oldMain.parentNode) {
+        oldMain.parentNode.replaceChild(nextMain, oldMain);
+      }
+    });
+
+    await expect(calPage.locator('[data-eventid="evt-nov-liam"]')).toHaveAttribute(
+      'data-yearly-badge',
+      'true',
+      { timeout: 3000 }
+    );
+    await expect(calPage.locator('[data-eventid="evt-nov-chloe"]')).toHaveAttribute(
+      'data-yearly-badge',
+      'true',
+      { timeout: 3000 }
+    );
+
+    // Popup celebration count updates to 2 for the new month view
+    await expect(countBadge).toHaveText('2', { timeout: 5000 });
+
+    // 2. Dynamic chip insertion inside the replaced [role="main"] refreshes count to 3
+    await calPage.evaluate(() => {
+      const cell = document.getElementById('novCell');
+      if (!cell) return;
+      const miaChip = document.createElement('div');
+      miaChip.setAttribute('role', 'button');
+      miaChip.setAttribute('data-eventchip', 'true');
+      miaChip.setAttribute('data-eventid', 'evt-nov-mia');
+      miaChip.setAttribute('aria-label', "Mia's Birthday 🎂, All day, November 20, 2026");
+      const miaSpan = document.createElement('span');
+      miaSpan.textContent = "Mia's Birthday 🎂";
+      miaChip.appendChild(miaSpan);
+      cell.appendChild(miaChip);
+    });
+
+    await expect(calPage.locator('[data-eventid="evt-nov-mia"] .autogifter-badge')).toHaveCount(1, {
+      timeout: 3000,
+    });
+    await expect(countBadge).toHaveText('3', { timeout: 5000 });
+
+    await calPage.close();
+    await popupPage.close();
   });
 
   test('WCAG 2.2 SC 2.4.11/2.4.12: Reverse-tabbing and enlarged font size keep all popup controls visible below sticky .popup-header', async () => {
