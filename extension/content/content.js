@@ -1683,9 +1683,7 @@
       bouquetSection.setAttribute('role', 'tabpanel');
       bouquetSection.setAttribute('aria-labelledby', 'autogifter-tab-flowers');
 
-      var floralNoticeBanner = document.createElement('div');
-      floralNoticeBanner.className = 'autogifter-region-notice';
-      bouquetSection.appendChild(floralNoticeBanner);
+      bouquetSection.appendChild(deliveryPolicyBanner);
 
       var bouquetsContainer = document.createElement('div');
       bouquetsContainer.className = 'autogifter-bouquets-list';
@@ -1905,13 +1903,16 @@
         }
       }
 
-      var digitalFallbackLink = document.createElement('a');
-      digitalFallbackLink.className = 'autogifter-digital-fallback-link';
-      digitalFallbackLink.target = '_blank';
-      digitalFallbackLink.rel = 'noopener noreferrer';
-      digitalFallbackLink.addEventListener('click', function (e) {
+      var digitalFallbackWrap = document.createElement('div');
+      digitalFallbackWrap.className = 'autogifter-digital-fallback-wrap';
+      var digitalFallbackBtn = document.createElement('button');
+      digitalFallbackBtn.type = 'button';
+      digitalFallbackBtn.className = 'autogifter-digital-fallback-link';
+      digitalFallbackBtn.addEventListener('click', function (e) {
         e.stopPropagation();
+        activateTabButton(giftCardsTabBtn, true);
       });
+      digitalFallbackWrap.appendChild(digitalFallbackBtn);
 
       function renderGiftCardPartners() {
         var surfaceInfo =
@@ -1935,39 +1936,28 @@
           (deliveryPolicy.recommendDigitalGiftCard ? ' warning' : '');
         deliveryPolicyBanner.dataset.cutoffStatus = deliveryPolicy.cutoffStatus || 'unknown';
 
-        // Update secondary digital gift card fallback link
+        // Update secondary digital gift card in-UI tab switch button (Flowers panel only)
         var partners = surfaceInfo.digitalGiftCards || [];
-        var fallbackPartner = partners.length > 0 ? partners[0] : null;
-        var fallbackUrl =
-          fallbackPartner && core && typeof core.buildPartnerUrl === 'function'
-            ? core.buildPartnerUrl(fallbackPartner.id, {
-                amount: selectedAmount,
-                surface: 'chrome_modal',
-                occasion: celebrationType,
-                recipientName: recipientName,
-              })
-            : '';
-        digitalFallbackLink.textContent = deliveryPolicy.digitalFallbackCta;
-        if (fallbackUrl) {
-          digitalFallbackLink.href = normalizeHttpsUrl(fallbackUrl);
-          digitalFallbackLink.setAttribute('href', normalizeHttpsUrl(fallbackUrl));
+        digitalFallbackBtn.textContent = deliveryPolicy.digitalFallbackCta;
+        if (partners.length > 0) {
+          if (!digitalFallbackWrap.parentNode) {
+            bouquetSection.appendChild(digitalFallbackWrap);
+          }
+        } else if (digitalFallbackWrap.parentNode) {
+          digitalFallbackWrap.parentNode.removeChild(digitalFallbackWrap);
         }
 
-        // Update region pills & floral notice banner
+        // Update region pills active state
         if (surfaceInfo.isNorthAmerica) {
           usRegionBtn.classList.add('active');
           intlRegionBtn.classList.remove('active');
           usRegionBtn.setAttribute('aria-pressed', 'true');
           intlRegionBtn.setAttribute('aria-pressed', 'false');
-          floralNoticeBanner.className = 'autogifter-region-notice';
-          floralNoticeBanner.textContent = '🇺🇸🇨🇦 ' + surfaceInfo.floralNotice;
         } else {
           intlRegionBtn.classList.add('active');
           usRegionBtn.classList.remove('active');
           intlRegionBtn.setAttribute('aria-pressed', 'true');
           usRegionBtn.setAttribute('aria-pressed', 'false');
-          floralNoticeBanner.className = 'autogifter-region-notice warning';
-          floralNoticeBanner.textContent = '⚠️ ' + surfaceInfo.floralNotice;
         }
 
         // Update tier pills active state
@@ -2165,7 +2155,6 @@
 
       var modalBody = document.createElement('div');
       modalBody.className = 'autogifter-modal-body';
-      modalBody.appendChild(deliveryPolicyBanner);
       modalBody.appendChild(columnsContainer);
 
       card.appendChild(closeBtn);
@@ -2199,13 +2188,6 @@
           } catch (_) {}
         }
       });
-      if (digitalFallbackLink.getAttribute('href')) {
-        var fallbackWrap = document.createElement('div');
-        fallbackWrap.className = 'autogifter-digital-fallback-wrap';
-        fallbackWrap.appendChild(digitalFallbackLink);
-        browseFooter.appendChild(fallbackWrap);
-      }
-
       browseFooter.appendChild(browseLink);
 
       var disclosureNote = document.createElement('div');
