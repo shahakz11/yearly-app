@@ -45,6 +45,7 @@ clasp.json
 
 # Private Workspace & Local Task Management
 private/
+scratch/
 
 # Local AI Agents, Workflows & Rule Symlinks
 .agents/
