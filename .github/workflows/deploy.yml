@@ -7,6 +7,9 @@ on:
   push:
     branches:
       - main
+  schedule:
+    # Run store deployments (Chrome Web Store + GAS Add-on) every 48 hours at 06:00 UTC
+    - cron: '0 6 */2 * *'
   workflow_dispatch:
 
 permissions:
@@ -98,13 +101,16 @@ jobs:
   verify-gas-bundle:
     name: Verify Google Apps Script Bundle (gas/)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       gas_changed: ${{ steps.gas-changes.outputs.changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
+          fetch-depth: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && 0 || 1 }}
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -120,13 +126,22 @@ jobs:
 
       - name: Detect Google Apps Script path changes
         id: gas-changes
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'schedule'
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
           AFTER_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           ZERO_SHA="0000000000000000000000000000000000000000"
+          if [[ "${EVENT_NAME}" == "schedule" ]]; then
+            BEFORE_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20" \
+              --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")] | .[0].head_sha // empty')"
+            echo "Last successful scheduled/dispatched deploy SHA: ${BEFORE_SHA:-<none>}"
+          fi
+
           if [[ -z "${BEFORE_SHA}" || "${BEFORE_SHA}" == "${ZERO_SHA}" ]] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
             echo "Base commit '${BEFORE_SHA}' unavailable; defaulting to deploy GAS."
             echo "changed=true" >> "${GITHUB_OUTPUT}"
@@ -325,7 +340,9 @@ jobs:
           retention-days: 30
 
       - name: Publish to Chrome Web Store (optional)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
+          EVENT_NAME: ${{ github.event_name }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
@@ -344,6 +361,7 @@ jobs:
             exit 1
           fi
           ZIP_FILE="${zip_files[0]}"
+          EXT_VERSION="$(jq -r '.version // empty' extension/manifest.json)"
           ACCESS_TOKEN="$(curl -sSf -X POST "https://oauth2.googleapis.com/token" \
             -d "client_id=${CWS_CLIENT_ID}" \
             -d "client_secret=${CWS_CLIENT_SECRET}" \
@@ -353,6 +371,18 @@ jobs:
           if [[ -z "${ACCESS_TOKEN}" || "${ACCESS_TOKEN}" == "null" ]]; then
             echo "::error::Failed to obtain Chrome Web Store OAuth access token."
             exit 1
+          fi
+
+          if [[ "${EVENT_NAME}" == "schedule" && -n "${EXT_VERSION}" ]]; then
+            DRAFT_RESP="$(curl -sSf -X GET \
+              -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+              -H "x-goog-api-version: 2" \
+              "https://www.googleapis.com/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}?projection=DRAFT")"
+            CURRENT_CWS_VERSION="$(echo "${DRAFT_RESP}" | jq -r '.crxVersion // empty')"
+            if [[ -n "${CURRENT_CWS_VERSION}" && "${CURRENT_CWS_VERSION}" == "${EXT_VERSION}" ]]; then
+              echo "::notice::Skipping Chrome Web Store publish: v${EXT_VERSION} is already uploaded (crxVersion=${CURRENT_CWS_VERSION})."
+              exit 0
+            fi
           fi
 
           echo "Uploading ${ZIP_FILE} to Chrome Web Store item ${CWS_EXTENSION_ID}..."
@@ -365,6 +395,11 @@ jobs:
 
           UPLOAD_STATE="$(echo "${UPLOAD_RESP}" | jq -r '.uploadState // empty')"
           if [[ "${UPLOAD_STATE}" != "SUCCESS" ]]; then
+            ERROR_CODES="$(echo "${UPLOAD_RESP}" | jq -r '[.itemError[]?.error_code] | join(",")')"
+            if [[ "${ERROR_CODES}" == "ITEM_NOT_UPDATABLE" ]]; then
+              echo "::warning::Skipping Chrome Web Store publish: item ${CWS_EXTENSION_ID} is currently in pending review or ready to publish (ITEM_NOT_UPDATABLE). The packaged zip + SHA-256 checksum was still uploaded as a workflow artifact."
+              exit 0
+            fi
             echo "::error::Chrome Web Store upload failed: ${UPLOAD_RESP}"
             exit 1
           fi
@@ -385,7 +420,7 @@ jobs:
       - deploy-pr-verification-gate
       - verify-gas-bundle
     if: >-
-      github.event_name != 'pull_request' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
       needs.ci-gate.result == 'success' &&
       needs.lint-gate.result == 'success' &&
       needs.deploy-pr-verification-gate.result == 'success' &&
@@ -403,15 +438,21 @@ jobs:
       - name: Push & Deploy via clasp (optional)
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
         run: |
           set -euo pipefail
-          if [[ -z "${CLASPRC_JSON}" ]]; then
-            echo "::notice::Skipping Google Apps Script deployment: set the CLASPRC_JSON repository secret (contents of ~/.clasprc.json from 'npm run gas:login') to enable automated clasp deploys."
+          if [[ -z "${CLASPRC_JSON}" || -z "${GAS_SCRIPT_ID}" ]]; then
+            echo "::notice::Skipping Google Apps Script deployment: set CLASPRC_JSON (contents of ~/.clasprc.json from 'npm run gas:login') and GAS_SCRIPT_ID (repository secret or variable) to enable automated clasp deploys."
             exit 0
           fi
 
           npm ci --no-audit --no-fund
+          umask 077
           printf '%s' "${CLASPRC_JSON}" > "${HOME}/.clasprc.json"
           chmod 600 "${HOME}/.clasprc.json"
-          trap 'rm -f "${HOME}/.clasprc.json"' EXIT
+          jq -n \
+            --arg scriptId "${GAS_SCRIPT_ID}" \
+            '{scriptId: $scriptId, rootDir: "./gas"}' > .clasp.json
+          chmod 600 .clasp.json
+          trap 'rm -f "${HOME}/.clasprc.json" .clasp.json' EXIT
           npm run gas:ship
