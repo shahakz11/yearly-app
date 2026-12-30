@@ -472,10 +472,15 @@
         </div>
         <a id="emptySupportLink" class="empty-support-link sr-only" href="https://yearly.click/support.html" target="_blank" rel="noopener noreferrer">Support &amp; FAQ</a>
       </div>
-      <div id="emptyFilterState" class="empty-state hidden">
-        <span class="empty-icon" aria-hidden="true">🔎</span>
-        <p>No matching celebrations</p>
-        <p class="empty-hint">Try another name or clear your occasion filter.</p>
+      <div id="emptyFilterState" class="empty-state empty-filter-state hidden">
+        <div id="emptyFilterIcon" class="empty-filter-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="M21 21l-4.35-4.35"></path>
+          </svg>
+        </div>
+        <h3 id="emptyFilterTitle" class="empty-filter-title">No matching celebrations</h3>
+        <p id="emptyFilterHint" class="empty-hint empty-filter-hint">Try another name or clear your occasion filter.</p>
         <button type="button" id="clearFiltersBtn" class="btn btn-secondary btn-clear-filters">Clear filters</button>
       </div>
       <section id="sentHistorySection" class="sent-history-section hidden" aria-label="Sent Gifts History">
