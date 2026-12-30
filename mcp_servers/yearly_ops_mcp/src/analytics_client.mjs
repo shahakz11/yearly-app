@@ -4,6 +4,12 @@ import {
   getServiceAccountAccessToken,
   getYearlyConstants,
 } from './google_auth.mjs';
+import {
+  getAllowedSiteHosts,
+  resolveSiteAuditUrl,
+  safeFetch,
+  UrlValidationError,
+} from './url_guard.mjs';
 
 const GA4_SCOPE = ['https://www.googleapis.com/auth/analytics.readonly'];
 const GSC_SCOPE = ['https://www.googleapis.com/auth/webmasters.readonly'];
@@ -358,19 +364,23 @@ export async function ga4ListCustomDefinitions(propertyId) {
   };
 }
 
-export async function auditYearlySite(paths = ['/', '/quiz/', '/privacy.html', '/terms.html']) {
+export async function auditYearlySite(
+  paths = ['/', '/quiz/', '/privacy.html', '/terms.html'],
+  fetchOptions = {},
+) {
   const { siteBaseUrl, ga4MeasurementId, googleAdsId, cwsExtensionId, gcpProjectNumber } =
     getYearlyConstants();
+  const allowedHosts = getAllowedSiteHosts(siteBaseUrl);
   const results = [];
   for (const rawPath of paths) {
-    const cleanPath = rawPath.startsWith('http')
-      ? rawPath
-      : `${siteBaseUrl}${rawPath.startsWith('/') ? '' : '/'}${rawPath}`;
     const start = Date.now();
+    let targetUrl = typeof rawPath === 'string' ? rawPath : String(rawPath);
     try {
-      const resp = await fetch(cleanPath, {
-        redirect: 'follow',
+      targetUrl = resolveSiteAuditUrl(rawPath, siteBaseUrl).toString();
+      const { response: resp, finalUrl } = await safeFetch(targetUrl, {
+        allowedHosts,
         headers: { 'User-Agent': 'YearlyOpsMCP/1.0' },
+        ...fetchOptions,
       });
       const html = await resp.text();
       const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
@@ -382,8 +392,8 @@ export async function auditYearlySite(paths = ['/', '/quiz/', '/privacy.html', '
       );
       const gwmFlagMatch = html.match(/YEARLY_GWM_MARKETPLACE_APPROVED\s*=\s*(true|false)/i);
       results.push({
-        url: cleanPath,
-        finalUrl: resp.url,
+        url: targetUrl,
+        finalUrl,
         status: resp.status,
         ok: resp.ok,
         latencyMs: Date.now() - start,
@@ -397,11 +407,13 @@ export async function auditYearlySite(paths = ['/', '/quiz/', '/privacy.html', '
         gwmMarketplaceApprovedFlag: gwmFlagMatch ? gwmFlagMatch[1].toLowerCase() === 'true' : null,
       });
     } catch (err) {
+      const blocked = err instanceof UrlValidationError;
       results.push({
-        url: cleanPath,
+        url: targetUrl,
         ok: false,
+        blocked,
         latencyMs: Date.now() - start,
-        error: err.message,
+        error: err?.message || 'Outbound site audit request failed.',
       });
     }
   }

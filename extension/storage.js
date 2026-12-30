@@ -45,6 +45,8 @@
     var MAX_PATCH_CONCURRENCY = 5;
     var ENRICH_PROGRESS_THROTTLE_MS = 150;
     var EVENTS_LIST_FIELDS = 'nextPageToken,items(id,summary,description,start,reminders)';
+    var CALENDAR_LIST_FIELDS =
+      'nextPageToken,items(id,summary,summaryOverride,primary,accessRole,selected,deleted,hidden)';
 
     var OAUTH_CLIENT_MAP = {
       bgdgkpagkiklhpphioaoncmiajeglfeg:
@@ -235,7 +237,51 @@
     var memoryStorage = {};
     var cachedCelebrationsData = null;
     var cachedCelebrationsUpdatedAt = 0;
+    var deferredLocalCacheTimer = null;
+    var deferredLocalCacheTs = 0;
     var cachedCalendarsData = null;
+
+    function cancelDeferredLocalCacheWrite() {
+      if (deferredLocalCacheTimer !== null) {
+        clearTimeout(deferredLocalCacheTimer);
+        deferredLocalCacheTimer = null;
+      }
+      deferredLocalCacheTs = 0;
+    }
+
+    function scheduleDeferredLocalCacheWrite(data, ts) {
+      var targetStorage = typeof localStorage !== 'undefined' ? localStorage : null;
+      if (!targetStorage) return;
+      cancelDeferredLocalCacheWrite();
+      deferredLocalCacheTs = ts;
+      deferredLocalCacheTimer = setTimeout(function () {
+        deferredLocalCacheTimer = null;
+        if (
+          cachedCelebrationsUpdatedAt !== ts ||
+          deferredLocalCacheTs !== ts ||
+          ts < readLocalStorageCacheUpdatedAt()
+        ) {
+          return;
+        }
+        try {
+          targetStorage.setItem('autogifter_cached_celebrations', JSON.stringify(data));
+          targetStorage.setItem(CACHE_UPDATED_AT_KEY, String(ts));
+        } catch (_) {}
+      }, 0);
+      if (deferredLocalCacheTimer && typeof deferredLocalCacheTimer.unref === 'function') {
+        deferredLocalCacheTimer.unref();
+      }
+    }
+
+    function cleanCachedDescription(desc, coreEngine) {
+      var raw = typeof desc === 'string' ? desc : '';
+      if (!raw) return '';
+      var engine = coreEngine || getCoreEngine();
+      if (engine && typeof engine.cleanExistingNotes === 'function') {
+        return engine.cleanExistingNotes(raw);
+      }
+      return raw.trim();
+    }
     var cachedIgnoredEvents = null;
     var cachedGiftHistoryData = null;
     var cachedAccountEmail = null;
@@ -864,6 +910,7 @@
     }
 
     function clearCachedCelebrations() {
+      cancelDeferredLocalCacheWrite();
       cachedCelebrationsData = [];
       cachedCelebrationsUpdatedAt = 0;
       try {
@@ -1004,9 +1051,14 @@
         return Promise.resolve(false);
       }
 
-      function commitLocal(ts) {
+      function commitLocal(ts, deferLocalStorage) {
         cachedCelebrationsData = toSave;
         cachedCelebrationsUpdatedAt = ts;
+        if (deferLocalStorage) {
+          scheduleDeferredLocalCacheWrite(toSave, ts);
+          return;
+        }
+        cancelDeferredLocalCacheWrite();
         try {
           if (typeof localStorage !== 'undefined') {
             localStorage.setItem('autogifter_cached_celebrations', JSON.stringify(toSave));
@@ -1019,44 +1071,57 @@
         if (typeof chrome.storage.local.get === 'function') {
           return new Promise(function (resolve) {
             try {
-              chrome.storage.local.get(
-                [CACHE_UPDATED_AT_KEY, 'autogifter_cached_celebrations'],
-                function (res) {
-                  var storedTs =
-                    res &&
-                    typeof res[CACHE_UPDATED_AT_KEY] === 'number' &&
-                    isFinite(res[CACHE_UPDATED_AT_KEY])
-                      ? res[CACHE_UPDATED_AT_KEY]
-                      : 0;
-                  if (storedTs > candidateTs) {
+              chrome.storage.local.get([CACHE_UPDATED_AT_KEY], function (res) {
+                var storedTs =
+                  res &&
+                  typeof res[CACHE_UPDATED_AT_KEY] === 'number' &&
+                  isFinite(res[CACHE_UPDATED_AT_KEY])
+                    ? res[CACHE_UPDATED_AT_KEY]
+                    : 0;
+                if (storedTs > candidateTs) {
+                  if (storedTs >= cachedCelebrationsUpdatedAt) {
+                    cancelDeferredLocalCacheWrite();
                     cachedCelebrationsUpdatedAt = storedTs;
-                    if (res && Array.isArray(res.autogifter_cached_celebrations)) {
-                      cachedCelebrationsData = res.autogifter_cached_celebrations;
-                    }
-                    resolve(false);
-                    return;
                   }
-
-                  commitLocal(candidateTs);
-                  var payload = { autogifter_cached_celebrations: toSave };
-                  payload[CACHE_UPDATED_AT_KEY] = candidateTs;
                   try {
-                    chrome.storage.local.set(payload, function () {
-                      resolve(true);
-                    });
+                    chrome.storage.local.get(
+                      ['autogifter_cached_celebrations'],
+                      function (cacheRes) {
+                        if (
+                          storedTs >= cachedCelebrationsUpdatedAt &&
+                          cacheRes &&
+                          Array.isArray(cacheRes.autogifter_cached_celebrations)
+                        ) {
+                          cachedCelebrationsData = cacheRes.autogifter_cached_celebrations;
+                        }
+                        resolve(false);
+                      }
+                    );
                   } catch (_) {
-                    resolve(true);
+                    resolve(false);
                   }
+                  return;
                 }
-              );
+
+                commitLocal(candidateTs, true);
+                var payload = { autogifter_cached_celebrations: toSave };
+                payload[CACHE_UPDATED_AT_KEY] = candidateTs;
+                try {
+                  chrome.storage.local.set(payload, function () {
+                    resolve(true);
+                  });
+                } catch (_) {
+                  resolve(true);
+                }
+              });
             } catch (_) {
-              commitLocal(candidateTs);
+              commitLocal(candidateTs, false);
               resolve(true);
             }
           });
         }
 
-        commitLocal(candidateTs);
+        commitLocal(candidateTs, true);
         try {
           var fallbackPayload = { autogifter_cached_celebrations: toSave };
           fallbackPayload[CACHE_UPDATED_AT_KEY] = candidateTs;
@@ -1065,7 +1130,7 @@
         return Promise.resolve(true);
       }
 
-      commitLocal(candidateTs);
+      commitLocal(candidateTs, false);
       return Promise.resolve(true);
     }
 
@@ -1186,6 +1251,7 @@
           }
           normalizeSettingsObject(toSave);
           if (didCelebrationFetchSettingsChange(existing, toSave)) {
+            cancelDeferredLocalCacheWrite();
             cachedCelebrationsData = null;
           }
           Object.assign(memoryStorage, toSave);
@@ -1214,6 +1280,7 @@
 
     function clearSettings() {
       return new Promise(function (resolve) {
+        cancelDeferredLocalCacheWrite();
         cachedCelebrationsData = null;
         cachedCelebrationsUpdatedAt = 0;
         cachedCalendarsData = null;
@@ -2140,7 +2207,8 @@
 
       do {
         var calListUrl =
-          'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader' +
+          'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader&fields=' +
+          encodeURIComponent(CALENDAR_LIST_FIELDS) +
           (calListPageToken ? '&pageToken=' + encodeURIComponent(calListPageToken) : '');
         var calListResp = await fetchWithAuthAndRetry(
           calListUrl,
@@ -2889,7 +2957,7 @@
               hasYearlyLinks: hasYearlyLinks,
               giftSent: Boolean(sentRecord),
               giftSentRecord: sentRecord || null,
-              description: description,
+              description: cleanCachedDescription(description, core),
               reminders: item.reminders || null,
               start: item.start || null,
               end: item.end || null,
@@ -3103,7 +3171,10 @@
                   } else {
                     patchedCount += 1;
                     taskCand.celebrationEntry.hasYearlyLinks = true;
-                    taskCand.celebrationEntry.description = task.updatedDescription;
+                    taskCand.celebrationEntry.description = cleanCachedDescription(
+                      task.updatedDescription,
+                      core
+                    );
                     if (task.mergedReminders !== null) {
                       taskCand.celebrationEntry.reminders = task.mergedReminders;
                     }
@@ -3803,7 +3874,7 @@
 
         var cachePatch = {
           hasYearlyLinks: true,
-          description: updatedDescription,
+          description: cleanCachedDescription(updatedDescription, core),
         };
         if (mergedReminders !== null) {
           cachePatch.reminders = mergedReminders;

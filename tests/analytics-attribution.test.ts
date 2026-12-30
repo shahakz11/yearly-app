@@ -3,9 +3,57 @@ import path from 'node:path';
 import vm from 'node:vm';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const ANALYTICS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'analytics.js');
-const INDEX_HTML_PATH = path.join(ROOT_DIR, 'docs', 'index.html');
-const QUIZ_HTML_PATH = path.join(ROOT_DIR, 'docs', 'quiz', 'index.html');
+const DOCS_DIR = path.join(ROOT_DIR, 'docs');
+const ANALYTICS_PATH = path.join(DOCS_DIR, 'assets', 'analytics.js');
+const INDEX_HTML_PATH = path.join(DOCS_DIR, 'index.html');
+const QUIZ_HTML_PATH = path.join(DOCS_DIR, 'quiz', 'index.html');
+
+const ALL_PUBLIC_HTML_PAGES = [
+  'index.html',
+  'quiz/index.html',
+  'privacy.html',
+  'support.html',
+  'terms.html',
+  'google-calendar-birthday-reminders/index.html',
+  'send-flowers-from-google-calendar/index.html',
+  'how-to-never-forget-birthdays/index.html',
+  'yearly-vs-calendar-reminders-and-florists/index.html',
+];
+
+const EXPECTED_CONSENT_REQUIRED_REGIONS = [
+  'AT',
+  'BE',
+  'BG',
+  'CH',
+  'CY',
+  'CZ',
+  'DE',
+  'DK',
+  'EE',
+  'ES',
+  'FI',
+  'FR',
+  'GB',
+  'GR',
+  'HR',
+  'HU',
+  'IE',
+  'IS',
+  'IT',
+  'LI',
+  'LT',
+  'LU',
+  'LV',
+  'MT',
+  'NL',
+  'NO',
+  'PL',
+  'PT',
+  'RO',
+  'SE',
+  'SI',
+  'SK',
+];
 
 interface MockAnchor {
   attrs: Record<string, string>;
@@ -38,23 +86,39 @@ interface MockUiElement {
   type?: string;
   href?: string;
   textContent: string;
-  style: { cssText: string; display: string };
+  style: {
+    cssText: string;
+    display: string;
+    background?: string;
+    borderColor?: string;
+    color?: string;
+  };
   attrs: Record<string, string>;
-  children: unknown[];
+  children: Array<{ textContent?: string }>;
   firstElementChild?: MockUiElement | null;
   listeners: Record<string, Array<() => void>>;
   setAttribute: (name: string, val: string) => void;
   getAttribute: (name: string) => string | null;
-  appendChild: (child: unknown) => unknown;
+  appendChild: (child: { textContent?: string }) => unknown;
   addEventListener: (type: string, cb: () => void) => void;
   click: () => void;
 }
 
 function createMockUiElement(tagName: string): MockUiElement {
+  let ownText = '';
   const el: MockUiElement = {
     tagName: tagName.toUpperCase(),
     id: '',
-    textContent: '',
+    get textContent() {
+      if (el.children.length === 0) {
+        return ownText;
+      }
+      return el.children.map((child) => child.textContent || '').join('');
+    },
+    set textContent(val: string) {
+      ownText = String(val);
+      el.children = [];
+    },
     style: { cssText: '', display: '' },
     attrs: {},
     children: [],
@@ -65,7 +129,7 @@ function createMockUiElement(tagName: string): MockUiElement {
     getAttribute(name: string) {
       return Object.prototype.hasOwnProperty.call(el.attrs, name) ? el.attrs[name] : null;
     },
-    appendChild(child: unknown) {
+    appendChild(child: { textContent?: string }) {
       el.children.push(child);
       return child;
     },
@@ -85,6 +149,7 @@ function runAnalyticsSandbox(options: {
   initialSessionStorage?: Record<string, string>;
   initialLocalStorage?: Record<string, string>;
   anchors?: MockAnchor[];
+  existingGtagScript?: boolean;
   timeZone?: string;
   mountUi?: boolean;
   includeFooter?: boolean;
@@ -158,7 +223,15 @@ function runAnalyticsSandbox(options: {
     },
     createTextNode: (text: string) => ({ textContent: text }),
     getElementById: (id: string) => findById(id),
-    querySelector: (selector: string) => (selector === 'footer' ? footerEl : null),
+    querySelector: (selector: string) => {
+      if (selector === 'footer') {
+        return footerEl;
+      }
+      if (options.existingGtagScript && selector.includes('googletagmanager.com/gtag/js')) {
+        return { src: 'https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3' };
+      }
+      return null;
+    },
     querySelectorAll: (selector: string) => (selector === 'a[href]' ? anchors : []),
     addEventListener: (type: string, cb: (ev: unknown) => void) => {
       if (!listeners[type]) listeners[type] = [];
@@ -240,43 +313,8 @@ function runAnalyticsSandbox(options: {
   };
 }
 
-const EXPECTED_EEA_UK_CH_REGIONS = [
-  'AT',
-  'BE',
-  'BG',
-  'CH',
-  'CY',
-  'CZ',
-  'DE',
-  'DK',
-  'EE',
-  'ES',
-  'FI',
-  'FR',
-  'GB',
-  'GR',
-  'HR',
-  'HU',
-  'IE',
-  'IS',
-  'IT',
-  'LI',
-  'LT',
-  'LU',
-  'LV',
-  'MT',
-  'NL',
-  'NO',
-  'PL',
-  'PT',
-  'RO',
-  'SE',
-  'SI',
-  'SK',
-];
-
 describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
-  it('initializes region-scoped denied Consent Mode v2 defaults for EEA/UK/CH before global granted defaults and loading gtag.js', () => {
+  it('initializes region-scoped EEA/GB/CH denied defaults followed by global analytics_storage granted default before js/config', () => {
     const { dataLayer, appendedScripts, YearlyAnalytics } = runAnalyticsSandbox({
       url: 'https://yearly.click/',
     });
@@ -290,8 +328,8 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
         ad_user_data: 'denied',
         ad_personalization: 'denied',
         analytics_storage: 'denied',
+        region: EXPECTED_CONSENT_REQUIRED_REGIONS,
         wait_for_update: 500,
-        region: EXPECTED_EEA_UK_CH_REGIONS,
       },
     ]);
     expect((entries[0][2] as { region: string[] }).region).toHaveLength(32);
@@ -299,20 +337,34 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       'consent',
       'default',
       {
-        ad_storage: 'granted',
-        ad_user_data: 'granted',
-        ad_personalization: 'granted',
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
         analytics_storage: 'granted',
       },
     ]);
     expect(entries[2]).toEqual(['set', 'url_passthrough', true]);
-    expect(entries.some((e) => e[0] === 'config' && e[1] === 'AW-18531225974')).toBe(true);
-    expect(entries.some((e) => e[0] === 'config' && e[1] === 'G-2KK154DBE3')).toBe(true);
+
+    const jsIdx = entries.findIndex((e) => e[0] === 'js');
+    const adsConfigIdx = entries.findIndex((e) => e[0] === 'config' && e[1] === 'AW-18531225974');
+    const ga4ConfigIdx = entries.findIndex((e) => e[0] === 'config' && e[1] === 'G-2KK154DBE3');
+    expect(jsIdx).toBeGreaterThan(2);
+    expect(adsConfigIdx).toBeGreaterThan(jsIdx);
+    expect(ga4ConfigIdx).toBeGreaterThan(jsIdx);
+    expect(appendedScripts).toHaveLength(1);
     expect(appendedScripts[0].src).toBe('https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3');
     expect(YearlyAnalytics.getConsent()).toBeNull();
   });
 
-  it('updates gtag consent and persists opt-in and opt-out choices in localStorage across reloads', () => {
+  it('does not append a duplicate gtag.js script tag when static gtag.js markup is already present', () => {
+    const { appendedScripts } = runAnalyticsSandbox({
+      url: 'https://yearly.click/',
+      existingGtagScript: true,
+    });
+    expect(appendedScripts).toHaveLength(0);
+  });
+
+  it('updates gtag consent and honors persisted granted or denied opt-out choices in localStorage across reloads', () => {
     const first = runAnalyticsSandbox({ url: 'https://yearly.click/' });
     first.YearlyAnalytics.setConsent('granted');
 
@@ -368,6 +420,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       },
     ]);
 
+    // Simulate reload with persisted denied opt-out choice overriding global analytics_storage: 'granted'
     const optedOutReload = runAnalyticsSandbox({
       url: 'https://yearly.click/',
       initialLocalStorage: { yearly_consent_choice: 'denied' },
@@ -383,6 +436,25 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
         analytics_storage: 'denied',
       },
     ]);
+    const jsIdx = optedOutEntries.findIndex((e) => e[0] === 'js');
+    expect(jsIdx).toBeGreaterThan(3);
+  });
+
+  it('includes static gtag.js markup for G-2KK154DBE3 after analytics.js in <head> across all 9 docs/ HTML pages', () => {
+    const staticGtagTag =
+      '<script async src="https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3"></script>';
+    for (const relPath of ALL_PUBLIC_HTML_PAGES) {
+      const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
+      const headMatch = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+      expect(headMatch).not.toBeNull();
+      const headHtml = headMatch![1];
+      const analyticsIdx = headHtml.search(
+        /<script\b[^>]*\bsrc\s*=\s*["'](?:\.\.\/)?assets\/analytics\.js["'][^>]*>\s*<\/script>/i
+      );
+      const gtagIdx = headHtml.indexOf(staticGtagTag);
+      expect(analyticsIdx).toBeGreaterThan(-1);
+      expect(gtagIdx).toBeGreaterThan(analyticsIdx);
+    }
   });
 
   it('auto-opens consent banner in EEA/UK/CH timezones and shows opt-out preference toggle in non-EEA timezones', () => {
@@ -398,6 +470,8 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(usBanner?.style.display).toBe('none');
     expect(usToggle?.style.display).toBe('inline-flex');
     expect(usToggle?.textContent).toBe('Analytics: On');
+    expect(usToggle?.getAttribute('aria-pressed')).toBe('true');
+    expect(usToggle?.getAttribute('data-consent-state')).toBe('default');
 
     // Non-EEA visitor opens preference banner via toggle and opts out
     usToggle?.click();
@@ -409,6 +483,8 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(usBanner?.style.display).toBe('none');
     expect(usToggle?.style.display).toBe('inline-flex');
     expect(usToggle?.textContent).toBe('Analytics: Off');
+    expect(usToggle?.getAttribute('aria-pressed')).toBe('false');
+    expect(usToggle?.getAttribute('data-consent-state')).toBe('denied');
 
     // EEA/UK/CH visitor with no stored choice sees the opt-in banner automatically
     const eeaVisit = runAnalyticsSandbox({
