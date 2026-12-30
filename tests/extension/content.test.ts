@@ -108,6 +108,14 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     return getSiblingBadges(chip)[0] || null;
   }
 
+  function getModalHost(): MockElement | null {
+    return env.document.getElementById('autogifter-modal-host');
+  }
+
+  function getModalFromShadow(): MockElement | null {
+    return getModalHost()?.shadowRoot?.getElementById('autogifter-modal') || null;
+  }
+
   it('scans Google Calendar grid and injects 🎁 native sibling buttons only for celebration events', () => {
     const { birthdayChip, anniversaryChip, standupChip, doctorChip } = createCalendarGrid();
 
@@ -193,13 +201,19 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const clickEvt = new MockEvent('click', { bubbles: true });
     badge?.dispatchEvent(clickEvt);
 
-    const modal = env.document.getElementById('autogifter-modal');
+    const modalHost = getModalHost();
+    expect(modalHost).not.toBeNull();
+    expect(modalHost?.shadowRoot).not.toBeNull();
+    expect(modalHost?.shadowRoot?.mode).toBe('open');
+    expect(modalHost?.shadowRoot?.querySelector('style')).not.toBeNull();
+
+    const modal = getModalFromShadow();
     expect(modal).not.toBeNull();
 
     const titleText = modal?.textContent || '';
     expect(titleText).toContain('Sarah');
 
-    // FloristOne bouquets present with 1-click order buttons
+    // FloristOne bouquets present with Featured Hero Card + compact selector strip
     const bouquetCards = modal?.querySelectorAll('.autogifter-bouquet-card') || [];
     expect(bouquetCards.length).toBeGreaterThanOrEqual(1);
 
@@ -211,19 +225,23 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(firstOrderUrl).toContain('affiliateid=2026097209');
   });
 
-  it('renders direct FloristOne cart order links for all top bouquets', () => {
+  it('renders direct FloristOne cart order links for all top bouquets when selected', () => {
     const { birthdayChip } = createCalendarGrid();
     content.scanAndInjectBadges(env.document.body);
 
     const badge = getSiblingBadge(birthdayChip);
     badge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
 
-    const modal = env.document.getElementById('autogifter-modal');
-    const orderBtns = modal?.querySelectorAll('.autogifter-btn-order') || [];
-    expect(orderBtns.length).toBeGreaterThanOrEqual(1);
+    const modal = getModalFromShadow();
+    const cards = modal?.querySelectorAll('.autogifter-bouquet-card') || [];
+    expect(cards.length).toBeGreaterThanOrEqual(4);
 
-    orderBtns.forEach((btn: any) => {
-      const url = btn.getAttribute('href') || '';
+    cards.forEach((card: any, idx: number) => {
+      if (idx > 0) {
+        card.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      }
+      const orderBtn = modal?.querySelector('.autogifter-btn-order');
+      const url = orderBtn?.getAttribute('href') || '';
       expect(url.startsWith('https://')).toBe(true);
       expect(url).toContain('floristone.com/cart.cfm');
       expect(url).toContain('source_id=aff');
@@ -320,17 +338,18 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       celebrationType: 'birthday',
       rawTitle: "Sarah's Birthday 🎂",
     });
-    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+    expect(getModalFromShadow()).not.toBeNull();
 
     // Clicking inside the card must NOT close the modal
     const card = modal.querySelector('.autogifter-modal-card');
     expect(card).not.toBeNull();
     card.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+    expect(getModalFromShadow()).not.toBeNull();
 
-    // Clicking directly on the backdrop closes the modal cleanly
+    // Clicking directly on the backdrop closes the modal cleanly and removes the Shadow DOM host
     modal.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    expect(getModalFromShadow()).toBeNull();
+    expect(getModalHost()).toBeNull();
   });
 
   it('closes the gift modal when pressing the Escape key and cleans up the keydown listener', () => {
@@ -339,15 +358,16 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       celebrationType: 'birthday',
       rawTitle: "Sarah's Birthday 🎂",
     });
-    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+    expect(getModalFromShadow()).not.toBeNull();
 
     // Non-Escape key does not close
     env.document.dispatchEvent(new MockEvent('keydown', { key: 'Enter' }));
-    expect(env.document.getElementById('autogifter-modal')).not.toBeNull();
+    expect(getModalFromShadow()).not.toBeNull();
 
     // Escape key closes cleanly
     env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
-    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    expect(getModalFromShadow()).toBeNull();
+    expect(getModalHost()).toBeNull();
 
     // Listener was cleaned up on close
     expect((env.document.listeners['keydown'] || []).length).toBe(0);
@@ -479,7 +499,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(sympBadge?.dataset.occasionCategory).toBe('sympathy');
     sympBadge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
 
-    const sympModal = env.document.getElementById('autogifter-modal');
+    const sympModal = getModalFromShadow();
     const sympCards = sympModal?.querySelectorAll('.autogifter-bouquet-card') || [];
     const expectedSympIds = core.getBestsellers('sympathy', 5).map((i: any) => i.id);
     expect(sympCards.map((c: any) => c.dataset.itemId)).toEqual(expectedSympIds);
@@ -489,7 +509,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(thanksBadge?.dataset.occasionCategory).toBe('thanksgiving');
     thanksBadge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
 
-    const thanksModal = env.document.getElementById('autogifter-modal');
+    const thanksModal = getModalFromShadow();
     const thanksCards = thanksModal?.querySelectorAll('.autogifter-bouquet-card') || [];
     const expectedThanksIds = core.getBestsellers('thanksgiving', 5).map((i: any) => i.id);
     expect(thanksCards.map((c: any) => c.dataset.itemId)).toEqual(expectedThanksIds);
@@ -517,15 +537,18 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(giftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(true);
     expect(modal?.querySelectorAll('.autogifter-btn-giftcard') || []).toHaveLength(0);
 
-    // Switching to International without verified credentials keeps flowers panel visible with notice
+    // Switching to International without verified credentials keeps flowers panel visible with consolidated policy banner
     const intlBtn = modal
       ?.querySelectorAll('.autogifter-region-pill')
       .find((b: any) => b.dataset.region === 'GLOBAL');
     intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    const intlNotice = modal?.querySelector('.autogifter-region-notice');
-    expect(intlNotice?.textContent).toContain('US & Canada delivery only');
+    expect(modal?.querySelector('.autogifter-region-notice')).toBeNull();
+    const intlBanner = bouquetPanel?.querySelector('.autogifter-delivery-policy-banner');
+    expect(intlBanner?.textContent).toContain('US & Canada local florist delivery only');
+    expect(intlBanner?.classList.contains('warning')).toBe(true);
     expect(bouquetPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
     expect(modal?.querySelectorAll('.autogifter-btn-giftcard') || []).toHaveLength(0);
+    expect(modal?.querySelector('.autogifter-digital-fallback-link')).toBeNull();
   });
 
   it('renders tiered digital gift card selector ($15-$100) with verified HTTPS links, telemetry, and region switching when real credentials are configured', () => {
@@ -592,8 +615,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         ?.querySelectorAll('.autogifter-region-pill')
         .find((b: any) => b.dataset.region === 'GLOBAL');
       intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-      const intlNotice = modal?.querySelector('.autogifter-region-notice');
-      expect(intlNotice?.textContent).toContain('US & Canada delivery only');
+      expect(modal?.querySelector('.autogifter-region-notice')).toBeNull();
+      const flowersPanel = modal?.querySelector('#autogifter-panel-flowers');
+      const intlBanner = flowersPanel?.querySelector('.autogifter-delivery-policy-banner');
+      expect(intlBanner?.textContent).toContain('US & Canada local florist delivery only');
       const intlPartnerCards = modal?.querySelectorAll('.autogifter-partner-card') || [];
       expect(intlPartnerCards.map((c: any) => c.dataset.partnerId)).not.toContain('doordash_egift');
     } finally {
@@ -618,16 +643,23 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         affiliateId: '777888999',
       });
 
-      const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
-      expect(orderLinks.length).toBeGreaterThanOrEqual(2);
+      const orderLink = modal?.querySelector('.autogifter-btn-order');
+      expect(orderLink).not.toBeNull();
 
-      const firstHref = orderLinks[0].getAttribute('href') || '';
+      const firstHref = orderLink?.getAttribute('href') || '';
       expect(firstHref.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
       expect(firstHref).toContain('affiliateid=777888999');
       expect(firstHref).toContain('sub_id=ext_modal__anniversary__slot1');
 
-      const secondHref = orderLinks[1].getAttribute('href') || '';
+      // Selecting second bouquet tile updates hero order link to slot2
+      const cards = modal?.querySelectorAll('.autogifter-bouquet-card') || [];
+      expect(cards.length).toBeGreaterThanOrEqual(2);
+      cards[1].dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const secondHref = orderLink?.getAttribute('href') || '';
       expect(secondHref).toContain('sub_id=ext_modal__anniversary__slot2');
+
+      // Select first bouquet tile again before clicking order link for slot1 telemetry check
+      cards[0].dispatchEvent(new MockEvent('click', { bubbles: true }));
 
       const browseLink = modal?.querySelector('.autogifter-browse-all-link');
       const browseHref = browseLink?.getAttribute('href') || '';
@@ -637,7 +669,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
 
       // Click order link: stops propagation, does NOT cancel navigation, logs zero-PII click
       const orderEvt = new MockEvent('click', { bubbles: true });
-      orderLinks[0].dispatchEvent(orderEvt);
+      orderLink?.dispatchEvent(orderEvt);
       expect(orderEvt.propagationStopped).toBe(true);
       expect(orderEvt.defaultPrevented).toBe(false);
 
@@ -715,20 +747,21 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     // Native <button type="button"> dispatches click on Enter/Space activation
     badge.click();
 
-    const modal = env.document.getElementById('autogifter-modal');
+    const modal = getModalFromShadow();
+    const shadowRoot = getModalHost()?.shadowRoot;
     expect(modal).not.toBeNull();
     expect(modal?.tagName).toBe('DIALOG');
     expect(modal?.open).toBe(true);
     expect(modal?.showModalCalled).toBe(true);
     expect(modal?.getAttribute('aria-labelledby')).toBe('autogifter-modal-title');
     expect(modal?.getAttribute('aria-describedby')).toBe('autogifter-modal-subtitle');
-    expect(env.document.getElementById('autogifter-modal-title')).not.toBeNull();
-    expect(env.document.getElementById('autogifter-modal-subtitle')).not.toBeNull();
+    expect(shadowRoot?.getElementById('autogifter-modal-title')).not.toBeNull();
+    expect(shadowRoot?.getElementById('autogifter-modal-subtitle')).not.toBeNull();
 
     // Focus should be placed inside the modal (on close button)
     const closeBtn = modal?.querySelector('.autogifter-modal-close');
-    expect(env.document.activeElement).toBe(closeBtn);
-    expect(modal?.contains(env.document.activeElement)).toBe(true);
+    expect(shadowRoot?.activeElement).toBe(closeBtn);
+    expect(modal?.contains(shadowRoot?.activeElement || null)).toBe(true);
   });
 
   it('traps Tab and Shift+Tab focus inside #autogifter-modal and isolates keys from Google Calendar', () => {
@@ -744,7 +777,8 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     badge.focus();
     badge.click();
 
-    const modal = env.document.getElementById('autogifter-modal')!;
+    const modal = getModalFromShadow()!;
+    const shadowRoot = getModalHost()!.shadowRoot!;
     const closeBtn = modal.querySelector('.autogifter-modal-close')!;
     const browseLink = modal.querySelector('.autogifter-browse-all-link')!;
     const regionPills = modal.querySelectorAll('.autogifter-region-pill');
@@ -753,26 +787,26 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       .find((b: any) => b.dataset.tab === 'flowers')!;
     const toggles = modal.querySelectorAll('.autogifter-bouquet-toggle');
 
-    expect(env.document.activeElement).toBe(closeBtn);
+    expect(shadowRoot.activeElement).toBe(closeBtn);
 
     // Shift+Tab from first focusable element wraps to last focusable element (browseLink)
     const shiftTabEvt = new MockEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true });
     closeBtn.dispatchEvent(shiftTabEvt);
     expect(shiftTabEvt.defaultPrevented).toBe(true);
     expect(shiftTabEvt.propagationStopped).toBe(true);
-    expect(env.document.activeElement).toBe(browseLink);
+    expect(shadowRoot.activeElement).toBe(browseLink);
 
     // Tab from last focusable element wraps back to first focusable element (closeBtn)
     const wrapTabEvt = new MockEvent('keydown', { key: 'Tab', bubbles: true });
     browseLink.dispatchEvent(wrapTabEvt);
     expect(wrapTabEvt.defaultPrevented).toBe(true);
     expect(wrapTabEvt.propagationStopped).toBe(true);
-    expect(env.document.activeElement).toBe(closeBtn);
+    expect(shadowRoot.activeElement).toBe(closeBtn);
 
-    // Tab from closeBtn advances to the first visible control (region pill), skipping hidden flowers panel
+    // Tab from closeBtn advances to the first visible control (region pill), skipping hidden panels
     const nextTabEvt = new MockEvent('keydown', { key: 'Tab', bubbles: true });
     closeBtn.dispatchEvent(nextTabEvt);
-    expect(env.document.activeElement).toBe(regionPills[0]);
+    expect(shadowRoot.activeElement).toBe(regionPills[0]);
 
     const controllerLib = require('../../extension/content/dialogController.js');
     const defaultFlowerFocusables = controllerLib.getFocusableElements(modal);
@@ -795,29 +829,32 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     // 1. Escape dismissal
     badge.focus();
     badge.click();
-    let modal = env.document.getElementById('autogifter-modal')!;
+    let modal = getModalFromShadow()!;
     expect(modal).not.toBeNull();
 
     const escEvt = new MockEvent('keydown', { key: 'Escape', bubbles: true });
     modal.dispatchEvent(escEvt);
     expect(escEvt.defaultPrevented).toBe(true);
     expect(escEvt.propagationStopped).toBe(true);
-    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    expect(getModalFromShadow()).toBeNull();
+    expect(getModalHost()).toBeNull();
     expect(env.document.activeElement).toBe(badge);
 
     // 2. Close button dismissal
     badge.click();
-    modal = env.document.getElementById('autogifter-modal')!;
+    modal = getModalFromShadow()!;
     const closeBtn = modal.querySelector('.autogifter-modal-close')!;
     closeBtn.click();
-    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    expect(getModalFromShadow()).toBeNull();
+    expect(getModalHost()).toBeNull();
     expect(env.document.activeElement).toBe(badge);
 
     // 3. Backdrop click dismissal (clicking dialog element directly)
     badge.click();
-    modal = env.document.getElementById('autogifter-modal')!;
+    modal = getModalFromShadow()!;
     modal.click();
-    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    expect(getModalFromShadow()).toBeNull();
+    expect(getModalHost()).toBeNull();
     expect(env.document.activeElement).toBe(badge);
   });
 
@@ -866,33 +903,26 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(env.document.activeElement).toBe(trigger);
   });
 
-  it('exposes semantic bouquet disclosure buttons with aria-expanded, aria-controls, chevron, and no nested links', () => {
+  it('exposes semantic bouquet selector buttons with aria-pressed, Featured Hero Card sync, and no nested links', () => {
     const modal = content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
       rawTitle: "Sarah's Birthday",
     });
 
+    const heroCard = modal.querySelector('.autogifter-bouquet-hero');
+    expect(heroCard).not.toBeNull();
+
     const cards = modal.querySelectorAll('.autogifter-bouquet-card');
     const toggles = modal.querySelectorAll('.autogifter-bouquet-toggle');
     expect(toggles.length).toBe(cards.length);
     expect(toggles.length).toBeGreaterThanOrEqual(2);
 
-    // Verify semantics and non-nesting on every bouquet card
+    // Verify semantics and non-nesting on every bouquet tile
     toggles.forEach((toggle: MockElement, idx: number) => {
       expect(toggle.tagName).toBe('BUTTON');
       expect(toggle.type).toBe('button');
-      expect(toggle.getAttribute('aria-expanded')).toBe(idx === 0 ? 'true' : 'false');
-
-      const controlsId = toggle.getAttribute('aria-controls');
-      expect(controlsId).toBeTruthy();
-      const panel = env.document.getElementById(controlsId!);
-      expect(panel).not.toBeNull();
-      expect(panel?.classList.contains('autogifter-bouquet-desc')).toBe(true);
-
-      const chevron = toggle.querySelector('.autogifter-bouquet-chevron');
-      expect(chevron).not.toBeNull();
-      expect(chevron?.getAttribute('aria-hidden')).toBe('true');
+      expect(toggle.getAttribute('aria-pressed')).toBe(idx === 0 ? 'true' : 'false');
 
       // No <a> element may be nested inside a <button>
       expect(toggle.querySelectorAll('a').length).toBe(0);
@@ -904,17 +934,18 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(btn.querySelectorAll('a').length).toBe(0);
     });
 
-    // Clicking second toggle expands second card and collapses first
+    // Clicking second toggle selects second card and updates Featured Hero Card
     toggles[1].click();
     expect(cards[0].classList.contains('active')).toBe(false);
     expect(cards[1].classList.contains('active')).toBe(true);
-    expect(toggles[0].getAttribute('aria-expanded')).toBe('false');
-    expect(toggles[1].getAttribute('aria-expanded')).toBe('true');
+    expect(toggles[0].getAttribute('aria-pressed')).toBe('false');
+    expect(toggles[1].getAttribute('aria-pressed')).toBe('true');
+    expect(heroCard?.dataset.itemId).toBe(cards[1].dataset.itemId);
 
-    // Clicking active second toggle collapses it
+    // Clicking active second toggle deselects it
     toggles[1].click();
     expect(cards[1].classList.contains('active')).toBe(false);
-    expect(toggles[1].getAttribute('aria-expanded')).toBe('false');
+    expect(toggles[1].getAttribute('aria-pressed')).toBe('false');
   });
 
   it('uses thumbnailImage with lazy loading, async decoding, and 96x96 dimensions in openGiftModal, with detailImage fallback', () => {
@@ -1054,7 +1085,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     }
   });
 
-  it('sets unique accessible aria-label values starting with "Order on FloristOne" on all modal order links while preserving visible text', () => {
+  it('sets unique accessible aria-label values starting with "Order on FloristOne" on hero order link as each bouquet is selected', () => {
     const bestsellers = core.getBestsellers('birthday', 5);
     expect(bestsellers.length).toBe(5);
 
@@ -1064,21 +1095,27 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       rawTitle: "Sarah's Birthday",
     });
 
-    const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
-    expect(orderLinks.length).toBe(5);
+    const cards = modal?.querySelectorAll('.autogifter-bouquet-card') || [];
+    expect(cards.length).toBe(5);
+    const orderLink = modal?.querySelector('.autogifter-btn-order');
+    expect(orderLink).not.toBeNull();
 
-    const ariaLabels = orderLinks.map((link: MockElement) => link.getAttribute('aria-label') || '');
-    expect(new Set(ariaLabels).size).toBe(5);
-
-    orderLinks.forEach((link: MockElement, idx: number) => {
+    const ariaLabels: string[] = [];
+    cards.forEach((card: MockElement, idx: number) => {
+      if (idx > 0) {
+        card.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      }
       const item = bestsellers[idx];
-      const ariaLabel = link.getAttribute('aria-label') || '';
-      expect(link.textContent).toBe('🛒 Order on FloristOne');
+      const ariaLabel = orderLink?.getAttribute('aria-label') || '';
+      ariaLabels.push(ariaLabel);
+      expect(orderLink?.textContent).toBe('🛒 Order on FloristOne');
       expect(ariaLabel.startsWith('Order on FloristOne')).toBe(true);
       expect(ariaLabel).toContain(item.name);
       expect(ariaLabel).toContain(`$${item.price.toFixed(2)}`);
       expect(ariaLabel).toBe(core.formatFloristOneOrderLabel(item));
     });
+
+    expect(new Set(ariaLabels).size).toBe(5);
   });
 
   it('falls back safely for order link aria-label when core.formatFloristOneOrderLabel or item fields are missing', () => {
@@ -1102,16 +1139,18 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         rawTitle: "Sarah's Birthday",
       });
 
-      const orderLinks = modal?.querySelectorAll('.autogifter-btn-order') || [];
-      expect(orderLinks).toHaveLength(4);
-      expect(orderLinks[0].getAttribute('aria-label')).toBe(
+      const cards = modal?.querySelectorAll('.autogifter-bouquet-card') || [];
+      const orderLink = modal?.querySelector('.autogifter-btn-order');
+      expect(cards).toHaveLength(4);
+      expect(orderLink?.getAttribute('aria-label')).toBe(
         'Order on FloristOne: Pink Posh Bouquet ($89.95)'
       );
-      expect(orderLinks[1].getAttribute('aria-label')).toBe(
-        'Order on FloristOne: Name Only Bouquet'
-      );
-      expect(orderLinks[2].getAttribute('aria-label')).toBe('Order on FloristOne ($74.50)');
-      expect(orderLinks[3].getAttribute('aria-label')).toBe('Order on FloristOne');
+      cards[1].dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(orderLink?.getAttribute('aria-label')).toBe('Order on FloristOne: Name Only Bouquet');
+      cards[2].dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(orderLink?.getAttribute('aria-label')).toBe('Order on FloristOne ($74.50)');
+      cards[3].dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(orderLink?.getAttribute('aria-label')).toBe('Order on FloristOne');
     } finally {
       (global as any).AutoGifterCore = originalCore;
     }
@@ -1280,7 +1319,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(anniv.daysUntil).toBe(9);
     });
 
-    it('renders delivery policy banner, date-aware cart links, and digital gift card fallback in modal', () => {
+    it('scopes consolidated delivery policy banner and in-UI digital fallback button to Flowers panel', () => {
       core.configurePartnerCredentials({
         GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
         AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
@@ -1296,7 +1335,16 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
           now: new Date(2026, 11, 12, 11, 0, 0),
         });
 
-        const banner = modal?.querySelector('.autogifter-delivery-policy-banner');
+        const flowersPanel = modal?.querySelector('#autogifter-panel-flowers');
+        const giftCardsPanel = modal?.querySelector('#autogifter-panel-giftcards');
+        const giftCardsTab = modal?.querySelector('#autogifter-tab-giftcards') as any;
+        const flowersTab = modal?.querySelector('#autogifter-tab-flowers') as any;
+        const footer = modal?.querySelector('.autogifter-modal-footer');
+
+        // Exactly one delivery policy banner inside #autogifter-panel-flowers and zero duplicate region notices
+        expect(modal?.querySelectorAll('.autogifter-delivery-policy-banner')).toHaveLength(1);
+        expect(modal?.querySelectorAll('.autogifter-region-notice')).toHaveLength(0);
+        const banner = flowersPanel?.querySelector('.autogifter-delivery-policy-banner');
         expect(banner).not.toBeNull();
         expect(banner?.textContent).toContain('US & Canada local florist delivery');
         expect(banner?.textContent).toContain('Service fee applies at checkout');
@@ -1307,10 +1355,24 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         const firstOrderLink = modal?.querySelector('.autogifter-btn-order');
         expect(firstOrderLink?.getAttribute('href')).toContain('delivery_date=2026-12-12');
 
-        const fallbackLink = modal?.querySelector('.autogifter-digital-fallback-link');
-        expect(fallbackLink).not.toBeNull();
-        expect(fallbackLink?.textContent).toContain('Switch to digital gift cards');
-        expect(fallbackLink?.getAttribute('href')).toMatch(/^https:\/\//);
+        // Fallback control is a semantic <button type="button"> inside #autogifter-panel-flowers, not in footer
+        expect(footer?.querySelector('.autogifter-digital-fallback-link')).toBeNull();
+        const fallbackBtn = flowersPanel?.querySelector('.autogifter-digital-fallback-link') as any;
+        expect(fallbackBtn).not.toBeNull();
+        expect(fallbackBtn?.tagName).toBe('BUTTON');
+        expect(fallbackBtn?.type).toBe('button');
+        expect(fallbackBtn?.getAttribute('href')).toBeNull();
+        expect(fallbackBtn?.textContent).toContain('Switch to digital gift cards');
+
+        // Clicking fallback button activates Digital Gift Cards tab in place, updates aria-selected, and transfers focus
+        const focusSpy = jest.fn();
+        giftCardsTab.focus = focusSpy;
+        fallbackBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+        expect(giftCardsTab.getAttribute('aria-selected')).toBe('true');
+        expect(flowersTab.getAttribute('aria-selected')).toBe('false');
+        expect(giftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
+        expect(flowersPanel?.classList.contains('autogifter-panel-hidden')).toBe(true);
+        expect(focusSpy).toHaveBeenCalledTimes(1);
 
         // Toggling to International updates banner to warning & digital gift card emphasis
         const regionPills = modal?.querySelectorAll('.autogifter-region-pill') || [];
@@ -1322,6 +1384,24 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       } finally {
         core.resetPartnerCredentials();
       }
+    });
+
+    it('includes dark-mode WCAG AA contrast tokens and rules in Shadow DOM modal styles for banner, fallback button, and greeting divider', () => {
+      const modal = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        rawTitle: "Sarah's Birthday",
+      });
+      const rootNode = typeof modal.getRootNode === 'function' ? modal.getRootNode() : null;
+      const styleEl = rootNode?.querySelector?.('style');
+      const css = styleEl?.textContent || '';
+      expect(css).toContain('@media (prefers-color-scheme: dark)');
+      expect(css).toContain(':host([data-theme="dark"])');
+      expect(css).toContain('.autogifter-delivery-policy-banner');
+      expect(css).toContain('.autogifter-delivery-policy-banner.warning');
+      expect(css).toContain('.autogifter-digital-fallback-link');
+      expect(css).toContain('background: transparent');
+      expect(css).toContain('.autogifter-greeting-section');
     });
   });
   it('wraps gift panels, greeting section, and footer inside .autogifter-modal-body with header, region bar, and tabs pinned above', () => {
@@ -2221,5 +2301,176 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     } finally {
       core.resetPartnerCredentials();
     }
+  });
+
+  describe('Shadow DOM Isolation, Multi-Day Deduplication, Adaptive Dark Mode & Selector Contracts', () => {
+    it('deduplicates multi-day celebration chips sharing data-eventid so only the first chip gets a badge', () => {
+      const grid = env.document.createElement('div');
+      grid.setAttribute('role', 'main');
+
+      const chips: MockElement[] = [];
+      for (let day = 1; day <= 3; day++) {
+        const cell = env.document.createElement('div');
+        const chip = env.document.createElement('div');
+        chip.setAttribute('data-eventchip', 'true');
+        chip.setAttribute('data-eventid', 'evt-multiday-bday');
+        chip.setAttribute('role', 'button');
+        chip.setAttribute(
+          'aria-label',
+          `Alex's Birthday Trip 🎂, All day, October ${10 + day}, 2026`
+        );
+        const span = env.document.createElement('span');
+        span.textContent = "Alex's Birthday Trip 🎂";
+        chip.appendChild(span);
+        cell.appendChild(chip);
+        grid.appendChild(cell);
+        chips.push(chip);
+      }
+      env.document.body.appendChild(grid);
+
+      const injected = content.scanAndInjectBadges(grid);
+      expect(injected).toBe(1);
+      expect(grid.querySelectorAll('.autogifter-badge')).toHaveLength(1);
+      expect(getSiblingBadge(chips[0])).not.toBeNull();
+      expect(getSiblingBadge(chips[1])).toBeNull();
+      expect(getSiblingBadge(chips[2])).toBeNull();
+
+      // scanCelebrationEvents also deduplicates multi-day chips by data-eventid
+      const events = content.scanCelebrationEvents(grid);
+      expect(events).toHaveLength(1);
+      expect(events[0].id).toBe('evt-multiday-bday');
+
+      // Adding a 4th continuation segment for the same eventid must NOT inject another badge
+      const cell4 = env.document.createElement('div');
+      const chip4 = env.document.createElement('div');
+      chip4.setAttribute('data-eventchip', 'true');
+      chip4.setAttribute('data-eventid', 'evt-multiday-bday');
+      chip4.setAttribute('role', 'button');
+      chip4.setAttribute('aria-label', "Alex's Birthday Trip 🎂, All day, October 14, 2026");
+      cell4.appendChild(chip4);
+      grid.appendChild(cell4);
+      expect(content.scanAndInjectBadges(cell4)).toBe(0);
+      expect(getSiblingBadge(chip4)).toBeNull();
+
+      // If the first chip is removed from the DOM, rescanning promotes the next segment to receive the badge
+      chips[0].parentNode!.removeChild(chips[0]);
+      expect(content.scanAndInjectBadges(grid)).toBe(1);
+      expect(grid.querySelectorAll('.autogifter-badge')).toHaveLength(1);
+      expect(getSiblingBadge(chips[1])).not.toBeNull();
+    });
+
+    it('detects dark mode from prefers-color-scheme and Google Calendar computed background luminance', () => {
+      // 1. Default light background -> light
+      env.document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+      expect(content.detectCalendarTheme()).toBe('light');
+
+      // 2. Dark Google Calendar [role="main"] background -> dark (even when OS is light)
+      const main = env.document.createElement('main');
+      main.setAttribute('role', 'main');
+      main.style.backgroundColor = 'rgb(19, 19, 20)';
+      env.document.body.appendChild(main);
+      expect(content.detectCalendarTheme()).toBe('dark');
+
+      const darkModal = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        rawTitle: "Sarah's Birthday 🎂",
+      });
+      expect(getModalHost()?.getAttribute('data-theme')).toBe('dark');
+      expect(darkModal.getAttribute('data-theme')).toBe('dark');
+      content.closeGiftModal();
+
+      // 3. Light background + OS prefers-color-scheme: dark -> dark
+      main.style.backgroundColor = 'rgb(255, 255, 255)';
+      (global as any).window.matchMedia = () => ({ matches: true });
+      expect(content.detectCalendarTheme()).toBe('dark');
+
+      // 4. Transparent main falls through to dark document.body -> dark
+      (global as any).window.matchMedia = () => ({ matches: false });
+      main.style.backgroundColor = 'rgba(0, 0, 0, 0)';
+      env.document.body.style.backgroundColor = 'rgb(27, 27, 27)';
+      expect(content.detectCalendarTheme()).toBe('dark');
+    });
+
+    it('ignores #autogifter-modal-host mutations and unrelated non-chip DOM insertions in MutationObserver', () => {
+      jest.useFakeTimers();
+      try {
+        const { birthdayChip } = createCalendarGrid();
+        const main = env.document.querySelector('[role="main"]')!;
+        const observer = content.initCalendarObserver(main);
+        const classifySpy = jest.spyOn(core, 'classifyEvent');
+        classifySpy.mockClear();
+
+        // 1. Shadow DOM host node mutation is ignored
+        const hostEl = env.document.createElement('div');
+        hostEl.id = 'autogifter-modal-host';
+        observer.trigger([
+          {
+            type: 'childList',
+            target: env.document.body,
+            addedNodes: [hostEl],
+            removedNodes: [],
+          },
+        ]);
+
+        // 2. Unrelated non-chip element inserted into [role="main"] is ignored
+        const unrelatedTooltip = env.document.createElement('div');
+        unrelatedTooltip.className = 'calendar-hover-tooltip';
+        unrelatedTooltip.textContent = 'Hover preview';
+        main.appendChild(unrelatedTooltip);
+        observer.trigger([
+          {
+            type: 'childList',
+            target: main,
+            addedNodes: [unrelatedTooltip],
+            removedNodes: [],
+          },
+        ]);
+
+        jest.advanceTimersByTime(300);
+        expect(classifySpy).not.toHaveBeenCalled();
+        expect(getSiblingBadges(birthdayChip)).toHaveLength(1);
+        classifySpy.mockRestore();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('uses zero minified Google Calendar class names and zero !important host chip layout overrides', () => {
+      const fs = require('fs');
+      const path = require('path');
+      const contentJs = fs.readFileSync(
+        path.resolve(__dirname, '../../extension/content/content.js'),
+        'utf8'
+      );
+      const adapterJs = fs.readFileSync(
+        path.resolve(__dirname, '../../extension/content/calendarDomAdapter.js'),
+        'utf8'
+      );
+      const contentCss = fs.readFileSync(
+        path.resolve(__dirname, '../../extension/content/content.css'),
+        'utf8'
+      );
+
+      const forbiddenSelectors = [
+        '.FaVP5e',
+        '.N4MHg',
+        '.g3dbUc',
+        '.FA1g1e',
+        '.tD12ae',
+        '.l9uCfc',
+        '.I5hhAf',
+        '.WBiqje',
+        '.ef2AEc',
+      ];
+      for (const sel of forbiddenSelectors) {
+        expect(contentJs).not.toContain(sel);
+        expect(adapterJs).not.toContain(sel);
+      }
+
+      // content.css must not inject !important host chip/title layout overrides
+      expect(contentCss).not.toMatch(/\[data-autogifter-injected[\s\S]*!important/);
+      expect(contentCss).not.toMatch(/:has\(\s*>\s*\.autogifter-badge[\s\S]*!important/);
+    });
   });
 });

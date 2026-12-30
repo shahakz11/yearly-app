@@ -431,6 +431,146 @@ body {
   font-weight: 700;
 }
 
+/* Account Switcher Card in Settings Drawer */
+.account-card {
+  background: var(--yearly-rose-subtle);
+  border: 1px solid var(--yearly-rose-border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--yearly-slate-600);
+  letter-spacing: 0.02em;
+}
+
+.account-identity-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.account-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white);
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.account-avatar.disconnected {
+  background: var(--yearly-slate-400);
+  color: var(--yearly-slate-white);
+}
+
+.account-identity-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.account-email {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--yearly-slate-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-subtext {
+  font-size: 11.5px;
+  color: var(--yearly-slate-600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn.btn-account-switch {
+  flex: 1;
+  background: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white);
+  border: 1px solid var(--yearly-rose-primary);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn.btn-account-switch:hover:not(:disabled) {
+  background: var(--yearly-rose-hover);
+  border-color: var(--yearly-rose-hover);
+}
+
+.btn.btn-account-switch:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn.btn-account-disconnect {
+  flex: 1;
+  background: var(--yearly-slate-white);
+  color: var(--yearly-rose-dark);
+  border: 1px solid var(--yearly-rose-border-strong);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn.btn-account-disconnect:hover:not(:disabled) {
+  background: var(--yearly-rose-light);
+}
+
+.btn.btn-account-disconnect:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.account-cache-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--yearly-slate-600);
+  cursor: pointer;
+  user-select: none;
+}
+
+.account-cache-checkbox input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+  accent-color: var(--yearly-rose-primary);
+}
+
+.drawer-divider {
+  border: none;
+  border-top: 1px solid #e2e8f0;
+  margin: 2px 0;
+}
+
 .settings-desc {
   font-size: 12px;
   color: #64748b;
@@ -1203,6 +1343,7 @@ body {
 }
 
 .popup-delivery-policy-banner {
+  margin-bottom: 6px;
   padding: 6px 8px;
   border-radius: 8px;
   background: #f8fafc;
@@ -1249,11 +1390,17 @@ body {
 .popup-digital-fallback-link {
   display: inline-block;
   margin-top: 7px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  font-family: inherit;
   font-size: 11px;
   font-weight: 600;
   color: #475569;
+  text-align: left;
   text-decoration: underline;
   text-underline-offset: 2px;
+  cursor: pointer;
 }
 
 .popup-digital-fallback-link:hover {
@@ -1866,6 +2013,7 @@ textarea:focus-visible,
 .btn-popup-whatsapp:focus-visible,
 .btn-popup-email:focus-visible,
 .popup-gift-tab:focus-visible,
+.popup-digital-fallback-link:focus-visible,
 .tier-chip:focus-visible,
 .chip:focus-visible,
 .bouquet-card:focus-visible,
@@ -1912,16 +2060,23 @@ textarea:focus-visible,
     color: var(--popup-text-subtle);
   }
 
+  .status-pill.checking {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-secondary);
+    border-color: var(--popup-border-strong);
+  }
+
   .status-pill.connected {
     background: rgba(6, 78, 59, 0.65);
     color: #34d399;
     border-color: rgba(16, 185, 129, 0.35);
   }
 
-  .status-pill.demo {
+  .status-pill.demo,
+  .status-pill.cached {
     background: rgba(120, 53, 15, 0.6);
-    color: #fbbf24;
-    border-color: rgba(245, 158, 11, 0.35);
+    color: #fde68a;
+    border-color: rgba(245, 158, 11, 0.4);
   }
 
   .status-pill.idle,
@@ -1929,6 +2084,12 @@ textarea:focus-visible,
     background: var(--popup-surface-muted);
     color: var(--popup-text-muted);
     border-color: var(--popup-border-strong);
+  }
+
+  .status-pill.error {
+    background: rgba(127, 29, 29, 0.6);
+    color: #fecaca;
+    border-color: rgba(248, 113, 113, 0.4);
   }
 
   .icon-button {
@@ -1989,6 +2150,12 @@ textarea:focus-visible,
     border-color: rgba(56, 189, 248, 0.4);
   }
 
+  .sync-feedback.warning {
+    background: rgba(120, 53, 15, 0.55);
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.4);
+  }
+
   .sync-feedback.error,
   .feedback-box.error,
   .card-action-feedback.error {
@@ -1997,33 +2164,30 @@ textarea:focus-visible,
     border-color: rgba(248, 113, 113, 0.4);
   }
 
-  .sync-feedback.warning {
-    background: rgba(120, 53, 15, 0.55);
-    color: #fde68a;
-    border-color: rgba(251, 191, 36, 0.4);
-  }
-
   .btn-retry-sync,
   .sync-feedback-link {
     background: var(--popup-surface);
-    border-color: rgba(251, 191, 36, 0.45);
+    border-color: rgba(251, 191, 36, 0.5);
     color: #fde68a;
   }
 
   .btn-retry-sync:hover,
   .sync-feedback-link:hover {
     background: var(--popup-surface-muted);
+    color: #fef3c7;
   }
 
   .sync-feedback.error .btn-retry-sync,
   .sync-feedback.error .sync-feedback-link {
+    background: var(--popup-surface);
     border-color: rgba(248, 113, 113, 0.5);
     color: #fecaca;
   }
 
   .sync-feedback.error .btn-retry-sync:hover,
   .sync-feedback.error .sync-feedback-link:hover {
-    background: rgba(127, 29, 29, 0.75);
+    background: var(--popup-surface-muted);
+    color: #fee2e2;
   }
 
   .settings-drawer {
@@ -2314,6 +2478,28 @@ textarea:focus-visible,
     color: #fde68a;
   }
 
+  .popup-delivery-policy-banner {
+    background: var(--popup-bg);
+    border-color: var(--popup-border);
+    border-left: 3px solid #fb7185;
+    color: var(--popup-text-secondary);
+  }
+
+  .popup-delivery-policy-banner.warning {
+    background: rgba(120, 53, 15, 0.55);
+    border-color: rgba(251, 191, 36, 0.45);
+    border-left-color: #fbbf24;
+    color: #fde68a;
+  }
+
+  .popup-digital-fallback-link {
+    color: #fda4af;
+  }
+
+  .popup-digital-fallback-link:hover {
+    color: #ffe4e6;
+  }
+
   .card-calendar-actions {
     border-top-color: var(--popup-border);
   }
@@ -2400,6 +2586,51 @@ textarea:focus-visible,
 
   .reminders-toggle-row:hover {
     background: var(--popup-surface-muted);
+  }
+
+  .account-card {
+    background: var(--popup-surface-subtle);
+    border-color: var(--popup-border);
+  }
+
+  .account-section-label,
+  .account-subtext,
+  .account-cache-checkbox {
+    color: var(--popup-text-muted);
+  }
+
+  .account-email {
+    color: var(--popup-text-primary);
+  }
+
+  .btn.btn-account-disconnect {
+    background: transparent;
+    color: #fda4af;
+    border-color: rgba(253, 164, 175, 0.45);
+  }
+
+  .btn.btn-account-disconnect:hover:not(:disabled) {
+    background: rgba(159, 18, 57, 0.35);
+  }
+
+  .drawer-divider {
+    border-top-color: var(--popup-border);
+  }
+
+  .popup-share-toggle-label {
+    color: var(--popup-text-secondary);
+  }
+
+  .popup-share-status-badge {
+    background: rgba(6, 78, 59, 0.55);
+    color: #a7f3d0;
+    border-color: rgba(52, 211, 153, 0.45);
+  }
+
+  .popup-share-status-badge.greeting-only {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-muted);
+    border-color: var(--popup-border);
   }
 }
 
