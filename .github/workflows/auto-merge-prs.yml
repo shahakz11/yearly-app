@@ -1,0 +1,207 @@
+name: Auto-Merge PRs
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - reopened
+      - ready_for_review
+      - unlabeled
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview qualifying PRs without enabling auto-merge"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-merge-prs-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  enable-auto-merge:
+    name: Enable Auto-Merge on Qualifying PRs
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.draft == false &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    steps:
+      - name: Enable auto-merge on qualifying pull requests
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const dryRun =
+              context.payload.inputs?.dry_run === true ||
+              context.payload.inputs?.dry_run === 'true';
+            const OPT_OUT_LABELS = new Set(['do-not-merge', 'no-auto-merge']);
+
+            const enableMutation = `
+              mutation($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!) {
+                enablePullRequestAutoMerge(input: {
+                  pullRequestId: $pullRequestId,
+                  mergeMethod: $mergeMethod
+                }) {
+                  pullRequest {
+                    number
+                    autoMergeRequest {
+                      enabledAt
+                      mergeMethod
+                    }
+                  }
+                }
+              }
+            `;
+
+            async function collectTargetPRs() {
+              if (context.eventName === 'pull_request') {
+                const prNumber = context.payload.pull_request.number;
+                const query = `
+                  query($owner: String!, $repo: String!, $number: Int!) {
+                    repository(owner: $owner, name: $repo) {
+                      pullRequest(number: $number) {
+                        id
+                        number
+                        isDraft
+                        isCrossRepository
+                        mergeStateStatus
+                        headRefOid
+                        autoMergeRequest {
+                          enabledAt
+                        }
+                        labels(first: 25) {
+                          nodes {
+                            name
+                          }
+                        }
+                      }
+                    }
+                  }
+                `;
+                const data = await github.graphql(query, { owner, repo, number: prNumber });
+                return data.repository.pullRequest ? [data.repository.pullRequest] : [];
+              }
+
+              const query = `
+                query($owner: String!, $repo: String!, $cursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequests(
+                      first: 50,
+                      after: $cursor,
+                      states: OPEN,
+                      baseRefName: "main"
+                    ) {
+                      pageInfo {
+                        hasNextPage
+                        endCursor
+                      }
+                      nodes {
+                        id
+                        number
+                        isDraft
+                        isCrossRepository
+                        mergeStateStatus
+                        headRefOid
+                        autoMergeRequest {
+                          enabledAt
+                        }
+                        labels(first: 25) {
+                          nodes {
+                            name
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              `;
+              const result = [];
+              let cursor = null;
+              let hasNextPage = true;
+              while (hasNextPage) {
+                const data = await github.graphql(query, { owner, repo, cursor });
+                const prs = data.repository.pullRequests;
+                result.push(...prs.nodes);
+                hasNextPage = prs.pageInfo.hasNextPage;
+                cursor = prs.pageInfo.endCursor;
+              }
+              return result;
+            }
+
+            const prs = await collectTargetPRs();
+            const summaryRows = [];
+
+            for (const pr of prs) {
+              if (pr.isDraft) {
+                core.info(`Skipping draft PR #${pr.number}.`);
+                continue;
+              }
+              if (pr.isCrossRepository) {
+                core.info(`Skipping fork PR #${pr.number}.`);
+                continue;
+              }
+              const labels = (pr.labels?.nodes || []).map((l) => l.name.toLowerCase());
+              if (labels.some((l) => OPT_OUT_LABELS.has(l))) {
+                core.info(`Skipping PR #${pr.number} due to opt-out label.`);
+                summaryRows.push(`| #${pr.number} | Skipped (opt-out label) |`);
+                continue;
+              }
+              if (pr.autoMergeRequest) {
+                core.info(`PR #${pr.number} already has auto-merge enabled.`);
+                summaryRows.push(`| #${pr.number} | Already enabled |`);
+                continue;
+              }
+
+              if (dryRun) {
+                core.info(`[dry-run] Would enable auto-merge (MERGE) on PR #${pr.number}.`);
+                summaryRows.push(`| #${pr.number} | Dry-run (would enable auto-merge) |`);
+                continue;
+              }
+
+              try {
+                await github.graphql(enableMutation, {
+                  pullRequestId: pr.id,
+                  mergeMethod: 'MERGE',
+                });
+                core.info(`Enabled auto-merge (MERGE) on PR #${pr.number}.`);
+                summaryRows.push(`| #${pr.number} | Auto-merge enabled (merge commit) |`);
+              } catch (err) {
+                const message = err.message || String(err);
+                if (/clean status/i.test(message)) {
+                  try {
+                    await github.rest.pulls.merge({
+                      owner,
+                      repo,
+                      pull_number: pr.number,
+                      merge_method: 'merge',
+                      sha: pr.headRefOid,
+                    });
+                    core.info(`PR #${pr.number} was already clean and has been merged.`);
+                    summaryRows.push(`| #${pr.number} | Merged immediately (all checks passed) |`);
+                  } catch (mergeErr) {
+                    core.warning(`Could not merge clean PR #${pr.number}: ${mergeErr.message || mergeErr}`);
+                    summaryRows.push(`| #${pr.number} | Merge skipped (${mergeErr.status || 'error'}) |`);
+                  }
+                } else if (/not allowed|protected branch|unstable|not mergeable|workflows/i.test(message)) {
+                  core.warning(`Skipping PR #${pr.number}: ${message}`);
+                  summaryRows.push(`| #${pr.number} | Skipped (${message.split('\n')[0]}) |`);
+                } else {
+                  throw err;
+                }
+              }
+            }
+
+            if (summaryRows.length > 0) {
+              await core.summary
+                .addHeading('Auto-Merge PRs Summary')
+                .addRaw(`| PR | Result |\n| --- | --- |\n${summaryRows.join('\n')}\n`)
+                .write();
+            }
