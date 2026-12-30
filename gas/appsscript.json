@@ -33,9 +33,14 @@
         "https://www.giftcards.com/",
         "https://www.amazon.com/",
         "https://api.whatsapp.com/",
+        "https://mail.google.com/",
         "https://yearly.click/"
       ],
       "universalActions": [
+        {
+          "label": "View Health Logs",
+          "runFunction": "onViewHealthLogsCard"
+        },
         {
           "label": "Privacy Policy",
           "openLink": "https://yearly.click/privacy.html"
