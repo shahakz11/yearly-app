@@ -47,7 +47,7 @@ Depending on the files you modify, also run the matching workflow checks from `.
 # Git ignore hygiene (verifies no tracked or staged files match .gitignore; matches .github/workflows/git-hygiene.yml)
 npm run check:git-ignore
 
-# Repository hygiene, JSON/manifest validation, JS syntax & CoreEngine parity
+# Repository hygiene, JSON/manifest validation, JS syntax, CoreEngine parity & GitHub Actions SHA-pinning policy
 npm run lint:hygiene
 
 # Docs static site: compile shared Tailwind CSS first (required before local preview, verify:docs, or verify_website.py)
@@ -99,4 +99,5 @@ npm run test:e2e
 - **No skipped required checks**: Do not add `paths` or `paths-ignore` filters to `.github/workflows/ci.yml` or `.github/workflows/lint.yml` so required branch-protection checks always report.
 - **Compiler & test strictness**: Keep `tsconfig.json` (`strict: true`) and `jest.config.js` (hermetic `node` test environment) intact.
 - **CoreEngine parity**: Keep `shared/CoreEngine.js`, `gas/CoreEngine.js`, and `extension/core/CoreEngine.js` byte-identical (enforced by `npm run lint:hygiene`).
+- **Workflow supply-chain pinning**: Pin all non-local `uses:` references in `.github/workflows/*.{yml,yaml}` to immutable 40-character commit SHAs (with trailing version comments) and never pipe `curl` directly to `sh`/`bash` (enforced by `npm run lint:hygiene`).
 - **Git ignore hygiene & local setup**: Never track or force-add files matched by `.gitignore` (enforced locally via `.husky/pre-commit`, wired by `npm run prepare`, and in CI via `.github/workflows/git-hygiene.yml` running `npm run check:git-ignore`). Production GAS releases must go through `.github/workflows/deploy-gas.yml` (`gas-staging` -> approved `gas-production`); for local staging QA, copy `.clasp.example.json` to `.clasp.staging.json` with your staging `scriptId` and run `npm run gas:verify` / `npm run gas:staging:push` (never force-push against production).
