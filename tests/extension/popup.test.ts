@@ -1868,6 +1868,44 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(darkBlock).toContain('.btn-retry-sync');
   });
 
+  it('declares Quick-Add, Import, address-less, and share-hint error dark overrides after their light base rules in popup.css', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../../extension/popup/popup.css'), 'utf8');
+    const lastDarkIdx = css.lastIndexOf('@media (prefers-color-scheme: dark)');
+    expect(lastDarkIdx).toBeGreaterThan(-1);
+
+    const beforeLastDark = css.slice(0, lastDarkIdx);
+    const lastDarkBlock = css.slice(lastDarkIdx);
+
+    const baseSelectors = [
+      '.btn-quick-add-toggle',
+      '.btn-quick-add-toggle.active',
+      '.creator-card',
+      '.creator-tabs',
+      '.creator-input',
+      '.occasion-pill-btn',
+      '.import-dropzone',
+      '.import-dropzone:hover',
+      '.import-progress-text',
+      '.contacts-sync-help-link',
+      '.popup-address-mode-toggle',
+      '.popup-addressless-panel',
+      '.popup-addressless-chip',
+      '.popup-share-hint.error',
+    ];
+
+    for (const selector of baseSelectors) {
+      const basePos = beforeLastDark.lastIndexOf(selector);
+      const darkPos = lastDarkBlock.indexOf(selector);
+      expect(basePos).toBeGreaterThan(-1);
+      expect(darkPos).toBeGreaterThan(-1);
+      expect(lastDarkIdx + darkPos).toBeGreaterThan(basePos);
+    }
+
+    expect(lastDarkBlock).toContain('color: #fda4af');
+    expect(lastDarkBlock).toContain('color: #fb7185');
+    expect(lastDarkBlock).toContain('border-color: var(--popup-border-strong)');
+  });
+
   it('persists syncWindowDays (30/90/365) and selectedCalendarIds from Settings Drawer and displays calendar labels on cards', async () => {
     const settingsDrawer = env.document.getElementById('settingsDrawer')!;
 
