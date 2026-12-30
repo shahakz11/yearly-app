@@ -2343,6 +2343,133 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     }
   });
 
+  describe('Gift Sent Badges, Modal Controls & Quick-Log Prompt', () => {
+    it('renders checkmark handled badge for events logged in the same year and standard gift badge for the next year', async () => {
+      env.chrome.storage._localMap.autogifter_gift_history = [
+        {
+          id: 'gh-1',
+          eventId: 'evt-sarah-101',
+          recipientName: 'Sarah',
+          eventDate: '2026-10-02',
+          year: 2026,
+          giftName: 'Roses',
+          sentAt: '2026-09-25T10:00:00.000Z',
+        },
+      ];
+
+      // Reload content script with pre-populated gift history
+      jest.resetModules();
+      (global as any).AutoGifterCore = core;
+      (
+        global as any
+      ).AutoGifterDialogController = require('../../extension/content/dialogController.js');
+      (
+        global as any
+      ).AutoGifterCalendarDomAdapter = require('../../extension/content/calendarDomAdapter.js');
+      content = require('../../extension/content/content.js');
+      await new Promise((r) => setTimeout(r, 10));
+
+      const { birthdayChip } = createCalendarGrid();
+      content.scanAndInjectBadges(env.document.body);
+
+      const badge = getSiblingBadge(birthdayChip);
+      expect(badge).toBeTruthy();
+      expect(badge?.textContent).toBe('✓');
+      expect(badge?.className).toContain('autogifter-badge--sent');
+      expect(badge?.getAttribute('data-gift-sent')).toBe('true');
+
+      // Next-year occurrence resets to standard gift icon (simulating navigating to 2027 view)
+      birthdayChip.parentNode!.removeChild(birthdayChip);
+      const nextYearChip = env.document.createElement('div');
+      nextYearChip.setAttribute('data-eventchip', 'true');
+      nextYearChip.setAttribute('data-eventid', 'evt-sarah-101');
+      nextYearChip.setAttribute('role', 'button');
+      nextYearChip.setAttribute(
+        'aria-label',
+        "Sarah's Birthday 🎂, All day, Saturday, October 2, 2027"
+      );
+      const nSpan = env.document.createElement('span');
+      nSpan.textContent = "Sarah's Birthday 🎂";
+      nextYearChip.appendChild(nSpan);
+      env.document.body.querySelector('[role="main"]')!.appendChild(nextYearChip);
+
+      content.scanAndInjectBadges(env.document.body);
+      const nextYearBadge = getSiblingBadge(nextYearChip);
+      expect(nextYearBadge).toBeTruthy();
+      expect(nextYearBadge?.textContent).toBe('🎁');
+      expect(nextYearBadge?.className).not.toContain('autogifter-badge--sent');
+    });
+
+    it('toggles Mark as Sent and Undo in the gift modal and shows non-blocking quick-log prompt after affiliate click', async () => {
+      const sendMessageSpy = jest
+        .spyOn(env.chrome.runtime, 'sendMessage')
+        .mockImplementation((_msg: any, cb?: any) => {
+          if (typeof cb === 'function') cb({ ok: true });
+          return Promise.resolve({ ok: true });
+        });
+
+      try {
+        content.openGiftModal({
+          eventId: 'evt-modal-sent',
+          eventTitle: "Sarah's Birthday 🎂",
+          eventDate: '2026-10-02',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+        });
+
+        const modal = getModalFromShadow()!;
+        expect(modal).toBeTruthy();
+
+        const statusBar = modal.querySelector('.autogifter-gift-status-bar')!;
+        expect(statusBar).toBeTruthy();
+        const markBtn = statusBar.querySelector('.autogifter-btn-mark-sent')!;
+        expect(markBtn).toBeTruthy();
+
+        // Clicking an affiliate order link reveals non-blocking 1-click quick-log prompt
+        const orderLink = modal.querySelector('.autogifter-btn-order');
+        if (orderLink) {
+          orderLink.dispatchEvent(new MockEvent('click'));
+          const quickLog = modal.querySelector('.autogifter-quick-log-prompt')!;
+          expect(quickLog).toBeTruthy();
+          expect(quickLog.style.display).not.toBe('none');
+          expect(quickLog.querySelector('.autogifter-btn-quick-log')).toBeTruthy();
+        }
+
+        // Click Mark as Sent -> persists to storage, suppresses reminders, switches to Undo
+        markBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 20));
+
+        expect(env.chrome.storage._localMap.autogifter_gift_history).toHaveLength(1);
+        expect(statusBar.textContent).toContain('Gift Sent');
+        expect(statusBar.querySelector('.autogifter-btn-undo-sent')).toBeTruthy();
+        expect(sendMessageSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'SUPPRESS_EVENT_REMINDERS',
+            event: expect.objectContaining({ id: 'evt-modal-sent' }),
+          }),
+          expect.any(Function)
+        );
+
+        // Click Undo -> removes from storage, restores reminders, switches back to Mark as Sent
+        const undoBtn = statusBar.querySelector('.autogifter-btn-undo-sent')!;
+        undoBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 20));
+
+        expect(env.chrome.storage._localMap.autogifter_gift_history).toHaveLength(0);
+        expect(statusBar.querySelector('.autogifter-btn-mark-sent')).toBeTruthy();
+        expect(sendMessageSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'RESTORE_EVENT_REMINDERS',
+            event: expect.objectContaining({ id: 'evt-modal-sent' }),
+          }),
+          expect.any(Function)
+        );
+      } finally {
+        sendMessageSpy.mockRestore();
+      }
+    });
+  });
+
   it('deduplicates badges and collected celebrations across multi-day split chips sharing the same data-eventid', () => {
     const main = env.document.createElement('div');
     main.setAttribute('role', 'main');

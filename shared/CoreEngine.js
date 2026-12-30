@@ -2073,6 +2073,8 @@
       'floristone.com/detail.cfm',
       'or gift card brands:',
       '🔔 reminder',
+    ];
+    var LEGACY_GENERIC_DIVIDERS_LOWER = [
       '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
       '____________________',
       '--------------------',
@@ -2088,20 +2090,35 @@
         return notes.replace(/\n{3,}/g, '\n\n').trim();
       }
 
-      // 2. Fallback legacy stripping for un-tagged previous versions
+      // 2. Legacy stripping only when Yearly/FloristOne markers are present
       var lowerNotes = notes.toLowerCase();
-      var earliestIdx = -1;
+      var earliestMarkerIdx = -1;
       for (var i = 0; i < LEGACY_NOTE_PATTERNS_LOWER.length; i++) {
         var idx = lowerNotes.indexOf(LEGACY_NOTE_PATTERNS_LOWER[i]);
-        if (idx !== -1 && (earliestIdx === -1 || idx < earliestIdx)) {
-          earliestIdx = idx;
+        if (idx !== -1 && (earliestMarkerIdx === -1 || idx < earliestMarkerIdx)) {
+          earliestMarkerIdx = idx;
         }
       }
-      if (earliestIdx !== -1) {
-        notes = notes.slice(0, earliestIdx);
+      if (earliestMarkerIdx === -1) {
+        return notes.trim();
       }
-
+      var stripIdx = earliestMarkerIdx;
+      for (var d = 0; d < LEGACY_GENERIC_DIVIDERS_LOWER.length; d++) {
+        var divIdx = lowerNotes.indexOf(LEGACY_GENERIC_DIVIDERS_LOWER[d]);
+        if (divIdx !== -1 && divIdx < stripIdx) {
+          stripIdx = divIdx;
+        }
+      }
+      notes = notes.slice(0, stripIdx);
       return notes.replace(/[-_━─\s]+$/, '').trim();
+    }
+
+    // Restores originalDescription from snapshot or strips Yearly blocks.
+    function revertEnrichedEventDescription(description, snapshot) {
+      if (snapshot && typeof snapshot.originalDescription === 'string') {
+        return snapshot.originalDescription;
+      }
+      return cleanExistingNotes(description);
     }
 
     function formatFloristOneOrderLabel(item, options) {
@@ -3400,6 +3417,7 @@
       formatFloristOneOrderLabel: formatFloristOneOrderLabel,
       buildGiftUrl: buildGiftUrl,
       cleanExistingNotes: cleanExistingNotes,
+      revertEnrichedEventDescription: revertEnrichedEventDescription,
       buildEnrichedEventDescription: buildEnrichedEventDescription,
       inspectEventDescription: inspectEventDescription,
       GREETING_TONES: GREETING_TONES,
