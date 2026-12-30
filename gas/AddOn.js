@@ -331,10 +331,10 @@ function getV3EventStartDate(event) {
 }
 
 /**
- * Extracts a YYYY-MM-DD local date string from a Calendar API v3 event (or legacy event object)
+ * Extracts a YYYY-MM-DD local date string from a Calendar API v3 event
  * in the calendar's timezone using Utilities.formatDate, with Intl and local date-getter fallbacks.
  *
- * @param {Object} event Calendar v3 Event resource (or CalendarEvent-like object)
+ * @param {Object} event Calendar API v3 Event resource
  * @param {string} [timeZone] Optional IANA timezone override
  * @return {string}
  */
@@ -342,17 +342,7 @@ function getV3EventDateString(event, timeZone) {
   if (event && event.start && event.start.date && !event.start.dateTime) {
     return String(event.start.date).slice(0, 10);
   }
-  var d = null;
-  if (
-    event &&
-    typeof event.isAllDayEvent === 'function' &&
-    event.isAllDayEvent() &&
-    typeof event.getAllDayStartDate === 'function'
-  ) {
-    d = event.getAllDayStartDate();
-  } else {
-    d = getV3EventStartDate(event);
-  }
+  var d = getV3EventStartDate(event);
   if (!d || isNaN(d.getTime())) {
     return 'Upcoming';
   }
@@ -1295,11 +1285,25 @@ var MAX_IGNORED_PROPERTY_BYTES = 7500;
 
 function estimatePropertyUtf8Bytes(str) {
   if (!str) return 0;
+  var text = String(str);
   try {
-    return unescape(encodeURIComponent(String(str))).length;
+    if (typeof Utilities !== 'undefined' && Utilities && typeof Utilities.newBlob === 'function') {
+      return Utilities.newBlob(text).getBytes().length;
+    }
+    if (
+      typeof globalThis !== 'undefined' &&
+      globalThis.Buffer &&
+      typeof globalThis.Buffer.byteLength === 'function'
+    ) {
+      return globalThis.Buffer.byteLength(text, 'utf8');
+    }
+    if (typeof globalThis !== 'undefined' && typeof globalThis.TextEncoder === 'function') {
+      return new globalThis.TextEncoder().encode(text).length;
+    }
   } catch (_) {
-    return String(str).length * 2;
+    // Fall back to conservative UTF-16 estimate below
   }
+  return text.length * 2;
 }
 
 function normalizeIgnoredTitle(title) {
@@ -3778,18 +3782,6 @@ function onSaveAddonSettings(e) {
  */
 function getEventStartDateForPolicy(event, timeZone) {
   if (!event) return null;
-  if (typeof event.getStartTime === 'function') {
-    try {
-      var legacyStart = event.getStartTime();
-      if (legacyStart instanceof Date && !isNaN(legacyStart.getTime())) {
-        return legacyStart;
-      }
-      if (legacyStart) {
-        var parsedLegacy = new Date(legacyStart);
-        if (!isNaN(parsedLegacy.getTime())) return parsedLegacy;
-      }
-    } catch (_) {}
-  }
   if (event.start) {
     if (event.start.date && !event.start.dateTime) {
       return getV3EventStartDate(event);

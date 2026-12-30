@@ -92,6 +92,19 @@ npm run test:gas
 npm run test:e2e
 ```
 
+## Governance GitHub App Credentials
+
+Repository governance workflows (`.github/workflows/sync_branch_protection.yml` and `.github/workflows/auto-update-prs.yml`) authenticate using short-lived GitHub App installation tokens minted via `actions/create-github-app-token` rather than long-lived PATs:
+
+- **Repository variable**: `GOVERNANCE_APP_ID` (GitHub App ID)
+- **Repository secret**: `GOVERNANCE_APP_PRIVATE_KEY` (GitHub App PEM private key)
+- **Required GitHub App repository permissions**:
+  - **Administration**: Read and write (`.github/workflows/sync_branch_protection.yml` requests `permission-administration: read` for `mode=audit` and `permission-administration: write` for `mode=apply`)
+  - **Contents**: Read and write (`.github/workflows/auto-update-prs.yml` requests `permission-contents: write` so branch updates trigger `pull_request` CI checks)
+  - **Pull requests**: Read and write (`.github/workflows/auto-update-prs.yml` requests `permission-pull-requests: write`)
+  - **Workflows**: Read and write *(optional — required only if `.github/workflows/auto-update-prs.yml` should update PRs that modify `.github/workflows/*`; otherwise HTTP 403 is logged and skipped)*
+- **Fail-fast behavior**: Both workflows validate `vars.GOVERNANCE_APP_ID` and `secrets.GOVERNANCE_APP_PRIVATE_KEY` up front and exit non-zero (`exit 1`) with setup guidance in `$GITHUB_STEP_SUMMARY` if either credential is missing.
+
 ## Guardrails & Notes
 
 - **Node/npm engine constraint**: `package.json` declares `"engines": { "node": ">=20.5.0", "npm": ">=9.0.0" }`. Running `npm install` on Node 18 emits an `EBADENGINE` warning; switch to Node 22 via `nvm use` (or upgrade to Node 20.5.0+).
