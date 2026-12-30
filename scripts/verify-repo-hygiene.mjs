@@ -232,244 +232,364 @@ export function verifyDesignTokensAndBrandHygiene(rootDir = DEFAULT_ROOT_DIR) {
   return { passed: localPasses, failures: localFailures };
 }
 
-console.log('=== Running Repository Hygiene Checks ===');
+const COMMIT_SHA_PIN_RE = /@[0-9a-f]{40}$/i;
+const USES_LINE_RE = /^\s*(?:-\s*)?uses:\s*(.+)$/;
+const CURL_PIPE_SHELL_RE =
+  /\bcurl\b[^\n]*\|\s*(?:sudo\s+)?(?:(?:\/usr)?\/bin\/)?(?:env\s+)?(?:ba|da|z|k|a)?sh\b/i;
 
-// 1. Validate JSON & webmanifest files
-const jsonFiles = [
-  ...walkFiles(ROOT_DIR, (_full, name) => name.endsWith('.json') || name.endsWith('.webmanifest')),
-];
+export function verifyWorkflowSupplyChainHygiene(rootDir = DEFAULT_ROOT_DIR) {
+  const localFailures = [];
+  const localPasses = [];
+  const recordPass = (msg) => localPasses.push(msg);
+  const recordFail = (msg) => localFailures.push(msg);
 
-for (const file of jsonFiles) {
-  const rel = path.relative(ROOT_DIR, file);
-  try {
-    JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (err) {
-    fail(`Invalid JSON in ${rel}: ${err.message}`);
+  const workflowsDir = path.join(rootDir, '.github', 'workflows');
+  if (!fs.existsSync(workflowsDir)) {
+    return { passed: localPasses, failures: localFailures };
   }
-}
-pass(`Validated ${jsonFiles.length} JSON/webmanifest files`);
 
-// 2. Validate Chrome extension manifest & referenced files
-const extManifestPath = path.join(ROOT_DIR, 'extension', 'manifest.json');
-if (!fs.existsSync(extManifestPath)) {
-  fail('Missing extension/manifest.json');
-} else {
-  const manifest = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
-  if (manifest.manifest_version !== 3) {
-    fail(
-      `extension/manifest.json must declare manifest_version 3 (found ${manifest.manifest_version})`
+  const workflowFiles = fs
+    .readdirSync(workflowsDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.(?:ya?ml)$/i.test(entry.name))
+    .map((entry) => path.join(workflowsDir, entry.name))
+    .sort();
+
+  let checkedUsesCount = 0;
+  let unpinnedHits = 0;
+  let curlPipeHits = 0;
+
+  for (const file of workflowFiles) {
+    const rel = path.relative(rootDir, file).split(path.sep).join('/');
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+
+    // Check non-local uses: lines for 40-char commit SHA pinning
+    for (let i = 0; i < lines.length; i += 1) {
+      const trimmed = lines[i].trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+
+      const usesMatch = USES_LINE_RE.exec(lines[i]);
+      if (!usesMatch) continue;
+
+      const rawValue = usesMatch[1].replace(/\s+#.*$/, '').trim();
+      const cleanedRef = rawValue.replace(/^['"]|['"]$/g, '').trim();
+      if (!cleanedRef || cleanedRef.startsWith('./')) continue;
+
+      checkedUsesCount += 1;
+      if (!COMMIT_SHA_PIN_RE.test(cleanedRef)) {
+        unpinnedHits += 1;
+        recordFail(
+          `${rel}:${i + 1} uses unpinned action reference '${cleanedRef}' — pin to a 40-character commit SHA`
+        );
+      }
+    }
+
+    // Check logical shell lines (joining backslash continuations) for curl pipe-to-shell patterns
+    let i = 0;
+    while (i < lines.length) {
+      const startLine = i + 1;
+      const trimmed = lines[i].trim();
+      if (!trimmed || trimmed.startsWith('#')) {
+        i += 1;
+        continue;
+      }
+
+      let logicalLine = trimmed;
+      while (logicalLine.endsWith('\\') && i + 1 < lines.length) {
+        i += 1;
+        logicalLine = `${logicalLine.slice(0, -1).trimEnd()} ${lines[i].trim()}`;
+      }
+
+      if (CURL_PIPE_SHELL_RE.test(logicalLine)) {
+        curlPipeHits += 1;
+        recordFail(
+          `${rel}:${startLine} pipes curl output directly to a shell — download a pinned release archive and verify its SHA-256 checksum instead`
+        );
+      }
+
+      i += 1;
+    }
+  }
+
+  if (unpinnedHits === 0) {
+    recordPass(
+      `All ${checkedUsesCount} external GitHub Actions uses: references across ${workflowFiles.length} workflow files are pinned to 40-char commit SHAs`
     );
-  } else {
-    pass(`extension/manifest.json is MV3 (v${manifest.version})`);
+  }
+  if (curlPipeHits === 0) {
+    recordPass(
+      `Zero curl pipe-to-shell patterns detected across ${workflowFiles.length} workflow files`
+    );
   }
 
-  const versionMatch =
-    typeof manifest.version === 'string' && /^(\d+)\.(\d+)\.(\d+)$/.exec(manifest.version);
-  if (!versionMatch) {
-    fail(`extension/manifest.json version '${manifest.version}' must be X.Y.Z semver`);
+  return { passed: localPasses, failures: localFailures };
+}
+
+function runCli() {
+  console.log('=== Running Repository Hygiene Checks ===');
+
+  // 1. Validate JSON & webmanifest files
+  const jsonFiles = [
+    ...walkFiles(
+      ROOT_DIR,
+      (_full, name) => name.endsWith('.json') || name.endsWith('.webmanifest')
+    ),
+  ];
+
+  for (const file of jsonFiles) {
+    const rel = path.relative(ROOT_DIR, file);
+    try {
+      JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (err) {
+      fail(`Invalid JSON in ${rel}: ${err.message}`);
+    }
+  }
+  pass(`Validated ${jsonFiles.length} JSON/webmanifest files`);
+
+  // 2. Validate Chrome extension manifest & referenced files
+  const extManifestPath = path.join(ROOT_DIR, 'extension', 'manifest.json');
+  if (!fs.existsSync(extManifestPath)) {
+    fail('Missing extension/manifest.json');
   } else {
-    const [, maj, min, pat] = versionMatch.map((n) => Number.parseInt(n, 10));
-    const isAboveLive107 = maj > 1 || (maj === 1 && (min > 0 || pat >= 8));
-    if (!isAboveLive107) {
+    const manifest = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
+    if (manifest.manifest_version !== 3) {
       fail(
-        `extension/manifest.json version ${manifest.version} must be >= 1.0.8 (above live CWS 1.0.7)`
+        `extension/manifest.json must declare manifest_version 3 (found ${manifest.manifest_version})`
       );
     } else {
-      pass(`extension/manifest.json version ${manifest.version} is monotonically >= 1.0.8`);
+      pass(`extension/manifest.json is MV3 (v${manifest.version})`);
     }
-  }
 
-  // Block stale ZIP archives committed in repository root
-  const rootZipFiles = fs
-    .readdirSync(ROOT_DIR, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.zip'))
-    .map((entry) => entry.name);
-  if (rootZipFiles.length > 0) {
-    fail(
-      `Stale root ZIP archive(s) found in repository root: ${rootZipFiles.join(', ')} — remove them and build via 'npm run package:extension' into dist/`
-    );
-  } else {
-    pass('No stale ZIP archives in repository root');
-  }
-
-  // Enforce extension privacy & secret guardrails
-  const telemetryPath = path.join(ROOT_DIR, 'extension', 'core', 'telemetry.js');
-  if (fs.existsSync(telemetryPath)) {
-    const telemetrySrc = fs.readFileSync(telemetryPath, 'utf8');
-    if (/\bfetch\s*\(/.test(telemetrySrc)) {
-      fail('extension/core/telemetry.js must not perform automatic remote fetch() POSTs');
+    const versionMatch =
+      typeof manifest.version === 'string' && /^(\d+)\.(\d+)\.(\d+)$/.exec(manifest.version);
+    if (!versionMatch) {
+      fail(`extension/manifest.json version '${manifest.version}' must be X.Y.Z semver`);
     } else {
-      pass('extension/core/telemetry.js is strictly local-only (no remote fetch POSTs)');
+      const [, maj, min, pat] = versionMatch.map((n) => Number.parseInt(n, 10));
+      const isAboveLive107 = maj > 1 || (maj === 1 && (min > 0 || pat >= 8));
+      if (!isAboveLive107) {
+        fail(
+          `extension/manifest.json version ${manifest.version} must be >= 1.0.8 (above live CWS 1.0.7)`
+        );
+      } else {
+        pass(`extension/manifest.json version ${manifest.version} is monotonically >= 1.0.8`);
+      }
     }
-  }
 
-  const extJsFiles = walkFiles(path.join(ROOT_DIR, 'extension'), (_full, name) =>
-    name.endsWith('.js')
-  );
-  const secretOrTrackerHits = [];
-  for (const extFile of extJsFiles) {
-    const src = fs.readFileSync(extFile, 'utf8');
-    if (/GA_API_SECRET|google-analytics\.com\/mp\/collect/.test(src)) {
-      secretOrTrackerHits.push(path.relative(ROOT_DIR, extFile));
-    }
-  }
-  if (secretOrTrackerHits.length > 0) {
-    fail(`Embedded analytics secret or GA4 tracker detected in: ${secretOrTrackerHits.join(', ')}`);
-  } else {
-    pass(
-      `No embedded analytics secrets or GA4 trackers in extension/ (${extJsFiles.length} JS files scanned)`
-    );
-  }
-
-  const referencedPaths = [];
-  if (manifest.background?.service_worker) referencedPaths.push(manifest.background.service_worker);
-  if (manifest.action?.default_popup) referencedPaths.push(manifest.action.default_popup);
-  for (const iconPath of Object.values(manifest.icons || {})) referencedPaths.push(iconPath);
-  for (const iconPath of Object.values(manifest.action?.default_icon || {}))
-    referencedPaths.push(iconPath);
-  for (const cs of manifest.content_scripts || []) {
-    for (const jsFile of cs.js || []) referencedPaths.push(jsFile);
-    for (const cssFile of cs.css || []) referencedPaths.push(cssFile);
-  }
-
-  const missingRefs = [...new Set(referencedPaths)].filter(
-    (p) => !fs.existsSync(path.join(ROOT_DIR, 'extension', p))
-  );
-  if (missingRefs.length > 0) {
-    fail(`extension/manifest.json references missing files: ${missingRefs.join(', ')}`);
-  } else {
-    pass(`All ${new Set(referencedPaths).size} files referenced in extension/manifest.json exist`);
-  }
-}
-
-// 3. Validate GAS appsscript.json and .clasp.json
-const gasManifestPath = path.join(ROOT_DIR, 'gas', 'appsscript.json');
-if (!fs.existsSync(gasManifestPath)) {
-  fail('Missing gas/appsscript.json');
-} else {
-  const gasManifest = JSON.parse(fs.readFileSync(gasManifestPath, 'utf8'));
-  if (gasManifest.runtimeVersion !== 'V8') {
-    fail(`gas/appsscript.json expected runtimeVersion 'V8', got '${gasManifest.runtimeVersion}'`);
-  } else {
-    pass('gas/appsscript.json valid (V8 runtime)');
-  }
-}
-
-const claspExamplePath = path.join(ROOT_DIR, '.clasp.json.example');
-if (!fs.existsSync(claspExamplePath)) {
-  fail('Missing .clasp.json.example');
-} else {
-  const claspExample = JSON.parse(fs.readFileSync(claspExamplePath, 'utf8'));
-  if (!claspExample.scriptId || !claspExample.rootDir) {
-    fail('.clasp.json.example must define scriptId and rootDir');
-  } else {
-    pass(`.clasp.json.example valid (rootDir=${claspExample.rootDir})`);
-  }
-}
-
-const claspPath = path.join(ROOT_DIR, '.clasp.json');
-if (fs.existsSync(claspPath)) {
-  const clasp = JSON.parse(fs.readFileSync(claspPath, 'utf8'));
-  if (!clasp.scriptId || !clasp.rootDir) {
-    fail('.clasp.json must define scriptId and rootDir');
-  } else {
-    pass(`.clasp.json valid (rootDir=${clasp.rootDir})`);
-  }
-}
-
-// 4. Shared bundle byte-identical parity across shared/, gas/, extension/core/
-const syncedBundles = [
-  {
-    name: 'CoreEngine.js',
-    paths: ['shared/CoreEngine.js', 'gas/CoreEngine.js', 'extension/core/CoreEngine.js'],
-  },
-  {
-    name: 'piiRedactor.js',
-    paths: ['shared/piiRedactor.js', 'gas/PiiRedactor.js', 'extension/core/piiRedactor.js'],
-  },
-];
-for (const bundle of syncedBundles) {
-  const buffers = bundle.paths.map((rel) => {
-    const abs = path.join(ROOT_DIR, rel);
-    if (!fs.existsSync(abs)) {
-      fail(`Missing ${bundle.name} bundle: ${rel}`);
-      return null;
-    }
-    return fs.readFileSync(abs);
-  });
-  if (buffers.every(Boolean)) {
-    const [base, gasBuf, extBuf] = buffers;
-    if (base.equals(gasBuf) && base.equals(extBuf)) {
-      pass(`${bundle.name} is byte-identical across shared/, gas/, and extension/core/`);
-    } else {
+    // Block stale ZIP archives committed in repository root
+    const rootZipFiles = fs
+      .readdirSync(ROOT_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.zip'))
+      .map((entry) => entry.name);
+    if (rootZipFiles.length > 0) {
       fail(
-        `${bundle.name} mismatch across shared/, gas/, and extension/core/ — run npm run build:core`
+        `Stale root ZIP archive(s) found in repository root: ${rootZipFiles.join(', ')} — remove them and build via 'npm run package:extension' into dist/`
+      );
+    } else {
+      pass('No stale ZIP archives in repository root');
+    }
+
+    // Enforce extension privacy & secret guardrails
+    const telemetryPath = path.join(ROOT_DIR, 'extension', 'core', 'telemetry.js');
+    if (fs.existsSync(telemetryPath)) {
+      const telemetrySrc = fs.readFileSync(telemetryPath, 'utf8');
+      if (/\bfetch\s*\(/.test(telemetrySrc)) {
+        fail('extension/core/telemetry.js must not perform automatic remote fetch() POSTs');
+      } else {
+        pass('extension/core/telemetry.js is strictly local-only (no remote fetch POSTs)');
+      }
+    }
+
+    const extJsFiles = walkFiles(path.join(ROOT_DIR, 'extension'), (_full, name) =>
+      name.endsWith('.js')
+    );
+    const secretOrTrackerHits = [];
+    for (const extFile of extJsFiles) {
+      const src = fs.readFileSync(extFile, 'utf8');
+      if (/GA_API_SECRET|google-analytics\.com\/mp\/collect/.test(src)) {
+        secretOrTrackerHits.push(path.relative(ROOT_DIR, extFile));
+      }
+    }
+    if (secretOrTrackerHits.length > 0) {
+      fail(
+        `Embedded analytics secret or GA4 tracker detected in: ${secretOrTrackerHits.join(', ')}`
+      );
+    } else {
+      pass(
+        `No embedded analytics secrets or GA4 trackers in extension/ (${extJsFiles.length} JS files scanned)`
+      );
+    }
+
+    const referencedPaths = [];
+    if (manifest.background?.service_worker)
+      referencedPaths.push(manifest.background.service_worker);
+    if (manifest.action?.default_popup) referencedPaths.push(manifest.action.default_popup);
+    for (const iconPath of Object.values(manifest.icons || {})) referencedPaths.push(iconPath);
+    for (const iconPath of Object.values(manifest.action?.default_icon || {}))
+      referencedPaths.push(iconPath);
+    for (const cs of manifest.content_scripts || []) {
+      for (const jsFile of cs.js || []) referencedPaths.push(jsFile);
+      for (const cssFile of cs.css || []) referencedPaths.push(cssFile);
+    }
+
+    const missingRefs = [...new Set(referencedPaths)].filter(
+      (p) => !fs.existsSync(path.join(ROOT_DIR, 'extension', p))
+    );
+    if (missingRefs.length > 0) {
+      fail(`extension/manifest.json references missing files: ${missingRefs.join(', ')}`);
+    } else {
+      pass(
+        `All ${new Set(referencedPaths).size} files referenced in extension/manifest.json exist`
       );
     }
   }
-}
 
-// 5. JS syntax check via `node --check` on extension/, gas/, shared/, scripts/
-const jsDirs = ['extension', 'gas', 'shared', 'scripts'];
-const jsFiles = jsDirs.flatMap((d) =>
-  walkFiles(path.join(ROOT_DIR, d), (_full, name) => name.endsWith('.js') || name.endsWith('.mjs'))
-);
-let syntaxErrors = 0;
-for (const file of jsFiles) {
-  try {
-    execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
-  } catch (err) {
-    syntaxErrors += 1;
-    fail(
-      `JS syntax error in ${path.relative(ROOT_DIR, file)}: ${err.stderr?.toString().trim() || err.message}`
-    );
+  // 3. Validate GAS appsscript.json and .clasp.json
+  const gasManifestPath = path.join(ROOT_DIR, 'gas', 'appsscript.json');
+  if (!fs.existsSync(gasManifestPath)) {
+    fail('Missing gas/appsscript.json');
+  } else {
+    const gasManifest = JSON.parse(fs.readFileSync(gasManifestPath, 'utf8'));
+    if (gasManifest.runtimeVersion !== 'V8') {
+      fail(`gas/appsscript.json expected runtimeVersion 'V8', got '${gasManifest.runtimeVersion}'`);
+    } else {
+      pass('gas/appsscript.json valid (V8 runtime)');
+    }
+  }
+
+  const claspExamplePath = path.join(ROOT_DIR, '.clasp.json.example');
+  if (!fs.existsSync(claspExamplePath)) {
+    fail('Missing .clasp.json.example');
+  } else {
+    const claspExample = JSON.parse(fs.readFileSync(claspExamplePath, 'utf8'));
+    if (!claspExample.scriptId || !claspExample.rootDir) {
+      fail('.clasp.json.example must define scriptId and rootDir');
+    } else {
+      pass(`.clasp.json.example valid (rootDir=${claspExample.rootDir})`);
+    }
+  }
+
+  const claspPath = path.join(ROOT_DIR, '.clasp.json');
+  if (fs.existsSync(claspPath)) {
+    const clasp = JSON.parse(fs.readFileSync(claspPath, 'utf8'));
+    if (!clasp.scriptId || !clasp.rootDir) {
+      fail('.clasp.json must define scriptId and rootDir');
+    } else {
+      pass(`.clasp.json valid (rootDir=${clasp.rootDir})`);
+    }
+  }
+
+  // 4. Shared bundle byte-identical parity across shared/, gas/, extension/core/
+  const syncedBundles = [
+    {
+      name: 'CoreEngine.js',
+      paths: ['shared/CoreEngine.js', 'gas/CoreEngine.js', 'extension/core/CoreEngine.js'],
+    },
+    {
+      name: 'piiRedactor.js',
+      paths: ['shared/piiRedactor.js', 'gas/PiiRedactor.js', 'extension/core/piiRedactor.js'],
+    },
+  ];
+  for (const bundle of syncedBundles) {
+    const buffers = bundle.paths.map((rel) => {
+      const abs = path.join(ROOT_DIR, rel);
+      if (!fs.existsSync(abs)) {
+        fail(`Missing ${bundle.name} bundle: ${rel}`);
+        return null;
+      }
+      return fs.readFileSync(abs);
+    });
+    if (buffers.every(Boolean)) {
+      const [base, gasBuf, extBuf] = buffers;
+      if (base.equals(gasBuf) && base.equals(extBuf)) {
+        pass(`${bundle.name} is byte-identical across shared/, gas/, and extension/core/`);
+      } else {
+        fail(
+          `${bundle.name} mismatch across shared/, gas/, and extension/core/ — run npm run build:core`
+        );
+      }
+    }
+  }
+
+  // 5. JS syntax check via `node --check` on extension/, gas/, shared/, scripts/
+  const jsDirs = ['extension', 'gas', 'shared', 'scripts'];
+  const jsFiles = jsDirs.flatMap((d) =>
+    walkFiles(
+      path.join(ROOT_DIR, d),
+      (_full, name) => name.endsWith('.js') || name.endsWith('.mjs')
+    )
+  );
+  let syntaxErrors = 0;
+  for (const file of jsFiles) {
+    try {
+      execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
+    } catch (err) {
+      syntaxErrors += 1;
+      fail(
+        `JS syntax error in ${path.relative(ROOT_DIR, file)}: ${err.stderr?.toString().trim() || err.message}`
+      );
+    }
+  }
+  if (syntaxErrors === 0) {
+    pass(`JS syntax verified via node --check (${jsFiles.length} files)`);
+  }
+
+  // 6. Check for leftover git merge conflict markers in source/config files
+  const textExtensions = new Set([
+    '.js',
+    '.mjs',
+    '.cjs',
+    '.ts',
+    '.tsx',
+    '.json',
+    '.yml',
+    '.yaml',
+    '.html',
+    '.css',
+    '.md',
+  ]);
+  const textFiles = walkFiles(ROOT_DIR, (_full, name) =>
+    textExtensions.has(path.extname(name).toLowerCase())
+  );
+  const conflictMarkerRe = /^(<{7} |={7}$|>{7} )/m;
+  let conflictHits = 0;
+  for (const file of textFiles) {
+    const rel = path.relative(ROOT_DIR, file);
+    const content = fs.readFileSync(file, 'utf8');
+    if (conflictMarkerRe.test(content)) {
+      conflictHits += 1;
+      fail(`Git merge conflict marker detected in ${rel}`);
+    }
+  }
+  if (conflictHits === 0) {
+    pass(`No git merge conflict markers found (${textFiles.length} text files scanned)`);
+  }
+
+  // 7. Shared Yearly design tokens parity, GAS manifest colors, and brand copy hygiene
+  const tokenCheck = verifyDesignTokensAndBrandHygiene(ROOT_DIR);
+  for (const msg of tokenCheck.passed) {
+    pass(msg);
+  }
+  for (const msg of tokenCheck.failures) {
+    fail(msg);
+  }
+
+  // 8. GitHub Actions workflow supply-chain hygiene (40-char SHA pins & no curl | sh/bash)
+  const workflowCheck = verifyWorkflowSupplyChainHygiene(ROOT_DIR);
+  for (const msg of workflowCheck.passed) {
+    pass(msg);
+  }
+  for (const msg of workflowCheck.failures) {
+    fail(msg);
+  }
+
+  console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
+  if (failures.length > 0) {
+    process.exit(1);
   }
 }
-if (syntaxErrors === 0) {
-  pass(`JS syntax verified via node --check (${jsFiles.length} files)`);
-}
 
-// 6. Check for leftover git merge conflict markers in source/config files
-const textExtensions = new Set([
-  '.js',
-  '.mjs',
-  '.cjs',
-  '.ts',
-  '.tsx',
-  '.json',
-  '.yml',
-  '.yaml',
-  '.html',
-  '.css',
-  '.md',
-]);
-const textFiles = walkFiles(ROOT_DIR, (_full, name) =>
-  textExtensions.has(path.extname(name).toLowerCase())
-);
-const conflictMarkerRe = /^(<{7} |={7}$|>{7} )/m;
-let conflictHits = 0;
-for (const file of textFiles) {
-  const rel = path.relative(ROOT_DIR, file);
-  const content = fs.readFileSync(file, 'utf8');
-  if (conflictMarkerRe.test(content)) {
-    conflictHits += 1;
-    fail(`Git merge conflict marker detected in ${rel}`);
-  }
-}
-if (conflictHits === 0) {
-  pass(`No git merge conflict markers found (${textFiles.length} text files scanned)`);
-}
-
-// 7. Shared Yearly design tokens parity, GAS manifest colors, and brand copy hygiene
-const tokenCheck = verifyDesignTokensAndBrandHygiene(ROOT_DIR);
-for (const msg of tokenCheck.passed) {
-  pass(msg);
-}
-for (const msg of tokenCheck.failures) {
-  fail(msg);
-}
-
-console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
-if (failures.length > 0) {
-  process.exit(1);
+const isMainModule =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMainModule) {
+  runCli();
 }

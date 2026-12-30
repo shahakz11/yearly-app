@@ -1,0 +1,132 @@
+import { spawnSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+const HYGIENE_SCRIPT_URL = new URL(
+  `file://${path.resolve(REPO_ROOT, 'scripts', 'verify-repo-hygiene.mjs')}`
+).href;
+
+interface HygieneResult {
+  passed: string[];
+  failures: string[];
+}
+
+function runWorkflowHygiene(rootDir: string): HygieneResult {
+  const script = `
+    import { verifyWorkflowSupplyChainHygiene } from ${JSON.stringify(HYGIENE_SCRIPT_URL)};
+    const result = verifyWorkflowSupplyChainHygiene(${JSON.stringify(rootDir)});
+    process.stdout.write(JSON.stringify(result));
+  `;
+  const res = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  });
+  if (res.status !== 0) {
+    throw new Error(`verifyWorkflowSupplyChainHygiene runner failed: ${res.stderr || res.stdout}`);
+  }
+  return JSON.parse(res.stdout) as HygieneResult;
+}
+
+describe('verifyWorkflowSupplyChainHygiene', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-workflow-hygiene-'));
+    fs.mkdirSync(path.join(tmpDir, '.github', 'workflows'), { recursive: true });
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('passes on the real repository workflows', () => {
+    const result = runWorkflowHygiene(REPO_ROOT);
+    expect(result.failures).toEqual([]);
+    expect(result.passed.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('allows 40-char SHA-pinned external actions, local reusable workflows, and safe curl calls', () => {
+    fs.writeFileSync(
+      path.join(tmpDir, '.github', 'workflows', 'valid.yml'),
+      [
+        'name: Valid',
+        'on: push',
+        'jobs:',
+        '  reusable:',
+        '    uses: ./.github/workflows/ci.yml',
+        '  build:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
+        '      - uses: "actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830" # v4.3.0',
+        '      - run: |',
+        '          curl -sSfL -o /tmp/archive.tar.gz https://example.com/archive.tar.gz',
+        '          echo "deadbeef  /tmp/archive.tar.gz" | sha256sum -c -',
+      ].join('\n')
+    );
+
+    const result = runWorkflowHygiene(tmpDir);
+    expect(result.failures).toEqual([]);
+  });
+
+  it('fails when a non-local uses: reference is not pinned to a 40-char commit SHA', () => {
+    fs.writeFileSync(
+      path.join(tmpDir, '.github', 'workflows', 'unpinned.yaml'),
+      [
+        'name: Unpinned',
+        'on: push',
+        'jobs:',
+        '  test:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - uses: actions/checkout@v4',
+        '      - uses: actions/setup-node@8fccf15',
+      ].join('\n')
+    );
+
+    const result = runWorkflowHygiene(tmpDir);
+    expect(result.failures).toHaveLength(2);
+    expect(result.failures[0]).toContain('.github/workflows/unpinned.yaml:7');
+    expect(result.failures[0]).toContain('actions/checkout@v4');
+    expect(result.failures[1]).toContain('.github/workflows/unpinned.yaml:8');
+    expect(result.failures[1]).toContain('actions/setup-node@8fccf15');
+  });
+
+  it('fails on both single-line and multi-line curl pipe-to-shell commands', () => {
+    fs.writeFileSync(
+      path.join(tmpDir, '.github', 'workflows', 'curl-pipe.yml'),
+      [
+        'name: CurlPipe',
+        'on: push',
+        'jobs:',
+        '  lint:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: curl -sSfL https://example.com/install.sh | sh',
+        '      - run: |',
+        '          curl -sSfL https://example.com/download.bash \\',
+        '            | bash -s -- 1.7.7 /tmp',
+      ].join('\n')
+    );
+
+    const result = runWorkflowHygiene(tmpDir);
+    expect(result.failures).toHaveLength(2);
+    expect(result.failures[0]).toContain('.github/workflows/curl-pipe.yml:7');
+    expect(result.failures[1]).toContain('.github/workflows/curl-pipe.yml:9');
+  });
+
+  it('verifies .github/workflows/lint.yml downloads pinned actionlint v1.7.7 with sha256sum verification', () => {
+    const lintYml = fs.readFileSync(
+      path.join(REPO_ROOT, '.github', 'workflows', 'lint.yml'),
+      'utf8'
+    );
+    expect(lintYml).toContain("ACTIONLINT_VERSION: '1.7.7'");
+    expect(lintYml).toContain(
+      "ACTIONLINT_SHA256: '023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757'"
+    );
+    expect(lintYml).toContain('sha256sum -c -');
+    expect(lintYml).not.toContain('download-actionlint.bash');
+  });
+});
