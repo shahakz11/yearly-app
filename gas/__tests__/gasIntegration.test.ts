@@ -5752,4 +5752,168 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
   });
+
+  // =========================================================================
+  // Shared Predicate Delegation & Card Action Validation Helpers
+  // =========================================================================
+  describe('Shared Predicate Delegation & Card Action Validation Helpers', () => {
+    it('returns exact validation error notifications for missing eventId, missing event, and missing AutoGifterCore across all three action callbacks', () => {
+      const callbacks = [
+        { name: 'onEnrichCalendarEvent', fn: AddOn.onEnrichCalendarEvent },
+        { name: 'onRemoveYearlyLinks', fn: AddOn.onRemoveYearlyLinks },
+        { name: 'onCreateEditableReminderCopy', fn: AddOn.onCreateEditableReminderCopy },
+      ];
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_validation_target',
+        summary: "Jordan's Birthday",
+        start: { date: '2026-11-10' },
+        end: { date: '2026-11-11' },
+      });
+
+      for (const cb of callbacks) {
+        const noEventResp = cb.fn({ parameters: { calendarId: 'primary' } });
+        expect(noEventResp.notification.text).toBe('No event selected.');
+
+        const notFoundResp = cb.fn({
+          parameters: { calendarId: 'primary', eventId: 'evt_does_not_exist' },
+        });
+        expect(notFoundResp.notification.text).toBe('Event not found.');
+
+        const prevCore = (global as any).AutoGifterCore;
+        (global as any).AutoGifterCore = null;
+        try {
+          const noCoreResp = cb.fn({
+            parameters: { calendarId: 'primary', eventId: 'evt_validation_target' },
+          });
+          expect(noCoreResp.notification.text).toBe('Core Engine not available.');
+        } finally {
+          (global as any).AutoGifterCore = prevCore;
+        }
+      }
+    });
+
+    it('onRemoveYearlyLinks returns Core Engine not available when cleanExistingNotes is missing', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_remove_no_cleaner',
+        summary: "Jordan's Birthday",
+        description: '<a href="https://www.floristone.com/test">Flowers</a>',
+        start: { date: '2026-11-10' },
+        end: { date: '2026-11-11' },
+      });
+
+      const prevCore = (global as any).AutoGifterCore;
+      (global as any).AutoGifterCore = {
+        ...AutoGifterCore,
+        cleanExistingNotes: undefined,
+      };
+      try {
+        const resp = AddOn.onRemoveYearlyLinks({
+          parameters: { calendarId: 'primary', eventId: 'evt_remove_no_cleaner' },
+        });
+        expect(resp.notification.text).toBe('Core Engine not available.');
+      } finally {
+        (global as any).AutoGifterCore = prevCore;
+      }
+    });
+
+    it('preserves recipientName fallback difference between onEnrichCalendarEvent ("Friend") and onCreateEditableReminderCopy (event.summary || "Friend")', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_enrich_fallback',
+        summary: 'Annual Gala Dinner',
+        description: '',
+        start: { date: '2026-11-15' },
+        end: { date: '2026-11-16' },
+      });
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'ro_birthdays@group.v.calendar.google.com',
+        summary: 'Read-Only Celebrations',
+        accessRole: 'reader',
+      });
+      MockCalendarAdvancedService.addEvent('ro_birthdays@group.v.calendar.google.com', {
+        id: 'evt_copy_fallback',
+        summary: 'Annual Gala Dinner',
+        description: '',
+        start: { date: '2026-11-15' },
+        end: { date: '2026-11-16' },
+      });
+
+      const classifySpy = jest.spyOn(AutoGifterCore, 'classifyEvent').mockReturnValue({
+        isCelebration: true,
+        recipientName: '',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+      });
+
+      try {
+        const enrichResp = AddOn.onEnrichCalendarEvent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_enrich_fallback',
+          },
+        });
+        expect(enrichResp.notification.text).toContain("to Friend's event!");
+
+        const copyResp = AddOn.onCreateEditableReminderCopy({
+          parameters: {
+            calendarId: 'ro_birthdays@group.v.calendar.google.com',
+            eventId: 'evt_copy_fallback',
+          },
+        });
+        expect(copyResp.notification.text).toContain(
+          'Created editable reminder copy for Annual Gala Dinner on your primary calendar!'
+        );
+      } finally {
+        classifySpy.mockRestore();
+      }
+    });
+
+    it('delegates isAlreadyEnriched, isCalendarReadOnly, and remindersAlreadyMatch directly to BatchSyncHelper', () => {
+      const enrichedSpy = jest.spyOn(BatchSyncHelper, 'isDescriptionEnriched');
+      const readOnlySpy = jest.spyOn(BatchSyncHelper, 'isReadOnlyCalendar');
+      const remindersSpy = jest.spyOn(BatchSyncHelper, 'remindersAlreadyMatch');
+
+      MockPropertiesService.getUserProperties().setProperty('autogifter_reminders', '[7,3]');
+
+      const sampleEvent = {
+        id: 'evt_delegate_rem',
+        summary: "Taylor's Birthday",
+        start: { date: '2026-12-01' },
+        end: { date: '2026-12-02' },
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: 'popup', minutes: 9420 },
+            { method: 'popup', minutes: 3660 },
+          ],
+        },
+      };
+
+      try {
+        expect(AddOn.isAlreadyEnriched('plain notes')).toBe(false);
+        expect(enrichedSpy).toHaveBeenCalledWith('plain notes');
+
+        expect(AddOn.isCalendarReadOnly({ id: 'primary', accessRole: 'owner' }, 'primary')).toBe(
+          false
+        );
+        expect(readOnlySpy).toHaveBeenCalledWith({ id: 'primary', accessRole: 'owner' }, 'primary');
+
+        const matched = AddOn.remindersAlreadyMatch(sampleEvent);
+        expect(matched).toBe(true);
+        expect(remindersSpy).toHaveBeenCalledTimes(1);
+        expect(remindersSpy.mock.calls[0][0]).toBe(sampleEvent);
+        expect(remindersSpy.mock.calls[0][1]).toEqual([7, 3]);
+        expect(typeof remindersSpy.mock.calls[0][2]).toBe('function');
+        expect(remindersSpy.mock.calls[0][3]).toEqual({
+          remindersMuted: false,
+          reminderChannel: 'popup',
+        });
+      } finally {
+        enrichedSpy.mockRestore();
+        readOnlySpy.mockRestore();
+        remindersSpy.mockRestore();
+      }
+    });
+  });
 });

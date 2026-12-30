@@ -356,24 +356,35 @@ if (fs.existsSync(claspPath)) {
   }
 }
 
-// 4. CoreEngine.js byte-identical parity across shared/, gas/, extension/core/
-const corePaths = ['shared/CoreEngine.js', 'gas/CoreEngine.js', 'extension/core/CoreEngine.js'];
-const coreBuffers = corePaths.map((rel) => {
-  const abs = path.join(ROOT_DIR, rel);
-  if (!fs.existsSync(abs)) {
-    fail(`Missing CoreEngine bundle: ${rel}`);
-    return null;
-  }
-  return fs.readFileSync(abs);
-});
-if (coreBuffers.every(Boolean)) {
-  const [base, gasBuf, extBuf] = coreBuffers;
-  if (base.equals(gasBuf) && base.equals(extBuf)) {
-    pass('CoreEngine.js is byte-identical across shared/, gas/, and extension/core/');
-  } else {
-    fail(
-      'CoreEngine.js mismatch across shared/, gas/, and extension/core/ — run npm run build:core'
-    );
+// 4. Shared bundle byte-identical parity across shared/, gas/, extension/core/
+const syncedBundles = [
+  {
+    name: 'CoreEngine.js',
+    paths: ['shared/CoreEngine.js', 'gas/CoreEngine.js', 'extension/core/CoreEngine.js'],
+  },
+  {
+    name: 'piiRedactor.js',
+    paths: ['shared/piiRedactor.js', 'gas/PiiRedactor.js', 'extension/core/piiRedactor.js'],
+  },
+];
+for (const bundle of syncedBundles) {
+  const buffers = bundle.paths.map((rel) => {
+    const abs = path.join(ROOT_DIR, rel);
+    if (!fs.existsSync(abs)) {
+      fail(`Missing ${bundle.name} bundle: ${rel}`);
+      return null;
+    }
+    return fs.readFileSync(abs);
+  });
+  if (buffers.every(Boolean)) {
+    const [base, gasBuf, extBuf] = buffers;
+    if (base.equals(gasBuf) && base.equals(extBuf)) {
+      pass(`${bundle.name} is byte-identical across shared/, gas/, and extension/core/`);
+    } else {
+      fail(
+        `${bundle.name} mismatch across shared/, gas/, and extension/core/ — run npm run build:core`
+      );
+    }
   }
 }
 

@@ -3,12 +3,7 @@ module.exports = {
   testEnvironment: 'node',
   testMatch: ['**/__tests__/**/*.test.ts', '**/?(*.)+(spec|test).ts'],
   testPathIgnorePatterns: ['/node_modules/', '/tests/playwright/'],
-  collectCoverageFrom: [
-    'extension/**/*.js',
-    'gas/**/*.js',
-    '!**/__tests__/**',
-    '!extension/fixtures/**',
-  ],
+  collectCoverageFrom: ['extension/**/*.js', 'gas/**/*.js', '!**/__tests__/**'],
   coverageThreshold: {
     global: {
       branches: 62,
