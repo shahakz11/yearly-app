@@ -26,7 +26,7 @@ describe('CoreEngine.resolveShareGiftContext()', () => {
     expect(ctx.isNorthAmerica).toBe(true);
   });
 
-  it('returns HTTPS FloristOne cart URL only when North America, flowers tab, includeGiftLink true, and bouquet selected', () => {
+  it('never returns a raw FloristOne cart URL in North America flowers mode even when includeGiftLink is true', () => {
     const ctx = CoreEngine.resolveShareGiftContext({
       region: 'US',
       activeTab: 'flowers',
@@ -37,9 +37,9 @@ describe('CoreEngine.resolveShareGiftContext()', () => {
       slot: 'slot1',
     });
 
-    expect(ctx.source).toBe('floristone');
-    expect(ctx.giftLink).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm/);
-    expect(ctx.giftLink).toContain('dcode=F1-120');
+    expect(ctx.source).toBe('none');
+    expect(ctx.giftLink).toBe('');
+    expect(ctx.giftLink).not.toContain('floristone.com');
     expect(ctx.brandName).toBeUndefined();
     expect(ctx.amount).toBeUndefined();
   });
@@ -115,15 +115,33 @@ describe('CoreEngine.resolveShareGiftContext()', () => {
     expect(ctx.amount).toBe(50);
   });
 
-  it('normalizes HTTP bouquet fallback URLs through normalizeHttpsUrl()', () => {
-    const ctx = CoreEngine.resolveShareGiftContext({
+  it('returns pasted HTTPS claimUrl as claim_link and rejects non-HTTPS or FloristOne cart URLs', () => {
+    const validCtx = CoreEngine.resolveShareGiftContext({
       region: 'US',
       activeTab: 'flowers',
       includeGiftLink: true,
-      selectedItem: { cartUrl: 'http://www.floristone.com/cart.cfm?dcode=B07' },
+      claimUrl: 'https://www.ongoody.com/claim/gift-123',
+      selectedItem: sampleBouquet,
     });
+    expect(validCtx.source).toBe('claim_link');
+    expect(validCtx.giftLink).toBe('https://www.ongoody.com/claim/gift-123');
 
-    expect(ctx.giftLink).toMatch(/^https:\/\//);
-    expect(ctx.source).toBe('floristone');
+    const httpCtx = CoreEngine.resolveShareGiftContext({
+      region: 'US',
+      activeTab: 'flowers',
+      includeGiftLink: true,
+      claimUrl: 'http://www.ongoody.com/claim/gift-123',
+    });
+    expect(httpCtx.source).toBe('none');
+    expect(httpCtx.giftLink).toBe('');
+
+    const cartCtx = CoreEngine.resolveShareGiftContext({
+      region: 'US',
+      activeTab: 'flowers',
+      includeGiftLink: true,
+      claimUrl: 'https://www.floristone.com/cart.cfm?dcode=B07',
+    });
+    expect(cartCtx.source).toBe('none');
+    expect(cartCtx.giftLink).toBe('');
   });
 });

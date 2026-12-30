@@ -47,6 +47,7 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
       tone: 'warm',
     });
     const bestsellers = extCore.getBestsellers('birthday', 1);
+    expect(bestsellers[0].cartUrl).toContain('affiliateid=2026097209');
     const shareUrl = extCore.buildWhatsAppShareUrl({
       greeting,
       giftLink: bestsellers[0].cartUrl,
@@ -55,7 +56,13 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
     expect(shareUrl.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
     const decoded = decodeURIComponent(shareUrl);
     expect(decoded).toContain('Sarah');
-    expect(decoded).toContain('affiliateid=2026097209');
+    expect(decoded).not.toContain('floristone.com/cart.cfm');
+
+    const claimShareUrl = extCore.buildWhatsAppShareUrl({
+      greeting,
+      giftLink: 'https://www.ongoody.com/claim/sarah-bday',
+    });
+    expect(decodeURIComponent(claimShareUrl)).toContain('https://www.ongoody.com/claim/sarah-bday');
   });
 
   it('C2: Calendar API OAuth Sync -> Background Badge -> Storage Cache -> Popup Load', async () => {
