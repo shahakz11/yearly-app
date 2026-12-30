@@ -1493,6 +1493,83 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       ]);
     });
 
+    it('renders unique SelectionInput fieldNames across all sections and a single onSyncAllCelebrations button on onCalendarHomepage', () => {
+      const card = AddOn.onCalendarHomepage({});
+      const allWidgets = card.sections.flatMap((s: any) => s.widgets || []);
+      const selectionInputs = allWidgets.filter((w: any) => w.type === 'SelectionInput');
+      const fieldNames = selectionInputs.map((w: any) => w.fieldName);
+
+      expect(fieldNames.length).toBe(new Set(fieldNames).size);
+      expect(fieldNames.filter((name: string) => name === 'syncWindowDays')).toHaveLength(1);
+
+      const settingsSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+      );
+      expect(settingsSection).toBeDefined();
+      const settingsFieldNames = settingsSection.widgets
+        .filter((w: any) => w.type === 'SelectionInput')
+        .map((w: any) => w.fieldName);
+      expect(settingsFieldNames).not.toContain('syncWindowDays');
+      expect(settingsFieldNames).toEqual(expect.arrayContaining(['reminders', 'weeklyAutoSync']));
+
+      const allButtons = allWidgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons || []);
+      const syncButtons = allButtons.filter(
+        (b: any) => b.onClickAction && b.onClickAction.functionName === 'onSyncAllCelebrations'
+      );
+      expect(syncButtons).toHaveLength(1);
+
+      const settingsButtons = settingsSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons || []);
+      expect(
+        settingsButtons.some(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onSaveAddonSettings'
+        )
+      ).toBe(true);
+      expect(
+        settingsButtons.some(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onSyncAllCelebrations'
+        )
+      ).toBe(false);
+    });
+
+    it('keeps unique SelectionInput fieldNames and retains Sync Window and Sync All Celebrations in buildCelebrationCard', () => {
+      const card = AddOn.buildCelebrationCard(
+        { id: 'evt_unique_fields', summary: "Jordan's Birthday 🎂" },
+        { recipientName: 'Jordan', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_unique_fields'
+      );
+      const allWidgets = card.sections.flatMap((s: any) => s.widgets || []);
+      const fieldNames = allWidgets
+        .filter((w: any) => w.type === 'SelectionInput')
+        .map((w: any) => w.fieldName);
+
+      expect(fieldNames.length).toBe(new Set(fieldNames).size);
+      expect(fieldNames.filter((name: string) => name === 'syncWindowDays')).toHaveLength(1);
+
+      const settingsSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+      );
+      expect(settingsSection).toBeDefined();
+      const settingsButtons = settingsSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons || []);
+      expect(
+        settingsButtons.some(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onSaveAddonSettings'
+        )
+      ).toBe(true);
+      expect(
+        settingsButtons.some(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onSyncAllCelebrations'
+        )
+      ).toBe(true);
+    });
+
     it('enriches at most 10 of 15 celebrations on initial sync (pushCard), shows Sync Next Batch (5 left), and finishes remaining 5 on continuation (updateCard)', () => {
       const events = [];
       for (let i = 1; i <= 15; i++) {
