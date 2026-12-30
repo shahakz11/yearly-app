@@ -480,14 +480,18 @@
         return 'Google Calendar could not be reached.';
       }
       var text = String(rawError).split(/\r?\n/)[0].trim();
-      if (/cancel|denied|not granted|interaction required|user did not approve/i.test(text)) {
-        return 'Google Calendar authorization was not completed.';
-      }
       if (/401|expired|invalid credentials|token/i.test(text)) {
-        return 'Google Calendar access expired.';
+        return 'Google Calendar access expired. Click Retry Sync to reconnect.';
       }
       if (/403|insufficient permission|forbidden/i.test(text)) {
         return 'Google Calendar permission was denied.';
+      }
+      if (
+        /cancel|denied|not granted|not completed|interaction required|user did not approve|authoriz|oauth/i.test(
+          text
+        )
+      ) {
+        return 'Google Calendar authorization was not completed. Click Retry Sync to try again.';
       }
       if (/429|rate limit|quota/i.test(text)) {
         return 'Google Calendar rate limit was reached. Please try again shortly.';
@@ -589,6 +593,9 @@
       body.appendChild(textEl);
       syncFeedback.appendChild(body);
 
+      var actionsRow = document.createElement('div');
+      actionsRow.className = 'sync-feedback-actions';
+
       var retryBtn = document.createElement('button');
       retryBtn.type = 'button';
       retryBtn.id = 'retrySyncBtn';
@@ -597,7 +604,27 @@
       retryBtn.addEventListener('click', function () {
         handleSyncAllEvents(true, true);
       });
-      syncFeedback.appendChild(retryBtn);
+      actionsRow.appendChild(retryBtn);
+
+      var openCalLink = document.createElement('a');
+      openCalLink.id = 'syncOpenCalendarLink';
+      openCalLink.className = 'sync-feedback-link btn-open-calendar';
+      openCalLink.href = 'https://calendar.google.com/';
+      openCalLink.target = '_blank';
+      openCalLink.rel = 'noopener noreferrer';
+      openCalLink.textContent = 'Open Google Calendar';
+      actionsRow.appendChild(openCalLink);
+
+      var supportLink = document.createElement('a');
+      supportLink.id = 'syncSupportLink';
+      supportLink.className = 'sync-feedback-link btn-support-link';
+      supportLink.href = 'https://yearly.click/support.html';
+      supportLink.target = '_blank';
+      supportLink.rel = 'noopener noreferrer';
+      supportLink.textContent = 'Support & FAQ';
+      actionsRow.appendChild(supportLink);
+
+      syncFeedback.appendChild(actionsRow);
     }
 
     function formatCelebrationTypeBadge(type, occasionCategory) {

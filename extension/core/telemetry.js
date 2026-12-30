@@ -401,11 +401,56 @@
       });
   }
 
+  function isExtensionPageContext() {
+    if (typeof window === 'undefined' || !window.location) return false;
+    if (window.location.protocol === 'chrome-extension:') return true;
+    if (
+      typeof window.location.href === 'string' &&
+      window.location.href.indexOf('chrome-extension://') === 0
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function getExtensionOriginPrefix() {
+    var extId =
+      typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id
+        ? String(chrome.runtime.id).trim()
+        : '';
+    return extId ? 'chrome-extension://' + extId + '/' : 'chrome-extension://';
+  }
+
+  function matchesExtensionOrigin(text) {
+    if (!text || typeof text !== 'string') return false;
+    return text.indexOf(getExtensionOriginPrefix()) !== -1;
+  }
+
+  function isExtensionErrorEvent(event) {
+    if (isExtensionPageContext()) return true;
+    if (!event) return false;
+    if (matchesExtensionOrigin(event.filename)) return true;
+    var errObj = event.error;
+    if (errObj && matchesExtensionOrigin(errObj.stack)) return true;
+    return false;
+  }
+
+  function isExtensionRejectionEvent(event) {
+    if (isExtensionPageContext()) return true;
+    if (!event) return false;
+    var reason = event.reason;
+    if (reason && typeof reason === 'object' && matchesExtensionOrigin(reason.stack)) {
+      return true;
+    }
+    return false;
+  }
+
   // Setup Global Error & Lifecycle Flush Listeners in Browser / Service Worker
   if (typeof window !== 'undefined') {
     if (typeof window.addEventListener === 'function') {
       window.addEventListener('error', function (event) {
         if (event && event.error && event.error.__autogifterHandled) return;
+        if (!isExtensionErrorEvent(event)) return;
         captureError(
           'WindowGlobal',
           (event && event.error) || new Error((event && event.message) || 'Unknown error'),
@@ -418,6 +463,7 @@
       });
 
       window.addEventListener('unhandledrejection', function (event) {
+        if (!isExtensionRejectionEvent(event)) return;
         var reason = event && event.reason;
         var err = reason instanceof Error ? reason : new Error(String(reason));
         captureError('UnhandledPromise', err, { rawReason: String(reason) });
