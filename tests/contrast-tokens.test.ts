@@ -3,17 +3,76 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
+const DOCS_DIR = path.join(ROOT_DIR, 'docs');
+const DOCS_ASSETS_DIR = path.join(DOCS_DIR, 'assets');
 const SHARED_TOKENS_PATH = path.join(ROOT_DIR, 'shared', 'tokens', 'contrast-tokens.css');
 const DOCS_STYLES_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'styles.css');
 const EXTENSION_TOKENS_PATH = path.join(ROOT_DIR, 'extension', 'core', 'contrast-tokens.css');
 
-const DOCS_PAGES = [
-  { relPath: 'docs/index.html', expectedHref: 'assets/styles.css' },
-  { relPath: 'docs/quiz/index.html', expectedHref: '../assets/styles.css' },
-  { relPath: 'docs/privacy.html', expectedHref: 'assets/styles.css' },
-  { relPath: 'docs/terms.html', expectedHref: 'assets/styles.css' },
-  { relPath: 'docs/support.html', expectedHref: 'assets/styles.css' },
-];
+const FORBIDDEN_DOCS_ACCENT_CLASS_RE = /\b(?:[a-z0-9-]+:)*text-(?:rose|emerald|amber)-600\b/g;
+
+function discoverDocsHtmlPages(dir = DOCS_DIR): Array<{ relPath: string; expectedHref: string }> {
+  const pages: Array<{ relPath: string; expectedHref: string }> = [];
+
+  function walk(currentDir: string): void {
+    for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+      const fullPath = path.join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.html')) {
+        const relPath = path.relative(ROOT_DIR, fullPath).split(path.sep).join('/');
+        const expectedHref = path
+          .relative(path.dirname(fullPath), DOCS_STYLES_PATH)
+          .split(path.sep)
+          .join('/');
+        pages.push({ relPath, expectedHref });
+      }
+    }
+  }
+
+  walk(dir);
+  return pages.sort((a, b) => a.relPath.localeCompare(b.relPath));
+}
+
+function discoverDocsAssetScripts(dir = DOCS_ASSETS_DIR): string[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.js'))
+    .map((entry) => path.relative(ROOT_DIR, path.join(dir, entry.name)).split(path.sep).join('/'))
+    .sort();
+}
+
+/**
+ * Removes CSS comments and `@media (prefers-color-scheme: dark) { ... }` blocks
+ * so light-mode foreground color declarations can be checked deterministically.
+ */
+function stripDarkModeMediaBlocks(cssText: string): string {
+  const withoutComments = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+  const darkMediaRe = /@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{/gi;
+  let result = '';
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = darkMediaRe.exec(withoutComments)) !== null) {
+    result += withoutComments.slice(cursor, match.index);
+    let depth = 1;
+    let i = match.index + match[0].length;
+    while (i < withoutComments.length && depth > 0) {
+      if (withoutComments[i] === '{') depth += 1;
+      else if (withoutComments[i] === '}') depth -= 1;
+      i += 1;
+    }
+    cursor = i;
+    darkMediaRe.lastIndex = cursor;
+  }
+
+  result += withoutComments.slice(cursor);
+  return result;
+}
+
+const DOCS_PAGES = discoverDocsHtmlPages();
+const DOCS_ASSET_SCRIPTS = discoverDocsAssetScripts();
 
 /**
  * Expands 3-digit hex colors (e.g. #fff from cssnano minification) to 6-digit lowercase hex.
@@ -145,6 +204,12 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
       minRatio: 4.5,
     },
     {
+      label: 'rose accent text on subtle slate surface (#f8fafc)',
+      fg: '--yearly-text-rose-accent',
+      bg: '--yearly-surface-subtle',
+      minRatio: 4.5,
+    },
+    {
       label: 'rose accent active mobile drawer link on rose-50 (#fff1f2)',
       fg: '--yearly-text-rose-accent',
       bg: '--yearly-surface-rose-tint',
@@ -246,8 +311,12 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
     }
   );
 
+  test('recursively discovers all static docs/**/*.html pages', () => {
+    expect(DOCS_PAGES.length).toBeGreaterThanOrEqual(9);
+  });
+
   test.each(DOCS_PAGES)(
-    '$relPath loads only single compiled stylesheet $expectedHref',
+    '$relPath loads only single compiled stylesheet $expectedHref (with bundled contrast tokens)',
     ({ relPath, expectedHref }) => {
       const html = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
       const stylesheetLinks =
@@ -255,6 +324,24 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
       expect(stylesheetLinks).toHaveLength(1);
       expect(stylesheetLinks[0]).toContain(`href="${expectedHref}"`);
       expect(html).not.toContain('contrast-tokens.css');
+    }
+  );
+
+  test.each(DOCS_PAGES)(
+    '$relPath contains zero forbidden low-contrast 600-scale foreground accent classes',
+    ({ relPath }) => {
+      const html = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+      const matches = html.match(FORBIDDEN_DOCS_ACCENT_CLASS_RE) || [];
+      expect(matches).toEqual([]);
+    }
+  );
+
+  test.each(DOCS_ASSET_SCRIPTS)(
+    '%s contains zero forbidden low-contrast 600-scale foreground accent classes',
+    (relPath) => {
+      const script = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+      const matches = script.match(FORBIDDEN_DOCS_ACCENT_CLASS_RE) || [];
+      expect(matches).toEqual([]);
     }
   );
 
@@ -290,11 +377,17 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
     expect(contentCss).toContain('var(--yearly-whatsapp-bg');
     expect(contentCss).toContain('var(--yearly-text-muted');
 
+    expect(popupCss).toContain('var(--yearly-text-rose-accent');
     expect(popupCss).toContain('var(--yearly-whatsapp-bg');
     expect(popupCss).toContain('var(--yearly-whatsapp-bg-hover');
     expect(popupCss).toContain('var(--yearly-text-muted');
     expect(popupCss).not.toMatch(/#25D366/i);
     expect(popupCss).not.toMatch(/#20ba5a/i);
+
+    const lightModePopupCss = stripDarkModeMediaBlocks(popupCss);
+    expect(lightModePopupCss).not.toMatch(
+      /(?:^|[;{\s])color\s*:\s*var\(\s*--yearly-rose-primary\b/i
+    );
   });
 
   test('docs/quiz/index.html uses accessible gauge track, tier strokes, and unselected radio borders', () => {
