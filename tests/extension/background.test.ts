@@ -1054,4 +1054,65 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
     expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
   });
+
+  it('excludes sent and dismissed celebrations from updateToolbarBadge and recalculates on storage changes', async () => {
+    const storageListeners: Array<(changes: Record<string, any>) => void> = [];
+    mockChrome.storage.onChanged = {
+      addListener: jest.fn((fn: (changes: Record<string, any>) => void) => {
+        storageListeners.push(fn);
+      }),
+    };
+
+    const bg = loadBackground();
+    const events = [
+      { id: 'ev-active', title: "Sarah's Birthday", daysUntil: 2, date: '2026-12-31' },
+      {
+        id: 'ev-sent-flag',
+        title: "Alex's Birthday",
+        daysUntil: 3,
+        date: '2026-12-31',
+        giftSent: true,
+      },
+      { id: 'ev-sent-hist', title: "Maya's Birthday", daysUntil: 4, date: '2026-12-31' },
+      { id: 'ev-dismissed', title: 'Team Birthday', daysUntil: 1, date: '2026-12-31' },
+      { id: 'ev-far', title: "Liam's Birthday", daysUntil: 20, date: '2027-01-19' },
+    ];
+
+    // Direct call with giftHistory & ignoredEvents (no storage helper needed)
+    bg.updateToolbarBadge(
+      events,
+      { showBadge: true, remindersMuted: false },
+      {
+        storage: {},
+        giftHistory: [{ eventId: 'ev-sent-hist', year: 2026, status: 'sent' }],
+        ignoredEvents: [{ id: 'ev-dismissed', title: 'Team Birthday' }],
+      }
+    );
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+    // Trigger recalculation via chrome.storage.onChanged when gift history updates
+    mockChrome.action.setBadgeText.mockClear();
+    localStore['autogifter_cached_celebrations'] = events;
+    mockStorage.getSettings = jest
+      .fn()
+      .mockResolvedValue({ showBadge: true, remindersMuted: false });
+    mockStorage.getCelebrationHistory = jest.fn().mockResolvedValue([
+      { eventId: 'ev-sent-hist', year: 2026, status: 'sent' },
+      { eventId: 'ev-active', year: 2026, status: 'sent' },
+    ]);
+    mockStorage.getIgnoredEvents = jest
+      .fn()
+      .mockResolvedValue([{ id: 'ev-dismissed', title: 'Team Birthday' }]);
+    mockStorage.getGiftSentRecord = jest.fn(
+      (ev: any, list: any[]) => list.find((r) => r.eventId === ev.id) || null
+    );
+    mockStorage.isEventIgnored = jest.fn((ev: any, list: any[]) =>
+      list.some((i) => i.id === ev.id)
+    );
+
+    expect(storageListeners.length).toBeGreaterThan(0);
+    storageListeners[0]({ autogifter_gift_history: { newValue: [] } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+  });
 });

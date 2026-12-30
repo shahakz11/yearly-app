@@ -2032,5 +2032,37 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(withCreds).toContain('Amazon');
       expect(withCreds).toContain('digital gift cards');
     });
+
+    it('suppresses celebrations matching optional user ignore list in classifyEvent', () => {
+      expect(AutoGifterCore.classifyEvent("Sarah's Birthday 🎂").isCelebration).toBe(true);
+
+      // String title array ignore list (case & whitespace insensitive)
+      const ignoredByString = AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', [
+        "  sarah's   birthday 🎂 ",
+      ]);
+      expect(ignoredByString.isCelebration).toBe(false);
+      expect(ignoredByString.celebrationType).toBeNull();
+      expect(ignoredByString.confidenceScore).toBe(0);
+
+      // Object entry array matching by normalizedTitle
+      const ignoredByObject = AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', [
+        { id: 'evt-99', title: "Sarah's Birthday 🎂", normalizedTitle: "sarah's birthday 🎂" },
+      ]);
+      expect(ignoredByObject.isCelebration).toBe(false);
+
+      // Options object matching by recurring base eventId
+      const ignoredByEventId = AutoGifterCore.classifyEvent("Mom's Birthday", '', {
+        eventId: 'evt_rec_123_20260501',
+        ignoreList: [{ id: 'evt_rec_123', title: 'Other Title' }],
+      });
+      expect(ignoredByEventId.isCelebration).toBe(false);
+
+      // Non-matching ignore list preserves celebration classification
+      const notIgnored = AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', [
+        { id: 'evt-other', title: "David's Anniversary" },
+      ]);
+      expect(notIgnored.isCelebration).toBe(true);
+      expect(notIgnored.celebrationType).toBe('birthday');
+    });
   });
 });
