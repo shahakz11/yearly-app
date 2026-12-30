@@ -80,12 +80,77 @@ function createMockAnchor(href: string, extraAttrs: Record<string, string> = {})
   return anchor;
 }
 
+interface MockUiElement {
+  tagName: string;
+  id: string;
+  type?: string;
+  href?: string;
+  textContent: string;
+  style: {
+    cssText: string;
+    display: string;
+    background?: string;
+    borderColor?: string;
+    color?: string;
+  };
+  attrs: Record<string, string>;
+  children: Array<{ textContent?: string }>;
+  listeners: Record<string, Array<() => void>>;
+  setAttribute: (name: string, val: string) => void;
+  getAttribute: (name: string) => string | null;
+  appendChild: (child: { textContent?: string }) => unknown;
+  addEventListener: (type: string, cb: () => void) => void;
+  click: () => void;
+}
+
+function createMockUiElement(tagName: string): MockUiElement {
+  let ownText = '';
+  const el: MockUiElement = {
+    tagName: tagName.toUpperCase(),
+    id: '',
+    get textContent() {
+      if (el.children.length === 0) {
+        return ownText;
+      }
+      return el.children.map((child) => child.textContent || '').join('');
+    },
+    set textContent(val: string) {
+      ownText = String(val);
+      el.children = [];
+    },
+    style: { cssText: '', display: '' },
+    attrs: {},
+    children: [],
+    listeners: {},
+    setAttribute(name: string, val: string) {
+      el.attrs[name] = String(val);
+    },
+    getAttribute(name: string) {
+      return Object.prototype.hasOwnProperty.call(el.attrs, name) ? el.attrs[name] : null;
+    },
+    appendChild(child: { textContent?: string }) {
+      el.children.push(child);
+      return child;
+    },
+    addEventListener(type: string, cb: () => void) {
+      if (!el.listeners[type]) el.listeners[type] = [];
+      el.listeners[type].push(cb);
+    },
+    click() {
+      (el.listeners.click || []).forEach((cb) => cb());
+    },
+  };
+  return el;
+}
+
 function runAnalyticsSandbox(options: {
   url: string;
   initialSessionStorage?: Record<string, string>;
   initialLocalStorage?: Record<string, string>;
   anchors?: MockAnchor[];
   existingGtagScript?: boolean;
+  timeZone?: string;
+  mountUi?: boolean;
 }) {
   const sessionMap = new Map<string, string>(Object.entries(options.initialSessionStorage || {}));
   const localMap = new Map<string, string>(Object.entries(options.initialLocalStorage || {}));
@@ -93,6 +158,15 @@ function runAnalyticsSandbox(options: {
   const anchors = options.anchors || [];
   const urlObj = new URL(options.url);
   const appendedScripts: Array<{ async: boolean; src: string }> = [];
+  const createdElements: MockUiElement[] = [];
+  const bodyChildren: MockUiElement[] = [];
+
+  const findById = (id: string): MockUiElement | null => {
+    for (const el of createdElements) {
+      if (el.id === id) return el;
+    }
+    return null;
+  };
 
   const sessionStorage = {
     getItem: (k: string) => (sessionMap.has(k) ? sessionMap.get(k)! : null),
@@ -116,7 +190,7 @@ function runAnalyticsSandbox(options: {
     clear: () => localMap.clear(),
   };
 
-  const documentMock = {
+  const documentMock: Record<string, unknown> = {
     readyState: 'complete',
     cookie: '',
     head: {
@@ -131,7 +205,16 @@ function runAnalyticsSandbox(options: {
         },
       },
     ],
-    createElement: () => ({ async: false, src: '' }),
+    createElement: (tag: string) => {
+      if (tag === 'script') {
+        return { async: false, src: '' };
+      }
+      const el = createMockUiElement(tag);
+      createdElements.push(el);
+      return el;
+    },
+    createTextNode: (text: string) => ({ textContent: text }),
+    getElementById: (id: string) => findById(id),
     querySelector: (selector: string) =>
       options.existingGtagScript && selector.includes('googletagmanager.com/gtag/js')
         ? { src: 'https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3' }
@@ -142,6 +225,15 @@ function runAnalyticsSandbox(options: {
       listeners[type].push(cb);
     },
   };
+
+  if (options.mountUi) {
+    documentMock.body = {
+      appendChild: (node: MockUiElement) => {
+        bodyChildren.push(node);
+        return node;
+      },
+    };
+  }
 
   const windowMock: Record<string, unknown> = {
     location: {
@@ -159,6 +251,13 @@ function runAnalyticsSandbox(options: {
       listeners[`window:${type}`].push(cb);
     },
   };
+  if (options.timeZone) {
+    windowMock.Intl = {
+      DateTimeFormat: () => ({
+        resolvedOptions: () => ({ timeZone: options.timeZone }),
+      }),
+    };
+  }
   windowMock.window = windowMock;
   windowMock.document = documentMock;
   windowMock.URL = URL;
@@ -191,6 +290,7 @@ function runAnalyticsSandbox(options: {
     appendedScripts,
     dataLayer,
     YearlyAnalytics,
+    getElementById: findById,
     dispatchClick: (anchor: MockAnchor) => {
       (listeners.click || []).forEach((cb) => cb({ target: anchor }));
     },
@@ -216,6 +316,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
         wait_for_update: 500,
       },
     ]);
+    expect((entries[0][2] as { region: string[] }).region).toHaveLength(32);
     expect(entries[1]).toEqual([
       'consent',
       'default',
@@ -276,6 +377,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(reloadedEntries[0][1]).toBe('default');
     expect(reloadedEntries[1][0]).toBe('consent');
     expect(reloadedEntries[1][1]).toBe('default');
+    expect(reloadedEntries[2]).toEqual(['set', 'url_passthrough', true]);
     expect(reloadedEntries[3]).toEqual([
       'consent',
       'update',
@@ -287,6 +389,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       },
     ]);
 
+    // Opt out and verify persisted denied preference overrides global default on reload
     reloaded.YearlyAnalytics.setConsent('denied');
     expect(reloaded.localMap.get('yearly_consent_choice')).toBe('denied');
     const afterDecline = reloaded.dataLayer.map((args) => Array.from(args));
@@ -338,6 +441,48 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     }
   });
 
+  it('auto-opens consent banner in EEA/UK/CH timezones and shows opt-out preference toggle in non-EEA timezones', () => {
+    const usVisit = runAnalyticsSandbox({
+      url: 'https://yearly.click/',
+      timeZone: 'America/New_York',
+      mountUi: true,
+    });
+    const usBanner = usVisit.getElementById('yearly-consent-banner');
+    const usToggle = usVisit.getElementById('yearly-consent-toggle');
+    const usDecline = usVisit.getElementById('yearly-consent-decline');
+
+    expect(usBanner?.style.display).toBe('none');
+    expect(usToggle?.style.display).toBe('inline-flex');
+    expect(usToggle?.textContent).toBe('Analytics: On');
+    expect(usToggle?.getAttribute('aria-pressed')).toBe('true');
+    expect(usToggle?.getAttribute('data-consent-state')).toBe('default');
+
+    // Non-EEA visitor opens preference banner via toggle and opts out
+    usToggle?.click();
+    expect(usBanner?.style.display).toBe('block');
+    expect(usToggle?.style.display).toBe('none');
+
+    usDecline?.click();
+    expect(usVisit.localMap.get('yearly_consent_choice')).toBe('denied');
+    expect(usBanner?.style.display).toBe('none');
+    expect(usToggle?.style.display).toBe('inline-flex');
+    expect(usToggle?.textContent).toBe('Analytics: Off');
+    expect(usToggle?.getAttribute('aria-pressed')).toBe('false');
+    expect(usToggle?.getAttribute('data-consent-state')).toBe('denied');
+
+    // EEA/UK/CH visitor with no stored choice sees the opt-in banner automatically
+    const eeaVisit = runAnalyticsSandbox({
+      url: 'https://yearly.click/',
+      timeZone: 'Europe/Berlin',
+      mountUi: true,
+    });
+    const eeaBanner = eeaVisit.getElementById('yearly-consent-banner');
+    const eeaToggle = eeaVisit.getElementById('yearly-consent-toggle');
+
+    expect(eeaBanner?.style.display).toBe('block');
+    expect(eeaToggle?.style.display).toBe('none');
+  });
+
   it('captures UTM parameters into sessionStorage without setting cookies', () => {
     const { sessionMap, documentMock, YearlyAnalytics } = runAnalyticsSandbox({
       url: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=social&utm_campaign=bio_link&utm_content=hero_v1',
@@ -368,6 +513,33 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(toHomeLink.getAttribute('href')).toBe(
       '/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap'
     );
+  });
+
+  it('propagates stored UTM parameters onto Google Workspace Marketplace links without overwriting existing query parameters', () => {
+    const bareWorkspaceLink = createMockAnchor(
+      'https://workspace.google.com/marketplace/app/yearly/729862306327'
+    );
+    const presetWorkspaceLink = createMockAnchor(
+      'https://workspace.google.com/marketplace/app/yearly/729862306327?hl=en&utm_campaign=existing_campaign'
+    );
+
+    runAnalyticsSandbox({
+      url: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap&utm_content=bio_cta',
+      anchors: [bareWorkspaceLink, presetWorkspaceLink],
+    });
+
+    const bareUrl = new URL(bareWorkspaceLink.getAttribute('href')!);
+    expect(bareUrl.searchParams.get('utm_source')).toBe('instagram');
+    expect(bareUrl.searchParams.get('utm_medium')).toBe('reel');
+    expect(bareUrl.searchParams.get('utm_campaign')).toBe('tuesday_trap');
+    expect(bareUrl.searchParams.get('utm_content')).toBe('bio_cta');
+
+    const presetUrl = new URL(presetWorkspaceLink.getAttribute('href')!);
+    expect(presetUrl.searchParams.get('hl')).toBe('en');
+    expect(presetUrl.searchParams.get('utm_campaign')).toBe('existing_campaign');
+    expect(presetUrl.searchParams.get('utm_source')).toBe('instagram');
+    expect(presetUrl.searchParams.get('utm_medium')).toBe('reel');
+    expect(presetUrl.searchParams.get('utm_content')).toBe('bio_cta');
   });
 
   it('attaches parsed UTM parameters to trackEvent and store CTA gtag calls', () => {
@@ -418,6 +590,65 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       utm_source: 'instagram',
       utm_medium: 'social',
       utm_campaign: 'bio_link',
+    });
+  });
+
+  it('decorates Workspace Marketplace and Chrome Web Store links with UTM params while preserving existing params and excluding gclid', () => {
+    const workspaceLink = createMockAnchor(
+      'https://workspace.google.com/marketplace/app/yearly/729862306327',
+      { 'data-cta-location': 'hero' }
+    );
+    const workspaceWithParams = createMockAnchor(
+      'https://workspace.google.com/marketplace/app/yearly/729862306327?hl=en&utm_campaign=custom_listing'
+    );
+    const cwsLink = createMockAnchor(
+      'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn'
+    );
+    const dynamicWorkspaceLink = createMockAnchor(
+      'https://workspace.google.com/marketplace/app/yearly/729862306327',
+      { 'data-cta-location': 'footer' }
+    );
+
+    const { dataLayer, dispatchClick } = runAnalyticsSandbox({
+      url: 'https://yearly.click/?gclid=test_gclid_123&utm_source=google&utm_medium=cpc&utm_campaign=us_ca_search&utm_term=birthday_reminder&utm_content=ad_v1',
+      anchors: [workspaceLink, workspaceWithParams, cwsLink],
+    });
+
+    const decoratedWorkspace = new URL(workspaceLink.getAttribute('href') || '');
+    expect(decoratedWorkspace.searchParams.get('utm_source')).toBe('google');
+    expect(decoratedWorkspace.searchParams.get('utm_medium')).toBe('cpc');
+    expect(decoratedWorkspace.searchParams.get('utm_campaign')).toBe('us_ca_search');
+    expect(decoratedWorkspace.searchParams.get('utm_term')).toBe('birthday_reminder');
+    expect(decoratedWorkspace.searchParams.get('utm_content')).toBe('ad_v1');
+    expect(decoratedWorkspace.searchParams.has('gclid')).toBe(false);
+
+    const decoratedExisting = new URL(workspaceWithParams.getAttribute('href') || '');
+    expect(decoratedExisting.searchParams.get('hl')).toBe('en');
+    expect(decoratedExisting.searchParams.get('utm_campaign')).toBe('custom_listing');
+    expect(decoratedExisting.searchParams.get('utm_source')).toBe('google');
+    expect(decoratedExisting.searchParams.has('gclid')).toBe(false);
+
+    const decoratedCws = new URL(cwsLink.getAttribute('href') || '');
+    expect(decoratedCws.searchParams.get('utm_source')).toBe('google');
+    expect(decoratedCws.searchParams.has('gclid')).toBe(false);
+
+    // Click handler also decorates dynamically inserted Workspace Marketplace links before firing beacons
+    dispatchClick(dynamicWorkspaceLink);
+    const clickedWorkspace = new URL(dynamicWorkspaceLink.getAttribute('href') || '');
+    expect(clickedWorkspace.searchParams.get('utm_source')).toBe('google');
+    expect(clickedWorkspace.searchParams.get('utm_campaign')).toBe('us_ca_search');
+    expect(clickedWorkspace.searchParams.has('gclid')).toBe(false);
+
+    const events = dataLayer
+      .map((args) => Array.from(args))
+      .filter((entry) => entry[0] === 'event');
+    const workspaceClick = events.find((e) => e[1] === 'workspace_addon_click');
+    expect(workspaceClick).toBeDefined();
+    expect(workspaceClick![2]).toMatchObject({
+      cta_channel: 'workspace_marketplace',
+      link_url: clickedWorkspace.toString(),
+      utm_source: 'google',
+      utm_campaign: 'us_ca_search',
     });
   });
 

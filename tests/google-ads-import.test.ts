@@ -184,10 +184,11 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
   const sitemapUrls = extractSitemapUrls(fs.readFileSync(SITEMAP_PATH, 'utf8'));
   const packAdGroupHubs = extractCampaignPackAdGroupHubs(packContent);
 
-  it('includes all required Google Ads Editor columns', () => {
+  it('includes all required Google Ads Editor columns and omits legacy or no-op columns', () => {
     const requiredColumns = [
       'Campaign',
-      'Campaign Daily Budget',
+      'Campaign Status',
+      'Budget',
       'Campaign Type',
       'Networks',
       'Languages',
@@ -200,7 +201,6 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       'Maximum CPC bid limit',
       'Final URL suffix',
       'Ad Group',
-      'Max CPC',
       'Keyword',
       'Criterion Type',
       'Ad type',
@@ -220,17 +220,19 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
     for (const column of requiredColumns) {
       expect(headers).toContain(column);
     }
+
+    expect(headers).not.toContain('Campaign Daily Budget');
+    expect(headers).not.toContain('Max CPC');
   });
 
-  it('enforces campaign budget, network, geo presence, device, CPC cap, and UTM guardrails', () => {
-    const campaignRows = rows.filter(
-      (row) => row['Campaign Daily Budget'] !== '' || row['Campaign Type'] !== ''
-    );
+  it('enforces campaign budget, paused status, network, geo presence, device, CPC cap, and UTM guardrails', () => {
+    const campaignRows = rows.filter((row) => row['Budget'] !== '' || row['Campaign Type'] !== '');
     expect(campaignRows).toHaveLength(1);
 
     const campaign = campaignRows[0];
     expect(campaign['Campaign']).toBe(CAMPAIGN_NAME);
-    expect(Number(campaign['Campaign Daily Budget'])).toBe(2.15);
+    expect(campaign['Campaign Status']).toBe('Paused');
+    expect(Number(campaign['Budget'])).toBe(2.15);
     expect(campaign['Campaign Type']).toBe('Search');
     expect(campaign['Networks']).toBe('Google search');
     expect(campaign['Languages']).toBe('en');
@@ -247,6 +249,9 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
     expect(utmParams.get('utm_campaign')).toBe('yearly_search_desktop_us_ca');
     expect(utmParams.get('utm_content')).toBe('{adgroupid}');
     expect(utmParams.get('utm_term')).toBe('{keyword}');
+
+    expect(packContent).toContain('**$0.85**');
+    expect(packContent).toContain('**Paused on import**');
   });
 
   it('targets only United States and Canada with Location of presence', () => {
@@ -256,7 +261,7 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
     expect(locationRows.map((row) => row['Location'])).toEqual(['United States', 'Canada']);
   });
 
-  it('defines explicit Ad Group rows with Max CPC caps', () => {
+  it('defines explicit Ad Group rows without redundant Max CPC overrides', () => {
     const adGroupRows = rows.filter(
       (row) =>
         row['Ad Group'] !== '' &&
@@ -269,7 +274,7 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
     expect(adGroupRows.map((row) => row['Ad Group'])).toEqual(EXPECTED_AD_GROUPS);
     for (const adGroup of adGroupRows) {
       expect(adGroup['Campaign']).toBe(CAMPAIGN_NAME);
-      expect(Number(adGroup['Max CPC'])).toBe(0.85);
+      expect(adGroup['Max CPC']).toBeUndefined();
     }
   });
 
@@ -424,9 +429,8 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
     expect(packNegatives).toEqual(negativeTerms);
   });
 
-  it('contains zero unverified claims (balloons, 5-star ratings, or 10-second/zero-form checkout)', () => {
+  it('contains zero unverified or stale claims (5-star ratings, 10-second/zero-form checkout, omitted 3-day alert, or Desktop & Laptop Only)', () => {
     const prohibitedPatterns: RegExp[] = [
-      /\bballoons?\b/i,
       /\b5[\s-]*stars?\b/i,
       /\b10[\s-]*seconds?\b/i,
       /\bin\s+seconds\b/i,
@@ -434,6 +438,8 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       /zero checkout stress/i,
       /online florist forms/i,
       /lengthy shipping forms/i,
+      /14,\s*7\s*&\s*1-day/i,
+      /desktop\s*&\s*laptop\s*only/i,
     ];
 
     for (const pattern of prohibitedPatterns) {

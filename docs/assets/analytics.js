@@ -141,7 +141,7 @@
     ad_user_data: 'denied',
     ad_personalization: 'denied',
     analytics_storage: 'denied',
-    region: CONSENT_REQUIRED_REGIONS,
+    region: CONSENT_REQUIRED_REGIONS.slice(),
     wait_for_update: 500,
   });
   // 2) Global default: aggregate analytics enabled with one-click opt-out; ad signals remain denied until opt-in
@@ -198,14 +198,45 @@
     return '/privacy.html';
   }
 
+  function isEeaUkChTimezone() {
+    try {
+      if (
+        typeof Intl !== 'undefined' &&
+        Intl.DateTimeFormat &&
+        typeof Intl.DateTimeFormat === 'function'
+      ) {
+        var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (typeof tz === 'string' && tz) {
+          if (tz.indexOf('Europe/') === 0) {
+            return true;
+          }
+          if (
+            tz === 'Atlantic/Reykjavik' ||
+            tz === 'Atlantic/Canary' ||
+            tz === 'Atlantic/Madeira' ||
+            tz === 'Atlantic/Azores' ||
+            tz === 'Atlantic/Faroe'
+          ) {
+            return true;
+          }
+        }
+      }
+    } catch (_err) {
+      // Fall back to non-EEA when Intl is unavailable.
+    }
+    return false;
+  }
+
   function updateConsentUi() {
     var current = readStoredConsent();
+    var isEea = isEeaUkChTimezone();
+    var shouldShowBanner = !current && isEea;
     if (bannerEl) {
-      bannerEl.style.display = current ? 'none' : 'block';
+      bannerEl.style.display = shouldShowBanner ? 'block' : 'none';
     }
     if (toggleEl) {
-      toggleEl.style.display = current ? 'inline-flex' : 'none';
-      var isOn = current === 'granted';
+      toggleEl.style.display = shouldShowBanner ? 'none' : 'inline-flex';
+      var isOn = current ? current === 'granted' : !isEea;
       var statusLabel = isOn ? 'Analytics: On' : 'Analytics: Off';
       if (toggleLabelEl) {
         toggleLabelEl.textContent = statusLabel;
@@ -493,7 +524,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Link decoration (internal yearly.click links & outbound CWS links)
+  // 3. Link decoration (internal yearly.click links & outbound store links)
   // ---------------------------------------------------------------------------
   function isInternalYearlyUrl(urlObj) {
     if (!urlObj || (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:')) {
@@ -562,16 +593,16 @@
           anchor.setAttribute('href', urlObj.toString());
         }
       }
-    } else if (isChromeWebStoreUrl(urlObj)) {
-      var changedCws = false;
+    } else if (isChromeWebStoreUrl(urlObj) || isWorkspaceMarketplaceUrl(urlObj)) {
+      var changedStore = false;
       for (var j = 0; j < UTM_KEYS.length; j++) {
         var utmKey = UTM_KEYS[j];
         if (attribution[utmKey] && !urlObj.searchParams.has(utmKey)) {
           urlObj.searchParams.set(utmKey, attribution[utmKey]);
-          changedCws = true;
+          changedStore = true;
         }
       }
-      if (changedCws) {
+      if (changedStore) {
         anchor.setAttribute('href', urlObj.toString());
       }
     }

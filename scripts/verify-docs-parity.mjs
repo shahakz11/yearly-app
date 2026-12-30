@@ -732,6 +732,97 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
         }
       }
     }
+
+    // 6e. marketing-kit/gwm-store-listing.md Section 4 & Section 5 GAS OAuth scope parity
+    const gwmListingPath = path.join(repoRoot, 'marketing-kit', 'gwm-store-listing.md');
+    if (fs.existsSync(gwmListingPath)) {
+      const gwmMarkdown = fs.readFileSync(gwmListingPath, 'utf8');
+      const sec4Match =
+        /##\s*4\.\s*OAuth Scope Parity Checklist[\s\S]*?(?=\n---|\n##\s*5\.|$)/i.exec(gwmMarkdown);
+      if (!sec4Match) {
+        fail('marketing-kit/gwm-store-listing.md: missing Section 4 OAuth Scope Parity Checklist');
+      } else {
+        const gasSet = new Set(gasScopes);
+        const gwmEntries = sec4Match[0]
+          .split(/\r?\n/)
+          .map((line) => {
+            const trimmed = line.trim();
+            const numberedRow = /^\|\s*\d+\s*\|\s*`([^`]+)`\s*\|/.exec(trimmed);
+            if (numberedRow) return numberedRow[1].trim();
+            const uriRow = /^\|\s*[^|]+\|\s*`(https:\/\/[^`]+)`\s*\|/.exec(trimmed);
+            return uriRow ? uriRow[1].trim() : null;
+          })
+          .filter(Boolean);
+        const gwmSet = new Set(gwmEntries);
+        const missingGwm = gasScopes.filter((s) => !gwmSet.has(s));
+        const extraGwm = gwmEntries.filter((s) => !gasSet.has(s));
+        const hasDuplicates = gwmEntries.length !== gwmSet.size;
+
+        if (missingGwm.length === 0 && extraGwm.length === 0 && !hasDuplicates) {
+          pass(
+            `marketing-kit/gwm-store-listing.md Section 4 vs gas/appsscript.json: exact 1-to-1 parity (${gasScopes.length} scopes)`
+          );
+        } else {
+          const details = [];
+          if (missingGwm.length > 0) details.push(`missing: ${missingGwm.join(', ')}`);
+          if (extraGwm.length > 0) details.push(`extra/stale: ${extraGwm.join(', ')}`);
+          if (hasDuplicates) details.push('contains duplicate scope rows');
+          fail(
+            `marketing-kit/gwm-store-listing.md Section 4 vs gas/appsscript.json: ${details.join('; ')}`
+          );
+        }
+
+        const sec4CountMatches = [
+          ...sec4Match[0].matchAll(/\b(\d+)\s+(?:active\s+)?(?:OAuth\s+)?scopes\b/gi),
+        ];
+        const sec4WrongCounts = sec4CountMatches
+          .map((m) => Number(m[1]))
+          .filter((n) => n !== gasScopes.length);
+        if (sec4CountMatches.length === 0) {
+          fail(
+            `marketing-kit/gwm-store-listing.md: Section 4 missing explicit declared scope count (${gasScopes.length})`
+          );
+        } else if (sec4WrongCounts.length > 0) {
+          fail(
+            `marketing-kit/gwm-store-listing.md: Section 4 states stale OAuth scope count (${sec4WrongCounts.join(', ')}) instead of ${gasScopes.length}`
+          );
+        } else {
+          pass(
+            `marketing-kit/gwm-store-listing.md: Section 4 declared scope count matches gas/appsscript.json (${gasScopes.length})`
+          );
+        }
+      }
+
+      const sec5Match =
+        /##\s*5\.\s*Store Listing Maintenance Checklist[\s\S]*?(?=\n---|\n##\s*6\.|$)/i.exec(
+          gwmMarkdown
+        );
+      if (!sec5Match) {
+        fail(
+          'marketing-kit/gwm-store-listing.md: missing Section 5 Store Listing Maintenance Checklist'
+        );
+      } else {
+        const sec5CountMatches = [
+          ...sec5Match[0].matchAll(/\b(\d+)\s+(?:active\s+)?(?:OAuth\s+)?scopes\b/gi),
+        ];
+        const sec5WrongCounts = sec5CountMatches
+          .map((m) => Number(m[1]))
+          .filter((n) => n !== gasScopes.length);
+        if (sec5CountMatches.length === 0) {
+          fail(
+            `marketing-kit/gwm-store-listing.md: Section 5 missing explicit declared scope count (${gasScopes.length})`
+          );
+        } else if (sec5WrongCounts.length > 0) {
+          fail(
+            `marketing-kit/gwm-store-listing.md: Section 5 states stale OAuth scope count (${sec5WrongCounts.join(', ')}) instead of ${gasScopes.length}`
+          );
+        } else {
+          pass(
+            `marketing-kit/gwm-store-listing.md: Section 5 declared scope count matches gas/appsscript.json (${gasScopes.length})`
+          );
+        }
+      }
+    }
   }
 
   // 7. Cross-page #app JSON-LD entity integrity & Quiz @graph verification
@@ -847,9 +938,14 @@ function runCli() {
   if (dirFlagIdx !== -1 && args[dirFlagIdx + 1]) {
     docsDir = path.resolve(args[dirFlagIdx + 1]);
   }
+  let repoRoot = DEFAULT_REPO_ROOT;
+  const repoRootFlagIdx = args.indexOf('--repo-root');
+  if (repoRootFlagIdx !== -1 && args[repoRootFlagIdx + 1]) {
+    repoRoot = path.resolve(args[repoRootFlagIdx + 1]);
+  }
 
   console.log(`=== Verifying docs/ Content & FAQ Schema Parity (${docsDir}) ===`);
-  const { passes, failures } = checkDocsParity(docsDir);
+  const { passes, failures } = checkDocsParity(docsDir, { repoRoot });
   for (const msg of passes) console.log(`  ✓ ${msg}`);
   for (const msg of failures) console.error(`  ✗ ${msg}`);
   console.log(`\nParity Summary: ${passes.length} passed, ${failures.length} failed.`);

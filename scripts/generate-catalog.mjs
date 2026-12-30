@@ -40,6 +40,8 @@ const HANUKKAH_RE =
   /\b(blue|white|sapphire|delphinium|iris|hydrangea|silver|winter|peace|serene|grace|elegant)\b/i;
 const NEW_YEAR_RE =
   /\b(white|gold|champagne|sparkl|toast|celebrat|glamour|chic|radiant|elegant|classic|sophisticat)\b/i;
+const ROMANTIC_ROSE_VALENTINE_RE =
+  /\b(valentine'?s?|romance|romantic|be my love|my love|true love|sweetheart|passion|deep emotions|red roses?|dozen roses?|long[- ]stemmed roses?|rose bouquet)\b/i;
 
 const REQUIRED_BALLOONS = ['F1-116', 'F1-117', 'F1-118', 'F1-119', 'F1-120', 'F1-121'];
 
@@ -217,6 +219,10 @@ function isBalloon(entry) {
   return entry.category === 'Balloons';
 }
 
+function isRomanticRoseOrValentine(entry) {
+  return entry.category === 'Roses' || ROMANTIC_ROSE_VALENTINE_RE.test(textOf(entry));
+}
+
 function getPriceTier(price) {
   if (price < 90) return 'entry';
   if (price < 110) return 'mid';
@@ -239,7 +245,14 @@ function deterministicSort(entries, scoreFn = () => 0) {
  */
 function selectBalancedTiered(
   candidates,
-  { targetCount = 9, pinIds = [], preferPlant = false, usedIds = null, scoreFn = () => 0 } = {}
+  {
+    targetCount = 9,
+    pinIds = [],
+    pinToFront = false,
+    preferPlant = false,
+    usedIds = null,
+    scoreFn = () => 0,
+  } = {}
 ) {
   const available = candidates.filter((e) => !usedIds || !usedIds.has(e.id));
   const picked = [];
@@ -306,19 +319,32 @@ function selectBalancedTiered(
   }
 
   // 5. Interleave tiers so top 3-5 items present entry ($79.95-$89.95), mid, and premium
+  const leadPins = [];
+  const leadPinSet = new Set();
+  if (pinToFront && pinIds.length > 0) {
+    for (const pinId of pinIds) {
+      const match = picked.find((e) => e.id === pinId);
+      if (match && !leadPinSet.has(match.id)) {
+        leadPins.push(match);
+        leadPinSet.add(match.id);
+      }
+    }
+  }
+  const toInterleave = pinToFront ? picked.filter((e) => !leadPinSet.has(e.id)) : picked;
+
   const byTier = {
-    entry: picked
+    entry: toInterleave
       .filter((e) => getPriceTier(e.price) === 'entry')
       .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
-    mid: picked
+    mid: toInterleave
       .filter((e) => getPriceTier(e.price) === 'mid')
       .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
-    premium: picked
+    premium: toInterleave
       .filter((e) => getPriceTier(e.price) === 'premium')
       .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
   };
 
-  const ordered = [];
+  const ordered = [...leadPins];
   const pattern = ['entry', 'mid', 'entry', 'premium', 'mid', 'entry', 'premium', 'mid', 'premium'];
   for (const tier of pattern) {
     if (byTier[tier].length > 0) {
@@ -436,7 +462,13 @@ function curateCatalog(rows) {
   );
 
   const everyday = selectBalancedTiered(
-    rows.filter((e) => e.flags.everyday && nonFuneralCelebration(e) && !isFallHoliday(e)),
+    rows.filter(
+      (e) =>
+        e.flags.everyday &&
+        nonFuneralCelebration(e) &&
+        !isFallHoliday(e) &&
+        !isRomanticRoseOrValentine(e)
+    ),
     {
       targetCount: 9,
       preferPlant: true,
@@ -519,21 +551,31 @@ function curateCatalog(rows) {
         !isChristmas(e) &&
         !isPatriotic(e) &&
         !isFallHoliday(e) &&
+        !SPRING_RE.test(textOf(e)) &&
         HANUKKAH_RE.test(textOf(e))
     ),
     {
       targetCount: 5,
-      scoreFn: (e) => (/\b(blue|sapphire|delphinium|iris)\b/i.test(textOf(e)) ? 4 : 1),
+      pinIds: ['B19-5143'],
+      pinToFront: true,
+      scoreFn: (e) =>
+        /\bhanukkah\b/i.test(textOf(e))
+          ? 10
+          : /\b(blue|sapphire|delphinium|iris)\b/i.test(textOf(e))
+            ? 4
+            : 1,
     }
   );
 
   const newYear = selectBalancedTiered(
     rows.filter(
       (e) =>
+        !e.flags.sympathy &&
         !isFuneral(e) &&
         !isChristmas(e) &&
         !isPatriotic(e) &&
         !isFallHoliday(e) &&
+        !isRomanticRoseOrValentine(e) &&
         NEW_YEAR_RE.test(textOf(e))
     ),
     {
@@ -739,13 +781,15 @@ function updateCoreEngineCatalog(catalog) {
     );
   }
   const startIdx = startMatch.index;
-  const stopWordsMatch = src.slice(startIdx).match(/\n([ \t]*var STOP_WORDS = \{)/);
-  if (!stopWordsMatch || stopWordsMatch.index === undefined) {
+  const nextSectionMatch = src
+    .slice(startIdx)
+    .match(/\n([ \t]*(?:\/\/ prettier-ignore\n[ \t]*)?var (?:RAW_LOCALE_RULES|STOP_WORDS) = \{)/);
+  if (!nextSectionMatch || nextSectionMatch.index === undefined) {
     throw new Error(
-      'Could not locate "var STOP_WORDS = {" after embedded catalog in shared/CoreEngine.js'
+      'Could not locate "var RAW_LOCALE_RULES = {" or "var STOP_WORDS = {" after embedded catalog in shared/CoreEngine.js'
     );
   }
-  const endIdx = startIdx + stopWordsMatch.index;
+  const endIdx = startIdx + nextSectionMatch.index;
 
   const { products, occasions } = normalizeCatalogForCoreEngine(catalog);
   const replacement = [
