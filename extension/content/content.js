@@ -2376,7 +2376,9 @@
         '.autogifter-greeting-input { width: 100%; border: none; border-radius: 6px; padding: 4px 2px; font-family: inherit; font-size: 13px; line-height: 1.45; color: var(--ag-text-primary); background: transparent; resize: none; }',
         '.autogifter-share-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 2px 0; }',
         '.autogifter-share-toggle-label { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--ag-text-secondary); cursor: pointer; user-select: none; }',
+        '.autogifter-share-toggle-label.is-disabled { opacity: 0.6; cursor: not-allowed; }',
         '.autogifter-include-gift-checkbox { width: 15px; height: 15px; margin: 0; accent-color: var(--ag-accent); cursor: pointer; }',
+        '.autogifter-include-gift-checkbox:disabled { cursor: not-allowed; }',
         '.autogifter-include-gift-checkbox:focus-visible { outline: 2px solid var(--ag-focus-ring); outline-offset: 2px; }',
         '.autogifter-share-status-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.4; background: var(--ag-copied-bg); color: var(--ag-copied-text); border: 1px solid var(--ag-copied-border); white-space: nowrap; }',
         '.autogifter-share-status-badge.greeting-only { background: var(--ag-surface-muted); color: var(--ag-text-muted); border-color: var(--ag-border-strong); }',
@@ -3029,6 +3031,8 @@
 
       // Optional claim link input (paste partner-generated gift claim URL)
       var pastedClaimUrl = '';
+      var hadValidClaimUrl = false;
+      var copyResetTimer = null;
       var claimLinkWrap = document.createElement('div');
       claimLinkWrap.className = 'autogifter-claim-link-wrap';
 
@@ -3043,6 +3047,15 @@
       claimLinkInput.setAttribute('aria-label', 'Attach gift link for ' + recipientName);
       claimLinkInput.addEventListener('input', function () {
         pastedClaimUrl = claimLinkInput.value || '';
+        var hasValidClaimNow = Boolean(
+          core &&
+          typeof core.sanitizeClaimUrl === 'function' &&
+          core.sanitizeClaimUrl(pastedClaimUrl)
+        );
+        if (!hadValidClaimUrl && hasValidClaimNow) {
+          includeGiftLink = true;
+        }
+        hadValidClaimUrl = hasValidClaimNow;
         updateShareLinks();
       });
 
@@ -3052,7 +3065,9 @@
 
       var shareHint = document.createElement('p');
       shareHint.className = 'autogifter-share-hint';
-      shareHint.textContent = 'Shares greeting only until you paste a gift link';
+      shareHint.setAttribute('aria-live', 'polite');
+      shareHint.textContent =
+        'Copy, WhatsApp & Email share the greeting until you paste a gift link';
 
       // Include gift link toggle row + Greeting-only status indicator
       var shareToggleRow = document.createElement('div');
@@ -3064,10 +3079,11 @@
       var includeGiftCheckbox = document.createElement('input');
       includeGiftCheckbox.type = 'checkbox';
       includeGiftCheckbox.className = 'autogifter-include-gift-checkbox';
-      includeGiftCheckbox.checked = includeGiftLink;
+      includeGiftCheckbox.checked = false;
+      includeGiftCheckbox.disabled = true;
       includeGiftCheckbox.setAttribute(
         'aria-label',
-        'Include gift link in WhatsApp and Email share'
+        'Include gift link in Copy, WhatsApp, and Email share'
       );
 
       var includeGiftText = document.createElement('span');
@@ -3129,7 +3145,25 @@
         return normalizeHttpsUrl(url || '');
       }
 
-      function getActiveShareContext() {
+      function getModalEmailSubject() {
+        return celebrationType === 'sympathy'
+          ? 'Thinking of you, ' + recipientName
+          : celebrationType === 'get_well'
+            ? 'Get Well Soon, ' + recipientName
+            : celebrationType === 'thank_you'
+              ? 'Thank You, ' + recipientName + '!'
+              : celebrationType === 'memorial_day'
+                ? 'Memorial Day Wishes, ' + recipientName
+                : 'Happy ' +
+                  (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') +
+                  ', ' +
+                  recipientName +
+                  '!';
+      }
+
+      function getActiveShareState() {
+        var msg = greetingTextarea.value || '';
+        var emailSubject = getModalEmailSubject();
         var selectedSlot = 'slot1';
         if (selectedItem) {
           for (var bi = 0; bi < bestsellers.length; bi++) {
@@ -3143,8 +3177,23 @@
           selectedPartner && cardAmounts[selectedPartner.id]
             ? cardAmounts[selectedPartner.id]
             : selectedAmount;
-        if (core && typeof core.resolveShareGiftContext === 'function') {
-          var resolved = core.resolveShareGiftContext({
+        var fallbackGiftContext = null;
+        if (selectedPartner && (activeTab === 'giftcards' || activeTab === 'all')) {
+          var partnerShareUrl = buildGiftCardHref(selectedPartner, effectiveAmount);
+          if (partnerShareUrl) {
+            fallbackGiftContext = {
+              giftLink: partnerShareUrl,
+              brandName: selectedPartner.name,
+              amount: effectiveAmount,
+              source: 'giftcard',
+              isNorthAmerica: activeRegion === 'US' || activeRegion === 'CA',
+            };
+          }
+        }
+        if (core && typeof core.resolveShareState === 'function') {
+          return core.resolveShareState({
+            greeting: msg,
+            subject: emailSubject,
             region: activeRegion,
             activeTab: activeTab,
             includeGiftLink: includeGiftLink,
@@ -3152,6 +3201,7 @@
             selectedPartner: selectedPartner,
             selectedAmount: effectiveAmount,
             selectedItem: selectedItem,
+            fallbackGiftContext: fallbackGiftContext,
             surface: 'ext_modal',
             partnerSurface: 'chrome_modal',
             occasion: celebrationType,
@@ -3159,108 +3209,57 @@
             affiliateId: affiliateId,
             slot: selectedSlot,
           });
-          if (resolved && resolved.giftLink) {
-            return resolved;
-          }
-          if (
-            includeGiftLink &&
-            selectedPartner &&
-            (activeTab === 'giftcards' || activeTab === 'all')
-          ) {
-            var partnerShareUrl = buildGiftCardHref(selectedPartner, effectiveAmount);
-            if (partnerShareUrl) {
-              return {
-                giftLink: partnerShareUrl,
-                brandName: selectedPartner.name,
-                amount: effectiveAmount,
-                source: 'giftcard',
-                isNorthAmerica: resolved
-                  ? resolved.isNorthAmerica
-                  : activeRegion === 'US' || activeRegion === 'CA',
-              };
-            }
-          }
-          return resolved;
         }
+        var trimmed = msg.trim();
         return {
-          giftLink: '',
-          brandName: undefined,
-          amount: undefined,
-          source: 'none',
+          state: 'empty',
+          checked: false,
+          disabled: true,
+          badgeText: 'Greeting only',
+          isGreetingOnly: true,
+          hintText: 'Copy, WhatsApp & Email share the greeting until you paste a gift link',
+          isError: false,
+          giftContext: {
+            giftLink: '',
+            brandName: undefined,
+            amount: undefined,
+            source: 'none',
+          },
+          copyText: trimmed,
+          whatsappUrl: 'https://api.whatsapp.com/send?text=' + encodeURIComponent(trimmed),
+          emailUrl:
+            'mailto:?subject=' +
+            encodeURIComponent(emailSubject) +
+            '&body=' +
+            encodeURIComponent(trimmed),
         };
       }
 
       function updateShareLinks() {
-        var msg = greetingTextarea.value || '';
-        var ctx = getActiveShareContext();
-        var rawClaimTrimmed = String(pastedClaimUrl || '').trim();
-        var hasValidClaim = Boolean(
-          rawClaimTrimmed &&
-          core &&
-          typeof core.sanitizeClaimUrl === 'function' &&
-          core.sanitizeClaimUrl(rawClaimTrimmed)
-        );
-        if (ctx && ctx.giftLink) {
-          shareStatusBadge.textContent = 'Gift link included';
-          shareStatusBadge.classList.remove('greeting-only');
-          shareHint.textContent = hasValidClaim
-            ? 'Gift claim link attached to WhatsApp & Email'
-            : 'Gift link included in WhatsApp & Email';
-          shareHint.classList.remove('error');
+        var shareState = getActiveShareState();
+        includeGiftCheckbox.checked = shareState.checked;
+        includeGiftCheckbox.disabled = shareState.disabled;
+        if (shareState.disabled) {
+          includeGiftLabel.classList.add('is-disabled');
         } else {
-          shareStatusBadge.textContent = 'Greeting only';
-          shareStatusBadge.classList.add('greeting-only');
-          if (rawClaimTrimmed && !hasValidClaim) {
-            shareHint.textContent = 'Enter a valid https:// gift claim link';
-            shareHint.classList.add('error');
-          } else {
-            shareHint.textContent = 'Shares greeting only until you paste a gift link';
-            shareHint.classList.remove('error');
-          }
+          includeGiftLabel.classList.remove('is-disabled');
         }
-        var shareOptions = {
-          greeting: msg,
-          giftLink: ctx.giftLink,
-          brandName: ctx.brandName,
-          amount: ctx.amount,
-        };
-        var waUrl =
-          core && typeof core.buildWhatsAppShareUrl === 'function'
-            ? core.buildWhatsAppShareUrl(shareOptions)
-            : 'https://api.whatsapp.com/send?text=' +
-              encodeURIComponent(msg + (ctx.giftLink ? '\n' + ctx.giftLink : ''));
-        whatsappLink.href = waUrl;
-        whatsappLink.setAttribute('href', waUrl);
-
-        var emailSubject =
-          celebrationType === 'sympathy'
-            ? 'Thinking of you, ' + recipientName
-            : celebrationType === 'get_well'
-              ? 'Get Well Soon, ' + recipientName
-              : celebrationType === 'thank_you'
-                ? 'Thank You, ' + recipientName + '!'
-                : celebrationType === 'memorial_day'
-                  ? 'Memorial Day Wishes, ' + recipientName
-                  : 'Happy ' +
-                    (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') +
-                    ', ' +
-                    recipientName +
-                    '!';
-        var mailUrl =
-          core && typeof core.buildEmailShareUrl === 'function'
-            ? core.buildEmailShareUrl({
-                greeting: msg,
-                giftLink: ctx.giftLink,
-                brandName: ctx.brandName,
-                amount: ctx.amount,
-                subject: emailSubject,
-              })
-            : 'mailto:?subject=' +
-              encodeURIComponent(emailSubject) +
-              '&body=' +
-              encodeURIComponent(msg);
-        emailLink.href = mailUrl;
-        emailLink.setAttribute('href', mailUrl);
+        shareStatusBadge.textContent = shareState.badgeText;
+        if (shareState.isGreetingOnly) {
+          shareStatusBadge.classList.add('greeting-only');
+        } else {
+          shareStatusBadge.classList.remove('greeting-only');
+        }
+        shareHint.textContent = shareState.hintText;
+        if (shareState.isError) {
+          shareHint.classList.add('error');
+        } else {
+          shareHint.classList.remove('error');
+        }
+        whatsappLink.href = shareState.whatsappUrl;
+        whatsappLink.setAttribute('href', shareState.whatsappUrl);
+        emailLink.href = shareState.emailUrl;
+        emailLink.setAttribute('href', shareState.emailUrl);
       }
       includeGiftCheckbox.addEventListener('change', function (e) {
         e.stopPropagation();
@@ -3269,24 +3268,56 @@
       });
       updateShareLinks();
 
+      function showModalCopyError() {
+        if (copyResetTimer) {
+          clearTimeout(copyResetTimer);
+          copyResetTimer = null;
+        }
+        copyBtn.textContent = '📋 Copy';
+        copyBtn.classList.remove('copied');
+        shareHint.textContent = 'Could not copy — copy manually from the box above';
+        shareHint.classList.add('error');
+      }
+
       copyBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        var textToCopy = greetingTextarea.value || '';
+        var shareState = getActiveShareState();
+        var textToCopy = shareState.copyText;
         if (
-          typeof navigator !== 'undefined' &&
-          navigator.clipboard &&
-          typeof navigator.clipboard.writeText === 'function'
+          typeof navigator === 'undefined' ||
+          !navigator.clipboard ||
+          typeof navigator.clipboard.writeText !== 'function'
         ) {
-          try {
-            Promise.resolve(navigator.clipboard.writeText(textToCopy)).catch(function () {});
-          } catch (_) {}
+          showModalCopyError();
+          return;
         }
-        copyBtn.textContent = '✓ Copied!';
-        copyBtn.classList.add('copied');
-        setTimeout(function () {
-          copyBtn.textContent = '📋 Copy';
-          copyBtn.classList.remove('copied');
-        }, 1500);
+        try {
+          Promise.resolve(navigator.clipboard.writeText(textToCopy)).then(
+            function () {
+              shareHint.textContent = shareState.hintText;
+              if (shareState.isError) {
+                shareHint.classList.add('error');
+              } else {
+                shareHint.classList.remove('error');
+              }
+              if (copyResetTimer) {
+                clearTimeout(copyResetTimer);
+              }
+              copyBtn.textContent = '✓ Copied!';
+              copyBtn.classList.add('copied');
+              copyResetTimer = setTimeout(function () {
+                copyBtn.textContent = '📋 Copy';
+                copyBtn.classList.remove('copied');
+                copyResetTimer = null;
+              }, 1500);
+            },
+            function () {
+              showModalCopyError();
+            }
+          );
+        } catch (_) {
+          showModalCopyError();
+        }
       });
 
       whatsappLink.addEventListener('click', function (e) {
