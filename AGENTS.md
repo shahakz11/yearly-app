@@ -10,7 +10,7 @@ This repository spans multiple surfaces (`shared/`, `gas/`, `extension/`, `docs/
 
 ## Required Local CI Parity Checks
 
-Run these exact commands from the repository root to match `.github/workflows/ci.yml`:
+Run these exact commands from the repository root to match `.github/workflows/ci.yml` and `.github/workflows/lint.yml`:
 
 ```bash
 # 1. Verify active Node.js version (switch via nvm if available)
@@ -20,16 +20,16 @@ node -v
 # 2. Install dependencies deterministically from package-lock.json
 npm ci
 
-# 3. Run strict ESLint 9 checks (zero errors, zero warnings)
+# 3. Run strict ESLint 9 checks (zero errors, zero warnings; matches .github/workflows/lint.yml)
 npm run lint
 
-# 4. Verify Prettier formatting across all tracked source, test, and config files
+# 4. Verify Prettier formatting across all tracked source, test, and config files (matches .github/workflows/lint.yml)
 npm run format:check
 
-# 5. Run strict TypeScript typechecking (tsc --noEmit)
+# 5. Run strict TypeScript typechecking (tsc --noEmit; matches .github/workflows/ci.yml and .github/workflows/lint.yml)
 npm run typecheck
 
-# 6. Run the full Jest test suite across all surfaces (Unit + Integration + E2E; jest --runInBand)
+# 6. Run the full Jest test suite across all surfaces (Unit + Integration + E2E; jest --runInBand; matches .github/workflows/ci.yml)
 npm test
 ```
 
