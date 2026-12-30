@@ -451,13 +451,46 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(disclosureSection.widgets[0].bottomLabel).not.toContain('Amazon');
       expect(disclosureSection.widgets[0].bottomLabel).not.toContain('digital gift cards');
 
-      // Homepage card keeps Reminder & Sync Settings expanded
+      // Homepage card collapses secondary sections with zero uncollapsible widgets while keeping Ready to Celebrate and Disclosure expanded
       const homepageCard = AddOn.onCalendarHomepage({});
+      const homepageReadySection = homepageCard.sections.find(
+        (s: any) => s.header === 'Ready to Celebrate'
+      );
+      expect(homepageReadySection).toBeDefined();
+      expect(homepageReadySection.collapsible).toBe(false);
+      expect(homepageReadySection.widgets[0].bottomLabel).toContain(
+        'Select any calendar event to view bouquets.'
+      );
+      expect(
+        homepageCard.sections.find((s: any) => s.header === 'Single Event View')
+      ).toBeUndefined();
+
+      const homepageQuickAddSection = homepageCard.sections.find(
+        (s: any) => s.header === 'Quick Add Celebration'
+      );
+      expect(homepageQuickAddSection).toBeDefined();
+      expect(homepageQuickAddSection.collapsible).toBe(true);
+      expect(homepageQuickAddSection.numUncollapsibleWidgets).toBe(0);
+
       const homepageReminderSection = homepageCard.sections.find(
         (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
       );
       expect(homepageReminderSection).toBeDefined();
-      expect(homepageReminderSection.collapsible).toBe(false);
+      expect(homepageReminderSection.collapsible).toBe(true);
+      expect(homepageReminderSection.numUncollapsibleWidgets).toBe(0);
+
+      const homepageAccountSection = homepageCard.sections.find(
+        (s: any) => s.header && s.header.includes('Account & Authorization')
+      );
+      expect(homepageAccountSection).toBeDefined();
+      expect(homepageAccountSection.collapsible).toBe(true);
+      expect(homepageAccountSection.numUncollapsibleWidgets).toBe(0);
+
+      const homepageDisclosureSection = homepageCard.sections.find(
+        (s: any) => s.header && s.header.includes('Disclosure')
+      );
+      expect(homepageDisclosureSection).toBeDefined();
+      expect(homepageDisclosureSection.collapsible).toBe(false);
 
       // 2. Enriched NA card styles Undo Enrichment as OUTLINED
       const enrichedCard = AddOn.buildCelebrationCard(
@@ -3123,7 +3156,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
         const homeBtn = btnSet.buttons.find((b: any) => b.text.includes('Back to Home'));
         expect(homeBtn).toBeDefined();
-        expect(homeBtn.onClickAction.functionName).toBe('onCalendarHomepage');
+        expect(homeBtn.onClickAction.functionName).toBe('onBackToHome');
 
         // Raw error details preserved in observability logs
         expect(
@@ -3151,7 +3184,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const btnSet = noRetryCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
       expect(btnSet.buttons).toHaveLength(1);
       expect(btnSet.buttons[0].text).toContain('Back to Home');
-      expect(btnSet.buttons[0].onClickAction.functionName).toBe('onCalendarHomepage');
+      expect(btnSet.buttons[0].onClickAction.functionName).toBe('onBackToHome');
 
       const withRetryCard = AddOn.buildEmptyCard('Temporary error.', {
         calendarId: 'work@example.com',
@@ -3190,16 +3223,22 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
       );
       expect(settingsSection).toBeDefined();
+      expect(settingsSection.collapsible).toBe(true);
+      expect(settingsSection.numUncollapsibleWidgets).toBe(0);
 
-      const diagnosticsSection = card.sections.find((s: any) => s.header === 'Diagnostics');
-      expect(diagnosticsSection).toBeDefined();
-      const diagBtnSet = diagnosticsSection.widgets.find((w: any) => w.type === 'ButtonSet');
-      expect(diagBtnSet).toBeDefined();
-      const healthLogsBtn = diagBtnSet.buttons.find(
-        (b: any) => b.onClickAction && b.onClickAction.functionName === 'onViewHealthLogsCard'
+      const enableRemindersSwitch = settingsSection.widgets.find(
+        (w: any) => w.type === 'SelectionInput' && w.fieldName === 'enableReminders'
       );
-      expect(healthLogsBtn).toBeDefined();
-      expect(healthLogsBtn.text).toContain('View Health Logs');
+      expect(enableRemindersSwitch).toBeDefined();
+      expect(enableRemindersSwitch.items[0]).toEqual({
+        text: 'Send calendar alerts before celebrations (turn off to pause without losing gift links)',
+        value: 'true',
+        selected: true,
+      });
+
+      // Inline Diagnostics section is omitted from the Homepage because View Health Logs lives in universalActions
+      const diagnosticsSection = card.sections.find((s: any) => s.header === 'Diagnostics');
+      expect(diagnosticsSection).toBeUndefined();
     });
   });
 
@@ -4823,7 +4862,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         .filter((w: any) => w.type === 'ButtonSet')
         .flatMap((w: any) => w.buttons);
       const homeNoEvent = noEventButtons.find((b: any) => b.text.includes('Back to Home'));
-      expect(homeNoEvent.onClickAction.functionName).toBe('onCalendarHomepage');
+      expect(homeNoEvent.onClickAction.functionName).toBe('onBackToHome');
       const supportNoEvent = noEventButtons.find((b: any) => b.text === 'Support & FAQ');
       expect(supportNoEvent.openLink.url).toBe('https://yearly.click/support.html');
     });
@@ -5142,9 +5181,18 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       });
 
       const homeCard = AddOn.onCalendarHomepage({});
-      const sectionHeaders = homeCard.sections.map((s: any) => s.header || '');
-      expect(sectionHeaders.some((h: string) => h.includes('Sent Gifts'))).toBe(true);
-      expect(sectionHeaders.some((h: string) => h.includes('Dismissed Events'))).toBe(true);
+      const sentSection = homeCard.sections.find(
+        (s: any) => s.header && s.header.includes('Sent Gifts')
+      );
+      const dismissedSection = homeCard.sections.find(
+        (s: any) => s.header && s.header.includes('Dismissed Events')
+      );
+      expect(sentSection).toBeDefined();
+      expect(sentSection.collapsible).toBe(true);
+      expect(sentSection.numUncollapsibleWidgets).toBe(0);
+      expect(dismissedSection).toBeDefined();
+      expect(dismissedSection.collapsible).toBe(true);
+      expect(dismissedSection.numUncollapsibleWidgets).toBe(0);
 
       // 3. Restoring a dismissed event from homepage updates card via navigation
       const firstDismissed = storedIgnored[0];

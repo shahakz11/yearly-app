@@ -3573,11 +3573,89 @@
       return true;
     }
 
+    var EMPTY_FILTER_ICONS = {
+      search:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.35-4.35"></path></svg>',
+      dismissed:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"></path></svg>',
+      sent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"></path><path d="M22 4L12 14.01l-3-3"></path></svg>',
+      calendar:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>',
+    };
+
+    function updateEmptyFilterState(status, hasActiveFilter) {
+      if (typeof document === 'undefined') return;
+      var iconEl = document.getElementById('emptyFilterIcon');
+      var titleEl = document.getElementById('emptyFilterTitle');
+      var hintEl = document.getElementById('emptyFilterHint');
+      var actionBtn = document.getElementById('clearFiltersBtn');
+
+      var normalizedStatus = String(status || 'upcoming').toLowerCase();
+      var config;
+      if (hasActiveFilter) {
+        config = {
+          icon: EMPTY_FILTER_ICONS.search,
+          title: 'No matching celebrations',
+          hint:
+            normalizedStatus === 'dismissed'
+              ? 'Try another name or clear your search.'
+              : 'Try another name or clear your occasion filter.',
+          actionLabel: 'Clear filters',
+          showAction: true,
+        };
+      } else if (normalizedStatus === 'dismissed') {
+        config = {
+          icon: EMPTY_FILTER_ICONS.dismissed,
+          title: 'No dismissed events',
+          hint: 'Events you dismiss from your upcoming list appear here so you can restore them anytime.',
+          actionLabel: 'View Upcoming',
+          showAction: true,
+        };
+      } else if (normalizedStatus === 'sent') {
+        config = {
+          icon: EMPTY_FILTER_ICONS.sent,
+          title: 'No sent gifts yet',
+          hint: 'Celebrations you mark as sent will appear here so you can track your gifting history.',
+          actionLabel: 'View Upcoming',
+          showAction: true,
+        };
+      } else if (normalizedStatus === 'this_week') {
+        config = {
+          icon: EMPTY_FILTER_ICONS.calendar,
+          title: 'Nothing coming up this week',
+          hint: 'You have no celebrations in the next 7 days. Check Upcoming to plan ahead.',
+          actionLabel: 'View Upcoming',
+          showAction: true,
+        };
+      } else {
+        config = {
+          icon: EMPTY_FILTER_ICONS.calendar,
+          title: 'No upcoming celebrations',
+          hint: 'All discovered celebrations are currently in Sent or Dismissed.',
+          actionLabel: '',
+          showAction: false,
+        };
+      }
+
+      if (iconEl) iconEl.innerHTML = config.icon;
+      if (titleEl) titleEl.textContent = config.title;
+      if (hintEl) hintEl.textContent = config.hint;
+      if (actionBtn) {
+        if (config.showAction) {
+          actionBtn.textContent = config.actionLabel;
+          actionBtn.classList.remove('hidden');
+        } else {
+          actionBtn.classList.add('hidden');
+        }
+      }
+    }
+
     function renderCelebrationsPage(appendOnly) {
       var celebrationsList = document.getElementById('celebrationsList');
       var emptyState = document.getElementById('emptyState');
       var emptyFilterState = document.getElementById('emptyFilterState');
       var celebrationsFilters = document.getElementById('celebrationsFilters');
+      var occasionFilterChips = document.getElementById('occasionFilterChips');
       var welcomeCard = document.getElementById('welcomeCard');
       var syncAllEventsBtn = document.getElementById('syncAllEventsBtn');
       var toggleQuickAddBtn = document.getElementById('toggleQuickAddBtn');
@@ -3586,6 +3664,8 @@
       var loadMoreBtn = document.getElementById('loadMoreBtn');
       var budgetFilterBar = document.getElementById('popupBudgetFilterBar');
 
+      var normalizedStatus = String(activeStatusFilter || 'upcoming').toLowerCase();
+      var isDismissedView = normalizedStatus === 'dismissed';
       var filteredCelebrations = getFilteredCelebrations(loadedCelebrations);
       var hasAnyItemsAcrossViews = computeHasAnyItemsAcrossViews(loadedCelebrations);
       var hasZeroCalendarsConfigured = computeZeroCalendarsConfigured();
@@ -3647,7 +3727,7 @@
               if (emptyTitle) emptyTitle.textContent = 'No celebrations found in your calendar.';
               if (emptyHint) {
                 emptyHint.innerHTML =
-                  'Click <b>"<span aria-hidden="true">⚡</span> Sync Calendar Celebrations"</b> to scan your calendar.';
+                  'Click <b>"<span aria-hidden="true">🔍</span> Scan Calendar (Read-Only)"</b> to scan your calendar.';
               }
               if (emptyOpenSettingsBtn) emptyOpenSettingsBtn.classList.add('hidden');
             }
@@ -3669,12 +3749,24 @@
       }
 
       if (celebrationsFilters) celebrationsFilters.classList.remove('hidden');
+      if (occasionFilterChips) {
+        if (isDismissedView) {
+          occasionFilterChips.classList.add('hidden');
+        } else {
+          occasionFilterChips.classList.remove('hidden');
+        }
+      }
 
       if (filteredCelebrations.length === 0) {
         if (celebrationsList) celebrationsList.innerHTML = '';
         renderedCount = 0;
         renderedCelebrationsRef = loadedCelebrations;
         lastRenderedSignature = nextSignature;
+        var hasSearchQuery = Boolean(String(searchQuery || '').trim());
+        var hasOccasionFilter =
+          !isDismissedView && String(activeOccasionFilter || 'all').toLowerCase() !== 'all';
+        updateEmptyFilterState(normalizedStatus, hasSearchQuery || hasOccasionFilter);
+        if (budgetFilterBar) budgetFilterBar.classList.add('hidden');
         if (welcomeCard) welcomeCard.classList.add('hidden');
         if (emptyState) emptyState.classList.add('hidden');
         if (emptyFilterState) emptyFilterState.classList.remove('hidden');
@@ -3698,17 +3790,19 @@
         renderedProfileControllers = [];
       }
 
-      if (budgetFilterBar) budgetFilterBar.classList.remove('hidden');
+      if (budgetFilterBar) {
+        if (isDismissedView) {
+          budgetFilterBar.classList.add('hidden');
+        } else {
+          budgetFilterBar.classList.remove('hidden');
+        }
+      }
       if (welcomeCard) welcomeCard.classList.add('hidden');
       if (emptyState) emptyState.classList.add('hidden');
       if (syncAllEventsBtn) syncAllEventsBtn.classList.remove('hidden');
 
       var startIndex = shouldAppend ? renderedCount : 0;
       var toDisplay = filteredCelebrations.slice(startIndex, currentLimit);
-      var isDismissedView = activeStatusFilter === 'dismissed';
-      if (budgetFilterBar && isDismissedView) {
-        budgetFilterBar.classList.add('hidden');
-      }
       if (celebrationsList && toDisplay.length > 0) {
         var renderItem = isDismissedView ? renderDismissedCard : renderCelebrationCard;
         if (typeof document.createDocumentFragment === 'function') {

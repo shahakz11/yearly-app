@@ -257,7 +257,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(JSON.stringify(emptyCard)).toContain('No recent diagnostic entries recorded yet.');
       const emptyBtnSet = emptyCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
       expect(emptyBtnSet).toBeDefined();
-      expect(emptyBtnSet.buttons[0].onClickAction.functionName).toBe('onCalendarHomepage');
+      expect(emptyBtnSet.buttons[0].onClickAction.functionName).toBe('onBackToHome');
 
       for (let i = 1; i <= 12; i++) {
         Observability.recordHealthLog({
