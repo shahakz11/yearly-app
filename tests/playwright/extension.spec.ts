@@ -736,6 +736,74 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(popupPage.locator('#emptyState')).toBeVisible();
     await expect(popupPage.locator('#syncAllEventsBtn')).toBeVisible();
 
+    // Dark-mode Quick-Add & Import overrides apply after light base rules (no white panels or 1:1 contrast)
+    const darkFutureDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    await popupPage.evaluate(async (dateStr) => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set(
+          {
+            autogifter_cached_celebrations: [
+              {
+                id: 'evt-dark-quickadd-1',
+                recipientName: 'Sarah Chen',
+                celebrationType: 'birthday',
+                date: dateStr,
+                daysUntil: 7,
+                calendarId: 'primary',
+                calendarName: 'Primary Calendar',
+              },
+            ],
+          },
+          () => resolve()
+        )
+      );
+    }, darkFutureDate);
+    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+    const quickAddToggle = popupPage.locator('#toggleQuickAddBtn');
+    await expect(quickAddToggle).toBeVisible();
+    await quickAddToggle.click();
+    await expect(quickAddToggle).toHaveClass(/active/);
+    await expect(popupPage.locator('#celebrationCreatorCard')).toBeVisible();
+
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(() => {
+          const toggle = document.getElementById('toggleQuickAddBtn')!;
+          const card = document.getElementById('celebrationCreatorCard')!;
+          return {
+            toggleBg: getComputedStyle(toggle).backgroundColor,
+            toggleColor: getComputedStyle(toggle).color,
+            cardBg: getComputedStyle(card).backgroundColor,
+          };
+        })
+      )
+      .toEqual({
+        toggleBg: 'rgba(225, 29, 72, 0.2)',
+        toggleColor: 'rgb(255, 228, 230)',
+        cardBg: 'rgb(30, 41, 59)',
+      });
+
+    await popupPage.locator('#creatorTabImport').click();
+    await expect(popupPage.locator('#importDropZone')).toBeVisible();
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(() => {
+          const dropzone = document.getElementById('importDropZone')!;
+          const title = dropzone.querySelector('.import-dropzone-title')!;
+          return {
+            dropzoneBg: getComputedStyle(dropzone).backgroundColor,
+            dropzoneTitleColor: getComputedStyle(title).color,
+          };
+        })
+      )
+      .toEqual({
+        dropzoneBg: 'rgb(22, 32, 50)',
+        dropzoneTitleColor: 'rgb(248, 250, 252)',
+      });
+
     // Calendar modal adapts to dark mode (both OS prefers-color-scheme: dark and Google Calendar dark surface)
     const calPage = await context.newPage();
     await calPage.setViewportSize({ width: 1280, height: 800 });
@@ -1836,5 +1904,195 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(popupPage.locator('#activeFilterCountBadge')).toHaveText('1');
 
     await popupPage.close();
+  });
+
+  test('Popup & Calendar modal synchronize Include gift link toggle across all 4 states and copy exact share payload to clipboard', async () => {
+    const claimUrl = 'https://gifts.example.com/claim/abc123';
+
+    // --- 1. Extension Popup ---
+    const popupPage = await context.newPage();
+    await popupPage.addInitScript(() => {
+      const writes: string[] = [];
+      (window as unknown as { __copiedPayloads: string[] }).__copiedPayloads = writes;
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            if ((window as unknown as { __failClipboard?: boolean }).__failClipboard) {
+              throw new Error('Clipboard write failed');
+            }
+            writes.push(text);
+          },
+        },
+      });
+    });
+    await popupPage.setViewportSize({ width: 390, height: 720 });
+    await popupPage.emulateMedia({ colorScheme: 'light' });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'load',
+    });
+
+    const soonDate = new Date(Date.now() + 2 * 86400000).toISOString().split('T')[0];
+    await popupPage.evaluate(async (dateStr) => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      const events = [
+        {
+          id: 'evt-share-state-sarah',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Sarah's Birthday 🎂",
+          date: dateStr,
+          daysUntil: 2,
+        },
+      ];
+      localStorage.setItem('autogifter_cached_celebrations', JSON.stringify(events));
+      localStorage.setItem('autogifter_cache_updated_at', String(Date.now()));
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set(
+          { autogifter_cached_celebrations: events, autogifter_cache_updated_at: Date.now() },
+          () => resolve()
+        )
+      );
+    }, soonDate);
+    await popupPage.reload({ waitUntil: 'load' });
+
+    const card = popupPage.locator('.celebration-card').first();
+    await expect(card).toBeVisible({ timeout: 8000 });
+    await card.locator('.card-accordion-trigger').click();
+    await card.locator('.btn-claim-link-disclosure').click();
+    const popupGreeting = card.locator('.greeting-preview-box');
+    const popupClaim = card.locator('.popup-claim-link-input');
+    const popupCb = card.locator('.popup-include-gift-checkbox');
+    const popupBadge = card.locator('.popup-share-status-badge');
+    const popupHint = card.locator('.popup-share-hint');
+    const popupCopy = card.locator('.btn-popup-copy');
+
+    // Empty state
+    await expect(popupCb).not.toBeChecked();
+    await expect(popupCb).toBeDisabled();
+    await expect(popupBadge).toHaveText('Greeting only');
+    await expect(popupHint).toContainText('Copy, WhatsApp & Email');
+
+    // Active state: paste valid https:// claim URL
+    await popupClaim.fill(claimUrl);
+    await expect(popupCb).toBeEnabled();
+    await expect(popupCb).toBeChecked();
+    await expect(popupBadge).toHaveText('Gift link included');
+    await expect(popupHint).toHaveText('Gift claim link attached to Copy, WhatsApp & Email');
+
+    const popupGreetingText = (await popupGreeting.inputValue()).trim();
+    await popupCopy.click();
+    await expect(popupCopy).toContainText('Copied!');
+    const popupPayloadsAfterInclude = await popupPage.evaluate(
+      () => (window as unknown as { __copiedPayloads: string[] }).__copiedPayloads
+    );
+    expect(popupPayloadsAfterInclude[popupPayloadsAfterInclude.length - 1]).toBe(
+      `${popupGreetingText}\n\n🎁 Claim your gift: ${claimUrl}`
+    );
+
+    // Paused state: uncheck toggle
+    await popupCb.uncheck();
+    await expect(popupCb).toBeEnabled();
+    await expect(popupCb).not.toBeChecked();
+    await expect(popupClaim).toHaveValue(claimUrl);
+    await expect(popupBadge).toHaveText('Greeting only');
+    await expect(popupHint).toContainText('paused');
+
+    await popupCopy.click();
+    await expect(popupCopy).toContainText('Copied!');
+    const popupPayloadsAfterPause = await popupPage.evaluate(
+      () => (window as unknown as { __copiedPayloads: string[] }).__copiedPayloads
+    );
+    expect(popupPayloadsAfterPause[popupPayloadsAfterPause.length - 1]).toBe(popupGreetingText);
+
+    // Invalid state
+    await popupClaim.fill('http://bad.example.com/claim');
+    await expect(popupCb).not.toBeChecked();
+    await expect(popupCb).toBeDisabled();
+    await expect(popupBadge).toHaveText('Greeting only');
+    await expect(popupHint).toHaveClass(/error/);
+    await expect(popupHint).toContainText('https://');
+
+    // Clipboard error state
+    await popupClaim.fill(claimUrl);
+    await expect(popupCb).toBeChecked();
+    await popupPage.evaluate(() => {
+      (window as unknown as { __failClipboard?: boolean }).__failClipboard = true;
+    });
+    await popupCopy.click();
+    await expect(popupHint).toHaveClass(/error/);
+    await expect(popupHint).toContainText('Could not copy');
+    await expect(popupCopy).not.toContainText('Copied!');
+
+    await popupPage.close();
+
+    // --- 2. Google Calendar Celebration Modal ---
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+      origin: 'https://calendar.google.com',
+    });
+    const calPage = await context.newPage();
+    await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+      waitUntil: 'domcontentloaded',
+    });
+
+    const sarahBadge = calPage.locator(
+      '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+    );
+    await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+    await sarahBadge.click();
+
+    const modal = calPage.locator('#autogifter-modal');
+    await expect(modal).toBeVisible({ timeout: 5000 });
+    const modalGreeting = modal.locator('.autogifter-greeting-input');
+    const modalClaim = modal.locator('.autogifter-claim-link-input');
+    const modalCb = modal.locator('.autogifter-include-gift-checkbox');
+    const modalBadge = modal.locator('.autogifter-share-status-badge');
+    const modalHint = modal.locator('.autogifter-share-hint');
+    const modalCopy = modal.locator('.autogifter-btn-copy');
+
+    // Empty state + aria-label
+    await expect(modalCb).toHaveAttribute(
+      'aria-label',
+      'Include gift link in Copy, WhatsApp, and Email share'
+    );
+    await expect(modalCb).not.toBeChecked();
+    await expect(modalCb).toBeDisabled();
+    await expect(modalBadge).toHaveText('Greeting only');
+    await expect(modalHint).toContainText('Copy, WhatsApp & Email');
+
+    // Active state
+    await modalClaim.fill(claimUrl);
+    await expect(modalCb).toBeEnabled();
+    await expect(modalCb).toBeChecked();
+    await expect(modalBadge).toHaveText('Gift link included');
+    await expect(modalHint).toHaveText('Gift claim link attached to Copy, WhatsApp & Email');
+
+    const modalGreetingText = (await modalGreeting.inputValue()).trim();
+    await modalCopy.click();
+    await expect(modalCopy).toContainText('Copied!');
+    const modalClipAfterInclude = await calPage.evaluate(() => navigator.clipboard.readText());
+    expect(modalClipAfterInclude).toBe(`${modalGreetingText}\n\n🎁 Claim your gift: ${claimUrl}`);
+
+    // Paused state
+    await modalCb.uncheck();
+    await expect(modalCb).toBeEnabled();
+    await expect(modalCb).not.toBeChecked();
+    await expect(modalBadge).toHaveText('Greeting only');
+    await expect(modalHint).toContainText('paused');
+
+    await modalCopy.click();
+    await expect(modalCopy).toContainText('Copied!');
+    const modalClipAfterPause = await calPage.evaluate(() => navigator.clipboard.readText());
+    expect(modalClipAfterPause).toBe(modalGreetingText);
+
+    // Invalid state
+    await modalClaim.fill('https://www.floristone.com/cart.cfm?dcode=B07');
+    await expect(modalCb).not.toBeChecked();
+    await expect(modalCb).toBeDisabled();
+    await expect(modalBadge).toHaveText('Greeting only');
+    await expect(modalHint).toHaveClass(/error/);
+
+    await calPage.close();
   });
 });

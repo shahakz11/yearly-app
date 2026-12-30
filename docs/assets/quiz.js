@@ -480,22 +480,23 @@
     }
 
     // -------------------------------------------------------------
-    // Client-Side Device & Browser Detection (Shared device-cta.js)
+    // Client-Side Device & Browser Detection (Shared install-cta.js)
     // -------------------------------------------------------------
     function detectDeviceContext() {
       if (
-        window.YearlyDeviceCta &&
-        typeof window.YearlyDeviceCta.detectDeviceContext === 'function'
+        window.YearlyInstallCta &&
+        typeof window.YearlyInstallCta.detectPlatform === 'function'
       ) {
-        return window.YearlyDeviceCta.detectDeviceContext();
+        return window.YearlyInstallCta.detectPlatform();
       }
       return {
+        platform: 'desktop_chrome',
+        browserName: 'Chrome',
         isMobile: false,
         isDesktopChrome: true,
-        isDesktopNonChrome: false,
+        isDesktopEdge: false,
         isDesktopChromium: true,
-        browserType: 'desktop_chrome',
-        deviceClass: 'desktop_chrome',
+        isNonChromium: false,
       };
     }
 
@@ -503,10 +504,10 @@
 
     function applyDeviceAwareCtas() {
       if (
-        window.YearlyDeviceCta &&
-        typeof window.YearlyDeviceCta.applyDeviceAwareCtas === 'function'
+        window.YearlyInstallCta &&
+        typeof window.YearlyInstallCta.applyAdaptiveCtas === 'function'
       ) {
-        deviceContext = window.YearlyDeviceCta.applyDeviceAwareCtas();
+        deviceContext = window.YearlyInstallCta.applyAdaptiveCtas();
       } else {
         deviceContext = detectDeviceContext();
       }
@@ -527,8 +528,8 @@
 
       if (window.YearlyAnalytics) {
         window.YearlyAnalytics.setContext({
-          detected_platform: deviceContext.browserType,
-          device_type: deviceContext.browserType,
+          detected_platform: deviceContext.platform,
+          device_type: deviceContext.platform,
           quiz_tier: currentTierKey || 'pre_result',
         });
         window.YearlyAnalytics.decorateLinks();
@@ -672,13 +673,13 @@
         event_category: 'mobile_handoff',
         event_label: `quiz_handoff_${action}`,
         handoff_action: action,
-        device_type: deviceContext.browserType,
+        device_type: deviceContext.platform,
         quiz_tier: tierLabel,
         transport_type: 'beacon',
       });
       trackQuizEvent(`quiz_handoff_${action}`, {
         event_category: 'mobile_handoff',
-        device_type: deviceContext.browserType,
+        device_type: deviceContext.platform,
         quiz_tier: tierLabel,
         transport_type: 'beacon',
       });
@@ -705,7 +706,7 @@
     btnStart.addEventListener('click', () => {
       trackQuizEvent('quiz_start', {
         event_category: 'quiz',
-        device_type: deviceContext.browserType,
+        device_type: deviceContext.platform,
       });
       clearTransitionLock();
       resetResultVisuals();
@@ -1072,7 +1073,7 @@
         quiz_score: scorePercent,
         quiz_tier: tierKey,
         quiz_tier_title: tier.title,
-        device_type: deviceContext.browserType,
+        device_type: deviceContext.platform,
       });
 
       // Reveal results screen and transfer focus to the results heading

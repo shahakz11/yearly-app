@@ -2027,7 +2027,12 @@
             ? 'FloristOne'
             : p.id === 'giftcards_com'
               ? 'Giftcards.com'
-              : String(p.name || p.id).replace(/\s+(?:eGift(?:\s+Card)?|Flowers)$/i, '');
+              : p.id === 'goody'
+                ? 'Goody'
+                : String(p.name || p.id).replace(
+                    /\s+(?:eGift(?:\s+Card)?|Gift\s+Link|Flowers)$/i,
+                    ''
+                  );
         if (label && !seen[label]) {
           seen[label] = true;
           names.push(label);
@@ -2048,8 +2053,14 @@
       var variant = opts.variant || 'modal';
       var active = getActivePartners({ credentials: opts.credentials });
       var names = getActivePartnerDisplayNames(opts);
+      var hasFlowers = active.some(function (p) {
+        return p.category === 'flowers';
+      });
       var hasGiftCards = active.some(function (p) {
         return p.category === 'digital_gift_card';
+      });
+      var hasAddressless = active.some(function (p) {
+        return p.category === 'addressless_gift';
       });
       var partnerList = formatPartnerList(names);
 
@@ -2061,9 +2072,21 @@
         );
       }
       if (variant === 'gas') {
-        if (hasGiftCards) {
+        if (hasGiftCards || hasAddressless) {
+          var itemTypes = [];
+          if (hasFlowers) itemTypes.push('bouquets');
+          if (hasAddressless) itemTypes.push('gift links');
+          if (hasGiftCards) itemTypes.push('digital gift cards');
+          var itemPhrase =
+            itemTypes.length === 1
+              ? itemTypes[0]
+              : itemTypes.length === 2
+                ? itemTypes[0] + ' or ' + itemTypes[1]
+                : itemTypes.slice(0, -1).join(', ') + ', or ' + itemTypes[itemTypes.length - 1];
           return (
-            'When you order bouquets or digital gift cards through our curated links (' +
+            'When you order ' +
+            itemPhrase +
+            ' through our curated links (' +
             partnerList +
             '), we may receive an affiliate commission at no additional cost to you.'
           );
@@ -3140,6 +3163,101 @@
       return emptyShare();
     }
 
+    function resolveShareState(options) {
+      options = options || {};
+      var greeting = typeof options.greeting === 'string' ? options.greeting : '';
+      var rawClaimTrimmed = String(options.claimUrl || options.pastedClaimUrl || '').trim();
+      var sanitizedClaim = sanitizeClaimUrl(rawClaimTrimmed);
+      var isInvalidClaim = Boolean(rawClaimTrimmed && !sanitizedClaim);
+      var wantGiftLink = options.includeGiftLink !== false;
+
+      var emptyCtx = resolveShareGiftContext(
+        Object.assign({}, options, { includeGiftLink: false })
+      );
+      var availableCtx = emptyCtx;
+      if (!isInvalidClaim) {
+        var resolvedAvail = resolveShareGiftContext(
+          Object.assign({}, options, { includeGiftLink: true })
+        );
+        if (resolvedAvail && resolvedAvail.giftLink) {
+          availableCtx = resolvedAvail;
+        } else if (
+          options.fallbackGiftContext &&
+          sanitizeClaimUrl(options.fallbackGiftContext.giftLink || '')
+        ) {
+          availableCtx = {
+            giftLink: sanitizeClaimUrl(options.fallbackGiftContext.giftLink),
+            brandName: options.fallbackGiftContext.brandName,
+            amount: options.fallbackGiftContext.amount,
+            source: options.fallbackGiftContext.source || 'giftcard',
+            isNorthAmerica:
+              typeof options.fallbackGiftContext.isNorthAmerica === 'boolean'
+                ? options.fallbackGiftContext.isNorthAmerica
+                : emptyCtx.isNorthAmerica,
+          };
+        } else if (resolvedAvail) {
+          availableCtx = resolvedAvail;
+        }
+      }
+
+      var hasAvailableLink = Boolean(!isInvalidClaim && availableCtx && availableCtx.giftLink);
+      var state = 'empty';
+      var checked = false;
+      var disabled = true;
+      var badgeText = 'Greeting only';
+      var isGreetingOnly = true;
+      var hintText = 'Copy, WhatsApp & Email share the greeting until you paste a gift link';
+      var isError = false;
+      var activeCtx = emptyCtx;
+
+      if (isInvalidClaim) {
+        state = 'invalid';
+        hintText = 'Enter a valid https:// gift claim link';
+        isError = true;
+      } else if (hasAvailableLink && wantGiftLink) {
+        state = 'included';
+        checked = true;
+        disabled = false;
+        badgeText = 'Gift link included';
+        isGreetingOnly = false;
+        hintText =
+          availableCtx.source === 'claim_link'
+            ? 'Gift claim link attached to Copy, WhatsApp & Email'
+            : 'Gift link included in Copy, WhatsApp & Email';
+        activeCtx = availableCtx;
+      } else if (hasAvailableLink) {
+        state = 'paused';
+        checked = false;
+        disabled = false;
+        badgeText = 'Greeting only';
+        isGreetingOnly = true;
+        hintText = 'Gift link paused — Copy, WhatsApp & Email share the greeting only';
+      }
+
+      var shareOptions = {
+        greeting: greeting,
+        giftLink: activeCtx.giftLink,
+        brandName: activeCtx.brandName,
+        amount: activeCtx.amount,
+        phone: options.phone,
+        subject: options.subject,
+      };
+
+      return {
+        state: state,
+        checked: checked,
+        disabled: disabled,
+        badgeText: badgeText,
+        isGreetingOnly: isGreetingOnly,
+        hintText: hintText,
+        isError: isError,
+        giftContext: activeCtx,
+        copyText: buildWhatsAppTextMessage(shareOptions),
+        whatsappUrl: buildWhatsAppShareUrl(shareOptions),
+        emailUrl: buildEmailShareUrl(shareOptions),
+      };
+    }
+
     function buildGmailComposeUrl(options) {
       options = options || {};
       var message = buildWhatsAppTextMessage(options);
@@ -3217,6 +3335,7 @@
       buildWhatsAppShareUrl: buildWhatsAppShareUrl,
       buildEmailShareUrl: buildEmailShareUrl,
       resolveShareGiftContext: resolveShareGiftContext,
+      resolveShareState: resolveShareState,
       buildGmailComposeUrl: buildGmailComposeUrl,
     };
   }

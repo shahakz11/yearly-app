@@ -1896,6 +1896,44 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(darkBlock).toContain('.btn-retry-sync');
   });
 
+  it('declares Quick-Add, Import, address-less, and share-hint error dark overrides after their light base rules in popup.css', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../../extension/popup/popup.css'), 'utf8');
+    const lastDarkIdx = css.lastIndexOf('@media (prefers-color-scheme: dark)');
+    expect(lastDarkIdx).toBeGreaterThan(-1);
+
+    const beforeLastDark = css.slice(0, lastDarkIdx);
+    const lastDarkBlock = css.slice(lastDarkIdx);
+
+    const baseSelectors = [
+      '.btn-quick-add-toggle',
+      '.btn-quick-add-toggle.active',
+      '.creator-card',
+      '.creator-tabs',
+      '.creator-input',
+      '.occasion-pill-btn',
+      '.import-dropzone',
+      '.import-dropzone:hover',
+      '.import-progress-text',
+      '.contacts-sync-help-link',
+      '.popup-address-mode-toggle',
+      '.popup-addressless-panel',
+      '.popup-addressless-chip',
+      '.popup-share-hint.error',
+    ];
+
+    for (const selector of baseSelectors) {
+      const basePos = beforeLastDark.lastIndexOf(selector);
+      const darkPos = lastDarkBlock.indexOf(selector);
+      expect(basePos).toBeGreaterThan(-1);
+      expect(darkPos).toBeGreaterThan(-1);
+      expect(lastDarkIdx + darkPos).toBeGreaterThan(basePos);
+    }
+
+    expect(lastDarkBlock).toContain('color: #fda4af');
+    expect(lastDarkBlock).toContain('color: #fb7185');
+    expect(lastDarkBlock).toContain('border-color: var(--popup-border-strong)');
+  });
+
   it('persists syncWindowDays (30/90/365) and selectedCalendarIds from Settings Drawer and displays calendar labels on cards', async () => {
     const settingsDrawer = env.document.getElementById('settingsDrawer')!;
 
@@ -2815,6 +2853,106 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(decodeURIComponent(emailGlobal.getAttribute('href') || '')).not.toContain(
       'floristone.com'
     );
+  });
+
+  it('synchronizes popup toggle/badge/hint across empty, included, paused, and invalid states and copies assembled share payload', async () => {
+    const originalNavigator = (global as any).navigator;
+    const writeTextMock = jest.fn().mockResolvedValue(undefined);
+    (global as any).navigator = { clipboard: { writeText: writeTextMock } };
+
+    try {
+      popup.setRegion('US');
+      const container = env.document.createElement('div');
+      const card = popup.renderCelebrationCard(
+        {
+          id: 'evt-popup-copy-states',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Sarah's Birthday 🎂",
+          date: '2026-10-14',
+          daysUntil: 5,
+        },
+        container
+      );
+      card
+        .querySelector('.card-accordion-trigger')
+        ?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      const greetingInput = card.querySelector('.greeting-preview-box') as any;
+      const claimInput = card.querySelector('.popup-claim-link-input') as any;
+      const checkbox = card.querySelector('.popup-include-gift-checkbox') as any;
+      const badge = card.querySelector('.popup-share-status-badge') as any;
+      const hint = card.querySelector('.popup-share-hint') as any;
+      const copyBtn = card.querySelector('.btn-popup-copy') as any;
+
+      // 1. Empty state: unchecked & disabled with Greeting only
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(true);
+      expect(badge.textContent).toBe('Greeting only');
+      expect(hint.textContent).toContain('Copy, WhatsApp & Email');
+
+      // 2. Pasting a valid https:// claim URL auto-checks and copies greeting + gift link
+      const claimUrl = 'https://gifts.example.com/claim/abc123';
+      claimInput.value = claimUrl;
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(true);
+      expect(checkbox.disabled).toBe(false);
+      expect(badge.textContent).toBe('Gift link included');
+      expect(hint.textContent).toBe('Gift claim link attached to Copy, WhatsApp & Email');
+
+      copyBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(writeTextMock).toHaveBeenLastCalledWith(
+        `${greetingInput.value.trim()}\n\n🎁 Claim your gift: ${claimUrl}`
+      );
+      expect(copyBtn.classList.contains('copied')).toBe(true);
+
+      // 3. Unchecking pauses the gift link without clearing input and copies greeting only
+      checkbox.checked = false;
+      checkbox.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(false);
+      expect(claimInput.value).toBe(claimUrl);
+      expect(badge.textContent).toBe('Greeting only');
+      expect(hint.textContent.toLowerCase()).toContain('paused');
+
+      // Editing valid claim URL while paused preserves manual uncheck
+      claimInput.value = `${claimUrl}9`;
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(false);
+
+      copyBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(writeTextMock).toHaveBeenLastCalledWith(greetingInput.value.trim());
+
+      // 4. Invalid URL disables toggle and shows error hint; pasting valid URL afterward auto-checks
+      claimInput.value = 'http://insecure.example.com/claim';
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(true);
+      expect(hint.classList.contains('error')).toBe(true);
+
+      claimInput.value = claimUrl;
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(true);
+      expect(checkbox.disabled).toBe(false);
+
+      // 5. Clipboard write failure shows inline error instead of Copied!
+      writeTextMock.mockRejectedValueOnce(new Error('Permission denied'));
+      copyBtn.classList.remove('copied');
+      copyBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(copyBtn.classList.contains('copied')).toBe(false);
+      expect(hint.classList.contains('error')).toBe(true);
+      expect(hint.textContent).toContain('Could not copy');
+    } finally {
+      (global as any).navigator = originalNavigator;
+    }
   });
 
   it('renders Deliver to Address / No Address Needed toggle when address-less partner is enabled and degrades cleanly when absent', () => {
@@ -4654,6 +4792,247 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
       expect(drawerPanel.classList.contains('hidden')).toBe(true);
       expect(filterBtn.getAttribute('aria-expanded')).toBe('false');
+    });
+  });
+
+  describe('Inactive control visibility and contextual empty states', () => {
+    function mountStatusAndEmptyStateDom() {
+      const filtersWrap = env.document.createElement('div');
+      filtersWrap.id = 'celebrationsFilters';
+
+      const searchInput = env.document.createElement('input') as any;
+      searchInput.id = 'celebrationSearchInput';
+      searchInput.type = 'search';
+      filtersWrap.appendChild(searchInput);
+
+      const statusGroup = env.document.createElement('div');
+      statusGroup.id = 'statusFilterChips';
+      const statusChips: Record<string, any> = {};
+      [
+        { key: 'upcoming', label: 'Upcoming', active: true },
+        { key: 'this_week', label: 'This Week', active: false },
+        { key: 'sent', label: 'Sent', active: false },
+        { key: 'dismissed', label: 'Dismissed', active: false },
+      ].forEach((st) => {
+        const btn = env.document.createElement('button');
+        btn.className = st.active ? 'status-filter-chip active' : 'status-filter-chip';
+        btn.dataset.status = st.key;
+        btn.setAttribute('aria-pressed', st.active ? 'true' : 'false');
+        btn.textContent = st.label;
+        statusGroup.appendChild(btn);
+        statusChips[st.key] = btn;
+      });
+      filtersWrap.appendChild(statusGroup);
+
+      const occasionGroup = env.document.createElement('div');
+      occasionGroup.id = 'occasionFilterChips';
+      occasionGroup.className = 'occasion-filter-chips';
+      const occasionChips: Record<string, any> = {};
+      ['all', 'birthday', 'anniversary', 'milestone', 'holiday'].forEach((occ) => {
+        const btn = env.document.createElement('button');
+        btn.className = occ === 'all' ? 'occasion-filter-chip active' : 'occasion-filter-chip';
+        btn.dataset.occasion = occ;
+        btn.setAttribute('aria-pressed', occ === 'all' ? 'true' : 'false');
+        btn.textContent = occ;
+        occasionGroup.appendChild(btn);
+        occasionChips[occ] = btn;
+      });
+      filtersWrap.appendChild(occasionGroup);
+      env.document.body.appendChild(filtersWrap);
+
+      const budgetBar = env.document.createElement('div');
+      budgetBar.id = 'popupBudgetFilterBar';
+      budgetBar.className = 'popup-budget-bar hidden';
+      env.document.body.appendChild(budgetBar);
+
+      const emptyFilterState = env.document.createElement('div');
+      emptyFilterState.id = 'emptyFilterState';
+      emptyFilterState.className = 'empty-state empty-filter-state hidden';
+      const emptyFilterIcon = env.document.createElement('div');
+      emptyFilterIcon.id = 'emptyFilterIcon';
+      const emptyFilterTitle = env.document.createElement('h3');
+      emptyFilterTitle.id = 'emptyFilterTitle';
+      const emptyFilterHint = env.document.createElement('p');
+      emptyFilterHint.id = 'emptyFilterHint';
+      const clearFiltersBtn = env.document.createElement('button');
+      clearFiltersBtn.id = 'clearFiltersBtn';
+      clearFiltersBtn.className = 'btn btn-secondary btn-clear-filters';
+      clearFiltersBtn.textContent = 'Clear filters';
+      emptyFilterState.appendChild(emptyFilterIcon);
+      emptyFilterState.appendChild(emptyFilterTitle);
+      emptyFilterState.appendChild(emptyFilterHint);
+      emptyFilterState.appendChild(clearFiltersBtn);
+      env.document.body.appendChild(emptyFilterState);
+
+      return {
+        filtersWrap,
+        searchInput,
+        statusGroup,
+        statusChips,
+        occasionGroup,
+        occasionChips,
+        budgetBar,
+        emptyFilterState,
+        emptyFilterIcon,
+        emptyFilterTitle,
+        emptyFilterHint,
+        clearFiltersBtn,
+      };
+    }
+
+    it('hides occasion chips and budget bar on empty Dismissed, Sent, This Week, and filter-mismatch views with contextual copy', async () => {
+      const dom = mountStatusAndEmptyStateDom();
+      const futureDate = storage.formatLocalDateString(
+        new Date(Date.now() + 20 * 24 * 60 * 60 * 1000)
+      );
+      await storage.saveCachedCelebrations([
+        {
+          id: 'evt-ctx-1',
+          calendarId: 'primary',
+          title: "Sarah's Birthday",
+          rawTitle: "Sarah's Birthday",
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          date: futureDate,
+          daysUntil: 20,
+        },
+      ]);
+
+      await popup.init();
+
+      // Upcoming with 1 item: occasion chips & budget bar visible
+      expect(dom.occasionGroup.classList.contains('hidden')).toBe(false);
+      expect(dom.budgetBar.classList.contains('hidden')).toBe(false);
+      expect(dom.emptyFilterState.classList.contains('hidden')).toBe(true);
+
+      // Select Birthday occasion filter, then switch to Dismissed (0 dismissed items):
+      // Dismissed ignores occasion filter, so it must show Dismissed empty state, not filter mismatch
+      dom.occasionChips.birthday.dispatchEvent(new MockEvent('click'));
+      dom.statusChips.dismissed.dispatchEvent(new MockEvent('click'));
+
+      expect(dom.occasionGroup.classList.contains('hidden')).toBe(true);
+      expect(dom.budgetBar.classList.contains('hidden')).toBe(true);
+      expect(dom.emptyFilterState.classList.contains('hidden')).toBe(false);
+      expect(dom.emptyFilterTitle.textContent).toBe('No dismissed events');
+      expect(dom.emptyFilterHint.textContent).toContain('restore them anytime');
+      expect(dom.clearFiltersBtn.classList.contains('hidden')).toBe(false);
+      expect(dom.clearFiltersBtn.textContent).toBe('View Upcoming');
+
+      // Clicking View Upcoming returns to Upcoming and restores occasion chips + budget bar
+      dom.clearFiltersBtn.dispatchEvent(new MockEvent('click'));
+      expect(dom.statusChips.upcoming.getAttribute('aria-pressed')).toBe('true');
+      expect(dom.occasionGroup.classList.contains('hidden')).toBe(false);
+      expect(dom.budgetBar.classList.contains('hidden')).toBe(false);
+      expect(dom.emptyFilterState.classList.contains('hidden')).toBe(true);
+
+      // Sent tab with zero sent items and no active filter
+      dom.statusChips.sent.dispatchEvent(new MockEvent('click'));
+      expect(dom.occasionGroup.classList.contains('hidden')).toBe(false);
+      expect(dom.budgetBar.classList.contains('hidden')).toBe(true);
+      expect(dom.emptyFilterState.classList.contains('hidden')).toBe(false);
+      expect(dom.emptyFilterTitle.textContent).toBe('No sent gifts yet');
+      expect(dom.clearFiltersBtn.classList.contains('hidden')).toBe(false);
+      expect(dom.clearFiltersBtn.textContent).toBe('View Upcoming');
+
+      // This Week tab with zero items in next 7 days and no active filter
+      dom.statusChips.this_week.dispatchEvent(new MockEvent('click'));
+      expect(dom.occasionGroup.classList.contains('hidden')).toBe(false);
+      expect(dom.budgetBar.classList.contains('hidden')).toBe(true);
+      expect(dom.emptyFilterState.classList.contains('hidden')).toBe(false);
+      expect(dom.emptyFilterTitle.textContent).toBe('Nothing coming up this week');
+      expect(dom.clearFiltersBtn.classList.contains('hidden')).toBe(false);
+      expect(dom.clearFiltersBtn.textContent).toBe('View Upcoming');
+
+      // Return to Upcoming, then apply non-matching occasion filter -> filter-mismatch copy + Clear filters
+      dom.clearFiltersBtn.dispatchEvent(new MockEvent('click'));
+      dom.occasionChips.anniversary.dispatchEvent(new MockEvent('click'));
+      expect(dom.occasionGroup.classList.contains('hidden')).toBe(false);
+      expect(dom.budgetBar.classList.contains('hidden')).toBe(true);
+      expect(dom.emptyFilterState.classList.contains('hidden')).toBe(false);
+      expect(dom.emptyFilterTitle.textContent).toBe('No matching celebrations');
+      expect(dom.emptyFilterHint.textContent).toBe(
+        'Try another name or clear your occasion filter.'
+      );
+      expect(dom.clearFiltersBtn.classList.contains('hidden')).toBe(false);
+      expect(dom.clearFiltersBtn.textContent).toBe('Clear filters');
+
+      // Non-matching search query also hides budget bar and shows Clear filters
+      dom.clearFiltersBtn.dispatchEvent(new MockEvent('click'));
+      dom.searchInput.value = 'NoSuchRecipient';
+      dom.searchInput.dispatchEvent(new MockEvent('input'));
+      expect(dom.budgetBar.classList.contains('hidden')).toBe(true);
+      expect(dom.emptyFilterState.classList.contains('hidden')).toBe(false);
+      expect(dom.emptyFilterTitle.textContent).toBe('No matching celebrations');
+      expect(dom.clearFiltersBtn.textContent).toBe('Clear filters');
+
+      // Reset filters cleanly so module state does not leak to subsequent tests
+      dom.clearFiltersBtn.dispatchEvent(new MockEvent('click'));
+    });
+
+    it('hides occasion chips and budget bar on non-empty Dismissed tab while keeping search and Restore working, and hides action button on empty Upcoming tab', async () => {
+      const dom = mountStatusAndEmptyStateDom();
+      await storage.ignoreEvent({ id: 'evt-ign-1', title: "Jordan's Birthday" });
+      await storage.saveCachedCelebrations([]);
+
+      await popup.init();
+
+      // Upcoming has 0 items while Dismissed has 1 item -> Upcoming empty state hides action button
+      expect(dom.occasionGroup.classList.contains('hidden')).toBe(false);
+      expect(dom.budgetBar.classList.contains('hidden')).toBe(true);
+      expect(dom.emptyFilterState.classList.contains('hidden')).toBe(false);
+      expect(dom.emptyFilterTitle.textContent).toBe('No upcoming celebrations');
+      expect(dom.clearFiltersBtn.classList.contains('hidden')).toBe(true);
+
+      // Switch to Dismissed (1 item): occasion chips & budget bar hidden, Restore button works
+      dom.statusChips.dismissed.dispatchEvent(new MockEvent('click'));
+      const listEl = env.document.getElementById('celebrationsList')!;
+      expect(listEl.children.length).toBe(1);
+      expect(dom.occasionGroup.classList.contains('hidden')).toBe(true);
+      expect(dom.budgetBar.classList.contains('hidden')).toBe(true);
+      expect(dom.emptyFilterState.classList.contains('hidden')).toBe(true);
+
+      // Search inside Dismissed for non-matching name -> search mismatch copy + Clear filters
+      dom.searchInput.value = 'Unknown';
+      dom.searchInput.dispatchEvent(new MockEvent('input'));
+      expect(dom.occasionGroup.classList.contains('hidden')).toBe(true);
+      expect(dom.budgetBar.classList.contains('hidden')).toBe(true);
+      expect(dom.emptyFilterState.classList.contains('hidden')).toBe(false);
+      expect(dom.emptyFilterTitle.textContent).toBe('No matching celebrations');
+      expect(dom.emptyFilterHint.textContent).toBe('Try another name or clear your search.');
+      expect(dom.clearFiltersBtn.textContent).toBe('Clear filters');
+
+      // Search matching dismissed entry -> card shown with Restore button
+      dom.searchInput.value = 'Jordan';
+      dom.searchInput.dispatchEvent(new MockEvent('input'));
+      expect(listEl.children.length).toBe(1);
+      const restoreBtn = listEl.querySelector('.btn-restore-event')!;
+      expect(restoreBtn).toBeTruthy();
+      restoreBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 25));
+      expect(listEl.children.length).toBe(0);
+    });
+
+    it('references Scan Calendar (Read-Only) in the zero-calendar empty-state hint', async () => {
+      const emptyState = env.document.getElementById('emptyState')!;
+      const emptyTitle = env.document.createElement('p');
+      emptyTitle.id = 'emptyStateTitle';
+      const emptyHint = env.document.createElement('p');
+      emptyHint.id = 'emptyStateHint';
+      emptyState.appendChild(emptyTitle);
+      emptyState.appendChild(emptyHint);
+
+      await storage.saveSettings({
+        hasConnectedCalendar: true,
+        selectedCalendarIds: ['primary'],
+        reminders: [7, 3],
+        syncWindowDays: 365,
+      });
+      await storage.saveCachedCelebrations([]);
+      await popup.init();
+
+      expect(emptyHint.innerHTML).toContain('Scan Calendar (Read-Only)');
+      expect(emptyHint.innerHTML).not.toContain('Sync Calendar Celebrations');
     });
   });
 });

@@ -1021,4 +1021,160 @@ describe('Shared Google Workspace Marketplace release flag (docs/assets/gwm-rele
     expect(staticHeroCta.classList.contains('hidden')).toBe(true);
     expect(staticHeroCta.classList.contains('inline-flex')).toBe(false);
   });
+
+  it('fires exactly one Google Ads conversion and one GA4 store click with unified detected_platform across Edge, narrow Chrome, and mobile when analytics.js and install-cta.js run together', () => {
+    const installCtaCode = fs.readFileSync(
+      path.join(ROOT_DIR, 'docs', 'assets', 'install-cta.js'),
+      'utf8'
+    );
+    const analyticsCode = fs.readFileSync(ANALYTICS_PATH, 'utf8');
+
+    const cases = [
+      {
+        label: 'desktop Edge on trust page',
+        url: 'https://yearly.click/support.html?utm_source=google&utm_medium=cpc',
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+        innerWidth: 1280,
+        expectedPlatform: 'desktop_edge',
+        expectedEvent: 'chrome_web_store_click',
+        expectedChannel: 'chrome_web_store',
+        expectedLabel: 'add_to_chrome_header_desktop_edge',
+      },
+      {
+        label: 'narrow desktop Chrome (500x800)',
+        url: 'https://yearly.click/?utm_source=google&utm_medium=cpc',
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        innerWidth: 500,
+        expectedPlatform: 'desktop_chrome',
+        expectedEvent: 'chrome_web_store_click',
+        expectedChannel: 'chrome_web_store',
+        expectedLabel: 'add_to_chrome_header_desktop_chrome',
+      },
+      {
+        label: 'mobile iOS Safari on trust page',
+        url: 'https://yearly.click/privacy.html?utm_source=instagram&utm_medium=social',
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+        innerWidth: 390,
+        expectedPlatform: 'mobile',
+        expectedEvent: 'workspace_addon_click',
+        expectedChannel: 'workspace_marketplace',
+        expectedLabel: 'workspace_addon_header_mobile',
+      },
+    ];
+
+    for (const tc of cases) {
+      const urlObj = new URL(tc.url);
+      const listeners: Record<string, Array<(ev: unknown) => void>> = {};
+      const headerSlot = {
+        ...createMockElement({ 'data-install-slot': 'header' }),
+        querySelector: (selector: string): unknown =>
+          selector === '[data-install-role="primary"]' ? primaryLink : null,
+      };
+      const primaryLink: Record<string, unknown> = {
+        ...createMockElement({
+          href: '/#install',
+          'data-install-role': 'primary',
+          'data-cta-location': 'header',
+        }),
+        closest: (selector: string) => {
+          if (selector === 'a[href]') return primaryLink;
+          if (selector === '[data-install-slot]') return headerSlot;
+          return null;
+        },
+      };
+
+      const sessionMap = new Map<string, string>();
+      const localMap = new Map<string, string>();
+      const docEl = createMockElement();
+
+      const documentMock = {
+        readyState: 'complete',
+        documentElement: docEl,
+        head: { appendChild: () => {} },
+        getElementsByTagName: () => [{ appendChild: () => {} }],
+        createElement: () => ({ async: false, src: '' }),
+        querySelector: () => null,
+        querySelectorAll: (selector: string) => {
+          if (selector === '[data-install-slot]') return [headerSlot];
+          if (selector === 'a[href]') return [primaryLink];
+          return [];
+        },
+        addEventListener: (type: string, cb: (ev: unknown) => void) => {
+          if (!listeners[type]) listeners[type] = [];
+          listeners[type].push(cb);
+        },
+      };
+
+      const windowMock: Record<string, unknown> = {
+        innerWidth: tc.innerWidth,
+        YEARLY_GWM_MARKETPLACE_APPROVED: true,
+        location: {
+          href: urlObj.toString(),
+          origin: urlObj.origin,
+          protocol: urlObj.protocol,
+          pathname: urlObj.pathname,
+          search: urlObj.search,
+          hash: urlObj.hash,
+        },
+        navigator: { userAgent: tc.userAgent, maxTouchPoints: 0 },
+        sessionStorage: {
+          getItem: (k: string) => (sessionMap.has(k) ? sessionMap.get(k)! : null),
+          setItem: (k: string, v: string) => sessionMap.set(k, String(v)),
+          removeItem: (k: string) => sessionMap.delete(k),
+          clear: () => sessionMap.clear(),
+        },
+        localStorage: {
+          getItem: (k: string) => (localMap.has(k) ? localMap.get(k)! : null),
+          setItem: (k: string, v: string) => localMap.set(k, String(v)),
+          removeItem: (k: string) => localMap.delete(k),
+          clear: () => localMap.clear(),
+        },
+        addEventListener: () => {},
+        dataLayer: [] as unknown[][],
+      };
+      windowMock.window = windowMock;
+      windowMock.document = documentMock;
+      windowMock.URL = URL;
+      windowMock.URLSearchParams = URLSearchParams;
+
+      const ctx = vm.createContext(windowMock);
+      vm.runInContext(analyticsCode, ctx, { filename: 'analytics.js' });
+      vm.runInContext(installCtaCode, ctx, { filename: 'install-cta.js' });
+
+      const yearlyAnalytics = windowMock.YearlyAnalytics as {
+        getContext: () => Record<string, unknown>;
+      };
+      expect(yearlyAnalytics.getContext()).toMatchObject({
+        detected_platform: tc.expectedPlatform,
+        device_type: tc.expectedPlatform,
+      });
+
+      (listeners.click || []).forEach((cb) => cb({ target: primaryLink }));
+
+      const events = (windowMock.dataLayer as unknown[][])
+        .map((args) => Array.from(args))
+        .filter((entry) => entry[0] === 'event');
+
+      const conversions = events.filter((e) => e[1] === 'conversion');
+      expect(conversions).toHaveLength(1);
+      expect(conversions[0][2]).toMatchObject({
+        send_to: 'AW-18531225974/JaYtCLP6lKYdEPaisIRF',
+        event_label: tc.expectedLabel,
+        cta_channel: tc.expectedChannel,
+        detected_platform: tc.expectedPlatform,
+        device_type: tc.expectedPlatform,
+      });
+
+      const storeClicks = events.filter((e) => e[1] === tc.expectedEvent);
+      expect(storeClicks).toHaveLength(1);
+      expect(storeClicks[0][2]).toMatchObject({
+        event_label: tc.expectedLabel,
+        detected_platform: tc.expectedPlatform,
+        device_type: tc.expectedPlatform,
+      });
+    }
+  });
 });

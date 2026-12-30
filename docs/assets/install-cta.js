@@ -212,11 +212,63 @@
     return 'Google Workspace™ Add-on';
   }
 
+  function splitClasses(str) {
+    return String(str || '')
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function getLabel(el) {
+    if (!el) return '';
+    var labelEl =
+      typeof el.querySelector === 'function' ? el.querySelector('[data-install-label]') : null;
+    return labelEl ? String(labelEl.textContent || '').trim() : String(el.textContent || '').trim();
+  }
+
+  function snapshotElementDefaults(el) {
+    if (!el || el.getAttribute('data-install-snapshotted') === 'true') {
+      return;
+    }
+    el.setAttribute('data-install-snapshotted', 'true');
+    el.setAttribute('data-install-default-class', el.className || '');
+    el.setAttribute('data-install-default-href', el.getAttribute('href') || '');
+    el.setAttribute('data-install-default-target', el.getAttribute('target') || '');
+    el.setAttribute('data-install-default-rel', el.getAttribute('rel') || '');
+    el.setAttribute('data-install-default-cta-target', el.getAttribute('data-cta-target') || '');
+    el.setAttribute('data-install-default-label', getLabel(el));
+  }
+
+  function restoreLinkAttrs(el, fallbackHref) {
+    var defaultHref = el.getAttribute('data-install-default-href') || fallbackHref || '';
+    var defaultTarget = el.getAttribute('data-install-default-target') || '';
+    var defaultRel = el.getAttribute('data-install-default-rel') || '';
+    var defaultCtaTarget = el.getAttribute('data-install-default-cta-target') || '';
+
+    if (defaultHref) {
+      el.setAttribute('href', defaultHref);
+    } else {
+      el.removeAttribute('href');
+    }
+    if (defaultTarget) {
+      el.setAttribute('target', defaultTarget);
+    } else {
+      el.removeAttribute('target');
+    }
+    if (defaultRel) {
+      el.setAttribute('rel', defaultRel);
+    } else {
+      el.removeAttribute('rel');
+    }
+    if (defaultCtaTarget) {
+      el.setAttribute('data-cta-target', defaultCtaTarget);
+    } else {
+      el.removeAttribute('data-cta-target');
+    }
+  }
+
   function applySecondaryClassMode(secondaryEl, mode) {
     if (!secondaryEl) return;
-    if (secondaryEl.getAttribute('data-install-default-class') === null) {
-      secondaryEl.setAttribute('data-install-default-class', secondaryEl.className || '');
-    }
+    snapshotElementDefaults(secondaryEl);
     var defaultClass = secondaryEl.getAttribute('data-install-default-class') || '';
     var quietClass = secondaryEl.getAttribute('data-install-quiet-class');
     var responsiveShow = secondaryEl.getAttribute('data-gwm-responsive-show');
@@ -225,16 +277,12 @@
     if (mode === 'hidden') {
       secondaryEl.className = defaultClass;
       secondaryEl.classList.add('hidden');
-      if (responsiveShow) {
-        responsiveShow.split(' ').forEach(function (cls) {
-          if (cls) secondaryEl.classList.remove(cls);
-        });
-      }
-      if (showClass) {
-        showClass.split(' ').forEach(function (cls) {
-          if (cls) secondaryEl.classList.remove(cls);
-        });
-      }
+      splitClasses(responsiveShow).forEach(function (cls) {
+        secondaryEl.classList.remove(cls);
+      });
+      splitClasses(showClass).forEach(function (cls) {
+        secondaryEl.classList.remove(cls);
+      });
       return;
     }
 
@@ -246,24 +294,103 @@
     secondaryEl.className = defaultClass;
     if (responsiveShow) {
       secondaryEl.classList.add('hidden');
-      responsiveShow.split(' ').forEach(function (cls) {
-        if (cls) secondaryEl.classList.add(cls);
+      splitClasses(responsiveShow).forEach(function (cls) {
+        secondaryEl.classList.add(cls);
       });
     } else {
       secondaryEl.classList.remove('hidden');
-      if (showClass) {
-        showClass.split(' ').forEach(function (cls) {
-          if (cls) secondaryEl.classList.add(cls);
-        });
-      }
+      splitClasses(showClass).forEach(function (cls) {
+        secondaryEl.classList.add(cls);
+      });
     }
   }
 
-  function adaptSlot(slotEl, context) {
+  function updatePrimaryLink(primaryEl, slotName, context, approved) {
+    if (!primaryEl) return;
+    snapshotElementDefaults(primaryEl);
+
+    var platform = context.platform;
+    var promoteWorkspace =
+      approved && (platform === 'mobile' || platform === 'desktop_non_chromium');
+
+    if (promoteWorkspace) {
+      primaryEl.setAttribute('href', WORKSPACE_MARKETPLACE_URL);
+      primaryEl.setAttribute('target', '_blank');
+      primaryEl.setAttribute('rel', 'noopener noreferrer');
+      primaryEl.setAttribute('data-cta-target', 'workspace_marketplace');
+      setLabel(primaryEl, getPrimaryLabel(slotName, platform));
+      toggleIcons(primaryEl, 'workspace');
+      return;
+    }
+
+    if (context.isDesktopChromium) {
+      primaryEl.setAttribute('href', CHROME_STORE_URL);
+      primaryEl.setAttribute('target', '_blank');
+      primaryEl.setAttribute('rel', 'noopener noreferrer');
+      primaryEl.setAttribute('data-cta-target', 'chrome_web_store');
+      setLabel(primaryEl, getPrimaryLabel(slotName, platform));
+      toggleIcons(primaryEl, 'chrome');
+      return;
+    }
+
+    // Workspace release flag is disabled on mobile / non-Chromium:
+    // never promote Workspace Marketplace URLs; restore static HTML fallback.
+    restoreLinkAttrs(primaryEl, CHROME_STORE_URL);
+    var defaultLabel = primaryEl.getAttribute('data-install-default-label');
+    if (defaultLabel) {
+      setLabel(primaryEl, defaultLabel);
+    }
+    toggleIcons(primaryEl, 'chrome');
+  }
+
+  function updateSecondaryLink(secondaryEl, slotName, context, approved) {
+    if (!secondaryEl) return;
+    snapshotElementDefaults(secondaryEl);
+
+    var platform = context.platform;
+    var promoteWorkspace =
+      approved && (platform === 'mobile' || platform === 'desktop_non_chromium');
+
+    if (promoteWorkspace && platform === 'mobile') {
+      applySecondaryClassMode(secondaryEl, 'hidden');
+      return;
+    }
+
+    if (promoteWorkspace && platform === 'desktop_non_chromium') {
+      secondaryEl.setAttribute('href', CHROME_STORE_URL);
+      secondaryEl.setAttribute('target', '_blank');
+      secondaryEl.setAttribute('rel', 'noopener noreferrer');
+      secondaryEl.setAttribute('data-cta-target', 'chrome_web_store');
+      setLabel(secondaryEl, getSecondaryLabel(slotName, platform));
+      toggleIcons(secondaryEl, '');
+      applySecondaryClassMode(secondaryEl, 'quiet');
+      return;
+    }
+
+    if (approved) {
+      secondaryEl.setAttribute('href', WORKSPACE_MARKETPLACE_URL);
+      secondaryEl.setAttribute('target', '_blank');
+      secondaryEl.setAttribute('rel', 'noopener noreferrer');
+      secondaryEl.setAttribute('data-cta-target', 'workspace_marketplace');
+      setLabel(secondaryEl, getSecondaryLabel(slotName, platform));
+      toggleIcons(secondaryEl, 'workspace');
+      applySecondaryClassMode(secondaryEl, 'default');
+      return;
+    }
+
+    // Workspace release flag disabled: never expose Workspace Marketplace URLs.
+    secondaryEl.removeAttribute('href');
+    secondaryEl.removeAttribute('target');
+    secondaryEl.removeAttribute('rel');
+    secondaryEl.removeAttribute('data-cta-target');
+    applySecondaryClassMode(secondaryEl, 'hidden');
+  }
+
+  function adaptSlot(slotEl, context, approved) {
     var slotName = slotEl.getAttribute('data-install-slot') || '';
     var platform = context.platform;
     var promoteWorkspace =
-      (platform === 'mobile' || platform === 'desktop_non_chromium') && isWorkspaceApproved();
+      approved && (platform === 'mobile' || platform === 'desktop_non_chromium');
 
     slotEl.setAttribute('data-detected-platform', platform);
 
@@ -271,47 +398,8 @@
     var secondaryEl = slotEl.querySelector('[data-install-role="secondary"]');
     var noteEl = slotEl.querySelector('[data-install-note]');
 
-    if (primaryEl) {
-      if (promoteWorkspace) {
-        primaryEl.setAttribute('href', WORKSPACE_MARKETPLACE_URL);
-        primaryEl.setAttribute('target', '_blank');
-        primaryEl.setAttribute('rel', 'noopener noreferrer');
-        primaryEl.setAttribute('data-cta-target', 'workspace_marketplace');
-        setLabel(primaryEl, getPrimaryLabel(slotName, platform));
-        toggleIcons(primaryEl, 'workspace');
-      } else {
-        primaryEl.setAttribute('href', CHROME_STORE_URL);
-        primaryEl.setAttribute('target', '_blank');
-        primaryEl.setAttribute('rel', 'noopener noreferrer');
-        primaryEl.setAttribute('data-cta-target', 'chrome_web_store');
-        setLabel(primaryEl, getPrimaryLabel(slotName, platform));
-        toggleIcons(primaryEl, 'chrome');
-      }
-    }
-
-    if (secondaryEl) {
-      if (promoteWorkspace && platform === 'mobile') {
-        applySecondaryClassMode(secondaryEl, 'hidden');
-      } else if (promoteWorkspace && platform === 'desktop_non_chromium') {
-        secondaryEl.setAttribute('href', CHROME_STORE_URL);
-        secondaryEl.setAttribute('target', '_blank');
-        secondaryEl.setAttribute('rel', 'noopener noreferrer');
-        secondaryEl.setAttribute('data-cta-target', 'chrome_web_store');
-        setLabel(secondaryEl, getSecondaryLabel(slotName, platform));
-        toggleIcons(secondaryEl, '');
-        applySecondaryClassMode(secondaryEl, 'quiet');
-      } else if (isWorkspaceApproved()) {
-        secondaryEl.setAttribute('href', WORKSPACE_MARKETPLACE_URL);
-        secondaryEl.setAttribute('target', '_blank');
-        secondaryEl.setAttribute('rel', 'noopener noreferrer');
-        secondaryEl.setAttribute('data-cta-target', 'workspace_marketplace');
-        setLabel(secondaryEl, getSecondaryLabel(slotName, platform));
-        toggleIcons(secondaryEl, 'workspace');
-        applySecondaryClassMode(secondaryEl, 'default');
-      } else {
-        applySecondaryClassMode(secondaryEl, 'hidden');
-      }
-    }
+    updatePrimaryLink(primaryEl, slotName, context, approved);
+    updateSecondaryLink(secondaryEl, slotName, context, approved);
 
     if (noteEl) {
       var noteText = getHelperNoteText(slotName, context);
@@ -321,6 +409,21 @@
       } else {
         noteEl.classList.add('hidden');
       }
+    }
+  }
+
+  function adaptStandaloneLink(linkEl, context, approved) {
+    var slotName =
+      linkEl.getAttribute('data-install-slot') || linkEl.getAttribute('data-cta-location') || '';
+    updatePrimaryLink(linkEl, slotName, context, approved);
+  }
+
+  function adaptChromeOnlyElement(el, context, approved) {
+    snapshotElementDefaults(el);
+    var defaultClass = el.getAttribute('data-install-default-class') || '';
+    el.className = defaultClass;
+    if (approved && context.platform === 'mobile') {
+      el.classList.add('hidden');
     }
   }
 
@@ -349,13 +452,25 @@
       currentContext = detectPlatform();
     }
 
+    var approved = isWorkspaceApproved();
+
     if (document && document.documentElement) {
       document.documentElement.setAttribute('data-yearly-platform', currentContext.platform);
     }
 
     var slots = document.querySelectorAll('[data-install-slot]');
     for (var i = 0; i < slots.length; i++) {
-      adaptSlot(slots[i], currentContext);
+      adaptSlot(slots[i], currentContext, approved);
+    }
+
+    var singles = document.querySelectorAll('[data-install-role="single"]');
+    for (var j = 0; j < singles.length; j++) {
+      adaptStandaloneLink(singles[j], currentContext, approved);
+    }
+
+    var chromeOnlyEls = document.querySelectorAll('[data-install-visibility="chrome-only"]');
+    for (var k = 0; k < chromeOnlyEls.length; k++) {
+      adaptChromeOnlyElement(chromeOnlyEls[k], currentContext, approved);
     }
 
     if (window.YearlyAnalytics) {
