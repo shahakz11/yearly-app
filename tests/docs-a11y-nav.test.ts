@@ -114,9 +114,43 @@ describe('Shared accessibility navigation, focus, landmarks, headings, tables, a
       expect(html).toMatch(
         /<div\b[^>]*id="mobile-menu"[^>]*>[\s\S]*?<nav\b[^>]*aria-label="Mobile navigation"[^>]*>[\s\S]*?<p\b[^>]*class="[^"]*\bmobile-menu-esc-hint\b[^"]*"[^>]*>/i
       );
+      expect(html).toMatch(/\baria-current="page"/i);
       expect(html).not.toContain("menu.classList.toggle('hidden')");
     }
   );
+
+  test('all nine pages pass scripts/sync-docs-chrome.mjs --check with zero header or footer drift', () => {
+    const output = execFileSync(
+      process.execPath,
+      [path.join(ROOT_DIR, 'scripts', 'sync-docs-chrome.mjs'), '--check'],
+      { cwd: ROOT_DIR, encoding: 'utf8', stdio: 'pipe' }
+    );
+    expect(output).toContain('All 9 docs/ HTML pages match');
+  });
+
+  test('docs/privacy.html (12 sections) and docs/terms.html (11 sections) render collapsed mobile <details> TOCs above <article>', () => {
+    const legalPages = [
+      { relPath: 'privacy.html', expectedLinks: 12 },
+      { relPath: 'terms.html', expectedLinks: 11 },
+    ];
+
+    for (const { relPath, expectedLinks } of legalPages) {
+      const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
+      const tocMatch = html.match(/<details\b[^>]*id="mobile-toc"[^>]*>([\s\S]*?)<\/details>/i);
+      expect(tocMatch).not.toBeNull();
+      const detailsTag = html.match(/<details\b[^>]*id="mobile-toc"[^>]*>/i)![0];
+      expect(detailsTag).toContain('lg:hidden');
+      expect(detailsTag).not.toMatch(/\bopen\b/i);
+
+      const links = [...tocMatch![1].matchAll(/<a\b[^>]*href="#[^"]+"[^>]*>/gi)];
+      expect(links).toHaveLength(expectedLinks);
+
+      const tocIndex = html.indexOf('id="mobile-toc"');
+      const articleIndex = html.indexOf('<article');
+      expect(tocIndex).toBeGreaterThan(-1);
+      expect(articleIndex).toBeGreaterThan(tocIndex);
+    }
+  });
 
   test('every .overflow-x-auto table across docs/ has a keyboard-scrollable labeled region and scoped column/row headers', () => {
     let totalOverflowTables = 0;

@@ -331,48 +331,104 @@
   </div>
 
   <!-- Header -->
-  <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-    <div class="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
-      <!-- Logo -->
-      <a href="/" class="flex items-center gap-2 sm:gap-2.5 shrink-0 group transition" title="Yearly Home">
-        <img src="../assets/icon-128.png" alt="" width="32" height="32" class="w-8 h-8 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain" />
-        <div class="flex flex-col">
+  <!-- SYNC:HEADER:START -->
+  <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16">
+        <!-- Brand -->
+        <a href="/" class="flex items-center gap-2.5 group shrink-0">
+          <img
+            src="../assets/icon-128.png"
+            alt=""
+            width="36"
+            height="36"
+            class="w-9 h-9 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain"
+          />
           <div class="flex items-center gap-1.5">
-            <span class="font-extrabold text-lg text-slate-900 tracking-tight">Yearly</span>
+            <span class="font-extrabold text-xl text-slate-900 tracking-tight">Yearly</span>
             <span class="hidden sm:inline-flex text-[10px] font-bold uppercase tracking-wider bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded-full">Quiz</span>
           </div>
-        </div>
-      </a>
-
-      <!-- Header CTAs -->
-      <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
-        <button id="btn-toggle-motion" type="button" aria-pressed="false" aria-label="Pause animations"
-          class="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50 whitespace-nowrap cursor-pointer">
-          <svg focusable="false" id="motion-toggle-icon" aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="currentColor" viewBox="0 0 24 24">
-            <rect x="6" y="4" width="4" height="16" rx="1"></rect>
-            <rect x="14" y="4" width="4" height="16" rx="1"></rect>
-          </svg>
-          <span id="motion-toggle-label" class="hidden sm:inline">Pause animations</span>
-        </button>
-        <a href="/" class="hidden sm:inline-flex text-xs font-semibold text-slate-600 hover:text-rose-700 transition whitespace-nowrap">
-          ← Back to Yearly.click
         </a>
-        <div data-install-slot="quiz_header" data-install-cta="group" data-cta-slot="quiz_header" class="inline-flex items-center">
-          <a id="header-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-            data-install-role="primary" data-install-cta="primary" data-cta-location="header" data-cta-target="chrome_web_store"
-            class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full sm:rounded-xl shadow-sm hover:shadow transition transform hover:-translate-y-0.5 whitespace-nowrap">
-            <svg focusable="false" id="header-cta-chrome-icon" data-install-icon="chrome" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
+
+        <!-- Desktop Nav -->
+        <nav aria-label="Primary" class="hidden lg:flex items-center space-x-3 xl:space-x-4 text-xs xl:text-sm font-medium text-slate-600 whitespace-nowrap">
+          <a href="/" class="hover:text-rose-700 transition whitespace-nowrap">Home</a>
+          <a href="/#how-it-works" class="hover:text-rose-700 transition whitespace-nowrap">How It Works</a>
+          <a href="/#bouquets" class="hover:text-rose-700 transition whitespace-nowrap">Curated Bouquets</a>
+          <a href="/#guides" class="hover:text-rose-700 transition whitespace-nowrap">Guides</a>
+          <a href="../quiz/" class="text-rose-700 yearly-text-rose-accent font-semibold whitespace-nowrap" aria-current="page">Memory Quiz</a>
+          <a href="../support.html" class="hover:text-rose-700 transition whitespace-nowrap">Support &amp; FAQ</a>
+          <a href="../privacy.html" class="hover:text-rose-700 transition whitespace-nowrap">Privacy</a>
+          <a href="../terms.html" class="hover:text-rose-700 transition whitespace-nowrap">Terms</a>
+        </nav>
+
+        <!-- CTA & Mobile Toggle -->
+        <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <button id="btn-toggle-motion" type="button" aria-pressed="false" aria-label="Pause animations"
+            class="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 transition-colors whitespace-nowrap cursor-pointer">
+            <svg focusable="false" id="motion-toggle-icon" aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+              <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+              <rect x="14" y="4" width="4" height="16" rx="1"></rect>
             </svg>
-            <svg focusable="false" id="header-cta-workspace-icon" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+            <span id="motion-toggle-label" class="hidden sm:inline lg:hidden 2xl:inline">Pause animations</span>
+          </button>
+          <div data-install-slot="quiz_header" data-install-cta="group" data-cta-slot="quiz_header" class="inline-flex items-center">
+            <a id="header-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+              data-install-role="primary" data-install-cta="primary" data-cta-location="header" data-cta-target="chrome_web_store"
+              class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
+              <svg focusable="false" id="header-cta-chrome-icon" data-install-icon="chrome" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
+              </svg>
+              <svg focusable="false" id="header-cta-workspace-icon" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+              </svg>
+              <span id="header-cta-label" data-install-label>Add to Chrome</span>
+            </a>
+          </div>
+          <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobile-menu"
+            class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100">
+            <svg aria-hidden="true" focusable="false" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
             </svg>
-            <span id="header-cta-label" data-install-label>Add to Chrome</span>
-          </a>
+          </button>
         </div>
       </div>
     </div>
+
+    <!-- Mobile Drawer -->
+    <div id="mobile-menu" class="hidden lg:hidden px-4 pt-2 pb-4 border-b border-slate-200 bg-white">
+      <nav aria-label="Mobile navigation" class="space-y-2">
+        <a href="/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Home</a>
+        <a href="/#how-it-works" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">How It Works</a>
+        <a href="/#bouquets" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Curated Bouquets</a>
+        <a href="/#guides" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Guides &amp; Comparisons</a>
+        <a href="../quiz/" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-700 yearly-text-rose-accent bg-rose-50" aria-current="page">Memory Quiz</a>
+        <a href="../support.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
+        <a href="../privacy.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Privacy</a>
+        <a href="../terms.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Terms</a>
+        <div class="pt-2 space-y-2" data-install-slot="mobile_menu" data-install-cta="group" data-cta-slot="mobile_menu">
+          <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+            data-install-role="primary" data-install-cta="primary" data-cta-location="mobile_menu" data-cta-target="chrome_web_store"
+            class="flex items-center justify-center gap-2 w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
+            <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+            </svg>
+            <span data-install-label>Add to Chrome (Free)</span>
+          </a>
+          <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
+            data-gwm-cta="mobile" data-gwm-show-class="block"
+            data-install-role="secondary" data-install-cta="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
+            data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
+            class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
+            <span data-install-label>Get Google Workspace™ Add-on</span>
+          </a>
+          <p data-install-note data-install-cta="note" class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
+        </div>
+        <p class="mobile-menu-esc-hint">Press Esc to close</p>
+      </nav>
+    </div>
   </header>
+  <!-- SYNC:HEADER:END -->
 
   <!-- Main Quiz Container -->
   <main id="main-content" tabindex="-1" class="flex-grow py-8 sm:py-12 px-4 sm:px-6 space-y-12 sm:space-y-16">
@@ -1080,30 +1136,88 @@
   </div>
 
   <!-- Global Footer -->
-  <footer class="bg-slate-900 border-t border-slate-800 text-slate-300 yearly-text-muted-on-dark py-12 mt-12">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6">
-      <div class="flex flex-col sm:flex-row items-center justify-between gap-6 pb-8 border-b border-slate-800 text-xs">
-        <div class="flex items-center gap-2.5">
-          <img src="../assets/icon-128.png" alt="" width="28" height="28" loading="lazy" class="w-7 h-7 rounded-lg object-contain" />
-          <span class="font-bold text-base text-white">Yearly</span>
-          <span class="text-slate-300 yearly-text-muted-on-dark">— Never miss a milestone.</span>
+  <!-- SYNC:FOOTER:START -->
+  <footer class="bg-slate-950 text-slate-300 yearly-text-muted-on-dark py-12 md:py-16 border-t border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 mb-12">
+        <!-- Brand -->
+        <div class="space-y-3">
+          <div class="flex items-center gap-2.5">
+            <img src="../assets/icon-128.png" alt="" width="32" height="32" loading="lazy" class="w-8 h-8 rounded-lg shadow-sm object-contain" />
+            <span class="font-bold text-xl text-white">Yearly</span>
+          </div>
+          <p class="text-xs leading-relaxed text-slate-300 yearly-text-muted-on-dark">
+            Never miss a milestone. Thoughtful gifts in one click directly from Google Calendar™.
+          </p>
+          <div class="text-xs text-slate-300 yearly-text-muted-on-dark">
+            Support: <a href="mailto:support@yearly.click"
+              class="text-slate-200 hover:text-white underline">support@yearly.click</a>
+          </div>
         </div>
-        <div class="flex flex-wrap items-center justify-center gap-4 text-slate-300 yearly-text-muted-on-dark">
-          <a href="/" class="hover:text-white transition">Home</a>
-          <a href="/#how-it-works" class="hover:text-white transition">How It Works</a>
-          <a href="../support.html" class="hover:text-white transition">Support &amp; FAQ</a>
-          <a href="../privacy.html" class="hover:text-white transition">Privacy Policy</a>
-          <a href="../terms.html" class="hover:text-white transition">Terms</a>
+
+        <!-- Product -->
+        <div>
+          <h3 class="text-xs font-semibold text-white uppercase tracking-wider mb-3">Product</h3>
+          <ul class="space-y-2 text-xs">
+            <li><a href="/" class="hover:text-white transition">Home</a></li>
+            <li><a href="/#how-it-works" class="hover:text-white transition">How It Works</a></li>
+            <li><a href="/#bouquets" class="hover:text-white transition">Curated Bouquets</a></li>
+            <li><a href="/#reminders" class="hover:text-white transition">Milestone Alerts</a></li>
+            <li><a href="../quiz/" class="hover:text-white transition">Memory Quiz</a></li>
+            <li><a href="/#integrations" class="hover:text-white transition">Chrome Extension</a></li>
+            <li data-gwm-cta-container="footer" class="hidden"><a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer" data-gwm-cta="footer" class="hover:text-white transition">Google Workspace™ Add-on</a></li>
+            <li><a href="/#install" class="hover:text-white transition">Installation</a></li>
+          </ul>
+        </div>
+
+        <!-- Guides & Comparisons -->
+        <div>
+          <h3 class="text-xs font-semibold text-white uppercase tracking-wider mb-3">Guides &amp; Comparisons</h3>
+          <ul class="space-y-2 text-xs">
+            <li><a href="../google-calendar-birthday-reminders/" class="hover:text-white transition">Google Calendar™ Birthday Reminders</a></li>
+            <li><a href="../send-flowers-from-google-calendar/" class="hover:text-white transition">Send Flowers From Google Calendar™</a></li>
+            <li><a href="../how-to-never-forget-birthdays/" class="hover:text-white transition">How to Never Forget Birthdays</a></li>
+            <li><a href="../yearly-vs-calendar-reminders-and-florists/" class="hover:text-white transition">Yearly vs Reminders &amp; Florists</a></li>
+          </ul>
+        </div>
+
+        <!-- Compliance & Legal -->
+        <div>
+          <h3 class="text-xs font-semibold text-white uppercase tracking-wider mb-3">Compliance &amp; Legal</h3>
+          <ul class="space-y-2 text-xs">
+            <li><a href="../privacy.html" class="hover:text-white transition">Privacy Policy</a></li>
+            <li><a href="../terms.html" class="hover:text-white transition">Terms of Service</a></li>
+            <li><a href="../privacy.html#google-limited-use" class="hover:text-white transition">Google Limited Use</a></li>
+            <li><a href="../terms.html#affiliate-disclosure" class="hover:text-white transition">FTC Disclosure</a></li>
+            <li><a href="../privacy.html#oauth-scopes" class="hover:text-white transition">OAuth Scopes</a></li>
+          </ul>
+        </div>
+
+        <!-- Support & Trust -->
+        <div>
+          <h3 class="text-xs font-semibold text-white uppercase tracking-wider mb-3">Support &amp; Trust</h3>
+          <ul class="space-y-2 text-xs">
+            <li><a href="/#faq" class="hover:text-white transition">Quick FAQ</a></li>
+            <li><a href="../support.html" class="hover:text-white transition">Support &amp; FAQ</a></li>
+            <li><a href="../support.html#contact" class="hover:text-white transition">Contact Support</a></li>
+            <li><a href="../support.html#faq-permissions" class="hover:text-white transition">Permissions FAQ</a></li>
+            <li><a href="../support.html#faq-florist" class="hover:text-white transition">FloristOne FAQ</a></li>
+          </ul>
         </div>
       </div>
-      <div class="pt-6 text-[11px] text-slate-300 yearly-text-muted-on-dark text-center sm:text-left space-y-2">
+
+      <div class="pt-8 border-t border-slate-800 text-xs text-slate-300 yearly-text-muted-on-dark space-y-3">
         <p>
-          Google Calendar™, Google Workspace™, and Google Chrome™ are trademarks of Google LLC. FloristOne is a trademark of Florist One. Yearly is an independent software application.
+          Google Workspace™, Google Calendar™, and Google Chrome™ are trademarks of Google LLC.
+          FloristOne is a trademark of Florist One. Yearly is an independent software application.
         </p>
-        <p>&copy; 2026 Yearly (yearly.click). All rights reserved.</p>
+        <p>
+          &copy; 2026 Yearly (yearly.click). All rights reserved.
+        </p>
       </div>
     </div>
   </footer>
+  <!-- SYNC:FOOTER:END -->
 
   <!-- Shared Marketplace Release Flag Script -->
   <script src="../assets/gwm-release-flag.js"></script>
