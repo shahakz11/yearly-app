@@ -467,4 +467,165 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
     expect(mixedSummary.bySurface.ext_popup).toBe(1);
     expect(mixedSummary.bySlot.slot2).toBe(1);
   });
+
+  it('ignores host-page errors and stackless unhandled rejections on calendar.google.com while capturing extension-origin errors', async () => {
+    const windowListeners: Record<string, Array<(...args: any[]) => void>> = {};
+    const prevWindow = (global as any).window;
+    const prevRuntime = (global as any).chrome.runtime;
+
+    (global as any).chrome.runtime = { id: 'yearly-test-ext-id' };
+    (global as any).window = {
+      location: {
+        protocol: 'https:',
+        href: 'https://calendar.google.com/calendar/u/0/r',
+      },
+      addEventListener: jest.fn((event: string, fn: (...args: any[]) => void) => {
+        windowListeners[event] = windowListeners[event] || [];
+        windowListeners[event].push(fn);
+      }),
+    };
+
+    try {
+      jest.resetModules();
+      const HostTelemetry = require('../../extension/core/telemetry.js');
+      await HostTelemetry.clearStoredLogs();
+
+      // 1. Unrelated Google Calendar host error -> ignored
+      const hostErr = new Error('Calendar host internal error');
+      hostErr.stack =
+        'Error: Calendar host internal error\n    at foo (https://calendar.google.com/app.js:10:2)';
+      windowListeners.error.forEach((fn) =>
+        fn({
+          error: hostErr,
+          message: hostErr.message,
+          filename: 'https://calendar.google.com/app.js',
+          lineno: 10,
+          colno: 2,
+        })
+      );
+
+      // 2. Other Chrome extension error -> ignored
+      const otherExtErr = new Error('Other extension error');
+      otherExtErr.stack =
+        'Error: Other extension error\n    at bar (chrome-extension://other-ext-id/content.js:5:1)';
+      windowListeners.error.forEach((fn) =>
+        fn({
+          error: otherExtErr,
+          message: otherExtErr.message,
+          filename: 'chrome-extension://other-ext-id/content.js',
+          lineno: 5,
+          colno: 1,
+        })
+      );
+
+      // 3. Host-page unhandled rejection -> ignored
+      const hostRej = new Error('Host promise rejection');
+      hostRej.stack =
+        'Error: Host promise rejection\n    at baz (https://calendar.google.com/main.js:88:3)';
+      windowListeners.unhandledrejection.forEach((fn) => fn({ reason: hostRej }));
+
+      // 4. Stackless unhandled rejections on host page -> dropped
+      windowListeners.unhandledrejection.forEach((fn) => fn({ reason: 'plain string rejection' }));
+      const stacklessErr = new Error('No stack rejection');
+      stacklessErr.stack = '';
+      windowListeners.unhandledrejection.forEach((fn) => fn({ reason: stacklessErr }));
+
+      let stored = await HostTelemetry.getStoredLogs();
+      expect(stored).toHaveLength(0);
+
+      // 5. Extension-origin error matched by filename -> captured
+      const extFileErr = new Error('Content badge render failure');
+      extFileErr.stack = '';
+      windowListeners.error.forEach((fn) =>
+        fn({
+          error: extFileErr,
+          message: extFileErr.message,
+          filename: 'chrome-extension://yearly-test-ext-id/content/content.js',
+          lineno: 42,
+          colno: 8,
+        })
+      );
+
+      // 6. Extension-origin error matched by stack trace -> captured
+      const extStackErr = new Error('Dialog controller failure');
+      extStackErr.stack =
+        'Error: Dialog controller failure\n    at open (chrome-extension://yearly-test-ext-id/content/dialogController.js:18:4)';
+      windowListeners.error.forEach((fn) =>
+        fn({
+          error: extStackErr,
+          message: extStackErr.message,
+          filename: '',
+          lineno: 18,
+          colno: 4,
+        })
+      );
+
+      // 7. Extension-origin unhandled rejection -> captured
+      const extRej = new Error('Async extension failure');
+      extRej.stack =
+        'Error: Async extension failure\n    at run (chrome-extension://yearly-test-ext-id/core/CoreEngine.js:55:2)';
+      windowListeners.unhandledrejection.forEach((fn) => fn({ reason: extRej }));
+
+      stored = await HostTelemetry.getStoredLogs();
+      expect(stored).toHaveLength(3);
+      expect(stored.map((e: any) => e.message)).toEqual([
+        'Content badge render failure',
+        'Dialog controller failure',
+        'Async extension failure',
+      ]);
+      expect(stored.every((e: any) => e.surface === 'extension_content')).toBe(true);
+    } finally {
+      if (prevWindow === undefined) delete (global as any).window;
+      else (global as any).window = prevWindow;
+      if (prevRuntime === undefined) delete (global as any).chrome.runtime;
+      else (global as any).chrome.runtime = prevRuntime;
+    }
+  });
+
+  it('keeps full error and unhandledrejection capture active on chrome-extension: pages', async () => {
+    const windowListeners: Record<string, Array<(...args: any[]) => void>> = {};
+    const prevWindow = (global as any).window;
+    const prevRuntime = (global as any).chrome.runtime;
+
+    (global as any).chrome.runtime = { id: 'yearly-test-ext-id' };
+    (global as any).window = {
+      location: {
+        protocol: 'chrome-extension:',
+        href: 'chrome-extension://yearly-test-ext-id/popup/popup.html',
+      },
+      addEventListener: jest.fn((event: string, fn: (...args: any[]) => void) => {
+        windowListeners[event] = windowListeners[event] || [];
+        windowListeners[event].push(fn);
+      }),
+    };
+
+    try {
+      jest.resetModules();
+      const PopupTelemetry = require('../../extension/core/telemetry.js');
+      await PopupTelemetry.clearStoredLogs();
+
+      windowListeners.error.forEach((fn) =>
+        fn({
+          error: new Error('Popup runtime error'),
+          message: 'Popup runtime error',
+          filename: '',
+        })
+      );
+      windowListeners.unhandledrejection.forEach((fn) =>
+        fn({ reason: 'Popup string promise rejection' })
+      );
+
+      const stored = await PopupTelemetry.getStoredLogs();
+      expect(stored).toHaveLength(2);
+      expect(stored[0].component).toBe('WindowGlobal');
+      expect(stored[0].message).toBe('Popup runtime error');
+      expect(stored[1].component).toBe('UnhandledPromise');
+      expect(stored[1].message).toBe('Popup string promise rejection');
+    } finally {
+      if (prevWindow === undefined) delete (global as any).window;
+      else (global as any).window = prevWindow;
+      if (prevRuntime === undefined) delete (global as any).chrome.runtime;
+      else (global as any).chrome.runtime = prevRuntime;
+    }
+  });
 });
