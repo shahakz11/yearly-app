@@ -123,29 +123,43 @@ class MockElement {
 
 function createInstallSlot(
   slotName: string,
-  options: { withSecondary?: boolean; withNote?: boolean } = {}
+  options: {
+    withSecondary?: boolean;
+    withNote?: boolean;
+    primaryHref?: string;
+    primaryLabel?: string;
+    withIcons?: boolean;
+  } = {}
 ) {
   const slot = new MockElement('div', { 'data-install-slot': slotName });
 
-  const primary = slot.append(
-    new MockElement(
-      'a',
-      {
-        href: CHROME_STORE_URL,
-        'data-install-role': 'primary',
-        'data-cta-location': slotName === 'quiz_results' ? 'result_primary' : slotName,
-      },
-      ['inline-flex', 'bg-rose-600']
-    )
-  );
-  const primaryChromeIcon = primary.append(
-    new MockElement('svg', { 'data-install-icon': 'chrome' }, ['w-5', 'h-5'])
-  );
-  const primaryWorkspaceIcon = primary.append(
-    new MockElement('svg', { 'data-install-icon': 'workspace' }, ['hidden', 'w-5', 'h-5'])
-  );
+  const primaryAttrs: Record<string, string> = {
+    href: options.primaryHref ?? CHROME_STORE_URL,
+    'data-install-role': 'primary',
+    'data-cta-location': slotName === 'quiz_results' ? 'result_primary' : slotName,
+  };
+  if ((options.primaryHref ?? CHROME_STORE_URL) === CHROME_STORE_URL) {
+    primaryAttrs['data-cta-target'] = 'chrome_web_store';
+  }
+
+  const primary = slot.append(new MockElement('a', primaryAttrs, ['inline-flex', 'bg-rose-600']));
+  const primaryChromeIcon =
+    options.withIcons !== false
+      ? primary.append(new MockElement('svg', { 'data-install-icon': 'chrome' }, ['w-5', 'h-5']))
+      : null;
+  const primaryWorkspaceIcon =
+    options.withIcons !== false
+      ? primary.append(
+          new MockElement('svg', { 'data-install-icon': 'workspace' }, ['hidden', 'w-5', 'h-5'])
+        )
+      : null;
   const primaryLabel = primary.append(
-    new MockElement('span', { 'data-install-label': '' }, [], 'Add to Chrome')
+    new MockElement(
+      'span',
+      { 'data-install-label': '' },
+      [],
+      options.primaryLabel ?? 'Add to Chrome'
+    )
   );
 
   let secondary: MockElement | null = null;
@@ -190,16 +204,25 @@ function runInstallCtaSandbox(options: {
   userAgent?: string;
   userAgentData?: { mobile?: boolean; brands?: Array<{ brand: string; version: string }> };
   maxTouchPoints?: number;
+  innerWidth?: number;
+  gwmApproved?: boolean;
   slots?: MockElement[];
+  singles?: MockElement[];
+  chromeOnly?: MockElement[];
   loadAnalytics?: boolean;
 }) {
   const urlObj = new URL(options.url || 'https://yearly.click/');
   const listeners: Record<string, Array<(ev: unknown) => void>> = {};
   const docEl = new MockElement('html');
   const slots = options.slots || [];
+  const singles = options.singles || [];
+  const chromeOnly = options.chromeOnly || [];
   const allAnchors: MockElement[] = [];
   for (const s of slots) {
     allAnchors.push(...s.querySelectorAll('a[href]'));
+  }
+  for (const single of singles) {
+    allAnchors.push(single);
   }
 
   const sessionMap = new Map<string, string>();
@@ -214,6 +237,8 @@ function runInstallCtaSandbox(options: {
     querySelector: () => null,
     querySelectorAll: (selector: string) => {
       if (selector === '[data-install-slot]') return slots;
+      if (selector === '[data-install-role="single"]') return singles;
+      if (selector === '[data-install-visibility="chrome-only"]') return chromeOnly;
       if (selector === 'a[href]') return allAnchors;
       return [];
     },
@@ -232,6 +257,7 @@ function runInstallCtaSandbox(options: {
   }
 
   const windowMock: Record<string, unknown> = {
+    innerWidth: options.innerWidth ?? 1280,
     location: {
       href: urlObj.toString(),
       origin: urlObj.origin,
@@ -259,6 +285,10 @@ function runInstallCtaSandbox(options: {
     },
     dataLayer: [] as unknown[][],
   };
+
+  if (typeof options.gwmApproved === 'boolean') {
+    windowMock.YEARLY_GWM_MARKETPLACE_APPROVED = options.gwmApproved;
+  }
 
   if (!options.loadAnalytics) {
     windowMock.gtag = (...args: unknown[]) => {
@@ -449,8 +479,8 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
 
       expect(hero.primary.getAttribute('href')).toBe(WORKSPACE_URL);
       expect(hero.primaryLabel.textContent).toBe('Install Workspace Add-on');
-      expect(hero.primaryChromeIcon.classList.contains('hidden')).toBe(true);
-      expect(hero.primaryWorkspaceIcon.classList.contains('hidden')).toBe(false);
+      expect(hero.primaryChromeIcon?.classList.contains('hidden')).toBe(true);
+      expect(hero.primaryWorkspaceIcon?.classList.contains('hidden')).toBe(false);
       expect(hero.secondary?.getAttribute('href')).toBe(CHROME_STORE_URL);
       expect(hero.secondaryLabel?.textContent).toBe('Using Chrome? Add Chrome Extension');
       expect(hero.note?.classList.contains('hidden')).toBe(false);
@@ -482,18 +512,21 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       expect(quizResults.note?.classList.contains('hidden')).toBe(false);
     });
 
-    it('keeps Add to Chrome primary and Google Workspace Add-on secondary on desktop Chrome', () => {
+    it('keeps Add to Chrome primary and Google Workspace Add-on secondary on desktop Chrome even at narrow 500x800 viewports', () => {
       const hero = createInstallSlot('hero');
-      runInstallCtaSandbox({
+      const { docEl } = runInstallCtaSandbox({
         userAgent:
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        innerWidth: 500,
         slots: [hero.slot],
       });
 
+      expect(docEl.getAttribute('data-yearly-platform')).toBe('desktop_chrome');
+      expect(docEl.getAttribute('data-yearly-device')).toBeNull();
       expect(hero.primary.getAttribute('href')).toBe(CHROME_STORE_URL);
       expect(hero.primaryLabel.textContent).toBe('Add to Chrome');
-      expect(hero.primaryChromeIcon.classList.contains('hidden')).toBe(false);
-      expect(hero.primaryWorkspaceIcon.classList.contains('hidden')).toBe(true);
+      expect(hero.primaryChromeIcon?.classList.contains('hidden')).toBe(false);
+      expect(hero.primaryWorkspaceIcon?.classList.contains('hidden')).toBe(true);
       expect(hero.secondary?.getAttribute('href')).toBe(WORKSPACE_URL);
       expect(hero.secondary?.classList.contains('hidden')).toBe(false);
       expect(hero.note?.classList.contains('hidden')).toBe(true);
@@ -501,16 +534,117 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
 
     it('updates primary label to Add to Edge (Chrome Store) with Edge note on desktop Edge', () => {
       const hero = createInstallSlot('hero');
-      runInstallCtaSandbox({
+      const { docEl } = runInstallCtaSandbox({
         userAgent:
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
         slots: [hero.slot],
       });
 
+      expect(docEl.getAttribute('data-yearly-platform')).toBe('desktop_edge');
       expect(hero.primary.getAttribute('href')).toBe(CHROME_STORE_URL);
       expect(hero.primaryLabel.textContent).toBe('Add to Edge (Chrome Store)');
       expect(hero.note?.classList.contains('hidden')).toBe(false);
       expect(hero.note?.textContent).toContain('Microsoft Edge');
+      expect(hero.note?.textContent).not.toMatch(/Safari|Firefox/i);
+    });
+
+    it('keeps Chrome Web Store primary on desktop_other_chromium (Brave, Opera, Vivaldi)', () => {
+      const hero = createInstallSlot('hero');
+      const { docEl } = runInstallCtaSandbox({
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 OPR/115.0.0.0',
+        slots: [hero.slot],
+      });
+
+      expect(docEl.getAttribute('data-yearly-platform')).toBe('desktop_other_chromium');
+      expect(hero.primary.getAttribute('href')).toBe(CHROME_STORE_URL);
+      expect(hero.primaryLabel.textContent).toBe('Add to Chrome');
+      expect(hero.secondary?.getAttribute('href')).toBe(WORKSPACE_URL);
+      expect(hero.note?.classList.contains('hidden')).toBe(true);
+    });
+
+    it('supports standalone [data-install-role="single"] links and [data-install-visibility="chrome-only"] blocks', () => {
+      const standalone = new MockElement(
+        'a',
+        {
+          href: CHROME_STORE_URL,
+          'data-install-role': 'single',
+          'data-cta-location': 'inline_banner',
+        },
+        ['inline-flex']
+      );
+      standalone.append(new MockElement('span', { 'data-install-label': '' }, [], 'Add to Chrome'));
+
+      const chromeOnlyBlock = new MockElement('div', { 'data-install-visibility': 'chrome-only' }, [
+        'inline-flex',
+      ]);
+
+      const { YearlyInstallCta } = runInstallCtaSandbox({
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+        singles: [standalone],
+        chromeOnly: [chromeOnlyBlock],
+      });
+
+      expect(standalone.getAttribute('href')).toBe(WORKSPACE_URL);
+      expect(standalone.querySelector('[data-install-label]')?.textContent).toBe(
+        'Install Workspace Add-on'
+      );
+      expect(chromeOnlyBlock.classList.contains('hidden')).toBe(true);
+
+      // Cycling back to desktop_edge restores chrome-only block and updates standalone link
+      YearlyInstallCta.applyAdaptiveCtas('desktop_edge');
+      expect(standalone.getAttribute('href')).toBe(CHROME_STORE_URL);
+      expect(standalone.querySelector('[data-install-label]')?.textContent).toBe(
+        'Add to Edge (Chrome Store)'
+      );
+      expect(chromeOnlyBlock.classList.contains('hidden')).toBe(false);
+    });
+
+    it('respects YEARLY_GWM_MARKETPLACE_APPROVED toggling on trust pages without exposing Workspace URLs when disabled', () => {
+      const trustHeader = createInstallSlot('header', {
+        primaryHref: '/#install',
+        primaryLabel: 'Add to Calendar',
+        withIcons: false,
+      });
+      const chromeOnlyBlock = new MockElement('div', { 'data-install-visibility': 'chrome-only' }, [
+        'inline-flex',
+      ]);
+
+      const { windowMock, YearlyInstallCta } = runInstallCtaSandbox({
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+        gwmApproved: false,
+        slots: [trustHeader.slot],
+        chromeOnly: [chromeOnlyBlock],
+      });
+
+      // Flag disabled on mobile: restores /#install fallback and hides secondary + Workspace URL
+      expect(trustHeader.primary.getAttribute('href')).toBe('/#install');
+      expect(trustHeader.primary.getAttribute('target')).toBeNull();
+      expect(trustHeader.primary.getAttribute('rel')).toBeNull();
+      expect(trustHeader.primaryLabel.textContent).toBe('Add to Calendar');
+      expect(trustHeader.secondary?.classList.contains('hidden')).toBe(true);
+      expect(trustHeader.secondary?.getAttribute('href')).toBeNull();
+      expect(trustHeader.note?.classList.contains('hidden')).toBe(true);
+      expect(chromeOnlyBlock.classList.contains('hidden')).toBe(false);
+
+      // Enable flag dynamically and re-apply
+      windowMock.YEARLY_GWM_MARKETPLACE_APPROVED = true;
+      YearlyInstallCta.applyAdaptiveCtas('mobile');
+      expect(trustHeader.primary.getAttribute('href')).toBe(WORKSPACE_URL);
+      expect(trustHeader.primaryLabel.textContent).toBe('Install Workspace Add-on');
+      expect(trustHeader.secondary?.classList.contains('hidden')).toBe(true);
+      expect(chromeOnlyBlock.classList.contains('hidden')).toBe(true);
+
+      // Toggle flag back off and confirm clean static HTML snapshot restoration
+      windowMock.YEARLY_GWM_MARKETPLACE_APPROVED = false;
+      YearlyInstallCta.applyAdaptiveCtas('desktop_non_chromium');
+      expect(trustHeader.primary.getAttribute('href')).toBe('/#install');
+      expect(trustHeader.primaryLabel.textContent).toBe('Add to Calendar');
+      expect(trustHeader.secondary?.classList.contains('hidden')).toBe(true);
+      expect(trustHeader.secondary?.getAttribute('href')).toBeNull();
+      expect(chromeOnlyBlock.classList.contains('hidden')).toBe(false);
     });
   });
 
@@ -683,6 +817,76 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       expect(sfHtml).toContain('Install Yearly to Send');
       expect(sfHtml).toContain('FTC 16 CFR Part 255');
       expect(sfHtml).toMatch(/<section\b[^>]*\bid="install"/i);
+    });
+
+    const ALL_NINE_PAGES = [
+      { relPath: 'index.html', assetPrefix: 'assets/' },
+      { relPath: 'support.html', assetPrefix: 'assets/' },
+      { relPath: 'privacy.html', assetPrefix: 'assets/' },
+      { relPath: 'terms.html', assetPrefix: 'assets/' },
+      { relPath: 'quiz/index.html', assetPrefix: '../assets/' },
+      { relPath: 'google-calendar-birthday-reminders/index.html', assetPrefix: '../assets/' },
+      { relPath: 'send-flowers-from-google-calendar/index.html', assetPrefix: '../assets/' },
+      { relPath: 'how-to-never-forget-birthdays/index.html', assetPrefix: '../assets/' },
+      {
+        relPath: 'yearly-vs-calendar-reminders-and-florists/index.html',
+        assetPrefix: '../assets/',
+      },
+    ];
+
+    it.each(ALL_NINE_PAGES)(
+      'loads only install-cta.js (after gwm-release-flag.js) with unified attributes and zero device-cta.js references on docs/$relPath',
+      ({ relPath, assetPrefix }) => {
+        const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', relPath), 'utf8');
+        const gwmScript = `<script src="${assetPrefix}gwm-release-flag.js"></script>`;
+        const installCtaScript = `<script src="${assetPrefix}install-cta.js"></script>`;
+
+        const gwmIdx = html.indexOf(gwmScript);
+        const installCtaIdx = html.indexOf(installCtaScript);
+        expect(gwmIdx).toBeGreaterThan(-1);
+        expect(installCtaIdx).toBeGreaterThan(gwmIdx);
+
+        expect(html).not.toContain('device-cta.js');
+        expect(html).not.toContain('data-install-cta=');
+        expect(html).not.toContain('data-cta-slot=');
+        expect(html).not.toContain('data-cta-secondary-class=');
+        expect(html).toContain('data-install-slot=');
+        expect(html).toContain('data-install-role="primary"');
+        expect(html).toContain('data-install-role="secondary"');
+      }
+    );
+
+    it('removes docs/assets/device-cta.js and preserves /#install static fallbacks on trust pages', () => {
+      expect(fs.existsSync(path.join(ROOT_DIR, 'docs', 'assets', 'device-cta.js'))).toBe(false);
+
+      for (const page of ['support.html', 'privacy.html', 'terms.html']) {
+        const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', page), 'utf8');
+        expect(html).toContain('href="/#install"');
+        expect(html).toContain('<script src="assets/gwm-release-flag.js"></script>');
+        expect(html).toContain('<script src="assets/install-cta.js"></script>');
+        expect(html).not.toContain('device-cta.js');
+      }
+    });
+
+    it('aligns #mobile-quiz-handoff in docs/index.html and delegates quiz platform detection to window.YearlyInstallCta', () => {
+      const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
+      expect(indexHtml).not.toContain('Chrome™ extension installs on desktop');
+      expect(indexHtml).not.toContain(
+        'Or install the Google Workspace™ Add-on below — works on mobile &amp; any browser.'
+      );
+      expect(indexHtml).toContain(
+        'Or install the Google Workspace™ Add-on above — works on mobile &amp; any browser.'
+      );
+      expect(indexHtml.indexOf('id="mobile-quiz-handoff"')).toBeGreaterThan(
+        indexHtml.indexOf('data-install-slot="hero"')
+      );
+
+      const quizJs = fs.readFileSync(path.join(ROOT_DIR, 'docs', 'assets', 'quiz.js'), 'utf8');
+      expect(quizJs).not.toContain('YearlyDeviceCta');
+      expect(quizJs).toContain('window.YearlyInstallCta.detectPlatform()');
+      expect(quizJs).toContain('window.YearlyInstallCta.applyAdaptiveCtas()');
+      expect(quizJs).toContain('detected_platform: deviceContext.platform');
+      expect(quizJs).toContain('device_type: deviceContext.platform');
     });
   });
 });

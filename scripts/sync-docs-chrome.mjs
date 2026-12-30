@@ -167,9 +167,9 @@ function renderDesktopCtas(page) {
             </svg>
             <span id="motion-toggle-label" class="hidden sm:inline lg:hidden 2xl:inline">Pause animations</span>
           </button>
-          <div data-install-slot="quiz_header" data-install-cta="group" data-cta-slot="quiz_header" class="hidden sm:inline-flex items-center">
+          <div data-install-slot="quiz_header" class="hidden sm:inline-flex items-center">
             <a id="header-primary-cta" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer"
-              data-install-role="primary" data-install-cta="primary" data-cta-location="header" data-cta-target="chrome_web_store"
+              data-install-role="primary" data-cta-location="header" data-cta-target="chrome_web_store"
               class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
               <svg focusable="false" id="header-cta-chrome-icon" data-install-icon="chrome" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
@@ -191,15 +191,15 @@ function renderDesktopCtas(page) {
 
   if (page.ctaVariant === 'trust') {
     return `        <!-- CTA & Mobile Toggle -->
-        <div class="flex items-center gap-2 shrink-0" data-install-cta="group" data-cta-slot="header">
+        <div class="flex items-center gap-2 shrink-0" data-install-slot="header">
           <a data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
-            data-install-cta="secondary"
-            data-cta-secondary-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
+            data-install-role="secondary" data-cta-location="header"
+            data-install-quiet-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
             class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
             <span data-install-label>Google Workspace™ Add-on</span>
           </a>
           <a href="/#install"
-            data-install-cta="primary" data-cta-location="header"
+            data-install-role="primary" data-cta-location="header"
             class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
             <span data-install-label>Add to Calendar</span>
           </a>
@@ -213,16 +213,16 @@ function renderDesktopCtas(page) {
   }
 
   return `        <!-- CTA & Mobile Toggle -->
-        <div class="flex items-center gap-2 sm:gap-3 shrink-0" data-install-slot="header" data-install-cta="group" data-cta-slot="header">
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0" data-install-slot="header">
           <a href="${WORKSPACE_MARKETPLACE_URL}" target="_blank" rel="noopener noreferrer"
             data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
-            data-install-role="secondary" data-install-cta="secondary" data-cta-location="header" data-cta-target="workspace_marketplace"
+            data-install-role="secondary" data-cta-location="header" data-cta-target="workspace_marketplace"
             data-install-quiet-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
             class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
             <span data-install-label>Google Workspace™ Add-on</span>
           </a>
           <a href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer"
-            data-install-role="primary" data-install-cta="primary" data-cta-location="header" data-cta-target="chrome_web_store"
+            data-install-role="primary" data-cta-location="header" data-cta-target="chrome_web_store"
             class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
             <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
@@ -240,24 +240,25 @@ function renderDesktopCtas(page) {
 
 function renderMobileCtas(page) {
   if (page.ctaVariant === 'trust') {
-    return `        <div class="pt-2 space-y-2" data-install-cta="group" data-cta-slot="mobile_menu">
+    return `        <div class="pt-2 space-y-2" data-install-slot="mobile_menu">
           <a href="/#install"
-            data-install-cta="primary" data-cta-location="mobile_menu"
+            data-install-role="primary" data-cta-location="mobile_menu"
             class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
             <span data-install-label>Add to Calendar</span>
           </a>
           <a data-gwm-cta="mobile" data-gwm-show-class="block"
-            data-install-cta="secondary"
-            data-cta-secondary-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
+            data-install-role="secondary" data-cta-location="mobile_menu"
+            data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
             class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
             <span data-install-label>Get Google Workspace™ Add-on</span>
           </a>
+          <p data-install-note class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
         </div>`;
   }
 
-  return `        <div class="pt-2 space-y-2" data-install-slot="mobile_menu" data-install-cta="group" data-cta-slot="mobile_menu">
+  return `        <div class="pt-2 space-y-2" data-install-slot="mobile_menu">
           <a href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer"
-            data-install-role="primary" data-install-cta="primary" data-cta-location="mobile_menu" data-cta-target="chrome_web_store"
+            data-install-role="primary" data-cta-location="mobile_menu" data-cta-target="chrome_web_store"
             class="flex items-center justify-center gap-2 w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
             <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
@@ -266,12 +267,12 @@ function renderMobileCtas(page) {
           </a>
           <a href="${WORKSPACE_MARKETPLACE_URL}" target="_blank" rel="noopener noreferrer"
             data-gwm-cta="mobile" data-gwm-show-class="block"
-            data-install-role="secondary" data-install-cta="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
+            data-install-role="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
             data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
             class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
             <span data-install-label>Get Google Workspace™ Add-on</span>
           </a>
-          <p data-install-note data-install-cta="note" class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
+          <p data-install-note class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
         </div>`;
 }
 
