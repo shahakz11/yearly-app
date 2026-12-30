@@ -1444,4 +1444,127 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     const cachedAfter = await storage.getCachedCelebrationsAsync();
     expect(cachedAfter).toEqual(existingCelebrations);
   });
+
+  it('uses launchWebAuthFlow with prompt=select_account when selectAccount is true (bypassing profile getAuthToken)', async () => {
+    const authUrls: string[] = [];
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('profile-bound-token')
+    );
+    mockChrome.identity.launchWebAuthFlow.mockImplementation(
+      (details: { url: string; interactive: boolean }, cb: (url?: string) => void) => {
+        authUrls.push(details.url);
+        cb('https://test-ext.chromiumapp.org/#access_token=selected-acct-token&expires_in=3600');
+      }
+    );
+
+    const res = await storage.getGoogleAuthToken(true, { selectAccount: true });
+    expect(res.ok).toBe(true);
+    expect(res.token).toBe('selected-acct-token');
+    expect(res.source).toBe('webAuthFlow');
+    expect(mockChrome.identity.getAuthToken).not.toHaveBeenCalled();
+    expect(authUrls).toHaveLength(1);
+    expect(authUrls[0]).toContain('prompt=select_account');
+  });
+
+  it('switches Google accounts via prompt=select_account, fetches primary calendar email, and syncs celebrations', async () => {
+    const futureDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    let launchedUrl = '';
+    mockChrome.identity.launchWebAuthFlow.mockImplementation(
+      (details: { url: string; interactive: boolean }, cb: (url?: string) => void) => {
+        launchedUrl = details.url;
+        cb('https://test-ext.chromiumapp.org/#access_token=personal-acct-token&expires_in=3600');
+      }
+    );
+
+    (global as any).fetch = jest.fn(async (url: string) => {
+      if (url.includes('/calendars/primary?fields=id,summary')) {
+        return makeResponse(200, {
+          id: 'alex.personal@gmail.com',
+          summary: 'alex.personal@gmail.com',
+        });
+      }
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [
+            {
+              id: 'alex.personal@gmail.com',
+              summary: 'Personal Calendar',
+              primary: true,
+              selected: true,
+              accessRole: 'owner',
+            },
+          ],
+        });
+      }
+      if (url.includes('/events?')) {
+        return makeResponse(200, {
+          items: [
+            {
+              id: 'evt-personal-1',
+              summary: "Sarah's Birthday 🎂",
+              start: { date: futureDate },
+            },
+          ],
+        });
+      }
+      return makeResponse(404, {});
+    });
+
+    const switchRes = await storage.switchGoogleAccount({ days: 30 });
+    expect(switchRes.ok).toBe(true);
+    expect(launchedUrl).toContain('prompt=select_account');
+    expect(switchRes.email).toBe('alex.personal@gmail.com');
+    expect(await storage.getConnectedAccountEmailAsync()).toBe('alex.personal@gmail.com');
+    expect(switchRes.syncResult.data.sync.events).toHaveLength(1);
+    expect(switchRes.syncResult.data.sync.events[0].recipientName).toBe('Sarah');
+  });
+
+  it('disconnectGoogleAccount revokes tokens, clears cached auth tokens, and honors keep vs clear cache choice', async () => {
+    const revokedTokens: string[] = [];
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('native-tok-1')
+    );
+    mockChrome.identity.launchWebAuthFlow.mockImplementation(
+      (_details: any, cb: (url?: string) => void) => {
+        cb('https://test-ext.chromiumapp.org/#access_token=session-tok-2&expires_in=3600');
+      }
+    );
+
+    // Seed session token and cached celebrations
+    await storage.getGoogleAuthToken(true, { selectAccount: true });
+    await storage.saveSettings({ hasConnectedCalendar: true, reminders: [14, 7] });
+    await storage.saveCachedCelebrations([
+      { id: 'c1', recipientName: 'Sarah', celebrationType: 'birthday', date: '2026-10-15' },
+    ]);
+
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      if (url.includes('oauth2.googleapis.com/revoke')) {
+        revokedTokens.push(String((opts && opts.body) || ''));
+        return makeResponse(200, {});
+      }
+      return makeResponse(200, {});
+    });
+
+    // 1. Disconnect while keeping cached celebrations
+    const keepRes = await storage.disconnectGoogleAccount({ clearCache: false });
+    expect(keepRes.ok).toBe(true);
+    expect(keepRes.clearedCache).toBe(false);
+    expect(revokedTokens.some((b) => b.includes('session-tok-2'))).toBe(true);
+    expect(revokedTokens.some((b) => b.includes('native-tok-1'))).toBe(true);
+    expect(mockChrome.identity.removeCachedAuthToken).toHaveBeenCalledWith(
+      { token: 'native-tok-1' },
+      expect.any(Function)
+    );
+    const settingsAfterKeep = await storage.getSettings();
+    expect(settingsAfterKeep.hasConnectedCalendar).toBe(false);
+    expect(settingsAfterKeep.reminders).toEqual([14, 7]);
+    expect(await storage.getCachedCelebrationsAsync()).toHaveLength(1);
+
+    // 2. Disconnect with clearCache: true removes cached celebrations
+    const clearRes = await storage.disconnectGoogleAccount({ clearCache: true });
+    expect(clearRes.ok).toBe(true);
+    expect(clearRes.clearedCache).toBe(true);
+    expect(await storage.getCachedCelebrationsAsync()).toHaveLength(0);
+    expect(await storage.getConnectedAccountEmailAsync()).toBeNull();
+  });
 });
