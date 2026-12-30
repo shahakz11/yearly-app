@@ -151,7 +151,6 @@ export default [
         console: 'readonly',
         Logger: 'readonly',
         Calendar: 'readonly',
-        CalendarApp: 'readonly',
         CardService: 'readonly',
         ContentService: 'readonly',
         PropertiesService: 'readonly',

@@ -361,13 +361,13 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     }
   });
 
-  test('Delivery policy banner & event.getStartTime() support in GAS celebration card', () => {
+  test('Delivery policy banner & Calendar v3 start.date support in GAS celebration card', () => {
     jest.useFakeTimers({ now: new Date('2026-12-01T15:00:00Z') });
     const core = require('../../shared/CoreEngine.js');
-    const legacyEvent = {
+    const v3Event = {
       id: 'evt_policy_sat',
       summary: "Maya's Birthday",
-      getStartTime: () => new Date(2026, 11, 12, 12, 0, 0),
+      start: { date: '2026-12-12' },
     };
     const classification = {
       isCelebration: true,
@@ -382,7 +382,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     });
     try {
       const card = AddOn.buildCelebrationCard(
-        legacyEvent,
+        v3Event,
         classification,
         core,
         'primary',

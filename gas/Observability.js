@@ -36,18 +36,33 @@ var MAX_HEALTH_LOG_ENTRIES = 25;
 var MAX_GIFT_HISTORY_ENTRIES = 30;
 
 /**
- * Estimates UTF-8 byte length of a string without relying on Node-only Buffer.
+ * Computes UTF-8 byte length of a string using Apps Script Utilities.newBlob
+ * with Node Buffer and TextEncoder fallbacks.
  *
  * @param {string} str
  * @return {number}
  */
 function utf8ByteLength(str) {
   if (!str) return 0;
+  var text = String(str);
   try {
-    return unescape(encodeURIComponent(String(str))).length;
+    if (typeof Utilities !== 'undefined' && Utilities && typeof Utilities.newBlob === 'function') {
+      return Utilities.newBlob(text).getBytes().length;
+    }
+    if (
+      typeof globalThis !== 'undefined' &&
+      globalThis.Buffer &&
+      typeof globalThis.Buffer.byteLength === 'function'
+    ) {
+      return globalThis.Buffer.byteLength(text, 'utf8');
+    }
+    if (typeof globalThis !== 'undefined' && typeof globalThis.TextEncoder === 'function') {
+      return new globalThis.TextEncoder().encode(text).length;
+    }
   } catch (_) {
-    return String(str).length * 2;
+    // Fall back to conservative UTF-16 estimate below
   }
+  return text.length * 2;
 }
 
 /**

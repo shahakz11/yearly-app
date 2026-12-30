@@ -1350,6 +1350,13 @@ export class MockUtilities {
     return '12345678-1234-1234-1234-123456789abc';
   }
 
+  static newBlob(data: string) {
+    const bytes = Array.from(Buffer.from(String(data), 'utf8'));
+    return {
+      getBytes: () => bytes,
+    };
+  }
+
   static formatDate(date: Date, timeZone: string, _format: string) {
     const tz = typeof timeZone === 'string' && timeZone.trim() ? timeZone.trim() : 'Etc/UTC';
     const parts = new Intl.DateTimeFormat('en-US', {
