@@ -511,14 +511,16 @@ export function createCwsMcpServer() {
 
   server.tool(
     'cws_upload_from_github_artifact',
-    'Download the latest CI-verified yearly-extension-v*.zip artifact from GitHub Actions deploy.yml and upload it as a DRAFT to Chrome Web Store. Defaults to dry_run=true.',
+    'Download the latest verified main release (yearly-extension-release-*) artifact from GitHub Actions deploy.yml, verify its SHA-256 checksum, and upload it as a DRAFT to Chrome Web Store. Defaults to dry_run=true.',
     {
       run_id: z
         .number()
         .int()
         .positive()
         .optional()
-        .describe('Optional specific GitHub Actions run ID (defaults to latest successful deploy.yml run).'),
+        .describe(
+          'Optional specific GitHub Actions run ID (must be a successful push or workflow_dispatch run on main; defaults to latest verified main release run).'
+        ),
       extension_id: z.string().optional().describe('Optional override Chrome Web Store extension ID.'),
       dry_run: z.boolean().default(true).describe('Preview artifact without uploading.'),
       confirm: z.boolean().default(false).describe('Must be true with dry_run=false to upload.'),
@@ -697,14 +699,19 @@ export function createGitHubOpsMcpServer() {
         .enum(['completed', 'in_progress', 'queued', 'failure', 'success'])
         .optional()
         .describe('Optional status filter.'),
+      branch: z.string().optional().describe('Optional branch filter (e.g. "main").'),
+      event: z
+        .string()
+        .optional()
+        .describe('Optional triggering event filter (e.g. "push", "workflow_dispatch").'),
     },
-    async ({ workflow, limit, status }) => {
+    async ({ workflow, limit, status, branch, event }) => {
       try {
-        return okJson(await githubListWorkflowRuns({ workflow, limit, status }));
+        return okJson(await githubListWorkflowRuns({ workflow, limit, status, branch, event }));
       } catch (err) {
         return errResult(err);
       }
-    },
+    }
   );
 
   server.tool(

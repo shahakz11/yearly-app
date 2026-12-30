@@ -47,10 +47,18 @@ export async function githubFetch(path, options = {}, { requireAuth = false } = 
   return json;
 }
 
-export async function githubListWorkflowRuns({ workflow = 'deploy.yml', limit = 10, status } = {}) {
+export async function githubListWorkflowRuns({
+  workflow = 'deploy.yml',
+  limit = 10,
+  status,
+  branch,
+  event,
+} = {}) {
   const clamped = Math.min(Math.max(1, Number(limit) || 10), 30);
   const params = new URLSearchParams({ per_page: String(clamped) });
   if (status) params.set('status', status);
+  if (branch) params.set('branch', branch);
+  if (event) params.set('event', event);
   const endpoint =
     workflow && workflow !== 'all'
       ? `/actions/workflows/${encodeURIComponent(workflow)}/runs?${params}`
@@ -72,6 +80,22 @@ export async function githubListWorkflowRuns({ workflow = 'deploy.yml', limit = 
       updatedAt: r.updated_at,
       htmlUrl: r.html_url,
     })),
+  };
+}
+
+export async function githubGetWorkflowRun(runId) {
+  const r = await githubFetch(`/actions/runs/${encodeURIComponent(String(runId))}`);
+  return {
+    id: r.id,
+    name: r.name,
+    event: r.event,
+    branch: r.head_branch,
+    sha: r.head_sha?.slice(0, 8),
+    status: r.status,
+    conclusion: r.conclusion,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    htmlUrl: r.html_url,
   };
 }
 

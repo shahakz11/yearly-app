@@ -1,18 +1,84 @@
+import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import {
   githubDownloadArtifactZip,
+  githubGetWorkflowRun,
   githubListArtifactsForRun,
   githubListWorkflowRuns,
 } from './github_ops_client.mjs';
 import { getCwsAccessToken, getCwsConfig, getYearlyConstants } from './google_auth.mjs';
+
+const DEFAULT_MAX_ZIP_ENTRIES = 64;
+const DEFAULT_MAX_ZIP_DECOMPRESSED_BYTES = 50 * 1024 * 1024;
+const ALLOWED_RELEASE_BRANCH = 'main';
+const ALLOWED_RELEASE_EVENTS = new Set(['push', 'workflow_dispatch']);
+
+function isVerifiedMainReleaseRun(run) {
+  return Boolean(
+    run &&
+      run.branch === ALLOWED_RELEASE_BRANCH &&
+      run.conclusion === 'success' &&
+      ALLOWED_RELEASE_EVENTS.has(run.event)
+  );
+}
+
+function verifyInnerZipSha256(entries, innerZip) {
+  const innerZipBase = innerZip.name.split('/').pop();
+  const expectedShaEntryName = `${innerZipBase}.sha256`;
+  const shaEntry = entries.find((e) => e.name.split('/').pop() === expectedShaEntryName);
+  if (!shaEntry) {
+    throw new Error(
+      `Artifact archive is missing required SHA-256 checksum file (${expectedShaEntryName}).`
+    );
+  }
+
+  const shaText = shaEntry.data.toString('utf8').trim();
+  const shaMatch = shaText.match(/^([a-f0-9]{64})(?:\s+\*?(.+))?$/i);
+  if (!shaMatch) {
+    throw new Error(
+      `Malformed SHA-256 checksum file (${expectedShaEntryName}): expected a 64-character hex digest.`
+    );
+  }
+
+  const expectedDigest = shaMatch[1].toLowerCase();
+  const declaredFile = shaMatch[2]?.trim();
+  if (declaredFile && declaredFile.split('/').pop() !== innerZipBase) {
+    throw new Error(
+      `SHA-256 checksum file (${expectedShaEntryName}) references '${declaredFile}' instead of '${innerZipBase}'.`
+    );
+  }
+
+  const actualDigest = crypto.createHash('sha256').update(innerZip.data).digest('hex');
+  const expectedBuf = Buffer.from(expectedDigest, 'hex');
+  const actualBuf = Buffer.from(actualDigest, 'hex');
+  if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+    throw new Error(
+      `SHA-256 checksum mismatch for ${innerZipBase}: expected ${expectedDigest}, got ${actualDigest}.`
+    );
+  }
+
+  return actualDigest;
+}
 
 /**
  * Pure-JS ZIP entry extractor (supports STORE method 0 and DEFLATE method 8)
  * so GitHub Actions artifact archives can be unpacked on minimal nodejs22 runtimes
  * without relying on an external `unzip` binary.
  */
-export function extractZipEntries(zipBuffer) {
+export function extractZipEntries(
+  zipBuffer,
+  {
+    maxEntries = DEFAULT_MAX_ZIP_ENTRIES,
+    maxTotalBytes = DEFAULT_MAX_ZIP_DECOMPRESSED_BYTES,
+  } = {}
+) {
+  if (!Buffer.isBuffer(zipBuffer) || zipBuffer.length < 22) {
+    throw new Error('Invalid ZIP archive: buffer is too small.');
+  }
+
   const entries = [];
+  let totalBytes = 0;
+
   // Find End of Central Directory (EOCD) signature 0x06054b50 from the tail
   let eocdOffset = -1;
   for (let i = zipBuffer.length - 22; i >= Math.max(0, zipBuffer.length - 65557); i -= 1) {
@@ -24,36 +90,89 @@ export function extractZipEntries(zipBuffer) {
   if (eocdOffset === -1) {
     throw new Error('Invalid ZIP archive: missing EOCD signature.');
   }
+
   const cdSize = zipBuffer.readUInt32LE(eocdOffset + 12);
   const cdOffset = zipBuffer.readUInt32LE(eocdOffset + 16);
+  const cdEnd = cdOffset + cdSize;
+  if (cdOffset > eocdOffset || cdEnd > eocdOffset || cdEnd > zipBuffer.length) {
+    throw new Error('Invalid ZIP archive: central directory bounds exceed archive size.');
+  }
 
   let ptr = cdOffset;
-  const cdEnd = cdOffset + cdSize;
   while (ptr < cdEnd) {
-    if (zipBuffer.readUInt32LE(ptr) !== 0x02014b50) break;
+    if (ptr + 46 > cdEnd || ptr + 46 > zipBuffer.length) {
+      throw new Error('Invalid ZIP archive: truncated central directory header.');
+    }
+    if (zipBuffer.readUInt32LE(ptr) !== 0x02014b50) {
+      throw new Error('Invalid ZIP archive: invalid central directory entry signature.');
+    }
+
     const compressionMethod = zipBuffer.readUInt16LE(ptr + 10);
     const compressedSize = zipBuffer.readUInt32LE(ptr + 20);
     const nameLen = zipBuffer.readUInt16LE(ptr + 28);
     const extraLen = zipBuffer.readUInt16LE(ptr + 30);
     const commentLen = zipBuffer.readUInt16LE(ptr + 32);
     const localHeaderOffset = zipBuffer.readUInt32LE(ptr + 42);
-    const name = zipBuffer.subarray(ptr + 46, ptr + 46 + nameLen).toString('utf8');
-    ptr += 46 + nameLen + extraLen + commentLen;
+    const nameEnd = ptr + 46 + nameLen;
+    const nextPtr = nameEnd + extraLen + commentLen;
+    if (nameEnd > cdEnd || nextPtr > cdEnd || nextPtr > zipBuffer.length) {
+      throw new Error('Invalid ZIP archive: central directory entry exceeds bounds.');
+    }
+
+    const name = zipBuffer.subarray(ptr + 46, nameEnd).toString('utf8');
+    ptr = nextPtr;
 
     if (name.endsWith('/')) continue;
+
+    if (entries.length >= maxEntries) {
+      throw new Error(`ZIP archive exceeds maximum allowed entry count (${maxEntries}).`);
+    }
+
+    if (localHeaderOffset + 30 > zipBuffer.length) {
+      throw new Error('Invalid ZIP archive: local file header offset out of bounds.');
+    }
+    if (zipBuffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw new Error('Invalid ZIP archive: invalid local file header signature.');
+    }
+
     const lhNameLen = zipBuffer.readUInt16LE(localHeaderOffset + 26);
     const lhExtraLen = zipBuffer.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + lhNameLen + lhExtraLen;
-    const compressed = zipBuffer.subarray(dataStart, dataStart + compressedSize);
+    const dataEnd = dataStart + compressedSize;
+    if (dataStart > zipBuffer.length || dataEnd > zipBuffer.length) {
+      throw new Error('Invalid ZIP archive: entry data exceeds archive bounds.');
+    }
+
+    const compressed = zipBuffer.subarray(dataStart, dataEnd);
+    const remainingBytes = maxTotalBytes - totalBytes;
 
     let data;
     if (compressionMethod === 0) {
+      if (compressed.length > remainingBytes) {
+        throw new Error(`ZIP archive exceeds maximum decompressed size (${maxTotalBytes} bytes).`);
+      }
       data = Buffer.from(compressed);
     } else if (compressionMethod === 8) {
-      data = zlib.inflateRawSync(compressed);
+      try {
+        data = zlib.inflateRawSync(compressed, {
+          maxOutputLength: Math.max(1, remainingBytes),
+        });
+      } catch (err) {
+        if (err?.code === 'ERR_BUFFER_TOO_LARGE') {
+          throw new Error(
+            `ZIP archive exceeds maximum decompressed size (${maxTotalBytes} bytes).`
+          );
+        }
+        throw err;
+      }
+      if (data.length > remainingBytes) {
+        throw new Error(`ZIP archive exceeds maximum decompressed size (${maxTotalBytes} bytes).`);
+      }
     } else {
       continue;
     }
+
+    totalBytes += data.length;
     entries.push({ name, data });
   }
   return entries;
@@ -116,27 +235,56 @@ export async function cwsUploadFromGitHubArtifact({
   confirm = false,
 } = {}) {
   const extId = (extensionId || getYearlyConstants().cwsExtensionId).trim();
-  let resolvedRunId = runId;
-  if (!resolvedRunId) {
-    const runs = await githubListWorkflowRuns({ workflow: 'deploy.yml', limit: 10 });
-    const latestSuccess = runs.runs.find((r) => r.conclusion === 'success');
-    if (!latestSuccess) {
-      throw new Error('No successful deploy.yml GitHub Actions run found to pull extension zip from.');
-    }
-    resolvedRunId = latestSuccess.id;
-  }
+  let resolvedRun = null;
+  let extArtifact = null;
 
-  const artifacts = await githubListArtifactsForRun(resolvedRunId);
-  const extArtifact = artifacts.find(
-    (a) =>
-      !a.expired &&
-      (a.name.startsWith('yearly-extension-release-') ||
-        a.name.startsWith('yearly-extension-verify-')),
-  );
-  if (!extArtifact) {
-    throw new Error(
-      `No non-expired yearly-extension artifact found on GitHub Actions run ${resolvedRunId}.`,
+  if (runId !== undefined && runId !== null) {
+    const run = await githubGetWorkflowRun(runId);
+    if (!isVerifiedMainReleaseRun(run)) {
+      throw new Error(
+        `GitHub Actions run ${runId} is not a verified main release run (branch=${run.branch || 'unknown'}, event=${run.event || 'unknown'}, conclusion=${run.conclusion || 'unknown'}). Only successful push or workflow_dispatch runs on main are allowed.`
+      );
+    }
+    const artifacts = await githubListArtifactsForRun(run.id);
+    extArtifact = artifacts.find(
+      (a) => !a.expired && a.name.startsWith('yearly-extension-release-')
     );
+    if (!extArtifact) {
+      throw new Error(
+        `No non-expired yearly-extension-release artifact found on GitHub Actions run ${run.id}.`
+      );
+    }
+    resolvedRun = run;
+  } else {
+    const runs = await githubListWorkflowRuns({
+      workflow: 'deploy.yml',
+      limit: 20,
+      branch: ALLOWED_RELEASE_BRANCH,
+    });
+    const candidateRuns = runs.runs.filter(isVerifiedMainReleaseRun);
+    if (candidateRuns.length === 0) {
+      throw new Error(
+        'No successful main release (push/workflow_dispatch) deploy.yml GitHub Actions run found to pull extension zip from.'
+      );
+    }
+
+    for (const candidate of candidateRuns) {
+      const artifacts = await githubListArtifactsForRun(candidate.id);
+      const releaseArtifact = artifacts.find(
+        (a) => !a.expired && a.name.startsWith('yearly-extension-release-')
+      );
+      if (releaseArtifact) {
+        resolvedRun = candidate;
+        extArtifact = releaseArtifact;
+        break;
+      }
+    }
+
+    if (!resolvedRun || !extArtifact) {
+      throw new Error(
+        'No non-expired yearly-extension-release artifact found on recent successful main deploy.yml runs.'
+      );
+    }
   }
 
   if (dryRun || !confirm) {
@@ -144,7 +292,10 @@ export async function cwsUploadFromGitHubArtifact({
       dryRun: true,
       uploaded: false,
       extensionId: extId,
-      runId: resolvedRunId,
+      runId: resolvedRun.id,
+      branch: resolvedRun.branch,
+      event: resolvedRun.event,
+      sha: resolvedRun.sha,
       artifact: {
         id: extArtifact.id,
         name: extArtifact.name,
@@ -156,17 +307,19 @@ export async function cwsUploadFromGitHubArtifact({
     };
   }
 
-  const token = await getCwsAccessToken();
   const outerZipBuf = await githubDownloadArtifactZip(extArtifact.id);
   const entries = extractZipEntries(outerZipBuf);
-  const innerZip = entries.find(
-    (e) => e.name.split('/').pop().startsWith('yearly-extension-v') && e.name.endsWith('.zip'),
-  );
+  const innerZip = entries.find((e) => {
+    const base = e.name.split('/').pop();
+    return base.startsWith('yearly-extension-v') && base.endsWith('.zip');
+  });
   if (!innerZip) {
     throw new Error('Artifact archive did not contain a yearly-extension-v*.zip package.');
   }
+  const sha256 = verifyInnerZipSha256(entries, innerZip);
   const zipBytes = innerZip.data;
 
+  const token = await getCwsAccessToken();
   const resp = await fetch(
     `https://www.googleapis.com/upload/chromewebstore/v1.1/items/${encodeURIComponent(extId)}`,
     {
@@ -177,7 +330,7 @@ export async function cwsUploadFromGitHubArtifact({
         'Content-Type': 'application/zip',
       },
       body: zipBytes,
-    },
+    }
   );
   const data = await resp.json().catch(() => ({}));
   return {
@@ -185,8 +338,13 @@ export async function cwsUploadFromGitHubArtifact({
     uploaded: resp.ok && data.uploadState === 'SUCCESS',
     httpStatus: resp.status,
     extensionId: extId,
+    runId: resolvedRun.id,
+    branch: resolvedRun.branch,
+    event: resolvedRun.event,
+    sha: resolvedRun.sha,
     packageFile: innerZip.name,
     packageBytes: zipBytes.length,
+    sha256,
     response: data,
   };
 }
