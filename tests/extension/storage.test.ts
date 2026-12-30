@@ -2277,6 +2277,441 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(syncBag.autogifter_ignored_events.some((e: any) => e.id === 'evt-local-2')).toBe(true);
   });
 
+  describe('Parallel calendar fetch pool & deduplicated 401 refresh', () => {
+    it('benchmarks 5 calendars x 2 pages in parallel (~1/5 serial latency) and caps concurrency at 5 for >5 calendars', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('parallel-bench-token')
+      );
+
+      const futureDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0];
+      const delayMs = 35;
+
+      // Part 1: 5 calendars x 2 pages each (serial = 10 * 35ms = 350ms, parallel ~= 2 * 35ms = 70ms)
+      const fiveCalendars = [
+        { id: 'primary', primary: true, selected: true, accessRole: 'owner', summary: 'Primary' },
+        {
+          id: 'cal-2@group.calendar.google.com',
+          selected: true,
+          accessRole: 'owner',
+          summary: 'Cal 2',
+        },
+        {
+          id: 'cal-3@group.calendar.google.com',
+          selected: true,
+          accessRole: 'owner',
+          summary: 'Cal 3',
+        },
+        {
+          id: 'cal-4@group.calendar.google.com',
+          selected: true,
+          accessRole: 'owner',
+          summary: 'Cal 4',
+        },
+        {
+          id: 'cal-5@group.calendar.google.com',
+          selected: true,
+          accessRole: 'owner',
+          summary: 'Cal 5',
+        },
+      ];
+
+      let inFlight = 0;
+      let maxInFlight = 0;
+
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: fiveCalendars });
+        }
+        const match = url.match(/\/calendars\/([^/]+)\/events/);
+        if (match) {
+          const calId = decodeURIComponent(match[1]);
+          const isPage2 = url.includes('pageToken=p2');
+          inFlight += 1;
+          if (inFlight > maxInFlight) maxInFlight = inFlight;
+          await new Promise((r) => setTimeout(r, delayMs));
+          inFlight -= 1;
+
+          if (!isPage2) {
+            return makeResponse(200, {
+              nextPageToken: 'p2',
+              items: [
+                {
+                  id: `${calId}-p1`,
+                  summary: `Alice${calId.replace(/[^a-z0-9]/gi, '')} P1's Birthday`,
+                  start: { date: futureDate },
+                },
+              ],
+            });
+          }
+          return makeResponse(200, {
+            items: [
+              {
+                id: `${calId}-p2`,
+                summary: `Bob${calId.replace(/[^a-z0-9]/gi, '')} P2's Birthday`,
+                start: { date: futureDate },
+              },
+            ],
+          });
+        }
+        return makeResponse(404, {});
+      });
+
+      const startedAt = Date.now();
+      const res5 = await storage.fetchCalendarEventsViaOAuth(30, false);
+      const elapsedMs = Date.now() - startedAt;
+
+      expect(res5.ok).toBe(true);
+      expect(res5.data.sync.events).toHaveLength(10);
+      expect(maxInFlight).toBe(5);
+      // Serial execution would take >= 350ms (5 calendars * 2 pages * 35ms)
+      expect(elapsedMs).toBeLessThan(240);
+
+      // Part 2: 7 calendars must cap concurrent fetches at MAX_FETCH_CONCURRENCY = 5
+      const sevenCalendars = [
+        ...fiveCalendars,
+        {
+          id: 'cal-6@group.calendar.google.com',
+          selected: true,
+          accessRole: 'owner',
+          summary: 'Cal 6',
+        },
+        {
+          id: 'cal-7@group.calendar.google.com',
+          selected: true,
+          accessRole: 'owner',
+          summary: 'Cal 7',
+        },
+      ];
+      inFlight = 0;
+      maxInFlight = 0;
+
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: sevenCalendars });
+        }
+        const match = url.match(/\/calendars\/([^/]+)\/events/);
+        if (match) {
+          const calId = decodeURIComponent(match[1]);
+          inFlight += 1;
+          if (inFlight > maxInFlight) maxInFlight = inFlight;
+          await new Promise((r) => setTimeout(r, 20));
+          inFlight -= 1;
+          return makeResponse(200, {
+            items: [
+              {
+                id: `${calId}-evt`,
+                summary: `Person${calId.replace(/[^a-z0-9]/gi, '')}'s Birthday`,
+                start: { date: futureDate },
+              },
+            ],
+          });
+        }
+        return makeResponse(404, {});
+      });
+
+      const res7 = await storage.fetchCalendarEventsViaOAuth(30, false);
+      expect(res7.ok).toBe(true);
+      expect(res7.data.sync.events).toHaveLength(7);
+      expect(maxInFlight).toBe(5);
+    });
+
+    it('regression guard: fetches 3 or more calendars concurrently (fails if reverted to sequential execution)', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('concurrent-guard-token')
+      );
+
+      const futureDate = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const calendars = [
+        { id: 'primary', primary: true, selected: true, accessRole: 'owner' },
+        { id: 'team@group.calendar.google.com', selected: true, accessRole: 'writer' },
+        { id: 'family@group.calendar.google.com', selected: true, accessRole: 'reader' },
+      ];
+
+      let inFlight = 0;
+      let maxInFlight = 0;
+
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: calendars });
+        }
+        const match = url.match(/\/calendars\/([^/]+)\/events/);
+        if (match) {
+          const calId = decodeURIComponent(match[1]);
+          inFlight += 1;
+          if (inFlight > maxInFlight) maxInFlight = inFlight;
+          await new Promise((r) => setTimeout(r, 25));
+          inFlight -= 1;
+          return makeResponse(200, {
+            items: [
+              {
+                id: `evt-${calId}`,
+                summary: `User${calId.replace(/[^a-z0-9]/gi, '')}'s Birthday`,
+                start: { date: futureDate },
+              },
+            ],
+          });
+        }
+        return makeResponse(404, {});
+      });
+
+      const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+      expect(res.ok).toBe(true);
+      expect(res.data.sync.events).toHaveLength(3);
+      expect(maxInFlight).toBeGreaterThan(1);
+      expect(maxInFlight).toBe(3);
+    });
+
+    it('deduplicates simultaneous HTTP 401 token refreshes across parallel workers so refresh runs once and all workers retry and succeed', async () => {
+      let tokenCallCount = 0;
+      let removalCompleted = false;
+
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => {
+          tokenCallCount += 1;
+          if (tokenCallCount === 1) {
+            cb('expired-parallel-token');
+          } else {
+            expect(removalCompleted).toBe(true);
+            setTimeout(() => cb('fresh-parallel-token'), 15);
+          }
+        }
+      );
+
+      mockChrome.identity.removeCachedAuthToken.mockImplementation((opts: any, cb: () => void) => {
+        expect(opts.token).toBe('expired-parallel-token');
+        setTimeout(() => {
+          removalCompleted = true;
+          cb();
+        }, 15);
+      });
+
+      const futureDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const calendars = [
+        { id: 'primary', primary: true, selected: true, accessRole: 'owner' },
+        { id: 'cal-a@group.calendar.google.com', selected: true, accessRole: 'owner' },
+        { id: 'cal-b@group.calendar.google.com', selected: true, accessRole: 'owner' },
+        { id: 'cal-c@group.calendar.google.com', selected: true, accessRole: 'owner' },
+        { id: 'cal-late@group.calendar.google.com', selected: true, accessRole: 'owner' },
+      ];
+
+      (global as any).fetch = jest.fn(async (url: string, opts: any) => {
+        const authHeader = opts?.headers?.Authorization;
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: calendars });
+        }
+        const match = url.match(/\/calendars\/([^/]+)\/events/);
+        if (match) {
+          const calId = decodeURIComponent(match[1]);
+          if (authHeader === 'Bearer expired-parallel-token') {
+            // Delay cal-late's 401 so it arrives after the shared refreshPromise finishes,
+            // exercising both in-flight refresh joining AND post-refresh token comparison.
+            const delay = calId === 'cal-late@group.calendar.google.com' ? 60 : 5;
+            await new Promise((r) => setTimeout(r, delay));
+            return makeResponse(401, { error: { code: 401 } });
+          }
+          expect(authHeader).toBe('Bearer fresh-parallel-token');
+          return makeResponse(200, {
+            items: [
+              {
+                id: `evt-${calId}`,
+                summary: `Friend${calId.replace(/[^a-z0-9]/gi, '')}'s Birthday`,
+                start: { date: futureDate },
+              },
+            ],
+          });
+        }
+        return makeResponse(404, {});
+      });
+
+      const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+      expect(res.ok).toBe(true);
+      expect(mockChrome.identity.removeCachedAuthToken).toHaveBeenCalledTimes(1);
+      expect(tokenCallCount).toBe(2);
+      expect(res.data.sync.events).toHaveLength(5);
+    });
+
+    it('preserves deterministic calendarIds ordering and seenEventIds/semanticIndexMap deduplication when responses arrive out of order', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('order-token')
+      );
+
+      const futureDate = new Date(Date.now() + 9 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const calendars = [
+        { id: 'primary', primary: true, selected: true, accessRole: 'owner', summary: 'Primary' },
+        {
+          id: 'secondary-owner@group.calendar.google.com',
+          selected: true,
+          accessRole: 'owner',
+          summary: 'Secondary Owner',
+        },
+        {
+          id: 'secondary-reader@group.calendar.google.com',
+          selected: true,
+          accessRole: 'reader',
+          summary: 'Secondary Reader',
+        },
+      ];
+
+      // Reverse response latencies: reader resolves first (5ms), secondary owner second (15ms), primary last (45ms)
+      const delays: Record<string, number> = {
+        primary: 45,
+        'secondary-owner@group.calendar.google.com': 15,
+        'secondary-reader@group.calendar.google.com': 5,
+      };
+
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: calendars });
+        }
+        const match = url.match(/\/calendars\/([^/]+)\/events/);
+        if (match) {
+          const calId = decodeURIComponent(match[1]);
+          await new Promise((r) => setTimeout(r, delays[calId] ?? 5));
+
+          if (calId === 'primary') {
+            return makeResponse(200, {
+              items: [
+                {
+                  id: 'shared-event-id',
+                  summary: "Jordan's Birthday",
+                  description: 'from-primary',
+                  start: { date: futureDate },
+                },
+                {
+                  id: 'semantic-primary-id',
+                  summary: "Taylor's Birthday",
+                  description: 'semantic-from-primary',
+                  start: { date: futureDate },
+                },
+                {
+                  id: 'unique-primary',
+                  summary: "Alpha's Birthday",
+                  start: { date: futureDate },
+                },
+              ],
+            });
+          }
+          if (calId === 'secondary-owner@group.calendar.google.com') {
+            return makeResponse(200, {
+              items: [
+                {
+                  id: 'shared-event-id',
+                  summary: "Jordan's Birthday",
+                  description: 'from-secondary-owner',
+                  start: { date: futureDate },
+                },
+                {
+                  id: 'semantic-secondary-id',
+                  summary: "Taylor's Birthday",
+                  description: 'semantic-from-secondary',
+                  start: { date: futureDate },
+                },
+                {
+                  id: 'unique-secondary',
+                  summary: "Beta's Birthday",
+                  start: { date: futureDate },
+                },
+              ],
+            });
+          }
+          return makeResponse(200, {
+            items: [
+              {
+                id: 'unique-reader',
+                summary: "Gamma's Birthday",
+                start: { date: futureDate },
+              },
+            ],
+          });
+        }
+        return makeResponse(404, {});
+      });
+
+      const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+      expect(res.ok).toBe(true);
+      const events = res.data.sync.events;
+
+      // Exact calendarIds order preserved (all have identical daysUntil)
+      expect(events.map((e: any) => e.id)).toEqual([
+        'shared-event-id',
+        'semantic-primary-id',
+        'unique-primary',
+        'unique-secondary',
+        'unique-reader',
+      ]);
+
+      // seenEventIds winner must be primary even though secondary resolved 30ms earlier
+      const jordan = events.find((e: any) => e.id === 'shared-event-id');
+      expect(jordan.calendarId).toBe('primary');
+      expect(jordan.description).toBe('from-primary');
+
+      // semanticIndexMap winner must be primary even though secondary resolved 30ms earlier
+      const taylor = events.find((e: any) => e.recipientName === 'Taylor');
+      expect(taylor.id).toBe('semantic-primary-id');
+      expect(taylor.calendarId).toBe('primary');
+      expect(taylor.description).toBe('semantic-from-primary');
+    });
+
+    it('returns primaryFailed API error when primary fails with zero loaded items, and succeeds partially when only a secondary calendar fails', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('error-semantics-token')
+      );
+
+      const futureDate = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const calendars = [
+        { id: 'primary', primary: true, selected: true, accessRole: 'owner' },
+        { id: 'secondary@group.calendar.google.com', selected: true, accessRole: 'owner' },
+      ];
+
+      // Case 1: primary fails (HTTP 403, non-retryable) and secondary returns zero items -> error
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: calendars });
+        }
+        if (url.includes('/calendars/primary/events')) {
+          return makeResponse(403, { error: { code: 403 } });
+        }
+        if (url.includes('/calendars/secondary%40group.calendar.google.com/events')) {
+          return makeResponse(200, { items: [] });
+        }
+        return makeResponse(404, {});
+      });
+
+      const primaryFailRes = await storage.fetchCalendarEventsViaOAuth(30, false);
+      expect(primaryFailRes.ok).toBe(false);
+      expect(primaryFailRes.error).toContain('Google Calendar API error (HTTP 403)');
+
+      // Case 2: secondary fails (HTTP 403) while primary succeeds -> partial success
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: calendars });
+        }
+        if (url.includes('/calendars/primary/events')) {
+          return makeResponse(200, {
+            items: [
+              {
+                id: 'evt-primary-ok',
+                summary: "Elena's Birthday",
+                start: { date: futureDate },
+              },
+            ],
+          });
+        }
+        if (url.includes('/calendars/secondary%40group.calendar.google.com/events')) {
+          return makeResponse(403, { error: { code: 403 } });
+        }
+        return makeResponse(404, {});
+      });
+
+      const partialRes = await storage.fetchCalendarEventsViaOAuth(30, false);
+      expect(partialRes.ok).toBe(true);
+      expect(partialRes.data.sync.events).toHaveLength(1);
+      expect(partialRes.data.sync.events[0].id).toBe('evt-primary-ok');
+    });
+  });
+
   describe('Calendar list field projection and slim celebration cache writes', () => {
     const EXPECTED_CALENDAR_LIST_FIELDS =
       'nextPageToken,items(id,summary,summaryOverride,primary,accessRole,selected,deleted,hidden)';
