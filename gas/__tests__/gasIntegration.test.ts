@@ -6063,4 +6063,124 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
   });
+
+  describe('Homepage Quick Add Celebration Form & onQuickAddCelebration', () => {
+    it('renders Quick Add Celebration section with form inputs, Add button, and Google Contacts sync help link on onCalendarHomepage', () => {
+      const card = AddOn.onCalendarHomepage({});
+      const quickSection = card.sections.find((s: any) => s.header === 'Quick Add Celebration');
+      expect(quickSection).toBeDefined();
+
+      const textInput = quickSection.widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'quickAddName'
+      );
+      expect(textInput).toBeDefined();
+
+      const selectionFields = quickSection.widgets
+        .filter((w: any) => w.type === 'SelectionInput')
+        .map((w: any) => w.fieldName);
+      expect(selectionFields).toEqual([
+        'quickAddOccasion',
+        'quickAddMonth',
+        'quickAddDay',
+        'quickAddRepeatYearly',
+      ]);
+
+      const buttons = quickSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons || []);
+      const addBtn = buttons.find(
+        (b: any) => b.onClickAction && b.onClickAction.functionName === 'onQuickAddCelebration'
+      );
+      expect(addBtn).toBeDefined();
+      expect(addBtn.style).toBe('FILLED');
+
+      const helpBtn = buttons.find(
+        (b: any) =>
+          b.openLink &&
+          String(b.openLink.url).includes('https://support.google.com/calendar/answer/13748346')
+      );
+      expect(helpBtn).toBeDefined();
+      expect(helpBtn.style).toBe('OUTLINED');
+    });
+
+    it('validates dates including February 29 and builds recurring Calendar API v3 event resources', () => {
+      expect(AddOn.validateQuickAddDate(2, 29)).toEqual({ ok: true, month: 2, day: 29 });
+      expect(AddOn.validateQuickAddDate(2, 30).ok).toBe(false);
+      expect(AddOn.validateQuickAddDate(4, 31).ok).toBe(false);
+
+      const built = AddOn.buildQuickAddEventResource(
+        {
+          recipientName: 'Sarah Chen',
+          occasion: 'birthday',
+          month: '2',
+          day: '29',
+          repeatYearly: true,
+        },
+        AutoGifterCore,
+        [7, 3],
+        { reminders: [7, 3], remindersMuted: false, alertHour: 11, reminderChannel: 'popup' },
+        '2026097209',
+        new Date(2026, 11, 30)
+      );
+
+      expect(built.ok).toBe(true);
+      expect(built.resource.summary).toBe("Sarah Chen's Birthday 🎂");
+      expect(built.resource.start).toEqual({ date: '2028-02-29' });
+      expect(built.resource.end).toEqual({ date: '2028-03-01' });
+      expect(built.resource.recurrence).toEqual(['RRULE:FREQ=YEARLY']);
+      expect(built.resource.reminders.useDefault).toBe(false);
+    });
+
+    it('inserts a recurring celebration into primary calendar on onQuickAddCelebration and rejects invalid inputs', () => {
+      const insertSpy = jest.spyOn((global as any).Calendar.Events, 'insert');
+
+      try {
+        // Missing name rejected without calling Calendar.Events.insert
+        const emptyRes = AddOn.onQuickAddCelebration({
+          formInputs: {
+            quickAddName: ['   '],
+            quickAddOccasion: ['birthday'],
+            quickAddMonth: ['5'],
+            quickAddDay: ['14'],
+            quickAddRepeatYearly: ['true'],
+          },
+        });
+        expect(emptyRes.notification.text).toContain('recipient name');
+        expect(insertSpy).not.toHaveBeenCalled();
+
+        // Invalid date (Feb 30) rejected
+        const badDateRes = AddOn.onQuickAddCelebration({
+          formInputs: {
+            quickAddName: ['Sarah Chen'],
+            quickAddOccasion: ['birthday'],
+            quickAddMonth: ['2'],
+            quickAddDay: ['30'],
+            quickAddRepeatYearly: ['true'],
+          },
+        });
+        expect(badDateRes.notification.text).toContain('29 days');
+        expect(insertSpy).not.toHaveBeenCalled();
+
+        // Valid submission inserts into primary calendar and refreshes homepage card
+        const okRes = AddOn.onQuickAddCelebration({
+          formInputs: {
+            quickAddName: ['Sarah Chen'],
+            quickAddOccasion: ['anniversary'],
+            quickAddMonth: ['5'],
+            quickAddDay: ['14'],
+            quickAddRepeatYearly: ['true'],
+          },
+        });
+        expect(insertSpy).toHaveBeenCalledTimes(1);
+        expect(insertSpy.mock.calls[0][1]).toBe('primary');
+        const insertedEvent = insertSpy.mock.calls[0][0] as Record<string, unknown>;
+        expect(insertedEvent.summary).toBe("Sarah Chen's Anniversary 💐");
+        expect(insertedEvent.recurrence).toEqual(['RRULE:FREQ=YEARLY']);
+        expect(okRes.notification.text).toContain('Added "Sarah Chen\'s Anniversary 💐"');
+        expect(okRes.navigation).toBeDefined();
+      } finally {
+        insertSpy.mockRestore();
+      }
+    });
+  });
 });

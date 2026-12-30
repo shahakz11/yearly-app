@@ -3208,6 +3208,7 @@
       var celebrationsFilters = document.getElementById('celebrationsFilters');
       var welcomeCard = document.getElementById('welcomeCard');
       var syncAllEventsBtn = document.getElementById('syncAllEventsBtn');
+      var toggleQuickAddBtn = document.getElementById('toggleQuickAddBtn');
       var celebrationCount = document.getElementById('celebrationCount');
       var loadMoreContainer = document.getElementById('loadMoreContainer');
       var loadMoreBtn = document.getElementById('loadMoreBtn');
@@ -3234,18 +3235,24 @@
         renderedCelebrationsRef = loadedCelebrations || [];
         lastRenderedSignature = nextSignature;
         if (budgetFilterBar) budgetFilterBar.classList.add('hidden');
+        if (toggleQuickAddBtn) toggleQuickAddBtn.classList.add('hidden');
         if (!isGoogleAuthorized) {
           if (welcomeCard) welcomeCard.classList.remove('hidden');
           if (emptyState) emptyState.classList.add('hidden');
           if (syncAllEventsBtn) syncAllEventsBtn.classList.add('hidden');
+          setQuickAddPanelOpen(false);
         } else {
           if (welcomeCard) welcomeCard.classList.add('hidden');
           if (emptyState) {
             emptyState.classList.remove('hidden');
+            var emptyZeroCalHeader = document.getElementById('emptyStateZeroCalHeader');
+            var creatorCard = document.getElementById('celebrationCreatorCard');
             var emptyTitle = document.getElementById('emptyStateTitle');
             var emptyHint = document.getElementById('emptyStateHint');
             var emptyOpenSettingsBtn = document.getElementById('emptyStateOpenSettingsBtn');
             if (hasZeroCalendarsConfigured) {
+              if (emptyZeroCalHeader) emptyZeroCalHeader.classList.remove('hidden');
+              if (creatorCard) creatorCard.classList.add('hidden');
               if (emptyTitle) emptyTitle.textContent = 'No calendars are selected.';
               if (emptyHint) {
                 emptyHint.textContent =
@@ -3253,6 +3260,18 @@
               }
               if (emptyOpenSettingsBtn) emptyOpenSettingsBtn.classList.remove('hidden');
             } else {
+              if (emptyZeroCalHeader) emptyZeroCalHeader.classList.add('hidden');
+              if (creatorCard) {
+                if (creatorCard.parentNode !== emptyState && emptyState.insertBefore) {
+                  var tipNode = emptyState.querySelector('.contacts-sync-tip');
+                  if (tipNode) {
+                    emptyState.insertBefore(creatorCard, tipNode);
+                  } else {
+                    emptyState.appendChild(creatorCard);
+                  }
+                }
+                creatorCard.classList.remove('hidden');
+              }
               if (emptyTitle) emptyTitle.textContent = 'No celebrations found in your calendar.';
               if (emptyHint) {
                 emptyHint.innerHTML =
@@ -3261,10 +3280,20 @@
               if (emptyOpenSettingsBtn) emptyOpenSettingsBtn.classList.add('hidden');
             }
           }
+          var activeSlotEmpty = document.getElementById('quickAddActiveSlot');
+          if (activeSlotEmpty) activeSlotEmpty.classList.add('hidden');
           if (syncAllEventsBtn) syncAllEventsBtn.classList.remove('hidden');
         }
         if (loadMoreContainer) loadMoreContainer.classList.add('hidden');
         return;
+      }
+
+      if (toggleQuickAddBtn) {
+        if (isGoogleAuthorized) {
+          toggleQuickAddBtn.classList.remove('hidden');
+        } else {
+          toggleQuickAddBtn.classList.add('hidden');
+        }
       }
 
       if (celebrationsFilters) celebrationsFilters.classList.remove('hidden');
@@ -3799,6 +3828,8 @@
           setDrawerOpen(true, { restoreFocus: false });
         });
       }
+
+      bindQuickAddAndImportControls();
 
       var syncWindowGroup = document.getElementById('syncWindowGroup');
       if (syncWindowGroup && typeof syncWindowGroup.querySelectorAll === 'function') {
@@ -4792,6 +4823,647 @@
       }
     }
 
+    // ==========================================
+    // Quick Add Celebration & Local CSV/ICS Import
+    // ==========================================
+    var activeCreatorTab = 'quick-add';
+    var selectedQuickAddOccasion = 'birthday';
+    var isQuickAddPanelOpen = false;
+    var parsedImportState = null;
+
+    function getImportParser() {
+      if (typeof window !== 'undefined' && window.YearlyImportParser) {
+        return window.YearlyImportParser;
+      }
+      if (typeof globalThis !== 'undefined' && globalThis.YearlyImportParser) {
+        return globalThis.YearlyImportParser;
+      }
+      if (typeof require === 'function') {
+        try {
+          return require('./importParser');
+        } catch (_) {}
+      }
+      return null;
+    }
+
+    function setCreatorFeedback(elId, message, variant) {
+      var el = document.getElementById(elId);
+      if (!el) return;
+      if (!message) {
+        el.textContent = '';
+        el.className = 'creator-feedback hidden';
+        return;
+      }
+      el.textContent = message;
+      el.className = 'creator-feedback ' + (variant || 'error');
+    }
+
+    function setActiveCreatorTab(tabName) {
+      activeCreatorTab = tabName === 'import' ? 'import' : 'quick-add';
+      var quickBtn = document.getElementById('creatorTabQuickAdd');
+      var importBtn = document.getElementById('creatorTabImport');
+      var quickPanel = document.getElementById('quickAddTabPanel');
+      var importPanel = document.getElementById('importTabPanel');
+
+      if (quickBtn) {
+        if (activeCreatorTab === 'quick-add') {
+          quickBtn.classList.add('active');
+          quickBtn.setAttribute('aria-selected', 'true');
+        } else {
+          quickBtn.classList.remove('active');
+          quickBtn.setAttribute('aria-selected', 'false');
+        }
+      }
+      if (importBtn) {
+        if (activeCreatorTab === 'import') {
+          importBtn.classList.add('active');
+          importBtn.setAttribute('aria-selected', 'true');
+        } else {
+          importBtn.classList.remove('active');
+          importBtn.setAttribute('aria-selected', 'false');
+        }
+      }
+      if (quickPanel) {
+        if (activeCreatorTab === 'quick-add') {
+          quickPanel.classList.remove('hidden');
+        } else {
+          quickPanel.classList.add('hidden');
+        }
+      }
+      if (importPanel) {
+        if (activeCreatorTab === 'import') {
+          importPanel.classList.remove('hidden');
+        } else {
+          importPanel.classList.add('hidden');
+        }
+      }
+    }
+
+    function setSelectedQuickAddOccasion(occasion) {
+      var normalized = occasion === 'anniversary' || occasion === 'other' ? occasion : 'birthday';
+      selectedQuickAddOccasion = normalized;
+      var group = document.getElementById('quickAddOccasionGroup');
+      if (!group || typeof group.querySelectorAll !== 'function') return;
+      var pills = group.querySelectorAll('.occasion-pill-btn');
+      for (var i = 0; i < pills.length; i++) {
+        var pill = pills[i];
+        var isMatch = pill.dataset && pill.dataset.occasion === normalized;
+        if (isMatch) {
+          pill.classList.add('active');
+          pill.setAttribute('aria-checked', 'true');
+        } else {
+          pill.classList.remove('active');
+          pill.setAttribute('aria-checked', 'false');
+        }
+      }
+    }
+
+    function syncQuickAddDayOptions() {
+      var monthSelect = document.getElementById('quickAddMonthSelect');
+      var daySelect = document.getElementById('quickAddDaySelect');
+      if (!monthSelect || !daySelect) return;
+      var month = Number(monthSelect.value || 1);
+      var maxDaysByMonth = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+      var maxDay = maxDaysByMonth[month - 1] || 31;
+      var currentDay = Number(daySelect.value || 1);
+      if (daySelect.options && daySelect.options.length > 0) {
+        for (var i = 0; i < daySelect.options.length; i++) {
+          var opt = daySelect.options[i];
+          var val = Number(opt.value);
+          opt.disabled = val > maxDay;
+        }
+      }
+      if (currentDay > maxDay) {
+        daySelect.value = String(maxDay);
+      }
+    }
+
+    function setQuickAddPanelOpen(open) {
+      isQuickAddPanelOpen = Boolean(open);
+      var slot = document.getElementById('quickAddActiveSlot');
+      var creatorCard = document.getElementById('celebrationCreatorCard');
+      var toggleBtn = document.getElementById('toggleQuickAddBtn');
+      var emptyState = document.getElementById('emptyState');
+
+      if (toggleBtn) {
+        toggleBtn.setAttribute('aria-expanded', isQuickAddPanelOpen ? 'true' : 'false');
+        if (isQuickAddPanelOpen) {
+          toggleBtn.classList.add('active');
+        } else {
+          toggleBtn.classList.remove('active');
+        }
+      }
+
+      if (!slot || !creatorCard) return;
+
+      if (isQuickAddPanelOpen) {
+        if (creatorCard.parentNode !== slot) {
+          slot.appendChild(creatorCard);
+        }
+        creatorCard.classList.remove('hidden');
+        slot.classList.remove('hidden');
+      } else {
+        slot.classList.add('hidden');
+        if (emptyState && creatorCard.parentNode !== emptyState) {
+          var tipNode =
+            typeof emptyState.querySelector === 'function'
+              ? emptyState.querySelector('.contacts-sync-tip')
+              : null;
+          if (tipNode && typeof emptyState.insertBefore === 'function') {
+            emptyState.insertBefore(creatorCard, tipNode);
+          } else {
+            emptyState.appendChild(creatorCard);
+          }
+        }
+      }
+    }
+
+    function mergeCreatedCelebrationsIntoState(newItems) {
+      if (!Array.isArray(newItems) || newItems.length === 0) return;
+      var byId = {};
+      var merged = [];
+      var existing = Array.isArray(loadedCelebrations) ? loadedCelebrations : [];
+      for (var i = 0; i < existing.length; i++) {
+        if (existing[i] && existing[i].id) {
+          byId[existing[i].id] = existing[i];
+        }
+      }
+      for (var j = 0; j < newItems.length; j++) {
+        if (newItems[j] && newItems[j].id) {
+          byId[newItems[j].id] = newItems[j];
+        }
+      }
+      var keys = Object.keys(byId);
+      for (var k = 0; k < keys.length; k++) {
+        merged.push(byId[keys[k]]);
+      }
+      merged.sort(function (a, b) {
+        return (a.daysUntil || 0) - (b.daysUntil || 0);
+      });
+      loadedCelebrations = merged;
+    }
+
+    async function handleQuickAddSubmit(e) {
+      if (e && typeof e.preventDefault === 'function') {
+        e.preventDefault();
+      }
+      var nameInput = document.getElementById('quickAddNameInput');
+      var monthSelect = document.getElementById('quickAddMonthSelect');
+      var daySelect = document.getElementById('quickAddDaySelect');
+      var repeatCheckbox = document.getElementById('quickAddRepeatCheckbox');
+      var saveBtn = document.getElementById('quickAddSaveBtn');
+
+      var recipientName = nameInput ? String(nameInput.value || '').trim() : '';
+      var month = monthSelect ? Number(monthSelect.value) : 1;
+      var day = daySelect ? Number(daySelect.value) : 1;
+      var repeatYearly = repeatCheckbox ? repeatCheckbox.checked !== false : true;
+
+      if (!recipientName) {
+        setCreatorFeedback('quickAddFeedback', 'Please enter a recipient name.', 'error');
+        if (nameInput && typeof nameInput.focus === 'function') nameInput.focus();
+        return { ok: false, error: 'Recipient name is required.' };
+      }
+
+      var storage = getStorage();
+      if (!storage || typeof storage.createCelebrationEvent !== 'function') {
+        setCreatorFeedback('quickAddFeedback', 'Calendar storage unavailable.', 'error');
+        return { ok: false, error: 'Calendar storage unavailable.' };
+      }
+
+      if (typeof storage.validateCelebrationDate === 'function') {
+        var dateCheck = storage.validateCelebrationDate(month, day);
+        if (!dateCheck.ok) {
+          setCreatorFeedback('quickAddFeedback', dateCheck.error, 'error');
+          return { ok: false, error: dateCheck.error };
+        }
+      }
+
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving...';
+      }
+      setCreatorFeedback('quickAddFeedback', '', 'success');
+
+      try {
+        var res = await storage.createCelebrationEvent(
+          {
+            recipientName: recipientName,
+            occasion: selectedQuickAddOccasion,
+            month: month,
+            day: day,
+            repeatYearly: repeatYearly,
+            includeGiftLinks: true,
+          },
+          { interactive: true }
+        );
+
+        if (!res || !res.ok) {
+          var errMsg = (res && res.error) || 'Could not save celebration to Google Calendar.';
+          setCreatorFeedback('quickAddFeedback', errMsg, 'error');
+          return { ok: false, error: errMsg };
+        }
+
+        isGoogleAuthorized = true;
+        if (res.celebration) {
+          mergeCreatedCelebrationsIntoState([res.celebration]);
+        }
+        if (nameInput) nameInput.value = '';
+        setQuickAddPanelOpen(false);
+        renderCelebrationsPage();
+        renderSyncFeedbackBanner(
+          'success',
+          'Added "' +
+            ((res.celebration && res.celebration.rawTitle) || recipientName) +
+            '" to your primary calendar.',
+          false
+        );
+        return res;
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Save Celebration';
+        }
+      }
+    }
+
+    function updateImportConfirmButtonLabel() {
+      var confirmBtn = document.getElementById('importConfirmBtn');
+      if (!confirmBtn) return;
+      var selectedCount = 0;
+      if (parsedImportState && Array.isArray(parsedImportState.rows)) {
+        for (var i = 0; i < parsedImportState.rows.length; i++) {
+          if (parsedImportState.rows[i].valid && parsedImportState.rows[i].selected) {
+            selectedCount += 1;
+          }
+        }
+      }
+      confirmBtn.textContent = 'Import Selected (' + selectedCount + ')';
+      confirmBtn.disabled = selectedCount === 0;
+    }
+
+    function renderImportPreview(parsed) {
+      parsedImportState = parsed;
+      var previewPanel = document.getElementById('importPreviewPanel');
+      var summaryEl = document.getElementById('importPreviewSummary');
+      var listEl = document.getElementById('importPreviewList');
+      var progressEl = document.getElementById('importProgressText');
+
+      if (!previewPanel || !listEl) return;
+      if (progressEl) {
+        progressEl.textContent = '';
+        progressEl.classList.add('hidden');
+      }
+
+      if (!parsed || !Array.isArray(parsed.rows) || parsed.rows.length === 0) {
+        previewPanel.classList.add('hidden');
+        listEl.innerHTML = '';
+        setCreatorFeedback(
+          'importFeedback',
+          'No celebration rows found in that file. Try a CSV with Name and Date columns or an .ics calendar export.',
+          'error'
+        );
+        return;
+      }
+
+      setCreatorFeedback('importFeedback', '', 'success');
+      previewPanel.classList.remove('hidden');
+
+      if (summaryEl) {
+        summaryEl.textContent =
+          parsed.validCount +
+          ' ready · ' +
+          parsed.duplicateCount +
+          ' duplicate' +
+          (parsed.duplicateCount === 1 ? '' : 's') +
+          ' · ' +
+          parsed.invalidCount +
+          ' invalid';
+      }
+
+      listEl.innerHTML = '';
+      for (var i = 0; i < parsed.rows.length; i++) {
+        (function (row) {
+          var rowEl = document.createElement('label');
+          rowEl.className = 'import-preview-row';
+
+          var checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = Boolean(row.selected);
+          checkbox.disabled = !row.valid;
+          checkbox.addEventListener('change', function () {
+            row.selected = Boolean(checkbox.checked);
+            updateImportConfirmButtonLabel();
+          });
+
+          var mainDiv = document.createElement('div');
+          mainDiv.className = 'import-row-main';
+
+          var nameSpan = document.createElement('span');
+          nameSpan.className = 'import-row-name';
+          nameSpan.textContent = row.recipientName || '(Missing name)';
+
+          var metaSpan = document.createElement('span');
+          metaSpan.className = 'import-row-meta';
+          var occasionLabel =
+            row.occasion === 'anniversary'
+              ? 'Anniversary'
+              : row.occasion === 'other'
+                ? 'Other'
+                : 'Birthday';
+          metaSpan.textContent =
+            occasionLabel +
+            ' · ' +
+            (row.dateLabel || 'Invalid date') +
+            (row.error ? ' — ' + row.error : '');
+
+          mainDiv.appendChild(nameSpan);
+          mainDiv.appendChild(metaSpan);
+
+          var badge = document.createElement('span');
+          if (!row.valid) {
+            badge.className = 'import-row-badge invalid';
+            badge.textContent = 'Invalid';
+          } else if (row.isDuplicate) {
+            badge.className = 'import-row-badge duplicate';
+            badge.textContent = 'Duplicate';
+          } else {
+            badge.className = 'import-row-badge ready';
+            badge.textContent = 'Ready';
+          }
+
+          rowEl.appendChild(checkbox);
+          rowEl.appendChild(mainDiv);
+          rowEl.appendChild(badge);
+          listEl.appendChild(rowEl);
+        })(parsed.rows[i]);
+      }
+
+      updateImportConfirmButtonLabel();
+    }
+
+    function clearImportPreview() {
+      parsedImportState = null;
+      var previewPanel = document.getElementById('importPreviewPanel');
+      var listEl = document.getElementById('importPreviewList');
+      var fileInput = document.getElementById('importFileInput');
+      var progressEl = document.getElementById('importProgressText');
+      if (previewPanel) previewPanel.classList.add('hidden');
+      if (listEl) listEl.innerHTML = '';
+      if (fileInput) fileInput.value = '';
+      if (progressEl) {
+        progressEl.textContent = '';
+        progressEl.classList.add('hidden');
+      }
+      setCreatorFeedback('importFeedback', '', 'success');
+    }
+
+    function handleImportFileContent(fileName, content) {
+      var parser = getImportParser();
+      if (!parser || typeof parser.parseImportFileContent !== 'function') {
+        setCreatorFeedback('importFeedback', 'Import parser unavailable.', 'error');
+        return null;
+      }
+      var parsed = parser.parseImportFileContent(fileName, content, loadedCelebrations || []);
+      renderImportPreview(parsed);
+      return parsed;
+    }
+
+    function handleImportFileObject(file) {
+      if (!file) return;
+      if (typeof file.text === 'function') {
+        file.text().then(function (text) {
+          handleImportFileContent(file.name || 'import.csv', text);
+        });
+        return;
+      }
+      if (typeof FileReader !== 'undefined') {
+        var reader = new FileReader();
+        reader.onload = function () {
+          handleImportFileContent(file.name || 'import.csv', String(reader.result || ''));
+        };
+        reader.readAsText(file);
+      }
+    }
+
+    async function handleImportConfirm() {
+      if (!parsedImportState || !Array.isArray(parsedImportState.rows)) {
+        return { ok: false, importedCount: 0, failedCount: 0 };
+      }
+      var selectedRows = parsedImportState.rows.filter(function (r) {
+        return r.valid && r.selected;
+      });
+      if (selectedRows.length === 0) {
+        setCreatorFeedback('importFeedback', 'Select at least one valid row to import.', 'error');
+        return { ok: false, importedCount: 0, failedCount: 0 };
+      }
+
+      var storage = getStorage();
+      if (!storage || typeof storage.createCelebrationEvent !== 'function') {
+        setCreatorFeedback('importFeedback', 'Calendar storage unavailable.', 'error');
+        return { ok: false, importedCount: 0, failedCount: selectedRows.length };
+      }
+
+      var confirmBtn = document.getElementById('importConfirmBtn');
+      var clearBtn = document.getElementById('importClearBtn');
+      var progressEl = document.getElementById('importProgressText');
+      if (confirmBtn) confirmBtn.disabled = true;
+      if (clearBtn) clearBtn.disabled = true;
+      if (progressEl) progressEl.classList.remove('hidden');
+
+      var createdCelebrations = [];
+      var failedCount = 0;
+      var sharedAuthState = null;
+
+      try {
+        for (var i = 0; i < selectedRows.length; i++) {
+          var row = selectedRows[i];
+          if (progressEl) {
+            progressEl.textContent = 'Importing ' + (i + 1) + ' of ' + selectedRows.length + '...';
+          }
+          var res = await storage.createCelebrationEvent(
+            {
+              recipientName: row.recipientName,
+              occasion: row.occasion,
+              month: row.month,
+              day: row.day,
+              repeatYearly: row.repeatYearly,
+              includeGiftLinks: true,
+            },
+            {
+              interactive: i === 0,
+              authState: sharedAuthState,
+              skipCacheUpdate: true,
+            }
+          );
+          if (res && res.ok) {
+            if (res.authState) sharedAuthState = res.authState;
+            if (res.celebration) createdCelebrations.push(res.celebration);
+          } else {
+            failedCount += 1;
+          }
+        }
+
+        if (createdCelebrations.length > 0) {
+          isGoogleAuthorized = true;
+          mergeCreatedCelebrationsIntoState(createdCelebrations);
+          if (typeof storage.saveCachedCelebrations === 'function') {
+            await storage.saveCachedCelebrations(loadedCelebrations);
+          }
+          clearImportPreview();
+          setQuickAddPanelOpen(false);
+          renderCelebrationsPage();
+          renderSyncFeedbackBanner(
+            'success',
+            'Imported ' +
+              createdCelebrations.length +
+              ' celebration' +
+              (createdCelebrations.length === 1 ? '' : 's') +
+              ' to Google Calendar' +
+              (failedCount > 0 ? ' (' + failedCount + ' failed).' : '.'),
+            false
+          );
+        } else {
+          setCreatorFeedback(
+            'importFeedback',
+            'Could not import selected celebrations. Please check your Google Calendar connection.',
+            'error'
+          );
+        }
+
+        return {
+          ok: createdCelebrations.length > 0,
+          importedCount: createdCelebrations.length,
+          failedCount: failedCount,
+        };
+      } finally {
+        if (confirmBtn) confirmBtn.disabled = false;
+        if (clearBtn) clearBtn.disabled = false;
+        if (progressEl) progressEl.classList.add('hidden');
+      }
+    }
+
+    function bindQuickAddAndImportControls() {
+      var now = new Date();
+      var monthSelect = document.getElementById('quickAddMonthSelect');
+      var daySelect = document.getElementById('quickAddDaySelect');
+      if (monthSelect && !monthSelect.dataset.quickAddInit) {
+        monthSelect.dataset.quickAddInit = 'true';
+        monthSelect.value = String(now.getMonth() + 1);
+        monthSelect.addEventListener('change', syncQuickAddDayOptions);
+      }
+      if (daySelect && !daySelect.dataset.quickAddInit) {
+        daySelect.dataset.quickAddInit = 'true';
+        daySelect.value = String(now.getDate());
+      }
+      syncQuickAddDayOptions();
+
+      var toggleBtn = document.getElementById('toggleQuickAddBtn');
+      if (toggleBtn && !toggleBtn.dataset.quickAddBound) {
+        toggleBtn.dataset.quickAddBound = 'true';
+        toggleBtn.addEventListener('click', function () {
+          setQuickAddPanelOpen(!isQuickAddPanelOpen);
+        });
+      }
+
+      var quickTabBtn = document.getElementById('creatorTabQuickAdd');
+      if (quickTabBtn && !quickTabBtn.dataset.tabBound) {
+        quickTabBtn.dataset.tabBound = 'true';
+        quickTabBtn.addEventListener('click', function () {
+          setActiveCreatorTab('quick-add');
+        });
+      }
+
+      var importTabBtn = document.getElementById('creatorTabImport');
+      if (importTabBtn && !importTabBtn.dataset.tabBound) {
+        importTabBtn.dataset.tabBound = 'true';
+        importTabBtn.addEventListener('click', function () {
+          setActiveCreatorTab('import');
+        });
+      }
+
+      var occasionGroup = document.getElementById('quickAddOccasionGroup');
+      if (occasionGroup && !occasionGroup.dataset.occasionBound) {
+        occasionGroup.dataset.occasionBound = 'true';
+        var pills = occasionGroup.querySelectorAll('.occasion-pill-btn');
+        for (var pi = 0; pi < pills.length; pi++) {
+          (function (pillBtn) {
+            pillBtn.addEventListener('click', function () {
+              setSelectedQuickAddOccasion(
+                (pillBtn.dataset && pillBtn.dataset.occasion) || 'birthday'
+              );
+            });
+          })(pills[pi]);
+        }
+      }
+
+      var quickAddForm = document.getElementById('quickAddTabPanel');
+      if (quickAddForm && !quickAddForm.dataset.submitBound) {
+        quickAddForm.dataset.submitBound = 'true';
+        quickAddForm.addEventListener('submit', handleQuickAddSubmit);
+      }
+
+      var fileInput = document.getElementById('importFileInput');
+      var selectFileBtn = document.getElementById('importSelectFileBtn');
+      var dropZone = document.getElementById('importDropZone');
+
+      if (selectFileBtn && fileInput && !selectFileBtn.dataset.importBound) {
+        selectFileBtn.dataset.importBound = 'true';
+        selectFileBtn.addEventListener('click', function () {
+          if (typeof fileInput.click === 'function') fileInput.click();
+        });
+      }
+
+      if (fileInput && !fileInput.dataset.importBound) {
+        fileInput.dataset.importBound = 'true';
+        fileInput.addEventListener('change', function () {
+          var files = fileInput.files;
+          if (files && files.length > 0) {
+            handleImportFileObject(files[0]);
+          }
+        });
+      }
+
+      if (dropZone && fileInput && !dropZone.dataset.importBound) {
+        dropZone.dataset.importBound = 'true';
+        dropZone.addEventListener('click', function () {
+          if (typeof fileInput.click === 'function') fileInput.click();
+        });
+        dropZone.addEventListener('keydown', function (e) {
+          if (e && (e.key === 'Enter' || e.key === ' ')) {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            if (typeof fileInput.click === 'function') fileInput.click();
+          }
+        });
+        dropZone.addEventListener('dragover', function (e) {
+          if (e && typeof e.preventDefault === 'function') e.preventDefault();
+          dropZone.classList.add('drag-over');
+        });
+        dropZone.addEventListener('dragleave', function () {
+          dropZone.classList.remove('drag-over');
+        });
+        dropZone.addEventListener('drop', function (e) {
+          if (e && typeof e.preventDefault === 'function') e.preventDefault();
+          dropZone.classList.remove('drag-over');
+          var dt = e && e.dataTransfer;
+          if (dt && dt.files && dt.files.length > 0) {
+            handleImportFileObject(dt.files[0]);
+          }
+        });
+      }
+
+      var importConfirmBtn = document.getElementById('importConfirmBtn');
+      if (importConfirmBtn && !importConfirmBtn.dataset.importBound) {
+        importConfirmBtn.dataset.importBound = 'true';
+        importConfirmBtn.addEventListener('click', handleImportConfirm);
+      }
+
+      var importClearBtn = document.getElementById('importClearBtn');
+      if (importClearBtn && !importClearBtn.dataset.importBound) {
+        importClearBtn.dataset.importBound = 'true';
+        importClearBtn.addEventListener('click', clearImportPreview);
+      }
+    }
+
     // Real-time synchronization when background service worker completes a sync
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener(function (changes, areaName) {
@@ -4877,6 +5549,13 @@
       loadDismissedEvents: loadDismissedEvents,
       renderDismissedEventsList: renderDismissedEventsList,
       setDrawerOpen: setDrawerOpen,
+      setActiveCreatorTab: setActiveCreatorTab,
+      setSelectedQuickAddOccasion: setSelectedQuickAddOccasion,
+      setQuickAddPanelOpen: setQuickAddPanelOpen,
+      handleQuickAddSubmit: handleQuickAddSubmit,
+      handleImportFileContent: handleImportFileContent,
+      handleImportConfirm: handleImportConfirm,
+      clearImportPreview: clearImportPreview,
       updateSyncProgress: updateSyncProgress,
       createIconText: createIconText,
     };
