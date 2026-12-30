@@ -542,32 +542,27 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     expect(flMetrics!.bouquetsHasVerticalScroll).toBe(false);
     expect(flMetrics!.heroCardFullyVisible).toBe(true);
 
-    // Verify keyboard ArrowRight navigation cycles All Gifts -> Gift Cards -> Flowers
+    // Verify Gift Cards tab is disabled by default (no verified gift card partner) and ArrowRight skips directly to Flowers
+    await expect(gcTab).toBeDisabled();
+    await expect(modal.locator('.autogifter-btn-giftcard')).toHaveCount(0);
+    await expect(modal.locator('.autogifter-modal-disclosure')).toContainText('FloristOne');
+    await expect(modal.locator('.autogifter-modal-disclosure')).not.toContainText('Giftcards.com');
+    await expect(modal.locator('.autogifter-modal-disclosure')).not.toContainText('Amazon');
+
     await allTab.focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(gcTab).toHaveAttribute('aria-selected', 'true');
-    await expect(gcTab).toHaveAttribute('tabindex', '0');
     await page.keyboard.press('ArrowRight');
     await expect(flTab).toHaveAttribute('aria-selected', 'true');
     await expect(flTab).toHaveAttribute('tabindex', '0');
     await allTab.click();
     await expect(allTab).toHaveAttribute('aria-selected', 'true');
 
-    // Verify budget filter chip ("Under $30") hides flowers and updates inline denomination pills
+    // Verify budget filter chip ("Under $30") hides $79.95+ flowers and renders zero unmonetized gift cards
     const under30Chip = modal.locator('.autogifter-budget-chip[data-budget="under_30"]');
     const allBudgetChip = modal.locator('.autogifter-budget-chip[data-budget="all"]');
     await under30Chip.click();
     await expect(under30Chip).toHaveAttribute('aria-pressed', 'true');
     await expect(modal.locator('.autogifter-bouquets-list')).toBeHidden();
-    const firstCard15Pill = modal
-      .locator('.autogifter-partner-card')
-      .first()
-      .locator('.autogifter-denom-pill[data-amount="15"]');
-    await expect(firstCard15Pill).toBeVisible();
-    await firstCard15Pill.click();
-    await expect(
-      modal.locator('.autogifter-partner-card').first().locator('.autogifter-btn-giftcard')
-    ).toContainText('$15');
+    await expect(modal.locator('.autogifter-partner-card')).toHaveCount(0);
     await allBudgetChip.click();
     await expect(allBudgetChip).toHaveAttribute('aria-pressed', 'true');
 
