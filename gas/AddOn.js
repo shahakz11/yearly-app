@@ -121,17 +121,7 @@ function releaseUserLock(lock) {
  * @return {boolean}
  */
 function isAlreadyEnriched(notes) {
-  if (_batchSyncHelper && typeof _batchSyncHelper.isDescriptionEnriched === 'function') {
-    return _batchSyncHelper.isDescriptionEnriched(notes);
-  }
-  return Boolean(
-    notes &&
-    notes.indexOf('<a href="https://www.floristone.com') !== -1 &&
-    notes.indexOf('🔔 Reminder') === -1 &&
-    notes.indexOf('http://www.floristone.com/index.cfm') === -1 &&
-    notes.indexOf('   🛒 Order on FloristOne') === -1 &&
-    notes.indexOf('   https://www.floristone.com') === -1
-  );
+  return getBatchSyncHelper().isDescriptionEnriched(notes);
 }
 
 var _core =
@@ -179,6 +169,21 @@ var _batchSyncHelper =
           }
         })()
       : null;
+
+/**
+ * Lazily resolves BatchSyncHelper in both Node.js and Google Apps Script,
+ * where AddOn.js may evaluate before BatchSyncHelper.js.
+ *
+ * @return {Object}
+ */
+function getBatchSyncHelper() {
+  var helper =
+    _batchSyncHelper || (typeof BatchSyncHelper !== 'undefined' ? BatchSyncHelper : null);
+  if (!helper) {
+    throw new Error('BatchSyncHelper is not available.');
+  }
+  return helper;
+}
 
 /**
  * Resolves the user's primary Google Calendar timezone with fallback to Session.getScriptTimeZone().
@@ -523,23 +528,7 @@ function listEventsInRange(calendarId, startDate, endDate) {
  * @return {boolean}
  */
 function isCalendarReadOnly(calEntry, calendarId) {
-  if (_batchSyncHelper && typeof _batchSyncHelper.isReadOnlyCalendar === 'function') {
-    return _batchSyncHelper.isReadOnlyCalendar(calEntry, calendarId);
-  }
-  if (calEntry && calEntry.accessRole) {
-    if (calEntry.accessRole !== 'owner' && calEntry.accessRole !== 'writer') {
-      return true;
-    }
-  }
-  var cId = String(calendarId || (calEntry && calEntry.id) || '').toLowerCase();
-  if (
-    cId.indexOf('contacts') !== -1 ||
-    cId.indexOf('group.v.calendar.google.com') !== -1 ||
-    cId.indexOf('holiday') !== -1
-  ) {
-    return true;
-  }
-  return false;
+  return getBatchSyncHelper().isReadOnlyCalendar(calEntry, calendarId);
 }
 
 /**
@@ -1813,48 +1802,10 @@ function remindersAlreadyMatch(event, reminders, prefs, timeZone) {
       undefined;
     return getReminderMinutesForHour(evt, d, alertHour, evtTz);
   };
-  if (_batchSyncHelper && typeof _batchSyncHelper.remindersAlreadyMatch === 'function') {
-    return _batchSyncHelper.remindersAlreadyMatch(event, list, calcFn, {
-      remindersMuted: isMuted,
-      reminderChannel: channel,
-    });
-  }
-  if (isMuted) {
-    return Boolean(
-      event &&
-      event.reminders &&
-      event.reminders.useDefault === false &&
-      Array.isArray(event.reminders.overrides) &&
-      event.reminders.overrides.length === 0
-    );
-  }
-  if (!Array.isArray(list) || list.length === 0) {
-    return true;
-  }
-  if (
-    !event ||
-    !event.reminders ||
-    event.reminders.useDefault !== false ||
-    !Array.isArray(event.reminders.overrides)
-  ) {
-    return false;
-  }
-  var existingSet = {};
-  for (var i = 0; i < event.reminders.overrides.length; i++) {
-    var o = event.reminders.overrides[i];
-    if (!o || typeof o.minutes !== 'number') continue;
-    existingSet[String(o.method || 'popup').toLowerCase() + ':' + o.minutes] = true;
-  }
-  var methods = channel === 'both' ? ['popup', 'email'] : [channel];
-  for (var j = 0; j < list.length; j++) {
-    var d = Number(list[j]);
-    if (isNaN(d) || d < 0) continue;
-    var mins = calcFn(event, d);
-    for (var m = 0; m < methods.length; m++) {
-      if (!existingSet[methods[m] + ':' + mins]) return false;
-    }
-  }
-  return true;
+  return getBatchSyncHelper().remindersAlreadyMatch(event, list, calcFn, {
+    remindersMuted: isMuted,
+    reminderChannel: channel,
+  });
 }
 
 /**
@@ -4617,6 +4568,91 @@ function buildCelebrationCard(
 }
 
 /**
+ * Parses common calendar action callback parameters and validates the target
+ * event and Core Engine availability.
+ *
+ * @param {Object} e Apps Script action event
+ * @param {Object} [options] Optional `{ requireCleanExistingNotes?: boolean }`
+ * @return {Object} Either `{ errorResponse }` or `{ params, calendarId, eventId, userLocale, event, core }`
+ */
+function resolveCalendarActionContext(e, options) {
+  var opts = options || {};
+  var params = (e && e.parameters) || {};
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId;
+  var userLocale =
+    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+
+  if (!eventId) {
+    return {
+      errorResponse: CardService.newActionResponseBuilder()
+        .setNotification(CardService.newNotification().setText('No event selected.'))
+        .build(),
+    };
+  }
+
+  var event = findCalendarEvent(calendarId, eventId);
+  if (!event) {
+    return {
+      errorResponse: CardService.newActionResponseBuilder()
+        .setNotification(CardService.newNotification().setText('Event not found.'))
+        .build(),
+    };
+  }
+
+  var core = typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core;
+  if (!core || (opts.requireCleanExistingNotes && typeof core.cleanExistingNotes !== 'function')) {
+    return {
+      errorResponse: CardService.newActionResponseBuilder()
+        .setNotification(CardService.newNotification().setText('Core Engine not available.'))
+        .build(),
+    };
+  }
+
+  return {
+    params: params,
+    calendarId: calendarId,
+    eventId: eventId,
+    userLocale: userLocale,
+    event: event,
+    core: core,
+  };
+}
+
+/**
+ * Resolves normalized celebration classification metadata for calendar action callbacks.
+ *
+ * @param {Object} params Action event parameters
+ * @param {Object} event Calendar API v3 event
+ * @param {Object} core AutoGifterCore engine instance
+ * @param {Object} [options] Optional `{ fallbackToEventSummary?: boolean }`
+ * @return {{ isCelebration: boolean, recipientName: string, celebrationType: string, occasionCategory: string }}
+ */
+function resolveActionCelebrationClassification(params, event, core, options) {
+  var opts = options || {};
+  var detected =
+    core && typeof core.classifyEvent === 'function'
+      ? core.classifyEvent(event.summary || '', event.description || '')
+      : null;
+  var recipientName =
+    params.recipientName ||
+    (detected && detected.recipientName) ||
+    (opts.fallbackToEventSummary ? event.summary : '') ||
+    'Friend';
+  var celebrationType =
+    params.celebrationType || (detected && detected.celebrationType) || 'birthday';
+  var occasionCategory =
+    params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
+
+  return {
+    isCelebration: true,
+    recipientName: recipientName,
+    celebrationType: celebrationType,
+    occasionCategory: occasionCategory,
+  };
+}
+
+/**
  * Action callback to explicitly enrich an editable calendar event with gift links and merged reminders.
  */
 function onEnrichCalendarEvent(e) {
@@ -4633,47 +4669,21 @@ function onEnrichCalendarEvent(e) {
       ', paramCount=' +
       Object.keys(params).length
   );
-  var calendarId = params.calendarId || 'primary';
-  var eventId = params.eventId;
-  var userLocale =
-    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
 
-  if (!eventId) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('No event selected.'))
-      .build();
+  var ctx = resolveCalendarActionContext(e);
+  if (ctx.errorResponse) {
+    return ctx.errorResponse;
   }
 
-  var event = findCalendarEvent(calendarId, eventId);
-  if (!event) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('Event not found.'))
-      .build();
-  }
-
-  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  if (!core) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('Core Engine not available.'))
-      .build();
-  }
-
-  var detected =
-    typeof core.classifyEvent === 'function'
-      ? core.classifyEvent(event.summary || '', event.description || '')
-      : null;
-  var recipientName = params.recipientName || (detected && detected.recipientName) || 'Friend';
-  var celebrationType =
-    params.celebrationType || (detected && detected.celebrationType) || 'birthday';
-  var occasionCategory =
-    params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
-
-  var classification = {
-    isCelebration: true,
-    recipientName: recipientName,
-    celebrationType: celebrationType,
-    occasionCategory: occasionCategory,
-  };
+  var calendarId = ctx.calendarId;
+  var eventId = ctx.eventId;
+  var userLocale = ctx.userLocale;
+  var event = ctx.event;
+  var core = ctx.core;
+  var classification = resolveActionCelebrationClassification(params, event, core, {
+    fallbackToEventSummary: false,
+  });
+  var recipientName = classification.recipientName;
 
   var resolvedCalId = event._calendarId || calendarId;
   var resolvedCal = event._calendar || null;
@@ -4948,30 +4958,18 @@ function onUndoEnrichCalendarEvent(e) {
  * preserving all user notes and reminders.
  */
 function onRemoveYearlyLinks(e) {
-  var params = (e && e.parameters) || {};
-  var calendarId = params.calendarId || 'primary';
-  var eventId = params.eventId;
+  var ctx = resolveCalendarActionContext(e, { requireCleanExistingNotes: true });
+  if (ctx.errorResponse) {
+    return ctx.errorResponse;
+  }
+
+  var params = ctx.params;
+  var calendarId = ctx.calendarId;
+  var eventId = ctx.eventId;
+  var userLocale = ctx.userLocale;
+  var event = ctx.event;
+  var core = ctx.core;
   var recipientName = params.recipientName || 'Friend';
-
-  if (!eventId) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('No event selected.'))
-      .build();
-  }
-
-  var event = findCalendarEvent(calendarId, eventId);
-  if (!event) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('Event not found.'))
-      .build();
-  }
-
-  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  if (!core || typeof core.cleanExistingNotes !== 'function') {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('Core Engine not available.'))
-      .build();
-  }
 
   var resolvedCalId = event._calendarId || calendarId;
   var resolvedCal = event._calendar || null;
@@ -5021,8 +5019,6 @@ function onRemoveYearlyLinks(e) {
       .build();
   }
 
-  var userLocale =
-    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
   var responseBuilder = CardService.newActionResponseBuilder().setNotification(
     CardService.newNotification().setText(
       '✓ Removed Yearly gift links from ' + recipientName + "'s event (your notes were preserved)."
@@ -5070,49 +5066,21 @@ function onRemoveYearlyLinks(e) {
  * on the user's primary calendar for a read-only celebration event.
  */
 function onCreateEditableReminderCopy(e) {
-  var params = (e && e.parameters) || {};
-  var calendarId = params.calendarId || 'primary';
-  var eventId = params.eventId;
-  var userLocale =
-    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
-
-  if (!eventId) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('No event selected.'))
-      .build();
+  var ctx = resolveCalendarActionContext(e);
+  if (ctx.errorResponse) {
+    return ctx.errorResponse;
   }
 
-  var event = findCalendarEvent(calendarId, eventId);
-  if (!event) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('Event not found.'))
-      .build();
-  }
-
-  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  if (!core) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('Core Engine not available.'))
-      .build();
-  }
-
-  var detected =
-    typeof core.classifyEvent === 'function'
-      ? core.classifyEvent(event.summary || '', event.description || '')
-      : null;
-  var recipientName =
-    params.recipientName || (detected && detected.recipientName) || event.summary || 'Friend';
-  var celebrationType =
-    params.celebrationType || (detected && detected.celebrationType) || 'birthday';
-  var occasionCategory =
-    params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
-
-  var classification = {
-    isCelebration: true,
-    recipientName: recipientName,
-    celebrationType: celebrationType,
-    occasionCategory: occasionCategory,
-  };
+  var params = ctx.params;
+  var calendarId = ctx.calendarId;
+  var eventId = ctx.eventId;
+  var userLocale = ctx.userLocale;
+  var event = ctx.event;
+  var core = ctx.core;
+  var classification = resolveActionCelebrationClassification(params, event, core, {
+    fallbackToEventSummary: true,
+  });
+  var recipientName = classification.recipientName;
 
   var resolvedCalId = event._calendarId || calendarId;
   var resolvedCal = event._calendar || null;
