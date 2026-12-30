@@ -108,6 +108,10 @@
     var DEFAULT_SETTINGS = {
       defaultTone: 'warm',
       reminders: [7, 3],
+      remindersMuted: false,
+      alertHour: 11,
+      reminderChannel: 'popup',
+      showBadge: true,
       autoEnrichBackground: false,
       floristAffiliateId: '2026097209',
       syncWindowDays: 365,
@@ -233,6 +237,49 @@
         return Math.round(num);
       }
       return DEFAULT_SETTINGS.syncWindowDays;
+    }
+
+    function normalizeAlertHour(value) {
+      if (value === null || value === undefined || value === '') {
+        return DEFAULT_SETTINGS.alertHour;
+      }
+      var num = Number(value);
+      if (isFinite(num)) {
+        var rounded = Math.round(num);
+        if (rounded >= 0 && rounded <= 23) {
+          return rounded;
+        }
+      }
+      return DEFAULT_SETTINGS.alertHour;
+    }
+
+    function normalizeReminderChannel(value) {
+      var str = typeof value === 'string' ? value.trim().toLowerCase() : '';
+      if (str === 'popup' || str === 'email' || str === 'both') {
+        return str;
+      }
+      return DEFAULT_SETTINGS.reminderChannel;
+    }
+
+    function normalizeRemindersMuted(value) {
+      return value === true;
+    }
+
+    function normalizeShowBadge(value) {
+      return value !== false;
+    }
+
+    function normalizeSettingsObject(obj) {
+      if (!Array.isArray(obj.reminders)) {
+        obj.reminders = [7, 3];
+      }
+      obj.remindersMuted = normalizeRemindersMuted(obj.remindersMuted);
+      obj.alertHour = normalizeAlertHour(obj.alertHour);
+      obj.reminderChannel = normalizeReminderChannel(obj.reminderChannel);
+      obj.showBadge = normalizeShowBadge(obj.showBadge);
+      obj.syncWindowDays = normalizeSyncWindowDays(obj.syncWindowDays);
+      obj.selectedCalendarIds = normalizeSelectedCalendarIds(obj.selectedCalendarIds);
+      return obj;
     }
 
     function normalizeSelectedCalendarIds(value) {
@@ -740,9 +787,7 @@
 
         if (typeof chrome === 'undefined' || !chrome.storage) {
           var merged = Object.assign({}, DEFAULT_SETTINGS, memoryStorage, webLocalData || {});
-          if (!Array.isArray(merged.reminders)) merged.reminders = [7, 3];
-          merged.syncWindowDays = normalizeSyncWindowDays(merged.syncWindowDays);
-          merged.selectedCalendarIds = normalizeSelectedCalendarIds(merged.selectedCalendarIds);
+          normalizeSettingsObject(merged);
           resolve(merged);
           return;
         }
@@ -765,11 +810,7 @@
               syncData || {},
               localData || {}
             );
-            if (!Array.isArray(result.reminders)) {
-              result.reminders = [7, 3];
-            }
-            result.syncWindowDays = normalizeSyncWindowDays(result.syncWindowDays);
-            result.selectedCalendarIds = normalizeSelectedCalendarIds(result.selectedCalendarIds);
+            normalizeSettingsObject(result);
             resolve(result);
           }
         }
@@ -786,6 +827,10 @@
           'affiliateTag',
           'defaultTone',
           'reminders',
+          'remindersMuted',
+          'alertHour',
+          'reminderChannel',
+          'showBadge',
           'autoEnrichBackground',
           'floristAffiliateId',
           'hasConnectedCalendar',
@@ -824,6 +869,7 @@
       return new Promise(function (resolve) {
         getSettings().then(function (existing) {
           var toSave = Object.assign({}, DEFAULT_SETTINGS, existing, settings);
+          normalizeSettingsObject(toSave);
           cachedCelebrationsData = null;
           Object.assign(memoryStorage, toSave);
 
@@ -1354,32 +1400,66 @@
 
     var MAX_REMINDER_OVERRIDES = 5;
 
-    function buildReminderOverridesForDays(reminderDays, isAllDay) {
+    function buildReminderOverridesForDays(reminderDays, isAllDay, options) {
+      var opts = options || {};
+      if (opts.remindersMuted === true) {
+        return [];
+      }
       if (!Array.isArray(reminderDays) || reminderDays.length === 0) {
         return [];
       }
+      var alertHour = normalizeAlertHour(opts.alertHour);
+      var channel = normalizeReminderChannel(opts.reminderChannel);
+      var methods = channel === 'both' ? ['popup', 'email'] : [channel];
+      var startDateTime = opts.startDateTime || null;
+      var parsedStart = null;
+      if (!isAllDay && startDateTime) {
+        var dt = new Date(startDateTime);
+        if (!isNaN(dt.getTime())) {
+          parsedStart = dt;
+        }
+      }
+
       var seen = {};
       var overrides = [];
       for (var i = 0; i < reminderDays.length; i++) {
         var d = Number(reminderDays[i]);
-        if (!isFinite(d) || d <= 0) continue;
-        var mins = isAllDay ? (d * 24 - 11) * 60 : d * 24 * 60;
-        var clamped = Math.max(1, Math.round(mins));
-        if (!seen[clamped]) {
-          seen[clamped] = true;
-          overrides.push({ method: 'popup', minutes: clamped });
+        if (!isFinite(d) || d < 0) continue;
+        var mins;
+        if (isAllDay) {
+          mins = Math.max(0, Math.round((d * 24 - alertHour) * 60));
+        } else if (parsedStart) {
+          var localMinutesOfDay = parsedStart.getHours() * 60 + parsedStart.getMinutes();
+          mins = Math.max(0, Math.round(d * 24 * 60 + localMinutesOfDay - alertHour * 60));
+        } else {
+          mins = Math.max(0, Math.round((d * 24 - alertHour) * 60));
+        }
+        for (var m = 0; m < methods.length && overrides.length < MAX_REMINDER_OVERRIDES; m++) {
+          var method = methods[m];
+          var key = method + ':' + mins;
+          if (!seen[key]) {
+            seen[key] = true;
+            overrides.push({ method: method, minutes: mins });
+          }
         }
       }
-      return overrides;
+      return overrides.slice(0, MAX_REMINDER_OVERRIDES);
     }
 
     /**
-     * Additively merges desired Yearly popup reminders with an event's existing reminders.
-     * Preserves all pre-existing email, SMS, and popup alerts.
+     * Additively merges desired Yearly reminders with an event's existing reminders.
+     * Preserves all pre-existing email, SMS, and popup alerts unless explicitly muted.
      * Respects Google Calendar API's 5-override limit by prioritizing existing alerts.
-     * Returns null when desiredOverrides is empty (caller should omit `reminders` from PATCH).
+     * When options.muted === true, returns `{ useDefault: false, overrides: [] }` to silence alerts.
+     * Returns null when desiredOverrides is empty and not muted (caller omits `reminders` from PATCH).
      */
-    function mergeEventReminders(existingReminders, desiredOverrides) {
+    function mergeEventReminders(existingReminders, desiredOverrides, options) {
+      if (options && options.muted === true) {
+        return {
+          useDefault: false,
+          overrides: [],
+        };
+      }
       if (!Array.isArray(desiredOverrides) || desiredOverrides.length === 0) {
         return null;
       }
@@ -1408,7 +1488,7 @@
         var want = desiredOverrides[j];
         if (!want || typeof want.minutes !== 'number' || !isFinite(want.minutes)) continue;
         var wantMethod = String(want.method || 'popup').toLowerCase();
-        var wantMins = Math.max(1, Math.round(want.minutes));
+        var wantMins = Math.max(0, Math.round(want.minutes));
         var wantKey = wantMethod + ':' + wantMins;
         if (!seen[wantKey]) {
           seen[wantKey] = true;
@@ -1422,7 +1502,15 @@
       };
     }
 
-    function remindersMatch(existingReminders, desiredOverrides) {
+    function remindersMatch(existingReminders, desiredOverrides, isMuted) {
+      if (isMuted === true) {
+        return Boolean(
+          existingReminders &&
+          existingReminders.useDefault === false &&
+          Array.isArray(existingReminders.overrides) &&
+          existingReminders.overrides.length === 0
+        );
+      }
       if (!Array.isArray(desiredOverrides) || desiredOverrides.length === 0) {
         return true;
       }
@@ -1455,12 +1543,12 @@
       return true;
     }
 
-    function isAlreadyEnriched(item, desiredOverrides) {
+    function isAlreadyEnriched(item, desiredOverrides, isMuted) {
       var desc = item && item.description ? String(item.description) : '';
       if (desc.indexOf('autogifter:start') === -1) {
         return false;
       }
-      return remindersMatch(item && item.reminders, desiredOverrides);
+      return remindersMatch(item && item.reminders, desiredOverrides, isMuted);
     }
 
     /**
@@ -2235,6 +2323,9 @@
         var patchFailures = [];
 
         var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+        var remindersMuted = settings.remindersMuted === true;
+        var alertHour = normalizeAlertHour(settings.alertHour);
+        var reminderChannel = normalizeReminderChannel(settings.reminderChannel);
         var shouldEnrich =
           typeof opts.enrichEvents === 'boolean'
             ? opts.enrichEvents
@@ -2394,9 +2485,17 @@
               var isSentForYear = Boolean(cand.celebrationEntry && cand.celebrationEntry.giftSent);
               var reminderOverrides = isSentForYear
                 ? []
-                : buildReminderOverridesForDays(activeReminders, cand.isAllDay);
+                : buildReminderOverridesForDays(activeReminders, cand.isAllDay, {
+                    alertHour: alertHour,
+                    reminderChannel: reminderChannel,
+                    remindersMuted: remindersMuted,
+                    startDateTime:
+                      cand.item && cand.item.start && cand.item.start.dateTime
+                        ? cand.item.start.dateTime
+                        : null,
+                  });
 
-              if (isAlreadyEnriched(cand.item, reminderOverrides)) {
+              if (isAlreadyEnriched(cand.item, reminderOverrides, remindersMuted)) {
                 skippedPatchCount += 1;
                 completedEnrichSteps += 1;
                 emitProgress({
@@ -2423,7 +2522,7 @@
               var trimmedUpdatedDesc = String(updatedDescription || '').trim();
               if (
                 cand.description === trimmedUpdatedDesc &&
-                remindersMatch(cand.item.reminders, reminderOverrides)
+                remindersMatch(cand.item.reminders, reminderOverrides, remindersMuted)
               ) {
                 skippedPatchCount += 1;
                 completedEnrichSteps += 1;
@@ -2442,7 +2541,9 @@
               var patchBody = {
                 description: updatedDescription,
               };
-              var mergedReminders = mergeEventReminders(cand.item.reminders, reminderOverrides);
+              var mergedReminders = mergeEventReminders(cand.item.reminders, reminderOverrides, {
+                muted: remindersMuted,
+              });
               if (mergedReminders !== null) {
                 patchBody.reminders = mergedReminders;
               }
@@ -2958,6 +3059,9 @@
       try {
         var settings = await getSettings();
         var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+        var remindersMuted = settings.remindersMuted === true;
+        var alertHour = normalizeAlertHour(settings.alertHour);
+        var reminderChannel = normalizeReminderChannel(settings.reminderChannel);
         var floristAffiliateId =
           settings.floristAffiliateId || core.FLORIST_ONE_AFFILIATE_ID || '2026097209';
         var calendarId = eventItem.calendarId || 'primary';
@@ -2977,8 +3081,18 @@
         var isSentForYear = Boolean(getGiftSentRecord(eventItem, giftHistory));
         var desiredOverrides = isSentForYear
           ? []
-          : buildReminderOverridesForDays(activeReminders, isAllDay);
-        var mergedReminders = mergeEventReminders(eventItem.reminders, desiredOverrides);
+          : buildReminderOverridesForDays(activeReminders, isAllDay, {
+              alertHour: alertHour,
+              reminderChannel: reminderChannel,
+              remindersMuted: remindersMuted,
+              startDateTime:
+                eventItem && eventItem.start && eventItem.start.dateTime
+                  ? eventItem.start.dateTime
+                  : null,
+            });
+        var mergedReminders = mergeEventReminders(eventItem.reminders, desiredOverrides, {
+          muted: remindersMuted,
+        });
 
         var patchBody = {
           description: updatedDescription,
@@ -3129,6 +3243,9 @@
       try {
         var settings = await getSettings();
         var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+        var remindersMuted = settings.remindersMuted === true;
+        var alertHour = normalizeAlertHour(settings.alertHour);
+        var reminderChannel = normalizeReminderChannel(settings.reminderChannel);
         var floristAffiliateId =
           settings.floristAffiliateId || core.FLORIST_ONE_AFFILIATE_ID || '2026097209';
         var isAllDay = eventItem.isAllDay !== false;
@@ -3165,8 +3282,15 @@
           description: updatedDescription,
         };
 
-        var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay);
-        var mergedReminders = mergeEventReminders(null, desiredOverrides);
+        var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay, {
+          alertHour: alertHour,
+          reminderChannel: reminderChannel,
+          remindersMuted: remindersMuted,
+          startDateTime: startObj && startObj.dateTime ? startObj.dateTime : null,
+        });
+        var mergedReminders = mergeEventReminders(null, desiredOverrides, {
+          muted: remindersMuted,
+        });
         if (mergedReminders !== null) {
           insertBody.reminders = mergedReminders;
         }
@@ -3290,7 +3414,15 @@
       var settings = await getSettings();
       var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
       var isAllDay = eventItem.isAllDay !== false;
-      var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay);
+      var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay, {
+        alertHour: settings.alertHour,
+        reminderChannel: settings.reminderChannel,
+        remindersMuted: settings.remindersMuted === true,
+        startDateTime:
+          eventItem && eventItem.start && eventItem.start.dateTime
+            ? eventItem.start.dateTime
+            : null,
+      });
       if (desiredOverrides.length === 0) {
         await updateCachedCelebration(eventItem.id, { giftSent: false });
         return { ok: true, skipped: true, reason: 'reminders_disabled' };
@@ -3428,6 +3560,7 @@
       loadCelebrations: loadCelebrations,
       getGoogleAuthToken: getGoogleAuthToken,
       fetchCalendarEventsViaOAuth: fetchCalendarEventsViaOAuth,
+      buildReminderOverridesForDays: buildReminderOverridesForDays,
       mergeEventReminders: mergeEventReminders,
       enrichCalendarEvent: enrichCalendarEvent,
       removeYearlyLinksFromEvent: removeYearlyLinksFromEvent,

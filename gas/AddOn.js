@@ -622,6 +622,53 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
 }
 
 /**
+ * Normalizes an alert hour to an integer in [0, 23], defaulting to 11 (11:00 AM).
+ *
+ * @param {*} hour
+ * @return {number}
+ */
+function normalizeAlertHour(hour) {
+  if (hour === null || hour === undefined || hour === '') {
+    return 11;
+  }
+  var n = Number(hour);
+  if (isFinite(n)) {
+    var rounded = Math.round(n);
+    if (rounded >= 0 && rounded <= 23) {
+      return rounded;
+    }
+  }
+  return 11;
+}
+
+/**
+ * Normalizes reminder delivery channel to 'popup', 'email', or 'both'.
+ *
+ * @param {*} channel
+ * @return {string}
+ */
+function normalizeReminderChannel(channel) {
+  var str = typeof channel === 'string' ? channel.trim().toLowerCase() : '';
+  if (str === 'popup' || str === 'email' || str === 'both') {
+    return str;
+  }
+  return 'popup';
+}
+
+/**
+ * Formats an integer hour (0-23) as a human-readable 12-hour clock label.
+ *
+ * @param {number} hour
+ * @return {string}
+ */
+function formatAlertHourLabel(hour) {
+  var h = normalizeAlertHour(hour);
+  var suffix = h >= 12 ? 'PM' : 'AM';
+  var displayHour = h % 12 === 0 ? 12 : h % 12;
+  return displayHour + ':00 ' + suffix;
+}
+
+/**
  * Helper to get user-configured reminder days from persistent PropertiesService.
  * Preserves an explicitly saved empty array ([]) to represent reminders turned off.
  */
@@ -652,6 +699,78 @@ function saveUserReminderSettings(reminders) {
         'autogifter_reminders',
         JSON.stringify(Array.isArray(reminders) ? reminders : [])
       );
+    }
+  } catch (_) {}
+}
+
+/**
+ * Returns the unified reminder preferences object from PropertiesService,
+ * seamlessly migrating legacy users who only have `autogifter_reminders`.
+ *
+ * @param {number[]} [existingReminders] Optional pre-read reminders array to avoid duplicate property reads
+ * @return {{ reminders: number[], remindersMuted: boolean, alertHour: number, reminderChannel: string }}
+ */
+function getUserReminderPreferences(existingReminders) {
+  var reminders = Array.isArray(existingReminders) ? existingReminders : getUserReminderSettings();
+  var remindersMuted = false;
+  var alertHour = 11;
+  var reminderChannel = 'popup';
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var props = PropertiesService.getUserProperties();
+      var rawMuted = props.getProperty('autogifter_reminders_muted');
+      if (rawMuted === 'true') {
+        remindersMuted = true;
+      } else if (rawMuted === 'false') {
+        remindersMuted = false;
+      }
+      var rawHour = props.getProperty('autogifter_alert_hour');
+      if (rawHour !== null && rawHour !== undefined && rawHour !== '') {
+        alertHour = normalizeAlertHour(rawHour);
+      }
+      var rawChannel = props.getProperty('autogifter_reminder_channel');
+      if (rawChannel !== null && rawChannel !== undefined && rawChannel !== '') {
+        reminderChannel = normalizeReminderChannel(rawChannel);
+      }
+    }
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      throw err;
+    }
+  }
+  return {
+    reminders: reminders,
+    remindersMuted: remindersMuted,
+    alertHour: alertHour,
+    reminderChannel: reminderChannel,
+  };
+}
+
+/**
+ * Persists unified reminder preferences to PropertiesService.
+ *
+ * @param {{ reminders?: number[], remindersMuted?: boolean, alertHour?: number, reminderChannel?: string }} prefs
+ */
+function saveUserReminderPreferences(prefs) {
+  var p = prefs || {};
+  if (Array.isArray(p.reminders)) {
+    saveUserReminderSettings(p.reminders);
+  }
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var props = PropertiesService.getUserProperties();
+      if (typeof p.remindersMuted === 'boolean') {
+        props.setProperty('autogifter_reminders_muted', p.remindersMuted ? 'true' : 'false');
+      }
+      if (p.alertHour !== undefined && p.alertHour !== null) {
+        props.setProperty('autogifter_alert_hour', String(normalizeAlertHour(p.alertHour)));
+      }
+      if (p.reminderChannel !== undefined && p.reminderChannel !== null) {
+        props.setProperty(
+          'autogifter_reminder_channel',
+          normalizeReminderChannel(p.reminderChannel)
+        );
+      }
     }
   } catch (_) {}
 }
@@ -795,6 +914,21 @@ function getBrowseFlowersUrl(core, options) {
 
 /**
  * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at
+ * the configured alertHour (0-23) in the user's Google Calendar timezone.
+ */
+function getReminderMinutesForHour(event, days, alertHour, timeZone) {
+  var helper = _reminderHelper || (typeof ReminderHelper !== 'undefined' ? ReminderHelper : null);
+  if (helper && typeof helper.getReminderMinutesForHour === 'function') {
+    return helper.getReminderMinutesForHour(event, days, alertHour, timeZone);
+  }
+  var d = Number(days);
+  if (isNaN(d) || d < 0) d = 0;
+  var hour = normalizeAlertHour(alertHour);
+  return Math.max(0, Math.round((d * 24 - hour) * 60));
+}
+
+/**
+ * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at
  * 11:00 AM in the user's Google Calendar timezone.
  */
 function getReminderMinutesFor11Am(event, days, timeZone) {
@@ -803,27 +937,49 @@ function getReminderMinutesFor11Am(event, days, timeZone) {
     return helper.getReminderMinutesFor11Am(event, days, timeZone);
   }
   var d = Number(days);
-  if (isNaN(d) || d <= 0) d = 1;
-  return (d * 24 - 11) * 60;
+  if (isNaN(d) || d < 0) d = 1;
+  return Math.max(0, Math.round((d * 24 - 11) * 60));
 }
 
 /**
- * Merges desired Yearly popup reminder offsets into an event's existing reminders
- * without deleting any pre-existing email, SMS, or popup reminders.
- * Returns null when desiredPopupMinutes is empty (reminders turned off), signaling
+ * Merges desired Yearly reminder overrides into an event's existing reminders
+ * without deleting any pre-existing email, SMS, or popup reminders unless muted.
+ * When options.muted === true, returns `{ useDefault: false, overrides: [] }`.
+ * Returns null when desired list is empty and not muted, signaling
  * that the caller must leave existing event reminders untouched.
  *
  * @param {Object|null|undefined} existingReminders Calendar v3 event.reminders object
- * @param {number[]} desiredPopupMinutes Popup reminder offsets in minutes
+ * @param {Array<number|{method:string,minutes:number}>} desiredEntries
+ * @param {Object} [options] Optional `{ muted?: boolean }`
  * @return {Object|null}
  */
-function mergeEventReminders(existingReminders, desiredPopupMinutes) {
-  var desired = Array.isArray(desiredPopupMinutes)
-    ? desiredPopupMinutes.filter(function (m) {
-        return typeof m === 'number' && isFinite(m) && m > 0;
-      })
-    : [];
-  if (desired.length === 0) {
+function mergeEventReminders(existingReminders, desiredEntries, options) {
+  if (options && options.muted === true) {
+    return {
+      useDefault: false,
+      overrides: [],
+    };
+  }
+  var desired = Array.isArray(desiredEntries) ? desiredEntries : [];
+  var normalizedDesired = [];
+  for (var di = 0; di < desired.length; di++) {
+    var entry = desired[di];
+    if (typeof entry === 'number' && isFinite(entry) && entry >= 0) {
+      normalizedDesired.push({ method: 'popup', minutes: Math.round(entry) });
+    } else if (
+      entry &&
+      typeof entry === 'object' &&
+      typeof entry.minutes === 'number' &&
+      isFinite(entry.minutes) &&
+      entry.minutes >= 0
+    ) {
+      normalizedDesired.push({
+        method: String(entry.method || 'popup').toLowerCase(),
+        minutes: Math.round(entry.minutes),
+      });
+    }
+  }
+  if (normalizedDesired.length === 0) {
     return null;
   }
 
@@ -851,59 +1007,100 @@ function mergeEventReminders(existingReminders, desiredPopupMinutes) {
     }
   }
 
-  for (var j = 0; j < desired.length; j++) {
-    var popupMins = Number(desired[j]);
-    var popupKey = 'popup:' + popupMins;
-    if (!seen[popupKey] && merged.length < 5) {
-      seen[popupKey] = true;
-      merged.push({ method: 'popup', minutes: popupMins });
+  for (var j = 0; j < normalizedDesired.length && merged.length < 5; j++) {
+    var want = normalizedDesired[j];
+    var wantKey = want.method + ':' + want.minutes;
+    if (!seen[wantKey]) {
+      seen[wantKey] = true;
+      merged.push({ method: want.method, minutes: want.minutes });
     }
   }
 
   return {
     useDefault: false,
-    overrides: merged,
+    overrides: merged.slice(0, 5),
   };
 }
 
 /**
- * Builds the Calendar API v3 reminders object for configured reminder days,
+ * Builds the Calendar API v3 reminders object for configured reminder preferences,
  * preserving any pre-existing email, SMS, or popup overrides on the event.
- * Returns null when reminders are turned off ([]).
+ * Returns `{ useDefault: false, overrides: [] }` when remindersMuted is true,
+ * or null when reminders are empty and not explicitly muted.
  *
  * @param {Object} event Calendar v3 Event resource
- * @param {number[]} reminders
+ * @param {number[]} [reminders]
+ * @param {Object} [prefs] Optional `{ remindersMuted, alertHour, reminderChannel }`
  * @return {Object|null}
  */
-function buildPopupRemindersPayload(event, reminders) {
-  var list = Array.isArray(reminders) ? reminders : getUserReminderSettings();
-  if (list.length === 0) {
+function buildPopupRemindersPayload(event, reminders, prefs) {
+  var resolvedPrefs =
+    prefs && typeof prefs === 'object'
+      ? prefs
+      : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
+  var list = Array.isArray(reminders) ? reminders : resolvedPrefs.reminders;
+  if (resolvedPrefs.remindersMuted === true) {
+    return {
+      useDefault: false,
+      overrides: [],
+    };
+  }
+  if (!Array.isArray(list) || list.length === 0) {
     return null;
   }
-  var desiredMinutes = [];
+  var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
+  var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
+  var methods = channel === 'both' ? ['popup', 'email'] : [channel];
+  var desiredOverrides = [];
   for (var i = 0; i < list.length; i++) {
     var days = Number(list[i]);
-    if (!isNaN(days) && days > 0) {
-      desiredMinutes.push(getReminderMinutesFor11Am(event, days));
+    if (!isNaN(days) && days >= 0) {
+      var mins = getReminderMinutesForHour(event, days, alertHour);
+      for (var m = 0; m < methods.length && desiredOverrides.length < 5; m++) {
+        desiredOverrides.push({ method: methods[m], minutes: mins });
+      }
     }
   }
-  return mergeEventReminders(event && event.reminders, desiredMinutes);
+  return mergeEventReminders(event && event.reminders, desiredOverrides);
 }
 
 /**
- * Returns true if the event already contains all target Yearly popup reminders
- * (or if reminders are turned off), without requiring deletion of user's custom reminders.
+ * Returns true if the event already contains all target Yearly reminders
+ * (or is silenced when remindersMuted is true), without requiring deletion of user's custom reminders.
  *
  * @param {Object} event Calendar v3 Event resource
- * @param {number[]} reminders
+ * @param {number[]} [reminders]
+ * @param {Object} [prefs] Optional `{ remindersMuted, alertHour, reminderChannel }`
  * @return {boolean}
  */
-function remindersAlreadyMatch(event, reminders) {
-  var list = Array.isArray(reminders) ? reminders : getUserReminderSettings();
+function remindersAlreadyMatch(event, reminders, prefs) {
+  var resolvedPrefs =
+    prefs && typeof prefs === 'object'
+      ? prefs
+      : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
+  var list = Array.isArray(reminders) ? reminders : resolvedPrefs.reminders;
+  var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
+  var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
+  var isMuted = resolvedPrefs.remindersMuted === true;
+  var calcFn = function (evt, d) {
+    return getReminderMinutesForHour(evt, d, alertHour);
+  };
   if (_batchSyncHelper && typeof _batchSyncHelper.remindersAlreadyMatch === 'function') {
-    return _batchSyncHelper.remindersAlreadyMatch(event, list, getReminderMinutesFor11Am);
+    return _batchSyncHelper.remindersAlreadyMatch(event, list, calcFn, {
+      remindersMuted: isMuted,
+      reminderChannel: channel,
+    });
   }
-  if (list.length === 0) {
+  if (isMuted) {
+    return Boolean(
+      event &&
+      event.reminders &&
+      event.reminders.useDefault === false &&
+      Array.isArray(event.reminders.overrides) &&
+      event.reminders.overrides.length === 0
+    );
+  }
+  if (!Array.isArray(list) || list.length === 0) {
     return true;
   }
   if (
@@ -914,25 +1111,20 @@ function remindersAlreadyMatch(event, reminders) {
   ) {
     return false;
   }
-  var currentMins = event.reminders.overrides
-    .filter(function (o) {
-      return o && o.method === 'popup' && typeof o.minutes === 'number';
-    })
-    .map(function (o) {
-      return o.minutes;
-    });
-  var targetMins = list
-    .map(function (d) {
-      return Number(d);
-    })
-    .filter(function (d) {
-      return !isNaN(d) && d > 0;
-    })
-    .map(function (d) {
-      return getReminderMinutesFor11Am(event, d);
-    });
-  for (var m = 0; m < targetMins.length; m++) {
-    if (currentMins.indexOf(targetMins[m]) === -1) return false;
+  var existingSet = {};
+  for (var i = 0; i < event.reminders.overrides.length; i++) {
+    var o = event.reminders.overrides[i];
+    if (!o || typeof o.minutes !== 'number') continue;
+    existingSet[String(o.method || 'popup').toLowerCase() + ':' + o.minutes] = true;
+  }
+  var methods = channel === 'both' ? ['popup', 'email'] : [channel];
+  for (var j = 0; j < list.length; j++) {
+    var d = Number(list[j]);
+    if (isNaN(d) || d < 0) continue;
+    var mins = calcFn(event, d);
+    for (var m = 0; m < methods.length; m++) {
+      if (!existingSet[methods[m] + ':' + mins]) return false;
+    }
   }
   return true;
 }
@@ -1094,16 +1286,60 @@ function clearEventPopupReminders(event, calendarId) {
 }
 
 /**
- * Helper to merge popup reminders for specified days before an event at 11:00 AM
- * via Calendar.Events.patch, preserving existing user reminders and skipping when
- * reminders are turned off ([]), already present, or the event is marked Gift Sent.
+ * Helper to apply configured reminders (popup, email, both, or muted) to an event.
+ * Supports Calendar Advanced Service v3 (`Calendar.Events.patch`) and legacy event objects
+ * exposing `removeAllReminders`/`addPopupReminder`/`addEmailReminder`.
+ * Skips applying reminders when the event is already marked Gift Sent for its occurrence year.
  */
-function applyPopupReminders(event, reminders, calendarId) {
-  if (!event || !event.id) return;
+function applyPopupReminders(event, reminders, calendarId, prefs) {
+  if (!event) return;
   if (isEventMarkedGiftSent(event)) {
-    logAddOnInfo('[Auto-Gifter] Skipping popup reminders for handled celebration ' + event.id);
+    logAddOnInfo(
+      '[Auto-Gifter] Skipping popup reminders for handled celebration ' + (event.id || '')
+    );
     return;
   }
+  var resolvedPrefs =
+    prefs && typeof prefs === 'object'
+      ? prefs
+      : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
+  var list = Array.isArray(reminders) ? reminders : resolvedPrefs.reminders;
+  var isMuted = resolvedPrefs.remindersMuted === true;
+  var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
+  var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
+
+  // Support legacy event objects exposing CalendarEvent-style reminder methods
+  if (typeof event.removeAllReminders === 'function') {
+    event.removeAllReminders();
+    if (isMuted || !Array.isArray(list) || list.length === 0) {
+      return;
+    }
+    var added = 0;
+    for (var li = 0; li < list.length && added < 5; li++) {
+      var days = Number(list[li]);
+      if (isNaN(days) || days < 0) continue;
+      var mins = getReminderMinutesForHour(event, days, alertHour);
+      if (
+        (channel === 'popup' || channel === 'both') &&
+        typeof event.addPopupReminder === 'function' &&
+        added < 5
+      ) {
+        event.addPopupReminder(mins);
+        added += 1;
+      }
+      if (
+        (channel === 'email' || channel === 'both') &&
+        typeof event.addEmailReminder === 'function' &&
+        added < 5
+      ) {
+        event.addEmailReminder(mins);
+        added += 1;
+      }
+    }
+    return;
+  }
+
+  if (!event.id) return;
   if (
     typeof Calendar === 'undefined' ||
     !Calendar.Events ||
@@ -1111,29 +1347,28 @@ function applyPopupReminders(event, reminders, calendarId) {
   )
     return;
 
-  var list = Array.isArray(reminders) ? reminders : getUserReminderSettings();
-  if (list.length === 0) return;
-  if (remindersAlreadyMatch(event, list)) return;
+  if (!isMuted && (!Array.isArray(list) || list.length === 0)) return;
+  if (remindersAlreadyMatch(event, list, resolvedPrefs)) return;
 
   var targetCalId = calendarId || event._calendarId || 'primary';
-  var remindersPayload = buildPopupRemindersPayload(event, list);
+  var remindersPayload = buildPopupRemindersPayload(event, list, resolvedPrefs);
   if (!remindersPayload) return;
 
   try {
     Calendar.Events.patch({ reminders: remindersPayload }, targetCalId, event.id);
     event.reminders = remindersPayload;
     logAddOnInfo(
-      '[Auto-Gifter] Applied popup reminders (' +
+      '[Auto-Gifter] Applied reminders (' +
         remindersPayload.overrides
           .map(function (o) {
-            return o.minutes + 'm';
+            return o.method + ':' + o.minutes + 'm';
           })
           .join(', ') +
         ') on ' +
         event.id
     );
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note applying popup reminders: ' + err);
+    logAddOnInfo('[Auto-Gifter] Note applying reminders: ' + err);
   }
 }
 
@@ -1966,20 +2201,36 @@ function createReminderSettingsSection(currentReminders, options) {
     var opts = options && typeof options === 'object' ? options : {};
     var includeSyncWindow = opts.includeSyncWindow !== false;
     var includeSyncButton = opts.includeSyncButton !== false;
-    var reminders = Array.isArray(currentReminders) ? currentReminders : getUserReminderSettings();
+    var hasExplicitPrefs =
+      Array.isArray(opts.reminders) ||
+      typeof opts.remindersMuted === 'boolean' ||
+      typeof opts.alertHour === 'number' ||
+      typeof opts.reminderChannel === 'string';
+    var prefs = hasExplicitPrefs
+      ? opts
+      : getUserReminderPreferences(Array.isArray(currentReminders) ? currentReminders : undefined);
+    var reminders = Array.isArray(prefs.reminders) ? prefs.reminders : [];
+    var isMuted = prefs.remindersMuted === true || reminders.length === 0;
+    var alertHour = normalizeAlertHour(prefs.alertHour);
+    var reminderChannel = normalizeReminderChannel(prefs.reminderChannel);
     var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
 
     var settingsSection = CardService.newCardSection().setHeader('⚙️ Reminder & Sync Settings');
 
+    var dropdownType =
+      typeof CardService !== 'undefined' &&
+      CardService.SelectionInputType &&
+      (CardService.SelectionInputType.DROPDOWN ||
+        CardService.SelectionInputType.RADIO_BUTTON ||
+        CardService.SelectionInputType.CHECK_BOX);
+    var switchType =
+      typeof CardService !== 'undefined' &&
+      CardService.SelectionInputType &&
+      (CardService.SelectionInputType.SWITCH || CardService.SelectionInputType.CHECK_BOX);
+
     if (includeSyncWindow) {
       var syncWindowDays = getUserSyncWindowDays();
       var windowInput = CardService.newSelectionInput().setFieldName('syncWindowDays');
-      var dropdownType =
-        typeof CardService !== 'undefined' &&
-        CardService.SelectionInputType &&
-        (CardService.SelectionInputType.DROPDOWN ||
-          CardService.SelectionInputType.RADIO_BUTTON ||
-          CardService.SelectionInputType.CHECK_BOX);
       if (dropdownType && typeof windowInput.setType === 'function') {
         windowInput.setType(dropdownType);
       }
@@ -1996,6 +2247,16 @@ function createReminderSettingsSection(currentReminders, options) {
       settingsSection.addWidget(windowInput);
     }
 
+    var enableSwitch = CardService.newSelectionInput().setFieldName('enableReminders');
+    if (switchType && typeof enableSwitch.setType === 'function') {
+      enableSwitch.setType(switchType);
+    }
+    if (typeof enableSwitch.setTitle === 'function') {
+      enableSwitch.setTitle('Enable Reminders');
+    }
+    enableSwitch.addItem('Pause all calendar alerts without losing gift links', 'true', !isMuted);
+    settingsSection.addWidget(enableSwitch);
+
     var selectionInput = CardService.newSelectionInput().setFieldName('reminders');
 
     var type =
@@ -2009,24 +2270,61 @@ function createReminderSettingsSection(currentReminders, options) {
       selectionInput.setTitle('Choose Alert Times Before Celebrations');
     }
 
-    selectionInput.addItem('14 Days Before (Advance Planning)', '14', reminders.indexOf(14) !== -1);
-    selectionInput.addItem('7 Days Before (Recommended)', '7', reminders.indexOf(7) !== -1);
-    selectionInput.addItem('3 Days Before (Last Chance Order)', '3', reminders.indexOf(3) !== -1);
-    selectionInput.addItem('1 Day Before (Urgent Reminder)', '1', reminders.indexOf(1) !== -1);
+    selectionInput.addItem(
+      '14 Days Before (Advance Planning)',
+      '14',
+      !isMuted && reminders.indexOf(14) !== -1
+    );
+    selectionInput.addItem(
+      '7 Days Before (Recommended)',
+      '7',
+      !isMuted && reminders.indexOf(7) !== -1
+    );
+    selectionInput.addItem(
+      '3 Days Before (Last Chance Order)',
+      '3',
+      !isMuted && reminders.indexOf(3) !== -1
+    );
+    selectionInput.addItem(
+      '1 Day Before (Urgent Reminder)',
+      '1',
+      !isMuted && reminders.indexOf(1) !== -1
+    );
+    selectionInput.addItem('Same Day (On the Day)', '0', !isMuted && reminders.indexOf(0) !== -1);
 
     settingsSection.addWidget(selectionInput);
 
+    var hourInput = CardService.newSelectionInput().setFieldName('alertHour');
+    if (dropdownType && typeof hourInput.setType === 'function') {
+      hourInput.setType(dropdownType);
+    }
+    if (typeof hourInput.setTitle === 'function') {
+      hourInput.setTitle('Alert Time');
+    }
+    for (var h = 0; h < 24; h++) {
+      hourInput.addItem(formatAlertHourLabel(h), String(h), alertHour === h);
+    }
+    settingsSection.addWidget(hourInput);
+
+    var channelInput = CardService.newSelectionInput().setFieldName('reminderChannel');
+    if (dropdownType && typeof channelInput.setType === 'function') {
+      channelInput.setType(dropdownType);
+    }
+    if (typeof channelInput.setTitle === 'function') {
+      channelInput.setTitle('Delivery Channel');
+    }
+    channelInput.addItem('Popup', 'popup', reminderChannel === 'popup');
+    channelInput.addItem('Email', 'email', reminderChannel === 'email');
+    channelInput.addItem('Both (Popup + Email, max 2 days)', 'both', reminderChannel === 'both');
+    settingsSection.addWidget(channelInput);
+
     settingsSection.addWidget(
       CardService.newTextParagraph().setText(
-        'Unchecking all turns Yearly reminders off. Changes apply to new enrichments or when you re-sync.'
+        'Unchecking all or turning off Enable Reminders mutes Yearly alerts. With Both channels, Google Calendar limits alerts to 2 lead days (max 5 total). Changes apply to new enrichments or when you re-sync.'
       )
     );
 
     var weeklySwitch = CardService.newSelectionInput().setFieldName('weeklyAutoSync');
-    var switchType =
-      typeof CardService !== 'undefined' &&
-      CardService.SelectionInputType &&
-      (CardService.SelectionInputType.SWITCH || CardService.SelectionInputType.CHECK_BOX);
     if (switchType && typeof weeklySwitch.setType === 'function') {
       weeklySwitch.setType(switchType);
     }
@@ -2327,10 +2625,62 @@ function onSaveAddonSettings(e) {
       return parseInt(s, 10);
     })
     .filter(function (n) {
-      return !isNaN(n) && n > 0;
+      return !isNaN(n) && n >= 0;
     });
 
-  saveUserReminderSettings(numList);
+  var rawAlertHour = formInputs.alertHour;
+  if (Array.isArray(rawAlertHour)) {
+    rawAlertHour = rawAlertHour[0];
+  }
+  var hasAlertHourField =
+    rawAlertHour !== undefined && rawAlertHour !== null && rawAlertHour !== '';
+  var alertHour = hasAlertHourField
+    ? normalizeAlertHour(rawAlertHour)
+    : getUserReminderPreferences(numList).alertHour;
+
+  var rawChannel = formInputs.reminderChannel;
+  if (Array.isArray(rawChannel)) {
+    rawChannel = rawChannel[0];
+  }
+  var hasChannelField = rawChannel !== undefined && rawChannel !== null && rawChannel !== '';
+  var reminderChannel = hasChannelField
+    ? normalizeReminderChannel(rawChannel)
+    : getUserReminderPreferences(numList).reminderChannel;
+
+  var rawEnable = formInputs.enableReminders;
+  var rawMuted = formInputs.remindersMuted;
+  var explicitlyDisabled = false;
+  if (
+    rawMuted === true ||
+    rawMuted === 'true' ||
+    (Array.isArray(rawMuted) && (rawMuted.indexOf('true') !== -1 || rawMuted.indexOf(true) !== -1))
+  ) {
+    explicitlyDisabled = true;
+  } else if (rawEnable !== undefined) {
+    if (Array.isArray(rawEnable)) {
+      explicitlyDisabled = rawEnable.indexOf('true') === -1 && rawEnable.indexOf(true) === -1;
+    } else {
+      explicitlyDisabled = rawEnable !== 'true' && rawEnable !== true;
+    }
+  } else if ((hasAlertHourField || hasChannelField) && rawEnable === undefined) {
+    // CardService omits unchecked SWITCH fields when submitting the full settings form
+    explicitlyDisabled = true;
+  }
+
+  var remindersMuted = explicitlyDisabled || numList.length === 0;
+  var finalReminders = remindersMuted ? [] : numList;
+  var wasCappedForBoth = false;
+  if (!remindersMuted && reminderChannel === 'both' && finalReminders.length > 2) {
+    finalReminders = finalReminders.slice(0, 2);
+    wasCappedForBoth = true;
+  }
+
+  saveUserReminderPreferences({
+    reminders: finalReminders,
+    remindersMuted: remindersMuted,
+    alertHour: alertHour,
+    reminderChannel: reminderChannel,
+  });
 
   var rawSyncWindow = formInputs.syncWindowDays;
   if (Array.isArray(rawSyncWindow)) {
@@ -2355,12 +2705,27 @@ function onSaveAddonSettings(e) {
     removeWeeklyTrigger();
   }
 
-  var notificationText =
-    numList.length === 0
-      ? '✓ Settings saved: Reminders turned off. Existing enriched events update when you re-sync.'
-      : '✓ Settings saved: ' +
-        numList.join(', ') +
-        ' days before. Existing enriched events update when you re-sync.';
+  var notificationText;
+  if (remindersMuted) {
+    notificationText =
+      '✓ Settings saved: Reminders turned off (muted). Existing enriched events update when you re-sync.';
+  } else if (wasCappedForBoth) {
+    notificationText =
+      '✓ Settings saved: Google Calendar allows max 5 reminders per event; kept ' +
+      finalReminders.join(', ') +
+      ' days (' +
+      formatAlertHourLabel(alertHour) +
+      ', Both). Existing enriched events update when you re-sync.';
+  } else {
+    notificationText =
+      '✓ Settings saved: ' +
+      finalReminders.join(', ') +
+      ' days before at ' +
+      formatAlertHourLabel(alertHour) +
+      ' (' +
+      reminderChannel +
+      '). Existing enriched events update when you re-sync.';
+  }
 
   return CardService.newActionResponseBuilder()
     .setNotification(CardService.newNotification().setText(notificationText))
@@ -2480,9 +2845,72 @@ function buildCelebrationCard(
   var deliveryDateForUrls =
     deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
 
-  // Fetch Top 3 FloristOne Bestsellers for a compact sidebar view
-  var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 3) : [];
+  // Fetch unified catalog (flowers + budget-friendly gift cards) filtered by budget tier
+  var activeBudgetFilter =
+    greetingOptions && greetingOptions.budgetFilter ? String(greetingOptions.budgetFilter) : 'all';
   var affiliateId = getConfiguredFloristAffiliateId(core);
+  var bestsellers =
+    activeBudgetFilter === 'all' && core.getBestsellers
+      ? core.getBestsellers(occasionCategory, 3)
+      : core && typeof core.queryUnifiedCatalog === 'function'
+        ? core.queryUnifiedCatalog({
+            occasion: occasionCategory,
+            category: 'flowers',
+            budget: activeBudgetFilter,
+            locale: userLocale,
+            surface: 'gas_addon',
+            affiliateId: affiliateId,
+            deliveryDate: deliveryDateForUrls,
+            flowerLimit: 3,
+          })
+        : core.getBestsellers
+          ? core.getBestsellers(occasionCategory, 3)
+          : [];
+  var unifiedGiftCards =
+    core && typeof core.queryUnifiedCatalog === 'function'
+      ? core.queryUnifiedCatalog({
+          occasion: occasionCategory,
+          category: 'gift_card',
+          budget: activeBudgetFilter,
+          locale: userLocale,
+          surface: 'gas_addon',
+          recipientName: recipientName,
+          amount: 25,
+        })
+      : (surfaceInfo.digitalGiftCards || []).map(function (p) {
+          return {
+            id: p.id,
+            partnerId: p.id,
+            name: p.name,
+            subtitle: p.tagline || 'Digital Gift Card',
+            logoEmoji: p.logoEmoji || '🎁',
+            matchingAmounts:
+              core && Array.isArray(core.STANDARD_AMOUNTS)
+                ? core.STANDARD_AMOUNTS
+                : [15, 25, 50, 100],
+            isGlobal: Boolean(p.isGlobal),
+            regionLabel: p.regionLabel || 'US & Canada',
+            isVerifiedAffiliate: true,
+          };
+        });
+
+  function buildGasGiftCardUrl(gcItem, amt) {
+    if (!gcItem) return '';
+    var pId = gcItem.partnerId || gcItem.id;
+    var url = '';
+    if (gcItem.isVerifiedAffiliate && core && typeof core.buildPartnerUrl === 'function') {
+      url = core.buildPartnerUrl(pId, {
+        amount: amt,
+        surface: 'gas_addon',
+        occasion: occasionCategory,
+        recipientName: recipientName,
+      });
+    }
+    if (!url && core && typeof core.buildGiftUrl === 'function') {
+      url = core.buildGiftUrl(gcItem.id, amt, 'gas_addon__' + occasionCategory, recipientName);
+    }
+    return url || gcItem.checkoutUrl || '';
+  }
 
   var card = CardService.newCardBuilder().setHeader(
     buildCardHeader('Yearly 🎁', recipientName + "'s Celebration")
@@ -2744,6 +3172,38 @@ function buildCelebrationCard(
   configureCollapsibleSection(greetingSection, 2);
   card.addSection(greetingSection);
 
+  // Helper to build the CardService budget filter dropdown widget
+  function buildBudgetFilterDropdownWidget() {
+    if (typeof CardService.newSelectionInput !== 'function') return null;
+    var budgetDropdown = CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.DROPDOWN)
+      .setTitle('Budget Filter')
+      .setFieldName('budgetFilter')
+      .addItem('All Budgets', 'all', activeBudgetFilter === 'all')
+      .addItem('Under $30', 'under_30', activeBudgetFilter === 'under_30')
+      .addItem('Under $60', 'under_60', activeBudgetFilter === 'under_60')
+      .addItem('$80+', '80_plus', activeBudgetFilter === '80_plus');
+    if (typeof budgetDropdown.setOnChangeAction === 'function') {
+      budgetDropdown.setOnChangeAction(
+        CardService.newAction()
+          .setFunctionName('onSelectBudgetFilter')
+          .setParameters({
+            calendarId: String(targetCalId),
+            eventId: String(targetEvtId),
+            recipientName: String(recipientName),
+            celebrationType: String(celebrationType),
+            occasionCategory: String(occasionCategory),
+            userLocale: String(userLocale || ''),
+            currentTone: String(selectedTone),
+            relationship: String(selectedRelationship),
+          })
+      );
+    }
+    return budgetDropdown;
+  }
+
+  var budgetDropdownAdded = false;
+
   // --- SECTION 1: TOP FLORISTONE BOUQUETS ($79.95+, US & CANADA) ---
   var floristSection = null;
   if (bestsellers.length > 0) {
@@ -2761,6 +3221,12 @@ function buildCelebrationCard(
             ? '⚠️ Event Date Passed'
             : '⚠️ Same-Day Cutoff Passed'
         : '🇺🇸🇨🇦 US & Canada Delivery Policy';
+
+    var floristBudgetWidget = buildBudgetFilterDropdownWidget();
+    if (floristBudgetWidget) {
+      floristSection.addWidget(floristBudgetWidget);
+      budgetDropdownAdded = true;
+    }
 
     floristSection.addWidget(
       CardService.newDecoratedText()
@@ -2867,13 +3333,21 @@ function buildCelebrationCard(
     }
   }
 
-  // --- SECTION 2: DIGITAL GIFT CARDS ($15-$100 TIERS, ONLY WHEN VERIFIED) ---
+  // --- SECTION 2: GIFT CARDS ($15-$100 TIERS, BUDGET-FILTERED) ---
   var giftCardSection = null;
-  if (digitalPartners.length > 0) {
+  if (unifiedGiftCards.length > 0) {
     var gcHeader = surfaceInfo.isNorthAmerica
       ? '🎁 Digital Gift Cards ($15–$100)'
       : '🌍 Global Digital Gift Cards ($15–$100)';
     giftCardSection = CardService.newCardSection().setHeader(gcHeader);
+
+    if (!budgetDropdownAdded) {
+      var gcBudgetWidget = buildBudgetFilterDropdownWidget();
+      if (gcBudgetWidget) {
+        giftCardSection.addWidget(gcBudgetWidget);
+        budgetDropdownAdded = true;
+      }
+    }
 
     giftCardSection.addWidget(
       CardService.newDecoratedText()
@@ -2885,46 +3359,45 @@ function buildCelebrationCard(
         .setBottomLabel(
           deliveryPolicy.recommendDigitalGiftCard && deliveryPolicy.digitalFallbackCta
             ? deliveryPolicy.digitalFallbackCta
-            : 'Pick a $15, $25, $50, or $100 tier to open partner checkout in 1 click.'
+            : 'Pick a $15, $25, $50, or $100 tier to open checkout in 1 click.'
         )
         .setWrapText(true)
     );
 
-    var tierAmounts =
+    var fallbackAmounts =
       core && Array.isArray(core.STANDARD_AMOUNTS) && core.STANDARD_AMOUNTS.length > 0
         ? core.STANDARD_AMOUNTS
         : [15, 25, 50, 100];
-    digitalPartners.forEach(function (partner, partnerIndex) {
+    unifiedGiftCards.forEach(function (gcItem, gcIndex) {
       giftCardSection.addWidget(
         CardService.newDecoratedText()
-          .setText(partner.logoEmoji + ' <b>' + partner.name + '</b>')
+          .setText((gcItem.logoEmoji || '🎁') + ' <b>' + gcItem.name + '</b>')
           .setBottomLabel(
-            (partner.isGlobal ? '🌍 ' : '🇺🇸 ') + partner.regionLabel + ' • ' + partner.tagline
+            (gcItem.isGlobal ? '🌍 ' : '🇺🇸 ') +
+              (gcItem.regionLabel || 'US & Canada') +
+              ' • ' +
+              (gcItem.subtitle || gcItem.description || 'Instant digital delivery')
           )
           .setWrapText(true)
       );
 
+      var itemAmounts =
+        Array.isArray(gcItem.matchingAmounts) && gcItem.matchingAmounts.length > 0
+          ? gcItem.matchingAmounts
+          : fallbackAmounts;
       var tierBtnSet = CardService.newButtonSet();
-      tierAmounts.forEach(function (amt) {
-        var partnerUrl =
-          core && typeof core.buildPartnerUrl === 'function'
-            ? core.buildPartnerUrl(partner.id, {
-                amount: amt,
-                surface: 'gas_addon',
-                occasion: occasionCategory,
-                recipientName: recipientName,
-              })
-            : '';
-        if (partnerUrl) {
+      itemAmounts.forEach(function (amt) {
+        var gcUrl = buildGasGiftCardUrl(gcItem, amt);
+        if (gcUrl) {
           var btn = CardService.newTextButton()
             .setText('Send $' + amt)
             .setTextButtonStyle(
-              partnerIndex === 0 && amt === 25
+              gcIndex === 0 && amt === (gcItem.defaultAmount || 25)
                 ? CardService.TextButtonStyle.FILLED
                 : CardService.TextButtonStyle.OUTLINED
             )
             .setOpenLink(
-              CardService.newOpenLink().setUrl(partnerUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
+              CardService.newOpenLink().setUrl(gcUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
             );
           tierBtnSet.addButton(btn);
         }
@@ -2975,13 +3448,8 @@ function buildCelebrationCard(
         )
     );
 
-    if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
-      var gasFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
-        amount: 25,
-        surface: 'gas_addon',
-        occasion: occasionCategory,
-        recipientName: recipientName,
-      });
+    if (unifiedGiftCards.length > 0) {
+      var gasFallbackUrl = buildGasGiftCardUrl(unifiedGiftCards[0], 25);
       if (gasFallbackUrl) {
         moreBtnSet.addButton(
           CardService.newTextButton()
@@ -3853,6 +4321,7 @@ function buildUpdatedGreetingResponse(
         tone: nextTone,
         relationship: relationship,
         greeting: greeting,
+        budgetFilter: params.budgetFilter || 'all',
         variantIndex: safeVariantIndex,
       }
     );
@@ -4153,6 +4622,41 @@ function onUndoMarkSent(e) {
   }
 
   return responseBuilder.build();
+}
+
+/**
+ * CardService action callback when the user selects a budget filter tier from the dropdown,
+ * re-rendering the celebration card with matching gift cards and/or FloristOne bouquets.
+ */
+function onSelectBudgetFilter(e) {
+  var params = (e && e.parameters) || {};
+  var rawBudget = extractCardFormStringInput(e, 'budgetFilter') || params.budgetFilter || 'all';
+  var allowedBudgets = ['all', 'under_30', 'under_60', '80_plus'];
+  var selectedBudget = allowedBudgets.indexOf(rawBudget) !== -1 ? rawBudget : 'all';
+  var budgetLabels = {
+    all: 'All Budgets',
+    under_30: 'Under $30',
+    under_60: 'Under $60',
+    '80_plus': '$80+',
+  };
+
+  var nextParams = {
+    calendarId: params.calendarId || 'primary',
+    eventId: params.eventId || '',
+    recipientName: params.recipientName || 'Friend',
+    celebrationType: params.celebrationType || 'birthday',
+    occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
+    userLocale: params.userLocale || '',
+    budgetFilter: selectedBudget,
+  };
+
+  return buildUpdatedGreetingResponse(
+    nextParams,
+    params.currentTone || 'warm',
+    params.relationship || 'friend',
+    undefined,
+    'Filtered gifts: ' + (budgetLabels[selectedBudget] || 'All Budgets')
+  );
 }
 
 /**
@@ -5609,6 +6113,7 @@ if (typeof module !== 'undefined' && module.exports) {
     findCalendarEvent: findCalendarEvent,
     enrichCalendarEvent: enrichCalendarEvent,
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
+    getReminderMinutesForHour: getReminderMinutesForHour,
     resolveUserTimeZone: resolveUserTimeZone,
     getLocalWallClockDate: getLocalWallClockDate,
     getEventStartDateForPolicy: getEventStartDateForPolicy,
@@ -5635,6 +6140,8 @@ if (typeof module !== 'undefined' && module.exports) {
     onViewHealthLogsCard: onViewHealthLogsCard,
     getUserReminderSettings: getUserReminderSettings,
     saveUserReminderSettings: saveUserReminderSettings,
+    getUserReminderPreferences: getUserReminderPreferences,
+    saveUserReminderPreferences: saveUserReminderPreferences,
     getUserSyncWindowDays: getUserSyncWindowDays,
     saveUserSyncWindowDays: saveUserSyncWindowDays,
     getWeeklyAutoSyncEnabled: getWeeklyAutoSyncEnabled,
@@ -5660,6 +6167,7 @@ if (typeof module !== 'undefined' && module.exports) {
     clearEventPopupReminders: clearEventPopupReminders,
     isEventMarkedGiftSent: isEventMarkedGiftSent,
     getEventGiftSentRecord: getEventGiftSentRecord,
+    onSelectBudgetFilter: onSelectBudgetFilter,
     onShareGreetingWhatsApp: onShareGreetingWhatsApp,
     onShareGreetingEmail: onShareGreetingEmail,
     testEnrichmentInEditor: testEnrichmentInEditor,

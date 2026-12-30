@@ -1535,8 +1535,8 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
         reminders: {
           useDefault: false,
           overrides: [
-            { method: 'popup', minutes: 7 * 1440 },
-            { method: 'popup', minutes: 3 * 1440 },
+            { method: 'popup', minutes: (7 * 24 - 11) * 60 },
+            { method: 'popup', minutes: (3 * 24 - 11) * 60 },
           ],
         },
       });
@@ -1602,6 +1602,147 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(patchesByEvent['evt-sent-1'].reminders).toBeUndefined();
       expect(patchesByEvent['evt-pending-2'].reminders).toBeDefined();
       expect(patchesByEvent['evt-pending-2'].reminders.overrides.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('Unified reminder preferences (remindersMuted, alertHour, reminderChannel, showBadge)', () => {
+    it('migrates legacy { reminders: [7, 3] } settings with defaults for new keys', async () => {
+      await new Promise<void>((resolve) =>
+        mockChrome.storage.sync.set({ reminders: [7, 3] }, () => resolve())
+      );
+
+      const settings = await storage.getSettings();
+      expect(settings.reminders).toEqual([7, 3]);
+      expect(settings.remindersMuted).toBe(false);
+      expect(settings.alertHour).toBe(11);
+      expect(settings.reminderChannel).toBe('popup');
+      expect(settings.showBadge).toBe(true);
+    });
+
+    it('computes all-day and timed reminder overrides from alertHour, channel, and Same Day (0), capping at 5 overrides', () => {
+      const emailAllDay = storage.buildReminderOverridesForDays([7, 0], true, {
+        alertHour: 9,
+        reminderChannel: 'email',
+      });
+      expect(emailAllDay).toEqual([
+        { method: 'email', minutes: (7 * 24 - 9) * 60 },
+        { method: 'email', minutes: 0 },
+      ]);
+
+      const timedOverrides = storage.buildReminderOverridesForDays([1], false, {
+        alertHour: 9,
+        reminderChannel: 'popup',
+        startDateTime: '2026-06-15T14:30:00',
+      });
+      expect(timedOverrides).toEqual([
+        { method: 'popup', minutes: 1 * 1440 + (14 * 60 + 30) - 9 * 60 },
+      ]);
+
+      const bothCapped = storage.buildReminderOverridesForDays([14, 7, 3], true, {
+        alertHour: 11,
+        reminderChannel: 'both',
+      });
+      expect(bothCapped.length).toBeLessThanOrEqual(5);
+      expect(bothCapped).toHaveLength(5);
+      expect(bothCapped.some((o: any) => o.method === 'popup')).toBe(true);
+      expect(bothCapped.some((o: any) => o.method === 'email')).toBe(true);
+    });
+
+    it('patches { useDefault: false, overrides: [] } when remindersMuted is true and never restores [7, 3]', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      await storage.saveSettings({
+        reminders: [],
+        remindersMuted: true,
+        alertHour: 9,
+        reminderChannel: 'email',
+        showBadge: false,
+      });
+
+      const reloaded = await storage.getSettings();
+      expect(reloaded.reminders).toEqual([]);
+      expect(reloaded.remindersMuted).toBe(true);
+      expect(reloaded.showBadge).toBe(false);
+
+      const patchBodies: any[] = [];
+      (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+        if (opts && opts.method === 'PATCH') {
+          patchBodies.push(JSON.parse(opts.body));
+          return makeResponse(200, { ok: true });
+        }
+        return makeResponse(200, {
+          id: 'evt-muted-1',
+          summary: "Alex's Birthday",
+          description: '',
+          start: { date: '2026-09-10' },
+          reminders: {
+            useDefault: false,
+            overrides: [{ method: 'popup', minutes: (7 * 24 - 11) * 60 }],
+          },
+        });
+      });
+
+      const res = await storage.enrichCalendarEvent({
+        id: 'evt-muted-1',
+        calendarId: 'primary',
+        title: "Alex's Birthday",
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+        date: '2026-09-10',
+        isAllDay: true,
+      });
+
+      expect(res.ok).toBe(true);
+      expect(patchBodies).toHaveLength(1);
+      expect(patchBodies[0].reminders).toEqual({ useDefault: false, overrides: [] });
+    });
+
+    it('patches email overrides at custom alertHour (9 AM) including Same Day (0)', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      await storage.saveSettings({
+        reminders: [7, 0],
+        remindersMuted: false,
+        alertHour: 9,
+        reminderChannel: 'email',
+      });
+
+      const patchBodies: any[] = [];
+      (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+        if (opts && opts.method === 'PATCH') {
+          patchBodies.push(JSON.parse(opts.body));
+          return makeResponse(200, { ok: true });
+        }
+        return makeResponse(200, {
+          id: 'evt-email-9am',
+          summary: "Maya's Birthday",
+          description: '',
+          start: { date: '2026-09-12' },
+          reminders: { useDefault: true },
+        });
+      });
+
+      const res = await storage.enrichCalendarEvent({
+        id: 'evt-email-9am',
+        calendarId: 'primary',
+        title: "Maya's Birthday",
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        date: '2026-09-12',
+        isAllDay: true,
+      });
+
+      expect(res.ok).toBe(true);
+      expect(patchBodies).toHaveLength(1);
+      expect(patchBodies[0].reminders).toEqual({
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: (7 * 24 - 9) * 60 },
+          { method: 'email', minutes: 0 },
+        ],
+      });
     });
   });
 

@@ -91,6 +91,7 @@
         supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'DE', 'FR', 'JP', 'AU'],
         isGlobal: true,
         regionLabel: 'Global Digital Delivery',
+        directUrlTemplate: 'https://www.amazon.com/dp/B07PCMWTSG?amount={amount}',
         affiliateUrlTemplate:
           'https://www.amazon.com/dp/B07PCMWTSG?amount={amount}&tag={affiliateId}&ascsubtag={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
       },
@@ -114,6 +115,7 @@
         supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'EU'],
         isGlobal: true,
         regionLabel: 'Global Digital Delivery',
+        directUrlTemplate: 'https://www.starbucks.com/gift?amount={amount}',
         affiliateUrlTemplate: '',
       },
       {
@@ -136,6 +138,7 @@
         supportedRegions: ['US', 'CA', 'AU'],
         isGlobal: false,
         regionLabel: 'US, CA & AU Digital',
+        directUrlTemplate: 'https://www.doordash.com/gift-cards/?amount={amount}',
         affiliateUrlTemplate: '',
       },
       {
@@ -158,6 +161,7 @@
         supportedRegions: ['US'],
         isGlobal: false,
         regionLabel: 'US Only',
+        directUrlTemplate: 'https://www.target.com/c/gift-cards/-/N-5xsxu?amount={amount}',
         affiliateUrlTemplate: '',
       },
       {
@@ -185,6 +189,12 @@
         browseUrlTemplate:
           'https://www.floristone.com/index.cfm?source_id=aff&affiliateid={affiliateId}&subid={subId}',
       },
+    ];
+    var UNIFIED_GIFT_CARD_IDS = [
+      'starbucks_egift',
+      'doordash_egift',
+      'amazon_egift',
+      'target_egift',
     ];
 
     // prettier-ignore
@@ -1790,6 +1800,174 @@
       return activeGiftCards.concat(floristBrands);
     }
 
+    function buildDirectGiftCardUrl(partner, amount) {
+      if (!partner || !partner.directUrlTemplate) return '';
+      var amt =
+        typeof amount === 'number' && isFinite(amount) && amount > 0
+          ? amount
+          : DEFAULT_GIFT_CARD_AMOUNT;
+      return enforceHttps(
+        normalizeHttpsUrl(
+          partner.directUrlTemplate.replace(/\{amount\}/g, encodeURIComponent(String(amt)))
+        )
+      );
+    }
+
+    function queryUnifiedCatalog(options) {
+      var o = options || {};
+      var occ = o.occasion || 'birthday';
+      var rc = String(o.category || 'all')
+        .toLowerCase()
+        .trim();
+      var cat = /^(gift_?cards?|digital_gift_card)$/.test(rc)
+        ? 'gift_card'
+        : /^(flowers?|floral|bouquets)$/.test(rc)
+          ? 'flowers'
+          : 'all';
+      var bgt = String(o.budget || 'all')
+        .toLowerCase()
+        .trim();
+      var minP =
+        typeof o.minPrice === 'number' && isFinite(o.minPrice)
+          ? o.minPrice
+          : bgt === '80_plus'
+            ? 80
+            : null;
+      var maxP =
+        typeof o.maxPrice === 'number' && isFinite(o.maxPrice)
+          ? o.maxPrice
+          : bgt === 'under_30'
+            ? 30
+            : bgt === 'under_60'
+              ? 60
+              : null;
+      var sort = String(o.sort || 'recommended')
+        .toLowerCase()
+        .trim();
+      var region = o.region || o.locale ? detectUserRegion(o.region || o.locale) : undefined;
+      var surface = o.surface || 'ext_modal';
+      var flLimit = typeof o.flowerLimit === 'number' && o.flowerLimit > 0 ? o.flowerLimit : 5;
+      var results = [];
+      var rank = 0;
+
+      if (cat === 'all' || cat === 'flowers') {
+        var bs = getBestsellers(occ, flLimit, o.referenceDate);
+        for (var f = 0; f < bs.length; f++) {
+          var b = bs[f];
+          var bp = typeof b.price === 'number' ? b.price : 0;
+          if ((maxP !== null && bp > maxP) || (minP !== null && bp < minP)) continue;
+          var cartUrl = getFloristOneCartUrl(b.id, {
+            affiliateId: o.affiliateId,
+            surface: surface,
+            occasion: occ,
+            slot: 'slot' + (f + 1),
+            deliveryDate: o.deliveryDate,
+          });
+          results.push({
+            id: b.id,
+            type: 'flowers',
+            category: 'flowers',
+            name: b.name,
+            subtitle: b.category || 'Hand-Delivered Bouquet',
+            description: b.description || '',
+            logoEmoji: '💐',
+            primaryColor: '#E11D48',
+            price: bp,
+            minPrice: bp,
+            maxPrice: bp,
+            supportedAmounts: [bp],
+            matchingAmounts: [bp],
+            defaultAmount: bp,
+            thumbnailImage: b.thumbnailImage || '',
+            detailImage: b.detailImage || '',
+            cartUrl: cartUrl,
+            checkoutUrl: cartUrl,
+            isGlobal: false,
+            regionLabel: 'US & Canada Delivery',
+            _rank: rank++,
+          });
+        }
+      }
+
+      if (cat === 'all' || cat === 'gift_card') {
+        var seen = {};
+        var gcList = getActivePartners({
+          category: 'digital_gift_card',
+          region: region,
+          credentials: o.credentials,
+        });
+        for (var u = 0; u < UNIFIED_GIFT_CARD_IDS.length; u++) {
+          var up = getPartnerById(UNIFIED_GIFT_CARD_IDS[u]);
+          if (up) gcList.push(up);
+        }
+        var subid =
+          'yearly_' +
+          sanitizeTrackingToken(surface, 'direct') +
+          '_' +
+          sanitizeTrackingToken(occ, 'general');
+        for (var g = 0; g < gcList.length; g++) {
+          var p = gcList[g];
+          if (!p || seen[p.id]) continue;
+          if (
+            region &&
+            !isNorthAmericaRegion(region) &&
+            !p.isGlobal &&
+            p.supportedRegions.indexOf('GLOBAL') === -1 &&
+            p.supportedRegions.indexOf(region) === -1
+          )
+            continue;
+          seen[p.id] = true;
+          var amts = Array.isArray(p.supportedAmounts) ? p.supportedAmounts : STANDARD_AMOUNTS;
+          var match = amts.filter(function (a) {
+            return (maxP === null || a <= maxP) && (minP === null || a >= minP);
+          });
+          if (!match.length) continue;
+          var defAmt =
+            match.indexOf(DEFAULT_GIFT_CARD_AMOUNT) !== -1
+              ? DEFAULT_GIFT_CARD_AMOUNT
+              : match[match.length - 1];
+          var url = buildGiftUrl(p.id, defAmt, subid, o.recipientName, undefined, surface);
+          if (!url) continue;
+          results.push({
+            id: Array.isArray(p.aliases) && p.aliases[0] ? p.aliases[0] : p.id,
+            partnerId: p.id,
+            type: 'gift_card',
+            category: 'gift_card',
+            name: p.name.replace(/\s+eGift(?:\s+Card)?$/i, ''),
+            subtitle: p.subcategory || 'Digital Gift Card',
+            description: p.tagline || '',
+            logoEmoji: p.logoEmoji || '🎁',
+            primaryColor: p.primaryColor || '#0F766E',
+            price: defAmt,
+            minPrice: match[0],
+            maxPrice: match[match.length - 1],
+            supportedAmounts: amts.slice(),
+            matchingAmounts: match,
+            defaultAmount: defAmt,
+            checkoutUrl: url,
+            isVerifiedAffiliate: isPartnerEnabled(p, o.credentials),
+            isGlobal: Boolean(p.isGlobal),
+            regionLabel: p.regionLabel || 'Digital Delivery',
+            _rank: rank++,
+          });
+        }
+      }
+
+      if (sort === 'price_asc' || sort === 'price_desc') {
+        results.sort(function (a, b) {
+          var d =
+            sort === 'price_asc'
+              ? (a.type === 'gift_card' ? a.minPrice : a.price) -
+                (b.type === 'gift_card' ? b.minPrice : b.price)
+              : b.price - a.price;
+          return d !== 0 ? d : a._rank - b._rank;
+        });
+      }
+
+      for (var i = 0; i < results.length; i++) delete results[i]._rank;
+      return typeof o.limit === 'number' && o.limit > 0 ? results.slice(0, o.limit) : results;
+    }
+
     function getBrand(brandId) {
       if (!brandId) return undefined;
       var partner = getPartnerById(brandId);
@@ -1842,7 +2020,7 @@
           : deliveryContext;
       var partner = getPartnerById(brandIdOrCode);
       if (partner) {
-        return normalizeHttpsUrl(
+        var partnerUrl = normalizeHttpsUrl(
           buildPartnerUrl(brandIdOrCode, {
             amount: amount,
             subId: subId,
@@ -1852,6 +2030,12 @@
             deliveryDate: deliveryDate,
           })
         );
+        if (partnerUrl) {
+          return partnerUrl;
+        }
+        if (partner.directUrlTemplate) {
+          return buildDirectGiftCardUrl(partner, amount);
+        }
       }
 
       var code = String(brandIdOrCode).trim();
@@ -1878,6 +2062,7 @@
       '<!-- autogifter:start -->',
       '💬 suggested greeting:',
       '🎁 instant digital gift cards',
+      '🎁 quick gift cards',
       '🌍 global digital gift cards',
       '🌸 floristone flower delivery',
       'top 5 hand-delivered flower bouquets',
@@ -2001,6 +2186,44 @@
             );
           }
         });
+      } else {
+        var quickCardAmt =
+          STANDARD_AMOUNTS.indexOf(giftCardAmt) !== -1 ? giftCardAmt : DEFAULT_GIFT_CARD_AMOUNT;
+        var quickCards = queryUnifiedCatalog({
+          category: 'gift_card',
+          region: region,
+          surface: surface,
+          occasion: occasion,
+          recipientName: recipient,
+        });
+        if (quickCards.length > 0) {
+          digitalLines.push('🎁 Quick Gift Cards ($' + quickCardAmt + '):');
+          quickCards.forEach(function (card, idx) {
+            var cardUrl = buildGiftUrl(
+              card.id,
+              quickCardAmt,
+              'yearly_' + surface + '_' + sanitizeTrackingToken(occasion, 'general'),
+              recipient,
+              undefined,
+              surface
+            );
+            if (cardUrl) {
+              digitalLines.push(
+                idx +
+                  1 +
+                  '. <a href="' +
+                  cardUrl +
+                  '">' +
+                  card.logoEmoji +
+                  ' Send ' +
+                  card.name +
+                  ' Gift Card ($' +
+                  quickCardAmt +
+                  ')</a>'
+              );
+            }
+          });
+        }
       }
 
       var floralLines = [];
@@ -3011,6 +3234,7 @@
       getBestsellers: getBestsellers,
       getFullCatalog: getFullCatalog,
       getCatalog: getCatalog,
+      queryUnifiedCatalog: queryUnifiedCatalog,
       getBrand: getBrand,
       getCelebrationEmoji: getCelebrationEmoji,
       normalizeHttpsUrl: normalizeHttpsUrl,

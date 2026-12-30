@@ -806,4 +806,66 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
       delete (global as any).AutoGifterTelemetry;
     }
   });
+
+  it('clears toolbar badge when showBadge is false or remindersMuted is true and keeps it empty across background syncs', async () => {
+    const bg = loadBackground();
+    const urgentEvents = [{ id: 'ev-urgent', daysUntil: 2, recipientName: 'Sam' }];
+
+    // 1. Direct updateToolbarBadge checks
+    bg.updateToolbarBadge(urgentEvents, { showBadge: false, remindersMuted: false });
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+
+    bg.updateToolbarBadge(urgentEvents, { showBadge: true, remindersMuted: true });
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+
+    bg.updateToolbarBadge(urgentEvents, { showBadge: true, remindersMuted: false });
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+    // 2. Live performBackgroundSync with showBadge: false keeps badge empty
+    mockChrome.action.setBadgeText.mockClear();
+    mockStorage.getSettings = jest.fn().mockResolvedValue({
+      syncWindowDays: 365,
+      autoEnrichCalendar: false,
+      showBadge: false,
+      remindersMuted: false,
+    });
+    mockStorage.fetchCalendarEventsViaOAuth.mockResolvedValue({
+      ok: true,
+      data: {
+        status: 'ok',
+        sync: { scanned: 1, enriched: 0, events: urgentEvents },
+      },
+    });
+
+    const liveRes = await bg.performBackgroundSync({ interactive: false, force: true });
+    expect(liveRes.ok).toBe(true);
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+
+    // 3. Cooldown cache-hit performBackgroundSync with remindersMuted: true keeps badge empty
+    mockChrome.action.setBadgeText.mockClear();
+    mockStorage.fetchCalendarEventsViaOAuth.mockClear();
+    mockChrome.storage.local.get = jest.fn(
+      (keys: string[], cb: (res: Record<string, any>) => void) => {
+        const out: Record<string, any> = {};
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(localStore, k)) out[k] = localStore[k];
+        }
+        cb(out);
+      }
+    );
+    mockStorage.getSettings = jest.fn().mockResolvedValue({
+      syncWindowDays: 365,
+      autoEnrichCalendar: false,
+      showBadge: true,
+      remindersMuted: true,
+    });
+    mockStorage.getCachedCelebrationsAsync = jest.fn().mockResolvedValue(urgentEvents);
+    localStore[bg.LAST_SYNC_AT_KEY] = Date.now();
+
+    const cachedRes = await bg.performBackgroundSync({ interactive: false, force: false });
+    expect(cachedRes.ok).toBe(true);
+    expect(cachedRes.fromCache).toBe(true);
+    expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+  });
 });
