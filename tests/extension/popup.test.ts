@@ -293,7 +293,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(img?.getAttribute('loading')).toBe('lazy');
       expect(img?.getAttribute('width')).toBe('96');
       expect(img?.getAttribute('height')).toBe('96');
-      expect(img?.getAttribute('alt')).toContain('floral bouquet');
+      expect(img?.getAttribute('alt')).toBe('');
+
+      // WCAG 2.2 SC 2.5.3 Label in Name: rely on native visible text, avoid redundant alt/punctuation
+      expect(bouquetCard.getAttribute('aria-label')).toBeNull();
+      const nameEl = bouquetCard.querySelector('.bouquet-name');
+      expect((nameEl?.textContent || '').trim().length).toBeGreaterThan(0);
+      const ctaEl = bouquetCard.querySelector('.bouquet-cta');
+      expect(ctaEl).not.toBeNull();
+      expect(ctaEl?.textContent).toContain('Order');
+      const hiddenArrow = ctaEl?.querySelector('[aria-hidden="true"]');
+      expect(hiddenArrow).not.toBeNull();
+      expect(hiddenArrow?.textContent).toBe('↗');
     });
 
     // Verify image error triggers clean floral fallback placeholder

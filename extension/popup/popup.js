@@ -1960,10 +1960,6 @@
           bouquetCard.rel = 'noopener noreferrer';
           bouquetCard.className = 'bouquet-card';
           bouquetCard.dataset.sku = b.id || '';
-          bouquetCard.setAttribute(
-            'aria-label',
-            'Order ' + bouquetName + (priceText ? ' (' + priceText + ')' : '') + ' on FloristOne'
-          );
 
           var thumbWrap = document.createElement('div');
           thumbWrap.className = 'bouquet-thumb-wrap';
@@ -1972,8 +1968,8 @@
           img.className = 'bouquet-thumb';
           img.src = thumbSrc;
           img.setAttribute('src', thumbSrc);
-          img.alt = bouquetName + ' floral bouquet';
-          img.setAttribute('alt', bouquetName + ' floral bouquet');
+          img.alt = '';
+          img.setAttribute('alt', '');
           img.loading = 'lazy';
           img.setAttribute('loading', 'lazy');
           img.decoding = 'async';
@@ -2018,7 +2014,13 @@
 
           var ctaEl = document.createElement('span');
           ctaEl.className = 'bouquet-cta';
-          ctaEl.textContent = 'Order ↗';
+          var ctaLabelEl = document.createElement('span');
+          ctaLabelEl.textContent = 'Order ';
+          var ctaArrowEl = document.createElement('span');
+          ctaArrowEl.setAttribute('aria-hidden', 'true');
+          ctaArrowEl.textContent = '↗';
+          ctaEl.appendChild(ctaLabelEl);
+          ctaEl.appendChild(ctaArrowEl);
           infoEl.appendChild(ctaEl);
 
           bouquetCard.appendChild(thumbWrap);

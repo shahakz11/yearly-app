@@ -152,4 +152,44 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
     expect(totalSvgs).toBeGreaterThanOrEqual(38);
     expect(totalLogos).toBe(10);
   });
+
+  test('docs/index.html #bouquets CTA links satisfy WCAG 2.2 SC 2.5.3 Label in Name by starting aria-label with visible text', () => {
+    const html = fs.readFileSync(path.join(DOCS_DIR, 'index.html'), 'utf8');
+    const bouquetsMatch = html.match(/<section\b[^>]*\bid="bouquets"[^>]*>([\s\S]*?)<\/section>/i);
+    expect(bouquetsMatch).not.toBeNull();
+
+    const bouquetLinkMatches = [
+      ...bouquetsMatch![1].matchAll(
+        /<a\b([^>]*href="https:\/\/www\.floristone\.com\/cart\.cfm[^"]*"[^>]*)>([\s\S]*?)<\/a>/gi
+      ),
+    ];
+    expect(bouquetLinkMatches).toHaveLength(4);
+
+    const expectedBouquetNames = [
+      'Best Day Bouquet',
+      'Pink Posh Bouquet',
+      'High Style Bouquet',
+      'The True Romance Rose Bouquet',
+    ];
+
+    bouquetLinkMatches.forEach((match, index) => {
+      const attrs = match[1];
+      const innerHtml = match[2];
+      const ariaLabelMatch = attrs.match(/\baria-label="([^"]*)"/i);
+      expect(ariaLabelMatch).not.toBeNull();
+
+      const ariaLabel = ariaLabelMatch![1].trim();
+      const visibleText = innerHtml
+        .replace(/<[^>]*\baria-hidden="true"[^>]*>[\s\S]*?<\/[^>]+>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      expect(visibleText).toBe('Order on FloristOne');
+      expect(ariaLabel.startsWith(`${visibleText}:`)).toBe(true);
+      expect(ariaLabel).toBe(
+        `Order on FloristOne: ${expectedBouquetNames[index]} (opens in a new tab)`
+      );
+    });
+  });
 });
