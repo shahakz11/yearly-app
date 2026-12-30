@@ -2180,6 +2180,74 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
 
+    it('dailyCelebrationScan tombstone invokes pruneObsoleteTriggers(false), deletes orphaned dailyCelebrationScan triggers, and exits cleanly without throwing', () => {
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+
+      const deleteSpy = jest.spyOn(MockScriptApp, 'deleteTrigger');
+      const userLock = MockLockService.getUserLock();
+
+      try {
+        const result = AddOn.dailyCelebrationScan();
+
+        expect(result).toEqual({
+          prunedObsolete: 2,
+          prunedDuplicates: 0,
+          hasWeeklyTrigger: true,
+        });
+        expect(deleteSpy).toHaveBeenCalledTimes(2);
+        const remaining = MockScriptApp.getProjectTriggers();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].getHandlerFunction()).toBe('autoSyncWeeklyTrigger');
+
+        // Acquires and releases user lock cleanly via pruneObsoleteTriggers(false)
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it('dailyCelebrationScan tombstone skips cleanly without throwing when user lock is already held or ScriptApp throws', () => {
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+
+      const userLock = MockLockService.getUserLock();
+      const tryLockSpy = jest.spyOn(userLock, 'tryLock').mockReturnValue(false);
+
+      try {
+        expect(() => AddOn.dailyCelebrationScan()).not.toThrow();
+        const lockSkippedResult = AddOn.dailyCelebrationScan();
+        expect(lockSkippedResult).toEqual({
+          prunedObsolete: 0,
+          prunedDuplicates: 0,
+          hasWeeklyTrigger: false,
+        });
+        // Trigger remains untouched while lock is held
+        expect(MockScriptApp.getProjectTriggers()).toHaveLength(1);
+      } finally {
+        tryLockSpy.mockRestore();
+      }
+
+      const getTriggersSpy = jest
+        .spyOn(MockScriptApp, 'getProjectTriggers')
+        .mockImplementation(() => {
+          throw new Error('Simulated ScriptApp failure');
+        });
+
+      try {
+        expect(() => AddOn.dailyCelebrationScan()).not.toThrow();
+        expect(AddOn.dailyCelebrationScan()).toEqual({
+          prunedObsolete: 0,
+          prunedDuplicates: 0,
+          hasWeeklyTrigger: false,
+        });
+      } finally {
+        getTriggersSpy.mockRestore();
+      }
+    });
+
     it('onCalendarEventOpen launches Workspace OAuth AuthorizationException with consent URL and custom UI callback', () => {
       const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-event-test';
       MockScriptApp.setAuthorizationUrl(consentUrl);

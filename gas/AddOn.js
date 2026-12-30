@@ -6754,6 +6754,40 @@ function pruneObsoleteTriggers(alreadyLocked) {
 }
 
 /**
+ * Self-pruning tombstone for the retired dailyCelebrationScan time-driven trigger.
+ * Ensures orphaned triggers on inactive user accounts cleanly delete themselves
+ * instead of failing daily in Apps Script background executions.
+ *
+ * @return {{ prunedObsolete: number, prunedDuplicates: number, hasWeeklyTrigger: boolean }}
+ */
+function dailyCelebrationScan() {
+  var fallback = {
+    prunedObsolete: 0,
+    prunedDuplicates: 0,
+    hasWeeklyTrigger: false,
+  };
+  try {
+    var result = pruneObsoleteTriggers(false) || fallback;
+    logAddOnInfo(
+      '[Auto-Gifter] dailyCelebrationScan tombstone self-pruned: prunedObsolete=' +
+        result.prunedObsolete +
+        ', prunedDuplicates=' +
+        result.prunedDuplicates +
+        ', hasWeeklyTrigger=' +
+        result.hasWeeklyTrigger
+    );
+    return result;
+  } catch (err) {
+    try {
+      logAddOnInfo('[Auto-Gifter] Note in dailyCelebrationScan tombstone: ' + err);
+    } catch (_logErr) {
+      // Swallow logging errors so the tombstone never throws
+    }
+    return fallback;
+  }
+}
+
+/**
  * Removes any existing autoSyncWeeklyTrigger and obsolete legacy time-driven triggers
  * from the project.
  *
@@ -7224,6 +7258,7 @@ if (typeof module !== 'undefined' && module.exports) {
     listEnrichmentSnapshots: listEnrichmentSnapshots,
     MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
     pruneObsoleteTriggers: pruneObsoleteTriggers,
+    dailyCelebrationScan: dailyCelebrationScan,
     removeWeeklyTrigger: removeWeeklyTrigger,
     ensureWeeklyTriggerInstalled: ensureWeeklyTriggerInstalled,
     autoSyncWeeklyTrigger: autoSyncWeeklyTrigger,
