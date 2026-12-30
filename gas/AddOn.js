@@ -1514,9 +1514,10 @@ function buildCleanedRemindersPayload(event, userReminders) {
  *
  * @param {Object|null} [core]
  * @param {Object<string, string>|null} [preloadedUserProps] Optional pre-read UserProperties map
+ * @param {Object<string, string>|null} [preloadedScriptProps] Optional pre-read ScriptProperties map
  * @return {string}
  */
-function getConfiguredFloristAffiliateId(core, preloadedUserProps) {
+function getConfiguredFloristAffiliateId(core, preloadedUserProps, preloadedScriptProps) {
   try {
     if (preloadedUserProps && typeof preloadedUserProps === 'object') {
       var preVal =
@@ -1546,18 +1547,24 @@ function getConfiguredFloristAffiliateId(core, preloadedUserProps) {
           return String(userVal).trim();
         }
       }
-      var scriptProps = PropertiesService.getScriptProperties
-        ? PropertiesService.getScriptProperties()
-        : null;
       var scriptVal = null;
-      if (scriptProps) {
-        if (typeof scriptProps.getProperties === 'function') {
-          var sAll = scriptProps.getProperties() || {};
-          scriptVal = sAll['floristAffiliateId'] || sAll['autogifter_florist_affiliate_id'];
-        } else if (typeof scriptProps.getProperty === 'function') {
-          scriptVal =
-            scriptProps.getProperty('floristAffiliateId') ||
-            scriptProps.getProperty('autogifter_florist_affiliate_id');
+      if (preloadedScriptProps && typeof preloadedScriptProps === 'object') {
+        scriptVal =
+          preloadedScriptProps['floristAffiliateId'] ||
+          preloadedScriptProps['autogifter_florist_affiliate_id'];
+      } else {
+        var scriptProps = PropertiesService.getScriptProperties
+          ? PropertiesService.getScriptProperties()
+          : null;
+        if (scriptProps) {
+          if (typeof scriptProps.getProperties === 'function') {
+            var sAll = scriptProps.getProperties() || {};
+            scriptVal = sAll['floristAffiliateId'] || sAll['autogifter_florist_affiliate_id'];
+          } else if (typeof scriptProps.getProperty === 'function') {
+            scriptVal =
+              scriptProps.getProperty('floristAffiliateId') ||
+              scriptProps.getProperty('autogifter_florist_affiliate_id');
+          }
         }
       }
       if (scriptVal && String(scriptVal).trim()) {
@@ -1566,6 +1573,114 @@ function getConfiguredFloristAffiliateId(core, preloadedUserProps) {
     }
   } catch (_) {}
   return (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+}
+
+var PARTNER_CREDENTIAL_SCRIPT_PROP_KEYS = [
+  'GIFTCARDS_COM_AFFILIATE_ID',
+  'AMAZON_ASSOCIATES_TAG',
+  'IMPACT_PARTNER_ID',
+  'CJ_PUBLISHER_ID',
+  'TARGET_IMPACT_PARTNER_ID',
+  'GOODY_PARTNER_ID',
+  'FLORISTONE_AFFILIATE_ID',
+];
+
+/**
+ * Performs a single bulk read of PropertiesService.getScriptProperties().getProperties()
+ * when available, returning null on missing permissions or errors.
+ *
+ * @return {Object<string, string>|null}
+ */
+function readScriptPropertiesBulk() {
+  try {
+    if (
+      typeof PropertiesService !== 'undefined' &&
+      PropertiesService &&
+      typeof PropertiesService.getScriptProperties === 'function'
+    ) {
+      var scriptProps = PropertiesService.getScriptProperties();
+      if (scriptProps && typeof scriptProps.getProperties === 'function') {
+        return scriptProps.getProperties() || {};
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+/**
+ * Hydrates supported partner credentials from Apps Script Properties into
+ * CoreEngine so configured partners activate at runtime without code changes.
+ * Ignores blank values and fails closed if script properties are unavailable.
+ *
+ * @param {Object|null} [coreArg]
+ * @param {Object<string, string>|null} [preloadedScriptProps] Optional pre-read ScriptProperties map
+ * @return {Object} Map of non-empty hydrated credential keys
+ */
+function hydratePartnerCredentialsFromScriptProperties(coreArg, preloadedScriptProps) {
+  var hydrated = {};
+  var core = coreArg || _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (!core || typeof core.configurePartnerCredentials !== 'function') {
+    return hydrated;
+  }
+  try {
+    var rawMap =
+      preloadedScriptProps && typeof preloadedScriptProps === 'object'
+        ? preloadedScriptProps
+        : null;
+    var scriptProps = null;
+    if (!rawMap) {
+      if (
+        typeof PropertiesService === 'undefined' ||
+        !PropertiesService ||
+        typeof PropertiesService.getScriptProperties !== 'function'
+      ) {
+        return hydrated;
+      }
+      scriptProps = PropertiesService.getScriptProperties();
+      if (!scriptProps) {
+        return hydrated;
+      }
+      if (typeof scriptProps.getProperties === 'function') {
+        rawMap = scriptProps.getProperties() || {};
+      }
+    }
+
+    var keys = PARTNER_CREDENTIAL_SCRIPT_PROP_KEYS.slice();
+    if (Array.isArray(core.PARTNER_REGISTRY)) {
+      core.PARTNER_REGISTRY.forEach(function (partner) {
+        if (
+          partner &&
+          typeof partner.affiliateIdEnvKey === 'string' &&
+          partner.affiliateIdEnvKey.trim() &&
+          keys.indexOf(partner.affiliateIdEnvKey.trim()) === -1
+        ) {
+          keys.push(partner.affiliateIdEnvKey.trim());
+        }
+      });
+    }
+
+    var hasAny = false;
+    keys.forEach(function (key) {
+      var val = null;
+      if (rawMap) {
+        val = rawMap[key];
+      } else if (scriptProps && typeof scriptProps.getProperty === 'function') {
+        val = scriptProps.getProperty(key);
+      }
+      if (typeof val === 'string') {
+        var trimmed = val.trim();
+        if (trimmed) {
+          hydrated[key] = trimmed;
+          hasAny = true;
+        }
+      }
+    });
+
+    if (hasAny) {
+      core.configurePartnerCredentials(hydrated);
+    }
+  } catch (_) {}
+  return hydrated;
 }
 
 /**
@@ -2515,6 +2630,7 @@ function onCalendarEventOpen(e) {
         }
       );
     }
+    hydratePartnerCredentialsFromScriptProperties(core);
 
     var classification = core.classifyEvent(
       title,
@@ -2869,11 +2985,14 @@ function parseSyncWindowDays(e) {
  */
 function onCalendarHomepage(_e) {
   try {
+    var homeCore = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+    var homeScriptProps = readScriptPropertiesBulk();
+    hydratePartnerCredentialsFromScriptProperties(homeCore, homeScriptProps);
     var homeUserProps = readUserPropertiesBulk();
     var defaultWindowDays = homeUserProps
       ? parseUserSyncWindowDaysFromMap(homeUserProps)
       : getUserSyncWindowDays();
-    var homeAffiliateId = getConfiguredFloristAffiliateId(null, homeUserProps);
+    var homeAffiliateId = getConfiguredFloristAffiliateId(null, homeUserProps, homeScriptProps);
     var card = CardService.newCardBuilder().setHeader(
       buildCardHeader('Yearly 🌸', 'Calendar Gifting Assistant')
     );
@@ -4183,6 +4302,7 @@ function buildCelebrationCard(
   isEnriched,
   userReminders
 ) {
+  hydratePartnerCredentialsFromScriptProperties(core);
   var recipientName = classification.recipientName || 'Friend';
   var celebrationType = classification.celebrationType || 'birthday';
   var occasionCategory = classification.occasionCategory || celebrationType;
@@ -5114,7 +5234,7 @@ function buildCelebrationCard(
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
   }
-  var disclosureSection = createAffiliateDisclosureSection();
+  var disclosureSection = createAffiliateDisclosureSection(core);
   if (disclosureSection) {
     card.addSection(disclosureSection);
   }
@@ -5162,6 +5282,7 @@ function resolveCalendarActionContext(e, options) {
         .build(),
     };
   }
+  hydratePartnerCredentialsFromScriptProperties(core);
 
   return {
     params: params,
@@ -8808,5 +8929,6 @@ if (typeof module !== 'undefined' && module.exports) {
     EVENTS_LIST_FIELDS: EVENTS_LIST_FIELDS,
     CALENDAR_LIST_MAX_RESULTS: CALENDAR_LIST_MAX_RESULTS,
     CALENDAR_LIST_FIELDS: CALENDAR_LIST_FIELDS,
+    hydratePartnerCredentialsFromScriptProperties: hydratePartnerCredentialsFromScriptProperties,
   };
 }

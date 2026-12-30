@@ -2111,6 +2111,30 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(withCreds).toContain('Giftcards.com');
       expect(withCreds).toContain('Amazon');
       expect(withCreds).toContain('digital gift cards');
+
+      const withGoody = AutoGifterCore.buildAffiliateDisclosure({
+        variant: 'gas',
+        credentials: {
+          GOODY_PARTNER_ID: 'verified_goody_123',
+        },
+      });
+      expect(withGoody).toContain('bouquets or gift links');
+      expect(withGoody).toContain('FloristOne');
+      expect(withGoody).toContain('Goody');
+      expect(withGoody).not.toContain('Goody Gift Link');
+      expect(withGoody).not.toContain('digital gift cards');
+
+      const withAllCategories = AutoGifterCore.buildAffiliateDisclosure({
+        variant: 'gas',
+        credentials: {
+          GIFTCARDS_COM_AFFILIATE_ID: 'verified_gc_123',
+          GOODY_PARTNER_ID: 'verified_goody_123',
+        },
+      });
+      expect(withAllCategories).toContain('bouquets, gift links, or digital gift cards');
+      expect(withAllCategories).toContain('Goody');
+      expect(withAllCategories).toContain('Giftcards.com');
+      expect(withAllCategories).toContain('FloristOne');
     });
 
     it('suppresses celebrations matching optional user ignore list in classifyEvent', () => {
