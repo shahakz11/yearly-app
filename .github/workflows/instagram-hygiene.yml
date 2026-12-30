@@ -2,14 +2,18 @@ name: Instagram Hygiene Check
 
 on:
   schedule:
-    - cron: '0 14 * * 1'
+    - cron: '0 14 * * *'
+  pull_request:
+    paths:
+      - 'marketing-kit/**'
+      - 'scripts/check-instagram-hygiene.mjs'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: instagram-hygiene-${{ github.ref }}
+  group: instagram-hygiene-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,8 +31,8 @@ jobs:
 
       - name: Run Instagram hygiene check
         env:
-          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
-          IG_ACCOUNT_ID: ${{ secrets.IG_ACCOUNT_ID }}
+          IG_ACCESS_TOKEN: ${{ github.event_name != 'pull_request' && secrets.IG_ACCESS_TOKEN || '' }}
+          IG_ACCOUNT_ID: ${{ github.event_name != 'pull_request' && secrets.IG_ACCOUNT_ID || '' }}
         run: |
           set -euo pipefail
           status=0
@@ -38,9 +42,9 @@ jobs:
             echo "## @yearly.click Instagram Hygiene Check"
             echo ""
             if [ "$status" -eq 0 ]; then
-              echo "Status: **PASS** — No unchecked archive items, bio URL drift, duplicate captions, or >14-day dormancy detected."
+              echo "Status: **PASS** — No unchecked archive items, bio URL drift, duplicate captions, guardrail violations, or >14-day dormancy detected."
             else
-              echo "Status: **ACTION REQUIRED** — Profile drift, unchecked runbook items, duplicate captions, or >14-day dormancy detected."
+              echo "Status: **ACTION REQUIRED** — Profile drift, unchecked runbook items, duplicate captions, AI-labeled/unlogged Reels, missing CTAs/UTMs, or >14-day dormancy detected."
             fi
             echo ""
             echo '```text'
@@ -48,6 +52,6 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -ne 0 ]; then
-            echo "::warning title=Instagram Hygiene Drift::@yearly.click hygiene check failed. Review unchecked runbook items, bio HTTPS UTM URL, or >14-day publishing dormancy."
+            echo "::warning title=Instagram Hygiene Drift::@yearly.click hygiene check failed. Review unchecked runbook items, bio HTTPS UTM URL, live Reel guardrails (Gates #1/#2/#5/#6), or >14-day publishing dormancy."
           fi
           exit "$status"

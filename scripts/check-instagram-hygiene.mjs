@@ -24,6 +24,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 export const CANONICAL_BIO_URL =
   'https://yearly.click/quiz/?utm_source=instagram&utm_medium=bio&utm_campaign=quiz_funnel';
 export const DEFAULT_MAX_DORMANCY_DAYS = 14;
+export const DEFAULT_BASELINE_DATE = '2026-12-28';
 export const DEFAULT_REGISTRY_PATH = path.join(
   ROOT_DIR,
   'marketing-kit',
@@ -39,6 +40,64 @@ function normalizeCell(cell) {
 
 function normalizeCaptionText(text) {
   return text.replace(/\r\n/g, '\n').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function normalizePermalink(url) {
+  if (!url || typeof url !== 'string') return '';
+  const cleaned = normalizeCell(url).split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
+  const shortcodeMatch = /\/(?:reel|p)\/([a-z0-9_-]+)$/i.exec(cleaned);
+  if (shortcodeMatch) {
+    return `instagram:${shortcodeMatch[1].toLowerCase()}`;
+  }
+  return cleaned;
+}
+
+function formatReelRef(reel) {
+  return reel?.permalink || reel?.id || 'unknown-reel';
+}
+
+function parseBaselineCutoffMs(baselineDate) {
+  if (!baselineDate || typeof baselineDate !== 'string') return null;
+  const trimmed = baselineDate.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const ms = Date.parse(`${trimmed}T23:59:59.999Z`);
+    return Number.isNaN(ms) ? null : ms;
+  }
+  return parseIsoDateMs(trimmed);
+}
+
+function hasShareOrSaveCta(caption) {
+  if (!caption || typeof caption !== 'string') return false;
+  return /\b(share|save|bookmark|send\s+(?:this|it|to)|forward\s+(?:this|it|to)|tag\s+(?:a|your|someone))\b/i.test(
+    caption
+  );
+}
+
+function hasHttpsQuizUtm(caption) {
+  if (!caption || typeof caption !== 'string') return false;
+  const urlMatches = caption.match(/https:\/\/[^\s<>)"'`]+/gi);
+  if (!urlMatches) return false;
+
+  for (const rawMatch of urlMatches) {
+    const cleaned = rawMatch.replace(/[.,!?;:)\]]+$/, '');
+    try {
+      const parsedUrl = new URL(cleaned);
+      const host = parsedUrl.hostname.toLowerCase();
+      const pathname = parsedUrl.pathname.toLowerCase();
+      const isYearlyHost = host === 'yearly.click' || host === 'www.yearly.click';
+      const isQuizPath = pathname === '/quiz' || pathname.startsWith('/quiz/');
+      const hasUtms =
+        Boolean(parsedUrl.searchParams.get('utm_source')) &&
+        Boolean(parsedUrl.searchParams.get('utm_medium')) &&
+        Boolean(parsedUrl.searchParams.get('utm_campaign'));
+      if (parsedUrl.protocol === 'https:' && isYearlyHost && isQuizPath && hasUtms) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed URLs and continue checking remaining matches.
+    }
+  }
+  return false;
 }
 
 function parseSection(markdown, headingRegex) {
@@ -83,6 +142,11 @@ function daysBetween(olderMs, newerMs) {
 export function parseRegistry(markdown) {
   const normalized = markdown.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
+
+  // 0. Section 1: Audit Snapshot baseline date (if present)
+  const section1 = parseSection(normalized, /^##\s+1\.\s+/);
+  const auditSnapshotMatch = /\*\*Audit Snapshot \((\d{4}-\d{2}-\d{2})\):\*\*/i.exec(section1);
+  const auditSnapshotDate = auditSnapshotMatch ? auditSnapshotMatch[1] : null;
 
   // 1. Unchecked archive rows
   const uncheckedArchiveRows = [];
@@ -191,14 +255,24 @@ export function parseRegistry(markdown) {
       permalink !== '—';
 
     if (hasValidDate && hasPermalink) {
+      const format = normalizeCell(cells[3]);
+      const visualSource = normalizeCell(cells[5]);
+      const aiMeta = `${isAiRaw} ${format} ${visualSource}`;
+      const isAiGenerated = /^(yes|true)\b/i.test(isAiRaw);
+      const isCreativeTest =
+        /\b(?:creative\s*test|ai\s*test)\b/i.test(aiMeta) &&
+        !/\b(?:not|no|non)[- ]+(?:a\s+)?(?:creative\s*test|ai\s*test)\b/i.test(aiMeta);
       publishedReels.push({
         index: Number.parseInt(cells[0], 10),
         date: publishDate,
         permalink,
-        format: normalizeCell(cells[3]),
+        normalizedPermalink: normalizePermalink(permalink),
+        format,
         duration: normalizeCell(cells[4]),
-        visualSource: normalizeCell(cells[5]),
-        isAiGenerated: isAiRaw === 'yes' || isAiRaw === 'true',
+        visualSource,
+        isAiRaw,
+        isAiGenerated,
+        isCreativeTest,
         openingLine,
       });
     }
@@ -215,6 +289,7 @@ export function parseRegistry(markdown) {
   const bioUpdatedUnchecked = /-\s+\[\s\]\s+Updated\b[^\n]*bio\s+website/i.test(section6);
 
   return {
+    auditSnapshotDate,
     uncheckedArchiveRows,
     checkedArchiveRows,
     historicalKeepRows,
@@ -236,6 +311,7 @@ export function evaluateInstagramHygiene({
   now = new Date(),
   maxDormancyDays = DEFAULT_MAX_DORMANCY_DAYS,
   canonicalBioUrl = CANONICAL_BIO_URL,
+  baselineDate = null,
 }) {
   const nowMs = now instanceof Date ? now.getTime() : parseIsoDateMs(String(now));
   if (nowMs === null) {
@@ -243,6 +319,11 @@ export function evaluateInstagramHygiene({
   }
 
   const parsed = parseRegistry(registryMarkdown);
+  const effectiveBaselineDate = baselineDate || parsed.auditSnapshotDate || DEFAULT_BASELINE_DATE;
+  const baselineCutoffMs = parseBaselineCutoffMs(effectiveBaselineDate);
+  if (baselineCutoffMs === null) {
+    throw new Error(`Invalid baseline date: ${effectiveBaselineDate}`);
+  }
   const checks = [];
 
   function addPass(id, message) {
@@ -472,6 +553,160 @@ export function evaluateInstagramHygiene({
         }
       }
     }
+
+    if (Array.isArray(liveSnapshot.media)) {
+      const liveReels = liveSnapshot.media.filter(
+        (m) =>
+          m && (!m.media_product_type || String(m.media_product_type).toUpperCase() === 'REELS')
+      );
+      const postBaselineReels = liveReels.filter((m) => {
+        const tsMs = parseIsoDateMs(m.timestamp);
+        return tsMs !== null && tsMs > baselineCutoffMs;
+      });
+
+      const publishedByPermalink = new Map();
+      for (const row of parsed.publishedReels) {
+        if (row.normalizedPermalink) {
+          publishedByPermalink.set(row.normalizedPermalink, row);
+        }
+      }
+      const historicalVerbatimSet = new Set(
+        parsed.verbatimCaptions.map((v) => v.normalizedBody).filter(Boolean)
+      );
+
+      // Gate #1: Unique caption across live media and historical verbatim captions
+      const liveCaptionIssues = [];
+      const seenLiveCaptions = new Map();
+      for (const reel of liveReels) {
+        const normCap = typeof reel.caption === 'string' ? normalizeCaptionText(reel.caption) : '';
+        if (!normCap) continue;
+        const list = seenLiveCaptions.get(normCap) || [];
+        list.push(reel);
+        seenLiveCaptions.set(normCap, list);
+      }
+      for (const reel of postBaselineReels) {
+        const ref = formatReelRef(reel);
+        const normCap = typeof reel.caption === 'string' ? normalizeCaptionText(reel.caption) : '';
+        if (!normCap) {
+          liveCaptionIssues.push(`${ref} is missing a caption`);
+          continue;
+        }
+        const matchingLive = (seenLiveCaptions.get(normCap) || []).filter(
+          (other) =>
+            other !== reel &&
+            !(reel.id && other.id && String(reel.id) === String(other.id)) &&
+            !(
+              reel.permalink &&
+              other.permalink &&
+              normalizePermalink(reel.permalink) === normalizePermalink(other.permalink)
+            )
+        );
+        if (matchingLive.length > 0) {
+          liveCaptionIssues.push(
+            `${ref} duplicates live caption from ${matchingLive.map(formatReelRef).join(', ')}`
+          );
+        } else if (historicalVerbatimSet.has(normCap)) {
+          liveCaptionIssues.push(`${ref} reuses a historical verbatim caption from Section 4`);
+        }
+      }
+      if (liveCaptionIssues.length > 0) {
+        addFail(
+          'live_unique_caption',
+          `Gate #1 failed for post-baseline live Reel(s): ${liveCaptionIssues.join('; ')}.`
+        );
+      } else {
+        addPass(
+          'live_unique_caption',
+          `Gate #1 passed: ${postBaselineReels.length} post-baseline live Reel(s) have unique captions.`
+        );
+      }
+
+      // Gate #2: is_ai_generated must be false unless explicitly logged as a creative test
+      const liveAiIssues = [];
+      for (const reel of postBaselineReels) {
+        if (reel.is_ai_generated === true) {
+          const matchedRow = publishedByPermalink.get(normalizePermalink(reel.permalink));
+          if (!matchedRow || !matchedRow.isCreativeTest) {
+            liveAiIssues.push(
+              `${formatReelRef(reel)} has is_ai_generated=true without a logged creative test exemption in Section 5`
+            );
+          }
+        }
+      }
+      if (liveAiIssues.length > 0) {
+        addFail(
+          'live_ai_generated',
+          `Gate #2 failed for post-baseline live Reel(s): ${liveAiIssues.join('; ')}.`
+        );
+      } else {
+        addPass(
+          'live_ai_generated',
+          `Gate #2 passed: ${postBaselineReels.length} post-baseline live Reel(s) comply with non-AI guardrail.`
+        );
+      }
+
+      // Gate #5a: Explicit share or save CTA prompt in caption
+      const liveCtaIssues = [];
+      for (const reel of postBaselineReels) {
+        if (!hasShareOrSaveCta(reel.caption || '')) {
+          liveCtaIssues.push(`${formatReelRef(reel)} is missing a share or save CTA prompt`);
+        }
+      }
+      if (liveCtaIssues.length > 0) {
+        addFail(
+          'live_share_save_cta',
+          `Gate #5 (CTA) failed for post-baseline live Reel(s): ${liveCtaIssues.join('; ')}.`
+        );
+      } else {
+        addPass(
+          'live_share_save_cta',
+          `Gate #5 (CTA) passed: ${postBaselineReels.length} post-baseline live Reel(s) include a share or save prompt.`
+        );
+      }
+
+      // Gate #5b: HTTPS /quiz/ UTM reference in caption
+      const liveUtmIssues = [];
+      for (const reel of postBaselineReels) {
+        if (!hasHttpsQuizUtm(reel.caption || '')) {
+          liveUtmIssues.push(
+            `${formatReelRef(reel)} is missing an HTTPS https://yearly.click/quiz/ UTM link`
+          );
+        }
+      }
+      if (liveUtmIssues.length > 0) {
+        addFail(
+          'live_quiz_utm',
+          `Gate #5 (UTM) failed for post-baseline live Reel(s): ${liveUtmIssues.join('; ')}.`
+        );
+      } else {
+        addPass(
+          'live_quiz_utm',
+          `Gate #5 (UTM) passed: ${postBaselineReels.length} post-baseline live Reel(s) include an HTTPS /quiz/ UTM link.`
+        );
+      }
+
+      // Gate #6: Permalink exists in Section 5 of marketing-kit/instagram-reels-caption-registry.md
+      const liveUnloggedIssues = [];
+      for (const reel of postBaselineReels) {
+        const normLink = normalizePermalink(reel.permalink);
+        if (!normLink || !publishedByPermalink.has(normLink)) {
+          liveUnloggedIssues.push(
+            `${formatReelRef(reel)} (posted ${reel.timestamp || 'unknown'}) is not logged in Section 5`
+          );
+        }
+      }
+      if (liveUnloggedIssues.length > 0) {
+        addFail(
+          'live_registry_logged',
+          `Gate #6 failed for post-baseline live Reel(s): ${liveUnloggedIssues.join('; ')}.`
+        );
+      } else {
+        addPass(
+          'live_registry_logged',
+          `Gate #6 passed: all ${postBaselineReels.length} post-baseline live Reel(s) are logged in Section 5.`
+        );
+      }
+    }
   }
 
   const failures = checks.filter((c) => !c.ok);
@@ -497,7 +732,7 @@ export async function fetchLiveSnapshot({
 }) {
   const encodedAccount = encodeURIComponent(accountId);
   const profileUrl = `https://graph.instagram.com/v21.0/${encodedAccount}?fields=id,username,website,media_count&access_token=${encodeURIComponent(accessToken)}`;
-  const mediaUrl = `https://graph.instagram.com/v21.0/${encodedAccount}/media?fields=id,timestamp,media_product_type,permalink&limit=5&access_token=${encodeURIComponent(accessToken)}`;
+  const mediaUrl = `https://graph.instagram.com/v21.0/${encodedAccount}/media?fields=id,timestamp,media_product_type,permalink,caption,is_ai_generated&limit=25&access_token=${encodeURIComponent(accessToken)}`;
 
   const profileRes = await fetchImpl(profileUrl);
   if (!profileRes.ok) {
@@ -530,6 +765,7 @@ function parseCliArgs(argv) {
     snapshot: null,
     now: new Date(),
     maxDormancyDays: DEFAULT_MAX_DORMANCY_DAYS,
+    baselineDate: null,
     json: false,
   };
 
@@ -543,6 +779,8 @@ function parseCliArgs(argv) {
       args.now = argv[++i];
     } else if (arg === '--max-dormancy-days' && argv[i + 1]) {
       args.maxDormancyDays = Number.parseInt(argv[++i], 10);
+    } else if (arg === '--baseline-date' && argv[i + 1]) {
+      args.baselineDate = argv[++i];
     } else if (arg === '--json') {
       args.json = true;
     } else if (arg === '--help' || arg === '-h') {
@@ -558,7 +796,7 @@ export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
   const args = parseCliArgs(argv);
   if (args.help) {
     console.log(
-      'Usage: node scripts/check-instagram-hygiene.mjs [--registry <path>] [--snapshot <path>] [--now <iso-or-YYYY-MM-DD>] [--max-dormancy-days <n>] [--json]'
+      'Usage: node scripts/check-instagram-hygiene.mjs [--registry <path>] [--snapshot <path>] [--now <iso-or-YYYY-MM-DD>] [--max-dormancy-days <n>] [--baseline-date <YYYY-MM-DD>] [--json]'
     );
     return 0;
   }
@@ -595,6 +833,7 @@ export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
     liveSnapshot,
     now: args.now,
     maxDormancyDays: args.maxDormancyDays,
+    baselineDate: args.baselineDate,
   });
 
   if (args.json) {
