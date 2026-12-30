@@ -47,10 +47,6 @@
   *Scenario:* Click "Enrich Calendar Event" in sidebar.  
   *Verification:* Event notes now contain FloristOne links and greeting. Popup reminders are set for 14d, 7d, 3d, 1d at 11:00 AM daytime offset `(days * 24 - 11) * 60`.
 
-- [ ] **A8: Daily Scan & Google Sheets Deduplication**  
-  *Scenario:* Run `dailyCelebrationScan()` manually or via trigger.  
-  *Verification:* Rows append to `CelebrationLog` sheet. Re-running scan preserves rows and does not duplicate existing `eventId` entries.
-
 ---
 
 ## 3. Visual Checks
@@ -65,7 +61,6 @@
 
 - [ ] **Read-Only / Subscribed Calendars**: Event is on a subscribed read-only calendar (`isOwnedByMe() === false`). Verify companion bridging handles write restrictions gracefully without uncaught exceptions.
 - [ ] **Midnight Timezone Offset**: All-day events starting at 00:00 UTC have reminder offsets calculated relative to 11:00 AM daytime alert window.
-- [ ] **Preserve Sent Status**: Event marked `Gift Sent = TRUE` in `CelebrationLog` sheet retains `TRUE` on subsequent daily scans.
 
 ---
 

@@ -762,6 +762,67 @@ body {
   margin-left: 4px;
 }
 
+.popup-budget-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.popup-budget-bar.hidden {
+  display: none;
+}
+
+.popup-budget-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.popup-budget-chip {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 9999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.popup-budget-chip:hover {
+  border-color: var(--yearly-rose-primary);
+  color: var(--yearly-rose-hover);
+}
+
+.popup-budget-chip.active {
+  background: var(--yearly-rose-primary);
+  border-color: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white);
+}
+
+.popup-sort-select {
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: inherit;
+  color: #334155;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  cursor: pointer;
+  max-width: 100%;
+}
+
 .loading-state {
   display: flex;
   flex-direction: column;
@@ -1552,7 +1613,7 @@ body {
 
 .popup-gift-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border-radius: 8px;
@@ -1561,9 +1622,10 @@ body {
 }
 
 .popup-gift-tab {
-  padding: 5px 6px;
+  padding: 5px 4px;
   font-size: 11px;
   font-weight: 700;
+  white-space: nowrap;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -2084,6 +2146,152 @@ body {
 }
 
 .reminders-panel.hidden {
+  display: none;
+}
+
+/* Unified Celebration Reminders Controls */
+.reminder-controls-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: opacity 0.15s ease;
+}
+
+.reminder-controls-group.muted {
+  opacity: 0.5;
+}
+
+.reminder-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.reminder-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.reminder-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reminder-pill-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+}
+
+.reminder-pill-chip input[type="checkbox"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.reminder-pill-text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 11px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #eff4ff;
+  color: #434655;
+  border: 1px solid #d3e4fe;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.reminder-pill-chip:hover .reminder-pill-text {
+  background: #e5eeff;
+}
+
+.reminder-pill-chip input[type="checkbox"]:checked + .reminder-pill-text {
+  background: var(--yearly-brand-primary, #e11d48);
+  color: #ffffff;
+  border-color: var(--yearly-brand-primary, #e11d48);
+}
+
+.reminder-pill-chip input[type="checkbox"]:focus-visible + .reminder-pill-text {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.reminder-paired-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.reminder-time-select {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #c3c6d7;
+  background: #ffffff;
+  color: #0b1c30;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.reminder-channel-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #eff4ff;
+  border: 1px solid #c3c6d7;
+}
+
+.reminder-channel-btn {
+  padding: 5px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #434655;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.reminder-channel-btn:hover {
+  color: #0b1c30;
+}
+
+.reminder-channel-btn.active {
+  background: var(--yearly-brand-primary, #e11d48);
+  color: #ffffff;
+}
+
+.reminder-limit-warning {
+  font-size: 11.5px;
+  line-height: 1.35;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  font-weight: 500;
+}
+
+.reminder-limit-warning.hidden {
   display: none;
 }
 
@@ -2785,6 +2993,56 @@ textarea:focus-visible,
 
   .reminders-toggle-row:hover {
     background: var(--popup-surface-muted);
+  }
+
+  .reminder-field-label {
+    color: var(--popup-text-primary);
+  }
+
+  .reminder-pill-text {
+    background: var(--popup-bg);
+    color: var(--popup-text-secondary);
+    border-color: var(--popup-border-strong);
+  }
+
+  .reminder-pill-chip:hover .reminder-pill-text {
+    background: var(--popup-surface-muted);
+  }
+
+  .reminder-pill-chip input[type="checkbox"]:checked + .reminder-pill-text {
+    background: var(--yearly-brand-primary, #e11d48);
+    color: #ffffff;
+    border-color: var(--yearly-brand-primary, #e11d48);
+  }
+
+  .reminder-time-select {
+    background: var(--popup-bg);
+    color: var(--popup-text-primary);
+    border-color: var(--popup-border-strong);
+  }
+
+  .reminder-channel-group {
+    background: var(--popup-bg);
+    border-color: var(--popup-border-strong);
+  }
+
+  .reminder-channel-btn {
+    color: var(--popup-text-muted);
+  }
+
+  .reminder-channel-btn:hover {
+    color: var(--popup-text-primary);
+  }
+
+  .reminder-channel-btn.active {
+    background: var(--yearly-brand-primary, #e11d48);
+    color: #ffffff;
+  }
+
+  .reminder-limit-warning {
+    background: rgba(120, 53, 15, 0.55);
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.45);
   }
 
   .account-card {

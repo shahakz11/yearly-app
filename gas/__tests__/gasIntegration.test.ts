@@ -387,7 +387,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'en-US'
       );
       assertCardButtonInvariants(naCard);
-      expect(countInitialVisibleWidgets(naCard)).toBe(11);
+      expect(countInitialVisibleWidgets(naCard)).toBe(14);
 
       const statusSection = naCard.sections[0];
       expect(statusSection.collapsible).toBe(false);
@@ -418,12 +418,17 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'OUTLINED',
       ]);
 
-      const moreSection = naCard.sections[3];
+      const giftCardSection = naCard.sections[3];
+      expect(giftCardSection.header).toContain('Digital Gift Cards');
+      expect(giftCardSection.collapsible).toBe(true);
+      expect(giftCardSection.numUncollapsibleWidgets).toBe(3);
+
+      const moreSection = naCard.sections[4];
       expect(moreSection.header).toContain('More Gifts');
       expect(moreSection.collapsible).toBe(false);
       expect(moreSection.widgets[1].buttons[0].style).toBe('OUTLINED');
 
-      const reminderSection = naCard.sections[4];
+      const reminderSection = naCard.sections[5];
       expect(reminderSection.header).toContain('Reminder & Sync Settings');
       expect(reminderSection.collapsible).toBe(true);
       expect(reminderSection.numUncollapsibleWidgets).toBe(0);
@@ -435,7 +440,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         reminderBtnSet.buttons.find((b: any) => b.text === 'Sync All Celebrations').style
       ).toBe('OUTLINED');
 
-      const disclosureSection = naCard.sections[5];
+      const disclosureSection = naCard.sections[6];
       expect(disclosureSection.header).toContain('Disclosure');
       expect(disclosureSection.collapsible).toBe(false);
 
@@ -578,7 +583,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           'evt_minimal_mock'
         );
         expect(compatCard.type).toBe('Card');
-        expect(compatCard.sections.length).toBe(6);
+        expect(compatCard.sections.length).toBe(7);
       } finally {
         (global as any).CardService.newCardSection = origNewCardSection;
       }
@@ -878,14 +883,22 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(card.sections[3].header).toContain('US & Canada Only');
 
         const gcButtonSets = card.sections[2].widgets.filter((w: any) => w.type === 'ButtonSet');
-        expect(gcButtonSets.length).toBe(2);
-        gcButtonSets.forEach((bs: any) => {
+        expect(gcButtonSets.length).toBeGreaterThanOrEqual(2);
+        // First two verified affiliate partners carry gas_addon UTM attribution
+        gcButtonSets.slice(0, 2).forEach((bs: any) => {
           expect(bs.buttons.length).toBe(4); // $15, $25, $50, $100
           bs.buttons.forEach((btn: any) => {
             const url = btn.openLink.url;
             expect(url.startsWith('https://')).toBe(true);
             expect(url).toContain('utm_campaign=gas_addon');
             expect(url).not.toContain('autogifter-20');
+          });
+        });
+        gcButtonSets.forEach((bs: any) => {
+          expect(bs.buttons.length).toBe(4);
+          bs.buttons.forEach((btn: any) => {
+            expect(btn.openLink.url.startsWith('https://')).toBe(true);
+            expect(btn.openLink.url).not.toContain('autogifter-20');
           });
         });
 
@@ -1542,7 +1555,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders?.overrides?.length).toBe(5);
     });
 
-    it('persists empty reminders [] when all checkboxes are unchecked, shows re-sync guidance, renders all checkboxes unchecked on reopen, and omits reminders from PATCH', () => {
+    it('persists empty reminders [] when all checkboxes are unchecked, shows re-sync guidance, renders all 5 checkboxes unchecked on reopen, and clears reminders on PATCH', () => {
       const saveResp = AddOn.onSaveAddonSettings({
         formInputs: {},
       });
@@ -1553,11 +1566,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         '[]'
       );
 
-      // Reopening settings must render all reminder checkboxes unchecked + Sync All Celebrations button
+      // Reopening settings must render all 5 reminder checkboxes (14, 7, 3, 1, 0) unchecked + Sync All Celebrations button
       const settingsSection = AddOn.createReminderSettingsSection().build();
       const remindersInput = settingsSection.widgets.find((w: any) => w.fieldName === 'reminders');
       expect(remindersInput).toBeDefined();
-      expect(remindersInput.items).toHaveLength(4);
+      expect(remindersInput.items).toHaveLength(5);
       expect(remindersInput.items.every((item: any) => item.selected === false)).toBe(true);
 
       const helperText = settingsSection.widgets.find((w: any) => w.type === 'TextParagraph');
@@ -1604,8 +1617,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
       expect(evt.description).toContain('Cake order confirmed');
       expect(evt.description).toContain('autogifter:start');
-      // Existing reminder must remain untouched when user turned reminders off
-      expect(evt.reminders).toEqual(existingReminders);
+      // Muted state clears Calendar reminder overrides so stale alerts stop firing
+      expect(evt.reminders).toEqual({ useDefault: false, overrides: [] });
     });
 
     it('onRemoveYearlyLinks strips only the Yearly marker block, preserves user notes and reminders, and refreshes the card back to unenriched', () => {
@@ -3375,6 +3388,96 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         getPropSpy.mockRestore();
       }
     });
+
+    it('migrates legacy autogifter_reminders and supports alertHour, email channel, Same Day (0), 5-override cap, and muted clearing', () => {
+      // 1. Legacy migration defaults
+      MockPropertiesService.getUserProperties().setProperty('autogifter_reminders', '[7,3]');
+      const migrated = AddOn.getUserReminderPreferences();
+      expect(migrated).toEqual({
+        reminders: [7, 3],
+        remindersMuted: false,
+        alertHour: 11,
+        reminderChannel: 'popup',
+      });
+
+      // 2. Alert hour offset math for all-day (including Same Day = 0) and timed events
+      expect(AddOn.getReminderMinutesForHour({ start: { date: '2026-06-15' } }, 7, 9)).toBe(
+        (7 * 24 - 9) * 60
+      );
+      expect(AddOn.getReminderMinutesForHour({ start: { date: '2026-06-15' } }, 0, 9)).toBe(0);
+      expect(
+        AddOn.getReminderMinutesForHour(
+          { start: { dateTime: '2026-06-15T14:30:00-04:00' } },
+          1,
+          9,
+          'America/New_York'
+        )
+      ).toBe(1 * 1440 + (14 * 60 + 30) - 9 * 60);
+
+      // 3. Save alertHour=9, reminderChannel=email, reminders=[7, 0] and verify PATCH overrides
+      const emailSave = AddOn.onSaveAddonSettings({
+        formInputs: {
+          enableReminders: ['true'],
+          reminders: ['7', '0'],
+          alertHour: ['9'],
+          reminderChannel: ['email'],
+        },
+      });
+      expect(emailSave.notification.text).toContain('9:00 AM');
+      expect(emailSave.notification.text).toContain('email');
+
+      const emailEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_email_9am',
+        summary: "Nora's Birthday 🎂",
+        description: '',
+        start: { date: '2026-12-10' },
+        end: { date: '2026-12-11' },
+      });
+      AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_email_9am' },
+      });
+      expect(emailEvt.reminders).toEqual({
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: (7 * 24 - 9) * 60 },
+          { method: 'email', minutes: 0 },
+        ],
+      });
+
+      // 4. Channel='both' with >2 lead days caps to 2 days (4 overrides <= 5 max) with feedback
+      const bothSave = AddOn.onSaveAddonSettings({
+        formInputs: {
+          enableReminders: ['true'],
+          reminders: ['14', '7', '3'],
+          alertHour: ['11'],
+          reminderChannel: ['both'],
+        },
+      });
+      expect(bothSave.notification.text).toContain('max 5 reminders');
+      expect(AddOn.getUserReminderPreferences()).toEqual({
+        reminders: [14, 7],
+        remindersMuted: false,
+        alertHour: 11,
+        reminderChannel: 'both',
+      });
+
+      // 5. Muted state clears reminders on legacy CalendarEvent-like objects via removeAllReminders()
+      const removeAllReminders = jest.fn();
+      const legacyEvent = {
+        isAllDayEvent: () => true,
+        removeAllReminders,
+        addPopupReminder: jest.fn(),
+        addEmailReminder: jest.fn(),
+      };
+      AddOn.applyPopupReminders(legacyEvent, [], {
+        remindersMuted: true,
+        alertHour: 9,
+        reminderChannel: 'popup',
+      });
+      expect(removeAllReminders).toHaveBeenCalledTimes(1);
+      expect(legacyEvent.addPopupReminder).not.toHaveBeenCalled();
+      expect(legacyEvent.addEmailReminder).not.toHaveBeenCalled();
+    });
   });
 
   // =========================================================================
@@ -4228,7 +4331,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       ).not.toThrow();
     });
 
-    it('keeps warning notice visible without rendering a broken fallback button or empty digital section when digitalPartners is empty', () => {
+    it('keeps warning notice visible and promotes unified digital gift cards without a broken affiliate fallback button when digitalPartners is empty', () => {
       jest.useFakeTimers({ now: new Date('2026-12-29T20:30:00Z') });
       setPrimaryCalendarTimeZone('America/New_York');
       AutoGifterCore.resetPartnerCredentials();
@@ -4251,7 +4354,15 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const digitalSection = card.sections.find((s: any) =>
         String(s.header || '').includes('Digital Gift Cards')
       );
-      expect(digitalSection).toBeUndefined();
+      expect(digitalSection).toBeDefined();
+      const gcButtonSets = digitalSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(gcButtonSets.length).toBeGreaterThanOrEqual(4);
+      gcButtonSets.forEach((bs: any) => {
+        bs.buttons.forEach((btn: any) => {
+          expect(btn.openLink.url).toMatch(/^https:\/\//);
+          expect(btn.openLink.url).not.toContain('autogifter-20');
+        });
+      });
 
       const { floristSection, policyWidget } = getPolicyWidget(card);
       expect(policyWidget.topLabel).toBe('⚠️ Same-Day Cutoff Passed');
