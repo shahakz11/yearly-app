@@ -365,9 +365,9 @@
         <a href="/" class="hidden sm:inline-flex text-xs font-semibold text-slate-600 hover:text-rose-600 transition whitespace-nowrap">
           ← Back to Yearly.click
         </a>
-        <div data-install-slot="quiz_header" class="inline-flex items-center">
+        <div data-install-slot="quiz_header" data-install-cta="group" data-cta-slot="quiz_header" class="inline-flex items-center">
           <a id="header-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-            data-install-role="primary" data-cta-location="header" data-cta-target="chrome_web_store"
+            data-install-role="primary" data-install-cta="primary" data-cta-location="header" data-cta-target="chrome_web_store"
             class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full sm:rounded-xl shadow-sm hover:shadow transition transform hover:-translate-y-0.5 whitespace-nowrap">
             <svg focusable="false" id="header-cta-chrome-icon" data-install-icon="chrome" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
@@ -742,10 +742,10 @@
             </div>
 
             <!-- Primary CTA Actions -->
-            <div class="pt-2 space-y-4" data-install-slot="quiz_results">
+            <div class="pt-2 space-y-4" data-install-slot="quiz_results" data-install-cta="group" data-cta-slot="quiz_results">
               <div id="result-cta-actions" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                 <a id="result-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-                  data-install-role="primary" data-cta-location="result_primary" data-cta-target="chrome_web_store"
+                  data-install-role="primary" data-install-cta="primary" data-cta-location="result_primary" data-cta-target="chrome_web_store"
                   class="inline-flex items-center justify-center gap-2.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-bold text-sm sm:text-base px-6 py-3.5 rounded-2xl shadow-lg shadow-rose-600/40 hover:shadow-rose-600/60 transition transform hover:-translate-y-0.5 cursor-pointer text-center">
                   <svg focusable="false" id="result-primary-chrome-icon" data-install-icon="chrome" class="w-5 h-5 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
@@ -757,7 +757,7 @@
                 </a>
 
                 <a id="result-secondary-cta" href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
-                  data-install-role="secondary" data-cta-location="result_secondary" data-cta-target="workspace_marketplace"
+                  data-install-role="secondary" data-install-cta="secondary" data-cta-location="result_secondary" data-cta-target="workspace_marketplace"
                   class="inline-flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-semibold px-5 py-3.5 rounded-2xl transition text-center">
                   <span id="result-secondary-cta-label" data-install-label>Google Workspace Add-on</span>
                 </a>
@@ -767,7 +767,7 @@
                 </a>
               </div>
 
-              <p id="result-primary-cta-note" data-install-note class="hidden text-xs text-slate-300 text-center sm:text-left">
+              <p id="result-primary-cta-note" data-install-note data-install-cta="note" class="hidden text-xs text-slate-300 text-center sm:text-left">
                 Works inside Google Calendar on phone or any browser.
               </p>
 
@@ -1112,8 +1112,14 @@
     </div>
   </footer>
 
+  <!-- Shared Marketplace Release Flag Script -->
+  <script src="../assets/gwm-release-flag.js"></script>
+
   <!-- Shared Browser Detection, Adaptive Install CTAs & Store Click Tracking -->
   <script src="../assets/install-cta.js"></script>
+
+  <!-- Shared Device-Aware CTA Module -->
+  <script src="../assets/device-cta.js"></script>
 
   <!-- ========================================== -->
   <!-- QUIZ JAVASCRIPT ENGINE                     -->
@@ -1550,47 +1556,27 @@
     }
 
     // -------------------------------------------------------------
-    // Client-Side Device & Browser Detection (Shared install-cta.js)
+    // Client-Side Device & Browser Detection (Shared device-cta.js)
     // -------------------------------------------------------------
     function detectDeviceContext() {
-      if (window.YearlyInstallCta && typeof window.YearlyInstallCta.detectPlatform === 'function') {
-        const detected = window.YearlyInstallCta.detectPlatform();
-        return {
-          isMobile: detected.isMobile,
-          isDesktopChrome: detected.isDesktopChrome,
-          isDesktopChromium: detected.isDesktopChromium,
-          browserType: detected.platform,
-        };
+      if (window.YearlyDeviceCta && typeof window.YearlyDeviceCta.detectDeviceContext === 'function') {
+        return window.YearlyDeviceCta.detectDeviceContext();
       }
-      const ua = navigator.userAgent || '';
-      const isIPadDesktopMode = /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
-      const isMobile =
-        Boolean(navigator.userAgentData && navigator.userAgentData.mobile) ||
-        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua) ||
-        isIPadDesktopMode;
-      const isDesktopChrome =
-        !isMobile &&
-        /Chrome\//i.test(ua) &&
-        !/Edg\/|OPR\/|Opera|Firefox\/|FxiOS|SamsungBrowser|YaBrowser|UCBrowser/i.test(ua);
-      const browserType = isMobile
-        ? 'mobile'
-        : isDesktopChrome
-          ? 'desktop_chrome'
-          : 'desktop_non_chromium';
-      return { isMobile, isDesktopChrome, isDesktopChromium: isDesktopChrome, browserType };
+      return {
+        isMobile: false,
+        isDesktopChrome: true,
+        isDesktopNonChrome: false,
+        isDesktopChromium: true,
+        browserType: 'desktop_chrome',
+        deviceClass: 'desktop_chrome',
+      };
     }
 
     let deviceContext = detectDeviceContext();
 
     function applyDeviceAwareCtas() {
-      if (window.YearlyInstallCta && typeof window.YearlyInstallCta.applyAdaptiveCtas === 'function') {
-        const detected = window.YearlyInstallCta.applyAdaptiveCtas();
-        deviceContext = {
-          isMobile: detected.isMobile,
-          isDesktopChrome: detected.isDesktopChrome,
-          isDesktopChromium: detected.isDesktopChromium,
-          browserType: detected.platform,
-        };
+      if (window.YearlyDeviceCta && typeof window.YearlyDeviceCta.applyDeviceAwareCtas === 'function') {
+        deviceContext = window.YearlyDeviceCta.applyDeviceAwareCtas();
       } else {
         deviceContext = detectDeviceContext();
       }

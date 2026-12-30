@@ -196,14 +196,17 @@
           <a href="../support.html" class="hover:text-rose-600 transition">Support &amp; FAQ</a>
         </nav>
 
-        <div class="flex items-center gap-2 sm:gap-3">
+        <div class="flex items-center gap-2 sm:gap-3" data-install-cta="group" data-cta-slot="header">
           <a data-gwm-cta="header" data-gwm-responsive-show="md:inline-flex"
+            data-install-cta="secondary"
+            data-cta-secondary-class="hidden md:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
             class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80">
-            <span>Google Workspace™ Add-on</span>
+            <span data-install-label>Google Workspace™ Add-on</span>
           </a>
           <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+            data-install-cta="primary" data-cta-location="header" data-cta-target="chrome_web_store"
             class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm transition">
-            <span>Add to Chrome</span>
+            <span data-install-label>Add to Chrome</span>
           </a>
           <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation"
             class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 focus:outline-none">
@@ -223,11 +226,14 @@
       <a href="../how-to-never-forget-birthdays/" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-600 bg-rose-50">Never Forget Guide</a>
       <a href="../yearly-vs-calendar-reminders-and-florists/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Compare Alternatives</a>
       <a href="../support.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
-      <div class="pt-2 space-y-2">
+      <div class="pt-2 space-y-2" data-install-cta="group" data-cta-slot="mobile_menu">
         <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-          class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">Add to Chrome (Free)</a>
+          data-install-cta="primary" data-cta-location="mobile_menu" data-cta-target="chrome_web_store"
+          class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition"><span data-install-label>Add to Chrome (Free)</span></a>
         <a data-gwm-cta="mobile" data-gwm-show-class="block"
-          class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">Get Google Workspace™ Add-on</a>
+          data-install-cta="secondary"
+          data-cta-secondary-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
+          class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition"><span data-install-label>Get Google Workspace™ Add-on</span></a>
       </div>
     </div>
   </header>
@@ -252,14 +258,17 @@
           <p class="text-base sm:text-lg text-slate-600 leading-relaxed max-w-3xl">
             If you have ever felt that sinking stomach drop when someone asks &ldquo;What's on Tuesday?&rdquo;, the fix is not trying harder to memorize dates. The fix is a low-effort system inside the calendar you already open every day—pairing advance alerts (14d, 7d, 3d, and 1d; defaulting to 7d and 3d) with instant follow-through.
           </p>
-          <div class="flex flex-col sm:flex-row gap-3 pt-2">
+          <div class="flex flex-col sm:flex-row gap-3 pt-2" data-install-cta="group" data-cta-slot="hero">
             <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+              data-install-cta="primary" data-cta-location="hero" data-cta-target="chrome_web_store"
               class="inline-flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white text-base font-semibold px-6 py-3.5 rounded-2xl shadow-md transition">
-              <span>Install Yearly Free for Chrome</span>
+              <span data-install-label>Install Yearly Free for Chrome</span>
             </a>
             <a data-gwm-cta="hero" data-gwm-show-class="inline-flex"
+              data-install-cta="secondary"
+              data-cta-secondary-class="inline-flex items-center justify-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline underline-offset-4 px-2 py-2 transition-colors"
               class="hidden items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 text-base font-semibold px-6 py-3.5 rounded-2xl transition">
-              <span>Google Workspace™ Add-on</span>
+              <span data-install-label>Google Workspace™ Add-on</span>
             </a>
             <a href="../quiz/"
               class="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 text-base font-semibold px-6 py-3.5 rounded-2xl transition">
@@ -485,6 +494,7 @@
 
   <!-- Shared Marketplace Release Flag Script -->
   <script src="../assets/gwm-release-flag.js"></script>
+  <script src="../assets/device-cta.js"></script>
 
   <!-- Mobile Menu Script -->
   <script>
