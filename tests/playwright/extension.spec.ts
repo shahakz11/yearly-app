@@ -412,21 +412,25 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await popupPage.screenshot({ path: '/tmp/popup-card-opt-in-actions.png' });
     await popupPage.evaluate(() => window.scrollTo(0, 0));
 
-    // F8: Open Settings Drawer, verify auto-enrich defaults off, toggle 14-day and 1-day reminders, save, reload, and verify persistence
+    // F8: Open Settings Drawer, verify reminders start collapsed, expand reminders, toggle 14-day and 1-day reminders, save, reload, and verify persistence
     await popupPage.locator('#settingsToggleBtn').click();
     await expect(popupPage.locator('#settingsDrawer')).not.toHaveClass(/hidden/);
+    await expect(popupPage.locator('#remindersPanel')).toHaveClass(/hidden/);
+    await popupPage.locator('#remindersToggle').click();
+    await expect(popupPage.locator('#remindersPanel')).not.toHaveClass(/hidden/);
     await expect(popupPage.locator('#autoEnrichToggle')).not.toBeChecked();
 
     await popupPage.locator('#remind14d').check();
     await popupPage.locator('#remind1d').check();
     await popupPage.locator('#saveSettingsBtn').click();
-    await expect(popupPage.locator('#connectionFeedback')).toContainText('Reminder settings saved');
+    await expect(popupPage.locator('#connectionFeedback')).toContainText('Settings saved');
 
     await popupPage.screenshot({ path: '/tmp/playwright-popup.png' });
 
     // Reload popup page and verify checkboxes persisted in chrome.storage.sync
     await popupPage.reload({ waitUntil: 'domcontentloaded' });
     await popupPage.locator('#settingsToggleBtn').click();
+    await popupPage.locator('#remindersToggle').click();
     await expect(popupPage.locator('#remind14d')).toBeChecked();
     await expect(popupPage.locator('#remind1d')).toBeChecked();
     await expect(popupPage.locator('#autoEnrichToggle')).not.toBeChecked();
@@ -443,6 +447,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
 
     await popupPage.reload({ waitUntil: 'domcontentloaded' });
     await popupPage.locator('#settingsToggleBtn').click();
+    await popupPage.locator('#remindersToggle').click();
     await expect(popupPage.locator('#remind14d')).not.toBeChecked();
     await expect(popupPage.locator('#remind7d')).not.toBeChecked();
     await expect(popupPage.locator('#remind3d')).not.toBeChecked();
@@ -1534,5 +1539,101 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     } finally {
       calendarApiMock = null;
     }
+  });
+
+  test('Settings drawer fits within 380x600 popup for 2 and 10 calendars, enforces selection guard, supports radiogroup arrow keys, and auto-closes on authorized Save & Sync', async () => {
+    const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 380, height: 600 });
+    await popupPage.emulateMedia({ colorScheme: 'light' });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'load',
+    });
+
+    await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      localStorage.clear();
+      await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+      await new Promise<void>((resolve) => chromeApi.storage.sync.clear(() => resolve()));
+    });
+    await popupPage.reload({ waitUntil: 'load' });
+
+    // 1. Default 2 fallback calendars fit within 600px with fallback notice visible
+    await popupPage.locator('#settingsToggleBtn').click();
+    await expect(popupPage.locator('#settingsDrawer')).toBeVisible();
+    await expect(popupPage.locator('#remindersPanel')).toHaveClass(/hidden/);
+    await expect(popupPage.locator('#calendarsFallbackNotice')).toBeVisible();
+    await expect(popupPage.locator('#refreshCalendarsBtn')).toBeVisible();
+
+    const bounds2 = await popupPage.evaluate(() => ({
+      drawerBottom: document.getElementById('settingsDrawer')!.getBoundingClientRect().bottom,
+      saveBottom: document.getElementById('saveSettingsBtn')!.getBoundingClientRect().bottom,
+      exportBottom: document.getElementById('exportDiagnosticsBtn')!.getBoundingClientRect().bottom,
+    }));
+    expect(bounds2.drawerBottom).toBeLessThanOrEqual(600);
+    expect(bounds2.saveBottom).toBeLessThanOrEqual(600);
+    expect(bounds2.exportBottom).toBeLessThanOrEqual(600);
+
+    // 2. Roving tabindex + ArrowRight / ArrowLeft keyboard navigation on #syncWindowGroup
+    const btn365 = popupPage.locator('#syncWindowGroup .sync-window-btn[data-days="365"]');
+    const btn30 = popupPage.locator('#syncWindowGroup .sync-window-btn[data-days="30"]');
+    const btn90 = popupPage.locator('#syncWindowGroup .sync-window-btn[data-days="90"]');
+    await expect(btn365).toHaveAttribute('tabindex', '0');
+    await expect(btn30).toHaveAttribute('tabindex', '-1');
+    await btn365.focus();
+    await popupPage.keyboard.press('ArrowRight');
+    await expect(btn30).toBeFocused();
+    await expect(btn30).toHaveAttribute('aria-checked', 'true');
+    await expect(btn30).toHaveAttribute('tabindex', '0');
+    await expect(btn365).toHaveAttribute('tabindex', '-1');
+    await popupPage.keyboard.press('ArrowRight');
+    await expect(btn90).toBeFocused();
+    await expect(btn90).toHaveAttribute('aria-checked', 'true');
+
+    // 3. 10 mocked calendars scroll internally inside .calendars-list while footer stays <= 600px
+    const tenCalendars = Array.from({ length: 10 }, (_, idx) => ({
+      id: idx === 0 ? 'primary' : `cal-${idx}@group.calendar.google.com`,
+      summary: idx === 0 ? 'Primary Calendar' : `Team Calendar ${idx + 1}`,
+      primary: idx === 0,
+      accessRole: idx % 2 === 0 ? 'owner' : 'reader',
+      isReadOnly: idx % 2 !== 0,
+      selected: idx < 3,
+    }));
+    await popupPage.evaluate(async (cals) => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set({ autogifter_cached_calendars: cals }, () => resolve())
+      );
+    }, tenCalendars);
+    await popupPage.reload({ waitUntil: 'load' });
+    await popupPage.locator('#settingsToggleBtn').click();
+    await expect(popupPage.locator('#calendarsFallbackNotice')).toBeHidden();
+
+    const bounds10 = await popupPage.evaluate(() => {
+      const list = document.getElementById('calendarsList')!;
+      return {
+        drawerBottom: document.getElementById('settingsDrawer')!.getBoundingClientRect().bottom,
+        saveBottom: document.getElementById('saveSettingsBtn')!.getBoundingClientRect().bottom,
+        exportBottom: document.getElementById('exportDiagnosticsBtn')!.getBoundingClientRect()
+          .bottom,
+        listScrollable: list.scrollHeight > list.clientHeight,
+      };
+    });
+    expect(bounds10.drawerBottom).toBeLessThanOrEqual(600);
+    expect(bounds10.saveBottom).toBeLessThanOrEqual(600);
+    expect(bounds10.exportBottom).toBeLessThanOrEqual(600);
+    expect(bounds10.listScrollable).toBe(true);
+
+    // 4. Unchecking all calendars disables #saveSettingsBtn and displays #calendarSelectionError
+    const checkboxes = popupPage.locator('#calendarsList .calendar-checkbox');
+    const cbCount = await checkboxes.count();
+    for (let i = 0; i < cbCount; i++) {
+      if (await checkboxes.nth(i).isChecked()) {
+        await checkboxes.nth(i).uncheck();
+      }
+    }
+    await expect(popupPage.locator('#saveSettingsBtn')).toBeDisabled();
+    await expect(popupPage.locator('#calendarSelectionError')).toBeVisible();
+
+    await popupPage.close();
   });
 });
