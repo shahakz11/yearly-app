@@ -370,4 +370,23 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
     Observability.log('CRITICAL', 'ContractCheck', 'Synthetic critical', {}, new Error('critical'));
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('allowlists HTTPS Gmail compose and WhatsApp in openLinkUrlPrefixes and never uses mailto: in gas/AddOn.js', () => {
+    const rawManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+      addOns?: { common?: { openLinkUrlPrefixes?: string[] } };
+    };
+    const prefixes = rawManifest.addOns?.common?.openLinkUrlPrefixes || [];
+
+    expect(prefixes).toContain('https://mail.google.com/');
+    expect(prefixes).toContain('https://api.whatsapp.com/');
+    prefixes.forEach((prefix) => {
+      expect(prefix.startsWith('https://')).toBe(true);
+      expect(prefix.startsWith('mailto:')).toBe(false);
+    });
+
+    const addOnSrc = fs.readFileSync(path.join(gasDir, 'AddOn.js'), 'utf8');
+    expect(addOnSrc).toContain('buildGmailComposeUrl');
+    expect(addOnSrc).not.toContain('buildEmailShareUrl');
+    expect(addOnSrc).not.toContain('mailto:');
+  });
 });

@@ -120,6 +120,7 @@
     var CACHED_CALENDARS_KEY = 'autogifter_cached_calendars';
     var IGNORED_EVENTS_KEY = 'autogifter_ignored_events';
     var MAX_IGNORED_EVENTS = 100;
+    var CONNECTED_ACCOUNT_EMAIL_KEY = 'autogifter_connected_account_email';
 
     function pad2(n) {
       return n < 10 ? '0' + n : String(n);
@@ -224,6 +225,7 @@
     var cachedCelebrationsUpdatedAt = 0;
     var cachedCalendarsData = null;
     var cachedIgnoredEvents = null;
+    var cachedAccountEmail = null;
 
     function normalizeEventTitle(title) {
       if (!title) return '';
@@ -583,6 +585,217 @@
       return Promise.resolve(list);
     }
 
+    function looksLikeEmail(value) {
+      if (typeof value !== 'string') return false;
+      var trimmed = value.trim();
+      return trimmed.indexOf('@') > 0 && trimmed.indexOf(' ') === -1;
+    }
+
+    function extractPrimaryAccountEmail(calendars) {
+      if (!Array.isArray(calendars)) return null;
+      for (var i = 0; i < calendars.length; i++) {
+        var cal = calendars[i];
+        if (cal && cal.primary === true && looksLikeEmail(cal.id)) {
+          return cal.id.trim();
+        }
+      }
+      return null;
+    }
+
+    function getConnectedAccountEmail() {
+      if (looksLikeEmail(cachedAccountEmail)) {
+        return cachedAccountEmail;
+      }
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(CONNECTED_ACCOUNT_EMAIL_KEY);
+          if (looksLikeEmail(raw)) {
+            cachedAccountEmail = raw.trim();
+            return cachedAccountEmail;
+          }
+        }
+      } catch (_) {}
+      var fromCals = extractPrimaryAccountEmail(getCachedCalendars());
+      if (fromCals) {
+        cachedAccountEmail = fromCals;
+        return fromCals;
+      }
+      return null;
+    }
+
+    function getConnectedAccountEmailAsync() {
+      return new Promise(function (resolve) {
+        var mem = getConnectedAccountEmail();
+        if (mem) {
+          resolve(mem);
+          return;
+        }
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.local &&
+          typeof chrome.storage.local.get === 'function'
+        ) {
+          try {
+            chrome.storage.local.get(
+              [CONNECTED_ACCOUNT_EMAIL_KEY, CACHED_CALENDARS_KEY],
+              function (res) {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  resolve(null);
+                  return;
+                }
+                var storedEmail = res && res[CONNECTED_ACCOUNT_EMAIL_KEY];
+                if (looksLikeEmail(storedEmail)) {
+                  cachedAccountEmail = storedEmail.trim();
+                  resolve(cachedAccountEmail);
+                  return;
+                }
+                var calEmail = extractPrimaryAccountEmail(res && res[CACHED_CALENDARS_KEY]);
+                if (calEmail) {
+                  cachedAccountEmail = calEmail;
+                  resolve(calEmail);
+                  return;
+                }
+                resolve(null);
+              }
+            );
+            return;
+          } catch (_) {}
+        }
+        resolve(null);
+      });
+    }
+
+    function saveConnectedAccountEmail(email) {
+      var normalized = looksLikeEmail(email) ? email.trim() : null;
+      cachedAccountEmail = normalized;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          if (normalized) {
+            localStorage.setItem(CONNECTED_ACCOUNT_EMAIL_KEY, normalized);
+          } else {
+            localStorage.removeItem(CONNECTED_ACCOUNT_EMAIL_KEY);
+          }
+        }
+      } catch (_) {}
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        return new Promise(function (resolve) {
+          try {
+            if (normalized && typeof chrome.storage.local.set === 'function') {
+              var payload = {};
+              payload[CONNECTED_ACCOUNT_EMAIL_KEY] = normalized;
+              chrome.storage.local.set(payload, function () {
+                resolve(normalized);
+              });
+              return;
+            }
+            if (!normalized && typeof chrome.storage.local.remove === 'function') {
+              chrome.storage.local.remove([CONNECTED_ACCOUNT_EMAIL_KEY], function () {
+                resolve(null);
+              });
+              return;
+            }
+            if (!normalized && typeof chrome.storage.local.set === 'function') {
+              var clearPayload = {};
+              clearPayload[CONNECTED_ACCOUNT_EMAIL_KEY] = null;
+              chrome.storage.local.set(clearPayload, function () {
+                resolve(null);
+              });
+              return;
+            }
+          } catch (_) {}
+          resolve(normalized);
+        });
+      }
+      return Promise.resolve(normalized);
+    }
+
+    function clearConnectedAccountEmail() {
+      return saveConnectedAccountEmail(null);
+    }
+
+    function clearCachedCalendars() {
+      cachedCalendarsData = null;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(CACHED_CALENDARS_KEY);
+        }
+      } catch (_) {}
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        return new Promise(function (resolve) {
+          try {
+            if (typeof chrome.storage.local.remove === 'function') {
+              chrome.storage.local.remove([CACHED_CALENDARS_KEY], function () {
+                resolve();
+              });
+              return;
+            }
+            if (typeof chrome.storage.local.set === 'function') {
+              var payload = {};
+              payload[CACHED_CALENDARS_KEY] = [];
+              chrome.storage.local.set(payload, function () {
+                resolve();
+              });
+              return;
+            }
+          } catch (_) {}
+          resolve();
+        });
+      }
+      return Promise.resolve();
+    }
+
+    function clearCachedCelebrations() {
+      cachedCelebrationsData = [];
+      cachedCelebrationsUpdatedAt = 0;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem('autogifter_cached_celebrations');
+          localStorage.removeItem(CACHE_UPDATED_AT_KEY);
+          localStorage.removeItem(LAST_SYNC_AT_KEY);
+        }
+      } catch (_) {}
+      if (typeof chrome !== 'undefined' && chrome.action && chrome.action.setBadgeText) {
+        try {
+          chrome.action.setBadgeText({ text: '' });
+        } catch (_) {}
+      }
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        return new Promise(function (resolve) {
+          try {
+            if (typeof chrome.storage.local.remove === 'function') {
+              chrome.storage.local.remove(
+                [
+                  'autogifter_cached_celebrations',
+                  CACHE_UPDATED_AT_KEY,
+                  LAST_SYNC_AT_KEY,
+                  'yearly_sync_status',
+                ],
+                function () {
+                  resolve();
+                }
+              );
+              return;
+            }
+            if (typeof chrome.storage.local.set === 'function') {
+              var payload = {
+                autogifter_cached_celebrations: [],
+                yearly_sync_status: null,
+              };
+              payload[CACHE_UPDATED_AT_KEY] = 0;
+              payload[LAST_SYNC_AT_KEY] = 0;
+              chrome.storage.local.set(payload, function () {
+                resolve();
+              });
+              return;
+            }
+          } catch (_) {}
+          resolve();
+        });
+      }
+      return Promise.resolve();
+    }
+
     function readLocalCelebrationsCache() {
       try {
         if (typeof localStorage !== 'undefined') {
@@ -868,7 +1081,10 @@
         cachedCelebrationsUpdatedAt = 0;
         cachedCalendarsData = null;
         cachedIgnoredEvents = null;
+        cachedAccountEmail = null;
+        hasGrantedConsentInMemory = false;
         memoryStorage = {};
+        clearSessionAuthToken();
         try {
           if (typeof localStorage !== 'undefined') {
             localStorage.removeItem('autogifter_settings');
@@ -876,6 +1092,7 @@
             localStorage.removeItem(CACHE_UPDATED_AT_KEY);
             localStorage.removeItem(CACHED_CALENDARS_KEY);
             localStorage.removeItem(IGNORED_EVENTS_KEY);
+            localStorage.removeItem(CONNECTED_ACCOUNT_EMAIL_KEY);
           }
         } catch (_) {}
         if (typeof chrome !== 'undefined' && chrome.storage) {
@@ -1249,18 +1466,24 @@
       var isInteractive = interactive !== false;
       var opts = options || {};
       var bypassCache = opts.bypassCache === true;
+      var selectAccount = opts.selectAccount === true;
       var lastErrorMessage = '';
 
       // 0. Reuse valid non-expired token cached in chrome.storage.session
-      if (!bypassCache) {
+      if (!bypassCache && !selectAccount) {
         var sessionToken = await getSessionAuthToken();
         if (sessionToken) {
           return { ok: true, token: sessionToken, source: 'session' };
         }
       }
 
-      // 1. Try native getAuthToken
-      if (typeof chrome !== 'undefined' && chrome.identity && chrome.identity.getAuthToken) {
+      // 1. Try native getAuthToken (skip when explicit account selection is requested)
+      if (
+        !selectAccount &&
+        typeof chrome !== 'undefined' &&
+        chrome.identity &&
+        chrome.identity.getAuthToken
+      ) {
         var nativeToken = await new Promise(function (resolve) {
           chrome.identity.getAuthToken({ interactive: isInteractive }, function (authToken) {
             if (chrome.runtime && chrome.runtime.lastError) {
@@ -1279,7 +1502,7 @@
         }
       }
 
-      // 2. Try launchWebAuthFlow (universal fallback across dev & production extension IDs)
+      // 2. Try launchWebAuthFlow (universal fallback & explicit account chooser)
       if (typeof chrome !== 'undefined' && chrome.identity && chrome.identity.launchWebAuthFlow) {
         try {
           var extId = (chrome.runtime && chrome.runtime.id) || 'lhifmijfheppabhbjphipdeafeklnpnn';
@@ -1299,8 +1522,10 @@
             '&scope=' +
             scope;
 
-          // Only prompt for explicit consent during initial interactive authorization
-          if (isInteractive && !priorConsent) {
+          // Explicit account selection uses prompt=select_account; initial consent uses prompt=consent
+          if (selectAccount) {
+            authUrl += '&prompt=select_account';
+          } else if (isInteractive && !priorConsent) {
             authUrl += '&prompt=consent';
           }
 
@@ -1464,6 +1689,10 @@
 
       if (!fallbackToPrimary && discovered.length > 0) {
         await saveCachedCalendars(discovered);
+        var discoveredEmail = extractPrimaryAccountEmail(discovered);
+        if (discoveredEmail) {
+          await saveConnectedAccountEmail(discoveredEmail);
+        }
       }
 
       return {
@@ -1517,6 +1746,273 @@
       }
     }
 
+    /**
+     * Fetches the active Google account email using primary calendar metadata
+     * (GET /calendar/v3/calendars/primary?fields=id,summary) with local cache reuse.
+     */
+    async function fetchActiveAccountEmail(interactive, options) {
+      var opts = options || {};
+      var forceRefresh = opts.forceRefresh === true;
+
+      if (!forceRefresh) {
+        var existingEmail = await getConnectedAccountEmailAsync();
+        if (existingEmail) {
+          return { ok: true, email: existingEmail, cached: true };
+        }
+      }
+
+      var token = opts.token || null;
+      if (!token) {
+        var authRes = await getGoogleAuthToken(interactive === true);
+        if (!authRes.ok || !authRes.token) {
+          return {
+            ok: false,
+            email: null,
+            error: authRes.error || 'Google authorization was not completed.',
+          };
+        }
+        token = authRes.token;
+      }
+
+      var authState = {
+        token: token,
+        interactive: interactive === true,
+        authRetried: false,
+      };
+
+      try {
+        var primaryResp = await fetchWithAuthAndRetry(
+          'https://www.googleapis.com/calendar/v3/calendars/primary?fields=id,summary',
+          {
+            headers: {
+              Accept: 'application/json',
+            },
+          },
+          authState
+        );
+
+        if (primaryResp && primaryResp.ok) {
+          var primaryData = await primaryResp.json();
+          var emailCandidate =
+            (primaryData && looksLikeEmail(primaryData.id) && primaryData.id.trim()) ||
+            (primaryData && looksLikeEmail(primaryData.summary) && primaryData.summary.trim()) ||
+            null;
+          if (emailCandidate) {
+            await saveConnectedAccountEmail(emailCandidate);
+            return { ok: true, email: emailCandidate, cached: false };
+          }
+        }
+        return {
+          ok: false,
+          email: null,
+          error:
+            primaryResp && primaryResp.status
+              ? 'Primary calendar metadata error (HTTP ' + primaryResp.status + ')'
+              : 'Could not determine active account email',
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          email: null,
+          error: err && err.message ? err.message : String(err),
+        };
+      }
+    }
+
+    async function revokeOAuthToken(token) {
+      if (!token || typeof fetch !== 'function') {
+        return false;
+      }
+      try {
+        await fetch('https://oauth2.googleapis.com/revoke', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: 'token=' + encodeURIComponent(token),
+        });
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function getCachedNativeAuthTokenSilent() {
+      if (
+        typeof chrome === 'undefined' ||
+        !chrome.identity ||
+        typeof chrome.identity.getAuthToken !== 'function'
+      ) {
+        return null;
+      }
+      return new Promise(function (resolve) {
+        try {
+          chrome.identity.getAuthToken({ interactive: false }, function (token) {
+            if (chrome.runtime && chrome.runtime.lastError) {
+              resolve(null);
+            } else {
+              resolve(token || null);
+            }
+          });
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    /**
+     * User-triggered disconnect: revokes active OAuth tokens, clears Chrome cached
+     * identity/session tokens, resets connection state, and honors keep-or-delete cache choice.
+     */
+    async function disconnectGoogleAccount(options) {
+      var opts = options || {};
+      var shouldClearCache = opts.clearCache === true;
+      var tokensToRevoke = [];
+      var seenTokens = {};
+
+      var sessionToken = await getSessionAuthToken();
+      if (sessionToken && !seenTokens[sessionToken]) {
+        seenTokens[sessionToken] = true;
+        tokensToRevoke.push(sessionToken);
+      }
+
+      var nativeToken = await getCachedNativeAuthTokenSilent();
+      if (nativeToken && !seenTokens[nativeToken]) {
+        seenTokens[nativeToken] = true;
+        tokensToRevoke.push(nativeToken);
+      }
+
+      var revokedCount = 0;
+      for (var i = 0; i < tokensToRevoke.length; i++) {
+        var tok = tokensToRevoke[i];
+        var revoked = await revokeOAuthToken(tok);
+        if (revoked) revokedCount += 1;
+        await removeCachedAuthTokenAsync(tok);
+      }
+
+      await clearSessionAuthToken();
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.identity &&
+        typeof chrome.identity.clearAllCachedAuthTokens === 'function'
+      ) {
+        await new Promise(function (resolve) {
+          try {
+            chrome.identity.clearAllCachedAuthTokens(function () {
+              void (chrome.runtime && chrome.runtime.lastError);
+              resolve();
+            });
+          } catch (_) {
+            resolve();
+          }
+        });
+      }
+
+      hasGrantedConsentInMemory = false;
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.remove === 'function'
+      ) {
+        await new Promise(function (resolve) {
+          try {
+            chrome.storage.local.remove([OAUTH_CONSENTED_KEY], function () {
+              resolve();
+            });
+          } catch (_) {
+            resolve();
+          }
+        });
+      }
+
+      await clearConnectedAccountEmail();
+      await clearCachedCalendars();
+
+      // Preserve cachedCelebrationsData across saveSettings when keeping cache
+      var preservedCache = shouldClearCache ? null : getCachedCelebrations();
+      await saveSettings({
+        hasConnectedCalendar: false,
+        selectedCalendarIds: null,
+      });
+
+      if (shouldClearCache) {
+        await clearCachedCelebrations();
+      } else if (Array.isArray(preservedCache) && preservedCache.length > 0) {
+        cachedCelebrationsData = preservedCache;
+      }
+
+      return {
+        ok: true,
+        clearedCache: shouldClearCache,
+        revokedTokensCount: revokedCount,
+      };
+    }
+
+    /**
+     * Launches Google account selection (prompt=select_account) so users can switch
+     * between work and personal Google accounts, then syncs the newly chosen calendar.
+     */
+    async function switchGoogleAccount(options) {
+      var opts = options || {};
+      var authRes = await getGoogleAuthToken(true, {
+        bypassCache: true,
+        selectAccount: true,
+      });
+
+      if (!authRes || !authRes.ok || !authRes.token) {
+        return {
+          ok: false,
+          error: (authRes && authRes.error) || 'Google account selection was cancelled.',
+        };
+      }
+
+      await clearConnectedAccountEmail();
+      await clearCachedCalendars();
+
+      var emailRes = await fetchActiveAccountEmail(false, {
+        token: authRes.token,
+        forceRefresh: true,
+      });
+      var resolvedEmail = emailRes && emailRes.ok ? emailRes.email : null;
+
+      await saveSettings({
+        hasConnectedCalendar: true,
+        selectedCalendarIds: null,
+      });
+
+      var syncDays =
+        typeof opts.days === 'number' && isFinite(opts.days) && opts.days > 0
+          ? Math.round(opts.days)
+          : undefined;
+      var syncResult = await fetchCalendarEventsViaOAuth(syncDays, false, {
+        onProgress: opts.onProgress,
+        selectedCalendarIds: null,
+      });
+
+      if (syncResult && syncResult.ok) {
+        if (!resolvedEmail) {
+          resolvedEmail =
+            syncResult.accountEmail ||
+            (syncResult.data && syncResult.data.sync && syncResult.data.sync.accountEmail) ||
+            (await getConnectedAccountEmailAsync());
+        }
+        return {
+          ok: true,
+          email: resolvedEmail,
+          syncResult: syncResult,
+        };
+      }
+
+      return {
+        ok: false,
+        email: resolvedEmail,
+        error: (syncResult && syncResult.error) || 'Could not sync selected Google Calendar.',
+        syncResult: syncResult,
+      };
+    }
+
     function isCalendarSelectedByUser(cal, selectedSet) {
       if (!cal || !cal.id) return false;
       var idLower = String(cal.id).toLowerCase();
@@ -1545,7 +2041,14 @@
         label: 'Authenticating with Google Calendar...',
         indeterminate: true,
       });
-      var authRes = await getGoogleAuthToken(interactive);
+      var tokenOpts = {};
+      if (opts.selectAccount === true) {
+        tokenOpts.selectAccount = true;
+        tokenOpts.bypassCache = true;
+      } else if (opts.bypassCache === true) {
+        tokenOpts.bypassCache = true;
+      }
+      var authRes = await getGoogleAuthToken(interactive, tokenOpts);
       if (!authRes.ok || !authRes.token) {
         return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
       }
@@ -2052,6 +2555,9 @@
           } catch (_) {}
         }
 
+        var resolvedAccountEmail =
+          extractPrimaryAccountEmail(discoveredCalendars) || getConnectedAccountEmail();
+
         emitProgress({
           stage: 'complete',
           label: 'Sync complete!',
@@ -2065,6 +2571,7 @@
           stale: false,
           error: null,
           lastSyncedAt: syncedAt,
+          accountEmail: resolvedAccountEmail,
           data: {
             status: 'ok',
             sync: {
@@ -2079,6 +2586,7 @@
               skipped: skippedPatchCount,
               patchFailures: patchFailures,
               discoveredCalendars: discoveredCalendars,
+              accountEmail: resolvedAccountEmail,
               events: celebrations,
               source: 'oauth',
               fromCache: false,
@@ -2162,6 +2670,9 @@
             interactive: isInteractive,
             openCalendar: shouldOpenCalendar,
           };
+          if (opts.selectAccount === true) {
+            bgMsg.selectAccount = true;
+          }
           if (Array.isArray(selectedCalendarIds)) {
             bgMsg.selectedCalendarIds = selectedCalendarIds;
           }
@@ -2224,6 +2735,7 @@
           var oauthOpts = {
             onProgress: onProgress,
             enrichEvents: opts.enrichEvents,
+            selectAccount: opts.selectAccount === true,
           };
           if (Array.isArray(selectedCalendarIds)) {
             oauthOpts.selectedCalendarIds = selectedCalendarIds;
@@ -2674,6 +3186,11 @@
       getCachedCalendars: getCachedCalendars,
       getCachedCalendarsAsync: getCachedCalendarsAsync,
       saveCachedCalendars: saveCachedCalendars,
+      getConnectedAccountEmail: getConnectedAccountEmail,
+      getConnectedAccountEmailAsync: getConnectedAccountEmailAsync,
+      fetchActiveAccountEmail: fetchActiveAccountEmail,
+      switchGoogleAccount: switchGoogleAccount,
+      disconnectGoogleAccount: disconnectGoogleAccount,
       getDefaultSelectedCalendarIds: getDefaultSelectedCalendarIds,
       fetchCalendarList: fetchCalendarList,
       loadCelebrations: loadCelebrations,
