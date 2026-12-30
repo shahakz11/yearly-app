@@ -53,10 +53,10 @@ function getObservability() {
   return _obs || null;
 }
 
-function logAddOnInfo(message) {
+function logAddOnInfo(message, meta) {
   var obs = getObservability();
   if (obs && typeof obs.log === 'function') {
-    obs.log('INFO', 'AddOn', message);
+    obs.log('INFO', 'AddOn', message, meta);
   } else {
     console.warn(message);
   }
@@ -6540,7 +6540,8 @@ function onSyncAllCelebrations(e) {
         readOnlyCount +
         ', Failed: ' +
         failedCount +
-        ' ==='
+        ' ===',
+      { persistHealthLog: true }
     );
 
     // Build a truthful, interactive result summary card
@@ -7206,7 +7207,7 @@ function autoSyncWeeklyTrigger() {
           'INFO',
           'AddOn:autoSyncWeeklyTrigger',
           'Weekly background sync summary',
-          summary,
+          Object.assign({}, summary, { persistHealthLog: true }),
           null,
           'gas_trigger'
         );
