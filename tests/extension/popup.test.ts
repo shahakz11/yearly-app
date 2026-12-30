@@ -871,27 +871,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const celebrationsList = env.document.getElementById('celebrationsList');
     const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
     expect(card).toBeDefined();
-    expect(card?.querySelector('.popup-gift-tabs')).not.toBeNull();
-    expect(card?.querySelector('.giftcard-section')).not.toBeNull();
+    expect(card?.querySelector('.popup-gift-tabs')).toBeNull();
+    expect(card?.querySelector('.giftcard-section')).toBeNull();
     const flowerSection = card?.querySelector('.flowers-section');
     expect(flowerSection).not.toBeNull();
     expect(flowerSection?.classList.contains('popup-panel-hidden')).toBe(false);
-    const gcChips = card?.querySelectorAll('.chip-giftcard') || [];
-    expect(gcChips.length).toBe(4);
-    gcChips.forEach((chip: any) => {
-      const href = chip.getAttribute('href') || '';
-      expect(href.startsWith('https://')).toBe(true);
-      expect(href).not.toContain('autogifter-20');
-    });
+    expect(card?.querySelectorAll('.chip-giftcard') || []).toHaveLength(0);
 
-    // Filtering by Under $30 hides $79.95+ flowers and keeps $15/$25 gift card tiers
+    // Filtering by Under $30 hides $79.95+ flowers without rendering unmonetized gift cards
     popup.setBudgetFilter('under_30');
     const filteredCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
     expect(filteredCard?.querySelector('.flowers-section')).toBeNull();
-    const filteredTiers = Array.from(filteredCard?.querySelectorAll('.tier-chip') || []).map(
-      (b: any) => b.textContent
-    );
-    expect(filteredTiers).toEqual(['$15', '$25']);
+    expect(filteredCard?.querySelector('.giftcard-section')).toBeNull();
     popup.setBudgetFilter('all');
   });
 
@@ -1811,7 +1802,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
-  it('renders popup digital fallback tab-switch button for unified gift cards without affiliate credentials and includes dark-mode rules in popup.css', () => {
+  it('omits popup digital fallback tab-switch button and gift card section without affiliate credentials and includes dark-mode rules in popup.css', () => {
     core.resetPartnerCredentials();
     const container = env.document.createElement('div');
     const card = popup.renderCelebrationCard(
@@ -1825,14 +1816,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       },
       container
     );
-    const fallbackBtn = card.querySelector('.popup-digital-fallback-link');
-    expect(fallbackBtn).not.toBeNull();
-    expect(fallbackBtn?.tagName).toBe('BUTTON');
-    fallbackBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(card.querySelector('.popup-digital-fallback-link')).toBeNull();
+    expect(card.querySelector('.giftcard-section')).toBeNull();
     expect(card.querySelector('.flowers-section')?.classList.contains('popup-panel-hidden')).toBe(
-      true
-    );
-    expect(card.querySelector('.giftcard-section')?.classList.contains('popup-panel-hidden')).toBe(
       false
     );
     expect(
@@ -1951,6 +1937,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   });
 
   it('syncs aria-pressed on popup region toggle buttons and exposes role="group" + aria-pressed on budget tier pills', async () => {
+    core.configurePartnerCredentials({
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
     const partnersSpy = jest
       .spyOn(core, 'getPartnersForSurface')
       .mockImplementation(({ region }: any) => ({
@@ -2040,6 +2029,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(tier25?.getAttribute('aria-pressed')).toBe('false');
       expect(tier100?.getAttribute('aria-pressed')).toBe('true');
     } finally {
+      core.resetPartnerCredentials();
       partnersSpy.mockRestore();
       buildUrlSpy.mockRestore();
     }
