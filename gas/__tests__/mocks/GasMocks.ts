@@ -961,6 +961,9 @@ export class MockCalendarAdvancedService {
     if (!MockCalendarAdvancedService.eventsByCalendar.has(entry.id)) {
       MockCalendarAdvancedService.eventsByCalendar.set(entry.id, []);
     }
+    if (entry.primary || entry.id === 'primary') {
+      resetReminderHelperCache();
+    }
     return entry;
   }
 
@@ -1500,6 +1503,7 @@ export class MockSession {
 
   static setScriptTimeZone(tz: string) {
     MockSession.scriptTimeZone = tz;
+    resetReminderHelperCache();
   }
 
   static setAnonymous() {
@@ -1533,6 +1537,21 @@ export function setupGasGlobals() {
   (global as any).Session = MockSession;
 }
 
+function resetReminderHelperCache() {
+  try {
+    const reminderHelper = require('../../ReminderHelper');
+    if (reminderHelper && typeof reminderHelper.resetCache === 'function') {
+      reminderHelper.resetCache();
+    }
+  } catch (_) {}
+  try {
+    const globalHelper = (global as any).ReminderHelper;
+    if (globalHelper && typeof globalHelper.resetCache === 'function') {
+      globalHelper.resetCache();
+    }
+  } catch (_) {}
+}
+
 export function resetGasGlobals() {
   MockCalendarAdvancedService.reset();
   MockPropertiesService.reset();
@@ -1541,4 +1560,5 @@ export function resetGasGlobals() {
   MockCacheService.reset();
   MockLockService.reset();
   MockSession.reset();
+  resetReminderHelperCache();
 }

@@ -5154,4 +5154,436 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       );
     });
   });
+
+  // =========================================================================
+  // 21. Hoisted & Cached Timezone and PropertiesService RPC Benchmarks
+  // =========================================================================
+  describe('21. Hoisted & Cached Timezone and PropertiesService RPC Benchmarks', () => {
+    it('memoizes ReminderHelper.resolveUserTimeZone per execution, resets via resetCache/resetGasGlobals, and preserves fallback chain', () => {
+      const ReminderHelper = require('../ReminderHelper');
+      MockCalendarAdvancedService.addCalendar({
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'America/New_York',
+      });
+
+      const calGetSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'get');
+      try {
+        expect(AddOn.resolveUserTimeZone()).toBe('America/New_York');
+        expect(AddOn.resolveUserTimeZone()).toBe('America/New_York');
+        expect(AddOn.resolveUserTimeZone()).toBe('America/New_York');
+        expect(calGetSpy).toHaveBeenCalledTimes(1);
+
+        // Explicit resetCache clears memoized value
+        ReminderHelper.resetCache();
+        expect(AddOn.resolveUserTimeZone()).toBe('America/New_York');
+        expect(calGetSpy).toHaveBeenCalledTimes(2);
+
+        // Failure falls back to Session.getScriptTimeZone() and then 'Etc/UTC'
+        resetGasGlobals();
+        MockSession.setScriptTimeZone('Europe/Paris');
+        calGetSpy.mockImplementation(() => {
+          throw new Error('CalendarList unavailable');
+        });
+        expect(AddOn.resolveUserTimeZone()).toBe('Europe/Paris');
+
+        resetGasGlobals();
+        MockSession.setScriptTimeZone('');
+        expect(AddOn.resolveUserTimeZone()).toBe('Etc/UTC');
+      } finally {
+        calGetSpy.mockRestore();
+      }
+    });
+
+    it('preserves event.start.timeZone precedence over fallback calTimeZone with zero CalendarList.get RPCs', () => {
+      const calGetSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'get');
+      const prefs = {
+        reminders: [1],
+        remindersMuted: false,
+        alertHour: 11,
+        reminderChannel: 'popup',
+      };
+      try {
+        // 2026-07-15T18:00:00Z is 03:00 JST (+9) -> 1 day before 11:00 AM JST = 1440 + 180 - 660 = 960 mins
+        // In America/New_York (-4 EDT), it is 14:00 EDT -> 1 day before 11:00 AM EDT = 1440 + 840 - 660 = 1620 mins
+        const eventWithExplicitTz = {
+          id: 'evt_explicit_tz',
+          summary: "Kenji's Birthday",
+          start: { dateTime: '2026-07-15T18:00:00Z', timeZone: 'Asia/Tokyo' },
+          end: { dateTime: '2026-07-15T20:00:00Z', timeZone: 'Asia/Tokyo' },
+          reminders: {
+            useDefault: false,
+            overrides: [{ method: 'popup', minutes: 960 }],
+          },
+        };
+        const payloadExplicit = AddOn.buildPopupRemindersPayload(
+          eventWithExplicitTz,
+          [1],
+          prefs,
+          'America/New_York'
+        );
+        expect(payloadExplicit.overrides).toEqual([{ method: 'popup', minutes: 960 }]);
+        expect(
+          AddOn.remindersAlreadyMatch(eventWithExplicitTz, [1], prefs, 'America/New_York')
+        ).toBe(true);
+
+        const eventWithoutTz = {
+          id: 'evt_no_tz',
+          summary: "Sam's Birthday",
+          start: { dateTime: '2026-07-15T18:00:00Z' },
+          end: { dateTime: '2026-07-15T20:00:00Z' },
+          reminders: {
+            useDefault: false,
+            overrides: [{ method: 'popup', minutes: 1620 }],
+          },
+        };
+        const payloadFallback = AddOn.buildPopupRemindersPayload(
+          eventWithoutTz,
+          [1],
+          prefs,
+          'America/New_York'
+        );
+        expect(payloadFallback.overrides).toEqual([{ method: 'popup', minutes: 1620 }]);
+        expect(AddOn.remindersAlreadyMatch(eventWithoutTz, [1], prefs, 'America/New_York')).toBe(
+          true
+        );
+
+        expect(calGetSpy).not.toHaveBeenCalled();
+      } finally {
+        calGetSpy.mockRestore();
+      }
+    });
+
+    it('getConfiguredFloristAffiliateId uses bulk getProperties() per store and falls back to getProperty() when unavailable', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      const scriptProps = MockPropertiesService.getScriptProperties();
+      const userGetPropsSpy = jest.spyOn(userProps, 'getProperties');
+      const userGetPropSpy = jest.spyOn(userProps, 'getProperty');
+      const scriptGetPropsSpy = jest.spyOn(scriptProps, 'getProperties');
+      const scriptGetPropSpy = jest.spyOn(scriptProps, 'getProperty');
+
+      try {
+        const defaultId = AddOn.getConfiguredFloristAffiliateId(AutoGifterCore);
+        expect(defaultId).toBe(AutoGifterCore.FLORIST_ONE_AFFILIATE_ID);
+        expect(userGetPropsSpy).toHaveBeenCalledTimes(1);
+        expect(scriptGetPropsSpy).toHaveBeenCalledTimes(1);
+        expect(userGetPropSpy).not.toHaveBeenCalled();
+        expect(scriptGetPropSpy).not.toHaveBeenCalled();
+      } finally {
+        userGetPropsSpy.mockRestore();
+        userGetPropSpy.mockRestore();
+        scriptGetPropsSpy.mockRestore();
+        scriptGetPropSpy.mockRestore();
+      }
+
+      // Fallback when getProperties is unavailable on a minimal Properties mock
+      const origGetUserProps = MockPropertiesService.getUserProperties;
+      const minimalGetProp = jest.fn((key: string) =>
+        key === 'autogifter_florist_affiliate_id' ? 'CUSTOM_AFF_99' : null
+      );
+      (MockPropertiesService as any).getUserProperties = () => ({
+        getProperty: minimalGetProp,
+      });
+      try {
+        expect(AddOn.getConfiguredFloristAffiliateId(AutoGifterCore)).toBe('CUSTOM_AFF_99');
+        expect(minimalGetProp).toHaveBeenCalledWith('floristAffiliateId');
+        expect(minimalGetProp).toHaveBeenCalledWith('autogifter_florist_affiliate_id');
+      } finally {
+        (MockPropertiesService as any).getUserProperties = origGetUserProps;
+      }
+    });
+
+    it('onSyncAllCelebrations performs O(1) timezone and config/affiliate property RPCs across 10 new and 20 existing timed events', () => {
+      MockPropertiesService.getUserProperties().setProperty('autogifter_reminders', '[7,3]');
+      MockPropertiesService.getUserProperties().setProperty(
+        'autogifter_auto_enrich_on_sync',
+        'true'
+      );
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'America/New_York',
+      });
+
+      const baseNow = Date.now();
+      const makeFutureIso = (daysAhead: number) => {
+        const d = new Date(baseNow + daysAhead * 24 * 60 * 60 * 1000);
+        d.setUTCHours(18, 0, 0, 0);
+        return d.toISOString();
+      };
+
+      // 10 new unenriched timed celebration events
+      for (let i = 0; i < 10; i++) {
+        const startIso = makeFutureIso(5 + i);
+        const endIso = new Date(new Date(startIso).getTime() + 60 * 60 * 1000).toISOString();
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_sync_new_${i}`,
+          summary: `NewFriend${i}'s Birthday`,
+          description: '',
+          start: { dateTime: startIso },
+          end: { dateTime: endIso },
+        });
+      }
+
+      // 20 already-enriched timed celebration events (10 matching reminders, 10 needing reconciliation)
+      for (let j = 0; j < 20; j++) {
+        const startIso = makeFutureIso(20 + j);
+        const endIso = new Date(new Date(startIso).getTime() + 60 * 60 * 1000).toISOString();
+        const enrichedDesc = AutoGifterCore.buildEnrichedEventDescription({
+          recipientName: `ExistingFriend${j}`,
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          existingNotes: '',
+          reminders: [7, 3],
+          locale: '',
+          affiliateId: AutoGifterCore.FLORIST_ONE_AFFILIATE_ID,
+          surface: 'cal_desc',
+        });
+        const eventObj: any = {
+          id: `evt_sync_existing_${j}`,
+          summary: `ExistingFriend${j}'s Birthday`,
+          description: enrichedDesc,
+          start: { dateTime: startIso },
+          end: { dateTime: endIso },
+          reminders:
+            j < 10
+              ? {
+                  useDefault: false,
+                  overrides: [
+                    {
+                      method: 'popup',
+                      minutes: AddOn.getReminderMinutesFor11Am(
+                        { start: { dateTime: startIso } },
+                        7,
+                        'America/New_York'
+                      ),
+                    },
+                    {
+                      method: 'popup',
+                      minutes: AddOn.getReminderMinutesFor11Am(
+                        { start: { dateTime: startIso } },
+                        3,
+                        'America/New_York'
+                      ),
+                    },
+                  ],
+                }
+              : { useDefault: true },
+        };
+        MockCalendarAdvancedService.addEvent('primary', eventObj);
+      }
+
+      const calGetSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'get');
+      const userProps = MockPropertiesService.getUserProperties();
+      const scriptProps = MockPropertiesService.getScriptProperties();
+      const userGetPropsSpy = jest.spyOn(userProps, 'getProperties');
+      const userGetPropSpy = jest.spyOn(userProps, 'getProperty');
+      const scriptGetPropsSpy = jest.spyOn(scriptProps, 'getProperties');
+      const scriptGetPropSpy = jest.spyOn(scriptProps, 'getProperty');
+
+      try {
+        const resp = AddOn.onSyncAllCelebrations({
+          parameters: { enrichEvents: 'true' },
+        });
+        expect(resp.type).toBe('ActionResponse');
+
+        // Timezone was extracted from primary calendar entry in getCalendarsToScan -> 0 CalendarList.get RPCs
+        expect(calGetSpy).toHaveBeenCalledTimes(0);
+        // Single bulk read for UserProperties and at most 1 bulk read for ScriptProperties
+        expect(userGetPropsSpy).toHaveBeenCalledTimes(1);
+        expect(scriptGetPropsSpy).toHaveBeenCalledTimes(1);
+        expect(scriptGetPropSpy).toHaveBeenCalledTimes(0);
+
+        // Zero per-event getProperty RPCs for config, affiliate, reminders, ignored events, or gift history
+        const nonSnapshotUserPropReads = userGetPropSpy.mock.calls
+          .map((c) => String(c[0]))
+          .filter(
+            (key) =>
+              !key.startsWith('autogifter_snap_') &&
+              key !== 'autogifter_snapshot_index' &&
+              key !== 'autogifter_sync_cursor' &&
+              key !== 'AUTOGIFTER_HEALTH_LOGS' &&
+              key !== 'autogifter_sync_window_days'
+          );
+        expect(nonSnapshotUserPropReads).toEqual([]);
+
+        // Verify all 10 new events were enriched and all 10 mismatched existing events were reconciled
+        for (let i = 0; i < 10; i++) {
+          const ev = MockCalendarAdvancedService.Events.get('primary', `evt_sync_new_${i}`);
+          expect(AddOn.isAlreadyEnriched(ev.description || '')).toBe(true);
+          expect(ev.reminders?.useDefault).toBe(false);
+          expect(ev.reminders?.overrides).toHaveLength(2);
+        }
+        for (let j = 10; j < 20; j++) {
+          const ev = MockCalendarAdvancedService.Events.get('primary', `evt_sync_existing_${j}`);
+          expect(ev.reminders?.useDefault).toBe(false);
+          expect(ev.reminders?.overrides).toHaveLength(2);
+        }
+      } finally {
+        calGetSpy.mockRestore();
+        userGetPropsSpy.mockRestore();
+        userGetPropSpy.mockRestore();
+        scriptGetPropsSpy.mockRestore();
+        scriptGetPropSpy.mockRestore();
+      }
+    });
+
+    it('autoSyncWeeklyTrigger performs O(1) timezone and config/affiliate property RPCs across new and existing timed events', () => {
+      MockPropertiesService.getUserProperties().setProperty('autogifter_reminders', '[7,3]');
+      MockPropertiesService.getUserProperties().setProperty(
+        'autogifter_auto_enrich_on_sync',
+        'true'
+      );
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'America/New_York',
+      });
+
+      const baseNow = Date.now();
+      const makeFutureIso = (daysAhead: number) => {
+        const d = new Date(baseNow + daysAhead * 24 * 60 * 60 * 1000);
+        d.setUTCHours(18, 0, 0, 0);
+        return d.toISOString();
+      };
+
+      for (let i = 0; i < 5; i++) {
+        const startIso = makeFutureIso(3 + i);
+        const endIso = new Date(new Date(startIso).getTime() + 60 * 60 * 1000).toISOString();
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_weekly_new_${i}`,
+          summary: `WeeklyNew${i}'s Birthday`,
+          description: '',
+          start: { dateTime: startIso },
+          end: { dateTime: endIso },
+        });
+      }
+
+      for (let j = 0; j < 5; j++) {
+        const startIso = makeFutureIso(12 + j);
+        const endIso = new Date(new Date(startIso).getTime() + 60 * 60 * 1000).toISOString();
+        const enrichedDesc = AutoGifterCore.buildEnrichedEventDescription({
+          recipientName: `WeeklyExisting${j}`,
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          existingNotes: '',
+          reminders: [7, 3],
+          locale: '',
+          affiliateId: AutoGifterCore.FLORIST_ONE_AFFILIATE_ID,
+          surface: 'cal_desc',
+        });
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_weekly_existing_${j}`,
+          summary: `WeeklyExisting${j}'s Birthday`,
+          description: enrichedDesc,
+          start: { dateTime: startIso },
+          end: { dateTime: endIso },
+          reminders: { useDefault: true },
+        });
+      }
+
+      const calGetSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'get');
+      const userProps = MockPropertiesService.getUserProperties();
+      const scriptProps = MockPropertiesService.getScriptProperties();
+      const userGetPropsSpy = jest.spyOn(userProps, 'getProperties');
+      const userGetPropSpy = jest.spyOn(userProps, 'getProperty');
+      const scriptGetPropsSpy = jest.spyOn(scriptProps, 'getProperties');
+      const scriptGetPropSpy = jest.spyOn(scriptProps, 'getProperty');
+
+      try {
+        const summary = AddOn.autoSyncWeeklyTrigger();
+        expect(summary.newlyEnriched).toBe(5);
+        expect(summary.alreadyEnriched).toBe(5);
+
+        expect(calGetSpy).toHaveBeenCalledTimes(0);
+        expect(userGetPropsSpy).toHaveBeenCalledTimes(1);
+        expect(scriptGetPropsSpy).toHaveBeenCalledTimes(1);
+        expect(scriptGetPropSpy).toHaveBeenCalledTimes(0);
+
+        const nonSnapshotUserPropReads = userGetPropSpy.mock.calls
+          .map((c) => String(c[0]))
+          .filter(
+            (key) =>
+              !key.startsWith('autogifter_snap_') &&
+              key !== 'autogifter_snapshot_index' &&
+              key !== 'AUTOGIFTER_HEALTH_LOGS'
+          );
+        expect(nonSnapshotUserPropReads).toEqual([]);
+      } finally {
+        calGetSpy.mockRestore();
+        userGetPropsSpy.mockRestore();
+        userGetPropSpy.mockRestore();
+        scriptGetPropsSpy.mockRestore();
+        scriptGetPropSpy.mockRestore();
+      }
+    });
+
+    it('onCalendarHomepage performs at most 1 UserProperties and 1 ScriptProperties bulk read with 0 getProperty RPCs', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      const scriptProps = MockPropertiesService.getScriptProperties();
+      userProps.setProperty('autogifter_sync_window_days', '90');
+      userProps.setProperty('autogifter_reminders', '[14,3]');
+      userProps.setProperty('autogifter_weekly_auto_sync', 'true');
+      userProps.setProperty('autogifter_auto_enrich_on_sync', 'true');
+      AddOn.ignoreEvent('evt_ignored_home', 'Team Standup');
+      Observability.recordGiftHistory({
+        eventId: 'evt_sent_home',
+        calendarId: 'primary',
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        eventDate: '2026-12-31',
+        giftName: 'Rose Bouquet',
+        brand: 'FloristOne',
+      });
+
+      const userGetPropsSpy = jest.spyOn(userProps, 'getProperties');
+      const userGetPropSpy = jest.spyOn(userProps, 'getProperty');
+      const scriptGetPropsSpy = jest.spyOn(scriptProps, 'getProperties');
+      const scriptGetPropSpy = jest.spyOn(scriptProps, 'getProperty');
+
+      try {
+        const card = AddOn.onCalendarHomepage({});
+        expect(card.type).toBe('Card');
+
+        // 1 bulk UserProperties read + 1 bulk ScriptProperties read, 0 single-key getProperty calls
+        expect(userGetPropsSpy).toHaveBeenCalledTimes(1);
+        expect(userGetPropSpy).toHaveBeenCalledTimes(0);
+        expect(scriptGetPropsSpy).toHaveBeenCalledTimes(1);
+        expect(scriptGetPropSpy).toHaveBeenCalledTimes(0);
+
+        // Rendered card reflects all persisted settings accurately
+        const windowWidget = card.sections[0].widgets.find(
+          (w: any) => w.fieldName === 'syncWindowDays'
+        );
+        expect(windowWidget.items.find((it: any) => it.selected).value).toBe('90');
+
+        const settingsSection = card.sections.find(
+          (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+        );
+        const remindersInput = settingsSection.widgets.find(
+          (w: any) => w.fieldName === 'reminders'
+        );
+        expect(
+          remindersInput.items.filter((it: any) => it.selected).map((it: any) => it.value)
+        ).toEqual(['14', '3']);
+        const weeklyInput = settingsSection.widgets.find(
+          (w: any) => w.fieldName === 'weeklyAutoSync'
+        );
+        expect(weeklyInput.items[0].selected).toBe(true);
+      } finally {
+        userGetPropsSpy.mockRestore();
+        userGetPropSpy.mockRestore();
+        scriptGetPropsSpy.mockRestore();
+        scriptGetPropSpy.mockRestore();
+      }
+    });
+  });
 });

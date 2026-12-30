@@ -672,6 +672,189 @@ function formatAlertHourLabel(hour) {
 }
 
 /**
+ * Reads all UserProperties in a single bulk RPC when getProperties() is available.
+ * Rethrows authorization errors so Workspace OAuth flows trigger properly; returns null
+ * if PropertiesService or getProperties() is unavailable so callers can fall back cleanly.
+ *
+ * @return {Object<string, string>|null}
+ */
+function readUserPropertiesBulk() {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var userProps = PropertiesService.getUserProperties();
+      if (userProps && typeof userProps.getProperties === 'function') {
+        var all = userProps.getProperties();
+        if (all && typeof all === 'object') {
+          return all;
+        }
+      }
+    }
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      throw err;
+    }
+  }
+  return null;
+}
+
+/**
+ * Parses reminder lead days from a pre-read UserProperties map.
+ *
+ * @param {Object<string, string>} propsMap
+ * @return {number[]}
+ */
+function parseUserReminderSettingsFromMap(propsMap) {
+  try {
+    var val = propsMap ? propsMap['autogifter_reminders'] : null;
+    if (val !== null && val !== undefined && val !== '') {
+      var parsed = JSON.parse(val);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (_) {}
+  return [7, 3];
+}
+
+/**
+ * Parses unified reminder preferences from a pre-read UserProperties map.
+ *
+ * @param {Object<string, string>} propsMap
+ * @param {number[]} [existingReminders]
+ * @return {{ reminders: number[], remindersMuted: boolean, alertHour: number, reminderChannel: string }}
+ */
+function parseUserReminderPreferencesFromMap(propsMap, existingReminders) {
+  var reminders = Array.isArray(existingReminders)
+    ? existingReminders
+    : parseUserReminderSettingsFromMap(propsMap);
+  var remindersMuted = false;
+  var alertHour = 11;
+  var reminderChannel = 'popup';
+  if (propsMap && typeof propsMap === 'object') {
+    var rawMuted = propsMap['autogifter_reminders_muted'];
+    if (rawMuted === 'true') {
+      remindersMuted = true;
+    } else if (rawMuted === 'false') {
+      remindersMuted = false;
+    }
+    var rawHour = propsMap['autogifter_alert_hour'];
+    if (rawHour !== null && rawHour !== undefined && rawHour !== '') {
+      alertHour = normalizeAlertHour(rawHour);
+    }
+    var rawChannel = propsMap['autogifter_reminder_channel'];
+    if (rawChannel !== null && rawChannel !== undefined && rawChannel !== '') {
+      reminderChannel = normalizeReminderChannel(rawChannel);
+    }
+  }
+  return {
+    reminders: reminders,
+    remindersMuted: remindersMuted,
+    alertHour: alertHour,
+    reminderChannel: reminderChannel,
+  };
+}
+
+/**
+ * Parses sync window days from a pre-read UserProperties map.
+ *
+ * @param {Object<string, string>} propsMap
+ * @return {number}
+ */
+function parseUserSyncWindowDaysFromMap(propsMap) {
+  try {
+    var raw = propsMap ? propsMap['autogifter_sync_window_days'] : null;
+    if (raw !== null && raw !== undefined && raw !== '') {
+      var parsed = parseInt(raw, 10);
+      if (!isNaN(parsed) && parsed > 0) {
+        return parsed;
+      }
+    }
+  } catch (_) {}
+  return DEFAULT_SYNC_WINDOW_DAYS;
+}
+
+/**
+ * Parses weekly auto-sync opt-in flag from a pre-read UserProperties map.
+ *
+ * @param {Object<string, string>} propsMap
+ * @return {boolean}
+ */
+function parseWeeklyAutoSyncEnabledFromMap(propsMap) {
+  return Boolean(propsMap && propsMap['autogifter_weekly_auto_sync'] === 'true');
+}
+
+/**
+ * Parses auto-enrich-on-sync opt-in flag from a pre-read UserProperties map.
+ *
+ * @param {Object<string, string>} propsMap
+ * @return {boolean}
+ */
+function parseAutoEnrichOnSyncEnabledFromMap(propsMap) {
+  return Boolean(propsMap && propsMap['autogifter_auto_enrich_on_sync'] === 'true');
+}
+
+/**
+ * Parses dismissed (ignored) events array from a pre-read UserProperties map.
+ *
+ * @param {Object<string, string>} propsMap
+ * @return {Array<Object>}
+ */
+function parseIgnoredEventsFromMap(propsMap) {
+  try {
+    var raw = propsMap ? propsMap[IGNORED_EVENTS_PROP_KEY] : null;
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (_) {}
+  return [];
+}
+
+/**
+ * Parses gift history records (newest first) from a pre-read UserProperties map.
+ *
+ * @param {Object<string, string>} propsMap
+ * @param {number} [limit]
+ * @return {Array<Object>}
+ */
+function parseGiftHistoryFromMap(propsMap, limit) {
+  try {
+    var raw = propsMap ? propsMap['AUTOGIFTER_GIFT_HISTORY'] : null;
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        var reversed = parsed.slice().reverse();
+        if (typeof limit === 'number' && limit > 0) {
+          return reversed.slice(0, limit);
+        }
+        return reversed;
+      }
+    }
+  } catch (_) {}
+  return [];
+}
+
+/**
+ * Extracts the primary calendar's IANA timezone from a pre-fetched CalendarList array.
+ *
+ * @param {Array<Object>} cals
+ * @return {string}
+ */
+function extractPrimaryTimeZone(cals) {
+  if (Array.isArray(cals)) {
+    for (var i = 0; i < cals.length; i++) {
+      if (
+        cals[i] &&
+        (cals[i].primary || cals[i].id === 'primary') &&
+        typeof cals[i].timeZone === 'string' &&
+        cals[i].timeZone.trim()
+      ) {
+        return cals[i].timeZone.trim();
+      }
+    }
+  }
+  return '';
+}
+
+/**
  * Helper to get user-configured reminder days from persistent PropertiesService.
  * Preserves an explicitly saved empty array ([]) to represent reminders turned off.
  */
@@ -1171,10 +1354,11 @@ function saveIgnoredEvents(list) {
  *
  * @param {string|Object} eventOrId
  * @param {string} [title]
+ * @param {Array<Object>} [preloadedList] Optional pre-read ignored events list to avoid repeated property RPCs
  * @return {boolean}
  */
-function isEventIgnored(eventOrId, title) {
-  var list = getIgnoredEvents();
+function isEventIgnored(eventOrId, title, preloadedList) {
+  var list = Array.isArray(preloadedList) ? preloadedList : getIgnoredEvents();
   if (!list || list.length === 0) return false;
   var eventId = '';
   var eventTitle = title || '';
@@ -1320,27 +1504,56 @@ function buildCleanedRemindersPayload(event, userReminders) {
 
 /**
  * Helper to read configured FloristOne affiliate ID from PropertiesService with default fallback.
+ * Uses bulk getProperties() reads (1 RPC per store) with fallback to getProperty() when unavailable.
+ *
+ * @param {Object|null} [core]
+ * @param {Object<string, string>|null} [preloadedUserProps] Optional pre-read UserProperties map
+ * @return {string}
  */
-function getConfiguredFloristAffiliateId(core) {
+function getConfiguredFloristAffiliateId(core, preloadedUserProps) {
   try {
+    if (preloadedUserProps && typeof preloadedUserProps === 'object') {
+      var preVal =
+        preloadedUserProps['floristAffiliateId'] ||
+        preloadedUserProps['autogifter_florist_affiliate_id'];
+      if (preVal && String(preVal).trim()) {
+        return String(preVal).trim();
+      }
+    }
     if (typeof PropertiesService !== 'undefined') {
-      var userProps = PropertiesService.getUserProperties
-        ? PropertiesService.getUserProperties()
-        : null;
-      var userVal =
-        userProps &&
-        (userProps.getProperty('floristAffiliateId') ||
-          userProps.getProperty('autogifter_florist_affiliate_id'));
-      if (userVal && String(userVal).trim()) {
-        return String(userVal).trim();
+      if (!preloadedUserProps) {
+        var userProps = PropertiesService.getUserProperties
+          ? PropertiesService.getUserProperties()
+          : null;
+        var userVal = null;
+        if (userProps) {
+          if (typeof userProps.getProperties === 'function') {
+            var uAll = userProps.getProperties() || {};
+            userVal = uAll['floristAffiliateId'] || uAll['autogifter_florist_affiliate_id'];
+          } else if (typeof userProps.getProperty === 'function') {
+            userVal =
+              userProps.getProperty('floristAffiliateId') ||
+              userProps.getProperty('autogifter_florist_affiliate_id');
+          }
+        }
+        if (userVal && String(userVal).trim()) {
+          return String(userVal).trim();
+        }
       }
       var scriptProps = PropertiesService.getScriptProperties
         ? PropertiesService.getScriptProperties()
         : null;
-      var scriptVal =
-        scriptProps &&
-        (scriptProps.getProperty('floristAffiliateId') ||
-          scriptProps.getProperty('autogifter_florist_affiliate_id'));
+      var scriptVal = null;
+      if (scriptProps) {
+        if (typeof scriptProps.getProperties === 'function') {
+          var sAll = scriptProps.getProperties() || {};
+          scriptVal = sAll['floristAffiliateId'] || sAll['autogifter_florist_affiliate_id'];
+        } else if (typeof scriptProps.getProperty === 'function') {
+          scriptVal =
+            scriptProps.getProperty('floristAffiliateId') ||
+            scriptProps.getProperty('autogifter_florist_affiliate_id');
+        }
+      }
       if (scriptVal && String(scriptVal).trim()) {
         return String(scriptVal).trim();
       }
@@ -1493,13 +1706,27 @@ function mergeEventReminders(existingReminders, desiredEntries, options) {
  *
  * @param {Object} event Calendar v3 Event resource
  * @param {number[]} [reminders]
- * @param {Object} [prefs] Optional `{ remindersMuted, alertHour, reminderChannel }`
+ * @param {Object|string} [prefs] Optional `{ remindersMuted, alertHour, reminderChannel, timeZone }` or fallback IANA timezone
+ * @param {string} [timeZone] Optional fallback IANA timezone (used only when event.start.timeZone is absent)
  * @return {Object|null}
  */
-function buildPopupRemindersPayload(event, reminders, prefs) {
+function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
+  var fallbackTimeZone = typeof timeZone === 'string' ? timeZone : '';
+  var prefsObj = prefs;
+  if (typeof prefs === 'string') {
+    fallbackTimeZone = prefs;
+    prefsObj = undefined;
+  } else if (
+    !fallbackTimeZone &&
+    prefs &&
+    typeof prefs === 'object' &&
+    typeof prefs.timeZone === 'string'
+  ) {
+    fallbackTimeZone = prefs.timeZone;
+  }
   var resolvedPrefs =
-    prefs && typeof prefs === 'object'
-      ? prefs
+    prefsObj && typeof prefsObj === 'object'
+      ? prefsObj
       : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
   var list = Array.isArray(reminders) ? reminders : resolvedPrefs.reminders;
   if (resolvedPrefs.remindersMuted === true) {
@@ -1514,11 +1741,18 @@ function buildPopupRemindersPayload(event, reminders, prefs) {
   var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
   var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
   var methods = channel === 'both' ? ['popup', 'email'] : [channel];
+  var effectiveTimeZone =
+    (event &&
+      event.start &&
+      typeof event.start.timeZone === 'string' &&
+      event.start.timeZone.trim()) ||
+    (fallbackTimeZone && fallbackTimeZone.trim()) ||
+    undefined;
   var desiredOverrides = [];
   for (var i = 0; i < list.length; i++) {
     var days = Number(list[i]);
     if (!isNaN(days) && days >= 0) {
-      var mins = getReminderMinutesForHour(event, days, alertHour);
+      var mins = getReminderMinutesForHour(event, days, alertHour, effectiveTimeZone);
       for (var m = 0; m < methods.length && desiredOverrides.length < 5; m++) {
         desiredOverrides.push({ method: methods[m], minutes: mins });
       }
@@ -1533,20 +1767,38 @@ function buildPopupRemindersPayload(event, reminders, prefs) {
  *
  * @param {Object} event Calendar v3 Event resource
  * @param {number[]} [reminders]
- * @param {Object} [prefs] Optional `{ remindersMuted, alertHour, reminderChannel }`
+ * @param {Object|string} [prefs] Optional `{ remindersMuted, alertHour, reminderChannel, timeZone }` or fallback IANA timezone
+ * @param {string} [timeZone] Optional fallback IANA timezone (used only when event.start.timeZone is absent)
  * @return {boolean}
  */
-function remindersAlreadyMatch(event, reminders, prefs) {
+function remindersAlreadyMatch(event, reminders, prefs, timeZone) {
+  var fallbackTimeZone = typeof timeZone === 'string' ? timeZone : '';
+  var prefsObj = prefs;
+  if (typeof prefs === 'string') {
+    fallbackTimeZone = prefs;
+    prefsObj = undefined;
+  } else if (
+    !fallbackTimeZone &&
+    prefs &&
+    typeof prefs === 'object' &&
+    typeof prefs.timeZone === 'string'
+  ) {
+    fallbackTimeZone = prefs.timeZone;
+  }
   var resolvedPrefs =
-    prefs && typeof prefs === 'object'
-      ? prefs
+    prefsObj && typeof prefsObj === 'object'
+      ? prefsObj
       : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
   var list = Array.isArray(reminders) ? reminders : resolvedPrefs.reminders;
   var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
   var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
   var isMuted = resolvedPrefs.remindersMuted === true;
   var calcFn = function (evt, d) {
-    return getReminderMinutesForHour(evt, d, alertHour);
+    var evtTz =
+      (evt && evt.start && typeof evt.start.timeZone === 'string' && evt.start.timeZone.trim()) ||
+      (fallbackTimeZone && fallbackTimeZone.trim()) ||
+      undefined;
+    return getReminderMinutesForHour(evt, d, alertHour, evtTz);
   };
   if (_batchSyncHelper && typeof _batchSyncHelper.remindersAlreadyMatch === 'function') {
     return _batchSyncHelper.remindersAlreadyMatch(event, list, calcFn, {
@@ -1652,11 +1904,40 @@ function buildGiftSentLookupQuery(event, classification) {
  *
  * @param {Object} event
  * @param {Object} [classification]
+ * @param {Array<Object>} [preloadedHistory] Optional pre-read gift history (newest first)
  * @return {Object|null}
  */
-function getEventGiftSentRecord(event, classification) {
+function getEventGiftSentRecord(event, classification, preloadedHistory) {
   if (!event) return null;
   var query = buildGiftSentLookupQuery(event, classification);
+  if (Array.isArray(preloadedHistory)) {
+    for (var pi = 0; pi < preloadedHistory.length; pi++) {
+      var pRec = preloadedHistory[pi];
+      if (!pRec || pRec.status === 'undone') continue;
+      var pRecYear =
+        typeof pRec.year === 'number'
+          ? pRec.year
+          : pRec.eventDate
+            ? parseInt(String(pRec.eventDate).slice(0, 4), 10)
+            : new Date(pRec.timestamp || Date.now()).getFullYear();
+      if (pRecYear !== query.year) continue;
+      if (query.eventId && pRec.eventId && String(pRec.eventId) === String(query.eventId)) {
+        return pRec;
+      }
+      if (
+        query.recipientName &&
+        pRec.recipientName &&
+        query.eventDate &&
+        pRec.eventDate &&
+        String(pRec.recipientName).trim().toLowerCase() ===
+          String(query.recipientName).trim().toLowerCase() &&
+        String(pRec.eventDate).slice(0, 10) === String(query.eventDate).slice(0, 10)
+      ) {
+        return pRec;
+      }
+    }
+    return null;
+  }
   var obs = getObservability();
   if (obs && typeof obs.findGiftHistoryRecord === 'function') {
     return obs.findGiftHistoryRecord(query);
@@ -1702,10 +1983,11 @@ function getEventGiftSentRecord(event, classification) {
  *
  * @param {Object} event
  * @param {Object} [classification]
+ * @param {Array<Object>} [preloadedHistory] Optional pre-read gift history (newest first)
  * @return {boolean}
  */
-function isEventMarkedGiftSent(event, classification) {
-  return Boolean(getEventGiftSentRecord(event, classification));
+function isEventMarkedGiftSent(event, classification, preloadedHistory) {
+  return Boolean(getEventGiftSentRecord(event, classification, preloadedHistory));
 }
 
 /**
@@ -1754,22 +2036,46 @@ function clearEventPopupReminders(event, calendarId) {
  * exposing `removeAllReminders`/`addPopupReminder`/`addEmailReminder`.
  * Skips applying reminders when the event is already marked Gift Sent for its occurrence year.
  */
-function applyPopupReminders(event, reminders, calendarId, prefs) {
+function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
   if (!event) return;
-  if (isEventMarkedGiftSent(event)) {
+  var fallbackTimeZone = typeof timeZone === 'string' ? timeZone : '';
+  var prefsObj = prefs;
+  if (typeof prefs === 'string') {
+    fallbackTimeZone = prefs;
+    prefsObj = undefined;
+  } else if (
+    !fallbackTimeZone &&
+    prefs &&
+    typeof prefs === 'object' &&
+    typeof prefs.timeZone === 'string'
+  ) {
+    fallbackTimeZone = prefs.timeZone;
+  }
+  var preloadedGiftHistory =
+    prefsObj && typeof prefsObj === 'object' && Array.isArray(prefsObj.giftHistory)
+      ? prefsObj.giftHistory
+      : undefined;
+  if (isEventMarkedGiftSent(event, undefined, preloadedGiftHistory)) {
     logAddOnInfo(
       '[Auto-Gifter] Skipping popup reminders for handled celebration ' + (event.id || '')
     );
     return;
   }
   var resolvedPrefs =
-    prefs && typeof prefs === 'object'
-      ? prefs
+    prefsObj && typeof prefsObj === 'object'
+      ? prefsObj
       : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
   var list = Array.isArray(reminders) ? reminders : resolvedPrefs.reminders;
   var isMuted = resolvedPrefs.remindersMuted === true;
   var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
   var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
+  var effectiveTimeZone =
+    (event &&
+      event.start &&
+      typeof event.start.timeZone === 'string' &&
+      event.start.timeZone.trim()) ||
+    (fallbackTimeZone && fallbackTimeZone.trim()) ||
+    undefined;
 
   // Support legacy event objects exposing CalendarEvent-style reminder methods
   if (typeof event.removeAllReminders === 'function') {
@@ -1781,7 +2087,7 @@ function applyPopupReminders(event, reminders, calendarId, prefs) {
     for (var li = 0; li < list.length && added < 5; li++) {
       var days = Number(list[li]);
       if (isNaN(days) || days < 0) continue;
-      var mins = getReminderMinutesForHour(event, days, alertHour);
+      var mins = getReminderMinutesForHour(event, days, alertHour, effectiveTimeZone);
       if (
         (channel === 'popup' || channel === 'both') &&
         typeof event.addPopupReminder === 'function' &&
@@ -1811,10 +2117,10 @@ function applyPopupReminders(event, reminders, calendarId, prefs) {
     return;
 
   if (!isMuted && (!Array.isArray(list) || list.length === 0)) return;
-  if (remindersAlreadyMatch(event, list, resolvedPrefs)) return;
+  if (remindersAlreadyMatch(event, list, resolvedPrefs, fallbackTimeZone)) return;
 
   var targetCalId = calendarId || event._calendarId || 'primary';
-  var remindersPayload = buildPopupRemindersPayload(event, list, resolvedPrefs);
+  var remindersPayload = buildPopupRemindersPayload(event, list, resolvedPrefs, fallbackTimeZone);
   if (!remindersPayload) return;
 
   try {
@@ -1875,7 +2181,14 @@ function enrichCalendarEvent(
   }
 
   // 1. Build rich description with verified digital gift cards & Top 5 FloristOne bouquets
-  var affiliateId = getConfiguredFloristAffiliateId(core);
+  var fallbackTimeZone =
+    (typeof opts.timeZone === 'string' && opts.timeZone.trim()) ||
+    (cal && typeof cal.timeZone === 'string' && cal.timeZone.trim()) ||
+    '';
+  var affiliateId =
+    typeof opts.affiliateId === 'string' && opts.affiliateId.trim()
+      ? opts.affiliateId.trim()
+      : getConfiguredFloristAffiliateId(core);
   var enrichedDescription = core.buildEnrichedEventDescription({
     recipientName: recipientName,
     celebrationType: celebrationType,
@@ -1887,11 +2200,22 @@ function enrichCalendarEvent(
     surface: 'cal_desc',
   });
 
-  var isSentForYear = isEventMarkedGiftSent(event, classification);
-  var remindersPayload = isSentForYear ? null : buildPopupRemindersPayload(event, reminderDays);
+  var preloadedGiftHistory = Array.isArray(opts.giftHistory) ? opts.giftHistory : undefined;
+  var isSentForYear = isEventMarkedGiftSent(event, classification, preloadedGiftHistory);
+  var reminderPrefs =
+    opts.reminderPrefs && typeof opts.reminderPrefs === 'object'
+      ? opts.reminderPrefs
+      : !isSentForYear
+        ? getUserReminderPreferences(reminderDays)
+        : null;
+  var remindersPayload = isSentForYear
+    ? null
+    : buildPopupRemindersPayload(event, reminderDays, reminderPrefs, fallbackTimeZone);
   var descriptionChanged = (existingNotes || '') !== enrichedDescription;
   var remindersChanged =
-    !isSentForYear && Boolean(remindersPayload) && !remindersAlreadyMatch(event, reminderDays);
+    !isSentForYear &&
+    Boolean(remindersPayload) &&
+    !remindersAlreadyMatch(event, reminderDays, reminderPrefs, fallbackTimeZone);
 
   if (!isReadOnly && targetEventId && typeof Calendar.Events.patch === 'function') {
     if (!descriptionChanged && !remindersChanged) {
@@ -2027,9 +2351,24 @@ function enrichCalendarEvent(
       }
 
       if (targetEvent && typeof Calendar.Events.patch === 'function') {
+        var companionPrefs = reminderPrefs || getUserReminderPreferences(reminderDays);
         if (isAlreadyEnriched(targetEvent.description || '')) {
           // Companion event is already enriched: skip rewriting description and reconcile reminders once
-          applyPopupReminders(targetEvent, reminderDays, 'primary');
+          applyPopupReminders(
+            targetEvent,
+            reminderDays,
+            'primary',
+            preloadedGiftHistory
+              ? {
+                  reminders: companionPrefs.reminders,
+                  remindersMuted: companionPrefs.remindersMuted,
+                  alertHour: companionPrefs.alertHour,
+                  reminderChannel: companionPrefs.reminderChannel,
+                  giftHistory: preloadedGiftHistory,
+                }
+              : companionPrefs,
+            fallbackTimeZone
+          );
           if (opts.result && typeof opts.result === 'object') {
             opts.result.alreadyEnriched = true;
           }
@@ -2046,7 +2385,12 @@ function enrichCalendarEvent(
             affiliateId: affiliateId,
             surface: 'cal_desc',
           });
-          var targetReminders = buildPopupRemindersPayload(targetEvent, reminderDays);
+          var targetReminders = buildPopupRemindersPayload(
+            targetEvent,
+            reminderDays,
+            companionPrefs,
+            fallbackTimeZone
+          );
           var targetPatch = { description: targetDescription };
           if (targetReminders) {
             targetPatch.reminders = targetReminders;
@@ -2537,7 +2881,11 @@ function parseSyncWindowDays(e) {
  */
 function onCalendarHomepage(_e) {
   try {
-    var defaultWindowDays = getUserSyncWindowDays();
+    var homeUserProps = readUserPropertiesBulk();
+    var defaultWindowDays = homeUserProps
+      ? parseUserSyncWindowDaysFromMap(homeUserProps)
+      : getUserSyncWindowDays();
+    var homeAffiliateId = getConfiguredFloristAffiliateId(null, homeUserProps);
     var card = CardService.newCardBuilder().setHeader(
       buildCardHeader('Yearly 🌸', 'Calendar Gifting Assistant')
     );
@@ -2591,6 +2939,7 @@ function onCalendarHomepage(_e) {
               surface: 'gas_addon',
               occasion: 'general',
               slot: 'browse',
+              affiliateId: homeAffiliateId,
             })
           )
           .setOpenAs(CardService.OpenAs.FULL_SIZE)
@@ -2613,13 +2962,18 @@ function onCalendarHomepage(_e) {
     card.addSection(infoSection);
 
     try {
-      var homeObs = getObservability();
-      var homeSentGifts =
-        homeObs && typeof homeObs.getCelebrationHistory === 'function'
-          ? homeObs.getCelebrationHistory(5)
-          : homeObs && typeof homeObs.getGiftHistory === 'function'
-            ? homeObs.getGiftHistory(5)
-            : [];
+      var homeSentGifts;
+      if (homeUserProps) {
+        homeSentGifts = parseGiftHistoryFromMap(homeUserProps, 5);
+      } else {
+        var homeObs = getObservability();
+        homeSentGifts =
+          homeObs && typeof homeObs.getCelebrationHistory === 'function'
+            ? homeObs.getCelebrationHistory(5)
+            : homeObs && typeof homeObs.getGiftHistory === 'function'
+              ? homeObs.getGiftHistory(5)
+              : [];
+      }
       if (Array.isArray(homeSentGifts) && homeSentGifts.length > 0) {
         var homeSentSection = CardService.newCardSection().setHeader(
           '✅ Sent Gifts (' + homeSentGifts.length + ')'
@@ -2669,7 +3023,9 @@ function onCalendarHomepage(_e) {
     }
 
     try {
-      var homeIgnoredEvents = getIgnoredEvents();
+      var homeIgnoredEvents = homeUserProps
+        ? parseIgnoredEventsFromMap(homeUserProps)
+        : getIgnoredEvents();
       if (Array.isArray(homeIgnoredEvents) && homeIgnoredEvents.length > 0) {
         var homeDismissedSection = CardService.newCardSection().setHeader(
           '🚫 Dismissed Events (' + homeIgnoredEvents.length + ')'
@@ -2711,10 +3067,23 @@ function onCalendarHomepage(_e) {
     }
 
     try {
-      var settingsSec = createReminderSettingsSection(undefined, {
+      var settingsOpts = {
         includeSyncWindow: false,
         includeSyncButton: false,
-      });
+        syncWindowDays: defaultWindowDays,
+      };
+      var homeReminders;
+      if (homeUserProps) {
+        var homeReminderPrefs = parseUserReminderPreferencesFromMap(homeUserProps);
+        homeReminders = homeReminderPrefs.reminders;
+        settingsOpts.reminders = homeReminderPrefs.reminders;
+        settingsOpts.remindersMuted = homeReminderPrefs.remindersMuted;
+        settingsOpts.alertHour = homeReminderPrefs.alertHour;
+        settingsOpts.reminderChannel = homeReminderPrefs.reminderChannel;
+        settingsOpts.weeklyAutoSyncEnabled = parseWeeklyAutoSyncEnabledFromMap(homeUserProps);
+        settingsOpts.autoEnrichOnSyncEnabled = parseAutoEnrichOnSyncEnabledFromMap(homeUserProps);
+      }
+      var settingsSec = createReminderSettingsSection(homeReminders, settingsOpts);
       if (settingsSec) {
         card.addSection(settingsSec);
       }
@@ -2827,7 +3196,10 @@ function createReminderSettingsSection(currentReminders, options) {
     var isMuted = prefs.remindersMuted === true || reminders.length === 0;
     var alertHour = normalizeAlertHour(prefs.alertHour);
     var reminderChannel = normalizeReminderChannel(prefs.reminderChannel);
-    var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
+    var weeklyAutoSyncEnabled =
+      typeof opts.weeklyAutoSyncEnabled === 'boolean'
+        ? opts.weeklyAutoSyncEnabled
+        : getWeeklyAutoSyncEnabled();
 
     var settingsSection = CardService.newCardSection().setHeader('⚙️ Reminder & Sync Settings');
 
@@ -2843,7 +3215,12 @@ function createReminderSettingsSection(currentReminders, options) {
       (CardService.SelectionInputType.SWITCH || CardService.SelectionInputType.CHECK_BOX);
 
     if (includeSyncWindow) {
-      var syncWindowDays = getUserSyncWindowDays();
+      var syncWindowDays =
+        typeof opts.syncWindowDays === 'number' &&
+        !isNaN(opts.syncWindowDays) &&
+        opts.syncWindowDays > 0
+          ? opts.syncWindowDays
+          : getUserSyncWindowDays();
       var windowInput = CardService.newSelectionInput().setFieldName('syncWindowDays');
       if (dropdownType && typeof windowInput.setType === 'function') {
         windowInput.setType(dropdownType);
@@ -2952,7 +3329,10 @@ function createReminderSettingsSection(currentReminders, options) {
     );
     settingsSection.addWidget(weeklySwitch);
 
-    var autoEnrichOnSyncEnabled = getAutoEnrichOnSyncEnabled();
+    var autoEnrichOnSyncEnabled =
+      typeof opts.autoEnrichOnSyncEnabled === 'boolean'
+        ? opts.autoEnrichOnSyncEnabled
+        : getAutoEnrichOnSyncEnabled();
     var autoEnrichSwitch = CardService.newSelectionInput().setFieldName('autoEnrichOnSync');
     if (switchType && typeof autoEnrichSwitch.setType === 'function') {
       autoEnrichSwitch.setType(switchType);
@@ -6086,6 +6466,7 @@ function scanCelebrationsInWindow(core, options) {
   if (!Array.isArray(cals)) {
     cals = [];
   }
+  var ignoredEvents = Array.isArray(opts.ignoredEvents) ? opts.ignoredEvents : getIgnoredEvents();
 
   var now = new Date();
   var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
@@ -6155,7 +6536,7 @@ function scanCelebrationsInWindow(core, options) {
       var title = event.summary || '';
       var notes = event.description || '';
 
-      if (isEventIgnored(eventId, title)) continue;
+      if (isEventIgnored(eventId, title, ignoredEvents)) continue;
 
       var classification = core.classifyEvent(title, notes);
       if (classification && classification.isCelebration) {
@@ -6263,7 +6644,11 @@ function onSyncAllCelebrations(e) {
         cals[ci] && cals[ci].primary ? 'primary' : (cals[ci] && cals[ci].id) || 'primary'
       );
     }
-    var defaultTimeZone = resolveUserTimeZone();
+    var defaultTimeZone = extractPrimaryTimeZone(cals) || resolveUserTimeZone();
+    var syncUserProps = readUserPropertiesBulk();
+    var syncIgnoredEvents = syncUserProps
+      ? parseIgnoredEventsFromMap(syncUserProps)
+      : getIgnoredEvents();
 
     var startCalIndex = 0;
     var startEventOffset = 0;
@@ -6333,6 +6718,7 @@ function onSyncAllCelebrations(e) {
       calendars: cals,
       windowDays: windowDays,
       defaultTimeZone: defaultTimeZone,
+      ignoredEvents: syncIgnoredEvents,
       includeDateMeta: true,
       startCalendarIndex: startCalIndex,
       startEventOffset: startEventOffset,
@@ -6377,11 +6763,32 @@ function onSyncAllCelebrations(e) {
     var nextCursorCalIndex = null;
     var nextCursorEventOffset = 0;
 
-    var userReminders = getUserReminderSettings();
-    var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
+    var userReminderPrefs = syncUserProps
+      ? parseUserReminderPreferencesFromMap(syncUserProps)
+      : getUserReminderPreferences();
+    var userReminders = userReminderPrefs.reminders;
+    var weeklyAutoSyncEnabled = syncUserProps
+      ? parseWeeklyAutoSyncEnabledFromMap(syncUserProps)
+      : getWeeklyAutoSyncEnabled();
     var autoEnrichEnabled =
-      getAutoEnrichOnSyncEnabled() ||
+      (syncUserProps
+        ? parseAutoEnrichOnSyncEnabledFromMap(syncUserProps)
+        : getAutoEnrichOnSyncEnabled()) ||
       Boolean(e && e.parameters && String(e.parameters.enrichEvents) === 'true');
+    var syncObs = getObservability();
+    var syncGiftHistory = syncUserProps
+      ? parseGiftHistoryFromMap(syncUserProps)
+      : syncObs && typeof syncObs.getGiftHistory === 'function'
+        ? syncObs.getGiftHistory()
+        : [];
+    var syncAffiliateId = getConfiguredFloristAffiliateId(core, syncUserProps);
+    var syncApplyPrefs = {
+      reminders: userReminderPrefs.reminders,
+      remindersMuted: userReminderPrefs.remindersMuted,
+      alertHour: userReminderPrefs.alertHour,
+      reminderChannel: userReminderPrefs.reminderChannel,
+      giftHistory: syncGiftHistory,
+    };
     if (weeklyAutoSyncEnabled) {
       ensureWeeklyTriggerInstalled(true);
     }
@@ -6391,6 +6798,7 @@ function onSyncAllCelebrations(e) {
       var timeElapsed = Date.now() - enrichStartTime;
       var withinBudget = timeElapsed < MANUAL_SYNC_BUDGET_MS;
       var itemIsReadOnly = isCalendarReadOnly(item.cal, item.calId);
+      var itemTimeZone = item.calTimeZone || defaultTimeZone;
       var itemStatus = autoEnrichEnabled ? 'Pending' : 'ReadOnlyScan';
 
       if (item.isAlreadyEnriched) {
@@ -6402,10 +6810,16 @@ function onSyncAllCelebrations(e) {
           !isPagination &&
           withinBudget &&
           !itemIsReadOnly &&
-          !isEventMarkedGiftSent(item.event, item.classification)
+          !isEventMarkedGiftSent(item.event, item.classification, syncGiftHistory)
         ) {
           try {
-            applyPopupReminders(item.event, userReminders, item.calId);
+            applyPopupReminders(
+              item.event,
+              userReminders,
+              item.calId,
+              syncApplyPrefs,
+              itemTimeZone
+            );
           } catch (_) {}
         }
       } else if (itemIsReadOnly) {
@@ -6456,7 +6870,13 @@ function onSyncAllCelebrations(e) {
             core,
             userReminders,
             null,
-            { primaryEventsByDate: primaryEventsByDate }
+            {
+              primaryEventsByDate: primaryEventsByDate,
+              timeZone: itemTimeZone,
+              affiliateId: syncAffiliateId,
+              reminderPrefs: userReminderPrefs,
+              giftHistory: syncGiftHistory,
+            }
           );
           if (ok) {
             newlyEnrichedCount++;
@@ -7063,12 +7483,44 @@ function autoSyncWeeklyTrigger() {
       // Self-heal obsolete/duplicate triggers on every background run without requiring manual sync
       pruneObsoleteTriggers(true);
 
-      var userReminders = getUserReminderSettings();
-      var syncWindowDays = getUserSyncWindowDays();
-      var autoEnrichEnabled = getAutoEnrichOnSyncEnabled();
+      var weeklyCals = getCalendarsToScan();
+      if (!Array.isArray(weeklyCals)) {
+        weeklyCals = [];
+      }
+      var weeklyDefaultTimeZone = extractPrimaryTimeZone(weeklyCals) || resolveUserTimeZone();
+      var weeklyUserProps = readUserPropertiesBulk();
+      var weeklyReminderPrefs = weeklyUserProps
+        ? parseUserReminderPreferencesFromMap(weeklyUserProps)
+        : getUserReminderPreferences();
+      var userReminders = weeklyReminderPrefs.reminders;
+      var syncWindowDays = weeklyUserProps
+        ? parseUserSyncWindowDaysFromMap(weeklyUserProps)
+        : getUserSyncWindowDays();
+      var autoEnrichEnabled = weeklyUserProps
+        ? parseAutoEnrichOnSyncEnabledFromMap(weeklyUserProps)
+        : getAutoEnrichOnSyncEnabled();
+      var weeklyIgnoredEvents = weeklyUserProps
+        ? parseIgnoredEventsFromMap(weeklyUserProps)
+        : getIgnoredEvents();
+      var weeklyGiftHistory = weeklyUserProps
+        ? parseGiftHistoryFromMap(weeklyUserProps)
+        : obs && typeof obs.getGiftHistory === 'function'
+          ? obs.getGiftHistory()
+          : [];
+      var weeklyAffiliateId = getConfiguredFloristAffiliateId(core, weeklyUserProps);
+      var weeklyApplyPrefs = {
+        reminders: weeklyReminderPrefs.reminders,
+        remindersMuted: weeklyReminderPrefs.remindersMuted,
+        alertHour: weeklyReminderPrefs.alertHour,
+        reminderChannel: weeklyReminderPrefs.reminderChannel,
+        giftHistory: weeklyGiftHistory,
+      };
 
       var scanResult = scanCelebrationsInWindow(core, {
+        calendars: weeklyCals,
         windowDays: syncWindowDays,
+        defaultTimeZone: weeklyDefaultTimeZone,
+        ignoredEvents: weeklyIgnoredEvents,
         onBeforeCalendar: function () {
           if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
             budgetExhausted = true;
@@ -7109,11 +7561,17 @@ function autoSyncWeeklyTrigger() {
             alreadyEnriched++;
             if (
               !match.calIsReadOnly &&
-              !isEventMarkedGiftSent(match.event, match.classification) &&
+              !isEventMarkedGiftSent(match.event, match.classification, weeklyGiftHistory) &&
               Date.now() - syncStartTime < WEEKLY_SYNC_BUDGET_MS
             ) {
               try {
-                applyPopupReminders(match.event, userReminders, match.calId);
+                applyPopupReminders(
+                  match.event,
+                  userReminders,
+                  match.calId,
+                  weeklyApplyPrefs,
+                  match.calTimeZone || weeklyDefaultTimeZone
+                );
               } catch (remErr) {
                 eventErrors++;
                 if (obs && typeof obs.log === 'function') {
@@ -7154,7 +7612,13 @@ function autoSyncWeeklyTrigger() {
               core,
               userReminders,
               null,
-              { primaryEventsByDate: match.primaryEventsByDate }
+              {
+                primaryEventsByDate: match.primaryEventsByDate,
+                timeZone: match.calTimeZone || weeklyDefaultTimeZone,
+                affiliateId: weeklyAffiliateId,
+                reminderPrefs: weeklyReminderPrefs,
+                giftHistory: weeklyGiftHistory,
+              }
             );
             if (ok) newlyEnriched++;
           } catch (err) {
@@ -7359,7 +7823,9 @@ if (typeof module !== 'undefined' && module.exports) {
     getEventStartDateForPolicy: getEventStartDateForPolicy,
     mergeEventReminders: mergeEventReminders,
     buildPopupRemindersPayload: buildPopupRemindersPayload,
+    remindersAlreadyMatch: remindersAlreadyMatch,
     applyPopupReminders: applyPopupReminders,
+    getConfiguredFloristAffiliateId: getConfiguredFloristAffiliateId,
     onCalendarEventOpen: onCalendarEventOpen,
     onCalendarHomepage: onCalendarHomepage,
     buildCelebrationCard: buildCelebrationCard,
