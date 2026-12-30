@@ -1553,7 +1553,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders?.overrides?.length).toBe(5);
     });
 
-    it('persists empty reminders [] when all checkboxes are unchecked, shows re-sync guidance, renders all checkboxes unchecked on reopen, and omits reminders from PATCH', () => {
+    it('persists empty reminders [] when all checkboxes are unchecked, shows re-sync guidance, renders all 5 checkboxes unchecked on reopen, and clears reminders on PATCH', () => {
       const saveResp = AddOn.onSaveAddonSettings({
         formInputs: {},
       });
@@ -1564,11 +1564,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         '[]'
       );
 
-      // Reopening settings must render all reminder checkboxes unchecked + Sync All Celebrations button
+      // Reopening settings must render all 5 reminder checkboxes (14, 7, 3, 1, 0) unchecked + Sync All Celebrations button
       const settingsSection = AddOn.createReminderSettingsSection().build();
       const remindersInput = settingsSection.widgets.find((w: any) => w.fieldName === 'reminders');
       expect(remindersInput).toBeDefined();
-      expect(remindersInput.items).toHaveLength(4);
+      expect(remindersInput.items).toHaveLength(5);
       expect(remindersInput.items.every((item: any) => item.selected === false)).toBe(true);
 
       const helperText = settingsSection.widgets.find((w: any) => w.type === 'TextParagraph');
@@ -1615,8 +1615,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
       expect(evt.description).toContain('Cake order confirmed');
       expect(evt.description).toContain('autogifter:start');
-      // Existing reminder must remain untouched when user turned reminders off
-      expect(evt.reminders).toEqual(existingReminders);
+      // Muted state clears Calendar reminder overrides so stale alerts stop firing
+      expect(evt.reminders).toEqual({ useDefault: false, overrides: [] });
     });
 
     it('onRemoveYearlyLinks strips only the Yearly marker block, preserves user notes and reminders, and refreshes the card back to unenriched', () => {
@@ -3378,6 +3378,96 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       } finally {
         getPropSpy.mockRestore();
       }
+    });
+
+    it('migrates legacy autogifter_reminders and supports alertHour, email channel, Same Day (0), 5-override cap, and muted clearing', () => {
+      // 1. Legacy migration defaults
+      MockPropertiesService.getUserProperties().setProperty('autogifter_reminders', '[7,3]');
+      const migrated = AddOn.getUserReminderPreferences();
+      expect(migrated).toEqual({
+        reminders: [7, 3],
+        remindersMuted: false,
+        alertHour: 11,
+        reminderChannel: 'popup',
+      });
+
+      // 2. Alert hour offset math for all-day (including Same Day = 0) and timed events
+      expect(AddOn.getReminderMinutesForHour({ start: { date: '2026-06-15' } }, 7, 9)).toBe(
+        (7 * 24 - 9) * 60
+      );
+      expect(AddOn.getReminderMinutesForHour({ start: { date: '2026-06-15' } }, 0, 9)).toBe(0);
+      expect(
+        AddOn.getReminderMinutesForHour(
+          { start: { dateTime: '2026-06-15T14:30:00-04:00' } },
+          1,
+          9,
+          'America/New_York'
+        )
+      ).toBe(1 * 1440 + (14 * 60 + 30) - 9 * 60);
+
+      // 3. Save alertHour=9, reminderChannel=email, reminders=[7, 0] and verify PATCH overrides
+      const emailSave = AddOn.onSaveAddonSettings({
+        formInputs: {
+          enableReminders: ['true'],
+          reminders: ['7', '0'],
+          alertHour: ['9'],
+          reminderChannel: ['email'],
+        },
+      });
+      expect(emailSave.notification.text).toContain('9:00 AM');
+      expect(emailSave.notification.text).toContain('email');
+
+      const emailEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_email_9am',
+        summary: "Nora's Birthday 🎂",
+        description: '',
+        start: { date: '2026-12-10' },
+        end: { date: '2026-12-11' },
+      });
+      AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_email_9am' },
+      });
+      expect(emailEvt.reminders).toEqual({
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: (7 * 24 - 9) * 60 },
+          { method: 'email', minutes: 0 },
+        ],
+      });
+
+      // 4. Channel='both' with >2 lead days caps to 2 days (4 overrides <= 5 max) with feedback
+      const bothSave = AddOn.onSaveAddonSettings({
+        formInputs: {
+          enableReminders: ['true'],
+          reminders: ['14', '7', '3'],
+          alertHour: ['11'],
+          reminderChannel: ['both'],
+        },
+      });
+      expect(bothSave.notification.text).toContain('max 5 reminders');
+      expect(AddOn.getUserReminderPreferences()).toEqual({
+        reminders: [14, 7],
+        remindersMuted: false,
+        alertHour: 11,
+        reminderChannel: 'both',
+      });
+
+      // 5. Muted state clears reminders on legacy CalendarEvent-like objects via removeAllReminders()
+      const removeAllReminders = jest.fn();
+      const legacyEvent = {
+        isAllDayEvent: () => true,
+        removeAllReminders,
+        addPopupReminder: jest.fn(),
+        addEmailReminder: jest.fn(),
+      };
+      AddOn.applyPopupReminders(legacyEvent, [], {
+        remindersMuted: true,
+        alertHour: 9,
+        reminderChannel: 'popup',
+      });
+      expect(removeAllReminders).toHaveBeenCalledTimes(1);
+      expect(legacyEvent.addPopupReminder).not.toHaveBeenCalled();
+      expect(legacyEvent.addEmailReminder).not.toHaveBeenCalled();
     });
   });
 

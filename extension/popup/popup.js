@@ -137,6 +137,7 @@
     var activeSortOrder = 'recommended';
     var selectedSyncWindowDays = 365;
     var selectedCalendarIdSet = null;
+    var selectedReminderChannel = 'popup';
     var connectedAccountEmail = null;
     var lastSyncTimestamp = null;
 
@@ -199,38 +200,169 @@
       }
     }
 
-    function updateRemindersSummaryText() {
-      if (typeof document === 'undefined') return;
-      var summaryEl = document.getElementById('remindersSummaryText');
-      if (!summaryEl) return;
+    function formatAlertHourLabel(hour) {
+      var h = Number(hour);
+      if (!isFinite(h) || h < 0 || h > 23) h = 11;
+      h = Math.round(h);
+      var suffix = h >= 12 ? 'PM' : 'AM';
+      var displayHour = h % 12 === 0 ? 12 : h % 12;
+      return displayHour + ':00 ' + suffix;
+    }
+
+    function getSelectedReminderDays() {
+      if (typeof document === 'undefined') return [];
       var r14 = document.getElementById('remind14d');
       var r7 = document.getElementById('remind7d');
       var r3 = document.getElementById('remind3d');
       var r1 = document.getElementById('remind1d');
-      var active = [];
-      if (r14 && r14.checked) active.push('14 days');
-      if (r7 && r7.checked) active.push('7 days');
-      if (r3 && r3.checked) active.push('3 days');
-      if (r1 && r1.checked) active.push('1 day');
+      var r0 = document.getElementById('remind0d');
+      var days = [];
+      if (r14 && r14.checked) days.push(14);
+      if (r7 && r7.checked) days.push(7);
+      if (r3 && r3.checked) days.push(3);
+      if (r1 && r1.checked) days.push(1);
+      if (r0 && r0.checked) days.push(0);
+      return days;
+    }
+
+    function updateReminderChannelButtons() {
+      if (typeof document === 'undefined') return;
+      var group = document.getElementById('reminderChannelGroup');
+      if (!group || typeof group.querySelectorAll !== 'function') return;
+      var btns = group.querySelectorAll('.reminder-channel-btn');
+      for (var i = 0; i < btns.length; i++) {
+        var ch = btns[i].dataset && btns[i].dataset.channel;
+        var isActive = ch === selectedReminderChannel;
+        if (isActive) {
+          btns[i].classList.add('active');
+          btns[i].setAttribute('aria-checked', 'true');
+        } else {
+          btns[i].classList.remove('active');
+          btns[i].setAttribute('aria-checked', 'false');
+        }
+      }
+    }
+
+    var hasReminderLimitError = false;
+    var hasCalendarSelectionError = false;
+
+    function syncSaveSettingsButtonDisabledState() {
+      if (typeof document === 'undefined') return;
+      var saveBtn = document.getElementById('saveSettingsBtn');
+      if (!saveBtn) return;
+      var shouldDisable = Boolean(hasReminderLimitError || hasCalendarSelectionError);
+      saveBtn.disabled = shouldDisable;
+      if (shouldDisable) {
+        saveBtn.setAttribute('aria-disabled', 'true');
+      } else if (typeof saveBtn.removeAttribute === 'function') {
+        saveBtn.removeAttribute('aria-disabled');
+      }
+    }
+
+    function validateReminderOverrideLimit() {
+      if (typeof document === 'undefined') return { valid: true, message: '' };
+      var enableToggle = document.getElementById('enableRemindersToggle');
+      var isMuted = enableToggle ? !enableToggle.checked : false;
+      var days = getSelectedReminderDays();
+      var warningEl = document.getElementById('reminderLimitWarning');
+      var multiplier = selectedReminderChannel === 'both' ? 2 : 1;
+      var totalOverrides = isMuted ? 0 : days.length * multiplier;
+
+      if (!isMuted && selectedReminderChannel === 'both' && days.length > 2) {
+        var msg =
+          'Google Calendar allows at most 5 reminders per event. With Both (Popup + Email), select at most 2 lead days (currently ' +
+          days.length +
+          ' selected = ' +
+          totalOverrides +
+          ' alerts).';
+        if (warningEl) {
+          warningEl.textContent = msg;
+          warningEl.classList.remove('hidden');
+        }
+        hasReminderLimitError = true;
+        syncSaveSettingsButtonDisabledState();
+        return { valid: false, message: msg };
+      }
+
+      if (warningEl) {
+        warningEl.textContent = '';
+        warningEl.classList.add('hidden');
+      }
+      hasReminderLimitError = false;
+      syncSaveSettingsButtonDisabledState();
+      return { valid: true, message: '' };
+    }
+
+    function updateReminderControlsMutedState() {
+      if (typeof document === 'undefined') return;
+      var enableToggle = document.getElementById('enableRemindersToggle');
+      var controlsGroup = document.getElementById('reminderControlsGroup');
+      if (!controlsGroup) return;
+      var isMuted = enableToggle ? !enableToggle.checked : false;
+      if (isMuted) {
+        controlsGroup.classList.add('muted');
+      } else {
+        controlsGroup.classList.remove('muted');
+      }
+    }
+
+    function syncToolbarBadge(settings) {
+      if (typeof chrome === 'undefined' || !chrome.action || !chrome.action.setBadgeText) {
+        return;
+      }
+      if (settings && (settings.showBadge === false || settings.remindersMuted === true)) {
+        chrome.action.setBadgeText({ text: '' });
+        return;
+      }
+      var list = Array.isArray(loadedCelebrations) ? loadedCelebrations : [];
+      var upcomingCount = list.filter(function (e) {
+        return e && typeof e.daysUntil === 'number' && e.daysUntil >= 0 && e.daysUntil <= 7;
+      }).length;
+      chrome.action.setBadgeText({ text: upcomingCount > 0 ? String(upcomingCount) : '' });
+      if (chrome.action.setBadgeBackgroundColor) {
+        chrome.action.setBadgeBackgroundColor({ color: '#e11d48' });
+      }
+    }
+
+    function updateRemindersSummaryText() {
+      if (typeof document === 'undefined') return;
+      var summaryEl = document.getElementById('remindersSummaryText');
+      if (!summaryEl) return;
+      var enableToggle = document.getElementById('enableRemindersToggle');
+      var days = getSelectedReminderDays();
+      var isMuted = (enableToggle && !enableToggle.checked) || days.length === 0;
+      if (isMuted) {
+        summaryEl.textContent = 'Celebration Reminders: Off';
+        return;
+      }
+      var labels = days.map(function (d) {
+        if (d === 0) return 'Same day';
+        return d === 1 ? '1 day' : d + ' days';
+      });
+      var hourEl = document.getElementById('alertHourSelect');
+      var hourVal = hourEl ? Number(hourEl.value) : 11;
+      var channelLabel =
+        selectedReminderChannel === 'both'
+          ? 'Popup + Email'
+          : selectedReminderChannel === 'email'
+            ? 'Email'
+            : 'Popup';
       summaryEl.textContent =
-        active.length > 0
-          ? 'Celebration Reminders: ' + active.join(', ') + ' before'
-          : 'Celebration Reminders: Off';
+        'Celebration Reminders: ' +
+        labels.join(', ') +
+        ' · ' +
+        formatAlertHourLabel(hourVal) +
+        ' (' +
+        channelLabel +
+        ')';
     }
 
     function updateCalendarSelectionValidation(checkedCount, totalCount) {
       if (typeof document === 'undefined') return;
-      var saveBtn = document.getElementById('saveSettingsBtn');
       var errorEl = document.getElementById('calendarSelectionError');
       var hasNoneSelected = totalCount > 0 && checkedCount === 0;
-      if (saveBtn) {
-        saveBtn.disabled = hasNoneSelected;
-        if (hasNoneSelected) {
-          saveBtn.setAttribute('aria-disabled', 'true');
-        } else if (typeof saveBtn.removeAttribute === 'function') {
-          saveBtn.removeAttribute('aria-disabled');
-        }
-      }
+      hasCalendarSelectionError = hasNoneSelected;
+      syncSaveSettingsButtonDisabledState();
       if (errorEl) {
         if (hasNoneSelected) {
           errorEl.textContent = 'Select at least one calendar to sync.';
@@ -2061,17 +2193,44 @@
       var storage = getStorage();
       var feedbackBox = document.getElementById('connectionFeedback');
 
-      var r14 = document.getElementById('remind14d');
-      var r7 = document.getElementById('remind7d');
-      var r3 = document.getElementById('remind3d');
-      var r1 = document.getElementById('remind1d');
+      var enableRemindersToggle = document.getElementById('enableRemindersToggle');
+      var alertHourSelect = document.getElementById('alertHourSelect');
+      var showBadgeToggle = document.getElementById('showBadgeToggle');
       var autoEnrichToggle = document.getElementById('autoEnrichToggle');
 
-      var reminders = [];
-      if (r14 && r14.checked) reminders.push(14);
-      if (r7 && r7.checked) reminders.push(7);
-      if (r3 && r3.checked) reminders.push(3);
-      if (r1 && r1.checked) reminders.push(1);
+      var limitCheck = validateReminderOverrideLimit();
+      if (!limitCheck.valid) {
+        if (feedbackBox) {
+          feedbackBox.className = 'feedback-box error';
+          feedbackBox.style.display = 'block';
+          feedbackBox.textContent = limitCheck.message;
+        }
+        return { ok: false, saved: false, error: 'limit_exceeded', reason: 'limit_exceeded' };
+      }
+
+      var rawReminders = getSelectedReminderDays();
+      var masterOff = enableRemindersToggle ? !enableRemindersToggle.checked : false;
+      var remindersMuted = masterOff || rawReminders.length === 0;
+      var reminders = remindersMuted ? [] : rawReminders;
+
+      if (remindersMuted && enableRemindersToggle) {
+        enableRemindersToggle.checked = false;
+      }
+
+      var alertHour = alertHourSelect
+        ? Number(alertHourSelect.value)
+        : currentSettings && typeof currentSettings.alertHour === 'number'
+          ? currentSettings.alertHour
+          : 11;
+      if (!isFinite(alertHour) || alertHour < 0 || alertHour > 23) {
+        alertHour = 11;
+      }
+
+      var showBadge = showBadgeToggle
+        ? Boolean(showBadgeToggle.checked)
+        : currentSettings && typeof currentSettings.showBadge === 'boolean'
+          ? currentSettings.showBadge
+          : true;
 
       var checkedCalIds = getCheckedCalendarIds();
       if (Array.isArray(checkedCalIds) && checkedCalIds.length === 0) {
@@ -2082,6 +2241,10 @@
 
       var settingsUpdate = {
         reminders: reminders,
+        remindersMuted: remindersMuted,
+        alertHour: Math.round(alertHour),
+        reminderChannel: selectedReminderChannel || 'popup',
+        showBadge: showBadge,
         autoEnrichBackground: Boolean(autoEnrichToggle && autoEnrichToggle.checked),
         syncWindowDays: normalizeWindowDays(selectedSyncWindowDays),
       };
@@ -2092,6 +2255,8 @@
 
       await storage.saveSettings(settingsUpdate);
       currentSettings = Object.assign({}, currentSettings || {}, settingsUpdate);
+      syncToolbarBadge(settingsUpdate);
+      updateReminderControlsMutedState();
       updateRemindersSummaryText();
 
       if (feedbackBox) {
@@ -2124,7 +2289,7 @@
           if (feedbackBox) feedbackBox.style.display = 'none';
         }, 3000);
       }
-      return { saved: true, settings: settingsUpdate };
+      return { ok: true, saved: true, settings: settingsUpdate };
     }
 
     function showConnectionFeedback(type, message) {
@@ -2292,7 +2457,7 @@
         saveSettingsBtn.dataset.saveBound = 'true';
         saveSettingsBtn.addEventListener('click', async function () {
           var saveResult = await savePopupSettings();
-          if (!saveResult || saveResult.saved === false) {
+          if (!saveResult || saveResult.ok === false || saveResult.saved === false) {
             return;
           }
           if (isGoogleAuthorized) {
@@ -2379,13 +2544,64 @@
         });
       }
 
-      ['remind14d', 'remind7d', 'remind3d', 'remind1d'].forEach(function (remId) {
+      var enableRemindersToggle = document.getElementById('enableRemindersToggle');
+      if (enableRemindersToggle && !enableRemindersToggle.dataset.masterBound) {
+        enableRemindersToggle.dataset.masterBound = 'true';
+        enableRemindersToggle.addEventListener('change', function () {
+          if (enableRemindersToggle.checked && getSelectedReminderDays().length === 0) {
+            var r7El = document.getElementById('remind7d');
+            var r3El = document.getElementById('remind3d');
+            if (r7El) r7El.checked = true;
+            if (r3El) r3El.checked = true;
+          }
+          updateReminderControlsMutedState();
+          validateReminderOverrideLimit();
+          updateRemindersSummaryText();
+        });
+      }
+
+      ['remind14d', 'remind7d', 'remind3d', 'remind1d', 'remind0d'].forEach(function (remId) {
         var el = document.getElementById(remId);
         if (el && !el.dataset.summaryBound) {
           el.dataset.summaryBound = 'true';
-          el.addEventListener('change', updateRemindersSummaryText);
+          el.addEventListener('change', function () {
+            var selectedDays = getSelectedReminderDays();
+            var masterToggle = document.getElementById('enableRemindersToggle');
+            if (masterToggle) {
+              masterToggle.checked = selectedDays.length > 0;
+            }
+            updateReminderControlsMutedState();
+            validateReminderOverrideLimit();
+            updateRemindersSummaryText();
+          });
         }
       });
+
+      var alertHourSelect = document.getElementById('alertHourSelect');
+      if (alertHourSelect && !alertHourSelect.dataset.hourBound) {
+        alertHourSelect.dataset.hourBound = 'true';
+        alertHourSelect.addEventListener('change', updateRemindersSummaryText);
+      }
+
+      var reminderChannelGroup = document.getElementById('reminderChannelGroup');
+      if (reminderChannelGroup && typeof reminderChannelGroup.querySelectorAll === 'function') {
+        var channelBtns = reminderChannelGroup.querySelectorAll('.reminder-channel-btn');
+        for (var ci = 0; ci < channelBtns.length; ci++) {
+          (function (btn) {
+            if (btn.dataset && btn.dataset.channelBound) return;
+            if (btn.dataset) btn.dataset.channelBound = 'true';
+            btn.addEventListener('click', function () {
+              var ch = btn.dataset && btn.dataset.channel;
+              if (ch === 'popup' || ch === 'email' || ch === 'both') {
+                selectedReminderChannel = ch;
+                updateReminderChannelButtons();
+                validateReminderOverrideLimit();
+                updateRemindersSummaryText();
+              }
+            });
+          })(channelBtns[ci]);
+        }
+      }
 
       if (exportDiagnosticsBtn && !exportDiagnosticsBtn.dataset.diagnosticsBound) {
         exportDiagnosticsBtn.dataset.diagnosticsBound = 'true';
@@ -2985,18 +3201,40 @@
         }
       }
 
-      // Populate reminder checkboxes & auto-enrich toggle
+      // Populate reminder preferences, badge toggle, & auto-enrich toggle
       var reminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+      var isMuted = settings.remindersMuted === true || reminders.length === 0;
+      var enableRemindersToggle = document.getElementById('enableRemindersToggle');
       var r14 = document.getElementById('remind14d');
       var r7 = document.getElementById('remind7d');
       var r3 = document.getElementById('remind3d');
       var r1 = document.getElementById('remind1d');
+      var r0 = document.getElementById('remind0d');
+      var alertHourSelect = document.getElementById('alertHourSelect');
+      var showBadgeToggle = document.getElementById('showBadgeToggle');
       var autoEnrichToggle = document.getElementById('autoEnrichToggle');
 
-      if (r14) r14.checked = reminders.indexOf(14) !== -1;
-      if (r7) r7.checked = reminders.indexOf(7) !== -1;
-      if (r3) r3.checked = reminders.indexOf(3) !== -1;
-      if (r1) r1.checked = reminders.indexOf(1) !== -1;
+      if (enableRemindersToggle) enableRemindersToggle.checked = !isMuted;
+      if (r14) r14.checked = !isMuted && reminders.indexOf(14) !== -1;
+      if (r7) r7.checked = !isMuted && reminders.indexOf(7) !== -1;
+      if (r3) r3.checked = !isMuted && reminders.indexOf(3) !== -1;
+      if (r1) r1.checked = !isMuted && reminders.indexOf(1) !== -1;
+      if (r0) r0.checked = !isMuted && reminders.indexOf(0) !== -1;
+      if (alertHourSelect) {
+        var configuredHour =
+          typeof settings.alertHour === 'number' &&
+          isFinite(settings.alertHour) &&
+          settings.alertHour >= 0 &&
+          settings.alertHour <= 23
+            ? Math.round(settings.alertHour)
+            : 11;
+        alertHourSelect.value = String(configuredHour);
+      }
+      selectedReminderChannel =
+        settings.reminderChannel === 'email' || settings.reminderChannel === 'both'
+          ? settings.reminderChannel
+          : 'popup';
+      if (showBadgeToggle) showBadgeToggle.checked = settings.showBadge !== false;
       if (autoEnrichToggle) autoEnrichToggle.checked = settings.autoEnrichBackground === true;
 
       selectedSyncWindowDays = normalizeWindowDays(settings.syncWindowDays);
@@ -3004,6 +3242,9 @@
         ? settings.selectedCalendarIds
         : null;
       updateSyncWindowButtons();
+      updateReminderChannelButtons();
+      updateReminderControlsMutedState();
+      validateReminderOverrideLimit();
       updateRemindersSummaryText();
 
       var cachedCalendars = [];
@@ -3114,6 +3355,8 @@
       handleDisconnectAccount: handleDisconnectAccount,
       renderAccountSection: renderAccountSection,
       savePopupSettings: savePopupSettings,
+      syncToolbarBadge: syncToolbarBadge,
+      validateReminderOverrideLimit: validateReminderOverrideLimit,
       handleRefreshCalendars: handleRefreshCalendars,
       renderCalendarsList: renderCalendarsList,
       formatSyncSummaryText: formatSyncSummaryText,

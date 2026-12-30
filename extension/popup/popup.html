@@ -89,26 +89,101 @@
         </button>
 
         <div id="remindersPanel" class="reminders-panel hidden">
-          <div class="reminder-options">
-            <label class="reminder-checkbox-label">
-              <input type="checkbox" id="remind14d" value="14" />
-              <span><span aria-hidden="true">📅</span> 14 Days Before (Advance planning)</span>
-            </label>
-            <label class="reminder-checkbox-label">
-              <input type="checkbox" id="remind7d" value="7" checked />
-              <span><span aria-hidden="true">💐</span> 7 Days Before (Default - Recommended)</span>
-            </label>
-            <label class="reminder-checkbox-label">
-              <input type="checkbox" id="remind3d" value="3" checked />
-              <span><span aria-hidden="true">⏰</span> 3 Days Before (Default - Last Chance Order)</span>
-            </label>
-            <label class="reminder-checkbox-label">
-              <input type="checkbox" id="remind1d" value="1" />
-              <span><span aria-hidden="true">⚡</span> 1 Day Before (Urgent Reminder)</span>
+          <!-- Master Enable Reminders Row -->
+          <div class="settings-toggle-row reminder-master-row">
+            <div class="settings-toggle-text">
+              <label for="enableRemindersToggle" class="settings-toggle-label">Enable Reminders</label>
+              <span class="settings-toggle-hint">Pause all calendar alerts without losing gift links</span>
+            </div>
+            <label class="toggle-switch" aria-label="Enable Reminders">
+              <input type="checkbox" id="enableRemindersToggle" checked />
+              <span class="toggle-slider"></span>
             </label>
           </div>
 
-          <p class="settings-helper-note">All unchecked: Yearly reminders are off. Your existing calendar alerts are never deleted.</p>
+          <!-- Lead-day pills, Alert Time, and Channel controls -->
+          <div id="reminderControlsGroup" class="reminder-controls-group">
+            <div class="reminder-field-group">
+              <span class="reminder-field-label">When to alert</span>
+              <div class="reminder-pills-row" id="reminderPillsRow" role="group" aria-label="When to alert">
+                <label class="reminder-pill-chip">
+                  <input type="checkbox" id="remind14d" value="14" />
+                  <span class="reminder-pill-text">14 days</span>
+                </label>
+                <label class="reminder-pill-chip">
+                  <input type="checkbox" id="remind7d" value="7" checked />
+                  <span class="reminder-pill-text">7 days</span>
+                </label>
+                <label class="reminder-pill-chip">
+                  <input type="checkbox" id="remind3d" value="3" checked />
+                  <span class="reminder-pill-text">3 days</span>
+                </label>
+                <label class="reminder-pill-chip">
+                  <input type="checkbox" id="remind1d" value="1" />
+                  <span class="reminder-pill-text">1 day</span>
+                </label>
+                <label class="reminder-pill-chip">
+                  <input type="checkbox" id="remind0d" value="0" />
+                  <span class="reminder-pill-text">Same day</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="reminder-paired-row">
+              <div class="reminder-field-group">
+                <label for="alertHourSelect" class="reminder-field-label">Alert Time</label>
+                <select id="alertHourSelect" class="reminder-time-select" aria-label="Alert Time">
+                  <option value="0">12:00 AM</option>
+                  <option value="1">1:00 AM</option>
+                  <option value="2">2:00 AM</option>
+                  <option value="3">3:00 AM</option>
+                  <option value="4">4:00 AM</option>
+                  <option value="5">5:00 AM</option>
+                  <option value="6">6:00 AM</option>
+                  <option value="7">7:00 AM</option>
+                  <option value="8">8:00 AM</option>
+                  <option value="9">9:00 AM</option>
+                  <option value="10">10:00 AM</option>
+                  <option value="11" selected>11:00 AM</option>
+                  <option value="12">12:00 PM</option>
+                  <option value="13">1:00 PM</option>
+                  <option value="14">2:00 PM</option>
+                  <option value="15">3:00 PM</option>
+                  <option value="16">4:00 PM</option>
+                  <option value="17">5:00 PM</option>
+                  <option value="18">6:00 PM</option>
+                  <option value="19">7:00 PM</option>
+                  <option value="20">8:00 PM</option>
+                  <option value="21">9:00 PM</option>
+                  <option value="22">10:00 PM</option>
+                  <option value="23">11:00 PM</option>
+                </select>
+              </div>
+
+              <div class="reminder-field-group">
+                <span class="reminder-field-label">Channel</span>
+                <div id="reminderChannelGroup" class="reminder-channel-group" role="radiogroup" aria-label="Delivery Channel">
+                  <button type="button" id="channelPopupBtn" class="reminder-channel-btn active" data-channel="popup" role="radio" aria-checked="true">Popup</button>
+                  <button type="button" id="channelEmailBtn" class="reminder-channel-btn" data-channel="email" role="radio" aria-checked="false">Email</button>
+                  <button type="button" id="channelBothBtn" class="reminder-channel-btn" data-channel="both" role="radio" aria-checked="false">Both</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="reminderLimitWarning" class="reminder-limit-warning hidden" role="alert"></div>
+          </div>
+
+          <!-- Show Toolbar Badge Toggle Row -->
+          <div class="settings-toggle-row">
+            <div class="settings-toggle-text">
+              <label for="showBadgeToggle" class="settings-toggle-label">Show Toolbar Badge</label>
+              <span class="settings-toggle-hint">Red counter on the Chrome icon</span>
+            </div>
+            <label class="toggle-switch" aria-label="Show Toolbar Badge">
+              <input type="checkbox" id="showBadgeToggle" checked />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
 
           <div class="settings-toggle-row">
             <div class="settings-toggle-text">
