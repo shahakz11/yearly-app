@@ -303,10 +303,18 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         const gcSection = cardWithGc.sections[gcIdxWithCreds];
         const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
         expect(gcBtnSets.length).toBe(2);
-        gcBtnSets.forEach((bs: any) => {
-          const labels = bs.buttons.map((b: any) => b.text);
-          expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
-        });
+        expect(gcBtnSets[0].buttons.map((b: any) => b.text)).toEqual([
+          'Send $15 Giftcards.com',
+          'Send $25 Giftcards.com',
+          'Send $50 Giftcards.com',
+          'Send $100 Giftcards.com',
+        ]);
+        expect(gcBtnSets[1].buttons.map((b: any) => b.text)).toEqual([
+          'Send $15 Amazon',
+          'Send $25 Amazon',
+          'Send $50 Amazon',
+          'Send $100 Amazon',
+        ]);
 
         const under30Response = AddOn.onSelectBudgetFilter({
           parameters: budgetWidget.onChangeAction.parameters,
@@ -327,9 +335,14 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         expect(under30Gc).toBeDefined();
         const under30BtnSets = under30Gc.widgets.filter((w: any) => w.type === 'ButtonSet');
         expect(under30BtnSets.length).toBe(2);
-        under30BtnSets.forEach((bs: any) => {
-          expect(bs.buttons.map((b: any) => b.text)).toEqual(['Send $15', 'Send $25']);
-        });
+        expect(under30BtnSets[0].buttons.map((b: any) => b.text)).toEqual([
+          'Send $15 Giftcards.com',
+          'Send $25 Giftcards.com',
+        ]);
+        expect(under30BtnSets[1].buttons.map((b: any) => b.text)).toEqual([
+          'Send $15 Amazon',
+          'Send $25 Amazon',
+        ]);
       } finally {
         AutoGifterCore.resetPartnerCredentials();
       }
@@ -414,7 +427,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(moreSection).toBeDefined();
       const moreBtnSet = moreSection.widgets.find((w: any) => w.type === 'ButtonSet');
       const digitalFallbackBtn = moreBtnSet.buttons.find((b: any) =>
-        String(b.text || '').includes('Digital Gift Cards')
+        String(b.text || '').includes('Send $25 Giftcards.com')
       );
       expect(digitalFallbackBtn).toBeDefined();
       expect(digitalFallbackBtn.openLink.url).toMatch(/^https:\/\//);
