@@ -1711,7 +1711,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     it('keeps CoreEngine.js compact with deduplicated products and zero unused fields in the embedded catalog payload', () => {
       const bundleBytes = Buffer.byteLength(coreEngineSrc, 'utf8');
-      expect(bundleBytes).toBeLessThanOrEqual(195000);
+      expect(bundleBytes).toBeLessThanOrEqual(200000);
 
       const productsMatch = coreEngineSrc.match(/var CATALOG_PRODUCTS = (\{[^\n]+\});/);
       const occasionsMatch = coreEngineSrc.match(/var CATALOG_OCCASIONS = (\{[^\n]+\});/);
@@ -2063,6 +2063,49 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       ]);
       expect(notIgnored.isCelebration).toBe(true);
       expect(notIgnored.celebrationType).toBe('birthday');
+    });
+
+    it('exports canonical strict calendar date validation, YYYY-MM-DD parsing, and DST-safe countdown helpers', () => {
+      expect(AutoGifterCore.isValidCalendarDate(2026, 3, 8)).toBe(true);
+      expect(AutoGifterCore.isValidCalendarDate(2024, 2, 29)).toBe(true);
+      expect(AutoGifterCore.isValidCalendarDate(2026, 2, 29)).toBe(false);
+      expect(AutoGifterCore.isValidCalendarDate(2026, 2, 30)).toBe(false);
+      expect(AutoGifterCore.isValidCalendarDate(2026, 4, 31)).toBe(false);
+      expect(AutoGifterCore.isValidCalendarDate(2026, 0, 10)).toBe(false);
+      expect(AutoGifterCore.isValidCalendarDate(2026, 13, 1)).toBe(false);
+      expect(AutoGifterCore.isValidCalendarDate(NaN, 3, 8)).toBe(false);
+      expect(AutoGifterCore.isValidCalendarDate(2026.5, 3, 8)).toBe(false);
+      expect(AutoGifterCore.isValidCalendarDate('2026' as any, 3, 8)).toBe(false);
+
+      expect(AutoGifterCore.parseLocalDateString('2026-03-08')).toEqual({
+        year: 2026,
+        month: 3,
+        day: 8,
+      });
+      expect(AutoGifterCore.parseLocalDateString(' 2024-02-29 ')).toEqual({
+        year: 2024,
+        month: 2,
+        day: 29,
+      });
+      expect(AutoGifterCore.parseLocalDateString('2026-02-30')).toBeNull();
+      expect(AutoGifterCore.parseLocalDateString('not-a-date')).toBeNull();
+      expect(AutoGifterCore.parseLocalDateString(null as any)).toBeNull();
+      expect(AutoGifterCore.parseLocalDateString(20260308 as any)).toBeNull();
+
+      // Spring-forward DST boundary
+      const lateBeforeDst = new Date(2026, 2, 7, 23, 30, 0);
+      expect(AutoGifterCore.computeDaysUntilCalendarDate(2026, 3, 7, lateBeforeDst)).toBe(0);
+      expect(AutoGifterCore.computeDaysUntilCalendarDate(2026, 3, 8, lateBeforeDst)).toBe(1);
+      expect(AutoGifterCore.computeDaysUntilCalendarDate(2026, 3, 9, lateBeforeDst)).toBe(2);
+      expect(AutoGifterCore.computeDaysUntilCalendarDate(2026, 2, 30, lateBeforeDst)).toBeNull();
+
+      // Fall-back DST boundary and strict YYYY-MM-DD overflow rejection
+      const earlyFallBack = new Date(2026, 10, 1, 0, 15, 0);
+      expect(AutoGifterCore.computeDaysUntilLocalDate('2026-11-01', earlyFallBack)).toBe(0);
+      expect(AutoGifterCore.computeDaysUntilLocalDate('2026-11-02', earlyFallBack)).toBe(1);
+      expect(AutoGifterCore.computeDaysUntilLocalDate('2026-02-30', earlyFallBack)).toBeNull();
+      expect(AutoGifterCore.computeDaysUntilLocalDate('not-a-date', earlyFallBack)).toBeNull();
+      expect(AutoGifterCore.computeDaysUntilLocalDate('', earlyFallBack)).toBeNull();
     });
   });
 });

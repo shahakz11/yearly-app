@@ -3280,4 +3280,92 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       dateNowSpy.mockRestore();
     }
   });
+
+  it('reports accurate enriching progress across mixed already-enriched skips, PATCH errors, and successful PATCHes', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const now = new Date();
+    const inFiveDays = storage.formatLocalDateString(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5)
+    );
+    const mixedItems = [
+      {
+        id: 'evt-mixed-skip',
+        summary: "Skip's Birthday",
+        description: '<!-- autogifter:start -->\nYearly gift links\n<!-- autogifter:end -->',
+        start: { date: inFiveDays },
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: 'popup', minutes: 9420 },
+            { method: 'popup', minutes: 3660 },
+          ],
+        },
+      },
+      {
+        id: 'evt-mixed-fail',
+        summary: "Fail's Birthday",
+        start: { date: inFiveDays },
+      },
+      {
+        id: 'evt-mixed-ok',
+        summary: "Success's Anniversary",
+        start: { date: inFiveDays },
+      },
+    ];
+
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+        });
+      }
+      if (url.includes('/calendars/primary/events?') && (!opts?.method || opts.method === 'GET')) {
+        return makeResponse(200, { items: mixedItems });
+      }
+      if (opts?.method === 'PATCH') {
+        if (url.includes('evt-mixed-fail')) {
+          return makeResponse(403, { error: { message: 'Forbidden' } });
+        }
+        return makeResponse(200, { ok: true });
+      }
+      return makeResponse(404, {});
+    });
+
+    const progressUpdates: any[] = [];
+    const res = await storage.fetchCalendarEventsViaOAuth(30, true, {
+      enrichEvents: true,
+      onProgress: (p: any) => progressUpdates.push(p),
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.data.sync.alreadyEnrichedCount).toBe(1);
+    expect(res.data.sync.patched).toBe(1);
+    expect(res.data.sync.patchFailures).toHaveLength(1);
+    expect(res.data.sync.patchFailures[0]).toMatchObject({
+      eventId: 'evt-mixed-fail',
+      status: 403,
+    });
+
+    const enrichingSteps = progressUpdates.filter((p) => p.stage === 'enriching');
+    expect(enrichingSteps.length).toBeGreaterThanOrEqual(2);
+    expect(enrichingSteps[0]).toEqual({
+      stage: 'enriching',
+      label: 'Enriching 1 of 3 celebrations',
+      indeterminate: false,
+      current: 1,
+      total: 3,
+      percent: 33,
+    });
+    expect(enrichingSteps[enrichingSteps.length - 1]).toEqual({
+      stage: 'enriching',
+      label: 'Enriching 3 of 3 celebrations',
+      indeterminate: false,
+      current: 3,
+      total: 3,
+      percent: 100,
+    });
+    expect(progressUpdates[progressUpdates.length - 1].stage).toBe('complete');
+  });
 });

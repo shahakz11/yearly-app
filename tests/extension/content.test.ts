@@ -3571,5 +3571,56 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         delete env.window.requestAnimationFrame;
       }
     });
+
+    it('rejects overflow calendar dates and preserves year bounds across extractDateFromChip and extractEventDateFromChip', () => {
+      const refDate = new Date(2026, 1, 20, 10, 0, 0); // Feb 20, 2026
+
+      // Overflow date 2026-02-30 must be rejected by both extractDateFromChip and extractEventDateFromChip
+      const overflowIsoChip = env.document.createElement('div');
+      overflowIsoChip.setAttribute('aria-label', "Pat's Birthday, 2026-02-30");
+      expect(content.extractDateFromChip(overflowIsoChip, refDate)).toEqual({
+        date: null,
+        daysUntil: null,
+        dateSource: 'dom_unknown',
+      });
+      expect(content.extractEventDateFromChip(overflowIsoChip, refDate)).toEqual({
+        date: '2026-02-20',
+        daysUntil: 0,
+        extracted: false,
+      });
+
+      // Overflow date 2026-04-31 must also be rejected
+      const overflowTextChip = env.document.createElement('div');
+      overflowTextChip.setAttribute('aria-label', "Sam's Birthday, April 31, 2026");
+      expect(content.extractDateFromChip(overflowTextChip, refDate)).toEqual({
+        date: null,
+        daysUntil: null,
+        dateSource: 'dom_unknown',
+      });
+      expect(content.extractEventDateFromChip(overflowTextChip, refDate)).toEqual({
+        date: '2026-02-20',
+        daysUntil: 0,
+        extracted: false,
+      });
+
+      // Year bounds separation: packed datekey for year 2150 is rejected by buildChipDateResult (>2100)
+      // but accepted by decodeGoogleCalendarDateKey / buildValidDateResult (<=2200)
+      const packed2150 = ((2150 - 1970) << 9) | (5 << 5) | 15;
+      const cell2150 = env.document.createElement('div');
+      cell2150.setAttribute('data-datekey', String(packed2150));
+      const chip2150 = env.document.createElement('div');
+      chip2150.textContent = "Future's Birthday";
+      cell2150.appendChild(chip2150);
+
+      expect(content.extractDateFromChip(chip2150, refDate)).toEqual({
+        date: null,
+        daysUntil: null,
+        dateSource: 'dom_unknown',
+      });
+      expect(content.extractEventDateFromChip(chip2150, refDate)).toMatchObject({
+        date: '2150-05-15',
+        extracted: true,
+      });
+    });
   });
 });

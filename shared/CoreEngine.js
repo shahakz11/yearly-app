@@ -1344,8 +1344,70 @@
       'Dec',
     ];
 
+    var MS_PER_DAY = 24 * 60 * 60 * 1000;
+
     function padTwoDigits(n) {
       return n < 10 ? '0' + n : String(n);
+    }
+
+    function isValidCalendarDate(year, month, day) {
+      if (
+        typeof year !== 'number' ||
+        typeof month !== 'number' ||
+        typeof day !== 'number' ||
+        !isFinite(year) ||
+        !isFinite(month) ||
+        !isFinite(day) ||
+        Math.floor(year) !== year ||
+        Math.floor(month) !== month ||
+        Math.floor(day) !== day
+      ) {
+        return false;
+      }
+      if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+      var check = new Date(Date.UTC(year, month - 1, day));
+      return (
+        check.getUTCFullYear() === year &&
+        check.getUTCMonth() === month - 1 &&
+        check.getUTCDate() === day
+      );
+    }
+
+    function parseLocalDateString(dateStr) {
+      if (typeof dateStr !== 'string') return null;
+      var match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!match) return null;
+      var year = parseInt(match[1], 10);
+      var month = parseInt(match[2], 10);
+      var day = parseInt(match[3], 10);
+      if (!isValidCalendarDate(year, month, day)) return null;
+      return { year: year, month: month, day: day };
+    }
+
+    function computeDaysUntilCalendarDate(year, month, day, referenceNow) {
+      if (!isValidCalendarDate(year, month, day)) return null;
+      var now =
+        referenceNow instanceof Date && !isNaN(referenceNow.getTime()) ? referenceNow : new Date();
+      var targetDayUtc = Date.UTC(year, month - 1, day);
+      var todayDayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      return Math.round((targetDayUtc - todayDayUtc) / MS_PER_DAY);
+    }
+
+    function computeDaysUntilLocalDate(dateStr, referenceNow) {
+      if (!dateStr) return null;
+      var rawStr = String(dateStr).trim();
+      var parsed = parseLocalDateString(rawStr);
+      if (!parsed) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(rawStr)) return null;
+        var dt = new Date(dateStr);
+        if (isNaN(dt.getTime())) return null;
+        parsed = {
+          year: dt.getFullYear(),
+          month: dt.getMonth() + 1,
+          day: dt.getDate(),
+        };
+      }
+      return computeDaysUntilCalendarDate(parsed.year, parsed.month, parsed.day, referenceNow);
     }
 
     function parseLocalCalendarDate(value) {
@@ -1361,15 +1423,8 @@
         var year = parseInt(isoMatch[1], 10);
         var month = parseInt(isoMatch[2], 10);
         var day = parseInt(isoMatch[3], 10);
-        if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-          var candidate = new Date(year, month - 1, day, 12, 0, 0);
-          if (
-            candidate.getFullYear() === year &&
-            candidate.getMonth() === month - 1 &&
-            candidate.getDate() === day
-          ) {
-            return candidate;
-          }
+        if (isValidCalendarDate(year, month, day)) {
+          return new Date(year, month - 1, day, 12, 0, 0);
         }
         return null;
       }
@@ -1421,13 +1476,12 @@
 
       var daysUntil = null;
       if (eventDateObj) {
-        var eventUtc = Date.UTC(
+        daysUntil = computeDaysUntilCalendarDate(
           eventDateObj.getFullYear(),
-          eventDateObj.getMonth(),
-          eventDateObj.getDate()
+          eventDateObj.getMonth() + 1,
+          eventDateObj.getDate(),
+          nowDate
         );
-        var nowUtc = Date.UTC(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
-        daysUntil = Math.round((eventUtc - nowUtc) / 86400000);
       }
 
       var cutoffHour = null;
@@ -3471,6 +3525,10 @@
       getActivePartners: getActivePartners,
       buildAffiliateDisclosure: buildAffiliateDisclosure,
       getPartnersForSurface: getPartnersForSurface,
+      isValidCalendarDate: isValidCalendarDate,
+      parseLocalDateString: parseLocalDateString,
+      computeDaysUntilCalendarDate: computeDaysUntilCalendarDate,
+      computeDaysUntilLocalDate: computeDaysUntilLocalDate,
       formatDeliveryDateIso: formatDeliveryDateIso,
       evaluateDeliveryPolicy: evaluateDeliveryPolicy,
       buildFloristCartUrl: buildFloristCartUrl,
