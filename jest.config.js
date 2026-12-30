@@ -11,16 +11,40 @@ module.exports = {
   ],
   coverageThreshold: {
     global: {
-      branches: 50,
-      lines: 68,
-      statements: 66,
-      functions: 72,
+      branches: 62,
+      lines: 80,
+      statements: 78,
+      functions: 86,
     },
     './extension/background.js': {
       branches: 80,
       lines: 80,
       statements: 80,
       functions: 80,
+    },
+    './extension/content/dialogController.js': {
+      branches: 73,
+      lines: 92,
+      statements: 88,
+      functions: 96,
+    },
+    './extension/popup/popup.js': {
+      branches: 63,
+      lines: 84,
+      statements: 82,
+      functions: 79,
+    },
+    './extension/core/telemetry.js': {
+      branches: 65,
+      lines: 90,
+      statements: 86,
+      functions: 89,
+    },
+    './gas/AddOn.js': {
+      branches: 60,
+      lines: 77,
+      statements: 76,
+      functions: 86,
     },
   },
 };
