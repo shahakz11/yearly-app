@@ -6,7 +6,7 @@
  * while strictly protecting the active Add-on and HEAD deployments.
  */
 const { execFileSync } = require('node:child_process');
-const { ADDON_DEPLOYMENT_ID } = require('./deploy-gas');
+const { ADDON_DEPLOYMENT_ID, buildClaspBaseArgs, parseClaspConfigArgs } = require('./deploy-gas');
 
 const PROTECTED_DEPLOYMENT_IDS = new Set([ADDON_DEPLOYMENT_ID]);
 
@@ -84,6 +84,9 @@ function defaultExec(cmd, args) {
  *
  * @param {{
  *   dryRun?: boolean,
+ *   authPath?: string | null,
+ *   projectPath?: string | null,
+ *   ignorePath?: string | null,
  *   exec?: (cmd: string, args: string[]) => string,
  *   log?: (msg: string) => void
  * }} [options]
@@ -93,8 +96,13 @@ function archiveStaleDeployments(options = {}) {
   const exec = options.exec || defaultExec;
   const log = options.log || console.log;
   const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const claspBaseArgs = buildClaspBaseArgs({
+    authPath: options.authPath || null,
+    projectPath: options.projectPath || null,
+    ignorePath: options.ignorePath || null,
+  });
 
-  const listOutput = exec(npxCmd, ['@google/clasp', '--json', 'deployments']);
+  const listOutput = exec(npxCmd, [...claspBaseArgs, '--json', 'deployments']);
   const allDeployments = parseDeploymentsOutput(listOutput);
   const stale = findStaleDeployments(allDeployments);
 
@@ -113,7 +121,7 @@ function archiveStaleDeployments(options = {}) {
     }
 
     log(`Archiving stale deployment: ${label}...`);
-    exec(npxCmd, ['@google/clasp', 'undeploy', dep.deploymentId]);
+    exec(npxCmd, [...claspBaseArgs, 'undeploy', dep.deploymentId]);
     archived.push(dep);
   }
 
@@ -126,9 +134,11 @@ function archiveStaleDeployments(options = {}) {
 }
 
 if (require.main === module) {
-  const dryRun = process.argv.slice(2).includes('--dry-run');
+  const argv = process.argv.slice(2);
+  const dryRun = argv.includes('--dry-run');
+  const claspConfig = parseClaspConfigArgs(argv, process.env);
   try {
-    archiveStaleDeployments({ dryRun });
+    archiveStaleDeployments({ dryRun, ...claspConfig });
   } catch (err) {
     console.error(
       `Archiving stale GAS deployments failed: ${err && err.message ? err.message : String(err)}`

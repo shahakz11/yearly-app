@@ -37,6 +37,7 @@ GA_SA_PATH = PRIVATE_DIR / "ga-service-account.json"
 CWS_CRED_PATH = PRIVATE_DIR / "cws_credentials.json"
 MCP_AUTH_CACHE_PATH = PRIVATE_DIR / "yearly_mcp_auth.json"
 CLASPRC_PATH = Path.home() / ".clasprc.json"
+CLASP_JSON_PATH = ROOT / ".clasp.json"
 
 DEFAULT_GCP_PROJECT = "yearly-app-prod-23354"
 DEFAULT_GCP_PROJECT_NUMBER = "729862306327"
@@ -331,6 +332,19 @@ def collect_cloud_run_env_vars() -> dict[str, str]:
     else:
         print("⚠️  ~/.clasprc.json not found — run `npm run gas:login` to enable GAS tools")
 
+    gas_script_id = os.getenv("GAS_SCRIPT_ID", "").strip()
+    if not gas_script_id and CLASP_JSON_PATH.exists():
+        try:
+            clasp_cfg = json.loads(CLASP_JSON_PATH.read_text(encoding="utf-8"))
+            gas_script_id = str(clasp_cfg.get("scriptId") or "").strip()
+        except Exception:
+            gas_script_id = ""
+    if gas_script_id:
+        env_vars["GAS_SCRIPT_ID"] = gas_script_id
+        print("✅ Found GAS_SCRIPT_ID (automated deploy.yml clasp deploys enabled)")
+    else:
+        print("⚠️  GAS_SCRIPT_ID not found in env or .clasp.json — deploy-gas will skip until configured")
+
     if CWS_CRED_PATH.exists():
         cws = json.loads(CWS_CRED_PATH.read_text(encoding="utf-8"))
         for src_key, env_key in (
@@ -397,6 +411,8 @@ def sync_github_actions_secrets(env_vars: dict[str, str], repo: str = DEFAULT_GI
     to_sync: dict[str, str] = {}
     if env_vars.get("CLASPRC_JSON"):
         to_sync["CLASPRC_JSON"] = env_vars["CLASPRC_JSON"]
+    if env_vars.get("GAS_SCRIPT_ID"):
+        to_sync["GAS_SCRIPT_ID"] = env_vars["GAS_SCRIPT_ID"]
     if all(env_vars.get(k) for k in ("CWS_CLIENT_ID", "CWS_CLIENT_SECRET", "CWS_REFRESH_TOKEN")):
         to_sync["CWS_CLIENT_ID"] = env_vars["CWS_CLIENT_ID"]
         to_sync["CWS_CLIENT_SECRET"] = env_vars["CWS_CLIENT_SECRET"]
