@@ -86,6 +86,118 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       expect(warnings[0]).toContain('170');
       expect(warnings[0]).toContain('200');
     });
+
+    it('forwards explicit --auth, --project, and --ignore flags in runGasDeploy and parses env fallbacks', () => {
+      expect(
+        deployGas.parseClaspConfigArgs(
+          ['--auth', '/tmp/auth.json', '--project', '/tmp/proj.json', '--ignore', '/tmp/.ignore'],
+          {}
+        )
+      ).toEqual({
+        authPath: '/tmp/auth.json',
+        projectPath: '/tmp/proj.json',
+        ignorePath: '/tmp/.ignore',
+      });
+
+      expect(
+        deployGas.parseClaspConfigArgs([], {
+          CLASP_AUTH_FILE: '/env/auth.json',
+          CLASP_PROJECT_FILE: '/env/proj.json',
+          CLASP_IGNORE_FILE: '/env/.ignore',
+        })
+      ).toEqual({
+        authPath: '/env/auth.json',
+        projectPath: '/env/proj.json',
+        ignorePath: '/env/.ignore',
+      });
+
+      const calls: string[][] = [];
+      deployGas.runGasDeploy({
+        description: 'Ephemeral CI release',
+        githubOutputPath: '',
+        authPath: '/tmp/clasp-auth.json',
+        projectPath: '/tmp/clasp-project.json',
+        ignorePath: '/workspace/.claspignore',
+        log: () => {},
+        warn: () => {},
+        exec: (_cmd: string, args: string[]) => {
+          calls.push(args);
+          if (args.includes('version')) {
+            return JSON.stringify({ versionNumber: 139 });
+          }
+          return 'Deployed';
+        },
+      });
+
+      expect(calls).toHaveLength(2);
+      expect(calls[0]).toEqual([
+        '@google/clasp',
+        '--auth',
+        '/tmp/clasp-auth.json',
+        '--project',
+        '/tmp/clasp-project.json',
+        '--ignore',
+        '/workspace/.claspignore',
+        '--json',
+        'version',
+        'Ephemeral CI release',
+      ]);
+      expect(calls[1]).toEqual([
+        '@google/clasp',
+        '--auth',
+        '/tmp/clasp-auth.json',
+        '--project',
+        '/tmp/clasp-project.json',
+        '--ignore',
+        '/workspace/.claspignore',
+        'deploy',
+        '-i',
+        deployGas.ADDON_DEPLOYMENT_ID,
+        '-V',
+        '139',
+        '-d',
+        'Auto-deploy AddOn (v139)',
+      ]);
+    });
+
+    it('runs non-force clasp push with explicit config flags and fails loudly on Skipping push', () => {
+      const calls: string[][] = [];
+      const ok = deployGas.runGasPush({
+        authPath: '/tmp/clasp-auth.json',
+        projectPath: '/tmp/clasp-project.json',
+        ignorePath: '/workspace/.claspignore',
+        log: () => {},
+        exec: (_cmd: string, args: string[]) => {
+          calls.push(args);
+          return 'Pushed 6 files.';
+        },
+      });
+
+      expect(ok.dryRun).toBe(false);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toEqual([
+        '@google/clasp',
+        '--auth',
+        '/tmp/clasp-auth.json',
+        '--project',
+        '/tmp/clasp-project.json',
+        '--ignore',
+        '/workspace/.claspignore',
+        'push',
+      ]);
+      expect(calls[0]).not.toContain('-f');
+      expect(calls[0]).not.toContain('--force');
+
+      expect(() =>
+        deployGas.runGasPush({
+          authPath: '/tmp/clasp-auth.json',
+          projectPath: '/tmp/clasp-project.json',
+          log: () => {},
+          exec: () =>
+            '? Manifest file has been updated. Do you want to push and overwrite? No\nSkipping push.',
+        })
+      ).toThrow(/Skipping push|appsscript\.json/i);
+    });
   });
 
   describe('scripts/archive-stale-gas-deployments.js', () => {
@@ -166,14 +278,66 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       expect(res.archived).toHaveLength(4);
       expect(calls).toHaveLength(1); // Only `clasp --json deployments`
     });
+
+    it('forwards explicit --auth, --project, and --ignore flags when listing and undeploying', () => {
+      const calls: string[][] = [];
+      archiveStale.archiveStaleDeployments({
+        authPath: '/tmp/clasp-auth.json',
+        projectPath: '/tmp/clasp-project.json',
+        ignorePath: '/workspace/.claspignore',
+        log: () => {},
+        exec: (_cmd: string, args: string[]) => {
+          calls.push(args);
+          if (args.includes('deployments')) {
+            return JSON.stringify([sampleLiveDeployments[1]]);
+          }
+          return 'Undeployed';
+        },
+      });
+
+      expect(calls).toEqual([
+        [
+          '@google/clasp',
+          '--auth',
+          '/tmp/clasp-auth.json',
+          '--project',
+          '/tmp/clasp-project.json',
+          '--ignore',
+          '/workspace/.claspignore',
+          '--json',
+          'deployments',
+        ],
+        [
+          '@google/clasp',
+          '--auth',
+          '/tmp/clasp-auth.json',
+          '--project',
+          '/tmp/clasp-project.json',
+          '--ignore',
+          '/workspace/.claspignore',
+          'undeploy',
+          sampleLiveDeployments[1].deploymentId,
+        ],
+      ]);
+    });
   });
 
-  describe('.github/workflows/deploy.yml GAS path filter & gating', () => {
+  describe('.github/workflows/deploy.yml GAS path filter & consolidated pipeline', () => {
+    const deployYmlPath = path.resolve(__dirname, '..', '.github', 'workflows', 'deploy.yml');
+    const deployGasYmlPath = path.resolve(
+      __dirname,
+      '..',
+      '.github',
+      'workflows',
+      'deploy-gas.yml'
+    );
+
+    it('removes .github/workflows/deploy-gas.yml so deploy.yml is the single GAS pipeline', () => {
+      expect(fs.existsSync(deployGasYmlPath)).toBe(false);
+    });
+
     it('detects GAS-relevant paths in verify-gas-bundle and gates deploy-gas on gas_changed or workflow_dispatch', () => {
-      const deployYml = fs.readFileSync(
-        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy.yml'),
-        'utf8'
-      );
+      const deployYml = fs.readFileSync(deployYmlPath, 'utf8');
 
       expect(deployYml).toContain('gas_changed: ${{ steps.gas-changes.outputs.changed }}');
       expect(deployYml).toContain(
@@ -184,41 +348,67 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       );
     });
 
-    it('generates temporary .clasp.json from GAS_SCRIPT_ID and cleans up credentials in deploy-gas', () => {
-      const deployYml = fs.readFileSync(
-        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy.yml'),
-        'utf8'
-      );
+    it('generates ephemeral clasp config in RUNNER_TEMP with staged gas/ runtime copy and explicit flags', () => {
+      const deployYml = fs.readFileSync(deployYmlPath, 'utf8');
 
       expect(deployYml).toContain('CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}');
       expect(deployYml).toContain(
-        'GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}'
+        'GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID || secrets.GAS_SCRIPT_ID }}'
       );
       expect(deployYml).toContain('if [[ -z "${CLASPRC_JSON}" || -z "${GAS_SCRIPT_ID}" ]]; then');
-      expect(deployYml).toContain('chmod 600 "${HOME}/.clasprc.json"');
-      expect(deployYml).toContain('\'{scriptId: $scriptId, rootDir: "./gas"}\' > .clasp.json');
-      expect(deployYml).toContain('chmod 600 .clasp.json');
-      expect(deployYml).toContain('trap \'rm -f "${HOME}/.clasprc.json" .clasp.json\' EXIT');
-      expect(deployYml).toContain('npm run gas:ship');
+      expect(deployYml).toContain('echo "::notice::Skipping Google Apps Script deployment:');
+      expect(deployYml).toContain('AUTH_FILE="${RUNNER_TEMP}/clasp-auth.json"');
+      expect(deployYml).toContain('PROJECT_FILE="${RUNNER_TEMP}/clasp-project.json"');
+      expect(deployYml).toContain('STAGE_DIR="${RUNNER_TEMP}/gas-stage"');
+      expect(deployYml).toContain('umask 077');
+      expect(deployYml).toContain('chmod 600 "${AUTH_FILE}"');
+      expect(deployYml).toContain('chmod 600 "${PROJECT_FILE}"');
+      expect(deployYml).toContain(
+        '\'{scriptId: $scriptId, rootDir: $rootDir}\' > "${PROJECT_FILE}"'
+      );
+      expect(deployYml).toContain('trap cleanup EXIT');
+      expect(deployYml).toContain('if: always()');
+      expect(deployYml).toContain('npm run gas:push --');
+      expect(deployYml).toContain('npm run gas:deploy:all --');
+      expect(deployYml).toContain('--auth "${AUTH_FILE}"');
+      expect(deployYml).toContain('--project "${PROJECT_FILE}"');
+      expect(deployYml).toContain('--ignore "${IGNORE_FILE}"');
+      expect(deployYml).toContain('archive_stale_gas_deployments:');
+      expect(deployYml).toContain('npm run gas:archive:stale --');
     });
 
-    it('wires npm run gas:ship to forced manifest push (clasp push -f) and single-version Add-on deployment', () => {
+    it('preserves SHA-256 checksums and build provenance attestation with scoped write permissions', () => {
+      const deployYml = fs.readFileSync(deployYmlPath, 'utf8');
+      const pkgIdx = deployYml.indexOf('  package-gas-bundle:');
+      expect(pkgIdx).toBeGreaterThan(-1);
+
+      const pkgBlock = deployYml.slice(pkgIdx);
+      expect(pkgBlock).toContain('id-token: write');
+      expect(pkgBlock).toContain('attestations: write');
+      expect(pkgBlock).toContain('sha256sum "${BUNDLE_FILENAME}" > SHA256SUMS.txt');
+      expect(pkgBlock).toContain('actions/attest-build-provenance@');
+
+      // Top-level workflow permissions remain read-only
+      const header = deployYml.slice(0, deployYml.indexOf('\njobs:'));
+      expect(header).toMatch(/permissions:\s*\n\s+contents:\s*read/);
+      expect(header).not.toContain('id-token: write');
+      expect(header).not.toContain('attestations: write');
+    });
+
+    it('wires npm run gas:push to non-force deploy-gas.js --push-only and single-version Add-on deployment', () => {
       const packageJson = JSON.parse(
         fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8')
       );
 
       expect(packageJson.scripts['gas:push']).toBe(
-        'npm run build:core && npx @google/clasp push -f'
+        'npm run build:core && node scripts/deploy-gas.js --push-only'
       );
       expect(packageJson.scripts['gas:deploy:all']).toBe('node scripts/deploy-gas.js');
       expect(packageJson.scripts['gas:ship']).toBe('npm run gas:push && npm run gas:deploy:all');
     });
 
     it('skips Chrome Web Store upload with a warning when ITEM_NOT_UPDATABLE is returned', () => {
-      const deployYml = fs.readFileSync(
-        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy.yml'),
-        'utf8'
-      );
+      const deployYml = fs.readFileSync(deployYmlPath, 'utf8');
 
       expect(deployYml).toContain(
         'ERROR_CODES="$(echo "${UPLOAD_RESP}" | jq -r \'[.itemError[]?.error_code] | join(",")\')"'
@@ -227,43 +417,20 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       expect(deployYml).toContain('::warning::Skipping Chrome Web Store publish:');
     });
 
-    it('removes overlapping staging/production deploy jobs from deploy-gas.yml while preserving PR verification', () => {
-      const deployGasYml = fs.readFileSync(
-        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy-gas.yml'),
-        'utf8'
-      );
-
-      expect(deployGasYml).toContain('verify:');
-      expect(deployGasYml).toContain('diff -u shared/CoreEngine.js gas/CoreEngine.js');
-      expect(deployGasYml).toContain('npm run lint:hygiene');
-      expect(deployGasYml).not.toMatch(/^\s*deploy-staging:/m);
-      expect(deployGasYml).not.toMatch(/^\s*deploy-production:/m);
-      expect(deployGasYml).not.toMatch(/^\s*package-and-attest:/m);
-      expect(deployGasYml).not.toContain('gas-staging');
-      expect(deployGasYml).not.toContain('gas-production');
-      expect(deployGasYml).not.toMatch(/push:\s*\n\s*branches:\s*\n\s*-\s*main/);
-      expect(deployGasYml).not.toMatch(/push:\s*\n\s*tags:/);
-    });
-
-    it('runs CWS and GAS store deployments on a 48-hour schedule (or workflow_dispatch) and skips unchanged versions', () => {
-      const deployYml = fs.readFileSync(
-        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy.yml'),
-        'utf8'
-      );
-      const deployGasYml = fs.readFileSync(
-        path.resolve(__dirname, '..', '.github', 'workflows', 'deploy-gas.yml'),
-        'utf8'
-      );
+    it('runs GAS deploy on push to main, schedule, and workflow_dispatch while preserving 48-hour CWS schedule', () => {
+      const deployYml = fs.readFileSync(deployYmlPath, 'utf8');
 
       expect(deployYml).toContain("- cron: '0 6 */2 * *'");
       expect(deployYml).toContain(
         "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
       );
       expect(deployYml).toContain('?projection=DRAFT');
-      expect(deployYml).toContain(
-        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&"
-      );
-      expect(deployGasYml).not.toMatch(/push:\s*\n\s*branches:\s*\n\s*-\s*main/);
+
+      const deployGasIdx = deployYml.indexOf('  deploy-gas:');
+      const pkgGasIdx = deployYml.indexOf('  package-gas-bundle:');
+      const deployGasBlock = deployYml.slice(deployGasIdx, pkgGasIdx);
+      expect(deployGasBlock).toContain("github.event_name != 'pull_request' &&");
+      expect(deployGasBlock).toContain("needs.package-gas-bundle.result == 'success' &&");
     });
   });
 });
