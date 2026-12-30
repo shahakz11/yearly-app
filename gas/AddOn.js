@@ -1726,6 +1726,18 @@ function onCalendarHomepage(_e) {
     card.addSection(diagnosticsSection);
 
     try {
+      var accountAuthSec = createAccountAuthorizationSection();
+      if (accountAuthSec) {
+        card.addSection(accountAuthSec);
+      }
+    } catch (aErr) {
+      if (isAuthorizationError(aErr)) {
+        throw aErr;
+      }
+      logAddOnInfo('[Auto-Gifter] Note adding account authorization section: ' + aErr);
+    }
+
+    try {
       var disclosureSec = createAffiliateDisclosureSection();
       if (disclosureSec) {
         card.addSection(disclosureSec);
@@ -1867,6 +1879,143 @@ function createReminderSettingsSection(currentReminders, options) {
     }
     logAddOnInfo('[Auto-Gifter] Error building reminder section: ' + err);
     return null;
+  }
+}
+
+/**
+ * Resolves the active Google Calendar identity (email address) for display in the Add-on sidebar.
+ *
+ * @return {string}
+ */
+function getActiveCalendarIdentity() {
+  try {
+    if (
+      typeof Calendar !== 'undefined' &&
+      Calendar.Calendars &&
+      typeof Calendar.Calendars.get === 'function'
+    ) {
+      var primaryCal = Calendar.Calendars.get('primary');
+      if (primaryCal && typeof primaryCal.id === 'string' && primaryCal.id.indexOf('@') !== -1) {
+        return primaryCal.id.trim();
+      }
+    }
+  } catch (_) {}
+
+  try {
+    if (typeof Session !== 'undefined') {
+      var activeUser = typeof Session.getActiveUser === 'function' ? Session.getActiveUser() : null;
+      var activeEmail =
+        activeUser && typeof activeUser.getEmail === 'function' ? activeUser.getEmail() : '';
+      if (activeEmail && String(activeEmail).indexOf('@') !== -1) {
+        return String(activeEmail).trim();
+      }
+      var effectiveUser =
+        typeof Session.getEffectiveUser === 'function' ? Session.getEffectiveUser() : null;
+      var effectiveEmail =
+        effectiveUser && typeof effectiveUser.getEmail === 'function'
+          ? effectiveUser.getEmail()
+          : '';
+      if (effectiveEmail && String(effectiveEmail).indexOf('@') !== -1) {
+        return String(effectiveEmail).trim();
+      }
+    }
+  } catch (_) {}
+
+  try {
+    if (
+      typeof Calendar !== 'undefined' &&
+      Calendar.CalendarList &&
+      typeof Calendar.CalendarList.list === 'function'
+    ) {
+      var calList = Calendar.CalendarList.list();
+      var items = calList && Array.isArray(calList.items) ? calList.items : [];
+      for (var i = 0; i < items.length; i++) {
+        if (
+          items[i] &&
+          items[i].primary &&
+          typeof items[i].id === 'string' &&
+          items[i].id.indexOf('@') !== -1
+        ) {
+          return items[i].id.trim();
+        }
+      }
+    }
+  } catch (_) {}
+
+  return 'Primary Google Calendar';
+}
+
+/**
+ * Creates the Account & Authorization CardSection displaying the active calendar identity
+ * and a button to trigger calendar reauthorization directly from the Add-on sidebar.
+ *
+ * @return {CardService.CardSection|null}
+ */
+function createAccountAuthorizationSection() {
+  try {
+    var activeIdentity = getActiveCalendarIdentity();
+    var accountSection = CardService.newCardSection().setHeader('🔐 Account & Authorization');
+
+    accountSection.addWidget(
+      CardService.newDecoratedText()
+        .setTopLabel('Active Calendar Identity')
+        .setText('<b>' + escapeCardHtml(activeIdentity) + '</b>')
+        .setBottomLabel(
+          'Calendar access active. Re-authorize below if permissions or sync stop working.'
+        )
+        .setWrapText(true)
+    );
+
+    var reauthBtn = CardService.newTextButton()
+      .setText('Re-authorize Calendar Access')
+      .setOnClickAction(CardService.newAction().setFunctionName('onForceReauthorization'));
+
+    accountSection.addWidget(CardService.newButtonSet().addButton(reauthBtn));
+    return accountSection;
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      throw err;
+    }
+    logAddOnInfo('[Auto-Gifter] Error building account authorization section: ' + err);
+    return null;
+  }
+}
+
+/**
+ * CardService action handler wired to the "Re-authorize Calendar Access" button.
+ * Invokes forceReauthorization() and refreshes the sidebar card.
+ *
+ * @param {Object} e
+ * @return {CardService.ActionResponse}
+ */
+function onForceReauthorization(e) {
+  try {
+    forceReauthorization();
+    var refreshedCard = onCalendarHomepage(e);
+    var nav = CardService.newNavigation().updateCard(refreshedCard);
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Calendar authorization refreshed. Complete the Google prompt if requested.'
+        )
+      )
+      .setNavigation(nav)
+      .build();
+  } catch (err) {
+    logAddOnInfo('[Auto-Gifter] Error in onForceReauthorization: ' + err);
+    if (isAuthorizationError(err)) {
+      var authCard = buildReauthorizationCard('Calendar Re-authorization');
+      return CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().updateCard(authCard))
+        .build();
+    }
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not reset authorization. Visit myaccount.google.com/connections to re-authorize.'
+        )
+      )
+      .build();
   }
 }
 
@@ -4645,6 +4794,9 @@ if (typeof module !== 'undefined' && module.exports) {
     handleAuthorizationError: handleAuthorizationError,
     buildReauthorizationCard: buildReauthorizationCard,
     createReminderSettingsSection: createReminderSettingsSection,
+    getActiveCalendarIdentity: getActiveCalendarIdentity,
+    createAccountAuthorizationSection: createAccountAuthorizationSection,
+    onForceReauthorization: onForceReauthorization,
     onSaveAddonSettings: onSaveAddonSettings,
     onViewHealthLogsCard: onViewHealthLogsCard,
     getUserReminderSettings: getUserReminderSettings,

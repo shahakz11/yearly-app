@@ -431,6 +431,146 @@ body {
   font-weight: 700;
 }
 
+/* Account Switcher Card in Settings Drawer */
+.account-card {
+  background: var(--yearly-rose-subtle);
+  border: 1px solid var(--yearly-rose-border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--yearly-slate-600);
+  letter-spacing: 0.02em;
+}
+
+.account-identity-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.account-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white);
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.account-avatar.disconnected {
+  background: var(--yearly-slate-400);
+  color: var(--yearly-slate-white);
+}
+
+.account-identity-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.account-email {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--yearly-slate-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-subtext {
+  font-size: 11.5px;
+  color: var(--yearly-slate-600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn.btn-account-switch {
+  flex: 1;
+  background: var(--yearly-rose-primary);
+  color: var(--yearly-slate-white);
+  border: 1px solid var(--yearly-rose-primary);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn.btn-account-switch:hover:not(:disabled) {
+  background: var(--yearly-rose-hover);
+  border-color: var(--yearly-rose-hover);
+}
+
+.btn.btn-account-switch:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn.btn-account-disconnect {
+  flex: 1;
+  background: var(--yearly-slate-white);
+  color: var(--yearly-rose-dark);
+  border: 1px solid var(--yearly-rose-border-strong);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn.btn-account-disconnect:hover:not(:disabled) {
+  background: var(--yearly-rose-light);
+}
+
+.btn.btn-account-disconnect:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.account-cache-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--yearly-slate-600);
+  cursor: pointer;
+  user-select: none;
+}
+
+.account-cache-checkbox input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+  accent-color: var(--yearly-rose-primary);
+}
+
+.drawer-divider {
+  border: none;
+  border-top: 1px solid #e2e8f0;
+  margin: 2px 0;
+}
+
 .settings-desc {
   font-size: 12px;
   color: #64748b;
@@ -2348,6 +2488,35 @@ textarea:focus-visible,
 
   .reminders-toggle-row:hover {
     background: var(--popup-surface-muted);
+  }
+
+  .account-card {
+    background: var(--popup-surface-subtle);
+    border-color: var(--popup-border);
+  }
+
+  .account-section-label,
+  .account-subtext,
+  .account-cache-checkbox {
+    color: var(--popup-text-muted);
+  }
+
+  .account-email {
+    color: var(--popup-text-primary);
+  }
+
+  .btn.btn-account-disconnect {
+    background: transparent;
+    color: #fda4af;
+    border-color: rgba(253, 164, 175, 0.45);
+  }
+
+  .btn.btn-account-disconnect:hover:not(:disabled) {
+    background: rgba(159, 18, 57, 0.35);
+  }
+
+  .drawer-divider {
+    border-top-color: var(--popup-border);
   }
 }
 
