@@ -3328,6 +3328,9 @@
         partnersList.innerHTML = '';
         giftCardsTabBtn.classList.remove('autogifter-panel-hidden');
         giftCardsTabBtn.disabled = giftCardItems.length === 0;
+        if (giftCardItems.length === 0 && activeTab === 'giftcards') {
+          activeTab = 'all';
+        }
 
         giftCardItems.forEach(function (gcItem, partnerIdx) {
           var amounts =
@@ -3650,8 +3653,19 @@
 
       var disclosureNote = document.createElement('div');
       disclosureNote.className = 'autogifter-modal-disclosure';
-      disclosureNote.innerHTML =
-        '<span class="autogifter-disclosure-icon" aria-hidden="true">ℹ️</span> Yearly is free &amp; supported by affiliate partnerships (Giftcards.com, Amazon, FloristOne &amp; more). We may earn a commission on qualifying purchases at no extra cost to you.';
+      var modalDisclosureText =
+        core && typeof core.buildAffiliateDisclosure === 'function'
+          ? core.buildAffiliateDisclosure({ variant: 'modal' })
+          : 'Yearly is free & supported by our FloristOne affiliate partnership. We may earn a commission on qualifying purchases at no extra cost to you.';
+      var disclosureIcon = document.createElement('span');
+      disclosureIcon.className = 'autogifter-disclosure-icon';
+      disclosureIcon.setAttribute('aria-hidden', 'true');
+      disclosureIcon.textContent = 'ℹ️';
+      var disclosureTextSpan = document.createElement('span');
+      disclosureTextSpan.className = 'autogifter-disclosure-text';
+      disclosureTextSpan.textContent = modalDisclosureText;
+      disclosureNote.appendChild(disclosureIcon);
+      disclosureNote.appendChild(disclosureTextSpan);
       browseFooter.appendChild(disclosureNote);
 
       modalBody.appendChild(browseFooter);
