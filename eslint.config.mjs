@@ -1,6 +1,5 @@
 import js from '@eslint/js';
 import eslintConfigPrettier from 'eslint-config-prettier';
-import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -23,7 +22,6 @@ export default [
       'coverage/**',
       'playwright-report/**',
       'test-results/**',
-      '.expo/**',
       'scratch/**',
       'mcp_servers/**',
       'internal-docs/**',
@@ -41,45 +39,21 @@ export default [
     },
   },
 
-  // Scoped TypeScript recommended rules for all .ts / .tsx files
+  // Scoped TypeScript recommended rules for all .ts files
   ...tseslint.configs.recommended.map((config) => ({
     ...config,
-    files: ['**/*.{ts,tsx}'],
+    files: ['**/*.ts'],
   })),
   {
-    files: ['**/*.{ts,tsx}'],
+    files: ['**/*.ts'],
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', UNUSED_VARS_OPTIONS],
     },
   },
 
-  // Target 1: Expo / React Native TypeScript files in app/ and src/
+  // Target 1: Shared TypeScript modules and Jest / Playwright test suites
   {
-    files: ['app/**/*.{ts,tsx}', 'src/**/*.{ts,tsx}'],
-    plugins: {
-      'react-hooks': reactHooks,
-    },
-    languageOptions: {
-      globals: {
-        ...globals.browser,
-        ...globals.es2021,
-      },
-    },
-    rules: {
-      ...reactHooks.configs.recommended.rules,
-      'no-console': ['error', { allow: ['warn', 'error'] }],
-    },
-  },
-
-  // Target 2: Shared TypeScript modules and Jest / Playwright test suites
-  {
-    files: [
-      'shared/**/*.ts',
-      'tests/**/*.ts',
-      'gas/__tests__/**/*.ts',
-      'src/**/__tests__/**/*.ts',
-      'playwright.config.ts',
-    ],
+    files: ['shared/**/*.ts', 'tests/**/*.ts', 'gas/__tests__/**/*.ts', 'playwright.config.ts'],
     languageOptions: {
       globals: {
         ...globals.node,
@@ -103,10 +77,10 @@ export default [
     },
   },
 
-  // Target 3: Chrome Extension Manifest V3 files in extension/
+  // Target 2: Chrome Extension Manifest V3 files in extension/
   {
     files: ['extension/**/*.js'],
-    ignores: ['extension/core/CoreEngine.js'],
+    ignores: ['extension/core/CoreEngine.js', 'extension/core/piiRedactor.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'script',
@@ -138,10 +112,10 @@ export default [
     },
   },
 
-  // Target 4: Google Apps Script V8 runtime files in gas/*.js
+  // Target 3: Google Apps Script V8 runtime files in gas/*.js
   {
     files: ['gas/*.js'],
-    ignores: ['gas/CoreEngine.js'],
+    ignores: ['gas/CoreEngine.js', 'gas/PiiRedactor.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'script',
@@ -151,7 +125,6 @@ export default [
         console: 'readonly',
         Logger: 'readonly',
         Calendar: 'readonly',
-        CalendarApp: 'readonly',
         CardService: 'readonly',
         ContentService: 'readonly',
         PropertiesService: 'readonly',
@@ -183,23 +156,16 @@ export default [
       'no-console': ['error', { allow: ['log', 'warn', 'error'] }],
     },
   },
-  {
-    files: ['gas/PiiRedactor.js'],
-    languageOptions: {
-      globals: {
-        ...globals.browser,
-        define: 'readonly',
-      },
-    },
-  },
 
-  // Target 5: Universal CommonJS / UMD bundles and root JS config files
+  // Target 4: Universal CommonJS / UMD bundles and root JS config files
   {
     files: [
       'shared/CoreEngine.js',
       'extension/core/CoreEngine.js',
       'gas/CoreEngine.js',
       'shared/piiRedactor.js',
+      'extension/core/piiRedactor.js',
+      'gas/PiiRedactor.js',
       'jest.config.js',
       'tailwind.config.js',
     ],

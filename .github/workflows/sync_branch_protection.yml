@@ -40,10 +40,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Determine execution mode and token availability
+      - name: Determine execution mode and validate governance App credentials
         id: config
         env:
-          HAS_ADMIN_TOKEN: ${{ secrets.ADMIN_RULESET_TOKEN != '' }}
+          HAS_APP_ID: ${{ vars.GOVERNANCE_APP_ID != '' }}
+          HAS_APP_PRIVATE_KEY: ${{ secrets.GOVERNANCE_APP_PRIVATE_KEY != '' }}
           INPUT_MODE: ${{ inputs.mode }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           EVENT_NAME: ${{ github.event_name }}
@@ -60,25 +61,64 @@ jobs:
             dry_run="${INPUT_DRY_RUN:-true}"
           fi
 
+          if [[ "${mode}" == "apply" ]]; then
+            administration_permission="write"
+          else
+            administration_permission="read"
+          fi
+
           {
             echo "mode=${mode}"
             echo "dry_run=${dry_run}"
-            echo "has_admin_token=${HAS_ADMIN_TOKEN}"
+            echo "administration_permission=${administration_permission}"
           } >> "${GITHUB_OUTPUT}"
 
-          if [[ "${HAS_ADMIN_TOKEN}" != "true" ]]; then
-            echo "::warning::ADMIN_RULESET_TOKEN secret is not configured. Configure a fine-grained PAT with Repository Administration (Read and write) permission as repository secret ADMIN_RULESET_TOKEN to enable automated ruleset drift audits and syncing."
+          missing=()
+          if [[ "${HAS_APP_ID}" != "true" ]]; then
+            missing+=("vars.GOVERNANCE_APP_ID")
+          fi
+          if [[ "${HAS_APP_PRIVATE_KEY}" != "true" ]]; then
+            missing+=("secrets.GOVERNANCE_APP_PRIVATE_KEY")
           fi
 
+          if (( ${#missing[@]} > 0 )); then
+            missing_list="$(printf ', %s' "${missing[@]}")"
+            missing_list="${missing_list#, }"
+            echo "::error::Missing required GitHub App governance credentials: ${missing_list}."
+            cat <<'EOF' >> "${GITHUB_STEP_SUMMARY}"
+          ## Missing Governance GitHub App Credentials
+
+          This workflow failed fast because required GitHub App credentials are not configured:
+
+          - Repository variable: `GOVERNANCE_APP_ID`
+          - Repository secret: `GOVERNANCE_APP_PRIVATE_KEY`
+
+          ### Setup Instructions
+          1. Create and install a GitHub App on this repository with **Repository permissions**:
+             - **Administration**: Read and write (this workflow requests `read` for `mode=audit` and `write` for `mode=apply`)
+          2. In **Settings → Secrets and variables → Actions → Variables**, add `GOVERNANCE_APP_ID` with the GitHub App ID.
+          3. In **Settings → Secrets and variables → Actions → Secrets**, add `GOVERNANCE_APP_PRIVATE_KEY` with the App's PEM private key.
+          4. Re-run this workflow (e.g., via `workflow_dispatch` with `mode=audit` or `mode=apply`, `dry_run=true`).
+          EOF
+            exit 1
+          fi
+
+      - name: Mint least-privilege GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.GOVERNANCE_APP_ID }}
+          private-key: ${{ secrets.GOVERNANCE_APP_PRIVATE_KEY }}
+          permission-administration: ${{ steps.config.outputs.administration_permission }}
+
       - name: Audit or sync GitHub repository ruleset
-        if: steps.config.outputs.has_admin_token == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           RULESET_PATH: .github/rulesets/main-branch-protection.json
           SYNC_MODE: ${{ steps.config.outputs.mode }}
           DRY_RUN: ${{ steps.config.outputs.dry_run }}
         with:
-          github-token: ${{ secrets.ADMIN_RULESET_TOKEN }}
+          github-token: ${{ steps.app-token.outputs.token }}
           script: |
             const fs = require('node:fs');
             const { owner, repo } = context.repo;

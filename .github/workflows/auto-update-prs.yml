@@ -25,23 +25,57 @@ jobs:
     name: Update Open Auto-Merge / Auto-Update PRs
     runs-on: ubuntu-latest
     steps:
-      - name: Check PR_AUTO_UPDATE_TOKEN configuration
-        id: token-check
+      - name: Validate governance App credentials
         env:
-          HAS_TOKEN: ${{ secrets.PR_AUTO_UPDATE_TOKEN != '' }}
+          HAS_APP_ID: ${{ vars.GOVERNANCE_APP_ID != '' }}
+          HAS_APP_PRIVATE_KEY: ${{ secrets.GOVERNANCE_APP_PRIVATE_KEY != '' }}
         run: |
-          if [[ "${HAS_TOKEN}" != "true" ]]; then
-            echo "::warning::PR_AUTO_UPDATE_TOKEN secret is not configured. Skipping automatic PR branch updates. Configure a fine-grained PAT with Contents (Read and write) and Pull requests (Read and write) permissions as repository secret PR_AUTO_UPDATE_TOKEN so branch updates re-trigger CI workflows."
-            echo "configured=false" >> "${GITHUB_OUTPUT}"
-          else
-            echo "configured=true" >> "${GITHUB_OUTPUT}"
+          set -euo pipefail
+          missing=()
+          if [[ "${HAS_APP_ID}" != "true" ]]; then
+            missing+=("vars.GOVERNANCE_APP_ID")
+          fi
+          if [[ "${HAS_APP_PRIVATE_KEY}" != "true" ]]; then
+            missing+=("secrets.GOVERNANCE_APP_PRIVATE_KEY")
           fi
 
+          if (( ${#missing[@]} > 0 )); then
+            missing_list="$(printf ', %s' "${missing[@]}")"
+            missing_list="${missing_list#, }"
+            echo "::error::Missing required GitHub App governance credentials: ${missing_list}."
+            cat <<'EOF' >> "${GITHUB_STEP_SUMMARY}"
+          ## Missing Governance GitHub App Credentials
+
+          This workflow failed fast because required GitHub App credentials are not configured:
+
+          - Repository variable: `GOVERNANCE_APP_ID`
+          - Repository secret: `GOVERNANCE_APP_PRIVATE_KEY`
+
+          ### Setup Instructions
+          1. Create and install a GitHub App on this repository with **Repository permissions**:
+             - **Contents**: Read and write
+             - **Pull requests**: Read and write
+             - **Workflows**: Read and write *(optional — only needed to auto-update PRs that modify `.github/workflows/*`)*
+          2. In **Settings → Secrets and variables → Actions → Variables**, add `GOVERNANCE_APP_ID` with the GitHub App ID.
+          3. In **Settings → Secrets and variables → Actions → Secrets**, add `GOVERNANCE_APP_PRIVATE_KEY` with the App's PEM private key.
+          4. Re-run this workflow (e.g., via `workflow_dispatch` with `dry_run=true`).
+          EOF
+            exit 1
+          fi
+
+      - name: Mint scoped GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.GOVERNANCE_APP_ID }}
+          private-key: ${{ secrets.GOVERNANCE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Update qualifying PR branches against main
-        if: steps.token-check.outputs.configured == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
-          github-token: ${{ secrets.PR_AUTO_UPDATE_TOKEN }}
+          github-token: ${{ steps.app-token.outputs.token }}
           script: |
             const { owner, repo } = context.repo;
             const dryRun = context.payload.inputs?.dry_run === true || context.payload.inputs?.dry_run === 'true';
@@ -140,7 +174,7 @@ jobs:
                 const status = err.status || err.response?.status;
                 if (status === 403) {
                   core.warning(
-                    `Skipping PR #${pr.number}: HTTP 403 from GitHub API (the PR likely modifies .github/workflows/* and PR_AUTO_UPDATE_TOKEN lacks the 'workflows' scope).`
+                    `Skipping PR #${pr.number}: HTTP 403 from GitHub API (the PR likely modifies .github/workflows/* and the governance GitHub App token lacks 'workflows: write' permission).`
                   );
                   summaryRows.push(`| #${pr.number} | ${pr.reason} | Skipped (HTTP 403 — workflow file or token scope) |`);
                 } else if (status === 422) {
