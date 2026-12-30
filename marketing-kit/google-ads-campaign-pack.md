@@ -4,7 +4,7 @@
 > **Website:** [yearly.click](https://yearly.click)  
 > **Target Audience:** Desktop/Laptop Google Calendar users in the United States and Canada  
 > **Budget Allocation:** $15.00/week ($2.15/day)  
-> **Core Objective:** Frictionless user acquisition for the Yearly Chrome Extension & Google Workspace Add-on, plus high-margin 1-click floral and balloon gifting via FloristOne.
+> **Core Objective:** Frictionless user acquisition for the Yearly Chrome Extension & Google Workspace Add-on, plus curated floral gifting via FloristOne.
 
 ---
 
@@ -56,41 +56,19 @@ Targeting users who suffer from milestone forgetfulness, cognitive overload, or 
 [calendar birthday reminder tool]
 [google calendar milestone alerts]
 [birthday reminder add on google calendar]
+[remember birthdays and anniversaries]
 ```
 
 #### Phrase Match Keywords (`"keyword"`)
-*Intent: High-relevance variations including prefixes and suffixes.*
+*Intent: High-relevance variations without Exact-match duplication.*
 ```text
-"google calendar birthday reminders"
-"birthday reminder google calendar"
-"anniversary reminder google calendar"
-"google calendar anniversary reminder"
 "chrome extension birthday reminder"
 "google calendar birthday alert"
 "google calendar birthday extension"
 "birthday reminder for google calendar"
 "anniversary reminder chrome"
 "google workspace birthday reminder"
-```
-
-#### Emotional Trigger Keywords (The "Forgetfulness Rescue" Angle)
-*Intent: Problem-aware users experiencing panic, guilt, or executive fatigue.*
-```text
-[i always forget birthdays]
-"i always forget birthdays"
-[how to remember birthdays]
-"how to remember birthdays"
-[how to never forget birthdays]
-"how to never forget birthdays"
-[forgot anniversary help]
-"forgot anniversary help"
-[i forgot my anniversary]
-"i forgot my anniversary"
-[how to remember anniversaries]
-"how to remember anniversaries"
 "app to remember birthdays and anniversaries"
-[remember birthdays and anniversaries]
-"best way to remember birthdays"
 ```
 
 ---
@@ -112,8 +90,8 @@ Every headline and description below has been strictly validated to be **≤ 30 
 | 7 | `Syncs With Google Calendar` | 26 / 30 | Keyword / Integration |
 | 8 | `Missed Another Birthday?` | 24 / 30 | Emotional Hook / Problem |
 | 9 | `Auto Milestone Reminders` | 24 / 30 | Feature |
-| 10 | `Install Free in 10 Seconds` | 26 / 30 | CTA |
-| 11 | `Rated 5 Stars by Partners` | 25 / 30 | Social Proof / Trust |
+| 10 | `Quick Google Calendar Setup` | 27 / 30 | CTA |
+| 11 | `Free Google Calendar Add-On` | 27 / 30 | Offer / Integration |
 | 12 | `Smart Milestone Alerts` | 22 / 30 | Benefit |
 | 13 | `Relationship Lifesaver` | 22 / 30 | Social Proof / Emotional |
 | 14 | `Add to Google Calendar Free` | 27 / 30 | CTA |
@@ -126,14 +104,14 @@ Every headline and description below has been strictly validated to be **≤ 30 
 | 1 | `Smart 14, 7 & 1-day alerts in Google Calendar. Never forget a birthday or anniversary.` | 86 / 90 | Benefit & Problem Solution |
 | 2 | `Detects birthdays & milestones in your calendar. Free Chrome extension & Workspace add-on.` | 90 / 90 | Feature Clarity & Surfaces |
 | 3 | `Stop stressing over forgotten dates. Gentle milestone reminders directly in your calendar.` | 90 / 90 | Emotional Relief & Peace of Mind |
-| 4 | `Install free in seconds. Works with Google Calendar on desktop. Add Yearly free today!` | 86 / 90 | Low-Friction Call-to-Action |
+| 4 | `Install free on Chrome. Works with Google Calendar on desktop. Add Yearly free today!` | 85 / 90 | Low-Friction Call-to-Action |
 
 ---
 
 ## 3. Ad Group 2: "Gifting From Calendar"
 
 ### Strategic Positioning
-Targeting high-commercial-intent desktop users who want to send fresh flowers, roses, and bouquets effortlessly without opening dozens of florist tabs, typing lengthy shipping forms, or navigating complex checkouts.
+Targeting high-commercial-intent desktop users who want to browse curated flowers, roses, and plants directly from Google Calendar and open a pre-loaded FloristOne cart for local US and Canada florist delivery.
 
 * **Landing Page:** `https://yearly.click/send-flowers-from-google-calendar/`
 * **Display Path 1:** `Calendar` (8/15 chars)
@@ -156,11 +134,6 @@ Targeting high-commercial-intent desktop users who want to send fresh flowers, r
 
 #### Phrase Match Keywords (`"keyword"`)
 ```text
-"send flowers from google calendar"
-"google calendar flower delivery"
-"send gifts from google calendar"
-"calendar gifting extension"
-"google calendar gift delivery"
 "send flowers from calendar"
 "order flowers from calendar"
 "google calendar gifting"
@@ -181,24 +154,24 @@ Targeting high-commercial-intent desktop users who want to send fresh flowers, r
 | 2 | `1-Click Calendar Gifting` | 24 / 30 | Benefit / Speed |
 | 3 | `Google Calendar Flower Gift` | 27 / 30 | Keyword-Focused |
 | 4 | `Fresh Florist Delivery US/CA` | 28 / 30 | Trust / Geo Relevance |
-| 5 | `Send Roses in 10 Seconds` | 24 / 30 | Benefit / Extreme Speed |
-| 6 | `Curated Bouquets & Balloons` | 27 / 30 | Product Offering |
+| 5 | `Pre-Loaded FloristOne Cart` | 26 / 30 | Benefit / Pre-Loaded Flow |
+| 6 | `Curated Bouquets & Plants` | 25 / 30 | Product Offering |
 | 7 | `Never Forget to Send Flowers` | 28 / 30 | Emotional / Relief |
-| 8 | `Seamless Calendar Checkout` | 26 / 30 | Frictionless Experience |
+| 8 | `Direct FloristOne Checkout` | 26 / 30 | Transparent Checkout Flow |
 | 9 | `Last Minute Flower Delivery` | 27 / 30 | Urgency / Rescue |
 | 10 | `Add Yearly to Chrome Free` | 25 / 30 | CTA |
 | 11 | `Fresh Local Florist Delivery` | 28 / 30 | Trust / Quality |
 | 12 | `1-Click Milestone Delivery` | 26 / 30 | Benefit |
-| 13 | `Instant Anniversary Flowers` | 27 / 30 | Keyword / Milestone |
-| 14 | `Rated 5 Stars for Gifting` | 25 / 30 | Social Proof |
+| 13 | `Fresh Anniversary Flowers` | 25 / 30 | Keyword / Milestone |
+| 14 | `Curated FloristOne Bouquets` | 27 / 30 | Verified Product Offering |
 | 15 | `Send Gifts From Your Schedule` | 29 / 30 | CTA / Benefit |
 
 #### 4 Descriptions
 
 | # | Description Text | Character Count | Strategy |
-|:--|:---|:---:|:---|
-| 1 | `Send fresh bouquets & balloons in 10 seconds from Google Calendar. Fast US & CA delivery.` | 89 / 90 | Speed & Product Range |
-| 2 | `Detect birthdays & send fresh flowers in 1 click. No tedious forms, zero checkout stress.` | 89 / 90 | Frictionless Contrast vs Competitors |
+|:--|:--|:---:|:---|
+| 1 | `Browse curated floral bouquets right in Google Calendar. Local US & CA florist delivery.` | 88 / 90 | Curated Catalog & Geo Relevance |
+| 2 | `Detect birthdays & open a pre-loaded FloristOne cart. Add address & card note at checkout.` | 90 / 90 | Accurate Pre-Loaded Cart Flow |
 | 3 | `Handcrafted bouquets by local US & Canadian florists. Same-day delivery available.` | 82 / 90 | Local Network & Delivery Reliability |
 | 4 | `Free Chrome extension & Workspace app. Turn calendar events into thoughtful gifts today.` | 88 / 90 | CTA & Product Identity |
 
@@ -221,14 +194,22 @@ Targeting high-commercial-intent desktop users who want to send fresh flowers, r
    `cake recipe`, `birthday cake recipes`, `how to bake`, `cupcake recipe`, `party snacks`, `dinner recipes`, `cocktail recipes`
 5. **Party Supplies & Entertainment:**  
    `party ideas`, `party games`, `party decorations`, `decoration ideas`, `costume`, `party themes`, `venue rental`, `hire clown`, `magician`
-6. **Irrelevant Gift Categories (Yearly focuses on FloristOne bouquets & balloons):**  
+6. **Irrelevant Gift Categories (Yearly focuses on FloristOne floral bouquets & plants):**  
    `gift card`, `amazon gift card`, `visa gift card`, `itunes gift card`, `starbucks card`, `perfume`, `cologne`, `jewelry`, `diamond ring`, `necklace`, `watch`, `t-shirt`, `mug`, `personalized mug`, `alcohol delivery`, `wine delivery`, `beer delivery`, `liquor store`
 7. **Gardening, Botany & Wholesale Supply:**  
    `wholesale flowers`, `bulk flowers`, `flower seeds`, `how to plant`, `gardening`, `flower care`, `plant care`, `botanical garden`, `flower classification`, `species`, `fertilizer`, `soil`
 8. **Employment & Jobs:**  
    `jobs`, `careers`, `florist salary`, `hiring`, `driver job`, `delivery driver job`, `internship`, `employment`
 9. **Non-Google Calendar Platforms & Spreadsheets:**  
-   `outlook plugin`, `yahoo calendar`, `paper calendar`, `wall calendar`, `desk calendar`, `excel calendar template`, `printable pdf calendar`
+   `outlook plugin`, `yahoo calendar`, `paper calendar`, `wall calendar`, `desk calendar`, `excel calendar template`, `printable pdf calendar`, `apple calendar`, `icloud`, `mac calendar`, `outlook`, `microsoft calendar`, `notion`, `samsung calendar`, `teams`
+10. **Unsupported Browsers & Mobile Terms:**  
+    `safari`, `firefox`, `edge`, `opera`, `brave`, `mobile`
+11. **Non-US & Non-Canada Regions:**  
+    `uk`, `london`, `australia`, `india`, `europe`, `germany`, `france`, `israel`
+12. **Competing Florists & Retailers:**  
+    `1800flowers`, `ftd`, `teleflora`, `proflowers`, `bouqs`, `costco`, `trader joes`, `walmart`, `etsy`, `amazon`
+13. **Informational, Template & Code Terms:**  
+    `python`, `github`, `api`, `script`, `apps script`, `spreadsheet`, `google sheets`, `csv`, `ics`, `ical`, `tutorial`, `youtube`, `reddit`, `how to add birthday in google calendar`
 
 ---
 
@@ -359,6 +340,52 @@ wall calendar
 desk calendar
 excel calendar template
 printable pdf calendar
+apple calendar
+icloud
+mac calendar
+outlook
+microsoft calendar
+notion
+samsung calendar
+teams
+safari
+firefox
+edge
+opera
+brave
+mobile
+uk
+london
+australia
+india
+europe
+germany
+france
+israel
+1800flowers
+ftd
+teleflora
+proflowers
+bouqs
+costco
+trader joes
+walmart
+etsy
+amazon
+python
+github
+api
+script
+apps script
+spreadsheet
+google sheets
+csv
+ics
+ical
+tutorial
+youtube
+reddit
+how to add birthday in google calendar
 ```
 
 ---
@@ -382,7 +409,7 @@ All sitelinks strictly conform to:
 
 #### Sitelink 2: 1-Click Flower Gifting
 * **Link Text:** `1-Click Flower Gifting` (22 / 25 chars)
-* **Description Line 1:** `Send fresh bouquets in seconds.` (31 / 35 chars)
+* **Description Line 1:** `Curated bouquets from Calendar.` (31 / 35 chars)
 * **Description Line 2:** `Local US & CA florist delivery.` (31 / 35 chars)
 * **Final URL:** `https://yearly.click/send-flowers-from-google-calendar/`
 
@@ -395,7 +422,7 @@ All sitelinks strictly conform to:
 #### Sitelink 4: Compare Yearly vs Others
 * **Link Text:** `Compare Yearly vs Others` (24 / 25 chars)
 * **Description Line 1:** `See how Yearly beats basic alerts.` (34 / 35 chars)
-* **Description Line 2:** `Faster than online florist forms.` (33 / 35 chars)
+* **Description Line 2:** `Curated bouquets in your calendar.` (34 / 35 chars)
 * **Final URL:** `https://yearly.click/yearly-vs-calendar-reminders-and-florists/`
 
 #### Sitelink 5: Milestone Memory Quiz
@@ -410,11 +437,11 @@ All sitelinks strictly conform to:
 
 1. `Free Chrome Extension` (21 / 25 chars)
 2. `Google Calendar Native` (22 / 25 chars)
-3. `1-Click Flower Delivery` (23 / 25 chars)
+3. `Pre-Loaded Florist Cart` (23 / 25 chars)
 4. `14, 7 & 1-Day Alerts` (20 / 25 chars)
 5. `Local US & CA Florists` (22 / 25 chars)
 6. `Zero Spam or Ads` (16 / 25 chars)
-7. `Install in 10 Seconds` (21 / 25 chars)
+7. `Free Workspace Add-On` (21 / 25 chars)
 8. `Desktop & Laptop Only` (21 / 25 chars)
 
 ---
@@ -427,7 +454,7 @@ All sitelinks strictly conform to:
   2. `Anniversary Alerts` (18 / 25 chars)
   3. `Fresh Flower Gifting` (20 / 25 chars)
   4. `Curated Bouquets` (16 / 25 chars)
-  5. `Balloon Bouquets` (16 / 25 chars)
+  5. `Fresh Roses & Plants` (20 / 25 chars)
   6. `Calendar Auto-Scan` (18 / 25 chars)
 
 ---
@@ -536,7 +563,7 @@ Google's onboarding interface is designed to push advertisers into automated "Sm
 1. In the top toolbar, click **Tools & Settings** > **Shared Library** > **Negative keyword lists**.
 2. Click the blue **+** button.
 3. List Name: `Yearly Master Search Negatives`.
-4. Copy the entire 123-word negative keywords list from **Section 4** and paste it directly into the box.
+4. Copy the entire 169-term negative keywords list from **Section 4** and paste it directly into the box.
 5. Click **Save**.
 6. Select the checkbox next to `Yearly Master Search Negatives` > click **Apply to campaigns** > select `Yearly - Search - Desktop US CA` > click **Apply**.
 
@@ -557,7 +584,7 @@ With a daily budget of \$2.15, managing the campaign takes **5 minutes twice a w
 
 * **Issue: 0 Impressions after 48 hours.**  
   *Cause:* Your Maximize Clicks bidding is calibrating, or search volume on exact keywords is temporarily low.  
-  *Fix:* Verify that the campaign status is "Eligible" and the desktop bid adjustment is active. Ensure the 10 phrase match keywords are active.
+  *Fix:* Verify that the campaign status is "Eligible" and the desktop bid adjustment is active. Ensure the phrase match keywords are active.
 * **Issue: Daily budget spent too quickly (< 10:00 AM).**  
   *Cause:* A popular query is matching aggressively.  
   *Fix:* Review **Search terms**, add any broad terms as exact negative keywords, or set a temporary CPC bid limit of \$0.65 in Campaign Settings > Bidding.

@@ -53,7 +53,7 @@
     function isYearlyUiNode(node) {
       var current = node;
       while (current) {
-        if (current.id === 'autogifter-modal') {
+        if (current.id === 'autogifter-modal' || current.id === 'autogifter-modal-host') {
           return true;
         }
         if (
@@ -65,7 +65,7 @@
         }
         if (typeof current.matches === 'function') {
           try {
-            if (current.matches('.autogifter-badge, #autogifter-modal')) {
+            if (current.matches('.autogifter-badge, #autogifter-modal, #autogifter-modal-host')) {
               return true;
             }
           } catch (_) {}

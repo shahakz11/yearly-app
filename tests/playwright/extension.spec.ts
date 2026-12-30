@@ -245,6 +245,29 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       )
     ).toHaveCount(1);
 
+    // Multi-day event deduplication: 3 split chips sharing one data-eventid get only 1 badge on the first chip
+    await page.evaluate(() => {
+      const cells = Array.from(document.querySelectorAll('.cal-cell'));
+      for (let i = 0; i < 3 && i < cells.length; i++) {
+        const chip = document.createElement('div');
+        chip.setAttribute('role', 'button');
+        chip.setAttribute('data-eventchip', 'true');
+        chip.setAttribute('data-eventid', 'evt-multiday-alex');
+        chip.setAttribute(
+          'aria-label',
+          `Alex's Birthday Trip 🎂, All day, October ${12 + i}, 2026`
+        );
+        const span = document.createElement('span');
+        span.className = 'event-title';
+        span.textContent = "Alex's Birthday Trip 🎂";
+        chip.appendChild(span);
+        cells[i].appendChild(chip);
+      }
+    });
+    await expect(
+      page.locator('button.autogifter-badge[data-autogifter-for="evt-multiday-alex"]')
+    ).toHaveCount(1, { timeout: 3000 });
+
     // Save screenshot of injected calendar badges
     await page.screenshot({ path: '/tmp/playwright-calendar-badges.png' });
     await page.screenshot({ path: '/tmp/after-calendar-badges.png' });
@@ -263,36 +286,51 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await sarahBadge.click();
     await expect(page.locator('#autogifter-modal')).toHaveCount(1);
 
-    // F3: Modal dialog opens as native <dialog> with celebrant name "Sarah" and accessible backdrop
+    // F3: Modal dialog opens inside #autogifter-modal-host open Shadow DOM as native <dialog>
+    const shadowMeta = await page.evaluate(() => {
+      const host = document.getElementById('autogifter-modal-host');
+      if (!host || !host.shadowRoot) return null;
+      return {
+        mode: host.shadowRoot.mode,
+        hasStyle: Boolean(host.shadowRoot.querySelector('style')),
+        hasDialog: Boolean(host.shadowRoot.getElementById('autogifter-modal')),
+      };
+    });
+    expect(shadowMeta).toEqual({ mode: 'open', hasStyle: true, hasDialog: true });
+
     const modal = page.locator('#autogifter-modal');
     await expect(modal).toBeVisible();
     await expect(modal).toHaveRole('dialog');
     expect(await modal.evaluate((el) => el.tagName)).toBe('DIALOG');
     await expect(modal.locator('.autogifter-modal-title')).toContainText('Sarah');
 
-    // F4: At least 4 curated FloristOne bouquets with affiliateid=2026097209 and unique accessible order labels
+    // F4: Featured Hero Card + >= 4 curated FloristOne bouquets in compact strip with affiliateid=2026097209 and unique accessible order labels
     await modal.locator('.autogifter-tab-btn[data-tab="flowers"]').click();
     const bouquetCards = modal.locator('.autogifter-bouquet-card');
-    expect(await bouquetCards.count()).toBeGreaterThanOrEqual(4);
-    const orderLinks = modal.locator('.autogifter-btn-order');
-    const orderLinkCount = await orderLinks.count();
-    expect(orderLinkCount).toBeGreaterThanOrEqual(4);
-    const firstOrderHref = await orderLinks.first().getAttribute('href');
+    const bouquetCardCount = await bouquetCards.count();
+    expect(bouquetCardCount).toBeGreaterThanOrEqual(4);
+    const heroOrderLink = modal.locator('.autogifter-bouquet-hero .autogifter-btn-order');
+    await expect(heroOrderLink).toBeVisible();
+    const firstOrderHref = await heroOrderLink.getAttribute('href');
     expect(firstOrderHref).toContain('https://www.floristone.com/cart.cfm');
     expect(firstOrderHref).toContain('affiliateid=2026097209');
 
     const observedAriaLabels = new Set<string>();
-    for (let i = 0; i < orderLinkCount; i++) {
-      const link = orderLinks.nth(i);
-      const visibleText = await link.textContent();
-      const ariaLabel = (await link.getAttribute('aria-label')) || '';
+    for (let i = 0; i < bouquetCardCount; i++) {
+      if (i > 0) {
+        await bouquetCards.nth(i).locator('.autogifter-bouquet-toggle').click();
+      }
+      const visibleText = await heroOrderLink.textContent();
+      const ariaLabel = (await heroOrderLink.getAttribute('aria-label')) || '';
       expect(visibleText).toBe('🛒 Order on FloristOne');
       expect(ariaLabel.startsWith('Order on FloristOne: ')).toBe(true);
       expect(ariaLabel).toMatch(/\(\$\d+\.\d{2}\)$/);
       observedAriaLabels.add(ariaLabel);
     }
-    expect(observedAriaLabels.size).toBe(orderLinkCount);
+    expect(observedAriaLabels.size).toBe(bouquetCardCount);
+    await bouquetCards.first().locator('.autogifter-bouquet-toggle').click();
     await page.screenshot({ path: '/tmp/playwright-gift-modal-flowers.png' });
+    await page.screenshot({ path: '/tmp/shadow-modal-light.png' });
 
     // F5: Dynamic personalized greeting & Regenerate rotation
     const greetingInput = modal.locator('.autogifter-greeting-input');
@@ -439,25 +477,27 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(flPanel).toHaveAttribute('role', 'tabpanel');
     await expect(flPanel).toHaveAttribute('aria-labelledby', 'autogifter-tab-flowers');
 
-    // Verify Flowers tab at 1280x600: >=260px modal body, full expanded first bouquet card visible, no nested scrollbar
+    // Verify Flowers tab at 1280x600: >=260px modal body, Featured Hero Card visible, no nested scrollbar
     const flMetrics = await page.evaluate(() => {
-      const body = document.querySelector('.autogifter-modal-body');
-      const bouquets = document.querySelector('.autogifter-bouquets-list');
-      const firstCard = document.querySelector('.autogifter-bouquet-card');
-      if (!body || !bouquets || !firstCard) return null;
+      const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+      if (!root) return null;
+      const body = root.querySelector('.autogifter-modal-body');
+      const bouquets = root.querySelector('.autogifter-bouquets-list');
+      const heroCard = root.querySelector('.autogifter-bouquet-hero');
+      if (!body || !bouquets || !heroCard) return null;
       const bodyRect = body.getBoundingClientRect();
-      const firstRect = firstCard.getBoundingClientRect();
+      const heroRect = heroCard.getBoundingClientRect();
       return {
         bodyHeight: Math.round(bodyRect.height),
-        bouquetsOverflowY: getComputedStyle(bouquets).overflowY,
-        firstCardFullyVisible:
-          firstRect.top >= bodyRect.top - 1 && firstRect.bottom <= bodyRect.bottom + 1,
+        bouquetsHasVerticalScroll: bouquets.scrollHeight > bouquets.clientHeight + 2,
+        heroCardFullyVisible:
+          heroRect.top >= bodyRect.top - 1 && heroRect.bottom <= bodyRect.bottom + 1,
       };
     });
     expect(flMetrics).not.toBeNull();
     expect(flMetrics!.bodyHeight).toBeGreaterThanOrEqual(260);
-    expect(flMetrics!.bouquetsOverflowY).toBe('visible');
-    expect(flMetrics!.firstCardFullyVisible).toBe(true);
+    expect(flMetrics!.bouquetsHasVerticalScroll).toBe(false);
+    expect(flMetrics!.heroCardFullyVisible).toBe(true);
 
     // Verify keyboard navigation keeps enabled Flowers tab focused when Gift Cards tab is gated
     await flTab.focus();
@@ -480,7 +520,8 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     // Verify short viewport (@media max-height: 420px) keeps close button visible & pinned
     await page.setViewportSize({ width: 640, height: 400 });
     await page.evaluate(() => {
-      const body = document.querySelector('.autogifter-modal-body');
+      const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+      const body = root?.querySelector('.autogifter-modal-body');
       if (body) body.scrollTop = body.scrollHeight;
     });
     const closeBtn = modal.locator('.autogifter-modal-close');
@@ -623,11 +664,30 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(popupPage.locator('#emptyState')).toBeVisible();
     await expect(popupPage.locator('#syncAllEventsBtn')).toBeVisible();
 
-    // Calendar modal adapts to dark mode
+    // Calendar modal adapts to dark mode (both OS prefers-color-scheme: dark and Google Calendar dark surface)
     const calPage = await context.newPage();
+    await calPage.setViewportSize({ width: 1280, height: 800 });
     await calPage.emulateMedia({ colorScheme: 'dark' });
     await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
       waitUntil: 'domcontentloaded',
+    });
+    // Style fixture calendar surface dark to mirror Google Calendar Dark Theme for visual verification
+    await calPage.evaluate(() => {
+      document.body.style.backgroundColor = '#131314';
+      document.body.style.color = '#e3e3e3';
+      const header = document.querySelector('.cal-header') as HTMLElement | null;
+      if (header) {
+        header.style.backgroundColor = '#1b1b1b';
+        header.style.borderBottomColor = '#33353a';
+      }
+      const grid = document.querySelector('.cal-grid') as HTMLElement | null;
+      if (grid) {
+        grid.style.backgroundColor = '#282a2f';
+        grid.style.borderColor = '#33353a';
+      }
+      document.querySelectorAll('.cal-cell').forEach((cell) => {
+        (cell as HTMLElement).style.backgroundColor = '#131314';
+      });
     });
     const sarahBadge = calPage.locator(
       'button.autogifter-badge[data-autogifter-for="evt-sarah-bday"]'
@@ -635,10 +695,30 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(sarahBadge).toBeVisible({ timeout: 5000 });
     await sarahBadge.click();
     await expect(calPage.locator('#autogifter-modal')).toBeVisible();
-    const darkModalBg = await calPage.evaluate(
-      () => getComputedStyle(document.querySelector('.autogifter-modal-card')!).backgroundColor
+    const darkModalBg = await calPage.evaluate(() => {
+      const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+      const card = root?.querySelector('.autogifter-modal-card');
+      return card ? getComputedStyle(card).backgroundColor : null;
+    });
+    expect(darkModalBg).toBe('rgb(30, 32, 37)');
+    await calPage.screenshot({ path: '/tmp/shadow-modal-dark.png' });
+
+    // Also verify Google Calendar dark theme detection works even when OS colorScheme is light
+    await calPage.keyboard.press('Escape');
+    await calPage.emulateMedia({ colorScheme: 'light' });
+    await sarahBadge.click();
+    await expect(calPage.locator('#autogifter-modal')).toBeVisible();
+    const darkThemeAttr = await calPage.evaluate(() =>
+      document.getElementById('autogifter-modal-host')?.getAttribute('data-theme')
     );
-    expect(darkModalBg).toBe('rgb(30, 41, 59)');
+    expect(darkThemeAttr).toBe('dark');
+    const hostDarkModalBg = await calPage.evaluate(() => {
+      const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+      const card = root?.querySelector('.autogifter-modal-card');
+      return card ? getComputedStyle(card).backgroundColor : null;
+    });
+    expect(hostDarkModalBg).toBe('rgb(30, 32, 37)');
+    await calPage.close();
   });
 
   test('Scoped observer re-attaches on [role="main"] view navigation and refreshes popup celebration count', async () => {
@@ -1429,8 +1509,8 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       await expect(popupPage.locator('#syncFeedback')).toHaveClass(/error/);
       await expect(popupPage.locator('#syncFeedback')).toContainText('Live sync failed');
       await expect(popupPage.locator('#retrySyncBtn')).toBeVisible();
-      await expect(popupPage.locator('#statusPill')).toContainText('Sync Failed');
-      await expect(popupPage.locator('#statusPill')).toHaveAttribute('data-status', 'sync_failed');
+      await expect(popupPage.locator('#statusPill')).toContainText('Sync Error');
+      await expect(popupPage.locator('#statusPill')).toHaveAttribute('data-status', 'sync_error');
       await popupPage.screenshot({ path: '/tmp/playwright-popup-api-error.png' });
 
       // 2. Trigger HTTP 503 server error state via Retry Sync button

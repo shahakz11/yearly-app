@@ -301,7 +301,7 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
     }
   });
 
-  it('preserves all 54 Exact/Phrase positive keywords and 123 Campaign Negative Phrase keywords', () => {
+  it('enforces deduplicated positive keywords (32) and 169 conflict-free Campaign Negative Phrase keywords', () => {
     const positiveKeywords = rows.filter(
       (row) => row['Keyword'] !== '' && row['Criterion Type'] !== 'Campaign Negative Phrase'
     );
@@ -309,18 +309,136 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       (row) => row['Keyword'] !== '' && row['Criterion Type'] === 'Campaign Negative Phrase'
     );
 
-    expect(positiveKeywords).toHaveLength(54);
-    expect(negativeKeywords).toHaveLength(123);
+    expect(positiveKeywords).toHaveLength(32);
+    expect(negativeKeywords).toHaveLength(169);
+
+    const seenByAdGroup = new Map<string, Set<string>>();
+    const prunedLeakQueries = new Set([
+      'i always forget birthdays',
+      'how to remember birthdays',
+      'how to never forget birthdays',
+      'forgot anniversary help',
+      'i forgot my anniversary',
+      'how to remember anniversaries',
+      'best way to remember birthdays',
+    ]);
 
     for (const kw of positiveKeywords) {
       expect(kw['Campaign']).toBe(CAMPAIGN_NAME);
       expect(EXPECTED_AD_GROUPS).toContain(kw['Ad Group']);
       expect(['Exact', 'Phrase']).toContain(kw['Criterion Type']);
+
+      const normalized = kw['Keyword'].trim().toLowerCase();
+      expect(prunedLeakQueries.has(normalized)).toBe(false);
+
+      const adGroupSet = seenByAdGroup.get(kw['Ad Group']) ?? new Set<string>();
+      expect(adGroupSet.has(normalized)).toBe(false);
+      adGroupSet.add(normalized);
+      seenByAdGroup.set(kw['Ad Group'], adGroupSet);
     }
+
+    const negativeTerms = negativeKeywords.map((neg) => neg['Keyword'].trim().toLowerCase());
+    expect(new Set(negativeTerms).size).toBe(169);
 
     for (const neg of negativeKeywords) {
       expect(neg['Campaign']).toBe(CAMPAIGN_NAME);
       expect(neg['Ad Group']).toBe('');
+    }
+
+    // Verify all 46 added leak-category negatives are present
+    const requiredNewNegatives = [
+      // Non-Google calendars (8)
+      'apple calendar',
+      'icloud',
+      'mac calendar',
+      'outlook',
+      'microsoft calendar',
+      'notion',
+      'samsung calendar',
+      'teams',
+      // Unsupported browsers and mobile terms (6)
+      'safari',
+      'firefox',
+      'edge',
+      'opera',
+      'brave',
+      'mobile',
+      // Non-US and non-Canada regions (8)
+      'uk',
+      'london',
+      'australia',
+      'india',
+      'europe',
+      'germany',
+      'france',
+      'israel',
+      // Competing florists and retailers (10)
+      '1800flowers',
+      'ftd',
+      'teleflora',
+      'proflowers',
+      'bouqs',
+      'costco',
+      'trader joes',
+      'walmart',
+      'etsy',
+      'amazon',
+      // Informational, template, and code terms (14)
+      'python',
+      'github',
+      'api',
+      'script',
+      'apps script',
+      'spreadsheet',
+      'google sheets',
+      'csv',
+      'ics',
+      'ical',
+      'tutorial',
+      'youtube',
+      'reddit',
+      'how to add birthday in google calendar',
+    ];
+    const negativeSet = new Set(negativeTerms);
+    for (const term of requiredNewNegatives) {
+      expect(negativeSet.has(term)).toBe(true);
+    }
+
+    // Ensure zero phrase-match conflicts between campaign negatives and active positive keywords
+    for (const pos of positiveKeywords) {
+      const posNormalized = ` ${pos['Keyword'].trim().toLowerCase()} `;
+      for (const negTerm of negativeTerms) {
+        expect(posNormalized.includes(` ${negTerm} `)).toBe(false);
+      }
+    }
+
+    // Ensure the campaign pack copy-paste negative block matches all 169 CSV negatives
+    const packNegativesMatch = packContent.match(
+      /### Copy-Paste Negative Keywords Block[\s\S]*?```text\r?\n([\s\S]*?)\r?\n```/
+    );
+    expect(packNegativesMatch).not.toBeNull();
+    const packNegatives = (packNegativesMatch?.[1] ?? '')
+      .split(/\r?\n/)
+      .map((line) => line.trim().toLowerCase())
+      .filter(Boolean);
+    expect(packNegatives).toEqual(negativeTerms);
+  });
+
+  it('contains zero unverified claims (balloons, 5-star ratings, or 10-second/zero-form checkout)', () => {
+    const prohibitedPatterns: RegExp[] = [
+      /\bballoons?\b/i,
+      /\b5[\s-]*stars?\b/i,
+      /\b10[\s-]*seconds?\b/i,
+      /\bin\s+seconds\b/i,
+      /no tedious forms/i,
+      /zero checkout stress/i,
+      /online florist forms/i,
+      /lengthy shipping forms/i,
+    ];
+
+    for (const pattern of prohibitedPatterns) {
+      expect(rawCsv).not.toMatch(pattern);
+      expect(packContent).not.toMatch(pattern);
     }
   });
 
