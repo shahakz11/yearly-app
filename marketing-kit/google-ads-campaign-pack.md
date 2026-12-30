@@ -20,14 +20,14 @@ Operating Google Ads on a hyper-lean budget of **$2.15/day** ($15.00/week) requi
 | **Campaign Type** | **Search** (Expert Mode) | Captures high-intent active demand without passive display burn |
 | **Daily Budget** | **$2.15 / day** ($15.05 / week) | Strict adherence to the $15/week testing budget |
 | **Bidding Strategy** | **Maximize Clicks** | Gathers click volume & algorithmic baseline data without restrictive tCPA caps that stall low budgets |
-| **Target CPC Cap** | *None initially* (Leave unchecked) | Allow algorithm to discover natural clearing prices (avg CPC $0.35–$0.70); add \$0.85 cap if CPC spikes |
+| **Maximum CPC Bid Limit** | **$0.85** | Protects the $2.15/day budget from single-click spikes under Maximize Clicks while allowing natural clearing prices ($0.35–$0.70) |
 | **Networks** | **Google Search Network ONLY** | **CRITICAL:** Uncheck *Include Google search partners* AND uncheck *Include Google Display Network* |
 | **Locations** | **United States**, **Canada** | Primary high-purchasing power desktop Google Calendar markets |
 | **Location Options** | **Presence: People in or regularly in your targeted locations** | **CRITICAL:** Do NOT select "Presence or interest" (which wastes budget on international clicks) |
 | **Languages** | **English** | Prevents non-English traffic misclicks |
 | **Devices** | **Desktop / Computers Only** | Mobile phones: **-100%**, Tablets: **-100%**, Computers: **+0%** (Chrome Extension target) |
 | **Ad Rotation** | **Optimize: Prefer best performing ads** | Allows Google machine learning to test headline/description RSA combinations |
-| **Start Date** | Immediate | Active continuously |
+| **Initial Status / Start** | **Paused on import** (Enable after QA) | Import paused so you can verify device exclusions (-100% mobile/tablet), networks, and negatives before spending |
 | **Ad Schedule** | **All days, 24 hours** (or 6:00 AM – 11:00 PM EST) | Keeps pacing steady across 7 days |
 
 ---
@@ -86,7 +86,7 @@ Every headline and description below has been strictly validated to be **≤ 30 
 | 3 | `Anniversary Reminder Chrome` | 27 / 30 | Keyword-Focused |
 | 4 | `Never Forget Anniversaries` | 26 / 30 | Benefit |
 | 5 | `Free Chrome Extension` | 21 / 30 | Offer / Low Friction |
-| 6 | `14, 7 & 1-Day Alerts` | 20 / 30 | Specific Feature |
+| 6 | `14, 7, 3 & 1-Day Alerts` | 23 / 30 | Specific Feature |
 | 7 | `Syncs With Google Calendar` | 26 / 30 | Keyword / Integration |
 | 8 | `Missed Another Birthday?` | 24 / 30 | Emotional Hook / Problem |
 | 9 | `Auto Milestone Reminders` | 24 / 30 | Feature |
@@ -101,10 +101,10 @@ Every headline and description below has been strictly validated to be **≤ 30 
 
 | # | Description Text | Character Count | Strategy |
 |:--|:---|:---:|:---|
-| 1 | `Smart 14, 7 & 1-day alerts in Google Calendar. Never forget a birthday or anniversary.` | 86 / 90 | Benefit & Problem Solution |
+| 1 | `7 & 3-day default alerts in Google Calendar, plus 14d, 1d & same-day reminder options.` | 86 / 90 | Benefit & Problem Solution |
 | 2 | `Detects birthdays & milestones in your calendar. Free Chrome extension & Workspace add-on.` | 90 / 90 | Feature Clarity & Surfaces |
 | 3 | `Stop stressing over forgotten dates. Gentle milestone reminders directly in your calendar.` | 90 / 90 | Emotional Relief & Peace of Mind |
-| 4 | `Install free on Chrome. Works with Google Calendar on desktop. Add Yearly free today!` | 85 / 90 | Low-Friction Call-to-Action |
+| 4 | `Install the free Chrome extension or Google Workspace Add-on. Add Yearly free today!` | 84 / 90 | Low-Friction Call-to-Action |
 
 ---
 
@@ -403,7 +403,7 @@ All sitelinks strictly conform to:
 
 #### Sitelink 1: Birthday Reminder Alerts
 * **Link Text:** `Birthday Reminder Alerts` (24 / 25 chars)
-* **Description Line 1:** `14, 7 & 1-day alerts in Calendar.` (33 / 35 chars)
+* **Description Line 1:** `14, 7, 3, 1-day & same-day alerts.` (34 / 35 chars)
 * **Description Line 2:** `Free Chrome & Workspace add-on.` (31 / 35 chars)
 * **Final URL:** `https://yearly.click/google-calendar-birthday-reminders/`
 
@@ -438,11 +438,11 @@ All sitelinks strictly conform to:
 1. `Free Chrome Extension` (21 / 25 chars)
 2. `Google Calendar Native` (22 / 25 chars)
 3. `Pre-Loaded Florist Cart` (23 / 25 chars)
-4. `14, 7 & 1-Day Alerts` (20 / 25 chars)
+4. `7 & 3-Day Default Alerts` (24 / 25 chars)
 5. `Local US & CA Florists` (22 / 25 chars)
 6. `Zero Spam or Ads` (16 / 25 chars)
 7. `Free Workspace Add-On` (21 / 25 chars)
-8. `Desktop & Laptop Only` (21 / 25 chars)
+8. `Weekly 30-Day Auto-Sync` (23 / 25 chars)
 
 ---
 
@@ -482,7 +482,7 @@ Google's onboarding interface is designed to push advertisers into automated "Sm
 1. If Google shows a modal asking to "Upgrade to Performance Max" or "Try Performance Max", click **Decline / Keep Search**.
 2. **Bidding:**
    * "What do you want to focus on?" -> Select **Clicks**.
-   * Under "Set a maximum cost per click limit": Leave it **unchecked** initially. With exact/phrase matches and negative lists, our CPC will naturally clear around \$0.40–\$0.70.
+   * Under "Set a maximum cost per click limit": Check the box and enter **$0.85** (matching the CSV import guardrail). This caps outlier clicks while letting exact/phrase matches clear naturally around \$0.40–\$0.70.
    * Customer Acquisition: Leave unchecked.
    * Click **Next**.
 
@@ -526,7 +526,7 @@ Google's onboarding interface is designed to push advertisers into automated "Sm
 3. Enter: **$2.15**.
 4. Note that Google will warn: *"Your budget is lower than recommended"*. This is normal for a targeted niche test. Proceed.
 5. Click **Next** to review.
-6. Click **Publish Campaign**.
+6. Click **Publish Campaign**, then immediately **Pause** the campaign (or import `marketing-kit/google-ads-import.csv`, which sets `Campaign Status` to `Paused`) until Steps 9–11 are verified.
 
 ---
 
