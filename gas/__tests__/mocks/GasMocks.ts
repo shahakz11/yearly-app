@@ -1069,6 +1069,19 @@ export class MockCalendarAdvancedService {
       MockCalendarAdvancedService.addEvent(calendarId, created);
       return created;
     },
+    remove(calendarId: string, eventId: string) {
+      const cal = MockCalendarAdvancedService.calendars.get(calendarId);
+      if (cal && cal.accessRole !== 'owner' && cal.accessRole !== 'writer') {
+        throw new Error(`Calendar ${calendarId} is read-only`);
+      }
+      const events = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
+      const idx = events.findIndex((e) => e.id === eventId);
+      if (idx === -1) {
+        throw new Error(`Event ${eventId} not found in calendar ${calendarId}`);
+      }
+      events.splice(idx, 1);
+      MockCalendarAdvancedService.eventsByCalendar.set(calendarId, events);
+    },
   };
 
   static reset() {

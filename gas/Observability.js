@@ -187,6 +187,115 @@ function getHealthLogs(limit) {
   return reversed;
 }
 
+function resolveGiftHistoryYear(obj) {
+  if (obj && typeof obj.year === 'number' && isFinite(obj.year) && obj.year >= 1970) {
+    return Math.round(obj.year);
+  }
+  var dateStr = (obj && (obj.eventDate || obj.date)) || '';
+  if (dateStr) {
+    var m = String(dateStr)
+      .trim()
+      .match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return parseInt(m[1], 10);
+    var dt = new Date(dateStr);
+    if (!isNaN(dt.getTime())) return dt.getFullYear();
+  }
+  if (obj && obj.timestamp) {
+    var ts = new Date(obj.timestamp);
+    if (!isNaN(ts.getTime())) return ts.getFullYear();
+  }
+  return new Date().getFullYear();
+}
+
+function normalizeGiftRecipient(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function normalizeGiftDate(dateStr) {
+  if (!dateStr) return '';
+  var str = String(dateStr).trim();
+  var m = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  return '';
+}
+
+/**
+ * Matches a gift history entry against a query using (eventId, year)
+ * with fallback to (recipientName, eventDate) so annual celebrations reset next year.
+ *
+ * @param {Object} record
+ * @param {Object} target
+ * @return {boolean}
+ */
+function matchesGiftHistoryEntry(record, target) {
+  if (!record || !target || record.status === 'undone') return false;
+  if (resolveGiftHistoryYear(record) !== resolveGiftHistoryYear(target)) return false;
+
+  var recEventId = String(record.eventId || '').trim();
+  var targetEventId = String(target.eventId || target.id || '').trim();
+  if (recEventId && targetEventId && recEventId === targetEventId) {
+    return true;
+  }
+
+  var recName = normalizeGiftRecipient(record.recipientName);
+  var targetName = normalizeGiftRecipient(target.recipientName);
+  if (!recName || !targetName || recName !== targetName) {
+    return false;
+  }
+
+  var recDate = normalizeGiftDate(record.eventDate || record.date);
+  var targetDate = normalizeGiftDate(target.eventDate || target.date);
+  if (recDate && targetDate) {
+    return recDate === targetDate;
+  }
+  return false;
+}
+
+/**
+ * Persists a full bounded array to PropertiesService.getUserProperties().
+ *
+ * @param {string} propKey
+ * @param {Array<Object>} list
+ * @param {number} maxEntries
+ * @return {boolean}
+ */
+function writeBoundedUserRingBuffer(propKey, list, maxEntries) {
+  if (
+    typeof PropertiesService === 'undefined' ||
+    !PropertiesService ||
+    !PropertiesService.getUserProperties
+  ) {
+    return false;
+  }
+  try {
+    var existing = Array.isArray(list) ? list.slice() : [];
+    while (existing.length > maxEntries) {
+      existing.shift();
+    }
+    var serialized = JSON.stringify(existing);
+    while (existing.length > 1 && utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+      existing.shift();
+      serialized = JSON.stringify(existing);
+    }
+    if (utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+      return false;
+    }
+    PropertiesService.getUserProperties().setProperty(propKey, serialized);
+    return true;
+  } catch (err) {
+    console.error(
+      '[Observability] Failed to persist user property "' +
+        propKey +
+        '": ' +
+        (err && err.message ? err.message : String(err))
+    );
+    return false;
+  }
+}
+
 /**
  * Records a gift-sent history item in UserProperties ring buffer.
  *
@@ -195,6 +304,7 @@ function getHealthLogs(limit) {
  */
 function recordGiftHistory(record) {
   var item = record || {};
+  var normalizedDate = normalizeGiftDate(item.eventDate || item.date);
   var compact = {
     timestamp: String(item.timestamp || new Date().toISOString()).slice(0, 32),
     eventId: String(item.eventId || '').slice(0, 64),
@@ -202,7 +312,50 @@ function recordGiftHistory(record) {
     celebrationType: String(item.celebrationType || 'birthday').slice(0, 32),
     status: String(item.status || 'sent').slice(0, 24),
   };
+  if (normalizedDate) {
+    compact.eventDate = normalizedDate;
+  }
+  if (typeof item.year === 'number' && isFinite(item.year) && item.year >= 1970) {
+    compact.year = Math.round(item.year);
+  } else if (normalizedDate) {
+    compact.year = resolveGiftHistoryYear({ eventDate: normalizedDate });
+  }
+  if (item.giftName) {
+    compact.giftName = String(item.giftName).slice(0, 60);
+  }
+  if (item.brand) {
+    compact.brand = String(item.brand).slice(0, 40);
+  }
+
+  // Deduplicate only when an explicit eventId or eventDate is present so ring-buffer stress tests remain intact
+  if (compact.eventId || compact.eventDate) {
+    var existing = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY);
+    var filtered = existing.filter(function (entry) {
+      return !matchesGiftHistoryEntry(entry, compact);
+    });
+    filtered.push(compact);
+    return writeBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, filtered, MAX_GIFT_HISTORY_ENTRIES);
+  }
+
   return appendBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, compact, MAX_GIFT_HISTORY_ENTRIES);
+}
+
+/**
+ * Removes matching gift-sent record(s) from UserProperties ring buffer (Undo action).
+ *
+ * @param {Object} query
+ * @return {boolean} true if at least one record was removed
+ */
+function removeGiftHistory(query) {
+  if (!query) return false;
+  var existing = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY);
+  var next = existing.filter(function (entry) {
+    return !matchesGiftHistoryEntry(entry, query);
+  });
+  if (next.length === existing.length) {
+    return false;
+  }
+  return writeBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, next, MAX_GIFT_HISTORY_ENTRIES);
 }
 
 /**
@@ -218,6 +371,43 @@ function getGiftHistory(limit) {
     return reversed.slice(0, limit);
   }
   return reversed;
+}
+
+/**
+ * Alias for getGiftHistory for parity across surfaces.
+ *
+ * @param {number} [limit=30]
+ * @return {Array<Object>}
+ */
+function getCelebrationHistory(limit) {
+  return getGiftHistory(limit);
+}
+
+/**
+ * Finds the matching sent gift record for an event/celebration in the given year.
+ *
+ * @param {Object} query
+ * @return {Object|null}
+ */
+function findGiftHistoryRecord(query) {
+  if (!query) return null;
+  var items = getGiftHistory();
+  for (var i = 0; i < items.length; i++) {
+    if (matchesGiftHistoryEntry(items[i], query)) {
+      return items[i];
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns true if the event/celebration is marked as Gift Sent for its occurrence year.
+ *
+ * @param {Object} query
+ * @return {boolean}
+ */
+function isCelebrationGiftSent(query) {
+  return Boolean(findGiftHistoryRecord(query));
 }
 /**
  * Generates an 8-character trace identifier.
@@ -344,7 +534,12 @@ var Observability = {
   recordHealthLog: recordHealthLog,
   getHealthLogs: getHealthLogs,
   recordGiftHistory: recordGiftHistory,
+  removeGiftHistory: removeGiftHistory,
   getGiftHistory: getGiftHistory,
+  getCelebrationHistory: getCelebrationHistory,
+  findGiftHistoryRecord: findGiftHistoryRecord,
+  isCelebrationGiftSent: isCelebrationGiftSent,
+  matchesGiftHistoryEntry: matchesGiftHistoryEntry,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

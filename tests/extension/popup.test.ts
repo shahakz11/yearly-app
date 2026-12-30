@@ -1403,15 +1403,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       description: 'User note\n<!-- autogifter:start -->links<!-- autogifter:end -->',
       reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 9420 }] },
     });
-    const removeSpy = jest.spyOn(storage, 'removeYearlyLinksFromEvent').mockResolvedValue({
+    const undoSpy = jest.spyOn(storage, 'undoEventEnrichment').mockResolvedValue({
       ok: true,
+      mode: 'snapshot_restored',
       eventId: 'evt-editable-card',
+      calendarId: 'primary',
       description: 'User note',
     });
     const copySpy = jest.spyOn(storage, 'createEditableReminderCopy').mockResolvedValue({
       ok: true,
       eventId: 'evt-copy-created',
     });
+    const snapsSpy = jest.spyOn(storage, 'getEnrichmentSnapshots').mockResolvedValue([]);
 
     try {
       const editableCard = popup.renderCelebrationCard(
@@ -1429,25 +1432,33 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       );
 
       const enrichBtn = editableCard.querySelector('.btn-enrich-event') as any;
-      const removeBtn = editableCard.querySelector('.btn-remove-links') as any;
       expect(enrichBtn).not.toBeNull();
-      expect(removeBtn).not.toBeNull();
-      expect(enrichBtn.textContent).toContain('Add Links & Reminders to Event');
-      expect(removeBtn.textContent).toContain('Remove Gift Links');
+      expect(enrichBtn.textContent).toContain('Enrich Event');
+      expect(editableCard.querySelector('.btn-undo-enrichment')).toBeNull();
 
       enrichBtn.dispatchEvent(new MockEvent('click'));
       await new Promise((r) => setTimeout(r, 10));
       expect(enrichSpy).toHaveBeenCalledTimes(1);
       expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain(
-        'Gift links & reminders added'
+        'Event enriched'
       );
 
-      removeBtn.dispatchEvent(new MockEvent('click'));
+      // Card swaps in place to emerald status bar + Undo Enrichment button
+      const enrichedBar = editableCard.querySelector('.card-enriched-bar') as any;
+      expect(enrichedBar).not.toBeNull();
+      expect(enrichedBar.textContent).toContain('Enriched · Original alarms kept');
+      const undoBtn = editableCard.querySelector('.btn-undo-enrichment') as any;
+      expect(undoBtn).not.toBeNull();
+      expect(undoBtn.textContent).toContain('Undo Enrichment');
+
+      undoBtn.dispatchEvent(new MockEvent('click'));
       await new Promise((r) => setTimeout(r, 10));
-      expect(removeSpy).toHaveBeenCalledTimes(1);
+      expect(undoSpy).toHaveBeenCalledTimes(1);
       expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain(
-        'Gift links removed'
+        'Enrichment undone'
       );
+      // Card swaps back to Enrich Event button
+      expect(editableCard.querySelector('.btn-enrich-event')).not.toBeNull();
 
       const readOnlyCard = popup.renderCelebrationCard(
         {
@@ -1473,10 +1484,13 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(readOnlyCard.querySelector('.card-action-feedback')!.textContent).toContain(
         'Editable reminder copy added'
       );
+      // Read-only card swaps to Undo Enrichment button for the companion copy
+      expect(readOnlyCard.querySelector('.btn-undo-enrichment')).not.toBeNull();
     } finally {
       enrichSpy.mockRestore();
-      removeSpy.mockRestore();
+      undoSpy.mockRestore();
       copySpy.mockRestore();
+      snapsSpy.mockRestore();
     }
   });
 
@@ -2672,6 +2686,111 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
+  describe('Gift Sent Controls & Sent Gifts History', () => {
+    function mountSentHistoryDom() {
+      const container = env.document.getElementById('celebrationsContainer');
+      const section = env.document.createElement('section');
+      section.id = 'sentHistorySection';
+      section.className = 'sent-history-section hidden';
+
+      const toggle = env.document.createElement('button');
+      toggle.id = 'sentHistoryToggle';
+      toggle.setAttribute('aria-expanded', 'false');
+
+      const title = env.document.createElement('span');
+      title.id = 'sentHistoryTitle';
+      title.textContent = 'Sent Gifts History (0)';
+
+      const chevron = env.document.createElement('span');
+      chevron.id = 'sentHistoryChevron';
+      chevron.textContent = '▾';
+
+      toggle.appendChild(title);
+      toggle.appendChild(chevron);
+
+      const list = env.document.createElement('div');
+      list.id = 'sentHistoryList';
+      list.className = 'sent-history-list hidden';
+
+      section.appendChild(toggle);
+      section.appendChild(list);
+      container!.appendChild(section);
+
+      return { section, toggle, title, list };
+    }
+
+    it('renders Mark as Sent on pending cards, transitions to Gift Sent with paused reminders bar on click, and restores on Undo', async () => {
+      const { section, toggle, title, list } = mountSentHistoryDom();
+
+      const futureDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const markSpy = jest.spyOn(storage, 'markCelebrationSent');
+      const undoSpy = jest.spyOn(storage, 'undoCelebrationSent');
+
+      try {
+        await storage.saveCachedCelebrations([
+          {
+            id: 'evt-popup-sarah',
+            calendarId: 'primary',
+            title: "Sarah Chen's Birthday",
+            recipientName: 'Sarah Chen',
+            celebrationType: 'birthday',
+            date: futureDate,
+            daysUntil: 4,
+          },
+        ]);
+        await popup.init();
+
+        const listEl = env.document.getElementById('celebrationsList')!;
+        const markBtn = listEl.querySelector('.btn-mark-sent')!;
+        expect(markBtn).toBeTruthy();
+        expect(markBtn.textContent).toContain('Mark as Sent');
+
+        // Click "Mark as Sent"
+        markBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+
+        // Card should now be in handled state with Gift Sent pill, paused bar, and Undo button
+        const sentCard = listEl.querySelector('.celebration-card--sent')!;
+        expect(sentCard).toBeTruthy();
+        expect(sentCard.querySelector('.gift-sent-pill')?.textContent).toContain('Gift Sent');
+        expect(sentCard.querySelector('.gift-sent-bar')?.textContent).toContain('reminders paused');
+        const undoBtn = sentCard.querySelector('.btn-undo-sent')!;
+        expect(undoBtn).toBeTruthy();
+
+        // markCelebrationSent was invoked with the celebration event
+        expect(markSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'evt-popup-sarah' }),
+          expect.anything()
+        );
+
+        // Sent Gifts History drawer is visible with count 1 and expands on toggle
+        expect(section.className).not.toContain('hidden');
+        expect(title.textContent).toBe('Sent Gifts History (1)');
+        expect(list.className).toContain('hidden');
+
+        // Click toggle to expand history list
+        toggle.dispatchEvent(new MockEvent('click'));
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(list.className).not.toContain('hidden');
+        expect(list.querySelectorAll('.sent-history-item')).toHaveLength(1);
+
+        // Click Undo to revert to pending state
+        undoBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+
+        expect(listEl.querySelector('.celebration-card--sent')).toBeNull();
+        expect(listEl.querySelector('.btn-mark-sent')).toBeTruthy();
+        expect(undoSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'evt-popup-sarah' }),
+          expect.anything()
+        );
+      } finally {
+        markSpy.mockRestore();
+        undoSpy.mockRestore();
+      }
+    });
+  });
+
   it('persists alertHour, reminderChannel, Same Day (0), and immediately clears toolbar badge when showBadge is toggled off', async () => {
     const badgeCalls: any[] = [];
     env.chrome.action = {
@@ -3307,7 +3426,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       'utf8'
     );
 
-    const emptyStateMatch = html.match(/<div id="emptyState"[\s\S]*?<\/div>\s*<\/main>/);
+    const emptyStateMatch = html.match(
+      /<div id="emptyState"[\s\S]*?<\/div>\s*(?=<section id="sentHistorySection"|<\/main>)/
+    );
     expect(emptyStateMatch).not.toBeNull();
     const emptyStateHtml = emptyStateMatch![0];
     expect(emptyStateHtml).toContain('href="https://calendar.google.com/"');

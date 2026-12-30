@@ -168,6 +168,102 @@
       return false;
     }
 
+    var GIFT_HISTORY_KEY = 'autogifter_gift_history';
+    var cachedGiftHistory = [];
+
+    function getStorageHelper() {
+      if (typeof AutoGifterStorage !== 'undefined') return AutoGifterStorage;
+      if (root && root.AutoGifterStorage) return root.AutoGifterStorage;
+      if (typeof window !== 'undefined' && window.AutoGifterStorage)
+        return window.AutoGifterStorage;
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterStorage)
+        return globalThis.AutoGifterStorage;
+      return null;
+    }
+
+    function resolveEventYear(obj) {
+      if (obj && typeof obj.year === 'number' && isFinite(obj.year) && obj.year >= 1970) {
+        return Math.round(obj.year);
+      }
+      var dateStr = (obj && (obj.eventDate || obj.date)) || '';
+      if (dateStr) {
+        var m = String(dateStr)
+          .trim()
+          .match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (m) return parseInt(m[1], 10);
+        var dt = new Date(dateStr);
+        if (!isNaN(dt.getTime())) return dt.getFullYear();
+      }
+      if (obj && obj.timestamp) {
+        var ts = new Date(obj.timestamp);
+        if (!isNaN(ts.getTime())) return ts.getFullYear();
+      }
+      return new Date().getFullYear();
+    }
+
+    function matchesGiftRecord(record, target) {
+      var storage = getStorageHelper();
+      if (storage && typeof storage.matchesGiftHistoryRecord === 'function') {
+        return storage.matchesGiftHistoryRecord(record, target);
+      }
+      if (!record || !target || record.status === 'undone') return false;
+      if (resolveEventYear(record) !== resolveEventYear(target)) return false;
+
+      var recId = String(record.eventId || '').trim();
+      var targetId = String(target.eventId || target.id || '').trim();
+      if (recId && targetId && recId === targetId) return true;
+
+      var recName = String(record.recipientName || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+      var targetName = String(target.recipientName || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+      if (!recName || !targetName || recName !== targetName) return false;
+
+      var recDate = String(record.eventDate || record.date || '').trim();
+      var targetDate = String(target.eventDate || target.date || '').trim();
+      if (recDate && targetDate) return recDate === targetDate;
+      return true;
+    }
+
+    function readLocalGiftHistorySync() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(GIFT_HISTORY_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function loadGiftHistoryCache() {
+      var local = readLocalGiftHistorySync();
+      if (Array.isArray(local)) {
+        cachedGiftHistory = local;
+      }
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.get === 'function'
+      ) {
+        try {
+          chrome.storage.local.get([GIFT_HISTORY_KEY], function (res) {
+            if (res && Array.isArray(res[GIFT_HISTORY_KEY])) {
+              cachedGiftHistory = res[GIFT_HISTORY_KEY];
+              refreshTrackedBadgeSentStates();
+            }
+          });
+        } catch (_) {}
+      }
+    }
+
     function persistIgnoredEvent(eventId, title) {
       var idStr = eventId ? String(eventId).trim() : '';
       var rawTitle = title ? String(title).trim() : '';
@@ -215,6 +311,204 @@
       }
 
       return list;
+    }
+
+    function getActiveGiftHistoryList() {
+      var local = readLocalGiftHistorySync();
+      if (Array.isArray(local) && local.length > 0 && cachedGiftHistory.length === 0) {
+        cachedGiftHistory = local;
+      }
+      return cachedGiftHistory;
+    }
+
+    function findGiftSentRecordForEvent(query) {
+      if (!query) return null;
+      var storage = getStorageHelper();
+      if (storage && typeof storage.getGiftSentRecord === 'function') {
+        var foundViaStorage = storage.getGiftSentRecord(query, getActiveGiftHistoryList());
+        if (foundViaStorage) return foundViaStorage;
+        var foundDefault = storage.getGiftSentRecord(query);
+        if (foundDefault) return foundDefault;
+      }
+      var list = getActiveGiftHistoryList();
+      for (var i = 0; i < list.length; i++) {
+        if (matchesGiftRecord(list[i], query)) {
+          return list[i];
+        }
+      }
+      return null;
+    }
+
+    function persistGiftHistoryFromContent(nextList) {
+      cachedGiftHistory = Array.isArray(nextList) ? nextList.slice(0, 100) : [];
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(GIFT_HISTORY_KEY, JSON.stringify(cachedGiftHistory));
+        }
+      } catch (_) {}
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.set === 'function'
+      ) {
+        return new Promise(function (resolve) {
+          var payload = {};
+          payload[GIFT_HISTORY_KEY] = cachedGiftHistory;
+          try {
+            chrome.storage.local.set(payload, function () {
+              resolve(cachedGiftHistory);
+            });
+          } catch (_) {
+            resolve(cachedGiftHistory);
+          }
+        });
+      }
+      return Promise.resolve(cachedGiftHistory);
+    }
+
+    function notifyBackgroundReminderUpdate(actionType, eventPayload) {
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.runtime &&
+        typeof chrome.runtime.sendMessage === 'function'
+      ) {
+        try {
+          chrome.runtime.sendMessage({ type: actionType, event: eventPayload }, function () {
+            // Swallow runtime.lastError if background worker is unavailable
+            if (chrome.runtime && chrome.runtime.lastError) {
+              return;
+            }
+          });
+        } catch (_) {}
+      }
+    }
+
+    async function markGiftSentFromModal(payload) {
+      var storage = getStorageHelper();
+      var entry = {
+        eventId: String(payload.eventId || '').trim(),
+        calendarId: String(payload.calendarId || 'primary').trim(),
+        recipientName: String(payload.recipientName || 'Friend').trim(),
+        celebrationType: String(payload.celebrationType || 'birthday').trim(),
+        eventDate: String(payload.eventDate || '').trim(),
+        year: resolveEventYear(payload),
+        giftName: String(payload.giftName || '').trim(),
+        brand: String(payload.brand || 'FloristOne').trim(),
+        timestamp: new Date().toISOString(),
+        status: 'sent',
+      };
+
+      if (storage && typeof storage.markCelebrationSent === 'function') {
+        var res = await storage.markCelebrationSent(
+          {
+            id: entry.eventId,
+            calendarId: entry.calendarId,
+            recipientName: entry.recipientName,
+            celebrationType: entry.celebrationType,
+            date: entry.eventDate,
+          },
+          { interactive: false, giftName: entry.giftName, brand: entry.brand }
+        );
+        if (typeof storage.getCelebrationHistory === 'function') {
+          cachedGiftHistory = await storage.getCelebrationHistory();
+        }
+        refreshTrackedBadgeSentStates();
+        return (res && res.record) || entry;
+      }
+
+      var filtered = getActiveGiftHistoryList().filter(function (rec) {
+        return !matchesGiftRecord(rec, entry);
+      });
+      filtered.unshift(entry);
+      await persistGiftHistoryFromContent(filtered);
+      notifyBackgroundReminderUpdate('SUPPRESS_EVENT_REMINDERS', {
+        id: entry.eventId,
+        calendarId: entry.calendarId,
+        recipientName: entry.recipientName,
+        date: entry.eventDate,
+      });
+      refreshTrackedBadgeSentStates();
+      return entry;
+    }
+
+    async function undoGiftSentFromModal(payload) {
+      var storage = getStorageHelper();
+      var query = {
+        eventId: String(payload.eventId || '').trim(),
+        calendarId: String(payload.calendarId || 'primary').trim(),
+        recipientName: String(payload.recipientName || 'Friend').trim(),
+        eventDate: String(payload.eventDate || '').trim(),
+        year: resolveEventYear(payload),
+      };
+
+      if (storage && typeof storage.undoCelebrationSent === 'function') {
+        await storage.undoCelebrationSent(
+          {
+            id: query.eventId,
+            calendarId: query.calendarId,
+            recipientName: query.recipientName,
+            date: query.eventDate,
+          },
+          { interactive: false }
+        );
+        if (typeof storage.getCelebrationHistory === 'function') {
+          cachedGiftHistory = await storage.getCelebrationHistory();
+        }
+        refreshTrackedBadgeSentStates();
+        return true;
+      }
+
+      var next = getActiveGiftHistoryList().filter(function (rec) {
+        return !matchesGiftRecord(rec, query);
+      });
+      await persistGiftHistoryFromContent(next);
+      notifyBackgroundReminderUpdate('RESTORE_EVENT_REMINDERS', {
+        id: query.eventId,
+        calendarId: query.calendarId,
+        recipientName: query.recipientName,
+        date: query.eventDate,
+      });
+      refreshTrackedBadgeSentStates();
+      return true;
+    }
+
+    function applyBadgeSentState(badge, recipientName, sentRecord) {
+      if (!badge) return;
+      var iconSpan =
+        typeof badge.querySelector === 'function' ? badge.querySelector('span') : badge.firstChild;
+      var nameLabel = recipientName || 'celebration';
+      if (sentRecord) {
+        if (badge.classList && typeof badge.classList.add === 'function') {
+          badge.classList.add('autogifter-badge--sent');
+        }
+        badge.setAttribute('data-gift-sent', 'true');
+        badge.setAttribute('aria-label', 'Yearly: Gift sent for ' + nameLabel);
+        badge.title = '✓ Yearly: Gift sent for ' + nameLabel;
+        if (iconSpan) iconSpan.textContent = '✓';
+      } else {
+        if (badge.classList && typeof badge.classList.remove === 'function') {
+          badge.classList.remove('autogifter-badge--sent');
+        }
+        badge.setAttribute('data-gift-sent', 'false');
+        badge.setAttribute('aria-label', 'Yearly: Prepare gift for ' + nameLabel);
+        badge.title = '🎁 Yearly: Send a gift to ' + nameLabel;
+        if (iconSpan) iconSpan.textContent = '🎁';
+      }
+    }
+
+    function refreshTrackedBadgeSentStates() {
+      for (var i = 0; i < activeBadgePairs.length; i++) {
+        var pair = activeBadgePairs[i];
+        var badge = pair && pair.badge;
+        if (!badge || !badge.dataset) continue;
+        var sentRecord = findGiftSentRecordForEvent({
+          eventId: badge.dataset.eventId || '',
+          recipientName: badge.dataset.recipientName || '',
+          eventDate: badge.dataset.eventDate || '',
+        });
+        applyBadgeSentState(badge, badge.dataset.recipientName || '', sentRecord);
+      }
     }
 
     function loadConfiguredAffiliateId() {
@@ -282,10 +576,16 @@
             scanAndInjectBadges(document.body);
           }
         }
+        if (changes && changes.autogifter_gift_history) {
+          var nextHist = changes.autogifter_gift_history.newValue;
+          cachedGiftHistory = Array.isArray(nextHist) ? nextHist : [];
+          refreshTrackedBadgeSentStates();
+        }
       });
     }
     loadConfiguredAffiliateId();
     loadIgnoredEvents();
+    loadGiftHistoryCache();
 
     function stripTimeAndDatePrefixes(str) {
       if (!str) return '';
@@ -837,29 +1137,45 @@
 
       var existingBadge = findBadgeForChip(chip);
       if (existingBadge) {
+        var existingEventId =
+          typeof chip.getAttribute === 'function' ? chip.getAttribute('data-eventid') || '' : '';
+        var existingSentRecord = findGiftSentRecordForEvent({
+          eventId: existingEventId,
+          recipientName: classification.recipientName || '',
+          eventDate:
+            eventDateInfo && eventDateInfo.extracted
+              ? eventDateInfo.date
+              : existingBadge.dataset && existingBadge.dataset.eventDate
+                ? existingBadge.dataset.eventDate
+                : '',
+        });
+        applyBadgeSentState(existingBadge, classification.recipientName || '', existingSentRecord);
         positionBadgeForChip(chip, existingBadge);
         return null;
       }
 
       var chipKey = getChipBadgeKey(chip);
       var dateInfo = eventDateInfo || extractEventDateFromChip(chip);
+      var chipEventId =
+        typeof chip.getAttribute === 'function' ? chip.getAttribute('data-eventid') || '' : '';
+      var sentRecord = findGiftSentRecordForEvent({
+        eventId: chipEventId,
+        recipientName: classification.recipientName || '',
+        eventDate: dateInfo && dateInfo.extracted ? dateInfo.date : '',
+      });
 
       var badge = document.createElement('button');
       badge.type = 'button';
       badge.setAttribute('type', 'button');
       badge.className = 'autogifter-badge';
-      badge.setAttribute(
-        'aria-label',
-        'Yearly: Prepare gift for ' + (classification.recipientName || 'celebration')
-      );
       badge.setAttribute('data-autogifter-for', chipKey);
-      badge.title = '🎁 Yearly: Send a gift to ' + (classification.recipientName || 'celebrant');
 
       var iconSpan = document.createElement('span');
       iconSpan.setAttribute('aria-hidden', 'true');
       iconSpan.textContent = '🎁';
       badge.appendChild(iconSpan);
 
+      badge.dataset.eventId = chipEventId;
       badge.dataset.recipientName = classification.recipientName || '';
       badge.dataset.celebrationType = classification.celebrationType || '';
       badge.dataset.occasionCategory = classification.occasionCategory || '';
@@ -868,6 +1184,8 @@
       if (dateInfo && dateInfo.extracted && dateInfo.date) {
         badge.dataset.eventDate = dateInfo.date;
       }
+
+      applyBadgeSentState(badge, classification.recipientName || '', sentRecord);
 
       badge.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -1580,6 +1898,16 @@
         '.autogifter-btn-copy.copied { background: var(--ag-copied-bg); border-color: var(--ag-copied-border); color: var(--ag-copied-text); }',
         '.autogifter-btn-whatsapp { background: var(--ag-whatsapp-bg); color: var(--ag-whatsapp-fg); border: none; }',
         '.autogifter-btn-email { background: var(--ag-email-bg); color: var(--ag-email-fg); border: 1px solid var(--ag-border); }',
+        /* Gift Status Bar & Quick Log Prompt */
+        '.autogifter-gift-status-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: var(--ag-surface-low); border: 1px solid var(--ag-border); font-size: 12px; }',
+        '.autogifter-gift-status-bar.is-sent { background: var(--ag-notice-bg); border-color: var(--ag-notice-border); }',
+        '.autogifter-gift-status-text { color: var(--ag-text-secondary); font-weight: 500; }',
+        '.autogifter-gift-status-bar.is-sent .autogifter-gift-status-text { color: var(--ag-notice-text); font-weight: 600; }',
+        '.autogifter-btn-mark-sent, .autogifter-btn-quick-log { flex-shrink: 0; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--ag-copied-border); background: var(--ag-surface-bg); color: var(--ag-notice-text); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }',
+        '.autogifter-btn-mark-sent:hover:not(:disabled), .autogifter-btn-quick-log:hover:not(:disabled) { background: var(--ag-copied-bg); }',
+        '.autogifter-btn-undo-sent { flex-shrink: 0; background: transparent; border: none; color: var(--ag-notice-text); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 2px 6px; }',
+        '.autogifter-btn-undo-sent:hover:not(:disabled) { text-decoration: underline; }',
+        '.autogifter-quick-log-prompt { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; padding: 7px 12px; border-radius: 8px; background: var(--ag-warning-bg); border: 1px solid var(--ag-warning-border); font-size: 12px; color: var(--ag-warning-text); }',
         /* Footer & Disclosure */
         '.autogifter-modal-footer { flex-shrink: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ag-border); text-align: center; }',
         '.autogifter-digital-fallback-wrap { margin-top: 8px; margin-bottom: 0; text-align: left; }',
@@ -1677,8 +2005,15 @@
       var standardAmounts =
         core && Array.isArray(core.STANDARD_AMOUNTS) ? core.STANDARD_AMOUNTS : [15, 25, 50, 100];
       var affiliateId = getConfiguredAffiliateId(core, params.affiliateId);
+      var eventIdParam = params.eventId || params.id || '';
+      var calendarIdParam = params.calendarId || 'primary';
       var eventDateParam = params.eventDate || params.date || '';
       var nowParam = params.now;
+      var modalSentRecord = findGiftSentRecordForEvent({
+        eventId: eventIdParam,
+        recipientName: recipientName,
+        eventDate: eventDateParam,
+      });
 
       function getModalDeliveryPolicy() {
         if (core && typeof core.evaluateDeliveryPolicy === 'function') {
@@ -1789,6 +2124,119 @@
       headerTextWrap.appendChild(subP);
 
       header.appendChild(headerTextWrap);
+
+      // Gift Sent Status Banner & 1-Click Toggle Bar
+      var giftStatusBar = document.createElement('div');
+      giftStatusBar.className = 'autogifter-gift-status-bar';
+      giftStatusBar.dataset.giftSent = modalSentRecord ? 'true' : 'false';
+
+      var quickLogPrompt = document.createElement('div');
+      quickLogPrompt.className = 'autogifter-quick-log-prompt autogifter-panel-hidden';
+      quickLogPrompt.setAttribute('role', 'status');
+
+      function showQuickLogPrompt(bouquetName) {
+        if (modalSentRecord) return;
+        var labelName = bouquetName || 'this gift';
+        quickLogPrompt.innerHTML = '';
+        quickLogPrompt.classList.remove('autogifter-panel-hidden');
+
+        var promptText = document.createElement('span');
+        promptText.className = 'autogifter-quick-log-text';
+        promptText.textContent = 'Ordered ' + labelName + '?';
+
+        var quickLogBtn = document.createElement('button');
+        quickLogBtn.type = 'button';
+        quickLogBtn.className = 'autogifter-btn-quick-log';
+        quickLogBtn.dataset.action = 'modal-quick-log-sent';
+        quickLogBtn.textContent = '✓ Log as Sent';
+        quickLogBtn.addEventListener('click', async function (ev) {
+          ev.stopPropagation();
+          quickLogBtn.disabled = true;
+          quickLogBtn.textContent = 'Saving...';
+          modalSentRecord = await markGiftSentFromModal({
+            eventId: eventIdParam,
+            calendarId: calendarIdParam,
+            recipientName: recipientName,
+            celebrationType: celebrationType,
+            eventDate: eventDateParam,
+            giftName: bouquetName || '',
+            brand: 'FloristOne',
+          });
+          quickLogPrompt.classList.add('autogifter-panel-hidden');
+          renderGiftStatusBar();
+        });
+
+        quickLogPrompt.appendChild(promptText);
+        quickLogPrompt.appendChild(quickLogBtn);
+      }
+
+      function renderGiftStatusBar() {
+        giftStatusBar.innerHTML = '';
+        giftStatusBar.dataset.giftSent = modalSentRecord ? 'true' : 'false';
+        if (modalSentRecord) {
+          giftStatusBar.classList.add('is-sent');
+          var sentText = document.createElement('span');
+          sentText.className = 'autogifter-gift-status-text';
+          var sentDetail = modalSentRecord.giftName || modalSentRecord.brand || '';
+          sentText.textContent = sentDetail
+            ? '✓ Gift Sent · Reminders paused · ' + sentDetail
+            : '✓ Gift Sent · Reminders paused';
+
+          var undoBtn = document.createElement('button');
+          undoBtn.type = 'button';
+          undoBtn.className = 'autogifter-btn-undo-sent';
+          undoBtn.dataset.action = 'modal-undo-sent';
+          undoBtn.textContent = 'Undo';
+          undoBtn.addEventListener('click', async function (ev) {
+            ev.stopPropagation();
+            undoBtn.disabled = true;
+            undoBtn.textContent = 'Undoing...';
+            await undoGiftSentFromModal({
+              eventId: eventIdParam,
+              calendarId: calendarIdParam,
+              recipientName: recipientName,
+              eventDate: eventDateParam,
+            });
+            modalSentRecord = null;
+            renderGiftStatusBar();
+          });
+
+          giftStatusBar.appendChild(sentText);
+          giftStatusBar.appendChild(undoBtn);
+        } else {
+          giftStatusBar.classList.remove('is-sent');
+          var pendingText = document.createElement('span');
+          pendingText.className = 'autogifter-gift-status-text';
+          pendingText.textContent = 'Already ordered a gift? Pause 7d & 3d reminders.';
+
+          var markBtn = document.createElement('button');
+          markBtn.type = 'button';
+          markBtn.className = 'autogifter-btn-mark-sent';
+          markBtn.dataset.action = 'modal-mark-sent';
+          markBtn.textContent = '✓ Mark as Sent';
+          markBtn.addEventListener('click', async function (ev) {
+            ev.stopPropagation();
+            markBtn.disabled = true;
+            markBtn.textContent = 'Saving...';
+            modalSentRecord = await markGiftSentFromModal({
+              eventId: eventIdParam,
+              calendarId: calendarIdParam,
+              recipientName: recipientName,
+              celebrationType: celebrationType,
+              eventDate: eventDateParam,
+              giftName: selectedItem && selectedItem.name ? selectedItem.name : '',
+              brand: 'FloristOne',
+            });
+            quickLogPrompt.classList.add('autogifter-panel-hidden');
+            renderGiftStatusBar();
+          });
+
+          giftStatusBar.appendChild(pendingText);
+          giftStatusBar.appendChild(markBtn);
+        }
+      }
+
+      renderGiftStatusBar();
 
       // Region Bar (auto-detected with 1-click toggle)
       var regionBar = document.createElement('div');
@@ -2430,6 +2878,7 @@
             });
           } catch (_) {}
         }
+        showQuickLogPrompt(activeItem && activeItem.name ? activeItem.name : 'FloristOne bouquet');
       });
       heroActionRow.appendChild(heroOrderLink);
 
@@ -3032,6 +3481,8 @@
 
       var modalBody = document.createElement('div');
       modalBody.className = 'autogifter-modal-body';
+      modalBody.appendChild(giftStatusBar);
+      modalBody.appendChild(quickLogPrompt);
       modalBody.appendChild(columnsContainer);
 
       card.appendChild(closeBtn);
@@ -3697,6 +4148,7 @@
       extractDateFromChip: extractDateFromChip,
       extractEventDateFromChip: extractEventDateFromChip,
       injectBadge: injectBadge,
+      refreshTrackedBadgeSentStates: refreshTrackedBadgeSentStates,
       positionBadgeForChip: positionBadgeForChip,
       repositionTrackedBadges: repositionTrackedBadges,
       pruneOrphanedBadges: pruneOrphanedBadges,

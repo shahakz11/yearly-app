@@ -402,23 +402,28 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     );
     expect(hasHorizontalOverflow).toBe(false);
 
-    // Verify per-event explicit opt-in calendar action buttons on celebration cards
+    // Verify read-only scan button and per-event explicit opt-in calendar action buttons on celebration cards
+    await expect(popupPage.locator('#syncAllEventsBtn')).toContainText('Scan Calendar (Read-Only)');
     const firstEnrichBtn = popupPage.locator('.celebration-card .btn-enrich-event').first();
-    await expect(firstEnrichBtn).toContainText('Add Links & Reminders to Event');
-    await expect(popupPage.locator('.celebration-card .btn-remove-links').first()).toContainText(
-      'Remove Gift Links'
+    await expect(firstEnrichBtn).toContainText('Enrich Event');
+    await expect(popupPage.locator('.celebration-card .card-enrich-caption').first()).toContainText(
+      'Preserves your existing notes and reminders.'
     );
     await firstEnrichBtn.scrollIntoViewIfNeeded();
     await popupPage.screenshot({ path: '/tmp/popup-card-opt-in-actions.png' });
     await popupPage.evaluate(() => window.scrollTo(0, 0));
 
-    // F8: Open Settings Drawer, verify reminders start collapsed, expand reminders, toggle 14-day and 1-day reminders, save, reload, and verify persistence
+    // F8: Open Settings Drawer, verify reminders start collapsed, expand reminders, verify auto-enrich defaults off & Undo All Recent Edits (0) disabled, toggle 14-day and 1-day reminders, save, reload, and verify persistence
     await popupPage.locator('#settingsToggleBtn').click();
     await expect(popupPage.locator('#settingsDrawer')).not.toHaveClass(/hidden/);
     await expect(popupPage.locator('#remindersPanel')).toHaveClass(/hidden/);
     await popupPage.locator('#remindersToggle').click();
     await expect(popupPage.locator('#remindersPanel')).not.toHaveClass(/hidden/);
     await expect(popupPage.locator('#autoEnrichToggle')).not.toBeChecked();
+    await expect(popupPage.locator('#undoAllRecentEditsBtn')).toContainText(
+      'Undo All Recent Edits (0)'
+    );
+    await expect(popupPage.locator('#undoAllRecentEditsBtn')).toBeDisabled();
 
     await popupPage.locator('#remind14d').check();
     await popupPage.locator('#remind1d').check();

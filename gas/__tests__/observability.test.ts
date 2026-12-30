@@ -71,10 +71,11 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
   });
 
   describe('3. Google Workspace AddOn Diagnostics Integration', () => {
-    it('does not expose external webhook configuration or unreachable mark-sent handlers in AddOn', () => {
+    it('does not expose external webhook configuration in AddOn while exposing wired mark-sent and health logs handlers', () => {
       expect(AddOn.createHealthAndAlertSettingsSection).toBeUndefined();
       expect(AddOn.onSaveAndTestChatWebhook).toBeUndefined();
-      expect(AddOn.onManualMarkSent).toBeUndefined();
+      expect(typeof AddOn.onManualMarkSent).toBe('function');
+      expect(typeof AddOn.onViewHealthLogsCard).toBe('function');
     });
 
     it('onViewHealthLogsCard renders Cloud Logging diagnostics card without external webhooks', () => {

@@ -197,7 +197,8 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       end: { date: fmt(nextDay) },
     });
 
-    // Run twice to verify strict idempotency / deduplication
+    // Opt in to batch auto-enrichment and run twice to verify strict idempotency / deduplication
+    AddOn.saveAutoEnrichOnSyncEnabled(true);
     AddOn.autoSyncWeeklyTrigger();
     const countAfterFirst = MockCalendarAdvancedService.getEventsForCalendar('primary').length;
     const descAfterFirst = primaryEvt.description || '';
@@ -231,9 +232,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       const statusWidget = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
       expect(statusWidget.text).toContain('Not yet added to this event');
       const statusBtnSet = statusSection.widgets.find((w: any) => w.type === 'ButtonSet');
-      expect(
-        statusBtnSet.buttons.some((b: any) => b.text.includes('Add Yearly Reminders & Gift Links'))
-      ).toBe(true);
+      expect(statusBtnSet.buttons.some((b: any) => b.text.includes('Enrich Event'))).toBe(true);
 
       // Section 1: Suggested Greeting (single editable input, no duplicate DecoratedText preview)
       const greetingSection = card.sections[1];
