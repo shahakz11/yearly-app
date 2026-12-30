@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Deterministically generates extension/shared/tokens.css from shared/tokens.json.
+ * Deterministically generates extension/shared/tokens.css from shared/tokens.json
+ * and syncs extension/core/contrast-tokens.css from shared/tokens/contrast-tokens.css.
  * Uses only Node.js built-in modules (zero third-party dependencies).
  *
  * Usage:
- *   node scripts/sync-design-tokens.mjs          # Write extension/shared/tokens.css
+ *   node scripts/sync-design-tokens.mjs          # Write extension/shared/tokens.css & sync contrast tokens
  *   node scripts/sync-design-tokens.mjs --check  # Verify parity without writing
  */
 import fs from 'node:fs';
@@ -13,6 +14,15 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..');
+
+function parseRootArg(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--root' && argv[i + 1]) {
+      return path.resolve(argv[i + 1]);
+    }
+  }
+  return DEFAULT_ROOT_DIR;
+}
 
 function toKebabCase(str) {
   return String(str)
@@ -68,6 +78,8 @@ export function renderTokensCss(tokens) {
 export function syncDesignTokens({ rootDir = DEFAULT_ROOT_DIR, checkOnly = false } = {}) {
   const sourcePath = path.join(rootDir, 'shared', 'tokens.json');
   const targetPath = path.join(rootDir, 'extension', 'shared', 'tokens.css');
+  const contrastSourcePath = path.join(rootDir, 'shared', 'tokens', 'contrast-tokens.css');
+  const contrastTargetPath = path.join(rootDir, 'extension', 'core', 'contrast-tokens.css');
 
   if (!fs.existsSync(sourcePath)) {
     return {
@@ -76,8 +88,16 @@ export function syncDesignTokens({ rootDir = DEFAULT_ROOT_DIR, checkOnly = false
     };
   }
 
+  if (!fs.existsSync(contrastSourcePath)) {
+    return {
+      ok: false,
+      message: `Canonical contrast token source not found: ${path.relative(rootDir, contrastSourcePath)}`,
+    };
+  }
+
   const tokens = JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
   const expectedCss = renderTokensCss(tokens);
+  const expectedContrastBuf = fs.readFileSync(contrastSourcePath);
 
   if (checkOnly) {
     if (!fs.existsSync(targetPath)) {
@@ -93,24 +113,45 @@ export function syncDesignTokens({ rootDir = DEFAULT_ROOT_DIR, checkOnly = false
         message: `${path.relative(rootDir, targetPath)} is out of sync with shared/tokens.json — run npm run build:tokens`,
       };
     }
+
+    if (!fs.existsSync(contrastTargetPath)) {
+      return {
+        ok: false,
+        message: `Synced contrast token stylesheet missing: ${path.relative(rootDir, contrastTargetPath)} — run npm run build:tokens`,
+      };
+    }
+    const actualContrastBuf = fs.readFileSync(contrastTargetPath);
+    if (!actualContrastBuf.equals(expectedContrastBuf)) {
+      return {
+        ok: false,
+        message: `${path.relative(rootDir, contrastTargetPath)} is out of sync with shared/tokens/contrast-tokens.css — edit shared/tokens/contrast-tokens.css and run npm run build:tokens`,
+      };
+    }
+
     return {
       ok: true,
-      message: `${path.relative(rootDir, targetPath)} matches shared/tokens.json`,
+      message: `${path.relative(rootDir, targetPath)} matches shared/tokens.json; ${path.relative(rootDir, contrastTargetPath)} matches shared/tokens/contrast-tokens.css`,
     };
   }
 
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   fs.writeFileSync(targetPath, expectedCss, 'utf8');
+
+  fs.mkdirSync(path.dirname(contrastTargetPath), { recursive: true });
+  fs.writeFileSync(contrastTargetPath, expectedContrastBuf);
+
   return {
     ok: true,
-    message: `Generated ${path.relative(rootDir, targetPath)} from shared/tokens.json`,
+    message: `Generated ${path.relative(rootDir, targetPath)} from shared/tokens.json and synced ${path.relative(rootDir, contrastTargetPath)} from shared/tokens/contrast-tokens.css`,
   };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const checkOnly = process.argv.includes('--check');
-  const result = syncDesignTokens({ checkOnly });
+  const argv = process.argv.slice(2);
+  const checkOnly = argv.includes('--check');
+  const rootDir = parseRootArg(argv);
+  const result = syncDesignTokens({ rootDir, checkOnly });
   if (!result.ok) {
     console.error(`Error: ${result.message}`);
     process.exit(1);

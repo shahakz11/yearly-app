@@ -1,9 +1,9 @@
 /*
  * Yearly Shared Semantic Contrast Tokens (WCAG 2.2 AA)
  * Canonical source: shared/tokens/contrast-tokens.css
- * Distributed copies:
- *   - docs/assets/contrast-tokens.css
- *   - extension/core/contrast-tokens.css
+ * Edit ONLY this canonical file, then run:
+ *   - `npm run build:tokens` to sync extension/core/contrast-tokens.css
+ *   - `npm run build:docs:css` to bundle into docs/assets/styles.css
  *
  * All foreground/background token pairs meet or exceed:
  *   - 4.5:1 for normal text (WCAG SC 1.4.3 / Technique G18)
