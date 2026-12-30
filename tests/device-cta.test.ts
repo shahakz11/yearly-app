@@ -626,8 +626,14 @@ describe('Shared device-aware CTA module (docs/assets/device-cta.js)', () => {
     it('aligns #mobile-quiz-handoff in docs/index.html and delegates quiz device detection to window.YearlyDeviceCta', () => {
       const indexHtml = fs.readFileSync(path.join(DOCS_DIR, 'index.html'), 'utf8');
       expect(indexHtml).not.toContain('Chrome™ extension installs on desktop');
-      expect(indexHtml).toContain(
+      expect(indexHtml).not.toContain(
         'Or install the Google Workspace™ Add-on below — works on mobile &amp; any browser.'
+      );
+      expect(indexHtml).toContain(
+        'Or install the Google Workspace™ Add-on above — works on mobile &amp; any browser.'
+      );
+      expect(indexHtml.indexOf('id="mobile-quiz-handoff"')).toBeGreaterThan(
+        indexHtml.indexOf('data-install-slot="hero"')
       );
 
       const quizJs = fs.readFileSync(path.join(DOCS_DIR, 'assets', 'quiz.js'), 'utf8');
