@@ -895,7 +895,6 @@
 
       policyBanner.appendChild(scopeLine);
       policyBanner.appendChild(cutoffLine);
-      card.appendChild(policyBanner);
 
       var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 3) : [];
       var affiliateId = getConfiguredAffiliateId(core);
@@ -1163,13 +1162,16 @@
       // --- GIFT CARDS VS FLOWER BOUQUETS TAB SWITCHER ---
       var giftCardSection = null;
       var flowerSection = null;
+      var popupGcTab = null;
+      var popupFlTab = null;
+      var syncPopupGiftTabs = null;
 
       if (digitalPartners.length > 0 && bestsellers && bestsellers.length > 0) {
         var popupTabsRow = document.createElement('div');
         popupTabsRow.className = 'popup-gift-tabs';
         popupTabsRow.setAttribute('role', 'tablist');
 
-        var popupGcTab = document.createElement('button');
+        popupGcTab = document.createElement('button');
         popupGcTab.type = 'button';
         popupGcTab.className = 'popup-gift-tab' + (activeGiftTab === 'giftcards' ? ' active' : '');
         popupGcTab.dataset.tab = 'giftcards';
@@ -1177,7 +1179,7 @@
         popupGcTab.setAttribute('aria-selected', activeGiftTab === 'giftcards' ? 'true' : 'false');
         setIconText(popupGcTab, '🎁', 'Gift Cards ($15–$100)');
 
-        var popupFlTab = document.createElement('button');
+        popupFlTab = document.createElement('button');
         popupFlTab.type = 'button';
         popupFlTab.className = 'popup-gift-tab' + (activeGiftTab === 'flowers' ? ' active' : '');
         popupFlTab.dataset.tab = 'flowers';
@@ -1185,7 +1187,7 @@
         popupFlTab.setAttribute('aria-selected', activeGiftTab === 'flowers' ? 'true' : 'false');
         setIconText(popupFlTab, '💐', 'Flower Bouquets');
 
-        function syncPopupGiftTabs() {
+        syncPopupGiftTabs = function () {
           if (activeGiftTab === 'giftcards') {
             popupGcTab.classList.add('active');
             popupFlTab.classList.remove('active');
@@ -1202,7 +1204,7 @@
             if (giftCardSection) giftCardSection.classList.add('popup-panel-hidden');
           }
           updatePopupShareLinks();
-        }
+        };
 
         popupGcTab.addEventListener('click', function (e) {
           e.stopPropagation();
@@ -1369,6 +1371,7 @@
         );
         flowerHeaderRow.appendChild(floralRegionBadge);
         flowerSection.appendChild(flowerHeaderRow);
+        flowerSection.appendChild(policyBanner);
 
         var bouquetGrid = document.createElement('div');
         bouquetGrid.className = 'bouquet-grid';
@@ -1491,26 +1494,22 @@
 
         flowerSection.appendChild(bouquetGrid);
 
-        if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
-          var fallbackPartnerUrl = core.buildPartnerUrl(digitalPartners[0].id, {
-            amount: selectedAmount,
-            surface: 'chrome_popup',
-            occasion: occasionCategory || celebrationType,
-            recipientName: recipientName,
+        if (digitalPartners.length > 0) {
+          var popupFallbackBtn = document.createElement('button');
+          popupFallbackBtn.type = 'button';
+          popupFallbackBtn.className = 'popup-digital-fallback-link';
+          popupFallbackBtn.textContent = deliveryPolicy.digitalFallbackCta;
+          popupFallbackBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            activeGiftTab = 'giftcards';
+            if (typeof syncPopupGiftTabs === 'function') {
+              syncPopupGiftTabs();
+            }
+            if (popupGcTab && typeof popupGcTab.focus === 'function') {
+              popupGcTab.focus();
+            }
           });
-          if (fallbackPartnerUrl) {
-            var popupFallbackLink = document.createElement('a');
-            popupFallbackLink.href = normalizeHttpsUrl(fallbackPartnerUrl);
-            popupFallbackLink.setAttribute('href', normalizeHttpsUrl(fallbackPartnerUrl));
-            popupFallbackLink.target = '_blank';
-            popupFallbackLink.rel = 'noopener noreferrer';
-            popupFallbackLink.className = 'popup-digital-fallback-link';
-            popupFallbackLink.textContent = deliveryPolicy.digitalFallbackCta;
-            popupFallbackLink.addEventListener('click', function (e) {
-              e.stopPropagation();
-            });
-            flowerSection.appendChild(popupFallbackLink);
-          }
+          flowerSection.appendChild(popupFallbackBtn);
         }
 
         card.appendChild(flowerSection);

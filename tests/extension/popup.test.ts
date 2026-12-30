@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { setupMockEnvironment, MockEvent } from './helpers/domMock';
 
 describe('Popup Controller & UI (extension/popup/popup.js)', () => {
@@ -1658,23 +1660,40 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         container
       );
 
-      const banner = futureCard.querySelector('.popup-delivery-policy-banner');
+      const flowerSection = futureCard.querySelector('.flowers-section');
+      const giftCardSection = futureCard.querySelector('.giftcard-section');
+      const banner = flowerSection?.querySelector('.popup-delivery-policy-banner');
       expect(banner).not.toBeNull();
       expect(banner?.textContent).toContain('US & Canada local florist delivery');
       expect(banner?.textContent).toContain('Service fee applies at checkout');
       expect(banner?.textContent).toContain('Sat, Dec 12 (in 3 days)');
       expect(banner?.dataset.cutoffStatus).toBe('scheduled_open');
+      expect(giftCardSection?.querySelector('.popup-delivery-policy-banner')).toBeNull();
 
-      const flowerSection = futureCard.querySelector('.flowers-section');
       const flowerCard = flowerSection?.querySelector('.bouquet-card');
       expect(flowerCard?.getAttribute('href')).toContain('delivery_date=2026-12-12');
 
-      const fallbackLink = futureCard.querySelector('.popup-digital-fallback-link');
-      expect(fallbackLink).not.toBeNull();
-      expect(fallbackLink?.textContent).toContain('Switch to digital gift cards');
-      expect(fallbackLink?.getAttribute('href')).toMatch(/^https:\/\//);
+      const fallbackBtn = flowerSection?.querySelector('.popup-digital-fallback-link') as any;
+      expect(fallbackBtn).not.toBeNull();
+      expect(fallbackBtn?.tagName).toBe('BUTTON');
+      expect(fallbackBtn?.type).toBe('button');
+      expect(fallbackBtn?.getAttribute('href')).toBeNull();
+      expect(fallbackBtn?.textContent).toContain('Switch to digital gift cards');
 
-      // Past-cutoff same-day Saturday card shows warning banner and instant gift card CTA
+      // Clicking fallback button switches to Digital Gift Cards tab in place and hides Flowers panel (and banner)
+      const giftTabs = futureCard.querySelectorAll('.popup-gift-tab');
+      const gcTab = giftTabs.find((t: any) => t.dataset.tab === 'giftcards') as any;
+      const flTab = giftTabs.find((t: any) => t.dataset.tab === 'flowers') as any;
+      const focusSpy = jest.fn();
+      gcTab.focus = focusSpy;
+      fallbackBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(gcTab.getAttribute('aria-selected')).toBe('true');
+      expect(flTab.getAttribute('aria-selected')).toBe('false');
+      expect(giftCardSection?.classList.contains('popup-panel-hidden')).toBe(false);
+      expect(flowerSection?.classList.contains('popup-panel-hidden')).toBe(true);
+      expect(focusSpy).toHaveBeenCalledTimes(1);
+
+      // Past-cutoff same-day Saturday card shows warning banner inside Flowers section
       const missedCard = popup.renderCelebrationCard(
         {
           id: 'evt-policy-missed',
@@ -1686,13 +1705,49 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         },
         container
       );
-      const missedBanner = missedCard.querySelector('.popup-delivery-policy-banner');
+      const missedBanner = missedCard
+        .querySelector('.flowers-section')
+        ?.querySelector('.popup-delivery-policy-banner');
       expect(missedBanner?.classList.contains('warning')).toBe(true);
       expect(missedBanner?.dataset.cutoffStatus).toBe('same_day_missed');
       expect(missedBanner?.textContent).toContain('Past 2:00 PM cutoff');
     } finally {
       core.resetPartnerCredentials();
     }
+  });
+
+  it('omits popup digital fallback button when no digital partners are configured and includes dark-mode rules in popup.css', () => {
+    core.resetPartnerCredentials();
+    const container = env.document.createElement('div');
+    const card = popup.renderCelebrationCard(
+      {
+        id: 'evt-no-partners',
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+        date: '2026-12-15',
+        daysUntil: 5,
+        now: new Date(2026, 11, 10, 10, 0, 0),
+      },
+      container
+    );
+    expect(card.querySelector('.popup-digital-fallback-link')).toBeNull();
+    expect(
+      card.querySelector('.flowers-section')?.querySelector('.popup-delivery-policy-banner')
+    ).not.toBeNull();
+
+    const css = fs.readFileSync(path.resolve(__dirname, '../../extension/popup/popup.css'), 'utf8');
+    const darkIdx = css.indexOf('@media (prefers-color-scheme: dark)');
+    expect(darkIdx).toBeGreaterThan(-1);
+    const darkBlock = css.slice(darkIdx);
+    expect(darkBlock).toContain('.popup-delivery-policy-banner');
+    expect(darkBlock).toContain('.popup-delivery-policy-banner.warning');
+    expect(darkBlock).toContain('.popup-digital-fallback-link');
+    expect(darkBlock).toContain('.status-pill.checking');
+    expect(darkBlock).toContain('.status-pill.cached');
+    expect(darkBlock).toContain('.status-pill.not-connected');
+    expect(darkBlock).toContain('.status-pill.error');
+    expect(darkBlock).toContain('.sync-feedback.warning');
+    expect(darkBlock).toContain('.btn-retry-sync');
   });
 
   it('persists syncWindowDays (30/90/365) and selectedCalendarIds from Settings Drawer and displays calendar labels on cards', async () => {
