@@ -17,6 +17,41 @@
   var GA4_MEASUREMENT_ID = 'G-2KK154DBE3';
 
   var CONSENT_STORAGE_KEY = 'yearly_consent_choice';
+  // EEA (27 EU member states + IS, LI, NO) + United Kingdom (GB) + Switzerland (CH)
+  var CONSENT_REQUIRED_REGIONS = [
+    'AT',
+    'BE',
+    'BG',
+    'CH',
+    'CY',
+    'CZ',
+    'DE',
+    'DK',
+    'EE',
+    'ES',
+    'FI',
+    'FR',
+    'GB',
+    'GR',
+    'HR',
+    'HU',
+    'IE',
+    'IS',
+    'IT',
+    'LI',
+    'LT',
+    'LU',
+    'LV',
+    'MT',
+    'NL',
+    'NO',
+    'PL',
+    'PT',
+    'RO',
+    'SE',
+    'SI',
+    'SK',
+  ];
   var ATTRIBUTION_STORAGE_KEY = 'yearly_attribution_params';
   var ATTRIBUTION_KEYS = [
     'gclid',
@@ -100,12 +135,21 @@
   window.gtag = gtag;
 
   // Must execute BEFORE loading gtag.js and before gtag('js', ...) / gtag('config', ...)
+  // 1) Strict opt-in default for EEA, UK (GB), and Switzerland (CH)
   gtag('consent', 'default', {
     ad_storage: 'denied',
     ad_user_data: 'denied',
     ad_personalization: 'denied',
     analytics_storage: 'denied',
+    region: CONSENT_REQUIRED_REGIONS,
     wait_for_update: 500,
+  });
+  // 2) Global default: aggregate analytics enabled with one-click opt-out; ad signals remain denied until opt-in
+  gtag('consent', 'default', {
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied',
+    analytics_storage: 'granted',
   });
   gtag('set', 'url_passthrough', true);
 
@@ -129,7 +173,6 @@
     }
   }
 
-  loadGtagScript();
   gtag('js', new Date());
   gtag('config', GOOGLE_ADS_ID);
   if (hasValidGa4Id()) {
@@ -137,10 +180,12 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 1b. Opt-in Consent Banner & Preference Toggle (dependency-free, zero CLS)
+  // 1b. Consent Banner & Preference Toggle (dependency-free, zero CLS)
   // ---------------------------------------------------------------------------
   var bannerEl = null;
   var toggleEl = null;
+  var toggleDotEl = null;
+  var toggleLabelEl = null;
 
   function getPrivacyHref() {
     try {
@@ -160,9 +205,25 @@
     }
     if (toggleEl) {
       toggleEl.style.display = current ? 'inline-flex' : 'none';
-      var statusLabel = current === 'granted' ? 'Analytics: On' : 'Analytics: Off';
-      toggleEl.textContent = statusLabel;
-      toggleEl.setAttribute('aria-label', statusLabel + ' — Manage analytics consent preferences');
+      var isOn = current === 'granted';
+      var statusLabel = isOn ? 'Analytics: On' : 'Analytics: Off';
+      if (toggleLabelEl) {
+        toggleLabelEl.textContent = statusLabel;
+      } else {
+        toggleEl.textContent = statusLabel;
+      }
+      if (toggleDotEl) {
+        toggleDotEl.style.background = isOn ? '#10b981' : '#94a3b8';
+      }
+      toggleEl.style.borderColor = isOn ? '#6ee7b7' : '#cbd5e1';
+      toggleEl.style.background = isOn ? 'rgba(236,253,245,0.96)' : 'rgba(255,255,255,0.95)';
+      toggleEl.style.color = isOn ? '#065f46' : '#475569';
+      toggleEl.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+      toggleEl.setAttribute('data-consent-state', current || 'default');
+      toggleEl.setAttribute(
+        'aria-label',
+        statusLabel + ' — Open analytics consent preferences or opt out',
+      );
     }
   }
 
@@ -235,7 +296,7 @@
     textWrap.style.cssText = 'margin:0;flex:1 1 280px;color:#334155;';
     textWrap.appendChild(
       document.createTextNode(
-        'We use optional analytics on yearly.click (Google Consent Mode v2) to measure site visits and quiz completions. Your Google Calendar data is never tracked. ',
+        'We use privacy-first analytics on yearly.click (Google Consent Mode v2) to measure visits and quiz completions. Opt-in is required in the EEA, UK, and CH; ad cookies stay off unless accepted, and your Google Calendar data is never tracked. ',
       ),
     );
 
@@ -315,6 +376,15 @@
       'box-shadow:0 4px 12px rgba(15,23,42,0.08)',
       'cursor:pointer',
     ].join(';');
+
+    var toggleDot = document.createElement('span');
+    toggleDot.setAttribute('aria-hidden', 'true');
+    toggleDot.style.cssText =
+      'display:inline-block;width:7px;height:7px;border-radius:9999px;background:#94a3b8;flex-shrink:0;';
+    var toggleLabel = document.createElement('span');
+    toggle.appendChild(toggleDot);
+    toggle.appendChild(toggleLabel);
+
     toggle.addEventListener('click', function () {
       openConsentBanner();
     });
@@ -323,6 +393,8 @@
     document.body.appendChild(toggle);
     bannerEl = banner;
     toggleEl = toggle;
+    toggleDotEl = toggleDot;
+    toggleLabelEl = toggleLabel;
     updateConsentUi();
   }
 
@@ -664,6 +736,7 @@
   document.addEventListener('click', handleDocumentClick, true);
 
   function onDomReady() {
+    loadGtagScript();
     decorateLinks();
     mountConsentUi();
   }

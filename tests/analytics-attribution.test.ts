@@ -3,9 +3,57 @@ import path from 'node:path';
 import vm from 'node:vm';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const ANALYTICS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'analytics.js');
-const INDEX_HTML_PATH = path.join(ROOT_DIR, 'docs', 'index.html');
-const QUIZ_HTML_PATH = path.join(ROOT_DIR, 'docs', 'quiz', 'index.html');
+const DOCS_DIR = path.join(ROOT_DIR, 'docs');
+const ANALYTICS_PATH = path.join(DOCS_DIR, 'assets', 'analytics.js');
+const INDEX_HTML_PATH = path.join(DOCS_DIR, 'index.html');
+const QUIZ_HTML_PATH = path.join(DOCS_DIR, 'quiz', 'index.html');
+
+const ALL_PUBLIC_HTML_PAGES = [
+  'index.html',
+  'quiz/index.html',
+  'privacy.html',
+  'support.html',
+  'terms.html',
+  'google-calendar-birthday-reminders/index.html',
+  'send-flowers-from-google-calendar/index.html',
+  'how-to-never-forget-birthdays/index.html',
+  'yearly-vs-calendar-reminders-and-florists/index.html',
+];
+
+const EXPECTED_CONSENT_REQUIRED_REGIONS = [
+  'AT',
+  'BE',
+  'BG',
+  'CH',
+  'CY',
+  'CZ',
+  'DE',
+  'DK',
+  'EE',
+  'ES',
+  'FI',
+  'FR',
+  'GB',
+  'GR',
+  'HR',
+  'HU',
+  'IE',
+  'IS',
+  'IT',
+  'LI',
+  'LT',
+  'LU',
+  'LV',
+  'MT',
+  'NL',
+  'NO',
+  'PL',
+  'PT',
+  'RO',
+  'SE',
+  'SI',
+  'SK',
+];
 
 interface MockAnchor {
   attrs: Record<string, string>;
@@ -37,6 +85,7 @@ function runAnalyticsSandbox(options: {
   initialSessionStorage?: Record<string, string>;
   initialLocalStorage?: Record<string, string>;
   anchors?: MockAnchor[];
+  existingGtagScript?: boolean;
 }) {
   const sessionMap = new Map<string, string>(Object.entries(options.initialSessionStorage || {}));
   const localMap = new Map<string, string>(Object.entries(options.initialLocalStorage || {}));
@@ -83,7 +132,10 @@ function runAnalyticsSandbox(options: {
       },
     ],
     createElement: () => ({ async: false, src: '' }),
-    querySelector: () => null,
+    querySelector: (selector: string) =>
+      options.existingGtagScript && selector.includes('googletagmanager.com/gtag/js')
+        ? { src: 'https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3' }
+        : null,
     querySelectorAll: (selector: string) => (selector === 'a[href]' ? anchors : []),
     addEventListener: (type: string, cb: (ev: unknown) => void) => {
       if (!listeners[type]) listeners[type] = [];
@@ -146,7 +198,7 @@ function runAnalyticsSandbox(options: {
 }
 
 describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
-  it('initializes Google Consent Mode v2 defaults to denied before loading gtag.js for G-2KK154DBE3 and AW-18531225974', () => {
+  it('initializes region-scoped EEA/GB/CH denied defaults followed by global analytics_storage granted default before js/config', () => {
     const { dataLayer, appendedScripts, YearlyAnalytics } = runAnalyticsSandbox({
       url: 'https://yearly.click/',
     });
@@ -160,17 +212,42 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
         ad_user_data: 'denied',
         ad_personalization: 'denied',
         analytics_storage: 'denied',
+        region: EXPECTED_CONSENT_REQUIRED_REGIONS,
         wait_for_update: 500,
       },
     ]);
-    expect(entries[1]).toEqual(['set', 'url_passthrough', true]);
-    expect(entries.some((e) => e[0] === 'config' && e[1] === 'AW-18531225974')).toBe(true);
-    expect(entries.some((e) => e[0] === 'config' && e[1] === 'G-2KK154DBE3')).toBe(true);
+    expect(entries[1]).toEqual([
+      'consent',
+      'default',
+      {
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: 'granted',
+      },
+    ]);
+    expect(entries[2]).toEqual(['set', 'url_passthrough', true]);
+
+    const jsIdx = entries.findIndex((e) => e[0] === 'js');
+    const adsConfigIdx = entries.findIndex((e) => e[0] === 'config' && e[1] === 'AW-18531225974');
+    const ga4ConfigIdx = entries.findIndex((e) => e[0] === 'config' && e[1] === 'G-2KK154DBE3');
+    expect(jsIdx).toBeGreaterThan(2);
+    expect(adsConfigIdx).toBeGreaterThan(jsIdx);
+    expect(ga4ConfigIdx).toBeGreaterThan(jsIdx);
+    expect(appendedScripts).toHaveLength(1);
     expect(appendedScripts[0].src).toBe('https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3');
     expect(YearlyAnalytics.getConsent()).toBeNull();
   });
 
-  it('updates gtag consent and persists choice in localStorage across reloads', () => {
+  it('does not append a duplicate gtag.js script tag when static gtag.js markup is already present', () => {
+    const { appendedScripts } = runAnalyticsSandbox({
+      url: 'https://yearly.click/',
+      existingGtagScript: true,
+    });
+    expect(appendedScripts).toHaveLength(0);
+  });
+
+  it('updates gtag consent and honors persisted granted or denied opt-out choices in localStorage across reloads', () => {
     const first = runAnalyticsSandbox({ url: 'https://yearly.click/' });
     first.YearlyAnalytics.setConsent('granted');
 
@@ -189,7 +266,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       },
     ]);
 
-    // Simulate reload with persisted choice
+    // Simulate reload with persisted granted choice
     const reloaded = runAnalyticsSandbox({
       url: 'https://yearly.click/quiz/',
       initialLocalStorage: { yearly_consent_choice: 'granted' },
@@ -197,7 +274,9 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     const reloadedEntries = reloaded.dataLayer.map((args) => Array.from(args));
     expect(reloadedEntries[0][0]).toBe('consent');
     expect(reloadedEntries[0][1]).toBe('default');
-    expect(reloadedEntries[2]).toEqual([
+    expect(reloadedEntries[1][0]).toBe('consent');
+    expect(reloadedEntries[1][1]).toBe('default');
+    expect(reloadedEntries[3]).toEqual([
       'consent',
       'update',
       {
@@ -221,6 +300,42 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
         analytics_storage: 'denied',
       },
     ]);
+
+    // Simulate reload with persisted denied opt-out choice overriding global analytics_storage: 'granted'
+    const optedOutReload = runAnalyticsSandbox({
+      url: 'https://yearly.click/',
+      initialLocalStorage: { yearly_consent_choice: 'denied' },
+    });
+    const optedOutEntries = optedOutReload.dataLayer.map((args) => Array.from(args));
+    expect(optedOutEntries[3]).toEqual([
+      'consent',
+      'update',
+      {
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: 'denied',
+      },
+    ]);
+    const jsIdx = optedOutEntries.findIndex((e) => e[0] === 'js');
+    expect(jsIdx).toBeGreaterThan(3);
+  });
+
+  it('includes static gtag.js markup for G-2KK154DBE3 after analytics.js in <head> across all 9 docs/ HTML pages', () => {
+    const staticGtagTag =
+      '<script async src="https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3"></script>';
+    for (const relPath of ALL_PUBLIC_HTML_PAGES) {
+      const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
+      const headMatch = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+      expect(headMatch).not.toBeNull();
+      const headHtml = headMatch![1];
+      const analyticsIdx = headHtml.search(
+        /<script\s+src="(?:\.\.\/)?assets\/analytics\.js"><\/script>/
+      );
+      const gtagIdx = headHtml.indexOf(staticGtagTag);
+      expect(analyticsIdx).toBeGreaterThan(-1);
+      expect(gtagIdx).toBeGreaterThan(analyticsIdx);
+    }
   });
 
   it('captures UTM parameters into sessionStorage without setting cookies', () => {
