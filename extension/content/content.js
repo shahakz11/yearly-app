@@ -2338,6 +2338,19 @@
         '.autogifter-share-status-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.4; background: var(--ag-copied-bg); color: var(--ag-copied-text); border: 1px solid var(--ag-copied-border); white-space: nowrap; }',
         '.autogifter-share-status-badge.greeting-only { background: var(--ag-surface-muted); color: var(--ag-text-muted); border-color: var(--ag-border-strong); }',
         '.autogifter-share-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 8px; }',
+        '.autogifter-claim-link-wrap { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }',
+        '.autogifter-claim-link-label { font-size: 11px; font-weight: 600; color: var(--ag-text-secondary); }',
+        '.autogifter-claim-link-input { width: 100%; box-sizing: border-box; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--ag-border-strong); background: var(--ag-surface); color: var(--ag-text); font-size: 12px; font-family: inherit; }',
+        '.autogifter-claim-link-input:focus { outline: none; border-color: var(--yearly-rose-primary); box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.16); }',
+        '.autogifter-share-hint { margin: 4px 0 0; font-size: 11px; color: var(--ag-text-muted); text-align: center; }',
+        '.autogifter-share-hint.error { color: var(--yearly-rose-dark); }',
+        '.autogifter-addressless-panel { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: var(--ag-surface); border: 1px solid var(--yearly-rose-border); }',
+        '.autogifter-addressless-helper { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ag-text-secondary); }',
+        '.autogifter-addressless-budget-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }',
+        '.autogifter-addressless-chip { appearance: none; padding: 9px 6px; border-radius: 8px; border: 1px solid var(--yearly-rose-border); background: var(--ag-surface); color: var(--ag-text); font-size: 13px; font-weight: 600; font-family: inherit; cursor: pointer; }',
+        '.autogifter-addressless-chip.active { border-color: var(--yearly-rose-primary); background: var(--yearly-rose-light); color: var(--yearly-rose-dark); }',
+        '.autogifter-btn-addressless-cta { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; box-sizing: border-box; padding: 11px 16px; border-radius: 9px; background: var(--yearly-rose-primary); color: #ffffff; font-size: 13px; font-weight: 600; text-decoration: none; }',
+        '.autogifter-btn-addressless-cta:hover { background: var(--yearly-rose-hover); }',
         '.autogifter-btn-copy, .autogifter-btn-whatsapp, .autogifter-btn-email { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 10px; border-radius: 9px; font-size: 12.5px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }',
         '.autogifter-btn-copy { background: var(--ag-surface-bg); color: var(--ag-text-primary); border: 1px solid var(--ag-border-strong); }',
         '.autogifter-btn-copy:hover { background: var(--ag-surface-muted); }',
@@ -2929,6 +2942,33 @@
       messageCard.appendChild(greetingTextarea);
       greetingSection.appendChild(messageCard);
 
+      // Optional claim link input (paste partner-generated gift claim URL)
+      var pastedClaimUrl = '';
+      var claimLinkWrap = document.createElement('div');
+      claimLinkWrap.className = 'autogifter-claim-link-wrap';
+
+      var claimLinkLabel = document.createElement('label');
+      claimLinkLabel.className = 'autogifter-claim-link-label';
+      claimLinkLabel.textContent = 'Paste claim link to share (optional)';
+
+      var claimLinkInput = document.createElement('input');
+      claimLinkInput.type = 'url';
+      claimLinkInput.className = 'autogifter-claim-link-input';
+      claimLinkInput.placeholder = 'https://...';
+      claimLinkInput.setAttribute('aria-label', 'Attach gift link for ' + recipientName);
+      claimLinkInput.addEventListener('input', function () {
+        pastedClaimUrl = claimLinkInput.value || '';
+        updateShareLinks();
+      });
+
+      claimLinkWrap.appendChild(claimLinkLabel);
+      claimLinkWrap.appendChild(claimLinkInput);
+      greetingSection.appendChild(claimLinkWrap);
+
+      var shareHint = document.createElement('p');
+      shareHint.className = 'autogifter-share-hint';
+      shareHint.textContent = 'Shares greeting only until you paste a gift link';
+
       // Include gift link toggle row + Greeting-only status indicator
       var shareToggleRow = document.createElement('div');
       shareToggleRow.className = 'autogifter-share-toggle-row';
@@ -3023,6 +3063,7 @@
             region: activeRegion,
             activeTab: activeTab,
             includeGiftLink: includeGiftLink,
+            claimUrl: pastedClaimUrl,
             selectedPartner: selectedPartner,
             selectedAmount: effectiveAmount,
             selectedItem: selectedItem,
@@ -3067,12 +3108,30 @@
       function updateShareLinks() {
         var msg = greetingTextarea.value || '';
         var ctx = getActiveShareContext();
+        var rawClaimTrimmed = String(pastedClaimUrl || '').trim();
+        var hasValidClaim = Boolean(
+          rawClaimTrimmed &&
+          core &&
+          typeof core.sanitizeClaimUrl === 'function' &&
+          core.sanitizeClaimUrl(rawClaimTrimmed)
+        );
         if (ctx && ctx.giftLink) {
           shareStatusBadge.textContent = 'Gift link included';
           shareStatusBadge.classList.remove('greeting-only');
+          shareHint.textContent = hasValidClaim
+            ? 'Gift claim link attached to WhatsApp & Email'
+            : 'Gift link included in WhatsApp & Email';
+          shareHint.classList.remove('error');
         } else {
           shareStatusBadge.textContent = 'Greeting only';
           shareStatusBadge.classList.add('greeting-only');
+          if (rawClaimTrimmed && !hasValidClaim) {
+            shareHint.textContent = 'Enter a valid https:// gift claim link';
+            shareHint.classList.add('error');
+          } else {
+            shareHint.textContent = 'Shares greeting only until you paste a gift link';
+            shareHint.classList.remove('error');
+          }
         }
         var shareOptions = {
           greeting: msg,
@@ -3171,6 +3230,7 @@
       shareRow.appendChild(whatsappLink);
       shareRow.appendChild(emailLink);
       greetingSection.appendChild(shareRow);
+      greetingSection.appendChild(shareHint);
 
       // --- RECIPIENT NOTES & GIFT IDEAS (INLINE PROFILE) ---
       var modalNotesSection = document.createElement('div');
@@ -3444,6 +3504,127 @@
       tabsRow.appendChild(allTabBtn);
       tabsRow.appendChild(giftCardsTabBtn);
       tabsRow.appendChild(flowersTabBtn);
+
+      // Optional "No Address Needed" tab & panel when an address-less partner is enabled
+      var addresslessPartners =
+        core && typeof core.getAddresslessPartners === 'function'
+          ? core.getAddresslessPartners({ region: activeRegion })
+          : [];
+      var addresslessPartner = addresslessPartners.length > 0 ? addresslessPartners[0] : null;
+      var addresslessTabBtn = null;
+      var addresslessSection = null;
+
+      if (addresslessPartner) {
+        addresslessTabBtn = document.createElement('button');
+        addresslessTabBtn.id = 'autogifter-tab-addressless';
+        addresslessTabBtn.type = 'button';
+        addresslessTabBtn.className = 'autogifter-tab-btn';
+        addresslessTabBtn.dataset.tab = 'addressless';
+        addresslessTabBtn.setAttribute('role', 'tab');
+        addresslessTabBtn.setAttribute('aria-selected', 'false');
+        addresslessTabBtn.setAttribute('aria-controls', 'autogifter-panel-addressless');
+        addresslessTabBtn.setAttribute('tabindex', '-1');
+        addresslessTabBtn.textContent = '🎁 No Address Needed';
+        tabsRow.appendChild(addresslessTabBtn);
+
+        var modalAddrAmounts =
+          Array.isArray(addresslessPartner.supportedAmounts) &&
+          addresslessPartner.supportedAmounts.length > 0
+            ? addresslessPartner.supportedAmounts
+            : [25, 50, 75, 100];
+        var selectedModalAddrAmount =
+          modalAddrAmounts.indexOf(addresslessPartner.defaultAmount) !== -1
+            ? addresslessPartner.defaultAmount
+            : modalAddrAmounts[0];
+
+        addresslessSection = document.createElement('div');
+        addresslessSection.id = 'autogifter-panel-addressless';
+        addresslessSection.className =
+          'autogifter-section autogifter-addressless-panel autogifter-panel-hidden';
+        addresslessSection.dataset.panel = 'addressless';
+        addresslessSection.setAttribute('role', 'tabpanel');
+        addresslessSection.setAttribute('aria-labelledby', 'autogifter-tab-addressless');
+
+        var modalAddrHelper = document.createElement('p');
+        modalAddrHelper.className = 'autogifter-addressless-helper';
+        modalAddrHelper.textContent =
+          addresslessPartner.tagline ||
+          'Recipient enters their own address and can swap their gift';
+        addresslessSection.appendChild(modalAddrHelper);
+
+        var modalAddrBudgetRow = document.createElement('div');
+        modalAddrBudgetRow.className = 'autogifter-addressless-budget-row';
+        modalAddrBudgetRow.setAttribute('role', 'radiogroup');
+        modalAddrBudgetRow.setAttribute('aria-label', 'Gift budget');
+
+        var modalAddrCta = document.createElement('a');
+        modalAddrCta.className = 'autogifter-btn-addressless-cta';
+        modalAddrCta.target = '_blank';
+        modalAddrCta.rel = 'noopener noreferrer';
+        modalAddrCta.textContent = 'Open Partner Gift Link ↗';
+
+        function syncModalAddressless() {
+          var chips = modalAddrBudgetRow.querySelectorAll('.autogifter-addressless-chip');
+          for (var ci = 0; ci < chips.length; ci++) {
+            var isSel = Number(chips[ci].dataset.amount) === selectedModalAddrAmount;
+            if (isSel) {
+              chips[ci].classList.add('active');
+              chips[ci].setAttribute('aria-checked', 'true');
+            } else {
+              chips[ci].classList.remove('active');
+              chips[ci].setAttribute('aria-checked', 'false');
+            }
+          }
+          var href =
+            core && typeof core.buildAddresslessGiftUrl === 'function'
+              ? core.buildAddresslessGiftUrl(addresslessPartner.id, {
+                  amount: selectedModalAddrAmount,
+                  surface: 'ext_modal',
+                  occasion: occasionCategory || celebrationType,
+                  slot: 'addressless',
+                })
+              : '';
+          modalAddrCta.href = href;
+          modalAddrCta.setAttribute('href', href);
+        }
+
+        modalAddrAmounts.forEach(function (amt) {
+          var chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className =
+            'autogifter-addressless-chip' + (amt === selectedModalAddrAmount ? ' active' : '');
+          chip.dataset.amount = String(amt);
+          chip.setAttribute('role', 'radio');
+          chip.setAttribute('aria-checked', amt === selectedModalAddrAmount ? 'true' : 'false');
+          chip.textContent = '$' + amt;
+          chip.addEventListener('click', function (e) {
+            e.stopPropagation();
+            selectedModalAddrAmount = amt;
+            syncModalAddressless();
+          });
+          modalAddrBudgetRow.appendChild(chip);
+        });
+
+        modalAddrCta.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var telemetry = getTelemetry();
+          if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+            try {
+              telemetry.logOutboundClick({
+                surface: 'ext_modal',
+                occasion: celebrationType,
+                slot: 'addressless',
+                actionType: 'addressless_gift',
+                sku: addresslessPartner.id,
+              });
+            } catch (_) {}
+          }
+        });
+
+        syncModalAddressless();
+        addresslessSection.appendChild(modalAddrBudgetRow);
+        addresslessSection.appendChild(modalAddrCta);
+      }
 
       var sortSelect = document.createElement('select');
       sortSelect.id = 'autogifter-sort-select';
@@ -3808,6 +3989,9 @@
       bouquetSection.appendChild(bouquetsContainer);
       giftColumn.appendChild(bouquetSection);
       giftColumn.appendChild(giftCardsSection);
+      if (addresslessSection) {
+        giftColumn.appendChild(addresslessSection);
+      }
 
       function updateBouquetSelection() {
         var cards = bouquetsContainer.querySelectorAll('.autogifter-bouquet-card');
@@ -3837,12 +4021,17 @@
         var allSelected = activeTab === 'all';
         var gcSelected = activeTab === 'giftcards';
         var flSelected = activeTab === 'flowers';
+        var addrSelected = activeTab === 'addressless' && Boolean(addresslessSection);
 
-        [
+        var tabEntries = [
           { btn: allTabBtn, active: allSelected },
           { btn: giftCardsTabBtn, active: gcSelected },
           { btn: flowersTabBtn, active: flSelected },
-        ].forEach(function (entry) {
+        ];
+        if (addresslessTabBtn) {
+          tabEntries.push({ btn: addresslessTabBtn, active: addrSelected });
+        }
+        tabEntries.forEach(function (entry) {
           if (entry.active) {
             entry.btn.classList.add('active');
             entry.btn.setAttribute('aria-selected', 'true');
@@ -3855,7 +4044,13 @@
         });
 
         // Show/hide panels based on activeTab and budget matches
-        if (allSelected) {
+        if (addrSelected) {
+          if (addresslessSection) addresslessSection.classList.remove('autogifter-panel-hidden');
+          bouquetSection.classList.add('autogifter-panel-hidden');
+          giftCardsSection.classList.add('autogifter-panel-hidden');
+          tierRow.classList.add('autogifter-panel-hidden');
+        } else if (allSelected) {
+          if (addresslessSection) addresslessSection.classList.add('autogifter-panel-hidden');
           if (lastFlowerCount > 0) {
             bouquetSection.classList.remove('autogifter-panel-hidden');
           } else {
@@ -3874,10 +4069,12 @@
             giftColumn.classList.remove('autogifter-sort-price-asc');
           }
         } else if (gcSelected) {
+          if (addresslessSection) addresslessSection.classList.add('autogifter-panel-hidden');
           giftCardsSection.classList.remove('autogifter-panel-hidden');
           bouquetSection.classList.add('autogifter-panel-hidden');
           tierRow.classList.remove('autogifter-panel-hidden');
         } else {
+          if (addresslessSection) addresslessSection.classList.add('autogifter-panel-hidden');
           bouquetSection.classList.remove('autogifter-panel-hidden');
           giftCardsSection.classList.add('autogifter-panel-hidden');
           tierRow.classList.add('autogifter-panel-hidden');
@@ -4174,6 +4371,9 @@
       }
 
       var tabButtons = [allTabBtn, giftCardsTabBtn, flowersTabBtn];
+      if (addresslessTabBtn) {
+        tabButtons.push(addresslessTabBtn);
+      }
 
       function getEnabledTabButtons() {
         return tabButtons.filter(function (btn) {
@@ -4246,6 +4446,15 @@
         updateTabVisibility();
         updateShareLinks();
       });
+
+      if (addresslessTabBtn) {
+        addresslessTabBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          activeTab = 'addressless';
+          updateTabVisibility();
+          updateShareLinks();
+        });
+      }
 
       usRegionBtn.addEventListener('click', function (e) {
         e.stopPropagation();

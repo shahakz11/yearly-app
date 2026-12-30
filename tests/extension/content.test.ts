@@ -459,7 +459,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const waHref = waLink.getAttribute('href') || '';
     expect(waHref.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
     expect(decodeURIComponent(waHref)).toContain('Sarah');
-    expect(decodeURIComponent(waHref)).toContain('affiliateid=2026097209');
+    expect(decodeURIComponent(waHref)).not.toContain('floristone.com/cart.cfm');
+    const firstBouquetBtn = modal.querySelector('.autogifter-btn-order') as any;
+    expect(firstBouquetBtn?.getAttribute('href') || '').toContain('affiliateid=2026097209');
   });
 
   it('passes occasionCategory to modal bestsellers and preserves it in cached DOM celebrations for sympathy and holiday events', () => {
@@ -1663,7 +1665,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(tier50.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('clears bouquet link from WhatsApp and Email share URLs when the user deselects the active bouquet', () => {
+  it('never leaks FloristOne cart URLs into WhatsApp or Email share URLs when selecting or deselecting bouquets', () => {
     const modal = content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
@@ -1676,22 +1678,19 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const textarea = modal?.querySelector('.autogifter-greeting-input') as any;
 
     expect(bouquetCards.length).toBeGreaterThanOrEqual(2);
-    // Initially first bouquet is selected and included in share URLs
-    expect(decodeURIComponent(waLink.href)).toContain('floristone.com');
-    expect(decodeURIComponent(emailLink.href)).toContain('floristone.com');
-
-    // Clicking the active first bouquet clears selection -> greeting-only share URLs
-    bouquetCards[0].click();
+    // Greeting-only by default — raw FloristOne cart URLs are never attached to recipient share messages
     expect(decodeURIComponent(waLink.href)).toContain(textarea.value);
     expect(decodeURIComponent(waLink.href)).not.toContain('floristone.com');
-    expect(decodeURIComponent(emailLink.href)).toContain(textarea.value);
     expect(decodeURIComponent(emailLink.href)).not.toContain('floristone.com');
 
-    // Selecting the second bouquet pairs its FloristOne URL into the share links
+    // Clicking the active first bouquet or second bouquet keeps recipient share URLs free of cart.cfm
+    bouquetCards[0].click();
+    expect(decodeURIComponent(waLink.href)).not.toContain('floristone.com');
+    expect(decodeURIComponent(emailLink.href)).not.toContain('floristone.com');
+
     bouquetCards[1].click();
-    expect(decodeURIComponent(waLink.href)).toContain('floristone.com');
-    expect(decodeURIComponent(waLink.href)).toContain(bouquetCards[1].dataset.itemId);
-    expect(decodeURIComponent(emailLink.href)).toContain(bouquetCards[1].dataset.itemId);
+    expect(decodeURIComponent(waLink.href)).not.toContain('floristone.com');
+    expect(decodeURIComponent(emailLink.href)).not.toContain('floristone.com');
   });
 
   it('runs a single DOM query and single classifyEvent pass per chip in initCalendarObserver and scan_calendar', () => {
@@ -2342,6 +2341,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       const browseLink = dialog.querySelector('.autogifter-browse-all-link');
       const includeGiftCheckbox = dialog.querySelector('.autogifter-include-gift-checkbox');
       const statusBadge = dialog.querySelector('.autogifter-share-status-badge');
+      const claimInput = dialog.querySelector('.autogifter-claim-link-input');
       const regionPills = dialog.querySelectorAll('.autogifter-region-pill');
       const intlBtn = regionPills.find((el: any) => el.dataset.region === 'GLOBAL');
       const usBtn = regionPills.find((el: any) => el.dataset.region === 'US');
@@ -2350,33 +2350,49 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(emailLink).toBeTruthy();
       expect(browseLink).toBeTruthy();
       expect(includeGiftCheckbox).toBeTruthy();
+      expect(claimInput).toBeTruthy();
       expect(includeGiftCheckbox.getAttribute('aria-label')).toContain('Include gift link');
-      expect(statusBadge.textContent).toBe('Gift link included');
+      expect(statusBadge.textContent).toBe('Greeting only');
 
-      // US & Canada Flowers mode includes FloristOne link and shows browse footer
-      expect(decodeURIComponent(waLink.getAttribute('href') || '')).toContain('floristone.com');
-      expect(decodeURIComponent(emailLink.getAttribute('href') || '')).toContain('floristone.com');
+      // US & Canada Flowers mode shows browse footer but never attaches raw FloristOne cart URL to share links
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).not.toContain('floristone.com');
+      expect(decodeURIComponent(emailLink.getAttribute('href') || '')).not.toContain(
+        'floristone.com'
+      );
       expect(browseLink.classList.contains('autogifter-panel-hidden')).toBe(false);
+
+      // Pasting a valid HTTPS claim link immediately attaches it to WhatsApp & Email share buttons
+      claimInput.value = 'https://www.ongoody.com/claim/modal-gift-1';
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(statusBadge.textContent).toBe('Gift link included');
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).toContain(
+        'https://www.ongoody.com/claim/modal-gift-1'
+      );
+      expect(decodeURIComponent(emailLink.getAttribute('href') || '')).toContain(
+        'https://www.ongoody.com/claim/modal-gift-1'
+      );
 
       // Turning off Include gift link removes gift URL while keeping greeting text intact
       includeGiftCheckbox.checked = false;
       includeGiftCheckbox.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
 
       expect(statusBadge.textContent).toBe('Greeting only');
-      expect(decodeURIComponent(waLink.getAttribute('href') || '')).not.toContain('floristone.com');
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).not.toContain('ongoody.com');
       expect(decodeURIComponent(waLink.getAttribute('href') || '')).toContain('Sarah');
-      expect(decodeURIComponent(emailLink.getAttribute('href') || '')).not.toContain(
-        'floristone.com'
-      );
+      expect(decodeURIComponent(emailLink.getAttribute('href') || '')).not.toContain('ongoody.com');
       expect(decodeURIComponent(emailLink.getAttribute('href') || '')).toContain('Sarah');
 
-      // Turning Include gift link back on restores US FloristOne link
+      // Turning Include gift link back on restores pasted claim link
       includeGiftCheckbox.checked = true;
       includeGiftCheckbox.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
       expect(statusBadge.textContent).toBe('Gift link included');
-      expect(decodeURIComponent(waLink.getAttribute('href') || '')).toContain('floristone.com');
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).toContain(
+        'https://www.ongoody.com/claim/modal-gift-1'
+      );
 
-      // Switching to International mode hides browse footer and removes FloristOne from share links
+      // Clearing pasted claim link returns to Greeting only; International mode hides browse footer
+      claimInput.value = '';
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
       intlBtn.click();
       expect(browseLink.classList.contains('autogifter-panel-hidden')).toBe(true);
       expect(browseLink.hidden).toBe(true);
@@ -2386,12 +2402,12 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         'floristone.com'
       );
 
-      // Switching back to US & Canada restores browse footer and FloristOne share link
+      // Switching back to US & Canada restores browse footer without leaking FloristOne cart URL
       usBtn.click();
       expect(browseLink.classList.contains('autogifter-panel-hidden')).toBe(false);
-      expect(decodeURIComponent(waLink.getAttribute('href') || '')).toContain('floristone.com');
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).not.toContain('floristone.com');
 
-      // With a digital gift card partner enabled, switching to Gift Cards tab immediately replaces FloristOne URL
+      // With a digital gift card partner enabled, switching to Gift Cards tab attaches digital partner URL
       core.configurePartnerCredentials({ giftcards_com: 'test_gc_modal_123' });
       const dialogWithGc = content.openGiftModal({
         recipientName: 'Sarah',
@@ -2406,7 +2422,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       const gcWaLink = dialogWithGc.querySelector('.autogifter-btn-whatsapp');
       const gcEmailLink = dialogWithGc.querySelector('.autogifter-btn-email');
 
-      expect(decodeURIComponent(gcWaLink.getAttribute('href') || '')).toContain('floristone.com');
+      expect(decodeURIComponent(gcWaLink.getAttribute('href') || '')).not.toContain(
+        'floristone.com'
+      );
       gcTabBtn.click();
       expect(decodeURIComponent(gcWaLink.getAttribute('href') || '')).not.toContain(
         'floristone.com'
@@ -2414,6 +2432,25 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(decodeURIComponent(gcEmailLink.getAttribute('href') || '')).not.toContain(
         'floristone.com'
       );
+
+      // With address-less partner enabled, modal renders No Address Needed tab & budget chips
+      core.configurePartnerCredentials({ GOODY_PARTNER_ID: 'verified_goody_modal_1' });
+      const dialogAddr = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        rawTitle: "Sarah's Birthday 🎂",
+        region: 'US',
+      });
+      const addrTabBtn = dialogAddr.querySelector('#autogifter-tab-addressless');
+      const addrPanel = dialogAddr.querySelector('#autogifter-panel-addressless');
+      expect(addrTabBtn).toBeTruthy();
+      expect(addrPanel).toBeTruthy();
+      addrTabBtn.click();
+      expect(addrPanel.classList.contains('autogifter-panel-hidden')).toBe(false);
+      const addrCta = dialogAddr.querySelector('.autogifter-btn-addressless-cta');
+      expect(addrCta.getAttribute('href')).toMatch(/^https:\/\/www\.ongoody\.com\/send-gift\?/);
+      expect(addrCta.getAttribute('href')).toContain('partner=verified_goody_modal_1');
       expect(decodeURIComponent(gcWaLink.getAttribute('href') || '')).toContain('https://');
     } finally {
       core.resetPartnerCredentials();

@@ -342,13 +342,22 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     expect(rotatedGreeting).toContain('Sarah');
     expect(rotatedGreeting).not.toBe(initialGreeting);
 
-    // F6: 1-Tap WhatsApp sharing link contains encoded greeting and FloristOne link
+    // F6: 1-Tap WhatsApp sharing link contains encoded greeting without leaking FloristOne cart URL;
+    // pasting an HTTPS claim URL immediately updates WhatsApp & Email share links.
     const waHref = await modal.locator('.autogifter-btn-whatsapp').getAttribute('href');
     expect(waHref).toBeTruthy();
     expect(waHref!.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
     const decodedWa = decodeURIComponent(waHref!);
     expect(decodedWa).toContain('Sarah');
-    expect(decodedWa).toContain('affiliateid=2026097209');
+    expect(decodedWa).not.toContain('floristone.com/cart.cfm');
+
+    const claimInput = modal.locator('.autogifter-claim-link-input');
+    await claimInput.fill('https://www.ongoody.com/claim/e2e-sarah');
+    const waHrefWithClaim = await modal.locator('.autogifter-btn-whatsapp').getAttribute('href');
+    expect(decodeURIComponent(waHrefWithClaim!)).toContain(
+      'https://www.ongoody.com/claim/e2e-sarah'
+    );
+    await claimInput.fill('');
 
     // Save screenshot of open gift modal
     await page.screenshot({ path: '/tmp/playwright-gift-modal.png' });

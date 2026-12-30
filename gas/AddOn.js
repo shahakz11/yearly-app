@@ -4537,14 +4537,70 @@ function buildCelebrationCard(
     configureCollapsibleSection(giftCardSection, shouldPrioritizeDigital ? 5 : 3);
   }
 
+  var addresslessPartners =
+    core && typeof core.getAddresslessPartners === 'function'
+      ? core.getAddresslessPartners({ region: surfaceInfo.region })
+      : [];
+  var addresslessSection = null;
+  if (addresslessPartners.length > 0 && typeof core.buildAddresslessGiftUrl === 'function') {
+    var addrPartner = addresslessPartners[0];
+    var addrAmounts =
+      Array.isArray(addrPartner.supportedAmounts) && addrPartner.supportedAmounts.length > 0
+        ? addrPartner.supportedAmounts
+        : [25, 50, 75, 100];
+    var addrDefaultAmt =
+      addrAmounts.indexOf(addrPartner.defaultAmount) !== -1
+        ? addrPartner.defaultAmount
+        : addrAmounts[0];
+    addresslessSection = CardService.newCardSection().setHeader('🎁 Send Without Address');
+    addresslessSection.addWidget(
+      CardService.newDecoratedText()
+        .setText('<b>' + (addrPartner.name || 'No Address Needed Gift Link') + '</b>')
+        .setBottomLabel(
+          addrPartner.tagline || 'Recipient enters their own address and can swap their gift'
+        )
+        .setWrapText(true)
+    );
+    var addrBtnSet = CardService.newButtonSet();
+    addrAmounts.forEach(function (amt) {
+      var addrUrl = core.buildAddresslessGiftUrl(addrPartner.id, {
+        amount: amt,
+        surface: 'gas_addon',
+        occasion: occasionCategory,
+        slot: 'addressless',
+      });
+      if (addrUrl) {
+        addrBtnSet.addButton(
+          CardService.newTextButton()
+            .setText('Send $' + amt + ' Gift Link')
+            .setTextButtonStyle(
+              amt === addrDefaultAmt
+                ? CardService.TextButtonStyle.FILLED
+                : CardService.TextButtonStyle.OUTLINED
+            )
+            .setOpenLink(
+              CardService.newOpenLink().setUrl(addrUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
+            )
+        );
+      }
+    });
+    addresslessSection.addWidget(addrBtnSet);
+  }
+
   if (shouldPrioritizeDigital && giftCardSection) {
     card.addSection(giftCardSection);
+    if (addresslessSection) {
+      card.addSection(addresslessSection);
+    }
     if (floristSection) {
       card.addSection(floristSection);
     }
   } else {
     if (floristSection) {
       card.addSection(floristSection);
+    }
+    if (addresslessSection) {
+      card.addSection(addresslessSection);
     }
     if (giftCardSection) {
       card.addSection(giftCardSection);

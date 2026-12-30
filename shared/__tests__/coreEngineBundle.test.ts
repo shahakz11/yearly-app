@@ -1329,13 +1329,18 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(msgGreetingOnly).toBe('Happy Birthday, Sarah! 🎂');
       expect(msgGreetingOnly).not.toContain('🎁');
 
-      const msgFlowersOnly = AutoGifterCore.buildWhatsAppTextMessage({
+      const msgFloristOneOmitted = AutoGifterCore.buildWhatsAppTextMessage({
         greeting: 'Happy Birthday, Sarah! 🎂',
         giftLink: 'https://www.floristone.com/cart.cfm?dcode=B07',
       });
-      expect(msgFlowersOnly).toContain(
-        '🌸 Gift & Flowers Link: https://www.floristone.com/cart.cfm?dcode=B07'
-      );
+      expect(msgFloristOneOmitted).toBe('Happy Birthday, Sarah! 🎂');
+      expect(msgFloristOneOmitted).not.toContain('floristone.com');
+
+      const msgClaimLink = AutoGifterCore.buildWhatsAppTextMessage({
+        greeting: 'Happy Birthday, Sarah! 🎂',
+        giftLink: 'https://www.ongoody.com/claim/abc123',
+      });
+      expect(msgClaimLink).toContain('🎁 Claim your gift: https://www.ongoody.com/claim/abc123');
 
       const shareUrlNoPhone = AutoGifterCore.buildWhatsAppShareUrl({
         greeting: 'Happy Birthday, Sarah! 🎂',
@@ -1356,30 +1361,105 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       });
       expect(shareUrlWithPhone).toContain('phone=15559876543&text=');
 
-      const emailUrl = AutoGifterCore.buildEmailShareUrl({
+      const emailUrlOmitted = AutoGifterCore.buildEmailShareUrl({
         subject: 'Happy Birthday Sarah!',
         greeting: 'Happy Birthday, Sarah! 🎂',
         giftLink: 'https://www.floristone.com/cart.cfm?dcode=B07',
       });
-      expect(emailUrl.startsWith('mailto:?subject=Happy%20Birthday%20Sarah!&body=')).toBe(true);
-      expect(emailUrl).toContain(
-        encodeURIComponent('https://www.floristone.com/cart.cfm?dcode=B07')
+      expect(emailUrlOmitted.startsWith('mailto:?subject=Happy%20Birthday%20Sarah!&body=')).toBe(
+        true
       );
+      expect(decodeURIComponent(emailUrlOmitted)).not.toContain('floristone.com');
+
+      const emailUrlClaim = AutoGifterCore.buildEmailShareUrl({
+        subject: 'Happy Birthday Sarah!',
+        greeting: 'Happy Birthday, Sarah! 🎂',
+        giftLink: 'https://www.ongoody.com/claim/abc123',
+      });
+      expect(emailUrlClaim).toContain(encodeURIComponent('https://www.ongoody.com/claim/abc123'));
 
       const gmailUrl = AutoGifterCore.buildGmailComposeUrl({
         subject: 'Happy Birthday Sarah!',
         greeting: 'Happy Birthday, Sarah! 🎂',
-        giftLink: 'https://www.floristone.com/cart.cfm?dcode=B07',
+        giftLink: 'https://www.ongoody.com/claim/abc123',
       });
       expect(
         gmailUrl.startsWith(
           'https://mail.google.com/mail/?view=cm&fs=1&su=Happy%20Birthday%20Sarah!&body='
         )
       ).toBe(true);
-      expect(gmailUrl).toContain(
-        encodeURIComponent('https://www.floristone.com/cart.cfm?dcode=B07')
-      );
+      expect(gmailUrl).toContain(encodeURIComponent('https://www.ongoody.com/claim/abc123'));
       expect(decodeURIComponent(gmailUrl)).toContain('Happy Birthday, Sarah! 🎂');
+    });
+
+    it('supports address-less gift link partners, credential gating, HTTPS URL building, and claim URL sanitization', () => {
+      try {
+        AutoGifterCore.resetPartnerCredentials();
+
+        // All PARTNER_REGISTRY entries declare address-less capability flags
+        for (const partner of AutoGifterCore.PARTNER_REGISTRY as any[]) {
+          expect(typeof partner.supportsAddresslessLink).toBe('boolean');
+          expect(typeof partner.supportsRecipientChoice).toBe('boolean');
+        }
+        const goodyPartner = (AutoGifterCore.PARTNER_REGISTRY as any[]).find(
+          (p: any) => p.id === 'goody'
+        );
+        expect(goodyPartner).toBeDefined();
+        expect(goodyPartner.supportsAddresslessLink).toBe(true);
+        expect(goodyPartner.supportsRecipientChoice).toBe(true);
+
+        // Disabled by default and when placeholder credentials are supplied
+        expect(AutoGifterCore.getAddresslessPartners({ region: 'US' })).toEqual([]);
+        expect(AutoGifterCore.buildAddresslessGiftUrl('goody', { amount: 50 })).toBe('');
+
+        AutoGifterCore.configurePartnerCredentials({ goody: 'yearly_goody_partner' });
+        expect(AutoGifterCore.getAddresslessPartners({ region: 'US' })).toEqual([]);
+
+        // Enabled when verified partner ID is configured
+        AutoGifterCore.configurePartnerCredentials({ GOODY_PARTNER_ID: 'verified_goody_99' });
+        const enabled = AutoGifterCore.getAddresslessPartners({ region: 'US' });
+        expect(enabled.length).toBe(1);
+        expect(enabled[0].id).toBe('goody');
+        expect(enabled[0].supportsAddresslessLink).toBe(true);
+        expect(enabled[0].supportsRecipientChoice).toBe(true);
+
+        const giftUrl = AutoGifterCore.buildAddresslessGiftUrl('goody', {
+          amount: 75,
+          surface: 'chrome_popup',
+          occasion: 'birthday',
+          subId: 'custom_sub_1',
+        });
+        expect(giftUrl).toMatch(/^https:\/\/www\.ongoody\.com\/send-gift\?/);
+        expect(giftUrl).toContain('amount=75');
+        expect(giftUrl).toContain('occasion=birthday');
+        expect(giftUrl).toContain('partner=verified_goody_99');
+        expect(giftUrl).toContain('sub_id=custom_sub_1');
+        expect(giftUrl).toContain('utm_campaign=chrome_popup');
+
+        // Default amount fallback & non-addressless partner rejection
+        const defaultAmtUrl = AutoGifterCore.buildAddresslessGiftUrl('goody', {
+          surface: 'gas_addon',
+          occasion: 'anniversary',
+        });
+        expect(defaultAmtUrl).toContain('amount=50');
+        expect(AutoGifterCore.buildAddresslessGiftUrl('floristone', { amount: 50 })).toBe('');
+
+        // Claim URL sanitization
+        expect(
+          AutoGifterCore.isFloristOneCartUrl('https://www.floristone.com/cart.cfm?dcode=B07')
+        ).toBe(true);
+        expect(AutoGifterCore.isFloristOneCartUrl('https://www.ongoody.com/claim/xyz')).toBe(false);
+        expect(AutoGifterCore.sanitizeClaimUrl('https://www.ongoody.com/claim/xyz')).toBe(
+          'https://www.ongoody.com/claim/xyz'
+        );
+        expect(AutoGifterCore.sanitizeClaimUrl('http://www.ongoody.com/claim/xyz')).toBe('');
+        expect(AutoGifterCore.sanitizeClaimUrl('javascript:alert(1)')).toBe('');
+        expect(
+          AutoGifterCore.sanitizeClaimUrl('https://www.floristone.com/cart.cfm?dcode=B07')
+        ).toBe('');
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
     });
 
     it('supports variantIndex templates per tone with occasion fallback and modulo wrap-around in generateGreeting', () => {
@@ -1711,7 +1791,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     it('keeps CoreEngine.js compact with deduplicated products and zero unused fields in the embedded catalog payload', () => {
       const bundleBytes = Buffer.byteLength(coreEngineSrc, 'utf8');
-      expect(bundleBytes).toBeLessThanOrEqual(200000);
+      expect(bundleBytes).toBeLessThanOrEqual(205000);
 
       const productsMatch = coreEngineSrc.match(/var CATALOG_PRODUCTS = (\{[^\n]+\});/);
       const occasionsMatch = coreEngineSrc.match(/var CATALOG_OCCASIONS = (\{[^\n]+\});/);

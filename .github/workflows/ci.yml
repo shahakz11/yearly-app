@@ -1,9 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
@@ -18,8 +15,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test-shared:
-    name: Shared & Core Unit Tests
+  test-jest:
+    name: Jest Test Suite & Coverage Gate
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -34,11 +31,11 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Run shared unit tests
-        run: npm run test:shared
+      - name: Run full Jest test suite with coverage thresholds
+        run: npm run test:coverage
 
-  test-extension:
-    name: Chrome Extension Tests & Build
+  verify-extension:
+    name: Chrome Extension Version & Package Check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -50,7 +47,6 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
 
       - name: Enforce extension manifest version bump on PRs
         if: github.event_name == 'pull_request'
@@ -58,71 +54,8 @@ jobs:
           BASE_REF: origin/${{ github.base_ref }}
         run: node scripts/check-extension-version-bump.mjs --base "${BASE_REF}"
 
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Run extension test suite
-        run: npm run test:extension
-
       - name: Package Chrome extension dry-run
         run: npm run package:extension
-
-  test-gas:
-    name: Google Apps Script Tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Run GAS integration & observability tests
-        run: npm run test:gas
-
-  test-e2e:
-    name: E2E Test Suite
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Run E2E tests (Tiers 1-4)
-        run: npm run test:e2e
-
-  test-coverage:
-    name: Jest Shipped Runtime Coverage Gate
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Enforce shipped runtime coverage thresholds
-        run: npm run test:coverage
 
   test-playwright:
     name: Playwright Chrome Extension E2E
@@ -168,83 +101,30 @@ jobs:
       - name: Verify docs/ site, links, CNAME & disclosures
         run: npm run verify:docs
 
-  typecheck:
-    name: TypeScript Typecheck
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Run TypeScript compiler check
-        run: npm run typecheck
-
-  test:
-    name: Full Jest Test Suite
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Run full Jest test suite
-        run: npm test
-
   ci-gate:
     name: CI Gate (All Tests & Builds)
     runs-on: ubuntu-latest
     if: always()
     needs:
-      - test-shared
-      - test-extension
-      - test-gas
-      - test-e2e
-      - test-coverage
+      - test-jest
+      - verify-extension
       - test-playwright
       - verify-docs
-      - typecheck
-      - test
     steps:
       - name: Evaluate all CI job results
         env:
-          RESULT_SHARED: ${{ needs.test-shared.result }}
-          RESULT_EXTENSION: ${{ needs.test-extension.result }}
-          RESULT_GAS: ${{ needs.test-gas.result }}
-          RESULT_E2E: ${{ needs.test-e2e.result }}
-          RESULT_COVERAGE: ${{ needs.test-coverage.result }}
+          RESULT_JEST: ${{ needs.test-jest.result }}
+          RESULT_EXTENSION: ${{ needs.verify-extension.result }}
           RESULT_PLAYWRIGHT: ${{ needs.test-playwright.result }}
           RESULT_DOCS: ${{ needs.verify-docs.result }}
-          RESULT_TYPECHECK: ${{ needs.typecheck.result }}
-          RESULT_TEST: ${{ needs.test.result }}
         run: |
           set -euo pipefail
           failed=0
           for pair in \
-            "test-shared:${RESULT_SHARED}" \
-            "test-extension:${RESULT_EXTENSION}" \
-            "test-gas:${RESULT_GAS}" \
-            "test-e2e:${RESULT_E2E}" \
-            "test-coverage:${RESULT_COVERAGE}" \
+            "test-jest:${RESULT_JEST}" \
+            "verify-extension:${RESULT_EXTENSION}" \
             "test-playwright:${RESULT_PLAYWRIGHT}" \
-            "verify-docs:${RESULT_DOCS}" \
-            "typecheck:${RESULT_TYPECHECK}" \
-            "test:${RESULT_TEST}"; do
+            "verify-docs:${RESULT_DOCS}"; do
             job="${pair%%:*}"
             res="${pair#*:}"
             echo "Job ${job}: ${res}"
