@@ -122,6 +122,8 @@
     var LAST_SYNC_AT_KEY = 'autogifter_last_sync_at';
     var MS_PER_DAY = 24 * 60 * 60 * 1000;
     var CACHED_CALENDARS_KEY = 'autogifter_cached_calendars';
+    var GIFT_HISTORY_KEY = 'autogifter_gift_history';
+    var MAX_GIFT_HISTORY_ENTRIES = 100;
     var CONNECTED_ACCOUNT_EMAIL_KEY = 'autogifter_connected_account_email';
 
     function pad2(n) {
@@ -226,6 +228,7 @@
     var cachedCelebrationsData = null;
     var cachedCelebrationsUpdatedAt = 0;
     var cachedCalendarsData = null;
+    var cachedGiftHistoryData = null;
     var cachedAccountEmail = null;
 
     function normalizeSyncWindowDays(value) {
@@ -897,6 +900,7 @@
         cachedCelebrationsData = null;
         cachedCelebrationsUpdatedAt = 0;
         cachedCalendarsData = null;
+        cachedGiftHistoryData = null;
         cachedAccountEmail = null;
         hasGrantedConsentInMemory = false;
         memoryStorage = {};
@@ -907,6 +911,7 @@
             localStorage.removeItem('autogifter_cached_celebrations');
             localStorage.removeItem(CACHE_UPDATED_AT_KEY);
             localStorage.removeItem(CACHED_CALENDARS_KEY);
+            localStorage.removeItem(GIFT_HISTORY_KEY);
             localStorage.removeItem(CONNECTED_ACCOUNT_EMAIL_KEY);
           }
         } catch (_) {}
@@ -921,6 +926,239 @@
         }
         resolve();
       });
+    }
+
+    function resolveCelebrationYear(obj) {
+      if (obj && typeof obj.year === 'number' && isFinite(obj.year) && obj.year >= 1970) {
+        return Math.round(obj.year);
+      }
+      var dateStr = (obj && (obj.eventDate || obj.date)) || '';
+      if (dateStr) {
+        var parsed = parseLocalDateString(String(dateStr));
+        if (parsed) return parsed.year;
+        var dt = new Date(dateStr);
+        if (!isNaN(dt.getTime())) return dt.getFullYear();
+      }
+      if (obj && obj.timestamp) {
+        var ts = new Date(obj.timestamp);
+        if (!isNaN(ts.getTime())) return ts.getFullYear();
+      }
+      return new Date().getFullYear();
+    }
+
+    function normalizeDateKey(dateStr) {
+      if (!dateStr) return '';
+      var str = String(dateStr).trim();
+      var parsed = parseLocalDateString(str);
+      if (parsed) {
+        return parsed.year + '-' + pad2(parsed.month) + '-' + pad2(parsed.day);
+      }
+      var dt = new Date(str);
+      if (!isNaN(dt.getTime())) {
+        return formatLocalDateString(dt) || '';
+      }
+      return '';
+    }
+
+    function normalizeRecipientKey(name) {
+      return String(name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+    }
+
+    /**
+     * Matches a gift history record against a celebration event or query.
+     * Primary match: (eventId, year).
+     * Fallback match: (recipientName, eventDate) so recurring annual celebrations reset next year.
+     */
+    function matchesGiftHistoryRecord(record, target) {
+      if (!record || !target) return false;
+      if (record.status === 'undone') return false;
+
+      var recordYear = resolveCelebrationYear(record);
+      var targetYear = resolveCelebrationYear(target);
+      if (recordYear !== targetYear) return false;
+
+      var recEventId = String(record.eventId || '').trim();
+      var targetEventId = String(target.eventId || target.id || '').trim();
+      if (recEventId && targetEventId && recEventId === targetEventId) {
+        return true;
+      }
+
+      var recName = normalizeRecipientKey(record.recipientName);
+      var targetName = normalizeRecipientKey(target.recipientName);
+      if (!recName || !targetName || recName !== targetName) {
+        return false;
+      }
+
+      var recDate = normalizeDateKey(record.eventDate || record.date);
+      var targetDate = normalizeDateKey(target.eventDate || target.date);
+      if (recDate && targetDate) {
+        return recDate === targetDate;
+      }
+      if (!recDate || !targetDate) {
+        return true;
+      }
+      return false;
+    }
+
+    function readLocalGiftHistory() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(GIFT_HISTORY_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              return parsed;
+            }
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function saveGiftHistoryList(list) {
+      var sanitized = Array.isArray(list) ? list.slice(0, MAX_GIFT_HISTORY_ENTRIES) : [];
+      cachedGiftHistoryData = sanitized;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(GIFT_HISTORY_KEY, JSON.stringify(sanitized));
+        }
+      } catch (_) {}
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.set === 'function'
+      ) {
+        return new Promise(function (resolve) {
+          var payload = {};
+          payload[GIFT_HISTORY_KEY] = sanitized;
+          try {
+            chrome.storage.local.set(payload, function () {
+              resolve(sanitized);
+            });
+          } catch (_) {
+            resolve(sanitized);
+          }
+        });
+      }
+      return Promise.resolve(sanitized);
+    }
+
+    function getCelebrationHistory(filter) {
+      return new Promise(function (resolve) {
+        function finalize(list) {
+          var items = Array.isArray(list) ? list.slice() : [];
+          items.sort(function (a, b) {
+            var ta = a && a.timestamp ? Date.parse(a.timestamp) || 0 : 0;
+            var tb = b && b.timestamp ? Date.parse(b.timestamp) || 0 : 0;
+            return tb - ta;
+          });
+          if (filter && typeof filter === 'object') {
+            items = items.filter(function (rec) {
+              if (typeof filter.year === 'number' && resolveCelebrationYear(rec) !== filter.year) {
+                return false;
+              }
+              if (filter.eventId || filter.recipientName || filter.eventDate || filter.date) {
+                return matchesGiftHistoryRecord(rec, filter);
+              }
+              return true;
+            });
+          }
+          resolve(items);
+        }
+
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.local &&
+          typeof chrome.storage.local.get === 'function'
+        ) {
+          try {
+            chrome.storage.local.get([GIFT_HISTORY_KEY], function (res) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                finalize(cachedGiftHistoryData || readLocalGiftHistory() || []);
+                return;
+              }
+              var stored = res && res[GIFT_HISTORY_KEY];
+              if (Array.isArray(stored)) {
+                cachedGiftHistoryData = stored;
+                finalize(stored);
+              } else {
+                var local = cachedGiftHistoryData || readLocalGiftHistory() || [];
+                finalize(local);
+              }
+            });
+            return;
+          } catch (_) {}
+        }
+
+        var fallback = cachedGiftHistoryData || readLocalGiftHistory() || [];
+        cachedGiftHistoryData = fallback;
+        finalize(fallback);
+      });
+    }
+
+    function getGiftSentRecord(eventOrQuery, historyList) {
+      if (!eventOrQuery) return null;
+      var list = Array.isArray(historyList)
+        ? historyList
+        : cachedGiftHistoryData || readLocalGiftHistory() || [];
+      for (var i = 0; i < list.length; i++) {
+        if (matchesGiftHistoryRecord(list[i], eventOrQuery)) {
+          return list[i];
+        }
+      }
+      return null;
+    }
+
+    async function logGiftSent(record) {
+      var input = record || {};
+      var normalizedDate = normalizeDateKey(input.eventDate || input.date);
+      var year = resolveCelebrationYear({
+        year: input.year,
+        eventDate: normalizedDate,
+        timestamp: input.timestamp,
+      });
+      var entry = {
+        id:
+          String(input.eventId || input.id || '').trim() ||
+          'gift-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+        eventId: String(input.eventId || input.id || '').trim(),
+        calendarId: String(input.calendarId || 'primary').trim(),
+        recipientName: String(input.recipientName || 'Friend').trim(),
+        celebrationType: String(input.celebrationType || 'birthday').trim(),
+        eventDate: normalizedDate,
+        year: year,
+        giftName: String(input.giftName || input.bouquetName || '').trim(),
+        brand: String(input.brand || 'FloristOne').trim(),
+        timestamp: input.timestamp ? String(input.timestamp) : new Date().toISOString(),
+        status: 'sent',
+      };
+
+      var existing = await getCelebrationHistory();
+      var filtered = existing.filter(function (rec) {
+        return !matchesGiftHistoryRecord(rec, entry);
+      });
+      filtered.unshift(entry);
+      await saveGiftHistoryList(filtered);
+      return entry;
+    }
+
+    async function undoGiftSent(eventOrQuery) {
+      if (!eventOrQuery) {
+        return { ok: false, removedCount: 0 };
+      }
+      var existing = await getCelebrationHistory();
+      var next = existing.filter(function (rec) {
+        return !matchesGiftHistoryRecord(rec, eventOrQuery);
+      });
+      var removedCount = existing.length - next.length;
+      await saveGiftHistoryList(next);
+      return { ok: true, removedCount: removedCount };
     }
 
     /**
@@ -2094,6 +2332,7 @@
             : settings.autoEnrichBackground === true;
         var floristAffiliateId =
           settings.floristAffiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+        var giftHistory = await getCelebrationHistory();
 
         var enrichCandidates = [];
 
@@ -2169,6 +2408,14 @@
                 : [];
             var suggestedBrand = activeCards.length > 0 ? activeCards[0].id : 'giftcards_com';
             var hasYearlyLinks = description.indexOf('autogifter:start') !== -1;
+            var sentRecord = getGiftSentRecord(
+              {
+                eventId: item.id || '',
+                recipientName: rName || 'Friend',
+                eventDate: startDate || '',
+              },
+              giftHistory
+            );
 
             var celebrationEntry = {
               id: item.id || 'gcal-' + i,
@@ -2178,6 +2425,8 @@
               isReadOnly: !isWritableCalendar,
               isAllDay: isAllDay,
               hasYearlyLinks: hasYearlyLinks,
+              giftSent: Boolean(sentRecord),
+              giftSentRecord: sentRecord || null,
               description: description,
               reminders: item.reminders || null,
               start: item.start || null,
@@ -2233,19 +2482,18 @@
           for (var eIdx = 0; eIdx < totalToEnrich; eIdx++) {
             var cand = enrichCandidates[eIdx];
             try {
-              var reminderOverrides = buildReminderOverridesForDays(
-                activeReminders,
-                cand.isAllDay,
-                {
-                  alertHour: alertHour,
-                  reminderChannel: reminderChannel,
-                  remindersMuted: remindersMuted,
-                  startDateTime:
-                    cand.item && cand.item.start && cand.item.start.dateTime
-                      ? cand.item.start.dateTime
-                      : null,
-                }
-              );
+              var isSentForYear = Boolean(cand.celebrationEntry && cand.celebrationEntry.giftSent);
+              var reminderOverrides = isSentForYear
+                ? []
+                : buildReminderOverridesForDays(activeReminders, cand.isAllDay, {
+                    alertHour: alertHour,
+                    reminderChannel: reminderChannel,
+                    remindersMuted: remindersMuted,
+                    startDateTime:
+                      cand.item && cand.item.start && cand.item.start.dateTime
+                        ? cand.item.start.dateTime
+                        : null,
+                  });
 
               if (isAlreadyEnriched(cand.item, reminderOverrides, remindersMuted)) {
                 skippedPatchCount += 1;
@@ -2829,15 +3077,19 @@
           surface: 'cal_desc',
         });
 
-        var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay, {
-          alertHour: alertHour,
-          reminderChannel: reminderChannel,
-          remindersMuted: remindersMuted,
-          startDateTime:
-            eventItem && eventItem.start && eventItem.start.dateTime
-              ? eventItem.start.dateTime
-              : null,
-        });
+        var giftHistory = await getCelebrationHistory();
+        var isSentForYear = Boolean(getGiftSentRecord(eventItem, giftHistory));
+        var desiredOverrides = isSentForYear
+          ? []
+          : buildReminderOverridesForDays(activeReminders, isAllDay, {
+              alertHour: alertHour,
+              reminderChannel: reminderChannel,
+              remindersMuted: remindersMuted,
+              startDateTime:
+                eventItem && eventItem.start && eventItem.start.dateTime
+                  ? eventItem.start.dateTime
+                  : null,
+            });
         var mergedReminders = mergeEventReminders(eventItem.reminders, desiredOverrides, {
           muted: remindersMuted,
         });
@@ -3075,8 +3327,206 @@
       }
     }
 
+    /**
+     * Suppresses pending Google Calendar popup reminders for a handled celebration by patching
+     * the event with empty reminder overrides ({ useDefault: false, overrides: [] }).
+     */
+    async function suppressEventReminders(eventItem, options) {
+      var opts = options || {};
+      if (!eventItem || !eventItem.id) {
+        return { ok: false, skipped: true, reason: 'missing_event_id' };
+      }
+      if (eventItem.isReadOnly) {
+        return { ok: false, skipped: true, reason: 'read_only' };
+      }
+
+      var authRes = await getGoogleAuthToken(opts.interactive === true);
+      if (!authRes.ok || !authRes.token) {
+        return {
+          ok: false,
+          skipped: true,
+          reason: 'unauthorized',
+          error: authRes.error || 'Google authorization unavailable.',
+        };
+      }
+
+      var authState = {
+        token: authRes.token,
+        interactive: opts.interactive === true,
+        authRetried: false,
+      };
+
+      try {
+        var calendarId = eventItem.calendarId || 'primary';
+        var suppressedReminders = { useDefault: false, overrides: [] };
+        var patchUrl =
+          'https://www.googleapis.com/calendar/v3/calendars/' +
+          encodeURIComponent(calendarId) +
+          '/events/' +
+          encodeURIComponent(eventItem.id);
+        var patchRes = await fetchWithAuthAndRetry(
+          patchUrl,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reminders: suppressedReminders }),
+          },
+          authState
+        );
+
+        if (!patchRes || !patchRes.ok) {
+          var status = patchRes ? patchRes.status : 0;
+          return {
+            ok: false,
+            error: 'Google Calendar reminder update failed (HTTP ' + status + ')',
+          };
+        }
+
+        await updateCachedCelebration(eventItem.id, {
+          reminders: suppressedReminders,
+          giftSent: true,
+        });
+
+        return {
+          ok: true,
+          eventId: eventItem.id,
+          calendarId: calendarId,
+          reminders: suppressedReminders,
+        };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }
+
+    /**
+     * Restores configured Yearly popup reminders (default [7, 3]) on a Google Calendar event
+     * after a user undoes a "Gift Sent" mark.
+     */
+    async function restoreEventReminders(eventItem, options) {
+      var opts = options || {};
+      if (!eventItem || !eventItem.id) {
+        return { ok: false, skipped: true, reason: 'missing_event_id' };
+      }
+      if (eventItem.isReadOnly) {
+        return { ok: false, skipped: true, reason: 'read_only' };
+      }
+
+      var settings = await getSettings();
+      var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+      var isAllDay = eventItem.isAllDay !== false;
+      var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay, {
+        alertHour: settings.alertHour,
+        reminderChannel: settings.reminderChannel,
+        remindersMuted: settings.remindersMuted === true,
+        startDateTime:
+          eventItem && eventItem.start && eventItem.start.dateTime
+            ? eventItem.start.dateTime
+            : null,
+      });
+      if (desiredOverrides.length === 0) {
+        await updateCachedCelebration(eventItem.id, { giftSent: false });
+        return { ok: true, skipped: true, reason: 'reminders_disabled' };
+      }
+
+      var authRes = await getGoogleAuthToken(opts.interactive === true);
+      if (!authRes.ok || !authRes.token) {
+        return {
+          ok: false,
+          skipped: true,
+          reason: 'unauthorized',
+          error: authRes.error || 'Google authorization unavailable.',
+        };
+      }
+
+      var authState = {
+        token: authRes.token,
+        interactive: opts.interactive === true,
+        authRetried: false,
+      };
+
+      try {
+        var calendarId = eventItem.calendarId || 'primary';
+        var restoredReminders = { useDefault: false, overrides: desiredOverrides };
+        var patchUrl =
+          'https://www.googleapis.com/calendar/v3/calendars/' +
+          encodeURIComponent(calendarId) +
+          '/events/' +
+          encodeURIComponent(eventItem.id);
+        var patchRes = await fetchWithAuthAndRetry(
+          patchUrl,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reminders: restoredReminders }),
+          },
+          authState
+        );
+
+        if (!patchRes || !patchRes.ok) {
+          var status = patchRes ? patchRes.status : 0;
+          return {
+            ok: false,
+            error: 'Google Calendar reminder restore failed (HTTP ' + status + ')',
+          };
+        }
+
+        await updateCachedCelebration(eventItem.id, {
+          reminders: restoredReminders,
+          giftSent: false,
+        });
+
+        return {
+          ok: true,
+          eventId: eventItem.id,
+          calendarId: calendarId,
+          reminders: restoredReminders,
+        };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }
+
+    async function markCelebrationSent(eventItem, options) {
+      var opts = options || {};
+      var record = await logGiftSent({
+        eventId: (eventItem && (eventItem.id || eventItem.eventId)) || '',
+        calendarId: (eventItem && eventItem.calendarId) || 'primary',
+        recipientName: (eventItem && eventItem.recipientName) || opts.recipientName || 'Friend',
+        celebrationType:
+          (eventItem && eventItem.celebrationType) || opts.celebrationType || 'birthday',
+        eventDate: (eventItem && (eventItem.date || eventItem.eventDate)) || opts.eventDate || '',
+        year: opts.year,
+        giftName: opts.giftName || '',
+        brand: opts.brand || 'FloristOne',
+      });
+      var suppressRes = await suppressEventReminders(eventItem, {
+        interactive: opts.interactive === true,
+      });
+      return {
+        ok: true,
+        record: record,
+        calendarSuppressed: Boolean(suppressRes && suppressRes.ok),
+        suppressResult: suppressRes,
+      };
+    }
+
+    async function undoCelebrationSent(eventItem, options) {
+      var opts = options || {};
+      var undoRes = await undoGiftSent(eventItem);
+      var restoreRes = await restoreEventReminders(eventItem, {
+        interactive: opts.interactive === true,
+      });
+      return {
+        ok: true,
+        removedCount: undoRes.removedCount,
+        calendarRestored: Boolean(restoreRes && restoreRes.ok),
+        restoreResult: restoreRes,
+      };
+    }
+
     return {
       DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+      GIFT_HISTORY_KEY: GIFT_HISTORY_KEY,
       parseLocalDateString: parseLocalDateString,
       formatLocalDateString: formatLocalDateString,
       computeDaysUntilLocalDate: computeDaysUntilLocalDate,
@@ -3085,6 +3535,15 @@
       getSettings: getSettings,
       saveSettings: saveSettings,
       clearSettings: clearSettings,
+      getCelebrationHistory: getCelebrationHistory,
+      getGiftSentRecord: getGiftSentRecord,
+      matchesGiftHistoryRecord: matchesGiftHistoryRecord,
+      logGiftSent: logGiftSent,
+      undoGiftSent: undoGiftSent,
+      suppressEventReminders: suppressEventReminders,
+      restoreEventReminders: restoreEventReminders,
+      markCelebrationSent: markCelebrationSent,
+      undoCelebrationSent: undoCelebrationSent,
       getCachedCelebrations: getCachedCelebrations,
       getCachedCelebrationsAsync: getCachedCelebrationsAsync,
       saveCachedCelebrations: saveCachedCelebrations,

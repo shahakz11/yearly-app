@@ -70,6 +70,14 @@
   }
 }
 
+/* Handled / Gift Sent Badge (light DOM on Google Calendar event chips) */
+.autogifter-badge--sent {
+  background: #047857 !important;
+  color: #ffffff !important;
+  border-color: #065f46 !important;
+  font-weight: 700;
+}
+
 /* 2. Open Shadow DOM Modal Host Boundary */
 #autogifter-modal-host {
   all: initial;

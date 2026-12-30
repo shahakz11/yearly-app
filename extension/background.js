@@ -742,6 +742,31 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         return true;
       }
 
+      if (action === 'SUPPRESS_EVENT_REMINDERS' || action === 'RESTORE_EVENT_REMINDERS') {
+        (async function () {
+          try {
+            var storage = typeof AutoGifterStorage !== 'undefined' ? AutoGifterStorage : null;
+            if (!storage) {
+              sendResponse({ ok: false, skipped: true, reason: 'storage_unavailable' });
+              return;
+            }
+            var eventItem = message.event || null;
+            var res =
+              action === 'SUPPRESS_EVENT_REMINDERS' &&
+              typeof storage.suppressEventReminders === 'function'
+                ? await storage.suppressEventReminders(eventItem, { interactive: false })
+                : action === 'RESTORE_EVENT_REMINDERS' &&
+                    typeof storage.restoreEventReminders === 'function'
+                  ? await storage.restoreEventReminders(eventItem, { interactive: false })
+                  : { ok: false, skipped: true, reason: 'unsupported' };
+            sendResponse(res);
+          } catch (err) {
+            sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        })();
+        return true;
+      }
+
       return false;
     });
   }

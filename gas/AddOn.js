@@ -1130,12 +1130,175 @@ function remindersAlreadyMatch(event, reminders, prefs) {
 }
 
 /**
+ * Builds a normalized lookup query for checking whether an event is marked Gift Sent.
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @param {Object} [classification]
+ * @return {Object}
+ */
+function buildGiftSentLookupQuery(event, classification) {
+  var rawStart =
+    (event && event.start && (event.start.date || event.start.dateTime)) ||
+    (event && (event.eventDate || event.date)) ||
+    '';
+  var eventDate = '';
+  var year = new Date().getFullYear();
+
+  if (rawStart) {
+    var rawMatch = String(rawStart)
+      .trim()
+      .match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (rawMatch) {
+      eventDate = rawMatch[1] + '-' + rawMatch[2] + '-' + rawMatch[3];
+      year = parseInt(rawMatch[1], 10);
+    } else {
+      var parsedRaw = new Date(rawStart);
+      if (!isNaN(parsedRaw.getTime())) {
+        eventDate = parsedRaw.toISOString().slice(0, 10);
+        year = parsedRaw.getUTCFullYear();
+      }
+    }
+  } else {
+    var policyDate = getEventStartDateForPolicy(event);
+    if (policyDate instanceof Date && !isNaN(policyDate.getTime())) {
+      eventDate = policyDate.toISOString().slice(0, 10);
+      year = policyDate.getUTCFullYear();
+    } else if (policyDate) {
+      var policyMatch = String(policyDate)
+        .trim()
+        .match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (policyMatch) {
+        eventDate = policyMatch[1] + '-' + policyMatch[2] + '-' + policyMatch[3];
+        year = parseInt(policyMatch[1], 10);
+      }
+    }
+  }
+
+  var recipientName =
+    (classification && classification.recipientName) || (event && event.recipientName) || '';
+  return {
+    eventId: (event && event.id) || '',
+    recipientName: recipientName,
+    eventDate: eventDate,
+    year: year,
+  };
+}
+
+/**
+ * Returns the active gift-sent record for the given calendar event & year, or null.
+ *
+ * @param {Object} event
+ * @param {Object} [classification]
+ * @return {Object|null}
+ */
+function getEventGiftSentRecord(event, classification) {
+  if (!event) return null;
+  var query = buildGiftSentLookupQuery(event, classification);
+  var obs = getObservability();
+  if (obs && typeof obs.findGiftHistoryRecord === 'function') {
+    return obs.findGiftHistoryRecord(query);
+  }
+  if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+    try {
+      var raw = PropertiesService.getUserProperties().getProperty('AUTOGIFTER_GIFT_HISTORY');
+      var list = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(list)) {
+        for (var i = list.length - 1; i >= 0; i--) {
+          var rec = list[i];
+          if (!rec || rec.status === 'undone') continue;
+          var recYear =
+            typeof rec.year === 'number'
+              ? rec.year
+              : rec.eventDate
+                ? parseInt(String(rec.eventDate).slice(0, 4), 10)
+                : new Date(rec.timestamp || Date.now()).getFullYear();
+          if (recYear !== query.year) continue;
+          if (query.eventId && rec.eventId && String(rec.eventId) === String(query.eventId)) {
+            return rec;
+          }
+          if (
+            query.recipientName &&
+            rec.recipientName &&
+            query.eventDate &&
+            rec.eventDate &&
+            String(rec.recipientName).trim().toLowerCase() ===
+              String(query.recipientName).trim().toLowerCase() &&
+            String(rec.eventDate).slice(0, 10) === String(query.eventDate).slice(0, 10)
+          ) {
+            return rec;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+/**
+ * Returns true if the calendar event is already marked Gift Sent for its occurrence year.
+ *
+ * @param {Object} event
+ * @param {Object} [classification]
+ * @return {boolean}
+ */
+function isEventMarkedGiftSent(event, classification) {
+  return Boolean(getEventGiftSentRecord(event, classification));
+}
+
+/**
+ * Clears pending popup reminders on a Calendar event when marked Gift Sent.
+ * Uses Calendar Advanced Service (Calendar.Events.patch) with empty overrides,
+ * and falls back to event.removeAllReminders() if that method is present on the event object.
+ *
+ * @param {Object} event
+ * @param {string} [calendarId]
+ * @return {boolean}
+ */
+function clearEventPopupReminders(event, calendarId) {
+  if (!event) return false;
+  if (typeof event.removeAllReminders === 'function') {
+    try {
+      event.removeAllReminders();
+      return true;
+    } catch (remErr) {
+      logAddOnInfo('[Auto-Gifter] Note clearing event reminders: ' + remErr);
+    }
+  }
+  if (
+    !event.id ||
+    typeof Calendar === 'undefined' ||
+    !Calendar.Events ||
+    typeof Calendar.Events.patch !== 'function'
+  ) {
+    return false;
+  }
+  var targetCalId = calendarId || event._calendarId || 'primary';
+  var emptyReminders = { useDefault: false, overrides: [] };
+  try {
+    Calendar.Events.patch({ reminders: emptyReminders }, targetCalId, event.id);
+    event.reminders = emptyReminders;
+    logAddOnInfo('[Auto-Gifter] Cleared popup reminders for sent celebration ' + event.id);
+    return true;
+  } catch (err) {
+    logAddOnInfo('[Auto-Gifter] Note clearing popup reminders: ' + err);
+    return false;
+  }
+}
+
+/**
  * Helper to apply configured reminders (popup, email, both, or muted) to an event.
  * Supports Calendar Advanced Service v3 (`Calendar.Events.patch`) and legacy event objects
  * exposing `removeAllReminders`/`addPopupReminder`/`addEmailReminder`.
+ * Skips applying reminders when the event is already marked Gift Sent for its occurrence year.
  */
 function applyPopupReminders(event, reminders, calendarId, prefs) {
   if (!event) return;
+  if (isEventMarkedGiftSent(event)) {
+    logAddOnInfo(
+      '[Auto-Gifter] Skipping popup reminders for handled celebration ' + (event.id || '')
+    );
+    return;
+  }
   var resolvedPrefs =
     prefs && typeof prefs === 'object'
       ? prefs
@@ -1261,9 +1424,11 @@ function enrichCalendarEvent(
     surface: 'cal_desc',
   });
 
-  var remindersPayload = buildPopupRemindersPayload(event, reminderDays);
+  var isSentForYear = isEventMarkedGiftSent(event, classification);
+  var remindersPayload = isSentForYear ? null : buildPopupRemindersPayload(event, reminderDays);
   var descriptionChanged = (existingNotes || '') !== enrichedDescription;
-  var remindersChanged = Boolean(remindersPayload) && !remindersAlreadyMatch(event, reminderDays);
+  var remindersChanged =
+    !isSentForYear && Boolean(remindersPayload) && !remindersAlreadyMatch(event, reminderDays);
 
   if (!isReadOnly && targetEventId && typeof Calendar.Events.patch === 'function') {
     if (!descriptionChanged && !remindersChanged) {
@@ -2755,16 +2920,19 @@ function buildCelebrationCard(
   var targetCalId = calendarId || (event && event._calendarId) || 'primary';
   var targetEvtId = eventId || (event && event.id) || '';
   var eventIsReadOnly = isCalendarReadOnly(event && event._calendar, targetCalId);
+  var sentRecord = getEventGiftSentRecord(event, classification);
   var eventActionParams = {
     calendarId: String(targetCalId),
     eventId: String(targetEvtId),
     recipientName: String(recipientName),
     celebrationType: String(celebrationType),
     occasionCategory: String(occasionCategory),
+    eventDate: String(eventStartDate || ''),
     userLocale: String(userLocale || ''),
   };
 
   var statusSection = CardService.newCardSection().setHeader('📅 Calendar Reminders & Gift Links');
+  var statusBtnSet = CardService.newButtonSet();
 
   if (eventIsReadOnly) {
     statusSection.addWidget(
@@ -2776,17 +2944,15 @@ function buildCelebrationCard(
         .setWrapText(true)
     );
 
-    statusSection.addWidget(
-      CardService.newButtonSet().addButton(
-        CardService.newTextButton()
-          .setText('Create Editable Reminder Copy')
-          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-          .setOnClickAction(
-            CardService.newAction()
-              .setFunctionName('onCreateEditableReminderCopy')
-              .setParameters(eventActionParams)
-          )
-      )
+    statusBtnSet.addButton(
+      CardService.newTextButton()
+        .setText('Create Editable Reminder Copy')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onCreateEditableReminderCopy')
+            .setParameters(eventActionParams)
+        )
     );
   } else if (alreadyEnriched) {
     var activeBadgeText =
@@ -2807,17 +2973,15 @@ function buildCelebrationCard(
         .setWrapText(true)
     );
 
-    statusSection.addWidget(
-      CardService.newButtonSet().addButton(
-        CardService.newTextButton()
-          .setText('Remove Gift Links')
-          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
-          .setOnClickAction(
-            CardService.newAction()
-              .setFunctionName('onRemoveYearlyLinks')
-              .setParameters(eventActionParams)
-          )
-      )
+    statusBtnSet.addButton(
+      CardService.newTextButton()
+        .setText('Remove Gift Links')
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onRemoveYearlyLinks')
+            .setParameters(eventActionParams)
+        )
     );
   } else {
     statusSection.addWidget(
@@ -2829,18 +2993,61 @@ function buildCelebrationCard(
         .setWrapText(true)
     );
 
+    statusBtnSet.addButton(
+      CardService.newTextButton()
+        .setText('Add Yearly Reminders & Gift Links')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onEnrichCalendarEvent')
+            .setParameters(eventActionParams)
+        )
+    );
+  }
+
+  if (sentRecord) {
+    statusSection.addWidget(statusBtnSet);
+    var sentYear =
+      sentRecord.year ||
+      (eventStartDate ? String(eventStartDate).slice(0, 4) : String(new Date().getFullYear()));
+    var sentDetail = sentRecord.giftName || sentRecord.brand || '';
+    var sentBottomLabel = sentDetail
+      ? 'Reminders paused for ' + sentYear + ' • ' + sentDetail
+      : 'Reminders paused for ' + sentYear + '. Undo anytime to restore reminders.';
+    statusSection.addWidget(
+      CardService.newDecoratedText()
+        .setText('<b>✅ Gift Sent</b>')
+        .setBottomLabel(sentBottomLabel)
+        .setWrapText(true)
+    );
     statusSection.addWidget(
       CardService.newButtonSet().addButton(
         CardService.newTextButton()
-          .setText('Add Yearly Reminders & Gift Links')
-          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setText('Undo Gift Sent')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
           .setOnClickAction(
             CardService.newAction()
-              .setFunctionName('onEnrichCalendarEvent')
+              .setFunctionName('onUndoMarkSent')
               .setParameters(eventActionParams)
           )
       )
     );
+  } else {
+    var markSentParams = Object.assign({}, eventActionParams, {
+      giftName:
+        bestsellers && bestsellers.length > 0 && bestsellers[0].name
+          ? String(bestsellers[0].name)
+          : 'FloristOne Gift',
+    });
+    statusBtnSet.addButton(
+      CardService.newTextButton()
+        .setText('✓ Mark Gift as Sent')
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setOnClickAction(
+          CardService.newAction().setFunctionName('onManualMarkSent').setParameters(markSentParams)
+        )
+    );
+    statusSection.addWidget(statusBtnSet);
   }
 
   card.addSection(statusSection);
@@ -3260,6 +3467,32 @@ function buildCelebrationCard(
     moreOptionsSection.addWidget(moreBtnSet);
 
     card.addSection(moreOptionsSection);
+  }
+
+  var obsForHistory = getObservability();
+  var recentSentGifts =
+    obsForHistory && typeof obsForHistory.getCelebrationHistory === 'function'
+      ? obsForHistory.getCelebrationHistory(5)
+      : obsForHistory && typeof obsForHistory.getGiftHistory === 'function'
+        ? obsForHistory.getGiftHistory(5)
+        : [];
+  if (Array.isArray(recentSentGifts) && recentSentGifts.length > 0) {
+    var historySection = CardService.newCardSection().setHeader(
+      '🎁 Recent Sent Gifts (' + recentSentGifts.length + ')'
+    );
+    recentSentGifts.forEach(function (entry) {
+      var histLabel = entry.giftName || entry.brand || entry.celebrationType || 'Gift sent';
+      var histSubParts = [];
+      if (entry.eventDate) histSubParts.push(entry.eventDate);
+      if (entry.timestamp) histSubParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
+      historySection.addWidget(
+        CardService.newDecoratedText()
+          .setText('<b>' + (entry.recipientName || 'Friend') + '</b> · ' + histLabel)
+          .setBottomLabel(histSubParts.join(' • ') || 'Gift Sent')
+          .setWrapText(true)
+      );
+    });
+    card.addSection(historySection);
   }
 
   var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders, {
@@ -3781,7 +4014,6 @@ function onOverrideAsCelebration(e) {
       core,
       resolvedCalId,
       event.id || eventId,
-      null,
       userLocale,
       null,
       alreadyEnriched,
@@ -4210,6 +4442,186 @@ function onShareGreetingEmail(e) {
   return CardService.newActionResponseBuilder()
     .setOpenLink(CardService.newOpenLink().setUrl(shareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE))
     .build();
+}
+
+/**
+ * CardService action callback to manually acknowledge a gift as sent.
+ * Persists a bounded gift history entry in PropertiesService.getUserProperties(),
+ * clears pending popup reminders on the Google Calendar event, and refreshes the card.
+ */
+function onManualMarkSent(e) {
+  var params = (e && e.parameters) || {};
+  var recipientName = params.recipientName || 'Friend';
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId || '';
+  var celebrationType = params.celebrationType || 'birthday';
+  var eventDate = params.eventDate || '';
+  var giftName = params.giftName || '';
+  var userLocale =
+    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+  var event = eventId ? findCalendarEvent(calendarId, eventId) : null;
+  if (!eventDate && event) {
+    eventDate = getEventStartDateForPolicy(event) || '';
+  }
+  var yearMatch = eventDate ? String(eventDate).match(/^(\d{4})-/) : null;
+  var year = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
+
+  try {
+    var obs = getObservability();
+    if (obs && typeof obs.recordGiftHistory === 'function') {
+      obs.recordGiftHistory({
+        timestamp: new Date().toISOString(),
+        eventId: eventId,
+        recipientName: recipientName,
+        celebrationType: celebrationType,
+        eventDate: eventDate,
+        year: year,
+        giftName: giftName,
+        brand: 'FloristOne',
+        status: 'sent',
+      });
+    } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var userProps = PropertiesService.getUserProperties();
+      var raw = userProps.getProperty('AUTOGIFTER_GIFT_HISTORY');
+      var list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list)) list = [];
+      list.push({
+        timestamp: new Date().toISOString(),
+        eventId: eventId,
+        recipientName: recipientName,
+        celebrationType: celebrationType,
+        eventDate: eventDate,
+        year: year,
+        giftName: giftName,
+        brand: 'FloristOne',
+        status: 'sent',
+      });
+      if (list.length > 30) list = list.slice(-30);
+      userProps.setProperty('AUTOGIFTER_GIFT_HISTORY', JSON.stringify(list));
+    }
+  } catch (err) {
+    console.error(
+      '[Auto-Gifter] Failed to persist gift history to UserProperties: ' +
+        (err && err.message ? err.message : String(err))
+    );
+  }
+
+  var resolvedCalId = (event && event._calendarId) || calendarId;
+  if (event && !isCalendarReadOnly(event._calendar, resolvedCalId)) {
+    clearEventPopupReminders(event, resolvedCalId);
+  }
+
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText(
+      'Marked gift for ' + recipientName + ' as sent! Reminders paused.'
+    )
+  );
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (event && core) {
+    var classification = core.classifyEvent(event.summary || '', event.description || '');
+    if (!classification || !classification.isCelebration) {
+      classification = {
+        isCelebration: true,
+        recipientName: recipientName,
+        celebrationType: celebrationType,
+        occasionCategory: params.occasionCategory || celebrationType,
+      };
+    }
+    var updatedCard = buildCelebrationCard(
+      event,
+      classification,
+      core,
+      resolvedCalId,
+      event.id || eventId,
+      userLocale
+    );
+    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
+  }
+
+  return responseBuilder.build();
+}
+
+/**
+ * CardService action callback to undo a "Gift Sent" mark and restore configured popup reminders.
+ */
+function onUndoMarkSent(e) {
+  var params = (e && e.parameters) || {};
+  var recipientName = params.recipientName || 'Friend';
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId || '';
+  var celebrationType = params.celebrationType || 'birthday';
+  var eventDate = params.eventDate || '';
+  var userLocale =
+    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+  var event = eventId ? findCalendarEvent(calendarId, eventId) : null;
+  if (!eventDate && event) {
+    eventDate = getEventStartDateForPolicy(event) || '';
+  }
+  var yearMatch = eventDate ? String(eventDate).match(/^(\d{4})-/) : null;
+  var year = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
+
+  try {
+    var obs = getObservability();
+    if (obs && typeof obs.removeGiftHistory === 'function') {
+      obs.removeGiftHistory({
+        eventId: eventId,
+        recipientName: recipientName,
+        eventDate: eventDate,
+        year: year,
+      });
+    } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var userProps = PropertiesService.getUserProperties();
+      var raw = userProps.getProperty('AUTOGIFTER_GIFT_HISTORY');
+      var list = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(list)) {
+        var next = list.filter(function (rec) {
+          if (!rec) return false;
+          if (eventId && rec.eventId && String(rec.eventId) === String(eventId)) return false;
+          return true;
+        });
+        userProps.setProperty('AUTOGIFTER_GIFT_HISTORY', JSON.stringify(next));
+      }
+    }
+  } catch (err) {
+    console.error(
+      '[Auto-Gifter] Failed to undo gift history in UserProperties: ' +
+        (err && err.message ? err.message : String(err))
+    );
+  }
+
+  var resolvedCalId = (event && event._calendarId) || calendarId;
+  if (event && !isCalendarReadOnly(event._calendar, resolvedCalId)) {
+    applyPopupReminders(event, getUserReminderSettings(), resolvedCalId);
+  }
+
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText('Restored pending status for ' + recipientName + '.')
+  );
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (event && core) {
+    var classification = core.classifyEvent(event.summary || '', event.description || '');
+    if (!classification || !classification.isCelebration) {
+      classification = {
+        isCelebration: true,
+        recipientName: recipientName,
+        celebrationType: celebrationType,
+        occasionCategory: params.occasionCategory || celebrationType,
+      };
+    }
+    var updatedCard = buildCelebrationCard(
+      event,
+      classification,
+      core,
+      resolvedCalId,
+      event.id || eventId,
+      userLocale
+    );
+    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
+  }
+
+  return responseBuilder.build();
 }
 
 /**
@@ -4807,7 +5219,12 @@ function onSyncAllCelebrations(e) {
         alreadyActiveCount++;
         itemStatus = 'Active';
         // Single-pass reminder reconciliation when reminders differ and calendar is editable
-        if (!isPagination && withinBudget && !itemIsReadOnly) {
+        if (
+          !isPagination &&
+          withinBudget &&
+          !itemIsReadOnly &&
+          !isEventMarkedGiftSent(item.event, item.classification)
+        ) {
           try {
             applyPopupReminders(item.event, userReminders, item.calId);
           } catch (_) {}
@@ -5451,7 +5868,11 @@ function autoSyncWeeklyTrigger() {
         onMatch: function (match) {
           if (match.isAlreadyEnriched) {
             alreadyEnriched++;
-            if (!match.calIsReadOnly && Date.now() - syncStartTime < WEEKLY_SYNC_BUDGET_MS) {
+            if (
+              !match.calIsReadOnly &&
+              !isEventMarkedGiftSent(match.event, match.classification) &&
+              Date.now() - syncStartTime < WEEKLY_SYNC_BUDGET_MS
+            ) {
               try {
                 applyPopupReminders(match.event, userReminders, match.calId);
               } catch (remErr) {
@@ -5741,6 +6162,11 @@ if (typeof module !== 'undefined' && module.exports) {
     isCalendarReadOnly: isCalendarReadOnly,
     onRegenerateGreeting: onRegenerateGreeting,
     onSelectGreetingTone: onSelectGreetingTone,
+    onManualMarkSent: onManualMarkSent,
+    onUndoMarkSent: onUndoMarkSent,
+    clearEventPopupReminders: clearEventPopupReminders,
+    isEventMarkedGiftSent: isEventMarkedGiftSent,
+    getEventGiftSentRecord: getEventGiftSentRecord,
     onSelectBudgetFilter: onSelectBudgetFilter,
     onShareGreetingWhatsApp: onShareGreetingWhatsApp,
     onShareGreetingEmail: onShareGreetingEmail,

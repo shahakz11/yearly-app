@@ -3471,6 +3471,179 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
     });
   });
 
+  describe('Gift Sent Controls & Reminder Suppression (GAS)', () => {
+    it('onManualMarkSent logs history, clears popup reminders immediately, and renders Gift Sent state with Undo; onUndoMarkSent restores reminders', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gift_sent_1',
+        summary: "Sarah's Birthday 🎂",
+        description: '',
+        start: { date: '2026-10-02' },
+        end: { date: '2026-10-03' },
+        reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 10080 }] },
+      });
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+
+      try {
+        // Before marking sent, buildCelebrationCard shows "✓ Mark Gift as Sent"
+        const pendingCard = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_gift_sent_1',
+            summary: "Sarah's Birthday 🎂",
+            description: '',
+            start: { date: '2026-10-02' },
+          },
+          { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_gift_sent_1'
+        );
+        const pendingButtons = pendingCard.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((bs: any) => bs.buttons);
+        expect(
+          pendingButtons.some((b: any) => b.text && b.text.includes('Mark Gift as Sent'))
+        ).toBe(true);
+
+        // Trigger onManualMarkSent
+        const markResponse = AddOn.onManualMarkSent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_gift_sent_1',
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            eventDate: '2026-10-02',
+            giftName: 'Pink Roses Bouquet',
+          },
+        });
+
+        expect(markResponse).toBeDefined();
+        // Immediately cleared popup reminders via Calendar.Events.patch
+        expect(patchSpy).toHaveBeenCalledWith(
+          { reminders: { useDefault: false, overrides: [] } },
+          'primary',
+          'evt_gift_sent_1'
+        );
+
+        // Persisted in AUTOGIFTER_GIFT_HISTORY
+        const history = Observability.getCelebrationHistory();
+        expect(history).toHaveLength(1);
+        expect(history[0]).toMatchObject({
+          eventId: 'evt_gift_sent_1',
+          recipientName: 'Sarah',
+          year: 2026,
+        });
+
+        // Re-building the card for 2026 shows Gift Sent + Undo Gift Sent + Recent Sent Gifts section
+        const sentCard = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_gift_sent_1',
+            summary: "Sarah's Birthday 🎂",
+            description: '',
+            start: { date: '2026-10-02' },
+          },
+          { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_gift_sent_1'
+        );
+        const sentButtons = sentCard.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((bs: any) => bs.buttons);
+        expect(sentButtons.some((b: any) => b.text && b.text.includes('Undo Gift Sent'))).toBe(
+          true
+        );
+        expect(
+          sentCard.sections.some((s: any) => s.header && s.header.includes('Recent Sent Gifts'))
+        ).toBe(true);
+
+        // Recurring annual reset: 2027 occurrence is NOT marked sent
+        const nextYearCard = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_gift_sent_1',
+            summary: "Sarah's Birthday 🎂",
+            description: '',
+            start: { date: '2027-10-02' },
+          },
+          { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_gift_sent_1'
+        );
+        const nextYearButtons = nextYearCard.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((bs: any) => bs.buttons);
+        expect(
+          nextYearButtons.some((b: any) => b.text && b.text.includes('Mark Gift as Sent'))
+        ).toBe(true);
+
+        // Trigger onUndoMarkSent -> removes history entry and restores popup reminders
+        patchSpy.mockClear();
+        AddOn.onUndoMarkSent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_gift_sent_1',
+            recipientName: 'Sarah',
+            eventDate: '2026-10-02',
+          },
+        });
+
+        expect(Observability.getCelebrationHistory()).toHaveLength(0);
+        expect(patchSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            reminders: expect.objectContaining({
+              useDefault: false,
+              overrides: expect.arrayContaining([expect.objectContaining({ method: 'popup' })]),
+            }),
+          }),
+          'primary',
+          'evt_gift_sent_1'
+        );
+      } finally {
+        patchSpy.mockRestore();
+      }
+    });
+
+    it('enrichCalendarEvent skips applying reminders when the celebration is already marked Gift Sent', () => {
+      Observability.recordGiftHistory({
+        eventId: 'evt_skip_rem_1',
+        recipientName: 'Elena',
+        eventDate: '2026-11-20',
+        celebrationType: 'birthday',
+        giftName: 'Orchid Plant',
+      });
+
+      const elenaEvent = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_skip_rem_1',
+        summary: "Elena's Birthday 🎂",
+        description: '',
+        start: { date: '2026-11-20' },
+        end: { date: '2026-11-21' },
+      });
+
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      try {
+        AddOn.enrichCalendarEvent(
+          elenaEvent,
+          null,
+          'primary',
+          'evt_skip_rem_1',
+          { recipientName: 'Elena', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          '',
+          AutoGifterCore,
+          [7, 3],
+          ''
+        );
+
+        expect(patchSpy).toHaveBeenCalledTimes(1);
+        const patchPayload = patchSpy.mock.calls[0][0];
+        expect(patchPayload.description).toContain('Yearly');
+        expect(patchPayload.reminders).toBeUndefined();
+      } finally {
+        patchSpy.mockRestore();
+      }
+    });
+  });
+
   // =========================================================================
   // 15. Batch Sync Read-Only Status, Pagination, Emojis, State Refresh & Cursors
   // =========================================================================
