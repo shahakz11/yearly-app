@@ -125,7 +125,6 @@
 
     var CACHE_UPDATED_AT_KEY = 'autogifter_cache_updated_at';
     var LAST_SYNC_AT_KEY = 'autogifter_last_sync_at';
-    var MS_PER_DAY = 24 * 60 * 60 * 1000;
     var CACHED_CALENDARS_KEY = 'autogifter_cached_calendars';
     var IGNORED_EVENTS_KEY = 'autogifter_ignored_events';
     var MAX_IGNORED_EVENTS = 100;
@@ -141,22 +140,11 @@
     }
 
     function parseLocalDateString(dateStr) {
-      if (typeof dateStr !== 'string') return null;
-      var match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
-      if (!match) return null;
-      var year = parseInt(match[1], 10);
-      var month = parseInt(match[2], 10);
-      var day = parseInt(match[3], 10);
-      if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-      var check = new Date(Date.UTC(year, month - 1, day));
-      if (
-        check.getUTCFullYear() !== year ||
-        check.getUTCMonth() !== month - 1 ||
-        check.getUTCDate() !== day
-      ) {
-        return null;
+      var core = getCoreEngine();
+      if (core && typeof core.parseLocalDateString === 'function') {
+        return core.parseLocalDateString(dateStr);
       }
-      return { year: year, month: month, day: day };
+      return null;
     }
 
     function formatLocalDateString(dateObj) {
@@ -167,22 +155,11 @@
     }
 
     function computeDaysUntilLocalDate(dateStr, referenceNow) {
-      if (!dateStr) return null;
-      var now =
-        referenceNow instanceof Date && !isNaN(referenceNow.getTime()) ? referenceNow : new Date();
-      var parsed = parseLocalDateString(String(dateStr));
-      if (!parsed) {
-        var dt = new Date(dateStr);
-        if (isNaN(dt.getTime())) return null;
-        parsed = {
-          year: dt.getFullYear(),
-          month: dt.getMonth() + 1,
-          day: dt.getDate(),
-        };
+      var core = getCoreEngine();
+      if (core && typeof core.computeDaysUntilLocalDate === 'function') {
+        return core.computeDaysUntilLocalDate(dateStr, referenceNow);
       }
-      var targetDayUtc = Date.UTC(parsed.year, parsed.month - 1, parsed.day);
-      var todayDayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-      return Math.round((targetDayUtc - todayDayUtc) / MS_PER_DAY);
+      return null;
     }
 
     function hasDatedOAuthCelebrations(list) {

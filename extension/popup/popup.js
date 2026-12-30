@@ -654,23 +654,23 @@
       'Dec',
     ];
 
-    function parseLocalYyyyMmDd(dateStr) {
+    function parseLocalDate(dateStr) {
       if (typeof dateStr !== 'string') return null;
-      var match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
-      if (!match) return null;
-      var year = parseInt(match[1], 10);
-      var month = parseInt(match[2], 10);
-      var day = parseInt(match[3], 10);
-      if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-      var check = new Date(Date.UTC(year, month - 1, day));
-      if (
-        check.getUTCFullYear() !== year ||
-        check.getUTCMonth() !== month - 1 ||
-        check.getUTCDate() !== day
-      ) {
-        return null;
+      var storage = null;
+      try {
+        storage = getStorage();
+      } catch (_) {}
+      if (storage && typeof storage.parseLocalDateString === 'function') {
+        return storage.parseLocalDateString(dateStr);
       }
-      return { year: year, month: month, day: day };
+      var core = null;
+      try {
+        core = getCoreEngine();
+      } catch (_) {}
+      if (core && typeof core.parseLocalDateString === 'function') {
+        return core.parseLocalDateString(dateStr);
+      }
+      return null;
     }
 
     function computeDynamicDaysUntil(dateStr, referenceNow) {
@@ -682,21 +682,18 @@
       if (storage && typeof storage.computeDaysUntilLocalDate === 'function') {
         return storage.computeDaysUntilLocalDate(dateStr, referenceNow);
       }
-      var now =
-        referenceNow instanceof Date && !isNaN(referenceNow.getTime()) ? referenceNow : new Date();
-      var parsed = parseLocalYyyyMmDd(String(dateStr));
-      if (!parsed) {
-        var dt = new Date(dateStr);
-        if (isNaN(dt.getTime())) return null;
-        parsed = { year: dt.getFullYear(), month: dt.getMonth() + 1, day: dt.getDate() };
+      var core = null;
+      try {
+        core = getCoreEngine();
+      } catch (_) {}
+      if (core && typeof core.computeDaysUntilLocalDate === 'function') {
+        return core.computeDaysUntilLocalDate(dateStr, referenceNow);
       }
-      var targetDayUtc = Date.UTC(parsed.year, parsed.month - 1, parsed.day);
-      var todayDayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-      return Math.round((targetDayUtc - todayDayUtc) / (24 * 60 * 60 * 1000));
+      return null;
     }
 
     function formatShortLocalDate(dateStr) {
-      var parsed = parseLocalYyyyMmDd(String(dateStr || ''));
+      var parsed = parseLocalDate(String(dateStr || ''));
       if (parsed) {
         return SHORT_MONTH_NAMES[parsed.month - 1] + ' ' + parsed.day;
       }

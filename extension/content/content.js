@@ -832,18 +832,9 @@
     }
 
     function buildValidDateResult(year, month, day, refDate) {
-      if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-      var candidate = new Date(year, month - 1, day, 12, 0, 0);
-      if (
-        candidate.getFullYear() !== year ||
-        candidate.getMonth() !== month - 1 ||
-        candidate.getDate() !== day
-      ) {
-        return null;
-      }
-      var eventUtc = Date.UTC(year, month - 1, day);
-      var refUtc = Date.UTC(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
-      var daysUntil = Math.round((eventUtc - refUtc) / 86400000);
+      var core = getCoreEngine();
+      if (!core.isValidCalendarDate(year, month, day)) return null;
+      var daysUntil = core.computeDaysUntilCalendarDate(year, month, day, refDate);
       return {
         date: year + '-' + padTwo(month) + '-' + padTwo(day),
         daysUntil: daysUntil,
@@ -4304,8 +4295,6 @@
       return currentObserver;
     }
 
-    var MS_PER_DAY = 24 * 60 * 60 * 1000;
-
     var CHIP_MONTH_NAME_MAP = {
       january: 1,
       jan: 1,
@@ -4361,36 +4350,16 @@
     };
 
     function buildChipDateResult(year, month, day, referenceNow) {
-      if (
-        !isFinite(year) ||
-        !isFinite(month) ||
-        !isFinite(day) ||
-        year < 1970 ||
-        year > 2100 ||
-        month < 1 ||
-        month > 12 ||
-        day < 1 ||
-        day > 31
-      ) {
+      if (typeof year !== 'number' || !isFinite(year) || year < 1970 || year > 2100) {
         return null;
       }
-      var check = new Date(Date.UTC(year, month - 1, day));
-      if (
-        check.getUTCFullYear() !== year ||
-        check.getUTCMonth() !== month - 1 ||
-        check.getUTCDate() !== day
-      ) {
+      var core = getCoreEngine();
+      if (!core.isValidCalendarDate(year, month, day)) {
         return null;
       }
-      var now =
-        referenceNow instanceof Date && !isNaN(referenceNow.getTime()) ? referenceNow : new Date();
-      var targetDayUtc = Date.UTC(year, month - 1, day);
-      var todayDayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-      var daysUntil = Math.round((targetDayUtc - todayDayUtc) / MS_PER_DAY);
-      var mm = month < 10 ? '0' + month : String(month);
-      var dd = day < 10 ? '0' + day : String(day);
+      var daysUntil = core.computeDaysUntilCalendarDate(year, month, day, referenceNow);
       return {
-        date: year + '-' + mm + '-' + dd,
+        date: year + '-' + padTwo(month) + '-' + padTwo(day),
         daysUntil: daysUntil,
         dateSource: 'dom_parsed',
       };
