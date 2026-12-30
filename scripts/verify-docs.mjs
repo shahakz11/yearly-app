@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { syncDocsChrome } from './sync-docs-chrome.mjs';
 import { checkDocsParity, decodeHtmlEntities, extractJsonLdBlocks } from './verify-docs-parity.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -829,22 +830,22 @@ const LANDING_PAGES = [
   {
     page: 'google-calendar-birthday-reminders/index.html',
     expectedScript: '../assets/gwm-release-flag.js',
-    expectedCtaCount: 4,
+    expectedCtaCount: 5,
   },
   {
     page: 'how-to-never-forget-birthdays/index.html',
     expectedScript: '../assets/gwm-release-flag.js',
-    expectedCtaCount: 3,
+    expectedCtaCount: 4,
   },
   {
     page: 'send-flowers-from-google-calendar/index.html',
     expectedScript: '../assets/gwm-release-flag.js',
-    expectedCtaCount: 4,
+    expectedCtaCount: 5,
   },
   {
     page: 'yearly-vs-calendar-reminders-and-florists/index.html',
     expectedScript: '../assets/gwm-release-flag.js',
-    expectedCtaCount: 3,
+    expectedCtaCount: 4,
   },
 ];
 const GWM_LISTING_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
@@ -897,10 +898,10 @@ for (const { page, expectedScript, expectedCtaCount } of LANDING_PAGES) {
     );
   }
 }
-if (totalGwmCtas === 20) {
-  pass('all 5 landing pages declare 20 data-gwm-cta elements total');
+if (totalGwmCtas === 24) {
+  pass('all 5 landing pages declare 24 data-gwm-cta elements total');
 } else {
-  fail(`expected 20 total data-gwm-cta elements across 5 landing pages, found ${totalGwmCtas}`);
+  fail(`expected 24 total data-gwm-cta elements across 5 landing pages, found ${totalGwmCtas}`);
 }
 
 for (const llmsFile of ['llms.txt', 'llms-full.txt']) {
@@ -952,7 +953,23 @@ for (const hubPage of [
   }
 }
 
-// 7. Content, FAQ JSON-LD & tracking disclosure parity
+// 7. Shared header & footer chrome parity across all 9 HTML pages
+const chromeOutcome = syncDocsChrome({ docsDir: DOCS_DIR, check: true });
+if (chromeOutcome.errors.length > 0) {
+  for (const err of chromeOutcome.errors) {
+    fail(err);
+  }
+} else if (chromeOutcome.drifted.length > 0) {
+  fail(
+    `shared header/footer drift in ${chromeOutcome.drifted.length} page(s): ${chromeOutcome.drifted.join(', ')} (run npm run sync:docs:chrome)`
+  );
+} else {
+  pass(
+    `all ${chromeOutcome.results.length} docs/ HTML pages match canonical synced header & footer`
+  );
+}
+
+// 8. Content, FAQ JSON-LD & tracking disclosure parity
 const parityResult = checkDocsParity(DOCS_DIR);
 for (const msg of parityResult.passes) {
   pass(msg);

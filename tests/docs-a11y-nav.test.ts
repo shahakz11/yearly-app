@@ -6,15 +6,19 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const DOCS_DIR = path.join(ROOT_DIR, 'docs');
 const COMPILED_STYLES_PATH = path.join(DOCS_DIR, 'assets', 'styles.css');
 
-const ALL_FIVE_PAGES = [
+const ALL_NINE_PAGES = [
   { relPath: 'index.html', assetPrefix: 'assets/' },
   { relPath: 'support.html', assetPrefix: 'assets/' },
   { relPath: 'privacy.html', assetPrefix: 'assets/' },
   { relPath: 'terms.html', assetPrefix: 'assets/' },
   { relPath: 'quiz/index.html', assetPrefix: '../assets/' },
+  { relPath: 'google-calendar-birthday-reminders/index.html', assetPrefix: '../assets/' },
+  { relPath: 'send-flowers-from-google-calendar/index.html', assetPrefix: '../assets/' },
+  { relPath: 'how-to-never-forget-birthdays/index.html', assetPrefix: '../assets/' },
+  { relPath: 'yearly-vs-calendar-reminders-and-florists/index.html', assetPrefix: '../assets/' },
 ];
 
-const NAV_MENU_PAGES = ['index.html', 'support.html', 'privacy.html', 'terms.html'];
+const NAV_MENU_PAGES = ALL_NINE_PAGES.map((p) => p.relPath);
 
 describe('Shared accessibility navigation, focus, landmarks, headings, and decorative assets', () => {
   beforeAll(() => {
@@ -43,7 +47,7 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
     expect(js).toContain('btn.focus()');
   });
 
-  test.each(ALL_FIVE_PAGES)(
+  test.each(ALL_NINE_PAGES)(
     'docs/$relPath links only compiled styles.css, loads a11y-nav.js, has skip-link as first focusable element, and <main id="main-content" tabindex="-1">',
     ({ relPath, assetPrefix }) => {
       const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
@@ -77,9 +81,43 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
       expect(html).toMatch(
         /<div\b[^>]*id="mobile-menu"[^>]*>[\s\S]*?<nav\b[^>]*aria-label="Mobile navigation"[^>]*>/i
       );
+      expect(html).toMatch(/\baria-current="page"/i);
       expect(html).not.toContain("menu.classList.toggle('hidden')");
     }
   );
+
+  test('all nine pages pass scripts/sync-docs-chrome.mjs --check with zero header or footer drift', () => {
+    const output = execFileSync(
+      process.execPath,
+      [path.join(ROOT_DIR, 'scripts', 'sync-docs-chrome.mjs'), '--check'],
+      { cwd: ROOT_DIR, encoding: 'utf8', stdio: 'pipe' }
+    );
+    expect(output).toContain('All 9 docs/ HTML pages match');
+  });
+
+  test('docs/privacy.html (12 sections) and docs/terms.html (11 sections) render collapsed mobile <details> TOCs above <article>', () => {
+    const legalPages = [
+      { relPath: 'privacy.html', expectedLinks: 12 },
+      { relPath: 'terms.html', expectedLinks: 11 },
+    ];
+
+    for (const { relPath, expectedLinks } of legalPages) {
+      const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
+      const tocMatch = html.match(/<details\b[^>]*id="mobile-toc"[^>]*>([\s\S]*?)<\/details>/i);
+      expect(tocMatch).not.toBeNull();
+      const detailsTag = html.match(/<details\b[^>]*id="mobile-toc"[^>]*>/i)![0];
+      expect(detailsTag).toContain('lg:hidden');
+      expect(detailsTag).not.toMatch(/\bopen\b/i);
+
+      const links = [...tocMatch![1].matchAll(/<a\b[^>]*href="#[^"]+"[^>]*>/gi)];
+      expect(links).toHaveLength(expectedLinks);
+
+      const tocIndex = html.indexOf('id="mobile-toc"');
+      const articleIndex = html.indexOf('<article');
+      expect(tocIndex).toBeGreaterThan(-1);
+      expect(articleIndex).toBeGreaterThan(tocIndex);
+    }
+  });
 
   test('docs/index.html wraps all primary sections between </header> and <footer inside <main id="main-content">', () => {
     const html = fs.readFileSync(path.join(DOCS_DIR, 'index.html'), 'utf8');
@@ -127,11 +165,11 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
     expect(resultsHeadings).not.toContain(4);
   });
 
-  test('all decorative SVGs have aria-hidden="true" and focusable="false", and all 10 brand logos have alt=""', () => {
+  test('all decorative SVGs have aria-hidden="true" and focusable="false", and all 18 brand logos have alt=""', () => {
     let totalLogos = 0;
     let totalSvgs = 0;
 
-    for (const { relPath } of ALL_FIVE_PAGES) {
+    for (const { relPath } of ALL_NINE_PAGES) {
       const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
 
       const svgs = [...html.matchAll(/<svg\b[^>]*>/gi)].map((m) => m[0]);
@@ -149,7 +187,7 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
       }
     }
 
-    expect(totalSvgs).toBeGreaterThanOrEqual(38);
-    expect(totalLogos).toBe(10);
+    expect(totalSvgs).toBeGreaterThanOrEqual(60);
+    expect(totalLogos).toBe(18);
   });
 });
