@@ -2291,6 +2291,100 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(main.querySelector('.autogifter-badge')).toBeNull();
   });
 
+  it('gates share links and hides FloristOne browse footer in International mode, updates links on tab switch, and supports Include gift link toggle', () => {
+    const core = (global as any).AutoGifterCore || require('../../extension/core/CoreEngine.js');
+    try {
+      const dialog = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        rawTitle: "Sarah's Birthday 🎂",
+        region: 'US',
+      });
+
+      const waLink = dialog.querySelector('.autogifter-btn-whatsapp');
+      const emailLink = dialog.querySelector('.autogifter-btn-email');
+      const browseLink = dialog.querySelector('.autogifter-browse-all-link');
+      const includeGiftCheckbox = dialog.querySelector('.autogifter-include-gift-checkbox');
+      const statusBadge = dialog.querySelector('.autogifter-share-status-badge');
+      const regionPills = dialog.querySelectorAll('.autogifter-region-pill');
+      const intlBtn = regionPills.find((el: any) => el.dataset.region === 'GLOBAL');
+      const usBtn = regionPills.find((el: any) => el.dataset.region === 'US');
+
+      expect(waLink).toBeTruthy();
+      expect(emailLink).toBeTruthy();
+      expect(browseLink).toBeTruthy();
+      expect(includeGiftCheckbox).toBeTruthy();
+      expect(includeGiftCheckbox.getAttribute('aria-label')).toContain('Include gift link');
+      expect(statusBadge.textContent).toBe('Gift link included');
+
+      // US & Canada Flowers mode includes FloristOne link and shows browse footer
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).toContain('floristone.com');
+      expect(decodeURIComponent(emailLink.getAttribute('href') || '')).toContain('floristone.com');
+      expect(browseLink.classList.contains('autogifter-panel-hidden')).toBe(false);
+
+      // Turning off Include gift link removes gift URL while keeping greeting text intact
+      includeGiftCheckbox.checked = false;
+      includeGiftCheckbox.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
+
+      expect(statusBadge.textContent).toBe('Greeting only');
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).not.toContain('floristone.com');
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).toContain('Sarah');
+      expect(decodeURIComponent(emailLink.getAttribute('href') || '')).not.toContain(
+        'floristone.com'
+      );
+      expect(decodeURIComponent(emailLink.getAttribute('href') || '')).toContain('Sarah');
+
+      // Turning Include gift link back on restores US FloristOne link
+      includeGiftCheckbox.checked = true;
+      includeGiftCheckbox.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
+      expect(statusBadge.textContent).toBe('Gift link included');
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).toContain('floristone.com');
+
+      // Switching to International mode hides browse footer and removes FloristOne from share links
+      intlBtn.click();
+      expect(browseLink.classList.contains('autogifter-panel-hidden')).toBe(true);
+      expect(browseLink.hidden).toBe(true);
+      expect(statusBadge.textContent).toBe('Greeting only');
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).not.toContain('floristone.com');
+      expect(decodeURIComponent(emailLink.getAttribute('href') || '')).not.toContain(
+        'floristone.com'
+      );
+
+      // Switching back to US & Canada restores browse footer and FloristOne share link
+      usBtn.click();
+      expect(browseLink.classList.contains('autogifter-panel-hidden')).toBe(false);
+      expect(decodeURIComponent(waLink.getAttribute('href') || '')).toContain('floristone.com');
+
+      // With a digital gift card partner enabled, switching to Gift Cards tab immediately replaces FloristOne URL
+      core.configurePartnerCredentials({ giftcards_com: 'test_gc_modal_123' });
+      const dialogWithGc = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        rawTitle: "Sarah's Birthday 🎂",
+        region: 'US',
+      });
+      const gcTabBtn = dialogWithGc
+        .querySelectorAll('.autogifter-tab-btn')
+        .find((el: any) => el.dataset.tab === 'giftcards');
+      const gcWaLink = dialogWithGc.querySelector('.autogifter-btn-whatsapp');
+      const gcEmailLink = dialogWithGc.querySelector('.autogifter-btn-email');
+
+      expect(decodeURIComponent(gcWaLink.getAttribute('href') || '')).toContain('floristone.com');
+      gcTabBtn.click();
+      expect(decodeURIComponent(gcWaLink.getAttribute('href') || '')).not.toContain(
+        'floristone.com'
+      );
+      expect(decodeURIComponent(gcEmailLink.getAttribute('href') || '')).not.toContain(
+        'floristone.com'
+      );
+      expect(decodeURIComponent(gcWaLink.getAttribute('href') || '')).toContain('https://');
+    } finally {
+      core.resetPartnerCredentials();
+    }
+  });
+
   describe('Gift Sent Badges, Modal Controls & Quick-Log Prompt', () => {
     it('renders checkmark handled badge for events logged in the same year and standard gift badge for the next year', async () => {
       env.chrome.storage._localMap.autogifter_gift_history = [

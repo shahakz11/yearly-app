@@ -3204,6 +3204,160 @@
       );
     }
 
+    function resolveShareGiftContext(options) {
+      options = options || {};
+      var hasExplicitRegion = Boolean(options.region || options.locale);
+      var region = hasExplicitRegion
+        ? detectUserRegion(options.region || options.locale)
+        : typeof options.isNorthAmerica === 'boolean'
+          ? options.isNorthAmerica
+            ? 'US'
+            : 'GLOBAL'
+          : detectUserRegion();
+      var isNA = isNorthAmericaRegion(region);
+      var includeGiftLink = options.includeGiftLink !== false;
+
+      if (!includeGiftLink) {
+        return {
+          giftLink: '',
+          brandName: undefined,
+          amount: undefined,
+          source: 'none',
+          isNorthAmerica: isNA,
+        };
+      }
+
+      var activeTab = String(options.activeTab || 'flowers')
+        .trim()
+        .toLowerCase();
+
+      if (activeTab === 'all') {
+        if (options.selectedPartner) {
+          activeTab = 'giftcards';
+        } else if (isNA && (options.selectedItem || options.bouquet)) {
+          activeTab = 'flowers';
+        } else {
+          activeTab = 'giftcards';
+        }
+      }
+
+      if (activeTab === 'giftcards') {
+        var resolvedPartner = null;
+        if (options.selectedPartner) {
+          var candidate =
+            typeof options.selectedPartner === 'string'
+              ? getPartnerById(options.selectedPartner)
+              : options.selectedPartner;
+          if (candidate && isPartnerEnabled(candidate, options.credentials)) {
+            resolvedPartner = candidate;
+          }
+        } else if (Array.isArray(options.digitalPartners)) {
+          var partners = options.digitalPartners;
+          if (options.selectedBrandId) {
+            for (var pi = 0; pi < partners.length; pi++) {
+              if (
+                partners[pi] &&
+                partners[pi].id === options.selectedBrandId &&
+                isPartnerEnabled(partners[pi], options.credentials)
+              ) {
+                resolvedPartner = partners[pi];
+                break;
+              }
+            }
+          }
+          if (!resolvedPartner) {
+            for (var pj = 0; pj < partners.length; pj++) {
+              if (partners[pj] && isPartnerEnabled(partners[pj], options.credentials)) {
+                resolvedPartner = partners[pj];
+                break;
+              }
+            }
+          }
+        } else {
+          var activeDigitalPartners = getActivePartners({
+            category: 'digital_gift_card',
+            region: region,
+            credentials: options.credentials,
+          });
+          if (activeDigitalPartners.length > 0) {
+            resolvedPartner = activeDigitalPartners[0];
+          }
+        }
+
+        if (resolvedPartner && resolvedPartner.id) {
+          var resolvedAmount =
+            typeof options.selectedAmount === 'number' && isFinite(options.selectedAmount)
+              ? options.selectedAmount
+              : typeof options.amount === 'number' && isFinite(options.amount)
+                ? options.amount
+                : DEFAULT_GIFT_CARD_AMOUNT;
+          var rawPartnerUrl = buildPartnerUrl(resolvedPartner.id, {
+            amount: resolvedAmount,
+            surface: options.partnerSurface || options.surface || 'direct',
+            occasion: options.occasion || options.celebrationType || 'general',
+            recipientName: options.recipientName || '',
+            credentials: options.credentials,
+          });
+          var safePartnerUrl = rawPartnerUrl ? normalizeHttpsUrl(rawPartnerUrl) : '';
+          if (safePartnerUrl) {
+            return {
+              giftLink: safePartnerUrl,
+              brandName: resolvedPartner.name,
+              amount: resolvedAmount,
+              source: 'giftcard',
+              isNorthAmerica: isNA,
+            };
+          }
+        }
+
+        return {
+          giftLink: '',
+          brandName: undefined,
+          amount: undefined,
+          source: 'none',
+          isNorthAmerica: isNA,
+        };
+      }
+
+      if (activeTab === 'flowers') {
+        var selectedItem = options.selectedItem || options.bouquet || null;
+        if (!isNA || !selectedItem) {
+          return {
+            giftLink: '',
+            brandName: undefined,
+            amount: undefined,
+            source: 'none',
+            isNorthAmerica: isNA,
+          };
+        }
+
+        var rawBouquetUrl = selectedItem.id
+          ? getFloristOneCartUrl(selectedItem.id, {
+              affiliateId: options.affiliateId,
+              surface: options.floristSurface || options.surface || 'direct',
+              occasion: options.occasion || options.celebrationType || 'general',
+              slot: options.slot || 'slot1',
+            })
+          : selectedItem.cartUrl || '';
+        var safeBouquetUrl = rawBouquetUrl ? normalizeHttpsUrl(rawBouquetUrl) : '';
+        return {
+          giftLink: safeBouquetUrl,
+          brandName: undefined,
+          amount: undefined,
+          source: safeBouquetUrl ? 'floristone' : 'none',
+          isNorthAmerica: isNA,
+        };
+      }
+
+      return {
+        giftLink: '',
+        brandName: undefined,
+        amount: undefined,
+        source: 'none',
+        isNorthAmerica: isNA,
+      };
+    }
+
     function buildGmailComposeUrl(options) {
       options = options || {};
       var message = buildWhatsAppTextMessage(options);
@@ -3268,6 +3422,7 @@
       buildWhatsAppTextMessage: buildWhatsAppTextMessage,
       buildWhatsAppShareUrl: buildWhatsAppShareUrl,
       buildEmailShareUrl: buildEmailShareUrl,
+      resolveShareGiftContext: resolveShareGiftContext,
       buildGmailComposeUrl: buildGmailComposeUrl,
     };
   }

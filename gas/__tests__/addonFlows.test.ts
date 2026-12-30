@@ -698,4 +698,134 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(AddOn.isEventIgnored('evt_dismiss_gas_1', "Taylor's Birthday 🎂")).toBe(false);
     expect(restoreResp.navigation.updateCard.header.subtitle).not.toBe('Dismissed Event');
   });
+
+  it('never attaches FloristOne URLs for non-North-America userLocale and supports Include gift link toggle via onToggleShareGiftLink', () => {
+    const CoreEngine = require('../../shared/CoreEngine.js');
+    const sampleEvent = {
+      id: 'evt_intl_1',
+      summary: "Sarah's Birthday 🎂",
+      start: { date: '2026-10-14' },
+      end: { date: '2026-10-15' },
+    };
+    const classification = {
+      isCelebration: true,
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      occasionCategory: 'birthday',
+    };
+
+    // Non-North-America locale (en-GB) with no enabled digital partners never attaches floristone.com
+    const ukCard = AddOn.buildCelebrationCard(
+      sampleEvent,
+      classification,
+      CoreEngine,
+      'primary',
+      'evt_intl_1',
+      'en-GB'
+    );
+    const ukGreetingSection = ukCard.sections[1];
+    const ukBtnSet = ukGreetingSection.widgets.find((w: any) => w.type === 'ButtonSet');
+    const ukWaBtn = ukBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+    const ukEmailBtn = ukBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+    expect(ukWaBtn.onClickAction.parameters.giftLink).toBe('');
+    const ukWaResp = AddOn.onShareGreetingWhatsApp({
+      parameters: ukWaBtn.onClickAction.parameters,
+    });
+    const ukEmailResp = AddOn.onShareGreetingEmail({
+      parameters: ukEmailBtn.onClickAction.parameters,
+    });
+    expect(decodeURIComponent(ukWaResp.openLink.url)).not.toContain('floristone.com');
+    expect(decodeURIComponent(ukEmailResp.openLink.url)).not.toContain('floristone.com');
+    expect(decodeURIComponent(ukWaResp.openLink.url)).toContain('Sarah');
+
+    // North America locale (en-US) renders includeGiftLink toggle wired to onToggleShareGiftLink
+    const usCard = AddOn.buildCelebrationCard(
+      sampleEvent,
+      classification,
+      CoreEngine,
+      'primary',
+      'evt_intl_1',
+      'en-US'
+    );
+    const usGreetingSection = usCard.sections[1];
+    const toggleWidget = usGreetingSection.widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'includeGiftLink'
+    );
+    const usBtnSet = usGreetingSection.widgets.find((w: any) => w.type === 'ButtonSet');
+    const usWaBtn = usBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+
+    expect(toggleWidget).toBeDefined();
+    expect(toggleWidget.onChangeAction.functionName).toBe('onToggleShareGiftLink');
+    expect(toggleWidget.title).toContain('Gift link included');
+    const usWaResp = AddOn.onShareGreetingWhatsApp({
+      parameters: usWaBtn.onClickAction.parameters,
+    });
+    expect(decodeURIComponent(usWaResp.openLink.url)).toContain('floristone.com');
+
+    // Toggling includeGiftLink OFF rebuilds card via updateCard with greeting-only share links
+    const offResp = AddOn.onToggleShareGiftLink({
+      parameters: toggleWidget.onChangeAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingText: {
+            stringInputs: { value: ['Happy Birthday, Sarah! Have a wonderful day!'] },
+          },
+        },
+      },
+    });
+    expect(offResp.type).toBe('ActionResponse');
+    expect(offResp.navigation.type).toBe('Navigation');
+    const offCard = offResp.navigation.updateCard;
+    const offToggleWidget = offCard.sections[1].widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'includeGiftLink'
+    );
+    expect(offToggleWidget.title).toContain('Greeting only');
+    const offBtnSet = offCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
+    const offWaBtn = offBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+    const offEmailBtn = offBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+    const offWaShare = AddOn.onShareGreetingWhatsApp({
+      parameters: offWaBtn.onClickAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingText: {
+            stringInputs: { value: ['Happy Birthday, Sarah! Have a wonderful day!'] },
+          },
+        },
+      },
+    });
+    const offEmailShare = AddOn.onShareGreetingEmail({
+      parameters: offEmailBtn.onClickAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingText: {
+            stringInputs: { value: ['Happy Birthday, Sarah! Have a wonderful day!'] },
+          },
+        },
+      },
+    });
+    expect(decodeURIComponent(offWaShare.openLink.url)).not.toContain('floristone.com');
+    expect(decodeURIComponent(offEmailShare.openLink.url)).not.toContain('floristone.com');
+    expect(decodeURIComponent(offWaShare.openLink.url)).toContain(
+      'Happy Birthday, Sarah! Have a wonderful day!'
+    );
+
+    // Toggling includeGiftLink back ON restores FloristOne share link for en-US
+    const onResp = AddOn.onToggleShareGiftLink({
+      parameters: toggleWidget.onChangeAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          includeGiftLink: { stringInputs: { value: ['true'] } },
+        },
+      },
+    });
+    const onCard = onResp.navigation.updateCard;
+    const onBtnSet = onCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
+    const onWaBtn = onBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+    const onWaShare = AddOn.onShareGreetingWhatsApp({
+      parameters: onWaBtn.onClickAction.parameters,
+    });
+    expect(decodeURIComponent(onWaShare.openLink.url)).toContain('floristone.com');
+  });
 });

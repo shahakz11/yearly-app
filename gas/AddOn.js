@@ -3610,6 +3610,10 @@ function buildCelebrationCard(
   var digitalPartners = surfaceInfo.digitalGiftCards || [];
   var selectedTone = (greetingOptions && greetingOptions.tone) || 'warm';
   var selectedRelationship = (greetingOptions && greetingOptions.relationship) || 'friend';
+  var includeGiftLink = !(
+    greetingOptions &&
+    (greetingOptions.includeGiftLink === false || greetingOptions.includeGiftLink === 'false')
+  );
   var parsedVariantIndex =
     greetingOptions && greetingOptions.variantIndex !== undefined
       ? parseInt(greetingOptions.variantIndex, 10)
@@ -3628,22 +3632,26 @@ function buildCelebrationCard(
         })
       : 'Happy Celebration, ' + recipientName + '!');
 
-  var defaultShareGiftUrl = '';
-  if (bestsellers.length > 0 && core && typeof core.getFloristOneCartUrl === 'function') {
-    defaultShareGiftUrl = core.getFloristOneCartUrl(bestsellers[0].id, {
-      affiliateId: affiliateId,
-      surface: 'gas_addon',
-      occasion: occasionCategory,
-      slot: 'slot1',
-    });
-  } else if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
-    defaultShareGiftUrl = core.buildPartnerUrl(digitalPartners[0].id, {
-      amount: 25,
-      surface: 'gas_addon',
-      occasion: occasionCategory,
-      recipientName: recipientName,
-    });
-  }
+  var defaultShareTab = surfaceInfo.isNorthAmerica ? 'flowers' : 'giftcards';
+  var shareGiftCtx =
+    core && typeof core.resolveShareGiftContext === 'function'
+      ? core.resolveShareGiftContext({
+          region: surfaceInfo.region,
+          locale: userLocale,
+          isNorthAmerica: surfaceInfo.isNorthAmerica,
+          activeTab: defaultShareTab,
+          includeGiftLink: includeGiftLink,
+          digitalPartners: digitalPartners,
+          selectedAmount: 25,
+          selectedItem: bestsellers.length > 0 ? bestsellers[0] : null,
+          surface: 'gas_addon',
+          occasion: occasionCategory,
+          recipientName: recipientName,
+          affiliateId: affiliateId,
+          slot: 'slot1',
+        })
+      : { giftLink: '', brandName: undefined, amount: undefined, source: 'none' };
+  var defaultShareGiftUrl = (shareGiftCtx && shareGiftCtx.giftLink) || '';
 
   var emailSubject = buildGreetingEmailSubject(celebrationType, recipientName);
   var greetingSection = CardService.newCardSection().setHeader('💬 Suggested Greeting');
@@ -3658,10 +3666,13 @@ function buildCelebrationCard(
     relationship: String(selectedRelationship),
     variantIndex: String(selectedVariantIndex),
     giftLink: String(defaultShareGiftUrl || ''),
+    giftBrandName: String((shareGiftCtx && shareGiftCtx.brandName) || ''),
+    giftAmount:
+      shareGiftCtx && shareGiftCtx.amount !== undefined ? String(shareGiftCtx.amount) : '',
     emailSubject: String(emailSubject),
     userLocale: String(userLocale || ''),
+    includeGiftLink: includeGiftLink ? 'true' : 'false',
   };
-
   if (typeof CardService.newTextInput === 'function') {
     var greetingTextInput = CardService.newTextInput()
       .setFieldName('greetingText')
@@ -3704,6 +3715,28 @@ function buildCelebrationCard(
     );
 
   greetingSection.addWidget(greetingBtnSet);
+
+  if (typeof CardService.newSelectionInput === 'function') {
+    var shareToggleType =
+      CardService.SelectionInputType && CardService.SelectionInputType.SWITCH
+        ? CardService.SelectionInputType.SWITCH
+        : CardService.SelectionInputType.CHECK_BOX;
+    var shareLinkToggle = CardService.newSelectionInput()
+      .setType(shareToggleType)
+      .setFieldName('includeGiftLink')
+      .setTitle(
+        defaultShareGiftUrl ? 'Share Link (Gift link included)' : 'Share Link (Greeting only)'
+      )
+      .addItem('Include gift link', 'true', includeGiftLink);
+    if (typeof shareLinkToggle.setOnChangeAction === 'function') {
+      shareLinkToggle.setOnChangeAction(
+        CardService.newAction()
+          .setFunctionName('onToggleShareGiftLink')
+          .setParameters(greetingActionParams)
+      );
+    }
+    greetingSection.addWidget(shareLinkToggle);
+  }
 
   if (typeof CardService.newSelectionInput === 'function') {
     var toneSelector = CardService.newSelectionInput()
@@ -5246,7 +5279,8 @@ function buildUpdatedGreetingResponse(
   relationship,
   greeting,
   notificationText,
-  variantIndex
+  variantIndex,
+  includeGiftLinkOverride
 ) {
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
@@ -5254,6 +5288,10 @@ function buildUpdatedGreetingResponse(
   var calendarId = params.calendarId || 'primary';
   var eventId = params.eventId || '';
   var userLocale = params.userLocale || undefined;
+  var includeGiftLink =
+    typeof includeGiftLinkOverride === 'boolean'
+      ? includeGiftLinkOverride
+      : params.includeGiftLink !== 'false';
   var parsedVariant = variantIndex !== undefined ? parseInt(variantIndex, 10) : 0;
   var safeVariantIndex = isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant;
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
@@ -5286,6 +5324,7 @@ function buildUpdatedGreetingResponse(
         greeting: greeting,
         budgetFilter: params.budgetFilter || 'all',
         variantIndex: safeVariantIndex,
+        includeGiftLink: includeGiftLink,
       }
     );
     if (typeof responseBuilder.setNavigation === 'function') {
@@ -5371,6 +5410,8 @@ function onShareGreetingWhatsApp(e) {
   var shareUrl = core.buildWhatsAppShareUrl({
     greeting: greeting,
     giftLink: giftLink,
+    brandName: params.giftBrandName || undefined,
+    amount: params.giftAmount ? Number(params.giftAmount) : undefined,
   });
 
   return CardService.newActionResponseBuilder()
@@ -5399,12 +5440,37 @@ function onShareGreetingEmail(e) {
   var shareUrl = core.buildGmailComposeUrl({
     greeting: greeting,
     giftLink: giftLink,
+    brandName: params.giftBrandName || undefined,
+    amount: params.giftAmount ? Number(params.giftAmount) : undefined,
     subject: emailSubject,
   });
 
   return CardService.newActionResponseBuilder()
     .setOpenLink(CardService.newOpenLink().setUrl(shareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE))
     .build();
+}
+
+/**
+ * CardService action callback when the user toggles the "Include gift link" switch/checkbox,
+ * rebuilding the celebration card with updated WhatsApp and Email share URLs.
+ */
+function onToggleShareGiftLink(e) {
+  var params = (e && e.parameters) || {};
+  var currentTone = params.currentTone || 'warm';
+  var relationship = params.relationship || 'friend';
+  var editedGreeting = extractCardFormStringInput(e, 'greetingText');
+  var rawToggle = extractCardFormStringInput(e, 'includeGiftLink');
+  var includeGiftLink = rawToggle === 'true';
+
+  return buildUpdatedGreetingResponse(
+    params,
+    currentTone,
+    relationship,
+    editedGreeting || undefined,
+    includeGiftLink ? 'Gift link included in share links!' : 'Switched to greeting-only sharing!',
+    params.variantIndex,
+    includeGiftLink
+  );
 }
 
 /**
@@ -5611,6 +5677,7 @@ function onSelectBudgetFilter(e) {
     occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
     userLocale: params.userLocale || '',
     budgetFilter: selectedBudget,
+    includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
   };
 
   return buildUpdatedGreetingResponse(
@@ -7179,6 +7246,7 @@ if (typeof module !== 'undefined' && module.exports) {
     isCalendarReadOnly: isCalendarReadOnly,
     onRegenerateGreeting: onRegenerateGreeting,
     onSelectGreetingTone: onSelectGreetingTone,
+    onToggleShareGiftLink: onToggleShareGiftLink,
     onManualMarkSent: onManualMarkSent,
     onUndoMarkSent: onUndoMarkSent,
     clearEventPopupReminders: clearEventPopupReminders,
