@@ -18,6 +18,7 @@ const CORE_ENGINE_PATHS = [
 const POPUP_HTML_PATH = path.join(ROOT_DIR, 'extension', 'popup', 'popup.html');
 
 const EXPECTED_SKUS = ['B07', 'B08', 'B11', 'B19-4387'];
+const CALENDAR_FLOWERS_EXPECTED_SKUS = ['B07', 'B08', 'B11', 'F1-CPP'];
 const AFFILIATE_ID = '2026097209';
 
 function decodeHtmlAttr(val: string): string {
@@ -96,7 +97,7 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
     const section = sectionMatch![1];
     const anchors = extractAnchorTags(section);
 
-    EXPECTED_SKUS.forEach((sku, idx) => {
+    CALENDAR_FLOWERS_EXPECTED_SKUS.forEach((sku, idx) => {
       const expectedHref = `https://www.floristone.com/cart.cfm?dcode=${sku}&source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_calendar_flowers__featured__slot${idx + 1}`;
       const match = anchors.find((tag) => getAttr(tag, 'href') === expectedHref);
       expect(match).toBeDefined();

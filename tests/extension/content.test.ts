@@ -312,6 +312,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     const disclosureEl = modal?.querySelector('.autogifter-modal-disclosure');
     expect(disclosureEl).toBeDefined();
     expect(disclosureEl?.textContent).toContain('affiliate');
+    expect(disclosureEl?.textContent).toContain('FloristOne');
+    expect(disclosureEl?.textContent).not.toContain('Giftcards.com');
+    expect(disclosureEl?.textContent).not.toContain('Amazon');
   });
 
   it('scans DOM celebrations into structured items and responds to scan_calendar message', () => {
@@ -515,64 +518,91 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(thanksCards.map((c: any) => c.dataset.itemId)).toEqual(expectedThanksIds);
   });
 
-  it('defaults to All Gifts tab showing both FloristOne flowers and unified budget gift cards ($15-$100) without placeholder affiliate IDs', () => {
-    const modal = content.openGiftModal({
+  it('defaults to All Gifts tab with Gift Cards disabled when no verified gift card credentials exist, and enables verified gift cards when credentials are configured', () => {
+    core.resetPartnerCredentials();
+    const defaultModal = content.openGiftModal({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
       rawTitle: "Sarah's Birthday 🎂",
       region: 'US',
     });
 
-    const tabBtns = modal?.querySelectorAll('.autogifter-tab-btn') || [];
-    const allTab = tabBtns.find((t: any) => t.dataset.tab === 'all') as any;
-    const flowersTab = tabBtns.find((t: any) => t.dataset.tab === 'flowers') as any;
-    const giftCardsTab = tabBtns.find((t: any) => t.dataset.tab === 'giftcards') as any;
-    const bouquetPanel = modal?.querySelector('.autogifter-flowers-panel') as any;
-    const giftCardsPanel = modal?.querySelector('.autogifter-giftcards-panel') as any;
+    const defaultTabs = defaultModal?.querySelectorAll('.autogifter-tab-btn') || [];
+    const defaultAllTab = defaultTabs.find((t: any) => t.dataset.tab === 'all') as any;
+    const defaultFlowersTab = defaultTabs.find((t: any) => t.dataset.tab === 'flowers') as any;
+    const defaultGiftCardsTab = defaultTabs.find((t: any) => t.dataset.tab === 'giftcards') as any;
+    const defaultBouquetPanel = defaultModal?.querySelector('.autogifter-flowers-panel') as any;
+    const defaultGiftCardsPanel = defaultModal?.querySelector('.autogifter-giftcards-panel') as any;
 
-    expect(allTab?.classList.contains('active')).toBe(true);
-    expect(allTab?.getAttribute('aria-selected')).toBe('true');
-    expect(flowersTab?.getAttribute('aria-selected')).toBe('false');
-    expect(giftCardsTab?.classList.contains('autogifter-panel-hidden')).toBe(false);
-    expect(giftCardsTab?.disabled).toBe(false);
-    expect(bouquetPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
-    expect(giftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
-    const gcLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
-    expect(gcLinks.length).toBe(4);
-    gcLinks.forEach((l: any) => {
-      const href = l.getAttribute('href') || '';
-      expect(href.startsWith('https://')).toBe(true);
-      expect(href).not.toContain('autogifter-20');
+    expect(defaultAllTab?.classList.contains('active')).toBe(true);
+    expect(defaultAllTab?.getAttribute('aria-selected')).toBe('true');
+    expect(defaultFlowersTab?.getAttribute('aria-selected')).toBe('false');
+    expect(defaultGiftCardsTab?.classList.contains('autogifter-panel-hidden')).toBe(false);
+    expect(defaultGiftCardsTab?.disabled).toBe(true);
+    expect(defaultBouquetPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
+    expect(defaultGiftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(true);
+    expect(defaultModal?.querySelectorAll('.autogifter-btn-giftcard') || []).toHaveLength(0);
+    const defaultDisclosure = defaultModal?.querySelector('.autogifter-modal-disclosure');
+    expect(defaultDisclosure?.textContent).toContain('FloristOne');
+    expect(defaultDisclosure?.textContent).not.toContain('Giftcards.com');
+    expect(defaultDisclosure?.textContent).not.toContain('Amazon');
+
+    // When verified gift card credentials are configured, unified tabs, budget chips, and denomination pills activate automatically
+    core.configurePartnerCredentials({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
     });
+    try {
+      const modal = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        rawTitle: "Sarah's Birthday 🎂",
+        region: 'US',
+      });
 
-    // Clicking Under $30 budget chip hides $79.95+ bouquets and keeps Starbucks/DoorDash/Amazon/Target with $15 & $25 pills
-    const under30Chip = modal
-      ?.querySelectorAll('.autogifter-budget-chip')
-      .find((b: any) => b.dataset.budget === 'under_30');
-    under30Chip?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    expect(under30Chip?.getAttribute('aria-pressed')).toBe('true');
-    expect(bouquetPanel?.classList.contains('autogifter-panel-hidden')).toBe(true);
-    const firstCard = modal?.querySelector('.autogifter-partner-card') as any;
-    const denomPills = firstCard?.querySelectorAll('.autogifter-denom-pill') || [];
-    expect(denomPills.map((p: any) => p.textContent)).toEqual(['$15', '$25']);
+      const tabBtns = modal?.querySelectorAll('.autogifter-tab-btn') || [];
+      const giftCardsTab = tabBtns.find((t: any) => t.dataset.tab === 'giftcards') as any;
+      const bouquetPanel = modal?.querySelector('.autogifter-flowers-panel') as any;
+      const giftCardsPanel = modal?.querySelector('.autogifter-giftcards-panel') as any;
 
-    // Clicking inline $15 denomination pill immediately updates CTA label and href
-    const pill15 = denomPills.find((p: any) => p.dataset.amount === '15');
-    pill15?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    const firstCta = firstCard?.querySelector('.autogifter-btn-giftcard') as any;
-    expect(firstCta?.textContent).toContain('Send $15 Gift Card');
-    expect(firstCta?.getAttribute('href')).toContain('amount=15');
+      expect(giftCardsTab?.disabled).toBe(false);
+      expect(giftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
+      const gcLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
+      expect(gcLinks.length).toBe(2);
+      gcLinks.forEach((l: any) => {
+        const href = l.getAttribute('href') || '';
+        expect(href.startsWith('https://')).toBe(true);
+        expect(href).not.toContain('autogifter-20');
+      });
 
-    // Switching to International updates consolidated policy banner in Flowers panel and keeps Gift Cards panel visible
-    const intlBtn = modal
-      ?.querySelectorAll('.autogifter-region-pill')
-      .find((b: any) => b.dataset.region === 'GLOBAL');
-    intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    expect(modal?.querySelector('.autogifter-region-notice')).toBeNull();
-    const intlBanner = bouquetPanel?.querySelector('.autogifter-delivery-policy-banner');
-    expect(intlBanner?.textContent).toContain('US & Canada local florist delivery only');
-    expect(intlBanner?.classList.contains('warning')).toBe(true);
-    expect(giftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
+      const under30Chip = modal
+        ?.querySelectorAll('.autogifter-budget-chip')
+        .find((b: any) => b.dataset.budget === 'under_30');
+      under30Chip?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(under30Chip?.getAttribute('aria-pressed')).toBe('true');
+      expect(bouquetPanel?.classList.contains('autogifter-panel-hidden')).toBe(true);
+      const firstCard = modal?.querySelector('.autogifter-partner-card') as any;
+      const denomPills = firstCard?.querySelectorAll('.autogifter-denom-pill') || [];
+      expect(denomPills.map((p: any) => p.textContent)).toEqual(['$15', '$25']);
+
+      const pill15 = denomPills.find((p: any) => p.dataset.amount === '15');
+      pill15?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const firstCta = firstCard?.querySelector('.autogifter-btn-giftcard') as any;
+      expect(firstCta?.textContent).toContain('Send $15 Gift Card');
+      expect(firstCta?.getAttribute('href')).toContain('amount=15');
+
+      const intlBtn = modal
+        ?.querySelectorAll('.autogifter-region-pill')
+        .find((b: any) => b.dataset.region === 'GLOBAL');
+      intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(modal?.querySelector('.autogifter-region-notice')).toBeNull();
+      const intlBanner = bouquetPanel?.querySelector('.autogifter-delivery-policy-banner');
+      expect(intlBanner?.textContent).toContain('US & Canada local florist delivery only');
+      expect(intlBanner?.classList.contains('warning')).toBe(true);
+      expect(giftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
+    } finally {
+      core.resetPartnerCredentials();
+    }
   });
 
   it('renders tiered digital gift card selector ($15-$100) with verified HTTPS links, telemetry, and region switching when real credentials are configured', () => {
@@ -1466,6 +1496,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
   });
 
   it('exposes WAI-ARIA tablist/tab/tabpanel semantics with roving tabindex and Arrow/Home/End keyboard navigation', () => {
+    core.configurePartnerCredentials({
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
     const partnersSpy = jest.spyOn(core, 'getPartnersForSurface').mockReturnValue({
       region: 'US',
       isNorthAmerica: true,
@@ -1523,7 +1556,8 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(flowersPanel.getAttribute('role')).toBe('tabpanel');
       expect(flowersPanel.getAttribute('aria-labelledby')).toBe('autogifter-tab-flowers');
 
-      // ArrowRight moves from All Gifts to Gift Cards tab, updates ARIA/tabindex, and focuses Gift Cards tab
+      // ArrowRight moves from All Gifts to Gift Cards tab when a verified gift card partner is active
+      expect(giftCardsTab.disabled).toBe(false);
       allTab.focus();
       const rightEvt = new MockEvent('keydown', { key: 'ArrowRight', bubbles: true });
       allTab.dispatchEvent(rightEvt);
@@ -1556,6 +1590,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(flowersTab.getAttribute('aria-selected')).toBe('true');
       expect(env.document.activeElement).toBe(flowersTab);
     } finally {
+      core.resetPartnerCredentials();
       partnersSpy.mockRestore();
     }
   });

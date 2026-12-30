@@ -3013,15 +3013,18 @@ function onForceReauthorization(e) {
 /**
  * Creates a compliant affiliate & partner disclosure section for add-on cards.
  */
-function createAffiliateDisclosureSection() {
+function createAffiliateDisclosureSection(coreArg) {
   try {
+    var core = coreArg || _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+    var disclosureText =
+      core && typeof core.buildAffiliateDisclosure === 'function'
+        ? core.buildAffiliateDisclosure({ variant: 'gas' })
+        : 'When you order bouquets through our curated FloristOne links, we may receive an affiliate commission at no additional cost to you.';
     var sec = CardService.newCardSection().setHeader('ℹ️ Partner & Affiliate Disclosure');
     sec.addWidget(
       CardService.newDecoratedText()
         .setText('<b>Yearly is free &amp; reader-supported</b>')
-        .setBottomLabel(
-          'When you order bouquets or digital gift cards through our curated links (FloristOne, Amazon, Starbucks, DoorDash, Target &amp; partner networks), we may receive an affiliate commission at no additional cost to you.'
-        )
+        .setBottomLabel(disclosureText)
         .setWrapText(true)
     );
     return sec;

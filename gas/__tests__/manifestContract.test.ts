@@ -485,7 +485,7 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
         );
 
         const openLinkUrls = collectOpenLinkUrls(card);
-        expect(openLinkUrls.length).toBeGreaterThanOrEqual(10);
+        expect(openLinkUrls.length).toBeGreaterThanOrEqual(4);
 
         const unallowlisted = openLinkUrls.filter(
           (url) => !allowedPrefixes.some((prefix) => url.startsWith(prefix))
@@ -502,26 +502,80 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
           .flatMap((bs: any) => bs.buttons)
           .find((b: any) => String(b.text || '').includes('Switch to'));
 
-        if (scenario.expectFallbackCta) {
-          expect(fallbackBtn).toBeDefined();
-          expect(
-            allowedPrefixes.some((prefix) => String(fallbackBtn.openLink?.url).startsWith(prefix))
-          ).toBe(true);
-        } else {
-          expect(fallbackBtn).toBeUndefined();
-        }
+        // Without verified digital gift card credentials, unmonetized fallback CTAs are omitted.
+        expect(fallbackBtn).toBeUndefined();
 
         const disclosureSection = card.sections.find((s: any) =>
           String(s.header || '').includes('Affiliate Disclosure')
         );
         expect(disclosureSection).toBeDefined();
         const disclosureText = JSON.stringify(disclosureSection);
-        expect(disclosureText).not.toContain('Giftcards.com');
         expect(disclosureText).toContain('FloristOne');
-        expect(disclosureText).toContain('Amazon');
-        expect(disclosureText).toContain('Starbucks');
-        expect(disclosureText).toContain('DoorDash');
-        expect(disclosureText).toContain('Target');
+        expect(disclosureText).not.toContain('Giftcards.com');
+        expect(disclosureText).not.toContain('Amazon');
+        expect(disclosureText).not.toContain('Starbucks');
+        expect(disclosureText).not.toContain('DoorDash');
+        expect(disclosureText).not.toContain('Target');
+
+        // With verified digital gift card credentials configured, all links stay allowlisted,
+        // delivery fallback CTAs render for post-cutoff/non-US scenarios, and disclosure updates.
+        AutoGifterCore.configurePartnerCredentials({
+          GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+          AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+        });
+        try {
+          const verifiedCard = AddOn.buildCelebrationCard(
+            {
+              id: `evt_${scenario.locale}_${scenario.expectFallbackCta ? 'fallback' : 'std'}_verified`,
+              summary: "Alex's Birthday",
+              start: { date: scenario.eventDate },
+              end: { date: '2026-12-30' },
+            },
+            classification,
+            AutoGifterCore,
+            'primary',
+            `evt_${scenario.locale}_verified`,
+            scenario.locale
+          );
+
+          const verifiedOpenLinkUrls = collectOpenLinkUrls(verifiedCard);
+          expect(verifiedOpenLinkUrls.length).toBeGreaterThanOrEqual(8);
+          const verifiedUnallowlisted = verifiedOpenLinkUrls.filter(
+            (url) => !allowedPrefixes.some((prefix) => url.startsWith(prefix))
+          );
+          expect(verifiedUnallowlisted).toEqual([]);
+
+          const verifiedFloristSection = verifiedCard.sections.find((s: any) =>
+            String(s.header || '').includes('FloristOne')
+          );
+          expect(verifiedFloristSection).toBeDefined();
+          const verifiedFallbackBtn = verifiedFloristSection.widgets
+            .filter((w: any) => w.type === 'ButtonSet')
+            .flatMap((bs: any) => bs.buttons)
+            .find((b: any) => String(b.text || '').includes('Switch to'));
+
+          if (scenario.expectFallbackCta) {
+            expect(verifiedFallbackBtn).toBeDefined();
+            expect(
+              allowedPrefixes.some((prefix) =>
+                String(verifiedFallbackBtn.openLink?.url).startsWith(prefix)
+              )
+            ).toBe(true);
+          } else {
+            expect(verifiedFallbackBtn).toBeUndefined();
+          }
+
+          const verifiedDisclosureSection = verifiedCard.sections.find((s: any) =>
+            String(s.header || '').includes('Affiliate Disclosure')
+          );
+          expect(verifiedDisclosureSection).toBeDefined();
+          const verifiedDisclosureText = JSON.stringify(verifiedDisclosureSection);
+          expect(verifiedDisclosureText).toContain('FloristOne');
+          expect(verifiedDisclosureText).toContain('Giftcards.com');
+          expect(verifiedDisclosureText).toContain('Amazon');
+        } finally {
+          AutoGifterCore.resetPartnerCredentials();
+        }
       }
     } finally {
       jest.useRealTimers();
