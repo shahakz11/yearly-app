@@ -69,7 +69,9 @@
     var debounceTimer = null;
     var cacheRefreshTimer = null;
     var lastCachedCelebrationsSignature = null;
+    var hasKnownDatedOAuthCache = false;
     var cachedAffiliateId = null;
+    var MAX_PENDING_SCAN_ROOTS = 50;
     var chipClassificationCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
     var chipToBadgeMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
     var badgeToChipMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
@@ -624,6 +626,14 @@
           cachedGiftHistory = Array.isArray(nextHist) ? nextHist : [];
           refreshTrackedBadgeSentStates();
         }
+        if (changes && changes.autogifter_cached_celebrations) {
+          var nextCached = changes.autogifter_cached_celebrations.newValue;
+          hasKnownDatedOAuthCache = hasDatedOAuthCache(nextCached);
+          var nextSignature = serializeCelebrationsSignature(nextCached);
+          if (nextSignature !== lastCachedCelebrationsSignature) {
+            lastCachedCelebrationsSignature = null;
+          }
+        }
       });
     }
     loadConfiguredAffiliateId();
@@ -953,7 +963,7 @@
       return null;
     }
 
-    function extractEventDateFromChip(chip, referenceDate) {
+    function resolveReferenceDate(referenceDate) {
       var refDate =
         referenceDate instanceof Date && !isNaN(referenceDate.getTime())
           ? referenceDate
@@ -963,6 +973,53 @@
       if (isNaN(refDate.getTime())) {
         refDate = new Date();
       }
+      return refDate;
+    }
+
+    function toCollectionDateInfo(eventDateInfo) {
+      if (eventDateInfo && eventDateInfo.extracted && eventDateInfo.date) {
+        return {
+          date: eventDateInfo.date,
+          daysUntil: eventDateInfo.daysUntil,
+          dateSource: 'dom_parsed',
+        };
+      }
+      return {
+        date: null,
+        daysUntil: null,
+        dateSource: 'dom_unknown',
+      };
+    }
+
+    function getChipDateContextKey(chip, refDate) {
+      var refKey = formatLocalDateIso(refDate);
+      if (!chip || typeof chip.getAttribute !== 'function') return refKey;
+      var directAttrs =
+        (chip.getAttribute('data-date') || '') +
+        '|' +
+        (chip.getAttribute('data-start-date') || '') +
+        '|' +
+        (chip.getAttribute('data-event-date') || '') +
+        '|' +
+        (chip.getAttribute('data-iso-date') || '') +
+        '|' +
+        (chip.getAttribute('datetime') || '') +
+        '|' +
+        (chip.getAttribute('data-datekey') || '');
+      var parentAttrs = '';
+      if (chip.parentNode && typeof chip.parentNode.getAttribute === 'function') {
+        parentAttrs =
+          (chip.parentNode.getAttribute('data-date') || '') +
+          '|' +
+          (chip.parentNode.getAttribute('data-iso-date') || '') +
+          '|' +
+          (chip.parentNode.getAttribute('data-datekey') || '');
+      }
+      return refKey + '\u0000' + directAttrs + '\u0000' + parentAttrs;
+    }
+
+    function extractEventDateFromChip(chip, referenceDate) {
+      var refDate = resolveReferenceDate(referenceDate);
 
       var fallback = {
         date: formatLocalDateIso(refDate),
@@ -1282,13 +1339,70 @@
 
     function updateChipCacheEntry(chip, title, result, badged) {
       if (!chipClassificationCache || !chip) return;
-      chipClassificationCache.set(chip, {
-        signature: getChipRawSignature(chip),
+      var signature = getChipRawSignature(chip);
+      var prev = chipClassificationCache.get(chip);
+      var entry = {
+        signature: signature,
         ignoreVersion: ignoredEventsVersion,
         title: title,
         result: result,
         badged: Boolean(badged),
-      });
+      };
+      if (prev && prev.signature === signature) {
+        if (prev.dateContextKey !== undefined) {
+          entry.dateContextKey = prev.dateContextKey;
+          entry.dateParent = prev.dateParent;
+          entry.eventDateInfo = prev.eventDateInfo;
+          entry.collectionDateInfo = prev.collectionDateInfo;
+        }
+      }
+      chipClassificationCache.set(chip, entry);
+    }
+
+    function resolveChipEventDateWithCache(chip, refDate) {
+      var dateContextKey = getChipDateContextKey(chip, refDate);
+      var dateParent = (chip && chip.parentNode) || null;
+      var cached = chipClassificationCache && chip ? chipClassificationCache.get(chip) : null;
+      if (
+        cached &&
+        cached.dateContextKey === dateContextKey &&
+        cached.dateParent === dateParent &&
+        cached.eventDateInfo
+      ) {
+        return cached.eventDateInfo;
+      }
+
+      var eventDateInfo = extractEventDateFromChip(chip, refDate);
+      if (cached) {
+        cached.dateContextKey = dateContextKey;
+        cached.dateParent = dateParent;
+        cached.eventDateInfo = eventDateInfo;
+        cached.collectionDateInfo = toCollectionDateInfo(eventDateInfo);
+      }
+      return eventDateInfo;
+    }
+
+    function resolveChipCollectionDateWithCache(chip, refDate) {
+      var dateContextKey = getChipDateContextKey(chip, refDate);
+      var dateParent = (chip && chip.parentNode) || null;
+      var cached = chipClassificationCache && chip ? chipClassificationCache.get(chip) : null;
+      if (cached && cached.dateContextKey === dateContextKey && cached.dateParent === dateParent) {
+        if (cached.collectionDateInfo) {
+          return cached.collectionDateInfo;
+        }
+        if (cached.eventDateInfo) {
+          cached.collectionDateInfo = toCollectionDateInfo(cached.eventDateInfo);
+          return cached.collectionDateInfo;
+        }
+      }
+
+      var collectionDateInfo = extractDateFromChip(chip, refDate);
+      if (cached) {
+        cached.dateContextKey = dateContextKey;
+        cached.dateParent = dateParent;
+        cached.collectionDateInfo = collectionDateInfo;
+      }
+      return collectionDateInfo;
     }
 
     function classifyChipWithCache(chip, core) {
@@ -1408,6 +1522,10 @@
         return false;
       }
 
+      if (hasKnownDatedOAuthCache) {
+        return false;
+      }
+
       var signature = serializeCelebrationsSignature(celebrations);
       if (signature && signature === lastCachedCelebrationsSignature) {
         return false;
@@ -1418,8 +1536,11 @@
           chrome.storage.local.get(['autogifter_cached_celebrations'], function (res) {
             var existing = res && res.autogifter_cached_celebrations;
             if (hasDatedOAuthCache(existing)) {
+              hasKnownDatedOAuthCache = true;
+              lastCachedCelebrationsSignature = signature;
               return;
             }
+            hasKnownDatedOAuthCache = false;
             if (signature && serializeCelebrationsSignature(existing) === signature) {
               lastCachedCelebrationsSignature = signature;
               return;
@@ -1446,8 +1567,16 @@
       var shouldInject = opts.injectBadges !== false;
       var shouldCollect = opts.collectCelebrations === true;
       var referenceDate = opts.referenceDate;
+      var resolvedRefDate = resolveReferenceDate(referenceDate);
       var rootEl = rootElement || (typeof document !== 'undefined' ? document.body : null);
-      if (!rootEl) return { injectedCount: 0, celebrations: [] };
+      if (!rootEl) {
+        return {
+          injectedCount: 0,
+          removedBadgeCount: 0,
+          reclassifiedCelebrationCount: 0,
+          celebrations: [],
+        };
+      }
 
       var chips = getCalendarDomAdapter().findEventChips(rootEl);
 
@@ -1457,6 +1586,8 @@
 
       var core = getCoreEngine();
       var injectedCount = 0;
+      var removedBadgeCount = 0;
+      var reclassifiedCelebrationCount = 0;
       var celebrations = [];
       var seenKeys = {};
       var seenEventIds = {};
@@ -1494,10 +1625,15 @@
               chip.getAttribute('data-autogifter-injected') === 'true' ||
               chip.getAttribute('data-yearly-badge') === 'true';
             if (hasStaleBadge && removeStaleBadge(chip)) {
+              removedBadgeCount++;
               updateChipCacheEntry(chip, title, result, false);
             }
           }
           continue;
+        }
+
+        if (!classified.cacheHit) {
+          reclassifiedCelebrationCount++;
         }
 
         var needsBadgeInjection = false;
@@ -1513,7 +1649,9 @@
               chip.getAttribute('data-autogifter-injected') === 'true' ||
               chip.getAttribute('data-yearly-badge') === 'true'
             ) {
-              removeStaleBadge(chip);
+              if (removeStaleBadge(chip)) {
+                removedBadgeCount++;
+              }
               updateChipCacheEntry(chip, title, result, false);
             }
           } else {
@@ -1536,11 +1674,8 @@
         }
 
         var eventDateInfo = null;
-        if (needsBadgeInjection || shouldCollect) {
-          eventDateInfo = extractEventDateFromChip(chip, referenceDate);
-        }
-
         if (needsBadgeInjection) {
+          eventDateInfo = resolveChipEventDateWithCache(chip, resolvedRefDate);
           var badge = injectBadge(chip, result, title, eventDateInfo);
           if (badge) {
             injectedCount++;
@@ -1561,7 +1696,9 @@
             (core.resolveOccasionCategory
               ? core.resolveOccasionCategory(cType, title)
               : 'everyday');
-          var dateInfo = extractDateFromChip(chip, referenceDate);
+          var dateInfo = eventDateInfo
+            ? toCollectionDateInfo(eventDateInfo)
+            : resolveChipCollectionDateWithCache(chip, resolvedRefDate);
           var dedupKey = rName + '_' + cType + '_' + occasionCategory + '_' + (dateInfo.date || '');
           if (seenKeys[dedupKey]) continue;
           seenKeys[dedupKey] = true;
@@ -1597,7 +1734,12 @@
         persistCelebrationsCache(celebrations);
       }
 
-      return { injectedCount: injectedCount, celebrations: celebrations };
+      return {
+        injectedCount: injectedCount,
+        removedBadgeCount: removedBadgeCount,
+        reclassifiedCelebrationCount: reclassifiedCelebrationCount,
+        celebrations: celebrations,
+      };
     }
 
     function scanAndInjectBadges(rootElement) {
@@ -3787,6 +3929,7 @@
         cacheRefreshTimer = null;
       }
       lastCachedCelebrationsSignature = null;
+      hasKnownDatedOAuthCache = false;
 
       var adapter = getCalendarDomAdapter();
       var doc = typeof document !== 'undefined' ? document : null;
@@ -3803,6 +3946,7 @@
         var pendingRoots = typeof Set !== 'undefined' ? new Set() : null;
         var pendingRootsList = [];
         var fallbackToFullTarget = false;
+        var pendingChipRemoval = false;
 
         var addPendingRoot = function (node) {
           if (!node) {
@@ -3825,8 +3969,9 @@
           }
         };
 
-        var scheduleCelebrationCacheRefresh = function () {
+        var scheduleCelebrationCacheRefresh = function (delayMs) {
           if (cacheRefreshTimer) return;
+          var delay = typeof delayMs === 'number' ? delayMs : 400;
           cacheRefreshTimer = setTimeout(function () {
             cacheRefreshTimer = null;
             var refreshRoot = target;
@@ -3843,12 +3988,26 @@
               refreshRoot = latestMain || target;
             }
             scanCelebrationEvents(refreshRoot);
-          }, 400);
+          }, delay);
+        };
+
+        var scanRootForBadgesWithStats = function (rootEl) {
+          var telemetry = getTelemetry();
+          function doScan() {
+            return scanCalendarChips(rootEl, {
+              injectBadges: true,
+              collectCelebrations: false,
+            });
+          }
+          if (telemetry && typeof telemetry.measure === 'function') {
+            return telemetry.measure('ContentScript', 'scanAndInjectBadges', doScan);
+          }
+          return doScan();
         };
 
         var flushPendingScans = function () {
           debounceTimer = null;
-          pruneOrphanedBadges();
+          var prunedCount = pruneOrphanedBadges();
           if (isAutoScoped && doc) {
             var latestMain = adapter.findCalendarMain(doc);
             if (latestMain && latestMain !== target) {
@@ -3862,39 +4021,57 @@
           }
 
           var shouldScanFull = fallbackToFullTarget;
+          var hadChipRemoval = pendingChipRemoval;
           var roots = pendingRoots ? Array.from(pendingRoots) : pendingRootsList.slice();
           fallbackToFullTarget = false;
+          pendingChipRemoval = false;
           if (pendingRoots) {
             pendingRoots.clear();
           } else {
             pendingRootsList = [];
           }
 
-          if (shouldScanFull) {
-            scanAndInjectBadges(target);
-            return;
+          var totalInjected = 0;
+          var totalRemovedBadges = 0;
+          var totalReclassified = 0;
+
+          if (shouldScanFull || roots.length > MAX_PENDING_SCAN_ROOTS) {
+            var fullRes = scanRootForBadgesWithStats(target);
+            totalInjected += fullRes.injectedCount;
+            totalRemovedBadges += fullRes.removedBadgeCount;
+            totalReclassified += fullRes.reclassifiedCelebrationCount;
+          } else {
+            var rootSet = typeof Set !== 'undefined' ? new Set(roots) : null;
+            for (var r = 0; r < roots.length; r++) {
+              var rootNode = roots[r];
+              if (!rootNode) continue;
+              var coveredByAncestor = false;
+              var ancestor = rootNode.parentNode;
+              while (ancestor && ancestor !== target) {
+                if (rootSet ? rootSet.has(ancestor) : roots.indexOf(ancestor) !== -1) {
+                  coveredByAncestor = true;
+                  break;
+                }
+                ancestor = ancestor.parentNode;
+              }
+              if (coveredByAncestor || ancestor !== target) {
+                continue;
+              }
+              var subRes = scanRootForBadgesWithStats(rootNode);
+              totalInjected += subRes.injectedCount;
+              totalRemovedBadges += subRes.removedBadgeCount;
+              totalReclassified += subRes.reclassifiedCelebrationCount;
+            }
           }
 
-          for (var r = 0; r < roots.length; r++) {
-            var rootNode = roots[r];
-            if (typeof target.contains === 'function' && !target.contains(rootNode)) {
-              continue;
-            }
-            var coveredByAncestor = false;
-            for (var other = 0; other < roots.length; other++) {
-              if (
-                other !== r &&
-                roots[other] &&
-                typeof roots[other].contains === 'function' &&
-                roots[other].contains(rootNode)
-              ) {
-                coveredByAncestor = true;
-                break;
-              }
-            }
-            if (!coveredByAncestor) {
-              scanAndInjectBadges(rootNode);
-            }
+          if (
+            hadChipRemoval ||
+            prunedCount > 0 ||
+            totalInjected > 0 ||
+            totalRemovedBadges > 0 ||
+            totalReclassified > 0
+          ) {
+            scheduleCelebrationCacheRefresh(250);
           }
         };
 
@@ -3956,12 +4133,21 @@
               for (var rm = 0; rm < removedNodes.length; rm++) {
                 var removed = removedNodes[rm];
                 if (isAutoGifterUiNode(removed)) continue;
-                if (nodeHasRelevantChip(removed) || activeBadgePairs.length > 0) {
+                if (nodeHasRelevantChip(removed)) {
                   recordHasRelevantNode = true;
+                  pendingChipRemoval = true;
                   if (mutation.target && !isAutoGifterUiNode(mutation.target)) {
                     addPendingRoot(mutation.target);
                     recordAddedRoot = true;
                   }
+                } else if (
+                  mutation.target &&
+                  !isAutoGifterUiNode(mutation.target) &&
+                  findChipAncestor(mutation.target, target)
+                ) {
+                  recordHasRelevantNode = true;
+                  addPendingRoot(mutation.target);
+                  recordAddedRoot = true;
                 }
               }
 
@@ -3975,10 +4161,13 @@
               if (mutation.target && isAutoGifterUiNode(mutation.target)) {
                 continue;
               }
-              hasRelevantMutation = true;
               if (mutation.target) {
-                addPendingRoot(mutation.target);
+                if (isChipElement(mutation.target) || findChipAncestor(mutation.target, target)) {
+                  hasRelevantMutation = true;
+                  addPendingRoot(mutation.target);
+                }
               } else {
+                hasRelevantMutation = true;
                 fallbackToFullTarget = true;
               }
             }
@@ -3996,7 +4185,6 @@
 
           if (debounceTimer) clearTimeout(debounceTimer);
           debounceTimer = setTimeout(flushPendingScans, 150);
-          scheduleCelebrationCacheRefresh();
         });
 
         currentObserver.observe(target, {

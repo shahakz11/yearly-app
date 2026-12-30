@@ -2757,4 +2757,415 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(contentCss).not.toMatch(/:has\(\s*>\s*\.autogifter-badge[\s\S]*!important/);
     });
   });
+
+  describe('Mutation Rescan Gating, Linear Root Deduplication, Single-Pass Date Parsing & OAuth Cache Memoization', () => {
+    it('does not invoke full-container celebration rescans, JSON.stringify, or chrome.storage.local.get for unrelated non-chip DOM mutations', () => {
+      jest.useFakeTimers();
+      const { birthdayChip } = createCalendarGrid();
+      const main = env.document.querySelector('[role="main"]')!;
+      const observer = content.initCalendarObserver(main);
+      expect(observer).not.toBeNull();
+      expect(getSiblingBadges(birthdayChip)).toHaveLength(1);
+
+      const qsaMainSpy = jest.spyOn(main, 'querySelectorAll');
+      const getStorageSpy = jest.spyOn(env.chrome.storage.local, 'get');
+      const stringifySpy = jest.spyOn(JSON, 'stringify');
+
+      try {
+        qsaMainSpy.mockClear();
+        getStorageSpy.mockClear();
+        stringifySpy.mockClear();
+
+        // 1. Insert hover tooltip and selection highlight into [role="main"]
+        const tooltip = env.document.createElement('div');
+        tooltip.className = 'calendar-hover-tooltip';
+        tooltip.textContent = 'Hover preview details';
+        const highlight = env.document.createElement('div');
+        highlight.className = 'calendar-selection-highlight';
+        main.appendChild(tooltip);
+        main.appendChild(highlight);
+
+        observer.trigger([
+          {
+            type: 'childList',
+            target: main,
+            addedNodes: [tooltip, highlight],
+            removedNodes: [],
+          },
+        ]);
+
+        // 2. Remove hover tooltip while activeBadgePairs.length > 0
+        main.removeChild(tooltip);
+        observer.trigger([
+          {
+            type: 'childList',
+            target: main,
+            addedNodes: [],
+            removedNodes: [tooltip],
+          },
+        ]);
+
+        // 3. Attribute mutation on non-chip node inside [role="main"]
+        observer.trigger([
+          {
+            type: 'attributes',
+            target: highlight,
+            attributeName: 'aria-selected',
+          },
+        ]);
+
+        // Advance well past both 150ms flushPendingScans and 400ms scheduleCelebrationCacheRefresh
+        jest.advanceTimersByTime(1000);
+
+        expect(qsaMainSpy).not.toHaveBeenCalled();
+        expect(getStorageSpy).not.toHaveBeenCalled();
+        expect(stringifySpy).not.toHaveBeenCalled();
+      } finally {
+        qsaMainSpy.mockRestore();
+        getStorageSpy.mockRestore();
+        stringifySpy.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+
+    it('runs date parsing at most once per celebration chip in scanCelebrationEvents (injectBadges: false) without invoking extractEventDateFromChip and caches parsed dates across repeated scans', () => {
+      const main = env.document.createElement('div');
+      main.setAttribute('role', 'main');
+
+      const dayCell = env.document.createElement('div');
+      dayCell.setAttribute('data-date', '2026-10-16');
+      const chip = env.document.createElement('div');
+      chip.setAttribute('data-eventchip', 'true');
+      chip.setAttribute('data-eventid', 'evt-single-parse-1');
+      chip.setAttribute('role', 'button');
+      const titleSpan = env.document.createElement('span');
+      titleSpan.textContent = "Maya's Birthday 🎂";
+      chip.appendChild(titleSpan);
+      dayCell.appendChild(chip);
+      main.appendChild(dayCell);
+      env.document.body.appendChild(main);
+
+      // Wrap querySelector and ancestor getAttribute to detect duplicate date parsing / extractEventDateFromChip
+      const timeQuerySpy = jest.spyOn(chip, 'querySelector');
+      let ancestorDateReads = 0;
+      const origDayCellGetAttr = dayCell.getAttribute.bind(dayCell);
+      jest.spyOn(dayCell, 'getAttribute').mockImplementation((name: string) => {
+        if (name === 'data-date' || name === 'data-iso-date' || name === 'data-datekey') {
+          ancestorDateReads++;
+        }
+        return origDayCellGetAttr(name);
+      });
+
+      const refDate = new Date(2026, 9, 1, 10, 0, 0);
+      const firstPass = content.scanCelebrationEvents(main, refDate);
+      expect(firstPass).toHaveLength(1);
+      expect(firstPass[0]).toMatchObject({
+        recipientName: 'Maya',
+        date: '2026-10-16',
+        daysUntil: 15,
+        dateSource: 'dom_parsed',
+      });
+
+      // extractEventDateFromChip queries 'time[datetime]'; scanCelebrationEvents must not invoke it
+      const queriedTimeEl = timeQuerySpy.mock.calls.some((call) => call[0] === 'time[datetime]');
+      expect(queriedTimeEl).toBe(false);
+      // First pass reads parent context key + single extractDateFromChip ancestor read
+      const readsAfterFirstPass = ancestorDateReads;
+      expect(readsAfterFirstPass).toBeLessThanOrEqual(4);
+
+      // Second pass with same referenceDate and unchanged chip must hit chipClassificationCache
+      // without repeating extractDateFromChip ancestor walks
+      ancestorDateReads = 0;
+      const secondPass = content.scanCelebrationEvents(main, refDate);
+      expect(secondPass).toHaveLength(1);
+      expect(secondPass[0]).toMatchObject({
+        recipientName: 'Maya',
+        date: '2026-10-16',
+        daysUntil: 15,
+        dateSource: 'dom_parsed',
+      });
+      // Only the O(1) parent context check (3 attr reads) runs; no ancestor walk / re-parse
+      expect(ancestorDateReads).toBeLessThanOrEqual(3);
+
+      // Third pass with a DIFFERENT referenceDate invalidates cached daysUntil and recomputes accurately
+      const laterRefDate = new Date(2026, 9, 11, 10, 0, 0);
+      const thirdPass = content.scanCelebrationEvents(main, laterRefDate);
+      expect(thirdPass).toHaveLength(1);
+      expect(thirdPass[0]).toMatchObject({
+        recipientName: 'Maya',
+        date: '2026-10-16',
+        daysUntil: 5,
+        dateSource: 'dom_parsed',
+      });
+    });
+
+    it('parses each celebration chip date once when both injectBadges and collectCelebrations run in the same pass and preserves badge click data and cached celebration fields', () => {
+      const main = env.document.createElement('div');
+      main.setAttribute('role', 'main');
+
+      const chip = env.document.createElement('div');
+      chip.setAttribute('data-eventchip', 'true');
+      chip.setAttribute('data-eventid', 'evt-combined-pass-1');
+      chip.setAttribute('role', 'button');
+      chip.setAttribute('aria-label', "Sarah's Birthday 🎂, All day, October 16, 2026");
+      const span = env.document.createElement('span');
+      span.textContent = "Sarah's Birthday 🎂";
+      chip.appendChild(span);
+      main.appendChild(chip);
+      env.document.body.appendChild(main);
+
+      // Count how many times chip's time[datetime] is queried (extractEventDateFromChip)
+      // and aria-label is read during combined scan_calendar pass
+      const origGetAttr = chip.getAttribute.bind(chip);
+      let ariaLabelReads = 0;
+      jest.spyOn(chip, 'getAttribute').mockImplementation((name: string) => {
+        if (name === 'aria-label') ariaLabelReads++;
+        return origGetAttr(name);
+      });
+
+      let responsePayload: any = null;
+      content.handleRuntimeMessage({ action: 'scan_calendar' }, {}, (resp: any) => {
+        responsePayload = resp;
+      });
+
+      expect(responsePayload).not.toBeNull();
+      expect(responsePayload.ok).toBe(true);
+      expect(responsePayload.celebrations).toHaveLength(1);
+      expect(responsePayload.celebrations[0]).toMatchObject({
+        id: 'evt-combined-pass-1',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        date: '2026-10-16',
+        dateSource: 'dom_parsed',
+        source: 'dom',
+      });
+      expect(typeof responsePayload.celebrations[0].daysUntil).toBe('number');
+
+      // Badge must be injected with preserved eventDate dataset and click handler
+      const badge = getSiblingBadge(chip);
+      expect(badge).not.toBeNull();
+      expect(badge!.dataset.eventDate).toBe('2026-10-16');
+
+      // Previously: signature + extractTitle + extractEventDateFromChip + extractDateFromChip + updateChipCacheEntry
+      // Now extractDateFromChip is skipped on the combined pass (reusing eventDateInfo)
+      // Wait: aria-label is read in getChipRawSignature (1), extractTitleFromChip (1),
+      // extractEventDateFromChip (1), updateChipCacheEntry (1) = 4 reads (never 5+).
+      expect(ariaLabelReads).toBeLessThanOrEqual(4);
+
+      // Clicking the badge opens the gift modal with the preserved eventDate
+      badge!.dispatchEvent(new MockEvent('click'));
+      const modal = getModalFromShadow();
+      expect(modal).not.toBeNull();
+    });
+
+    it('flushing 200 pending mutation roots falls back to one full-container scan with zero quadratic Node.contains checks', () => {
+      jest.useFakeTimers();
+      const main = env.document.createElement('div');
+      main.setAttribute('role', 'main');
+      env.document.body.appendChild(main);
+
+      const observer = content.initCalendarObserver(main);
+      expect(observer).not.toBeNull();
+
+      const qsaMainSpy = jest.spyOn(main, 'querySelectorAll');
+      const containsSpy = jest.spyOn(MockElement.prototype, 'contains');
+
+      try {
+        qsaMainSpy.mockClear();
+        containsSpy.mockClear();
+
+        // Simulate a month-view transition inserting 200 distinct day-cell roots containing chips
+        const addedRoots: MockElement[] = [];
+        for (let i = 0; i < 200; i++) {
+          const cell = env.document.createElement('div');
+          cell.className = 'calendar-day-cell';
+          const chip = env.document.createElement('div');
+          chip.setAttribute('data-eventid', `evt-bulk-${i}`);
+          chip.setAttribute('role', 'button');
+          const isBirthday = i % 20 === 0;
+          const label = isBirthday
+            ? `Friend${i}'s Birthday 🎂, All day, October ${(i % 28) + 1}, 2026`
+            : `Team Sync ${i}, 10:00am, October ${(i % 28) + 1}, 2026`;
+          chip.setAttribute('aria-label', label);
+          const span = env.document.createElement('span');
+          span.textContent = isBirthday ? `Friend${i}'s Birthday 🎂` : `Team Sync ${i}`;
+          chip.appendChild(span);
+          cell.appendChild(chip);
+          main.appendChild(cell);
+          addedRoots.push(cell);
+        }
+
+        const startMs = Date.now();
+        observer.trigger(
+          addedRoots.map((cell) => ({
+            type: 'childList',
+            target: main,
+            addedNodes: [cell],
+            removedNodes: [],
+          }))
+        );
+        jest.advanceTimersByTime(160);
+        const elapsedMs = Date.now() - startMs;
+
+        // Batch cap triggers a single full-container scan of [role="main"]
+        expect(qsaMainSpy).toHaveBeenCalledTimes(1);
+        // Zero quadratic Node.contains checks (previously up to 39,800 calls for 200 roots!)
+        expect(containsSpy).toHaveBeenCalledTimes(0);
+        // All 10 birthday chips (i = 0, 20, ..., 180) received badges
+        expect(main.querySelectorAll('.autogifter-badge')).toHaveLength(10);
+        expect(elapsedMs).toBeLessThan(2000);
+      } finally {
+        qsaMainSpy.mockRestore();
+        containsSpy.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+
+    it('deduplicates nested pending mutation roots under the batch cap using linear parentNode walks without Node.contains', () => {
+      jest.useFakeTimers();
+      const main = env.document.createElement('div');
+      main.setAttribute('role', 'main');
+      env.document.body.appendChild(main);
+
+      const observer = content.initCalendarObserver(main);
+      expect(observer).not.toBeNull();
+
+      const containsSpy = jest.spyOn(MockElement.prototype, 'contains');
+      try {
+        const weekWrapper = env.document.createElement('div');
+        const dayCell = env.document.createElement('div');
+        const chip = env.document.createElement('div');
+        chip.setAttribute('data-eventid', 'evt-nested-dedup-1');
+        chip.setAttribute('role', 'button');
+        chip.setAttribute('aria-label', "Elena's Birthday 🎂, All day, October 20, 2026");
+        const span = env.document.createElement('span');
+        span.textContent = "Elena's Birthday 🎂";
+        chip.appendChild(span);
+        dayCell.appendChild(chip);
+        weekWrapper.appendChild(dayCell);
+        main.appendChild(weekWrapper);
+
+        const qsaDayCellSpy = jest.spyOn(dayCell, 'querySelectorAll');
+        const qsaWeekSpy = jest.spyOn(weekWrapper, 'querySelectorAll');
+        containsSpy.mockClear();
+
+        observer.trigger([
+          {
+            type: 'childList',
+            target: main,
+            addedNodes: [weekWrapper],
+            removedNodes: [],
+          },
+          {
+            type: 'childList',
+            target: weekWrapper,
+            addedNodes: [dayCell],
+            removedNodes: [],
+          },
+        ]);
+        qsaWeekSpy.mockClear();
+        qsaDayCellSpy.mockClear();
+        containsSpy.mockClear();
+        jest.advanceTimersByTime(160);
+
+        // weekWrapper covers dayCell via parentNode walk; dayCell is not scanned separately
+        expect(qsaWeekSpy).toHaveBeenCalledTimes(1);
+        expect(qsaDayCellSpy).not.toHaveBeenCalled();
+        expect(containsSpy).toHaveBeenCalledTimes(0);
+        expect(getSiblingBadges(chip)).toHaveLength(1);
+      } finally {
+        containsSpy.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+
+    it('memoizes dated OAuth cache presence across repeated DOM mutation bursts until storage changes or observer re-initializes', () => {
+      jest.useFakeTimers();
+      const existingOAuthEvents = [
+        {
+          id: 'oauth-bday-1',
+          recipientName: 'Elena',
+          celebrationType: 'birthday',
+          date: '2026-12-30',
+          daysUntil: 1,
+          calendarId: 'primary',
+        },
+      ];
+      // Seed dated OAuth cache directly in underlying storage map (simulating pre-existing cache before load)
+      env.chrome.storage._localMap.autogifter_cached_celebrations = existingOAuthEvents;
+
+      createCalendarGrid();
+      const main = env.document.querySelector('[role="main"]')!;
+      const getSpy = jest.spyOn(env.chrome.storage.local, 'get');
+      const setSpy = jest.spyOn(env.chrome.storage.local, 'set');
+      const stringifySpy = jest.spyOn(JSON, 'stringify');
+
+      try {
+        const observer = content.initCalendarObserver(main);
+        expect(observer).not.toBeNull();
+        // Initial scan reads storage once, detects dated OAuth cache, and memoizes it
+        expect(getSpy).toHaveBeenCalledTimes(1);
+        expect(setSpy).not.toHaveBeenCalled();
+
+        getSpy.mockClear();
+        setSpy.mockClear();
+        stringifySpy.mockClear();
+
+        // Repeated DOM mutation bursts adding celebration chips must NOT repeat storage.local.get or JSON.stringify
+        for (let i = 0; i < 3; i++) {
+          const newChip = env.document.createElement('div');
+          newChip.setAttribute('data-eventid', `evt-oauth-burst-${i}`);
+          newChip.setAttribute('role', 'button');
+          newChip.setAttribute(
+            'aria-label',
+            `Guest${i}'s Birthday 🎂, All day, November ${i + 5}, 2026`
+          );
+          const span = env.document.createElement('span');
+          span.textContent = `Guest${i}'s Birthday 🎂`;
+          newChip.appendChild(span);
+          main.appendChild(newChip);
+
+          observer.trigger([
+            {
+              type: 'childList',
+              target: main,
+              addedNodes: [newChip],
+              removedNodes: [],
+            },
+          ]);
+          jest.advanceTimersByTime(500);
+        }
+
+        expect(getSpy).not.toHaveBeenCalled();
+        expect(setSpy).not.toHaveBeenCalled();
+        expect(stringifySpy).not.toHaveBeenCalled();
+        expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toEqual(
+          existingOAuthEvents
+        );
+
+        // 1. Re-initializing the observer invalidates the memoized OAuth flag
+        content.initCalendarObserver(main);
+        expect(getSpy).toHaveBeenCalledTimes(1);
+        expect(setSpy).not.toHaveBeenCalled();
+
+        // 2. Clearing OAuth cache via chrome.storage.onChanged invalidates memoization so DOM scan can persist
+        getSpy.mockClear();
+        setSpy.mockClear();
+        env.chrome.storage.local.set({ autogifter_cached_celebrations: [] });
+        setSpy.mockClear();
+
+        content.scanCelebrationEvents(main);
+        expect(getSpy).toHaveBeenCalledTimes(1);
+        expect(setSpy).toHaveBeenCalledTimes(1);
+        expect(env.chrome.storage._localMap.autogifter_cached_celebrations.length).toBeGreaterThan(
+          0
+        );
+      } finally {
+        getSpy.mockRestore();
+        setSpy.mockRestore();
+        stringifySpy.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+  });
 });
