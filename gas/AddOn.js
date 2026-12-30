@@ -2927,6 +2927,7 @@ function onCalendarHomepage(_e) {
     );
 
     card.addSection(section);
+    card.addSection(createQuickAddCelebrationSection());
     card.addSection(infoSection);
 
     try {
@@ -3594,6 +3595,384 @@ function onViewHealthLogsCard(_e) {
  * Allows saving an empty reminder list ([]) to turn Yearly reminders off,
  * and installs or removes autoSyncWeeklyTrigger based on the opt-in switch.
  */
+/**
+ * Validates a 1-indexed (month, day) pair for Quick Add, permitting February 29.
+ *
+ * @param {number|string} month
+ * @param {number|string} day
+ * @return {{ok: boolean, month?: number, day?: number, error?: string}}
+ */
+function validateQuickAddDate(month, day) {
+  var maxDays = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  var monthLabels = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  var m = parseInt(String(month), 10);
+  var d = parseInt(String(day), 10);
+  if (isNaN(m) || m < 1 || m > 12) {
+    return { ok: false, error: 'Please choose a valid month (1-12).' };
+  }
+  if (isNaN(d) || d < 1 || d > maxDays[m - 1]) {
+    return { ok: false, error: monthLabels[m - 1] + ' has at most ' + maxDays[m - 1] + ' days.' };
+  }
+  return { ok: true, month: m, day: d };
+}
+
+/**
+ * Builds a Google Calendar v3 all-day event payload for the Workspace Add-on Quick Add form.
+ *
+ * @param {Object} input
+ * @param {Object|null} core
+ * @param {number[]} reminderDays
+ * @param {Object|null} reminderPrefs
+ * @param {string} affiliateId
+ * @param {Date} [referenceDate]
+ * @return {{ok: boolean, resource?: Object, summary?: string, startDate?: string, error?: string}}
+ */
+function buildQuickAddEventResource(
+  input,
+  core,
+  reminderDays,
+  reminderPrefs,
+  affiliateId,
+  referenceDate
+) {
+  var data = input || {};
+  var name = String(data.recipientName || '').trim();
+  if (!name) {
+    return { ok: false, error: 'Please enter a recipient name.' };
+  }
+  if (name.length > 120) {
+    name = name.slice(0, 120).trim();
+  }
+
+  var dateCheck = validateQuickAddDate(data.month, data.day);
+  if (!dateCheck.ok) {
+    return { ok: false, error: dateCheck.error };
+  }
+
+  var m = dateCheck.month;
+  var d = dateCheck.day;
+  var ref = referenceDate instanceof Date ? referenceDate : new Date();
+  var refYear = ref.getFullYear();
+  var refMonth = ref.getMonth() + 1;
+  var refDay = ref.getDate();
+
+  var isLeap = function (y) {
+    return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  };
+  var year = refYear;
+  if (m === 2 && d === 29) {
+    if (!isLeap(year) || refMonth > 2 || (refMonth === 2 && refDay > 29)) {
+      year += 1;
+      while (!isLeap(year)) {
+        year += 1;
+      }
+    }
+  } else if (m < refMonth || (m === refMonth && d < refDay)) {
+    year += 1;
+  }
+
+  var startDate = formatDateYMD(year, m - 1, d);
+  var nextUtc = new Date(Date.UTC(year, m - 1, d + 1));
+  var endDate = formatDateYMD(
+    nextUtc.getUTCFullYear(),
+    nextUtc.getUTCMonth(),
+    nextUtc.getUTCDate()
+  );
+
+  var occasionRaw = String(data.occasion || 'birthday')
+    .trim()
+    .toLowerCase();
+  var celebrationType =
+    occasionRaw === 'anniversary'
+      ? 'anniversary'
+      : occasionRaw === 'other'
+        ? 'celebration'
+        : 'birthday';
+  var occasionCategory =
+    occasionRaw === 'anniversary'
+      ? 'anniversary'
+      : occasionRaw === 'other'
+        ? 'everyday'
+        : 'birthday';
+  var suffix =
+    occasionRaw === 'anniversary'
+      ? 'Anniversary'
+      : occasionRaw === 'other'
+        ? 'Celebration'
+        : 'Birthday';
+  var emoji = occasionRaw === 'anniversary' ? '💐' : occasionRaw === 'other' ? '🎉' : '🎂';
+  var possessive = /s$/i.test(name) ? name + "'" : name + "'s";
+  var summary = possessive + ' ' + suffix + ' ' + emoji;
+
+  var resolvedCore = core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core);
+  var description = '';
+  if (resolvedCore && typeof resolvedCore.buildEnrichedEventDescription === 'function') {
+    description = resolvedCore.buildEnrichedEventDescription({
+      recipientName: name,
+      celebrationType: celebrationType,
+      occasionCategory: occasionCategory,
+      existingNotes: '',
+      reminders: reminderDays,
+      affiliateId: affiliateId,
+      surface: 'cal_desc',
+    });
+  }
+
+  var resource = {
+    summary: summary,
+    start: { date: startDate },
+    end: { date: endDate },
+  };
+  if (description) {
+    resource.description = description;
+  }
+  if (data.repeatYearly !== false) {
+    resource.recurrence = ['RRULE:FREQ=YEARLY'];
+  }
+  var remindersPayload = buildPopupRemindersPayload(resource, reminderDays, reminderPrefs);
+  if (remindersPayload) {
+    resource.reminders = remindersPayload;
+  }
+
+  return {
+    ok: true,
+    resource: resource,
+    summary: summary,
+    startDate: startDate,
+  };
+}
+
+/**
+ * Builds the homepage Quick Add Celebration CardService section and Google Contacts sync tip.
+ * Uses zero PropertiesService calls so homepage RPC budgets stay intact.
+ *
+ * @return {CardService.CardSection}
+ */
+function createQuickAddCelebrationSection() {
+  var now = new Date();
+  var currentMonth = now.getMonth() + 1;
+  var currentDay = now.getDate();
+  var monthNames = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  var quickAddSection = CardService.newCardSection().setHeader('Quick Add Celebration');
+
+  quickAddSection.addWidget(
+    CardService.newTextInput()
+      .setFieldName('quickAddName')
+      .setTitle('Recipient Name')
+      .setHint('e.g., Sarah Chen')
+  );
+
+  var dropdownType =
+    typeof CardService !== 'undefined' &&
+    CardService.SelectionInputType &&
+    CardService.SelectionInputType.DROPDOWN;
+  var checkboxType =
+    typeof CardService !== 'undefined' &&
+    CardService.SelectionInputType &&
+    CardService.SelectionInputType.CHECK_BOX;
+
+  var occasionInput = CardService.newSelectionInput().setFieldName('quickAddOccasion');
+  if (dropdownType && typeof occasionInput.setType === 'function') {
+    occasionInput.setType(dropdownType);
+  }
+  if (typeof occasionInput.setTitle === 'function') {
+    occasionInput.setTitle('Occasion');
+  }
+  occasionInput.addItem('Birthday', 'birthday', true);
+  occasionInput.addItem('Anniversary', 'anniversary', false);
+  occasionInput.addItem('Other', 'other', false);
+  quickAddSection.addWidget(occasionInput);
+
+  var monthInput = CardService.newSelectionInput().setFieldName('quickAddMonth');
+  if (dropdownType && typeof monthInput.setType === 'function') {
+    monthInput.setType(dropdownType);
+  }
+  if (typeof monthInput.setTitle === 'function') {
+    monthInput.setTitle('Month');
+  }
+  for (var m = 1; m <= 12; m++) {
+    monthInput.addItem(monthNames[m - 1], String(m), m === currentMonth);
+  }
+  quickAddSection.addWidget(monthInput);
+
+  var dayInput = CardService.newSelectionInput().setFieldName('quickAddDay');
+  if (dropdownType && typeof dayInput.setType === 'function') {
+    dayInput.setType(dropdownType);
+  }
+  if (typeof dayInput.setTitle === 'function') {
+    dayInput.setTitle('Day');
+  }
+  for (var d = 1; d <= 31; d++) {
+    dayInput.addItem(String(d), String(d), d === currentDay);
+  }
+  quickAddSection.addWidget(dayInput);
+
+  var repeatInput = CardService.newSelectionInput().setFieldName('quickAddRepeatYearly');
+  if (checkboxType && typeof repeatInput.setType === 'function') {
+    repeatInput.setType(checkboxType);
+  }
+  if (typeof repeatInput.setTitle === 'function') {
+    repeatInput.setTitle('Recurrence');
+  }
+  repeatInput.addItem('Repeat yearly with reminders', 'true', true);
+  quickAddSection.addWidget(repeatInput);
+
+  var addBtn = CardService.newTextButton()
+    .setText('➕ Add Celebration')
+    .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+    .setOnClickAction(CardService.newAction().setFunctionName('onQuickAddCelebration'));
+
+  var contactsHelpBtn = CardService.newTextButton()
+    .setText('Contacts Sync Help')
+    .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+    .setOpenLink(
+      CardService.newOpenLink()
+        .setUrl('https://support.google.com/calendar/answer/13748346')
+        .setOpenAs(CardService.OpenAs.FULL_SIZE)
+    );
+
+  quickAddSection.addWidget(
+    CardService.newButtonSet().addButton(addBtn).addButton(contactsHelpBtn)
+  );
+
+  quickAddSection.addWidget(
+    CardService.newDecoratedText()
+      .setText('<b>Google Contacts Birthdays</b>')
+      .setBottomLabel(
+        'Have birthdays in Google Contacts? Enable Contacts sync in Google Calendar settings.'
+      )
+      .setWrapText(true)
+  );
+
+  return quickAddSection;
+}
+
+function readSingleFormInputValue(e, fieldName) {
+  var formInputs = (e && e.formInputs) || (e && e.formInput) || {};
+  var raw = formInputs[fieldName];
+  if (raw === undefined && e && e.commonEventObject && e.commonEventObject.formInputs) {
+    var ceoField = e.commonEventObject.formInputs[fieldName];
+    if (ceoField && ceoField.stringInputs && Array.isArray(ceoField.stringInputs.value)) {
+      raw = ceoField.stringInputs.value;
+    }
+  }
+  if (Array.isArray(raw)) {
+    return raw.length > 0 ? raw[0] : '';
+  }
+  return raw !== undefined && raw !== null ? String(raw) : '';
+}
+
+/**
+ * Action handler for the homepage Quick Add Celebration form.
+ * Inserts a new all-day recurring celebration event into the user's primary calendar via Calendar API v3.
+ *
+ * @param {Object} e
+ * @return {CardService.ActionResponse}
+ */
+function onQuickAddCelebration(e) {
+  try {
+    var recipientName = readSingleFormInputValue(e, 'quickAddName').trim();
+    var occasion = readSingleFormInputValue(e, 'quickAddOccasion') || 'birthday';
+    var month = readSingleFormInputValue(e, 'quickAddMonth');
+    var day = readSingleFormInputValue(e, 'quickAddDay');
+    var repeatRaw = readSingleFormInputValue(e, 'quickAddRepeatYearly');
+    var repeatYearly = repeatRaw === 'true' || repeatRaw === '1';
+
+    var userProps = readUserPropertiesBulk();
+    var reminderPrefs = userProps
+      ? parseUserReminderPreferencesFromMap(userProps)
+      : getUserReminderPreferences();
+    var reminderDays =
+      reminderPrefs && Array.isArray(reminderPrefs.reminders)
+        ? reminderPrefs.reminders
+        : getUserReminderSettings();
+    var affiliateId = getConfiguredFloristAffiliateId(null, userProps);
+
+    var built = buildQuickAddEventResource(
+      {
+        recipientName: recipientName,
+        occasion: occasion,
+        month: month,
+        day: day,
+        repeatYearly: repeatYearly,
+      },
+      null,
+      reminderDays,
+      reminderPrefs,
+      affiliateId
+    );
+
+    if (!built.ok) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(CardService.newNotification().setText(built.error))
+        .build();
+    }
+
+    if (
+      typeof Calendar === 'undefined' ||
+      !Calendar.Events ||
+      typeof Calendar.Events.insert !== 'function'
+    ) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText('Google Calendar API is unavailable right now.')
+        )
+        .build();
+    }
+
+    Calendar.Events.insert(built.resource, 'primary');
+
+    var refreshedCard = onCalendarHomepage(e);
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Added "' + built.summary + '" (' + built.startDate + ') to your primary calendar.'
+        )
+      )
+      .setNavigation(CardService.newNavigation().updateCard(refreshedCard))
+      .build();
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      return handleAuthorizationError(err);
+    }
+    logAddOnInfo('[Auto-Gifter] Quick Add celebration error: ' + err);
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not add celebration: ' + formatAddonErrorMessage(err)
+        )
+      )
+      .build();
+  }
+}
+
 function onSaveAddonSettings(e) {
   var formInputs = (e && e.formInputs) || (e && e.formInput) || {};
   var rawSelected = formInputs.reminders || [];
@@ -7815,6 +8194,10 @@ if (typeof module !== 'undefined' && module.exports) {
     getConfiguredFloristAffiliateId: getConfiguredFloristAffiliateId,
     onCalendarEventOpen: onCalendarEventOpen,
     onCalendarHomepage: onCalendarHomepage,
+    createQuickAddCelebrationSection: createQuickAddCelebrationSection,
+    validateQuickAddDate: validateQuickAddDate,
+    buildQuickAddEventResource: buildQuickAddEventResource,
+    onQuickAddCelebration: onQuickAddCelebration,
     buildCelebrationCard: buildCelebrationCard,
     buildNonCelebrationCard: buildNonCelebrationCard,
     onOverrideAsCelebration: onOverrideAsCelebration,

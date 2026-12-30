@@ -4074,6 +4074,342 @@
       }
     }
 
+    var MAX_DAYS_PER_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    var MONTH_LABELS = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+
+    function isLeapYear(year) {
+      return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    }
+
+    function padTwoDigits(n) {
+      return n < 10 ? '0' + String(n) : String(n);
+    }
+
+    /**
+     * Validates a (month, day) pair (1-indexed), permitting February 29 for leap-day celebrations.
+     */
+    function validateCelebrationDate(month, day) {
+      var m = Number(month);
+      var d = Number(day);
+      if (!Number.isInteger(m) || m < 1 || m > 12) {
+        return { ok: false, error: 'Please choose a valid month (1-12).' };
+      }
+      var maxDay = MAX_DAYS_PER_MONTH[m - 1];
+      if (!Number.isInteger(d) || d < 1 || d > maxDay) {
+        return {
+          ok: false,
+          error: MONTH_LABELS[m - 1] + ' has at most ' + maxDay + ' days.',
+        };
+      }
+      return { ok: true, month: m, day: d };
+    }
+
+    /**
+     * Computes the next upcoming YYYY-MM-DD start date (today or future) and +1 day end date.
+     * Handles February 29 by selecting the next leap year on or after the reference date.
+     */
+    function resolveNextCelebrationDate(month, day, referenceDate) {
+      var validation = validateCelebrationDate(month, day);
+      if (!validation.ok) {
+        return { ok: false, error: validation.error };
+      }
+      var m = validation.month;
+      var d = validation.day;
+      var ref = referenceDate instanceof Date ? referenceDate : new Date();
+      var refYear = ref.getFullYear();
+      var refMonth = ref.getMonth() + 1;
+      var refDay = ref.getDate();
+
+      var year = refYear;
+      if (m === 2 && d === 29) {
+        if (!isLeapYear(year) || refMonth > 2 || (refMonth === 2 && refDay > 29)) {
+          year += 1;
+          while (!isLeapYear(year)) {
+            year += 1;
+          }
+        }
+      } else if (m < refMonth || (m === refMonth && d < refDay)) {
+        year += 1;
+      }
+
+      var startDate = String(year) + '-' + padTwoDigits(m) + '-' + padTwoDigits(d);
+      var nextUtc = new Date(Date.UTC(year, m - 1, d + 1));
+      var endDate =
+        String(nextUtc.getUTCFullYear()) +
+        '-' +
+        padTwoDigits(nextUtc.getUTCMonth() + 1) +
+        '-' +
+        padTwoDigits(nextUtc.getUTCDate());
+
+      return {
+        ok: true,
+        year: year,
+        month: m,
+        day: d,
+        startDate: startDate,
+        endDate: endDate,
+      };
+    }
+
+    function normalizeQuickAddOccasion(rawOccasion) {
+      var lower = String(rawOccasion || 'birthday')
+        .trim()
+        .toLowerCase();
+      if (lower === 'anniversary') {
+        return {
+          occasion: 'anniversary',
+          celebrationType: 'anniversary',
+          occasionCategory: 'anniversary',
+          suffix: 'Anniversary',
+          emoji: '💐',
+        };
+      }
+      if (lower === 'other' || lower === 'milestone' || lower === 'celebration') {
+        return {
+          occasion: 'other',
+          celebrationType: 'celebration',
+          occasionCategory: 'everyday',
+          suffix: 'Celebration',
+          emoji: '🎉',
+        };
+      }
+      return {
+        occasion: 'birthday',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        suffix: 'Birthday',
+        emoji: '🎂',
+      };
+    }
+
+    /**
+     * Builds a validated Google Calendar v3 all-day event payload for a new celebration.
+     */
+    function buildCelebrationEventPayload(input, options) {
+      var data = input || {};
+      var opts = options || {};
+      var name = String(data.recipientName || data.name || '').trim();
+      if (!name) {
+        return { ok: false, error: 'Recipient name is required.' };
+      }
+      if (name.length > 120) {
+        name = name.slice(0, 120).trim();
+      }
+
+      var resolvedDate = resolveNextCelebrationDate(data.month, data.day, opts.referenceDate);
+      if (!resolvedDate.ok) {
+        return { ok: false, error: resolvedDate.error };
+      }
+
+      var meta = normalizeQuickAddOccasion(data.occasion);
+      var lowerName = name.toLowerCase();
+      var summary;
+      if (
+        (meta.occasion === 'birthday' && lowerName.indexOf('birthday') !== -1) ||
+        (meta.occasion === 'anniversary' && lowerName.indexOf('anniversary') !== -1)
+      ) {
+        summary = name + ' ' + meta.emoji;
+      } else {
+        var possessive = /s$/i.test(name) ? name + "'" : name + "'s";
+        summary = possessive + ' ' + meta.suffix + ' ' + meta.emoji;
+      }
+
+      var repeatYearly = data.repeatYearly !== false;
+      var includeGiftLinks = data.includeGiftLinks !== false;
+      var core = opts.core || getCoreEngine();
+      var affiliateId =
+        opts.floristAffiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+
+      var description = '';
+      if (includeGiftLinks && core && typeof core.buildEnrichedEventDescription === 'function') {
+        description = core.buildEnrichedEventDescription({
+          recipientName: name,
+          celebrationType: meta.celebrationType,
+          occasionCategory: meta.occasionCategory,
+          existingNotes: typeof data.notes === 'string' ? data.notes : '',
+          affiliateId: affiliateId,
+          surface: 'cal_desc',
+        });
+      } else if (typeof data.notes === 'string' && data.notes.trim()) {
+        description = data.notes.trim();
+      }
+
+      var insertBody = {
+        summary: summary,
+        start: { date: resolvedDate.startDate },
+        end: { date: resolvedDate.endDate },
+      };
+
+      if (description) {
+        insertBody.description = description;
+      }
+
+      if (repeatYearly) {
+        insertBody.recurrence = ['RRULE:FREQ=YEARLY'];
+      }
+
+      var activeReminders = Array.isArray(opts.reminders) ? opts.reminders : [7, 3];
+      var remindersMuted = opts.remindersMuted === true;
+      var desiredOverrides = buildReminderOverridesForDays(activeReminders, true, {
+        alertHour: normalizeAlertHour(opts.alertHour),
+        reminderChannel: normalizeReminderChannel(opts.reminderChannel),
+        remindersMuted: remindersMuted,
+        startDateTime: null,
+      });
+      var mergedReminders = mergeEventReminders(null, desiredOverrides, {
+        muted: remindersMuted,
+      });
+      if (mergedReminders !== null) {
+        insertBody.reminders = mergedReminders;
+      }
+
+      return {
+        ok: true,
+        payload: insertBody,
+        meta: {
+          recipientName: name,
+          occasion: meta.occasion,
+          celebrationType: meta.celebrationType,
+          occasionCategory: meta.occasionCategory,
+          startDate: resolvedDate.startDate,
+          endDate: resolvedDate.endDate,
+          repeatYearly: repeatYearly,
+          hasYearlyLinks: Boolean(includeGiftLinks && description),
+        },
+      };
+    }
+
+    /**
+     * Inserts a new all-day celebration event into the user's primary Google Calendar
+     * using existing calendar.events write scope, and updates the local celebration cache.
+     */
+    async function createCelebrationEvent(input, options) {
+      var opts = options || {};
+      var core = getCoreEngine();
+      var settings = opts.settings || (await getSettings());
+      var built = buildCelebrationEventPayload(input, {
+        referenceDate: opts.referenceDate,
+        core: core,
+        reminders: Array.isArray(settings && settings.reminders) ? settings.reminders : [7, 3],
+        remindersMuted: Boolean(settings && settings.remindersMuted === true),
+        alertHour: settings ? settings.alertHour : DEFAULT_SETTINGS.alertHour,
+        reminderChannel: settings ? settings.reminderChannel : DEFAULT_SETTINGS.reminderChannel,
+        floristAffiliateId:
+          (settings && settings.floristAffiliateId) ||
+          (core && core.FLORIST_ONE_AFFILIATE_ID) ||
+          '2026097209',
+      });
+
+      if (!built.ok) {
+        return { ok: false, error: built.error };
+      }
+
+      var authState = opts.authState || null;
+      if (!authState) {
+        var authRes = await getGoogleAuthToken(opts.interactive !== false);
+        if (!authRes.ok || !authRes.token) {
+          return {
+            ok: false,
+            error: authRes.error || 'Google authorization was not completed.',
+          };
+        }
+        authState = {
+          token: authRes.token,
+          interactive: opts.interactive !== false,
+          authRetried: false,
+        };
+      }
+
+      try {
+        var insertUrl = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+        var insertRes = await fetchWithAuthAndRetry(
+          insertUrl,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(built.payload),
+          },
+          authState
+        );
+
+        if (!insertRes || !insertRes.ok) {
+          var status = insertRes ? insertRes.status : 0;
+          return {
+            ok: false,
+            error: 'Failed to create celebration (HTTP ' + status + ')',
+          };
+        }
+
+        var created = null;
+        try {
+          created = await insertRes.json();
+        } catch (_) {}
+
+        var eventId =
+          (created && created.id) ||
+          'yearly_local_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+        var startDate = built.meta.startDate;
+        var daysUntil = computeDaysUntilLocalDate(startDate, opts.referenceDate);
+
+        var celebration = {
+          id: eventId,
+          calendarId: 'primary',
+          rawTitle: (created && created.summary) || built.payload.summary,
+          recipientName: built.meta.recipientName,
+          celebrationType: built.meta.celebrationType,
+          occasionCategory: built.meta.occasionCategory,
+          date: startDate,
+          daysUntil: daysUntil,
+          isAllDay: true,
+          hasYearlyLinks: built.meta.hasYearlyLinks,
+          isReadOnly: false,
+          start: (created && created.start) || built.payload.start,
+          end: (created && created.end) || built.payload.end,
+          description: (created && created.description) || built.payload.description || '',
+          reminders: (created && created.reminders) || built.payload.reminders || null,
+          recurrence: (created && created.recurrence) || built.payload.recurrence || null,
+          htmlLink: (created && created.htmlLink) || 'https://calendar.google.com/',
+        };
+
+        if (opts.skipCacheUpdate !== true) {
+          var existing = await getCachedCelebrationsAsync();
+          var list = Array.isArray(existing) ? existing.slice() : [];
+          list = list.filter(function (item) {
+            return item && item.id !== celebration.id;
+          });
+          list.push(celebration);
+          list.sort(function (a, b) {
+            return (a.daysUntil || 0) - (b.daysUntil || 0);
+          });
+          await saveCachedCelebrations(list);
+        }
+
+        return {
+          ok: true,
+          eventId: eventId,
+          calendarId: 'primary',
+          event: created,
+          celebration: celebration,
+          authState: authState,
+        };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }
+
     /**
      * Undoes a Yearly enrichment for a single event:
      * - If a read-only companion event was created by Yearly (stored in snapshot), deletes ONLY that companion event.
@@ -4563,6 +4899,10 @@
       enrichCalendarEvent: enrichCalendarEvent,
       removeYearlyLinksFromEvent: removeYearlyLinksFromEvent,
       createEditableReminderCopy: createEditableReminderCopy,
+      validateCelebrationDate: validateCelebrationDate,
+      resolveNextCelebrationDate: resolveNextCelebrationDate,
+      buildCelebrationEventPayload: buildCelebrationEventPayload,
+      createCelebrationEvent: createCelebrationEvent,
       undoEventEnrichment: undoEventEnrichment,
       undoAllRecentEdits: undoAllRecentEdits,
       syncAllCelebrations: syncAllCelebrations,
