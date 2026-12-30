@@ -4112,4 +4112,262 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(container.querySelectorAll('.popup-tag-chip')).toHaveLength(1);
     });
   });
+
+  describe('Inline Quick Add Form & Local CSV/ICS Import', () => {
+    function mountCreatorDom() {
+      const syncBanner = env.document.createElement('div');
+      const toggleBtn = env.document.createElement('button');
+      toggleBtn.id = 'toggleQuickAddBtn';
+      toggleBtn.className = 'btn btn-quick-add-toggle hidden';
+      syncBanner.appendChild(toggleBtn);
+      env.document.body.appendChild(syncBanner);
+
+      const activeSlot = env.document.createElement('div');
+      activeSlot.id = 'quickAddActiveSlot';
+      activeSlot.className = 'quick-add-active-slot hidden';
+      env.document.body.appendChild(activeSlot);
+
+      const emptyState =
+        env.document.getElementById('emptyState') || env.document.createElement('div');
+      const creatorCard = env.document.createElement('section');
+      creatorCard.id = 'celebrationCreatorCard';
+      creatorCard.className = 'creator-card';
+
+      const tabQuick = env.document.createElement('button');
+      tabQuick.id = 'creatorTabQuickAdd';
+      tabQuick.className = 'creator-tab-btn active';
+      const tabImport = env.document.createElement('button');
+      tabImport.id = 'creatorTabImport';
+      tabImport.className = 'creator-tab-btn';
+
+      const quickPanel = env.document.createElement('form');
+      quickPanel.id = 'quickAddTabPanel';
+      quickPanel.className = 'creator-panel';
+
+      const nameInput = env.document.createElement('input');
+      nameInput.id = 'quickAddNameInput';
+      nameInput.value = '';
+
+      const occasionGroup = env.document.createElement('div');
+      occasionGroup.id = 'quickAddOccasionGroup';
+      ['birthday', 'anniversary', 'other'].forEach((occ) => {
+        const pill = env.document.createElement('button');
+        pill.className = occ === 'birthday' ? 'occasion-pill-btn active' : 'occasion-pill-btn';
+        pill.dataset.occasion = occ;
+        occasionGroup.appendChild(pill);
+      });
+
+      const monthSelect = env.document.createElement('select');
+      monthSelect.id = 'quickAddMonthSelect';
+      monthSelect.value = '5';
+      const daySelect = env.document.createElement('select');
+      daySelect.id = 'quickAddDaySelect';
+      daySelect.value = '14';
+
+      const repeatCheckbox = env.document.createElement('input');
+      repeatCheckbox.id = 'quickAddRepeatCheckbox';
+      repeatCheckbox.type = 'checkbox';
+      repeatCheckbox.checked = true;
+
+      const quickFeedback = env.document.createElement('div');
+      quickFeedback.id = 'quickAddFeedback';
+      quickFeedback.className = 'creator-feedback hidden';
+
+      const saveBtn = env.document.createElement('button');
+      saveBtn.id = 'quickAddSaveBtn';
+      saveBtn.textContent = 'Save Celebration';
+
+      quickPanel.appendChild(nameInput);
+      quickPanel.appendChild(occasionGroup);
+      quickPanel.appendChild(monthSelect);
+      quickPanel.appendChild(daySelect);
+      quickPanel.appendChild(repeatCheckbox);
+      quickPanel.appendChild(quickFeedback);
+      quickPanel.appendChild(saveBtn);
+
+      const importPanel = env.document.createElement('div');
+      importPanel.id = 'importTabPanel';
+      importPanel.className = 'creator-panel hidden';
+
+      const importFileInput = env.document.createElement('input');
+      importFileInput.id = 'importFileInput';
+      const importDropZone = env.document.createElement('div');
+      importDropZone.id = 'importDropZone';
+      const importSelectFileBtn = env.document.createElement('button');
+      importSelectFileBtn.id = 'importSelectFileBtn';
+
+      const importPreviewPanel = env.document.createElement('div');
+      importPreviewPanel.id = 'importPreviewPanel';
+      importPreviewPanel.className = 'import-preview-panel hidden';
+      const importPreviewSummary = env.document.createElement('div');
+      importPreviewSummary.id = 'importPreviewSummary';
+      const importPreviewList = env.document.createElement('div');
+      importPreviewList.id = 'importPreviewList';
+      const importProgressText = env.document.createElement('div');
+      importProgressText.id = 'importProgressText';
+      importProgressText.className = 'import-progress-text hidden';
+      const importConfirmBtn = env.document.createElement('button');
+      importConfirmBtn.id = 'importConfirmBtn';
+      const importClearBtn = env.document.createElement('button');
+      importClearBtn.id = 'importClearBtn';
+      const importFeedback = env.document.createElement('div');
+      importFeedback.id = 'importFeedback';
+      importFeedback.className = 'creator-feedback hidden';
+
+      importPreviewPanel.appendChild(importPreviewSummary);
+      importPreviewPanel.appendChild(importPreviewList);
+      importPreviewPanel.appendChild(importProgressText);
+      importPreviewPanel.appendChild(importConfirmBtn);
+      importPreviewPanel.appendChild(importClearBtn);
+      importPanel.appendChild(importFileInput);
+      importPanel.appendChild(importDropZone);
+      importPanel.appendChild(importSelectFileBtn);
+      importPanel.appendChild(importPreviewPanel);
+      importPanel.appendChild(importFeedback);
+
+      creatorCard.appendChild(tabQuick);
+      creatorCard.appendChild(tabImport);
+      creatorCard.appendChild(quickPanel);
+      creatorCard.appendChild(importPanel);
+      emptyState.appendChild(creatorCard);
+
+      return {
+        toggleBtn,
+        activeSlot,
+        creatorCard,
+        tabQuick,
+        tabImport,
+        quickPanel,
+        importPanel,
+        nameInput,
+        monthSelect,
+        daySelect,
+        repeatCheckbox,
+        quickFeedback,
+        saveBtn,
+        importPreviewPanel,
+        importPreviewSummary,
+        importPreviewList,
+        importConfirmBtn,
+        importFeedback,
+      };
+    }
+
+    it('validates empty name, creates a recurring celebration on submit, and renders it in #celebrationsList', async () => {
+      const dom = mountCreatorDom();
+      (global as any).YearlyImportParser = require('../../extension/popup/importParser.js');
+      await popup.init();
+
+      // Empty name blocked before API call
+      const createSpy = jest.spyOn(storage, 'createCelebrationEvent');
+      const invalidRes = await popup.handleQuickAddSubmit(new MockEvent('submit'));
+      expect(invalidRes.ok).toBe(false);
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(dom.quickFeedback.textContent).toContain('recipient name');
+
+      // Valid submission creates event and renders celebration card
+      createSpy.mockResolvedValue({
+        ok: true,
+        eventId: 'evt-quick-1',
+        celebration: {
+          id: 'evt-quick-1',
+          calendarId: 'primary',
+          rawTitle: "Sarah Chen's Anniversary 💐",
+          recipientName: 'Sarah Chen',
+          celebrationType: 'anniversary',
+          occasionCategory: 'anniversary',
+          date: '2027-05-14',
+          daysUntil: 12,
+          isAllDay: true,
+          hasYearlyLinks: true,
+        },
+      });
+
+      popup.setSelectedQuickAddOccasion('anniversary');
+      dom.nameInput.value = 'Sarah Chen';
+      dom.monthSelect.value = '5';
+      dom.daySelect.value = '14';
+      dom.repeatCheckbox.checked = true;
+
+      const res = await popup.handleQuickAddSubmit(new MockEvent('submit'));
+      expect(res.ok).toBe(true);
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientName: 'Sarah Chen',
+          occasion: 'anniversary',
+          month: 5,
+          day: 14,
+          repeatYearly: true,
+        }),
+        expect.objectContaining({ interactive: true })
+      );
+      expect(dom.nameInput.value).toBe('');
+      const listEl = env.document.getElementById('celebrationsList');
+      expect(listEl?.children.length).toBeGreaterThan(0);
+
+      // Persistent toggle opens/closes creator card above populated list
+      popup.setQuickAddPanelOpen(true);
+      expect(dom.activeSlot.classList.contains('hidden')).toBe(false);
+      expect(dom.toggleBtn.getAttribute('aria-expanded')).toBe('true');
+      popup.setQuickAddPanelOpen(false);
+      expect(dom.activeSlot.classList.contains('hidden')).toBe(true);
+
+      createSpy.mockRestore();
+    });
+
+    it('switches to Import CSV / ICS tab, previews rows with duplicate warnings, and imports selected rows sequentially', async () => {
+      const dom = mountCreatorDom();
+      (global as any).YearlyImportParser = require('../../extension/popup/importParser.js');
+      await popup.init();
+
+      popup.setActiveCreatorTab('import');
+      expect(dom.importPanel.classList.contains('hidden')).toBe(false);
+      expect(dom.quickPanel.classList.contains('hidden')).toBe(true);
+
+      const csvText = [
+        'Name,Occasion,Date',
+        'Maya Lin,Birthday,06/10',
+        'Maya Lin,Birthday,06/10',
+        'Bad Row,Birthday,02/30',
+      ].join('\n');
+
+      const parsed = popup.handleImportFileContent('friends.csv', csvText);
+      expect(parsed.validCount).toBe(1);
+      expect(parsed.duplicateCount).toBe(1);
+      expect(parsed.invalidCount).toBe(1);
+      expect(dom.importPreviewPanel.classList.contains('hidden')).toBe(false);
+      expect(dom.importPreviewSummary.textContent).toContain('1 ready');
+      expect(dom.importPreviewSummary.textContent).toContain('1 duplicate');
+      expect(dom.importConfirmBtn.textContent).toBe('Import Selected (1)');
+
+      const createSpy = jest.spyOn(storage, 'createCelebrationEvent').mockResolvedValue({
+        ok: true,
+        eventId: 'evt-imp-1',
+        authState: { token: 'batch-tok', interactive: true, authRetried: false },
+        celebration: {
+          id: 'evt-imp-1',
+          calendarId: 'primary',
+          rawTitle: "Maya Lin's Birthday 🎂",
+          recipientName: 'Maya Lin',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          date: '2027-06-10',
+          daysUntil: 20,
+          isAllDay: true,
+          hasYearlyLinks: true,
+        },
+      });
+
+      const confirmRes = await popup.handleImportConfirm();
+      expect(confirmRes).toEqual({ ok: true, importedCount: 1, failedCount: 0 });
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(dom.importPreviewPanel.classList.contains('hidden')).toBe(true);
+
+      popup.clearImportPreview();
+      popup.setActiveCreatorTab('quick-add');
+      expect(dom.quickPanel.classList.contains('hidden')).toBe(false);
+
+      createSpy.mockRestore();
+    });
+  });
 });

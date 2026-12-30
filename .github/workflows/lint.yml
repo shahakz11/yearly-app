@@ -34,6 +34,44 @@ jobs:
       - name: Run tsc --noEmit
         run: npm run typecheck
 
+  eslint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run ESLint
+        run: npm run lint
+
+  prettier:
+    name: Prettier Format Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Check Prettier formatting
+        run: npm run format:check
+
   repo-hygiene:
     name: Repo Hygiene & Manifest Validation
     runs-on: ubuntu-latest
@@ -109,6 +147,8 @@ jobs:
     if: always()
     needs:
       - typecheck
+      - eslint
+      - prettier
       - repo-hygiene
       - actionlint
       - pre-commit
@@ -116,6 +156,8 @@ jobs:
       - name: Evaluate all lint job results
         env:
           RESULT_TYPECHECK: ${{ needs.typecheck.result }}
+          RESULT_ESLINT: ${{ needs.eslint.result }}
+          RESULT_PRETTIER: ${{ needs.prettier.result }}
           RESULT_HYGIENE: ${{ needs.repo-hygiene.result }}
           RESULT_ACTIONLINT: ${{ needs.actionlint.result }}
           RESULT_PRECOMMIT: ${{ needs.pre-commit.result }}
@@ -124,6 +166,8 @@ jobs:
           failed=0
           for pair in \
             "typecheck:${RESULT_TYPECHECK}" \
+            "eslint:${RESULT_ESLINT}" \
+            "prettier:${RESULT_PRETTIER}" \
             "repo-hygiene:${RESULT_HYGIENE}" \
             "actionlint:${RESULT_ACTIONLINT}" \
             "pre-commit:${RESULT_PRECOMMIT}"; do

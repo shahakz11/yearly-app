@@ -3444,4 +3444,141 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(await storage.listRecipientProfiles()).toEqual({});
     });
   });
+
+  describe('Quick Add Celebration Creation (validateCelebrationDate, buildCelebrationEventPayload, createCelebrationEvent)', () => {
+    it('validates month/day combinations including Feb 29 and rejects invalid dates', () => {
+      expect(storage.validateCelebrationDate(2, 29)).toEqual({ ok: true, month: 2, day: 29 });
+      expect(storage.validateCelebrationDate(5, 14)).toEqual({ ok: true, month: 5, day: 14 });
+      expect(storage.validateCelebrationDate(2, 30).ok).toBe(false);
+      expect(storage.validateCelebrationDate(4, 31).ok).toBe(false);
+      expect(storage.validateCelebrationDate(13, 1).ok).toBe(false);
+    });
+
+    it('resolves next upcoming date and rolls Feb 29 forward to the next leap year', () => {
+      const ref = new Date(2026, 11, 30); // Dec 30, 2026
+      const nextMay = storage.resolveNextCelebrationDate(5, 14, ref);
+      expect(nextMay).toMatchObject({
+        ok: true,
+        year: 2027,
+        startDate: '2027-05-14',
+        endDate: '2027-05-15',
+      });
+
+      const nextLeap = storage.resolveNextCelebrationDate(2, 29, ref);
+      expect(nextLeap).toMatchObject({
+        ok: true,
+        year: 2028,
+        startDate: '2028-02-29',
+        endDate: '2028-03-01',
+      });
+    });
+
+    it('builds all-day event payload with RRULE:FREQ=YEARLY, reminders, and Yearly gift links', () => {
+      const built = storage.buildCelebrationEventPayload(
+        {
+          recipientName: 'Sarah Chen',
+          occasion: 'birthday',
+          month: 5,
+          day: 14,
+          repeatYearly: true,
+          includeGiftLinks: true,
+        },
+        {
+          referenceDate: new Date(2026, 0, 10),
+          reminders: [7, 3],
+          alertHour: 11,
+          reminderChannel: 'popup',
+        }
+      );
+      expect(built.ok).toBe(true);
+      expect(built.payload.summary).toBe("Sarah Chen's Birthday 🎂");
+      expect(built.payload.start).toEqual({ date: '2026-05-14' });
+      expect(built.payload.end).toEqual({ date: '2026-05-15' });
+      expect(built.payload.recurrence).toEqual(['RRULE:FREQ=YEARLY']);
+      expect(built.payload.reminders.useDefault).toBe(false);
+      expect(built.payload.reminders.overrides.length).toBeGreaterThanOrEqual(2);
+      expect(built.payload.description).toContain('floristone.com');
+
+      // Blocks empty recipient name
+      expect(
+        storage.buildCelebrationEventPayload({ recipientName: '   ', month: 5, day: 14 }).ok
+      ).toBe(false);
+
+      // Supports Anniversary and non-recurring Other celebrations
+      const anniv = storage.buildCelebrationEventPayload(
+        {
+          recipientName: 'Marcus',
+          occasion: 'anniversary',
+          month: 8,
+          day: 20,
+          repeatYearly: false,
+        },
+        { referenceDate: new Date(2026, 0, 10) }
+      );
+      expect(anniv.ok).toBe(true);
+      expect(anniv.payload.summary).toBe("Marcus' Anniversary 💐");
+      expect(anniv.payload.recurrence).toBeUndefined();
+    });
+
+    it('inserts an event into calendars/primary/events via Calendar API v3 and updates local cache', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('quick-add-token')
+      );
+
+      let postedUrl = '';
+      let postedBody: any = null;
+      (global as any).fetch = jest.fn(async (url: string, opts: any) => {
+        postedUrl = url;
+        postedBody = JSON.parse(opts.body);
+        return makeResponse(200, {
+          id: 'evt-created-123',
+          summary: postedBody.summary,
+          start: postedBody.start,
+          end: postedBody.end,
+          recurrence: postedBody.recurrence,
+          description: postedBody.description,
+          reminders: postedBody.reminders,
+          htmlLink: 'https://calendar.google.com/event?eid=123',
+        });
+      });
+
+      const res = await storage.createCelebrationEvent(
+        {
+          recipientName: 'Sarah Chen',
+          occasion: 'birthday',
+          month: 5,
+          day: 14,
+          repeatYearly: true,
+        },
+        { referenceDate: new Date(2026, 4, 1) }
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.eventId).toBe('evt-created-123');
+      expect(postedUrl).toBe('https://www.googleapis.com/calendar/v3/calendars/primary/events');
+      expect(postedBody.summary).toBe("Sarah Chen's Birthday 🎂");
+      expect(postedBody.recurrence).toEqual(['RRULE:FREQ=YEARLY']);
+      expect(res.celebration.recipientName).toBe('Sarah Chen');
+
+      const cached = await storage.getCachedCelebrationsAsync();
+      expect(cached.some((c: any) => c.id === 'evt-created-123')).toBe(true);
+    });
+
+    it('returns an error when Calendar API returns HTTP 403', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('quick-add-token')
+      );
+      (global as any).fetch = jest.fn(async () => makeResponse(403, { error: 'forbidden' }));
+
+      const res = await storage.createCelebrationEvent({
+        recipientName: 'Sarah Chen',
+        occasion: 'birthday',
+        month: 5,
+        day: 14,
+      });
+
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('HTTP 403');
+    });
+  });
 });

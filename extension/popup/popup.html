@@ -221,7 +221,10 @@
 
     <!-- Quick Sync & Actions Bar -->
     <div class="sync-banner">
-      <button id="syncAllEventsBtn" type="button" class="btn btn-sync"><span aria-hidden="true">🔍</span> Scan Calendar (Read-Only)</button>
+      <div class="sync-banner-primary-row">
+        <button id="syncAllEventsBtn" type="button" class="btn btn-sync"><span aria-hidden="true">🔍</span> Scan Calendar (Read-Only)</button>
+        <button id="toggleQuickAddBtn" type="button" class="btn btn-quick-add-toggle hidden" aria-expanded="false" aria-controls="celebrationCreatorCard"><span aria-hidden="true">＋</span> Add Celebration</button>
+      </div>
       <a id="browseAllFlowersBtn" class="btn btn-browse" href="https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=yearly_chrome_popup_browse" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">💐</span> Browse Flowers (US &amp; Canada)</a>
       
       <!-- Progress Bar with Running % -->
@@ -293,6 +296,7 @@
         <div class="spinner" aria-hidden="true"></div>
         <span>Scanning upcoming celebrations...</span>
       </div>
+      <div id="quickAddActiveSlot" class="quick-add-active-slot hidden"></div>
       <div id="celebrationsList" class="celebrations-list"></div>
       <div id="loadMoreContainer" class="load-more-container hidden">
         <button id="loadMoreBtn" type="button" class="btn btn-load-more"><span aria-hidden="true">📅</span> Load More Celebrations</button>
@@ -305,14 +309,168 @@
         <p class="welcome-hint"><span aria-hidden="true">🔒</span> 1-click Google sign-in. Syncs &amp; opens calendar automatically.</p>
       </div>
       <div id="emptyState" class="empty-state hidden">
-        <span class="empty-icon" aria-hidden="true">📅</span>
-        <p id="emptyStateTitle">No celebrations found in your calendar.</p>
-        <p id="emptyStateHint" class="empty-hint">Click <b>"<span aria-hidden="true">🔍</span> Scan Calendar (Read-Only)"</b> to scan your calendar.</p>
-        <button id="emptyStateOpenSettingsBtn" type="button" class="btn btn-secondary empty-settings-btn hidden">Open Calendar Settings</button>
-        <div class="empty-state-actions">
-          <a id="emptyOpenCalendarLink" class="btn btn-empty-calendar" href="https://calendar.google.com/" target="_blank" rel="noopener noreferrer">Open Google Calendar</a>
-          <a id="emptySupportLink" class="empty-support-link" href="https://yearly.click/support.html" target="_blank" rel="noopener noreferrer">Support &amp; FAQ</a>
+        <div id="emptyStateZeroCalHeader" class="empty-state-zero-cal hidden">
+          <span class="empty-icon" aria-hidden="true">📅</span>
+          <p id="emptyStateTitle">No celebrations found in your calendar.</p>
+          <p id="emptyStateHint" class="empty-hint">Click <b>"<span aria-hidden="true">🔍</span> Scan Calendar (Read-Only)"</b> to scan your calendar.</p>
+          <button id="emptyStateOpenSettingsBtn" type="button" class="btn btn-secondary empty-settings-btn hidden">Open Calendar Settings</button>
         </div>
+
+        <!-- Inline Quick Add & Import CSV / ICS Card -->
+        <section id="celebrationCreatorCard" class="creator-card" aria-label="Add or import celebrations">
+          <div class="creator-tabs" role="tablist" aria-label="Add celebration method">
+            <button
+              type="button"
+              id="creatorTabQuickAdd"
+              class="creator-tab-btn active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="quickAddTabPanel"
+              data-tab="quick-add"
+            >
+              Quick Add
+            </button>
+            <button
+              type="button"
+              id="creatorTabImport"
+              class="creator-tab-btn"
+              role="tab"
+              aria-selected="false"
+              aria-controls="importTabPanel"
+              data-tab="import"
+            >
+              Import CSV / ICS
+            </button>
+          </div>
+
+          <!-- Quick Add Form Panel -->
+          <form id="quickAddTabPanel" class="creator-panel" role="tabpanel" aria-labelledby="creatorTabQuickAdd" novalidate>
+            <p class="creator-intro">Add a birthday or anniversary directly to your Google Calendar.</p>
+
+            <div class="creator-field">
+              <label for="quickAddNameInput" class="creator-label">Recipient Name</label>
+              <input
+                type="text"
+                id="quickAddNameInput"
+                class="creator-input"
+                placeholder="e.g., Sarah Chen"
+                maxlength="120"
+                autocomplete="off"
+                required
+              />
+            </div>
+
+            <div class="creator-field">
+              <span class="creator-label">Occasion</span>
+              <div id="quickAddOccasionGroup" class="occasion-pills-grid" role="radiogroup" aria-label="Occasion">
+                <button type="button" class="occasion-pill-btn active" data-occasion="birthday" role="radio" aria-checked="true">Birthday</button>
+                <button type="button" class="occasion-pill-btn" data-occasion="anniversary" role="radio" aria-checked="false">Anniversary</button>
+                <button type="button" class="occasion-pill-btn" data-occasion="other" role="radio" aria-checked="false">Other</button>
+              </div>
+            </div>
+
+            <div class="creator-date-grid">
+              <div class="creator-field">
+                <label for="quickAddMonthSelect" class="creator-label">Month</label>
+                <select id="quickAddMonthSelect" class="creator-select">
+                  <option value="1">January</option>
+                  <option value="2">February</option>
+                  <option value="3">March</option>
+                  <option value="4">April</option>
+                  <option value="5">May</option>
+                  <option value="6">June</option>
+                  <option value="7">July</option>
+                  <option value="8">August</option>
+                  <option value="9">September</option>
+                  <option value="10">October</option>
+                  <option value="11">November</option>
+                  <option value="12">December</option>
+                </select>
+              </div>
+              <div class="creator-field">
+                <label for="quickAddDaySelect" class="creator-label">Day</label>
+                <select id="quickAddDaySelect" class="creator-select">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                  <option value="6">6</option>
+                  <option value="7">7</option>
+                  <option value="8">8</option>
+                  <option value="9">9</option>
+                  <option value="10">10</option>
+                  <option value="11">11</option>
+                  <option value="12">12</option>
+                  <option value="13">13</option>
+                  <option value="14">14</option>
+                  <option value="15">15</option>
+                  <option value="16">16</option>
+                  <option value="17">17</option>
+                  <option value="18">18</option>
+                  <option value="19">19</option>
+                  <option value="20">20</option>
+                  <option value="21">21</option>
+                  <option value="22">22</option>
+                  <option value="23">23</option>
+                  <option value="24">24</option>
+                  <option value="25">25</option>
+                  <option value="26">26</option>
+                  <option value="27">27</option>
+                  <option value="28">28</option>
+                  <option value="29">29</option>
+                  <option value="30">30</option>
+                  <option value="31">31</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="creator-checkbox-row">
+              <input type="checkbox" id="quickAddRepeatCheckbox" checked />
+              <span id="quickAddRepeatLabel">Repeat yearly with 7d &amp; 3d reminders</span>
+            </label>
+
+            <div id="quickAddFeedback" class="creator-feedback hidden" role="status" aria-live="polite"></div>
+
+            <button type="submit" id="quickAddSaveBtn" class="btn btn-creator-primary">Save Celebration</button>
+          </form>
+
+          <!-- Local CSV / ICS Import Panel -->
+          <div id="importTabPanel" class="creator-panel hidden" role="tabpanel" aria-labelledby="creatorTabImport">
+            <p class="creator-intro">Upload a local CSV or ICS file to bulk-import birthdays and anniversaries. Files stay strictly on your device.</p>
+
+            <input type="file" id="importFileInput" class="sr-only" accept=".csv,.ics,text/csv,text/calendar" />
+            <div id="importDropZone" class="import-dropzone" role="button" tabindex="0" aria-label="Drop a CSV or ICS file here or press Enter to browse">
+              <span class="import-dropzone-icon" aria-hidden="true">📄</span>
+              <span class="import-dropzone-title">Drop .csv or .ics file here</span>
+              <span class="import-dropzone-sub">or click to browse from your computer</span>
+            </div>
+
+            <button type="button" id="importSelectFileBtn" class="btn btn-creator-secondary">Select File</button>
+
+            <div id="importPreviewPanel" class="import-preview-panel hidden">
+              <div id="importPreviewSummary" class="import-preview-summary"></div>
+              <div id="importPreviewList" class="import-preview-list"></div>
+              <div id="importProgressText" class="import-progress-text hidden" role="status" aria-live="polite"></div>
+              <div class="import-preview-actions">
+                <button type="button" id="importConfirmBtn" class="btn btn-creator-primary">Import Selected (0)</button>
+                <button type="button" id="importClearBtn" class="btn btn-creator-secondary">Clear</button>
+              </div>
+            </div>
+
+            <div id="importFeedback" class="creator-feedback hidden" role="status" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- Concise Google Contacts Birthday Sync Tip -->
+        <div class="contacts-sync-tip">
+          <p class="contacts-sync-tip-text">
+            Have birthdays in Google Contacts? Enable Contacts sync in Google Calendar.
+            <a id="contactsSyncHelpLink" class="contacts-sync-help-link" href="https://support.google.com/calendar/answer/13748346" target="_blank" rel="noopener noreferrer">Learn how</a>
+          </p>
+          <a id="emptyOpenCalendarLink" class="contacts-sync-cal-link" href="https://calendar.google.com/" target="_blank" rel="noopener noreferrer">Open Google Calendar</a>
+        </div>
+        <a id="emptySupportLink" class="empty-support-link sr-only" href="https://yearly.click/support.html" target="_blank" rel="noopener noreferrer">Support &amp; FAQ</a>
       </div>
       <div id="emptyFilterState" class="empty-state hidden">
         <span class="empty-icon" aria-hidden="true">🔎</span>
@@ -349,6 +507,7 @@
   <script src="../core/telemetry.js"></script>
   <script src="../core/CoreEngine.js"></script>
   <script src="../storage.js"></script>
+  <script src="importParser.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
