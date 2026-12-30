@@ -38,6 +38,26 @@ import {
   gwmGetMarketplaceAnalytics,
   gwmSyncAddonDeployment,
 } from './gwm_client.mjs';
+import { getYearlyConstants } from './google_auth.mjs';
+import { resolveSiteAuditUrl, validateUrlSyntax } from './url_guard.mjs';
+
+function isValidSiteAuditPath(value) {
+  try {
+    resolveSiteAuditUrl(value, getYearlyConstants().siteBaseUrl);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isValidExternalHttpsUrl(value) {
+  try {
+    validateUrlSyntax(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function okJson(payload) {
   return {
@@ -195,13 +215,28 @@ export function createAnalyticsMcpServer() {
     'Audit live yearly.click pages for HTTP status, latency, SEO metadata, GA4 (G-2KK154DBE3) & Google Ads (AW-18531225974) tags, Chrome Web Store links, and YEARLY_GWM_MARKETPLACE_APPROVED release flag.',
     {
       paths: z
-        .array(z.string())
+        .array(
+          z
+            .string()
+            .min(1)
+            .refine(isValidSiteAuditPath, {
+              message:
+                'Path must be a relative path or an HTTPS URL on the configured yearly.click origin without credentials or non-standard ports.',
+            }),
+        )
         .default(['/', '/quiz/', '/privacy.html', '/terms.html'])
-        .describe('Paths on yearly.click (or full URLs) to audit.'),
+        .describe('Relative paths or HTTPS URLs on yearly.click to audit.'),
     },
     async ({ paths }) => {
       try {
-        return okJson(await auditYearlySite(paths));
+        const result = await auditYearlySite(paths);
+        if (result.pages.some((p) => p.blocked)) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+          };
+        }
+        return okJson(result);
       } catch (err) {
         return errResult(err);
       }
@@ -729,14 +764,29 @@ export function createGitHubOpsMcpServer() {
     'Verify HTTP status and latency for live URLs (yearly.click pages, FloristOne affiliate destinations, Chrome Web Store, Marketplace listing).',
     {
       urls: z
-        .array(z.string().url())
+        .array(
+          z
+            .string()
+            .url()
+            .refine(isValidExternalHttpsUrl, {
+              message:
+                'URL must be a public HTTPS URL without credentials, non-standard ports, or blocked internal hosts.',
+            }),
+        )
         .min(1)
         .max(20)
-        .describe('List of HTTPS URLs to check (max 20).'),
+        .describe('List of public HTTPS URLs to check (max 20).'),
     },
     async ({ urls }) => {
       try {
-        return okJson(await checkExternalUrls(urls));
+        const result = await checkExternalUrls(urls);
+        if (result.results.some((r) => r.blocked)) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+          };
+        }
+        return okJson(result);
       } catch (err) {
         return errResult(err);
       }

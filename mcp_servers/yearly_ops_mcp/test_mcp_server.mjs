@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
+import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -401,6 +402,88 @@ test('cws_publish_item defaults to safe dry-run preview without executing mutati
   });
 });
 
+test('audit_yearly_site and check_external_urls block loopback and metadata URLs with zero requests sent', async () => {
+  await withSavedEnv(async () => {
+    process.env.MCP_AUTH_TOKEN = 'test-secret-token';
+    let markerHits = 0;
+    const markerServer = http.createServer((_req, res) => {
+      markerHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<html><head><title>INTERNAL_SECRET_MARKER</title></head><body>secret</body></html>');
+    });
+    await new Promise((resolve) => markerServer.listen(0, '127.0.0.1', resolve));
+    const markerPort = markerServer.address().port;
+
+    const srv = await startTestServer();
+    const auth = { Authorization: 'Bearer test-secret-token' };
+
+    try {
+      const blockedTargets = [
+        `http://127.0.0.1:${markerPort}/internal-probe`,
+        'https://127.0.0.1/internal-probe',
+        'http://169.254.169.254/latest/meta-data/',
+        'https://169.254.169.254/latest/meta-data/',
+        'https://metadata.google.internal/computeMetadata/v1/',
+      ];
+
+      for (const targetUrl of blockedTargets) {
+        const auditRes = await mcpPost(
+          srv.baseUrl,
+          '/analytics/mcp',
+          {
+            jsonrpc: '2.0',
+            id: 30,
+            method: 'tools/call',
+            params: { name: 'audit_yearly_site', arguments: { paths: [targetUrl] } },
+          },
+          auth,
+        );
+        const auditStr = JSON.stringify(auditRes.json);
+        assert.equal(
+          auditStr.includes('INTERNAL_SECRET_MARKER'),
+          false,
+          `audit_yearly_site leaked marker for ${targetUrl}`,
+        );
+        assert.ok(
+          auditRes.json.error || auditRes.json.result?.isError === true,
+          `Expected audit_yearly_site to return an error for ${targetUrl}, got: ${auditStr}`,
+        );
+
+        const checkRes = await mcpPost(
+          srv.baseUrl,
+          '/ops/mcp',
+          {
+            jsonrpc: '2.0',
+            id: 31,
+            method: 'tools/call',
+            params: { name: 'check_external_urls', arguments: { urls: [targetUrl] } },
+          },
+          auth,
+        );
+        const checkStr = JSON.stringify(checkRes.json);
+        assert.equal(
+          checkStr.includes('INTERNAL_SECRET_MARKER'),
+          false,
+          `check_external_urls leaked marker for ${targetUrl}`,
+        );
+        assert.ok(
+          checkRes.json.error || checkRes.json.result?.isError === true,
+          `Expected check_external_urls to return an error for ${targetUrl}, got: ${checkStr}`,
+        );
+      }
+
+      assert.equal(
+        markerHits,
+        0,
+        `Expected 0 requests to loopback marker server, got ${markerHits}`,
+      );
+    } finally {
+      await srv.close();
+      await new Promise((resolve) => markerServer.close(resolve));
+    }
+  });
+});
+
 test('cws_upload_from_github_artifact skips newer pull_request runs and uploads verified main release', async () => {
   process.env.MCP_AUTH_TOKEN = 'test-secret-token';
   const auth = { Authorization: 'Bearer test-secret-token' };
@@ -447,7 +530,7 @@ test('cws_upload_from_github_artifact skips newer pull_request runs and uploads 
               },
             ],
           }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
       if (url.endsWith('/actions/runs/9001/artifacts')) {
@@ -463,7 +546,7 @@ test('cws_upload_from_github_artifact skips newer pull_request runs and uploads 
               },
             ],
           }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
       if (url.endsWith('/actions/runs/9000/artifacts')) {
@@ -479,7 +562,7 @@ test('cws_upload_from_github_artifact skips newer pull_request runs and uploads 
               },
             ],
           }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
       if (url.endsWith('/actions/artifacts/5000/zip')) {
@@ -516,7 +599,7 @@ test('cws_upload_from_github_artifact skips newer pull_request runs and uploads 
             method: 'tools/call',
             params: { name: 'cws_upload_from_github_artifact', arguments: {} },
           },
-          auth
+          auth,
         );
         assert.equal(dryRes.status, 200);
         assert.equal(dryRes.json.result.isError, undefined);
@@ -529,8 +612,8 @@ test('cws_upload_from_github_artifact skips newer pull_request runs and uploads 
         assert.equal(dryPayload.artifact.name, 'yearly-extension-release-deadbeef87654321');
         assert.ok(
           requestedUrls.some(
-            (u) => u.includes('/actions/workflows/deploy.yml/runs') && u.includes('branch=main')
-          )
+            (u) => u.includes('/actions/workflows/deploy.yml/runs') && u.includes('branch=main'),
+          ),
         );
 
         const uploadRes = await mcpPost(
@@ -545,7 +628,7 @@ test('cws_upload_from_github_artifact skips newer pull_request runs and uploads 
               arguments: { dry_run: false, confirm: true },
             },
           },
-          auth
+          auth,
         );
         assert.equal(uploadRes.status, 200);
         assert.equal(uploadRes.json.result.isError, undefined);
@@ -558,7 +641,7 @@ test('cws_upload_from_github_artifact skips newer pull_request runs and uploads 
       } finally {
         await srv.close();
       }
-    }
+    },
   );
 });
 
@@ -621,7 +704,7 @@ test('cws_upload_from_github_artifact rejects explicit pull_request run_id and n
               },
             ],
           }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
       if (url.includes('/upload/chromewebstore/')) {
@@ -644,7 +727,7 @@ test('cws_upload_from_github_artifact rejects explicit pull_request run_id and n
               arguments: { run_id: 9001, dry_run: false, confirm: true },
             },
           },
-          auth
+          auth,
         );
         assert.equal(prRes.status, 200);
         assert.equal(prRes.json.result.isError, true);
@@ -662,13 +745,13 @@ test('cws_upload_from_github_artifact rejects explicit pull_request run_id and n
               arguments: { run_id: 9002, dry_run: true },
             },
           },
-          auth
+          auth,
         );
         assert.equal(nonMainDispatchRes.status, 200);
         assert.equal(nonMainDispatchRes.json.result.isError, true);
         assert.match(
           nonMainDispatchRes.json.result.content[0].text,
-          /not a verified main release run/i
+          /not a verified main release run/i,
         );
 
         const mainDispatchRes = await mcpPost(
@@ -683,7 +766,7 @@ test('cws_upload_from_github_artifact rejects explicit pull_request run_id and n
               arguments: { run_id: 9003, dry_run: true },
             },
           },
-          auth
+          auth,
         );
         assert.equal(mainDispatchRes.status, 200);
         assert.equal(mainDispatchRes.json.result.isError, undefined);
@@ -696,7 +779,7 @@ test('cws_upload_from_github_artifact rejects explicit pull_request run_id and n
       } finally {
         await srv.close();
       }
-    }
+    },
   );
 });
 
@@ -723,7 +806,7 @@ test('cws_upload_from_github_artifact rejects tampered or missing SHA-256 checks
             status: 'completed',
             conclusion: 'success',
           }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
       if (url.endsWith('/actions/runs/9100/artifacts')) {
@@ -733,7 +816,7 @@ test('cws_upload_from_github_artifact rejects tampered or missing SHA-256 checks
               { id: 6100, name: 'yearly-extension-release-11112222', expired: false },
             ],
           }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
       if (url.endsWith('/actions/runs/9101/artifacts')) {
@@ -743,7 +826,7 @@ test('cws_upload_from_github_artifact rejects tampered or missing SHA-256 checks
               { id: 6101, name: 'yearly-extension-release-11112222', expired: false },
             ],
           }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
       if (url.endsWith('/actions/artifacts/6100/zip')) {
@@ -772,7 +855,7 @@ test('cws_upload_from_github_artifact rejects tampered or missing SHA-256 checks
               arguments: { run_id: 9100, dry_run: false, confirm: true },
             },
           },
-          auth
+          auth,
         );
         assert.equal(tamperedRes.status, 200);
         assert.equal(tamperedRes.json.result.isError, true);
@@ -790,7 +873,7 @@ test('cws_upload_from_github_artifact rejects tampered or missing SHA-256 checks
               arguments: { run_id: 9101, dry_run: false, confirm: true },
             },
           },
-          auth
+          auth,
         );
         assert.equal(missingRes.status, 200);
         assert.equal(missingRes.json.result.isError, true);
@@ -799,7 +882,7 @@ test('cws_upload_from_github_artifact rejects tampered or missing SHA-256 checks
       } finally {
         await srv.close();
       }
-    }
+    },
   );
 });
 
@@ -809,14 +892,14 @@ test('extractZipEntries enforces decompression size bounds, entry count caps, an
   const bombZip = buildZipBuffer([{ name: 'bomb.bin', data: bombPayload, method: 8 }]);
   assert.throws(
     () => extractZipEntries(bombZip),
-    /exceeds maximum decompressed size/i
+    /exceeds maximum decompressed size/i,
   );
 
   // 2. Oversized deflated entry rejected by custom limit
   const smallZip = buildZipBuffer([{ name: 'big.txt', data: Buffer.alloc(4096, 65), method: 8 }]);
   assert.throws(
     () => extractZipEntries(smallZip, { maxTotalBytes: 1024 }),
-    /exceeds maximum decompressed size/i
+    /exceeds maximum decompressed size/i,
   );
 
   // 3. Entry count cap enforced
@@ -828,7 +911,7 @@ test('extractZipEntries enforces decompression size bounds, entry count caps, an
   const manyZip = buildZipBuffer(manyEntries);
   assert.throws(
     () => extractZipEntries(manyZip, { maxEntries: 3 }),
-    /exceeds maximum allowed entry count/i
+    /exceeds maximum allowed entry count/i,
   );
 
   // 4. Out-of-bounds central directory offset rejected cleanly
@@ -837,6 +920,6 @@ test('extractZipEntries enforces decompression size bounds, entry count caps, an
   badCdZip.writeUInt32LE(badCdZip.length + 100, eocdOffset + 16);
   assert.throws(
     () => extractZipEntries(badCdZip),
-    /central directory bounds exceed archive size/i
+    /central directory bounds exceed archive size/i,
   );
 });

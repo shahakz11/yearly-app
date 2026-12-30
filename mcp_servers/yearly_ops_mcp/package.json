@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node src/server.mjs",
-    "test": "node --test test_mcp_server.mjs"
+    "test": "node --test test_mcp_server.mjs test_url_guard.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.0",

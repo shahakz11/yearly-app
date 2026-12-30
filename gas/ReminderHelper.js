@@ -9,13 +9,26 @@
 /* global Calendar, Session */
 
 var ReminderHelper = (function () {
+  var _cachedUserTimeZone = null;
+
+  /**
+   * Resets per-execution cached timezone state (intended for test isolation).
+   */
+  function resetCache() {
+    _cachedUserTimeZone = null;
+  }
+
   /**
    * Resolves the user's primary calendar timezone with fallback to Session.getScriptTimeZone()
-   * and finally 'Etc/UTC'.
+   * and finally 'Etc/UTC'. Memoized in module scope for the current GAS execution.
    *
    * @return {string} IANA timezone identifier (e.g. 'America/New_York', 'Asia/Tokyo', 'Etc/UTC')
    */
   function resolveUserTimeZone() {
+    if (typeof _cachedUserTimeZone === 'string' && _cachedUserTimeZone) {
+      return _cachedUserTimeZone;
+    }
+
     try {
       if (
         typeof Calendar !== 'undefined' &&
@@ -25,7 +38,8 @@ var ReminderHelper = (function () {
       ) {
         var primaryCal = Calendar.CalendarList.get('primary');
         if (primaryCal && typeof primaryCal.timeZone === 'string' && primaryCal.timeZone.trim()) {
-          return primaryCal.timeZone.trim();
+          _cachedUserTimeZone = primaryCal.timeZone.trim();
+          return _cachedUserTimeZone;
         }
       }
     } catch (_) {}
@@ -38,12 +52,14 @@ var ReminderHelper = (function () {
       ) {
         var scriptTz = Session.getScriptTimeZone();
         if (typeof scriptTz === 'string' && scriptTz.trim()) {
-          return scriptTz.trim();
+          _cachedUserTimeZone = scriptTz.trim();
+          return _cachedUserTimeZone;
         }
       }
     } catch (_) {}
 
-    return 'Etc/UTC';
+    _cachedUserTimeZone = 'Etc/UTC';
+    return _cachedUserTimeZone;
   }
 
   /**
@@ -164,6 +180,7 @@ var ReminderHelper = (function () {
   }
 
   return {
+    resetCache: resetCache,
     resolveUserTimeZone: resolveUserTimeZone,
     getLocalHourMinute: getLocalHourMinute,
     normalizeAlertHour: normalizeAlertHour,
