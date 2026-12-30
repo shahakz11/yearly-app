@@ -2457,6 +2457,91 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     }
   });
 
+  it('synchronizes modal toggle/badge/hint across all four share states, updates aria-label, and copies assembled payload', async () => {
+    const originalNavigator = (global as any).navigator;
+    const writeTextMock = jest.fn().mockResolvedValue(undefined);
+    (global as any).navigator = { clipboard: { writeText: writeTextMock } };
+
+    try {
+      const dialog = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        rawTitle: "Sarah's Birthday 🎂",
+        region: 'US',
+      });
+
+      const greetingTextarea = dialog.querySelector('.autogifter-greeting-input') as any;
+      const claimInput = dialog.querySelector('.autogifter-claim-link-input') as any;
+      const checkbox = dialog.querySelector('.autogifter-include-gift-checkbox') as any;
+      const badge = dialog.querySelector('.autogifter-share-status-badge') as any;
+      const hint = dialog.querySelector('.autogifter-share-hint') as any;
+      const copyBtn = dialog.querySelector('.autogifter-btn-copy') as any;
+
+      // Updated aria-label includes Copy, WhatsApp, and Email
+      expect(checkbox.getAttribute('aria-label')).toContain('Copy');
+      expect(checkbox.getAttribute('aria-label')).toContain('WhatsApp');
+      expect(checkbox.getAttribute('aria-label')).toContain('Email');
+
+      // 1. Empty state: unchecked & disabled
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(true);
+      expect(badge.textContent).toBe('Greeting only');
+      expect(hint.textContent).toContain('Copy, WhatsApp & Email');
+
+      // 2. Valid claim link auto-checks and Copy writes greeting + link
+      const claimUrl = 'https://gifts.example.com/claim/modal-abc';
+      claimInput.value = claimUrl;
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(true);
+      expect(checkbox.disabled).toBe(false);
+      expect(badge.textContent).toBe('Gift link included');
+      expect(hint.textContent).toBe('Gift claim link attached to Copy, WhatsApp & Email');
+
+      copyBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(writeTextMock).toHaveBeenLastCalledWith(
+        `${greetingTextarea.value.trim()}\n\n🎁 Claim your gift: ${claimUrl}`
+      );
+      expect(copyBtn.textContent).toBe('✓ Copied!');
+
+      // 3. Paused state: unchecked & enabled, distinct paused hint, greeting-only Copy
+      checkbox.checked = false;
+      checkbox.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(false);
+      expect(badge.textContent).toBe('Greeting only');
+      expect(hint.textContent.toLowerCase()).toContain('paused');
+
+      copyBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(writeTextMock).toHaveBeenLastCalledWith(greetingTextarea.value.trim());
+
+      // 4. Invalid URL disables toggle and shows error hint
+      claimInput.value = 'https://www.floristone.com/cart.cfm?dcode=B07';
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(true);
+      expect(hint.classList.contains('error')).toBe(true);
+
+      // 5. Clipboard rejection shows inline error instead of Copied!
+      writeTextMock.mockRejectedValueOnce(new Error('Clipboard blocked'));
+      copyBtn.classList.remove('copied');
+      copyBtn.textContent = '📋 Copy';
+      copyBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(copyBtn.textContent).toBe('📋 Copy');
+      expect(copyBtn.classList.contains('copied')).toBe(false);
+      expect(hint.classList.contains('error')).toBe(true);
+      expect(hint.textContent).toContain('Could not copy');
+    } finally {
+      (global as any).navigator = originalNavigator;
+    }
+  });
+
   describe('Gift Sent Badges, Modal Controls & Quick-Log Prompt', () => {
     it('renders checkmark handled badge for events logged in the same year and standard gift badge for the next year', async () => {
       env.chrome.storage._localMap.autogifter_gift_history = [

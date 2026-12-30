@@ -1590,12 +1590,21 @@ body {
   user-select: none;
 }
 
+.popup-share-toggle-label.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .popup-include-gift-checkbox {
   width: 14px;
   height: 14px;
   margin: 0;
   accent-color: var(--yearly-rose, #e11d48);
   cursor: pointer;
+}
+
+.popup-include-gift-checkbox:disabled {
+  cursor: not-allowed;
 }
 
 .popup-include-gift-checkbox:focus-visible {

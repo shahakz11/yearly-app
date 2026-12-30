@@ -2787,6 +2787,103 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     );
   });
 
+  it('synchronizes popup toggle/badge/hint across empty, included, paused, and invalid states and copies assembled share payload', async () => {
+    const originalNavigator = (global as any).navigator;
+    const writeTextMock = jest.fn().mockResolvedValue(undefined);
+    (global as any).navigator = { clipboard: { writeText: writeTextMock } };
+
+    try {
+      popup.setRegion('US');
+      const container = env.document.createElement('div');
+      const card = popup.renderCelebrationCard(
+        {
+          id: 'evt-popup-copy-states',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Sarah's Birthday 🎂",
+          date: '2026-10-14',
+          daysUntil: 5,
+        },
+        container
+      );
+
+      const greetingInput = card.querySelector('.greeting-preview-box') as any;
+      const claimInput = card.querySelector('.popup-claim-link-input') as any;
+      const checkbox = card.querySelector('.popup-include-gift-checkbox') as any;
+      const badge = card.querySelector('.popup-share-status-badge') as any;
+      const hint = card.querySelector('.popup-share-hint') as any;
+      const copyBtn = card.querySelector('.btn-popup-copy') as any;
+
+      // 1. Empty state: unchecked & disabled with Greeting only
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(true);
+      expect(badge.textContent).toBe('Greeting only');
+      expect(hint.textContent).toContain('Copy, WhatsApp & Email');
+
+      // 2. Pasting a valid https:// claim URL auto-checks and copies greeting + gift link
+      const claimUrl = 'https://gifts.example.com/claim/abc123';
+      claimInput.value = claimUrl;
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(true);
+      expect(checkbox.disabled).toBe(false);
+      expect(badge.textContent).toBe('Gift link included');
+      expect(hint.textContent).toBe('Gift claim link attached to Copy, WhatsApp & Email');
+
+      copyBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(writeTextMock).toHaveBeenLastCalledWith(
+        `${greetingInput.value.trim()}\n\n🎁 Claim your gift: ${claimUrl}`
+      );
+      expect(copyBtn.classList.contains('copied')).toBe(true);
+
+      // 3. Unchecking pauses the gift link without clearing input and copies greeting only
+      checkbox.checked = false;
+      checkbox.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(false);
+      expect(claimInput.value).toBe(claimUrl);
+      expect(badge.textContent).toBe('Greeting only');
+      expect(hint.textContent.toLowerCase()).toContain('paused');
+
+      // Editing valid claim URL while paused preserves manual uncheck
+      claimInput.value = `${claimUrl}9`;
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(false);
+
+      copyBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(writeTextMock).toHaveBeenLastCalledWith(greetingInput.value.trim());
+
+      // 4. Invalid URL disables toggle and shows error hint; pasting valid URL afterward auto-checks
+      claimInput.value = 'http://insecure.example.com/claim';
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(false);
+      expect(checkbox.disabled).toBe(true);
+      expect(hint.classList.contains('error')).toBe(true);
+
+      claimInput.value = claimUrl;
+      claimInput.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+      expect(checkbox.checked).toBe(true);
+      expect(checkbox.disabled).toBe(false);
+
+      // 5. Clipboard write failure shows inline error instead of Copied!
+      writeTextMock.mockRejectedValueOnce(new Error('Permission denied'));
+      copyBtn.classList.remove('copied');
+      copyBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(copyBtn.classList.contains('copied')).toBe(false);
+      expect(hint.classList.contains('error')).toBe(true);
+      expect(hint.textContent).toContain('Could not copy');
+    } finally {
+      (global as any).navigator = originalNavigator;
+    }
+  });
+
   it('renders Deliver to Address / No Address Needed toggle when address-less partner is enabled and degrades cleanly when absent', () => {
     const core = (global as any).AutoGifterCore;
     const sampleEvent = {
