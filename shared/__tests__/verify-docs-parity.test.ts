@@ -7,10 +7,31 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PARITY_SCRIPT = path.join(REPO_ROOT, 'scripts', 'verify-docs-parity.mjs');
 const DOCS_DIR = path.join(REPO_ROOT, 'docs');
 
-function runParityScript(docsDir: string) {
-  return spawnSync(process.execPath, [PARITY_SCRIPT, '--docs-dir', docsDir], {
+function runParityScript(docsDir: string, repoRoot?: string) {
+  const args = [PARITY_SCRIPT, '--docs-dir', docsDir];
+  if (repoRoot) {
+    args.push('--repo-root', repoRoot);
+  }
+  return spawnSync(process.execPath, args, {
     encoding: 'utf8',
   });
+}
+
+function createTempRepoCopy(): string {
+  const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-repo-parity-'));
+  const files = [
+    'extension/manifest.json',
+    'gas/appsscript.json',
+    'marketing-kit/cws-store-listing.md',
+    'marketing-kit/gwm-store-listing.md',
+  ];
+  for (const rel of files) {
+    const src = path.join(REPO_ROOT, rel);
+    const dst = path.join(tmpRepo, rel);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+  }
+  return tmpRepo;
 }
 
 function createTempDocsCopy(): string {
@@ -59,6 +80,15 @@ describe('verify-docs-parity.mjs', () => {
     expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID G-2KK154DBE3');
     expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID AW-18531225974');
     expect(res.stdout).toContain('docs/privacy.html explicitly discloses Google Consent Mode v2');
+    expect(res.stdout).toContain(
+      'marketing-kit/gwm-store-listing.md Section 4 vs gas/appsscript.json: exact 1-to-1 parity (6 scopes)'
+    );
+    expect(res.stdout).toContain(
+      'marketing-kit/gwm-store-listing.md: Section 4 declared scope count matches gas/appsscript.json (6)'
+    );
+    expect(res.stdout).toContain(
+      'marketing-kit/gwm-store-listing.md: Section 5 declared scope count matches gas/appsscript.json (6)'
+    );
   });
 
   it('exits non-zero when a public page is missing assets/analytics.js', () => {
@@ -239,5 +269,67 @@ describe('verify-docs-parity.mjs', () => {
     const res = runParityScript(tmpDir);
     expect(res.status).not.toBe(0);
     expect(res.stderr).toContain('re-declares https://yearly.click/#app with non-@id field(s)');
+  });
+
+  it('exits non-zero when an extra/stale OAuth scope is added to marketing-kit/gwm-store-listing.md', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const content = fs.readFileSync(gwmPath, 'utf8');
+    const mutated = content.replace(
+      '| 6 | `https://www.googleapis.com/auth/script.scriptapp`',
+      '| 6 | `https://www.googleapis.com/auth/script.external_request` | [x] | [ ] Verify | [ ] Verify | Extra stale scope |\n| 7 | `https://www.googleapis.com/auth/script.scriptapp`'
+    );
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(gwmPath, mutated, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md Section 4 vs gas/appsscript.json: extra/stale: https://www.googleapis.com/auth/script.external_request'
+    );
+  });
+
+  it('exits non-zero when a required OAuth scope is removed from marketing-kit/gwm-store-listing.md', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const content = fs.readFileSync(gwmPath, 'utf8');
+    const mutated = content.replace(
+      /^\| 2 \| `https:\/\/www\.googleapis\.com\/auth\/calendar\.calendarlist\.readonly`.*\r?\n/m,
+      ''
+    );
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(gwmPath, mutated, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md Section 4 vs gas/appsscript.json: missing: https://www.googleapis.com/auth/calendar.calendarlist.readonly'
+    );
+  });
+
+  it('exits non-zero when declared scope counts in marketing-kit/gwm-store-listing.md Section 4 or Section 5 drift', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const content = fs.readFileSync(gwmPath, 'utf8');
+    const mutated = content
+      .replace('6 Active Scopes', '9 Active Scopes')
+      .replace('all 6 scopes above', 'all 9 scopes above');
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(gwmPath, mutated, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md: Section 4 states stale OAuth scope count (9) instead of 6'
+    );
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md: Section 5 states stale OAuth scope count (9) instead of 6'
+    );
   });
 });
