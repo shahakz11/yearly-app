@@ -10,6 +10,32 @@ import {
   createGwmMcpServer,
 } from './mcp_servers.mjs';
 
+const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
+const DEFAULT_KEEP_ALIVE_TIMEOUT_MS = 5_000;
+const DEFAULT_HEADERS_TIMEOUT_MS = 15_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+
+function getPositiveIntEnv(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const parsed = Number(raw);
+  if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  return fallback;
+}
+
+export function getMaxBodyBytes() {
+  return getPositiveIntEnv('MCP_MAX_BODY_BYTES', DEFAULT_MAX_BODY_BYTES);
+}
+
+export class PayloadTooLargeError extends Error {
+  constructor(maxBytes) {
+    super(`Request body exceeds maximum allowed size of ${maxBytes} bytes.`);
+    this.name = 'PayloadTooLargeError';
+    this.statusCode = 413;
+    this.maxBytes = maxBytes;
+  }
+}
+
 function getAuthToken() {
   return (process.env.MCP_AUTH_TOKEN || '').trim();
 }
@@ -54,23 +80,81 @@ export function isAuthorizedRequest(req, options = {}) {
   return constantTimeEqual(candidate, expected);
 }
 
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    ...extraHeaders,
   });
   res.end(body);
 }
 
-async function readJsonBody(req) {
-  const chunks = [];
-  for await (const chunk of req) {
-    chunks.push(chunk);
+export function readJsonBody(req, maxBytes = getMaxBodyBytes()) {
+  const rawContentLength = req.headers['content-length'];
+  if (rawContentLength !== undefined) {
+    const contentLength = Number(rawContentLength);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      req.pause();
+      return Promise.reject(new PayloadTooLargeError(maxBytes));
+    }
   }
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
-  if (!raw) return undefined;
-  return JSON.parse(raw);
+
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+
+    const cleanup = () => {
+      req.off('data', onData);
+      req.off('end', onEnd);
+      req.off('error', onError);
+      req.off('aborted', onAborted);
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const onData = (chunk) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > maxBytes) {
+        req.pause();
+        fail(new PayloadTooLargeError(maxBytes));
+        return;
+      }
+      chunks.push(buf);
+    };
+
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const raw = Buffer.concat(chunks, totalBytes).toString('utf8').trim();
+      if (!raw) {
+        resolve(undefined);
+        return;
+      }
+      try {
+        resolve(JSON.parse(raw));
+      } catch (err) {
+        reject(err);
+      }
+    };
+
+    const onError = (err) => fail(err);
+    const onAborted = () => fail(new Error('Request aborted'));
+
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
+    req.on('aborted', onAborted);
+  });
 }
 
 async function handleMcpEndpoint(req, res, serverFactory, options = {}) {
@@ -116,7 +200,23 @@ async function handleMcpEndpoint(req, res, serverFactory, options = {}) {
   let parsedBody;
   try {
     parsedBody = await readJsonBody(req);
-  } catch {
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      sendJson(
+        res,
+        413,
+        {
+          jsonrpc: '2.0',
+          error: {
+            code: -32000,
+            message: `Payload too large: request body exceeds ${err.maxBytes} bytes.`,
+          },
+          id: null,
+        },
+        { Connection: 'close' }
+      );
+      return;
+    }
     sendJson(res, 400, {
       jsonrpc: '2.0',
       error: { code: -32700, message: 'Parse error: invalid JSON body.' },
@@ -184,6 +284,19 @@ export function createAppServer() {
       endpoints: ['/health', ...Object.keys(ROUTES)],
     });
   });
+
+  server.keepAliveTimeout = getPositiveIntEnv(
+    'MCP_KEEP_ALIVE_TIMEOUT_MS',
+    DEFAULT_KEEP_ALIVE_TIMEOUT_MS
+  );
+  server.headersTimeout = getPositiveIntEnv(
+    'MCP_HEADERS_TIMEOUT_MS',
+    DEFAULT_HEADERS_TIMEOUT_MS
+  );
+  server.requestTimeout = getPositiveIntEnv(
+    'MCP_REQUEST_TIMEOUT_MS',
+    DEFAULT_REQUEST_TIMEOUT_MS
+  );
 
   return server;
 }
