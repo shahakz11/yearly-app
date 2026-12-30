@@ -186,6 +186,68 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(logs[0].message).toContain('Diagnostic entry #39');
     });
 
+    it('enforces UTF-8 byte cap accurately for multibyte accented, CJK, and 4-byte emoji payloads', () => {
+      const newBlobSpy = jest.spyOn((global as any).Utilities, 'newBlob');
+      try {
+        // Each entry contains 2-byte accented, 3-byte CJK, and 4-byte emoji UTF-8 sequences
+        const multibyteChunk = 'Café résumé naïve — 誕生日おめでとう — 🎂🎉🥳🎁 '.repeat(6);
+        for (let i = 0; i < 25; i++) {
+          Observability.log(
+            'INFO',
+            'MultibyteRingBufferTest',
+            `Entry #${i}: ${multibyteChunk}`,
+            { durationMs: i, persistHealthLog: true },
+            null,
+            'gas_addon'
+          );
+        }
+
+        expect(newBlobSpy).toHaveBeenCalled();
+
+        const raw = MockPropertiesService.getUserProperties().getProperty(
+          Observability.HEALTH_LOGS_PROP_KEY
+        );
+        expect(raw).toBeTruthy();
+        const actualBytes = Buffer.byteLength(raw!, 'utf8');
+        expect(actualBytes).toBeGreaterThan(raw!.length);
+        expect(actualBytes).toBeLessThanOrEqual(Observability.MAX_PROPERTY_BYTES);
+        expect(actualBytes).toBeLessThan(9216);
+
+        const logs = Observability.getHealthLogs();
+        expect(logs.length).toBeGreaterThan(0);
+        expect(logs.length).toBeLessThan(25);
+        expect(logs[0].message).toContain('Entry #24');
+        expect(logs[0].message).toContain('Café résumé');
+        expect(logs[0].message).toContain('誕生日おめでとう');
+        expect(logs[0].message).toContain('🎂🎉🥳🎁');
+
+        // Verify fallback to Buffer.byteLength when Utilities.newBlob is absent
+        const origNewBlob = (global as any).Utilities.newBlob;
+        try {
+          (global as any).Utilities.newBlob = undefined;
+          Observability.log(
+            'INFO',
+            'MultibyteFallbackTest',
+            `Fallback entry: ${multibyteChunk}`,
+            { durationMs: 99, persistHealthLog: true },
+            null,
+            'gas_addon'
+          );
+          const rawFallback = MockPropertiesService.getUserProperties().getProperty(
+            Observability.HEALTH_LOGS_PROP_KEY
+          );
+          expect(rawFallback).toBeTruthy();
+          expect(Buffer.byteLength(rawFallback!, 'utf8')).toBeLessThanOrEqual(
+            Observability.MAX_PROPERTY_BYTES
+          );
+        } finally {
+          (global as any).Utilities.newBlob = origNewBlob;
+        }
+      } finally {
+        newBlobSpy.mockRestore();
+      }
+    });
+
     it('getHealthLogs returns stored entries newest-first, respects limit, handles invalid limits, and returns empty array when unset', () => {
       // Empty UserProperties returns [] cleanly
       expect(Observability.getHealthLogs()).toEqual([]);
