@@ -609,12 +609,42 @@ if (sendFlowersData) {
     );
   }
 
-  const sfBouquetImgs = [...sfHtml.matchAll(/<img\b[^>]*cdn\.floristone\.com[^>]*>/gi)].map(
-    (m) => m[0]
+  const sfHeroPreviewMatch = sfHtml.match(
+    /<img\b[^>]*\bsrc\s*=\s*["']https:\/\/cdn\.floristone\.com\/small\/B07_t1\.jpg["'][^>]*>/i
   );
+  if (!sfHeroPreviewMatch) {
+    fail(
+      'docs/send-flowers-from-google-calendar/index.html: missing above-the-fold hero FloristOne preview <img>'
+    );
+  } else {
+    const sfHeroTag = sfHeroPreviewMatch[0];
+    const sfHeroOk =
+      /\bwidth\s*=\s*["']\d+["']/i.test(sfHeroTag) &&
+      /\bheight\s*=\s*["']\d+["']/i.test(sfHeroTag) &&
+      /\bdecoding\s*=\s*["']async["']/i.test(sfHeroTag) &&
+      !/\bloading\s*=\s*["']lazy["']/i.test(sfHeroTag);
+    if (sfHeroOk) {
+      pass(
+        'docs/send-flowers-from-google-calendar/index.html: above-the-fold hero preview <img> is eager with explicit width, height, and decoding="async"'
+      );
+    } else {
+      fail(
+        'docs/send-flowers-from-google-calendar/index.html: hero preview <img> must be eager with explicit width, height, and decoding="async"'
+      );
+    }
+  }
+
+  const sfBouquetsSectionMatch = sfHtml.match(
+    /<section\b[^>]*\bid\s*=\s*["']curated-bouquets["'][^>]*>([\s\S]*?)<\/section>/i
+  );
+  const sfBouquetImgs = sfBouquetsSectionMatch
+    ? [...sfBouquetsSectionMatch[1].matchAll(/<img\b[^>]*cdn\.floristone\.com[^>]*>/gi)].map(
+        (m) => m[0]
+      )
+    : [];
   if (sfBouquetImgs.length !== 4) {
     fail(
-      `docs/send-flowers-from-google-calendar/index.html: expected 4 FloristOne bouquet <img> elements, found ${sfBouquetImgs.length}`
+      `docs/send-flowers-from-google-calendar/index.html: expected 4 FloristOne bouquet <img> elements in #curated-bouquets, found ${sfBouquetImgs.length}`
     );
   } else {
     const invalidSfImgs = sfBouquetImgs.filter(
@@ -626,7 +656,7 @@ if (sendFlowersData) {
     );
     if (invalidSfImgs.length === 0) {
       pass(
-        'docs/send-flowers-from-google-calendar/index.html: all 4 FloristOne bouquet <img> elements have loading="lazy", decoding="async", width, and height'
+        'docs/send-flowers-from-google-calendar/index.html: all 4 FloristOne #curated-bouquets <img> elements have loading="lazy", decoding="async", width, and height'
       );
     } else {
       fail(
@@ -720,6 +750,7 @@ function findHtmlFiles(dir, results = []) {
 
 const cdnViolations = [];
 const missingStylesheetLinks = [];
+const extraStylesheetLinks = [];
 for (const htmlFile of findHtmlFiles(DOCS_DIR).sort()) {
   const relPath = path.relative(DOCS_DIR, htmlFile).split(path.sep).join('/');
   const html = fs.readFileSync(htmlFile, 'utf8');
@@ -727,12 +758,22 @@ for (const htmlFile of findHtmlFiles(DOCS_DIR).sort()) {
     cdnViolations.push(relPath);
   }
   const expectedHref = relPath.includes('/') ? '../assets/styles.css' : 'assets/styles.css';
-  const linkRe = new RegExp(
-    `<link\\b[^>]*\\brel\\s*=\\s*["']stylesheet["'][^>]*\\bhref\\s*=\\s*["']${expectedHref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["'][^>]*>`,
-    'i'
-  );
-  if (!linkRe.test(html)) {
+  const stylesheetTags = [
+    ...html.matchAll(/<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*>/gi),
+  ].map((m) => m[0]);
+  const hrefs = stylesheetTags
+    .map((tag) => {
+      const m = tag.match(/\bhref\s*=\s*["']([^"']+)["']/i);
+      return m ? m[1].trim() : '';
+    })
+    .filter(Boolean);
+  if (!hrefs.includes(expectedHref)) {
     missingStylesheetLinks.push(`${relPath} (expected ${expectedHref})`);
+  }
+  if (stylesheetTags.length !== 1 || hrefs.length !== 1 || hrefs[0] !== expectedHref) {
+    extraStylesheetLinks.push(
+      `${relPath} (found ${stylesheetTags.length} stylesheet link(s): ${hrefs.join(', ') || 'none'})`
+    );
   }
 }
 if (cdnViolations.length > 0) {
@@ -746,8 +787,40 @@ if (missingStylesheetLinks.length > 0) {
   fail(
     `docs/ HTML page(s) missing compiled Tailwind stylesheet link: ${missingStylesheetLinks.join(', ')}`
   );
+} else if (extraStylesheetLinks.length > 0) {
+  fail(
+    `docs/ HTML page(s) must contain exactly 1 stylesheet link to assets/styles.css: ${extraStylesheetLinks.join('; ')}`
+  );
 } else {
-  pass('docs/ HTML pages all link to compiled assets/styles.css');
+  pass('docs/ HTML pages each link to exactly 1 compiled stylesheet (assets/styles.css)');
+}
+
+const compiledStylesPath = path.join(DOCS_DIR, 'assets', 'styles.css');
+if (fs.existsSync(compiledStylesPath)) {
+  const compiledCss = fs.readFileSync(compiledStylesPath, 'utf8');
+  const nonLicenseComments = [...compiledCss.matchAll(/\/\*[\s\S]*?\*\//g)].filter(
+    (m) => !/^\/\*\s*!/.test(m[0])
+  );
+  const requiredBundleMarkers = [
+    '.table-container',
+    '--sticky-header-offset',
+    '.skip-link',
+    ':focus-visible',
+    '--yearly-text-muted',
+  ];
+  const missingMarkers = requiredBundleMarkers.filter((marker) => !compiledCss.includes(marker));
+  const lineCount = compiledCss.split('\n').length;
+  if (nonLicenseComments.length > 0 || lineCount > 20) {
+    fail(
+      `docs/assets/styles.css appears unminified (${nonLicenseComments.length} non-license comment(s), ${lineCount} lines)`
+    );
+  } else if (missingMarkers.length > 0) {
+    fail(`docs/assets/styles.css missing bundled shared rules: ${missingMarkers.join(', ')}`);
+  } else {
+    pass(
+      `docs/assets/styles.css is minified (${compiledCss.length} bytes) and contains all bundled shared rules`
+    );
+  }
 }
 
 // 6c. Verify shared Google Workspace Marketplace release flag & desktop/hub quiz bands
@@ -766,7 +839,7 @@ const LANDING_PAGES = [
   {
     page: 'send-flowers-from-google-calendar/index.html',
     expectedScript: '../assets/gwm-release-flag.js',
-    expectedCtaCount: 3,
+    expectedCtaCount: 4,
   },
   {
     page: 'yearly-vs-calendar-reminders-and-florists/index.html',
@@ -824,10 +897,10 @@ for (const { page, expectedScript, expectedCtaCount } of LANDING_PAGES) {
     );
   }
 }
-if (totalGwmCtas === 19) {
-  pass('all 5 landing pages declare 19 data-gwm-cta elements total');
+if (totalGwmCtas === 20) {
+  pass('all 5 landing pages declare 20 data-gwm-cta elements total');
 } else {
-  fail(`expected 19 total data-gwm-cta elements across 5 landing pages, found ${totalGwmCtas}`);
+  fail(`expected 20 total data-gwm-cta elements across 5 landing pages, found ${totalGwmCtas}`);
 }
 
 for (const llmsFile of ['llms.txt', 'llms-full.txt']) {

@@ -1,0 +1,91 @@
+name: Sync Repository Metadata
+
+on:
+  schedule:
+    # Daily read-only drift audit at 06:15 UTC
+    - cron: "15 6 * * *"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/repository-metadata.json"
+      - "scripts/sync-repo-metadata.mjs"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Operation mode: read-only drift audit or apply repository metadata changes"
+        type: choice
+        required: true
+        default: audit
+        options:
+          - audit
+          - apply
+      dry_run:
+        description: "When mode=apply, preview changes without modifying GitHub repository metadata"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-repo-metadata
+  cancel-in-progress: false
+
+jobs:
+  sync-metadata:
+    name: Audit / Sync GitHub Repository Metadata
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Determine execution mode and token availability
+        id: config
+        env:
+          HAS_ADMIN_TOKEN: ${{ secrets.ADMIN_RULESET_TOKEN != '' }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" == "schedule" ]]; then
+            mode="audit"
+            dry_run="true"
+          elif [[ "${EVENT_NAME}" == "push" ]]; then
+            mode="apply"
+            dry_run="false"
+          else
+            mode="${INPUT_MODE:-audit}"
+            dry_run="${INPUT_DRY_RUN:-true}"
+          fi
+
+          {
+            echo "mode=${mode}"
+            echo "dry_run=${dry_run}"
+            echo "has_admin_token=${HAS_ADMIN_TOKEN}"
+          } >> "${GITHUB_OUTPUT}"
+
+          if [[ "${HAS_ADMIN_TOKEN}" != "true" ]]; then
+            echo "::warning::ADMIN_RULESET_TOKEN secret is not configured. Configure a fine-grained PAT with Repository Administration (Read and write) permission as repository secret ADMIN_RULESET_TOKEN, or run the manual 'gh repo edit' fallback documented in internal-docs/STORE_RELEASE_RUNBOOK.md."
+          fi
+
+      - name: Audit or sync GitHub repository metadata
+        if: steps.config.outputs.has_admin_token == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.ADMIN_RULESET_TOKEN }}
+          SYNC_MODE: ${{ steps.config.outputs.mode }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(--mode "${SYNC_MODE}" --warn-on-permission-error)
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          node scripts/sync-repo-metadata.mjs "${args[@]}"

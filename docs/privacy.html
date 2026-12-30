@@ -9,9 +9,6 @@
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="theme-color" content="#f43f5e">
 
-  <!-- Shared Analytics, Consent Mode v2, GA4 & Attribution -->
-  <script src="assets/analytics.js"></script>
-
   <!-- Favicon & Touch Icons (Google SERP & PWA Optimized) -->
   <link rel="shortcut icon" href="https://yearly.click/favicon.ico">
   <link rel="icon" type="image/x-icon" href="https://yearly.click/favicon.ico">
@@ -83,20 +80,15 @@
   }
   </script>
 
-  <!-- Compiled Tailwind CSS -->
+  <!-- Preconnect to Google Tag Manager -->
+  <link rel="preconnect" href="https://www.googletagmanager.com">
+
+  <!-- Compiled & Minified Stylesheet Bundle -->
   <link rel="stylesheet" href="assets/styles.css">
 
-  <!-- Shared Responsive Base CSS -->
-  <link rel="stylesheet" href="assets/responsive-base.css">
-
-  <!-- Shared Sticky Header Scroll-Padding Offset CSS -->
-  <link rel="stylesheet" href="assets/shared-layout.css">
-
-  <!-- Shared Accessibility Navigation & Focus CSS -->
-  <link rel="stylesheet" href="assets/a11y-nav.css">
-
-  <!-- Shared Semantic Contrast Tokens -->
-  <link rel="stylesheet" href="assets/contrast-tokens.css">
+  <!-- Shared Analytics, Consent Mode v2, GA4 & Attribution -->
+  <script src="assets/analytics.js" defer></script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3"></script>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
   <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -114,7 +106,7 @@
         </a>
 
         <!-- Desktop Nav -->
-        <nav aria-label="Primary" class="hidden lg:flex items-center space-x-3.5 xl:space-x-6 text-xs xl:text-sm font-medium text-slate-600">
+        <nav aria-label="Primary" class="hidden lg:flex items-center space-x-3 xl:space-x-4 text-xs xl:text-sm font-medium text-slate-600">
           <a href="/" class="hover:text-rose-600 transition whitespace-nowrap">Home</a>
           <a href="/#how-it-works" class="hover:text-rose-600 transition whitespace-nowrap">How It Works</a>
           <a href="/#bouquets" class="hover:text-rose-600 transition whitespace-nowrap">Curated Bouquets</a>
@@ -126,9 +118,17 @@
         </nav>
 
         <!-- CTA & Mobile Toggle -->
-        <div class="flex items-center gap-3 shrink-0">
-          <a href="/#install" class="hidden sm:inline-flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
-            Add to Calendar
+        <div class="flex items-center gap-2 shrink-0" data-install-cta="group" data-cta-slot="header">
+          <a data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
+            data-install-cta="secondary"
+            data-cta-secondary-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
+            class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
+            <span data-install-label>Google Workspace™ Add-on</span>
+          </a>
+          <a href="/#install"
+            data-install-cta="primary" data-cta-location="header"
+            class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
+            <span data-install-label>Add to Calendar</span>
           </a>
           <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobile-menu" class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100">
             <svg aria-hidden="true" focusable="false" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -150,7 +150,15 @@
         <a href="support.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
         <a href="privacy.html" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-700 yearly-text-rose-accent bg-rose-50">Privacy Policy</a>
         <a href="terms.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Terms of Service</a>
-        <a href="/#install" class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">Add to Calendar</a>
+        <div class="pt-2 space-y-2" data-install-cta="group" data-cta-slot="mobile_menu">
+          <a href="/#install"
+            data-install-cta="primary" data-cta-location="mobile_menu"
+            class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition"><span data-install-label>Add to Calendar</span></a>
+          <a data-gwm-cta="mobile" data-gwm-show-class="block"
+            data-install-cta="secondary"
+            data-cta-secondary-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
+            class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition"><span data-install-label>Get Google Workspace™ Add-on</span></a>
+        </div>
         <p class="mobile-menu-esc-hint">Press Esc to close</p>
       </nav>
     </div>
@@ -176,7 +184,7 @@
       <div class="mt-4 flex flex-wrap items-center gap-4 text-sm text-slate-600">
         <div><strong>Effective Date:</strong> October 4, 2026</div>
         <span class="hidden sm:inline text-slate-300">•</span>
-        <div><strong>Last Updated:</strong> October 4, 2026</div>
+        <div><strong>Last Updated:</strong> December 30, 2026</div>
         <span class="hidden sm:inline text-slate-300">•</span>
         <div class="text-emerald-700 font-medium">✓ Google™ Limited Use Certified</div>
       </div>
@@ -427,7 +435,7 @@
             <li><strong>Google Workspace™ &amp; Google Cloud™:</strong> Executes Google Apps Script™ code in Google's™ secure cloud container to inspect calendar items, update reminder alerts, and record structured runtime logs in Google Cloud Logging (Stackdriver).</li>
             <li><strong>FloristOne:</strong> When you tap 1-click HTTPS cart or bouquet links (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">https://www.floristone.com</code>), you are directed to FloristOne's encrypted checkout gateway. FloristOne handles payment processing, fulfillment, and delivery across local florist networks.</li>
             <li><strong>Meta / WhatsApp:</strong> When you click the WhatsApp share button, a client-side HTTPS deep link opens WhatsApp with pre-composed greeting text for your manual review and approval.</li>
-            <li><strong>Google Ads &amp; Google Analytics 4 with Consent Mode v2 (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">gtag.js</code> / <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">AW-18531225974</code> / <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">G-2KK154DBE3</code>):</strong> Our public <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">yearly.click</code> web pages load our shared analytics script (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">assets/analytics.js</code>), which initializes region-scoped Google Consent Mode v2 defaults (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_storage</code>, <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_user_data</code>, <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_personalization</code>, and <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">analytics_storage</code>) to <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">denied</code> in the EEA, United Kingdom, and Switzerland (with an opt-in consent banner) and to <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">granted</code> elsewhere with an always-accessible opt-out preference toggle (persisted in <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">localStorage</code>) before loading <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">gtag.js</code> to measure aggregate page views, quiz interactions, and outbound store install clicks. This measurement runs exclusively on public <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">yearly.click</code> web pages &mdash; it is <strong>never</strong> loaded inside the Chrome™ Extension or Google Workspace™ Add-on and never receives any Google Calendar™ or Workspace user data.</li>
+            <li><strong>Google Ads &amp; Google Analytics 4 with Consent Mode v2 (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">gtag.js</code> / <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">AW-18531225974</code> / <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">G-2KK154DBE3</code>):</strong> Our public <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">yearly.click</code> web pages load our shared analytics script (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">assets/analytics.js</code>) before <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">gtag.js</code> to configure region-scoped Google Consent Mode v2 defaults: in the European Economic Area (EEA), United Kingdom, and Switzerland, <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">analytics_storage</code>, <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_storage</code>, <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_user_data</code>, and <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_personalization</code> all default to <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">denied</code> (with an opt-in consent banner) until you explicitly opt in; outside those regions, aggregate analytics (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">analytics_storage</code>) is enabled by default with an always-accessible one-click opt-out preference toggle while all ad storage and ad personalization signals (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_storage</code>, <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_user_data</code>, and <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">ad_personalization</code>) remain <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">denied</code> until opt-in. Your consent choice is persisted in <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">localStorage</code> so you can opt out or update preferences at any time. This measurement runs exclusively on public <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">yearly.click</code> web pages to measure aggregate page views, quiz interactions, and outbound store install clicks &mdash; it is <strong>never</strong> loaded inside the Chrome™ Extension or Google Workspace™ Add-on and never receives any Google Calendar™ or Workspace user data.</li>
           </ul>
         </section>
 
@@ -489,7 +497,7 @@
           <ul class="space-y-2 text-sm list-disc pl-5">
             <li>All communication between your client and external services, including all outbound FloristOne bouquet and checkout links, occurs exclusively over TLS 1.3 encrypted HTTPS.</li>
             <li>Execution logic runs within sandboxed browser content scripts and Google Apps Script™ V8 runtimes.</li>
-            <li>No hardcoded administrative tokens exist, and <strong>zero third-party tracking pixels, advertising tags, or analytics scripts</strong> run inside the Chrome™ Extension or Google Workspace™ Add-on. Diagnostic logs stay strictly local in <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">chrome.storage.local</code> (for manual user export) or in Google Cloud Logging, with zero automatic external telemetry POSTs, email alerts, or webhook dispatches. Separately, on our public <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">yearly.click</code> marketing, quiz, support, and legal web pages, we use Google Ads (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">AW-18531225974</code>) and Google Analytics 4 (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">G-2KK154DBE3</code>) via <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">gtag.js</code> with region-scoped Google Consent Mode v2 defaults (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">denied</code> by default in the EEA, UK, and Switzerland; <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">granted</code> with opt-out preference controls elsewhere) strictly for campaign attribution and aggregate website measurement, completely isolated from Google Calendar™ data and personal information.</li>
+            <li>No hardcoded administrative tokens exist, and <strong>zero third-party tracking pixels, advertising tags, or analytics scripts</strong> run inside the Chrome™ Extension or Google Workspace™ Add-on. Diagnostic logs stay strictly local in <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">chrome.storage.local</code> (for manual user export) or in Google Cloud Logging, with zero automatic external telemetry POSTs, email alerts, or webhook dispatches. Separately, on our public <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">yearly.click</code> marketing, quiz, support, and legal web pages, we use Google Ads (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">AW-18531225974</code>) and Google Analytics 4 (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">G-2KK154DBE3</code>) via <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">gtag.js</code> with region-scoped Google Consent Mode v2 defaults (strict opt-in <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">denied</code> in the EEA, UK, and Switzerland; default aggregate analytics with one-click opt-out elsewhere; and ad storage <code class="bg-slate-100 px-1 py-0.5 rounded text-xs">denied</code> everywhere until opt-in) strictly for campaign attribution and aggregate website measurement, completely isolated from Google Calendar™ data and personal information.</li>
           </ul>
         </section>
 
@@ -580,6 +588,10 @@
       </div>
     </div>
   </footer>
+
+  <!-- Shared Marketplace Release Flag & Device-Aware CTA Scripts -->
+  <script src="assets/gwm-release-flag.js"></script>
+  <script src="assets/device-cta.js"></script>
 
   <!-- Shared Accessible Navigation Script -->
   <script src="assets/a11y-nav.js" defer></script>

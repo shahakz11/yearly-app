@@ -322,6 +322,109 @@ describe('Background Service Worker (extension/background.js)', () => {
       const tab = await bg.openOrFocusGoogleCalendar();
       expect(tab).toBeNull();
     });
+
+    it('consumes chrome.runtime.lastError and resolves null when chrome.tabs.create fails', async () => {
+      env.chrome.tabs._mockTabs = [];
+      let lastErrorReadCount = 0;
+      env.chrome.tabs.create = jest.fn((_opts: any, cb?: (tab?: any) => void) => {
+        Object.defineProperty(env.chrome.runtime, 'lastError', {
+          configurable: true,
+          get() {
+            lastErrorReadCount += 1;
+            return { message: 'Tab creation blocked' };
+          },
+        });
+        if (cb) cb(undefined);
+        delete env.chrome.runtime.lastError;
+        env.chrome.runtime.lastError = null;
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toBeNull();
+      expect(lastErrorReadCount).toBeGreaterThan(0);
+    });
+
+    it('resolves null when chrome.tabs.create throws synchronously', async () => {
+      env.chrome.tabs._mockTabs = [];
+      env.chrome.tabs.create = jest.fn(() => {
+        throw new Error('tabs.create sync throw');
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toBeNull();
+    });
+
+    it('consumes chrome.runtime.lastError, skips windows.update, and resolves null when chrome.tabs.update fails', async () => {
+      env.chrome.tabs._mockTabs = [
+        { id: 42, windowId: 77, url: 'https://calendar.google.com/calendar/u/0/r' },
+      ];
+      let lastErrorReadCount = 0;
+      const winUpdateSpy = jest.spyOn(env.chrome.windows, 'update');
+      env.chrome.tabs.update = jest.fn((_id: number, _props: any, cb?: (tab?: any) => void) => {
+        Object.defineProperty(env.chrome.runtime, 'lastError', {
+          configurable: true,
+          get() {
+            lastErrorReadCount += 1;
+            return { message: 'No tab with id: 42' };
+          },
+        });
+        if (cb) cb(undefined);
+        delete env.chrome.runtime.lastError;
+        env.chrome.runtime.lastError = null;
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toBeNull();
+      expect(lastErrorReadCount).toBeGreaterThan(0);
+      expect(winUpdateSpy).not.toHaveBeenCalled();
+    });
+
+    it('resolves null when chrome.tabs.update throws synchronously', async () => {
+      env.chrome.tabs._mockTabs = [
+        { id: 42, windowId: 77, url: 'https://calendar.google.com/calendar/u/0/r' },
+      ];
+      env.chrome.tabs.update = jest.fn(() => {
+        throw new Error('tabs.update sync throw');
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toBeNull();
+    });
+
+    it('consumes chrome.runtime.lastError in chrome.windows.update callback without failing tab focus', async () => {
+      env.chrome.tabs._mockTabs = [
+        { id: 42, windowId: 77, url: 'https://calendar.google.com/calendar/u/0/r' },
+      ];
+      let lastErrorReadCount = 0;
+      env.chrome.windows.update = jest.fn((_winId: number, _info: any, cb?: () => void) => {
+        Object.defineProperty(env.chrome.runtime, 'lastError', {
+          configurable: true,
+          get() {
+            lastErrorReadCount += 1;
+            return { message: 'No window with id: 77' };
+          },
+        });
+        if (cb) cb();
+        delete env.chrome.runtime.lastError;
+        env.chrome.runtime.lastError = null;
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toEqual({ id: 42, active: true });
+      expect(lastErrorReadCount).toBeGreaterThan(0);
+    });
+
+    it('resolves with the updated tab when chrome.windows.update throws synchronously', async () => {
+      env.chrome.tabs._mockTabs = [
+        { id: 42, windowId: 77, url: 'https://calendar.google.com/calendar/u/0/r' },
+      ];
+      env.chrome.windows.update = jest.fn(() => {
+        throw new Error('windows.update sync throw');
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toEqual({ id: 42, active: true });
+    });
   });
 
   describe('chrome.runtime.onMessage bridge', () => {
@@ -950,5 +1053,332 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     expect(cachedRes.fromCache).toBe(true);
     expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
     expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+  });
+
+  it('excludes sent and dismissed celebrations from updateToolbarBadge and recalculates on storage changes', async () => {
+    const storageListeners: Array<(changes: Record<string, any>) => void> = [];
+    mockChrome.storage.onChanged = {
+      addListener: jest.fn((fn: (changes: Record<string, any>) => void) => {
+        storageListeners.push(fn);
+      }),
+    };
+
+    const bg = loadBackground();
+    const events = [
+      { id: 'ev-active', title: "Sarah's Birthday", daysUntil: 2, date: '2026-12-31' },
+      {
+        id: 'ev-sent-flag',
+        title: "Alex's Birthday",
+        daysUntil: 3,
+        date: '2026-12-31',
+        giftSent: true,
+      },
+      { id: 'ev-sent-hist', title: "Maya's Birthday", daysUntil: 4, date: '2026-12-31' },
+      { id: 'ev-dismissed', title: 'Team Birthday', daysUntil: 1, date: '2026-12-31' },
+      { id: 'ev-far', title: "Liam's Birthday", daysUntil: 20, date: '2027-01-19' },
+    ];
+
+    // Direct call with giftHistory & ignoredEvents (no storage helper needed)
+    bg.updateToolbarBadge(
+      events,
+      { showBadge: true, remindersMuted: false },
+      {
+        storage: {},
+        giftHistory: [{ eventId: 'ev-sent-hist', year: 2026, status: 'sent' }],
+        ignoredEvents: [{ id: 'ev-dismissed', title: 'Team Birthday' }],
+      }
+    );
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+    // Trigger recalculation via chrome.storage.onChanged when gift history updates
+    mockChrome.action.setBadgeText.mockClear();
+    localStore['autogifter_cached_celebrations'] = events;
+    mockStorage.getSettings = jest
+      .fn()
+      .mockResolvedValue({ showBadge: true, remindersMuted: false });
+    mockStorage.getCelebrationHistory = jest.fn().mockResolvedValue([
+      { eventId: 'ev-sent-hist', year: 2026, status: 'sent' },
+      { eventId: 'ev-active', year: 2026, status: 'sent' },
+    ]);
+    mockStorage.getIgnoredEvents = jest
+      .fn()
+      .mockResolvedValue([{ id: 'ev-dismissed', title: 'Team Birthday' }]);
+    mockStorage.getGiftSentRecord = jest.fn(
+      (ev: any, list: any[]) => list.find((r) => r.eventId === ev.id) || null
+    );
+    mockStorage.isEventIgnored = jest.fn((ev: any, list: any[]) =>
+      list.some((i) => i.id === ev.id)
+    );
+
+    expect(storageListeners.length).toBeGreaterThan(0);
+    storageListeners[0]({ autogifter_gift_history: { newValue: [] } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+  });
+
+  it('writes yearly_sync_status only on stage transitions and coalesces rapid same-stage IPC broadcasts', async () => {
+    const syncStatusWrites: any[] = [];
+    const origSet = mockChrome.storage.local.set;
+    mockChrome.storage.local.set = jest.fn((obj: Record<string, any>, cb?: () => void) => {
+      if (obj && obj.yearly_sync_status) {
+        syncStatusWrites.push({ ...obj.yearly_sync_status });
+      }
+      return origSet(obj, cb);
+    });
+
+    const broadcastMessages: any[] = [];
+    mockChrome.runtime.sendMessage = jest.fn((msg: any, cb?: () => void) => {
+      broadcastMessages.push(msg);
+      if (typeof cb === 'function') cb();
+    });
+
+    mockStorage.fetchCalendarEventsViaOAuth.mockImplementationOnce(
+      async (_days: number, _interactive: boolean, opts: any) => {
+        opts.onProgress({ stage: 'auth', label: 'Authenticating...', indeterminate: true });
+        opts.onProgress({ stage: 'fetching', label: 'Fetching...', indeterminate: true });
+        for (let i = 1; i <= 100; i += 1) {
+          opts.onProgress({
+            stage: 'enriching',
+            label: `Enriching ${i} of 100 celebrations`,
+            indeterminate: false,
+            current: i,
+            total: 100,
+            percent: i,
+          });
+        }
+        opts.onProgress({
+          stage: 'complete',
+          label: 'Sync complete!',
+          indeterminate: false,
+          percent: 100,
+        });
+        return {
+          ok: true,
+          data: { status: 'ok', sync: { scanned: 100, enriched: 100, events: [] } },
+        };
+      }
+    );
+
+    const bg = loadBackground();
+    const res = await bg.performBackgroundSync({ interactive: true, force: true });
+    expect(res.ok).toBe(true);
+
+    // Only 1 yearly_sync_status write for the 'enriching' stage across 100 callbacks
+    const enrichingStorageWrites = syncStatusWrites.filter((s) => s.stage === 'enriching');
+    expect(enrichingStorageWrites).toHaveLength(1);
+    expect(syncStatusWrites.map((s) => s.stage).filter(Boolean)).toEqual([
+      'auth',
+      'fetching',
+      'enriching',
+      'complete',
+    ]);
+
+    // Stage transitions + 100% progress flush immediately; rapid intermediate updates are coalesced
+    expect(broadcastMessages.map((m) => m.progress.stage)).toEqual([
+      'auth',
+      'fetching',
+      'enriching',
+      'enriching',
+      'complete',
+    ]);
+    expect(broadcastMessages[2].progress.current).toBe(1);
+    expect(broadcastMessages[3].progress.current).toBe(100);
+  });
+
+  it('delivers coalesced same-stage progress after the throttle window and cancels pending timers on failure or rejection', async () => {
+    jest.useFakeTimers();
+    try {
+      const broadcastMessages: any[] = [];
+      mockChrome.runtime.sendMessage = jest.fn((msg: any, cb?: () => void) => {
+        broadcastMessages.push(msg);
+        if (typeof cb === 'function') cb();
+      });
+
+      // 1. Coalesces rapid intermediate updates and flushes latest after 100ms, then cancels pending timer on ok:false
+      mockStorage.fetchCalendarEventsViaOAuth.mockImplementationOnce(
+        async (_days: number, _interactive: boolean, opts: any) => {
+          opts.onProgress({
+            stage: 'enriching',
+            label: 'Enriching 1 of 10 celebrations',
+            indeterminate: false,
+            current: 1,
+            total: 10,
+            percent: 10,
+          });
+          opts.onProgress({
+            stage: 'enriching',
+            label: 'Enriching 2 of 10 celebrations',
+            indeterminate: false,
+            current: 2,
+            total: 10,
+            percent: 20,
+          });
+          opts.onProgress({
+            stage: 'enriching',
+            label: 'Enriching 3 of 10 celebrations',
+            indeterminate: false,
+            current: 3,
+            total: 10,
+            percent: 30,
+          });
+          // Only 1/10 sent immediately; 2/10 and 3/10 coalesced
+          expect(broadcastMessages.map((m) => m.progress.current)).toEqual([1]);
+
+          jest.advanceTimersByTime(100);
+          // Latest coalesced update (3/10) flushed; 2/10 was skipped
+          expect(broadcastMessages.map((m) => m.progress.current)).toEqual([1, 3]);
+
+          // Queue another update and fail immediately before timer fires
+          opts.onProgress({
+            stage: 'enriching',
+            label: 'Enriching 4 of 10 celebrations',
+            indeterminate: false,
+            current: 4,
+            total: 10,
+            percent: 40,
+          });
+          return { ok: false, error: 'Calendar quota exceeded' };
+        }
+      );
+
+      const bg = loadBackground();
+      const failRes = await bg.performBackgroundSync({ interactive: true, force: true });
+      expect(failRes).toEqual({ ok: false, error: 'Calendar quota exceeded' });
+
+      // Advancing timers after sync failure must NOT emit stale 4/10 progress
+      jest.advanceTimersByTime(500);
+      expect(broadcastMessages.map((m) => m.progress.current)).toEqual([1, 3]);
+
+      // 2. Pending timer is also cancelled when fetchCalendarEventsViaOAuth rejects
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      broadcastMessages.length = 0;
+      mockStorage.fetchCalendarEventsViaOAuth.mockImplementationOnce(
+        async (_days: number, _interactive: boolean, opts: any) => {
+          opts.onProgress({
+            stage: 'enriching',
+            label: 'Enriching 1 of 10 celebrations',
+            indeterminate: false,
+            current: 1,
+            total: 10,
+            percent: 10,
+          });
+          opts.onProgress({
+            stage: 'enriching',
+            label: 'Enriching 2 of 10 celebrations',
+            indeterminate: false,
+            current: 2,
+            total: 10,
+            percent: 20,
+          });
+          throw new Error('Network aborted');
+        }
+      );
+
+      const errRes = await bg.performBackgroundSync({ interactive: true, force: true });
+      expect(errRes).toEqual({ ok: false, error: 'Network aborted' });
+      jest.advanceTimersByTime(500);
+      expect(broadcastMessages.map((m) => m.progress.current)).toEqual([1]);
+      warnSpy.mockRestore();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('performs O(1) yearly_sync_status writes and IPC broadcasts end-to-end for 100 already-enriched celebrations', async () => {
+    const syncStatusWrites: any[] = [];
+    const origSet = mockChrome.storage.local.set;
+    mockChrome.storage.local.set = jest.fn((obj: Record<string, any>, cb?: () => void) => {
+      if (obj && obj.yearly_sync_status) {
+        syncStatusWrites.push({ ...obj.yearly_sync_status });
+      }
+      return origSet(obj, cb);
+    });
+
+    const broadcastMessages: any[] = [];
+    mockChrome.runtime.sendMessage = jest.fn((msg: any, cb?: () => void) => {
+      broadcastMessages.push(msg);
+      if (typeof cb === 'function') cb();
+    });
+
+    mockChrome.storage.local.get = jest.fn((keys: any, cb: (res: Record<string, any>) => void) => {
+      const keyList = Array.isArray(keys) ? keys : [keys];
+      const out: Record<string, any> = {};
+      for (const k of keyList) {
+        if (Object.prototype.hasOwnProperty.call(localStore, k)) out[k] = localStore[k];
+      }
+      cb(out);
+    });
+    mockChrome.identity = {
+      getAuthToken: jest.fn((_opts: any, cb: (token: string | null) => void) => cb('valid-token')),
+    };
+    mockChrome.storage.sync = {
+      get: jest.fn((_keys: any, cb: (res: any) => void) =>
+        cb({ autoEnrichBackground: true, autoEnrichOnSync: true, reminders: [7, 3] })
+      ),
+      set: jest.fn((_obj: any, cb?: () => void) => cb && cb()),
+      remove: jest.fn((_keys: any, cb?: () => void) => cb && cb()),
+    };
+
+    jest.resetModules();
+    (global as any).AutoGifterCore = require('../../extension/core/CoreEngine.js');
+    const realStorage = require('../../extension/storage.js');
+    const now = new Date();
+    const inFiveDays = realStorage.formatLocalDateString(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5)
+    );
+    const items = Array.from({ length: 100 }, (_, idx) => ({
+      id: `evt-e2e-${idx + 1}`,
+      summary: `Guest${idx + 1}'s Birthday`,
+      description: '<!-- autogifter:start -->\nYearly links\n<!-- autogifter:end -->',
+      start: { date: inFiveDays },
+      reminders: {
+        useDefault: false,
+        overrides: [
+          { method: 'popup', minutes: 9420 },
+          { method: 'popup', minutes: 3660 },
+        ],
+      },
+    }));
+
+    (global as any).fetch = jest.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () =>
+        url.includes('/users/me/calendarList')
+          ? { items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }] }
+          : { items },
+    }));
+
+    try {
+      (global as any).AutoGifterStorage = realStorage;
+      delete require.cache[require.resolve('../../extension/background.js')];
+      const bg = require('../../extension/background.js');
+
+      const res = await bg.performBackgroundSync({ interactive: true, force: true });
+      expect(res.ok).toBe(true);
+      expect(res.data.sync.alreadyEnrichedCount).toBe(100);
+
+      // O(1) storage writes for enriching stage and O(1) IPC broadcasts
+      const enrichingWrites = syncStatusWrites.filter((s) => s.stage === 'enriching');
+      expect(enrichingWrites).toHaveLength(1);
+      expect(broadcastMessages.map((m) => m.progress.stage)).toEqual([
+        'auth',
+        'fetching',
+        'enriching',
+        'complete',
+      ]);
+      expect(broadcastMessages[2].progress).toEqual({
+        stage: 'enriching',
+        label: 'Enriching 100 of 100 celebrations',
+        indeterminate: false,
+        current: 100,
+        total: 100,
+        percent: 100,
+      });
+    } finally {
+      delete (global as any).fetch;
+      delete (global as any).AutoGifterCore;
+    }
   });
 });

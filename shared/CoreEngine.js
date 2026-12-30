@@ -185,16 +185,10 @@
         isGlobal: false,
         regionLabel: 'US & Canada Delivery',
         affiliateUrlTemplate:
-          'https://www.floristone.com/cart.cfm?dcode={code}&source_id=aff&affiliateid={affiliateId}&subid={subId}',
+          'https://www.floristone.com/cart.cfm?dcode={code}&source_id=aff&affiliateid={affiliateId}&sub_id={subId}',
         browseUrlTemplate:
-          'https://www.floristone.com/index.cfm?source_id=aff&affiliateid={affiliateId}&subid={subId}',
+          'https://www.floristone.com/index.cfm?source_id=aff&affiliateid={affiliateId}&sub_id={subId}',
       },
-    ];
-    var UNIFIED_GIFT_CARD_IDS = [
-      'starbucks_egift',
-      'doordash_egift',
-      'amazon_egift',
-      'target_egift',
     ];
 
     // prettier-ignore
@@ -332,7 +326,7 @@
     })();
 
     var NEGATIVE_KEYWORDS =
-      'standup|sync|meeting|appointment|doctor|dentist|1:1|one-on-one|retro|retrospective|planning|sprint|interview|review|call|demo|flight|hotel|check-in|checkout|service|vet|oil change|workout|gym|exam|all-hands|touchpoint'.split(
+      'standup|sync|meeting|appointment|doctor|dentist|1:1|one-on-one|retro|retrospective|planning|sprint|interview|review|call|demo|flight|hotel|check-in|checkout|service|vet|oil change|workout|gym|exam|all-hands|touchpoint|kickoff|feature|bug|triage|seo|brainstorm|landing page|qa|legacy|api|release|go/no-go|town hall|company|macro|templates|code freeze|dark mode|audit'.split(
         '|'
       );
 
@@ -360,7 +354,19 @@
         return kw.toLowerCase() !== 'anniversaire';
       })
     );
-    var BIRTHDAY_EMOJI_RE = /[\u{1F382}\u{1F388}\u{1F370}]/u;
+    var BIRTHDAY_EMOJI_RE = /[\u{1F382}\u{1F370}]/u;
+    var BALLOON_EMOJI_RE = /\u{1F388}/u;
+    var BALLOON_CELEBRATION_CONTEXT_RE =
+      /\b(?:surprise|party|celebrat(?:e|ing|ion)|happy|turning\s+\d+|bash|fiesta|congrats|congratulations|cheers|wish(?:es)?)\b/i;
+
+    function hasContextualBalloonBirthday(text) {
+      if (!text || !BALLOON_EMOJI_RE.test(text)) return false;
+      return (
+        BIRTHDAY_KEYWORD_RE.test(text) ||
+        BIRTHDAY_EMOJI_RE.test(text) ||
+        BALLOON_CELEBRATION_CONTEXT_RE.test(text)
+      );
+    }
 
     var ANNIVERSARY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('anniversaryKeywords'));
     var ANNIVERSARY_EMOJI_RE = /[\u{1F48D}\u{1F491}\u{1F492}]/u;
@@ -514,7 +520,7 @@
         MILESTONE_KEYWORD_RE,
       ]);
 
-    var ALL_EMOJI_RES = [BIRTHDAY_EMOJI_RE, ANNIVERSARY_EMOJI_RE]
+    var ALL_EMOJI_RES = [BIRTHDAY_EMOJI_RE, BALLOON_EMOJI_RE, ANNIVERSARY_EMOJI_RE]
       .concat(
         HOLIDAY_COMPILED.map(function (h) {
           return h.emojiRe;
@@ -832,7 +838,48 @@
       return null;
     }
 
-    function classifyEvent(title, notes) {
+    function isIgnoredByUserList(safeTitle, ignoreListOrOptions) {
+      if (!ignoreListOrOptions) return false;
+      var list = Array.isArray(ignoreListOrOptions)
+        ? ignoreListOrOptions
+        : ignoreListOrOptions.ignoreList || ignoreListOrOptions.ignoredEvents;
+      if (!Array.isArray(list) || list.length === 0) return false;
+      var evId =
+        !Array.isArray(ignoreListOrOptions) && ignoreListOrOptions.eventId
+          ? String(ignoreListOrOptions.eventId).trim()
+          : '';
+      var baseId = evId && evId.indexOf('_') !== -1 ? evId.split('_')[0] : '';
+      var normTitle = safeTitle.toLowerCase().replace(/\s+/g, ' ');
+      for (var i = 0; i < list.length; i++) {
+        var entry = list[i];
+        if (!entry) continue;
+        if (typeof entry === 'string') {
+          var s = entry.trim();
+          if (!s) continue;
+          if (evId && (s === evId || (baseId && s === baseId) || evId.indexOf(s + '_') === 0)) {
+            return true;
+          }
+          if (normTitle && s.toLowerCase().replace(/\s+/g, ' ') === normTitle) return true;
+        } else if (typeof entry === 'object') {
+          var eid = entry.id ? String(entry.id).trim() : '';
+          if (
+            evId &&
+            eid &&
+            (eid === evId || (baseId && eid === baseId) || evId.indexOf(eid + '_') === 0)
+          ) {
+            return true;
+          }
+          var et = String(entry.normalizedTitle || entry.title || '')
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, ' ');
+          if (normTitle && et && et === normTitle) return true;
+        }
+      }
+      return false;
+    }
+
+    function classifyEvent(title, notes, ignoreListOrOptions) {
       function noMatch() {
         return {
           isCelebration: false,
@@ -847,6 +894,7 @@
       var combined = (safeTitle + ' ' + safeNotes).trim();
 
       if (!combined) return noMatch();
+      if (isIgnoredByUserList(safeTitle, ignoreListOrOptions)) return noMatch();
 
       if (
         !CELEBRATION_KEYWORD_PREFILTER_RE.test(combined) &&
@@ -878,13 +926,17 @@
         return kw ? kw[0] : em ? em[0] : fallback;
       }
 
-      if (UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle)) {
+      if (
+        UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE.test(safeTitle) ||
+        BIRTHDAY_EMOJI_RE.test(safeTitle) ||
+        hasContextualBalloonBirthday(safeTitle)
+      ) {
         celebrationType = 'birthday';
         matchedKeyword = pickMatch(
           safeTitle,
           UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE,
           BIRTHDAY_EMOJI_RE,
-          'birthday'
+          BALLOON_EMOJI_RE.test(safeTitle) ? '🎈' : 'birthday'
         );
       } else if (ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle)) {
         celebrationType = 'anniversary';
@@ -899,14 +951,15 @@
         matchedKeyword = pickMatch(safeTitle, BIRTHDAY_KEYWORD_RE, null, 'birthday');
       } else if (
         UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE.test(combined) ||
-        BIRTHDAY_EMOJI_RE.test(combined)
+        BIRTHDAY_EMOJI_RE.test(combined) ||
+        hasContextualBalloonBirthday(combined)
       ) {
         celebrationType = 'birthday';
         matchedKeyword = pickMatch(
           combined,
           UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE,
           BIRTHDAY_EMOJI_RE,
-          'birthday'
+          BALLOON_EMOJI_RE.test(combined) ? '🎈' : 'birthday'
         );
       } else if (ANNIVERSARY_KEYWORD_RE.test(combined) || ANNIVERSARY_EMOJI_RE.test(combined)) {
         celebrationType = 'anniversary';
@@ -1800,16 +1853,76 @@
       return activeGiftCards.concat(floristBrands);
     }
 
-    function buildDirectGiftCardUrl(partner, amount) {
-      if (!partner || !partner.directUrlTemplate) return '';
-      var amt =
-        typeof amount === 'number' && isFinite(amount) && amount > 0
-          ? amount
-          : DEFAULT_GIFT_CARD_AMOUNT;
-      return enforceHttps(
-        normalizeHttpsUrl(
-          partner.directUrlTemplate.replace(/\{amount\}/g, encodeURIComponent(String(amt)))
-        )
+    function getActivePartnerDisplayNames(options) {
+      var opts = options || {};
+      var active = getActivePartners({ credentials: opts.credentials });
+      var names = [];
+      var seen = {};
+      for (var i = 0; i < active.length; i++) {
+        var p = active[i];
+        var label =
+          p.id === 'floristone'
+            ? 'FloristOne'
+            : p.id === 'giftcards_com'
+              ? 'Giftcards.com'
+              : String(p.name || p.id).replace(/\s+(?:eGift(?:\s+Card)?|Flowers)$/i, '');
+        if (label && !seen[label]) {
+          seen[label] = true;
+          names.push(label);
+        }
+      }
+      return names;
+    }
+
+    function formatPartnerList(names) {
+      if (!names || names.length === 0) return 'our affiliate partners';
+      if (names.length === 1) return names[0];
+      if (names.length === 2) return names[0] + ' and ' + names[1];
+      return names.slice(0, -1).join(', ') + ', and ' + names[names.length - 1];
+    }
+
+    function buildAffiliateDisclosure(options) {
+      var opts = options || {};
+      var variant = opts.variant || 'modal';
+      var active = getActivePartners({ credentials: opts.credentials });
+      var names = getActivePartnerDisplayNames(opts);
+      var hasGiftCards = active.some(function (p) {
+        return p.category === 'digital_gift_card';
+      });
+      var partnerList = formatPartnerList(names);
+
+      if (variant === 'calendar') {
+        return (
+          'Yearly may earn a commission from qualifying ' +
+          (names.length > 0 ? partnerList : 'partner') +
+          ' purchases at no extra cost to you.'
+        );
+      }
+      if (variant === 'gas') {
+        if (hasGiftCards) {
+          return (
+            'When you order bouquets or digital gift cards through our curated links (' +
+            partnerList +
+            '), we may receive an affiliate commission at no additional cost to you.'
+          );
+        }
+        return (
+          'When you order bouquets through our curated ' +
+          (names.length > 0 ? partnerList + ' ' : '') +
+          'links, we may receive an affiliate commission at no additional cost to you.'
+        );
+      }
+      if (names.length === 1) {
+        return (
+          'Yearly is free & supported by our ' +
+          names[0] +
+          ' affiliate partnership. We may earn a commission on qualifying purchases at no extra cost to you.'
+        );
+      }
+      return (
+        'Yearly is free & supported by affiliate partnerships (' +
+        partnerList +
+        '). We may earn a commission on qualifying purchases at no extra cost to you.'
       );
     }
 
@@ -1896,10 +2009,6 @@
           region: region,
           credentials: o.credentials,
         });
-        for (var u = 0; u < UNIFIED_GIFT_CARD_IDS.length; u++) {
-          var up = getPartnerById(UNIFIED_GIFT_CARD_IDS[u]);
-          if (up) gcList.push(up);
-        }
         var subid =
           'yearly_' +
           sanitizeTrackingToken(surface, 'direct') +
@@ -1926,7 +2035,14 @@
             match.indexOf(DEFAULT_GIFT_CARD_AMOUNT) !== -1
               ? DEFAULT_GIFT_CARD_AMOUNT
               : match[match.length - 1];
-          var url = buildGiftUrl(p.id, defAmt, subid, o.recipientName, undefined, surface);
+          var url = buildPartnerUrl(p.id, {
+            amount: defAmt,
+            subId: subid,
+            recipientName: o.recipientName,
+            credentials: o.credentials,
+            surface: surface,
+            occasion: occ,
+          });
           if (!url) continue;
           results.push({
             id: Array.isArray(p.aliases) && p.aliases[0] ? p.aliases[0] : p.id,
@@ -2033,9 +2149,7 @@
         if (partnerUrl) {
           return partnerUrl;
         }
-        if (partner.directUrlTemplate) {
-          return buildDirectGiftCardUrl(partner, amount);
-        }
+        return '';
       }
 
       var code = String(brandIdOrCode).trim();
@@ -2203,44 +2317,6 @@
             );
           }
         });
-      } else {
-        var quickCardAmt =
-          STANDARD_AMOUNTS.indexOf(giftCardAmt) !== -1 ? giftCardAmt : DEFAULT_GIFT_CARD_AMOUNT;
-        var quickCards = queryUnifiedCatalog({
-          category: 'gift_card',
-          region: region,
-          surface: surface,
-          occasion: occasion,
-          recipientName: recipient,
-        });
-        if (quickCards.length > 0) {
-          digitalLines.push('🎁 Quick Gift Cards ($' + quickCardAmt + '):');
-          quickCards.forEach(function (card, idx) {
-            var cardUrl = buildGiftUrl(
-              card.id,
-              quickCardAmt,
-              'yearly_' + surface + '_' + sanitizeTrackingToken(occasion, 'general'),
-              recipient,
-              undefined,
-              surface
-            );
-            if (cardUrl) {
-              digitalLines.push(
-                idx +
-                  1 +
-                  '. <a href="' +
-                  cardUrl +
-                  '">' +
-                  card.logoEmoji +
-                  ' Send ' +
-                  card.name +
-                  ' Gift Card ($' +
-                  quickCardAmt +
-                  ')</a>'
-              );
-            }
-          });
-        }
       }
 
       var floralLines = [];
@@ -2300,7 +2376,8 @@
       }
 
       giftLines.push(
-        '\nℹ️ Affiliate disclosure: Yearly may earn a commission from qualifying partner purchases at no extra cost to you.'
+        '\nℹ️ Affiliate disclosure: ' +
+          buildAffiliateDisclosure({ variant: 'calendar', credentials: options.credentials })
       );
       giftLines.push('<!-- autogifter:end -->');
 
@@ -3392,6 +3469,7 @@
       isNorthAmericaRegion: isNorthAmericaRegion,
       getPartnerById: getPartnerById,
       getActivePartners: getActivePartners,
+      buildAffiliateDisclosure: buildAffiliateDisclosure,
       getPartnersForSurface: getPartnersForSurface,
       formatDeliveryDateIso: formatDeliveryDateIso,
       evaluateDeliveryPolicy: evaluateDeliveryPolicy,

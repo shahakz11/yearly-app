@@ -2207,4 +2207,285 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(await storage.getCachedCelebrationsAsync()).toHaveLength(0);
     expect(await storage.getConnectedAccountEmailAsync()).toBeNull();
   });
+
+  it('persists ignored events and sent gift history in chrome.storage.local with chrome.storage.sync fallback and resets annual sent records next year', async () => {
+    const localBag: Record<string, any> = {};
+    const syncBag: Record<string, any> = {
+      autogifter_ignored_events: [
+        { id: 'evt-sync-only', title: 'Company Birthday', normalizedTitle: 'company birthday' },
+      ],
+      autogifter_gift_history: [
+        {
+          id: 'evt-annual-1',
+          eventId: 'evt-annual-1',
+          recipientName: 'Maya',
+          eventDate: '2026-06-15',
+          year: 2026,
+          status: 'sent',
+          timestamp: '2026-06-10T10:00:00.000Z',
+        },
+      ],
+    };
+
+    mockChrome.storage.local.get = jest.fn((keys: string[], cb: (res: any) => void) => {
+      const out: Record<string, any> = {};
+      keys.forEach((k) => {
+        if (Object.prototype.hasOwnProperty.call(localBag, k)) out[k] = localBag[k];
+      });
+      cb(out);
+    });
+    mockChrome.storage.local.set = jest.fn((obj: Record<string, any>, cb?: () => void) => {
+      Object.assign(localBag, obj);
+      if (cb) cb();
+    });
+    mockChrome.storage.sync.get = jest.fn((keys: string[], cb: (res: any) => void) => {
+      const out: Record<string, any> = {};
+      keys.forEach((k) => {
+        if (Object.prototype.hasOwnProperty.call(syncBag, k)) out[k] = syncBag[k];
+      });
+      cb(out);
+    });
+    mockChrome.storage.sync.set = jest.fn((obj: Record<string, any>, cb?: () => void) => {
+      Object.assign(syncBag, obj);
+      if (cb) cb();
+    });
+
+    // Falls back to chrome.storage.sync when chrome.storage.local has no entry
+    const ignoredFromSync = await storage.getIgnoredEvents();
+    expect(ignoredFromSync).toHaveLength(1);
+    expect(ignoredFromSync[0].id).toBe('evt-sync-only');
+
+    const historyFromSync = await storage.getCelebrationHistory();
+    expect(historyFromSync).toHaveLength(1);
+    expect(
+      storage.getGiftSentRecord(
+        { id: 'evt-annual-1', recipientName: 'Maya', date: '2026-06-15' },
+        historyFromSync
+      )
+    ).toBeTruthy();
+    // Recurring annual celebration resets in the following year (2027)
+    expect(
+      storage.getGiftSentRecord(
+        { id: 'evt-annual-1', recipientName: 'Maya', date: '2027-06-15' },
+        historyFromSync
+      )
+    ).toBeNull();
+
+    // Persisting writes to both chrome.storage.local and chrome.storage.sync
+    await storage.ignoreEvent({ id: 'evt-local-2', title: 'Work Milestone' });
+    expect(localBag.autogifter_ignored_events.some((e: any) => e.id === 'evt-local-2')).toBe(true);
+    expect(syncBag.autogifter_ignored_events.some((e: any) => e.id === 'evt-local-2')).toBe(true);
+  });
+
+  describe('saveSettings celebration cache retention & background sync metadata', () => {
+    it('keeps cachedCelebrationsData warm on hasConnectedCalendar updates and invalidates only when fetch settings change', async () => {
+      setupMockEnvironment();
+      jest.resetModules();
+      const testCore = require('../../extension/core/CoreEngine.js');
+      (global as any).AutoGifterCore = testCore;
+      const testStorage = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = testStorage;
+
+      const cached = [
+        {
+          id: 'warm-evt-1',
+          recipientName: 'Warm Cache Friend',
+          celebrationType: 'birthday',
+          date: '2026-11-20',
+          daysUntil: 10,
+        },
+      ];
+      testStorage.saveCachedCelebrations(cached);
+      // Remove localStorage fallback so getCachedCelebrations() proves in-memory cache stays warm
+      (global as any).localStorage.removeItem('autogifter_cached_celebrations');
+      expect(testStorage.getCachedCelebrations()).toEqual(cached);
+
+      // Non-fetch settings must NOT wipe in-memory cachedCelebrationsData
+      await testStorage.saveSettings({ hasConnectedCalendar: true });
+      expect(testStorage.getCachedCelebrations()).toEqual(cached);
+
+      await testStorage.saveSettings({ showBadge: false, defaultTone: 'funny' });
+      expect(testStorage.getCachedCelebrations()).toEqual(cached);
+
+      // Changing syncWindowDays affects fetched celebrations -> invalidates in-memory cache
+      await testStorage.saveSettings({ syncWindowDays: 90 });
+      expect(testStorage.getCachedCelebrations()).toBeNull();
+
+      // Re-warm cache and verify selectedCalendarIds change invalidates it
+      testStorage.saveCachedCelebrations(cached);
+      (global as any).localStorage.removeItem('autogifter_cached_celebrations');
+      expect(testStorage.getCachedCelebrations()).toEqual(cached);
+
+      await testStorage.saveSettings({
+        selectedCalendarIds: ['primary', 'family@calendar.google.com'],
+      });
+      expect(testStorage.getCachedCelebrations()).toBeNull();
+    });
+
+    it('tags syncAllCelebrations responses with handledByBackground when the background worker handles sync', async () => {
+      const testEnv = setupMockEnvironment();
+      jest.resetModules();
+      const testCore = require('../../extension/core/CoreEngine.js');
+      (global as any).AutoGifterCore = testCore;
+      const testStorage = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = testStorage;
+
+      testEnv.chrome.runtime.sendMessage = jest.fn((_msg: any, cb?: (res: any) => void) => {
+        if (cb) {
+          cb({
+            ok: true,
+            data: {
+              sync: {
+                events: [{ id: 'bg-evt-1', recipientName: 'Background Friend' }],
+                scanned: 1,
+                enriched: 1,
+              },
+            },
+          });
+        }
+      });
+
+      const res = await testStorage.syncAllCelebrations(30, { interactive: false });
+      expect(res.ok).toBe(true);
+      expect(res.handledByBackground).toBe(true);
+    });
+  });
+
+  it('batches 100 already-enriched celebrations into a single enriching progress callback', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const now = new Date();
+    const inFiveDays = storage.formatLocalDateString(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5)
+    );
+    const alreadyEnrichedItems = Array.from({ length: 100 }, (_, idx) => ({
+      id: `evt-enriched-${idx + 1}`,
+      summary: `Person${idx + 1}'s Birthday`,
+      description: '<!-- autogifter:start -->\nYearly gift links\n<!-- autogifter:end -->',
+      start: { date: inFiveDays },
+      reminders: {
+        useDefault: false,
+        overrides: [
+          { method: 'popup', minutes: 9420 },
+          { method: 'popup', minutes: 3660 },
+        ],
+      },
+    }));
+
+    const patchMock = jest.fn();
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+        });
+      }
+      if (url.includes('/calendars/primary/events?') && (!opts?.method || opts.method === 'GET')) {
+        return makeResponse(200, { items: alreadyEnrichedItems });
+      }
+      if (opts?.method === 'PATCH') {
+        patchMock(url);
+        return makeResponse(200, { ok: true });
+      }
+      return makeResponse(404, {});
+    });
+
+    const progressUpdates: any[] = [];
+    const res = await storage.fetchCalendarEventsViaOAuth(30, true, {
+      enrichEvents: true,
+      onProgress: (p: any) => progressUpdates.push(p),
+    });
+
+    expect(res.ok).toBe(true);
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(res.data.sync.alreadyEnrichedCount).toBe(100);
+    expect(res.data.sync.patched).toBe(0);
+
+    const stages = progressUpdates.map((p) => p.stage);
+    expect(stages).toEqual(['auth', 'fetching', 'enriching', 'complete']);
+
+    const enrichingSteps = progressUpdates.filter((p) => p.stage === 'enriching');
+    expect(enrichingSteps).toHaveLength(1);
+    expect(enrichingSteps[0]).toEqual({
+      stage: 'enriching',
+      label: 'Enriching 100 of 100 celebrations',
+      indeterminate: false,
+      current: 100,
+      total: 100,
+      percent: 100,
+    });
+  });
+
+  it('throttles enriching progress updates during a 50-item PATCH pool while always emitting leading and trailing updates', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const now = new Date();
+    const inFiveDays = storage.formatLocalDateString(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5)
+    );
+    const unenrichedItems = Array.from({ length: 50 }, (_, idx) => ({
+      id: `evt-patch-${idx + 1}`,
+      summary: `Friend${idx + 1}'s Birthday`,
+      start: { date: inFiveDays },
+    }));
+
+    let fakeNow = 1_700_000_000_000;
+    const dateNowSpy = jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
+    try {
+      (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, {
+            items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+          });
+        }
+        if (
+          url.includes('/calendars/primary/events?') &&
+          (!opts?.method || opts.method === 'GET')
+        ) {
+          return makeResponse(200, { items: unenrichedItems });
+        }
+        if (opts?.method === 'PATCH') {
+          // Advance simulated clock by 20ms per PATCH (1000ms total across 50 items)
+          fakeNow += 20;
+          return makeResponse(200, { ok: true });
+        }
+        return makeResponse(404, {});
+      });
+
+      const progressUpdates: any[] = [];
+      const res = await storage.fetchCalendarEventsViaOAuth(30, true, {
+        enrichEvents: true,
+        onProgress: (p: any) => progressUpdates.push(p),
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.data.sync.patched).toBe(50);
+
+      const enrichingSteps = progressUpdates.filter((p) => p.stage === 'enriching');
+      // Leading (1/50), bounded intermediate updates (~every 150ms), and trailing (50/50)
+      expect(enrichingSteps.length).toBeGreaterThanOrEqual(2);
+      expect(enrichingSteps.length).toBeLessThanOrEqual(10);
+      expect(enrichingSteps[0]).toEqual({
+        stage: 'enriching',
+        label: 'Enriching 1 of 50 celebrations',
+        indeterminate: false,
+        current: 1,
+        total: 50,
+        percent: 2,
+      });
+      expect(enrichingSteps[enrichingSteps.length - 1]).toEqual({
+        stage: 'enriching',
+        label: 'Enriching 50 of 50 celebrations',
+        indeterminate: false,
+        current: 50,
+        total: 50,
+        percent: 100,
+      });
+      expect(progressUpdates[progressUpdates.length - 1].stage).toBe('complete');
+    } finally {
+      dateNowSpy.mockRestore();
+    }
+  });
 });

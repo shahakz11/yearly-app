@@ -628,4 +628,148 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
       else (global as any).chrome.runtime = prevRuntime;
     }
   });
+
+  describe('flush() error recovery and concurrent waiters', () => {
+    beforeEach(() => {
+      (global as any).chrome.storage.local.get.mockClear();
+      (global as any).chrome.storage.local.set.mockClear();
+    });
+
+    it('releases isFlushing, preserves batch, and keeps exportDiagnosticsJson unblocked when storage.get throws synchronously', async () => {
+      const storageLocal = (global as any).chrome.storage.local;
+      Telemetry.log('INFO', 'FlushTest', 'First entry before get throw');
+
+      storageLocal.get.mockImplementationOnce(() => {
+        throw new Error('storage.get sync failure');
+      });
+
+      await Telemetry.flush();
+      expect(storageLocal.get).toHaveBeenCalledTimes(1);
+      expect(storageLocal.set).not.toHaveBeenCalled();
+
+      // Next flush / exportDiagnosticsJson should succeed and persist the preserved entry
+      const jsonStr = await Telemetry.exportDiagnosticsJson();
+      const parsed = JSON.parse(jsonStr);
+      expect(parsed.logs.some((e: any) => e.message === 'First entry before get throw')).toBe(true);
+    });
+
+    it('re-queues batch without immediate retry when storage.get reports chrome.runtime.lastError', async () => {
+      const storageLocal = (global as any).chrome.storage.local;
+      let lastErrorReads = 0;
+      (global as any).chrome.runtime = {
+        get lastError() {
+          lastErrorReads += 1;
+          return { message: 'Storage get failed' };
+        },
+      };
+
+      Telemetry.log('INFO', 'FlushTest', 'Entry preserved on get lastError');
+
+      await Telemetry.flush();
+      expect(lastErrorReads).toBeGreaterThan(0);
+      expect(storageLocal.get).toHaveBeenCalledTimes(1);
+      expect(storageLocal.set).not.toHaveBeenCalled();
+
+      // Clear runtime error and verify the re-queued entry flushes on next trigger
+      delete (global as any).chrome.runtime;
+      await Telemetry.flush();
+      const stored = await Telemetry.getStoredLogs();
+      expect(stored.some((e: any) => e.message === 'Entry preserved on get lastError')).toBe(true);
+    });
+
+    it('settles concurrent flush waiters and preserves batch when storage.set throws synchronously', async () => {
+      const storageLocal = (global as any).chrome.storage.local;
+      let triggerGetCallback!: (res: any) => void;
+
+      storageLocal.get.mockImplementationOnce((_keys: string[], cb: (res: any) => void) => {
+        triggerGetCallback = cb;
+      });
+      storageLocal.set.mockImplementationOnce(() => {
+        throw new Error('QuotaExceededError');
+      });
+
+      Telemetry.log('INFO', 'FlushTest', 'Entry before set sync throw');
+      const firstFlush = Telemetry.flush();
+      const secondFlush = Telemetry.flush();
+
+      // Only one storage.get should be in flight while second caller waits
+      expect(storageLocal.get).toHaveBeenCalledTimes(1);
+
+      triggerGetCallback({});
+      await Promise.all([firstFlush, secondFlush]);
+      expect(storageLocal.set).toHaveBeenCalledTimes(1);
+
+      // Subsequent flush succeeds and persists the preserved entry
+      await Telemetry.flush();
+      const stored = await Telemetry.getStoredLogs();
+      expect(stored.some((e: any) => e.message === 'Entry before set sync throw')).toBe(true);
+    });
+
+    it('prepends failed batch ahead of newer entries and caps buffer to MAX_STORED_LOGS on storage.set lastError', async () => {
+      const storageLocal = (global as any).chrome.storage.local;
+      let triggerSetCallback!: () => void;
+
+      storageLocal.set.mockImplementationOnce((_items: any, cb: () => void) => {
+        triggerSetCallback = cb;
+      });
+
+      // Buffer 4 entries (below FLUSH_BATCH_SIZE=5) and start flush manually
+      for (let i = 0; i < 4; i++) {
+        Telemetry.log('INFO', 'CapTest', `old-${i}`);
+      }
+      const failedFlush = Telemetry.flush();
+
+      // While flush is in flight, buffer 198 newer entries (total 202 > MAX_STORED_LOGS=200)
+      for (let i = 0; i < 198; i++) {
+        Telemetry.bufferLog({
+          traceId: `t-${i}`,
+          timestamp: new Date().toISOString(),
+          surface: 'extension_popup',
+          severity: 'INFO',
+          component: 'CapTest',
+          message: `new-${i}`,
+          meta: {},
+        });
+      }
+
+      // Complete the in-flight set with runtime.lastError; should NOT immediately retry
+      (global as any).chrome.runtime = { lastError: { message: 'QUOTA_BYTES exceeded' } };
+      triggerSetCallback();
+      await failedFlush;
+      expect(storageLocal.set).toHaveBeenCalledTimes(1);
+
+      // Clear runtime error and flush again: should persist 200 newest entries (old-2, old-3, new-0..new-197)
+      delete (global as any).chrome.runtime;
+      await Telemetry.flush();
+      const stored = await Telemetry.getStoredLogs();
+      expect(stored).toHaveLength(200);
+      expect(stored[0].message).toBe('old-2');
+      expect(stored[1].message).toBe('old-3');
+      expect(stored[2].message).toBe('new-0');
+      expect(stored[199].message).toBe('new-197');
+    });
+
+    it('drains mid-flush buffered entries before resolving concurrent flush() callers on success', async () => {
+      const storageLocal = (global as any).chrome.storage.local;
+      let firstSetDone!: () => void;
+
+      storageLocal.set.mockImplementationOnce((items: any, cb: () => void) => {
+        Object.assign(mockStorageStore, items);
+        firstSetDone = cb;
+      });
+
+      Telemetry.log('INFO', 'DrainTest', 'batch-1');
+      const flush1 = Telemetry.flush();
+      const flush2 = Telemetry.flush();
+
+      // Buffer another entry while the first storage.set is pending
+      Telemetry.log('INFO', 'DrainTest', 'batch-2');
+
+      firstSetDone();
+      await Promise.all([flush1, flush2]);
+
+      const stored = await Telemetry.getStoredLogs();
+      expect(stored.map((e: any) => e.message)).toEqual(['batch-1', 'batch-2']);
+    });
+  });
 });
