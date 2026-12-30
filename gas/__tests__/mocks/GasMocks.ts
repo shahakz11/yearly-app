@@ -629,6 +629,7 @@ export class MockActionResponseBuilder {
   private notification: MockNotification | null = null;
   private openLink: MockOpenLink | null = null;
   private navigation: MockNavigation | null = null;
+  private stateChanged = false;
 
   setNotification(n: MockNotification) {
     this.notification = n;
@@ -645,12 +646,18 @@ export class MockActionResponseBuilder {
     return this;
   }
 
+  setStateChanged(changed: boolean) {
+    this.stateChanged = Boolean(changed);
+    return this;
+  }
+
   build() {
     return {
       type: 'ActionResponse',
       notification: this.notification ? this.notification.build() : null,
       openLink: this.openLink ? this.openLink.build() : null,
       navigation: this.navigation ? this.navigation.build() : null,
+      stateChanged: this.stateChanged,
     };
   }
 }
