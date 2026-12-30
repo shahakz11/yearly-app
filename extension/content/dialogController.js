@@ -96,6 +96,25 @@
       return false;
     }
 
+    function getActiveElement(container) {
+      if (container && typeof container.getRootNode === 'function') {
+        try {
+          var rootNode = container.getRootNode();
+          if (rootNode && rootNode.activeElement) {
+            return rootNode.activeElement;
+          }
+        } catch (_) {}
+      }
+      if (typeof document !== 'undefined') {
+        var active = document.activeElement;
+        while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+          active = active.shadowRoot.activeElement;
+        }
+        return active;
+      }
+      return null;
+    }
+
     function isContainedIn(container, node) {
       if (!container || !node) return false;
       if (typeof container.contains === 'function') {
@@ -157,7 +176,7 @@
           return;
         }
 
-        var active = typeof document !== 'undefined' ? document.activeElement : null;
+        var active = getActiveElement(dialog);
         var currentIndex = focusables.indexOf(active);
         var nextIndex;
 
@@ -202,7 +221,7 @@
           return;
         }
         if (e.key === 'Tab') {
-          var active = typeof document !== 'undefined' ? document.activeElement : null;
+          var active = getActiveElement(dialog);
           if (!isContainedIn(dialog, active)) {
             e.stopPropagation();
             handleTabNavigation(e);

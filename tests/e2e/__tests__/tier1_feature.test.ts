@@ -110,7 +110,7 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
         rawTitle: "Sarah's Birthday 🎂",
       });
       modal.dispatchEvent(new MockEvent('click', { bubbles: true }));
-      expect(env.document.getElementById('autogifter-modal')).toBeNull();
+      expect(env.document.getElementById('autogifter-modal-host')).toBeNull();
 
       content.openGiftModal({
         recipientName: 'Sarah',
@@ -118,7 +118,7 @@ describe('Tier 1: Feature Coverage (Shipped Runtime Code)', () => {
         rawTitle: "Sarah's Birthday 🎂",
       });
       env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
-      expect(env.document.getElementById('autogifter-modal')).toBeNull();
+      expect(env.document.getElementById('autogifter-modal-host')).toBeNull();
     });
   });
 

@@ -113,8 +113,11 @@ describe('Tier 3: Cross-Feature Combinations & Pipelines (Shipped Runtime Code)'
       celebrationType: 'birthday',
       rawTitle: "Sarah's Birthday 🎂",
     });
-    const orderLinks = modal.querySelectorAll('.autogifter-btn-order');
-    expect(orderLinks.length).toBeGreaterThanOrEqual(4);
+    const bouquetCards = modal.querySelectorAll('.autogifter-bouquet-card');
+    expect(bouquetCards.length).toBeGreaterThanOrEqual(4);
+    const orderLink = modal.querySelector('.autogifter-btn-order');
+    expect(orderLink).not.toBeNull();
+    expect(orderLink?.getAttribute('href')).toContain('floristone.com/cart.cfm');
 
     // Cross-surface note preservation parity
     const enriched = gasCore.buildEnrichedEventDescription({
