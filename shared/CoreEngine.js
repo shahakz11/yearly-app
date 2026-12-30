@@ -25,13 +25,8 @@
     var STANDARD_AMOUNTS = [15, 25, 50, 100];
     var DEFAULT_GIFT_CARD_AMOUNT = 25;
     var NORTH_AMERICA_REGIONS = ['US', 'CA'];
-    var PLACEHOLDER_AFFILIATE_IDS = [
-      'autogifter-20',
-      'yearly_gc_partner',
-      'yearlygifts-20',
-      'yearly_impact_sbux',
-      'yearly_cj_dd',
-    ];
+    // prettier-ignore
+    var PLACEHOLDER_AFFILIATE_IDS = ['autogifter-20','yearly_gc_partner','yearlygifts-20','yearly_impact_sbux','yearly_cj_dd','yearly_goody_partner'];
     var runtimePartnerCredentials = {};
 
     function configurePartnerCredentials(credentials) {
@@ -62,6 +57,8 @@
         defaultAffiliateId: '',
         verified: false,
         active: false,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
@@ -85,6 +82,8 @@
         defaultAffiliateId: '',
         verified: false,
         active: false,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
@@ -109,6 +108,8 @@
         defaultAffiliateId: '',
         verified: false,
         active: false,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 15,
         minPrice: 15,
@@ -132,6 +133,8 @@
         defaultAffiliateId: '',
         verified: false,
         active: false,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
@@ -155,6 +158,8 @@
         defaultAffiliateId: '',
         verified: false,
         active: false,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
@@ -163,6 +168,31 @@
         regionLabel: 'US Only',
         directUrlTemplate: 'https://www.target.com/c/gift-cards/-/N-5xsxu?amount={amount}',
         affiliateUrlTemplate: '',
+      },
+      {
+        id: 'goody',
+        aliases: ['addressless', 'gift_link', 'goody_gift'],
+        name: 'Goody Gift Link',
+        category: 'addressless_gift',
+        subcategory: 'No Address Needed',
+        tagline: 'Recipient enters their own address and can swap their gift',
+        logoEmoji: '🎁',
+        primaryColor: '#E11D48',
+        network: 'goody',
+        affiliateIdEnvKey: 'GOODY_PARTNER_ID',
+        defaultAffiliateId: '',
+        verified: false,
+        active: false,
+        supportsAddresslessLink: true,
+        supportsRecipientChoice: true,
+        supportedAmounts: [25, 50, 75, 100],
+        defaultAmount: 50,
+        minPrice: 25,
+        supportedRegions: ['GLOBAL', 'US', 'CA'],
+        isGlobal: true,
+        regionLabel: 'No Address Needed',
+        affiliateUrlTemplate:
+          'https://www.ongoody.com/send-gift?amount={amount}&occasion={occasion}&partner={affiliateId}&sub_id={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
       },
       {
         id: 'floristone',
@@ -178,6 +208,8 @@
         defaultAffiliateId: FLORIST_ONE_AFFILIATE_ID,
         verified: true,
         active: true,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [79.95, 89.95, 99.95, 114.95],
         defaultAmount: 79.95,
         minPrice: 79.95,
@@ -1219,10 +1251,73 @@
       if (partner.active && partner.verified) {
         return Boolean(resolvePartnerAffiliateId(partner, overrides, explicitAffiliateId));
       }
-      if (partner.category === 'digital_gift_card') {
+      if (partner.category === 'digital_gift_card' || partner.supportsAddresslessLink) {
         return Boolean(resolveInjectedPartnerAffiliateId(partner, overrides, explicitAffiliateId));
       }
       return false;
+    }
+
+    function getAddresslessPartners(options) {
+      options = options || {};
+      var region =
+        options.region || options.locale
+          ? detectUserRegion(options.region || options.locale)
+          : undefined;
+      return PARTNER_REGISTRY.filter(function (partner) {
+        if (!partner.supportsAddresslessLink) return false;
+        if (
+          !options.includeInactive &&
+          !isPartnerEnabled(partner, options.credentials, options.affiliateId)
+        ) {
+          return false;
+        }
+        if (region) {
+          return (
+            partner.isGlobal ||
+            partner.supportedRegions.indexOf('GLOBAL') !== -1 ||
+            partner.supportedRegions.indexOf(region) !== -1
+          );
+        }
+        return true;
+      });
+    }
+
+    function buildAddresslessGiftUrl(partnerIdOrOptions, maybeOptions) {
+      var opts =
+        typeof partnerIdOrOptions === 'string' ? maybeOptions || {} : partnerIdOrOptions || {};
+      var partnerId = typeof partnerIdOrOptions === 'string' ? partnerIdOrOptions : opts.partnerId;
+      var partner = partnerId
+        ? getPartnerById(partnerId)
+        : getAddresslessPartners({
+            region: opts.region || opts.locale,
+            credentials: opts.credentials,
+            affiliateId: opts.affiliateId,
+          })[0];
+      if (
+        !partner ||
+        !partner.supportsAddresslessLink ||
+        !isPartnerEnabled(partner, opts.credentials, opts.affiliateId)
+      ) {
+        return '';
+      }
+      var aff = resolvePartnerAffiliateId(partner, opts.credentials, opts.affiliateId);
+      if (!aff) return '';
+      var surface = sanitizeTrackingToken(opts.surface, 'direct');
+      var occasion = sanitizeTrackingToken(opts.occasion, 'general');
+      var subId = opts.subId
+        ? sanitizeSubId(opts.subId)
+        : buildAffiliateSubId(surface, occasion, opts.slot || 'addressless');
+      var amt =
+        typeof opts.amount === 'number' && isFinite(opts.amount) && opts.amount > 0
+          ? opts.amount
+          : partner.defaultAmount || 50;
+      var rendered = partner.affiliateUrlTemplate
+        .replace(/\{amount\}/g, encodeURIComponent(String(amt)))
+        .replace(/\{occasion\}/g, encodeURIComponent(occasion))
+        .replace(/\{subId\}/g, encodeURIComponent(subId))
+        .replace(/\{affiliateId\}/g, encodeURIComponent(aff))
+        .replace(/\{surface\}/g, encodeURIComponent(surface));
+      return enforceHttps(normalizeHttpsUrl(rendered));
     }
 
     function detectUserRegion(localeOrRegion) {
@@ -1339,20 +1434,8 @@
     }
 
     var WEEKDAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    var MONTH_NAMES_SHORT = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
+    // prettier-ignore
+    var MONTH_NAMES_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
     var MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -1836,6 +1919,7 @@
 
         var rendered = partner.affiliateUrlTemplate
           .replace(/\{amount\}/g, encodeURIComponent(String(amt)))
+          .replace(/\{occasion\}/g, encodeURIComponent(occasion || 'general'))
           .replace(/\{subId\}/g, encodeURIComponent(subId))
           .replace(/\{affiliateId\}/g, encodeURIComponent(aff))
           .replace(/\{surface\}/g, encodeURIComponent(surface));
@@ -2563,452 +2647,187 @@
         },
         everyday: {
           warm: {
-            friend:
-              'Thinking of you, ' +
-              name +
-              '! ✨ Hope your week is going wonderfully—sending warm wishes your way!',
-            family:
-              'Thinking of you, ' +
-              name +
-              '! 💐 Sending love and a little something to brighten your day!',
-            partner:
-              'Just wanted to say I appreciate you, ' +
-              name +
-              '! 💖 Hope today brings you a big smile!',
-            colleague:
-              'Thank you for all your great work, ' +
-              name +
-              '! 🌟 Wishing you a wonderful rest of the week!',
-            client:
-              'Thank you for your continued partnership, ' +
-              name +
-              '! ✨ Wishing you a wonderful week ahead!',
+            friend: 'Thinking of you, ' + name + '! ✨ Hope your week is going wonderfully—sending warm wishes your way!',
+            family: 'Thinking of you, ' + name + '! 💐 Sending love and a little something to brighten your day!',
+            partner: 'Just wanted to say I appreciate you, ' + name + '! 💖 Hope today brings you a big smile!',
+            colleague: 'Thank you for all your great work, ' + name + '! 🌟 Wishing you a wonderful rest of the week!',
+            client: 'Thank you for your continued partnership, ' + name + '! ✨ Wishing you a wonderful week ahead!',
           },
           fun: {
-            friend:
-              'Hey ' +
-              name +
-              '! 🎉 Just a quick excuse to send good vibes and a little treat your way!',
-            family:
-              'Hey ' + name + '! 🎈 Sending a surprise smile and some good energy your way today!',
-            partner:
-              'Hey ' +
-              name +
-              '! 💖 No special occasion needed—just felt like spoiling you a little today!',
-            colleague:
-              'Shoutout to you, ' + name + '! ☕ Thanks for being awesome—treat yourself today!',
-            client:
-              'Hello ' +
-              name +
-              "! 🌟 Hope your week is off to a fantastic start—here's a small treat to brighten your day!",
+            friend: 'Hey ' + name + '! 🎉 Just a quick excuse to send good vibes and a little treat your way!',
+            family: 'Hey ' + name + '! 🎈 Sending a surprise smile and some good energy your way today!',
+            partner: 'Hey ' + name + '! 💖 No special occasion needed—just felt like spoiling you a little today!',
+            colleague: 'Shoutout to you, ' + name + '! ☕ Thanks for being awesome—treat yourself today!',
+            client: 'Hello ' + name + "! 🌟 Hope your week is off to a fantastic start—here's a small treat to brighten your day!",
           },
           formal: {
-            friend:
-              'Sending my warmest regards, ' +
-              name +
-              '. Wishing you all the best in the days ahead.',
+            friend: 'Sending my warmest regards, ' + name + '. Wishing you all the best in the days ahead.',
             family: 'Sending warm thoughts and best wishes to you, ' + name + '. Hope all is well.',
-            partner:
-              'Thinking of you fondly, ' + name + '. Wishing you a peaceful and rewarding day.',
-            colleague:
-              'Thank you for your thoughtful collaboration, ' +
-              name +
-              '. Wishing you a productive and rewarding week.',
-            client:
-              'Thank you for your valued partnership, ' +
-              name +
-              '. Wishing you continued success in the season ahead.',
+            partner: 'Thinking of you fondly, ' + name + '. Wishing you a peaceful and rewarding day.',
+            colleague: 'Thank you for your thoughtful collaboration, ' + name + '. Wishing you a productive and rewarding week.',
+            client: 'Thank you for your valued partnership, ' + name + '. Wishing you continued success in the season ahead.',
           },
         },
         valentines: {
-          warm:
-            "Happy Valentine's Day, " + name + '! 💖 Sending you love and sweetest thoughts today!',
+          warm: "Happy Valentine's Day, " + name + '! 💖 Sending you love and sweetest thoughts today!',
           fun: "Happy Valentine's Day, " + name + '! 🌹 Enjoy every single bit of today!',
-          formal:
-            "Wishing you a wonderful Valentine's Day, " +
-            name +
-            ', filled with joy and appreciation.',
+          formal: "Wishing you a wonderful Valentine's Day, " + name + ', filled with joy and appreciation.',
         },
         mothers_day: {
-          warm:
-            "Happy Mother's Day, " +
-            name +
-            '! 💐 Thank you for everything you do and the endless love you give!',
+          warm: "Happy Mother's Day, " + name + '! 💐 Thank you for everything you do and the endless love you give!',
           fun: "Happy Mother's Day, " + name + '! 🌸 Sit back, relax, and get spoiled today!',
-          formal:
-            "Wishing you a very Happy Mother's Day, " +
-            name +
-            ', filled with joy, peace, and appreciation.',
+          formal: "Wishing you a very Happy Mother's Day, " + name + ', filled with joy, peace, and appreciation.',
         },
         fathers_day: {
-          warm:
-            "Happy Father's Day, " +
-            name +
-            '! 👑 Thanks for being amazing and always having our back!',
-          fun:
-            "Happy Father's Day, " +
-            name +
-            '! 👔 Hope your day is filled with great relaxation and good vibes!',
-          formal:
-            "Wishing you a very Happy Father's Day, " + name + ', and a wonderful year ahead.',
+          warm: "Happy Father's Day, " + name + '! 👑 Thanks for being amazing and always having our back!',
+          fun: "Happy Father's Day, " + name + '! 👔 Hope your day is filled with great relaxation and good vibes!',
+          formal: "Wishing you a very Happy Father's Day, " + name + ', and a wonderful year ahead.',
         },
         thanksgiving: {
-          warm:
-            'Happy Thanksgiving, ' +
-            name +
-            '! 🦃 Grateful for you and wishing you a warm holiday season!',
-          fun:
-            'Happy Turkey Day, ' +
-            name +
-            '! 🍂 Hope your day is packed with good food and lots of laughs!',
-          formal:
-            'Wishing you and your family a restful and joyous Thanksgiving holiday, ' + name + '.',
+          warm: 'Happy Thanksgiving, ' + name + '! 🦃 Grateful for you and wishing you a warm holiday season!',
+          fun: 'Happy Turkey Day, ' + name + '! 🍂 Hope your day is packed with good food and lots of laughs!',
+          formal: 'Wishing you and your family a restful and joyous Thanksgiving holiday, ' + name + '.',
         },
         christmas: {
-          warm:
-            'Merry Christmas, ' +
-            name +
-            '! 🎄 May your holidays be bright, cozy, and filled with joy!',
-          fun:
-            'Merry Christmas & Happy Holidays, ' +
-            name +
-            '! 🎅 Wishing you endless treats and great festive vibes!',
-          formal:
-            'Wishing you a joyous Christmas season and a peaceful, prosperous New Year, ' +
-            name +
-            '.',
+          warm: 'Merry Christmas, ' + name + '! 🎄 May your holidays be bright, cozy, and filled with joy!',
+          fun: 'Merry Christmas & Happy Holidays, ' + name + '! 🎅 Wishing you endless treats and great festive vibes!',
+          formal: 'Wishing you a joyous Christmas season and a peaceful, prosperous New Year, ' + name + '.',
         },
         easter: {
-          warm:
-            'Happy Easter, ' +
-            name +
-            '! 🐰 Wishing you and your family a peaceful, blessed spring!',
-          fun:
-            'Happy Easter, ' +
-            name +
-            '! 🐣 Hope you find plenty of chocolate and spring sunshine today!',
+          warm: 'Happy Easter, ' + name + '! 🐰 Wishing you and your family a peaceful, blessed spring!',
+          fun: 'Happy Easter, ' + name + '! 🐣 Hope you find plenty of chocolate and spring sunshine today!',
           formal: 'Wishing you a joyous and uplifting Easter celebration, ' + name + '.',
         },
         halloween: {
-          warm:
-            'Happy Halloween, ' + name + '! 🎃 Hope your night is full of treats and festive fun!',
+          warm: 'Happy Halloween, ' + name + '! 🎃 Hope your night is full of treats and festive fun!',
           fun: 'Spooky season is here! 👻 Happy Halloween, ' + name + '!',
           formal: 'Wishing you a fun and safe Halloween celebration, ' + name + '.',
         },
         independence_day: {
-          warm:
-            'Happy 4th of July, ' +
-            name +
-            '! 🎆 Wishing you a fantastic celebration and fireworks!',
+          warm: 'Happy 4th of July, ' + name + '! 🎆 Wishing you a fantastic celebration and fireworks!',
           fun: 'Happy 4th of July, ' + name + '! 🇺🇸 Burgers, fireworks, and good times ahead!',
           formal: 'Wishing you a proud and celebratory Independence Day, ' + name + '.',
         },
         memorial_day: {
-          warm:
-            'Thinking of you this Memorial Day, ' +
-            name +
-            '. Wishing you a peaceful day of remembrance and gratitude. 🇺🇸',
+          warm: 'Thinking of you this Memorial Day, ' + name + '. Wishing you a peaceful day of remembrance and gratitude. 🇺🇸',
           fun: 'Wishing you a meaningful and peaceful Memorial Day weekend, ' + name + '. 🇺🇸',
-          formal:
-            'Wishing you a peaceful and reflective Memorial Day, ' +
-            name +
-            ', as we honor and remember those who served.',
+          formal: 'Wishing you a peaceful and reflective Memorial Day, ' + name + ', as we honor and remember those who served.',
         },
         new_year: {
-          warm:
-            'Happy New Year, ' +
-            name +
-            '! 🥂 Wishing you health, happiness, and prosperity in the new year!',
-          fun:
-            'Happy New Year, ' + name + "! 🎉 Let's make this upcoming year the most epic one yet!",
+          warm: 'Happy New Year, ' + name + '! 🥂 Wishing you health, happiness, and prosperity in the new year!',
+          fun: 'Happy New Year, ' + name + "! 🎉 Let's make this upcoming year the most epic one yet!",
           formal: 'Wishing you a successful and rewarding New Year, ' + name + '.',
         },
         womens_day: {
-          warm:
-            "Happy International Women's Day, " +
-            name +
-            '! 🌸 Celebrating you and all the incredible things you do!',
-          fun:
-            "Happy Women's Day, " +
-            name +
-            '! ✨ Keep shining bright and inspiring everyone around you!',
+          warm: "Happy International Women's Day, " + name + '! 🌸 Celebrating you and all the incredible things you do!',
+          fun: "Happy Women's Day, " + name + '! ✨ Keep shining bright and inspiring everyone around you!',
           formal: "Wishing you a wonderful and uplifting International Women's Day, " + name + '.',
         },
         grandparents_day: {
-          warm:
-            'Happy Grandparents Day, ' +
-            name +
-            '! 💐 Thank you for your love, wisdom, and warm hugs!',
-          fun:
-            'Happy Grandparents Day, ' +
-            name +
-            '! 💖 Hope your day is filled with lots of joy and treats!',
+          warm: 'Happy Grandparents Day, ' + name + '! 💐 Thank you for your love, wisdom, and warm hugs!',
+          fun: 'Happy Grandparents Day, ' + name + '! 💖 Hope your day is filled with lots of joy and treats!',
           formal: 'Wishing you a peaceful and blessed Grandparents Day, ' + name + '.',
         },
         boss_day: {
-          warm:
-            "Happy Boss's Day, " +
-            name +
-            '! 🌟 Thank you for your leadership, encouragement, and support!',
+          warm: "Happy Boss's Day, " + name + '! 🌟 Thank you for your leadership, encouragement, and support!',
           fun: "Happy Boss's Day, " + name + '! ☕ Hope you get to relax and enjoy a great day!',
           formal: "Wishing you a very Happy Boss's Day, " + name + ', and continued success.',
         },
         hanukkah: {
-          warm:
-            'Happy Hanukkah, ' +
-            name +
-            '! 🕎 Wishing you and your family peace, light, and joy this holiday season!',
-          fun:
-            'Chag Sameach & Happy Hanukkah, ' +
-            name +
-            '! 🍩 May your week be filled with light, latkes, and laughter!',
+          warm: 'Happy Hanukkah, ' + name + '! 🕎 Wishing you and your family peace, light, and joy this holiday season!',
+          fun: 'Chag Sameach & Happy Hanukkah, ' + name + '! 🍩 May your week be filled with light, latkes, and laughter!',
           formal: 'Wishing you a joyous and bright Hanukkah celebration, ' + name + '.',
         },
         sympathy: {
           warm: {
-            friend:
-              'Thinking of you during this difficult time, ' +
-              name +
-              '. Sending my deepest condolences and warmest thoughts. 🤍',
-            family:
-              'Holding you close in my heart during this difficult time, ' +
-              name +
-              '. Sending love, strength, and deepest sympathy. 🤍',
-            partner:
-              'I am here for you every step of the way, ' +
-              name +
-              '. Sending you comfort, love, and gentle thoughts today. 🤍',
-            colleague:
-              'So sorry for your loss, ' +
-              name +
-              '. Keeping you and your family in my thoughts during this difficult time. 🤍',
-            client:
-              'Please accept my heartfelt sympathy during this difficult time, ' +
-              name +
-              '. Thinking of you and your loved ones. 🤍',
+            friend: 'Thinking of you during this difficult time, ' + name + '. Sending my deepest condolences and warmest thoughts. 🤍',
+            family: 'Holding you close in my heart during this difficult time, ' + name + '. Sending love, strength, and deepest sympathy. 🤍',
+            partner: 'I am here for you every step of the way, ' + name + '. Sending you comfort, love, and gentle thoughts today. 🤍',
+            colleague: 'So sorry for your loss, ' + name + '. Keeping you and your family in my thoughts during this difficult time. 🤍',
+            client: 'Please accept my heartfelt sympathy during this difficult time, ' + name + '. Thinking of you and your loved ones. 🤍',
           },
           fun: {
-            friend:
-              'Sending you comfort, peace, and heartfelt sympathy, ' +
-              name +
-              '. Keeping you and your loved ones in my thoughts. 🤍',
-            family:
-              'Sending gentle thoughts and quiet comfort to you and the family, ' +
-              name +
-              '. You are in my heart. 🤍',
-            partner:
-              'Thinking of you with love and quiet comfort today, ' +
-              name +
-              '. I am always right here beside you. 🤍',
-            colleague:
-              'Sending warm thoughts and sincere condolences to you and your loved ones, ' +
-              name +
-              '. 🤍',
-            client:
-              'Wishing you peace, strength, and comfort in the days ahead, ' +
-              name +
-              '. Please accept my deepest sympathy. 🤍',
+            friend: 'Sending you comfort, peace, and heartfelt sympathy, ' + name + '. Keeping you and your loved ones in my thoughts. 🤍',
+            family: 'Sending gentle thoughts and quiet comfort to you and the family, ' + name + '. You are in my heart. 🤍',
+            partner: 'Thinking of you with love and quiet comfort today, ' + name + '. I am always right here beside you. 🤍',
+            colleague: 'Sending warm thoughts and sincere condolences to you and your loved ones, ' + name + '. 🤍',
+            client: 'Wishing you peace, strength, and comfort in the days ahead, ' + name + '. Please accept my deepest sympathy. 🤍',
           },
           formal: {
-            friend:
-              'Please accept my sincerest condolences, ' +
-              name +
-              '. Wishing you strength, peace, and comfort during this difficult time.',
-            family:
-              'Please accept my deepest sympathy on your loss, ' +
-              name +
-              '. Wishing you and your family peace and solace.',
-            partner:
-              'My deepest condolences, ' +
-              name +
-              '. Wishing you quiet strength and comfort in the days ahead.',
-            colleague:
-              'Please accept my sincere condolences on your loss, ' +
-              name +
-              '. Wishing you and your family comfort and peace.',
-            client:
-              'Please accept our deepest condolences during this time of loss, ' +
-              name +
-              '. Our thoughts are with you and your family.',
+            friend: 'Please accept my sincerest condolences, ' + name + '. Wishing you strength, peace, and comfort during this difficult time.',
+            family: 'Please accept my deepest sympathy on your loss, ' + name + '. Wishing you and your family peace and solace.',
+            partner: 'My deepest condolences, ' + name + '. Wishing you quiet strength and comfort in the days ahead.',
+            colleague: 'Please accept my sincere condolences on your loss, ' + name + '. Wishing you and your family comfort and peace.',
+            client: 'Please accept our deepest condolences during this time of loss, ' + name + '. Our thoughts are with you and your family.',
           },
         },
         get_well: {
           warm: {
-            friend:
-              'Wishing you a smooth and speedy recovery, ' +
-              name +
-              '! 💐 Thinking of you and hoping you feel much better soon.',
-            family:
-              'Sending lots of love and healing thoughts your way, ' +
-              name +
-              '! 💐 Rest up and feel better soon.',
-            partner:
-              'Take all the rest you need, ' +
-              name +
-              '. 💐 Sending you love and wishing you a gentle, speedy recovery.',
-            colleague:
-              'Wishing you a speedy recovery, ' +
-              name +
-              '! 💐 Take good care of yourself and feel better soon.',
-            client:
-              'Wishing you a swift and comfortable recovery, ' +
-              name +
-              '. 💐 Sending warm thoughts your way.',
+            friend: 'Wishing you a smooth and speedy recovery, ' + name + '! 💐 Thinking of you and hoping you feel much better soon.',
+            family: 'Sending lots of love and healing thoughts your way, ' + name + '! 💐 Rest up and feel better soon.',
+            partner: 'Take all the rest you need, ' + name + '. 💐 Sending you love and wishing you a gentle, speedy recovery.',
+            colleague: 'Wishing you a speedy recovery, ' + name + '! 💐 Take good care of yourself and feel better soon.',
+            client: 'Wishing you a swift and comfortable recovery, ' + name + '. 💐 Sending warm thoughts your way.',
           },
           fun: {
-            friend:
-              'Sending sunshine and good healing vibes your way, ' +
-              name +
-              "! 💐 Hope you're back on your feet in no time.",
-            family:
-              'Rest up and let everyone pamper you, ' +
-              name +
-              '! 💐 Wishing you a quick and cozy recovery.',
-            partner:
-              "Doctor's orders: extra rest and zero chores, " +
-              name +
-              '! 💐 Hope you feel much better very soon.',
-            colleague:
-              "Hope you're feeling 100% again soon, " +
-              name +
-              '! 💐 Take it easy and get plenty of rest.',
-            client:
-              'Sending bright, encouraging thoughts for a quick recovery, ' +
-              name +
-              '! 💐 Wishing you better days ahead.',
+            friend: 'Sending sunshine and good healing vibes your way, ' + name + "! 💐 Hope you're back on your feet in no time.",
+            family: 'Rest up and let everyone pamper you, ' + name + '! 💐 Wishing you a quick and cozy recovery.',
+            partner: "Doctor's orders: extra rest and zero chores, " + name + '! 💐 Hope you feel much better very soon.',
+            colleague: "Hope you're feeling 100% again soon, " + name + '! 💐 Take it easy and get plenty of rest.',
+            client: 'Sending bright, encouraging thoughts for a quick recovery, ' + name + '! 💐 Wishing you better days ahead.',
           },
           formal: {
-            friend:
-              'Wishing you a swift and full recovery, ' +
-              name +
-              '. Please take good care of yourself.',
+            friend: 'Wishing you a swift and full recovery, ' + name + '. Please take good care of yourself.',
             family: 'Sending warm wishes for your health and a smooth recovery, ' + name + '.',
             partner: 'Wishing you comfort, rest, and a speedy return to good health, ' + name + '.',
-            colleague:
-              'Wishing you a smooth and speedy recovery, ' +
-              name +
-              '. Take all the time you need to rest.',
-            client:
-              'Wishing you a swift and complete recovery, ' +
-              name +
-              '. Sending our warmest regards for your health.',
+            colleague: 'Wishing you a smooth and speedy recovery, ' + name + '. Take all the time you need to rest.',
+            client: 'Wishing you a swift and complete recovery, ' + name + '. Sending our warmest regards for your health.',
           },
         },
         thank_you: {
           warm: {
-            friend:
-              'Thank you so much, ' +
-              name +
-              '! 🙏 I truly appreciate your kindness and everything you do.',
-            family:
-              'Thank you from the bottom of my heart, ' +
-              name +
-              '! 🙏 So grateful for your love and generosity.',
-            partner:
-              'Thank you for being so thoughtful and wonderful, ' +
-              name +
-              '! 🙏 I appreciate you more than words can say.',
-            colleague:
-              'Thank you so much for your help and support, ' +
-              name +
-              '! 🙏 Truly appreciate working with you.',
-            client:
-              'Thank you for your trust and continued partnership, ' +
-              name +
-              '! 🙏 We truly appreciate you.',
+            friend: 'Thank you so much, ' + name + '! 🙏 I truly appreciate your kindness and everything you do.',
+            family: 'Thank you from the bottom of my heart, ' + name + '! 🙏 So grateful for your love and generosity.',
+            partner: 'Thank you for being so thoughtful and wonderful, ' + name + '! 🙏 I appreciate you more than words can say.',
+            colleague: 'Thank you so much for your help and support, ' + name + '! 🙏 Truly appreciate working with you.',
+            client: 'Thank you for your trust and continued partnership, ' + name + '! 🙏 We truly appreciate you.',
           },
           fun: {
-            friend:
-              "You're the best, " +
-              name +
-              '! 🙏 Huge thank you for coming through—I appreciate you!',
+            friend: "You're the best, " + name + '! 🙏 Huge thank you for coming through—I appreciate you!',
             family: 'Big thanks to you, ' + name + "! 🙏 Don't know what I'd do without you!",
-            partner:
-              'Huge thank you, ' +
-              name +
-              '! 🙏 You always make everything brighter—so grateful for you!',
-            colleague:
-              'Major shoutout and thank you, ' + name + '! 🙏 Really appreciate all your help!',
-            client:
-              'A big thank you from all of us, ' +
-              name +
-              '! 🙏 We truly appreciate working together!',
+            partner: 'Huge thank you, ' + name + '! 🙏 You always make everything brighter—so grateful for you!',
+            colleague: 'Major shoutout and thank you, ' + name + '! 🙏 Really appreciate all your help!',
+            client: 'A big thank you from all of us, ' + name + '! 🙏 We truly appreciate working together!',
           },
           formal: {
-            friend:
-              'Please accept my sincere thanks, ' +
-              name +
-              '. Your thoughtfulness is deeply appreciated.',
+            friend: 'Please accept my sincere thanks, ' + name + '. Your thoughtfulness is deeply appreciated.',
             family: 'Thank you sincerely for your generosity and kindness, ' + name + '.',
             partner: 'Thank you deeply for your support and thoughtfulness, ' + name + '.',
-            colleague:
-              'Thank you very much for your assistance and collaboration, ' +
-              name +
-              '. It is sincerely appreciated.',
-            client:
-              'Thank you for your valued partnership and support, ' +
-              name +
-              '. We sincerely appreciate your trust.',
+            colleague: 'Thank you very much for your assistance and collaboration, ' + name + '. It is sincerely appreciated.',
+            client: 'Thank you for your valued partnership and support, ' + name + '. We sincerely appreciate your trust.',
           },
         },
         milestone: {
           warm: {
-            friend:
-              'Congratulations, ' +
-              name +
-              '! ✨ So proud of you and excited for your next chapter!',
-            family:
-              'Congratulations, ' +
-              name +
-              '! ✨ Our whole family is so proud of this amazing milestone!',
-            partner:
-              'Congratulations, ' +
-              name +
-              '! ✨💖 Watching you achieve this fills me with so much pride!',
-            colleague:
-              'Congratulations on this milestone, ' +
-              name +
-              '! ✨ So glad to celebrate your hard-earned success!',
-            client:
-              'Congratulations on this impressive milestone, ' +
-              name +
-              '! ✨ Wishing you continued growth and success!',
+            friend: 'Congratulations, ' + name + '! ✨ So proud of you and excited for your next chapter!',
+            family: 'Congratulations, ' + name + '! ✨ Our whole family is so proud of this amazing milestone!',
+            partner: 'Congratulations, ' + name + '! ✨💖 Watching you achieve this fills me with so much pride!',
+            colleague: 'Congratulations on this milestone, ' + name + '! ✨ So glad to celebrate your hard-earned success!',
+            client: 'Congratulations on this impressive milestone, ' + name + '! ✨ Wishing you continued growth and success!',
           },
           fun: {
-            friend:
-              'Huge congratulations, ' +
-              name +
-              '! 🎓🍾 Time to celebrate this incredible milestone!',
-            family:
-              'Way to go, ' + name + '! 🎉🍾 Pop the confetti—we are celebrating you big time!',
+            friend: 'Huge congratulations, ' + name + '! 🎓🍾 Time to celebrate this incredible milestone!',
+            family: 'Way to go, ' + name + '! 🎉🍾 Pop the confetti—we are celebrating you big time!',
             partner: 'You did it, ' + name + '! 🎉💖 Time to celebrate this huge win together!',
             colleague: 'Huge congrats, ' + name + "! 🎉👏 Well deserved—let's celebrate this win!",
-            client:
-              'Big congratulations, ' +
-              name +
-              "! 🎉 Here's to this exciting milestone and what's next!",
+            client: 'Big congratulations, ' + name + "! 🎉 Here's to this exciting milestone and what's next!",
           },
           formal: {
-            friend:
-              'Warmest congratulations on this noteworthy milestone, ' +
-              name +
-              '. Wishing you continued excellence.',
-            family:
-              'Warmest congratulations on this wonderful achievement, ' +
-              name +
-              '. Wishing you continued happiness and success.',
-            partner:
-              'Congratulations on this remarkable milestone, ' +
-              name +
-              '. Wishing you continued fulfillment in this new chapter.',
-            colleague:
-              'Congratulations on this noteworthy milestone, ' +
-              name +
-              '. Wishing you continued professional excellence.',
-            client:
-              'Warmest congratulations on your recent milestone, ' +
-              name +
-              '. Wishing you and your team continued success.',
+            friend: 'Warmest congratulations on this noteworthy milestone, ' + name + '. Wishing you continued excellence.',
+            family: 'Warmest congratulations on this wonderful achievement, ' + name + '. Wishing you continued happiness and success.',
+            partner: 'Congratulations on this remarkable milestone, ' + name + '. Wishing you continued fulfillment in this new chapter.',
+            colleague: 'Congratulations on this noteworthy milestone, ' + name + '. Wishing you continued professional excellence.',
+            client: 'Warmest congratulations on your recent milestone, ' + name + '. Wishing you and your team continued success.',
           },
         },
       };
@@ -3018,144 +2837,91 @@
       var primaryGreeting =
         typeof toneEntry === 'string' ? toneEntry : toneEntry[relationship] || toneEntry.friend;
 
+      // prettier-ignore
       var altGreetings = {
         birthday: {
           warm: [
-            'Wishing you the happiest of birthdays, ' +
-              name +
-              '! 🎂 Hope your day is as bright and wonderful as you are.',
-            'Warmest birthday wishes, ' +
-              name +
-              '! 🎂 May the year ahead bring you joy, health, and great moments.',
+            'Wishing you the happiest of birthdays, ' + name + '! 🎂 Hope your day is as bright and wonderful as you are.',
+            'Warmest birthday wishes, ' + name + '! 🎂 May the year ahead bring you joy, health, and great moments.',
           ],
           fun: [
-            'Cheers to another trip around the sun, ' +
-              name +
-              '! 🎉 Have an awesome birthday full of laughs and cake!',
-            'Happy Birthday, ' +
-              name +
-              '! 🥳 Wishing you zero stress, extra frosting, and an unforgettable celebration!',
+            'Cheers to another trip around the sun, ' + name + '! 🎉 Have an awesome birthday full of laughs and cake!',
+            'Happy Birthday, ' + name + '! 🥳 Wishing you zero stress, extra frosting, and an unforgettable celebration!',
           ],
           formal: [
-            'Warmest birthday wishes, ' +
-              name +
-              '. Wishing you a pleasant celebration and a prosperous year ahead.',
-            'Please accept my best wishes on your birthday, ' +
-              name +
-              '. May the coming year be rewarding and fulfilling.',
+            'Warmest birthday wishes, ' + name + '. Wishing you a pleasant celebration and a prosperous year ahead.',
+            'Please accept my best wishes on your birthday, ' + name + '. May the coming year be rewarding and fulfilling.',
           ],
         },
         anniversary: {
           warm: [
-            'Happy Anniversary, ' +
-              name +
-              '! 💍 Wishing you many more years of love, laughter, and shared happiness.',
-            'Warmest anniversary wishes, ' +
-              name +
-              '! 💍 Celebrating the wonderful memories you have built together.',
+            'Happy Anniversary, ' + name + '! 💍 Wishing you many more years of love, laughter, and shared happiness.',
+            'Warmest anniversary wishes, ' + name + '! 💍 Celebrating the wonderful memories you have built together.',
           ],
           fun: [
-            'Happy Anniversary, ' +
-              name +
-              '! 🥂 Still an unbeatable duo—hope you celebrate in style today!',
-            'Cheers to another amazing year together, ' +
-              name +
-              '! 🎊 Here is to even more adventures ahead!',
+            'Happy Anniversary, ' + name + '! 🥂 Still an unbeatable duo—hope you celebrate in style today!',
+            'Cheers to another amazing year together, ' + name + '! 🎊 Here is to even more adventures ahead!',
           ],
           formal: [
-            'Congratulations on your anniversary, ' +
-              name +
-              '. Wishing you continued happiness and many memorable years ahead.',
-            'Warmest regards on your anniversary, ' +
-              name +
-              '. May the coming year bring you lasting joy.',
+            'Congratulations on your anniversary, ' + name + '. Wishing you continued happiness and many memorable years ahead.',
+            'Warmest regards on your anniversary, ' + name + '. May the coming year bring you lasting joy.',
           ],
         },
         milestone: {
           warm: [
-            'Congratulations on this wonderful milestone, ' +
-              name +
-              '! ✨ So proud of all you have accomplished.',
+            'Congratulations on this wonderful milestone, ' + name + '! ✨ So proud of all you have accomplished.',
           ],
           fun: [
-            'Way to go, ' +
-              name +
-              '! 🎉 Huge congratulations on crushing this milestone—time to celebrate!',
+            'Way to go, ' + name + '! 🎉 Huge congratulations on crushing this milestone—time to celebrate!',
           ],
           formal: [
-            'Please accept my sincere congratulations on this milestone, ' +
-              name +
-              '. Wishing you continued success.',
+            'Please accept my sincere congratulations on this milestone, ' + name + '. Wishing you continued success.',
           ],
         },
         sympathy: {
           warm: [
-            'Sending heartfelt condolences and gentle thoughts to you, ' +
-              name +
-              '. 🤍 Wishing you comfort and peace.',
+            'Sending heartfelt condolences and gentle thoughts to you, ' + name + '. 🤍 Wishing you comfort and peace.',
           ],
           fun: [
-            'Holding you close in my thoughts today, ' +
-              name +
-              '. 🤍 Wishing you strength and comfort.',
+            'Holding you close in my thoughts today, ' + name + '. 🤍 Wishing you strength and comfort.',
           ],
           formal: [
-            'Please accept my sincere condolences, ' +
-              name +
-              '. Wishing you and your family peace during this difficult time.',
+            'Please accept my sincere condolences, ' + name + '. Wishing you and your family peace during this difficult time.',
           ],
         },
         get_well: {
           warm: [
-            'Thinking of you and wishing you a smooth, speedy recovery, ' +
-              name +
-              '. 💐 Take good care of yourself!',
+            'Thinking of you and wishing you a smooth, speedy recovery, ' + name + '. 💐 Take good care of yourself!',
           ],
           fun: [
-            'Sending good vibes and a speedy recovery your way, ' +
-              name +
-              '! 💐 Hope you are back on your feet soon!',
+            'Sending good vibes and a speedy recovery your way, ' + name + '! 💐 Hope you are back on your feet soon!',
           ],
           formal: [
-            'Wishing you a swift and comfortable recovery, ' +
-              name +
-              '. Please take all the time you need to rest.',
+            'Wishing you a swift and comfortable recovery, ' + name + '. Please take all the time you need to rest.',
           ],
         },
         thank_you: {
           warm: [
-            'Thank you so much, ' +
-              name +
-              '! 🙏 Your kindness and support truly mean a great deal.',
+            'Thank you so much, ' + name + '! 🙏 Your kindness and support truly mean a great deal.',
           ],
           fun: [
-            'You are the best, ' +
-              name +
-              '! 🙌 Thanks a million for everything—you really made my day!',
+            'You are the best, ' + name + '! 🙌 Thanks a million for everything—you really made my day!',
           ],
           formal: [
-            'Please accept my sincere thanks, ' +
-              name +
-              '. Your generosity and assistance are greatly appreciated.',
+            'Please accept my sincere thanks, ' + name + '. Your generosity and assistance are greatly appreciated.',
           ],
         },
         everyday: {
           warm: [
-            'Thinking of you today, ' +
-              name +
-              '! 💛 Wishing you a bright, peaceful, and joyful day ahead.',
-            'Sending warm wishes your way, ' +
-              name +
-              '! 💛 Hope today brings plenty of reasons to smile.',
+            'Thinking of you today, ' + name + '! 💛 Wishing you a bright, peaceful, and joyful day ahead.',
+            'Sending warm wishes your way, ' + name + '! 💛 Hope today brings plenty of reasons to smile.',
           ],
           fun: [
             'Hey ' + name + '! 🎉 Sending awesome vibes your way—hope you have a fantastic day!',
             'Cheers to a great day, ' + name + '! ✨ Hope something fun makes you smile today!',
           ],
           formal: [
-            'Warmest regards, ' +
-              name +
-              '. Wishing you a pleasant day and continued success in the weeks ahead.',
+            'Warmest regards, ' + name + '. Wishing you a pleasant day and continued success in the weeks ahead.',
             'Best wishes to you, ' + name + '. Hoping this note finds you well and thriving.',
           ],
         },
@@ -3177,8 +2943,9 @@
     }
 
     // prettier-ignore
+    var CELEBRATION_EMOJIS = {birthday:'🎂',anniversary:'💍',valentines:'💖',mothers_day:'💐',fathers_day:'👑',christmas:'🎄',thanksgiving:'🦃',easter:'🐰',halloween:'🎃',new_year:'🥂',womens_day:'🌸',grandparents_day:'💐',boss_day:'👔',hanukkah:'🕎',independence_day:'🎆',memorial_day:'🇺🇸',sympathy:'🤍',get_well:'💐',thank_you:'🙏',milestone:'✨'};
     function getCelebrationEmoji(type) {
-      return ({ birthday: '🎂', anniversary: '💍', valentines: '💖', mothers_day: '💐', fathers_day: '👑', christmas: '🎄', thanksgiving: '🦃', easter: '🐰', halloween: '🎃', new_year: '🥂', womens_day: '🌸', grandparents_day: '💐', boss_day: '👔', hanukkah: '🕎', independence_day: '🎆', memorial_day: '🇺🇸', sympathy: '🤍', get_well: '💐', thank_you: '🙏', milestone: '✨' })[type] || '🎂';
+      return CELEBRATION_EMOJIS[type] || '🎂';
     }
 
     function sanitizePhoneNumber(phone) {
@@ -3186,10 +2953,21 @@
       return String(phone).replace(/\D/g, '');
     }
 
+    function isFloristOneCartUrl(url) {
+      return (
+        Boolean(url) && /^https?:\/\/(?:www\.)?floristone\.com\/cart\.cfm/i.test(String(url).trim())
+      );
+    }
+
+    function sanitizeClaimUrl(url) {
+      var s = typeof url === 'string' ? url.trim() : '';
+      return s && /^https:\/\/[^\s]+$/i.test(s) && !isFloristOneCartUrl(s) ? s : '';
+    }
+
     function buildWhatsAppTextMessage(options) {
       options = options || {};
       var greeting = (options.greeting || '').trim();
-      var giftLink = (options.giftLink || '').trim();
+      var giftLink = sanitizeClaimUrl(options.giftLink || '');
 
       if (!giftLink) {
         return greeting;
@@ -3201,7 +2979,7 @@
       } else if (options.brandName) {
         giftLine = '🎁 ' + options.brandName + ': ' + giftLink;
       } else {
-        giftLine = '🌸 Gift & Flowers Link: ' + giftLink;
+        giftLine = '🎁 Claim your gift: ' + giftLink;
       }
 
       return greeting ? greeting + '\n\n' + giftLine : giftLine;
@@ -3241,13 +3019,20 @@
           : detectUserRegion();
       var isNA = isNorthAmericaRegion(region);
       var includeGiftLink = options.includeGiftLink !== false;
+      // prettier-ignore
+      function emptyShare() { return { giftLink: '', brandName: undefined, amount: undefined, source: 'none', isNorthAmerica: isNA }; }
 
       if (!includeGiftLink) {
+        return emptyShare();
+      }
+
+      var pastedClaim = sanitizeClaimUrl(options.claimUrl || options.pastedClaimUrl || '');
+      if (pastedClaim) {
         return {
-          giftLink: '',
-          brandName: undefined,
+          giftLink: pastedClaim,
+          brandName: options.claimBrandName || undefined,
           amount: undefined,
-          source: 'none',
+          source: 'claim_link',
           isNorthAmerica: isNA,
         };
       }
@@ -3335,52 +3120,10 @@
           }
         }
 
-        return {
-          giftLink: '',
-          brandName: undefined,
-          amount: undefined,
-          source: 'none',
-          isNorthAmerica: isNA,
-        };
+        return emptyShare();
       }
 
-      if (activeTab === 'flowers') {
-        var selectedItem = options.selectedItem || options.bouquet || null;
-        if (!isNA || !selectedItem) {
-          return {
-            giftLink: '',
-            brandName: undefined,
-            amount: undefined,
-            source: 'none',
-            isNorthAmerica: isNA,
-          };
-        }
-
-        var rawBouquetUrl = selectedItem.id
-          ? getFloristOneCartUrl(selectedItem.id, {
-              affiliateId: options.affiliateId,
-              surface: options.floristSurface || options.surface || 'direct',
-              occasion: options.occasion || options.celebrationType || 'general',
-              slot: options.slot || 'slot1',
-            })
-          : selectedItem.cartUrl || '';
-        var safeBouquetUrl = rawBouquetUrl ? normalizeHttpsUrl(rawBouquetUrl) : '';
-        return {
-          giftLink: safeBouquetUrl,
-          brandName: undefined,
-          amount: undefined,
-          source: safeBouquetUrl ? 'floristone' : 'none',
-          isNorthAmerica: isNA,
-        };
-      }
-
-      return {
-        giftLink: '',
-        brandName: undefined,
-        amount: undefined,
-        source: 'none',
-        isNorthAmerica: isNA,
-      };
+      return emptyShare();
     }
 
     function buildGmailComposeUrl(options) {
@@ -3408,6 +3151,10 @@
       resetPartnerCredentials: resetPartnerCredentials,
       resolvePartnerAffiliateId: resolvePartnerAffiliateId,
       isPartnerEnabled: isPartnerEnabled,
+      getAddresslessPartners: getAddresslessPartners,
+      buildAddresslessGiftUrl: buildAddresslessGiftUrl,
+      isFloristOneCartUrl: isFloristOneCartUrl,
+      sanitizeClaimUrl: sanitizeClaimUrl,
       detectUserRegion: detectUserRegion,
       isNorthAmericaRegion: isNorthAmericaRegion,
       getPartnerById: getPartnerById,

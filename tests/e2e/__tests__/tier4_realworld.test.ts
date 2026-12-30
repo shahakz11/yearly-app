@@ -62,7 +62,11 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
     regenBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
     const waHref = modal.querySelector('.autogifter-btn-whatsapp')!.getAttribute('href') || '';
     expect(waHref.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
-    expect(decodeURIComponent(waHref)).toContain('affiliateid=2026097209');
+    expect(decodeURIComponent(waHref)).toContain('Sarah');
+    expect(decodeURIComponent(waHref)).not.toContain('floristone.com/cart.cfm');
+    const bouquetOrderHref =
+      modal.querySelector('.autogifter-btn-order')?.getAttribute('href') || '';
+    expect(bouquetOrderHref).toContain('affiliateid=2026097209');
 
     // 4. Close modal via backdrop click
     modal.dispatchEvent(new MockEvent('click', { bubbles: true }));

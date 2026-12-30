@@ -10,7 +10,7 @@ This repository spans multiple surfaces (`shared/`, `gas/`, `extension/`, `docs/
 
 ## Required Local CI Parity Checks
 
-Run these exact commands from the repository root to match `.github/workflows/ci.yml`:
+Run these exact commands from the repository root to match `.github/workflows/ci.yml` and `.github/workflows/lint.yml`:
 
 ```bash
 # 1. Verify active Node.js version (switch via nvm if available)
@@ -26,11 +26,11 @@ npm run lint
 # 4. Verify Prettier formatting across all tracked source, test, and config files
 npm run format:check
 
-# 5. Run strict TypeScript typechecking (tsc --noEmit)
+# 5. Run strict TypeScript typechecking (tsc --noEmit; owned by .github/workflows/lint.yml)
 npm run typecheck
 
-# 6. Run the full Jest test suite across all surfaces (Unit + Integration + E2E; jest --runInBand)
-npm test
+# 6. Run the single Jest CI gate across all surfaces with coverage thresholds (Unit + Integration + E2E; matches .github/workflows/ci.yml)
+npm run test:coverage
 ```
 
 ## Auto-Fixing & Pre-Commit Hooks (ESLint 9, Prettier, Husky)
@@ -81,11 +81,11 @@ npm run gas:staging:status
 npm run gas:staging:push
 npm run gas:staging:deploy
 
-# Shipped runtime coverage gate & Playwright Chrome extension E2E
-npm run test:coverage
+# Playwright Chrome extension E2E (matches .github/workflows/ci.yml)
 npm run test:playwright
 
-# Scoped Jest suites (for faster local iteration before running full `npm test`)
+# Full Jest suite without coverage and scoped Jest suites (for faster local iteration before running the `npm run test:coverage` CI gate)
+npm test
 npm run test:shared
 npm run test:extension
 npm run test:gas

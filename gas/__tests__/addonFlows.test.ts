@@ -113,8 +113,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(warm).not.toBe(fun);
   });
 
-  it('A6: 1-Tap WhatsApp Share Link builds URL-encoded greeting + FloristOne bouquet link', () => {
+  it('A6: 1-Tap WhatsApp Share Link builds URL-encoded greeting and omits raw FloristOne cart links while allowing HTTPS claim links', () => {
     const bestsellers = AutoGifterCore.getBestsellers('birthday', 1);
+    expect(bestsellers[0].cartUrl).toContain('affiliateid=2026097209');
     const greeting = AutoGifterCore.generateGreeting({
       recipientName: 'Sarah',
       celebrationType: 'birthday',
@@ -127,7 +128,13 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(waUrl.startsWith('https://api.whatsapp.com/send?text=')).toBe(true);
     const decoded = decodeURIComponent(waUrl);
     expect(decoded).toContain('Sarah');
-    expect(decoded).toContain('affiliateid=2026097209');
+    expect(decoded).not.toContain('floristone.com/cart.cfm');
+
+    const claimWaUrl = AutoGifterCore.buildWhatsAppShareUrl({
+      greeting,
+      giftLink: 'https://www.ongoody.com/claim/sarah-gas',
+    });
+    expect(decodeURIComponent(claimWaUrl)).toContain('https://www.ongoody.com/claim/sarah-gas');
   });
 
   it('A7: Calendar Event Note & 11:00 AM Daytime Reminder Enrichment computes (days * 24 - 11) * 60 for 14d, 7d, 3d, 1d', () => {
@@ -744,7 +751,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(decodeURIComponent(ukEmailResp.openLink.url)).not.toContain('floristone.com');
     expect(decodeURIComponent(ukWaResp.openLink.url)).toContain('Sarah');
 
-    // North America locale (en-US) renders includeGiftLink toggle wired to onToggleShareGiftLink
+    // North America locale (en-US) renders includeGiftLink toggle and omits raw FloristOne cart URL from share links
     const usCard = AddOn.buildCelebrationCard(
       sampleEvent,
       classification,
@@ -762,11 +769,12 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
 
     expect(toggleWidget).toBeDefined();
     expect(toggleWidget.onChangeAction.functionName).toBe('onToggleShareGiftLink');
-    expect(toggleWidget.title).toContain('Gift link included');
+    expect(toggleWidget.title).toContain('Greeting only');
     const usWaResp = AddOn.onShareGreetingWhatsApp({
       parameters: usWaBtn.onClickAction.parameters,
     });
-    expect(decodeURIComponent(usWaResp.openLink.url)).toContain('floristone.com');
+    expect(decodeURIComponent(usWaResp.openLink.url)).not.toContain('floristone.com');
+    expect(decodeURIComponent(usWaResp.openLink.url)).toContain('Sarah');
 
     // Toggling includeGiftLink OFF rebuilds card via updateCard with greeting-only share links
     const offResp = AddOn.onToggleShareGiftLink({
@@ -816,22 +824,36 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       'Happy Birthday, Sarah! Have a wonderful day!'
     );
 
-    // Toggling includeGiftLink back ON restores FloristOne share link for en-US
-    const onResp = AddOn.onToggleShareGiftLink({
-      parameters: toggleWidget.onChangeAction.parameters,
-      commonEventObject: {
-        formInputs: {
-          includeGiftLink: { stringInputs: { value: ['true'] } },
-        },
-      },
-    });
-    const onCard = onResp.navigation.updateCard;
-    const onBtnSet = onCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
-    const onWaBtn = onBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
-    const onWaShare = AddOn.onShareGreetingWhatsApp({
-      parameters: onWaBtn.onClickAction.parameters,
-    });
-    expect(decodeURIComponent(onWaShare.openLink.url)).toContain('floristone.com');
+    // Address-less gift link section is omitted when unconfigured and rendered when GOODY_PARTNER_ID is enabled
+    expect(
+      usCard.sections.find((s: any) => String(s.header || '').includes('Send Without Address'))
+    ).toBeUndefined();
+
+    try {
+      CoreEngine.configurePartnerCredentials({ GOODY_PARTNER_ID: 'verified_goody_gas_1' });
+      const addrCard = AddOn.buildCelebrationCard(
+        sampleEvent,
+        classification,
+        CoreEngine,
+        'primary',
+        'evt_intl_1',
+        'en-US'
+      );
+      const addrSection = addrCard.sections.find((s: any) =>
+        String(s.header || '').includes('Send Without Address')
+      );
+      expect(addrSection).toBeDefined();
+      const addrBtnSet = addrSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(addrBtnSet.buttons.length).toBe(4);
+      const filledButtons = addrBtnSet.buttons.filter((b: any) => b.style === 'FILLED');
+      expect(filledButtons.length).toBe(1);
+      expect(addrBtnSet.buttons[1].openLink.url).toMatch(
+        /^https:\/\/www\.ongoody\.com\/send-gift\?/
+      );
+      expect(addrBtnSet.buttons[1].openLink.url).toContain('partner=verified_goody_gas_1');
+    } finally {
+      CoreEngine.resetPartnerCredentials();
+    }
   });
 
   it('displays turning-age milestone subtitle and propagates milestoneNumber through greeting regeneration and tone changes', () => {

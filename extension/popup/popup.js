@@ -1154,6 +1154,11 @@
           ? core.getPartnersForSurface({ region: region })
           : { isNorthAmerica: true, digitalGiftCards: [], floralNotice: 'US & Canada delivery' };
       var digitalPartners = surfaceInfo.digitalGiftCards || [];
+      var addresslessPartners =
+        core && typeof core.getAddresslessPartners === 'function'
+          ? core.getAddresslessPartners({ region: region })
+          : [];
+      var addresslessPartner = addresslessPartners.length > 0 ? addresslessPartners[0] : null;
       var deliveryPolicy =
         core && typeof core.evaluateDeliveryPolicy === 'function'
           ? core.evaluateDeliveryPolicy({
@@ -1566,6 +1571,7 @@
       });
 
       var includeGiftLink = true;
+      var pastedClaimUrl = '';
       var shareToggleRow = document.createElement('div');
       shareToggleRow.className = 'popup-share-toggle-row';
 
@@ -1590,6 +1596,30 @@
 
       shareToggleRow.appendChild(includeGiftLabel);
       shareToggleRow.appendChild(shareStatusBadge);
+
+      var claimLinkWrap = document.createElement('div');
+      claimLinkWrap.className = 'popup-claim-link-wrap';
+
+      var claimLinkLabel = document.createElement('label');
+      claimLinkLabel.className = 'popup-claim-link-label';
+      claimLinkLabel.textContent = 'Paste claim link to share (optional)';
+
+      var claimLinkInput = document.createElement('input');
+      claimLinkInput.type = 'url';
+      claimLinkInput.className = 'popup-claim-link-input';
+      claimLinkInput.placeholder = 'https://...';
+      claimLinkInput.setAttribute('aria-label', 'Attach gift link for ' + recipientName);
+      claimLinkInput.addEventListener('input', function () {
+        pastedClaimUrl = claimLinkInput.value || '';
+        updatePopupShareLinks();
+      });
+
+      claimLinkWrap.appendChild(claimLinkLabel);
+      claimLinkWrap.appendChild(claimLinkInput);
+
+      var shareHint = document.createElement('p');
+      shareHint.className = 'popup-share-hint';
+      shareHint.textContent = 'Shares greeting only until you paste a gift link';
 
       var shareBar = document.createElement('div');
       shareBar.className = 'popup-share-bar';
@@ -1640,6 +1670,7 @@
             region: getActiveRegion(),
             activeTab: activeGiftTab,
             includeGiftLink: includeGiftLink,
+            claimUrl: pastedClaimUrl,
             digitalPartners: digitalPartners,
             selectedBrandId: selectedBrandId,
             selectedAmount: selectedAmount,
@@ -1659,12 +1690,30 @@
       function updatePopupShareLinks() {
         var msg = greetingInput.value || '';
         var ctx = getActivePopupGiftContext();
+        var rawClaimTrimmed = String(pastedClaimUrl || '').trim();
+        var hasValidClaim = Boolean(
+          rawClaimTrimmed &&
+          core &&
+          typeof core.sanitizeClaimUrl === 'function' &&
+          core.sanitizeClaimUrl(rawClaimTrimmed)
+        );
         if (ctx && ctx.giftLink) {
           shareStatusBadge.textContent = 'Gift link included';
           shareStatusBadge.classList.remove('greeting-only');
+          shareHint.textContent = hasValidClaim
+            ? 'Gift claim link attached to WhatsApp & Email'
+            : 'Gift link included in WhatsApp & Email';
+          shareHint.classList.remove('error');
         } else {
           shareStatusBadge.textContent = 'Greeting only';
           shareStatusBadge.classList.add('greeting-only');
+          if (rawClaimTrimmed && !hasValidClaim) {
+            shareHint.textContent = 'Enter a valid https:// gift claim link';
+            shareHint.classList.add('error');
+          } else {
+            shareHint.textContent = 'Shares greeting only until you paste a gift link';
+            shareHint.classList.remove('error');
+          }
         }
         var waUrl =
           core && typeof core.buildWhatsAppShareUrl === 'function'
@@ -1722,9 +1771,177 @@
 
       greetingBox.appendChild(greetingTopBar);
       greetingBox.appendChild(greetingInput);
+      greetingBox.appendChild(claimLinkWrap);
       greetingBox.appendChild(shareToggleRow);
       greetingBox.appendChild(shareBar);
+      greetingBox.appendChild(shareHint);
       card.appendChild(greetingBox);
+
+      // --- DELIVERY MODE TOGGLE (DELIVER TO ADDRESS / NO ADDRESS NEEDED) ---
+      var addresslessSection = null;
+      var addressModeToggle = null;
+      var activeDeliveryMode = 'address';
+      var popupTabsRow = null;
+
+      if (addresslessPartner) {
+        var addresslessAmounts =
+          Array.isArray(addresslessPartner.supportedAmounts) &&
+          addresslessPartner.supportedAmounts.length > 0
+            ? addresslessPartner.supportedAmounts
+            : [25, 50, 75, 100];
+        var selectedAddresslessAmount =
+          addresslessAmounts.indexOf(addresslessPartner.defaultAmount) !== -1
+            ? addresslessPartner.defaultAmount
+            : addresslessAmounts[0];
+
+        addressModeToggle = document.createElement('div');
+        addressModeToggle.className = 'popup-address-mode-toggle';
+        addressModeToggle.setAttribute('role', 'tablist');
+        addressModeToggle.setAttribute('aria-label', 'Gift delivery mode');
+
+        var deliverAddressBtn = document.createElement('button');
+        deliverAddressBtn.type = 'button';
+        deliverAddressBtn.className = 'popup-address-mode-btn active';
+        deliverAddressBtn.dataset.mode = 'address';
+        deliverAddressBtn.setAttribute('role', 'tab');
+        deliverAddressBtn.setAttribute('aria-selected', 'true');
+        deliverAddressBtn.textContent = 'Deliver to Address';
+
+        var noAddressBtn = document.createElement('button');
+        noAddressBtn.type = 'button';
+        noAddressBtn.className = 'popup-address-mode-btn';
+        noAddressBtn.dataset.mode = 'no_address';
+        noAddressBtn.setAttribute('role', 'tab');
+        noAddressBtn.setAttribute('aria-selected', 'false');
+        noAddressBtn.textContent = 'No Address Needed';
+
+        addressModeToggle.appendChild(deliverAddressBtn);
+        addressModeToggle.appendChild(noAddressBtn);
+        card.appendChild(addressModeToggle);
+
+        addresslessSection = document.createElement('div');
+        addresslessSection.className = 'popup-addressless-panel popup-panel-hidden';
+        addresslessSection.dataset.panel = 'addressless';
+        addresslessSection.setAttribute('role', 'tabpanel');
+
+        var addrHelper = document.createElement('p');
+        addrHelper.className = 'popup-addressless-helper';
+        addrHelper.textContent =
+          addresslessPartner.tagline ||
+          'Recipient enters their own address and can swap their gift';
+        addresslessSection.appendChild(addrHelper);
+
+        var addrBudgetRow = document.createElement('div');
+        addrBudgetRow.className = 'popup-addressless-budget-row';
+        addrBudgetRow.setAttribute('role', 'radiogroup');
+        addrBudgetRow.setAttribute('aria-label', 'Gift budget');
+
+        var addrCtaLink = document.createElement('a');
+        addrCtaLink.className = 'btn-popup-addressless-cta';
+        addrCtaLink.target = '_blank';
+        addrCtaLink.rel = 'noopener noreferrer';
+        addrCtaLink.textContent = 'Open Partner Gift Link ↗';
+
+        function syncAddresslessState() {
+          var chips = addrBudgetRow.querySelectorAll('.popup-addressless-chip');
+          for (var ci = 0; ci < chips.length; ci++) {
+            var isSel = Number(chips[ci].dataset.amount) === selectedAddresslessAmount;
+            if (isSel) {
+              chips[ci].classList.add('active');
+              chips[ci].setAttribute('aria-checked', 'true');
+            } else {
+              chips[ci].classList.remove('active');
+              chips[ci].setAttribute('aria-checked', 'false');
+            }
+          }
+          var partnerHref =
+            core && typeof core.buildAddresslessGiftUrl === 'function'
+              ? core.buildAddresslessGiftUrl(addresslessPartner.id, {
+                  amount: selectedAddresslessAmount,
+                  surface: 'ext_popup',
+                  occasion: occasionCategory || celebrationType,
+                  slot: 'addressless',
+                })
+              : '';
+          addrCtaLink.href = partnerHref;
+          addrCtaLink.setAttribute('href', partnerHref);
+        }
+
+        addresslessAmounts.forEach(function (amt) {
+          var chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className =
+            'popup-addressless-chip' + (amt === selectedAddresslessAmount ? ' active' : '');
+          chip.dataset.amount = String(amt);
+          chip.setAttribute('role', 'radio');
+          chip.setAttribute('aria-checked', amt === selectedAddresslessAmount ? 'true' : 'false');
+          chip.textContent = '$' + amt;
+          chip.addEventListener('click', function (e) {
+            e.stopPropagation();
+            selectedAddresslessAmount = amt;
+            syncAddresslessState();
+          });
+          addrBudgetRow.appendChild(chip);
+        });
+
+        addrCtaLink.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var telemetry = getTelemetry();
+          if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+            try {
+              telemetry.logOutboundClick({
+                surface: 'ext_popup',
+                occasion: celebrationType,
+                slot: 'addressless',
+                actionType: 'addressless_gift',
+                sku: addresslessPartner.id,
+              });
+            } catch (_) {}
+          }
+        });
+
+        syncAddresslessState();
+        addresslessSection.appendChild(addrBudgetRow);
+        addresslessSection.appendChild(addrCtaLink);
+
+        function syncDeliveryMode() {
+          var isNoAddr = activeDeliveryMode === 'no_address';
+          if (isNoAddr) {
+            noAddressBtn.classList.add('active');
+            noAddressBtn.setAttribute('aria-selected', 'true');
+            deliverAddressBtn.classList.remove('active');
+            deliverAddressBtn.setAttribute('aria-selected', 'false');
+            addresslessSection.classList.remove('popup-panel-hidden');
+            if (popupTabsRow) popupTabsRow.classList.add('popup-panel-hidden');
+            if (flowerSection) flowerSection.classList.add('popup-panel-hidden');
+            if (giftCardSection) giftCardSection.classList.add('popup-panel-hidden');
+          } else {
+            deliverAddressBtn.classList.add('active');
+            deliverAddressBtn.setAttribute('aria-selected', 'true');
+            noAddressBtn.classList.remove('active');
+            noAddressBtn.setAttribute('aria-selected', 'false');
+            addresslessSection.classList.add('popup-panel-hidden');
+            if (popupTabsRow) popupTabsRow.classList.remove('popup-panel-hidden');
+            if (typeof syncPopupGiftTabs === 'function') {
+              syncPopupGiftTabs();
+            } else {
+              if (flowerSection) flowerSection.classList.remove('popup-panel-hidden');
+              if (giftCardSection) giftCardSection.classList.remove('popup-panel-hidden');
+            }
+          }
+        }
+
+        deliverAddressBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          activeDeliveryMode = 'address';
+          syncDeliveryMode();
+        });
+        noAddressBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          activeDeliveryMode = 'no_address';
+          syncDeliveryMode();
+        });
+      }
 
       // --- UNIFIED GIFT TAB SWITCHER (ALL / GIFT CARDS / FLOWERS) ---
       var giftCardSection = null;
@@ -1734,7 +1951,7 @@
       var syncPopupGiftTabs = null;
 
       if (unifiedGiftCards.length > 0 && bestsellers && bestsellers.length > 0) {
-        var popupTabsRow = document.createElement('div');
+        popupTabsRow = document.createElement('div');
         popupTabsRow.className = 'popup-gift-tabs';
         popupTabsRow.setAttribute('role', 'tablist');
 
@@ -2104,6 +2321,7 @@
       }
 
       // Append gift sections in sort order (flowers first by default so bouquets remain prominent)
+      if (addresslessSection) card.appendChild(addresslessSection);
       if (sortOrder === 'price_asc') {
         if (giftCardSection) card.appendChild(giftCardSection);
         if (flowerSection) card.appendChild(flowerSection);
