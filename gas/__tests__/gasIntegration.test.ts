@@ -389,7 +389,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'en-US'
       );
       assertCardButtonInvariants(naCard);
-      expect(countInitialVisibleWidgets(naCard)).toBe(11);
+      expect(countInitialVisibleWidgets(naCard)).toBe(14);
 
       const statusSection = naCard.sections[0];
       expect(statusSection.collapsible).toBe(false);
@@ -420,12 +420,17 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'OUTLINED',
       ]);
 
-      const moreSection = naCard.sections[3];
+      const giftCardSection = naCard.sections[3];
+      expect(giftCardSection.header).toContain('Digital Gift Cards');
+      expect(giftCardSection.collapsible).toBe(true);
+      expect(giftCardSection.numUncollapsibleWidgets).toBe(3);
+
+      const moreSection = naCard.sections[4];
       expect(moreSection.header).toContain('More Gifts');
       expect(moreSection.collapsible).toBe(false);
       expect(moreSection.widgets[1].buttons[0].style).toBe('OUTLINED');
 
-      const reminderSection = naCard.sections[4];
+      const reminderSection = naCard.sections[5];
       expect(reminderSection.header).toContain('Reminder & Sync Settings');
       expect(reminderSection.collapsible).toBe(true);
       expect(reminderSection.numUncollapsibleWidgets).toBe(0);
@@ -437,7 +442,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         reminderBtnSet.buttons.find((b: any) => b.text === 'Sync All Celebrations').style
       ).toBe('OUTLINED');
 
-      const disclosureSection = naCard.sections[5];
+      const disclosureSection = naCard.sections[6];
       expect(disclosureSection.header).toContain('Disclosure');
       expect(disclosureSection.collapsible).toBe(false);
 
@@ -580,7 +585,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           'evt_minimal_mock'
         );
         expect(compatCard.type).toBe('Card');
-        expect(compatCard.sections.length).toBe(6);
+        expect(compatCard.sections.length).toBe(7);
       } finally {
         (global as any).CardService.newCardSection = origNewCardSection;
       }
@@ -878,14 +883,22 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(card.sections[3].header).toContain('US & Canada Only');
 
         const gcButtonSets = card.sections[2].widgets.filter((w: any) => w.type === 'ButtonSet');
-        expect(gcButtonSets.length).toBe(2);
-        gcButtonSets.forEach((bs: any) => {
+        expect(gcButtonSets.length).toBeGreaterThanOrEqual(2);
+        // First two verified affiliate partners carry gas_addon UTM attribution
+        gcButtonSets.slice(0, 2).forEach((bs: any) => {
           expect(bs.buttons.length).toBe(4); // $15, $25, $50, $100
           bs.buttons.forEach((btn: any) => {
             const url = btn.openLink.url;
             expect(url.startsWith('https://')).toBe(true);
             expect(url).toContain('utm_campaign=gas_addon');
             expect(url).not.toContain('autogifter-20');
+          });
+        });
+        gcButtonSets.forEach((bs: any) => {
+          expect(bs.buttons.length).toBe(4);
+          bs.buttons.forEach((btn: any) => {
+            expect(btn.openLink.url.startsWith('https://')).toBe(true);
+            expect(btn.openLink.url).not.toContain('autogifter-20');
           });
         });
 
@@ -3995,7 +4008,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       ).not.toThrow();
     });
 
-    it('keeps warning notice visible without rendering a broken fallback button or empty digital section when digitalPartners is empty', () => {
+    it('keeps warning notice visible and promotes unified digital gift cards without a broken affiliate fallback button when digitalPartners is empty', () => {
       jest.useFakeTimers({ now: new Date('2026-12-29T20:30:00Z') });
       setPrimaryCalendarTimeZone('America/New_York');
       AutoGifterCore.resetPartnerCredentials();
@@ -4018,7 +4031,15 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const digitalSection = card.sections.find((s: any) =>
         String(s.header || '').includes('Digital Gift Cards')
       );
-      expect(digitalSection).toBeUndefined();
+      expect(digitalSection).toBeDefined();
+      const gcButtonSets = digitalSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(gcButtonSets.length).toBeGreaterThanOrEqual(4);
+      gcButtonSets.forEach((bs: any) => {
+        bs.buttons.forEach((btn: any) => {
+          expect(btn.openLink.url).toMatch(/^https:\/\//);
+          expect(btn.openLink.url).not.toContain('autogifter-20');
+        });
+      });
 
       const { floristSection, policyWidget } = getPolicyWidget(card);
       expect(policyWidget.topLabel).toBe('⚠️ Same-Day Cutoff Passed');

@@ -810,12 +810,28 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const celebrationsList = env.document.getElementById('celebrationsList');
     const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
     expect(card).toBeDefined();
-    expect(card?.querySelector('.popup-gift-tabs')).toBeNull();
-    expect(card?.querySelector('.giftcard-section')).toBeNull();
+    expect(card?.querySelector('.popup-gift-tabs')).not.toBeNull();
+    expect(card?.querySelector('.giftcard-section')).not.toBeNull();
     const flowerSection = card?.querySelector('.flowers-section');
     expect(flowerSection).not.toBeNull();
     expect(flowerSection?.classList.contains('popup-panel-hidden')).toBe(false);
-    expect(card?.querySelectorAll('.chip-giftcard') || []).toHaveLength(0);
+    const gcChips = card?.querySelectorAll('.chip-giftcard') || [];
+    expect(gcChips.length).toBe(4);
+    gcChips.forEach((chip: any) => {
+      const href = chip.getAttribute('href') || '';
+      expect(href.startsWith('https://')).toBe(true);
+      expect(href).not.toContain('autogifter-20');
+    });
+
+    // Filtering by Under $30 hides $79.95+ flowers and keeps $15/$25 gift card tiers
+    popup.setBudgetFilter('under_30');
+    const filteredCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
+    expect(filteredCard?.querySelector('.flowers-section')).toBeNull();
+    const filteredTiers = Array.from(filteredCard?.querySelectorAll('.tier-chip') || []).map(
+      (b: any) => b.textContent
+    );
+    expect(filteredTiers).toEqual(['$15', '$25']);
+    popup.setBudgetFilter('all');
   });
 
   it('connects suggestedBrandId and suggestedAmount to pre-select digital gift card tier, partner, and click telemetry in popup when real credentials are configured', async () => {
@@ -1269,13 +1285,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         container
       );
       const giftTabs = enabledCard.querySelectorAll('.popup-gift-tab');
-      expect(giftTabs.length).toBe(2);
+      expect(giftTabs.length).toBe(3);
       const tierPills = enabledCard.querySelectorAll('.tier-chip');
       const tierTexts = Array.from(tierPills).map((p: any) => p.textContent);
       expect(tierTexts).toEqual(expect.arrayContaining(['$15', '$25', '$50', '$100']));
 
+      const allTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'all') as any;
       const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
-      expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+      expect(allTab.getAttribute('aria-selected')).toBe('true');
       flowersTab.dispatchEvent(new MockEvent('click'));
       expect(flowersTab.getAttribute('aria-selected')).toBe('true');
     } finally {
@@ -1719,7 +1736,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
-  it('omits popup digital fallback button when no digital partners are configured and includes dark-mode rules in popup.css', () => {
+  it('renders popup digital fallback tab-switch button for unified gift cards without affiliate credentials and includes dark-mode rules in popup.css', () => {
     core.resetPartnerCredentials();
     const container = env.document.createElement('div');
     const card = popup.renderCelebrationCard(
@@ -1733,7 +1750,16 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       },
       container
     );
-    expect(card.querySelector('.popup-digital-fallback-link')).toBeNull();
+    const fallbackBtn = card.querySelector('.popup-digital-fallback-link');
+    expect(fallbackBtn).not.toBeNull();
+    expect(fallbackBtn?.tagName).toBe('BUTTON');
+    fallbackBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(card.querySelector('.flowers-section')?.classList.contains('popup-panel-hidden')).toBe(
+      true
+    );
+    expect(card.querySelector('.giftcard-section')?.classList.contains('popup-panel-hidden')).toBe(
+      false
+    );
     expect(
       card.querySelector('.flowers-section')?.querySelector('.popup-delivery-policy-banner')
     ).not.toBeNull();

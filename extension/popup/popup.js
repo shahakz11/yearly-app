@@ -133,6 +133,8 @@
 
     var currentSettings = null;
     var activeRegion = null;
+    var activeBudgetFilter = 'all';
+    var activeSortOrder = 'recommended';
     var selectedSyncWindowDays = 365;
     var selectedCalendarIdSet = null;
     var connectedAccountEmail = null;
@@ -394,6 +396,46 @@
           : region || 'US';
       updateRegionToggleButtons();
       renderCelebrationsPage();
+    }
+
+    function getActiveBudgetFilter() {
+      return activeBudgetFilter || 'all';
+    }
+
+    function setBudgetFilter(budget) {
+      activeBudgetFilter = budget || 'all';
+      updateBudgetFilterButtons();
+      renderCelebrationsPage();
+    }
+
+    function getActiveSortOrder() {
+      return activeSortOrder || 'recommended';
+    }
+
+    function setSortOrder(sort) {
+      activeSortOrder = sort || 'recommended';
+      if (typeof document !== 'undefined') {
+        var sortEl = document.getElementById('popupSortSelect');
+        if (sortEl) sortEl.value = activeSortOrder;
+      }
+      renderCelebrationsPage();
+    }
+
+    function updateBudgetFilterButtons() {
+      if (typeof document === 'undefined') return;
+      var bar = document.getElementById('popupBudgetFilterBar');
+      if (!bar) return;
+      var chips = bar.querySelectorAll('.popup-budget-chip');
+      for (var i = 0; i < chips.length; i++) {
+        var isMatch = chips[i].dataset.budget === activeBudgetFilter;
+        if (isMatch) {
+          chips[i].classList.add('active');
+          chips[i].setAttribute('aria-pressed', 'true');
+        } else {
+          chips[i].classList.remove('active');
+          chips[i].setAttribute('aria-pressed', 'false');
+        }
+      }
     }
 
     function updateRegionToggleButtons() {
@@ -939,8 +981,89 @@
       policyBanner.appendChild(scopeLine);
       policyBanner.appendChild(cutoffLine);
 
-      var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 3) : [];
       var affiliateId = getConfiguredAffiliateId(core);
+      var budgetFilter = getActiveBudgetFilter();
+      var sortOrder = getActiveSortOrder();
+      var bestsellers =
+        budgetFilter === 'all' && sortOrder === 'recommended' && core.getBestsellers
+          ? core.getBestsellers(occasionCategory, 3)
+          : core && typeof core.queryUnifiedCatalog === 'function'
+            ? core.queryUnifiedCatalog({
+                occasion: occasionCategory,
+                category: 'flowers',
+                budget: budgetFilter,
+                sort: sortOrder,
+                region: region,
+                surface: 'ext_popup',
+                affiliateId: affiliateId,
+                deliveryDate: deliveryDateForUrls,
+                flowerLimit: 3,
+              })
+            : core.getBestsellers
+              ? core.getBestsellers(occasionCategory, 3)
+              : [];
+      var unifiedGiftCards =
+        core && typeof core.queryUnifiedCatalog === 'function'
+          ? core.queryUnifiedCatalog({
+              occasion: occasionCategory,
+              category: 'gift_card',
+              budget: budgetFilter,
+              sort: sortOrder,
+              region: region,
+              surface: 'chrome_popup',
+              recipientName: recipientName,
+              amount: selectedAmount,
+            })
+          : digitalPartners.map(function (p) {
+              return {
+                id: p.id,
+                partnerId: p.id,
+                name: p.name,
+                logoEmoji: p.logoEmoji || '🎁',
+                matchingAmounts: standardAmounts,
+                defaultAmount: selectedAmount,
+                isVerifiedAffiliate: true,
+              };
+            });
+
+      var availableTierAmounts =
+        unifiedGiftCards.length > 0 &&
+        Array.isArray(unifiedGiftCards[0].matchingAmounts) &&
+        unifiedGiftCards[0].matchingAmounts.length > 0
+          ? unifiedGiftCards[0].matchingAmounts
+          : standardAmounts;
+      if (availableTierAmounts.indexOf(selectedAmount) === -1) {
+        selectedAmount =
+          unifiedGiftCards.length > 0 &&
+          unifiedGiftCards[0].defaultAmount &&
+          availableTierAmounts.indexOf(unifiedGiftCards[0].defaultAmount) !== -1
+            ? unifiedGiftCards[0].defaultAmount
+            : availableTierAmounts[0];
+        card.dataset.selectedAmount = String(selectedAmount);
+      }
+
+      function buildPopupGiftCardUrl(gcItem, amt) {
+        if (!gcItem) return '';
+        var pId = gcItem.partnerId || gcItem.id;
+        var url = '';
+        if (gcItem.isVerifiedAffiliate && core && typeof core.buildPartnerUrl === 'function') {
+          url = core.buildPartnerUrl(pId, {
+            amount: amt,
+            surface: 'chrome_popup',
+            occasion: occasionCategory || celebrationType,
+            recipientName: recipientName,
+          });
+        }
+        if (!url && core && typeof core.buildGiftUrl === 'function') {
+          url = core.buildGiftUrl(
+            gcItem.id,
+            amt,
+            'chrome_popup__' + (occasionCategory || celebrationType),
+            recipientName
+          );
+        }
+        return normalizeHttpsUrl(url || gcItem.checkoutUrl || '');
+      }
 
       // --- SECTION 0: PERSONALIZED GREETING & 1-TAP SHARE BAR ---
       var greetingTones = ['warm', 'fun', 'formal'];
@@ -956,7 +1079,13 @@
       var activeTone = greetingTones[0];
       var activeRelationship = 'friend';
       var activeGiftTab =
-        digitalPartners.length > 0 && !surfaceInfo.isNorthAmerica ? 'giftcards' : 'flowers';
+        unifiedGiftCards.length > 0 && !surfaceInfo.isNorthAmerica
+          ? 'giftcards'
+          : bestsellers.length > 0 && unifiedGiftCards.length > 0
+            ? 'all'
+            : bestsellers.length > 0
+              ? 'flowers'
+              : 'giftcards';
 
       function buildCurrentPopupGreeting() {
         if (core && typeof core.generateGreeting === 'function') {
@@ -1102,29 +1231,22 @@
       });
 
       function getActivePopupGiftContext() {
-        if (
-          activeGiftTab === 'giftcards' &&
-          digitalPartners.length > 0 &&
-          core &&
-          typeof core.buildPartnerUrl === 'function'
-        ) {
+        if (activeGiftTab === 'giftcards' && unifiedGiftCards.length > 0) {
           var chosenPartner = null;
-          for (var pi = 0; pi < digitalPartners.length; pi++) {
-            if (digitalPartners[pi].id === selectedBrandId) {
-              chosenPartner = digitalPartners[pi];
+          for (var pi = 0; pi < unifiedGiftCards.length; pi++) {
+            if (
+              unifiedGiftCards[pi].id === selectedBrandId ||
+              unifiedGiftCards[pi].partnerId === selectedBrandId
+            ) {
+              chosenPartner = unifiedGiftCards[pi];
               break;
             }
           }
-          chosenPartner = chosenPartner || digitalPartners[0];
-          var pUrl = core.buildPartnerUrl(chosenPartner.id, {
-            amount: selectedAmount,
-            surface: 'chrome_popup',
-            occasion: occasionCategory || celebrationType,
-            recipientName: recipientName,
-          });
+          chosenPartner = chosenPartner || unifiedGiftCards[0];
+          var pUrl = buildPopupGiftCardUrl(chosenPartner, selectedAmount);
           if (pUrl) {
             return {
-              giftLink: normalizeHttpsUrl(pUrl),
+              giftLink: pUrl,
               brandName: chosenPartner.name,
               amount: selectedAmount,
             };
@@ -1202,17 +1324,25 @@
       greetingBox.appendChild(shareBar);
       card.appendChild(greetingBox);
 
-      // --- GIFT CARDS VS FLOWER BOUQUETS TAB SWITCHER ---
+      // --- UNIFIED GIFT TAB SWITCHER (ALL / GIFT CARDS / FLOWERS) ---
       var giftCardSection = null;
       var flowerSection = null;
       var popupGcTab = null;
       var popupFlTab = null;
       var syncPopupGiftTabs = null;
 
-      if (digitalPartners.length > 0 && bestsellers && bestsellers.length > 0) {
+      if (unifiedGiftCards.length > 0 && bestsellers && bestsellers.length > 0) {
         var popupTabsRow = document.createElement('div');
         popupTabsRow.className = 'popup-gift-tabs';
         popupTabsRow.setAttribute('role', 'tablist');
+
+        var popupAllTab = document.createElement('button');
+        popupAllTab.type = 'button';
+        popupAllTab.className = 'popup-gift-tab' + (activeGiftTab === 'all' ? ' active' : '');
+        popupAllTab.dataset.tab = 'all';
+        popupAllTab.setAttribute('role', 'tab');
+        popupAllTab.setAttribute('aria-selected', activeGiftTab === 'all' ? 'true' : 'false');
+        setIconText(popupAllTab, '✨', 'All');
 
         popupGcTab = document.createElement('button');
         popupGcTab.type = 'button';
@@ -1220,7 +1350,7 @@
         popupGcTab.dataset.tab = 'giftcards';
         popupGcTab.setAttribute('role', 'tab');
         popupGcTab.setAttribute('aria-selected', activeGiftTab === 'giftcards' ? 'true' : 'false');
-        setIconText(popupGcTab, '🎁', 'Gift Cards ($15–$100)');
+        setIconText(popupGcTab, '🎁', 'Gift Cards');
 
         popupFlTab = document.createElement('button');
         popupFlTab.type = 'button';
@@ -1228,26 +1358,40 @@
         popupFlTab.dataset.tab = 'flowers';
         popupFlTab.setAttribute('role', 'tab');
         popupFlTab.setAttribute('aria-selected', activeGiftTab === 'flowers' ? 'true' : 'false');
-        setIconText(popupFlTab, '💐', 'Flower Bouquets');
+        setIconText(popupFlTab, '💐', 'Flowers');
 
         syncPopupGiftTabs = function () {
-          if (activeGiftTab === 'giftcards') {
-            popupGcTab.classList.add('active');
-            popupFlTab.classList.remove('active');
-            popupGcTab.setAttribute('aria-selected', 'true');
-            popupFlTab.setAttribute('aria-selected', 'false');
+          [
+            { btn: popupAllTab, active: activeGiftTab === 'all' },
+            { btn: popupGcTab, active: activeGiftTab === 'giftcards' },
+            { btn: popupFlTab, active: activeGiftTab === 'flowers' },
+          ].forEach(function (entry) {
+            if (entry.active) {
+              entry.btn.classList.add('active');
+              entry.btn.setAttribute('aria-selected', 'true');
+            } else {
+              entry.btn.classList.remove('active');
+              entry.btn.setAttribute('aria-selected', 'false');
+            }
+          });
+          if (activeGiftTab === 'all') {
+            if (giftCardSection) giftCardSection.classList.remove('popup-panel-hidden');
+            if (flowerSection) flowerSection.classList.remove('popup-panel-hidden');
+          } else if (activeGiftTab === 'giftcards') {
             if (giftCardSection) giftCardSection.classList.remove('popup-panel-hidden');
             if (flowerSection) flowerSection.classList.add('popup-panel-hidden');
           } else {
-            popupFlTab.classList.add('active');
-            popupGcTab.classList.remove('active');
-            popupFlTab.setAttribute('aria-selected', 'true');
-            popupGcTab.setAttribute('aria-selected', 'false');
             if (flowerSection) flowerSection.classList.remove('popup-panel-hidden');
             if (giftCardSection) giftCardSection.classList.add('popup-panel-hidden');
           }
           updatePopupShareLinks();
         };
+
+        popupAllTab.addEventListener('click', function (e) {
+          e.stopPropagation();
+          activeGiftTab = 'all';
+          syncPopupGiftTabs();
+        });
 
         popupGcTab.addEventListener('click', function (e) {
           e.stopPropagation();
@@ -1261,16 +1405,18 @@
           syncPopupGiftTabs();
         });
 
+        popupTabsRow.appendChild(popupAllTab);
         popupTabsRow.appendChild(popupGcTab);
         popupTabsRow.appendChild(popupFlTab);
         card.appendChild(popupTabsRow);
       }
 
-      // --- SECTION 1: DIGITAL GIFT CARDS ($15-$100, global-first) ---
-      if (digitalPartners.length > 0) {
+      // --- SECTION 1: DIGITAL GIFT CARDS ($15-$100, budget-filtered) ---
+      if (unifiedGiftCards.length > 0) {
         giftCardSection = document.createElement('div');
         giftCardSection.className =
-          'giftcard-section' + (activeGiftTab !== 'giftcards' ? ' popup-panel-hidden' : '');
+          'giftcard-section' +
+          (activeGiftTab !== 'giftcards' && activeGiftTab !== 'all' ? ' popup-panel-hidden' : '');
         giftCardSection.dataset.panel = 'giftcards';
 
         var gcHeaderRow = document.createElement('div');
@@ -1291,7 +1437,7 @@
         gcHeaderRow.appendChild(gcRegionBadge);
         giftCardSection.appendChild(gcHeaderRow);
 
-        // Price Tier Selector ($15, $25, $50, $100)
+        // Price Tier Selector ($15, $25, $50, $100 filtered by active budget)
         var tierRow = document.createElement('div');
         tierRow.className = 'tier-chips-row';
         tierRow.setAttribute('role', 'group');
@@ -1315,29 +1461,26 @@
           }
 
           partnerChipsRow.innerHTML = '';
-          digitalPartners.forEach(function (partner, partnerIdx) {
-            var url =
-              core && typeof core.buildPartnerUrl === 'function'
-                ? core.buildPartnerUrl(partner.id, {
-                    amount: selectedAmount,
-                    surface: 'chrome_popup',
-                    occasion: occasionCategory || celebrationType,
-                    recipientName: recipientName,
-                  })
-                : '';
+          unifiedGiftCards.forEach(function (gcItem, partnerIdx) {
+            var url = buildPopupGiftCardUrl(gcItem, selectedAmount);
             if (!url) return;
 
-            var isRecommended = partner.id === selectedBrandId;
+            var partnerId = gcItem.partnerId || gcItem.id;
+            var isRecommended = partnerId === selectedBrandId || gcItem.id === selectedBrandId;
             var pLink = document.createElement('a');
             pLink.href = url;
             pLink.setAttribute('href', url);
             pLink.target = '_blank';
             pLink.rel = 'noopener noreferrer';
             pLink.className = 'chip chip-giftcard' + (isRecommended ? ' chip-recommended' : '');
-            pLink.dataset.partnerId = partner.id;
+            pLink.dataset.partnerId = partnerId;
             pLink.dataset.amount = String(selectedAmount);
             pLink.style.textDecoration = 'none';
-            setIconText(pLink, partner.logoEmoji, partner.name + ' ($' + selectedAmount + ')');
+            setIconText(
+              pLink,
+              gcItem.logoEmoji || '🎁',
+              gcItem.name + ' ($' + selectedAmount + ')'
+            );
             if (isRecommended) {
               var starSpan = document.createElement('span');
               starSpan.setAttribute('aria-hidden', 'true');
@@ -1346,7 +1489,7 @@
             }
             pLink.addEventListener('click', function (e) {
               e.stopPropagation();
-              selectedBrandId = partner.id;
+              selectedBrandId = partnerId;
               updatePopupShareLinks();
               var telemetry = getTelemetry();
               if (telemetry && typeof telemetry.logOutboundClick === 'function') {
@@ -1356,7 +1499,7 @@
                     occasion: celebrationType,
                     slot: 'giftcard_' + (partnerIdx + 1),
                     actionType: 'giftcard',
-                    sku: partner.id,
+                    sku: partnerId,
                   });
                 } catch (_) {}
               }
@@ -1365,7 +1508,7 @@
           });
         }
 
-        standardAmounts.forEach(function (amt) {
+        availableTierAmounts.forEach(function (amt) {
           var tierBtn = document.createElement('button');
           tierBtn.type = 'button';
           tierBtn.className = 'tier-chip' + (amt === selectedAmount ? ' active' : '');
@@ -1384,14 +1527,14 @@
         renderPartnerChips();
         giftCardSection.appendChild(tierRow);
         giftCardSection.appendChild(partnerChipsRow);
-        card.appendChild(giftCardSection);
       }
 
-      // --- SECTION 2: FLORISTONE FLOWERS ($89.95+, US & Canada) ---
+      // --- SECTION 2: FLORISTONE FLOWERS ($79.95+, US & Canada) ---
       if (bestsellers && bestsellers.length > 0) {
         flowerSection = document.createElement('div');
         flowerSection.className =
-          'flowers-section' + (activeGiftTab !== 'flowers' ? ' popup-panel-hidden' : '');
+          'flowers-section' +
+          (activeGiftTab !== 'flowers' && activeGiftTab !== 'all' ? ' popup-panel-hidden' : '');
         flowerSection.dataset.panel = 'flowers';
 
         var flowerHeaderRow = document.createElement('div');
@@ -1537,7 +1680,7 @@
 
         flowerSection.appendChild(bouquetGrid);
 
-        if (digitalPartners.length > 0) {
+        if (unifiedGiftCards.length > 0) {
           var popupFallbackBtn = document.createElement('button');
           popupFallbackBtn.type = 'button';
           popupFallbackBtn.className = 'popup-digital-fallback-link';
@@ -1554,8 +1697,15 @@
           });
           flowerSection.appendChild(popupFallbackBtn);
         }
+      }
 
-        card.appendChild(flowerSection);
+      // Append gift sections in sort order (flowers first by default so bouquets remain prominent)
+      if (sortOrder === 'price_asc') {
+        if (giftCardSection) card.appendChild(giftCardSection);
+        if (flowerSection) card.appendChild(flowerSection);
+      } else {
+        if (flowerSection) card.appendChild(flowerSection);
+        if (giftCardSection) card.appendChild(giftCardSection);
       }
 
       // --- EXPLICIT OPT-IN CALENDAR EVENT ACTIONS ---
@@ -1712,6 +1862,7 @@
       var celebrationCount = document.getElementById('celebrationCount');
       var loadMoreContainer = document.getElementById('loadMoreContainer');
       var loadMoreBtn = document.getElementById('loadMoreBtn');
+      var budgetFilterBar = document.getElementById('popupBudgetFilterBar');
 
       if (celebrationCount) {
         celebrationCount.textContent = String(
@@ -1723,6 +1874,7 @@
         if (celebrationsList) celebrationsList.innerHTML = '';
         renderedCount = 0;
         renderedCelebrationsRef = loadedCelebrations || [];
+        if (budgetFilterBar) budgetFilterBar.classList.add('hidden');
         if (!isGoogleAuthorized) {
           if (welcomeCard) welcomeCard.classList.remove('hidden');
           if (emptyState) emptyState.classList.add('hidden');
@@ -1774,6 +1926,7 @@
         renderedCount = 0;
       }
 
+      if (budgetFilterBar) budgetFilterBar.classList.remove('hidden');
       if (welcomeCard) welcomeCard.classList.add('hidden');
       if (emptyState) emptyState.classList.add('hidden');
       if (syncAllEventsBtn) syncAllEventsBtn.classList.remove('hidden');
@@ -2103,6 +2256,27 @@
         regionGlobalBtn.dataset.regionBound = 'true';
         regionGlobalBtn.addEventListener('click', function () {
           setRegion('GLOBAL');
+        });
+      }
+
+      var budgetFilterBar = document.getElementById('popupBudgetFilterBar');
+      if (budgetFilterBar && !budgetFilterBar.dataset.budgetBound) {
+        budgetFilterBar.dataset.budgetBound = 'true';
+        var budgetChips = budgetFilterBar.querySelectorAll('.popup-budget-chip');
+        for (var bi = 0; bi < budgetChips.length; bi++) {
+          (function (chipBtn) {
+            chipBtn.addEventListener('click', function () {
+              setBudgetFilter(chipBtn.dataset.budget || 'all');
+            });
+          })(budgetChips[bi]);
+        }
+      }
+
+      var popupSortSelect = document.getElementById('popupSortSelect');
+      if (popupSortSelect && !popupSortSelect.dataset.sortBound) {
+        popupSortSelect.dataset.sortBound = 'true';
+        popupSortSelect.addEventListener('change', function () {
+          setSortOrder(popupSortSelect.value || 'recommended');
         });
       }
       updateRegionToggleButtons();
@@ -2930,6 +3104,10 @@
       init: init,
       setRegion: setRegion,
       getActiveRegion: getActiveRegion,
+      setBudgetFilter: setBudgetFilter,
+      getActiveBudgetFilter: getActiveBudgetFilter,
+      setSortOrder: setSortOrder,
+      getActiveSortOrder: getActiveSortOrder,
       refreshCelebrations: refreshCelebrations,
       handleSyncAllEvents: handleSyncAllEvents,
       handleSwitchAccount: handleSwitchAccount,

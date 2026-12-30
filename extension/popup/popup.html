@@ -162,6 +162,19 @@
           <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false"><span aria-hidden="true">🌍</span> Global</button>
         </div>
       </div>
+      <div id="popupBudgetFilterBar" class="popup-budget-bar hidden">
+        <div class="popup-budget-chips" role="group" aria-label="Filter gifts by budget">
+          <button type="button" class="popup-budget-chip active" data-budget="all" aria-pressed="true">All</button>
+          <button type="button" class="popup-budget-chip" data-budget="under_30" aria-pressed="false">Under $30</button>
+          <button type="button" class="popup-budget-chip" data-budget="under_60" aria-pressed="false">Under $60</button>
+          <button type="button" class="popup-budget-chip" data-budget="80_plus" aria-pressed="false">$80+</button>
+        </div>
+        <select id="popupSortSelect" class="popup-sort-select" aria-label="Sort gifts">
+          <option value="recommended">Recommended</option>
+          <option value="price_asc">Low → High</option>
+          <option value="price_desc">High → Low</option>
+        </select>
+      </div>
       <div id="loadingIndicator" class="loading-state hidden" role="status" aria-live="polite">
         <div class="spinner" aria-hidden="true"></div>
         <span>Scanning upcoming celebrations...</span>

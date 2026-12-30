@@ -2318,9 +2318,72 @@ function buildCelebrationCard(
   var deliveryDateForUrls =
     deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
 
-  // Fetch Top 3 FloristOne Bestsellers for a compact sidebar view
-  var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 3) : [];
+  // Fetch unified catalog (flowers + budget-friendly gift cards) filtered by budget tier
+  var activeBudgetFilter =
+    greetingOptions && greetingOptions.budgetFilter ? String(greetingOptions.budgetFilter) : 'all';
   var affiliateId = getConfiguredFloristAffiliateId(core);
+  var bestsellers =
+    activeBudgetFilter === 'all' && core.getBestsellers
+      ? core.getBestsellers(occasionCategory, 3)
+      : core && typeof core.queryUnifiedCatalog === 'function'
+        ? core.queryUnifiedCatalog({
+            occasion: occasionCategory,
+            category: 'flowers',
+            budget: activeBudgetFilter,
+            locale: userLocale,
+            surface: 'gas_addon',
+            affiliateId: affiliateId,
+            deliveryDate: deliveryDateForUrls,
+            flowerLimit: 3,
+          })
+        : core.getBestsellers
+          ? core.getBestsellers(occasionCategory, 3)
+          : [];
+  var unifiedGiftCards =
+    core && typeof core.queryUnifiedCatalog === 'function'
+      ? core.queryUnifiedCatalog({
+          occasion: occasionCategory,
+          category: 'gift_card',
+          budget: activeBudgetFilter,
+          locale: userLocale,
+          surface: 'gas_addon',
+          recipientName: recipientName,
+          amount: 25,
+        })
+      : (surfaceInfo.digitalGiftCards || []).map(function (p) {
+          return {
+            id: p.id,
+            partnerId: p.id,
+            name: p.name,
+            subtitle: p.tagline || 'Digital Gift Card',
+            logoEmoji: p.logoEmoji || '🎁',
+            matchingAmounts:
+              core && Array.isArray(core.STANDARD_AMOUNTS)
+                ? core.STANDARD_AMOUNTS
+                : [15, 25, 50, 100],
+            isGlobal: Boolean(p.isGlobal),
+            regionLabel: p.regionLabel || 'US & Canada',
+            isVerifiedAffiliate: true,
+          };
+        });
+
+  function buildGasGiftCardUrl(gcItem, amt) {
+    if (!gcItem) return '';
+    var pId = gcItem.partnerId || gcItem.id;
+    var url = '';
+    if (gcItem.isVerifiedAffiliate && core && typeof core.buildPartnerUrl === 'function') {
+      url = core.buildPartnerUrl(pId, {
+        amount: amt,
+        surface: 'gas_addon',
+        occasion: occasionCategory,
+        recipientName: recipientName,
+      });
+    }
+    if (!url && core && typeof core.buildGiftUrl === 'function') {
+      url = core.buildGiftUrl(gcItem.id, amt, 'gas_addon__' + occasionCategory, recipientName);
+    }
+    return url || gcItem.checkoutUrl || '';
+  }
 
   var card = CardService.newCardBuilder().setHeader(
     buildCardHeader('Yearly 🎁', recipientName + "'s Celebration")
@@ -2540,6 +2603,38 @@ function buildCelebrationCard(
   configureCollapsibleSection(greetingSection, 2);
   card.addSection(greetingSection);
 
+  // Helper to build the CardService budget filter dropdown widget
+  function buildBudgetFilterDropdownWidget() {
+    if (typeof CardService.newSelectionInput !== 'function') return null;
+    var budgetDropdown = CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.DROPDOWN)
+      .setTitle('Budget Filter')
+      .setFieldName('budgetFilter')
+      .addItem('All Budgets', 'all', activeBudgetFilter === 'all')
+      .addItem('Under $30', 'under_30', activeBudgetFilter === 'under_30')
+      .addItem('Under $60', 'under_60', activeBudgetFilter === 'under_60')
+      .addItem('$80+', '80_plus', activeBudgetFilter === '80_plus');
+    if (typeof budgetDropdown.setOnChangeAction === 'function') {
+      budgetDropdown.setOnChangeAction(
+        CardService.newAction()
+          .setFunctionName('onSelectBudgetFilter')
+          .setParameters({
+            calendarId: String(targetCalId),
+            eventId: String(targetEvtId),
+            recipientName: String(recipientName),
+            celebrationType: String(celebrationType),
+            occasionCategory: String(occasionCategory),
+            userLocale: String(userLocale || ''),
+            currentTone: String(selectedTone),
+            relationship: String(selectedRelationship),
+          })
+      );
+    }
+    return budgetDropdown;
+  }
+
+  var budgetDropdownAdded = false;
+
   // --- SECTION 1: TOP FLORISTONE BOUQUETS ($79.95+, US & CANADA) ---
   var floristSection = null;
   if (bestsellers.length > 0) {
@@ -2557,6 +2652,12 @@ function buildCelebrationCard(
             ? '⚠️ Event Date Passed'
             : '⚠️ Same-Day Cutoff Passed'
         : '🇺🇸🇨🇦 US & Canada Delivery Policy';
+
+    var floristBudgetWidget = buildBudgetFilterDropdownWidget();
+    if (floristBudgetWidget) {
+      floristSection.addWidget(floristBudgetWidget);
+      budgetDropdownAdded = true;
+    }
 
     floristSection.addWidget(
       CardService.newDecoratedText()
@@ -2663,13 +2764,21 @@ function buildCelebrationCard(
     }
   }
 
-  // --- SECTION 2: DIGITAL GIFT CARDS ($15-$100 TIERS, ONLY WHEN VERIFIED) ---
+  // --- SECTION 2: GIFT CARDS ($15-$100 TIERS, BUDGET-FILTERED) ---
   var giftCardSection = null;
-  if (digitalPartners.length > 0) {
+  if (unifiedGiftCards.length > 0) {
     var gcHeader = surfaceInfo.isNorthAmerica
       ? '🎁 Digital Gift Cards ($15–$100)'
       : '🌍 Global Digital Gift Cards ($15–$100)';
     giftCardSection = CardService.newCardSection().setHeader(gcHeader);
+
+    if (!budgetDropdownAdded) {
+      var gcBudgetWidget = buildBudgetFilterDropdownWidget();
+      if (gcBudgetWidget) {
+        giftCardSection.addWidget(gcBudgetWidget);
+        budgetDropdownAdded = true;
+      }
+    }
 
     giftCardSection.addWidget(
       CardService.newDecoratedText()
@@ -2681,46 +2790,45 @@ function buildCelebrationCard(
         .setBottomLabel(
           deliveryPolicy.recommendDigitalGiftCard && deliveryPolicy.digitalFallbackCta
             ? deliveryPolicy.digitalFallbackCta
-            : 'Pick a $15, $25, $50, or $100 tier to open partner checkout in 1 click.'
+            : 'Pick a $15, $25, $50, or $100 tier to open checkout in 1 click.'
         )
         .setWrapText(true)
     );
 
-    var tierAmounts =
+    var fallbackAmounts =
       core && Array.isArray(core.STANDARD_AMOUNTS) && core.STANDARD_AMOUNTS.length > 0
         ? core.STANDARD_AMOUNTS
         : [15, 25, 50, 100];
-    digitalPartners.forEach(function (partner, partnerIndex) {
+    unifiedGiftCards.forEach(function (gcItem, gcIndex) {
       giftCardSection.addWidget(
         CardService.newDecoratedText()
-          .setText(partner.logoEmoji + ' <b>' + partner.name + '</b>')
+          .setText((gcItem.logoEmoji || '🎁') + ' <b>' + gcItem.name + '</b>')
           .setBottomLabel(
-            (partner.isGlobal ? '🌍 ' : '🇺🇸 ') + partner.regionLabel + ' • ' + partner.tagline
+            (gcItem.isGlobal ? '🌍 ' : '🇺🇸 ') +
+              (gcItem.regionLabel || 'US & Canada') +
+              ' • ' +
+              (gcItem.subtitle || gcItem.description || 'Instant digital delivery')
           )
           .setWrapText(true)
       );
 
+      var itemAmounts =
+        Array.isArray(gcItem.matchingAmounts) && gcItem.matchingAmounts.length > 0
+          ? gcItem.matchingAmounts
+          : fallbackAmounts;
       var tierBtnSet = CardService.newButtonSet();
-      tierAmounts.forEach(function (amt) {
-        var partnerUrl =
-          core && typeof core.buildPartnerUrl === 'function'
-            ? core.buildPartnerUrl(partner.id, {
-                amount: amt,
-                surface: 'gas_addon',
-                occasion: occasionCategory,
-                recipientName: recipientName,
-              })
-            : '';
-        if (partnerUrl) {
+      itemAmounts.forEach(function (amt) {
+        var gcUrl = buildGasGiftCardUrl(gcItem, amt);
+        if (gcUrl) {
           var btn = CardService.newTextButton()
             .setText('Send $' + amt)
             .setTextButtonStyle(
-              partnerIndex === 0 && amt === 25
+              gcIndex === 0 && amt === (gcItem.defaultAmount || 25)
                 ? CardService.TextButtonStyle.FILLED
                 : CardService.TextButtonStyle.OUTLINED
             )
             .setOpenLink(
-              CardService.newOpenLink().setUrl(partnerUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
+              CardService.newOpenLink().setUrl(gcUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
             );
           tierBtnSet.addButton(btn);
         }
@@ -2771,13 +2879,8 @@ function buildCelebrationCard(
         )
     );
 
-    if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
-      var gasFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
-        amount: 25,
-        surface: 'gas_addon',
-        occasion: occasionCategory,
-        recipientName: recipientName,
-      });
+    if (unifiedGiftCards.length > 0) {
+      var gasFallbackUrl = buildGasGiftCardUrl(unifiedGiftCards[0], 25);
       if (gasFallbackUrl) {
         moreBtnSet.addButton(
           CardService.newTextButton()
@@ -3624,6 +3727,7 @@ function buildUpdatedGreetingResponse(
         tone: nextTone,
         relationship: relationship,
         greeting: greeting,
+        budgetFilter: params.budgetFilter || 'all',
         variantIndex: safeVariantIndex,
       }
     );
@@ -3744,6 +3848,41 @@ function onShareGreetingEmail(e) {
   return CardService.newActionResponseBuilder()
     .setOpenLink(CardService.newOpenLink().setUrl(shareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE))
     .build();
+}
+
+/**
+ * CardService action callback when the user selects a budget filter tier from the dropdown,
+ * re-rendering the celebration card with matching gift cards and/or FloristOne bouquets.
+ */
+function onSelectBudgetFilter(e) {
+  var params = (e && e.parameters) || {};
+  var rawBudget = extractCardFormStringInput(e, 'budgetFilter') || params.budgetFilter || 'all';
+  var allowedBudgets = ['all', 'under_30', 'under_60', '80_plus'];
+  var selectedBudget = allowedBudgets.indexOf(rawBudget) !== -1 ? rawBudget : 'all';
+  var budgetLabels = {
+    all: 'All Budgets',
+    under_30: 'Under $30',
+    under_60: 'Under $60',
+    '80_plus': '$80+',
+  };
+
+  var nextParams = {
+    calendarId: params.calendarId || 'primary',
+    eventId: params.eventId || '',
+    recipientName: params.recipientName || 'Friend',
+    celebrationType: params.celebrationType || 'birthday',
+    occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
+    userLocale: params.userLocale || '',
+    budgetFilter: selectedBudget,
+  };
+
+  return buildUpdatedGreetingResponse(
+    nextParams,
+    params.currentTone || 'warm',
+    params.relationship || 'friend',
+    undefined,
+    'Filtered gifts: ' + (budgetLabels[selectedBudget] || 'All Budgets')
+  );
 }
 
 /**
@@ -5237,6 +5376,7 @@ if (typeof module !== 'undefined' && module.exports) {
     isCalendarReadOnly: isCalendarReadOnly,
     onRegenerateGreeting: onRegenerateGreeting,
     onSelectGreetingTone: onSelectGreetingTone,
+    onSelectBudgetFilter: onSelectBudgetFilter,
     onShareGreetingWhatsApp: onShareGreetingWhatsApp,
     onShareGreetingEmail: onShareGreetingEmail,
     testEnrichmentInEditor: testEnrichmentInEditor,
