@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -283,6 +284,88 @@ test('cws_publish_item defaults to safe dry-run preview without executing mutati
       assert.equal(payload.target, 'trustedTesters');
     } finally {
       await srv.close();
+    }
+  });
+});
+
+test('audit_yearly_site and check_external_urls block loopback and metadata URLs with zero requests sent', async () => {
+  await withSavedEnv(async () => {
+    process.env.MCP_AUTH_TOKEN = 'test-secret-token';
+    let markerHits = 0;
+    const markerServer = http.createServer((_req, res) => {
+      markerHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<html><head><title>INTERNAL_SECRET_MARKER</title></head><body>secret</body></html>');
+    });
+    await new Promise((resolve) => markerServer.listen(0, '127.0.0.1', resolve));
+    const markerPort = markerServer.address().port;
+
+    const srv = await startTestServer();
+    const auth = { Authorization: 'Bearer test-secret-token' };
+
+    try {
+      const blockedTargets = [
+        `http://127.0.0.1:${markerPort}/internal-probe`,
+        'https://127.0.0.1/internal-probe',
+        'http://169.254.169.254/latest/meta-data/',
+        'https://169.254.169.254/latest/meta-data/',
+        'https://metadata.google.internal/computeMetadata/v1/',
+      ];
+
+      for (const targetUrl of blockedTargets) {
+        const auditRes = await mcpPost(
+          srv.baseUrl,
+          '/analytics/mcp',
+          {
+            jsonrpc: '2.0',
+            id: 30,
+            method: 'tools/call',
+            params: { name: 'audit_yearly_site', arguments: { paths: [targetUrl] } },
+          },
+          auth,
+        );
+        const auditStr = JSON.stringify(auditRes.json);
+        assert.equal(
+          auditStr.includes('INTERNAL_SECRET_MARKER'),
+          false,
+          `audit_yearly_site leaked marker for ${targetUrl}`,
+        );
+        assert.ok(
+          auditRes.json.error || auditRes.json.result?.isError === true,
+          `Expected audit_yearly_site to return an error for ${targetUrl}, got: ${auditStr}`,
+        );
+
+        const checkRes = await mcpPost(
+          srv.baseUrl,
+          '/ops/mcp',
+          {
+            jsonrpc: '2.0',
+            id: 31,
+            method: 'tools/call',
+            params: { name: 'check_external_urls', arguments: { urls: [targetUrl] } },
+          },
+          auth,
+        );
+        const checkStr = JSON.stringify(checkRes.json);
+        assert.equal(
+          checkStr.includes('INTERNAL_SECRET_MARKER'),
+          false,
+          `check_external_urls leaked marker for ${targetUrl}`,
+        );
+        assert.ok(
+          checkRes.json.error || checkRes.json.result?.isError === true,
+          `Expected check_external_urls to return an error for ${targetUrl}, got: ${checkStr}`,
+        );
+      }
+
+      assert.equal(
+        markerHits,
+        0,
+        `Expected 0 requests to loopback marker server, got ${markerHits}`,
+      );
+    } finally {
+      await srv.close();
+      await new Promise((resolve) => markerServer.close(resolve));
     }
   });
 });
