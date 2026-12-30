@@ -102,7 +102,7 @@ describe('Tier 2: Boundary & Corner Cases (Shipped Runtime Code)', () => {
     badge.click();
     badge.click();
 
-    expect(env.document.querySelectorAll('#autogifter-modal').length).toBe(1);
+    expect(env.document.querySelectorAll('#autogifter-modal-host').length).toBe(1);
   });
 
   it('GAS AddOn handles missing event IDs and non-existent calendar events gracefully', () => {

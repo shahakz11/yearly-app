@@ -2320,4 +2320,142 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       }
     }
   });
+
+  it('bounds HTTP 401 retry to a single attempt so revoked grants do not loop infinitely', async () => {
+    let tokenCalls = 0;
+    env.chrome.identity.getAuthToken = jest.fn((_opts: any, cb: (token: string | null) => void) => {
+      tokenCalls += 1;
+      cb(`revoked-token-${tokenCalls}`);
+    });
+    const removeSpy = jest.spyOn(env.chrome.identity, 'removeCachedAuthToken');
+
+    (global as any).fetch = jest.fn().mockImplementation(() =>
+      Promise.resolve({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: { code: 401, message: 'Invalid Credentials' } }),
+      })
+    );
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('HTTP 401');
+    expect(removeSpy).toHaveBeenCalledTimes(1);
+    expect(tokenCalls).toBe(2);
+  });
+
+  it('falls back to manifest client ID ending in 024ffd6 when chrome.runtime.getManifest is unavailable', () => {
+    const prevId = env.chrome.runtime.id;
+    const prevGetManifest = env.chrome.runtime.getManifest;
+    env.chrome.runtime.id = 'unmapped-test-extension-id';
+    delete env.chrome.runtime.getManifest;
+
+    try {
+      const clientId = storage.getOAuthClientId();
+      expect(clientId).toBe(
+        '729862306327-an80jd949sgt4j0crmleunlhm024ffd6.apps.googleusercontent.com'
+      );
+    } finally {
+      env.chrome.runtime.id = prevId;
+      env.chrome.runtime.getManifest = prevGetManifest;
+    }
+  });
+
+  it('maps OAuth 401 and authorization failures in handleSyncAllEvents to plain recovery copy directing users to Retry Sync', async () => {
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncFeedback);
+
+    const syncSpy = jest
+      .spyOn(storage, 'syncAllCelebrations')
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'Google Calendar API error (HTTP 401)',
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'Google Calendar authorization could not be completed.',
+      });
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+      expect(syncFeedback.className).toContain('error');
+      expect(syncFeedback.textContent).toContain(
+        'Google Calendar access expired. Click Retry Sync to reconnect.'
+      );
+      expect(syncFeedback.textContent).not.toContain('HTTP 401');
+      expect(syncFeedback.querySelector('.btn-retry-sync')).not.toBeNull();
+
+      await popup.handleSyncAllEvents(true, false);
+      expect(syncFeedback.className).toContain('error');
+      expect(syncFeedback.textContent).toContain(
+        'Google Calendar authorization was not completed. Click Retry Sync to try again.'
+      );
+      expect(syncFeedback.querySelector('.btn-retry-sync')).not.toBeNull();
+    } finally {
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('renders inline Retry Sync, Open Google Calendar, and Support & FAQ recovery controls in #syncFeedback on sync errors without injecting HTML', async () => {
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    syncFeedback.className = 'sync-feedback hidden';
+    env.document.body.appendChild(syncFeedback);
+
+    const syncSpy = jest
+      .spyOn(storage, 'syncAllCelebrations')
+      .mockRejectedValueOnce(new Error('<img src=x onerror=alert(1)> network timeout'));
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+
+      expect(syncFeedback.className).toContain('error');
+      expect(syncFeedback.classList.contains('hidden')).toBe(false);
+      expect(syncFeedback.querySelector('img')).toBeNull();
+
+      const retryBtn = syncFeedback.querySelector('#retrySyncBtn') as any;
+      expect(retryBtn).not.toBeNull();
+      expect(retryBtn.textContent).toBe('Retry Sync');
+
+      const openCalLink = syncFeedback.querySelector('#syncOpenCalendarLink') as any;
+      expect(openCalLink).not.toBeNull();
+      expect(openCalLink.textContent).toBe('Open Google Calendar');
+      expect(openCalLink.href).toBe('https://calendar.google.com/');
+      expect(openCalLink.target).toBe('_blank');
+      expect(openCalLink.rel).toBe('noopener noreferrer');
+
+      const supportLink = syncFeedback.querySelector('#syncSupportLink') as any;
+      expect(supportLink).not.toBeNull();
+      expect(supportLink.textContent).toBe('Support & FAQ');
+      expect(supportLink.href).toBe('https://yearly.click/support.html');
+      expect(supportLink.target).toBe('_blank');
+      expect(supportLink.rel).toBe('noopener noreferrer');
+    } finally {
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('includes Open Google Calendar and Support & FAQ links in popup.html #emptyState and Support & FAQ in .popup-footer', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const html = fs.readFileSync(
+      path.resolve(__dirname, '../../extension/popup/popup.html'),
+      'utf8'
+    );
+
+    const emptyStateMatch = html.match(/<div id="emptyState"[\s\S]*?<\/div>\s*<\/main>/);
+    expect(emptyStateMatch).not.toBeNull();
+    const emptyStateHtml = emptyStateMatch![0];
+    expect(emptyStateHtml).toContain('href="https://calendar.google.com/"');
+    expect(emptyStateHtml).toContain('Open Google Calendar');
+    expect(emptyStateHtml).toContain('href="https://yearly.click/support.html"');
+    expect(emptyStateHtml).toContain('Support &amp; FAQ');
+
+    const footerMatch = html.match(/<footer class="popup-footer">[\s\S]*?<\/footer>/);
+    expect(footerMatch).not.toBeNull();
+    const footerHtml = footerMatch![0];
+    expect(footerHtml).toContain('href="https://yearly.click/support.html"');
+    expect(footerHtml).toContain('Support &amp; FAQ');
+  });
 });

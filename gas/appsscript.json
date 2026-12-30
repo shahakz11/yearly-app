@@ -37,6 +37,10 @@
       ],
       "universalActions": [
         {
+          "label": "View Health Logs",
+          "runFunction": "onViewHealthLogsCard"
+        },
+        {
           "label": "Privacy Policy",
           "openLink": "https://yearly.click/privacy.html"
         },
