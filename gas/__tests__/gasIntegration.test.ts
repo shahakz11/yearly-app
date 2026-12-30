@@ -2894,4 +2894,288 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(supportNoEvent.openLink.url).toBe('https://yearly.click/support.html');
     });
   });
+
+  // =========================================================================
+  // 13. Shared Calendar Sync Scanner & autoSyncWeeklyTrigger Coverage
+  // =========================================================================
+  describe('13. Shared Calendar Sync Scanner & autoSyncWeeklyTrigger Coverage', () => {
+    function futureDateStrings(offsetDays: number) {
+      const start = new Date();
+      start.setDate(start.getDate() + offsetDays);
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+      const fmt = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return { startDate: fmt(start), endDate: fmt(end) };
+    }
+
+    it('autoSyncWeeklyTrigger scans multiple editable calendars, enriches celebrations inline, and skips non-celebrations', () => {
+      const d1 = futureDateStrings(3);
+      const d2 = futureDateStrings(6);
+      const d3 = futureDateStrings(8);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'family@group.calendar.google.com',
+        summary: 'Family Birthdays',
+        accessRole: 'owner',
+      });
+
+      const primaryBday = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_multi_1',
+        summary: "Noah's Birthday 🎂",
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      const standup = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_multi_standup',
+        summary: 'Weekly Team Sync',
+        description: 'Status updates',
+        start: { date: d2.startDate },
+        end: { date: d2.endDate },
+      });
+
+      const familyAnniv = MockCalendarAdvancedService.addEvent('family@group.calendar.google.com', {
+        id: 'evt_wk_multi_2',
+        summary: "Parents' Anniversary 💍",
+        description: '',
+        start: { date: d3.startDate },
+        end: { date: d3.endDate },
+      });
+
+      const summary = AddOn.autoSyncWeeklyTrigger();
+      expect(summary).toMatchObject({
+        totalScanned: 3,
+        newlyEnriched: 2,
+        alreadyEnriched: 0,
+        calendarErrors: 0,
+        eventErrors: 0,
+        budgetExhausted: false,
+      });
+      expect(primaryBday.description).toContain('FloristOne Flower Delivery');
+      expect(familyAnniv.description).toContain('FloristOne Flower Delivery');
+      expect(standup.description).toBe('Status updates');
+    });
+
+    it('autoSyncWeeklyTrigger deduplicates shared event IDs across calendars and handles events missing id, summary, or description', () => {
+      const d1 = futureDateStrings(4);
+      const d2 = futureDateStrings(5);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'shared-family@group.calendar.google.com',
+        summary: 'Shared Family',
+        accessRole: 'writer',
+      });
+
+      const primaryCopy = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_shared_dup_id',
+        summary: "Chloe's Birthday 🎂",
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      const duplicateCopy = MockCalendarAdvancedService.addEvent(
+        'shared-family@group.calendar.google.com',
+        {
+          id: 'evt_shared_dup_id',
+          summary: "Chloe's Birthday 🎂",
+          description: '',
+          start: { date: d1.startDate },
+          end: { date: d1.endDate },
+        }
+      );
+
+      // Events without an explicit id should use fallback 'evt_<c>_<i>' without crashing
+      const origList = MockCalendarAdvancedService.Events.list;
+      const listSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation((calId: string, opts?: any) => {
+          const res = origList(calId, opts);
+          if (calId === 'primary') {
+            return {
+              items: [
+                ...(res.items || []),
+                {
+                  summary: undefined,
+                  description: undefined,
+                  start: { date: d2.startDate },
+                  end: { date: d2.endDate },
+                } as any,
+                null as any,
+              ],
+            };
+          }
+          return res;
+        });
+
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      try {
+        const summary = AddOn.autoSyncWeeklyTrigger();
+        expect(summary.newlyEnriched).toBe(1);
+        expect(summary.calendarErrors).toBe(0);
+        expect(summary.eventErrors).toBe(0);
+        expect(primaryCopy.description).toContain('FloristOne Flower Delivery');
+        expect(duplicateCopy.description).toBe('');
+        expect(patchSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        listSpy.mockRestore();
+        patchSpy.mockRestore();
+      }
+    });
+
+    it('autoSyncWeeklyTrigger scans read-only holiday calendars without silent bridging while enriching editable calendars', () => {
+      const d1 = futureDateStrings(4);
+      const d2 = futureDateStrings(9);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'en.usa#holiday@group.v.calendar.google.com',
+        summary: 'Holidays in United States',
+        accessRole: 'reader',
+      });
+
+      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
+        id: 'evt_wk_holiday_ro',
+        summary: "Mother's Day",
+        description: 'Holiday observance',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      const primaryBday = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_editable_bday',
+        summary: "Lucas's Birthday 🎂",
+        description: '',
+        start: { date: d2.startDate },
+        end: { date: d2.endDate },
+      });
+
+      const insertSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'insert');
+      try {
+        const summary = AddOn.autoSyncWeeklyTrigger();
+        expect(summary.totalScanned).toBe(2);
+        expect(summary.newlyEnriched).toBe(1);
+        expect(summary.calendarErrors).toBe(0);
+        expect(primaryBday.description).toContain('FloristOne Flower Delivery');
+        expect(insertSpy).not.toHaveBeenCalled();
+        expect(MockCalendarAdvancedService.getEventsForCalendar('primary')).toHaveLength(1);
+      } finally {
+        insertSpy.mockRestore();
+      }
+    });
+
+    it('autoSyncWeeklyTrigger and onSyncAllCelebrations recover when fetching one calendar throws', () => {
+      const d1 = futureDateStrings(5);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'broken-cal@group.calendar.google.com',
+        summary: 'Broken Calendar',
+        accessRole: 'owner',
+      });
+
+      const healthyEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_fetch_resilience',
+        summary: "Hannah's Birthday 🎂",
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      const origList = MockCalendarAdvancedService.Events.list;
+      const listSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation((calId: string, opts?: any) => {
+          if (calId === 'broken-cal@group.calendar.google.com') {
+            throw new Error('Calendar temporarily unavailable');
+          }
+          return origList(calId, opts);
+        });
+      const logSpy = jest.spyOn(Observability, 'log');
+
+      try {
+        const weeklySummary = AddOn.autoSyncWeeklyTrigger();
+        expect(weeklySummary).toMatchObject({
+          totalScanned: 1,
+          newlyEnriched: 1,
+          calendarErrors: 1,
+          eventErrors: 0,
+        });
+        expect(healthyEvt.description).toContain('FloristOne Flower Delivery');
+        expect(
+          logSpy.mock.calls.some(
+            (call) =>
+              call[0] === 'WARN' &&
+              call[1] === 'AddOn:autoSyncWeeklyTrigger' &&
+              String(call[2]).includes('Failed listing events')
+          )
+        ).toBe(true);
+
+        // Manual sync should also remain resilient and return a valid summary card
+        const manualResp = AddOn.onSyncAllCelebrations({});
+        expect(manualResp.type).toBe('ActionResponse');
+        expect(manualResp.navigation.pushCard.header.subtitle).toBe('Calendar Sync Complete');
+      } finally {
+        listSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+    });
+
+    it('autoSyncWeeklyTrigger logs inline enrichment failures and continues enriching subsequent celebrations', () => {
+      const d1 = futureDateStrings(3);
+      const d2 = futureDateStrings(7);
+
+      const failingEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_enrich_fail',
+        summary: "Ethan's Birthday 🎂",
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      const okEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_enrich_ok',
+        summary: "Zoe's Birthday 🎂",
+        description: '',
+        start: { date: d2.startDate },
+        end: { date: d2.endDate },
+      });
+
+      const origBuildDesc = AutoGifterCore.buildEnrichedEventDescription;
+      const buildDescSpy = jest
+        .spyOn(AutoGifterCore, 'buildEnrichedEventDescription')
+        .mockImplementation((params: any) => {
+          if (params && params.recipientName === 'Ethan') {
+            throw new Error('Simulated description build failure');
+          }
+          return origBuildDesc(params);
+        });
+      const logSpy = jest.spyOn(Observability, 'log');
+
+      try {
+        const summary = AddOn.autoSyncWeeklyTrigger();
+        expect(summary).toMatchObject({
+          totalScanned: 2,
+          newlyEnriched: 1,
+          eventErrors: 1,
+        });
+        expect(failingEvt.description).toBe('');
+        expect(okEvt.description).toContain('FloristOne Flower Delivery');
+        expect(
+          logSpy.mock.calls.some(
+            (call) =>
+              call[0] === 'WARN' &&
+              call[1] === 'AddOn:autoSyncWeeklyTrigger' &&
+              String(call[2]).includes('Event enrichment failed')
+          )
+        ).toBe(true);
+        // PII must never leak into observability logs
+        const serialized = JSON.stringify(logSpy.mock.calls);
+        expect(serialized).not.toContain('Ethan');
+        expect(serialized).not.toContain('Zoe');
+      } finally {
+        buildDescSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+    });
+  });
 });
