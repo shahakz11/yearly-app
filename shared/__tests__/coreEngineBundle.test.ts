@@ -2108,4 +2108,193 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(AutoGifterCore.computeDaysUntilLocalDate('', earlyFallBack)).toBeNull();
     });
   });
+
+  describe('Milestone Age Extraction & Ordinal Greetings', () => {
+    it('formats ordinals accurately across standard suffixes and teens (1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st, 30th)', () => {
+      expect(AutoGifterCore.formatOrdinal(1)).toBe('1st');
+      expect(AutoGifterCore.formatOrdinal(2)).toBe('2nd');
+      expect(AutoGifterCore.formatOrdinal(3)).toBe('3rd');
+      expect(AutoGifterCore.formatOrdinal(4)).toBe('4th');
+      expect(AutoGifterCore.formatOrdinal(11)).toBe('11th');
+      expect(AutoGifterCore.formatOrdinal(12)).toBe('12th');
+      expect(AutoGifterCore.formatOrdinal(13)).toBe('13th');
+      expect(AutoGifterCore.formatOrdinal(21)).toBe('21st');
+      expect(AutoGifterCore.formatOrdinal(30)).toBe('30th');
+      expect(AutoGifterCore.formatOrdinal(0)).toBe('');
+      expect(AutoGifterCore.formatOrdinal(-5)).toBe('');
+    });
+
+    it('extracts explicit ordinal ages and turning-age phrases for birthdays and anniversaries', () => {
+      const b30 = AutoGifterCore.classifyEvent("Sarah's 30th Birthday 🎂", '', '2026-11-15');
+      expect(b30.isCelebration).toBe(true);
+      expect(b30.ordinalNumber).toBe(30);
+      expect(b30.milestoneNumber).toBe(30);
+      expect(b30.milestoneLabel).toBe('30th Birthday');
+      expect(b30.isMilestone).toBe(true);
+
+      const b21 = AutoGifterCore.classifyEvent("Liam's 21st Birthday", '', '2026-08-01');
+      expect(b21.milestoneNumber).toBe(21);
+      expect(b21.milestoneLabel).toBe('21st Birthday');
+      expect(b21.isMilestone).toBe(true);
+
+      const b18 = AutoGifterCore.classifyEvent('Maya turning 18 birthday', '', '2026-06-10');
+      expect(b18.milestoneNumber).toBe(18);
+      expect(b18.milestoneLabel).toBe('18th Birthday');
+      expect(b18.isMilestone).toBe(true);
+
+      const b27 = AutoGifterCore.classifyEvent("Alex's 27th Birthday", '', '2026-09-12');
+      expect(b27.milestoneNumber).toBe(27);
+      expect(b27.milestoneLabel).toBe('27th Birthday');
+      expect(b27.isMilestone).toBe(false);
+
+      const a25 = AutoGifterCore.classifyEvent(
+        "Mark & Elena's 25th Wedding Anniversary 💍",
+        '',
+        '2026-11-18'
+      );
+      expect(a25.milestoneNumber).toBe(25);
+      expect(a25.milestoneLabel).toBe('25th Anniversary');
+      expect(a25.isMilestone).toBe(true);
+
+      const a1 = AutoGifterCore.classifyEvent("Sam & Jo's 1st Anniversary", '', '2026-04-20');
+      expect(a1.milestoneNumber).toBe(1);
+      expect(a1.milestoneLabel).toBe('1st Anniversary');
+      expect(a1.isMilestone).toBe(true);
+    });
+
+    it('computes turning age from bounded birth and start years using eventDate', () => {
+      const parenYear = AutoGifterCore.classifyEvent("Sarah's Birthday (1996)", '', '2026-11-15');
+      expect(parenYear.originYear).toBe(1996);
+      expect(parenYear.milestoneNumber).toBe(30);
+      expect(parenYear.milestoneLabel).toBe('30th Birthday');
+      expect(parenYear.isMilestone).toBe(true);
+
+      const bornNotes = AutoGifterCore.classifyEvent(
+        "David's Birthday",
+        'b. 1986 — loves dark chocolate',
+        '2026-07-04'
+      );
+      expect(bornNotes.originYear).toBe(1986);
+      expect(bornNotes.milestoneNumber).toBe(40);
+      expect(bornNotes.milestoneLabel).toBe('40th Birthday');
+      expect(bornNotes.isMilestone).toBe(true);
+
+      const isoBirth = AutoGifterCore.classifyEvent(
+        "Nora's Birthday",
+        'DOB: 2005-05-10',
+        new Date(2026, 4, 10)
+      );
+      expect(isoBirth.originYear).toBe(2005);
+      expect(isoBirth.milestoneNumber).toBe(21);
+      expect(isoBirth.milestoneLabel).toBe('21st Birthday');
+      expect(isoBirth.isMilestone).toBe(true);
+
+      const annivSince = AutoGifterCore.classifyEvent(
+        "Chris & Taylor's Anniversary",
+        'Married since 2016',
+        { eventDate: '2026-09-10' }
+      );
+      expect(annivSince.originYear).toBe(2016);
+      expect(annivSince.milestoneNumber).toBe(10);
+      expect(annivSince.milestoneLabel).toBe('10th Anniversary');
+      expect(annivSince.isMilestone).toBe(true);
+    });
+
+    it('prefers explicit ordinal over origin year and rejects false-positive dates, addresses, and out-of-bounds years', () => {
+      const explicitWins = AutoGifterCore.classifyEvent(
+        "Sarah's 30th Birthday (1995)",
+        '',
+        '2026-11-15'
+      );
+      expect(explicitWins.ordinalNumber).toBe(30);
+      expect(explicitWins.originYear).toBe(1995);
+      expect(explicitWins.milestoneNumber).toBe(30);
+
+      const dateOrdinal = AutoGifterCore.classifyEvent(
+        "Sarah's Birthday — May 15th",
+        'Meet at 5th Ave, Room 2026',
+        '2026-05-15'
+      );
+      expect(dateOrdinal.ordinalNumber).toBeNull();
+      expect(dateOrdinal.originYear).toBeNull();
+      expect(dateOrdinal.milestoneNumber).toBeNull();
+      expect(dateOrdinal.milestoneLabel).toBeNull();
+      expect(dateOrdinal.isMilestone).toBe(false);
+
+      const ancientYear = AutoGifterCore.classifyEvent("Sarah's Birthday (1850)", '', '2026-05-15');
+      expect(ancientYear.originYear).toBeNull();
+      expect(ancientYear.milestoneNumber).toBeNull();
+
+      const futureYear = AutoGifterCore.classifyEvent("Sarah's Birthday (2099)", '', '2026-05-15');
+      expect(futureYear.originYear).toBeNull();
+      expect(futureYear.milestoneNumber).toBeNull();
+
+      const sameYear = AutoGifterCore.classifyEvent("Sarah's Birthday (2026)", '', '2026-05-15');
+      expect(sameYear.milestoneNumber).toBeNull();
+    });
+
+    it('interpolates ordinal numbers into generateGreeting across warm, fun, and formal tones and falls back when omitted or invalid', () => {
+      const warmBday = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        milestoneNumber: 30,
+      });
+      expect(warmBday).toContain('Happy 30th Birthday, Sarah!');
+
+      const funBday = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'fun',
+        milestoneNumber: 30,
+      });
+      expect(funBday).toContain('30th Birthday');
+
+      const formalBday = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'formal',
+        milestoneNumber: 30,
+      });
+      expect(formalBday).toContain('30th Birthday');
+
+      const altVariant = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        variantIndex: 1,
+        milestoneNumber: 30,
+      });
+      expect(altVariant).toContain('30th');
+
+      const warmAnniv = AutoGifterCore.generateGreeting({
+        recipientName: 'Mark & Elena',
+        celebrationType: 'anniversary',
+        tone: 'warm',
+        milestoneNumber: 25,
+      });
+      expect(warmAnniv).toContain('Happy 25th Anniversary, Mark & Elena!');
+
+      const noAge = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+      });
+      const invalidAge = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        milestoneNumber: 999,
+      });
+      expect(invalidAge).toBe(noAge);
+      expect(noAge).toContain('Happy Birthday, Sarah!');
+
+      const desc = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        milestoneNumber: 30,
+      });
+      expect(desc).toContain('Happy 30th Birthday, Sarah!');
+    });
+  });
 });

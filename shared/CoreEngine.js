@@ -569,30 +569,8 @@
     var CELEBRATION_KEYWORD_PREFILTER_RE = buildCombinedPrefilterRegex(ALL_KEYWORD_RES, 'i');
     var CELEBRATION_EMOJI_PREFILTER_RE = buildCombinedEmojiPrefilterRegex(ALL_EMOJI_RES);
 
-    var OCCASION_CATEGORY_MAP = {
-      birthday: 'birthday',
-      anniversary: 'anniversary',
-      valentines: 'love',
-      love_romance: 'love',
-      mothers_day: 'mothers_day',
-      fathers_day: 'everyday',
-      thanksgiving: 'thanksgiving',
-      christmas: 'christmas',
-      easter: 'easter',
-      halloween: 'halloween',
-      independence_day: 'patriotic',
-      memorial_day: 'patriotic',
-      new_year: 'new_year',
-      womens_day: 'everyday',
-      grandparents_day: 'everyday',
-      boss_day: 'everyday',
-      hanukkah: 'hanukkah',
-      sympathy: 'sympathy',
-      get_well: 'get_well',
-      thank_you: 'thank_you',
-      milestone: 'everyday',
-      everyday: 'everyday',
-    };
+    // prettier-ignore
+    var OCCASION_CATEGORY_MAP = { birthday: 'birthday', anniversary: 'anniversary', valentines: 'love', love_romance: 'love', mothers_day: 'mothers_day', fathers_day: 'everyday', thanksgiving: 'thanksgiving', christmas: 'christmas', easter: 'easter', halloween: 'halloween', independence_day: 'patriotic', memorial_day: 'patriotic', new_year: 'new_year', womens_day: 'everyday', grandparents_day: 'everyday', boss_day: 'everyday', hanukkah: 'hanukkah', sympathy: 'sympathy', get_well: 'get_well', thank_you: 'thank_you', milestone: 'everyday', everyday: 'everyday' };
 
     var SYMPATHY_SUBTYPE_RE = SYMPATHY_KEYWORD_RE;
     var GET_WELL_SUBTYPE_RE = GET_WELL_KEYWORD_RE;
@@ -879,7 +857,29 @@
       return false;
     }
 
-    function classifyEvent(title, notes, ignoreListOrOptions) {
+    // prettier-ignore
+    function formatOrdinal(num) { var n = parseInt(num, 10); if (!isFinite(n) || n < 1) return ''; var m = n % 100; if (m >= 11 && m <= 13) return n + 'th'; var d = n % 10; return n + (d === 1 ? 'st' : d === 2 ? 'nd' : d === 3 ? 'rd' : 'th'); }
+
+    // prettier-ignore
+    function extractMilestoneMetadata(title, notes, cType, eventDate) {
+      if (cType !== 'birthday' && cType !== 'anniversary') return { ordinalNumber: null, originYear: null, milestoneNumber: null, milestoneLabel: null, isMilestone: false };
+      var ey = new Date().getFullYear(), d = eventDate, s, p, ym, dt;
+      if (typeof d === 'number' && isFinite(d) && d >= 1900 && d <= 2200) ey = Math.floor(d);
+      else if (d instanceof Date && !isNaN(d.getTime())) ey = d.getFullYear();
+      else if (typeof d === 'string' && (s = d.trim())) { if ((p = parseLocalDateString(s)) && p.year) ey = p.year; else if ((ym = s.match(/^(\d{4})\b/)) && +ym[1] >= 1900 && +ym[1] <= 2200) ey = +ym[1]; else if (!isNaN((dt = new Date(s)).getTime())) ey = dt.getFullYear(); }
+      var preRe = /(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+$/i;
+      var postRe = /^\s+(?:of\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|ave|street|st|rd|road|blvd|ln|lane|dr|drive|fl|floor|ste|suite|apt|pl|ct|way)\b/i;
+      var yRes = [/[([]\s*((?:19|20)\d{2})\s*[)\]]/g, /\b(?:b\.?|born|dob|since|est\.?|married|m\.?|started|together\s+since)\s*[:-]?\s*((?:19|20)\d{2})\b/gi, /\b((?:19|20)\d{2})-\d{2}-\d{2}\b/g, /\b\d{1,2}[/-]\d{1,2}[/-]((?:19|20)\d{2})\b/g];
+      function getOrd(t) { if (!t) return null; var re = /\b(\d{1,3})(?:st|nd|rd|th)\b/gi, m, n; while ((m = re.exec(t)) !== null) { n = +m[1]; if (n >= 1 && n <= 120 && !preRe.test(t.slice(Math.max(0, m.index - 14), m.index)) && !postRe.test(t.slice(m.index + m[0].length, m.index + m[0].length + 18))) return n; } var tm = t.match(/\b(?:turning|turns)\s+(\d{1,3})\b/i); return tm && +tm[1] >= 1 && +tm[1] <= 120 ? +tm[1] : null; }
+      function getYr(t) { if (!t) return null; for (var i = 0; i < yRes.length; i++) { var r = yRes[i], m, y, a; r.lastIndex = 0; while ((m = r.exec(t)) !== null) { y = +m[1]; a = ey - y; if (y >= 1900 && y < ey && a >= 1 && a <= 120) return y; } } return null; }
+      var ord = getOrd(title); if (ord === null && notes) ord = getOrd(notes);
+      var oy = getYr(title); if (oy === null && notes) oy = getYr(notes);
+      var num = ord !== null ? ord : oy !== null ? ey - oy : null;
+      var isM = Boolean(num && num >= 1 && num <= 120 && (cType === 'anniversary' ? num === 1 || (num >= 5 && num % 5 === 0) : { 1: 1, 13: 1, 16: 1, 18: 1, 21: 1, 25: 1, 65: 1, 75: 1, 85: 1, 95: 1 }[num] || (num >= 30 && num % 10 === 0)));
+      return { ordinalNumber: ord, originYear: oy, milestoneNumber: num, milestoneLabel: num !== null ? formatOrdinal(num) + (cType === 'anniversary' ? ' Anniversary' : ' Birthday') : null, isMilestone: isM };
+    }
+
+    function classifyEvent(title, notes, ignoreListOrOptions, eventDate) {
       function noMatch() {
         return {
           isCelebration: false,
@@ -888,13 +888,17 @@
           confidenceScore: 0,
         };
       }
+      // prettier-ignore
+      var evDate = eventDate, ignOpts = ignoreListOrOptions;
+      // prettier-ignore
+      if (ignOpts instanceof Date || typeof ignOpts === 'string' || typeof ignOpts === 'number') { evDate = ignOpts; ignOpts = null; } else if (evDate === undefined && ignOpts && typeof ignOpts === 'object' && !Array.isArray(ignOpts) && ignOpts.eventDate !== undefined) { evDate = ignOpts.eventDate; }
       var safeTitle = (title || '').replace(ZERO_WIDTH_RE, '').trim();
       var cleanedNotes = cleanExistingNotes(notes || '');
       var safeNotes = cleanedNotes.replace(ZERO_WIDTH_RE, '').trim();
       var combined = (safeTitle + ' ' + safeNotes).trim();
 
       if (!combined) return noMatch();
-      if (isIgnoredByUserList(safeTitle, ignoreListOrOptions)) return noMatch();
+      if (isIgnoredByUserList(safeTitle, ignOpts)) return noMatch();
 
       if (
         !CELEBRATION_KEYWORD_PREFILTER_RE.test(combined) &&
@@ -1021,6 +1025,7 @@
       }
 
       var confidenceScore = recipientName ? Math.min(1.0, baseConfidence + 0.05) : baseConfidence;
+      var ageMeta = extractMilestoneMetadata(safeTitle, safeNotes, celebrationType, evDate);
 
       return {
         isCelebration: true,
@@ -1029,6 +1034,11 @@
         confidenceScore: confidenceScore,
         matchedKeyword: matchedKeyword,
         occasionCategory: occasionCategory,
+        ordinalNumber: ageMeta.ordinalNumber,
+        originYear: ageMeta.originYear,
+        milestoneNumber: ageMeta.milestoneNumber,
+        milestoneLabel: ageMeta.milestoneLabel,
+        isMilestone: ageMeta.isMilestone,
       };
     }
 
@@ -2412,6 +2422,7 @@
           celebrationType: celebrationType,
           tone: options.tone || 'warm',
           relationship: options.relationship || 'friend',
+          milestoneNumber: options.milestoneNumber,
         });
 
       var giftLines = [];
@@ -2502,141 +2513,52 @@
         relationship = 'friend';
       }
 
+      // prettier-ignore
       var greetings = {
         birthday: {
           warm: {
-            friend:
-              'Happy Birthday, ' +
-              name +
-              '! 🎂 Wishing you a day filled with love, laughter, and wonderful memories!',
-            family:
-              'Happy Birthday, ' +
-              name +
-              '! 🎂 So grateful to have you in the family—wishing you a joyful year ahead!',
-            partner:
-              'Happy Birthday, ' +
-              name +
-              "! 🎂💖 Every year with you is my favorite—here's to celebrating you today!",
-            colleague:
-              'Happy Birthday, ' +
-              name +
-              '! 🎂 Wishing you a wonderful day and a fantastic year ahead—great working with you!',
-            client:
-              'Happy Birthday, ' +
-              name +
-              '! 🎂 Wishing you a wonderful celebration and a bright, successful year ahead!',
+            friend: 'Happy Birthday, ' + name + '! 🎂 Wishing you a day filled with love, laughter, and wonderful memories!',
+            family: 'Happy Birthday, ' + name + '! 🎂 So grateful to have you in the family—wishing you a joyful year ahead!',
+            partner: 'Happy Birthday, ' + name + "! 🎂💖 Every year with you is my favorite—here's to celebrating you today!",
+            colleague: 'Happy Birthday, ' + name + '! 🎂 Wishing you a wonderful day and a fantastic year ahead—great working with you!',
+            client: 'Happy Birthday, ' + name + '! 🎂 Wishing you a wonderful celebration and a bright, successful year ahead!',
           },
           fun: {
-            friend:
-              'Happy Birthday, ' +
-              name +
-              '! 🎉 Another year cooler—time to celebrate big and treat yourself today!',
-            family:
-              'Happy Birthday, ' +
-              name +
-              "! 🎉 Here's to cake, laughs, and making today all about you!",
-            partner:
-              'Happy Birthday, ' +
-              name +
-              "! 🎉💖 Ready to spoil you today—let's make this your best birthday yet!",
-            colleague:
-              'Happy Birthday, ' +
-              name +
-              '! 🎉 Hope your inbox stays quiet and your day is packed with cake and good vibes!',
-            client:
-              'Happy Birthday, ' +
-              name +
-              '! 🎉 Hope you get to step away, celebrate, and enjoy a well-deserved treat today!',
+            friend: 'Happy Birthday, ' + name + '! 🎉 Another year cooler—time to celebrate big and treat yourself today!',
+            family: 'Happy Birthday, ' + name + "! 🎉 Here's to cake, laughs, and making today all about you!",
+            partner: 'Happy Birthday, ' + name + "! 🎉💖 Ready to spoil you today—let's make this your best birthday yet!",
+            colleague: 'Happy Birthday, ' + name + '! 🎉 Hope your inbox stays quiet and your day is packed with cake and good vibes!',
+            client: 'Happy Birthday, ' + name + '! 🎉 Hope you get to step away, celebrate, and enjoy a well-deserved treat today!',
           },
           formal: {
-            friend:
-              'Wishing you a very Happy Birthday, ' +
-              name +
-              '. May the upcoming year bring you continued success and joy.',
-            family:
-              'Wishing you a wonderful Happy Birthday, ' +
-              name +
-              '. May the year ahead bring health, peace, and joy.',
-            partner:
-              'Wishing you the happiest of birthdays, ' +
-              name +
-              '. May this year bring us many more cherished moments together.',
-            colleague:
-              'Wishing you a very Happy Birthday, ' +
-              name +
-              '. May the coming year bring you continued success and rewarding milestones.',
-            client:
-              'Warmest wishes on your birthday, ' +
-              name +
-              '. Wishing you continued success, health, and prosperity in the year ahead.',
+            friend: 'Wishing you a very Happy Birthday, ' + name + '. May the upcoming year bring you continued success and joy.',
+            family: 'Wishing you a wonderful Happy Birthday, ' + name + '. May the year ahead bring health, peace, and joy.',
+            partner: 'Wishing you the happiest of birthdays, ' + name + '. May this year bring us many more cherished moments together.',
+            colleague: 'Wishing you a very Happy Birthday, ' + name + '. May the coming year bring you continued success and rewarding milestones.',
+            client: 'Warmest wishes on your birthday, ' + name + '. Wishing you continued success, health, and prosperity in the year ahead.',
           },
         },
         anniversary: {
           warm: {
-            friend:
-              'Happy Anniversary, ' +
-              name +
-              '! 💍 Wishing you a wonderful day celebrating your special journey together!',
-            family:
-              'Happy Anniversary, ' +
-              name +
-              '! 💍 Sending love and warmest wishes as you celebrate another beautiful year!',
-            partner:
-              'Happy Anniversary, ' +
-              name +
-              "! 💍💖 So thankful for every memory we've shared—here's to many more years together!",
-            colleague:
-              'Happy Anniversary, ' +
-              name +
-              '! 🎉 Congratulations on another fantastic year—thank you for all you bring to the team!',
-            client:
-              'Happy Anniversary, ' +
-              name +
-              '! 🌟 Wishing you a wonderful celebration and continued success in the years ahead!',
+            friend: 'Happy Anniversary, ' + name + '! 💍 Wishing you a wonderful day celebrating your special journey together!',
+            family: 'Happy Anniversary, ' + name + '! 💍 Sending love and warmest wishes as you celebrate another beautiful year!',
+            partner: 'Happy Anniversary, ' + name + "! 💍💖 So thankful for every memory we've shared—here's to many more years together!",
+            colleague: 'Happy Anniversary, ' + name + '! 🎉 Congratulations on another fantastic year—thank you for all you bring to the team!',
+            client: 'Happy Anniversary, ' + name + '! 🌟 Wishing you a wonderful celebration and continued success in the years ahead!',
           },
           fun: {
-            friend:
-              'Happy Anniversary, ' +
-              name +
-              '! 🥂 Cheers to another year of love, laughs, and great adventures!',
-            family:
-              'Happy Anniversary, ' +
-              name +
-              '! 🥂 Time to pop the bubbly and celebrate another amazing year!',
-            partner:
-              'Happy Anniversary, ' +
-              name +
-              "! 🥂💖 Still my favorite adventure partner—let's celebrate big tonight!",
-            colleague:
-              'Happy Anniversary, ' +
-              name +
-              '! 🥂 Another awesome year in the books—cheers to many more wins ahead!',
-            client:
-              'Happy Anniversary, ' +
-              name +
-              '! 🥂 Cheers to a wonderful milestone and many more exciting years ahead!',
+            friend: 'Happy Anniversary, ' + name + '! 🥂 Cheers to another year of love, laughs, and great adventures!',
+            family: 'Happy Anniversary, ' + name + '! 🥂 Time to pop the bubbly and celebrate another amazing year!',
+            partner: 'Happy Anniversary, ' + name + "! 🥂💖 Still my favorite adventure partner—let's celebrate big tonight!",
+            colleague: 'Happy Anniversary, ' + name + '! 🥂 Another awesome year in the books—cheers to many more wins ahead!',
+            client: 'Happy Anniversary, ' + name + '! 🥂 Cheers to a wonderful milestone and many more exciting years ahead!',
           },
           formal: {
-            friend:
-              'Warmest congratulations on your Anniversary, ' +
-              name +
-              '. Wishing you continued happiness and companionship.',
-            family:
-              'Warmest congratulations on your Anniversary, ' +
-              name +
-              '. Wishing you many more years of love and joy.',
-            partner:
-              'Happy Anniversary, ' +
-              name +
-              '. I am deeply grateful for the life and memories we continue to build together.',
-            colleague:
-              'Congratulations on your Anniversary, ' +
-              name +
-              '. Thank you for your dedication and wishing you continued success.',
-            client:
-              'Warmest congratulations on your Anniversary, ' +
-              name +
-              '. We appreciate our partnership and wish you continued excellence.',
+            friend: 'Warmest congratulations on your Anniversary, ' + name + '. Wishing you continued happiness and companionship.',
+            family: 'Warmest congratulations on your Anniversary, ' + name + '. Wishing you many more years of love and joy.',
+            partner: 'Happy Anniversary, ' + name + '. I am deeply grateful for the life and memories we continue to build together.',
+            colleague: 'Congratulations on your Anniversary, ' + name + '. Thank you for your dedication and wishing you continued success.',
+            client: 'Warmest congratulations on your Anniversary, ' + name + '. We appreciate our partnership and wish you continued excellence.',
           },
         },
         everyday: {
@@ -3242,54 +3164,21 @@
       var altCategory = altGreetings[type] || altGreetings.everyday;
       var altList = altCategory[tone] || altCategory.warm || [];
       var variants = [primaryGreeting].concat(altList);
-      return variants[variantIdx % variants.length];
+      var out = variants[variantIdx % variants.length];
+      // prettier-ignore
+      var mNum = options.milestoneNumber !== undefined && options.milestoneNumber !== null ? parseInt(options.milestoneNumber, 10) : NaN;
+      // prettier-ignore
+      if (isFinite(mNum) && mNum >= 1 && mNum <= 120) {
+        var ord = formatOrdinal(mNum);
+        if (type === 'birthday') out = out.replace(/Happy Birthday/g, 'Happy ' + ord + ' Birthday').replace(/happiest of birthdays/g, 'happiest ' + ord + ' birthday').replace(/(\b(?:on your|Warmest|awesome)\s+)birthday\b/g, '$1' + ord + ' birthday');
+        else if (type === 'anniversary') out = out.replace(/Happy Anniversary/g, 'Happy ' + ord + ' Anniversary').replace(/on your Anniversary/g, 'on your ' + ord + ' Anniversary').replace(/(\b(?:on your|Warmest)\s+)anniversary\b/g, '$1' + ord + ' anniversary').replace(/another amazing year together/g, 'your ' + ord + ' anniversary');
+      }
+      return out;
     }
 
+    // prettier-ignore
     function getCelebrationEmoji(type) {
-      switch (type) {
-        case 'birthday':
-          return '🎂';
-        case 'anniversary':
-          return '💍';
-        case 'valentines':
-          return '💖';
-        case 'mothers_day':
-          return '💐';
-        case 'fathers_day':
-          return '👑';
-        case 'christmas':
-          return '🎄';
-        case 'thanksgiving':
-          return '🦃';
-        case 'easter':
-          return '🐰';
-        case 'halloween':
-          return '🎃';
-        case 'new_year':
-          return '🥂';
-        case 'womens_day':
-          return '🌸';
-        case 'grandparents_day':
-          return '💐';
-        case 'boss_day':
-          return '👔';
-        case 'hanukkah':
-          return '🕎';
-        case 'independence_day':
-          return '🎆';
-        case 'memorial_day':
-          return '🇺🇸';
-        case 'sympathy':
-          return '🤍';
-        case 'get_well':
-          return '💐';
-        case 'thank_you':
-          return '🙏';
-        case 'milestone':
-          return '✨';
-        default:
-          return '🎂';
-      }
+      return ({ birthday: '🎂', anniversary: '💍', valentines: '💖', mothers_day: '💐', fathers_day: '👑', christmas: '🎄', thanksgiving: '🦃', easter: '🐰', halloween: '🎃', new_year: '🥂', womens_day: '🌸', grandparents_day: '💐', boss_day: '👔', hanukkah: '🕎', independence_day: '🎆', memorial_day: '🇺🇸', sympathy: '🤍', get_well: '💐', thank_you: '🙏', milestone: '✨' })[type] || '🎂';
     }
 
     function sanitizePhoneNumber(phone) {
@@ -3534,6 +3423,8 @@
       buildFloristCartUrl: buildFloristCartUrl,
       buildPartnerUrl: buildPartnerUrl,
       classifyEvent: classifyEvent,
+      formatOrdinal: formatOrdinal,
+      extractMilestoneMetadata: extractMilestoneMetadata,
       cleanAndValidateName: cleanAndValidateName,
       extractRecipientName: extractRecipientName,
       extractRecipientNameFromLine: extractRecipientNameFromLine,

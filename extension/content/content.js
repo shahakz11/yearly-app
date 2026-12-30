@@ -1334,6 +1334,15 @@
       badge.dataset.occasionCategory = classification.occasionCategory || '';
       badge.dataset.confidenceScore = String(classification.confidenceScore || 0);
       badge.dataset.eventTitle = rawTitle || '';
+      if (classification.milestoneNumber) {
+        badge.dataset.milestoneNumber = String(classification.milestoneNumber);
+      }
+      if (classification.milestoneLabel) {
+        badge.dataset.milestoneLabel = String(classification.milestoneLabel);
+      }
+      if (classification.isMilestone) {
+        badge.dataset.isMilestone = 'true';
+      }
       if (dateInfo && dateInfo.extracted && dateInfo.date) {
         badge.dataset.eventDate = dateInfo.date;
       }
@@ -1352,6 +1361,11 @@
           celebrationType: classification.celebrationType || 'birthday',
           occasionCategory: classification.occasionCategory,
           confidenceScore: classification.confidenceScore,
+          ordinalNumber: classification.ordinalNumber,
+          originYear: classification.originYear,
+          milestoneNumber: classification.milestoneNumber,
+          milestoneLabel: classification.milestoneLabel,
+          isMilestone: classification.isMilestone,
           rawTitle: rawTitle,
           eventDate: dateInfo && dateInfo.extracted ? dateInfo.date : undefined,
           daysUntil: dateInfo && dateInfo.extracted ? dateInfo.daysUntil : undefined,
@@ -1732,6 +1746,21 @@
         var eventDateInfo = null;
         if (needsBadgeInjection) {
           eventDateInfo = resolveChipEventDateWithCache(chip, resolvedRefDate);
+          if (
+            eventDateInfo &&
+            eventDateInfo.extracted &&
+            eventDateInfo.date &&
+            (result.celebrationType === 'birthday' || result.celebrationType === 'anniversary') &&
+            typeof core.extractMilestoneMetadata === 'function'
+          ) {
+            var datedMeta = core.extractMilestoneMetadata(
+              title,
+              '',
+              result.celebrationType,
+              eventDateInfo.date
+            );
+            result = Object.assign({}, result, datedMeta);
+          }
           var badge = injectBadge(chip, result, title, eventDateInfo, { deferPosition: true });
           if (badge) {
             injectedCount++;
@@ -1761,6 +1790,13 @@
           var dateInfo = eventDateInfo
             ? toCollectionDateInfo(eventDateInfo)
             : resolveChipCollectionDateWithCache(chip, resolvedRefDate);
+          var entryMilestoneMeta =
+            dateInfo &&
+            dateInfo.date &&
+            (cType === 'birthday' || cType === 'anniversary') &&
+            typeof core.extractMilestoneMetadata === 'function'
+              ? core.extractMilestoneMetadata(title, '', cType, dateInfo.date)
+              : result;
           var dedupKey = rName + '_' + cType + '_' + occasionCategory + '_' + (dateInfo.date || '');
           if (seenKeys[dedupKey]) continue;
           seenKeys[dedupKey] = true;
@@ -1781,6 +1817,11 @@
             recipientName: rName,
             celebrationType: cType,
             occasionCategory: occasionCategory,
+            ordinalNumber: entryMilestoneMeta.ordinalNumber || null,
+            originYear: entryMilestoneMeta.originYear || null,
+            milestoneNumber: entryMilestoneMeta.milestoneNumber || null,
+            milestoneLabel: entryMilestoneMeta.milestoneLabel || null,
+            isMilestone: Boolean(entryMilestoneMeta.isMilestone),
             rawTitle: title,
             suggestedBrandId: suggestedBrand,
             suggestedAmount: 25,
@@ -2051,6 +2092,8 @@
         '.autogifter-modal-header-text { flex: 1; min-width: 0; }',
         '.autogifter-modal-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }',
         '.autogifter-brand-pill { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 9999px; background: var(--ag-brand-pill-bg); color: var(--ag-brand-pill-text); font-size: 11px; font-weight: 700; letter-spacing: 0.2px; flex-shrink: 0; }',
+        '.autogifter-occasion-pill { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 9999px; background: var(--ag-brand-pill-bg); color: var(--ag-brand-pill-text); font-size: 11px; font-weight: 600; flex-shrink: 0; }',
+        '.autogifter-milestone-pill { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 9999px; background: #fef3c7; color: #92400e; border: 1px solid #fde68a; font-size: 11px; font-weight: 600; flex-shrink: 0; }',
         '.autogifter-modal-icon { font-size: 20px; line-height: 1; flex-shrink: 0; }',
         '.autogifter-modal-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--ag-text-primary); line-height: 1.25; white-space: normal; word-break: break-word; }',
         '.autogifter-modal-subtitle { margin: 3px 0 0; font-size: 12.5px; color: var(--ag-text-muted); font-weight: 500; line-height: 1.35; }',
@@ -2272,6 +2315,34 @@
       var eventIdParam = params.eventId || params.id || '';
       var calendarIdParam = params.calendarId || 'primary';
       var eventDateParam = params.eventDate || params.date || '';
+      var fallbackModalMeta =
+        params.milestoneNumber === undefined &&
+        params.milestoneLabel === undefined &&
+        core &&
+        typeof core.extractMilestoneMetadata === 'function'
+          ? core.extractMilestoneMetadata(
+              params.rawTitle || '',
+              '',
+              celebrationType,
+              eventDateParam
+            )
+          : null;
+      var milestoneNumber =
+        params.milestoneNumber !== undefined
+          ? params.milestoneNumber
+          : fallbackModalMeta
+            ? fallbackModalMeta.milestoneNumber
+            : null;
+      var milestoneLabel =
+        params.milestoneLabel !== undefined
+          ? params.milestoneLabel
+          : fallbackModalMeta
+            ? fallbackModalMeta.milestoneLabel
+            : null;
+      var isMilestone =
+        typeof params.isMilestone === 'boolean'
+          ? params.isMilestone
+          : Boolean(fallbackModalMeta && fallbackModalMeta.isMilestone);
       var nowParam = params.now;
       var modalSentRecord = findGiftSentRecordForEvent({
         eventId: eventIdParam,
@@ -2378,6 +2449,19 @@
       titleRow.appendChild(brandPill);
       titleRow.appendChild(iconSpan);
       titleRow.appendChild(titleH3);
+      if (milestoneLabel) {
+        var occasionPill = document.createElement('span');
+        occasionPill.className = 'autogifter-occasion-pill';
+        occasionPill.textContent =
+          (celebrationType === 'anniversary' ? '💍 ' : '🎂 ') + milestoneLabel;
+        titleRow.appendChild(occasionPill);
+      }
+      if (isMilestone) {
+        var modalMilestonePill = document.createElement('span');
+        modalMilestonePill.className = 'autogifter-milestone-pill';
+        modalMilestonePill.textContent = '✨ Milestone';
+        titleRow.appendChild(modalMilestonePill);
+      }
 
       var subP = document.createElement('p');
       subP.id = 'autogifter-modal-subtitle';
@@ -2599,6 +2683,7 @@
             celebrationType: celebrationType,
             tone: activeTone,
             relationship: activeRelationship,
+            milestoneNumber: milestoneNumber,
           });
         }
         return 'Happy ' + celebrationType + ', ' + recipientName + '! 🎉';
