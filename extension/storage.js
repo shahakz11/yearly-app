@@ -3077,10 +3077,26 @@
           if (!title) continue;
           if (isEventIgnored(item.id, title, ignoredEvents)) continue;
 
+          var startDate = null;
+          var isAllDay = true;
+          if (item.start) {
+            if (item.start.date) {
+              startDate = String(item.start.date).trim();
+              isAllDay = true;
+            } else if (item.start.dateTime) {
+              var parsedStartDt = new Date(item.start.dateTime);
+              startDate = !isNaN(parsedStartDt.getTime())
+                ? formatLocalDateString(parsedStartDt)
+                : String(item.start.dateTime).split('T')[0];
+              isAllDay = false;
+            }
+          }
+
           var result = core
             ? core.classifyEvent(title, description, {
                 ignoreList: ignoredEvents,
                 eventId: item.id,
+                eventDate: startDate,
               })
             : { isCelebration: /birthday|anniversary|milestone|🎂|💍|🎉|🎈/i.test(title) };
           if (result && result.isCelebration) {
@@ -3091,20 +3107,6 @@
               (core && core.resolveOccasionCategory
                 ? core.resolveOccasionCategory(cType, title + ' ' + description)
                 : 'everyday');
-            var startDate = null;
-            var isAllDay = true;
-            if (item.start) {
-              if (item.start.date) {
-                startDate = String(item.start.date).trim();
-                isAllDay = true;
-              } else if (item.start.dateTime) {
-                var parsedStartDt = new Date(item.start.dateTime);
-                startDate = !isNaN(parsedStartDt.getTime())
-                  ? formatLocalDateString(parsedStartDt)
-                  : String(item.start.dateTime).split('T')[0];
-                isAllDay = false;
-              }
-            }
 
             var eventCalId = item._calendarId || 'primary';
             var calRole = calendarAccessRoles[eventCalId];
@@ -3172,6 +3174,11 @@
               recipientName: rName || 'Friend',
               celebrationType: cType,
               occasionCategory: occasionCategory,
+              ordinalNumber: result.ordinalNumber || null,
+              originYear: result.originYear || null,
+              milestoneNumber: result.milestoneNumber || null,
+              milestoneLabel: result.milestoneLabel || null,
+              isMilestone: Boolean(result.isMilestone),
               rawTitle: title,
               suggestedBrandId: suggestedBrand,
               suggestedAmount: 25,
@@ -3203,6 +3210,7 @@
                 rName: rName,
                 cType: cType,
                 occasionCategory: occasionCategory,
+                milestoneNumber: result.milestoneNumber || null,
                 description: description,
                 isAllDay: isAllDay,
                 eventCalId: eventCalId,
@@ -3268,6 +3276,7 @@
                 recipientName: cand.rName,
                 celebrationType: cand.cType,
                 occasionCategory: cand.occasionCategory,
+                milestoneNumber: cand.milestoneNumber,
                 existingNotes: cand.description,
                 affiliateId: floristAffiliateId,
                 surface: 'cal_desc',
@@ -4017,6 +4026,7 @@
           recipientName: eventItem.recipientName || 'Friend',
           celebrationType: eventItem.celebrationType || 'birthday',
           occasionCategory: eventItem.occasionCategory || 'everyday',
+          milestoneNumber: eventItem.milestoneNumber,
           existingNotes: existingNotes,
           affiliateId: floristAffiliateId,
           surface: 'cal_desc',
@@ -4229,6 +4239,7 @@
           recipientName: eventItem.recipientName || 'Friend',
           celebrationType: eventItem.celebrationType || 'birthday',
           occasionCategory: eventItem.occasionCategory || 'everyday',
+          milestoneNumber: eventItem.milestoneNumber,
           existingNotes: typeof eventItem.description === 'string' ? eventItem.description : '',
           affiliateId: floristAffiliateId,
           surface: 'cal_desc',

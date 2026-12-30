@@ -3969,6 +3969,76 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         syncSpy.mockRestore();
       }
     });
+
+    it('renders turning-age badge, warm-gold milestone pill, and ordinal greeting on milestone celebration cards', () => {
+      expect(popup.formatCelebrationTypeBadge('birthday', 'birthday', '30th Birthday')).toEqual({
+        label: '🎂 30th Birthday',
+        className: 'birthday',
+      });
+      expect(
+        popup.formatCelebrationTypeBadge('anniversary', 'anniversary', '25th Anniversary')
+      ).toEqual({
+        label: '💍 25th Anniversary',
+        className: 'anniversary',
+      });
+      expect(popup.formatCelebrationTypeBadge('birthday', 'birthday')).toEqual({
+        label: '🎂 Birthday',
+        className: 'birthday',
+      });
+
+      const container = env.document.createElement('div');
+      const milestoneCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-sarah-30th',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Sarah's 30th Birthday (1996)",
+          date: '2026-11-15',
+          daysUntil: 2,
+          milestoneNumber: 30,
+          milestoneLabel: '30th Birthday',
+          isMilestone: true,
+        },
+        container
+      );
+
+      const badges = milestoneCard.querySelectorAll('.badge-tag');
+      const typeBadge = badges.find((el: any) => el.classList.contains('birthday'));
+      expect(typeBadge?.textContent?.replace(/\s+/g, ' ').trim()).toBe('🎂 30th Birthday');
+
+      const milestonePill = milestoneCard.querySelector('.milestone-pill');
+      expect(milestonePill).not.toBeNull();
+      expect(milestonePill?.textContent?.replace(/\s+/g, ' ').trim()).toBe('✨ Milestone');
+
+      const greetingInput = milestoneCard.querySelector('.greeting-preview-box') as any;
+      expect(greetingInput?.value).toContain('Happy 30th Birthday, Sarah!');
+
+      // Non-milestone turning age shows ordinal badge without the ✨ Milestone pill
+      const regularAgeCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-alex-27th',
+          recipientName: 'Alex',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Alex's 27th Birthday",
+          date: '2026-11-20',
+          daysUntil: 7,
+          milestoneNumber: 27,
+          milestoneLabel: '27th Birthday',
+          isMilestone: false,
+        },
+        container
+      );
+
+      const regularTypeBadge = regularAgeCard
+        .querySelectorAll('.badge-tag')
+        .find((el: any) => el.classList.contains('birthday'));
+      expect(regularTypeBadge?.textContent?.replace(/\s+/g, ' ').trim()).toBe('🎂 27th Birthday');
+      expect(regularAgeCard.querySelector('.milestone-pill')).toBeNull();
+      const regularGreetingInput = regularAgeCard.querySelector('.greeting-preview-box') as any;
+      expect(regularGreetingInput?.value).toContain('Happy 27th Birthday, Alex!');
+    });
   });
 
   describe('Recipient Profile Persistence & Live Sync in Popup Cards', () => {
