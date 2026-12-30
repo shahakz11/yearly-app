@@ -450,12 +450,13 @@ Log every new Reel here immediately after passing the 6-point checklist in [`mar
 
 | # | Publish Date | Permalink | Format (`POV iMessage` / `Dramatic Twist`) | Duration (18–26s) | Visual Source (Native iOS capture / local studio export + Pexels/Mixkit) | `is_ai_generated` | Unique Caption Verified | Share/Save CTA | Opening Line (Verbatim) | 3s Skip Rate | Views | Shares | Saves |
 |---:|---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
-| 1 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+| 1 | 2026-12-29 | https://www.instagram.com/reel/DhjGnRExVQy/ | AI Reel (`18064843673799503`, Guardrail Audit: 4/6 Failed) | — | AI-generated (unapproved) | Yes | [x] Yes | Missing (no Share/Save CTA; no HTTPS `/quiz/` UTM) | Letting the sibling group chat fight over a gift card is honestly my favorite sport. | 55.9% | 75 | 0 | 1 |
 | 2 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 | 3 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 | 4 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 | 5 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 | 6 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+| 7 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 
 ---
 

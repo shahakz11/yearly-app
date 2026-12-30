@@ -21,6 +21,7 @@ interface HygieneResult {
   expectedMediaCount: number;
   checks: HygieneCheckItem[];
   failures: HygieneCheckItem[];
+  notices?: string[];
   liveModeNote: string;
 }
 
@@ -287,14 +288,411 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
       'marketing-kit',
       'instagram-reels-caption-registry.md'
     );
-    const { json } = runCheck(['--registry', repoRegistryPath, '--now', '2026-12-28']);
+    const { json } = runCheck(['--registry', repoRegistryPath, '--now', '2026-12-30']);
 
-    // Duplicate caption check should pass on the repo's 20 KEEP rows (no false positive on Part C near-duplicates)
+    // Duplicate caption check should pass on the repo's 20 KEEP rows + logged DhjGnRExVQy
     const dupCheck = json.checks.find((c) => c.id === 'duplicate_captions');
     expect(dupCheck?.ok).toBe(true);
 
     // Bio URL should match canonical HTTPS UTM URL (even while manual app checkbox remains pending)
     const bioCheck = json.checks.find((c) => c.id === 'bio_url');
     expect(bioCheck?.message).toContain(CANONICAL_BIO_URL);
+
+    // Reel DhjGnRExVQy is logged in Section 5, bringing expected active media count to 21 (20 KEEP + 1 logged)
+    expect(json.expectedMediaCount).toBe(21);
+  });
+
+  it('fetchLiveSnapshot requests caption and is_ai_generated with limit=25', () => {
+    const script = `
+      import { pathToFileURL } from 'node:url';
+      const mod = await import(pathToFileURL(${JSON.stringify(SCRIPT_PATH)}).href);
+      const requestedUrls = [];
+      const mockFetch = async (url) => {
+        requestedUrls.push(url);
+        if (url.includes('/media?')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: [
+                {
+                  id: '18064843673799503',
+                  timestamp: '2026-12-29T22:02:23+0000',
+                  media_product_type: 'REELS',
+                  permalink: 'https://www.instagram.com/reel/DhjGnRExVQy/',
+                  caption: 'Sample caption',
+                  is_ai_generated: true,
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: '29356148547383983',
+            username: 'yearly.click',
+            website: ${JSON.stringify(CANONICAL_BIO_URL)},
+            media_count: 21,
+          }),
+        };
+      };
+      const snapshot = await mod.fetchLiveSnapshot({
+        accessToken: 'test-token',
+        accountId: '29356148547383983',
+        fetchImpl: mockFetch,
+      });
+      console.log(JSON.stringify({ requestedUrls, snapshot }));
+    `;
+    const proc = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8',
+    });
+    expect(proc.status).toBe(0);
+    const { requestedUrls, snapshot } = JSON.parse(proc.stdout) as {
+      requestedUrls: string[];
+      snapshot: {
+        media: Array<{ caption?: string; is_ai_generated?: boolean }>;
+      };
+    };
+
+    const mediaUrl = requestedUrls.find((u) => u.includes('/media?'));
+    expect(mediaUrl).toBeDefined();
+    expect(mediaUrl).toContain(
+      'fields=id,timestamp,media_product_type,permalink,caption,is_ai_generated'
+    );
+    expect(mediaUrl).toContain('limit=25');
+    expect(snapshot.media[0]?.caption).toBe('Sample caption');
+    expect(snapshot.media[0]?.is_ai_generated).toBe(true);
+  });
+
+  it('passes live Reel guardrail checks for compliant post-baseline Reels while ignoring pre-baseline historical Reels', () => {
+    const registryPath = writeTempFile(
+      'clean-post-baseline.md',
+      buildRegistryFixture({ publishedNonAiDate: '2026-12-29' })
+    );
+    const snapshotPath = writeTempFile(
+      'snapshot-compliant-reels.json',
+      JSON.stringify({
+        website: CANONICAL_BIO_URL,
+        media_count: 3,
+        media: [
+          {
+            id: '19000000000000001',
+            timestamp: '2026-12-29T18:00:00Z',
+            media_product_type: 'REELS',
+            permalink: 'https://www.instagram.com/reel/DhNewReel01/',
+            caption:
+              'Wait why did flowers just arrive on Tuesday?\n\nSend this to your partner or save it before your next anniversary: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_flowers',
+            is_ai_generated: false,
+          },
+          {
+            // Pre-baseline historical Reel (2026-12-18 <= 2026-12-28) should not fail post-baseline gates
+            id: '18137368357835227',
+            timestamp: '2026-12-18T20:31:46+0000',
+            media_product_type: 'REELS',
+            permalink: 'https://www.instagram.com/reel/DhGnfyLgXbv/',
+            caption: 'Zero forms. Zero stress. 100% of the emotional credit.',
+            is_ai_generated: true,
+          },
+        ],
+      })
+    );
+
+    const { status, json } = runCheck([
+      '--registry',
+      registryPath,
+      '--snapshot',
+      snapshotPath,
+      '--now',
+      '2026-12-30',
+    ]);
+    expect(status).toBe(0);
+    expect(json.ok).toBe(true);
+    expect(json.checks.map((c) => c.id)).toEqual(
+      expect.arrayContaining([
+        'live_unique_caption',
+        'live_ai_generated',
+        'live_share_save_cta',
+        'live_quiz_utm',
+        'live_registry_logged',
+      ])
+    );
+  });
+
+  it('detects live is_ai_generated Reels unless logged as a creative test in Section 5', () => {
+    const registryPath = writeTempFile(
+      'ai-live.md',
+      buildRegistryFixture({ publishedNonAiDate: '2026-12-29' })
+    );
+    const aiSnapshotPath = writeTempFile(
+      'snapshot-ai.json',
+      JSON.stringify({
+        website: CANONICAL_BIO_URL,
+        media_count: 3,
+        media: [
+          {
+            id: '19000000000000002',
+            timestamp: '2026-12-29T22:02:23+0000',
+            media_product_type: 'REELS',
+            permalink: 'https://www.instagram.com/reel/DhNewReel01/',
+            caption:
+              'Save this before your next anniversary! Take the quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=ai_test',
+            is_ai_generated: true,
+          },
+        ],
+      })
+    );
+
+    const aiRes = runCheck([
+      '--registry',
+      registryPath,
+      '--snapshot',
+      aiSnapshotPath,
+      '--now',
+      '2026-12-30',
+    ]);
+    expect(aiRes.status).toBe(1);
+    expect(aiRes.json.failures.some((f) => f.id === 'live_ai_generated')).toBe(true);
+
+    // Explicitly logging a creative test in Section 5 exempts Gate #2
+    const creativeTestRegistry = buildRegistryFixture({
+      publishedNonAiDate: '2026-12-29',
+    }).replace(
+      '| POV iMessage | 21s | video-ad-player.html + Pexels | No |',
+      '| POV iMessage (Creative Test) | 21s | AI creative test | Yes (creative test) |'
+    );
+    // Add a non-AI reel row too so static non_ai_cadence still passes
+    const creativeTestWithNonAi = creativeTestRegistry.replace(
+      '## 6. Bio Website HTTPS UTM Update',
+      '| 2 | 2026-12-29 | https://www.instagram.com/reel/DhNonAiReel/ | POV iMessage | 20s | video-ad-player.html + Pexels | No | [x] Yes | Share / Save + yearly.click | Unique non-AI hook | 45% | 220 | 5 | 8 |\n\n## 6. Bio Website HTTPS UTM Update'
+    );
+    const creativeRegistryPath = writeTempFile('creative-test.md', creativeTestWithNonAi);
+    const creativeSnapshotPath = writeTempFile(
+      'snapshot-creative-test.json',
+      JSON.stringify({
+        website: CANONICAL_BIO_URL,
+        media_count: 4,
+        media: [
+          {
+            id: '19000000000000002',
+            timestamp: '2026-12-29T22:02:23+0000',
+            media_product_type: 'REELS',
+            permalink: 'https://www.instagram.com/reel/DhNewReel01/',
+            caption:
+              'Save this before your next anniversary! Take the quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=creative_test',
+            is_ai_generated: true,
+          },
+        ],
+      })
+    );
+    const creativeRes = runCheck([
+      '--registry',
+      creativeRegistryPath,
+      '--snapshot',
+      creativeSnapshotPath,
+      '--now',
+      '2026-12-30',
+    ]);
+    expect(creativeRes.status).toBe(0);
+    expect(creativeRes.json.ok).toBe(true);
+  });
+
+  it('fails when post-baseline live Reel omits share/save CTA or HTTPS /quiz/ UTM link', () => {
+    const registryPath = writeTempFile(
+      'cta-utm.md',
+      buildRegistryFixture({ publishedNonAiDate: '2026-12-29' })
+    );
+    const missingBothPath = writeTempFile(
+      'snapshot-missing-cta-utm.json',
+      JSON.stringify({
+        website: CANONICAL_BIO_URL,
+        media_count: 3,
+        media: [
+          {
+            id: '18064843673799503',
+            timestamp: '2026-12-29T22:02:23+0000',
+            media_product_type: 'REELS',
+            permalink: 'https://www.instagram.com/reel/DhNewReel01/',
+            caption:
+              'Letting the sibling group chat fight over a gift card is honestly my favorite sport. Visit yearly.click today.',
+            is_ai_generated: false,
+          },
+        ],
+      })
+    );
+
+    const res = runCheck([
+      '--registry',
+      registryPath,
+      '--snapshot',
+      missingBothPath,
+      '--now',
+      '2026-12-30',
+    ]);
+    expect(res.status).toBe(1);
+    expect(res.json.failures.map((f) => f.id)).toEqual(
+      expect.arrayContaining(['live_share_save_cta', 'live_quiz_utm'])
+    );
+
+    // Cleartext http:// or missing UTM query params must still fail live_quiz_utm
+    const httpUtmPath = writeTempFile(
+      'snapshot-http-utm.json',
+      JSON.stringify({
+        website: CANONICAL_BIO_URL,
+        media_count: 3,
+        media: [
+          {
+            id: '18064843673799504',
+            timestamp: '2026-12-29T22:02:23+0000',
+            media_product_type: 'REELS',
+            permalink: 'https://www.instagram.com/reel/DhNewReel01/',
+            caption:
+              'Share this with your partner! http://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=test',
+            is_ai_generated: false,
+          },
+        ],
+      })
+    );
+    const httpRes = runCheck([
+      '--registry',
+      registryPath,
+      '--snapshot',
+      httpUtmPath,
+      '--now',
+      '2026-12-30',
+    ]);
+    expect(httpRes.status).toBe(1);
+    expect(httpRes.json.failures.map((f) => f.id)).toContain('live_quiz_utm');
+    expect(httpRes.json.failures.map((f) => f.id)).not.toContain('live_share_save_cta');
+  });
+
+  it('detects live duplicate captions and unlogged post-baseline Reels', () => {
+    const registryPath = writeTempFile(
+      'dup-unlogged.md',
+      buildRegistryFixture({ publishedNonAiDate: '2026-12-29' })
+    );
+    const dupCaption =
+      'Send this to your sibling group chat! https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=dup_test';
+    const snapshotPath = writeTempFile(
+      'snapshot-dup-unlogged.json',
+      JSON.stringify({
+        website: CANONICAL_BIO_URL,
+        media_count: 3,
+        media: [
+          {
+            id: '19000000000000010',
+            timestamp: '2026-12-29T20:00:00Z',
+            media_product_type: 'REELS',
+            permalink: 'https://www.instagram.com/reel/DhNewReel01/',
+            caption: dupCaption,
+            is_ai_generated: false,
+          },
+          {
+            id: '19000000000000011',
+            timestamp: '2026-12-29T21:00:00Z',
+            media_product_type: 'REELS',
+            permalink: 'https://www.instagram.com/reel/DhUnloggedReel/',
+            caption: dupCaption,
+            is_ai_generated: false,
+          },
+        ],
+      })
+    );
+
+    const res = runCheck([
+      '--registry',
+      registryPath,
+      '--snapshot',
+      snapshotPath,
+      '--now',
+      '2026-12-30',
+    ]);
+    expect(res.status).toBe(1);
+    expect(res.json.failures.map((f) => f.id)).toEqual(
+      expect.arrayContaining(['live_unique_caption', 'live_registry_logged'])
+    );
+
+    // Reusing a historical verbatim caption from Section 4 must also fail live_unique_caption
+    const histReusePath = writeTempFile(
+      'snapshot-hist-reuse.json',
+      JSON.stringify({
+        website: CANONICAL_BIO_URL,
+        media_count: 3,
+        media: [
+          {
+            id: '19000000000000012',
+            timestamp: '2026-12-29T22:00:00Z',
+            media_product_type: 'REELS',
+            permalink: 'https://www.instagram.com/reel/DhNewReel01/',
+            caption: 'Zero forms. Zero stress. 100% of the emotional credit.',
+            is_ai_generated: false,
+          },
+        ],
+      })
+    );
+    const histRes = runCheck([
+      '--registry',
+      registryPath,
+      '--snapshot',
+      histReusePath,
+      '--now',
+      '2026-12-30',
+    ]);
+    expect(histRes.status).toBe(1);
+    expect(histRes.json.failures.some((f) => f.id === 'live_unique_caption')).toBe(true);
+  });
+
+  it('supports --pr-gate mode: passes with pending manual app notices while still failing duplicate captions or non-canonical bio URLs', () => {
+    const repoRegistryPath = path.join(
+      ROOT_DIR,
+      'marketing-kit',
+      'instagram-reels-caption-registry.md'
+    );
+    const prRepoRes = runCheck([
+      '--registry',
+      repoRegistryPath,
+      '--now',
+      '2026-12-30',
+      '--pr-gate',
+    ]);
+    expect(prRepoRes.status).toBe(0);
+    expect(prRepoRes.json.ok).toBe(true);
+    expect(prRepoRes.json.checks.map((c) => c.id)).toEqual(
+      expect.arrayContaining(['bio_url', 'duplicate_captions'])
+    );
+    expect((prRepoRes.json.notices ?? []).length).toBeGreaterThan(0);
+
+    // PR gate must still fail on duplicate captions
+    const dupPath = writeTempFile(
+      'pr-dup.md',
+      buildRegistryFixture({
+        uncheckedArchives: 2,
+        bioChecked: false,
+        publishedNonAiDate: '2026-12-29',
+        duplicatePublishedCaption: true,
+      })
+    );
+    const dupRes = runCheck(['--registry', dupPath, '--now', '2026-12-30', '--pr-gate']);
+    expect(dupRes.status).toBe(1);
+    expect(dupRes.json.failures.some((f) => f.id === 'duplicate_captions')).toBe(true);
+
+    // PR gate must still fail on cleartext HTTP bio URL
+    const httpBioPath = writeTempFile(
+      'pr-http-bio.md',
+      buildRegistryFixture({
+        uncheckedArchives: 2,
+        bioUrl: 'http://Yearly.click',
+        bioChecked: false,
+        publishedNonAiDate: null,
+      })
+    );
+    const httpBioRes = runCheck(['--registry', httpBioPath, '--now', '2026-12-30', '--pr-gate']);
+    expect(httpBioRes.status).toBe(1);
+    expect(
+      httpBioRes.json.failures.some(
+        (f) => f.id === 'bio_url' && f.message.includes('Cleartext HTTP')
+      )
+    ).toBe(true);
   });
 });

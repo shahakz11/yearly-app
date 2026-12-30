@@ -141,4 +141,115 @@ describe('Curated Catalog, Tiered SKUs & Seasonal Rotation (shared/catalog.json 
       `https://www.floristone.com/cart.cfm?dcode=F1-999&source_id=aff&affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`
     );
   });
+
+  it('routes all UTC date-range seasonal window boundaries accurately', () => {
+    const dateMatrix: Array<[string, string]> = [
+      // Fall window: Sep 1 - Nov 28
+      ['2026-09-01T00:00:00Z', 'seasonal_fall'],
+      ['2026-11-10T12:00:00Z', 'seasonal_fall'],
+      ['2026-11-28T23:59:59Z', 'seasonal_fall'],
+      // Post-Thanksgiving gap: Nov 29 - Nov 30
+      ['2026-11-29T00:00:00Z', 'top_overall'],
+      ['2026-11-30T23:59:59Z', 'top_overall'],
+      // Christmas / Winter window: Dec 1 - Dec 25
+      ['2026-12-01T00:00:00Z', 'seasonal_winter'],
+      ['2026-12-10T12:00:00Z', 'seasonal_winter'],
+      ['2026-12-25T23:59:59Z', 'seasonal_winter'],
+      // New Year window: Dec 26 - Jan 5
+      ['2026-12-26T00:00:00Z', 'new_year'],
+      ['2026-12-30T12:00:00Z', 'new_year'],
+      ['2026-12-31T23:59:59Z', 'new_year'],
+      ['2027-01-01T00:00:00Z', 'new_year'],
+      ['2027-01-03T12:00:00Z', 'new_year'],
+      ['2027-01-05T23:59:59Z', 'new_year'],
+      // Mid-January gap: Jan 6 - Jan 31
+      ['2027-01-06T00:00:00Z', 'top_overall'],
+      ['2027-01-31T23:59:59Z', 'top_overall'],
+      // Valentine window: Feb 1 - Feb 14
+      ['2027-02-01T00:00:00Z', 'love'],
+      ['2027-02-10T12:00:00Z', 'love'],
+      ['2027-02-14T23:59:59Z', 'love'],
+      // Late-February gap: Feb 15 - Feb 28/29
+      ['2027-02-15T00:00:00Z', 'top_overall'],
+      ['2027-02-16T12:00:00Z', 'top_overall'],
+      ['2027-02-28T23:59:59Z', 'top_overall'],
+      ['2028-02-29T12:00:00Z', 'top_overall'],
+      // Spring window: Mar 1 - May 31
+      ['2027-03-01T00:00:00Z', 'seasonal_spring'],
+      ['2027-05-31T23:59:59Z', 'seasonal_spring'],
+      // Summer window: Jun 1 - Aug 31
+      ['2027-06-01T00:00:00Z', 'seasonal_summer'],
+      ['2027-08-31T23:59:59Z', 'seasonal_summer'],
+    ];
+
+    for (const [iso, expectedKey] of dateMatrix) {
+      const refDate = new Date(iso);
+      expect(AutoGifterCore.getSeasonKeyForDate(refDate)).toBe(expectedKey);
+
+      const expectedIds = catalog[expectedKey].slice(0, 6).map((item) => item.id);
+      for (const occ of ['top_overall', 'holiday']) {
+        const items: CatalogItem[] = AutoGifterCore.getBestsellers(occ, 6, refDate);
+        expect(items.map((item) => item.id)).toEqual(expectedIds);
+      }
+    }
+
+    // Explicit zero-Christmas assertions on Nov 10 and Dec 30
+    for (const iso of ['2026-11-10T12:00:00Z', '2026-12-30T12:00:00Z', '2027-01-03T12:00:00Z']) {
+      for (const occ of ['top_overall', 'holiday']) {
+        const items: CatalogItem[] = AutoGifterCore.getBestsellers(occ, 6, new Date(iso));
+        for (const item of items) {
+          expect(CHRISTMAS_POINSETTIA_RE.test(`${item.name} ${item.description}`)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('resolves love_romance to the love pool in resolveOccasionCategory and getBestsellers', () => {
+    expect(AutoGifterCore.resolveOccasionCategory('love_romance')).toBe('love');
+    const loveRomanceItems: CatalogItem[] = AutoGifterCore.getBestsellers('love_romance', 6);
+    const loveItems: CatalogItem[] = AutoGifterCore.getBestsellers('love', 6);
+    expect(loveRomanceItems.map((i) => i.id)).toEqual(loveItems.map((i) => i.id));
+  });
+
+  it('enforces pool hygiene for hanukkah, new_year, and everyday', () => {
+    // Hanukkah: B19-5143 pinned at slot 1, B25-4126 and spring-themed SKUs excluded
+    expect(catalog.hanukkah[0].id).toBe('B19-5143');
+    expect(catalog.hanukkah.some((item) => item.id === 'B25-4126')).toBe(false);
+    for (const item of catalog.hanukkah) {
+      expect(/\b(spring|easter|tulip)\b/i.test(`${item.name} ${item.description}`)).toBe(false);
+    }
+
+    // New Year: excludes T105-1A and any row flagged Sympathy === '1' in FloristOneCatalog.csv
+    const csvPath = path.resolve(__dirname, '../../FloristOneCatalog.csv');
+    const csvLines = fs.readFileSync(csvPath, 'utf8').split(/\r?\n/).filter(Boolean);
+    const sympathyIds = new Set<string>();
+    for (const line of csvLines.slice(1)) {
+      const parts = line.split(',');
+      // Trailing columns are: ..., Everyday, Birthday, Anniversary, Love, Get Well, New Baby, Thank You, Sympathy, Category
+      const sympathyFlag = parts[parts.length - 2]?.trim();
+      if (sympathyFlag === '1') {
+        // Code is the second column (Name may be quoted if it contains a comma)
+        const codeMatch = line.match(/^(?:"[^"]*"|[^,]*),([^,]+),/);
+        if (codeMatch?.[1]) {
+          sympathyIds.add(codeMatch[1].trim());
+        }
+      }
+    }
+    expect(sympathyIds.has('T105-1A')).toBe(true);
+    expect(catalog.new_year.some((item) => item.id === 'T105-1A')).toBe(false);
+    for (const item of catalog.new_year) {
+      expect(sympathyIds.has(item.id)).toBe(false);
+      expect(CHRISTMAS_POINSETTIA_RE.test(`${item.name} ${item.description}`)).toBe(false);
+    }
+
+    // Everyday: excludes T128-2A, B25-4401, Roses category, and romantic rose/Valentine SKUs
+    const romanticRoseValentineRe =
+      /\b(valentine'?s?|romance|romantic|be my love|my love|true love|sweetheart|passion|deep emotions|red roses?|dozen roses?|long[- ]stemmed roses?|rose bouquet)\b/i;
+    expect(catalog.everyday.some((item) => item.id === 'T128-2A')).toBe(false);
+    expect(catalog.everyday.some((item) => item.id === 'B25-4401')).toBe(false);
+    for (const item of catalog.everyday) {
+      expect(item.category).not.toBe('Roses');
+      expect(romanticRoseValentineRe.test(`${item.name} ${item.description}`)).toBe(false);
+    }
+  });
 });
