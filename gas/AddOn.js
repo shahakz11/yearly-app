@@ -1525,19 +1525,12 @@ function onCalendarEventOpen(e) {
         core,
         resolvedCalId,
         event.id || eventId,
-        null,
         userLocale,
         null,
         alreadyEnriched
       );
     } else {
-      card = buildNonCelebrationCard(
-        event,
-        classification,
-        resolvedCalId,
-        event.id || eventId,
-        core
-      );
+      card = buildNonCelebrationCard(event, resolvedCalId, event.id || eventId, core);
     }
 
     var duration = new Date().getTime() - start;
@@ -1827,6 +1820,19 @@ function onCalendarHomepage(_e) {
       logAddOnInfo('[Auto-Gifter] Note adding settings section: ' + sErr);
     }
 
+    var diagnosticsSection = CardService.newCardSection().setHeader('Diagnostics');
+    diagnosticsSection.addWidget(
+      CardService.newDecoratedText()
+        .setText('<b>System Health &amp; Logs</b>')
+        .setBottomLabel('Inspect recent local diagnostic entries recorded by Yearly.')
+        .setWrapText(true)
+    );
+    var healthLogsBtn = CardService.newTextButton()
+      .setText('📊 View Health Logs')
+      .setOnClickAction(CardService.newAction().setFunctionName('onViewHealthLogsCard'));
+    diagnosticsSection.addWidget(CardService.newButtonSet().addButton(healthLogsBtn));
+    card.addSection(diagnosticsSection);
+
     try {
       var disclosureSec = createAffiliateDisclosureSection();
       if (disclosureSec) {
@@ -2061,7 +2067,19 @@ function onViewHealthLogsCard(_e) {
           .setWrapText(true)
       );
     }
+  } else {
+    section.addWidget(
+      CardService.newDecoratedText()
+        .setText('No recent diagnostic entries recorded yet.')
+        .setBottomLabel('Run a calendar sync or open an event to populate local health logs.')
+        .setWrapText(true)
+    );
   }
+
+  var backHomeBtn = CardService.newTextButton()
+    .setText('← Back to Home')
+    .setOnClickAction(CardService.newAction().setFunctionName('onCalendarHomepage'));
+  section.addWidget(CardService.newButtonSet().addButton(backHomeBtn));
 
   card.addSection(section);
   return card.build();
@@ -2168,7 +2186,6 @@ function buildCelebrationCard(
   core,
   calendarId,
   eventId,
-  expandedItemId,
   userLocale,
   greetingOptions,
   isEnriched,
@@ -2802,7 +2819,6 @@ function onEnrichCalendarEvent(e) {
       core,
       resolvedCalId,
       event.id || eventId,
-      null,
       userLocale,
       null,
       true,
@@ -3126,7 +3142,6 @@ function onRemoveYearlyLinks(e) {
       core,
       resolvedCalId,
       targetEventId,
-      null,
       userLocale,
       null,
       false
@@ -3238,13 +3253,12 @@ function onCreateEditableReminderCopy(e) {
  * Builds non-celebration fallback card with recovery, navigation, and Help Center actions.
  *
  * @param {Object} event Calendar v3 event resource
- * @param {Object} _classification Classification result from AutoGifterCore
  * @param {string} [calendarId]
  * @param {string} [eventId]
  * @param {Object|null} [core]
  * @return {CardService.Card}
  */
-function buildNonCelebrationCard(event, _classification, calendarId, eventId, core) {
+function buildNonCelebrationCard(event, calendarId, eventId, core) {
   var title = event && event.summary ? event.summary : 'Event';
   var resolvedCalendarId = calendarId || (event && event._calendarId) || 'primary';
   var resolvedEventId = eventId || (event && event.id) || '';
@@ -3504,7 +3518,6 @@ function onTreatAsCelebration(e) {
       core,
       resolvedCalId,
       event.id || eventId,
-      null,
       userLocale,
       null,
       alreadyEnriched
@@ -3637,7 +3650,6 @@ function onRegenerateGreeting(e) {
       core,
       calendarId,
       eventId || event.id,
-      undefined,
       userLocale,
       {
         tone: nextTone,
@@ -3707,7 +3719,6 @@ function buildUpdatedGreetingResponse(params, nextTone, relationship, greeting, 
       core,
       calendarId,
       eventId || event.id,
-      undefined,
       userLocale,
       {
         tone: nextTone,
@@ -3771,56 +3782,6 @@ function onGreetingTextChange(e) {
     editedGreeting || undefined,
     'Updated greeting share links!'
   );
-}
-
-/**
- * CardService action callback to manually acknowledge a gift as sent.
- * Persists a bounded gift history entry in PropertiesService.getUserProperties()
- * and logs any storage error explicitly to Google Cloud Logging via console.error.
- */
-function onManualMarkSent(e) {
-  var params = (e && e.parameters) || {};
-  var recipientName = params.recipientName || 'Friend';
-  var eventId = params.eventId || '';
-  var celebrationType = params.celebrationType || 'birthday';
-
-  try {
-    var obs = getObservability();
-    if (obs && typeof obs.recordGiftHistory === 'function') {
-      obs.recordGiftHistory({
-        timestamp: new Date().toISOString(),
-        eventId: eventId,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        status: 'sent',
-      });
-    } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
-      var userProps = PropertiesService.getUserProperties();
-      var raw = userProps.getProperty('AUTOGIFTER_GIFT_HISTORY');
-      var list = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(list)) list = [];
-      list.push({
-        timestamp: new Date().toISOString(),
-        eventId: eventId,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        status: 'sent',
-      });
-      if (list.length > 30) list = list.slice(-30);
-      userProps.setProperty('AUTOGIFTER_GIFT_HISTORY', JSON.stringify(list));
-    }
-  } catch (err) {
-    console.error(
-      '[Auto-Gifter] Failed to persist gift history to UserProperties: ' +
-        (err && err.message ? err.message : String(err))
-    );
-  }
-
-  return CardService.newActionResponseBuilder()
-    .setNotification(
-      CardService.newNotification().setText('Marked gift for ' + recipientName + ' as sent!')
-    )
-    .build();
 }
 
 /**
@@ -3927,10 +3888,9 @@ function onOpenCelebrationFromSync(e) {
           core,
           resolvedCalId,
           event.id || eventId,
-          null,
           userLocale
         )
-      : buildNonCelebrationCard(event, classification, resolvedCalId, event.id || eventId, core);
+      : buildNonCelebrationCard(event, resolvedCalId, event.id || eventId, core);
 
   var nav = CardService.newNavigation();
   if (typeof nav.pushCard === 'function') {
@@ -3955,6 +3915,154 @@ function onBackToHome(_e) {
     nav.updateCard(onCalendarHomepage(_e));
   }
   return CardService.newActionResponseBuilder().setNavigation(nav).build();
+}
+
+/**
+ * Scans calendars from getCalendarsToScan() over a lookahead window (from yesterday
+ * through windowDays in the future), deduplicates events by ID, builds the primary
+ * calendar YYYY-MM-DD index, and classifies celebration events.
+ *
+ * Callers can either consume the returned matchedItems array (manual sync) or pass
+ * an onMatch callback to process celebrations inline (weekly background sync).
+ *
+ * @param {Object} core AutoGifterCore engine instance
+ * @param {Object} [options]
+ * @param {number} [options.windowDays] Lookahead window in days (defaults to getUserSyncWindowDays())
+ * @param {string} [options.defaultTimeZone] Fallback timezone for event date formatting
+ * @param {boolean} [options.includeDateMeta] Whether to compute startTime and dateStr on matches
+ * @param {function(Object, number): (boolean|void)} [options.onBeforeCalendar] Return false to stop scanning
+ * @param {function(Object, Object, number): (boolean|void)} [options.onBeforeEvent] Return false to stop scanning
+ * @param {function(Object, *, number, string): void} [options.onFetchError] Called when listEventsInRange throws
+ * @param {function(Object): (boolean|void)} [options.onMatch] Called per matched celebration; return false to stop scanning
+ * @return {{
+ *   calendars: Array<Object>,
+ *   scannedCount: number,
+ *   matchedItems: Array<Object>,
+ *   primaryEventsByDate: Object<string, Array<Object>>,
+ *   stoppedEarly: boolean
+ * }}
+ */
+function scanCelebrationsInWindow(core, options) {
+  var opts = options && typeof options === 'object' ? options : {};
+  var windowDays =
+    typeof opts.windowDays === 'number' && !isNaN(opts.windowDays) && opts.windowDays > 0
+      ? opts.windowDays
+      : getUserSyncWindowDays();
+  var defaultTimeZone = opts.defaultTimeZone || '';
+  var includeDateMeta = Boolean(opts.includeDateMeta);
+  var onBeforeCalendar = typeof opts.onBeforeCalendar === 'function' ? opts.onBeforeCalendar : null;
+  var onBeforeEvent = typeof opts.onBeforeEvent === 'function' ? opts.onBeforeEvent : null;
+  var onFetchError = typeof opts.onFetchError === 'function' ? opts.onFetchError : null;
+  var onMatch = typeof opts.onMatch === 'function' ? opts.onMatch : null;
+
+  var cals = getCalendarsToScan();
+  if (!Array.isArray(cals)) {
+    cals = [];
+  }
+
+  var now = new Date();
+  var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  var future = new Date(now.getTime() + windowDays * 24 * 60 * 60 * 1000);
+
+  var scannedCount = 0;
+  var matchedItems = [];
+  var processedIds = {};
+  var primaryEventsByDate = {};
+  var stoppedEarly = false;
+
+  for (var c = 0; c < cals.length; c++) {
+    if (onBeforeCalendar && onBeforeCalendar(cals[c], c) === false) {
+      stoppedEarly = true;
+      break;
+    }
+
+    var cal = cals[c];
+    if (!cal) continue;
+
+    var calId = cal.primary ? 'primary' : cal.id || 'primary';
+    var calName = cal.summary || 'Primary Calendar';
+    var calTimeZone = (cal.timeZone && String(cal.timeZone).trim()) || defaultTimeZone;
+    var calIsReadOnly = isCalendarReadOnly(cal, calId);
+
+    var events = [];
+    try {
+      events = listEventsInRange(calId, startDate, future);
+    } catch (err) {
+      if (onFetchError) {
+        onFetchError(cal, err, c, calName);
+      }
+      continue;
+    }
+    if (!Array.isArray(events)) {
+      events = [];
+    }
+    scannedCount += events.length;
+
+    if (
+      calId === 'primary' &&
+      _batchSyncHelper &&
+      typeof _batchSyncHelper.buildPrimaryEventsDateIndex === 'function'
+    ) {
+      primaryEventsByDate = _batchSyncHelper.buildPrimaryEventsDateIndex(events);
+    }
+
+    for (var i = 0; i < events.length; i++) {
+      var event = events[i];
+      if (onBeforeEvent && onBeforeEvent(event, cal, i) === false) {
+        stoppedEarly = true;
+        break;
+      }
+      if (!event) continue;
+
+      var eventId = event.id || 'evt_' + c + '_' + i;
+      if (processedIds[eventId]) continue;
+      processedIds[eventId] = true;
+
+      var title = event.summary || '';
+      var notes = event.description || '';
+
+      var classification = core.classifyEvent(title, notes);
+      if (classification && classification.isCelebration) {
+        var matchItem = {
+          event: event,
+          cal: cal,
+          calId: calId,
+          calName: calName,
+          calTimeZone: calTimeZone,
+          calIsReadOnly: calIsReadOnly,
+          eventId: eventId,
+          classification: classification,
+          notes: notes,
+          title: title,
+          isAlreadyEnriched: isAlreadyEnriched(notes),
+          primaryEventsByDate: primaryEventsByDate,
+        };
+        if (includeDateMeta) {
+          matchItem.startTime = getV3EventStartDate(event);
+          matchItem.dateStr = getV3EventDateString(event, calTimeZone);
+        }
+
+        if (onMatch) {
+          if (onMatch(matchItem) === false) {
+            stoppedEarly = true;
+            break;
+          }
+        } else {
+          matchedItems.push(matchItem);
+        }
+      }
+    }
+
+    if (stoppedEarly) break;
+  }
+
+  return {
+    calendars: cals,
+    scannedCount: scannedCount,
+    matchedItems: matchedItems,
+    primaryEventsByDate: primaryEventsByDate,
+    stoppedEarly: stoppedEarly,
+  };
 }
 
 /**
@@ -3998,72 +4106,21 @@ function onSyncAllCelebrations(e) {
     var isContinuation = Boolean(
       e && e.parameters && String(e.parameters.isContinuation) === 'true'
     );
-
-    // Retrieve primary and relevant celebration / observance calendars
-    var cals = getCalendarsToScan();
     var defaultTimeZone = resolveUserTimeZone();
-
-    var now = new Date();
-    var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-    var future = new Date(now.getTime() + windowDays * 24 * 60 * 60 * 1000);
-
     var scanStartTime = Date.now();
-    var scannedCount = 0;
-    var matchedItems = [];
-    var processedIds = {};
-    var primaryEventsByDate = {};
 
-    for (var c = 0; c < cals.length; c++) {
-      var cal = cals[c];
-      if (!cal) continue;
-
-      var calId = cal.primary ? 'primary' : cal.id || 'primary';
-      var calName = cal.summary || 'Primary Calendar';
-      var calTimeZone = (cal.timeZone && String(cal.timeZone).trim()) || defaultTimeZone;
-      var events = [];
-      try {
-        events = listEventsInRange(calId, startDate, future);
-      } catch (err) {
+    var scanResult = scanCelebrationsInWindow(core, {
+      windowDays: windowDays,
+      defaultTimeZone: defaultTimeZone,
+      includeDateMeta: true,
+      onFetchError: function (_cal, err, _calIndex, calName) {
         logAddOnInfo('[Auto-Gifter] Error fetching events from ' + calName + ': ' + err);
-        continue;
-      }
-      scannedCount += events.length;
-
-      if (
-        calId === 'primary' &&
-        _batchSyncHelper &&
-        typeof _batchSyncHelper.buildPrimaryEventsDateIndex === 'function'
-      ) {
-        primaryEventsByDate = _batchSyncHelper.buildPrimaryEventsDateIndex(events);
-      }
-
-      for (var i = 0; i < events.length; i++) {
-        var event = events[i];
-        var eventId = event.id || 'evt_' + c + '_' + i;
-        if (processedIds[eventId]) continue;
-        processedIds[eventId] = true;
-
-        var title = event.summary || '';
-        var notes = event.description || '';
-
-        var classification = core.classifyEvent(title, notes);
-        if (classification && classification.isCelebration) {
-          var startTime = getV3EventStartDate(event);
-          matchedItems.push({
-            event: event,
-            cal: cal,
-            calId: calId,
-            eventId: eventId,
-            classification: classification,
-            notes: notes,
-            title: title,
-            startTime: startTime,
-            dateStr: getV3EventDateString(event, calTimeZone),
-            isAlreadyEnriched: isAlreadyEnriched(notes),
-          });
-        }
-      }
-    }
+      },
+    });
+    var cals = scanResult.calendars;
+    var scannedCount = scanResult.scannedCount;
+    var matchedItems = scanResult.matchedItems;
+    var primaryEventsByDate = scanResult.primaryEventsByDate;
 
     // Sort upcoming celebrations so the soonest ones are enriched first
     matchedItems.sort(function (a, b) {
@@ -4588,30 +4645,23 @@ function autoSyncWeeklyTrigger() {
       var userReminders = getUserReminderSettings();
       var syncWindowDays = getUserSyncWindowDays();
       var autoEnrichEnabled = getAutoEnrichOnSyncEnabled();
-      var cals = getCalendarsToScan();
 
-      var now = new Date();
-      var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-      var future = new Date(now.getTime() + syncWindowDays * 24 * 60 * 60 * 1000);
-
-      var processedIds = {};
-      var primaryEventsByDate = {};
-
-      for (var c = 0; c < cals.length; c++) {
-        if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
-          budgetExhausted = true;
-          break;
-        }
-
-        var cal = cals[c];
-        if (!cal) continue;
-
-        var calId = cal.primary ? 'primary' : cal.id || 'primary';
-        var calIsReadOnly = isCalendarReadOnly(cal, calId);
-        var events = [];
-        try {
-          events = listEventsInRange(calId, startDate, future);
-        } catch (calErr) {
+      var scanResult = scanCelebrationsInWindow(core, {
+        windowDays: syncWindowDays,
+        onBeforeCalendar: function () {
+          if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
+            budgetExhausted = true;
+            return false;
+          }
+        },
+        onBeforeEvent: function () {
+          if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
+            budgetExhausted = true;
+            skippedBudget++;
+            return false;
+          }
+        },
+        onFetchError: function (_cal, calErr, calIndex) {
           calendarErrors++;
           if (obs && typeof obs.log === 'function') {
             obs.log(
@@ -4619,116 +4669,88 @@ function autoSyncWeeklyTrigger() {
               'AddOn:autoSyncWeeklyTrigger',
               'Failed listing events for calendar during weekly sync',
               {
-                calendarIndex: c,
+                calendarIndex: calIndex,
               },
               calErr,
               'gas_trigger'
             );
           }
-          continue;
-        }
-        totalScanned += events.length;
+        },
+        onMatch: function (match) {
+          if (!autoEnrichEnabled) {
+            if (match.isAlreadyEnriched) {
+              alreadyEnriched++;
+            }
+            return;
+          }
 
-        if (
-          calId === 'primary' &&
-          _batchSyncHelper &&
-          typeof _batchSyncHelper.buildPrimaryEventsDateIndex === 'function'
-        ) {
-          primaryEventsByDate = _batchSyncHelper.buildPrimaryEventsDateIndex(events);
-        }
+          if (match.isAlreadyEnriched) {
+            alreadyEnriched++;
+            if (!match.calIsReadOnly && Date.now() - syncStartTime < WEEKLY_SYNC_BUDGET_MS) {
+              try {
+                applyPopupReminders(match.event, userReminders, match.calId);
+              } catch (remErr) {
+                eventErrors++;
+                if (obs && typeof obs.log === 'function') {
+                  obs.log(
+                    'WARN',
+                    'AddOn:autoSyncWeeklyTrigger',
+                    'Failed applying reminders during weekly sync',
+                    {
+                      celebrationType: match.classification.celebrationType || 'unknown',
+                    },
+                    remErr,
+                    'gas_trigger'
+                  );
+                }
+              }
+            }
+            return;
+          }
 
-        for (var i = 0; i < events.length; i++) {
+          if (match.calIsReadOnly) {
+            return;
+          }
+
           if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
             budgetExhausted = true;
             skippedBudget++;
-            break;
+            return false;
           }
 
-          var event = events[i];
-          var eventId = event.id || 'evt_' + c + '_' + i;
-          if (processedIds[eventId]) continue;
-          processedIds[eventId] = true;
-
-          var title = event.summary || '';
-          var notes = event.description || '';
-
-          var classification = core.classifyEvent(title, notes);
-          if (classification && classification.isCelebration) {
-            if (!autoEnrichEnabled) {
-              if (isAlreadyEnriched(notes)) {
-                alreadyEnriched++;
-              }
-              continue;
-            }
-            if (isAlreadyEnriched(notes)) {
-              alreadyEnriched++;
-              if (!calIsReadOnly && Date.now() - syncStartTime < WEEKLY_SYNC_BUDGET_MS) {
-                try {
-                  applyPopupReminders(event, userReminders, calId);
-                } catch (remErr) {
-                  eventErrors++;
-                  if (obs && typeof obs.log === 'function') {
-                    obs.log(
-                      'WARN',
-                      'AddOn:autoSyncWeeklyTrigger',
-                      'Failed applying reminders during weekly sync',
-                      {
-                        celebrationType: classification.celebrationType || 'unknown',
-                      },
-                      remErr,
-                      'gas_trigger'
-                    );
-                  }
-                }
-              }
-              continue;
-            }
-
-            if (calIsReadOnly) {
-              continue;
-            }
-
-            if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
-              budgetExhausted = true;
-              skippedBudget++;
-              break;
-            }
-
-            try {
-              var ok = enrichCalendarEvent(
-                event,
-                cal,
-                calId,
-                eventId,
-                classification,
-                notes,
-                core,
-                userReminders,
-                null,
-                { primaryEventsByDate: primaryEventsByDate }
+          try {
+            var ok = enrichCalendarEvent(
+              match.event,
+              match.cal,
+              match.calId,
+              match.eventId,
+              match.classification,
+              match.notes,
+              core,
+              userReminders,
+              null,
+              { primaryEventsByDate: match.primaryEventsByDate }
+            );
+            if (ok) newlyEnriched++;
+          } catch (err) {
+            eventErrors++;
+            logAddOnInfo('[Auto-Gifter Background] Enrich note: ' + err);
+            if (obs && typeof obs.log === 'function') {
+              obs.log(
+                'WARN',
+                'AddOn:autoSyncWeeklyTrigger',
+                'Event enrichment failed during weekly sync',
+                {
+                  celebrationType: match.classification.celebrationType || 'unknown',
+                },
+                err,
+                'gas_trigger'
               );
-              if (ok) newlyEnriched++;
-            } catch (err) {
-              eventErrors++;
-              logAddOnInfo('[Auto-Gifter Background] Enrich note: ' + err);
-              if (obs && typeof obs.log === 'function') {
-                obs.log(
-                  'WARN',
-                  'AddOn:autoSyncWeeklyTrigger',
-                  'Event enrichment failed during weekly sync',
-                  {
-                    celebrationType: classification.celebrationType || 'unknown',
-                  },
-                  err,
-                  'gas_trigger'
-                );
-              }
             }
           }
-        }
-
-        if (budgetExhausted) break;
-      }
+        },
+      });
+      totalScanned = scanResult.scannedCount;
 
       var summary = {
         totalScanned: totalScanned,
@@ -4955,7 +4977,6 @@ if (typeof module !== 'undefined' && module.exports) {
     onRegenerateGreeting: onRegenerateGreeting,
     onSelectGreetingTone: onSelectGreetingTone,
     onGreetingTextChange: onGreetingTextChange,
-    onManualMarkSent: onManualMarkSent,
     testEnrichmentInEditor: testEnrichmentInEditor,
     forceReauthorization: forceReauthorization,
   };
