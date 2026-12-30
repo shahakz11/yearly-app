@@ -281,9 +281,9 @@ export function renderHeader(page) {
     .map((item) => {
       const isActive = item.key === page.activeNav;
       if (isActive) {
-        return `          <a href="${item.href}" class="text-rose-600 font-semibold whitespace-nowrap" aria-current="page">${item.label}</a>`;
+        return `          <a href="${item.href}" class="text-rose-700 yearly-text-rose-accent font-semibold whitespace-nowrap" aria-current="page">${item.label}</a>`;
       }
-      return `          <a href="${item.href}" class="hover:text-rose-600 transition whitespace-nowrap">${item.label}</a>`;
+      return `          <a href="${item.href}" class="hover:text-rose-700 transition whitespace-nowrap">${item.label}</a>`;
     })
     .join('\n');
 

@@ -1163,9 +1163,13 @@
       if (copied) {
         if (shareCopyFallback) shareCopyFallback.classList.add('hidden');
         if (btnCopyScore) {
-          btnCopyScore.classList.add('border-emerald-500', 'text-emerald-600');
+          btnCopyScore.classList.add('border-emerald-500', 'text-emerald-700', 'yearly-text-emerald');
           setTimeout(() => {
-            btnCopyScore.classList.remove('border-emerald-500', 'text-emerald-600');
+            btnCopyScore.classList.remove(
+              'border-emerald-500',
+              'text-emerald-700',
+              'yearly-text-emerald'
+            );
           }, 1800);
         }
         showToast('Challenge link copied! 📋');

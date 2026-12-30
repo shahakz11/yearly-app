@@ -1508,6 +1508,23 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(
       popup.formatCelebrationDateLabel({ date: '2026-12-10', daysUntil: 0 }, refNow)
     ).not.toContain('(in 0d)');
+
+    // Fallback to CoreEngine when AutoGifterStorage is mocked without date helpers
+    const origParse = storage.parseLocalDateString;
+    const origCompute = storage.computeDaysUntilLocalDate;
+    try {
+      delete storage.parseLocalDateString;
+      delete storage.computeDaysUntilLocalDate;
+      expect(popup.formatCelebrationDateLabel({ date: '2026-12-11', daysUntil: 99 }, refNow)).toBe(
+        'Dec 11 · Tomorrow'
+      );
+      expect(popup.formatCelebrationDateLabel({ date: '2026-02-30', daysUntil: 5 }, refNow)).toBe(
+        'Date unavailable'
+      );
+    } finally {
+      storage.parseLocalDateString = origParse;
+      storage.computeDaysUntilLocalDate = origCompute;
+    }
   });
 
   it('reflects real OAuth state on init() (Not Connected when unauthenticated & empty, Cached when unauthenticated with cache)', async () => {
