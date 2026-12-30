@@ -137,6 +137,7 @@
     var activeSortOrder = 'recommended';
     var selectedSyncWindowDays = 365;
     var selectedCalendarIdSet = null;
+    var loadedGiftHistory = [];
     var selectedReminderChannel = 'popup';
     var connectedAccountEmail = null;
     var lastSyncTimestamp = null;
@@ -972,6 +973,97 @@
       return { label: '🎂 Birthday', className: 'birthday' };
     }
 
+    function getPausedRemindersLabel() {
+      var reminders =
+        currentSettings && Array.isArray(currentSettings.reminders)
+          ? currentSettings.reminders
+          : [7, 3];
+      if (!reminders || reminders.length === 0) {
+        return 'Reminders paused';
+      }
+      var formatted = reminders.map(function (d) {
+        return d + 'd';
+      });
+      if (formatted.length === 1) {
+        return formatted[0] + ' reminder paused';
+      }
+      if (formatted.length === 2) {
+        return formatted[0] + ' & ' + formatted[1] + ' reminders paused';
+      }
+      return formatted.join(', ') + ' reminders paused';
+    }
+
+    function resolveItemGiftSentRecord(item) {
+      if (!item) return null;
+      if (item.giftSentRecord && item.giftSentRecord.status !== 'undone') {
+        return item.giftSentRecord;
+      }
+      try {
+        var storage = getStorage();
+        if (storage && typeof storage.getGiftSentRecord === 'function') {
+          return storage.getGiftSentRecord(item, loadedGiftHistory);
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    async function refreshGiftHistory() {
+      try {
+        var storage = getStorage();
+        if (storage && typeof storage.getCelebrationHistory === 'function') {
+          var history = await storage.getCelebrationHistory();
+          loadedGiftHistory = Array.isArray(history) ? history : [];
+        }
+      } catch (_) {}
+      renderSentGiftsHistory(loadedGiftHistory);
+      return loadedGiftHistory;
+    }
+
+    function renderSentGiftsHistory(historyList) {
+      if (typeof document === 'undefined') return;
+      var section = document.getElementById('sentHistorySection');
+      var titleEl = document.getElementById('sentHistoryTitle');
+      var listEl = document.getElementById('sentHistoryList');
+      if (!section || !titleEl || !listEl) return;
+
+      var items = Array.isArray(historyList) ? historyList : loadedGiftHistory;
+      titleEl.textContent = 'Sent Gifts History (' + items.length + ')';
+
+      if (items.length === 0) {
+        section.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+      }
+
+      section.classList.remove('hidden');
+      listEl.innerHTML = '';
+
+      items.forEach(function (entry) {
+        var row = document.createElement('div');
+        row.className = 'sent-history-item';
+
+        var parts = [];
+        parts.push(entry.recipientName || 'Friend');
+        if (entry.eventDate) {
+          parts.push(formatShortLocalDate(entry.eventDate));
+        }
+        var giftLabel = entry.giftName || entry.brand || 'Gift';
+        parts.push(giftLabel);
+        if (entry.timestamp) {
+          var sentDateLabel = formatShortLocalDate(entry.timestamp);
+          if (sentDateLabel) {
+            parts.push('Sent ' + sentDateLabel);
+          }
+        }
+
+        var textEl = document.createElement('p');
+        textEl.className = 'sent-history-item-text';
+        textEl.textContent = parts.join(' · ');
+        row.appendChild(textEl);
+        listEl.appendChild(row);
+      });
+    }
+
     function renderCelebrationCard(item, container) {
       var core = getCoreEngine();
       var recipientName = item.recipientName || 'Friend';
@@ -983,6 +1075,8 @@
           : celebrationType);
 
       var eventDate = item.date || item.eventDate || '';
+      var sentRecord = resolveItemGiftSentRecord(item);
+      var isGiftSent = Boolean(sentRecord);
 
       var region = getActiveRegion();
       var surfaceInfo =
@@ -1037,10 +1131,11 @@
           : (core && core.DEFAULT_GIFT_CARD_AMOUNT) || 25;
 
       var card = document.createElement('article');
-      card.className = 'celebration-card';
+      card.className = 'celebration-card' + (isGiftSent ? ' celebration-card--sent' : '');
       card.dataset.id = item.id || '';
       card.dataset.suggestedBrand = selectedBrandId;
       card.dataset.selectedAmount = String(selectedAmount);
+      card.dataset.giftSent = isGiftSent ? 'true' : 'false';
 
       // Card Top / Header
       var topRow = document.createElement('div');
@@ -1060,23 +1155,72 @@
       recipientInfo.appendChild(nameHeading);
       recipientInfo.appendChild(dateSpan);
 
-      var badgeInfo = formatCelebrationTypeBadge(celebrationType, occasionCategory);
       var typeBadge = document.createElement('span');
-      typeBadge.className = 'badge-tag ' + badgeInfo.className;
-      var badgeSpaceIdx = badgeInfo.label.indexOf(' ');
-      if (badgeSpaceIdx !== -1) {
-        setIconText(
-          typeBadge,
-          badgeInfo.label.slice(0, badgeSpaceIdx),
-          badgeInfo.label.slice(badgeSpaceIdx + 1)
-        );
+      if (isGiftSent) {
+        typeBadge.className = 'badge-tag gift-sent-pill';
+        setIconText(typeBadge, '✓', 'Gift Sent');
       } else {
-        typeBadge.textContent = badgeInfo.label;
+        var badgeInfo = formatCelebrationTypeBadge(celebrationType, occasionCategory);
+        typeBadge.className = 'badge-tag ' + badgeInfo.className;
+        var badgeSpaceIdx = badgeInfo.label.indexOf(' ');
+        if (badgeSpaceIdx !== -1) {
+          setIconText(
+            typeBadge,
+            badgeInfo.label.slice(0, badgeSpaceIdx),
+            badgeInfo.label.slice(badgeSpaceIdx + 1)
+          );
+        } else {
+          typeBadge.textContent = badgeInfo.label;
+        }
       }
 
       topRow.appendChild(recipientInfo);
       topRow.appendChild(typeBadge);
       card.appendChild(topRow);
+
+      if (isGiftSent) {
+        var sentBar = document.createElement('div');
+        sentBar.className = 'gift-sent-bar';
+
+        var sentBarText = document.createElement('p');
+        sentBarText.className = 'gift-sent-bar-text';
+        var pausedLabel = getPausedRemindersLabel();
+        var giftDetail = (sentRecord && (sentRecord.giftName || sentRecord.brand)) || '';
+        sentBarText.textContent = giftDetail ? pausedLabel + ' · ' + giftDetail : pausedLabel;
+
+        var undoBtn = document.createElement('button');
+        undoBtn.type = 'button';
+        undoBtn.className = 'btn-undo-sent';
+        undoBtn.dataset.action = 'undo-sent';
+        undoBtn.textContent = 'Undo';
+        undoBtn.addEventListener('click', async function (e) {
+          e.stopPropagation();
+          undoBtn.disabled = true;
+          undoBtn.textContent = 'Undoing...';
+          try {
+            var storage = getStorage();
+            if (storage && typeof storage.undoCelebrationSent === 'function') {
+              await storage.undoCelebrationSent(item, { interactive: false });
+            } else if (storage && typeof storage.undoGiftSent === 'function') {
+              await storage.undoGiftSent(item);
+            }
+            item.giftSent = false;
+            item.giftSentRecord = null;
+            await refreshGiftHistory();
+            renderCelebrationsPage();
+          } catch (_) {
+            undoBtn.disabled = false;
+            undoBtn.textContent = 'Undo';
+          }
+        });
+
+        sentBar.appendChild(sentBarText);
+        sentBar.appendChild(undoBtn);
+        card.appendChild(sentBar);
+
+        container.appendChild(card);
+        return card;
+      }
 
       // Compact Delivery Policy Banner (US & Canada scope, service fee disclosure & cutoff guidance)
       var policyBanner = document.createElement('div');
@@ -2093,6 +2237,62 @@
       calendarActionsSection.appendChild(actionFeedback);
       card.appendChild(calendarActionsSection);
 
+      // Mark as Sent 1-click toggle control
+      var markSentWrap = document.createElement('div');
+      markSentWrap.className = 'card-mark-sent-wrap';
+      var markSentBtn = document.createElement('button');
+      markSentBtn.type = 'button';
+      markSentBtn.className = 'btn-mark-sent';
+      markSentBtn.dataset.action = 'mark-sent';
+      markSentBtn.textContent = '✓ Mark as Sent';
+      markSentBtn.addEventListener('click', async function (e) {
+        e.stopPropagation();
+        markSentBtn.disabled = true;
+        markSentBtn.textContent = 'Saving...';
+        try {
+          var storage = getStorage();
+          var defaultGiftName =
+            bestsellers && bestsellers.length > 0 && bestsellers[0].name
+              ? bestsellers[0].name
+              : 'FloristOne Gift';
+          var markRes = null;
+          if (storage && typeof storage.markCelebrationSent === 'function') {
+            markRes = await storage.markCelebrationSent(item, {
+              interactive: false,
+              giftName: defaultGiftName,
+              brand: 'FloristOne',
+            });
+          } else if (storage && typeof storage.logGiftSent === 'function') {
+            var logged = await storage.logGiftSent({
+              eventId: item.id || '',
+              calendarId: item.calendarId || 'primary',
+              recipientName: recipientName,
+              celebrationType: celebrationType,
+              eventDate: eventDate,
+              giftName: defaultGiftName,
+              brand: 'FloristOne',
+            });
+            markRes = { ok: true, record: logged };
+          }
+          item.giftSent = true;
+          item.giftSentRecord = (markRes && markRes.record) || {
+            eventId: item.id || '',
+            recipientName: recipientName,
+            eventDate: eventDate,
+            giftName: defaultGiftName,
+            brand: 'FloristOne',
+            status: 'sent',
+          };
+          await refreshGiftHistory();
+          renderCelebrationsPage();
+        } catch (_) {
+          markSentBtn.disabled = false;
+          markSentBtn.textContent = '✓ Mark as Sent';
+        }
+      });
+      markSentWrap.appendChild(markSentBtn);
+      card.appendChild(markSentWrap);
+
       container.appendChild(card);
       return card;
     }
@@ -2856,6 +3056,24 @@
           handleSyncAllEvents(true, true);
         });
       }
+
+      var sentHistoryToggle = document.getElementById('sentHistoryToggle');
+      var sentHistoryList = document.getElementById('sentHistoryList');
+      var sentHistoryChevron = document.getElementById('sentHistoryChevron');
+      if (sentHistoryToggle && sentHistoryList && !sentHistoryToggle.dataset.toggleBound) {
+        sentHistoryToggle.dataset.toggleBound = 'true';
+        sentHistoryToggle.addEventListener('click', function () {
+          var isHidden = sentHistoryList.classList.toggle('hidden');
+          sentHistoryToggle.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+          if (sentHistoryChevron) {
+            if (isHidden) {
+              sentHistoryChevron.classList.remove('expanded');
+            } else {
+              sentHistoryChevron.classList.add('expanded');
+            }
+          }
+        });
+      }
     }
 
     async function handleSwitchAccount() {
@@ -3476,6 +3694,8 @@
       }
       isGoogleAuthorized = tokenAvailable;
 
+      await refreshGiftHistory();
+
       if (storage && typeof storage.getLastSyncAtAsync === 'function') {
         try {
           lastSyncTimestamp = await storage.getLastSyncAtAsync();
@@ -3532,6 +3752,14 @@
             loadedCelebrations = changeEntry.newValue;
             renderCelebrationsPage();
           }
+          if (
+            changes.autogifter_gift_history &&
+            Array.isArray(changes.autogifter_gift_history.newValue)
+          ) {
+            loadedGiftHistory = changes.autogifter_gift_history.newValue;
+            renderSentGiftsHistory(loadedGiftHistory);
+            renderCelebrationsPage();
+          }
         }
       });
     }
@@ -3568,6 +3796,8 @@
       handleUndoAllRecentEdits: handleUndoAllRecentEdits,
       renderCelebrationCard: renderCelebrationCard,
       renderCelebrationsPage: renderCelebrationsPage,
+      renderSentGiftsHistory: renderSentGiftsHistory,
+      refreshGiftHistory: refreshGiftHistory,
       formatCelebrationTypeBadge: formatCelebrationTypeBadge,
       updateStickyHeaderOffset: updateStickyHeaderOffset,
       setupStickyHeaderOffsetObserver: setupStickyHeaderOffsetObserver,
