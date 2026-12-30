@@ -150,14 +150,41 @@ function appendBoundedUserRingBuffer(propKey, record, maxEntries) {
 }
 
 /**
+ * Determines whether a structured log entry should be persisted to the
+ * bounded UserProperties health logs ring buffer.
+ *
+ * Only WARN, ERROR, CRITICAL, or explicit milestone opt-in (meta.persistHealthLog === true)
+ * entries are persisted; routine DEBUG/INFO logs go to Cloud Logging only.
+ *
+ * @param {string} severity
+ * @param {Object} [meta]
+ * @return {boolean}
+ */
+function shouldPersistHealthLog(severity, meta) {
+  var level = String(severity || 'INFO').toUpperCase();
+  if (level === 'WARN' || level === 'ERROR' || level === 'CRITICAL') {
+    return true;
+  }
+  return Boolean(meta && meta.persistHealthLog === true);
+}
+
+/**
  * Records a compact, PII-redacted diagnostic log entry in UserProperties ring buffer.
  *
  * @param {Object} entry
+ * @param {Object} [options]
+ * @param {boolean} [options.alreadyRedacted] Set true internally when entry was already redacted
  * @return {boolean}
  */
-function recordHealthLog(entry) {
-  var redactor = getPiiRedactor();
-  var safe = redactor && redactor.redactEntry ? redactor.redactEntry(entry || {}) : entry || {};
+function recordHealthLog(entry, options) {
+  var skipRedaction = Boolean(options && options.alreadyRedacted === true);
+  var safe;
+  if (skipRedaction) {
+    safe = entry || {};
+  } else {
+    var redactor = getPiiRedactor();
+    safe = redactor && redactor.redactEntry ? redactor.redactEntry(entry || {}) : entry || {};
+  }
   var compact = {
     traceId: String(safe.traceId || '').slice(0, 12),
     timestamp: String(safe.timestamp || new Date().toISOString()).slice(0, 32),
@@ -457,30 +484,36 @@ function log(severity, component, message, meta, error, surface) {
     };
   }
 
-  // Apply PII redaction before writing to Google Cloud Logging (Stackdriver)
+  // Apply PII redaction once before writing to Google Cloud Logging (Stackdriver)
   var redactor = getPiiRedactor();
+  var wasRedacted = false;
   if (redactor && redactor.redactEntry) {
     entry = redactor.redactEntry(entry);
+    wasRedacted = true;
   }
 
   // Output to standard console (Google Cloud Logging / Stackdriver)
+  var normalizedSeverity = String(entry.severity || 'INFO').toUpperCase();
   var logPayload = JSON.stringify(entry);
-  if (severity === 'CRITICAL' || severity === 'ERROR') {
+  if (normalizedSeverity === 'CRITICAL' || normalizedSeverity === 'ERROR') {
     console.error(logPayload);
-  } else if (severity === 'WARN') {
+  } else if (normalizedSeverity === 'WARN') {
     console.warn(logPayload);
   } else {
     console.log(logPayload);
   }
 
   // Persist compact entry to bounded UserProperties ring buffer (local-only, < 9 KB)
-  try {
-    recordHealthLog(entry);
-  } catch (persistErr) {
-    console.error(
-      '[Observability] Failed to record health log: ' +
-        (persistErr && persistErr.message ? persistErr.message : String(persistErr))
-    );
+  // only for WARN/ERROR/CRITICAL or explicit milestone opt-in (meta.persistHealthLog === true)
+  if (shouldPersistHealthLog(normalizedSeverity, meta)) {
+    try {
+      recordHealthLog(entry, { alreadyRedacted: wasRedacted });
+    } catch (persistErr) {
+      console.error(
+        '[Observability] Failed to record health log: ' +
+          (persistErr && persistErr.message ? persistErr.message : String(persistErr))
+      );
+    }
   }
 
   return entry;

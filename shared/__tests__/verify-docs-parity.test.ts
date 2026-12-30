@@ -99,7 +99,7 @@ describe('verify-docs-parity.mjs', () => {
     const html = fs.readFileSync(termsPath, 'utf8');
     fs.writeFileSync(
       termsPath,
-      html.replace('<script src="assets/analytics.js"></script>', ''),
+      html.replace('<script src="assets/analytics.js" defer></script>', ''),
       'utf8'
     );
 
@@ -107,6 +107,46 @@ describe('verify-docs-parity.mjs', () => {
     expect(res.status).not.toBe(0);
     expect(res.stderr).toContain(
       'public HTML page(s) missing assets/analytics.js include: terms.html'
+    );
+  });
+
+  it('exits non-zero when a public page loads assets/analytics.js without defer or async', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const termsPath = path.join(tmpDir, 'terms.html');
+    const html = fs.readFileSync(termsPath, 'utf8');
+    const mutated = html.replace(
+      '<script src="assets/analytics.js" defer></script>',
+      '<script src="assets/analytics.js"></script>'
+    );
+    expect(mutated).not.toBe(html);
+    fs.writeFileSync(termsPath, mutated, 'utf8');
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'public HTML page(s) load assets/analytics.js without defer or async: terms.html'
+    );
+  });
+
+  it('exits non-zero when a public page omits the googletagmanager.com preconnect hint', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const termsPath = path.join(tmpDir, 'terms.html');
+    const html = fs.readFileSync(termsPath, 'utf8');
+    const mutated = html.replace(
+      '<link rel="preconnect" href="https://www.googletagmanager.com">',
+      ''
+    );
+    expect(mutated).not.toBe(html);
+    fs.writeFileSync(termsPath, mutated, 'utf8');
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'public HTML page(s) missing https://www.googletagmanager.com preconnect hint: terms.html'
     );
   });
 

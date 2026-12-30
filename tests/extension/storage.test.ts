@@ -2633,4 +2633,142 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(savedPerEvent).toBeGreaterThanOrEqual(1500);
     });
   });
+
+  it('batches 100 already-enriched celebrations into a single enriching progress callback', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const now = new Date();
+    const inFiveDays = storage.formatLocalDateString(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5)
+    );
+    const alreadyEnrichedItems = Array.from({ length: 100 }, (_, idx) => ({
+      id: `evt-enriched-${idx + 1}`,
+      summary: `Person${idx + 1}'s Birthday`,
+      description: '<!-- autogifter:start -->\nYearly gift links\n<!-- autogifter:end -->',
+      start: { date: inFiveDays },
+      reminders: {
+        useDefault: false,
+        overrides: [
+          { method: 'popup', minutes: 9420 },
+          { method: 'popup', minutes: 3660 },
+        ],
+      },
+    }));
+
+    const patchMock = jest.fn();
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+        });
+      }
+      if (url.includes('/calendars/primary/events?') && (!opts?.method || opts.method === 'GET')) {
+        return makeResponse(200, { items: alreadyEnrichedItems });
+      }
+      if (opts?.method === 'PATCH') {
+        patchMock(url);
+        return makeResponse(200, { ok: true });
+      }
+      return makeResponse(404, {});
+    });
+
+    const progressUpdates: any[] = [];
+    const res = await storage.fetchCalendarEventsViaOAuth(30, true, {
+      enrichEvents: true,
+      onProgress: (p: any) => progressUpdates.push(p),
+    });
+
+    expect(res.ok).toBe(true);
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(res.data.sync.alreadyEnrichedCount).toBe(100);
+    expect(res.data.sync.patched).toBe(0);
+
+    const stages = progressUpdates.map((p) => p.stage);
+    expect(stages).toEqual(['auth', 'fetching', 'enriching', 'complete']);
+
+    const enrichingSteps = progressUpdates.filter((p) => p.stage === 'enriching');
+    expect(enrichingSteps).toHaveLength(1);
+    expect(enrichingSteps[0]).toEqual({
+      stage: 'enriching',
+      label: 'Enriching 100 of 100 celebrations',
+      indeterminate: false,
+      current: 100,
+      total: 100,
+      percent: 100,
+    });
+  });
+
+  it('throttles enriching progress updates during a 50-item PATCH pool while always emitting leading and trailing updates', async () => {
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const now = new Date();
+    const inFiveDays = storage.formatLocalDateString(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5)
+    );
+    const unenrichedItems = Array.from({ length: 50 }, (_, idx) => ({
+      id: `evt-patch-${idx + 1}`,
+      summary: `Friend${idx + 1}'s Birthday`,
+      start: { date: inFiveDays },
+    }));
+
+    let fakeNow = 1_700_000_000_000;
+    const dateNowSpy = jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
+    try {
+      (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, {
+            items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+          });
+        }
+        if (
+          url.includes('/calendars/primary/events?') &&
+          (!opts?.method || opts.method === 'GET')
+        ) {
+          return makeResponse(200, { items: unenrichedItems });
+        }
+        if (opts?.method === 'PATCH') {
+          // Advance simulated clock by 20ms per PATCH (1000ms total across 50 items)
+          fakeNow += 20;
+          return makeResponse(200, { ok: true });
+        }
+        return makeResponse(404, {});
+      });
+
+      const progressUpdates: any[] = [];
+      const res = await storage.fetchCalendarEventsViaOAuth(30, true, {
+        enrichEvents: true,
+        onProgress: (p: any) => progressUpdates.push(p),
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.data.sync.patched).toBe(50);
+
+      const enrichingSteps = progressUpdates.filter((p) => p.stage === 'enriching');
+      // Leading (1/50), bounded intermediate updates (~every 150ms), and trailing (50/50)
+      expect(enrichingSteps.length).toBeGreaterThanOrEqual(2);
+      expect(enrichingSteps.length).toBeLessThanOrEqual(10);
+      expect(enrichingSteps[0]).toEqual({
+        stage: 'enriching',
+        label: 'Enriching 1 of 50 celebrations',
+        indeterminate: false,
+        current: 1,
+        total: 50,
+        percent: 2,
+      });
+      expect(enrichingSteps[enrichingSteps.length - 1]).toEqual({
+        stage: 'enriching',
+        label: 'Enriching 50 of 50 celebrations',
+        indeterminate: false,
+        current: 50,
+        total: 50,
+        percent: 100,
+      });
+      expect(progressUpdates[progressUpdates.length - 1].stage).toBe('complete');
+    } finally {
+      dateNowSpy.mockRestore();
+    }
+  });
 });

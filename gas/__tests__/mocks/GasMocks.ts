@@ -989,7 +989,7 @@ export class MockCalendarAdvancedService {
   }
 
   static CalendarList = {
-    list(_optionalArgs?: any) {
+    list(_optionalArgs?: { maxResults?: number; fields?: string; pageToken?: string }) {
       return {
         items: Array.from(MockCalendarAdvancedService.calendars.values()),
       };
@@ -1019,6 +1019,9 @@ export class MockCalendarAdvancedService {
         timeMax?: string;
         singleEvents?: boolean;
         orderBy?: string;
+        maxResults?: number;
+        fields?: string;
+        pageToken?: string;
       }
     ) {
       const events = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
