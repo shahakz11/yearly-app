@@ -354,6 +354,12 @@ function recordGiftHistory(record) {
     celebrationType: String(item.celebrationType || 'birthday').slice(0, 32),
     status: String(item.status || 'sent').slice(0, 24),
   };
+  if (item.calendarId) {
+    var trimmedCalId = String(item.calendarId).trim();
+    if (trimmedCalId) {
+      compact.calendarId = trimmedCalId.slice(0, 128);
+    }
+  }
   if (normalizedDate) {
     compact.eventDate = normalizedDate;
   }

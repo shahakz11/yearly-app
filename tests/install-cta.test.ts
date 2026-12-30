@@ -871,8 +871,14 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
     it('aligns #mobile-quiz-handoff in docs/index.html and delegates quiz platform detection to window.YearlyInstallCta', () => {
       const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
       expect(indexHtml).not.toContain('Chrome™ extension installs on desktop');
-      expect(indexHtml).toContain(
+      expect(indexHtml).not.toContain(
         'Or install the Google Workspace™ Add-on below — works on mobile &amp; any browser.'
+      );
+      expect(indexHtml).toContain(
+        'Or install the Google Workspace™ Add-on above — works on mobile &amp; any browser.'
+      );
+      expect(indexHtml.indexOf('id="mobile-quiz-handoff"')).toBeGreaterThan(
+        indexHtml.indexOf('data-install-slot="hero"')
       );
 
       const quizJs = fs.readFileSync(path.join(ROOT_DIR, 'docs', 'assets', 'quiz.js'), 'utf8');

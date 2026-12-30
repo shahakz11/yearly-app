@@ -2027,7 +2027,12 @@
             ? 'FloristOne'
             : p.id === 'giftcards_com'
               ? 'Giftcards.com'
-              : String(p.name || p.id).replace(/\s+(?:eGift(?:\s+Card)?|Flowers)$/i, '');
+              : p.id === 'goody'
+                ? 'Goody'
+                : String(p.name || p.id).replace(
+                    /\s+(?:eGift(?:\s+Card)?|Gift\s+Link|Flowers)$/i,
+                    ''
+                  );
         if (label && !seen[label]) {
           seen[label] = true;
           names.push(label);
@@ -2048,8 +2053,14 @@
       var variant = opts.variant || 'modal';
       var active = getActivePartners({ credentials: opts.credentials });
       var names = getActivePartnerDisplayNames(opts);
+      var hasFlowers = active.some(function (p) {
+        return p.category === 'flowers';
+      });
       var hasGiftCards = active.some(function (p) {
         return p.category === 'digital_gift_card';
+      });
+      var hasAddressless = active.some(function (p) {
+        return p.category === 'addressless_gift';
       });
       var partnerList = formatPartnerList(names);
 
@@ -2061,9 +2072,21 @@
         );
       }
       if (variant === 'gas') {
-        if (hasGiftCards) {
+        if (hasGiftCards || hasAddressless) {
+          var itemTypes = [];
+          if (hasFlowers) itemTypes.push('bouquets');
+          if (hasAddressless) itemTypes.push('gift links');
+          if (hasGiftCards) itemTypes.push('digital gift cards');
+          var itemPhrase =
+            itemTypes.length === 1
+              ? itemTypes[0]
+              : itemTypes.length === 2
+                ? itemTypes[0] + ' or ' + itemTypes[1]
+                : itemTypes.slice(0, -1).join(', ') + ', or ' + itemTypes[itemTypes.length - 1];
           return (
-            'When you order bouquets or digital gift cards through our curated links (' +
+            'When you order ' +
+            itemPhrase +
+            ' through our curated links (' +
             partnerList +
             '), we may receive an affiliate commission at no additional cost to you.'
           );

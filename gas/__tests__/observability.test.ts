@@ -257,7 +257,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(JSON.stringify(emptyCard)).toContain('No recent diagnostic entries recorded yet.');
       const emptyBtnSet = emptyCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
       expect(emptyBtnSet).toBeDefined();
-      expect(emptyBtnSet.buttons[0].onClickAction.functionName).toBe('onCalendarHomepage');
+      expect(emptyBtnSet.buttons[0].onClickAction.functionName).toBe('onBackToHome');
 
       for (let i = 1; i <= 12; i++) {
         Observability.recordHealthLog({
@@ -605,6 +605,60 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         warnSpy.mockRestore();
         errorSpy.mockRestore();
       }
+    });
+  });
+
+  describe('7. Gift History Calendar Context & Backward Compatibility', () => {
+    it('persists calendarId when provided and omits optional calendarId/brand when absent', () => {
+      const saved = Observability.recordGiftHistory({
+        eventId: 'evt-cal-1',
+        calendarId: 'family@group.calendar.google.com',
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        eventDate: '2026-09-14',
+        giftName: 'Gift sent',
+      });
+      expect(saved).toBe(true);
+
+      const history = Observability.getGiftHistory();
+      expect(history).toHaveLength(1);
+      expect(history[0]).toMatchObject({
+        eventId: 'evt-cal-1',
+        calendarId: 'family@group.calendar.google.com',
+        recipientName: 'Maya',
+        eventDate: '2026-09-14',
+        year: 2026,
+        giftName: 'Gift sent',
+        status: 'sent',
+      });
+      expect(history[0].brand).toBeUndefined();
+    });
+
+    it('keeps legacy AUTOGIFTER_GIFT_HISTORY entries without calendarId or brand readable', () => {
+      const legacyEntries = [
+        {
+          timestamp: '2026-05-01T12:00:00.000Z',
+          eventId: 'evt-legacy-1',
+          recipientName: 'Alex',
+          celebrationType: 'birthday',
+          eventDate: '2026-05-02',
+          year: 2026,
+          status: 'sent',
+        },
+      ];
+      MockPropertiesService.getUserProperties().setProperty(
+        Observability.GIFT_HISTORY_PROP_KEY,
+        JSON.stringify(legacyEntries)
+      );
+
+      const history = Observability.getGiftHistory();
+      expect(history).toHaveLength(1);
+      expect(history[0].eventId).toBe('evt-legacy-1');
+      expect(history[0].calendarId).toBeUndefined();
+      expect(history[0].brand).toBeUndefined();
+      expect(Observability.isCelebrationGiftSent({ eventId: 'evt-legacy-1', year: 2026 })).toBe(
+        true
+      );
     });
   });
 });

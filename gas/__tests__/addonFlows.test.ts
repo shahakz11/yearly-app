@@ -911,4 +911,150 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     );
     expect(toneInput.value).toContain('30th Birthday');
   });
+
+  it('hydrates partner credentials from ScriptProperties into CoreEngine and updates Send Without Address and Affiliate Disclosure', () => {
+    AutoGifterCore.resetPartnerCredentials();
+    try {
+      const scriptProps = MockPropertiesService.getScriptProperties();
+      scriptProps.setProperty('GOODY_PARTNER_ID', 'script_prop_goody_42');
+      scriptProps.setProperty('GIFTCARDS_COM_AFFILIATE_ID', '   ');
+      scriptProps.setProperty('IMPACT_PARTNER_ID', 'script_prop_impact_9');
+      scriptProps.setProperty('CJ_PUBLISHER_ID', 'script_prop_cj_7');
+      scriptProps.setProperty('TARGET_IMPACT_PARTNER_ID', 'script_prop_target_3');
+
+      const birthdayEvent = {
+        id: 'evt-alex-goody-hydrate',
+        summary: "Alex's Birthday",
+        description: '',
+        start: { date: '2026-12-30' },
+        end: { date: '2026-12-31' },
+      };
+      MockCalendarAdvancedService.addEvent('primary', birthdayEvent);
+
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt-alex-goody-hydrate' },
+        commonEventObject: { userLocale: 'en-US' },
+      });
+
+      const addrSection = card.sections.find((s: any) =>
+        String(s.header || '').includes('Send Without Address')
+      );
+      expect(addrSection).toBeDefined();
+      const addrBtnSet = addrSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(addrBtnSet.buttons.length).toBe(4);
+      expect(addrBtnSet.buttons[1].style).toBe('FILLED');
+      expect(addrBtnSet.buttons[1].openLink.url).toMatch(
+        /^https:\/\/www\.ongoody\.com\/send-gift\?/
+      );
+      expect(addrBtnSet.buttons[1].openLink.url).toContain('partner=script_prop_goody_42');
+
+      // Blank GIFTCARDS_COM_AFFILIATE_ID stays hidden (fail closed)
+      const gcSection = card.sections.find((s: any) =>
+        String(s.header || '').includes('Digital Gift Cards')
+      );
+      expect(gcSection).toBeUndefined();
+
+      // Disclosure names FloristOne and Goody accurately as bouquets or gift links
+      const disclosureSection = card.sections.find((s: any) =>
+        String(s.header || '').includes('Affiliate Disclosure')
+      );
+      expect(disclosureSection).toBeDefined();
+      const disclosureLabel = disclosureSection.widgets[0].bottomLabel;
+      expect(disclosureLabel).toContain('bouquets or gift links');
+      expect(disclosureLabel).toContain('FloristOne');
+      expect(disclosureLabel).toContain('Goody');
+      expect(disclosureLabel).not.toContain('Goody Gift Link');
+      expect(disclosureLabel).not.toContain('digital gift cards');
+
+      // Homepage also hydrates and reflects Goody in its disclosure
+      AutoGifterCore.resetPartnerCredentials();
+      const homeCard = AddOn.onCalendarHomepage({});
+      const homeDisclosure = homeCard.sections.find((s: any) =>
+        String(s.header || '').includes('Affiliate Disclosure')
+      );
+      expect(homeDisclosure).toBeDefined();
+      expect(homeDisclosure.widgets[0].bottomLabel).toContain('Goody');
+      expect(homeDisclosure.widgets[0].bottomLabel).toContain('gift links');
+
+      // Action callbacks via resolveCalendarActionContext also hydrate credentials
+      AutoGifterCore.resetPartnerCredentials();
+      const regenResp = AddOn.onRegenerateGreeting({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt-alex-goody-hydrate',
+          recipientName: 'Alex',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          userLocale: 'en-US',
+        },
+      });
+      const regenCard = regenResp.navigation.updateCard;
+      expect(
+        regenCard.sections.find((s: any) => String(s.header || '').includes('Send Without Address'))
+      ).toBeDefined();
+    } finally {
+      AutoGifterCore.resetPartnerCredentials();
+    }
+  });
+
+  it('ignores placeholder or throwing ScriptProperties and preserves FloristOne fallback', () => {
+    AutoGifterCore.resetPartnerCredentials();
+    const originalGetScriptProperties = (global as any).PropertiesService.getScriptProperties;
+    try {
+      // Placeholder ID must fail closed
+      const scriptProps = MockPropertiesService.getScriptProperties();
+      scriptProps.setProperty('GOODY_PARTNER_ID', 'yearly_goody_partner');
+      scriptProps.setProperty('GIFTCARDS_COM_AFFILIATE_ID', 'yearly_gc_partner');
+
+      const evt = {
+        id: 'evt-placeholder-check',
+        summary: "Jordan's Birthday",
+        description: '',
+        start: { date: '2026-12-30' },
+        end: { date: '2026-12-31' },
+      };
+      const classification = AutoGifterCore.classifyEvent(evt.summary);
+
+      const placeholderCard = AddOn.buildCelebrationCard(
+        evt,
+        classification,
+        AutoGifterCore,
+        'primary',
+        evt.id,
+        'en-US'
+      );
+      expect(
+        placeholderCard.sections.find((s: any) =>
+          String(s.header || '').includes('Send Without Address')
+        )
+      ).toBeUndefined();
+      const placeholderDisclosure = placeholderCard.sections.find((s: any) =>
+        String(s.header || '').includes('Affiliate Disclosure')
+      );
+      expect(placeholderDisclosure.widgets[0].bottomLabel).toContain('FloristOne');
+      expect(placeholderDisclosure.widgets[0].bottomLabel).not.toContain('Goody');
+
+      // Throwing PropertiesService.getScriptProperties() must not crash rendering
+      AutoGifterCore.resetPartnerCredentials();
+      (global as any).PropertiesService.getScriptProperties = () => {
+        throw new Error('Permission denied');
+      };
+
+      const resilientCard = AddOn.buildCelebrationCard(
+        evt,
+        classification,
+        AutoGifterCore,
+        'primary',
+        evt.id,
+        'en-US'
+      );
+      expect(resilientCard.type).toBe('Card');
+      expect(
+        resilientCard.sections.find((s: any) => String(s.header || '').includes('FloristOne'))
+      ).toBeDefined();
+    } finally {
+      (global as any).PropertiesService.getScriptProperties = originalGetScriptProperties;
+      AutoGifterCore.resetPartnerCredentials();
+    }
+  });
 });
