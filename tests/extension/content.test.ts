@@ -537,15 +537,18 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(giftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(true);
     expect(modal?.querySelectorAll('.autogifter-btn-giftcard') || []).toHaveLength(0);
 
-    // Switching to International without verified credentials keeps flowers panel visible with notice
+    // Switching to International without verified credentials keeps flowers panel visible with consolidated policy banner
     const intlBtn = modal
       ?.querySelectorAll('.autogifter-region-pill')
       .find((b: any) => b.dataset.region === 'GLOBAL');
     intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    const intlNotice = modal?.querySelector('.autogifter-region-notice');
-    expect(intlNotice?.textContent).toContain('US & Canada delivery only');
+    expect(modal?.querySelector('.autogifter-region-notice')).toBeNull();
+    const intlBanner = bouquetPanel?.querySelector('.autogifter-delivery-policy-banner');
+    expect(intlBanner?.textContent).toContain('US & Canada local florist delivery only');
+    expect(intlBanner?.classList.contains('warning')).toBe(true);
     expect(bouquetPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
     expect(modal?.querySelectorAll('.autogifter-btn-giftcard') || []).toHaveLength(0);
+    expect(modal?.querySelector('.autogifter-digital-fallback-link')).toBeNull();
   });
 
   it('renders tiered digital gift card selector ($15-$100) with verified HTTPS links, telemetry, and region switching when real credentials are configured', () => {
@@ -612,8 +615,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         ?.querySelectorAll('.autogifter-region-pill')
         .find((b: any) => b.dataset.region === 'GLOBAL');
       intlBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-      const intlNotice = modal?.querySelector('.autogifter-region-notice');
-      expect(intlNotice?.textContent).toContain('US & Canada delivery only');
+      expect(modal?.querySelector('.autogifter-region-notice')).toBeNull();
+      const flowersPanel = modal?.querySelector('#autogifter-panel-flowers');
+      const intlBanner = flowersPanel?.querySelector('.autogifter-delivery-policy-banner');
+      expect(intlBanner?.textContent).toContain('US & Canada local florist delivery only');
       const intlPartnerCards = modal?.querySelectorAll('.autogifter-partner-card') || [];
       expect(intlPartnerCards.map((c: any) => c.dataset.partnerId)).not.toContain('doordash_egift');
     } finally {
@@ -1314,7 +1319,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(anniv.daysUntil).toBe(9);
     });
 
-    it('renders delivery policy banner, date-aware cart links, and digital gift card fallback in modal', () => {
+    it('scopes consolidated delivery policy banner and in-UI digital fallback button to Flowers panel', () => {
       core.configurePartnerCredentials({
         GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
         AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
@@ -1330,7 +1335,16 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
           now: new Date(2026, 11, 12, 11, 0, 0),
         });
 
-        const banner = modal?.querySelector('.autogifter-delivery-policy-banner');
+        const flowersPanel = modal?.querySelector('#autogifter-panel-flowers');
+        const giftCardsPanel = modal?.querySelector('#autogifter-panel-giftcards');
+        const giftCardsTab = modal?.querySelector('#autogifter-tab-giftcards') as any;
+        const flowersTab = modal?.querySelector('#autogifter-tab-flowers') as any;
+        const footer = modal?.querySelector('.autogifter-modal-footer');
+
+        // Exactly one delivery policy banner inside #autogifter-panel-flowers and zero duplicate region notices
+        expect(modal?.querySelectorAll('.autogifter-delivery-policy-banner')).toHaveLength(1);
+        expect(modal?.querySelectorAll('.autogifter-region-notice')).toHaveLength(0);
+        const banner = flowersPanel?.querySelector('.autogifter-delivery-policy-banner');
         expect(banner).not.toBeNull();
         expect(banner?.textContent).toContain('US & Canada local florist delivery');
         expect(banner?.textContent).toContain('Service fee applies at checkout');
@@ -1341,10 +1355,24 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         const firstOrderLink = modal?.querySelector('.autogifter-btn-order');
         expect(firstOrderLink?.getAttribute('href')).toContain('delivery_date=2026-12-12');
 
-        const fallbackLink = modal?.querySelector('.autogifter-digital-fallback-link');
-        expect(fallbackLink).not.toBeNull();
-        expect(fallbackLink?.textContent).toContain('Switch to digital gift cards');
-        expect(fallbackLink?.getAttribute('href')).toMatch(/^https:\/\//);
+        // Fallback control is a semantic <button type="button"> inside #autogifter-panel-flowers, not in footer
+        expect(footer?.querySelector('.autogifter-digital-fallback-link')).toBeNull();
+        const fallbackBtn = flowersPanel?.querySelector('.autogifter-digital-fallback-link') as any;
+        expect(fallbackBtn).not.toBeNull();
+        expect(fallbackBtn?.tagName).toBe('BUTTON');
+        expect(fallbackBtn?.type).toBe('button');
+        expect(fallbackBtn?.getAttribute('href')).toBeNull();
+        expect(fallbackBtn?.textContent).toContain('Switch to digital gift cards');
+
+        // Clicking fallback button activates Digital Gift Cards tab in place, updates aria-selected, and transfers focus
+        const focusSpy = jest.fn();
+        giftCardsTab.focus = focusSpy;
+        fallbackBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+        expect(giftCardsTab.getAttribute('aria-selected')).toBe('true');
+        expect(flowersTab.getAttribute('aria-selected')).toBe('false');
+        expect(giftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
+        expect(flowersPanel?.classList.contains('autogifter-panel-hidden')).toBe(true);
+        expect(focusSpy).toHaveBeenCalledTimes(1);
 
         // Toggling to International updates banner to warning & digital gift card emphasis
         const regionPills = modal?.querySelectorAll('.autogifter-region-pill') || [];
@@ -1356,6 +1384,24 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       } finally {
         core.resetPartnerCredentials();
       }
+    });
+
+    it('includes dark-mode WCAG AA contrast tokens and rules in Shadow DOM modal styles for banner, fallback button, and greeting divider', () => {
+      const modal = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        rawTitle: "Sarah's Birthday",
+      });
+      const rootNode = typeof modal.getRootNode === 'function' ? modal.getRootNode() : null;
+      const styleEl = rootNode?.querySelector?.('style');
+      const css = styleEl?.textContent || '';
+      expect(css).toContain('@media (prefers-color-scheme: dark)');
+      expect(css).toContain(':host([data-theme="dark"])');
+      expect(css).toContain('.autogifter-delivery-policy-banner');
+      expect(css).toContain('.autogifter-delivery-policy-banner.warning');
+      expect(css).toContain('.autogifter-digital-fallback-link');
+      expect(css).toContain('background: transparent');
+      expect(css).toContain('.autogifter-greeting-section');
     });
   });
   it('wraps gift panels, greeting section, and footer inside .autogifter-modal-body with header, region bar, and tabs pinned above', () => {
