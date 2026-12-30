@@ -33,6 +33,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const closeSettingsBtn = env.document.createElement('button');
     closeSettingsBtn.id = 'closeSettingsBtn';
 
+    const enableRemindersToggle = env.document.createElement('input');
+    enableRemindersToggle.id = 'enableRemindersToggle';
+    enableRemindersToggle.type = 'checkbox';
+    enableRemindersToggle.checked = true;
+
+    const remindersControlsGroup = env.document.createElement('div');
+    remindersControlsGroup.id = 'remindersControlsGroup';
+
+    const remindersSummaryText = env.document.createElement('p');
+    remindersSummaryText.id = 'remindersSummaryText';
+
     const remind14d = env.document.createElement('input');
     remind14d.id = 'remind14d';
     remind14d.type = 'checkbox';
@@ -49,6 +60,48 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     remind1d.id = 'remind1d';
     remind1d.type = 'checkbox';
 
+    const remind0d = env.document.createElement('input');
+    remind0d.id = 'remind0d';
+    remind0d.type = 'checkbox';
+
+    const alertHourSelect = env.document.createElement('select');
+    alertHourSelect.id = 'alertHourSelect';
+    alertHourSelect.value = '11';
+
+    const reminderChannelGroup = env.document.createElement('div');
+    reminderChannelGroup.id = 'reminderChannelGroup';
+
+    const channelPopupBtn = env.document.createElement('button');
+    channelPopupBtn.id = 'channelPopupBtn';
+    channelPopupBtn.className = 'reminder-channel-btn active';
+    channelPopupBtn.setAttribute('data-channel', 'popup');
+    channelPopupBtn.setAttribute('aria-checked', 'true');
+
+    const channelEmailBtn = env.document.createElement('button');
+    channelEmailBtn.id = 'channelEmailBtn';
+    channelEmailBtn.className = 'reminder-channel-btn';
+    channelEmailBtn.setAttribute('data-channel', 'email');
+    channelEmailBtn.setAttribute('aria-checked', 'false');
+
+    const channelBothBtn = env.document.createElement('button');
+    channelBothBtn.id = 'channelBothBtn';
+    channelBothBtn.className = 'reminder-channel-btn';
+    channelBothBtn.setAttribute('data-channel', 'both');
+    channelBothBtn.setAttribute('aria-checked', 'false');
+
+    reminderChannelGroup.appendChild(channelPopupBtn);
+    reminderChannelGroup.appendChild(channelEmailBtn);
+    reminderChannelGroup.appendChild(channelBothBtn);
+
+    const reminderLimitWarning = env.document.createElement('div');
+    reminderLimitWarning.id = 'reminderLimitWarning';
+    reminderLimitWarning.className = 'reminder-limit-warning hidden';
+
+    const showBadgeToggle = env.document.createElement('input');
+    showBadgeToggle.id = 'showBadgeToggle';
+    showBadgeToggle.type = 'checkbox';
+    showBadgeToggle.checked = true;
+
     const autoEnrichToggle = env.document.createElement('input');
     autoEnrichToggle.id = 'autoEnrichToggle';
     autoEnrichToggle.type = 'checkbox';
@@ -63,10 +116,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     connectionFeedback.id = 'connectionFeedback';
 
     settingsDrawer.appendChild(closeSettingsBtn);
+    settingsDrawer.appendChild(enableRemindersToggle);
+    settingsDrawer.appendChild(remindersControlsGroup);
+    settingsDrawer.appendChild(remindersSummaryText);
     settingsDrawer.appendChild(remind14d);
     settingsDrawer.appendChild(remind7d);
     settingsDrawer.appendChild(remind3d);
     settingsDrawer.appendChild(remind1d);
+    settingsDrawer.appendChild(remind0d);
+    settingsDrawer.appendChild(alertHourSelect);
+    settingsDrawer.appendChild(reminderChannelGroup);
+    settingsDrawer.appendChild(reminderLimitWarning);
+    settingsDrawer.appendChild(showBadgeToggle);
     settingsDrawer.appendChild(autoEnrichToggle);
     settingsDrawer.appendChild(saveSettingsBtn);
     settingsDrawer.appendChild(exportDiagnosticsBtn);
@@ -277,7 +338,10 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(stored.reminders).toEqual([14, 7, 3]);
 
     const feedback = env.document.getElementById('connectionFeedback');
-    expect(feedback?.textContent).toContain('Reminder settings saved');
+    expect(feedback?.textContent).toContain('Settings saved');
+    expect(feedback?.textContent).toContain('365-day window');
+    expect(feedback?.textContent).toContain('3 reminders');
+    expect(feedback?.textContent).toContain('Syncing calendars');
   });
 
   it('supports pagination displaying 8 events initially and expanding on load more', async () => {
@@ -807,12 +871,28 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const celebrationsList = env.document.getElementById('celebrationsList');
     const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
     expect(card).toBeDefined();
-    expect(card?.querySelector('.popup-gift-tabs')).toBeNull();
-    expect(card?.querySelector('.giftcard-section')).toBeNull();
+    expect(card?.querySelector('.popup-gift-tabs')).not.toBeNull();
+    expect(card?.querySelector('.giftcard-section')).not.toBeNull();
     const flowerSection = card?.querySelector('.flowers-section');
     expect(flowerSection).not.toBeNull();
     expect(flowerSection?.classList.contains('popup-panel-hidden')).toBe(false);
-    expect(card?.querySelectorAll('.chip-giftcard') || []).toHaveLength(0);
+    const gcChips = card?.querySelectorAll('.chip-giftcard') || [];
+    expect(gcChips.length).toBe(4);
+    gcChips.forEach((chip: any) => {
+      const href = chip.getAttribute('href') || '';
+      expect(href.startsWith('https://')).toBe(true);
+      expect(href).not.toContain('autogifter-20');
+    });
+
+    // Filtering by Under $30 hides $79.95+ flowers and keeps $15/$25 gift card tiers
+    popup.setBudgetFilter('under_30');
+    const filteredCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
+    expect(filteredCard?.querySelector('.flowers-section')).toBeNull();
+    const filteredTiers = Array.from(filteredCard?.querySelectorAll('.tier-chip') || []).map(
+      (b: any) => b.textContent
+    );
+    expect(filteredTiers).toEqual(['$15', '$25']);
+    popup.setBudgetFilter('all');
   });
 
   it('connects suggestedBrandId and suggestedAmount to pre-select digital gift card tier, partner, and click telemetry in popup when real credentials are configured', async () => {
@@ -1266,13 +1346,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         container
       );
       const giftTabs = enabledCard.querySelectorAll('.popup-gift-tab');
-      expect(giftTabs.length).toBe(2);
+      expect(giftTabs.length).toBe(3);
       const tierPills = enabledCard.querySelectorAll('.tier-chip');
       const tierTexts = Array.from(tierPills).map((p: any) => p.textContent);
       expect(tierTexts).toEqual(expect.arrayContaining(['$15', '$25', '$50', '$100']));
 
+      const allTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'all') as any;
       const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
-      expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+      expect(allTab.getAttribute('aria-selected')).toBe('true');
       flowersTab.dispatchEvent(new MockEvent('click'));
       expect(flowersTab.getAttribute('aria-selected')).toBe('true');
     } finally {
@@ -1716,7 +1797,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
-  it('omits popup digital fallback button when no digital partners are configured and includes dark-mode rules in popup.css', () => {
+  it('renders popup digital fallback tab-switch button for unified gift cards without affiliate credentials and includes dark-mode rules in popup.css', () => {
     core.resetPartnerCredentials();
     const container = env.document.createElement('div');
     const card = popup.renderCelebrationCard(
@@ -1730,7 +1811,16 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       },
       container
     );
-    expect(card.querySelector('.popup-digital-fallback-link')).toBeNull();
+    const fallbackBtn = card.querySelector('.popup-digital-fallback-link');
+    expect(fallbackBtn).not.toBeNull();
+    expect(fallbackBtn?.tagName).toBe('BUTTON');
+    fallbackBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(card.querySelector('.flowers-section')?.classList.contains('popup-panel-hidden')).toBe(
+      true
+    );
+    expect(card.querySelector('.giftcard-section')?.classList.contains('popup-panel-hidden')).toBe(
+      false
+    );
     expect(
       card.querySelector('.flowers-section')?.querySelector('.popup-delivery-policy-banner')
     ).not.toBeNull();
@@ -2582,6 +2672,203 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
+  it('persists alertHour, reminderChannel, Same Day (0), and immediately clears toolbar badge when showBadge is toggled off', async () => {
+    const badgeCalls: any[] = [];
+    env.chrome.action = {
+      setBadgeText: jest.fn((payload: any) => badgeCalls.push(payload)),
+      setBadgeBackgroundColor: jest.fn(),
+    };
+    await popup.init();
+
+    const enableToggle = env.document.getElementById('enableRemindersToggle') as any;
+    const r0 = env.document.getElementById('remind0d') as any;
+    const alertHourSelect = env.document.getElementById('alertHourSelect') as any;
+    const emailBtn = env.document.getElementById('channelEmailBtn') as any;
+    const showBadgeToggle = env.document.getElementById('showBadgeToggle') as any;
+
+    expect(enableToggle.checked).toBe(true);
+    expect(showBadgeToggle.checked).toBe(true);
+
+    r0.checked = true;
+    alertHourSelect.value = '9';
+    emailBtn.dispatchEvent(new MockEvent('click'));
+    showBadgeToggle.checked = false;
+
+    const saveRes = await popup.savePopupSettings();
+    expect(saveRes.ok).toBe(true);
+    expect(saveRes.settings.alertHour).toBe(9);
+    expect(saveRes.settings.reminderChannel).toBe('email');
+    expect(saveRes.settings.reminders).toEqual([7, 3, 0]);
+    expect(saveRes.settings.showBadge).toBe(false);
+    expect(badgeCalls[badgeCalls.length - 1]).toEqual({ text: '' });
+
+    await popup.init();
+    expect((env.document.getElementById('remind0d') as any).checked).toBe(true);
+    expect((env.document.getElementById('alertHourSelect') as any).value).toBe('9');
+    expect(env.document.getElementById('channelEmailBtn')!.getAttribute('aria-checked')).toBe(
+      'true'
+    );
+    expect((env.document.getElementById('showBadgeToggle') as any).checked).toBe(false);
+  });
+
+  it('shows inline 5-override limit warning and blocks save when Channel=Both has >2 lead days', async () => {
+    await popup.init();
+    const r14 = env.document.getElementById('remind14d') as any;
+    const r7 = env.document.getElementById('remind7d') as any;
+    const r3 = env.document.getElementById('remind3d') as any;
+    const bothBtn = env.document.getElementById('channelBothBtn') as any;
+    const warning = env.document.getElementById('reminderLimitWarning') as any;
+    const saveBtn = env.document.getElementById('saveSettingsBtn') as any;
+
+    r14.checked = true;
+    r7.checked = true;
+    r3.checked = true;
+    bothBtn.dispatchEvent(new MockEvent('click'));
+
+    expect(warning.classList.contains('hidden')).toBe(false);
+    expect(warning.textContent).toContain('5 reminders');
+    expect(saveBtn.disabled).toBe(true);
+
+    const blocked = await popup.savePopupSettings();
+    expect(blocked.ok).toBe(false);
+
+    // Reducing to 2 lead days clears the warning and enables saving
+    r14.checked = false;
+    r14.dispatchEvent(new MockEvent('change'));
+    expect(warning.classList.contains('hidden')).toBe(true);
+    expect(saveBtn.disabled).toBe(false);
+
+    const allowed = await popup.savePopupSettings();
+    expect(allowed.ok).toBe(true);
+    expect(allowed.settings.reminderChannel).toBe('both');
+    expect(allowed.settings.reminders).toEqual([7, 3]);
+  });
+
+  it('flips master Enable Reminders switch off when all lead days are unchecked and preserves muted state on reload', async () => {
+    await popup.init();
+    const enableToggle = env.document.getElementById('enableRemindersToggle') as any;
+    const r14 = env.document.getElementById('remind14d') as any;
+    const r7 = env.document.getElementById('remind7d') as any;
+    const r3 = env.document.getElementById('remind3d') as any;
+    const r1 = env.document.getElementById('remind1d') as any;
+    const r0 = env.document.getElementById('remind0d') as any;
+
+    r14.checked = false;
+    r7.checked = false;
+    r3.checked = false;
+    r1.checked = false;
+    r0.checked = false;
+    r3.dispatchEvent(new MockEvent('change'));
+
+    expect(enableToggle.checked).toBe(false);
+
+    const res = await popup.savePopupSettings();
+    expect(res.ok).toBe(true);
+    expect(res.settings.remindersMuted).toBe(true);
+    expect(res.settings.reminders).toEqual([]);
+
+    await popup.init();
+    expect((env.document.getElementById('enableRemindersToggle') as any).checked).toBe(false);
+    expect((env.document.getElementById('remind7d') as any).checked).toBe(false);
+    expect((env.document.getElementById('remind3d') as any).checked).toBe(false);
+  });
+
+  it('disables #saveSettingsBtn, shows inline validation, and blocks saving empty selectedCalendarIds when all calendars are unchecked', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    const calendarSelectionError = env.document.createElement('div');
+    calendarSelectionError.id = 'calendarSelectionError';
+    calendarSelectionError.className = 'calendar-selection-error hidden';
+    settingsDrawer.appendChild(calendarsList);
+    settingsDrawer.appendChild(calendarSelectionError);
+
+    await storage.saveSettings({ selectedCalendarIds: ['primary'] });
+    await popup.init();
+
+    const saveBtn = env.document.getElementById('saveSettingsBtn') as any;
+    const checkboxes = calendarsList.querySelectorAll('.calendar-checkbox') as any[];
+    expect(checkboxes.length).toBeGreaterThanOrEqual(2);
+
+    // Uncheck every calendar
+    checkboxes.forEach((cb: any) => {
+      cb.checked = false;
+      cb.dispatchEvent(new MockEvent('change'));
+    });
+
+    expect(saveBtn.disabled).toBe(true);
+    expect(saveBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(calendarSelectionError.classList.contains('hidden')).toBe(false);
+    expect(calendarSelectionError.textContent).toContain('Select at least one calendar');
+
+    // Direct call to savePopupSettings must refuse to persist []
+    const saveRes = await popup.savePopupSettings();
+    expect(saveRes).toEqual({ saved: false, reason: 'no_calendars_selected' });
+
+    const persisted = await storage.getSettings();
+    expect(persisted.selectedCalendarIds).toEqual(['primary']);
+
+    // Re-checking one calendar re-enables save and hides inline error
+    checkboxes[0].checked = true;
+    checkboxes[0].dispatchEvent(new MockEvent('change'));
+    expect(saveBtn.disabled).toBe(false);
+    expect(calendarSelectionError.classList.contains('hidden')).toBe(true);
+  });
+
+  it('closes #settingsDrawer automatically on Save & Sync when authorized and keeps drawer open with accurate copy when unauthorized', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    const syncProgressContainer = env.document.createElement('div');
+    syncProgressContainer.id = 'syncProgressContainer';
+    syncProgressContainer.className = 'sync-progress-container hidden';
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    syncFeedback.className = 'sync-feedback hidden';
+    settingsDrawer.appendChild(calendarsList);
+    env.document.body.appendChild(syncProgressContainer);
+    env.document.body.appendChild(syncFeedback);
+
+    // 1. Unauthorized: clicking Save keeps drawer open and shows accurate copy
+    const authSpy = jest
+      .spyOn(storage, 'getGoogleAuthToken')
+      .mockResolvedValue({ ok: false, error: 'not signed in' });
+    await popup.init();
+    popup.setDrawerOpen(true);
+
+    const saveBtn = env.document.getElementById('saveSettingsBtn')!;
+    const feedback = env.document.getElementById('connectionFeedback')!;
+    await saveBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+    expect(feedback.textContent).toContain('2 calendars');
+    expect(feedback.textContent).toContain('Connect Google Calendar to sync');
+    expect(feedback.textContent).not.toContain('Reminder settings saved successfully');
+
+    // 2. Authorized: clicking Save & Sync closes drawer and triggers sync
+    authSpy.mockResolvedValue({ ok: true, token: 'tok-authorized' });
+    const syncSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValue({
+      ok: true,
+      source: 'oauth',
+      data: { status: 'ok', sync: { calendarsScanned: 2, syncWindowDays: 365, events: [] } },
+    });
+    try {
+      await popup.init();
+      popup.setDrawerOpen(true);
+      expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+
+      saveBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+      expect(syncSpy).toHaveBeenCalled();
+    } finally {
+      authSpy.mockRestore();
+      syncSpy.mockRestore();
+    }
+  });
+
   it('displays active account email in settings drawer & status tooltip, switches accounts, and disconnects with keep/clear cache choice', async () => {
     const settingsDrawer = env.document.getElementById('settingsDrawer')!;
 
@@ -2798,6 +3085,179 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     } finally {
       syncSpy.mockRestore();
     }
+  });
+
+  it('shows fallback calendar notice before discovery and calls storage.fetchCalendarList when Refresh calendars is clicked', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    const fallbackNotice = env.document.createElement('p');
+    fallbackNotice.id = 'calendarsFallbackNotice';
+    fallbackNotice.className = 'calendars-fallback-notice hidden';
+    const refreshBtn = env.document.createElement('button');
+    refreshBtn.id = 'refreshCalendarsBtn';
+    settingsDrawer.appendChild(fallbackNotice);
+    settingsDrawer.appendChild(refreshBtn);
+    settingsDrawer.appendChild(calendarsList);
+
+    await popup.init();
+
+    // Before discovery, fallback calendars notice is visible
+    expect(fallbackNotice.classList.contains('hidden')).toBe(false);
+    expect(calendarsList.querySelectorAll('.calendar-checkbox')).toHaveLength(2);
+
+    const fetchCalSpy = jest.spyOn(storage, 'fetchCalendarList').mockResolvedValue({
+      ok: true,
+      calendars: [
+        {
+          id: 'primary',
+          summary: 'Primary Calendar',
+          primary: true,
+          accessRole: 'owner',
+          isReadOnly: false,
+          selected: true,
+        },
+        {
+          id: 'family@group.calendar.google.com',
+          summary: 'Family Birthdays',
+          primary: false,
+          accessRole: 'writer',
+          isReadOnly: false,
+          selected: true,
+        },
+        {
+          id: 'holidays@group.v.calendar.google.com',
+          summary: 'US Holidays',
+          primary: false,
+          accessRole: 'reader',
+          isReadOnly: true,
+          selected: false,
+        },
+      ],
+    });
+
+    try {
+      await popup.handleRefreshCalendars();
+      expect(fetchCalSpy).toHaveBeenCalledWith(true);
+      expect(fallbackNotice.classList.contains('hidden')).toBe(true);
+      expect(calendarsList.querySelectorAll('.calendar-checkbox')).toHaveLength(3);
+      const feedback = env.document.getElementById('connectionFeedback')!;
+      expect(feedback.textContent).toContain('Loaded 3 Google calendars');
+    } finally {
+      fetchCalSpy.mockRestore();
+    }
+  });
+
+  it('supports roving tabindex and ArrowLeft/ArrowRight/Home/End keyboard navigation on #syncWindowGroup', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const syncWindowGroup = env.document.createElement('div');
+    syncWindowGroup.id = 'syncWindowGroup';
+    syncWindowGroup.setAttribute('role', 'radiogroup');
+
+    const btns: any[] = [];
+    [30, 90, 365].forEach((d) => {
+      const btn = env.document.createElement('button');
+      btn.className = 'sync-window-btn' + (d === 365 ? ' active' : '');
+      btn.dataset.days = String(d);
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', d === 365 ? 'true' : 'false');
+      btn.setAttribute('tabindex', d === 365 ? '0' : '-1');
+      syncWindowGroup.appendChild(btn);
+      btns.push(btn);
+    });
+    settingsDrawer.appendChild(syncWindowGroup);
+
+    await popup.init();
+
+    // Initial state: 365 days is active with tabindex="0", others "-1"
+    expect(btns[0].getAttribute('tabindex')).toBe('-1');
+    expect(btns[1].getAttribute('tabindex')).toBe('-1');
+    expect(btns[2].getAttribute('tabindex')).toBe('0');
+    expect(btns[2].getAttribute('aria-checked')).toBe('true');
+
+    // ArrowRight wraps from 365 -> 30
+    const rightEvt = new MockEvent('keydown', { key: 'ArrowRight' });
+    btns[2].dispatchEvent(rightEvt);
+    expect(rightEvt.defaultPrevented).toBe(true);
+    expect(btns[0].getAttribute('aria-checked')).toBe('true');
+    expect(btns[0].getAttribute('tabindex')).toBe('0');
+    expect(btns[2].getAttribute('tabindex')).toBe('-1');
+    expect(env.document.activeElement).toBe(btns[0]);
+
+    // ArrowRight moves 30 -> 90
+    btns[0].dispatchEvent(new MockEvent('keydown', { key: 'ArrowRight' }));
+    expect(btns[1].getAttribute('aria-checked')).toBe('true');
+    expect(btns[1].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[1]);
+
+    // ArrowLeft moves 90 -> 30
+    btns[1].dispatchEvent(new MockEvent('keydown', { key: 'ArrowLeft' }));
+    expect(btns[0].getAttribute('aria-checked')).toBe('true');
+    expect(btns[0].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[0]);
+
+    // End jumps to 365, Home jumps to 30
+    btns[0].dispatchEvent(new MockEvent('keydown', { key: 'End' }));
+    expect(btns[2].getAttribute('aria-checked')).toBe('true');
+    expect(btns[2].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[2]);
+
+    btns[2].dispatchEvent(new MockEvent('keydown', { key: 'Home' }));
+    expect(btns[0].getAttribute('aria-checked')).toBe('true');
+    expect(btns[0].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[0]);
+  });
+
+  it('shows recovery prompt and Open Calendar Settings button in #emptyState when stored selectedCalendarIds is empty', async () => {
+    const emptyState = env.document.getElementById('emptyState')!;
+    const emptyTitle = env.document.createElement('p');
+    emptyTitle.id = 'emptyStateTitle';
+    const emptyHint = env.document.createElement('p');
+    emptyHint.id = 'emptyStateHint';
+    const emptyOpenBtn = env.document.createElement('button');
+    emptyOpenBtn.id = 'emptyStateOpenSettingsBtn';
+    emptyOpenBtn.className = 'btn btn-secondary empty-settings-btn hidden';
+    emptyState.appendChild(emptyTitle);
+    emptyState.appendChild(emptyHint);
+    emptyState.appendChild(emptyOpenBtn);
+
+    await storage.saveSettings({ selectedCalendarIds: [] });
+    const authSpy = jest
+      .spyOn(storage, 'getGoogleAuthToken')
+      .mockResolvedValue({ ok: true, token: 'tok-valid' });
+    const loadSpy = jest
+      .spyOn(storage, 'loadCelebrations')
+      .mockResolvedValue({ celebrations: [], source: 'cache' });
+
+    try {
+      await popup.init();
+      expect(emptyState.classList.contains('hidden')).toBe(false);
+      expect(emptyTitle.textContent).toContain('No calendars are selected');
+      expect(emptyOpenBtn.classList.contains('hidden')).toBe(false);
+
+      const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+      expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+      emptyOpenBtn.dispatchEvent(new MockEvent('click'));
+      expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+    } finally {
+      authSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
+  });
+
+  it('collapses #remindersPanel by default in popup.html and includes roving tabindex on #syncWindowGroup', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const popupHtml = fs.readFileSync(
+      path.resolve(__dirname, '../../extension/popup/popup.html'),
+      'utf8'
+    );
+    expect(popupHtml).toContain(
+      'id="remindersToggle" class="reminders-toggle-row" aria-expanded="false" aria-controls="remindersPanel"'
+    );
+    expect(popupHtml).toContain('id="remindersPanel" class="reminders-panel hidden"');
+    expect(popupHtml).toContain('data-days="30" role="radio" aria-checked="false" tabindex="-1"');
+    expect(popupHtml).toContain('data-days="365" role="radio" aria-checked="true" tabindex="0"');
   });
 
   it('renders inline Retry Sync, Open Google Calendar, and Support & FAQ recovery controls in #syncFeedback on sync errors without injecting HTML', async () => {

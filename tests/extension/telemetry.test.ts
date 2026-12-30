@@ -396,6 +396,78 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
     }
   });
 
+  it('logs high-latency warnings and rethrows errors in measure() and measureAsync()', async () => {
+    const perfSpy = jest.spyOn(performance, 'now');
+    try {
+      // Simulate >300ms synchronous latency
+      perfSpy.mockReturnValueOnce(100).mockReturnValueOnce(450);
+      const val = Telemetry.measure('PerfSync', 'slowOp', () => 42);
+      expect(val).toBe(42);
+
+      // Simulate synchronous throw
+      perfSpy.mockReturnValueOnce(100).mockReturnValueOnce(120);
+      expect(() =>
+        Telemetry.measure('PerfSync', 'failingOp', () => {
+          throw new Error('sync boom');
+        })
+      ).toThrow('sync boom');
+
+      // Simulate >500ms async latency
+      perfSpy.mockReturnValueOnce(200).mockReturnValueOnce(800);
+      const asyncVal = await Telemetry.measureAsync('PerfAsync', 'slowAsyncOp', async () => 'ok');
+      expect(asyncVal).toBe('ok');
+
+      // Simulate async rejection
+      perfSpy.mockReturnValueOnce(200).mockReturnValueOnce(240);
+      await expect(
+        Telemetry.measureAsync('PerfAsync', 'failingAsyncOp', async () => {
+          throw new Error('async boom');
+        })
+      ).rejects.toThrow('async boom');
+
+      await Telemetry.flush();
+      const stored = await Telemetry.getStoredLogs();
+      expect(stored.some((e: any) => e.severity === 'WARN' && e.message.includes('slowOp'))).toBe(
+        true
+      );
+      expect(
+        stored.some((e: any) => e.severity === 'ERROR' && e.message.includes('sync boom'))
+      ).toBe(true);
+      expect(
+        stored.some((e: any) => e.severity === 'WARN' && e.message.includes('slowAsyncOp'))
+      ).toBe(true);
+      expect(
+        stored.some((e: any) => e.severity === 'ERROR' && e.message.includes('async boom'))
+      ).toBe(true);
+    } finally {
+      perfSpy.mockRestore();
+    }
+  });
+
+  it('handles missing chrome.storage.local gracefully and summarizes empty/non-click logs safely', async () => {
+    delete (global as any).chrome;
+    Telemetry.log('INFO', 'NoStorage', 'Buffered without chrome.storage');
+    await Telemetry.flush();
+    const logs = await Telemetry.getStoredLogs();
+    expect(Array.isArray(logs)).toBe(true);
+
+    const emptySummary = Telemetry.summarizeOutboundClicks(null);
+    expect(emptySummary.total).toBe(0);
+
+    const mixedSummary = Telemetry.summarizeOutboundClicks([
+      null,
+      { component: 'Other', meta: {} },
+      {
+        component: 'AffiliateClick',
+        surface: 'ext_popup',
+        meta: { eventType: 'outbound_click', occasion: 'birthday', slot: 'slot2' },
+      },
+    ]);
+    expect(mixedSummary.total).toBe(1);
+    expect(mixedSummary.bySurface.ext_popup).toBe(1);
+    expect(mixedSummary.bySlot.slot2).toBe(1);
+  });
+
   it('ignores host-page errors and stackless unhandled rejections on calendar.google.com while capturing extension-origin errors', async () => {
     const windowListeners: Record<string, Array<(...args: any[]) => void>> = {};
     const prevWindow = (global as any).window;

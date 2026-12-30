@@ -10,7 +10,7 @@
 ## 1. Setup Instructions (Prerequisites)
 
 1. **Enable Developer Mode**: In Google Chrome, navigate to `chrome://extensions/` and toggle **Developer mode** to ON in the top-right corner.
-2. **Load Unpacked Extension**: Click **Load unpacked** and select the `/Users/ggbushi/Documents/Auto-gifter/extension` directory from the repository.
+2. **Load Unpacked Extension**: Click **Load unpacked** and select the `extension/` directory from the repository root.
 3. **Pin and Verify Presence**: Confirm that **Yearly** ("Yearly - Google Calendar Assistant") appears in the extension list without warnings or errors. Note the Extension ID. Pin Yearly to the Chrome toolbar for quick access.
 4. **Prepare Calendar Environment**: Open an active Google Calendar tab at `https://calendar.google.com/`. Open Chrome DevTools (`Cmd+Option+I` or `F12`) to inspect console logs and storage changes.
 

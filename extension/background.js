@@ -125,17 +125,22 @@ function getCachedCelebrationsFromLocal(storage) {
   return Promise.resolve([]);
 }
 
-function updateToolbarBadge(events) {
+function updateToolbarBadge(events, settings) {
+  if (typeof chrome === 'undefined' || !chrome.action || !chrome.action.setBadgeText) {
+    return;
+  }
+  if (settings && (settings.showBadge === false || settings.remindersMuted === true)) {
+    chrome.action.setBadgeText({ text: '' });
+    return;
+  }
   var list = Array.isArray(events) ? events : [];
   var upcomingCount = list.filter(function (e) {
     return e && e.daysUntil <= 7;
   }).length;
 
-  if (typeof chrome !== 'undefined' && chrome.action && chrome.action.setBadgeText) {
-    chrome.action.setBadgeText({ text: upcomingCount > 0 ? String(upcomingCount) : '' });
-    if (chrome.action.setBadgeBackgroundColor) {
-      chrome.action.setBadgeBackgroundColor({ color: '#e11d48' });
-    }
+  chrome.action.setBadgeText({ text: upcomingCount > 0 ? String(upcomingCount) : '' });
+  if (chrome.action.setBadgeBackgroundColor) {
+    chrome.action.setBadgeBackgroundColor({ color: '#e11d48' });
   }
 }
 
@@ -413,7 +418,13 @@ function performBackgroundSync(options) {
           var cachedEvents = await filterIgnoredFromStorage(
             await getCachedCelebrationsFromLocal(storage)
           );
-          updateToolbarBadge(cachedEvents);
+          var cachedSettings = null;
+          if (storage && typeof storage.getSettings === 'function') {
+            try {
+              cachedSettings = await storage.getSettings();
+            } catch (_) {}
+          }
+          updateToolbarBadge(cachedEvents, cachedSettings);
           return {
             ok: true,
             fromCache: true,
@@ -493,7 +504,7 @@ function performBackgroundSync(options) {
         var events = await filterIgnoredFromStorage(res.data.sync.events || []);
         res.data.sync.events = events;
         var completedAt = Date.now();
-        updateToolbarBadge(events);
+        updateToolbarBadge(events, savedSettings);
 
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
           var syncStatePayload = {
@@ -758,6 +769,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     performBackgroundSync: performBackgroundSync,
     openOrFocusGoogleCalendar: openOrFocusGoogleCalendar,
+    updateToolbarBadge: updateToolbarBadge,
     ALARM_NAME: ALARM_NAME,
     SYNC_LOCK_KEY: SYNC_LOCK_KEY,
     SYNC_LOCK_STALE_MS: SYNC_LOCK_STALE_MS,

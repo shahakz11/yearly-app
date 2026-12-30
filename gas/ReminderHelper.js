@@ -87,23 +87,45 @@ var ReminderHelper = (function () {
   }
 
   /**
+   * Normalizes an alert hour to an integer in [0, 23], defaulting to 11 (11:00 AM).
+   *
+   * @param {*} hour
+   * @return {number}
+   */
+  function normalizeAlertHour(hour) {
+    if (hour === null || hour === undefined || hour === '') {
+      return 11;
+    }
+    var n = Number(hour);
+    if (isFinite(n)) {
+      var rounded = Math.round(n);
+      if (rounded >= 0 && rounded <= 23) {
+        return rounded;
+      }
+    }
+    return 11;
+  }
+
+  /**
    * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at
-   * 11:00 AM in the user's Google Calendar timezone.
+   * the configured alertHour (0-23) in the user's Google Calendar timezone.
    *
    * @param {Object} event Calendar v3 Event resource
-   * @param {number} days Number of days before the event
+   * @param {number} days Number of days before the event (0 = Same Day)
+   * @param {number} [alertHour=11] Wall-clock hour (0-23)
    * @param {string} [timeZone] Optional explicit IANA timezone override
    * @return {number} Reminder offset in minutes before event start
    */
-  function getReminderMinutesFor11Am(event, days, timeZone) {
+  function getReminderMinutesForHour(event, days, alertHour, timeZone) {
     var d = Number(days);
-    if (isNaN(d) || d <= 0) d = 1;
+    if (isNaN(d) || d < 0) d = 0;
+    var hour = normalizeAlertHour(alertHour);
 
     var isAllDay = Boolean(event && event.start && event.start.date && !event.start.dateTime);
     if (isAllDay) {
       // For all-day events starting at 00:00 midnight local time,
-      // 11:00 AM on d-days before is (d * 24 - 11) * 60 minutes.
-      return (d * 24 - 11) * 60;
+      // alertHour on d-days before is max(0, (d * 24 - alertHour) * 60) minutes.
+      return Math.max(0, Math.round((d * 24 - hour) * 60));
     }
 
     if (event && event.start && event.start.dateTime) {
@@ -117,18 +139,35 @@ var ReminderHelper = (function () {
               event.start.timeZone.trim()) ||
             resolveUserTimeZone();
           var localParts = getLocalHourMinute(st, resolvedTz);
-          var totalMinutes = d * 24 * 60 + (localParts.hour * 60 + localParts.minute) - 11 * 60;
-          if (totalMinutes > 0) return totalMinutes;
+          var totalMinutes = d * 24 * 60 + (localParts.hour * 60 + localParts.minute) - hour * 60;
+          return Math.max(0, Math.round(totalMinutes));
         }
       } catch (_) {}
     }
 
-    return (d * 24 - 11) * 60;
+    return Math.max(0, Math.round((d * 24 - hour) * 60));
+  }
+
+  /**
+   * Calculates reminder minutes before a Calendar API v3 event so alerts trigger at
+   * 11:00 AM in the user's Google Calendar timezone.
+   *
+   * @param {Object} event Calendar v3 Event resource
+   * @param {number} days Number of days before the event
+   * @param {string} [timeZone] Optional explicit IANA timezone override
+   * @return {number} Reminder offset in minutes before event start
+   */
+  function getReminderMinutesFor11Am(event, days, timeZone) {
+    var d = Number(days);
+    if (isNaN(d) || d < 0) d = 1;
+    return getReminderMinutesForHour(event, d, 11, timeZone);
   }
 
   return {
     resolveUserTimeZone: resolveUserTimeZone,
     getLocalHourMinute: getLocalHourMinute,
+    normalizeAlertHour: normalizeAlertHour,
+    getReminderMinutesForHour: getReminderMinutesForHour,
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
   };
 })();
