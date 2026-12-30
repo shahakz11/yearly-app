@@ -1,28 +1,40 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const SHARED_TOKENS_PATH = path.join(ROOT_DIR, 'shared', 'tokens', 'contrast-tokens.css');
-const DOCS_TOKENS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'contrast-tokens.css');
+const DOCS_STYLES_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'styles.css');
 const EXTENSION_TOKENS_PATH = path.join(ROOT_DIR, 'extension', 'core', 'contrast-tokens.css');
 
 const DOCS_PAGES = [
-  { relPath: 'docs/index.html', expectedHref: 'assets/contrast-tokens.css' },
-  { relPath: 'docs/quiz/index.html', expectedHref: '../assets/contrast-tokens.css' },
-  { relPath: 'docs/privacy.html', expectedHref: 'assets/contrast-tokens.css' },
-  { relPath: 'docs/terms.html', expectedHref: 'assets/contrast-tokens.css' },
-  { relPath: 'docs/support.html', expectedHref: 'assets/contrast-tokens.css' },
+  { relPath: 'docs/index.html', expectedHref: 'assets/styles.css' },
+  { relPath: 'docs/quiz/index.html', expectedHref: '../assets/styles.css' },
+  { relPath: 'docs/privacy.html', expectedHref: 'assets/styles.css' },
+  { relPath: 'docs/terms.html', expectedHref: 'assets/styles.css' },
+  { relPath: 'docs/support.html', expectedHref: 'assets/styles.css' },
 ];
+
+/**
+ * Expands 3-digit hex colors (e.g. #fff from cssnano minification) to 6-digit lowercase hex.
+ */
+function normalizeHex(hex: string): string {
+  const lower = hex.toLowerCase();
+  if (/^#[0-9a-f]{3}$/.test(lower)) {
+    return `#${lower[1]}${lower[1]}${lower[2]}${lower[2]}${lower[3]}${lower[3]}`;
+  }
+  return lower;
+}
 
 /**
  * Parses `:root` CSS custom properties with hex color values from a stylesheet.
  */
 function parseHexTokens(cssText: string): Record<string, string> {
   const tokens: Record<string, string> = {};
-  const tokenRe = /(--yearly-[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\b/g;
+  const tokenRe = /(--yearly-[a-z0-9-]+)\s*:\s*(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))\b/g;
   let match: RegExpExecArray | null;
   while ((match = tokenRe.exec(cssText)) !== null) {
-    tokens[match[1]] = match[2].toLowerCase();
+    tokens[match[1]] = normalizeHex(match[2]);
   }
   return tokens;
 }
@@ -58,13 +70,24 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
   const canonicalCss = fs.readFileSync(SHARED_TOKENS_PATH, 'utf8');
   const tokens = parseHexTokens(canonicalCss);
 
-  test('distributed token copies in docs/assets/ and extension/core/ are byte-identical to shared/tokens/', () => {
-    const canonicalBuf = fs.readFileSync(SHARED_TOKENS_PATH);
-    const docsBuf = fs.readFileSync(DOCS_TOKENS_PATH);
-    const extBuf = fs.readFileSync(EXTENSION_TOKENS_PATH);
+  beforeAll(() => {
+    execFileSync(process.execPath, [path.join(ROOT_DIR, 'scripts', 'build-docs-css.mjs')], {
+      cwd: ROOT_DIR,
+      stdio: 'pipe',
+    });
+  });
 
-    expect(docsBuf.equals(canonicalBuf)).toBe(true);
+  test('extension/core/contrast-tokens.css is byte-identical to shared/tokens/contrast-tokens.css and all tokens are bundled into docs/assets/styles.css', () => {
+    const canonicalBuf = fs.readFileSync(SHARED_TOKENS_PATH);
+    const extBuf = fs.readFileSync(EXTENSION_TOKENS_PATH);
     expect(extBuf.equals(canonicalBuf)).toBe(true);
+
+    expect(fs.existsSync(DOCS_STYLES_PATH)).toBe(true);
+    const compiledDocsCss = fs.readFileSync(DOCS_STYLES_PATH, 'utf8');
+    const compiledTokens = parseHexTokens(compiledDocsCss);
+    for (const [tokenName, expectedHex] of Object.entries(tokens)) {
+      expect(compiledTokens[tokenName]).toBe(expectedHex);
+    }
   });
 
   const normalTextPairs: Array<{
@@ -223,10 +246,17 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
     }
   );
 
-  test.each(DOCS_PAGES)('$relPath loads $expectedHref', ({ relPath, expectedHref }) => {
-    const html = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
-    expect(html).toContain(`href="${expectedHref}"`);
-  });
+  test.each(DOCS_PAGES)(
+    '$relPath loads only single compiled stylesheet $expectedHref',
+    ({ relPath, expectedHref }) => {
+      const html = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+      const stylesheetLinks =
+        html.match(/<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*>/gi) || [];
+      expect(stylesheetLinks).toHaveLength(1);
+      expect(stylesheetLinks[0]).toContain(`href="${expectedHref}"`);
+      expect(html).not.toContain('contrast-tokens.css');
+    }
+  );
 
   test('Chrome extension manifest and popup HTML load core/contrast-tokens.css first', () => {
     const manifest = JSON.parse(

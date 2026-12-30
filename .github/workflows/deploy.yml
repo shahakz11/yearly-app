@@ -76,13 +76,13 @@ jobs:
             exit 0
           fi
 
-          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- docs/ styles/docs.css tailwind.config.js .github/workflows/deploy.yml)"
+          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- docs/ styles/ shared/tokens/contrast-tokens.css scripts/build-docs-css.mjs tailwind.config.js .github/workflows/deploy.yml)"
           if [[ -n "${CHANGED_FILES}" ]]; then
             echo "Pages-relevant files changed:"
             printf '%s\n' "${CHANGED_FILES}"
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           else
-            echo "No changes under docs/, styles/docs.css, tailwind.config.js, or .github/workflows/deploy.yml; skipping GitHub Pages deployment."
+            echo "No changes under docs/, styles/, shared/tokens/contrast-tokens.css, scripts/build-docs-css.mjs, tailwind.config.js, or .github/workflows/deploy.yml; skipping GitHub Pages deployment."
             echo "changed=false" >> "${GITHUB_OUTPUT}"
           fi
 

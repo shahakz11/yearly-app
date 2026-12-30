@@ -288,8 +288,8 @@ test('cws_publish_item defaults to safe dry-run preview without executing mutati
   });
 });
 
-function sendChunkedPost(baseUrl, path, chunks, headers = {}) {
-  const url = new URL(path, baseUrl);
+function sendChunkedPost(baseUrl, routePath, chunks, headers = {}) {
+  const url = new URL(routePath, baseUrl);
   return new Promise((resolve, reject) => {
     const req = http.request(
       {
@@ -311,7 +311,7 @@ function sendChunkedPost(baseUrl, path, chunks, headers = {}) {
           const text = Buffer.concat(resChunks).toString('utf8');
           resolve({ status: res.statusCode, json: text ? JSON.parse(text) : null });
         });
-      }
+      },
     );
 
     req.on('error', (err) => {
@@ -334,127 +334,133 @@ function sendChunkedPost(baseUrl, path, chunks, headers = {}) {
 }
 
 test('Oversized Content-Length bodies return HTTP 413 across all 5 MCP routes', async () => {
-  process.env.MCP_AUTH_TOKEN = 'test-secret-token';
-  delete process.env.MCP_MAX_BODY_BYTES;
-  const srv = await startTestServer();
-  const routes = ['/analytics/mcp', '/gas/mcp', '/cws/mcp', '/gwm/mcp', '/ops/mcp'];
-  const baseJson = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
-  const oversized5MiB = ' '.repeat(5 * 1024 * 1024 - Buffer.byteLength(baseJson, 'utf8')) + baseJson;
-  const oversizedOver1MiB =
-    ' '.repeat(1024 * 1024 + 64 - Buffer.byteLength(baseJson, 'utf8')) + baseJson;
+  await withSavedEnv(async () => {
+    process.env.MCP_AUTH_TOKEN = 'test-secret-token';
+    delete process.env.MCP_MAX_BODY_BYTES;
+    const srv = await startTestServer();
+    const baseJson = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    const oversized5MiB =
+      ' '.repeat(5 * 1024 * 1024 - Buffer.byteLength(baseJson, 'utf8')) + baseJson;
+    const oversizedOver1MiB =
+      ' '.repeat(1024 * 1024 + 64 - Buffer.byteLength(baseJson, 'utf8')) + baseJson;
 
-  try {
-    // Verify the exact 5 MiB regression scenario on /ops/mcp
-    const opsRes = await fetch(`${srv.baseUrl}/ops/mcp`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json, text/event-stream',
-        Authorization: 'Bearer test-secret-token',
-      },
-      body: oversized5MiB,
-    });
-    assert.equal(opsRes.status, 413);
-    const opsJson = await opsRes.json();
-    assert.equal(opsJson.jsonrpc, '2.0');
-    assert.equal(opsJson.error.code, -32000);
-    assert.match(opsJson.error.message, /Payload too large/i);
-
-    // Verify all 5 MCP routes reject payloads over 1 MiB
-    for (const route of routes) {
-      const res = await fetch(`${srv.baseUrl}${route}`, {
+    try {
+      // Verify the exact 5 MiB regression scenario on /ops/mcp
+      const opsRes = await fetch(`${srv.baseUrl}/ops/mcp`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json, text/event-stream',
           Authorization: 'Bearer test-secret-token',
         },
-        body: oversizedOver1MiB,
+        body: oversized5MiB,
       });
-      assert.equal(res.status, 413, `${route} returned ${res.status}`);
-      const json = await res.json();
-      assert.equal(json.jsonrpc, '2.0');
-      assert.equal(json.error.code, -32000);
+      assert.equal(opsRes.status, 413);
+      const opsJson = await opsRes.json();
+      assert.equal(opsJson.jsonrpc, '2.0');
+      assert.equal(opsJson.error.code, -32000);
+      assert.match(opsJson.error.message, /Payload too large/i);
+
+      // Verify all 5 MCP routes reject payloads over 1 MiB
+      for (const route of ALL_MCP_ROUTES) {
+        const res = await fetch(`${srv.baseUrl}${route}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream',
+            Authorization: 'Bearer test-secret-token',
+          },
+          body: oversizedOver1MiB,
+        });
+        assert.equal(res.status, 413, `${route} returned ${res.status}`);
+        const json = await res.json();
+        assert.equal(json.jsonrpc, '2.0');
+        assert.equal(json.error.code, -32000);
+      }
+    } finally {
+      await srv.close();
     }
-  } finally {
-    await srv.close();
-  }
+  });
 });
 
 test('Oversized chunked transfer-encoded bodies without Content-Length return HTTP 413', async () => {
-  process.env.MCP_AUTH_TOKEN = 'test-secret-token';
-  delete process.env.MCP_MAX_BODY_BYTES;
-  const srv = await startTestServer();
-  const baseJson = JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  // 18 x 64 KiB = 1.125 MiB (> 1 MiB default limit)
-  const chunk64KiB = ' '.repeat(64 * 1024);
-  const chunks = Array.from({ length: 18 }, () => chunk64KiB);
-  chunks.push(baseJson);
+  await withSavedEnv(async () => {
+    process.env.MCP_AUTH_TOKEN = 'test-secret-token';
+    delete process.env.MCP_MAX_BODY_BYTES;
+    const srv = await startTestServer();
+    const baseJson = JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    // 18 x 64 KiB = 1.125 MiB (> 1 MiB default limit)
+    const chunk64KiB = ' '.repeat(64 * 1024);
+    const chunks = Array.from({ length: 18 }, () => chunk64KiB);
+    chunks.push(baseJson);
 
-  try {
-    const res = await sendChunkedPost(srv.baseUrl, '/ops/mcp', chunks, {
-      Authorization: 'Bearer test-secret-token',
-    });
-    assert.equal(res.status, 413);
-    assert.equal(res.json.jsonrpc, '2.0');
-    assert.equal(res.json.error.code, -32000);
-    assert.match(res.json.error.message, /Payload too large/i);
-  } finally {
-    await srv.close();
-  }
+    try {
+      const res = await sendChunkedPost(srv.baseUrl, '/ops/mcp', chunks, {
+        Authorization: 'Bearer test-secret-token',
+      });
+      assert.equal(res.status, 413);
+      assert.equal(res.json.jsonrpc, '2.0');
+      assert.equal(res.json.error.code, -32000);
+      assert.match(res.json.error.message, /Payload too large/i);
+    } finally {
+      await srv.close();
+    }
+  });
 });
 
 test('Normal requests under cap succeed and malformed JSON under cap returns HTTP 400', async () => {
-  process.env.MCP_AUTH_TOKEN = 'test-secret-token';
-  const prevLimit = process.env.MCP_MAX_BODY_BYTES;
-  process.env.MCP_MAX_BODY_BYTES = '256';
-  const srv = await startTestServer();
-  const auth = { Authorization: 'Bearer test-secret-token' };
+  await withSavedEnv(async () => {
+    process.env.MCP_AUTH_TOKEN = 'test-secret-token';
+    const prevLimit = process.env.MCP_MAX_BODY_BYTES;
+    process.env.MCP_MAX_BODY_BYTES = '256';
+    const srv = await startTestServer();
+    const auth = { Authorization: 'Bearer test-secret-token' };
 
-  try {
-    // Valid JSON-RPC request under custom 256-byte limit succeeds
-    const okRes = await mcpPost(
-      srv.baseUrl,
-      '/ops/mcp',
-      { jsonrpc: '2.0', id: 30, method: 'tools/list' },
-      auth
-    );
-    assert.equal(okRes.status, 200);
-    assert.ok(Array.isArray(okRes.json.result?.tools));
+    try {
+      // Valid JSON-RPC request under custom 256-byte limit succeeds
+      const okRes = await mcpPost(
+        srv.baseUrl,
+        '/ops/mcp',
+        { jsonrpc: '2.0', id: 30, method: 'tools/list' },
+        auth,
+      );
+      assert.equal(okRes.status, 200);
+      assert.ok(Array.isArray(okRes.json.result?.tools));
 
-    // Malformed JSON under custom limit still returns HTTP 400 (-32700)
-    const badJsonRes = await fetch(`${srv.baseUrl}/ops/mcp`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json, text/event-stream',
-        ...auth,
-      },
-      body: '{"jsonrpc": "2.0", invalid',
-    });
-    assert.equal(badJsonRes.status, 400);
-    const badJson = await badJsonRes.json();
-    assert.equal(badJson.error.code, -32700);
+      // Malformed JSON under custom limit still returns HTTP 400 (-32700)
+      const badJsonRes = await fetch(`${srv.baseUrl}/ops/mcp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          ...auth,
+        },
+        body: '{"jsonrpc": "2.0", invalid',
+      });
+      assert.equal(badJsonRes.status, 400);
+      const badJson = await badJsonRes.json();
+      assert.equal(badJson.error.code, -32700);
 
-    // Payload exceeding custom 256-byte limit returns HTTP 413
-    const overCustomRes = await fetch(`${srv.baseUrl}/ops/mcp`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json, text/event-stream',
-        ...auth,
-      },
-      body: ' '.repeat(300) + JSON.stringify({ jsonrpc: '2.0', id: 31, method: 'tools/list' }),
-    });
-    assert.equal(overCustomRes.status, 413);
-  } finally {
-    if (prevLimit === undefined) {
-      delete process.env.MCP_MAX_BODY_BYTES;
-    } else {
-      process.env.MCP_MAX_BODY_BYTES = prevLimit;
+      // Payload exceeding custom 256-byte limit returns HTTP 413
+      const overCustomRes = await fetch(`${srv.baseUrl}/ops/mcp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          ...auth,
+        },
+        body: ' '.repeat(300) + JSON.stringify({ jsonrpc: '2.0', id: 31, method: 'tools/list' }),
+      });
+      assert.equal(overCustomRes.status, 413);
+    } finally {
+      if (prevLimit === undefined) {
+        delete process.env.MCP_MAX_BODY_BYTES;
+      } else {
+        process.env.MCP_MAX_BODY_BYTES = prevLimit;
+      }
+      await srv.close();
     }
-    await srv.close();
-  }
+  });
 });
 
 test('createAppServer configures explicit HTTP server timeouts', () => {
@@ -467,3 +473,84 @@ test('createAppServer configures explicit HTTP server timeouts', () => {
   assert.ok(server.requestTimeout >= server.headersTimeout);
 });
 
+test('audit_yearly_site and check_external_urls block loopback and metadata URLs with zero requests sent', async () => {
+  await withSavedEnv(async () => {
+    process.env.MCP_AUTH_TOKEN = 'test-secret-token';
+    let markerHits = 0;
+    const markerServer = http.createServer((_req, res) => {
+      markerHits += 1;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<html><head><title>INTERNAL_SECRET_MARKER</title></head><body>secret</body></html>');
+    });
+    await new Promise((resolve) => markerServer.listen(0, '127.0.0.1', resolve));
+    const markerPort = markerServer.address().port;
+
+    const srv = await startTestServer();
+    const auth = { Authorization: 'Bearer test-secret-token' };
+
+    try {
+      const blockedTargets = [
+        `http://127.0.0.1:${markerPort}/internal-probe`,
+        'https://127.0.0.1/internal-probe',
+        'http://169.254.169.254/latest/meta-data/',
+        'https://169.254.169.254/latest/meta-data/',
+        'https://metadata.google.internal/computeMetadata/v1/',
+      ];
+
+      for (const targetUrl of blockedTargets) {
+        const auditRes = await mcpPost(
+          srv.baseUrl,
+          '/analytics/mcp',
+          {
+            jsonrpc: '2.0',
+            id: 30,
+            method: 'tools/call',
+            params: { name: 'audit_yearly_site', arguments: { paths: [targetUrl] } },
+          },
+          auth,
+        );
+        const auditStr = JSON.stringify(auditRes.json);
+        assert.equal(
+          auditStr.includes('INTERNAL_SECRET_MARKER'),
+          false,
+          `audit_yearly_site leaked marker for ${targetUrl}`,
+        );
+        assert.ok(
+          auditRes.json.error || auditRes.json.result?.isError === true,
+          `Expected audit_yearly_site to return an error for ${targetUrl}, got: ${auditStr}`,
+        );
+
+        const checkRes = await mcpPost(
+          srv.baseUrl,
+          '/ops/mcp',
+          {
+            jsonrpc: '2.0',
+            id: 31,
+            method: 'tools/call',
+            params: { name: 'check_external_urls', arguments: { urls: [targetUrl] } },
+          },
+          auth,
+        );
+        const checkStr = JSON.stringify(checkRes.json);
+        assert.equal(
+          checkStr.includes('INTERNAL_SECRET_MARKER'),
+          false,
+          `check_external_urls leaked marker for ${targetUrl}`,
+        );
+        assert.ok(
+          checkRes.json.error || checkRes.json.result?.isError === true,
+          `Expected check_external_urls to return an error for ${targetUrl}, got: ${checkStr}`,
+        );
+      }
+
+      assert.equal(
+        markerHits,
+        0,
+        `Expected 0 requests to loopback marker server, got ${markerHits}`,
+      );
+    } finally {
+      await srv.close();
+      await new Promise((resolve) => markerServer.close(resolve));
+    }
+  });
+});
