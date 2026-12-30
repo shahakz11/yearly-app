@@ -490,16 +490,16 @@
           anchor.setAttribute('href', urlObj.toString());
         }
       }
-    } else if (isChromeWebStoreUrl(urlObj)) {
-      var changedCws = false;
+    } else if (isChromeWebStoreUrl(urlObj) || isWorkspaceMarketplaceUrl(urlObj)) {
+      var changedStore = false;
       for (var j = 0; j < UTM_KEYS.length; j++) {
         var utmKey = UTM_KEYS[j];
         if (attribution[utmKey] && !urlObj.searchParams.has(utmKey)) {
           urlObj.searchParams.set(utmKey, attribution[utmKey]);
-          changedCws = true;
+          changedStore = true;
         }
       }
-      if (changedCws) {
+      if (changedStore) {
         anchor.setAttribute('href', urlObj.toString());
       }
     }

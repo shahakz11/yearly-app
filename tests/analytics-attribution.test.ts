@@ -255,6 +255,33 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     );
   });
 
+  it('propagates stored UTM parameters onto Google Workspace Marketplace links without overwriting existing query parameters', () => {
+    const bareWorkspaceLink = createMockAnchor(
+      'https://workspace.google.com/marketplace/app/yearly/729862306327'
+    );
+    const presetWorkspaceLink = createMockAnchor(
+      'https://workspace.google.com/marketplace/app/yearly/729862306327?hl=en&utm_campaign=existing_campaign'
+    );
+
+    runAnalyticsSandbox({
+      url: 'https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_trap&utm_content=bio_cta',
+      anchors: [bareWorkspaceLink, presetWorkspaceLink],
+    });
+
+    const bareUrl = new URL(bareWorkspaceLink.getAttribute('href')!);
+    expect(bareUrl.searchParams.get('utm_source')).toBe('instagram');
+    expect(bareUrl.searchParams.get('utm_medium')).toBe('reel');
+    expect(bareUrl.searchParams.get('utm_campaign')).toBe('tuesday_trap');
+    expect(bareUrl.searchParams.get('utm_content')).toBe('bio_cta');
+
+    const presetUrl = new URL(presetWorkspaceLink.getAttribute('href')!);
+    expect(presetUrl.searchParams.get('hl')).toBe('en');
+    expect(presetUrl.searchParams.get('utm_campaign')).toBe('existing_campaign');
+    expect(presetUrl.searchParams.get('utm_source')).toBe('instagram');
+    expect(presetUrl.searchParams.get('utm_medium')).toBe('reel');
+    expect(presetUrl.searchParams.get('utm_content')).toBe('bio_cta');
+  });
+
   it('attaches parsed UTM parameters to trackEvent and store CTA gtag calls', () => {
     const cwsAnchor = createMockAnchor(
       'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn',
