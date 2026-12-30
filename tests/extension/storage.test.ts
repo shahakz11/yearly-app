@@ -3369,6 +3369,82 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(progressUpdates[progressUpdates.length - 1].stage).toBe('complete');
   });
 
+  describe('Recipient Profiles Store (autogifter_recipient_profiles in chrome.storage.local)', () => {
+    it('saves, reads, lists, merges, and deletes recipient profiles using canonical keys', async () => {
+      const saved = await storage.saveRecipientProfile('  Sarah   Chen ', {
+        tone: 'fun',
+        relationship: 'family',
+        notes: 'Loves oat lattes and yellow lilies.',
+        tags: ['Peonies', 'Pour-over coffee', 'peonies'],
+      });
+
+      expect(saved).toMatchObject({
+        tone: 'fun',
+        relationship: 'family',
+        notes: 'Loves oat lattes and yellow lilies.',
+        tags: ['Peonies', 'Pour-over coffee'],
+      });
+      expect(typeof saved.updatedAt).toBe('number');
+
+      // Lookup with variant casing/possessive resolves to same canonical profile
+      const loaded = await storage.getRecipientProfile("SARAH CHEN's");
+      expect(loaded).toMatchObject({
+        tone: 'fun',
+        relationship: 'family',
+        notes: 'Loves oat lattes and yellow lilies.',
+        tags: ['Peonies', 'Pour-over coffee'],
+      });
+
+      // Partial update preserves existing notes and tags
+      const updated = await storage.saveRecipientProfile('Sarah Chen', { tone: 'formal' });
+      expect(updated.tone).toBe('formal');
+      expect(updated.relationship).toBe('family');
+      expect(updated.notes).toBe('Loves oat lattes and yellow lilies.');
+      expect(updated.tags).toEqual(['Peonies', 'Pour-over coffee']);
+
+      // Verify stored in chrome.storage.local (and never chrome.storage.sync)
+      expect((global as any).chrome.storage.local.set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          autogifter_recipient_profiles: expect.objectContaining({
+            'sarah chen': expect.objectContaining({ tone: 'formal' }),
+          }),
+        }),
+        expect.any(Function)
+      );
+
+      const allProfiles = await storage.listRecipientProfiles();
+      expect(Object.keys(allProfiles)).toEqual(['sarah chen']);
+
+      const deleted = await storage.deleteRecipientProfile('Sarah Chen');
+      expect(deleted).toBe(true);
+      expect(await storage.getRecipientProfile('Sarah Chen')).toBeNull();
+      expect(await storage.deleteRecipientProfile('Sarah Chen')).toBe(false);
+    });
+
+    it('enforces 300-character note length bound, 10-tag cap, and clears profiles in clearSettings', async () => {
+      const longNote = 'A'.repeat(450);
+      const manyTags = Array.from({ length: 15 }, (_, i) => `Tag ${i + 1}`);
+      const saved = await storage.saveRecipientProfile('David Kim', {
+        tone: 'invalid-tone' as any,
+        relationship: 'invalid-rel' as any,
+        notes: longNote,
+        tags: manyTags,
+      });
+
+      expect(saved.tone).toBe('warm');
+      expect(saved.relationship).toBe('friend');
+      expect(saved.notes.length).toBe(300);
+      expect(saved.tags).toHaveLength(10);
+      expect(saved.tags[9]).toBe('Tag 10');
+
+      expect(await storage.saveRecipientProfile('', { notes: 'ignored' })).toBeNull();
+
+      await storage.clearSettings();
+      expect(await storage.getRecipientProfile('David Kim')).toBeNull();
+      expect(await storage.listRecipientProfiles()).toEqual({});
+    });
+  });
+
   describe('Quick Add Celebration Creation (validateCelebrationDate, buildCelebrationEventPayload, createCelebrationEvent)', () => {
     it('validates month/day combinations including Feb 29 and rejects invalid dates', () => {
       expect(storage.validateCelebrationDate(2, 29)).toEqual({ ok: true, month: 2, day: 29 });

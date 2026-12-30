@@ -50,6 +50,8 @@
     var NAME_KEYS = {
       recipient: true,
       recipientname: true,
+      recipientkey: true,
+      profilekey: true,
       celebrant: true,
       celebrantname: true,
       fullname: true,
@@ -69,6 +71,18 @@
       eventdescription: true,
       notes: true,
       existingnotes: true,
+    };
+
+    var PROFILE_KEYS = {
+      giftnotes: true,
+      giftnote: true,
+      recipientnotes: true,
+      tags: true,
+      interesttags: true,
+      interests: true,
+      recipientprofile: true,
+      recipientprofiles: true,
+      autogifter_recipient_profiles: true,
     };
 
     var EMAIL_KEYS = {
@@ -222,6 +236,7 @@
           if (
             NAME_KEYS[lower] ||
             TITLE_KEYS[lower] ||
+            PROFILE_KEYS[lower] ||
             EMAIL_KEYS[lower] ||
             PHONE_KEYS[lower] ||
             SECRET_KEYS[lower]
@@ -230,7 +245,30 @@
               acc.push(val.trim());
             }
           }
+        } else if (Array.isArray(val)) {
+          if (PROFILE_KEYS[lower]) {
+            for (var ai = 0; ai < val.length; ai++) {
+              if (typeof val[ai] === 'string' && val[ai].trim().length >= 2) {
+                if (val[ai].indexOf('[REDACTED_') !== 0) {
+                  acc.push(val[ai].trim());
+                }
+              } else if (val[ai] && typeof val[ai] === 'object') {
+                collectSensitiveValues(val[ai], depth + 1, seen, acc);
+              }
+            }
+          } else {
+            collectSensitiveValues(val, depth + 1, seen, acc);
+          }
         } else if (val && typeof val === 'object') {
+          if (lower === 'recipientprofiles' || lower === 'autogifter_recipient_profiles') {
+            var mapKeys = Object.keys(val);
+            for (var mk = 0; mk < mapKeys.length; mk++) {
+              var trimmedKey = mapKeys[mk].trim();
+              if (trimmedKey.length >= 2 && trimmedKey.indexOf('[REDACTED_') !== 0) {
+                acc.push(trimmedKey);
+              }
+            }
+          }
           collectSensitiveValues(val, depth + 1, seen, acc);
         }
       }
@@ -256,6 +294,9 @@
         }
         if (TITLE_KEYS[keyLower]) {
           return '[REDACTED_TITLE]';
+        }
+        if (PROFILE_KEYS[keyLower]) {
+          return '[REDACTED_PROFILE]';
         }
         if (URL_KEYS[keyLower] && typeof value === 'string') {
           return sanitizeUrl(value);

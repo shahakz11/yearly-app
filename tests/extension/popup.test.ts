@@ -4041,6 +4041,148 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     });
   });
 
+  describe('Recipient Profile Persistence & Live Sync in Popup Cards', () => {
+    it('hydrates saved tone, relationship, tags, and Gift Notes on card render and persists edits with 400ms notes debounce', async () => {
+      jest.useFakeTimers();
+      try {
+        await storage.saveRecipientProfile('Sarah Chen', {
+          tone: 'fun',
+          relationship: 'family',
+          notes: 'Loves oat lattes',
+          tags: ['Peonies', 'Pour-over coffee'],
+        });
+        await popup.refreshRecipientProfiles();
+
+        const container = env.document.createElement('div');
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-sarah-profile',
+            recipientName: 'Sarah Chen',
+            celebrationType: 'birthday',
+            date: '2026-10-18',
+            daysUntil: 5,
+          },
+          container
+        );
+
+        const tonePills = container.querySelectorAll('.popup-tone-pill');
+        const funPill = tonePills.find((b: any) => b.dataset && b.dataset.tone === 'fun') as any;
+        const formalPill = tonePills.find(
+          (b: any) => b.dataset && b.dataset.tone === 'formal'
+        ) as any;
+        expect(funPill.classList.contains('active')).toBe(true);
+
+        const relSelect = container.querySelector('.popup-relationship-select') as any;
+        expect(relSelect.value).toBe('family');
+
+        const notesInput = container.querySelector('.popup-gift-notes-input') as any;
+        expect(notesInput.value).toBe('Loves oat lattes');
+
+        const tagChips = container.querySelectorAll('.popup-tag-chip');
+        expect(tagChips).toHaveLength(2);
+
+        // Immediate auto-save on tone pill click
+        formalPill.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect((await storage.getRecipientProfile('Sarah Chen')).tone).toBe('formal');
+
+        // Immediate auto-save on relationship change
+        relSelect.value = 'colleague';
+        relSelect.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect((await storage.getRecipientProfile('Sarah Chen')).relationship).toBe('colleague');
+
+        // Add tag via inline input
+        const addTagBtn = container.querySelector('.popup-add-tag-btn') as any;
+        const tagInput = container.querySelector('.popup-tag-input') as any;
+        addTagBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+        tagInput.value = 'Matcha';
+        tagInput.dispatchEvent({
+          type: 'keydown',
+          key: 'Enter',
+          preventDefault: jest.fn(),
+          stopPropagation: jest.fn(),
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect((await storage.getRecipientProfile('Sarah Chen')).tags).toEqual([
+          'Peonies',
+          'Pour-over coffee',
+          'Matcha',
+        ]);
+
+        // Debounced 400ms save for Gift Notes edits
+        notesInput.value = 'Prefers yellow lilies and experiences';
+        notesInput.dispatchEvent({ type: 'input' });
+        jest.advanceTimersByTime(300);
+        await Promise.resolve();
+        expect((await storage.getRecipientProfile('Sarah Chen')).notes).toBe('Loves oat lattes');
+
+        jest.advanceTimersByTime(150);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect((await storage.getRecipientProfile('Sarah Chen')).notes).toBe(
+          'Prefers yellow lilies and experiences'
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('propagates cross-surface profile updates via chrome.storage.onChanged without manual reload', async () => {
+      const listeners: Array<(changes: any, areaName: string) => void> = [];
+      (global as any).chrome.storage.onChanged = {
+        addListener: jest.fn((fn: any) => listeners.push(fn)),
+      };
+      jest.resetModules();
+      const freshPopup = require('../../extension/popup/popup.js');
+
+      const container = env.document.createElement('div');
+      freshPopup.renderCelebrationCard(
+        {
+          id: 'evt-cross-1',
+          recipientName: 'Maya Lin',
+          celebrationType: 'birthday',
+          date: '2026-11-01',
+          daysUntil: 8,
+        },
+        container
+      );
+
+      expect(listeners.length).toBeGreaterThan(0);
+      listeners.forEach((fn) =>
+        fn(
+          {
+            autogifter_recipient_profiles: {
+              newValue: {
+                'maya lin': {
+                  tone: 'fun',
+                  relationship: 'partner',
+                  notes: 'Updated from Calendar modal',
+                  tags: ['Orchids'],
+                  updatedAt: Date.now(),
+                },
+              },
+            },
+          },
+          'local'
+        )
+      );
+
+      const relSelect = container.querySelector('.popup-relationship-select') as any;
+      const notesInput = container.querySelector('.popup-gift-notes-input') as any;
+      const funPill = container
+        .querySelectorAll('.popup-tone-pill')
+        .find((b: any) => b.dataset && b.dataset.tone === 'fun') as any;
+      expect(relSelect.value).toBe('partner');
+      expect(notesInput.value).toBe('Updated from Calendar modal');
+      expect(funPill.classList.contains('active')).toBe(true);
+      expect(container.querySelectorAll('.popup-tag-chip')).toHaveLength(1);
+    });
+  });
+
   describe('Inline Quick Add Form & Local CSV/ICS Import', () => {
     function mountCreatorDom() {
       const syncBanner = env.document.createElement('div');

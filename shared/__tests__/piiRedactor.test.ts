@@ -93,4 +93,45 @@ describe('Shared PII Redaction Pipeline (shared/piiRedactor.js)', () => {
     expect(redacted.safeCount).toBe(3);
     expect(redacted.self).toBe('[Circular]');
   });
+
+  it('scrubs recipient profile notes, interest tags, and profile maps in logs and diagnostic exports', () => {
+    const entry = {
+      traceId: 'prof9999',
+      timestamp: '2026-10-18T10:00:00.000Z',
+      severity: 'INFO',
+      component: 'Popup',
+      message:
+        'Saved profile for Sarah Chen with tag Peonies and note Loves oat lattes and yellow lilies',
+      meta: {
+        recipientKey: 'sarah chen',
+        giftNotes: 'Loves oat lattes and yellow lilies',
+        tags: ['Peonies', 'Pour-over coffee'],
+        recipientProfiles: {
+          'sarah chen': {
+            tone: 'fun',
+            relationship: 'family',
+            notes: 'Prefers experiences over mugs',
+            tags: ['Yellow lilies'],
+          },
+        },
+        profileCount: 1,
+      },
+    };
+
+    const redacted = PiiRedactor.redactEntry(entry);
+    expect(redacted.meta.recipientKey).toBe('[REDACTED_NAME]');
+    expect(redacted.meta.giftNotes).toBe('[REDACTED_PROFILE]');
+    expect(redacted.meta.tags).toBe('[REDACTED_PROFILE]');
+    expect(redacted.meta.recipientProfiles).toBe('[REDACTED_PROFILE]');
+    expect(redacted.meta.profileCount).toBe(1);
+
+    const serialized = JSON.stringify(redacted);
+    expect(serialized).not.toContain('Sarah Chen');
+    expect(serialized).not.toContain('sarah chen');
+    expect(serialized).not.toContain('Peonies');
+    expect(serialized).not.toContain('Pour-over coffee');
+    expect(serialized).not.toContain('Loves oat lattes');
+    expect(serialized).not.toContain('Yellow lilies');
+    expect(serialized).not.toContain('Prefers experiences over mugs');
+  });
 });

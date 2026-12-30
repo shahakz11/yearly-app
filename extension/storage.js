@@ -134,6 +134,14 @@
     var GIFT_HISTORY_KEY = 'autogifter_gift_history';
     var MAX_GIFT_HISTORY_ENTRIES = 100;
     var CONNECTED_ACCOUNT_EMAIL_KEY = 'autogifter_connected_account_email';
+    var RECIPIENT_PROFILES_KEY = 'autogifter_recipient_profiles';
+    var MAX_RECIPIENT_NOTE_LENGTH = 300;
+    var MAX_RECIPIENT_TAGS = 10;
+    var MAX_RECIPIENT_TAG_LENGTH = 40;
+    var MAX_RECIPIENT_PROFILES = 200;
+    var VALID_PROFILE_TONES = ['warm', 'fun', 'formal'];
+    var VALID_PROFILE_RELATIONSHIPS = ['friend', 'family', 'partner', 'colleague', 'client'];
+    var cachedRecipientProfiles = null;
 
     function pad2(n) {
       return n < 10 ? '0' + n : String(n);
@@ -1265,6 +1273,7 @@
         enrichmentSnapshotsMemory = null;
         cachedGiftHistoryData = null;
         cachedAccountEmail = null;
+        cachedRecipientProfiles = null;
         hasGrantedConsentInMemory = false;
         memoryStorage = {};
         clearSessionAuthToken();
@@ -1278,6 +1287,7 @@
             localStorage.removeItem(ENRICHMENT_SNAPSHOTS_KEY);
             localStorage.removeItem(GIFT_HISTORY_KEY);
             localStorage.removeItem(CONNECTED_ACCOUNT_EMAIL_KEY);
+            localStorage.removeItem(RECIPIENT_PROFILES_KEY);
           }
         } catch (_) {}
         if (typeof chrome !== 'undefined' && chrome.storage) {
@@ -1326,10 +1336,231 @@
     }
 
     function normalizeRecipientKey(name) {
-      return String(name || '')
+      var core = getCoreEngine();
+      if (core && typeof core.normalizeRecipientKey === 'function') {
+        return core.normalizeRecipientKey(name);
+      }
+      if (name === null || name === undefined) return '';
+      var str = String(name).replace(/[’`]/g, "'");
+      if (typeof str.normalize === 'function') {
+        str = str.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+      }
+      return str
+        .replace(/'s\b/gi, '')
+        .replace(/^[\s.,;:!?~*#_"'()[\]{}<>-]+|[\s.,;:!?~*#_"'()[\]{}<>-]+$/g, '')
+        .replace(/\s+/g, ' ')
         .trim()
-        .toLowerCase()
-        .replace(/\s+/g, ' ');
+        .toLowerCase();
+    }
+
+    function sanitizeRecipientTags(tagsInput) {
+      if (!Array.isArray(tagsInput)) return [];
+      var cleaned = [];
+      var seen = {};
+      for (var i = 0; i < tagsInput.length && cleaned.length < MAX_RECIPIENT_TAGS; i++) {
+        if (typeof tagsInput[i] !== 'string') continue;
+        var tag = tagsInput[i]
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, MAX_RECIPIENT_TAG_LENGTH)
+          .trim();
+        if (!tag) continue;
+        var lower = tag.toLowerCase();
+        if (seen[lower]) continue;
+        seen[lower] = true;
+        cleaned.push(tag);
+      }
+      return cleaned;
+    }
+
+    function sanitizeRecipientProfile(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      var rawTone = typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : '';
+      var tone = VALID_PROFILE_TONES.indexOf(rawTone) !== -1 ? rawTone : 'warm';
+      var rawRel =
+        typeof raw.relationship === 'string' ? raw.relationship.trim().toLowerCase() : '';
+      var relationship = VALID_PROFILE_RELATIONSHIPS.indexOf(rawRel) !== -1 ? rawRel : 'friend';
+      var notes =
+        typeof raw.notes === 'string' ? raw.notes.trim().slice(0, MAX_RECIPIENT_NOTE_LENGTH) : '';
+      var tags = sanitizeRecipientTags(raw.tags);
+      var updatedAt =
+        typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
+      return {
+        tone: tone,
+        relationship: relationship,
+        notes: notes,
+        tags: tags,
+        updatedAt: updatedAt,
+      };
+    }
+
+    function cloneRecipientProfile(profile) {
+      if (!profile || typeof profile !== 'object') return null;
+      return {
+        tone: profile.tone,
+        relationship: profile.relationship,
+        notes: profile.notes,
+        tags: Array.isArray(profile.tags) ? profile.tags.slice() : [],
+        updatedAt: profile.updatedAt,
+      };
+    }
+
+    function normalizeRecipientProfilesMap(rawMap) {
+      var out = {};
+      if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+      var keys = Object.keys(rawMap);
+      for (var i = 0; i < keys.length; i++) {
+        var normKey = normalizeRecipientKey(keys[i]);
+        if (!normKey) continue;
+        var sanitized = sanitizeRecipientProfile(rawMap[keys[i]]);
+        if (!sanitized) continue;
+        if (!out[normKey] || sanitized.updatedAt >= out[normKey].updatedAt) {
+          out[normKey] = sanitized;
+        }
+      }
+      var allKeys = Object.keys(out);
+      if (allKeys.length > MAX_RECIPIENT_PROFILES) {
+        allKeys.sort(function (a, b) {
+          return (out[b].updatedAt || 0) - (out[a].updatedAt || 0);
+        });
+        var trimmed = {};
+        for (var j = 0; j < MAX_RECIPIENT_PROFILES; j++) {
+          trimmed[allKeys[j]] = out[allKeys[j]];
+        }
+        return trimmed;
+      }
+      return out;
+    }
+
+    function readLocalRecipientProfilesSync() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(RECIPIENT_PROFILES_KEY);
+          if (raw) {
+            return normalizeRecipientProfilesMap(JSON.parse(raw));
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function cloneRecipientProfilesMap(map) {
+      var copy = {};
+      if (!map || typeof map !== 'object') return copy;
+      var keys = Object.keys(map);
+      for (var i = 0; i < keys.length; i++) {
+        copy[keys[i]] = cloneRecipientProfile(map[keys[i]]);
+      }
+      return copy;
+    }
+
+    function persistRecipientProfilesMap(map) {
+      var normalized = normalizeRecipientProfilesMap(map);
+      cachedRecipientProfiles = normalized;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(RECIPIENT_PROFILES_KEY, JSON.stringify(normalized));
+        }
+      } catch (_) {}
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.set === 'function'
+      ) {
+        return new Promise(function (resolve) {
+          var payload = {};
+          payload[RECIPIENT_PROFILES_KEY] = normalized;
+          try {
+            chrome.storage.local.set(payload, function () {
+              resolve(cloneRecipientProfilesMap(normalized));
+            });
+          } catch (_) {
+            resolve(cloneRecipientProfilesMap(normalized));
+          }
+        });
+      }
+      return Promise.resolve(cloneRecipientProfilesMap(normalized));
+    }
+
+    function listRecipientProfiles() {
+      return new Promise(function (resolve) {
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.local &&
+          typeof chrome.storage.local.get === 'function'
+        ) {
+          try {
+            chrome.storage.local.get([RECIPIENT_PROFILES_KEY], function (res) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                var errFallback = cachedRecipientProfiles || readLocalRecipientProfilesSync() || {};
+                cachedRecipientProfiles = errFallback;
+                resolve(cloneRecipientProfilesMap(errFallback));
+                return;
+              }
+              var stored = res && res[RECIPIENT_PROFILES_KEY];
+              if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+                var normalized = normalizeRecipientProfilesMap(stored);
+                cachedRecipientProfiles = normalized;
+                resolve(cloneRecipientProfilesMap(normalized));
+                return;
+              }
+              var fallback = cachedRecipientProfiles || readLocalRecipientProfilesSync() || {};
+              cachedRecipientProfiles = fallback;
+              resolve(cloneRecipientProfilesMap(fallback));
+            });
+            return;
+          } catch (_) {}
+        }
+        var localMap = cachedRecipientProfiles || readLocalRecipientProfilesSync() || {};
+        cachedRecipientProfiles = localMap;
+        resolve(cloneRecipientProfilesMap(localMap));
+      });
+    }
+
+    async function getRecipientProfile(recipientName) {
+      var key = normalizeRecipientKey(recipientName);
+      if (!key) return null;
+      var profiles = await listRecipientProfiles();
+      return profiles[key] ? cloneRecipientProfile(profiles[key]) : null;
+    }
+
+    async function saveRecipientProfile(recipientName, patch) {
+      var key = normalizeRecipientKey(recipientName);
+      if (!key) return null;
+      var profiles = await listRecipientProfiles();
+      var existing = profiles[key] || {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: '',
+        tags: [],
+        updatedAt: Date.now(),
+      };
+      var input = patch && typeof patch === 'object' ? patch : {};
+      var merged = sanitizeRecipientProfile({
+        tone: input.tone !== undefined ? input.tone : existing.tone,
+        relationship: input.relationship !== undefined ? input.relationship : existing.relationship,
+        notes: input.notes !== undefined ? input.notes : existing.notes,
+        tags: input.tags !== undefined ? input.tags : existing.tags,
+        updatedAt: Date.now(),
+      });
+      profiles[key] = merged;
+      await persistRecipientProfilesMap(profiles);
+      return cloneRecipientProfile(merged);
+    }
+
+    async function deleteRecipientProfile(recipientName) {
+      var key = normalizeRecipientKey(recipientName);
+      if (!key) return false;
+      var profiles = await listRecipientProfiles();
+      if (!Object.prototype.hasOwnProperty.call(profiles, key)) {
+        return false;
+      }
+      delete profiles[key];
+      await persistRecipientProfilesMap(profiles);
+      return true;
     }
 
     /**
@@ -4868,6 +5099,14 @@
       filterIgnoredCelebrations: filterIgnoredCelebrations,
       MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
       GIFT_HISTORY_KEY: GIFT_HISTORY_KEY,
+      RECIPIENT_PROFILES_KEY: RECIPIENT_PROFILES_KEY,
+      MAX_RECIPIENT_NOTE_LENGTH: MAX_RECIPIENT_NOTE_LENGTH,
+      MAX_RECIPIENT_TAGS: MAX_RECIPIENT_TAGS,
+      normalizeRecipientKey: normalizeRecipientKey,
+      listRecipientProfiles: listRecipientProfiles,
+      getRecipientProfile: getRecipientProfile,
+      saveRecipientProfile: saveRecipientProfile,
+      deleteRecipientProfile: deleteRecipientProfile,
       parseLocalDateString: parseLocalDateString,
       formatLocalDateString: formatLocalDateString,
       computeDaysUntilLocalDate: computeDaysUntilLocalDate,
