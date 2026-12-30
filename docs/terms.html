@@ -125,15 +125,15 @@
         </nav>
 
         <!-- CTA & Mobile Toggle -->
-        <div class="flex items-center gap-2 shrink-0" data-install-cta="group" data-cta-slot="header">
+        <div class="flex items-center gap-2 shrink-0" data-install-slot="header">
           <a data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
-            data-install-cta="secondary"
-            data-cta-secondary-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
+            data-install-role="secondary" data-cta-location="header"
+            data-install-quiet-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
             class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
             <span data-install-label>Google Workspace™ Add-on</span>
           </a>
           <a href="/#install"
-            data-install-cta="primary" data-cta-location="header"
+            data-install-role="primary" data-cta-location="header"
             class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
             <span data-install-label>Add to Calendar</span>
           </a>
@@ -158,18 +158,19 @@
         <a href="support.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
         <a href="privacy.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Privacy</a>
         <a href="terms.html" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-700 yearly-text-rose-accent bg-rose-50" aria-current="page">Terms</a>
-        <div class="pt-2 space-y-2" data-install-cta="group" data-cta-slot="mobile_menu">
+        <div class="pt-2 space-y-2" data-install-slot="mobile_menu">
           <a href="/#install"
-            data-install-cta="primary" data-cta-location="mobile_menu"
+            data-install-role="primary" data-cta-location="mobile_menu"
             class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
             <span data-install-label>Add to Calendar</span>
           </a>
           <a data-gwm-cta="mobile" data-gwm-show-class="block"
-            data-install-cta="secondary"
-            data-cta-secondary-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
+            data-install-role="secondary" data-cta-location="mobile_menu"
+            data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
             class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
             <span data-install-label>Get Google Workspace™ Add-on</span>
           </a>
+          <p data-install-note class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
         </div>
         <p class="mobile-menu-esc-hint">Press Esc to close</p>
       </nav>
@@ -475,9 +476,9 @@
   </footer>
   <!-- SYNC:FOOTER:END -->
 
-  <!-- Shared Marketplace Release Flag & Device-Aware CTA Scripts -->
+  <!-- Shared Marketplace Release Flag & Adaptive Install CTA Scripts -->
   <script src="assets/gwm-release-flag.js"></script>
-  <script src="assets/device-cta.js"></script>
+  <script src="assets/install-cta.js"></script>
 
   <!-- Shared Accessible Navigation Script -->
   <script src="assets/a11y-nav.js" defer></script>
