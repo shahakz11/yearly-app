@@ -106,7 +106,7 @@ export default [
   // Target 3: Chrome Extension Manifest V3 files in extension/
   {
     files: ['extension/**/*.js'],
-    ignores: ['extension/core/CoreEngine.js'],
+    ignores: ['extension/core/CoreEngine.js', 'extension/core/piiRedactor.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'script',
@@ -141,7 +141,7 @@ export default [
   // Target 4: Google Apps Script V8 runtime files in gas/*.js
   {
     files: ['gas/*.js'],
-    ignores: ['gas/CoreEngine.js'],
+    ignores: ['gas/CoreEngine.js', 'gas/PiiRedactor.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'script',
@@ -183,15 +183,6 @@ export default [
       'no-console': ['error', { allow: ['log', 'warn', 'error'] }],
     },
   },
-  {
-    files: ['gas/PiiRedactor.js'],
-    languageOptions: {
-      globals: {
-        ...globals.browser,
-        define: 'readonly',
-      },
-    },
-  },
 
   // Target 5: Universal CommonJS / UMD bundles and root JS config files
   {
@@ -200,6 +191,8 @@ export default [
       'extension/core/CoreEngine.js',
       'gas/CoreEngine.js',
       'shared/piiRedactor.js',
+      'extension/core/piiRedactor.js',
+      'gas/PiiRedactor.js',
       'jest.config.js',
       'tailwind.config.js',
     ],

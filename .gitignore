@@ -68,9 +68,11 @@ Thumbs.db
 marketing-kit/assets-base64.js
 marketing-kit/video-ad-player.html
 
-# Synced CoreEngine copies (canonical source: shared/CoreEngine.js; run `npm run build:core`)
+# Synced shared bundle copies (canonical sources: shared/CoreEngine.js, shared/piiRedactor.js; run `npm run build:core`)
 gas/CoreEngine.js
 extension/core/CoreEngine.js
+gas/PiiRedactor.js
+extension/core/piiRedactor.js
 
 # Compiled Tailwind CSS for docs/ (run `npm run build:docs:css`)
 docs/assets/styles.css
