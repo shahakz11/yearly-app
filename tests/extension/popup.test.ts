@@ -2483,6 +2483,82 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect((env.document.getElementById('remind3d') as any).checked).toBe(false);
   });
 
+  it('bounds HTTP 401 retry to a single attempt so revoked grants do not loop infinitely', async () => {
+    let tokenCalls = 0;
+    env.chrome.identity.getAuthToken = jest.fn((_opts: any, cb: (token: string | null) => void) => {
+      tokenCalls += 1;
+      cb(`revoked-token-${tokenCalls}`);
+    });
+    const removeSpy = jest.spyOn(env.chrome.identity, 'removeCachedAuthToken');
+
+    (global as any).fetch = jest.fn().mockImplementation(() =>
+      Promise.resolve({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: { code: 401, message: 'Invalid Credentials' } }),
+      })
+    );
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('HTTP 401');
+    expect(removeSpy).toHaveBeenCalledTimes(1);
+    expect(tokenCalls).toBe(2);
+  });
+
+  it('falls back to manifest client ID ending in 024ffd6 when chrome.runtime.getManifest is unavailable', () => {
+    const prevId = env.chrome.runtime.id;
+    const prevGetManifest = env.chrome.runtime.getManifest;
+    env.chrome.runtime.id = 'unmapped-test-extension-id';
+    delete env.chrome.runtime.getManifest;
+
+    try {
+      const clientId = storage.getOAuthClientId();
+      expect(clientId).toBe(
+        '729862306327-an80jd949sgt4j0crmleunlhm024ffd6.apps.googleusercontent.com'
+      );
+    } finally {
+      env.chrome.runtime.id = prevId;
+      env.chrome.runtime.getManifest = prevGetManifest;
+    }
+  });
+
+  it('maps OAuth 401 and authorization failures in handleSyncAllEvents to plain recovery copy directing users to Retry Sync', async () => {
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncFeedback);
+
+    const syncSpy = jest
+      .spyOn(storage, 'syncAllCelebrations')
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'Google Calendar API error (HTTP 401)',
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'Google Calendar authorization could not be completed.',
+      });
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+      expect(syncFeedback.className).toContain('error');
+      expect(syncFeedback.textContent).toContain(
+        'Google Calendar access expired. Click Retry Sync to reconnect.'
+      );
+      expect(syncFeedback.textContent).not.toContain('HTTP 401');
+      expect(syncFeedback.querySelector('.btn-retry-sync')).not.toBeNull();
+
+      await popup.handleSyncAllEvents(true, false);
+      expect(syncFeedback.className).toContain('error');
+      expect(syncFeedback.textContent).toContain(
+        'Google Calendar authorization was not completed. Click Retry Sync to try again.'
+      );
+      expect(syncFeedback.querySelector('.btn-retry-sync')).not.toBeNull();
+    } finally {
+      syncSpy.mockRestore();
+    }
+  });
+
   it('renders inline Retry Sync, Open Google Calendar, and Support & FAQ recovery controls in #syncFeedback on sync errors without injecting HTML', async () => {
     const syncFeedback = env.document.createElement('div');
     syncFeedback.id = 'syncFeedback';
