@@ -734,6 +734,74 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(popupPage.locator('#emptyState')).toBeVisible();
     await expect(popupPage.locator('#syncAllEventsBtn')).toBeVisible();
 
+    // Dark-mode Quick-Add & Import overrides apply after light base rules (no white panels or 1:1 contrast)
+    const darkFutureDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    await popupPage.evaluate(async (dateStr) => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set(
+          {
+            autogifter_cached_celebrations: [
+              {
+                id: 'evt-dark-quickadd-1',
+                recipientName: 'Sarah Chen',
+                celebrationType: 'birthday',
+                date: dateStr,
+                daysUntil: 7,
+                calendarId: 'primary',
+                calendarName: 'Primary Calendar',
+              },
+            ],
+          },
+          () => resolve()
+        )
+      );
+    }, darkFutureDate);
+    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+    const quickAddToggle = popupPage.locator('#toggleQuickAddBtn');
+    await expect(quickAddToggle).toBeVisible();
+    await quickAddToggle.click();
+    await expect(quickAddToggle).toHaveClass(/active/);
+    await expect(popupPage.locator('#celebrationCreatorCard')).toBeVisible();
+
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(() => {
+          const toggle = document.getElementById('toggleQuickAddBtn')!;
+          const card = document.getElementById('celebrationCreatorCard')!;
+          return {
+            toggleBg: getComputedStyle(toggle).backgroundColor,
+            toggleColor: getComputedStyle(toggle).color,
+            cardBg: getComputedStyle(card).backgroundColor,
+          };
+        })
+      )
+      .toEqual({
+        toggleBg: 'rgba(225, 29, 72, 0.2)',
+        toggleColor: 'rgb(255, 228, 230)',
+        cardBg: 'rgb(30, 41, 59)',
+      });
+
+    await popupPage.locator('#creatorTabImport').click();
+    await expect(popupPage.locator('#importDropZone')).toBeVisible();
+    await expect
+      .poll(async () =>
+        popupPage.evaluate(() => {
+          const dropzone = document.getElementById('importDropZone')!;
+          const title = dropzone.querySelector('.import-dropzone-title')!;
+          return {
+            dropzoneBg: getComputedStyle(dropzone).backgroundColor,
+            dropzoneTitleColor: getComputedStyle(title).color,
+          };
+        })
+      )
+      .toEqual({
+        dropzoneBg: 'rgb(22, 32, 50)',
+        dropzoneTitleColor: 'rgb(248, 250, 252)',
+      });
+
     // Calendar modal adapts to dark mode (both OS prefers-color-scheme: dark and Google Calendar dark surface)
     const calPage = await context.newPage();
     await calPage.setViewportSize({ width: 1280, height: 800 });
