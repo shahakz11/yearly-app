@@ -21,6 +21,11 @@ on:
           - default
           - trustedTesters
           - draft_only
+      archive_stale_gas_deployments:
+        description: 'Archive stale non-production Google Apps Script deployments after GAS deploy'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -516,11 +521,13 @@ jobs:
       - lint-gate
       - deploy-pr-verification-gate
       - verify-gas-bundle
+      - package-gas-bundle
     if: >-
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.event_name != 'pull_request' &&
       needs.ci-gate.result == 'success' &&
       needs.lint-gate.result == 'success' &&
       needs.deploy-pr-verification-gate.result == 'success' &&
+      needs.package-gas-bundle.result == 'success' &&
       (github.event_name == 'workflow_dispatch' || needs.verify-gas-bundle.outputs.gas_changed == 'true')
     steps:
       - name: Checkout repository
@@ -533,23 +540,172 @@ jobs:
           cache: npm
 
       - name: Push & Deploy via clasp (optional)
+        id: deploy
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
-          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
+          GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID || secrets.GAS_SCRIPT_ID }}
+          ARCHIVE_STALE_GAS_DEPLOYMENTS: ${{ inputs.archive_stale_gas_deployments }}
+          GIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           if [[ -z "${CLASPRC_JSON}" || -z "${GAS_SCRIPT_ID}" ]]; then
-            echo "::notice::Skipping Google Apps Script deployment: set CLASPRC_JSON (contents of ~/.clasprc.json from 'npm run gas:login') and GAS_SCRIPT_ID (repository secret or variable) to enable automated clasp deploys."
+            echo "::notice::Skipping Google Apps Script deployment: set CLASPRC_JSON (repository secret from ~/.clasprc.json via 'npm run gas:login') and GAS_SCRIPT_ID (repository variable or secret) to enable automated clasp deploys."
             exit 0
           fi
 
           npm ci --no-audit --no-fund
+          npm run build:core
+          diff -u shared/CoreEngine.js gas/CoreEngine.js
+          diff -u shared/piiRedactor.js gas/PiiRedactor.js
+
+          AUTH_FILE="${RUNNER_TEMP}/clasp-auth.json"
+          PROJECT_FILE="${RUNNER_TEMP}/clasp-project.json"
+          STAGE_DIR="${RUNNER_TEMP}/gas-stage"
+          IGNORE_FILE="${GITHUB_WORKSPACE}/.claspignore"
+          SHORT_SHA="${GIT_SHA:0:12}"
+
+          cleanup() {
+            rm -f "${AUTH_FILE}" "${PROJECT_FILE}"
+            rm -rf "${STAGE_DIR}"
+          }
+          trap cleanup EXIT
+
+          rm -rf "${STAGE_DIR}"
+          mkdir -p "${STAGE_DIR}"
+          cp gas/appsscript.json "${STAGE_DIR}/appsscript.json"
+          while IFS= read -r -d '' file; do
+            cp "${file}" "${STAGE_DIR}/"
+          done < <(find gas -maxdepth 1 -type f -name '*.js' -print0)
+
+          if [[ -d "${STAGE_DIR}/__tests__" ]]; then
+            echo "::error::Test directory must not be included in staged GAS runtime directory."
+            exit 1
+          fi
+
           umask 077
-          printf '%s' "${CLASPRC_JSON}" > "${HOME}/.clasprc.json"
-          chmod 600 "${HOME}/.clasprc.json"
+          printf '%s' "${CLASPRC_JSON}" > "${AUTH_FILE}"
+          chmod 600 "${AUTH_FILE}"
           jq -n \
             --arg scriptId "${GAS_SCRIPT_ID}" \
-            '{scriptId: $scriptId, rootDir: "./gas"}' > .clasp.json
-          chmod 600 .clasp.json
-          trap 'rm -f "${HOME}/.clasprc.json" .clasp.json' EXIT
-          npm run gas:ship
+            --arg rootDir "${STAGE_DIR}" \
+            '{scriptId: $scriptId, rootDir: $rootDir}' > "${PROJECT_FILE}"
+          chmod 600 "${PROJECT_FILE}"
+
+          npm run gas:push -- \
+            --auth "${AUTH_FILE}" \
+            --project "${PROJECT_FILE}" \
+            --ignore "${IGNORE_FILE}"
+
+          npm run gas:deploy:all -- \
+            --auth "${AUTH_FILE}" \
+            --project "${PROJECT_FILE}" \
+            --ignore "${IGNORE_FILE}" \
+            --description "Auto-deploy AddOn (${SHORT_SHA})"
+
+          if [[ "${ARCHIVE_STALE_GAS_DEPLOYMENTS}" == "true" ]]; then
+            npm run gas:archive:stale -- \
+              --auth "${AUTH_FILE}" \
+              --project "${PROJECT_FILE}" \
+              --ignore "${IGNORE_FILE}"
+          fi
+
+      - name: Clean up temporary clasp credentials and staged files
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/clasp-auth.json" "${RUNNER_TEMP}/clasp-project.json"
+          rm -rf "${RUNNER_TEMP}/gas-stage"
+
+  package-gas-bundle:
+    name: Package & Attest GAS Bundle
+    runs-on: ubuntu-latest
+    needs:
+      - ci-gate
+      - lint-gate
+      - deploy-pr-verification-gate
+      - verify-gas-bundle
+    if: >-
+      github.event_name != 'pull_request' &&
+      needs.ci-gate.result == 'success' &&
+      needs.lint-gate.result == 'success' &&
+      needs.deploy-pr-verification-gate.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' || needs.verify-gas-bundle.outputs.gas_changed == 'true')
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      artifact_name: ${{ steps.bundle.outputs.artifact_name }}
+      bundle_filename: ${{ steps.bundle.outputs.bundle_filename }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Sync shared bundles and verify parity
+        run: |
+          set -euo pipefail
+          npm run build:core
+          diff -u shared/CoreEngine.js gas/CoreEngine.js
+          diff -u shared/piiRedactor.js gas/PiiRedactor.js
+
+      - name: Package pushable gas/ runtime files with SHA-256 manifest
+        id: bundle
+        env:
+          GIT_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          STAGE_DIR="${RUNNER_TEMP}/gas-stage"
+          OUT_DIR="${RUNNER_TEMP}/gas-release"
+          rm -rf "${STAGE_DIR}" "${OUT_DIR}"
+          mkdir -p "${STAGE_DIR}" "${OUT_DIR}"
+
+          cp gas/appsscript.json "${STAGE_DIR}/appsscript.json"
+          while IFS= read -r -d '' file; do
+            cp "${file}" "${STAGE_DIR}/"
+          done < <(find gas -maxdepth 1 -type f -name '*.js' -print0)
+
+          if [[ -d "${STAGE_DIR}/__tests__" ]]; then
+            echo "::error::Test directory must not be included in pushable GAS bundle."
+            exit 1
+          fi
+
+          BUNDLE_FILENAME="yearly-gas-bundle-${GIT_SHA}.tar.gz"
+          tar -C "${STAGE_DIR}" -czf "${OUT_DIR}/${BUNDLE_FILENAME}" .
+
+          (
+            cd "${OUT_DIR}"
+            sha256sum "${BUNDLE_FILENAME}" > SHA256SUMS.txt
+          )
+          (
+            cd "${STAGE_DIR}"
+            find . -maxdepth 1 -type f | LC_ALL=C sort | xargs sha256sum > "${OUT_DIR}/FILES.sha256"
+          )
+
+          ARTIFACT_NAME="gas-bundle-${RUN_ID}-${RUN_ATTEMPT}"
+          {
+            echo "artifact_name=${ARTIFACT_NAME}"
+            echo "bundle_filename=${BUNDLE_FILENAME}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Generate build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/gas-release/${{ steps.bundle.outputs.bundle_filename }}
+
+      - name: Upload verified GAS release bundle artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.bundle.outputs.artifact_name }}
+          path: ${{ runner.temp }}/gas-release/
+          retention-days: 30
+
+      - name: Clean up temporary GAS packaging files
+        if: always()
+        run: |
+          rm -rf "${RUNNER_TEMP}/gas-stage" "${RUNNER_TEMP}/gas-release"

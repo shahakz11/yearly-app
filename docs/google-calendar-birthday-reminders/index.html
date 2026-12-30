@@ -179,6 +179,7 @@
 </head>
 
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+  <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <!-- Announcement Trust Bar -->
   <div class="bg-rose-50 border-b border-rose-100 py-2 px-4 text-center text-xs sm:text-sm font-medium text-rose-800">
@@ -190,12 +191,12 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="flex items-center justify-between h-16">
         <a href="/" class="flex items-center gap-2.5 group">
-          <img src="../assets/icon-128.png" alt="Yearly Logo" width="36" height="36"
+          <img src="../assets/icon-128.png" alt="" width="36" height="36"
             class="w-9 h-9 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain" />
           <span class="font-extrabold text-xl text-slate-900 tracking-tight">Yearly</span>
         </a>
 
-        <nav class="hidden lg:flex items-center space-x-6 text-sm font-medium text-slate-600">
+        <nav aria-label="Primary" class="hidden lg:flex items-center space-x-6 text-sm font-medium text-slate-600">
           <a href="/" class="hover:text-rose-600 transition">Home</a>
           <a href="../google-calendar-birthday-reminders/" class="text-rose-600 font-semibold" aria-current="page">Birthday Reminders</a>
           <a href="../send-flowers-from-google-calendar/" class="hover:text-rose-600 transition">Calendar Gifting</a>
@@ -220,8 +221,8 @@
             </svg>
             <span data-install-label>Add to Chrome</span>
           </a>
-          <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation"
-            class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 focus:outline-none">
+          <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobile-menu"
+            class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100">
             <svg aria-hidden="true" focusable="false" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
             </svg>
@@ -231,35 +232,38 @@
     </div>
 
     <!-- Mobile Drawer -->
-    <div id="mobile-menu" class="hidden lg:hidden px-4 pt-2 pb-4 space-y-2 border-b border-slate-200 bg-white">
-      <a href="/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Home</a>
-      <a href="../google-calendar-birthday-reminders/" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-600 bg-rose-50">Birthday Reminders</a>
-      <a href="../send-flowers-from-google-calendar/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Calendar Gifting</a>
-      <a href="../how-to-never-forget-birthdays/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Never Forget Guide</a>
-      <a href="../yearly-vs-calendar-reminders-and-florists/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Compare Alternatives</a>
-      <a href="../support.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
-      <div class="pt-2 space-y-2" data-install-slot="mobile_menu" data-install-cta="group" data-cta-slot="mobile_menu">
-        <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-          data-install-role="primary" data-install-cta="primary" data-cta-location="mobile_menu" data-cta-target="chrome_web_store"
-          class="flex items-center justify-center gap-2 w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
-          <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
-          </svg>
-          <span data-install-label>Add to Chrome (Free)</span>
-        </a>
-        <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
-          data-gwm-cta="mobile" data-gwm-show-class="block"
-          data-install-role="secondary" data-install-cta="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
-          data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
-          class="block w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
-          <span data-install-label>Get Google Workspace™ Add-on</span>
-        </a>
-        <p data-install-note data-install-cta="note" class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
-      </div>
+    <div id="mobile-menu" class="hidden lg:hidden px-4 pt-2 pb-4 border-b border-slate-200 bg-white">
+      <nav aria-label="Mobile navigation" class="space-y-2">
+        <a href="/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Home</a>
+        <a href="../google-calendar-birthday-reminders/" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-600 bg-rose-50">Birthday Reminders</a>
+        <a href="../send-flowers-from-google-calendar/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Calendar Gifting</a>
+        <a href="../how-to-never-forget-birthdays/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Never Forget Guide</a>
+        <a href="../yearly-vs-calendar-reminders-and-florists/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Compare Alternatives</a>
+        <a href="../support.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
+        <div class="pt-2 space-y-2" data-install-slot="mobile_menu" data-install-cta="group" data-cta-slot="mobile_menu">
+          <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+            data-install-role="primary" data-install-cta="primary" data-cta-location="mobile_menu" data-cta-target="chrome_web_store"
+            class="flex items-center justify-center gap-2 w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
+            <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+            </svg>
+            <span data-install-label>Add to Chrome (Free)</span>
+          </a>
+          <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
+            data-gwm-cta="mobile" data-gwm-show-class="block"
+            data-install-role="secondary" data-install-cta="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
+            data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
+            class="block w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
+            <span data-install-label>Get Google Workspace™ Add-on</span>
+          </a>
+          <p data-install-note data-install-cta="note" class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
+        </div>
+        <p class="mobile-menu-esc-hint">Press Esc to close</p>
+      </nav>
     </div>
   </header>
 
-  <main class="flex-1">
+  <main id="main-content" tabindex="-1" class="flex-1">
     <!-- Hero Section -->
     <section id="hero" class="relative overflow-hidden pt-10 pb-16 md:pt-16 md:pb-24 bg-gradient-to-b from-white via-rose-50/30 to-slate-50">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -555,7 +559,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 mb-10">
         <div class="space-y-3">
           <div class="flex items-center gap-2.5">
-            <img src="../assets/icon-128.png" alt="Yearly Logo" width="32" height="32" loading="lazy" class="w-8 h-8 rounded-lg object-contain" />
+            <img src="../assets/icon-128.png" alt="" width="32" height="32" loading="lazy" class="w-8 h-8 rounded-lg object-contain" />
             <span class="font-bold text-xl text-white">Yearly</span>
           </div>
           <p class="text-xs leading-relaxed">Never miss a milestone. Smart reminders and 1-click flower gifting right inside Google Calendar™.</p>
@@ -600,16 +604,8 @@
   <script src="../assets/install-cta.js"></script>
   <script src="../assets/device-cta.js"></script>
 
-  <!-- Mobile Menu Script -->
-  <script>
-    const btn = document.getElementById('mobile-menu-btn');
-    const menu = document.getElementById('mobile-menu');
-    if (btn && menu) {
-      btn.addEventListener('click', () => {
-        menu.classList.toggle('hidden');
-      });
-    }
-  </script>
+  <!-- Shared Accessible Navigation Script -->
+  <script src="../assets/a11y-nav.js" defer></script>
 </body>
 
 </html>
