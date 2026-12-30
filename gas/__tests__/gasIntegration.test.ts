@@ -406,6 +406,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'ButtonSet',
         'SelectionInput',
         'SelectionInput',
+        'SelectionInput',
+        'TextInput',
+        'ButtonSet',
       ]);
       const greetingBtns = greetingSection.widgets[1].buttons;
       expect(greetingBtns.find((b: any) => b.text.includes('Regenerate')).style).toBe('OUTLINED');
@@ -6061,6 +6064,111 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         readOnlySpy.mockRestore();
         remindersSpy.mockRestore();
       }
+    });
+  });
+
+  describe('Recipient Profile Persistence & Read-Only Hydration (PropertiesService.getUserProperties)', () => {
+    it('keeps onCalendarEventOpen strictly read-only while hydrating saved tone, relationship, and Gift Notes', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      const setPropertySpy = jest.spyOn(userProps, 'setProperty');
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+
+      // Seed saved profile via saveGasRecipientProfile
+      AddOn.saveGasRecipientProfile('Sarah Chen', {
+        tone: 'fun',
+        relationship: 'family',
+        notes: 'Loves oat lattes and yellow lilies.',
+      });
+      setPropertySpy.mockClear();
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_profile_open',
+        summary: "Sarah Chen's Birthday 🎂",
+        description: '',
+        start: { date: '2026-10-18' },
+        end: { date: '2026-10-19' },
+      });
+
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_profile_open' },
+      });
+
+      // Strictly read-only on event open: zero writes to UserProperties or Calendar
+      expect(setPropertySpy).not.toHaveBeenCalled();
+      expect(patchSpy).not.toHaveBeenCalled();
+
+      const greetingSection = card.sections[1];
+      const toneWidget = greetingSection.widgets.find((w: any) => w.fieldName === 'greetingTone');
+      const relWidget = greetingSection.widgets.find(
+        (w: any) => w.fieldName === 'recipientRelationship'
+      );
+      const notesWidget = greetingSection.widgets.find((w: any) => w.fieldName === 'giftNotes');
+
+      expect(toneWidget.items.find((i: any) => i.value === 'fun').selected).toBe(true);
+      expect(relWidget.items.find((i: any) => i.value === 'family').selected).toBe(true);
+      expect(notesWidget.value).toBe('Loves oat lattes and yellow lilies.');
+
+      setPropertySpy.mockRestore();
+      patchSpy.mockRestore();
+    });
+
+    it('persists updates via onSelectRelationship, onSelectGreetingTone, and onSaveRecipientProfile and enforces the <9KB byte cap', () => {
+      // Save via onSaveRecipientProfile
+      const resp = AddOn.onSaveRecipientProfile({
+        parameters: {
+          recipientName: 'David Kim',
+          celebrationType: 'birthday',
+          calendarId: 'primary',
+          eventId: 'evt_david_1',
+        },
+        commonEventObject: {
+          formInputs: {
+            greetingTone: { stringInputs: { value: ['formal'] } },
+            recipientRelationship: { stringInputs: { value: ['colleague'] } },
+            giftNotes: { stringInputs: { value: ['Enjoys pour-over coffee'] } },
+          },
+        },
+      });
+      expect(resp.notification.text).toContain('Saved gift notes');
+
+      const saved = AddOn.getGasRecipientProfile('  DAVID KIM  ');
+      expect(saved).toMatchObject({
+        tone: 'formal',
+        relationship: 'colleague',
+        notes: 'Enjoys pour-over coffee',
+      });
+
+      // Update relationship via onSelectRelationship
+      AddOn.onSelectRelationship({
+        parameters: {
+          recipientName: 'David Kim',
+          celebrationType: 'birthday',
+          currentTone: 'formal',
+        },
+        commonEventObject: {
+          formInputs: {
+            recipientRelationship: { stringInputs: { value: ['client'] } },
+          },
+        },
+      });
+      expect(AddOn.getGasRecipientProfile('David Kim').relationship).toBe('client');
+
+      // Enforce 300-char note cap and <9KB property size bound by inserting many profiles
+      for (let i = 0; i < 40; i++) {
+        AddOn.saveGasRecipientProfile(`Recipient Person ${i}`, {
+          tone: 'warm',
+          relationship: 'friend',
+          notes: `Note ${i} ` + 'x'.repeat(280),
+        });
+      }
+      const rawStored = MockPropertiesService.getUserProperties().getProperty(
+        AddOn.RECIPIENT_PROFILES_PROP_KEY
+      );
+      expect(rawStored).toBeTruthy();
+      expect(Buffer.byteLength(rawStored as string, 'utf8')).toBeLessThanOrEqual(
+        AddOn.MAX_GAS_RECIPIENT_PROFILES_BYTES
+      );
+      expect(Buffer.byteLength(rawStored as string, 'utf8')).toBeLessThan(9000);
     });
   });
 });

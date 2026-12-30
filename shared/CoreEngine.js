@@ -640,6 +640,20 @@
       "A-Za-z0-9\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0590-\\u05FF\\u0400-\\u04FF\\u0600-\\u06FF\\s&'\\-";
     var NON_NAME_CHARS_RE = new RegExp('[^' + NAME_CHARS + ']', 'g');
 
+    function normalizeRecipientKey(raw) {
+      if (raw === null || raw === undefined) return '';
+      var str = String(raw).replace(ZERO_WIDTH_RE, '').replace(/[’`]/g, "'");
+      if (typeof str.normalize === 'function') {
+        str = str.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+      }
+      return str
+        .replace(/'s\b/gi, '')
+        .replace(/^[\s.,;:!?~*#_"'()[\]{}<>-]+|[\s.,;:!?~*#_"'()[\]{}<>-]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+    }
+
     function cleanAndValidateName(raw) {
       if (!raw) return null;
       var cleaned = raw
@@ -3534,6 +3548,7 @@
       buildFloristCartUrl: buildFloristCartUrl,
       buildPartnerUrl: buildPartnerUrl,
       classifyEvent: classifyEvent,
+      normalizeRecipientKey: normalizeRecipientKey,
       cleanAndValidateName: cleanAndValidateName,
       extractRecipientName: extractRecipientName,
       extractRecipientNameFromLine: extractRecipientNameFromLine,

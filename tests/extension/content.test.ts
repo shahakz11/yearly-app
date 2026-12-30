@@ -3623,4 +3623,107 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       });
     });
   });
+
+  describe('Recipient Profile Persistence & Live Sync in Calendar Overlay Modal', () => {
+    it('hydrates saved profile on modal open, auto-saves edits, and syncs live via chrome.storage.onChanged', () => {
+      jest.useFakeTimers();
+      try {
+        const localStore: Record<string, any> = {
+          autogifter_recipient_profiles: {
+            'sarah chen': {
+              tone: 'fun',
+              relationship: 'family',
+              notes: 'Loves yellow lilies',
+              tags: ['Peonies'],
+              updatedAt: 1000,
+            },
+          },
+        };
+        const changeListeners: Array<(changes: any, areaName?: string) => void> = [];
+        (global as any).chrome.storage = {
+          local: {
+            get: jest.fn((keys: any, cb: any) => {
+              const out: Record<string, any> = {};
+              const arr = Array.isArray(keys) ? keys : [keys];
+              arr.forEach((k) => {
+                if (localStore[k] !== undefined) out[k] = localStore[k];
+              });
+              if (cb) cb(out);
+            }),
+            set: jest.fn((items: any, cb: any) => {
+              Object.assign(localStore, items);
+              if (cb) cb();
+            }),
+          },
+          sync: {
+            get: jest.fn((_keys: any, cb: any) => {
+              if (cb) cb({});
+            }),
+            set: jest.fn((_items: any, cb: any) => {
+              if (cb) cb();
+            }),
+          },
+          onChanged: {
+            addListener: jest.fn((fn: any) => changeListeners.push(fn)),
+          },
+        };
+
+        jest.resetModules();
+        const freshContent = require('../../extension/content/content.js');
+        freshContent.openGiftModal({
+          recipientName: 'Sarah Chen',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Sarah Chen's Birthday",
+        });
+
+        const host = env.document.getElementById('autogifter-modal-host') as any;
+        expect(host).toBeTruthy();
+        const root = host.shadowRoot;
+
+        const relSelect = root.querySelector('.autogifter-relationship-select') as any;
+        const notesInput = root.querySelector('.autogifter-gift-notes-input') as any;
+        const funPill = root
+          .querySelectorAll('.autogifter-tone-pill')
+          .find((b: any) => b.dataset && b.dataset.tone === 'fun');
+        expect(relSelect.value).toBe('family');
+        expect(notesInput.value).toBe('Loves yellow lilies');
+        expect(funPill.classList.contains('active')).toBe(true);
+        expect(root.querySelectorAll('.autogifter-tag-chip')).toHaveLength(1);
+
+        // Edit Gift Notes -> debounced 400ms save
+        notesInput.value = 'Prefers experiences over mugs';
+        notesInput.dispatchEvent({ type: 'input' });
+        jest.advanceTimersByTime(450);
+        expect(localStore.autogifter_recipient_profiles['sarah chen'].notes).toBe(
+          'Prefers experiences over mugs'
+        );
+
+        // Simulate cross-surface update from popup via chrome.storage.onChanged
+        changeListeners.forEach((fn) =>
+          fn(
+            {
+              autogifter_recipient_profiles: {
+                newValue: {
+                  'sarah chen': {
+                    tone: 'formal',
+                    relationship: 'colleague',
+                    notes: 'Edited from popup',
+                    tags: ['Peonies', 'Tea'],
+                    updatedAt: 2000,
+                  },
+                },
+              },
+            },
+            'local'
+          )
+        );
+        expect(relSelect.value).toBe('colleague');
+        expect(notesInput.value).toBe('Edited from popup');
+        expect(root.querySelectorAll('.autogifter-tag-chip')).toHaveLength(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
 });

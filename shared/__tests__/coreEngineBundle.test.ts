@@ -2108,4 +2108,20 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(AutoGifterCore.computeDaysUntilLocalDate('', earlyFallBack)).toBeNull();
     });
   });
+
+  describe('Canonical Recipient Key Normalizer (normalizeRecipientKey)', () => {
+    it('maps recipient names to stable lowercase lookup keys', () => {
+      expect(typeof AutoGifterCore.normalizeRecipientKey).toBe('function');
+      expect(AutoGifterCore.normalizeRecipientKey('  Sarah   Chen  ')).toBe('sarah chen');
+      expect(AutoGifterCore.normalizeRecipientKey("Sarah Chen's")).toBe('sarah chen');
+      expect(AutoGifterCore.normalizeRecipientKey('Sarah Chen’s')).toBe('sarah chen');
+      expect(AutoGifterCore.normalizeRecipientKey('José García')).toBe('jose garcia');
+      expect(AutoGifterCore.normalizeRecipientKey('SARAH & DAVID')).toBe('sarah & david');
+      expect(AutoGifterCore.normalizeRecipientKey('יום הולדת')).toBe('יום הולדת');
+      expect(AutoGifterCore.normalizeRecipientKey('  ...Maya!!  ')).toBe('maya');
+      expect(AutoGifterCore.normalizeRecipientKey('')).toBe('');
+      expect(AutoGifterCore.normalizeRecipientKey(null as any)).toBe('');
+      expect(AutoGifterCore.normalizeRecipientKey(undefined as any)).toBe('');
+    });
+  });
 });

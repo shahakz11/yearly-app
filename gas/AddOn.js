@@ -2535,8 +2535,18 @@ function onCalendarEventOpen(e) {
         userLocale: userLocale,
       });
     } else if (classification.isCelebration) {
-      // Strictly read-only on event open: never mutate calendar events until the user explicitly clicks an action button
+      // Strictly read-only on event open: never mutate calendar events or properties until the user clicks an action button
       var alreadyEnriched = isAlreadyEnriched(notes);
+      var hydratedProfile = classification.recipientName
+        ? getGasRecipientProfile(classification.recipientName)
+        : null;
+      var initialGreetingOptions = hydratedProfile
+        ? {
+            tone: hydratedProfile.tone,
+            relationship: hydratedProfile.relationship,
+            notes: hydratedProfile.notes,
+          }
+        : null;
       card = buildCelebrationCard(
         event,
         classification,
@@ -2544,7 +2554,7 @@ function onCalendarEventOpen(e) {
         resolvedCalId,
         resolvedEventId,
         userLocale,
-        null,
+        initialGreetingOptions,
         alreadyEnriched
       );
     } else {
@@ -4084,8 +4094,25 @@ function buildCelebrationCard(
 
   // --- SECTION 1: SUGGESTED GREETING + ONE-TAP SHARE (100% LOCAL) ---
   var digitalPartners = surfaceInfo.digitalGiftCards || [];
-  var selectedTone = (greetingOptions && greetingOptions.tone) || 'warm';
-  var selectedRelationship = (greetingOptions && greetingOptions.relationship) || 'friend';
+  var fallbackSavedProfile =
+    !greetingOptions && recipientName ? getGasRecipientProfile(recipientName) : null;
+  var selectedTone =
+    (greetingOptions && greetingOptions.tone) ||
+    (fallbackSavedProfile && fallbackSavedProfile.tone) ||
+    'warm';
+  var selectedRelationship =
+    (greetingOptions && greetingOptions.relationship) ||
+    (fallbackSavedProfile && fallbackSavedProfile.relationship) ||
+    'friend';
+  var selectedGiftNotes =
+    greetingOptions && typeof greetingOptions.notes === 'string'
+      ? greetingOptions.notes
+      : greetingOptions && typeof greetingOptions.giftNotes === 'string'
+        ? greetingOptions.giftNotes
+        : fallbackSavedProfile && typeof fallbackSavedProfile.notes === 'string'
+          ? fallbackSavedProfile.notes
+          : '';
+  selectedGiftNotes = String(selectedGiftNotes || '').slice(0, MAX_GAS_RECIPIENT_NOTE_LENGTH);
   var includeGiftLink = !(
     greetingOptions &&
     (greetingOptions.includeGiftLink === false || greetingOptions.includeGiftLink === 'false')
@@ -4230,7 +4257,46 @@ function buildCelebrationCard(
       );
     }
     greetingSection.addWidget(toneSelector);
+
+    var relationshipSelector = CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.DROPDOWN)
+      .setFieldName('recipientRelationship')
+      .setTitle('Relationship')
+      .addItem('Friend', 'friend', selectedRelationship === 'friend')
+      .addItem('Family', 'family', selectedRelationship === 'family')
+      .addItem('Partner', 'partner', selectedRelationship === 'partner')
+      .addItem('Colleague', 'colleague', selectedRelationship === 'colleague')
+      .addItem('Client', 'client', selectedRelationship === 'client');
+    if (typeof relationshipSelector.setOnChangeAction === 'function') {
+      relationshipSelector.setOnChangeAction(
+        CardService.newAction()
+          .setFunctionName('onSelectRelationship')
+          .setParameters(greetingActionParams)
+      );
+    }
+    greetingSection.addWidget(relationshipSelector);
   }
+
+  if (typeof CardService.newTextInput === 'function') {
+    var giftNotesInput = CardService.newTextInput()
+      .setFieldName('giftNotes')
+      .setTitle('Gift Notes & Ideas')
+      .setMultiline(true)
+      .setValue(selectedGiftNotes);
+    greetingSection.addWidget(giftNotesInput);
+  }
+
+  var saveProfileBtnSet = CardService.newButtonSet().addButton(
+    CardService.newTextButton()
+      .setText('Save Gift Notes')
+      .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+      .setOnClickAction(
+        CardService.newAction()
+          .setFunctionName('onSaveRecipientProfile')
+          .setParameters(greetingActionParams)
+      )
+  );
+  greetingSection.addWidget(saveProfileBtnSet);
 
   configureCollapsibleSection(greetingSection, 2);
   card.addSection(greetingSection);
@@ -5707,14 +5773,182 @@ function buildGreetingEmailSubject(celebrationType, recipientName) {
   return 'Happy Birthday, ' + name + '!';
 }
 
+var RECIPIENT_PROFILES_PROP_KEY = 'AUTOGIFTER_RECIPIENT_PROFILES';
+var MAX_GAS_RECIPIENT_NOTE_LENGTH = 300;
+var MAX_GAS_RECIPIENT_PROFILES_BYTES = 7500;
+var GAS_PROFILE_TONES = ['warm', 'fun', 'formal'];
+var GAS_PROFILE_RELATIONSHIPS = ['friend', 'family', 'partner', 'colleague', 'client'];
+
+function measureUtf8Bytes(str) {
+  if (!str) return 0;
+  try {
+    return encodeURIComponent(String(str)).replace(/%[A-F\d]{2}/gi, 'U').length;
+  } catch (_) {
+    return String(str).length * 2;
+  }
+}
+
+function normalizeGasRecipientKey(recipientName) {
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (core && typeof core.normalizeRecipientKey === 'function') {
+    return core.normalizeRecipientKey(recipientName);
+  }
+  if (recipientName === null || recipientName === undefined) return '';
+  var str = String(recipientName).replace(/[’`]/g, "'");
+  if (typeof str.normalize === 'function') {
+    str = str.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  }
+  return str
+    .replace(/'s\b/gi, '')
+    .replace(/^[\s.,;:!?~*#_"'()[\]{}<>-]+|[\s.,;:!?~*#_"'()[\]{}<>-]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function sanitizeGasRecipientProfile(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  var rawTone = typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : '';
+  var tone = GAS_PROFILE_TONES.indexOf(rawTone) !== -1 ? rawTone : 'warm';
+  var rawRel = typeof raw.relationship === 'string' ? raw.relationship.trim().toLowerCase() : '';
+  var relationship = GAS_PROFILE_RELATIONSHIPS.indexOf(rawRel) !== -1 ? rawRel : 'friend';
+  var notes =
+    typeof raw.notes === 'string' ? raw.notes.trim().slice(0, MAX_GAS_RECIPIENT_NOTE_LENGTH) : '';
+  var updatedAt =
+    typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
+  return {
+    tone: tone,
+    relationship: relationship,
+    notes: notes,
+    updatedAt: updatedAt,
+  };
+}
+
+/**
+ * Strictly read-only helper to load the bounded recipient profiles map from UserProperties.
+ */
+function getGasRecipientProfilesMap() {
+  try {
+    if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
+      return {};
+    }
+    var raw = PropertiesService.getUserProperties().getProperty(RECIPIENT_PROFILES_PROP_KEY);
+    if (!raw) return {};
+    var parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed;
+  } catch (_) {
+    return {};
+  }
+}
+
+/**
+ * Strictly read-only helper to fetch a saved recipient profile from UserProperties.
+ */
+function getGasRecipientProfile(recipientName) {
+  var key = normalizeGasRecipientKey(recipientName);
+  if (!key) return null;
+  var map = getGasRecipientProfilesMap();
+  if (!Object.prototype.hasOwnProperty.call(map, key)) return null;
+  return sanitizeGasRecipientProfile(map[key]);
+}
+
+/**
+ * Persists a recipient profile to UserProperties, evicting oldest entries so the JSON
+ * stays safely below the 9 KB Apps Script property limit.
+ */
+function saveGasRecipientProfile(recipientName, patch) {
+  var key = normalizeGasRecipientKey(recipientName);
+  if (!key) return null;
+  var map = getGasRecipientProfilesMap();
+  var existing = Object.prototype.hasOwnProperty.call(map, key)
+    ? sanitizeGasRecipientProfile(map[key])
+    : null;
+  var input = patch && typeof patch === 'object' ? patch : {};
+  var merged = sanitizeGasRecipientProfile({
+    tone: input.tone !== undefined ? input.tone : existing ? existing.tone : 'warm',
+    relationship:
+      input.relationship !== undefined
+        ? input.relationship
+        : existing
+          ? existing.relationship
+          : 'friend',
+    notes: input.notes !== undefined ? input.notes : existing ? existing.notes : '',
+    updatedAt: Date.now(),
+  });
+  map[key] = merged;
+
+  // Enforce bounded JSON byte cap safely below 9 KB
+  var serialized = JSON.stringify(map);
+  while (measureUtf8Bytes(serialized) > MAX_GAS_RECIPIENT_PROFILES_BYTES) {
+    var keys = Object.keys(map);
+    if (keys.length <= 1) {
+      break;
+    }
+    var oldestKey = null;
+    var oldestTs = Infinity;
+    for (var i = 0; i < keys.length; i++) {
+      var candidateKey = keys[i];
+      if (candidateKey === key) continue;
+      var ts =
+        map[candidateKey] && typeof map[candidateKey].updatedAt === 'number'
+          ? map[candidateKey].updatedAt
+          : 0;
+      if (ts < oldestTs) {
+        oldestTs = ts;
+        oldestKey = candidateKey;
+      }
+    }
+    if (!oldestKey) break;
+    delete map[oldestKey];
+    serialized = JSON.stringify(map);
+  }
+
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      PropertiesService.getUserProperties().setProperty(RECIPIENT_PROFILES_PROP_KEY, serialized);
+    }
+  } catch (err) {
+    logAddOnInfo(
+      '[Auto-Gifter] Note saving recipient profile: ' + (err && err.message ? err.message : err)
+    );
+  }
+  return merged;
+}
+
 /**
  * Resolves a validated greeting tone from form input or action parameters.
  */
 function resolveActiveGreetingTone(e, params) {
   var rawTone =
     extractCardFormStringInput(e, 'greetingTone') || (params && params.currentTone) || 'warm';
-  var allowedTones = ['warm', 'fun', 'formal'];
-  return allowedTones.indexOf(rawTone) !== -1 ? rawTone : 'warm';
+  return GAS_PROFILE_TONES.indexOf(rawTone) !== -1 ? rawTone : 'warm';
+}
+
+/**
+ * Resolves a validated relationship type from form input or action parameters.
+ */
+function resolveActiveRelationship(e, params) {
+  var rawRel =
+    extractCardFormStringInput(e, 'recipientRelationship') ||
+    (params && params.relationship) ||
+    'friend';
+  return GAS_PROFILE_RELATIONSHIPS.indexOf(rawRel) !== -1 ? rawRel : 'friend';
+}
+
+function resolveLiveGiftNotes(e, recipientName) {
+  var fromForm = extractCardFormStringInput(e, 'giftNotes');
+  if (
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'giftNotes')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'giftNotes')))
+  ) {
+    return fromForm.trim().slice(0, MAX_GAS_RECIPIENT_NOTE_LENGTH);
+  }
+  var saved = getGasRecipientProfile(recipientName);
+  return saved && typeof saved.notes === 'string' ? saved.notes : '';
 }
 
 /**
@@ -5724,8 +5958,9 @@ function onRegenerateGreeting(e) {
   var params = (e && e.parameters) || {};
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
-  var relationship = params.relationship || 'friend';
+  var relationship = resolveActiveRelationship(e, params);
   var activeTone = resolveActiveGreetingTone(e, params);
+  var giftNotes = resolveLiveGiftNotes(e, recipientName);
   var parsedVariant = parseInt(params.variantIndex || '0', 10);
   var nextVariantIndex = (isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant) + 1;
 
@@ -5746,7 +5981,9 @@ function onRegenerateGreeting(e) {
     relationship,
     greeting,
     'Generated another ' + activeTone + ' greeting!',
-    nextVariantIndex
+    nextVariantIndex,
+    undefined,
+    giftNotes
   );
 }
 
@@ -5781,7 +6018,8 @@ function buildUpdatedGreetingResponse(
   greeting,
   notificationText,
   variantIndex,
-  includeGiftLinkOverride
+  includeGiftLinkOverride,
+  giftNotesOverride
 ) {
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
@@ -5795,6 +6033,13 @@ function buildUpdatedGreetingResponse(
       : params.includeGiftLink !== 'false';
   var parsedVariant = variantIndex !== undefined ? parseInt(variantIndex, 10) : 0;
   var safeVariantIndex = isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant;
+  var resolvedNotes =
+    typeof giftNotesOverride === 'string'
+      ? giftNotesOverride
+      : (function () {
+          var saved = getGasRecipientProfile(recipientName);
+          return saved && typeof saved.notes === 'string' ? saved.notes : '';
+        })();
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
 
   var responseBuilder = CardService.newActionResponseBuilder().setNotification(
@@ -5822,6 +6067,7 @@ function buildUpdatedGreetingResponse(
       {
         tone: nextTone,
         relationship: relationship,
+        notes: resolvedNotes,
         greeting: greeting,
         budgetFilter: params.budgetFilter || 'all',
         variantIndex: safeVariantIndex,
@@ -5843,8 +6089,15 @@ function onSelectGreetingTone(e) {
   var params = (e && e.parameters) || {};
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
-  var relationship = params.relationship || 'friend';
+  var relationship = resolveActiveRelationship(e, params);
   var selectedTone = resolveActiveGreetingTone(e, params);
+  var giftNotes = resolveLiveGiftNotes(e, recipientName);
+
+  saveGasRecipientProfile(recipientName, {
+    tone: selectedTone,
+    relationship: relationship,
+    notes: giftNotes,
+  });
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var greeting = core
@@ -5863,7 +6116,80 @@ function onSelectGreetingTone(e) {
     relationship,
     greeting,
     'Updated greeting tone to ' + selectedTone + '!',
-    0
+    0,
+    undefined,
+    giftNotes
+  );
+}
+
+/**
+ * CardService action callback when the user selects a recipient relationship from the dropdown.
+ */
+function onSelectRelationship(e) {
+  var params = (e && e.parameters) || {};
+  var recipientName = params.recipientName || 'Friend';
+  var celebrationType = params.celebrationType || 'birthday';
+  var selectedRelationship = resolveActiveRelationship(e, params);
+  var selectedTone = resolveActiveGreetingTone(e, params);
+  var giftNotes = resolveLiveGiftNotes(e, recipientName);
+
+  saveGasRecipientProfile(recipientName, {
+    tone: selectedTone,
+    relationship: selectedRelationship,
+    notes: giftNotes,
+  });
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  var greeting = core
+    ? core.generateGreeting({
+        recipientName: recipientName,
+        celebrationType: celebrationType,
+        tone: selectedTone,
+        relationship: selectedRelationship,
+        variantIndex: 0,
+      })
+    : 'Happy Celebration!';
+
+  return buildUpdatedGreetingResponse(
+    params,
+    selectedTone,
+    selectedRelationship,
+    greeting,
+    'Saved relationship (' + selectedRelationship + ')!',
+    0,
+    undefined,
+    giftNotes
+  );
+}
+
+/**
+ * CardService action callback to persist recipient profile & gift notes to UserProperties.
+ */
+function onSaveRecipientProfile(e) {
+  var params = (e && e.parameters) || {};
+  var recipientName = params.recipientName || 'Friend';
+  var selectedTone = resolveActiveGreetingTone(e, params);
+  var selectedRelationship = resolveActiveRelationship(e, params);
+  var giftNotes = resolveLiveGiftNotes(e, recipientName);
+
+  var saved = saveGasRecipientProfile(recipientName, {
+    tone: selectedTone,
+    relationship: selectedRelationship,
+    notes: giftNotes,
+  });
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  var liveGreeting = resolveLiveGreetingForShare(e, params, core);
+
+  return buildUpdatedGreetingResponse(
+    params,
+    saved ? saved.tone : selectedTone,
+    saved ? saved.relationship : selectedRelationship,
+    liveGreeting,
+    'Saved gift notes for ' + recipientName + '!',
+    parseInt(params.variantIndex || '0', 10) || 0,
+    undefined,
+    saved ? saved.notes : giftNotes
   );
 }
 
@@ -7871,6 +8197,13 @@ if (typeof module !== 'undefined' && module.exports) {
     isCalendarReadOnly: isCalendarReadOnly,
     onRegenerateGreeting: onRegenerateGreeting,
     onSelectGreetingTone: onSelectGreetingTone,
+    onSelectRelationship: onSelectRelationship,
+    onSaveRecipientProfile: onSaveRecipientProfile,
+    RECIPIENT_PROFILES_PROP_KEY: RECIPIENT_PROFILES_PROP_KEY,
+    MAX_GAS_RECIPIENT_PROFILES_BYTES: MAX_GAS_RECIPIENT_PROFILES_BYTES,
+    normalizeGasRecipientKey: normalizeGasRecipientKey,
+    getGasRecipientProfile: getGasRecipientProfile,
+    saveGasRecipientProfile: saveGasRecipientProfile,
     onToggleShareGiftLink: onToggleShareGiftLink,
     onManualMarkSent: onManualMarkSent,
     onUndoMarkSent: onUndoMarkSent,
