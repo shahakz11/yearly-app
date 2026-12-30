@@ -83,6 +83,7 @@
     var IGNORED_EVENTS_KEY = 'autogifter_ignored_events';
     var ignoredEventsCache = [];
     var ignoredEventsLoadedFromSync = false;
+    var ignoredEventsVersion = 0;
 
     function normalizeIgnoredTitle(title) {
       return String(title || '')
@@ -116,26 +117,56 @@
       var localList = readIgnoredFromLocalStorage();
       if (localList.length > 0 && !ignoredEventsLoadedFromSync) {
         ignoredEventsCache = localList;
+        ignoredEventsVersion += 1;
       }
+
+      function applyLoaded(list) {
+        ignoredEventsLoadedFromSync = true;
+        ignoredEventsCache = list;
+        ignoredEventsVersion += 1;
+        writeIgnoredToLocalStorage(ignoredEventsCache);
+        if (typeof document !== 'undefined' && document.body && activeBadgePairs.length > 0) {
+          scanAndInjectBadges(document.body);
+        }
+      }
+
+      function loadFromSyncFallback() {
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.sync &&
+          typeof chrome.storage.sync.get === 'function'
+        ) {
+          try {
+            chrome.storage.sync.get([IGNORED_EVENTS_KEY], function (res) {
+              ignoredEventsLoadedFromSync = true;
+              if (res && Array.isArray(res[IGNORED_EVENTS_KEY])) {
+                applyLoaded(res[IGNORED_EVENTS_KEY]);
+              }
+            });
+          } catch (_) {}
+        }
+      }
+
       if (
         typeof chrome !== 'undefined' &&
         chrome.storage &&
-        chrome.storage.sync &&
-        typeof chrome.storage.sync.get === 'function'
+        chrome.storage.local &&
+        typeof chrome.storage.local.get === 'function'
       ) {
         try {
-          chrome.storage.sync.get([IGNORED_EVENTS_KEY], function (res) {
-            ignoredEventsLoadedFromSync = true;
+          chrome.storage.local.get([IGNORED_EVENTS_KEY], function (res) {
             if (res && Array.isArray(res[IGNORED_EVENTS_KEY])) {
-              ignoredEventsCache = res[IGNORED_EVENTS_KEY];
-              writeIgnoredToLocalStorage(ignoredEventsCache);
-              if (typeof document !== 'undefined' && document.body && activeBadgePairs.length > 0) {
-                scanAndInjectBadges(document.body);
-              }
+              applyLoaded(res[IGNORED_EVENTS_KEY]);
+            } else {
+              loadFromSyncFallback();
             }
           });
+          return;
         } catch (_) {}
       }
+
+      loadFromSyncFallback();
     }
 
     function getActiveIgnoredEvents() {
@@ -295,8 +326,21 @@
 
       ignoredEventsCache = list;
       ignoredEventsLoadedFromSync = true;
+      ignoredEventsVersion += 1;
       writeIgnoredToLocalStorage(list);
 
+      var payload = {};
+      payload[IGNORED_EVENTS_KEY] = list;
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.set === 'function'
+      ) {
+        try {
+          chrome.storage.local.set(payload, function () {});
+        } catch (_) {}
+      }
       if (
         typeof chrome !== 'undefined' &&
         chrome.storage &&
@@ -304,8 +348,6 @@
         typeof chrome.storage.sync.set === 'function'
       ) {
         try {
-          var payload = {};
-          payload[IGNORED_EVENTS_KEY] = list;
           chrome.storage.sync.set(payload, function () {});
         } catch (_) {}
       }
@@ -571,6 +613,7 @@
           ignoredEventsCache = Array.isArray(changes[IGNORED_EVENTS_KEY].newValue)
             ? changes[IGNORED_EVENTS_KEY].newValue
             : [];
+          ignoredEventsVersion += 1;
           writeIgnoredToLocalStorage(ignoredEventsCache);
           if (typeof document !== 'undefined' && document.body) {
             scanAndInjectBadges(document.body);
@@ -1241,6 +1284,7 @@
       if (!chipClassificationCache || !chip) return;
       chipClassificationCache.set(chip, {
         signature: getChipRawSignature(chip),
+        ignoreVersion: ignoredEventsVersion,
         title: title,
         result: result,
         badged: Boolean(badged),
@@ -1249,9 +1293,14 @@
 
     function classifyChipWithCache(chip, core) {
       var signature = getChipRawSignature(chip);
+      var activeIgnored = getActiveIgnoredEvents();
       if (chipClassificationCache) {
         var cached = chipClassificationCache.get(chip);
-        if (cached && cached.signature === signature) {
+        if (
+          cached &&
+          cached.signature === signature &&
+          cached.ignoreVersion === ignoredEventsVersion
+        ) {
           return {
             title: cached.title,
             result: cached.result,
@@ -1262,9 +1311,10 @@
       }
 
       var title = extractTitleFromChip(chip);
-      var result = title ? core.classifyEvent(title) : null;
+      var result = title ? core.classifyEvent(title, '', activeIgnored) : null;
       var entry = {
         signature: signature,
+        ignoreVersion: ignoredEventsVersion,
         title: title,
         result: result,
         badged: false,

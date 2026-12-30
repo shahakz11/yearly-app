@@ -2207,4 +2207,73 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(await storage.getCachedCelebrationsAsync()).toHaveLength(0);
     expect(await storage.getConnectedAccountEmailAsync()).toBeNull();
   });
+
+  it('persists ignored events and sent gift history in chrome.storage.local with chrome.storage.sync fallback and resets annual sent records next year', async () => {
+    const localBag: Record<string, any> = {};
+    const syncBag: Record<string, any> = {
+      autogifter_ignored_events: [
+        { id: 'evt-sync-only', title: 'Company Birthday', normalizedTitle: 'company birthday' },
+      ],
+      autogifter_gift_history: [
+        {
+          id: 'evt-annual-1',
+          eventId: 'evt-annual-1',
+          recipientName: 'Maya',
+          eventDate: '2026-06-15',
+          year: 2026,
+          status: 'sent',
+          timestamp: '2026-06-10T10:00:00.000Z',
+        },
+      ],
+    };
+
+    mockChrome.storage.local.get = jest.fn((keys: string[], cb: (res: any) => void) => {
+      const out: Record<string, any> = {};
+      keys.forEach((k) => {
+        if (Object.prototype.hasOwnProperty.call(localBag, k)) out[k] = localBag[k];
+      });
+      cb(out);
+    });
+    mockChrome.storage.local.set = jest.fn((obj: Record<string, any>, cb?: () => void) => {
+      Object.assign(localBag, obj);
+      if (cb) cb();
+    });
+    mockChrome.storage.sync.get = jest.fn((keys: string[], cb: (res: any) => void) => {
+      const out: Record<string, any> = {};
+      keys.forEach((k) => {
+        if (Object.prototype.hasOwnProperty.call(syncBag, k)) out[k] = syncBag[k];
+      });
+      cb(out);
+    });
+    mockChrome.storage.sync.set = jest.fn((obj: Record<string, any>, cb?: () => void) => {
+      Object.assign(syncBag, obj);
+      if (cb) cb();
+    });
+
+    // Falls back to chrome.storage.sync when chrome.storage.local has no entry
+    const ignoredFromSync = await storage.getIgnoredEvents();
+    expect(ignoredFromSync).toHaveLength(1);
+    expect(ignoredFromSync[0].id).toBe('evt-sync-only');
+
+    const historyFromSync = await storage.getCelebrationHistory();
+    expect(historyFromSync).toHaveLength(1);
+    expect(
+      storage.getGiftSentRecord(
+        { id: 'evt-annual-1', recipientName: 'Maya', date: '2026-06-15' },
+        historyFromSync
+      )
+    ).toBeTruthy();
+    // Recurring annual celebration resets in the following year (2027)
+    expect(
+      storage.getGiftSentRecord(
+        { id: 'evt-annual-1', recipientName: 'Maya', date: '2027-06-15' },
+        historyFromSync
+      )
+    ).toBeNull();
+
+    // Persisting writes to both chrome.storage.local and chrome.storage.sync
+    await storage.ignoreEvent({ id: 'evt-local-2', title: 'Work Milestone' });
+    expect(localBag.autogifter_ignored_events.some((e: any) => e.id === 'evt-local-2')).toBe(true);
+    expect(syncBag.autogifter_ignored_events.some((e: any) => e.id === 'evt-local-2')).toBe(true);
+  });
 });

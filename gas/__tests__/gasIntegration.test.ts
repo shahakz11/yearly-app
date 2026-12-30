@@ -5120,5 +5120,50 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         logSpy.mockRestore();
       }
     });
+
+    it('bounds ignored events in UserProperties strictly under 7500 UTF-8 bytes and renders Sent Gifts & Dismissed Events sections on homepage', () => {
+      // 1. Bounded ring buffer under 7500 UTF-8 bytes even with many long titles
+      for (let i = 0; i < 65; i++) {
+        AddOn.ignoreEvent(`evt_big_${i}`, `Very Long Work Event Title #${i} ${'x'.repeat(160)}`);
+      }
+      const rawStored = MockPropertiesService.getUserProperties().getProperty(
+        'autogifter_ignored_events'
+      );
+      expect(rawStored).toBeTruthy();
+      expect(Buffer.byteLength(rawStored!, 'utf8')).toBeLessThanOrEqual(7500);
+      const storedIgnored = AddOn.getIgnoredEvents();
+      expect(storedIgnored.length).toBeGreaterThan(0);
+      expect(storedIgnored.length).toBeLessThanOrEqual(50);
+
+      // 2. Seed a sent gift record in AUTOGIFTER_GIFT_HISTORY
+      Observability.recordGiftHistory({
+        eventId: 'evt_home_sent_1',
+        calendarId: 'primary',
+        recipientName: 'Clara',
+        celebrationType: 'birthday',
+        eventDate: '2026-12-31',
+        giftName: 'Best Day Bouquet',
+        brand: 'FloristOne',
+      });
+
+      const homeCard = AddOn.onCalendarHomepage({});
+      const sectionHeaders = homeCard.sections.map((s: any) => s.header || '');
+      expect(sectionHeaders.some((h: string) => h.includes('Sent Gifts'))).toBe(true);
+      expect(sectionHeaders.some((h: string) => h.includes('Dismissed Events'))).toBe(true);
+
+      // 3. Restoring a dismissed event from homepage updates card via navigation
+      const firstDismissed = storedIgnored[0];
+      const restoreResp = AddOn.onRestoreCelebration({
+        parameters: {
+          eventId: firstDismissed.id,
+          title: firstDismissed.title,
+          source: 'homepage',
+        },
+      });
+      expect(restoreResp.navigation && restoreResp.navigation.updateCard).toBeTruthy();
+      expect(AddOn.getIgnoredEvents().some((entry: any) => entry.id === firstDismissed.id)).toBe(
+        false
+      );
+    });
   });
 });

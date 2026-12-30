@@ -844,7 +844,48 @@
       return null;
     }
 
-    function classifyEvent(title, notes) {
+    function isIgnoredByUserList(safeTitle, ignoreListOrOptions) {
+      if (!ignoreListOrOptions) return false;
+      var list = Array.isArray(ignoreListOrOptions)
+        ? ignoreListOrOptions
+        : ignoreListOrOptions.ignoreList || ignoreListOrOptions.ignoredEvents;
+      if (!Array.isArray(list) || list.length === 0) return false;
+      var evId =
+        !Array.isArray(ignoreListOrOptions) && ignoreListOrOptions.eventId
+          ? String(ignoreListOrOptions.eventId).trim()
+          : '';
+      var baseId = evId && evId.indexOf('_') !== -1 ? evId.split('_')[0] : '';
+      var normTitle = safeTitle.toLowerCase().replace(/\s+/g, ' ');
+      for (var i = 0; i < list.length; i++) {
+        var entry = list[i];
+        if (!entry) continue;
+        if (typeof entry === 'string') {
+          var s = entry.trim();
+          if (!s) continue;
+          if (evId && (s === evId || (baseId && s === baseId) || evId.indexOf(s + '_') === 0)) {
+            return true;
+          }
+          if (normTitle && s.toLowerCase().replace(/\s+/g, ' ') === normTitle) return true;
+        } else if (typeof entry === 'object') {
+          var eid = entry.id ? String(entry.id).trim() : '';
+          if (
+            evId &&
+            eid &&
+            (eid === evId || (baseId && eid === baseId) || evId.indexOf(eid + '_') === 0)
+          ) {
+            return true;
+          }
+          var et = String(entry.normalizedTitle || entry.title || '')
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, ' ');
+          if (normTitle && et && et === normTitle) return true;
+        }
+      }
+      return false;
+    }
+
+    function classifyEvent(title, notes, ignoreListOrOptions) {
       function noMatch() {
         return {
           isCelebration: false,
@@ -859,6 +900,7 @@
       var combined = (safeTitle + ' ' + safeNotes).trim();
 
       if (!combined) return noMatch();
+      if (isIgnoredByUserList(safeTitle, ignoreListOrOptions)) return noMatch();
 
       if (
         !CELEBRATION_KEYWORD_PREFILTER_RE.test(combined) &&
