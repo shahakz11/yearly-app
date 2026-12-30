@@ -218,7 +218,10 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       const waLink = modal?.querySelector('.autogifter-btn-whatsapp');
       const waHref = waLink?.getAttribute('href') || '';
       expect(waHref).toContain('https://api.whatsapp.com/send?text=');
-      expect(decodeURIComponent(waHref)).toContain('affiliateid=2026097209');
+      expect(decodeURIComponent(waHref)).toContain('Sarah');
+      expect(decodeURIComponent(waHref)).not.toContain('floristone.com/cart.cfm');
+      const bouquetCta = modal?.querySelector('.autogifter-btn-order');
+      expect(bouquetCta?.getAttribute('href') || '').toContain('affiliateid=2026097209');
 
       MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt-e2e-sarah',

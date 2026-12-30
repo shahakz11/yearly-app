@@ -2722,7 +2722,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       daysUntil: 5,
     };
 
-    // US mode: browse button visible, FloristOne URL included when checkbox is checked
+    // US mode: browse button visible, greeting-only by default (never attaches raw FloristOne cart URL)
     popup.setRegion('US');
     expect(browseBtn.classList.contains('hidden')).toBe(false);
     expect(browseBtn.hidden).toBe(false);
@@ -2733,21 +2733,42 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const emailUs = usCard.querySelector('.btn-popup-email');
     const checkboxUs = usCard.querySelector('.popup-include-gift-checkbox');
     const badgeUs = usCard.querySelector('.popup-share-status-badge');
+    const claimInputUs = usCard.querySelector('.popup-claim-link-input');
 
     expect(checkboxUs).toBeTruthy();
     expect(checkboxUs.getAttribute('aria-label')).toContain('Include gift link');
+    expect(badgeUs.textContent).toBe('Greeting only');
+    expect(decodeURIComponent(waUs.getAttribute('href') || '')).not.toContain('floristone.com');
+    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).not.toContain('floristone.com');
+
+    // Pasting a valid HTTPS claim link immediately attaches it to WhatsApp & Email share buttons
+    expect(claimInputUs).toBeTruthy();
+    claimInputUs.value = 'https://www.ongoody.com/claim/sarah-bday';
+    claimInputUs.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
     expect(badgeUs.textContent).toBe('Gift link included');
-    expect(decodeURIComponent(waUs.getAttribute('href') || '')).toContain('floristone.com');
-    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).toContain('floristone.com');
+    expect(decodeURIComponent(waUs.getAttribute('href') || '')).toContain(
+      'https://www.ongoody.com/claim/sarah-bday'
+    );
+    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).toContain(
+      'https://www.ongoody.com/claim/sarah-bday'
+    );
 
     // Turning off Include gift link strips gift URL while preserving greeting text
     checkboxUs.checked = false;
     checkboxUs.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
     expect(badgeUs.textContent).toBe('Greeting only');
-    expect(decodeURIComponent(waUs.getAttribute('href') || '')).not.toContain('floristone.com');
+    expect(decodeURIComponent(waUs.getAttribute('href') || '')).not.toContain('ongoody.com');
     expect(decodeURIComponent(waUs.getAttribute('href') || '')).toContain('Sarah');
-    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).not.toContain('floristone.com');
+    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).not.toContain('ongoody.com');
     expect(decodeURIComponent(emailUs.getAttribute('href') || '')).toContain('Sarah');
+
+    // Pasting a FloristOne cart URL or non-HTTPS link is rejected
+    checkboxUs.checked = true;
+    checkboxUs.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
+    claimInputUs.value = 'https://www.floristone.com/cart.cfm?dcode=B07';
+    claimInputUs.dispatchEvent({ type: 'input', stopPropagation: jest.fn() });
+    expect(badgeUs.textContent).toBe('Greeting only');
+    expect(decodeURIComponent(waUs.getAttribute('href') || '')).not.toContain('floristone.com');
 
     // Global mode: hides browseAllFlowersBtn and omits floristone.com from share links
     popup.setRegion('GLOBAL');
@@ -2764,6 +2785,59 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(decodeURIComponent(emailGlobal.getAttribute('href') || '')).not.toContain(
       'floristone.com'
     );
+  });
+
+  it('renders Deliver to Address / No Address Needed toggle when address-less partner is enabled and degrades cleanly when absent', () => {
+    const core = (global as any).AutoGifterCore;
+    const sampleEvent = {
+      id: 'evt-popup-addressless',
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      occasionCategory: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂",
+      date: '2026-10-14',
+      daysUntil: 5,
+    };
+
+    try {
+      core.resetPartnerCredentials();
+      popup.setRegion('US');
+      const container = env.document.createElement('div');
+
+      // Absent when unconfigured
+      const cardNoPartner = popup.renderCelebrationCard(sampleEvent, container);
+      expect(cardNoPartner.querySelector('.popup-address-mode-toggle')).toBeNull();
+      expect(cardNoPartner.querySelector('.popup-addressless-panel')).toBeNull();
+
+      // Enabled when GOODY_PARTNER_ID is configured
+      core.configurePartnerCredentials({ GOODY_PARTNER_ID: 'verified_goody_popup_1' });
+      const cardWithPartner = popup.renderCelebrationCard(sampleEvent, container);
+      const toggle = cardWithPartner.querySelector('.popup-address-mode-toggle');
+      const addresslessPanel = cardWithPartner.querySelector('.popup-addressless-panel');
+      expect(toggle).toBeTruthy();
+      expect(addresslessPanel).toBeTruthy();
+
+      const segBtns = cardWithPartner.querySelectorAll('.popup-address-mode-btn');
+      const noAddrBtn = segBtns.find((b: any) => b.dataset.mode === 'no_address');
+      expect(noAddrBtn).toBeTruthy();
+      noAddrBtn.click();
+      expect(addresslessPanel.classList.contains('popup-panel-hidden')).toBe(false);
+
+      const cta = cardWithPartner.querySelector('.btn-popup-addressless-cta');
+      expect(cta).toBeTruthy();
+      expect(cta.getAttribute('href')).toMatch(/^https:\/\/www\.ongoody\.com\/send-gift\?/);
+      expect(cta.getAttribute('href')).toContain('amount=50');
+      expect(cta.getAttribute('href')).toContain('partner=verified_goody_popup_1');
+
+      // Selecting $75 budget chip updates the CTA URL immediately
+      const chips = cardWithPartner.querySelectorAll('.popup-addressless-chip');
+      const chip75 = chips.find((c: any) => c.dataset.amount === '75');
+      expect(chip75).toBeTruthy();
+      chip75.click();
+      expect(cta.getAttribute('href')).toContain('amount=75');
+    } finally {
+      core.resetPartnerCredentials();
+    }
   });
 
   describe('Gift Sent Controls & Sent Gifts History', () => {

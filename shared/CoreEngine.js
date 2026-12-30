@@ -25,13 +25,8 @@
     var STANDARD_AMOUNTS = [15, 25, 50, 100];
     var DEFAULT_GIFT_CARD_AMOUNT = 25;
     var NORTH_AMERICA_REGIONS = ['US', 'CA'];
-    var PLACEHOLDER_AFFILIATE_IDS = [
-      'autogifter-20',
-      'yearly_gc_partner',
-      'yearlygifts-20',
-      'yearly_impact_sbux',
-      'yearly_cj_dd',
-    ];
+    // prettier-ignore
+    var PLACEHOLDER_AFFILIATE_IDS = ['autogifter-20','yearly_gc_partner','yearlygifts-20','yearly_impact_sbux','yearly_cj_dd','yearly_goody_partner'];
     var runtimePartnerCredentials = {};
 
     function configurePartnerCredentials(credentials) {
@@ -62,6 +57,8 @@
         defaultAffiliateId: '',
         verified: false,
         active: false,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
@@ -85,6 +82,8 @@
         defaultAffiliateId: '',
         verified: false,
         active: false,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
@@ -109,6 +108,8 @@
         defaultAffiliateId: '',
         verified: false,
         active: false,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 15,
         minPrice: 15,
@@ -132,6 +133,8 @@
         defaultAffiliateId: '',
         verified: false,
         active: false,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
@@ -155,6 +158,8 @@
         defaultAffiliateId: '',
         verified: false,
         active: false,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [15, 25, 50, 100],
         defaultAmount: 25,
         minPrice: 15,
@@ -163,6 +168,31 @@
         regionLabel: 'US Only',
         directUrlTemplate: 'https://www.target.com/c/gift-cards/-/N-5xsxu?amount={amount}',
         affiliateUrlTemplate: '',
+      },
+      {
+        id: 'goody',
+        aliases: ['addressless', 'gift_link', 'goody_gift'],
+        name: 'Goody Gift Link',
+        category: 'addressless_gift',
+        subcategory: 'No Address Needed',
+        tagline: 'Recipient enters their own address and can swap their gift',
+        logoEmoji: '🎁',
+        primaryColor: '#E11D48',
+        network: 'goody',
+        affiliateIdEnvKey: 'GOODY_PARTNER_ID',
+        defaultAffiliateId: '',
+        verified: false,
+        active: false,
+        supportsAddresslessLink: true,
+        supportsRecipientChoice: true,
+        supportedAmounts: [25, 50, 75, 100],
+        defaultAmount: 50,
+        minPrice: 25,
+        supportedRegions: ['GLOBAL', 'US', 'CA'],
+        isGlobal: true,
+        regionLabel: 'No Address Needed',
+        affiliateUrlTemplate:
+          'https://www.ongoody.com/send-gift?amount={amount}&occasion={occasion}&partner={affiliateId}&sub_id={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
       },
       {
         id: 'floristone',
@@ -178,6 +208,8 @@
         defaultAffiliateId: FLORIST_ONE_AFFILIATE_ID,
         verified: true,
         active: true,
+        supportsAddresslessLink: false,
+        supportsRecipientChoice: false,
         supportedAmounts: [79.95, 89.95, 99.95, 114.95],
         defaultAmount: 79.95,
         minPrice: 79.95,
@@ -1209,10 +1241,73 @@
       if (partner.active && partner.verified) {
         return Boolean(resolvePartnerAffiliateId(partner, overrides, explicitAffiliateId));
       }
-      if (partner.category === 'digital_gift_card') {
+      if (partner.category === 'digital_gift_card' || partner.supportsAddresslessLink) {
         return Boolean(resolveInjectedPartnerAffiliateId(partner, overrides, explicitAffiliateId));
       }
       return false;
+    }
+
+    function getAddresslessPartners(options) {
+      options = options || {};
+      var region =
+        options.region || options.locale
+          ? detectUserRegion(options.region || options.locale)
+          : undefined;
+      return PARTNER_REGISTRY.filter(function (partner) {
+        if (!partner.supportsAddresslessLink) return false;
+        if (
+          !options.includeInactive &&
+          !isPartnerEnabled(partner, options.credentials, options.affiliateId)
+        ) {
+          return false;
+        }
+        if (region) {
+          return (
+            partner.isGlobal ||
+            partner.supportedRegions.indexOf('GLOBAL') !== -1 ||
+            partner.supportedRegions.indexOf(region) !== -1
+          );
+        }
+        return true;
+      });
+    }
+
+    function buildAddresslessGiftUrl(partnerIdOrOptions, maybeOptions) {
+      var opts =
+        typeof partnerIdOrOptions === 'string' ? maybeOptions || {} : partnerIdOrOptions || {};
+      var partnerId = typeof partnerIdOrOptions === 'string' ? partnerIdOrOptions : opts.partnerId;
+      var partner = partnerId
+        ? getPartnerById(partnerId)
+        : getAddresslessPartners({
+            region: opts.region || opts.locale,
+            credentials: opts.credentials,
+            affiliateId: opts.affiliateId,
+          })[0];
+      if (
+        !partner ||
+        !partner.supportsAddresslessLink ||
+        !isPartnerEnabled(partner, opts.credentials, opts.affiliateId)
+      ) {
+        return '';
+      }
+      var aff = resolvePartnerAffiliateId(partner, opts.credentials, opts.affiliateId);
+      if (!aff) return '';
+      var surface = sanitizeTrackingToken(opts.surface, 'direct');
+      var occasion = sanitizeTrackingToken(opts.occasion, 'general');
+      var subId = opts.subId
+        ? sanitizeSubId(opts.subId)
+        : buildAffiliateSubId(surface, occasion, opts.slot || 'addressless');
+      var amt =
+        typeof opts.amount === 'number' && isFinite(opts.amount) && opts.amount > 0
+          ? opts.amount
+          : partner.defaultAmount || 50;
+      var rendered = partner.affiliateUrlTemplate
+        .replace(/\{amount\}/g, encodeURIComponent(String(amt)))
+        .replace(/\{occasion\}/g, encodeURIComponent(occasion))
+        .replace(/\{subId\}/g, encodeURIComponent(subId))
+        .replace(/\{affiliateId\}/g, encodeURIComponent(aff))
+        .replace(/\{surface\}/g, encodeURIComponent(surface));
+      return enforceHttps(normalizeHttpsUrl(rendered));
     }
 
     function detectUserRegion(localeOrRegion) {
@@ -1329,20 +1424,8 @@
     }
 
     var WEEKDAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    var MONTH_NAMES_SHORT = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
+    // prettier-ignore
+    var MONTH_NAMES_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
     var MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -1826,6 +1909,7 @@
 
         var rendered = partner.affiliateUrlTemplate
           .replace(/\{amount\}/g, encodeURIComponent(String(amt)))
+          .replace(/\{occasion\}/g, encodeURIComponent(occasion || 'general'))
           .replace(/\{subId\}/g, encodeURIComponent(subId))
           .replace(/\{affiliateId\}/g, encodeURIComponent(aff))
           .replace(/\{surface\}/g, encodeURIComponent(surface));
@@ -3245,51 +3329,10 @@
       return variants[variantIdx % variants.length];
     }
 
+    // prettier-ignore
+    var CELEBRATION_EMOJIS = {birthday:'🎂',anniversary:'💍',valentines:'💖',mothers_day:'💐',fathers_day:'👑',christmas:'🎄',thanksgiving:'🦃',easter:'🐰',halloween:'🎃',new_year:'🥂',womens_day:'🌸',grandparents_day:'💐',boss_day:'👔',hanukkah:'🕎',independence_day:'🎆',memorial_day:'🇺🇸',sympathy:'🤍',get_well:'💐',thank_you:'🙏',milestone:'✨'};
     function getCelebrationEmoji(type) {
-      switch (type) {
-        case 'birthday':
-          return '🎂';
-        case 'anniversary':
-          return '💍';
-        case 'valentines':
-          return '💖';
-        case 'mothers_day':
-          return '💐';
-        case 'fathers_day':
-          return '👑';
-        case 'christmas':
-          return '🎄';
-        case 'thanksgiving':
-          return '🦃';
-        case 'easter':
-          return '🐰';
-        case 'halloween':
-          return '🎃';
-        case 'new_year':
-          return '🥂';
-        case 'womens_day':
-          return '🌸';
-        case 'grandparents_day':
-          return '💐';
-        case 'boss_day':
-          return '👔';
-        case 'hanukkah':
-          return '🕎';
-        case 'independence_day':
-          return '🎆';
-        case 'memorial_day':
-          return '🇺🇸';
-        case 'sympathy':
-          return '🤍';
-        case 'get_well':
-          return '💐';
-        case 'thank_you':
-          return '🙏';
-        case 'milestone':
-          return '✨';
-        default:
-          return '🎂';
-      }
+      return CELEBRATION_EMOJIS[type] || '🎂';
     }
 
     function sanitizePhoneNumber(phone) {
@@ -3297,10 +3340,21 @@
       return String(phone).replace(/\D/g, '');
     }
 
+    function isFloristOneCartUrl(url) {
+      return (
+        Boolean(url) && /^https?:\/\/(?:www\.)?floristone\.com\/cart\.cfm/i.test(String(url).trim())
+      );
+    }
+
+    function sanitizeClaimUrl(url) {
+      var s = typeof url === 'string' ? url.trim() : '';
+      return s && /^https:\/\/[^\s]+$/i.test(s) && !isFloristOneCartUrl(s) ? s : '';
+    }
+
     function buildWhatsAppTextMessage(options) {
       options = options || {};
       var greeting = (options.greeting || '').trim();
-      var giftLink = (options.giftLink || '').trim();
+      var giftLink = sanitizeClaimUrl(options.giftLink || '');
 
       if (!giftLink) {
         return greeting;
@@ -3312,7 +3366,7 @@
       } else if (options.brandName) {
         giftLine = '🎁 ' + options.brandName + ': ' + giftLink;
       } else {
-        giftLine = '🌸 Gift & Flowers Link: ' + giftLink;
+        giftLine = '🎁 Claim your gift: ' + giftLink;
       }
 
       return greeting ? greeting + '\n\n' + giftLine : giftLine;
@@ -3352,13 +3406,20 @@
           : detectUserRegion();
       var isNA = isNorthAmericaRegion(region);
       var includeGiftLink = options.includeGiftLink !== false;
+      // prettier-ignore
+      function emptyShare() { return { giftLink: '', brandName: undefined, amount: undefined, source: 'none', isNorthAmerica: isNA }; }
 
       if (!includeGiftLink) {
+        return emptyShare();
+      }
+
+      var pastedClaim = sanitizeClaimUrl(options.claimUrl || options.pastedClaimUrl || '');
+      if (pastedClaim) {
         return {
-          giftLink: '',
-          brandName: undefined,
+          giftLink: pastedClaim,
+          brandName: options.claimBrandName || undefined,
           amount: undefined,
-          source: 'none',
+          source: 'claim_link',
           isNorthAmerica: isNA,
         };
       }
@@ -3446,52 +3507,10 @@
           }
         }
 
-        return {
-          giftLink: '',
-          brandName: undefined,
-          amount: undefined,
-          source: 'none',
-          isNorthAmerica: isNA,
-        };
+        return emptyShare();
       }
 
-      if (activeTab === 'flowers') {
-        var selectedItem = options.selectedItem || options.bouquet || null;
-        if (!isNA || !selectedItem) {
-          return {
-            giftLink: '',
-            brandName: undefined,
-            amount: undefined,
-            source: 'none',
-            isNorthAmerica: isNA,
-          };
-        }
-
-        var rawBouquetUrl = selectedItem.id
-          ? getFloristOneCartUrl(selectedItem.id, {
-              affiliateId: options.affiliateId,
-              surface: options.floristSurface || options.surface || 'direct',
-              occasion: options.occasion || options.celebrationType || 'general',
-              slot: options.slot || 'slot1',
-            })
-          : selectedItem.cartUrl || '';
-        var safeBouquetUrl = rawBouquetUrl ? normalizeHttpsUrl(rawBouquetUrl) : '';
-        return {
-          giftLink: safeBouquetUrl,
-          brandName: undefined,
-          amount: undefined,
-          source: safeBouquetUrl ? 'floristone' : 'none',
-          isNorthAmerica: isNA,
-        };
-      }
-
-      return {
-        giftLink: '',
-        brandName: undefined,
-        amount: undefined,
-        source: 'none',
-        isNorthAmerica: isNA,
-      };
+      return emptyShare();
     }
 
     function buildGmailComposeUrl(options) {
@@ -3519,6 +3538,10 @@
       resetPartnerCredentials: resetPartnerCredentials,
       resolvePartnerAffiliateId: resolvePartnerAffiliateId,
       isPartnerEnabled: isPartnerEnabled,
+      getAddresslessPartners: getAddresslessPartners,
+      buildAddresslessGiftUrl: buildAddresslessGiftUrl,
+      isFloristOneCartUrl: isFloristOneCartUrl,
+      sanitizeClaimUrl: sanitizeClaimUrl,
       detectUserRegion: detectUserRegion,
       isNorthAmericaRegion: isNorthAmericaRegion,
       getPartnerById: getPartnerById,
