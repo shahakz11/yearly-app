@@ -76,11 +76,11 @@ describe('Privacy, Consent Mode v2 & HTTPS-Only Compliance Regression Suite', ()
       );
     });
 
-    it('all nine public HTML pages under docs/ load assets/analytics.js', () => {
+    it('all nine public HTML pages under docs/ load assets/analytics.js with defer', () => {
       for (const rel of PUBLIC_HTML_PAGES) {
         const html = fs.readFileSync(path.join(DOCS_DIR, rel), 'utf8');
         const expectedSrc = rel.includes('/') ? '../assets/analytics.js' : 'assets/analytics.js';
-        expect(html).toContain(`<script src="${expectedSrc}"></script>`);
+        expect(html).toContain(`<script src="${expectedSrc}" defer></script>`);
       }
     });
 
