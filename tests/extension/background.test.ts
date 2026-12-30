@@ -45,7 +45,7 @@ describe('Background Service Worker (extension/background.js)', () => {
   });
 
   describe('Lifecycle listeners (onInstalled, onStartup, onAlarm)', () => {
-    it('onInstalled creates daily alarm, opens Google Calendar on fresh install, and triggers background sync', async () => {
+    it('onInstalled creates daily alarm, opens Google Calendar on fresh install, and skips silent background sync', async () => {
       env.chrome.tabs._mockTabs = [];
       env.chrome.runtime.onInstalled._trigger({ reason: 'install' });
 
@@ -56,14 +56,21 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       await new Promise((r) => setTimeout(r, 10));
       expect(env.openedUrls).toContain('https://calendar.google.com/');
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
-        365,
-        false,
-        expect.objectContaining({ onProgress: expect.any(Function) })
-      );
+      expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
     });
 
-    it('onInstalled does NOT open a new calendar tab on extension update', async () => {
+    it('onInstalled does NOT open a new calendar tab on extension update and skips sync when disconnected', async () => {
+      mockStorage.getSettings = jest.fn().mockResolvedValue({ hasConnectedCalendar: false });
+      env.chrome.tabs._mockTabs = [];
+      env.chrome.runtime.onInstalled._trigger({ reason: 'update' });
+
+      await new Promise((r) => setTimeout(r, 10));
+      expect(env.openedUrls).toHaveLength(0);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
+    });
+
+    it('onInstalled runs silent background sync on extension update when account is connected', async () => {
+      mockStorage.getSettings = jest.fn().mockResolvedValue({ hasConnectedCalendar: true });
       env.chrome.tabs._mockTabs = [];
       env.chrome.runtime.onInstalled._trigger({ reason: 'update' });
 
@@ -73,6 +80,22 @@ describe('Background Service Worker (extension/background.js)', () => {
         365,
         false,
         expect.objectContaining({ onProgress: expect.any(Function) })
+      );
+    });
+
+    it('forwards selectAccount option through performBackgroundSync to fetchCalendarEventsViaOAuth', async () => {
+      const res = await bg.performBackgroundSync({
+        interactive: true,
+        selectAccount: true,
+      });
+      expect(res.ok).toBe(true);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
+        365,
+        true,
+        expect.objectContaining({
+          selectAccount: true,
+          onProgress: expect.any(Function),
+        })
       );
     });
 
