@@ -1,4 +1,5 @@
 import { getGitHubToken, getYearlyConstants } from './google_auth.mjs';
+import { safeFetch, UrlValidationError } from './url_guard.mjs';
 
 function requireGitHubHeaders() {
   const token = getGitHubToken();
@@ -192,29 +193,32 @@ export async function githubListArtifactsForRun(runId) {
   return data.artifacts || [];
 }
 
-export async function checkExternalUrls(urls) {
+export async function checkExternalUrls(urls, fetchOptions = {}) {
   const results = [];
   for (const url of urls.slice(0, 20)) {
     const start = Date.now();
     try {
-      const resp = await fetch(url, {
+      const { response: resp, finalUrl } = await safeFetch(url, {
         method: 'GET',
-        redirect: 'follow',
         headers: { 'User-Agent': 'YearlyOpsMCP/1.0' },
+        ...fetchOptions,
       });
+      await resp.body?.cancel?.().catch(() => {});
       results.push({
         url,
-        finalUrl: resp.url,
+        finalUrl,
         status: resp.status,
         ok: resp.ok,
         latencyMs: Date.now() - start,
       });
     } catch (err) {
+      const blocked = err instanceof UrlValidationError;
       results.push({
         url,
         ok: false,
+        blocked,
         latencyMs: Date.now() - start,
-        error: err.message,
+        error: err?.message || 'Outbound URL check failed.',
       });
     }
   }
