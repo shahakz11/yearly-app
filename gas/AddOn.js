@@ -1537,6 +1537,19 @@ function onCalendarHomepage(_e) {
       logAddOnInfo('[Auto-Gifter] Note adding settings section: ' + sErr);
     }
 
+    var diagnosticsSection = CardService.newCardSection().setHeader('Diagnostics');
+    diagnosticsSection.addWidget(
+      CardService.newDecoratedText()
+        .setText('<b>System Health &amp; Logs</b>')
+        .setBottomLabel('Inspect recent local diagnostic entries recorded by Yearly.')
+        .setWrapText(true)
+    );
+    var healthLogsBtn = CardService.newTextButton()
+      .setText('📊 View Health Logs')
+      .setOnClickAction(CardService.newAction().setFunctionName('onViewHealthLogsCard'));
+    diagnosticsSection.addWidget(CardService.newButtonSet().addButton(healthLogsBtn));
+    card.addSection(diagnosticsSection);
+
     try {
       var disclosureSec = createAffiliateDisclosureSection();
       if (disclosureSec) {
@@ -1689,6 +1702,89 @@ function createAffiliateDisclosureSection() {
     logAddOnInfo('[Auto-Gifter] Note building disclosure section: ' + err);
     return null;
   }
+}
+
+/**
+ * Action callback to view system health diagnostics info in CardService.
+ * Reads bounded recent health logs from PropertiesService.getUserProperties()
+ * and logs any storage errors explicitly to Google Cloud Logging via console.error.
+ */
+function onViewHealthLogsCard(_e) {
+  var card = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Yearly 📊', 'System Health & Diagnostic Logs')
+  );
+
+  var section = CardService.newCardSection().setHeader('Cloud Logging (Stackdriver)');
+
+  section.addWidget(
+    CardService.newDecoratedText()
+      .setText(
+        'Diagnostic logs are recorded in Google Cloud Logging and recent entries are cached in your Google user properties.'
+      )
+      .setBottomLabel(
+        'Yearly operates in least-privilege zero-database mode without Google Sheets access.'
+      )
+      .setWrapText(true)
+  );
+
+  var recentLogs = [];
+  try {
+    var obs = getObservability();
+    if (obs && typeof obs.getHealthLogs === 'function') {
+      recentLogs = obs.getHealthLogs(10);
+    } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var raw = PropertiesService.getUserProperties().getProperty('AUTOGIFTER_HEALTH_LOGS');
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          recentLogs = parsed.slice(-10).reverse();
+        }
+      }
+    }
+  } catch (err) {
+    console.error(
+      '[Auto-Gifter] Failed to read health logs from UserProperties: ' +
+        (err && err.message ? err.message : String(err))
+    );
+  }
+
+  if (recentLogs.length > 0) {
+    for (var i = 0; i < recentLogs.length; i++) {
+      var entry = recentLogs[i] || {};
+      var sev = escapeCardHtml(entry.severity || 'INFO');
+      var comp = escapeCardHtml(entry.component || 'System');
+      var msg = escapeCardHtml(entry.message || '');
+      var ts = escapeCardHtml(entry.timestamp || '');
+      var metaParts = [];
+      if (ts) metaParts.push(ts);
+      if (entry.surface) metaParts.push(escapeCardHtml(entry.surface));
+      if (entry.durationMs !== undefined && entry.durationMs !== null && entry.durationMs !== '') {
+        metaParts.push(escapeCardHtml(entry.durationMs) + 'ms');
+      }
+      section.addWidget(
+        CardService.newDecoratedText()
+          .setTopLabel(sev + ' • ' + comp)
+          .setText(msg)
+          .setBottomLabel(metaParts.join(' • '))
+          .setWrapText(true)
+      );
+    }
+  } else {
+    section.addWidget(
+      CardService.newDecoratedText()
+        .setText('No recent diagnostic entries recorded yet.')
+        .setBottomLabel('Run a calendar sync or open an event to populate local health logs.')
+        .setWrapText(true)
+    );
+  }
+
+  var backHomeBtn = CardService.newTextButton()
+    .setText('← Back to Home')
+    .setOnClickAction(CardService.newAction().setFunctionName('onCalendarHomepage'));
+  section.addWidget(CardService.newButtonSet().addButton(backHomeBtn));
+
+  card.addSection(section);
+  return card.build();
 }
 
 /**
@@ -4258,6 +4354,7 @@ if (typeof module !== 'undefined' && module.exports) {
     buildReauthorizationCard: buildReauthorizationCard,
     createReminderSettingsSection: createReminderSettingsSection,
     onSaveAddonSettings: onSaveAddonSettings,
+    onViewHealthLogsCard: onViewHealthLogsCard,
     getUserReminderSettings: getUserReminderSettings,
     saveUserReminderSettings: saveUserReminderSettings,
     getUserSyncWindowDays: getUserSyncWindowDays,

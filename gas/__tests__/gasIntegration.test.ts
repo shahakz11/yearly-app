@@ -82,6 +82,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(manifest.addOns.common.universalActions).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
+            label: 'View Health Logs',
+            runFunction: 'onViewHealthLogsCard',
+          }),
+          expect.objectContaining({
             label: 'Privacy Policy',
             openLink: 'https://yearly.click/privacy.html',
           }),
@@ -2169,6 +2173,32 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(joined).not.toContain(marker);
     });
 
+    it('escapes untrusted health log fields in onViewHealthLogsCard DecoratedText widgets', () => {
+      MockPropertiesService.getUserProperties().setProperty(
+        Observability.HEALTH_LOGS_PROP_KEY,
+        JSON.stringify([
+          {
+            timestamp: `2026-10-01T12:00:00Z ${marker}`,
+            surface: `gas_addon ${marker}`,
+            severity: `INFO ${marker}`,
+            component: marker,
+            durationMs: 123,
+            message: `Canary ${marker}`,
+          },
+        ])
+      );
+
+      const healthCard = AddOn.onViewHealthLogsCard({});
+      const fields = collectDecoratedTextFields(healthCard);
+      const joined = fields.join('\n');
+
+      expect(joined).toContain('&lt;a href=');
+      expect(joined).toContain(`Canary ${escapedMarker}`);
+      expect(joined).toContain('123ms');
+      expect(joined).not.toContain('<a href=');
+      expect(joined).not.toContain(marker);
+    });
+
     it('escapes untrusted event titles in onCalendarEventOpen for non-celebration and celebration cards', () => {
       MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_non_celeb_1',
@@ -2477,6 +2507,16 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
       );
       expect(settingsSection).toBeDefined();
+
+      const diagnosticsSection = card.sections.find((s: any) => s.header === 'Diagnostics');
+      expect(diagnosticsSection).toBeDefined();
+      const diagBtnSet = diagnosticsSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(diagBtnSet).toBeDefined();
+      const healthLogsBtn = diagBtnSet.buttons.find(
+        (b: any) => b.onClickAction && b.onClickAction.functionName === 'onViewHealthLogsCard'
+      );
+      expect(healthLogsBtn).toBeDefined();
+      expect(healthLogsBtn.text).toContain('View Health Logs');
     });
   });
 
@@ -2754,7 +2794,6 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
     it('buildNonCelebrationCard renders Treat as Celebration override button and Support & FAQ link', () => {
       const card = AddOn.buildNonCelebrationCard(
         { id: 'evt_mom_60', summary: "Mom's Big 60" },
-        { isCelebration: false },
         'primary',
         'evt_mom_60'
       );
