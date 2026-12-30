@@ -194,22 +194,22 @@
 
   <!-- Header -->
   <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+    <div class="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
       <!-- Logo -->
-      <a href="/" class="flex items-center gap-2.5 group transition" title="Yearly Home">
+      <a href="/" class="flex items-center gap-2 sm:gap-2.5 shrink-0 group transition" title="Yearly Home">
         <img src="../assets/icon-128.png" alt="" width="32" height="32" class="w-8 h-8 rounded-xl shadow-sm group-hover:scale-105 transition-transform object-contain" />
         <div class="flex flex-col">
           <div class="flex items-center gap-1.5">
             <span class="font-extrabold text-lg text-slate-900 tracking-tight">Yearly</span>
-            <span class="text-[10px] font-bold uppercase tracking-wider bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded-full">Quiz</span>
+            <span class="hidden sm:inline-flex text-[10px] font-bold uppercase tracking-wider bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded-full">Quiz</span>
           </div>
         </div>
       </a>
 
       <!-- Header CTAs -->
-      <div class="flex items-center gap-2 sm:gap-3">
+      <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
         <button id="btn-toggle-motion" type="button" aria-pressed="false" aria-label="Pause animations"
-          class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50 whitespace-nowrap cursor-pointer">
+          class="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50 whitespace-nowrap cursor-pointer">
           <svg focusable="false" id="motion-toggle-icon" aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="currentColor" viewBox="0 0 24 24">
             <rect x="6" y="4" width="4" height="16" rx="1"></rect>
             <rect x="14" y="4" width="4" height="16" rx="1"></rect>
@@ -219,14 +219,19 @@
         <a href="/" class="hidden sm:inline-flex text-xs font-semibold text-slate-600 hover:text-rose-600 transition whitespace-nowrap">
           ← Back to Yearly.click
         </a>
-        <a id="header-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-          data-cta-location="header" data-cta-target="chrome_web_store"
-          class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-1.5 sm:py-2 rounded-full sm:rounded-xl shadow-sm hover:shadow transition transform hover:-translate-y-0.5 whitespace-nowrap">
-          <svg focusable="false" id="header-cta-chrome-icon" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
-          </svg>
-          <span id="header-cta-label">Add to Chrome (Free)</span>
-        </a>
+        <div data-install-slot="quiz_header" class="inline-flex items-center">
+          <a id="header-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+            data-install-role="primary" data-cta-location="header" data-cta-target="chrome_web_store"
+            class="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full sm:rounded-xl shadow-sm hover:shadow transition transform hover:-translate-y-0.5 whitespace-nowrap">
+            <svg focusable="false" id="header-cta-chrome-icon" data-install-icon="chrome" class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
+            </svg>
+            <svg focusable="false" id="header-cta-workspace-icon" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+            </svg>
+            <span id="header-cta-label" data-install-label>Add to Chrome</span>
+          </a>
+        </div>
       </div>
     </div>
   </header>
@@ -591,21 +596,24 @@
             </div>
 
             <!-- Primary CTA Actions -->
-            <div class="pt-2 space-y-4">
+            <div class="pt-2 space-y-4" data-install-slot="quiz_results">
               <div id="result-cta-actions" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                 <a id="result-primary-cta" href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-                  data-cta-location="result_primary" data-cta-target="chrome_web_store"
+                  data-install-role="primary" data-cta-location="result_primary" data-cta-target="chrome_web_store"
                   class="inline-flex items-center justify-center gap-2.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-bold text-sm sm:text-base px-6 py-3.5 rounded-2xl shadow-lg shadow-rose-600/40 hover:shadow-rose-600/60 transition transform hover:-translate-y-0.5 cursor-pointer text-center">
-                  <svg focusable="false" id="result-primary-chrome-icon" class="w-5 h-5 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <svg focusable="false" id="result-primary-chrome-icon" data-install-icon="chrome" class="w-5 h-5 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 0C5.372 0 0 5.373 0 12s5.372 12 12 12c6.626 0 12-5.373 12-12S18.626 0 12 0zm0 17.5c-3.038 0-5.5-2.462-5.5-5.5s2.462-5.5 5.5-5.5 5.5 2.462 5.5 5.5-2.462 5.5-5.5 5.5z"/>
                   </svg>
-                  <span id="result-primary-cta-label">Add to Chrome — It's Free</span>
+                  <svg focusable="false" id="result-primary-workspace-icon" data-install-icon="workspace" class="hidden w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+                  </svg>
+                  <span id="result-primary-cta-label" data-install-label>Add to Chrome — It's Free</span>
                 </a>
 
                 <a id="result-secondary-cta" href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
-                  data-cta-location="result_secondary" data-cta-target="workspace_marketplace"
+                  data-install-role="secondary" data-cta-location="result_secondary" data-cta-target="workspace_marketplace"
                   class="inline-flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-semibold px-5 py-3.5 rounded-2xl transition text-center">
-                  <span id="result-secondary-cta-label">Google Workspace Add-on</span>
+                  <span id="result-secondary-cta-label" data-install-label>Google Workspace Add-on</span>
                 </a>
 
                 <a id="result-learn-more-desktop" href="/" class="inline-flex items-center justify-center text-xs font-semibold text-slate-300 yearly-text-muted-on-dark hover:text-white transition px-3 py-2 text-center">
@@ -613,7 +621,7 @@
                 </a>
               </div>
 
-              <p id="result-primary-cta-note" class="hidden text-xs text-slate-300 text-center sm:text-left">
+              <p id="result-primary-cta-note" data-install-note class="hidden text-xs text-slate-300 text-center sm:text-left">
                 Works inside Google Calendar on phone or any browser.
               </p>
 
@@ -957,6 +965,9 @@
       </div>
     </div>
   </footer>
+
+  <!-- Shared Browser Detection, Adaptive Install CTAs & Store Click Tracking -->
+  <script src="../assets/install-cta.js"></script>
 
   <!-- ========================================== -->
   <!-- QUIZ JAVASCRIPT ENGINE                     -->
@@ -1392,112 +1403,60 @@
     }
 
     // -------------------------------------------------------------
-    // Client-Side Device & Browser Detection (Zero-Backend)
+    // Client-Side Device & Browser Detection (Shared install-cta.js)
     // -------------------------------------------------------------
     function detectDeviceContext() {
+      if (window.YearlyInstallCta && typeof window.YearlyInstallCta.detectPlatform === 'function') {
+        const detected = window.YearlyInstallCta.detectPlatform();
+        return {
+          isMobile: detected.isMobile,
+          isDesktopChrome: detected.isDesktopChrome,
+          isDesktopChromium: detected.isDesktopChromium,
+          browserType: detected.platform,
+        };
+      }
       const ua = navigator.userAgent || '';
-      const hasTouch = ('ontouchstart' in window) || ((navigator.maxTouchPoints || 0) > 0);
-      const isMobileViewport = window.matchMedia
-        ? window.matchMedia('(max-width: 767px)').matches
-        : window.innerWidth < 768;
       const isIPadDesktopMode = /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
-      const isMobileUA = Boolean(navigator.userAgentData && navigator.userAgentData.mobile)
-        || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)
-        || isIPadDesktopMode;
-      const isMobile = isMobileUA || isMobileViewport || (hasTouch && window.innerWidth <= 1024);
-
-      const isChromiumUA = /Chrome\/|Chromium\//i.test(ua)
-        && !/Edg\/|OPR\/|Opera|Firefox\/|FxiOS|SamsungBrowser|YaBrowser|UCBrowser/i.test(ua);
-      const isDesktopChrome = !isMobile && isChromiumUA;
+      const isMobile =
+        Boolean(navigator.userAgentData && navigator.userAgentData.mobile) ||
+        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua) ||
+        isIPadDesktopMode;
+      const isDesktopChrome =
+        !isMobile &&
+        /Chrome\//i.test(ua) &&
+        !/Edg\/|OPR\/|Opera|Firefox\/|FxiOS|SamsungBrowser|YaBrowser|UCBrowser/i.test(ua);
       const browserType = isMobile
         ? 'mobile'
-        : (isDesktopChrome ? 'desktop_chrome' : 'desktop_non_chrome');
-
-      return { isMobile, isDesktopChrome, browserType };
+        : isDesktopChrome
+          ? 'desktop_chrome'
+          : 'desktop_non_chromium';
+      return { isMobile, isDesktopChrome, isDesktopChromium: isDesktopChrome, browserType };
     }
 
     let deviceContext = detectDeviceContext();
 
     function applyDeviceAwareCtas() {
-      deviceContext = detectDeviceContext();
+      if (window.YearlyInstallCta && typeof window.YearlyInstallCta.applyAdaptiveCtas === 'function') {
+        const detected = window.YearlyInstallCta.applyAdaptiveCtas();
+        deviceContext = {
+          isMobile: detected.isMobile,
+          isDesktopChrome: detected.isDesktopChrome,
+          isDesktopChromium: detected.isDesktopChromium,
+          browserType: detected.platform,
+        };
+      } else {
+        deviceContext = detectDeviceContext();
+      }
 
-      const headerCta = document.getElementById('header-primary-cta');
-      const headerChromeIcon = document.getElementById('header-cta-chrome-icon');
-      const headerCtaLabel = document.getElementById('header-cta-label');
-
-      const resultPrimaryCta = document.getElementById('result-primary-cta');
-      const resultPrimaryChromeIcon = document.getElementById('result-primary-chrome-icon');
-      const resultPrimaryCtaLabel = document.getElementById('result-primary-cta-label');
-      const resultPrimaryCtaNote = document.getElementById('result-primary-cta-note');
-      const resultSecondaryCta = document.getElementById('result-secondary-cta');
-      const resultSecondaryCtaLabel = document.getElementById('result-secondary-cta-label');
       const resultLearnMoreDesktop = document.getElementById('result-learn-more-desktop');
       const resultLearnMoreMobile = document.getElementById('result-learn-more-mobile');
       const mobileHandoffCard = document.getElementById('mobile-handoff-card');
 
-      if (!deviceContext.isDesktopChrome) {
-        // Mobile & non-Chrome desktop: promote Google Workspace Add-on
-        if (headerCta) {
-          headerCta.href = WORKSPACE_ADDON_URL;
-          headerCta.dataset.ctaTarget = 'workspace_marketplace';
-        }
-        if (headerChromeIcon) headerChromeIcon.classList.add('hidden');
-        if (headerCtaLabel) headerCtaLabel.textContent = 'Get Calendar Add-on';
-
-        if (resultPrimaryCta) {
-          resultPrimaryCta.href = WORKSPACE_ADDON_URL;
-          resultPrimaryCta.dataset.ctaTarget = 'workspace_marketplace';
-        }
-        if (resultPrimaryChromeIcon) resultPrimaryChromeIcon.classList.add('hidden');
-        if (resultPrimaryCtaLabel) resultPrimaryCtaLabel.textContent = 'Install Google Workspace Add-on — Free';
-
-        if (resultPrimaryCtaNote) {
-          resultPrimaryCtaNote.textContent = deviceContext.isMobile
-            ? 'Works inside Google Calendar on phone or any browser.'
-            : 'Works directly inside Google Calendar in any browser — no Chrome required.';
-          resultPrimaryCtaNote.classList.remove('hidden');
-        }
-
-        if (deviceContext.isMobile) {
-          if (resultSecondaryCta) resultSecondaryCta.classList.add('hidden');
-          if (resultLearnMoreDesktop) resultLearnMoreDesktop.classList.add('hidden');
-          if (resultLearnMoreMobile) resultLearnMoreMobile.classList.remove('hidden');
-          if (mobileHandoffCard) mobileHandoffCard.classList.remove('hidden');
-        } else {
-          // Desktop non-Chrome (Safari, Firefox, etc.): keep Chrome extension as secondary option
-          if (resultSecondaryCta) {
-            resultSecondaryCta.href = CHROME_STORE_URL;
-            resultSecondaryCta.dataset.ctaTarget = 'chrome_web_store';
-            resultSecondaryCta.classList.remove('hidden');
-          }
-          if (resultSecondaryCtaLabel) resultSecondaryCtaLabel.textContent = 'Chrome Extension (Desktop Chrome)';
-          if (resultLearnMoreDesktop) resultLearnMoreDesktop.classList.remove('hidden');
-          if (resultLearnMoreMobile) resultLearnMoreMobile.classList.add('hidden');
-          if (mobileHandoffCard) mobileHandoffCard.classList.add('hidden');
-        }
+      if (deviceContext.isMobile) {
+        if (resultLearnMoreDesktop) resultLearnMoreDesktop.classList.add('hidden');
+        if (resultLearnMoreMobile) resultLearnMoreMobile.classList.remove('hidden');
+        if (mobileHandoffCard) mobileHandoffCard.classList.remove('hidden');
       } else {
-        // Desktop Chrome: keep Chrome Web Store primary + Workspace Add-on secondary
-        if (headerCta) {
-          headerCta.href = CHROME_STORE_URL;
-          headerCta.dataset.ctaTarget = 'chrome_web_store';
-        }
-        if (headerChromeIcon) headerChromeIcon.classList.remove('hidden');
-        if (headerCtaLabel) headerCtaLabel.textContent = 'Add to Chrome (Free)';
-
-        if (resultPrimaryCta) {
-          resultPrimaryCta.href = CHROME_STORE_URL;
-          resultPrimaryCta.dataset.ctaTarget = 'chrome_web_store';
-        }
-        if (resultPrimaryChromeIcon) resultPrimaryChromeIcon.classList.remove('hidden');
-        if (resultPrimaryCtaLabel) resultPrimaryCtaLabel.textContent = "Add to Chrome — It's Free";
-        if (resultPrimaryCtaNote) resultPrimaryCtaNote.classList.add('hidden');
-
-        if (resultSecondaryCta) {
-          resultSecondaryCta.href = WORKSPACE_ADDON_URL;
-          resultSecondaryCta.dataset.ctaTarget = 'workspace_marketplace';
-          resultSecondaryCta.classList.remove('hidden');
-        }
-        if (resultSecondaryCtaLabel) resultSecondaryCtaLabel.textContent = 'Google Workspace Add-on';
         if (resultLearnMoreDesktop) resultLearnMoreDesktop.classList.remove('hidden');
         if (resultLearnMoreMobile) resultLearnMoreMobile.classList.add('hidden');
         if (mobileHandoffCard) mobileHandoffCard.classList.add('hidden');
@@ -1505,6 +1464,7 @@
 
       if (window.YearlyAnalytics) {
         window.YearlyAnalytics.setContext({
+          detected_platform: deviceContext.browserType,
           device_type: deviceContext.browserType,
           quiz_tier: currentTierKey || 'pre_result'
         });
