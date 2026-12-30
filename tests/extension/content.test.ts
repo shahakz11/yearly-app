@@ -2757,4 +2757,408 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(contentCss).not.toMatch(/:has\(\s*>\s*\.autogifter-badge[\s\S]*!important/);
     });
   });
+
+  describe('Batched badge layout reads/writes and rAF resize coalescing', () => {
+    function createTrackedCelebrationChip(
+      grid: MockElement,
+      index: number,
+      geometry: { left: number; top: number; width: number; height: number }
+    ): MockElement {
+      const chip = env.document.createElement('div');
+      chip.setAttribute('data-eventchip', '');
+      chip.setAttribute('data-eventid', `batch-evt-${index}`);
+      chip.setAttribute(
+        'aria-label',
+        `Friend ${index}'s Birthday 🎂, All day, Monday, October ${index + 1}, 2026`
+      );
+      const span = env.document.createElement('span');
+      span.textContent = `Friend ${index}'s Birthday 🎂`;
+      chip.appendChild(span);
+      Object.assign(chip as any, {
+        offsetLeft: geometry.left,
+        offsetTop: geometry.top,
+        offsetWidth: geometry.width,
+        offsetHeight: geometry.height,
+      });
+      grid.appendChild(chip);
+      return chip;
+    }
+
+    function instrumentChipGeometry(
+      chip: MockElement,
+      state: { left: number; top: number; width: number; height: number },
+      onRead: (prop: string) => void
+    ): void {
+      Object.defineProperties(chip, {
+        offsetLeft: {
+          configurable: true,
+          get: () => {
+            onRead('offsetLeft');
+            return state.left;
+          },
+        },
+        offsetTop: {
+          configurable: true,
+          get: () => {
+            onRead('offsetTop');
+            return state.top;
+          },
+        },
+        offsetWidth: {
+          configurable: true,
+          get: () => {
+            onRead('offsetWidth');
+            return state.width;
+          },
+        },
+        offsetHeight: {
+          configurable: true,
+          get: () => {
+            onRead('offsetHeight');
+            return state.height;
+          },
+        },
+      });
+    }
+
+    function instrumentBadgeStyleWrites(
+      badge: MockElement,
+      onWrite: (prop: 'left' | 'top', value: string) => void
+    ): void {
+      let leftVal = badge.style.left || '';
+      let topVal = badge.style.top || '';
+      Object.defineProperties(badge.style, {
+        left: {
+          configurable: true,
+          get: () => leftVal,
+          set: (val: string) => {
+            leftVal = val;
+            onWrite('left', val);
+          },
+        },
+        top: {
+          configurable: true,
+          get: () => topVal,
+          set: (val: string) => {
+            topVal = val;
+            onWrite('top', val);
+          },
+        },
+      });
+    }
+
+    it('repositionTrackedBadges completes all offset geometry reads before any badge.style write', () => {
+      const grid = env.document.createElement('div');
+      grid.setAttribute('role', 'main');
+      env.document.body.appendChild(grid);
+
+      const states = [
+        { left: 10, top: 20, width: 180, height: 28 },
+        { left: 200, top: 40, width: 160, height: 60 },
+        { left: 380, top: 60, width: 150, height: 24 },
+        { left: 540, top: 80, width: 140, height: 50 },
+      ];
+      const chips = states.map((s, idx) => createTrackedCelebrationChip(grid, idx, s));
+      expect(content.scanAndInjectBadges(env.document.body)).toBe(4);
+
+      const ops: string[] = [];
+      chips.forEach((chip, idx) => {
+        const badge = getSiblingBadge(chip)!;
+        expect(badge).not.toBeNull();
+        // Shift chip geometry so every badge requires a style write
+        states[idx].left += 15;
+        states[idx].top += 10;
+        instrumentChipGeometry(chip, states[idx], (prop) => ops.push(`read:${idx}:${prop}`));
+        instrumentBadgeStyleWrites(badge, (prop) => ops.push(`write:${idx}:${prop}`));
+      });
+
+      content.repositionTrackedBadges();
+
+      const readIndices = ops
+        .map((op, i) => (op.startsWith('read:') ? i : -1))
+        .filter((i) => i >= 0);
+      const writeIndices = ops
+        .map((op, i) => (op.startsWith('write:') ? i : -1))
+        .filter((i) => i >= 0);
+
+      expect(readIndices.length).toBeGreaterThanOrEqual(16);
+      expect(writeIndices.length).toBe(8);
+      expect(Math.max(...readIndices)).toBeLessThan(Math.min(...writeIndices));
+
+      // Verify exact coordinates were applied
+      expect(getSiblingBadge(chips[0])!.style.left).toBe('179px');
+      expect(getSiblingBadge(chips[0])!.style.top).toBe('32px');
+      expect(getSiblingBadge(chips[1])!.style.left).toBe('349px');
+      expect(getSiblingBadge(chips[1])!.style.top).toBe('54px');
+    });
+
+    it('scanCalendarChips completes all insertBefore DOM mutations before geometry reads and style writes', () => {
+      const grid = env.document.createElement('div');
+      grid.setAttribute('role', 'main');
+      env.document.body.appendChild(grid);
+
+      const states = [
+        { left: 10, top: 20, width: 180, height: 28 },
+        { left: 210, top: 50, width: 160, height: 60 },
+        { left: 410, top: 80, width: 140, height: 20 },
+      ];
+      const chips = states.map((s, idx) => createTrackedCelebrationChip(grid, idx, s));
+      const ops: string[] = [];
+
+      chips.forEach((chip, idx) => {
+        instrumentChipGeometry(chip, states[idx], (prop) => ops.push(`read:${idx}:${prop}`));
+      });
+
+      const origInsertBefore = grid.insertBefore.bind(grid);
+      grid.insertBefore = ((newNode: MockElement, refNode: MockElement | null) => {
+        ops.push(`insert:${ops.length}`);
+        instrumentBadgeStyleWrites(newNode, (prop) => ops.push(`write:${prop}`));
+        return origInsertBefore(newNode, refNode);
+      }) as typeof grid.insertBefore;
+
+      expect(content.scanAndInjectBadges(env.document.body)).toBe(3);
+
+      const insertIndices = ops
+        .map((op, i) => (op.startsWith('insert:') ? i : -1))
+        .filter((i) => i >= 0);
+      const readIndices = ops
+        .map((op, i) => (op.startsWith('read:') ? i : -1))
+        .filter((i) => i >= 0);
+      const writeIndices = ops
+        .map((op, i) => (op.startsWith('write:') ? i : -1))
+        .filter((i) => i >= 0);
+
+      expect(insertIndices.length).toBe(3);
+      expect(readIndices.length).toBeGreaterThanOrEqual(12);
+      expect(writeIndices.length).toBe(6);
+
+      // Strict 3-phase order: all DOM inserts -> all geometry reads -> all style writes
+      expect(Math.max(...insertIndices)).toBeLessThan(Math.min(...readIndices));
+      expect(Math.max(...readIndices)).toBeLessThan(Math.min(...writeIndices));
+    });
+
+    it('skips redundant badge.style.left and badge.style.top writes when coordinates are unchanged', () => {
+      const grid = env.document.createElement('div');
+      grid.setAttribute('role', 'main');
+      env.document.body.appendChild(grid);
+
+      const state = { left: 10, top: 40, width: 180, height: 28 };
+      const chip = createTrackedCelebrationChip(grid, 0, state);
+      expect(content.scanAndInjectBadges(env.document.body)).toBe(1);
+
+      const badge = getSiblingBadge(chip)!;
+      expect(badge.style.left).toBe('164px');
+      expect(badge.style.top).toBe('42px');
+
+      const writes: Array<{ prop: string; value: string }> = [];
+      instrumentChipGeometry(chip, state, () => {});
+      instrumentBadgeStyleWrites(badge, (prop, value) => writes.push({ prop, value }));
+
+      // Unchanged geometry -> zero style writes via repositionTrackedBadges, positionBadgeForChip, and scanAndInjectBadges
+      content.repositionTrackedBadges();
+      content.positionBadgeForChip(chip, badge);
+      content.scanAndInjectBadges(env.document.body);
+      expect(writes).toHaveLength(0);
+
+      // Change only horizontal coordinate -> only style.left is written
+      state.left = 25;
+      content.repositionTrackedBadges();
+      expect(writes).toEqual([{ prop: 'left', value: '179px' }]);
+
+      // Change only vertical coordinate -> only style.top is written
+      writes.length = 0;
+      state.top = 70;
+      content.repositionTrackedBadges();
+      expect(writes).toEqual([{ prop: 'top', value: '72px' }]);
+    });
+
+    it('coalesces burst window resize events into one requestAnimationFrame reposition per frame', () => {
+      const rafCallbacks: Array<(ts: number) => void> = [];
+      const rafSpy = jest.fn((cb: (ts: number) => void) => {
+        rafCallbacks.push(cb);
+        return rafCallbacks.length;
+      });
+      env.window.requestAnimationFrame = rafSpy;
+
+      try {
+        const grid = env.document.createElement('div');
+        grid.setAttribute('role', 'main');
+        env.document.body.appendChild(grid);
+
+        const state = { left: 10, top: 40, width: 180, height: 28 };
+        const chip = createTrackedCelebrationChip(grid, 0, state);
+        content.initCalendarObserver(env.document.body);
+
+        const badge = getSiblingBadge(chip)!;
+        expect(badge.style.left).toBe('164px');
+        expect(badge.style.top).toBe('42px');
+
+        let readCount = 0;
+        let writeCount = 0;
+        instrumentChipGeometry(chip, state, () => {
+          readCount++;
+        });
+        instrumentBadgeStyleWrites(badge, () => {
+          writeCount++;
+        });
+
+        // Dispatch 10 burst resize events within a single animation frame
+        for (let i = 1; i <= 10; i++) {
+          state.left = 10 + i * 5;
+          state.width = 180 - i * 2;
+          env.document.dispatchEvent(new MockEvent('resize'));
+        }
+
+        // Only one rAF scheduled and zero synchronous layout reads/writes before frame runs
+        expect(rafSpy).toHaveBeenCalledTimes(1);
+        expect(rafCallbacks).toHaveLength(1);
+        expect(readCount).toBe(0);
+        expect(writeCount).toBe(0);
+
+        // Flush the animation frame -> single reposition using the latest chip geometry
+        // state.left = 60, state.width = 160 -> left = 60 + 160 - 24 - 2 = 194px
+        rafCallbacks.shift()!(16.7);
+        expect(badge.style.left).toBe('194px');
+        expect(badge.style.top).toBe('42px');
+        expect(writeCount).toBe(1); // Only left changed; top was skipped by dirty check
+
+        // Subsequent resize after frame completes schedules a new rAF
+        state.top = 60;
+        env.document.dispatchEvent(new MockEvent('resize'));
+        expect(rafSpy).toHaveBeenCalledTimes(2);
+        rafCallbacks.shift()!(33.4);
+        expect(badge.style.top).toBe('62px');
+      } finally {
+        delete env.window.requestAnimationFrame;
+      }
+    });
+
+    it('preserves immediate badge positioning when injectBadge is called directly', () => {
+      const grid = env.document.createElement('div');
+      grid.setAttribute('role', 'main');
+      env.document.body.appendChild(grid);
+
+      const chip = createTrackedCelebrationChip(grid, 0, {
+        left: 20,
+        top: 30,
+        width: 150,
+        height: 28,
+      });
+
+      const badge = content.injectBadge(
+        chip,
+        {
+          isCelebration: true,
+          celebrationType: 'birthday',
+          recipientName: 'Friend 0',
+          confidenceScore: 95,
+        },
+        "Friend 0's Birthday 🎂"
+      );
+
+      expect(badge).not.toBeNull();
+      // left = 20 + 150 - 24 - 2 = 144px, top = 30 + round((28 - 24) / 2) = 32px
+      expect(badge.style.left).toBe('144px');
+      expect(badge.style.top).toBe('32px');
+    });
+
+    it('benchmark: reduces forced synchronous layouts from O(B) / O(F*B) to <= 1 per pass', () => {
+      const BADGE_COUNT = 20;
+      const RESIZE_BURST = 10;
+
+      // Helper modeling browser layout invalidation:
+      // Any DOM mutation or style write marks layout dirty; any offset* read while dirty
+      // forces a synchronous layout and clears the dirty bit.
+      function runLegacyInterleavedReposition(count: number): number {
+        let layoutDirty = true;
+        let forcedLayouts = 0;
+        for (let i = 0; i < count; i++) {
+          if (layoutDirty) {
+            forcedLayouts++;
+            layoutDirty = false;
+          }
+          // Legacy interleaved write immediately dirties layout for the next badge's read
+          layoutDirty = true;
+        }
+        return forcedLayouts;
+      }
+
+      const legacyScanForcedLayouts = runLegacyInterleavedReposition(BADGE_COUNT);
+      const legacyResizeBurstForcedLayouts =
+        runLegacyInterleavedReposition(BADGE_COUNT) * RESIZE_BURST;
+
+      // Now measure actual batched implementation across B = 20 celebration chips
+      const grid = env.document.createElement('div');
+      grid.setAttribute('role', 'main');
+      env.document.body.appendChild(grid);
+
+      let layoutDirty = false;
+      let scanForcedLayouts = 0;
+      const states = Array.from({ length: BADGE_COUNT }, (_, idx) => ({
+        left: 10 + idx * 12,
+        top: 20 + idx * 8,
+        width: 180,
+        height: 28,
+      }));
+      const chips = states.map((s, idx) => createTrackedCelebrationChip(grid, idx, s));
+
+      chips.forEach((chip, idx) => {
+        instrumentChipGeometry(chip, states[idx], () => {
+          if (layoutDirty) {
+            scanForcedLayouts++;
+            layoutDirty = false;
+          }
+        });
+      });
+
+      const origInsertBefore = grid.insertBefore.bind(grid);
+      grid.insertBefore = ((newNode: MockElement, refNode: MockElement | null) => {
+        layoutDirty = true;
+        instrumentBadgeStyleWrites(newNode, () => {
+          layoutDirty = true;
+        });
+        return origInsertBefore(newNode, refNode);
+      }) as typeof grid.insertBefore;
+
+      expect(content.scanAndInjectBadges(env.document.body)).toBe(BADGE_COUNT);
+      expect(legacyScanForcedLayouts).toBe(BADGE_COUNT);
+      expect(scanForcedLayouts).toBeLessThanOrEqual(1);
+
+      // Measure rAF-coalesced resize burst across F = 10 resize events on B = 20 badges
+      const rafQueue: Array<(ts: number) => void> = [];
+      env.window.requestAnimationFrame = (cb: (ts: number) => void) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      };
+
+      try {
+        content.initCalendarObserver(env.document.body);
+        layoutDirty = true;
+        let resizeForcedLayouts = 0;
+        chips.forEach((chip, idx) => {
+          instrumentChipGeometry(chip, states[idx], () => {
+            if (layoutDirty) {
+              resizeForcedLayouts++;
+              layoutDirty = false;
+            }
+          });
+        });
+
+        for (let f = 0; f < RESIZE_BURST; f++) {
+          states.forEach((s) => {
+            s.left += 2;
+          });
+          env.document.dispatchEvent(new MockEvent('resize'));
+        }
+
+        expect(rafQueue).toHaveLength(1);
+        rafQueue.shift()!(16.7);
+
+        expect(legacyResizeBurstForcedLayouts).toBe(BADGE_COUNT * RESIZE_BURST);
+        expect(resizeForcedLayouts).toBeLessThanOrEqual(1);
+      } finally {
+        delete env.window.requestAnimationFrame;
+      }
+    });
+  });
 });

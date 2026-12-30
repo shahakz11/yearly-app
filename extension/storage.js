@@ -42,6 +42,7 @@
     var BACKOFF_BASE_DELAY_MS = 200;
     var MAX_PAGES_PER_CALENDAR = 20;
     var MAX_PATCH_CONCURRENCY = 5;
+    var ENRICH_PROGRESS_THROTTLE_MS = 150;
     var EVENTS_LIST_FIELDS = 'nextPageToken,items(id,summary,description,start,reminders)';
 
     var OAUTH_CLIENT_MAP = {
@@ -2852,6 +2853,31 @@
         if (enrichCandidates.length > 0) {
           var totalToEnrich = enrichCandidates.length;
           var completedEnrichSteps = 0;
+          var lastEnrichProgressAt = 0;
+          var hasEmittedEnrichProgress = false;
+          var emitEnrichProgress = function (force) {
+            var nowTs = Date.now();
+            var isFirst = !hasEmittedEnrichProgress;
+            var isFinal = completedEnrichSteps >= totalToEnrich;
+            if (
+              !force &&
+              !isFirst &&
+              !isFinal &&
+              nowTs - lastEnrichProgressAt < ENRICH_PROGRESS_THROTTLE_MS
+            ) {
+              return;
+            }
+            hasEmittedEnrichProgress = true;
+            lastEnrichProgressAt = nowTs;
+            emitProgress({
+              stage: 'enriching',
+              label: 'Enriching ' + completedEnrichSteps + ' of ' + totalToEnrich + ' celebrations',
+              indeterminate: false,
+              current: completedEnrichSteps,
+              total: totalToEnrich,
+              percent: Math.round((completedEnrichSteps / totalToEnrich) * 100),
+            });
+          };
           var patchQueue = [];
 
           for (var eIdx = 0; eIdx < totalToEnrich; eIdx++) {
@@ -2873,15 +2899,6 @@
               if (isAlreadyEnriched(cand.item, reminderOverrides, remindersMuted)) {
                 skippedPatchCount += 1;
                 completedEnrichSteps += 1;
-                emitProgress({
-                  stage: 'enriching',
-                  label:
-                    'Enriching ' + completedEnrichSteps + ' of ' + totalToEnrich + ' celebrations',
-                  indeterminate: false,
-                  current: completedEnrichSteps,
-                  total: totalToEnrich,
-                  percent: Math.round((completedEnrichSteps / totalToEnrich) * 100),
-                });
                 continue;
               }
 
@@ -2901,15 +2918,6 @@
               ) {
                 skippedPatchCount += 1;
                 completedEnrichSteps += 1;
-                emitProgress({
-                  stage: 'enriching',
-                  label:
-                    'Enriching ' + completedEnrichSteps + ' of ' + totalToEnrich + ' celebrations',
-                  indeterminate: false,
-                  current: completedEnrichSteps,
-                  total: totalToEnrich,
-                  percent: Math.round((completedEnrichSteps / totalToEnrich) * 100),
-                });
                 continue;
               }
 
@@ -2945,16 +2953,11 @@
               });
               console.warn('[Yearly] Event enrich notice:', cand.item.id, prepErr);
               completedEnrichSteps += 1;
-              emitProgress({
-                stage: 'enriching',
-                label:
-                  'Enriching ' + completedEnrichSteps + ' of ' + totalToEnrich + ' celebrations',
-                indeterminate: false,
-                current: completedEnrichSteps,
-                total: totalToEnrich,
-                percent: Math.round((completedEnrichSteps / totalToEnrich) * 100),
-              });
             }
+          }
+
+          if (completedEnrichSteps > 0) {
+            emitEnrichProgress(true);
           }
 
           if (patchQueue.length > 0) {
@@ -3030,15 +3033,7 @@
                 }
 
                 completedEnrichSteps += 1;
-                emitProgress({
-                  stage: 'enriching',
-                  label:
-                    'Enriching ' + completedEnrichSteps + ' of ' + totalToEnrich + ' celebrations',
-                  indeterminate: false,
-                  current: completedEnrichSteps,
-                  total: totalToEnrich,
-                  percent: Math.round((completedEnrichSteps / totalToEnrich) * 100),
-                });
+                emitEnrichProgress(false);
               }
             };
 
