@@ -40,6 +40,12 @@
           },
           {
             "context": "Deploy PR Verification Gate"
+          },
+          {
+            "context": "Verify Static Website (yearly.click)"
+          },
+          {
+            "context": "Check Git Ignore Hygiene"
           }
         ]
       }
