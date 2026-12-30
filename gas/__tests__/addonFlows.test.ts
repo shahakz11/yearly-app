@@ -212,100 +212,106 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
   });
 
   it('buildCelebrationCard renders Suggested Greeting with Regenerate, WhatsApp, Email, and $15-$100 gift cards; onRegenerateGreeting returns updateCard navigation', () => {
-    MockCalendarAdvancedService.addEvent('primary', {
-      id: 'evt_greet_1',
-      summary: "Sarah's Birthday 🎂",
-      start: { date: '2026-10-15' },
-      end: { date: '2026-10-16' },
-    });
-
-    const card = AddOn.onCalendarEventOpen({
-      calendar: { calendarId: 'primary', id: 'evt_greet_1' },
-    });
-
-    // Section 0: Calendar Reminders & Gift Links (unenriched read-only notice + opt-in button)
-    const statusSection = card.sections[0];
-    expect(statusSection.header).toContain('Calendar Reminders & Gift Links');
-    const statusWidget = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
-    expect(statusWidget.text).toContain('Not yet added to this event');
-    const statusBtnSet = statusSection.widgets.find((w: any) => w.type === 'ButtonSet');
-    expect(
-      statusBtnSet.buttons.some((b: any) => b.text.includes('Add Yearly Reminders & Gift Links'))
-    ).toBe(true);
-
-    // Section 1: Suggested Greeting
-    const greetingSection = card.sections[1];
-    expect(greetingSection.header).toContain('Suggested Greeting');
-    const greetingWidget = greetingSection.widgets.find((w: any) => w.type === 'DecoratedText');
-    expect(greetingWidget.text).toContain('Sarah');
-    expect(greetingWidget.topLabel).toContain('Warm');
-
-    const btnSet = greetingSection.widgets.find((w: any) => w.type === 'ButtonSet');
-    const regenBtn = btnSet.buttons.find((b: any) => b.text.includes('Regenerate'));
-    const waBtn = btnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
-    const emailBtn = btnSet.buttons.find((b: any) => b.text.includes('Email'));
-
-    expect(regenBtn.onClickAction.functionName).toBe('onRegenerateGreeting');
-    expect(waBtn.openLink.url).toContain('https://api.whatsapp.com/send?text=');
-    expect(emailBtn.openLink.url).toContain('mailto:?subject=');
-
-    // Section 2: FloristOne Bouquets render first, and no Digital Gift Card section renders when unverified
-    const floristSection = card.sections[2];
-    expect(floristSection.header).toContain('FloristOne');
-    const giftCardSectionWhenDisabled = card.sections.find(
-      (s: any) => s.header && s.header.includes('Digital Gift Cards')
-    );
-    expect(giftCardSectionWhenDisabled).toBeUndefined();
-
-    // When real digital gift card credentials are configured, FloristOne still renders before Digital Gift Cards
-    AutoGifterCore.configurePartnerCredentials({
-      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
-      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
-    });
+    jest.useFakeTimers({ now: new Date('2026-10-01T15:00:00Z') });
     try {
-      const cardWithGc = AddOn.onCalendarEventOpen({
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_greet_1',
+        summary: "Sarah's Birthday 🎂",
+        start: { date: '2026-10-15' },
+        end: { date: '2026-10-16' },
+      });
+
+      const card = AddOn.onCalendarEventOpen({
         calendar: { calendarId: 'primary', id: 'evt_greet_1' },
       });
-      const floristIdx = cardWithGc.sections.findIndex(
-        (s: any) => s.header && s.header.includes('FloristOne')
-      );
-      const gcIdx = cardWithGc.sections.findIndex(
-        (s: any) => s.header && s.header.includes('$15–$100')
-      );
-      expect(floristIdx).toBe(2);
-      expect(gcIdx).toBeGreaterThan(floristIdx);
 
-      const gcSection = cardWithGc.sections[gcIdx];
-      const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
-      expect(gcBtnSets.length).toBe(2);
-      gcBtnSets.forEach((bs: any) => {
-        const labels = bs.buttons.map((b: any) => b.text);
-        expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
+      // Section 0: Calendar Reminders & Gift Links (unenriched read-only notice + opt-in button)
+      const statusSection = card.sections[0];
+      expect(statusSection.header).toContain('Calendar Reminders & Gift Links');
+      const statusWidget = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(statusWidget.text).toContain('Not yet added to this event');
+      const statusBtnSet = statusSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(
+        statusBtnSet.buttons.some((b: any) => b.text.includes('Add Yearly Reminders & Gift Links'))
+      ).toBe(true);
+
+      // Section 1: Suggested Greeting
+      const greetingSection = card.sections[1];
+      expect(greetingSection.header).toContain('Suggested Greeting');
+      const greetingWidget = greetingSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(greetingWidget.text).toContain('Sarah');
+      expect(greetingWidget.topLabel).toContain('Warm');
+
+      const btnSet = greetingSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      const regenBtn = btnSet.buttons.find((b: any) => b.text.includes('Regenerate'));
+      const waBtn = btnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+      const emailBtn = btnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+      expect(regenBtn.onClickAction.functionName).toBe('onRegenerateGreeting');
+      expect(waBtn.openLink.url).toContain('https://api.whatsapp.com/send?text=');
+      expect(emailBtn.openLink.url).toContain('mailto:?subject=');
+
+      // Section 2: FloristOne Bouquets render first, and no Digital Gift Card section renders when unverified
+      const floristSection = card.sections[2];
+      expect(floristSection.header).toContain('FloristOne');
+      const giftCardSectionWhenDisabled = card.sections.find(
+        (s: any) => s.header && s.header.includes('Digital Gift Cards')
+      );
+      expect(giftCardSectionWhenDisabled).toBeUndefined();
+
+      // When real digital gift card credentials are configured, FloristOne still renders before Digital Gift Cards
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
       });
+      try {
+        const cardWithGc = AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt_greet_1' },
+        });
+        const floristIdx = cardWithGc.sections.findIndex(
+          (s: any) => s.header && s.header.includes('FloristOne')
+        );
+        const gcIdx = cardWithGc.sections.findIndex(
+          (s: any) => s.header && s.header.includes('$15–$100')
+        );
+        expect(floristIdx).toBe(2);
+        expect(gcIdx).toBeGreaterThan(floristIdx);
+
+        const gcSection = cardWithGc.sections[gcIdx];
+        const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+        expect(gcBtnSets.length).toBe(2);
+        gcBtnSets.forEach((bs: any) => {
+          const labels = bs.buttons.map((b: any) => b.text);
+          expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
+        });
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
+
+      // Invoking onRegenerateGreeting cycles tone and returns a Navigation updateCard response
+      const regenResponse = AddOn.onRegenerateGreeting({
+        parameters: regenBtn.onClickAction.parameters,
+      });
+      expect(regenResponse.type).toBe('ActionResponse');
+      expect(regenResponse.notification.text).toContain('fun');
+      expect(regenResponse.navigation).not.toBeNull();
+      expect(regenResponse.navigation.type).toBe('Navigation');
+
+      const updatedCard = regenResponse.navigation.updateCard;
+      expect(updatedCard).not.toBeNull();
+      const updatedGreetingWidget = updatedCard.sections[1].widgets.find(
+        (w: any) => w.type === 'DecoratedText'
+      );
+      expect(updatedGreetingWidget.topLabel).toContain('Fun');
+      expect(updatedGreetingWidget.text).not.toBe(greetingWidget.text);
+      expect(updatedGreetingWidget.text).toContain('Sarah');
     } finally {
-      AutoGifterCore.resetPartnerCredentials();
+      jest.useRealTimers();
     }
-
-    // Invoking onRegenerateGreeting cycles tone and returns a Navigation updateCard response
-    const regenResponse = AddOn.onRegenerateGreeting({
-      parameters: regenBtn.onClickAction.parameters,
-    });
-    expect(regenResponse.type).toBe('ActionResponse');
-    expect(regenResponse.notification.text).toContain('fun');
-    expect(regenResponse.navigation).not.toBeNull();
-    expect(regenResponse.navigation.type).toBe('Navigation');
-
-    const updatedCard = regenResponse.navigation.updateCard;
-    expect(updatedCard).not.toBeNull();
-    const updatedGreetingWidget = updatedCard.sections[1].widgets.find(
-      (w: any) => w.type === 'DecoratedText'
-    );
-    expect(updatedGreetingWidget.topLabel).toContain('Fun');
-    expect(updatedGreetingWidget.text).not.toBe(greetingWidget.text);
-    expect(updatedGreetingWidget.text).toContain('Sarah');
   });
 
   test('Delivery policy banner & event.getStartTime() support in GAS celebration card', () => {
+    jest.useFakeTimers({ now: new Date('2026-12-01T15:00:00Z') });
     const core = require('../../shared/CoreEngine.js');
     const legacyEvent = {
       id: 'evt_policy_sat',
@@ -363,6 +369,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(digitalFallbackBtn.openLink.url).toMatch(/^https:\/\//);
     } finally {
       core.resetPartnerCredentials();
+      jest.useRealTimers();
     }
   });
 
