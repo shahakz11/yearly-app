@@ -117,14 +117,14 @@
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
-│ 📅 GOOGLE CALENDAR • YEARLY CHROME EXTENSION              now  │
+│ 📅 GOOGLE CALENDAR • YEARLY (CHROME & WORKSPACE ADD-ON)   now  │
 │ 💍 Wifey's 3rd Anniversary in 3 Days (Tuesday)!                │
-│ Curated True Romance Rose Bouquet via FloristOne ($89.95–$119.95). │
+│ Curated FloristOne bouquet catalog (99 bouquets, $79.95–$269.95). │
 │ [ 💐 Open FloristOne Cart ($99.95)                           ] │
 └────────────────────────────────────────────────────────────────┘
 ```
 
-- **Product Accuracy Note:** Yearly is a **Chrome extension** for Google Calendar with **7-day and 3-day default reminders** (plus an optional **14-day** reminder setting). Clicking the bouquet CTA opens an external **FloristOne** checkout cart (`$89.95–$119.95`) rather than completing in-app iOS push checkout.
+- **Product Accuracy Note:** Yearly is available as both a **Chrome extension** and a **live Google Workspace Add-on** (`https://workspace.google.com/marketplace/app/yearly/729862306327`) for Google Calendar, with **5 reminder lead times** (`14d`, `7d`, `3d`, `1d`, and `Same day`; `7d` and `3d` defaults), an **Alert Time** selector defaulting to **`11:00 AM`**, and **`Popup`, `Email`, or `Both`** delivery channels. Clicking the bouquet CTA opens an external **FloristOne** checkout cart from **99 curated bouquets starting at `$79.95` up to `$269.95`** (with **`US/CA` vs `Global`** region toggles and **budget filters**) rather than completing in-app iOS push checkout.
 - **Position:** Slides down from top under the Dynamic Island (visual dramatization for 9:16 social video).
 - **Styling:** `rgba(28, 28, 32, 0.96)` with `backdrop-filter: blur(25px)`, `border: 1px solid rgba(255, 255, 255, 0.18)`, `border-radius: 20px`, glowing green shadow.
 - **Button:** Vibrant `#22c55e` green pill button with active press animation.
@@ -138,9 +138,9 @@
    - Subtle delay $\to$ Typing indicator appears on receiver's end.
 2. **Scene 2 (3.0s – 6.0s) — Near-Disaster & Intervention:**
    - Draft typing text appears in the bottom input pill.
-   - Yearly Google Calendar reminder overlay slides down with distinct chime (7-day / 3-day default alert, or optional 14-day alert).
+   - Yearly Google Calendar reminder overlay slides down with distinct chime (Chrome extension & live Google Workspace Add-on; `14d`, `7d`, `3d`, `1d`, or `Same day` lead times, `11:00 AM` default Alert Time, and `Popup`, `Email`, or `Both` channels).
 3. **Scene 3 (6.0s – 8.5s) — FloristOne Cart Redirect:**
-   - Reminder CTA button is clicked to open the pre-selected FloristOne checkout cart (`$89.95–$119.95`).
+   - Reminder CTA button is clicked to open the pre-selected FloristOne checkout cart (99 bouquets from `$79.95` to `$269.95`, with `US/CA` vs `Global` and budget filters).
    - Draft text in input pill is backspaced.
    - Outgoing blue bubble sends with `sent.mp3` chime and "Read Just now" receipt.
 4. **Scene 4 (8.5s – 12.0s) — Payoff & CTA:**

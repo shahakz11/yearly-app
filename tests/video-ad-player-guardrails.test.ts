@@ -1,106 +1,38 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const VIDEO_PLAYER_PATH = path.join(ROOT_DIR, 'marketing-kit', 'video-ad-player.html');
 const VIDEO_SCRIPTS_PATH = path.join(
   ROOT_DIR,
   'marketing-kit',
   'creative-strategy-and-video-scripts.md'
 );
-
-interface PresetCopy {
-  tiktok?: {
-    hooks?: string;
-    caption?: string;
-  };
-  youtube?: {
-    titles?: string;
-    description?: string;
-  };
-  ads?: {
-    primary?: string;
-    headline?: string;
-  };
-}
-
-interface StudioPreset {
-  name: string;
-  payoffTitle: string;
-  payoffBody: string;
-  payoffBtn: string;
-  payoffHref?: string;
-  notifHeader?: string;
-  notifTitle: string;
-  notifBody: string;
-  defaultCopy?: PresetCopy;
-}
+const IMESSAGE_SPEC_PATH = path.join(ROOT_DIR, 'marketing-kit', 'imessage-format-spec.md');
+const CAPTION_REGISTRY_PATH = path.join(
+  ROOT_DIR,
+  'marketing-kit',
+  'instagram-reels-caption-registry.md'
+);
+const GWM_RELEASE_FLAG_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'gwm-release-flag.js');
+const GWM_LISTING_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
 
 const REEL_QUIZ_UTM_REGEX =
-  /https:\/\/yearly\.click\/quiz\/\?utm_source=instagram&utm_medium=reel&utm_campaign=[a-z0-9_]+/;
+  /https:\/\/yearly\.click\/quiz\/\?utm_source=instagram&utm_medium=reel&utm_campaign=(?:[a-z0-9_]+|<hook_slug>)/;
+const BIO_QUIZ_UTM_REGEX =
+  /https:\/\/yearly\.click\/quiz\/\?utm_source=instagram&utm_medium=bio&utm_campaign=quiz_funnel/;
 const GATE5_SHARE_OR_SAVE_REGEX =
   /\b(save this|send this|share this|send it|share it|send him|send her)\b/i;
 
-function extractConstFromHtml<T>(html: string, constName: string): T {
-  const startToken = `const ${constName} = `;
-  const startIdx = html.indexOf(startToken);
-  if (startIdx === -1) {
-    throw new Error(`Could not find "${startToken}" in video-ad-player.html`);
-  }
-
-  let i = startIdx + startToken.length;
-  while (i < html.length && /\s/.test(html[i])) i++;
-
-  const openChar = html[i];
-  const closeChar = openChar === '{' ? '}' : openChar === '[' ? ']' : '';
-  if (!closeChar) {
-    throw new Error(`Unexpected token "${openChar}" for ${constName}`);
-  }
-
-  let depth = 0;
-  let inSingle = false;
-  let inDouble = false;
-  let inTemplate = false;
-  let escaped = false;
-  const exprStart = i;
-
-  for (; i < html.length; i++) {
-    const ch = html[i];
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (ch === '\\') {
-      escaped = true;
-      continue;
-    }
-    if (!inDouble && !inTemplate && ch === "'") {
-      inSingle = !inSingle;
-      continue;
-    }
-    if (!inSingle && !inTemplate && ch === '"') {
-      inDouble = !inDouble;
-      continue;
-    }
-    if (!inSingle && !inDouble && ch === '`') {
-      inTemplate = !inTemplate;
-      continue;
-    }
-    if (inSingle || inDouble || inTemplate) continue;
-
-    if (ch === openChar) depth++;
-    else if (ch === closeChar) {
-      depth--;
-      if (depth === 0) {
-        const literal = html.slice(exprStart, i + 1);
-        return vm.runInNewContext(`(${literal})`) as T;
-      }
-    }
-  }
-
-  throw new Error(`Unterminated literal for ${constName}`);
-}
+const DEAD_STUDIO_LINK_REGEX = /\.\/video-ad-player\.html|video-ad-player\.html/i;
+const STALE_FLOOR_PRICING_REGEX = /\$89\.95\s*[-–—]\s*\$119\.95/;
+const CHROME_ONLY_WORDING_REGEX =
+  /YEARLY CHROME EXTENSION|Yearly is a \*\*Chrome extension\*\* for Google Calendar|to a Chrome extension Google Calendar reminder/i;
+const FORBIDDEN_CHECKOUT_CLAIM_PATTERNS: Array<{ label: string; regex: RegExp }> = [
+  { label: '1-click auto-ordering', regex: /\b1-click\s+auto-ordering\b/i },
+  { label: 'zero-form checkout', regex: /\bzero-form\s+checkout\b/i },
+  { label: 'iOS push checkout', regex: /\biOS\s+push\s+checkout\b/i },
+];
+const NEGATED_DISCLAIMER_REGEX = /\b(rather than|do not claim|does not|not completing|never)\b/i;
 
 function validateReelCaption(caption: string): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
@@ -115,117 +47,47 @@ function validateReelCaption(caption: string): { valid: boolean; errors: string[
   return { valid: errors.length === 0, errors };
 }
 
-const hasVideoAdPlayer = fs.existsSync(VIDEO_PLAYER_PATH);
-const describeVideoPlayer = hasVideoAdPlayer ? describe : describe.skip;
+function validateMarketingSpecAccuracy(markdown: string): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
 
-describe('Video Ad Player & Reels Gate #5 Guardrails', () => {
-  describeVideoPlayer('Video Ad Player studio (when local gitignored HTML is present)', () => {
-    let html = '';
-    let presets: Record<string, StudioPreset> = {};
-    let builtinPresetIds: string[] = [];
-    let presetEntries: Array<[string, StudioPreset]> = [];
+  if (CHROME_ONLY_WORDING_REGEX.test(markdown)) {
+    errors.push(
+      'Found Chrome-only wording; copy must reflect both Chrome extension and live Google Workspace Add-on'
+    );
+  }
 
-    beforeAll(() => {
-      html = fs.readFileSync(VIDEO_PLAYER_PATH, 'utf8');
-      presets = extractConstFromHtml<Record<string, StudioPreset>>(html, 'DEFAULT_PRESETS');
-      builtinPresetIds = extractConstFromHtml<string[]>(html, 'BUILTIN_PRESET_IDS');
-      presetEntries = Object.entries(presets);
-    });
+  if (STALE_FLOOR_PRICING_REGEX.test(markdown)) {
+    errors.push('Found stale $89.95-$119.95 floor pricing; catalog starts at $79.95 up to $269.95');
+  }
 
-    it('includes dedicated Milestone Memory Quiz and Google Workspace Add-on presets in DEFAULT_PRESETS, BUILTIN_PRESET_IDS, and #presetSelect', () => {
-      expect(presetEntries.length).toBeGreaterThanOrEqual(13);
-
-      const quizPreset = presetEntries.find(
-        ([, preset]) =>
-          /milestone memory quiz/i.test(preset.name) &&
-          /yearly\.click\/quiz/i.test(`${preset.payoffBody} ${preset.payoffBtn}`)
-      );
-      const workspacePreset = presetEntries.find(
-        ([, preset]) =>
-          /google workspace add-on/i.test(preset.name) &&
-          /google workspace add-on/i.test(
-            `${preset.payoffBody} ${preset.defaultCopy?.tiktok?.caption || ''}`
-          )
-      );
-
-      expect(quizPreset).toBeDefined();
-      expect(workspacePreset).toBeDefined();
-
-      for (const [id] of presetEntries) {
-        expect(builtinPresetIds).toContain(id);
-        expect(html).toContain(`<option value="${id}">`);
+  for (const line of markdown.split(/\r?\n/)) {
+    if (NEGATED_DISCLAIMER_REGEX.test(line)) continue;
+    for (const { label, regex } of FORBIDDEN_CHECKOUT_CLAIM_PATTERNS) {
+      if (regex.test(line)) {
+        errors.push(`Forbidden accuracy claim detected: "${label}"`);
       }
-    });
+    }
+  }
 
-    it('routes default payoff overlay and every preset payoffHref to HTTPS /quiz/ UTM links from Section 6 of the caption registry', () => {
-      const defaultPayoffMatch = html.match(/<a id="uiPayoffBtn" href="([^"]+)"/);
-      expect(defaultPayoffMatch).not.toBeNull();
-      expect(defaultPayoffMatch?.[1]).toMatch(REEL_QUIZ_UTM_REGEX);
+  return { valid: errors.length === 0, errors };
+}
 
-      for (const [id, preset] of presetEntries) {
-        expect({ id, payoffHref: preset.payoffHref }).toEqual({
-          id,
-          payoffHref: expect.stringMatching(REEL_QUIZ_UTM_REGEX),
-        });
-      }
-    });
+describe('Marketing Kit & Reels Gate #5 Guardrails', () => {
+  const scriptsMd = fs.readFileSync(VIDEO_SCRIPTS_PATH, 'utf8');
+  const imessageSpecMd = fs.readFileSync(IMESSAGE_SPEC_PATH, 'utf8');
+  const captionRegistryMd = fs.readFileSync(CAPTION_REGISTRY_PATH, 'utf8');
+  const gwmReleaseFlagJs = fs.readFileSync(GWM_RELEASE_FLAG_PATH, 'utf8');
 
-    it('enforces Mandatory Gate #5 share/save CTA, HTTPS /quiz/ UTM links, and Gate #1 uniqueness across all TikTok/Reels preset captions and default copy card', () => {
-      const seenCaptions = new Set<string>();
+  it('contains zero dead ./video-ad-player.html links and documents native iOS capture or local studio export', () => {
+    expect(scriptsMd).not.toMatch(DEAD_STUDIO_LINK_REGEX);
+    expect(captionRegistryMd).not.toMatch(DEAD_STUDIO_LINK_REGEX);
 
-      for (const [id, preset] of presetEntries) {
-        const caption = preset.defaultCopy?.tiktok?.caption ?? '';
-        const result = validateReelCaption(caption);
-        expect({ id, ...result }).toEqual({ id, valid: true, errors: [] });
-
-        const normalized = caption.trim().toLowerCase();
-        expect(seenCaptions.has(normalized)).toBe(false);
-        seenCaptions.add(normalized);
-      }
-
-      const defaultCaptionMatch = html.match(
-        /<div class="copy-box" id="copyTikTokCaption">([\s\S]*?)<\/div>/
-      );
-      expect(defaultCaptionMatch).not.toBeNull();
-      const defaultCaptionResult = validateReelCaption(defaultCaptionMatch?.[1] ?? '');
-      expect(defaultCaptionResult).toEqual({ valid: true, errors: [] });
-    });
-
-    it('updates generateCopywritingWithGroq and generateOfflineCopy for quiz, Workspace Add-on, Gate #5, and preserves accuracy and GWM approval guardrails', () => {
-      const groqStart = html.indexOf('async function generateCopywritingWithGroq()');
-      const offlineStart = html.indexOf('function generateOfflineCopy()');
-      const applyStart = html.indexOf('function applyGeneratedCopy(data)');
-
-      expect(groqStart).toBeGreaterThan(-1);
-      expect(offlineStart).toBeGreaterThan(groqStart);
-      expect(applyStart).toBeGreaterThan(offlineStart);
-
-      const groqBlock = html.slice(groqStart, offlineStart);
-      const offlineBlock = html.slice(offlineStart, applyStart);
-
-      // Accuracy & GWM approval guardrails
-      expect(groqBlock).toContain(
-        'Do NOT claim 1-click auto-ordering, zero-form checkout, or iOS push checkout.'
-      );
-      expect(html).not.toMatch(/workspace\.google\.com\/marketplace/i);
-
-      // Quiz, Google Workspace Add-on, and Gate #5 coverage in Groq generator
-      expect(groqBlock).toMatch(/yearly\.click\/quiz/i);
-      expect(groqBlock).toMatch(/Milestone Memory Quiz/i);
-      expect(groqBlock).toMatch(/Google Workspace Add-on/i);
-      expect(groqBlock).toMatch(/Gate #5/i);
-      expect(groqBlock).toMatch(REEL_QUIZ_UTM_REGEX);
-
-      // Quiz, Google Workspace Add-on, and Gate #5 coverage in Offline generator
-      expect(offlineBlock).toMatch(/yearly\.click\/quiz/i);
-      expect(offlineBlock).toMatch(/Milestone Memory Quiz/i);
-      expect(offlineBlock).toMatch(/Google Workspace Add-on/i);
-      expect(validateReelCaption(offlineBlock)).toEqual({ valid: true, errors: [] });
-    });
+    expect(scriptsMd).toMatch(/native iOS/i);
+    expect(scriptsMd).toMatch(/local studio export/i);
+    expect(captionRegistryMd).toMatch(/Native iOS capture \/ local studio export/i);
   });
 
-  it('ensures all 3 standalone scripts in creative-strategy-and-video-scripts.md reference yearly.click/quiz and the Google Workspace Add-on', () => {
-    const scriptsMd = fs.readFileSync(VIDEO_SCRIPTS_PATH, 'utf8');
+  it('ensures all 3 standalone scripts in creative-strategy-and-video-scripts.md reference yearly.click/quiz, the Google Workspace Add-on, and Gate #5 share/save CTAs', () => {
     const video1Start = scriptsMd.indexOf('### Video 1:');
     const video2Start = scriptsMd.indexOf('### Video 2:');
     const video3Start = scriptsMd.indexOf('### Video 3:');
@@ -247,6 +109,103 @@ describe('Video Ad Player & Reels Gate #5 Guardrails', () => {
       expect(script.text).toMatch(/Google Workspace Add-on/i);
       expect(GATE5_SHARE_OR_SAVE_REGEX.test(script.text)).toBe(true);
     }
+  });
+
+  it('verifies Section 6 of instagram-reels-caption-registry.md keeps HTTPS /quiz/ UTM templates', () => {
+    const section6Start = captionRegistryMd.indexOf('## 6. Bio Website HTTPS UTM Update');
+    expect(section6Start).toBeGreaterThan(-1);
+
+    const section6 = captionRegistryMd.slice(section6Start);
+    expect(section6).toMatch(BIO_QUIZ_UTM_REGEX);
+    expect(section6).toMatch(REEL_QUIZ_UTM_REGEX);
+  });
+
+  it('enforces current product claims across creative-strategy-and-video-scripts.md and imessage-format-spec.md', () => {
+    for (const [name, content] of [
+      ['creative-strategy-and-video-scripts.md', scriptsMd],
+      ['imessage-format-spec.md', imessageSpecMd],
+    ] as const) {
+      const accuracy = validateMarketingSpecAccuracy(content);
+      expect({ name, ...accuracy }).toEqual({ name, valid: true, errors: [] });
+
+      // Live Google Workspace Add-on & Marketplace URL
+      expect(content).toMatch(/Google Workspace Add-on/i);
+      expect(content).toContain(GWM_LISTING_URL);
+
+      // 5 reminder lead times, 11:00 AM default Alert Time, and Popup/Email/Both channels
+      expect(content).toMatch(/\b14d\b/);
+      expect(content).toMatch(/\b7d\b/);
+      expect(content).toMatch(/\b3d\b/);
+      expect(content).toMatch(/\b1d\b/);
+      expect(content).toMatch(/Same day/i);
+      expect(content).toContain('11:00 AM');
+      expect(content).toMatch(/Popup.*Email.*Both/i);
+
+      // 99 FloristOne bouquets from $79.95 to $269.95 with US/CA vs Global & budget filters
+      expect(content).toMatch(/99\b.*bouquets/i);
+      expect(content).toContain('$79.95');
+      expect(content).toContain('$269.95');
+      expect(content).toMatch(/US\/CA.*Global/i);
+      expect(content).toMatch(/budget filters/i);
+    }
+
+    // Preserve native iOS visual tokens in imessage-format-spec.md (L7-L22)
+    for (const token of [
+      '#000000',
+      '#26252a',
+      '#007aff',
+      '#0b84fe',
+      '#ffffff',
+      '#8e8e93',
+      'rgba(20, 20, 24, 0.85)',
+      '#bf5af2',
+      '#ff9f0a',
+      '#30d158',
+      '#ff375f',
+    ]) {
+      expect(imessageSpecMd).toContain(token);
+    }
+
+    // Preserve explicit external FloristOne checkout disclaimer
+    expect(imessageSpecMd).toMatch(
+      /external \*\*FloristOne\*\* checkout cart[\s\S]*rather than completing in-app iOS push checkout/i
+    );
+  });
+
+  it('allows live Google Workspace Marketplace URLs in sync with docs/assets/gwm-release-flag.js', () => {
+    expect(gwmReleaseFlagJs).toContain(GWM_LISTING_URL);
+    expect(gwmReleaseFlagJs).toMatch(/YEARLY_GWM_MARKETPLACE_APPROVED\s*=\s*true/);
+
+    const copyWithLiveMarketplaceUrl = `Save this before your next anniversary! Install Yearly on Chrome or the Google Workspace Add-on (${GWM_LISTING_URL}) and take the quiz: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=gwm_live`;
+    expect(validateReelCaption(copyWithLiveMarketplaceUrl)).toEqual({ valid: true, errors: [] });
+    expect(validateMarketingSpecAccuracy(copyWithLiveMarketplaceUrl)).toEqual({
+      valid: true,
+      errors: [],
+    });
+  });
+
+  it('fails validation when copy reverts to Chrome-only wording, stale $89.95-$119.95 pricing, or forbidden checkout claims', () => {
+    const chromeOnly = 'Yearly is a **Chrome extension** for Google Calendar with 7-day reminders.';
+    expect(validateMarketingSpecAccuracy(chromeOnly).valid).toBe(false);
+    expect(validateMarketingSpecAccuracy(chromeOnly).errors[0]).toMatch(/Chrome-only/i);
+
+    const stalePricing = 'Curated bouquet via FloristOne ($89.95-$119.95).';
+    expect(validateMarketingSpecAccuracy(stalePricing).valid).toBe(false);
+    expect(validateMarketingSpecAccuracy(stalePricing).errors[0]).toMatch(/\$89\.95-\$119\.95/);
+
+    const autoOrderingClaim = 'Yearly sends flowers with 1-click auto-ordering from your calendar.';
+    expect(validateMarketingSpecAccuracy(autoOrderingClaim).valid).toBe(false);
+    expect(validateMarketingSpecAccuracy(autoOrderingClaim).errors[0]).toMatch(
+      /1-click auto-ordering/i
+    );
+
+    const zeroFormClaim = 'Complete zero-form checkout in two seconds flat.';
+    expect(validateMarketingSpecAccuracy(zeroFormClaim).valid).toBe(false);
+    expect(validateMarketingSpecAccuracy(zeroFormClaim).errors[0]).toMatch(/zero-form checkout/i);
+
+    const iosPushClaim = 'Tap the notification for instant iOS push checkout.';
+    expect(validateMarketingSpecAccuracy(iosPushClaim).valid).toBe(false);
+    expect(validateMarketingSpecAccuracy(iosPushClaim).errors[0]).toMatch(/iOS push checkout/i);
   });
 
   it('fails validation when a caption omits its share/save CTA or /quiz/ UTM link', () => {
