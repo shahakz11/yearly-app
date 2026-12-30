@@ -1412,6 +1412,39 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(cached).toHaveLength(8);
   });
 
+  it('refuses to wipe cached celebrations when syncAllCelebrations or fetchCalendarEventsViaOAuth is called with empty selectedCalendarIds', async () => {
+    const existingCelebrations = [
+      {
+        id: 'evt-keep-1',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        date: '2026-10-15',
+        daysUntil: 5,
+      },
+    ];
+    await storage.saveCachedCelebrations(existingCelebrations);
+    await storage.saveSettings({ selectedCalendarIds: [] });
+
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const fetchSpy = jest.fn();
+    (global as any).fetch = fetchSpy;
+
+    const oauthRes = await storage.fetchCalendarEventsViaOAuth(90, false);
+    expect(oauthRes.ok).toBe(false);
+    expect(oauthRes.code).toBe('NO_CALENDARS_SELECTED');
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const syncRes = await storage.syncAllCelebrations(90, { interactive: false });
+    expect(syncRes.ok).toBe(false);
+    expect(syncRes.code).toBe('NO_CALENDARS_SELECTED');
+
+    // Cached celebrations must remain completely intact
+    const cachedAfter = await storage.getCachedCelebrationsAsync();
+    expect(cachedAfter).toEqual(existingCelebrations);
+  });
+
   it('uses launchWebAuthFlow with prompt=select_account when selectAccount is true (bypassing profile getAuthToken)', async () => {
     const authUrls: string[] = [];
     mockChrome.identity.getAuthToken.mockImplementation(

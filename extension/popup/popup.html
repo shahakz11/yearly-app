@@ -32,96 +32,105 @@
         <button id="closeSettingsBtn" type="button" class="icon-button" aria-label="Close settings"><span aria-hidden="true">&times;</span></button>
       </div>
 
-      <!-- Connected Account Section -->
-      <div id="accountSection" class="account-card" aria-label="Google account settings">
-        <span id="accountSectionLabel" class="account-section-label">Google Account</span>
-        <div class="account-identity-row">
-          <div id="accountAvatar" class="account-avatar disconnected" aria-hidden="true">?</div>
-          <div class="account-identity-text">
-            <span id="accountEmail" class="account-email">Not Connected</span>
-            <span id="accountSubtext" class="account-subtext">Connect a Google account to sync celebrations</span>
+      <div class="drawer-body">
+        <!-- Connected Account Section -->
+        <div id="accountSection" class="account-card" aria-label="Google account settings">
+          <span id="accountSectionLabel" class="account-section-label">Google Account</span>
+          <div class="account-identity-row">
+            <div id="accountAvatar" class="account-avatar disconnected" aria-hidden="true">?</div>
+            <div class="account-identity-text">
+              <span id="accountEmail" class="account-email">Not Connected</span>
+              <span id="accountSubtext" class="account-subtext">Connect a Google account to sync celebrations</span>
+            </div>
+          </div>
+          <div id="accountConnectedActions" class="account-actions-row hidden">
+            <button type="button" id="switchAccountBtn" class="btn btn-account-switch">Switch Account</button>
+            <button type="button" id="disconnectAccountBtn" class="btn btn-account-disconnect">Disconnect</button>
+          </div>
+          <div id="accountDisconnectedActions" class="account-actions-row">
+            <button type="button" id="connectAccountDrawerBtn" class="btn btn-account-switch">Connect Google Account</button>
+          </div>
+          <label id="clearCacheOnDisconnectRow" class="account-cache-checkbox hidden">
+            <input type="checkbox" id="clearCacheOnDisconnectCheckbox" />
+            <span>Clear cached celebrations on disconnect</span>
+          </label>
+        </div>
+
+        <hr class="drawer-divider" />
+
+        <!-- Sync Window Segmented Control -->
+        <div class="settings-group">
+          <span class="settings-group-label">Sync Window</span>
+          <div id="syncWindowGroup" class="sync-window-group" role="radiogroup" aria-label="Sync Window">
+            <button type="button" class="sync-window-btn" data-days="30" role="radio" aria-checked="false" tabindex="-1">30 days</button>
+            <button type="button" class="sync-window-btn" data-days="90" role="radio" aria-checked="false" tabindex="-1">90 days</button>
+            <button type="button" class="sync-window-btn active" data-days="365" role="radio" aria-checked="true" tabindex="0">365 days</button>
           </div>
         </div>
-        <div id="accountConnectedActions" class="account-actions-row hidden">
-          <button type="button" id="switchAccountBtn" class="btn btn-account-switch">Switch Account</button>
-          <button type="button" id="disconnectAccountBtn" class="btn btn-account-disconnect">Disconnect</button>
-        </div>
-        <div id="accountDisconnectedActions" class="account-actions-row">
-          <button type="button" id="connectAccountDrawerBtn" class="btn btn-account-switch">Connect Google Account</button>
-        </div>
-        <label id="clearCacheOnDisconnectRow" class="account-cache-checkbox hidden">
-          <input type="checkbox" id="clearCacheOnDisconnectCheckbox" />
-          <span>Clear cached celebrations on disconnect</span>
-        </label>
-      </div>
 
-      <hr class="drawer-divider" />
-
-      <!-- Sync Window Segmented Control -->
-      <div class="settings-group">
-        <span class="settings-group-label">Sync Window</span>
-        <div id="syncWindowGroup" class="sync-window-group" role="radiogroup" aria-label="Sync Window">
-          <button type="button" class="sync-window-btn" data-days="30" role="radio" aria-checked="false">30 days</button>
-          <button type="button" class="sync-window-btn" data-days="90" role="radio" aria-checked="false">90 days</button>
-          <button type="button" class="sync-window-btn active" data-days="365" role="radio" aria-checked="true">365 days</button>
-        </div>
-      </div>
-
-      <!-- Calendars to Scan -->
-      <div class="settings-group">
-        <span class="settings-group-label">Calendars to Scan</span>
-        <div id="calendarsList" class="calendars-list"></div>
-      </div>
-
-      <!-- Collapsible Celebration Reminders Row -->
-      <button type="button" id="remindersToggle" class="reminders-toggle-row" aria-expanded="true" aria-controls="remindersPanel">
-        <span class="reminders-toggle-left">
-          <span aria-hidden="true">🔔</span>
-          <span id="remindersSummaryText" class="reminders-summary-text">Celebration Reminders: 7 days, 3 days before</span>
-        </span>
-        <span id="remindersChevron" class="reminders-chevron expanded" aria-hidden="true">▾</span>
-      </button>
-
-      <div id="remindersPanel" class="reminders-panel">
-        <div class="reminder-options">
-          <label class="reminder-checkbox-label">
-            <input type="checkbox" id="remind14d" value="14" />
-            <span><span aria-hidden="true">📅</span> 14 Days Before (Advance planning)</span>
-          </label>
-          <label class="reminder-checkbox-label">
-            <input type="checkbox" id="remind7d" value="7" checked />
-            <span><span aria-hidden="true">💐</span> 7 Days Before (Default - Recommended)</span>
-          </label>
-          <label class="reminder-checkbox-label">
-            <input type="checkbox" id="remind3d" value="3" checked />
-            <span><span aria-hidden="true">⏰</span> 3 Days Before (Default - Last Chance Order)</span>
-          </label>
-          <label class="reminder-checkbox-label">
-            <input type="checkbox" id="remind1d" value="1" />
-            <span><span aria-hidden="true">⚡</span> 1 Day Before (Urgent Reminder)</span>
-          </label>
-        </div>
-
-        <p class="settings-helper-note">All unchecked: Yearly reminders are off. Your existing calendar alerts are never deleted.</p>
-
-        <div class="settings-toggle-row">
-          <div class="settings-toggle-text">
-            <label for="autoEnrichToggle" class="settings-toggle-label">Auto-enrich during background sync</label>
-            <span class="settings-toggle-hint">Off by default. Background sync only reads your calendar until enabled.</span>
+        <!-- Calendars to Scan -->
+        <div class="settings-group settings-group-calendars">
+          <div class="settings-group-header">
+            <span class="settings-group-label">Calendars to Scan</span>
+            <button id="refreshCalendarsBtn" type="button" class="btn-refresh-calendars"><span aria-hidden="true">↻</span> Refresh calendars</button>
           </div>
-          <label class="toggle-switch" aria-label="Auto-enrich during background sync">
-            <input type="checkbox" id="autoEnrichToggle" />
-            <span class="toggle-slider"></span>
-          </label>
+          <p id="calendarsFallbackNotice" class="calendars-fallback-notice hidden">Showing default calendars until synced. Refresh to load your Google calendars.</p>
+          <div id="calendarsList" class="calendars-list"></div>
+          <div id="calendarSelectionError" class="calendar-selection-error hidden" role="alert" aria-live="assertive">Select at least one calendar to sync.</div>
+        </div>
+
+        <!-- Collapsible Celebration Reminders Row -->
+        <button type="button" id="remindersToggle" class="reminders-toggle-row" aria-expanded="false" aria-controls="remindersPanel">
+          <span class="reminders-toggle-left">
+            <span aria-hidden="true">🔔</span>
+            <span id="remindersSummaryText" class="reminders-summary-text">Celebration Reminders: 7 days, 3 days before</span>
+          </span>
+          <span id="remindersChevron" class="reminders-chevron" aria-hidden="true">▾</span>
+        </button>
+
+        <div id="remindersPanel" class="reminders-panel hidden">
+          <div class="reminder-options">
+            <label class="reminder-checkbox-label">
+              <input type="checkbox" id="remind14d" value="14" />
+              <span><span aria-hidden="true">📅</span> 14 Days Before (Advance planning)</span>
+            </label>
+            <label class="reminder-checkbox-label">
+              <input type="checkbox" id="remind7d" value="7" checked />
+              <span><span aria-hidden="true">💐</span> 7 Days Before (Default - Recommended)</span>
+            </label>
+            <label class="reminder-checkbox-label">
+              <input type="checkbox" id="remind3d" value="3" checked />
+              <span><span aria-hidden="true">⏰</span> 3 Days Before (Default - Last Chance Order)</span>
+            </label>
+            <label class="reminder-checkbox-label">
+              <input type="checkbox" id="remind1d" value="1" />
+              <span><span aria-hidden="true">⚡</span> 1 Day Before (Urgent Reminder)</span>
+            </label>
+          </div>
+
+          <p class="settings-helper-note">All unchecked: Yearly reminders are off. Your existing calendar alerts are never deleted.</p>
+
+          <div class="settings-toggle-row">
+            <div class="settings-toggle-text">
+              <label for="autoEnrichToggle" class="settings-toggle-label">Auto-enrich during background sync</label>
+              <span class="settings-toggle-hint">Off by default. Background sync only reads your calendar until enabled.</span>
+            </div>
+            <label class="toggle-switch" aria-label="Auto-enrich during background sync">
+              <input type="checkbox" id="autoEnrichToggle" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
         </div>
       </div>
 
-      <div class="drawer-buttons drawer-buttons-stacked">
-        <button id="saveSettingsBtn" type="button" class="btn btn-save-sync" style="width:100%;"><span aria-hidden="true">↻</span> Save &amp; Sync Calendars</button>
-        <button id="exportDiagnosticsBtn" type="button" class="btn btn-secondary" style="width:100%;">Export Diagnostics</button>
-      </div>
+      <div class="drawer-footer">
+        <div class="drawer-buttons drawer-buttons-stacked">
+          <button id="saveSettingsBtn" type="button" class="btn btn-save-sync" style="width:100%;"><span aria-hidden="true">↻</span> Save &amp; Sync Calendars</button>
+          <button id="exportDiagnosticsBtn" type="button" class="btn btn-secondary" style="width:100%;">Export Diagnostics</button>
+        </div>
 
-      <div id="connectionFeedback" class="feedback-box" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div id="connectionFeedback" class="feedback-box" role="status" aria-live="polite" aria-atomic="true"></div>
+      </div>
     </section>
 
     <!-- Quick Sync & Actions Bar -->
@@ -183,8 +192,9 @@
       </div>
       <div id="emptyState" class="empty-state hidden">
         <span class="empty-icon" aria-hidden="true">📅</span>
-        <p>No celebrations found in your calendar.</p>
-        <p class="empty-hint">Click <b>"<span aria-hidden="true">⚡</span> Sync Calendar Celebrations"</b> to scan your calendar.</p>
+        <p id="emptyStateTitle">No celebrations found in your calendar.</p>
+        <p id="emptyStateHint" class="empty-hint">Click <b>"<span aria-hidden="true">⚡</span> Sync Calendar Celebrations"</b> to scan your calendar.</p>
+        <button id="emptyStateOpenSettingsBtn" type="button" class="btn btn-secondary empty-settings-btn hidden">Open Calendar Settings</button>
         <div class="empty-state-actions">
           <a id="emptyOpenCalendarLink" class="btn btn-empty-calendar" href="https://calendar.google.com/" target="_blank" rel="noopener noreferrer">Open Google Calendar</a>
           <a id="emptySupportLink" class="empty-support-link" href="https://yearly.click/support.html" target="_blank" rel="noopener noreferrer">Support &amp; FAQ</a>

@@ -14,7 +14,9 @@
 
 var MANUAL_SYNC_BUDGET_MS = 3500;
 var MANUAL_SYNC_MAX_ENRICH = 10;
+var MANUAL_SYNC_PAGE_SIZE = 25;
 var WEEKLY_SYNC_BUDGET_MS = 270000;
+var SYNC_CURSOR_PROP_KEY = 'autogifter_sync_cursor';
 var YEARLY_SUPPORT_URL = 'https://yearly.click/support.html';
 
 /**
@@ -1774,10 +1776,28 @@ function onCalendarHomepage(_e) {
 }
 
 /**
+ * Configures native CardSection collapsibility with typeof guards for minimal test mocks.
+ *
+ * @param {CardService.CardSection} section
+ * @param {number} numUncollapsibleWidgets
+ * @return {CardService.CardSection}
+ */
+function configureCollapsibleSection(section, numUncollapsibleWidgets) {
+  if (!section) return section;
+  if (typeof section.setCollapsible === 'function') {
+    section.setCollapsible(true);
+  }
+  if (typeof section.setNumUncollapsibleWidgets === 'function') {
+    section.setNumUncollapsibleWidgets(numUncollapsibleWidgets);
+  }
+  return section;
+}
+
+/**
  * Creates a reusable CardSection for reminder notification & weekly sync preferences in the sidebar.
  *
  * @param {number[]} [currentReminders]
- * @param {{ includeSyncWindow?: boolean, includeSyncButton?: boolean }} [options]
+ * @param {{ includeSyncWindow?: boolean, includeSyncButton?: boolean, collapsible?: boolean, numUncollapsibleWidgets?: number }} [options]
  */
 function createReminderSettingsSection(currentReminders, options) {
   try {
@@ -1867,11 +1887,17 @@ function createReminderSettingsSection(currentReminders, options) {
     if (includeSyncButton) {
       var syncAllBtn = CardService.newTextButton()
         .setText('Sync All Celebrations')
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
         .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'));
       buttonSet.addButton(syncAllBtn);
     }
 
     settingsSection.addWidget(buttonSet);
+    if (opts.collapsible) {
+      var uncollapsibleCount =
+        typeof opts.numUncollapsibleWidgets === 'number' ? opts.numUncollapsibleWidgets : 0;
+      configureCollapsibleSection(settingsSection, uncollapsibleCount);
+    }
     return settingsSection;
   } catch (err) {
     if (isAuthorizationError(err)) {
@@ -2423,6 +2449,7 @@ function buildCelebrationCard(
       CardService.newButtonSet().addButton(
         CardService.newTextButton()
           .setText('Remove Gift Links')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
           .setOnClickAction(
             CardService.newAction()
               .setFunctionName('onRemoveYearlyLinks')
@@ -2512,24 +2539,6 @@ function buildCelebrationCard(
     userLocale: String(userLocale || ''),
   };
 
-  if (typeof CardService.newSelectionInput === 'function') {
-    var toneSelector = CardService.newSelectionInput()
-      .setType(CardService.SelectionInputType.DROPDOWN)
-      .setFieldName('greetingTone')
-      .setTitle('Greeting Tone')
-      .addItem('Warm', 'warm', selectedTone === 'warm')
-      .addItem('Fun', 'fun', selectedTone === 'fun')
-      .addItem('Formal', 'formal', selectedTone === 'formal');
-    if (typeof toneSelector.setOnChangeAction === 'function') {
-      toneSelector.setOnChangeAction(
-        CardService.newAction()
-          .setFunctionName('onSelectGreetingTone')
-          .setParameters(greetingActionParams)
-      );
-    }
-    greetingSection.addWidget(toneSelector);
-  }
-
   if (typeof CardService.newTextInput === 'function') {
     var greetingTextInput = CardService.newTextInput()
       .setFieldName('greetingText')
@@ -2543,6 +2552,7 @@ function buildCelebrationCard(
     .addButton(
       CardService.newTextButton()
         .setText('🔄 Regenerate')
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
         .setOnClickAction(
           CardService.newAction()
             .setFunctionName('onRegenerateGreeting')
@@ -2562,6 +2572,7 @@ function buildCelebrationCard(
     .addButton(
       CardService.newTextButton()
         .setText('✉️ Email')
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
         .setOnClickAction(
           CardService.newAction()
             .setFunctionName('onShareGreetingEmail')
@@ -2570,6 +2581,26 @@ function buildCelebrationCard(
     );
 
   greetingSection.addWidget(greetingBtnSet);
+
+  if (typeof CardService.newSelectionInput === 'function') {
+    var toneSelector = CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.DROPDOWN)
+      .setFieldName('greetingTone')
+      .setTitle('Greeting Tone')
+      .addItem('Warm', 'warm', selectedTone === 'warm')
+      .addItem('Fun', 'fun', selectedTone === 'fun')
+      .addItem('Formal', 'formal', selectedTone === 'formal');
+    if (typeof toneSelector.setOnChangeAction === 'function') {
+      toneSelector.setOnChangeAction(
+        CardService.newAction()
+          .setFunctionName('onSelectGreetingTone')
+          .setParameters(greetingActionParams)
+      );
+    }
+    greetingSection.addWidget(toneSelector);
+  }
+
+  configureCollapsibleSection(greetingSection, 2);
   card.addSection(greetingSection);
 
   // Helper to build the CardService budget filter dropdown widget
@@ -2654,7 +2685,7 @@ function buildCelebrationCard(
           CardService.newButtonSet().addButton(
             CardService.newTextButton()
               .setText(deliveryPolicy.digitalFallbackCta)
-              .setTextButtonStyle(CardService.TextButtonStyle.TEXT)
+              .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
               .setOpenLink(
                 CardService.newOpenLink()
                   .setUrl(policyFallbackUrl)
@@ -2712,10 +2743,14 @@ function buildCelebrationCard(
       var orderButtonLabel = bouquetName
         ? '🛒 Order on FloristOne: ' + bouquetName
         : '🛒 Order on FloristOne';
+      var orderButtonStyle =
+        surfaceInfo.isNorthAmerica && index === 0
+          ? CardService.TextButtonStyle.FILLED
+          : CardService.TextButtonStyle.OUTLINED;
       var orderBtnSet = CardService.newButtonSet().addButton(
         CardService.newTextButton()
           .setText(orderButtonLabel)
-          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setTextButtonStyle(orderButtonStyle)
           .setOpenLink(
             CardService.newOpenLink().setUrl(httpsCartUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
           )
@@ -2723,6 +2758,10 @@ function buildCelebrationCard(
 
       floristSection.addWidget(orderBtnSet);
     });
+
+    if (bestsellers.length > 1 || !surfaceInfo.isNorthAmerica) {
+      configureCollapsibleSection(floristSection, surfaceInfo.isNorthAmerica ? 4 : 1);
+    }
   }
 
   // --- SECTION 2: GIFT CARDS ($15-$100 TIERS, BUDGET-FILTERED) ---
@@ -2760,7 +2799,7 @@ function buildCelebrationCard(
       core && Array.isArray(core.STANDARD_AMOUNTS) && core.STANDARD_AMOUNTS.length > 0
         ? core.STANDARD_AMOUNTS
         : [15, 25, 50, 100];
-    unifiedGiftCards.forEach(function (gcItem) {
+    unifiedGiftCards.forEach(function (gcItem, gcIndex) {
       giftCardSection.addWidget(
         CardService.newDecoratedText()
           .setText((gcItem.logoEmoji || '🎁') + ' <b>' + gcItem.name + '</b>')
@@ -2783,17 +2822,21 @@ function buildCelebrationCard(
         if (gcUrl) {
           var btn = CardService.newTextButton()
             .setText('Send $' + amt)
+            .setTextButtonStyle(
+              gcIndex === 0 && amt === (gcItem.defaultAmount || 25)
+                ? CardService.TextButtonStyle.FILLED
+                : CardService.TextButtonStyle.OUTLINED
+            )
             .setOpenLink(
               CardService.newOpenLink().setUrl(gcUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
             );
-          if (amt === (gcItem.defaultAmount || 25)) {
-            btn.setTextButtonStyle(CardService.TextButtonStyle.FILLED);
-          }
           tierBtnSet.addButton(btn);
         }
       });
       giftCardSection.addWidget(tierBtnSet);
     });
+
+    configureCollapsibleSection(giftCardSection, shouldPrioritizeDigital ? 5 : 3);
   }
 
   if (shouldPrioritizeDigital && giftCardSection) {
@@ -2830,7 +2873,7 @@ function buildCelebrationCard(
     var moreBtnSet = CardService.newButtonSet().addButton(
       CardService.newTextButton()
         .setText('💐 Browse All Flowers on FloristOne')
-        .setTextButtonStyle(CardService.TextButtonStyle.TEXT)
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
         .setOpenLink(
           CardService.newOpenLink().setUrl(browseUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
         )
@@ -2842,6 +2885,7 @@ function buildCelebrationCard(
         moreBtnSet.addButton(
           CardService.newTextButton()
             .setText('🎁 Digital Gift Cards')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOpenLink(
               CardService.newOpenLink()
                 .setUrl(gasFallbackUrl)
@@ -2856,7 +2900,10 @@ function buildCelebrationCard(
     card.addSection(moreOptionsSection);
   }
 
-  var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders);
+  var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders, {
+    collapsible: true,
+    numUncollapsibleWidgets: 0,
+  });
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
   }
@@ -2963,6 +3010,9 @@ function onEnrichCalendarEvent(e) {
       '✨ Added gift links' + remLabel + ' to ' + recipientName + "'s event!"
     )
   );
+  if (typeof responseBuilder.setStateChanged === 'function') {
+    responseBuilder.setStateChanged(true);
+  }
 
   if (
     typeof CardService.newNavigation === 'function' &&
@@ -3070,6 +3120,9 @@ function onRemoveYearlyLinks(e) {
       '✓ Removed Yearly gift links from ' + recipientName + "'s event (your notes were preserved)."
     )
   );
+  if (typeof responseBuilder.setStateChanged === 'function') {
+    responseBuilder.setStateChanged(true);
+  }
 
   if (
     typeof CardService.newNavigation === 'function' &&
@@ -3170,15 +3223,17 @@ function onCreateEditableReminderCopy(e) {
     { allowReadOnlyBridge: true }
   );
 
-  return CardService.newActionResponseBuilder()
-    .setNotification(
-      CardService.newNotification().setText(
-        ok
-          ? '✨ Created editable reminder copy for ' + recipientName + ' on your primary calendar!'
-          : 'Could not create editable reminder copy.'
-      )
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText(
+      ok
+        ? '✨ Created editable reminder copy for ' + recipientName + ' on your primary calendar!'
+        : 'Could not create editable reminder copy.'
     )
-    .build();
+  );
+  if (ok && typeof responseBuilder.setStateChanged === 'function') {
+    responseBuilder.setStateChanged(true);
+  }
+  return responseBuilder.build();
 }
 
 /**
@@ -3948,19 +4003,80 @@ function onOpenCelebrationFromSync(e) {
 }
 
 /**
- * CardService action callback to return to the Add-on homepage card via popToRoot.
+ * CardService action callback to return to the Add-on homepage card.
+ * Pops to root and updates the root card with onCalendarHomepage(e) so users
+ * never return to a contextual event card after launching sync from event settings.
  *
- * @param {Object} _e CardService event
+ * @param {Object} e CardService event
  * @return {CardService.ActionResponse}
  */
-function onBackToHome(_e) {
+function onBackToHome(e) {
+  var homeCard = onCalendarHomepage(e);
   var nav = CardService.newNavigation();
   if (typeof nav.popToRoot === 'function') {
     nav.popToRoot();
-  } else {
-    nav.updateCard(onCalendarHomepage(_e));
+  }
+  if (typeof nav.updateCard === 'function') {
+    nav.updateCard(homeCard);
   }
   return CardService.newActionResponseBuilder().setNavigation(nav).build();
+}
+
+/**
+ * Reads the persisted batch sync continuation cursor from UserProperties.
+ *
+ * @return {Object|null}
+ */
+function readSavedSyncCursor() {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var raw = PropertiesService.getUserProperties().getProperty(SYNC_CURSOR_PROP_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    logAddOnInfo('[Auto-Gifter] Note reading saved sync cursor: ' + err);
+  }
+  return null;
+}
+
+/**
+ * Persists the batch sync continuation cursor in UserProperties.
+ *
+ * @param {Object} cursor
+ */
+function saveSyncCursor(cursor) {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      PropertiesService.getUserProperties().setProperty(
+        SYNC_CURSOR_PROP_KEY,
+        JSON.stringify(cursor)
+      );
+    }
+  } catch (err) {
+    logAddOnInfo('[Auto-Gifter] Note saving sync cursor: ' + err);
+  }
+}
+
+/**
+ * Clears the persisted batch sync continuation cursor from UserProperties.
+ */
+function clearSavedSyncCursor() {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var props = PropertiesService.getUserProperties();
+      if (typeof props.deleteProperty === 'function') {
+        props.deleteProperty(SYNC_CURSOR_PROP_KEY);
+      } else if (typeof props.setProperty === 'function') {
+        props.setProperty(SYNC_CURSOR_PROP_KEY, '');
+      }
+    }
+  } catch (err) {
+    logAddOnInfo('[Auto-Gifter] Note clearing saved sync cursor: ' + err);
+  }
 }
 
 /**
@@ -3973,9 +4089,12 @@ function onBackToHome(_e) {
  *
  * @param {Object} core AutoGifterCore engine instance
  * @param {Object} [options]
+ * @param {Array<Object>} [options.calendars] Pre-fetched calendars array (defaults to getCalendarsToScan())
  * @param {number} [options.windowDays] Lookahead window in days (defaults to getUserSyncWindowDays())
  * @param {string} [options.defaultTimeZone] Fallback timezone for event date formatting
  * @param {boolean} [options.includeDateMeta] Whether to compute startTime and dateStr on matches
+ * @param {number} [options.startCalendarIndex] Calendar index to resume scanning from (default 0)
+ * @param {number} [options.startEventOffset] Event offset within startCalendarIndex to resume from (default 0)
  * @param {function(Object, number): (boolean|void)} [options.onBeforeCalendar] Return false to stop scanning
  * @param {function(Object, Object, number): (boolean|void)} [options.onBeforeEvent] Return false to stop scanning
  * @param {function(Object, *, number, string): void} [options.onFetchError] Called when listEventsInRange throws
@@ -3985,6 +4104,9 @@ function onBackToHome(_e) {
  *   scannedCount: number,
  *   matchedItems: Array<Object>,
  *   primaryEventsByDate: Object<string, Array<Object>>,
+ *   primaryIndexBuilt: boolean,
+ *   startDate: Date,
+ *   future: Date,
  *   stoppedEarly: boolean
  * }}
  */
@@ -3996,12 +4118,24 @@ function scanCelebrationsInWindow(core, options) {
       : getUserSyncWindowDays();
   var defaultTimeZone = opts.defaultTimeZone || '';
   var includeDateMeta = Boolean(opts.includeDateMeta);
+  var startCalIndex =
+    typeof opts.startCalendarIndex === 'number' &&
+    !isNaN(opts.startCalendarIndex) &&
+    opts.startCalendarIndex > 0
+      ? Math.floor(opts.startCalendarIndex)
+      : 0;
+  var startEventOffset =
+    typeof opts.startEventOffset === 'number' &&
+    !isNaN(opts.startEventOffset) &&
+    opts.startEventOffset > 0
+      ? Math.floor(opts.startEventOffset)
+      : 0;
   var onBeforeCalendar = typeof opts.onBeforeCalendar === 'function' ? opts.onBeforeCalendar : null;
   var onBeforeEvent = typeof opts.onBeforeEvent === 'function' ? opts.onBeforeEvent : null;
   var onFetchError = typeof opts.onFetchError === 'function' ? opts.onFetchError : null;
   var onMatch = typeof opts.onMatch === 'function' ? opts.onMatch : null;
 
-  var cals = getCalendarsToScan();
+  var cals = Array.isArray(opts.calendars) ? opts.calendars : getCalendarsToScan();
   if (!Array.isArray(cals)) {
     cals = [];
   }
@@ -4014,9 +4148,10 @@ function scanCelebrationsInWindow(core, options) {
   var matchedItems = [];
   var processedIds = {};
   var primaryEventsByDate = {};
+  var primaryIndexBuilt = false;
   var stoppedEarly = false;
 
-  for (var c = 0; c < cals.length; c++) {
+  for (var c = startCalIndex; c < cals.length; c++) {
     if (onBeforeCalendar && onBeforeCalendar(cals[c], c) === false) {
       stoppedEarly = true;
       break;
@@ -4042,7 +4177,6 @@ function scanCelebrationsInWindow(core, options) {
     if (!Array.isArray(events)) {
       events = [];
     }
-    scannedCount += events.length;
 
     if (
       calId === 'primary' &&
@@ -4050,9 +4184,16 @@ function scanCelebrationsInWindow(core, options) {
       typeof _batchSyncHelper.buildPrimaryEventsDateIndex === 'function'
     ) {
       primaryEventsByDate = _batchSyncHelper.buildPrimaryEventsDateIndex(events);
+      primaryIndexBuilt = true;
     }
 
-    for (var i = 0; i < events.length; i++) {
+    var eventLoopStart = c === startCalIndex ? startEventOffset : 0;
+    if (eventLoopStart < 0) eventLoopStart = 0;
+    if (eventLoopStart > events.length) eventLoopStart = events.length;
+
+    scannedCount += events.length - eventLoopStart;
+
+    for (var i = eventLoopStart; i < events.length; i++) {
       var event = events[i];
       if (onBeforeEvent && onBeforeEvent(event, cal, i) === false) {
         stoppedEarly = true;
@@ -4076,6 +4217,8 @@ function scanCelebrationsInWindow(core, options) {
           calName: calName,
           calTimeZone: calTimeZone,
           calIsReadOnly: calIsReadOnly,
+          calIndex: c,
+          eventIndex: i,
           eventId: eventId,
           classification: classification,
           notes: notes,
@@ -4107,13 +4250,17 @@ function scanCelebrationsInWindow(core, options) {
     scannedCount: scannedCount,
     matchedItems: matchedItems,
     primaryEventsByDate: primaryEventsByDate,
+    primaryIndexBuilt: primaryIndexBuilt,
+    startDate: startDate,
+    future: future,
     stoppedEarly: stoppedEarly,
   };
 }
 
 /**
  * CardService action callback to scan and enrich upcoming celebration events in the user's calendar.
- * Supports paginated continuation via Sync Next Batch and truthful per-item statuses.
+ * Supports paginated continuation via Sync Next Batch, persisted cursors, 25-item list pagination,
+ * shared occasion emojis, and truthful read-only vs failure statuses.
  *
  * @param {Object} e CardService event
  * @return {CardService.ActionResponse}
@@ -4148,17 +4295,98 @@ function onSyncAllCelebrations(e) {
   }
 
   try {
+    var params = (e && e.parameters) || {};
     var windowDays = parseSyncWindowDays(e);
-    var isContinuation = Boolean(
-      e && e.parameters && String(e.parameters.isContinuation) === 'true'
-    );
+    var isContinuation = String(params.isContinuation) === 'true';
+    var isPagination = String(params.isPagination) === 'true';
+    var rawPageOffset =
+      params.pageOffset !== undefined ? parseInt(String(params.pageOffset), 10) : 0;
+    var pageOffset = isNaN(rawPageOffset) || rawPageOffset < 0 ? 0 : rawPageOffset;
+
+    // Retrieve primary and relevant celebration / observance calendars
+    var cals = getCalendarsToScan();
+    if (!Array.isArray(cals)) {
+      cals = [];
+    }
+    var currentCalIds = [];
+    for (var ci = 0; ci < cals.length; ci++) {
+      currentCalIds.push(
+        cals[ci] && cals[ci].primary ? 'primary' : (cals[ci] && cals[ci].id) || 'primary'
+      );
+    }
     var defaultTimeZone = resolveUserTimeZone();
-    var scanStartTime = Date.now();
+
+    var startCalIndex = 0;
+    var startEventOffset = 0;
+    var carriedActiveCount = 0;
+    var cursorResetNotice = '';
+    var savedCursor = readSavedSyncCursor();
+
+    if (!isContinuation && !isPagination) {
+      clearSavedSyncCursor();
+      savedCursor = null;
+    } else if (isContinuation && !isPagination) {
+      var hasParamCal = params.cursorCalendarIndex !== undefined;
+      var hasParamOff = params.cursorEventOffset !== undefined;
+      var parsedCal = hasParamCal
+        ? parseInt(String(params.cursorCalendarIndex), 10)
+        : savedCursor && typeof savedCursor.cursorCalendarIndex === 'number'
+          ? savedCursor.cursorCalendarIndex
+          : 0;
+      var parsedOff = hasParamOff
+        ? parseInt(String(params.cursorEventOffset), 10)
+        : savedCursor && typeof savedCursor.cursorEventOffset === 'number'
+          ? savedCursor.cursorEventOffset
+          : 0;
+
+      if (isNaN(parsedCal)) parsedCal = 0;
+      if (isNaN(parsedOff) || parsedOff < 0) parsedOff = 0;
+
+      var cursorInvalidated = false;
+      if (parsedCal < 0 || (cals.length > 0 && parsedCal >= cals.length)) {
+        cursorInvalidated = true;
+      } else if (
+        savedCursor &&
+        Array.isArray(savedCursor.calendarIds) &&
+        (hasParamCal || savedCursor.cursorCalendarIndex > 0 || savedCursor.cursorEventOffset > 0)
+      ) {
+        if (
+          savedCursor.calendarIds.length !== currentCalIds.length ||
+          savedCursor.calendarIds[parsedCal] !== currentCalIds[parsedCal]
+        ) {
+          cursorInvalidated = true;
+        }
+      }
+
+      if (cursorInvalidated) {
+        startCalIndex = 0;
+        startEventOffset = 0;
+        carriedActiveCount = 0;
+        clearSavedSyncCursor();
+        savedCursor = null;
+        cursorResetNotice =
+          'Your calendar list changed since the last batch, so sync restarted from the beginning.';
+      } else {
+        startCalIndex = parsedCal;
+        startEventOffset = parsedOff;
+        if (
+          savedCursor &&
+          typeof savedCursor.carriedActiveCount === 'number' &&
+          savedCursor.carriedActiveCount > 0 &&
+          (startCalIndex > 0 || startEventOffset > 0)
+        ) {
+          carriedActiveCount = savedCursor.carriedActiveCount;
+        }
+      }
+    }
 
     var scanResult = scanCelebrationsInWindow(core, {
+      calendars: cals,
       windowDays: windowDays,
       defaultTimeZone: defaultTimeZone,
       includeDateMeta: true,
+      startCalendarIndex: startCalIndex,
+      startEventOffset: startEventOffset,
       onFetchError: function (_cal, err, _calIndex, calName) {
         if (isAuthorizationError(err)) {
           throw err;
@@ -4166,10 +4394,12 @@ function onSyncAllCelebrations(e) {
         logAddOnInfo('[Auto-Gifter] Error fetching events from ' + calName + ': ' + err);
       },
     });
-    var cals = scanResult.calendars;
+    var startDate = scanResult.startDate;
+    var future = scanResult.future;
     var scannedCount = scanResult.scannedCount;
     var matchedItems = scanResult.matchedItems;
     var primaryEventsByDate = scanResult.primaryEventsByDate;
+    var primaryIndexBuilt = scanResult.primaryIndexBuilt;
 
     // Sort upcoming celebrations so the soonest ones are enriched first
     matchedItems.sort(function (a, b) {
@@ -4186,11 +4416,17 @@ function onSyncAllCelebrations(e) {
       return ta - tb;
     });
 
+    // Start the enrichment time budget after cursor resumption and calendar scanning
+    // so each continuation click advances progress instead of looping at zero enrichments.
+    var enrichStartTime = Date.now();
     var newlyEnrichedCount = 0;
-    var alreadyActiveCount = 0;
+    var alreadyActiveCount = carriedActiveCount;
     var pendingCount = 0;
+    var readOnlyCount = 0;
     var failedCount = 0;
     var enrichedDetails = [];
+    var nextCursorCalIndex = null;
+    var nextCursorEventOffset = 0;
 
     var userReminders = getUserReminderSettings();
     var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
@@ -4200,7 +4436,7 @@ function onSyncAllCelebrations(e) {
 
     for (var m = 0; m < matchedItems.length; m++) {
       var item = matchedItems[m];
-      var timeElapsed = Date.now() - scanStartTime;
+      var timeElapsed = Date.now() - enrichStartTime;
       var withinBudget = timeElapsed < MANUAL_SYNC_BUDGET_MS;
       var itemIsReadOnly = isCalendarReadOnly(item.cal, item.calId);
       var itemStatus = 'Pending';
@@ -4209,17 +4445,45 @@ function onSyncAllCelebrations(e) {
         alreadyActiveCount++;
         itemStatus = 'Active';
         // Single-pass reminder reconciliation when reminders differ and calendar is editable
-        if (withinBudget && !itemIsReadOnly) {
+        if (!isPagination && withinBudget && !itemIsReadOnly) {
           try {
             applyPopupReminders(item.event, userReminders, item.calId);
           } catch (_) {}
         }
       } else if (itemIsReadOnly) {
-        // Read-only calendars cannot be mutated directly without explicit per-event opt-in;
-        // skip applyPopupReminders and enrichCalendarEvent to preserve the 3.5s budget.
-        failedCount++;
-        itemStatus = 'Failed';
-      } else if (withinBudget && newlyEnrichedCount < MANUAL_SYNC_MAX_ENRICH) {
+        // Lazily build primary events index once if we resumed past calendar 0
+        if (
+          !primaryIndexBuilt &&
+          _batchSyncHelper &&
+          typeof _batchSyncHelper.buildPrimaryEventsDateIndex === 'function'
+        ) {
+          primaryIndexBuilt = true;
+          try {
+            primaryEventsByDate = _batchSyncHelper.buildPrimaryEventsDateIndex(
+              listEventsInRange('primary', startDate, future)
+            );
+          } catch (primErr) {
+            logAddOnInfo('[Auto-Gifter] Note indexing primary companions: ' + primErr);
+          }
+        }
+        var companion =
+          _batchSyncHelper && typeof _batchSyncHelper.findCompanionEventInIndex === 'function'
+            ? _batchSyncHelper.findCompanionEventInIndex(
+                primaryEventsByDate,
+                item.event,
+                item.classification
+              )
+            : null;
+        if (companion && isAlreadyEnriched(companion.description || '')) {
+          alreadyActiveCount++;
+          itemStatus = 'Active';
+        } else {
+          // Read-only calendars cannot be mutated directly without explicit per-event opt-in;
+          // track separately from failures and preserve the 3.5s budget.
+          readOnlyCount++;
+          itemStatus = 'ReadOnly';
+        }
+      } else if (!isPagination && withinBudget && newlyEnrichedCount < MANUAL_SYNC_MAX_ENRICH) {
         // enrichCalendarEvent patches description and merged reminders in a single write
         try {
           var ok = enrichCalendarEvent(
@@ -4249,6 +4513,14 @@ function onSyncAllCelebrations(e) {
       } else {
         pendingCount++;
         itemStatus = 'Pending';
+        if (
+          nextCursorCalIndex === null ||
+          item.calIndex < nextCursorCalIndex ||
+          (item.calIndex === nextCursorCalIndex && item.eventIndex < nextCursorEventOffset)
+        ) {
+          nextCursorCalIndex = item.calIndex;
+          nextCursorEventOffset = item.eventIndex;
+        }
       }
 
       enrichedDetails.push({
@@ -4263,6 +4535,36 @@ function onSyncAllCelebrations(e) {
       });
     }
 
+    var buttonCursorCalIndex = 0;
+    var buttonCursorEventOffset = 0;
+    if (!isPagination) {
+      if (pendingCount > 0 && nextCursorCalIndex !== null) {
+        buttonCursorCalIndex = nextCursorCalIndex;
+        buttonCursorEventOffset = nextCursorEventOffset;
+        saveSyncCursor({
+          cursorCalendarIndex: nextCursorCalIndex,
+          cursorEventOffset: nextCursorEventOffset,
+          calendarIds: currentCalIds,
+          windowDays: windowDays,
+          carriedActiveCount: newlyEnrichedCount + alreadyActiveCount,
+        });
+      } else {
+        clearSavedSyncCursor();
+      }
+    } else if (pendingCount > 0) {
+      if (
+        savedCursor &&
+        typeof savedCursor.cursorCalendarIndex === 'number' &&
+        typeof savedCursor.cursorEventOffset === 'number'
+      ) {
+        buttonCursorCalIndex = savedCursor.cursorCalendarIndex;
+        buttonCursorEventOffset = savedCursor.cursorEventOffset;
+      } else if (nextCursorCalIndex !== null) {
+        buttonCursorCalIndex = nextCursorCalIndex;
+        buttonCursorEventOffset = nextCursorEventOffset;
+      }
+    }
+
     logAddOnInfo(
       '[Auto-Gifter] === Batch sync complete. Window: ' +
         windowDays +
@@ -4274,6 +4576,8 @@ function onSyncAllCelebrations(e) {
         alreadyActiveCount +
         ', Pending: ' +
         pendingCount +
+        ', Read-only: ' +
+        readOnlyCount +
         ', Failed: ' +
         failedCount +
         ' ==='
@@ -4297,6 +4601,9 @@ function onSyncAllCelebrations(e) {
     ];
     if (pendingCount > 0) {
       summaryParts.push('Pending: ' + pendingCount);
+    }
+    if (readOnlyCount > 0) {
+      summaryParts.push('Read-only: ' + readOnlyCount);
     }
     if (failedCount > 0) {
       summaryParts.push('Failed: ' + failedCount);
@@ -4345,6 +4652,8 @@ function onSyncAllCelebrations(e) {
               .setParameters({
                 isContinuation: 'true',
                 syncWindowDays: String(windowDays),
+                cursorCalendarIndex: String(buttonCursorCalIndex),
+                cursorEventOffset: String(buttonCursorEventOffset),
               })
           )
       );
@@ -4370,24 +4679,38 @@ function onSyncAllCelebrations(e) {
     card.addSection(section);
 
     if (enrichedDetails.length > 0) {
+      var totalItems = enrichedDetails.length;
+      var totalPages = Math.max(1, Math.ceil(totalItems / MANUAL_SYNC_PAGE_SIZE));
+      var maxValidOffset = (totalPages - 1) * MANUAL_SYNC_PAGE_SIZE;
+      if (pageOffset > maxValidOffset) {
+        pageOffset = maxValidOffset;
+      }
+      var pageItems = enrichedDetails.slice(pageOffset, pageOffset + MANUAL_SYNC_PAGE_SIZE);
+      var rangeStart = pageOffset + 1;
+      var rangeEnd = pageOffset + pageItems.length;
+      var currentPage = Math.floor(pageOffset / MANUAL_SYNC_PAGE_SIZE) + 1;
+
       var listSection = CardService.newCardSection().setHeader(
-        '📋 Celebrations Found (' + enrichedDetails.length + ')'
+        '📋 Celebrations Found (' + rangeStart + '–' + rangeEnd + ' of ' + totalItems + ')'
       );
 
-      for (var j = 0; j < enrichedDetails.length; j++) {
-        var it = enrichedDetails[j];
-        var emoji = it.type === 'anniversary' ? '💍' : '🎂';
-        var typeName = it.type.charAt(0).toUpperCase() + it.type.slice(1).replace('_', ' ');
+      for (var j = 0; j < pageItems.length; j++) {
+        var it = pageItems[j];
+        var emoji =
+          core && typeof core.getCelebrationEmoji === 'function'
+            ? core.getCelebrationEmoji(it.type)
+            : '🎂';
+        var typeName = it.type.charAt(0).toUpperCase() + it.type.slice(1).replace(/_/g, ' ');
         var statusBadge =
           it.status === 'Enriched'
             ? '✨ Enriched'
             : it.status === 'Active'
               ? '✅ Active'
-              : it.status === 'Failed'
-                ? it.isReadOnly
-                  ? '⚠️ Failed (Read-only)'
-                  : '⚠️ Failed'
-                : '⏳ Pending';
+              : it.status === 'ReadOnly'
+                ? '🔒 Read-only calendar'
+                : it.status === 'Failed'
+                  ? '⚠️ Failed'
+                  : '⏳ Pending';
 
         listSection.addWidget(
           CardService.newDecoratedText()
@@ -4411,12 +4734,53 @@ function onSyncAllCelebrations(e) {
             )
         );
       }
+
+      if (totalPages > 1) {
+        listSection.addWidget(
+          CardService.newTextParagraph().setText('Page ' + currentPage + ' of ' + totalPages)
+        );
+        var pageBtnSet = CardService.newButtonSet();
+        if (pageOffset > 0) {
+          pageBtnSet.addButton(
+            CardService.newTextButton()
+              .setText('Previous')
+              .setOnClickAction(
+                CardService.newAction()
+                  .setFunctionName('onSyncAllCelebrations')
+                  .setParameters({
+                    isContinuation: 'true',
+                    isPagination: 'true',
+                    syncWindowDays: String(windowDays),
+                    pageOffset: String(Math.max(0, pageOffset - MANUAL_SYNC_PAGE_SIZE)),
+                  })
+              )
+          );
+        }
+        if (pageOffset + MANUAL_SYNC_PAGE_SIZE < totalItems) {
+          pageBtnSet.addButton(
+            CardService.newTextButton()
+              .setText('Next')
+              .setOnClickAction(
+                CardService.newAction()
+                  .setFunctionName('onSyncAllCelebrations')
+                  .setParameters({
+                    isContinuation: 'true',
+                    isPagination: 'true',
+                    syncWindowDays: String(windowDays),
+                    pageOffset: String(pageOffset + MANUAL_SYNC_PAGE_SIZE),
+                  })
+              )
+          );
+        }
+        listSection.addWidget(pageBtnSet);
+      }
+
       card.addSection(listSection);
     }
 
     var builtCard = card.build();
     var nav = CardService.newNavigation();
-    if (isContinuation) {
+    if (isContinuation || isPagination) {
       nav.updateCard(builtCard);
     } else if (typeof nav.pushCard === 'function') {
       nav.pushCard(builtCard);
@@ -4424,7 +4788,11 @@ function onSyncAllCelebrations(e) {
       nav.updateCard(builtCard);
     }
 
-    return CardService.newActionResponseBuilder().setNavigation(nav).build();
+    var actionRespBuilder = CardService.newActionResponseBuilder().setNavigation(nav);
+    if (cursorResetNotice) {
+      actionRespBuilder.setNotification(CardService.newNotification().setText(cursorResetNotice));
+    }
+    return actionRespBuilder.build();
   } catch (err) {
     if (isAuthorizationError(err)) {
       logAddOnInfo('[Auto-Gifter] Authorization error in onSyncAllCelebrations: ' + err);
