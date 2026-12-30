@@ -588,6 +588,16 @@
     }
   }
 
+  function getContext() {
+    var copy = {};
+    for (var k in pageContext) {
+      if (Object.prototype.hasOwnProperty.call(pageContext, k)) {
+        copy[k] = pageContext[k];
+      }
+    }
+    return copy;
+  }
+
   function handleDocumentClick(event) {
     var target = event && event.target;
     var anchor = target && target.closest ? target.closest('a[href]') : null;
@@ -598,6 +608,12 @@
     var attribution = getAttributionParams();
     if (Object.keys(attribution).length > 0) {
       decorateAnchor(anchor, attribution);
+    }
+
+    // Defer store CTA conversion beacons to install-cta.js when loaded so each
+    // click fires once with platform-tagged event_label metadata.
+    if (window.YearlyInstallCta && window.YearlyInstallCta._handlesStoreClickTracking) {
+      return;
     }
 
     var rawHref = anchor.getAttribute('href');
@@ -668,6 +684,7 @@
     },
     trackEvent: trackEvent,
     setContext: setContext,
+    getContext: getContext,
     getAttributionParams: getAttributionParams,
     decorateLinks: decorateLinks,
     getConsent: readStoredConsent,
