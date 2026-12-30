@@ -6290,5 +6290,337 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         insertSpy.mockRestore();
       }
     });
+
+    it('uses local wall-clock date in America/Los_Angeles at 2026-06-15T03:00:00Z for Quick Add dropdowns and event creation', () => {
+      const insertSpy = jest.spyOn((global as any).Calendar.Events, 'insert');
+      const calGetSpy = jest
+        .spyOn((global as any).Calendar.CalendarList, 'get')
+        .mockReturnValue({ id: 'primary', timeZone: 'America/Los_Angeles', accessRole: 'owner' });
+
+      if ((global as any).ReminderHelper && (global as any).ReminderHelper.resetCache) {
+        (global as any).ReminderHelper.resetCache();
+      }
+
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-06-15T03:00:00.000Z'));
+
+      try {
+        // 2026-06-15T03:00:00Z is 2026-06-14 20:00 in America/Los_Angeles
+        const quickSection = AddOn.createQuickAddCelebrationSection();
+        const monthWidget = quickSection.widgets.find((w: any) => w.fieldName === 'quickAddMonth');
+        const dayWidget = quickSection.widgets.find((w: any) => w.fieldName === 'quickAddDay');
+        expect(monthWidget.items.find((it: any) => it.selected).value).toBe('6');
+        expect(dayWidget.items.find((it: any) => it.selected).value).toBe('14');
+
+        // Default referenceDate in buildQuickAddEventResource also uses local wall-clock date
+        const defaultRefBuilt = AddOn.buildQuickAddEventResource(
+          {
+            recipientName: 'Jordan',
+            occasion: 'birthday',
+            month: '6',
+            day: '14',
+            repeatYearly: true,
+          },
+          AutoGifterCore,
+          [7],
+          null,
+          '2026097209'
+        );
+        expect(defaultRefBuilt.ok).toBe(true);
+        expect(defaultRefBuilt.resource.start).toEqual({ date: '2026-06-14' });
+
+        // onQuickAddCelebration for June 14 schedules 2026-06-14 instead of 2027-06-14
+        const res = AddOn.onQuickAddCelebration({
+          formInputs: {
+            quickAddName: ['Jordan'],
+            quickAddOccasion: ['birthday'],
+            quickAddMonth: ['6'],
+            quickAddDay: ['14'],
+            quickAddRepeatYearly: ['true'],
+          },
+        });
+        expect(insertSpy).toHaveBeenCalledTimes(1);
+        const insertedEvent = insertSpy.mock.calls[0][0] as { start: { date: string } };
+        expect(insertedEvent.start).toEqual({ date: '2026-06-14' });
+        expect(res.notification.text).toContain('2026-06-14');
+      } finally {
+        jest.useRealTimers();
+        calGetSpy.mockRestore();
+        insertSpy.mockRestore();
+        if ((global as any).ReminderHelper && (global as any).ReminderHelper.resetCache) {
+          (global as any).ReminderHelper.resetCache();
+        }
+      }
+    });
+  });
+
+  describe('Add-on Handler Regression Fixes (Homepage Undo, Locale/Reminders, Neutral Attribution, Local Year)', () => {
+    it('onManualMarkSent from generic button stores calendarId, omits fabricated FloristOne labels, and saves brand only when explicitly provided', () => {
+      const secondaryCalId = 'family@group.calendar.google.com';
+      MockCalendarAdvancedService.addCalendar({
+        id: secondaryCalId,
+        summary: 'Family',
+        accessRole: 'owner',
+        timeZone: 'America/Los_Angeles',
+      });
+      MockCalendarAdvancedService.addEvent(secondaryCalId, {
+        id: 'evt_neutral_1',
+        summary: "Elena's Birthday 🎂",
+        description: '',
+        start: { date: '2026-09-10' },
+        end: { date: '2026-09-11' },
+        reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 10080 }] },
+      });
+
+      const pendingCard = AddOn.buildCelebrationCard(
+        {
+          id: 'evt_neutral_1',
+          summary: "Elena's Birthday 🎂",
+          description: '',
+          start: { date: '2026-09-10' },
+        },
+        { recipientName: 'Elena', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        secondaryCalId,
+        'evt_neutral_1',
+        'en-US'
+      );
+
+      const markBtn = pendingCard.sections[0].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .find((b: any) => b.onClickAction && b.onClickAction.functionName === 'onManualMarkSent');
+
+      expect(markBtn).toBeDefined();
+      expect(markBtn.onClickAction.parameters.giftName).toBeUndefined();
+      expect(markBtn.onClickAction.parameters.brand).toBeUndefined();
+
+      AddOn.onManualMarkSent({ parameters: markBtn.onClickAction.parameters });
+
+      const history = Observability.getGiftHistory();
+      expect(history).toHaveLength(1);
+      expect(history[0].calendarId).toBe(secondaryCalId);
+      expect(history[0].giftName).toBe('Gift sent');
+      expect(history[0].brand).toBeUndefined();
+
+      // Explicit brand is preserved when passed in params.brand
+      AddOn.onManualMarkSent({
+        parameters: {
+          calendarId: secondaryCalId,
+          eventId: 'evt_explicit_brand_1',
+          recipientName: 'Liam',
+          celebrationType: 'birthday',
+          eventDate: '2026-10-05',
+          brand: 'Amazon',
+        },
+      });
+      const updatedHistory = Observability.getGiftHistory();
+      const explicitEntry = updatedHistory.find((h: any) => h.eventId === 'evt_explicit_brand_1');
+      expect(explicitEntry).toBeDefined();
+      expect(explicitEntry.brand).toBe('Amazon');
+      expect(explicitEntry.calendarId).toBe(secondaryCalId);
+    });
+
+    it('onUndoMarkSent with source="homepage" restores reminders on stored secondary calendar and refreshes Homepage card even when event is missing', () => {
+      const secondaryCalId = 'family@group.calendar.google.com';
+      MockCalendarAdvancedService.addCalendar({
+        id: secondaryCalId,
+        summary: 'Family',
+        accessRole: 'owner',
+        timeZone: 'America/Los_Angeles',
+      });
+      MockCalendarAdvancedService.addEvent(secondaryCalId, {
+        id: 'evt_home_undo_1',
+        summary: "Maya's Birthday 🎂",
+        description: '',
+        start: { date: '2026-11-12' },
+        end: { date: '2026-11-13' },
+        reminders: { useDefault: false, overrides: [] },
+      });
+
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+
+      try {
+        // Persist history via onManualMarkSent so calendarId is stored
+        AddOn.onManualMarkSent({
+          parameters: {
+            calendarId: secondaryCalId,
+            eventId: 'evt_home_undo_1',
+            recipientName: 'Maya',
+            celebrationType: 'birthday',
+            eventDate: '2026-11-12',
+          },
+        });
+        patchSpy.mockClear();
+
+        // Homepage renders Undo Sent button with stored secondary calendarId and source: 'homepage'
+        const homeCard = AddOn.onCalendarHomepage({});
+        const sentSection = homeCard.sections.find(
+          (s: any) => s.header && s.header.includes('Sent Gifts')
+        );
+        expect(sentSection).toBeDefined();
+        const undoBtn = sentSection.widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((bs: any) => bs.buttons)
+          .find((b: any) => b.onClickAction && b.onClickAction.functionName === 'onUndoMarkSent');
+        expect(undoBtn.onClickAction.parameters.calendarId).toBe(secondaryCalId);
+        expect(undoBtn.onClickAction.parameters.source).toBe('homepage');
+
+        // Undo from Homepage with existing secondary calendar event
+        const undoResp = AddOn.onUndoMarkSent({ parameters: undoBtn.onClickAction.parameters });
+        expect(Observability.getGiftHistory()).toHaveLength(0);
+        expect(patchSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            reminders: expect.objectContaining({
+              useDefault: false,
+              overrides: expect.arrayContaining([expect.objectContaining({ method: 'popup' })]),
+            }),
+          }),
+          secondaryCalId,
+          'evt_home_undo_1'
+        );
+        expect(undoResp.navigation).toBeDefined();
+        expect(undoResp.navigation.updateCard).toBeDefined();
+        expect(undoResp.navigation.updateCard.header.subtitle).toBe('Calendar Gifting Assistant');
+
+        // Undo from Homepage when event is missing (findCalendarEvent returns null)
+        Observability.recordGiftHistory({
+          eventId: 'evt_deleted_missing_1',
+          calendarId: secondaryCalId,
+          recipientName: 'Ghost',
+          celebrationType: 'birthday',
+          eventDate: '2026-11-20',
+          giftName: 'Gift sent',
+        });
+        const missingResp = AddOn.onUndoMarkSent({
+          parameters: {
+            calendarId: secondaryCalId,
+            eventId: 'evt_deleted_missing_1',
+            recipientName: 'Ghost',
+            eventDate: '2026-11-20',
+            source: 'homepage',
+          },
+        });
+        expect(Observability.getGiftHistory()).toHaveLength(0);
+        expect(missingResp.navigation).toBeDefined();
+        expect(missingResp.navigation.updateCard).toBeDefined();
+        expect(missingResp.navigation.updateCard.header.subtitle).toBe(
+          'Calendar Gifting Assistant'
+        );
+      } finally {
+        patchSpy.mockRestore();
+      }
+    });
+
+    it('onUndoEnrichCalendarEvent and onCreateEditableReminderCopy preserve en-GB locale prioritization and userReminders arg 9', () => {
+      MockPropertiesService.getUserProperties().setProperty(
+        'autogifter_reminders',
+        JSON.stringify([14, 3])
+      );
+
+      // 1. Editable event -> onUndoEnrichCalendarEvent with en-GB
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_uk_undo_1',
+        summary: "Oliver's Birthday 🎂",
+        description: 'Call Oliver\n\n--- Yearly Gift & Greeting Links ---\nold link',
+        start: { date: '2026-08-20' },
+        end: { date: '2026-08-21' },
+      });
+
+      const undoResp = AddOn.onUndoEnrichCalendarEvent({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_uk_undo_1',
+          recipientName: 'Oliver',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          userLocale: 'en-GB',
+        },
+        commonEventObject: { userLocale: 'en-GB' },
+      });
+      const undoCard = undoResp.navigation.updateCard;
+      const undoHeaders = undoCard.sections.map((s: any) => s.header || '');
+      expect(
+        undoHeaders.some((h: string) => h.includes('FloristOne Flower Bouquets (US & Canada Only)'))
+      ).toBe(true);
+
+      // 2. Read-only event -> onCreateEditableReminderCopy with en-GB
+      const readOnlyCalId = 'contacts-uk@group.v.calendar.google.com';
+      MockCalendarAdvancedService.addCalendar({
+        id: readOnlyCalId,
+        summary: 'Birthdays',
+        accessRole: 'reader',
+        timeZone: 'Europe/London',
+      });
+      MockCalendarAdvancedService.addEvent(readOnlyCalId, {
+        id: 'evt_uk_ro_1',
+        summary: "Charlotte's Birthday",
+        description: '',
+        start: { date: '2026-08-25' },
+        end: { date: '2026-08-26' },
+      });
+
+      const copyResp = AddOn.onCreateEditableReminderCopy({
+        parameters: {
+          calendarId: readOnlyCalId,
+          eventId: 'evt_uk_ro_1',
+          recipientName: 'Charlotte',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          userLocale: 'en-GB',
+        },
+        commonEventObject: { userLocale: 'en-GB' },
+      });
+      const copyCard = copyResp.navigation.updateCard;
+      const copyHeaders = copyCard.sections.map((s: any) => s.header || '');
+      expect(
+        copyHeaders.some((h: string) => h.includes('FloristOne Flower Bouquets (US & Canada Only)'))
+      ).toBe(true);
+    });
+
+    it('uses local wall-clock year fallback in onManualMarkSent and onUndoMarkSent when eventDate is empty', () => {
+      const calGetSpy = jest
+        .spyOn((global as any).Calendar.CalendarList, 'get')
+        .mockReturnValue({ id: 'primary', timeZone: 'America/Los_Angeles', accessRole: 'owner' });
+
+      if ((global as any).ReminderHelper && (global as any).ReminderHelper.resetCache) {
+        (global as any).ReminderHelper.resetCache();
+      }
+
+      // 2027-01-01T03:00:00Z is 2026-12-31 19:00 in America/Los_Angeles (still 2026 locally)
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2027-01-01T03:00:00.000Z'));
+
+      try {
+        AddOn.onManualMarkSent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_nye_1',
+            recipientName: 'Sam',
+            celebrationType: 'birthday',
+            eventDate: '',
+          },
+        });
+        const history = Observability.getGiftHistory();
+        expect(history).toHaveLength(1);
+        expect(history[0].year).toBe(2026);
+
+        AddOn.onUndoMarkSent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_nye_1',
+            recipientName: 'Sam',
+            eventDate: '',
+          },
+        });
+        expect(Observability.getGiftHistory()).toHaveLength(0);
+      } finally {
+        jest.useRealTimers();
+        calGetSpy.mockRestore();
+        if ((global as any).ReminderHelper && (global as any).ReminderHelper.resetCache) {
+          (global as any).ReminderHelper.resetCache();
+        }
+      }
+    });
   });
 });

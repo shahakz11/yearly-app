@@ -3684,7 +3684,10 @@ function buildQuickAddEventResource(
 
   var m = dateCheck.month;
   var d = dateCheck.day;
-  var ref = referenceDate instanceof Date ? referenceDate : new Date();
+  var ref =
+    referenceDate instanceof Date
+      ? referenceDate
+      : getLocalWallClockDate(new Date(), resolveUserTimeZone());
   var refYear = ref.getFullYear();
   var refMonth = ref.getMonth() + 1;
   var refDay = ref.getDate();
@@ -3782,7 +3785,7 @@ function buildQuickAddEventResource(
  * @return {CardService.CardSection}
  */
 function createQuickAddCelebrationSection() {
-  var now = new Date();
+  var now = getLocalWallClockDate(new Date(), resolveUserTimeZone());
   var currentMonth = now.getMonth() + 1;
   var currentDay = now.getDate();
   var monthNames = [
@@ -3946,7 +3949,8 @@ function onQuickAddCelebration(e) {
       null,
       reminderDays,
       reminderPrefs,
-      affiliateId
+      affiliateId,
+      getLocalWallClockDate(new Date(), resolveUserTimeZone())
     );
 
     if (!built.ok) {
@@ -4493,12 +4497,7 @@ function buildCelebrationCard(
       )
     );
   } else {
-    var markSentParams = Object.assign({}, eventActionParams, {
-      giftName:
-        bestsellers && bestsellers.length > 0 && bestsellers[0].name
-          ? String(bestsellers[0].name)
-          : 'FloristOne Gift',
-    });
+    var markSentParams = Object.assign({}, eventActionParams);
     statusBtnSet.addButton(
       CardService.newTextButton()
         .setText('✓ Mark Gift as Sent')
@@ -5526,10 +5525,10 @@ function onUndoEnrichCalendarEvent(e) {
       core,
       resolvedCalId,
       targetEventId,
-      null,
       userLocale,
       null,
-      false
+      false,
+      getUserReminderSettings()
     );
     responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
   }
@@ -5715,7 +5714,6 @@ function onCreateEditableReminderCopy(e) {
       core,
       resolvedCalId,
       event.id || eventId,
-      null,
       userLocale,
       null,
       false,
@@ -6872,46 +6870,49 @@ function onManualMarkSent(e) {
   var eventId = params.eventId || '';
   var celebrationType = params.celebrationType || 'birthday';
   var eventDate = params.eventDate || '';
-  var giftName = params.giftName || '';
+  var giftName = params.giftName ? String(params.giftName).trim() : '';
+  var brand = params.brand ? String(params.brand).trim() : '';
+  if (!giftName && !brand) {
+    giftName = 'Gift sent';
+  }
   var userLocale =
     params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
   var event = eventId ? findCalendarEvent(calendarId, eventId) : null;
+  var resolvedCalId = (event && event._calendarId) || calendarId;
   if (!eventDate && event) {
     eventDate = getEventStartDateForPolicy(event) || '';
   }
   var yearMatch = eventDate ? String(eventDate).match(/^(\d{4})-/) : null;
-  var year = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
+  var year = yearMatch
+    ? parseInt(yearMatch[1], 10)
+    : getLocalWallClockDate(new Date(), resolveUserTimeZone()).getFullYear();
 
   try {
+    var historyRecord = {
+      timestamp: new Date().toISOString(),
+      eventId: eventId,
+      calendarId: resolvedCalId,
+      recipientName: recipientName,
+      celebrationType: celebrationType,
+      eventDate: eventDate,
+      year: year,
+      status: 'sent',
+    };
+    if (giftName) {
+      historyRecord.giftName = giftName;
+    }
+    if (brand) {
+      historyRecord.brand = brand;
+    }
     var obs = getObservability();
     if (obs && typeof obs.recordGiftHistory === 'function') {
-      obs.recordGiftHistory({
-        timestamp: new Date().toISOString(),
-        eventId: eventId,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        eventDate: eventDate,
-        year: year,
-        giftName: giftName,
-        brand: 'FloristOne',
-        status: 'sent',
-      });
+      obs.recordGiftHistory(historyRecord);
     } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
       var userProps = PropertiesService.getUserProperties();
       var raw = userProps.getProperty('AUTOGIFTER_GIFT_HISTORY');
       var list = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(list)) list = [];
-      list.push({
-        timestamp: new Date().toISOString(),
-        eventId: eventId,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        eventDate: eventDate,
-        year: year,
-        giftName: giftName,
-        brand: 'FloristOne',
-        status: 'sent',
-      });
+      list.push(historyRecord);
       if (list.length > 30) list = list.slice(-30);
       userProps.setProperty('AUTOGIFTER_GIFT_HISTORY', JSON.stringify(list));
     }
@@ -6922,7 +6923,6 @@ function onManualMarkSent(e) {
     );
   }
 
-  var resolvedCalId = (event && event._calendarId) || calendarId;
   if (event && !isCalendarReadOnly(event._calendar, resolvedCalId)) {
     clearEventPopupReminders(event, resolvedCalId);
   }
@@ -6979,7 +6979,9 @@ function onUndoMarkSent(e) {
     eventDate = getEventStartDateForPolicy(event) || '';
   }
   var yearMatch = eventDate ? String(eventDate).match(/^(\d{4})-/) : null;
-  var year = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
+  var year = yearMatch
+    ? parseInt(yearMatch[1], 10)
+    : getLocalWallClockDate(new Date(), resolveUserTimeZone()).getFullYear();
 
   try {
     var obs = getObservability();
@@ -7020,7 +7022,18 @@ function onUndoMarkSent(e) {
   );
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  if (event && core) {
+  if (
+    params.source === 'homepage' &&
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    responseBuilder.setNavigation(CardService.newNavigation().updateCard(onCalendarHomepage(e)));
+  } else if (
+    event &&
+    core &&
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
     var classification = core.classifyEvent(
       event.summary || '',
       event.description || '',
