@@ -3,13 +3,6 @@ import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
-  getClaspConfig,
-  getCwsConfig,
-  getGitHubToken,
-  getServiceAccountConfig,
-  getYearlyConstants,
-} from './google_auth.mjs';
-import {
   createAnalyticsMcpServer,
   createCwsMcpServer,
   createGasMcpServer,
@@ -21,6 +14,23 @@ function getAuthToken() {
   return (process.env.MCP_AUTH_TOKEN || '').trim();
 }
 
+function isProductionEnv() {
+  return (process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+}
+
+function isLoopbackHost(host) {
+  const normalized = String(host || '').trim();
+  return normalized === '127.0.0.1' || normalized === '::1';
+}
+
+export function isInsecureLocalDevAllowed(bindHost) {
+  return (
+    process.env.ALLOW_INSECURE_LOCAL_DEV === 'true' &&
+    !isProductionEnv() &&
+    isLoopbackHost(bindHost)
+  );
+}
+
 function constantTimeEqual(a, b) {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);
@@ -28,9 +38,11 @@ function constantTimeEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export function isAuthorizedRequest(req) {
+export function isAuthorizedRequest(req, options = {}) {
   const expected = getAuthToken();
-  if (!expected) return true;
+  if (!expected) {
+    return isInsecureLocalDevAllowed(options.bindHost);
+  }
 
   const authHeader = String(req.headers.authorization || '').trim();
   const bearer = authHeader.toLowerCase().startsWith('bearer ')
@@ -61,8 +73,21 @@ async function readJsonBody(req) {
   return JSON.parse(raw);
 }
 
-async function handleMcpEndpoint(req, res, serverFactory) {
-  if (!isAuthorizedRequest(req)) {
+async function handleMcpEndpoint(req, res, serverFactory, options = {}) {
+  const expected = getAuthToken();
+  if (!expected && !isInsecureLocalDevAllowed(options.bindHost)) {
+    sendJson(res, 503, {
+      jsonrpc: '2.0',
+      error: {
+        code: -32001,
+        message: 'Service Unavailable: authentication is not configured.',
+      },
+      id: null,
+    });
+    return;
+  }
+
+  if (!isAuthorizedRequest(req, options)) {
     sendJson(res, 401, {
       jsonrpc: '2.0',
       error: { code: -32001, message: 'Unauthorized: valid Bearer token or X-API-Key required.' },
@@ -134,45 +159,23 @@ const ROUTES = {
 };
 
 export function createAppServer() {
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const pathname =
       new URL(req.url || '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
 
     if (req.method === 'GET' && (pathname === '/' || pathname === '/health')) {
-      const constants = getYearlyConstants();
       sendJson(res, 200, {
         ok: true,
         service: 'yearly-ops-mcp',
-        endpoints: {
-          analytics: '/analytics/mcp',
-          gas: '/gas/mcp',
-          cws: '/cws/mcp',
-          gwm: '/gwm/mcp',
-          ops: '/ops/mcp',
-        },
-        targets: {
-          ga4PropertyId: constants.ga4PropertyId,
-          ga4MeasurementId: constants.ga4MeasurementId,
-          gasScriptId: constants.gasScriptId,
-          cwsExtensionId: constants.cwsExtensionId,
-          gcpProjectId: constants.gcpProjectId,
-          githubRepo: constants.githubRepo,
-          siteBaseUrl: constants.siteBaseUrl,
-        },
-        configured: {
-          auth_enabled: Boolean(getAuthToken()),
-          ga_service_account: Boolean(getServiceAccountConfig()),
-          clasp_oauth: Boolean(getClaspConfig()),
-          cws_oauth: getCwsConfig().configured,
-          github_token: Boolean(getGitHubToken()),
-        },
       });
       return;
     }
 
     const factory = ROUTES[pathname];
     if (factory) {
-      await handleMcpEndpoint(req, res, factory);
+      const addr = server.address();
+      const bindHost = addr && typeof addr === 'object' ? addr.address : undefined;
+      await handleMcpEndpoint(req, res, factory, { bindHost });
       return;
     }
 
@@ -181,14 +184,24 @@ export function createAppServer() {
       endpoints: ['/health', ...Object.keys(ROUTES)],
     });
   });
+
+  return server;
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
+  if (isProductionEnv() && !getAuthToken()) {
+    console.error(
+      'Fatal: MCP_AUTH_TOKEN must be set to a non-empty value when NODE_ENV=production.',
+    );
+    process.exit(1);
+  }
+
   const port = Number(process.env.PORT || 8080);
+  const host = (process.env.HOST || '0.0.0.0').trim() || '0.0.0.0';
   const server = createAppServer();
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`yearly-ops-mcp listening on http://0.0.0.0:${port}`);
+  server.listen(port, host, () => {
+    console.log(`yearly-ops-mcp listening on http://${host}:${port}`);
   });
 }
