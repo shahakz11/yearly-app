@@ -33,6 +33,9 @@ export class MockCardService {
 
   static TextButtonStyle = {
     FILLED: 'FILLED',
+    FILLED_TONAL: 'FILLED_TONAL',
+    OUTLINED: 'OUTLINED',
+    BORDERLESS: 'BORDERLESS',
     TEXT: 'TEXT',
   };
 
@@ -239,9 +242,21 @@ export class MockCardHeader {
 export class MockCardSection {
   private header = '';
   private widgets: any[] = [];
+  private collapsible = false;
+  private numUncollapsibleWidgets: number | undefined = undefined;
 
   setHeader(h: string) {
     this.header = h;
+    return this;
+  }
+
+  setCollapsible(collapsible: boolean) {
+    this.collapsible = Boolean(collapsible);
+    return this;
+  }
+
+  setNumUncollapsibleWidgets(num: number) {
+    this.numUncollapsibleWidgets = num;
     return this;
   }
 
@@ -254,6 +269,8 @@ export class MockCardSection {
     return {
       type: 'Section',
       header: this.header,
+      collapsible: this.collapsible,
+      numUncollapsibleWidgets: this.numUncollapsibleWidgets,
       widgets: this.widgets.map((w) => (w && typeof w.build === 'function' ? w.build() : w)),
     };
   }

@@ -348,14 +348,242 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           expect(label).not.toContain(`$${item.price.toFixed(2)}`);
         });
 
-        // Secondary browse CTA uses low-emphasis TEXT button style
+        // Secondary browse CTA uses OUTLINED button style (replacing deprecated TEXT)
         const moreSection = card.sections.find(
           (s: any) => s.header && s.header.includes('More Gifts')
         );
         expect(moreSection).toBeDefined();
         const browseBtnSet = moreSection.widgets.find((w: any) => w.type === 'ButtonSet');
-        expect(browseBtnSet.buttons[0].style).toBe('TEXT');
+        expect(browseBtnSet.buttons[0].style).toBe('OUTLINED');
       });
+    });
+
+    it('configures collapsible sections, single FILLED primary CTA per section, OUTLINED secondary buttons, and zero TEXT buttons across NA, en-GB, enriched, and digital-partner celebration cards', () => {
+      const assertCardButtonInvariants = (card: any) => {
+        card.sections.forEach((sec: any) => {
+          const buttons = sec.widgets
+            .filter((w: any) => w.type === 'ButtonSet')
+            .flatMap((w: any) => w.buttons);
+          const filledButtons = buttons.filter((b: any) => b.style === 'FILLED');
+          const textButtons = buttons.filter((b: any) => b.style === 'TEXT');
+          expect(filledButtons.length).toBeLessThanOrEqual(1);
+          expect(textButtons).toHaveLength(0);
+        });
+      };
+
+      const countInitialVisibleWidgets = (card: any) =>
+        card.sections.reduce((total: number, sec: any) => {
+          if (sec.collapsible) {
+            return total + Math.min(sec.widgets.length, sec.numUncollapsibleWidgets ?? 0);
+          }
+          return total + sec.widgets.length;
+        }, 0);
+
+      // 1. Default North American unenriched celebration card
+      const naCard = AddOn.buildCelebrationCard(
+        { id: 'evt_na_collapse', summary: "Sarah's Birthday 🎂" },
+        { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_na_collapse',
+        'en-US'
+      );
+      assertCardButtonInvariants(naCard);
+      expect(countInitialVisibleWidgets(naCard)).toBe(11);
+
+      const statusSection = naCard.sections[0];
+      expect(statusSection.collapsible).toBe(false);
+      expect(statusSection.widgets[1].buttons[0].style).toBe('FILLED');
+
+      const greetingSection = naCard.sections[1];
+      expect(greetingSection.header).toContain('Suggested Greeting');
+      expect(greetingSection.collapsible).toBe(true);
+      expect(greetingSection.numUncollapsibleWidgets).toBe(2);
+      expect(greetingSection.widgets.map((w: any) => w.type)).toEqual([
+        'TextInput',
+        'ButtonSet',
+        'SelectionInput',
+      ]);
+      const greetingBtns = greetingSection.widgets[1].buttons;
+      expect(greetingBtns.find((b: any) => b.text.includes('Regenerate')).style).toBe('OUTLINED');
+      expect(greetingBtns.find((b: any) => b.text.includes('WhatsApp')).style).toBe('FILLED');
+      expect(greetingBtns.find((b: any) => b.text.includes('Email')).style).toBe('OUTLINED');
+
+      const floristSection = naCard.sections[2];
+      expect(floristSection.header).toContain('FloristOne');
+      expect(floristSection.collapsible).toBe(true);
+      expect(floristSection.numUncollapsibleWidgets).toBe(4);
+      const floristBtnSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(floristBtnSets.map((bs: any) => bs.buttons[0].style)).toEqual([
+        'FILLED',
+        'OUTLINED',
+        'OUTLINED',
+      ]);
+
+      const moreSection = naCard.sections[3];
+      expect(moreSection.header).toContain('More Gifts');
+      expect(moreSection.collapsible).toBe(false);
+      expect(moreSection.widgets[1].buttons[0].style).toBe('OUTLINED');
+
+      const reminderSection = naCard.sections[4];
+      expect(reminderSection.header).toContain('Reminder & Sync Settings');
+      expect(reminderSection.collapsible).toBe(true);
+      expect(reminderSection.numUncollapsibleWidgets).toBe(0);
+      const reminderBtnSet = reminderSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(
+        reminderBtnSet.buttons.find((b: any) => b.text === 'Save Reminder Settings').style
+      ).toBe('FILLED');
+      expect(
+        reminderBtnSet.buttons.find((b: any) => b.text === 'Sync All Celebrations').style
+      ).toBe('OUTLINED');
+
+      const disclosureSection = naCard.sections[5];
+      expect(disclosureSection.header).toContain('Disclosure');
+      expect(disclosureSection.collapsible).toBe(false);
+
+      // Homepage card keeps Reminder & Sync Settings expanded
+      const homepageCard = AddOn.onCalendarHomepage({});
+      const homepageReminderSection = homepageCard.sections.find(
+        (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+      );
+      expect(homepageReminderSection).toBeDefined();
+      expect(homepageReminderSection.collapsible).toBe(false);
+
+      // 2. Enriched NA card styles Remove Gift Links as OUTLINED
+      const enrichedCard = AddOn.buildCelebrationCard(
+        { id: 'evt_na_enriched', summary: "Sarah's Birthday 🎂" },
+        { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_na_enriched',
+        'en-US',
+        undefined,
+        true
+      );
+      assertCardButtonInvariants(enrichedCard);
+      expect(enrichedCard.sections[0].collapsible).toBe(false);
+      expect(enrichedCard.sections[0].widgets[1].buttons[0].text).toBe('Remove Gift Links');
+      expect(enrichedCard.sections[0].widgets[1].buttons[0].style).toBe('OUTLINED');
+
+      // 3. Non-North American (en-GB) celebration card collapses florist to policy banner and uses OUTLINED for all 3 bouquets
+      const ukCard = AddOn.buildCelebrationCard(
+        { id: 'evt_uk_collapse', summary: "Oliver's Birthday 🎂" },
+        { recipientName: 'Oliver', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_uk_collapse',
+        'en-GB'
+      );
+      assertCardButtonInvariants(ukCard);
+      const ukFloristSection = ukCard.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
+      expect(ukFloristSection.collapsible).toBe(true);
+      expect(ukFloristSection.numUncollapsibleWidgets).toBe(1);
+      const ukFloristBtnSets = ukFloristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(ukFloristBtnSets.map((bs: any) => bs.buttons[0].style)).toEqual([
+        'OUTLINED',
+        'OUTLINED',
+        'OUTLINED',
+      ]);
+
+      // 4. Verified digital gift card partners (NA and en-GB)
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+      });
+      try {
+        const naGcCard = AddOn.buildCelebrationCard(
+          { id: 'evt_na_gc', summary: "Sarah's Birthday 🎂" },
+          { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_na_gc',
+          'en-US'
+        );
+        assertCardButtonInvariants(naGcCard);
+        const naGcSection = naGcCard.sections.find(
+          (s: any) => s.header && s.header.includes('Digital Gift Cards')
+        );
+        expect(naGcSection.collapsible).toBe(true);
+        expect(naGcSection.numUncollapsibleWidgets).toBe(3);
+        const naGcBtnSets = naGcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+        expect(naGcBtnSets[0].buttons.map((b: any) => b.style)).toEqual([
+          'OUTLINED',
+          'FILLED',
+          'OUTLINED',
+          'OUTLINED',
+        ]);
+        expect(naGcBtnSets[1].buttons.map((b: any) => b.style)).toEqual([
+          'OUTLINED',
+          'OUTLINED',
+          'OUTLINED',
+          'OUTLINED',
+        ]);
+
+        const naMoreSection = naGcCard.sections.find(
+          (s: any) => s.header && s.header.includes('More Gifts')
+        );
+        const naMoreButtons = naMoreSection.widgets.find(
+          (w: any) => w.type === 'ButtonSet'
+        ).buttons;
+        expect(naMoreButtons.map((b: any) => b.style)).toEqual(['OUTLINED', 'OUTLINED']);
+
+        const ukGcCard = AddOn.buildCelebrationCard(
+          { id: 'evt_uk_gc', summary: "Oliver's Birthday 🎂" },
+          { recipientName: 'Oliver', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_uk_gc',
+          'en-GB'
+        );
+        assertCardButtonInvariants(ukGcCard);
+        const ukGcSection = ukGcCard.sections.find(
+          (s: any) => s.header && s.header.includes('Digital Gift Cards')
+        );
+        expect(ukGcSection.collapsible).toBe(true);
+        expect(ukGcSection.numUncollapsibleWidgets).toBe(5);
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
+
+      // 5. Minimal CardSection mock without setCollapsible / setNumUncollapsibleWidgets does not throw
+      const origNewCardSection = (global as any).CardService.newCardSection;
+      (global as any).CardService.newCardSection = () => {
+        const widgets: any[] = [];
+        let header = '';
+        const minimalSection: any = {
+          setHeader(h: string) {
+            header = h;
+            return minimalSection;
+          },
+          addWidget(w: any) {
+            widgets.push(w);
+            return minimalSection;
+          },
+          build() {
+            return {
+              type: 'Section',
+              header,
+              widgets: widgets.map((w) => (w && typeof w.build === 'function' ? w.build() : w)),
+            };
+          },
+        };
+        return minimalSection;
+      };
+      try {
+        const compatCard = AddOn.buildCelebrationCard(
+          { id: 'evt_minimal_mock', summary: "Alex's Birthday" },
+          { recipientName: 'Alex', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_minimal_mock'
+        );
+        expect(compatCard.type).toBe('Card');
+        expect(compatCard.sections.length).toBe(6);
+      } finally {
+        (global as any).CardService.newCardSection = origNewCardSection;
+      }
     });
 
     it('falls back safely in buildCelebrationCard when item names are missing and guards null reminder settings', () => {
