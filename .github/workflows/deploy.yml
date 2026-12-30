@@ -132,13 +132,13 @@ jobs:
             exit 0
           fi
 
-          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- extension/ shared/CoreEngine.js shared/tokens.css shared/tokens.json scripts/sync-core-engine.js scripts/sync-design-tokens.mjs scripts/package-extension.mjs .github/workflows/deploy.yml)"
+          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- extension/ shared/CoreEngine.js shared/piiRedactor.js shared/tokens.css shared/tokens.json scripts/sync-core-engine.js scripts/sync-design-tokens.mjs scripts/package-extension.mjs .github/workflows/deploy.yml)"
           if [[ -n "${CHANGED_FILES}" ]]; then
             echo "Chrome extension-relevant files changed:"
             printf '%s\n' "${CHANGED_FILES}"
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           else
-            echo "No changes under extension/, shared/CoreEngine.js, shared/tokens.css, shared/tokens.json, extension build scripts, or .github/workflows/deploy.yml; skipping Chrome extension deployment."
+            echo "No changes under extension/, shared/CoreEngine.js, shared/piiRedactor.js, shared/tokens.css, shared/tokens.json, extension build scripts, or .github/workflows/deploy.yml; skipping Chrome extension deployment."
             echo "changed=false" >> "${GITHUB_OUTPUT}"
           fi
 
@@ -192,13 +192,13 @@ jobs:
             exit 0
           fi
 
-          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- gas/ shared/CoreEngine.js .clasp.json .clasp.json.example scripts/sync-core-engine.js scripts/deploy-gas.js scripts/archive-stale-gas-deployments.js)"
+          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- gas/ shared/CoreEngine.js shared/piiRedactor.js .clasp.json .clasp.json.example scripts/sync-core-engine.js scripts/deploy-gas.js scripts/archive-stale-gas-deployments.js)"
           if [[ -n "${CHANGED_FILES}" ]]; then
             echo "GAS-relevant files changed:"
             printf '%s\n' "${CHANGED_FILES}"
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           else
-            echo "No changes under gas/, shared/CoreEngine.js, .clasp.json, scripts/sync-core-engine.js, or GAS deploy scripts; skipping Google Apps Script deployment."
+            echo "No changes under gas/, shared/CoreEngine.js, shared/piiRedactor.js, .clasp.json, scripts/sync-core-engine.js, or GAS deploy scripts; skipping Google Apps Script deployment."
             echo "changed=false" >> "${GITHUB_OUTPUT}"
           fi
 
@@ -556,6 +556,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build:core
           diff -u shared/CoreEngine.js gas/CoreEngine.js
+          diff -u shared/piiRedactor.js gas/PiiRedactor.js
 
           AUTH_FILE="${RUNNER_TEMP}/clasp-auth.json"
           PROJECT_FILE="${RUNNER_TEMP}/clasp-project.json"
@@ -644,11 +645,12 @@ jobs:
         with:
           node-version: 22
 
-      - name: Sync CoreEngine.js and verify parity
+      - name: Sync shared bundles and verify parity
         run: |
           set -euo pipefail
           npm run build:core
           diff -u shared/CoreEngine.js gas/CoreEngine.js
+          diff -u shared/piiRedactor.js gas/PiiRedactor.js
 
       - name: Package pushable gas/ runtime files with SHA-256 manifest
         id: bundle

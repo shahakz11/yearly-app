@@ -341,7 +341,7 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
 
       expect(deployYml).toContain('gas_changed: ${{ steps.gas-changes.outputs.changed }}');
       expect(deployYml).toContain(
-        'git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- gas/ shared/CoreEngine.js .clasp.json .clasp.json.example scripts/sync-core-engine.js scripts/deploy-gas.js scripts/archive-stale-gas-deployments.js'
+        'git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- gas/ shared/CoreEngine.js shared/piiRedactor.js .clasp.json .clasp.json.example scripts/sync-core-engine.js scripts/deploy-gas.js scripts/archive-stale-gas-deployments.js'
       );
       expect(deployYml).toContain(
         "(github.event_name == 'workflow_dispatch' || needs.verify-gas-bundle.outputs.gas_changed == 'true')"
@@ -385,6 +385,8 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       const pkgBlock = deployYml.slice(pkgIdx);
       expect(pkgBlock).toContain('id-token: write');
       expect(pkgBlock).toContain('attestations: write');
+      expect(pkgBlock).toContain('diff -u shared/CoreEngine.js gas/CoreEngine.js');
+      expect(pkgBlock).toContain('diff -u shared/piiRedactor.js gas/PiiRedactor.js');
       expect(pkgBlock).toContain('sha256sum "${BUNDLE_FILENAME}" > SHA256SUMS.txt');
       expect(pkgBlock).toContain('actions/attest-build-provenance@');
 
