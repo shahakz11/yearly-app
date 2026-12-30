@@ -401,6 +401,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'TextInput',
         'ButtonSet',
         'SelectionInput',
+        'SelectionInput',
       ]);
       const greetingBtns = greetingSection.widgets[1].buttons;
       expect(greetingBtns.find((b: any) => b.text.includes('Regenerate')).style).toBe('OUTLINED');

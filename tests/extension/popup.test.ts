@@ -2480,6 +2480,68 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
+  it('hides browseAllFlowersBtn and removes FloristOne URLs in Global mode, and supports per-card Include gift link toggle', () => {
+    let browseBtn: any = env.document.getElementById('browseAllFlowersBtn');
+    if (!browseBtn) {
+      browseBtn = env.document.createElement('a');
+      browseBtn.id = 'browseAllFlowersBtn';
+      env.document.body.appendChild(browseBtn);
+    }
+
+    const sampleEvent = {
+      id: 'evt-popup-gating',
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      occasionCategory: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂",
+      date: '2026-10-14',
+      daysUntil: 5,
+    };
+
+    // US mode: browse button visible, FloristOne URL included when checkbox is checked
+    popup.setRegion('US');
+    expect(browseBtn.classList.contains('hidden')).toBe(false);
+    expect(browseBtn.hidden).toBe(false);
+
+    const container = env.document.createElement('div');
+    const usCard = popup.renderCelebrationCard(sampleEvent, container);
+    const waUs = usCard.querySelector('.btn-popup-whatsapp');
+    const emailUs = usCard.querySelector('.btn-popup-email');
+    const checkboxUs = usCard.querySelector('.popup-include-gift-checkbox');
+    const badgeUs = usCard.querySelector('.popup-share-status-badge');
+
+    expect(checkboxUs).toBeTruthy();
+    expect(checkboxUs.getAttribute('aria-label')).toContain('Include gift link');
+    expect(badgeUs.textContent).toBe('Gift link included');
+    expect(decodeURIComponent(waUs.getAttribute('href') || '')).toContain('floristone.com');
+    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).toContain('floristone.com');
+
+    // Turning off Include gift link strips gift URL while preserving greeting text
+    checkboxUs.checked = false;
+    checkboxUs.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
+    expect(badgeUs.textContent).toBe('Greeting only');
+    expect(decodeURIComponent(waUs.getAttribute('href') || '')).not.toContain('floristone.com');
+    expect(decodeURIComponent(waUs.getAttribute('href') || '')).toContain('Sarah');
+    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).not.toContain('floristone.com');
+    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).toContain('Sarah');
+
+    // Global mode: hides browseAllFlowersBtn and omits floristone.com from share links
+    popup.setRegion('GLOBAL');
+    expect(browseBtn.classList.contains('hidden')).toBe(true);
+    expect(browseBtn.hidden).toBe(true);
+
+    const globalCard = popup.renderCelebrationCard(sampleEvent, container);
+    const waGlobal = globalCard.querySelector('.btn-popup-whatsapp');
+    const emailGlobal = globalCard.querySelector('.btn-popup-email');
+    const badgeGlobal = globalCard.querySelector('.popup-share-status-badge');
+
+    expect(badgeGlobal.textContent).toBe('Greeting only');
+    expect(decodeURIComponent(waGlobal.getAttribute('href') || '')).not.toContain('floristone.com');
+    expect(decodeURIComponent(emailGlobal.getAttribute('href') || '')).not.toContain(
+      'floristone.com'
+    );
+  });
+
   describe('Gift Sent Controls & Sent Gifts History', () => {
     function mountSentHistoryDom() {
       const container = env.document.getElementById('celebrationsContainer');

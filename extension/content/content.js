@@ -1739,7 +1739,13 @@
         '.autogifter-btn-regenerate { background: var(--ag-surface-bg); border: 1px solid var(--ag-border-strong); border-radius: 7px; padding: 4px 10px; font-size: 12px; font-weight: 600; color: var(--ag-text-secondary); cursor: pointer; }',
         '.autogifter-btn-regenerate:hover { background: var(--ag-surface-muted); color: var(--ag-text-primary); }',
         '.autogifter-greeting-input { width: 100%; border: none; border-radius: 6px; padding: 4px 2px; font-family: inherit; font-size: 13px; line-height: 1.45; color: var(--ag-text-primary); background: transparent; resize: none; }',
-        '.autogifter-share-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 10px; }',
+        '.autogifter-share-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 2px 0; }',
+        '.autogifter-share-toggle-label { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--ag-text-secondary); cursor: pointer; user-select: none; }',
+        '.autogifter-include-gift-checkbox { width: 15px; height: 15px; margin: 0; accent-color: var(--ag-accent); cursor: pointer; }',
+        '.autogifter-include-gift-checkbox:focus-visible { outline: 2px solid var(--ag-focus-ring); outline-offset: 2px; }',
+        '.autogifter-share-status-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.4; background: var(--ag-copied-bg); color: var(--ag-copied-text); border: 1px solid var(--ag-copied-border); white-space: nowrap; }',
+        '.autogifter-share-status-badge.greeting-only { background: var(--ag-surface-muted); color: var(--ag-text-muted); border-color: var(--ag-border-strong); }',
+        '.autogifter-share-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 8px; }',
         '.autogifter-btn-copy, .autogifter-btn-whatsapp, .autogifter-btn-email { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 10px; border-radius: 9px; font-size: 12.5px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }',
         '.autogifter-btn-copy { background: var(--ag-surface-bg); color: var(--ag-text-primary); border: 1px solid var(--ag-border-strong); }',
         '.autogifter-btn-copy:hover { background: var(--ag-surface-muted); }',
@@ -1898,6 +1904,8 @@
       var activeBudget = 'all';
       var activeSort = 'recommended';
       var cardAmounts = {};
+      var includeGiftLink = true;
+      var browseLink = null;
 
       var dialog = document.createElement('dialog');
       dialog.id = 'autogifter-modal';
@@ -2283,6 +2291,36 @@
       messageCard.appendChild(greetingTextarea);
       greetingSection.appendChild(messageCard);
 
+      // Include gift link toggle row + Greeting-only status indicator
+      var shareToggleRow = document.createElement('div');
+      shareToggleRow.className = 'autogifter-share-toggle-row';
+
+      var includeGiftLabel = document.createElement('label');
+      includeGiftLabel.className = 'autogifter-share-toggle-label';
+
+      var includeGiftCheckbox = document.createElement('input');
+      includeGiftCheckbox.type = 'checkbox';
+      includeGiftCheckbox.className = 'autogifter-include-gift-checkbox';
+      includeGiftCheckbox.checked = includeGiftLink;
+      includeGiftCheckbox.setAttribute(
+        'aria-label',
+        'Include gift link in WhatsApp and Email share'
+      );
+
+      var includeGiftText = document.createElement('span');
+      includeGiftText.textContent = 'Include gift link';
+
+      includeGiftLabel.appendChild(includeGiftCheckbox);
+      includeGiftLabel.appendChild(includeGiftText);
+
+      var shareStatusBadge = document.createElement('span');
+      shareStatusBadge.className = 'autogifter-share-status-badge';
+      shareStatusBadge.setAttribute('aria-live', 'polite');
+
+      shareToggleRow.appendChild(includeGiftLabel);
+      shareToggleRow.appendChild(shareStatusBadge);
+      greetingSection.appendChild(shareToggleRow);
+
       // One-Tap Share Action Bar: Copy, WhatsApp, Email
       var shareRow = document.createElement('div');
       shareRow.className = 'autogifter-share-row';
@@ -2329,50 +2367,75 @@
       }
 
       function getActiveShareContext() {
-        if (selectedPartner) {
-          var partnerAmt = cardAmounts[selectedPartner.id] || selectedAmount;
-          var partnerShareUrl = buildGiftCardHref(selectedPartner, partnerAmt);
-          if (partnerShareUrl) {
-            return {
-              giftLink: partnerShareUrl,
-              brandName: selectedPartner.name,
-              amount: partnerAmt,
-            };
-          }
-        }
+        var selectedSlot = 'slot1';
         if (selectedItem) {
-          var selectedSlot = 'slot1';
           for (var bi = 0; bi < bestsellers.length; bi++) {
             if (bestsellers[bi] && bestsellers[bi].id === selectedItem.id) {
               selectedSlot = 'slot' + (bi + 1);
               break;
             }
           }
-          var rawBouquetUrl =
-            core && typeof core.getFloristOneCartUrl === 'function'
-              ? core.getFloristOneCartUrl(selectedItem.id, {
-                  affiliateId: affiliateId,
-                  surface: 'ext_modal',
-                  occasion: celebrationType,
-                  slot: selectedSlot,
-                })
-              : selectedItem.cartUrl || '';
-          return {
-            giftLink: normalizeHttpsUrl(rawBouquetUrl || selectedItem.cartUrl || ''),
-            brandName: undefined,
-            amount: undefined,
-          };
+        }
+        var effectiveAmount =
+          selectedPartner && cardAmounts[selectedPartner.id]
+            ? cardAmounts[selectedPartner.id]
+            : selectedAmount;
+        if (core && typeof core.resolveShareGiftContext === 'function') {
+          var resolved = core.resolveShareGiftContext({
+            region: activeRegion,
+            activeTab: activeTab,
+            includeGiftLink: includeGiftLink,
+            selectedPartner: selectedPartner,
+            selectedAmount: effectiveAmount,
+            selectedItem: selectedItem,
+            surface: 'ext_modal',
+            partnerSurface: 'chrome_modal',
+            occasion: celebrationType,
+            recipientName: recipientName,
+            affiliateId: affiliateId,
+            slot: selectedSlot,
+          });
+          if (resolved && resolved.giftLink) {
+            return resolved;
+          }
+          if (
+            includeGiftLink &&
+            selectedPartner &&
+            (activeTab === 'giftcards' || activeTab === 'all')
+          ) {
+            var partnerShareUrl = buildGiftCardHref(selectedPartner, effectiveAmount);
+            if (partnerShareUrl) {
+              return {
+                giftLink: partnerShareUrl,
+                brandName: selectedPartner.name,
+                amount: effectiveAmount,
+                source: 'giftcard',
+                isNorthAmerica: resolved
+                  ? resolved.isNorthAmerica
+                  : activeRegion === 'US' || activeRegion === 'CA',
+              };
+            }
+          }
+          return resolved;
         }
         return {
           giftLink: '',
           brandName: undefined,
           amount: undefined,
+          source: 'none',
         };
       }
 
       function updateShareLinks() {
         var msg = greetingTextarea.value || '';
         var ctx = getActiveShareContext();
+        if (ctx && ctx.giftLink) {
+          shareStatusBadge.textContent = 'Gift link included';
+          shareStatusBadge.classList.remove('greeting-only');
+        } else {
+          shareStatusBadge.textContent = 'Greeting only';
+          shareStatusBadge.classList.add('greeting-only');
+        }
         var shareOptions = {
           greeting: msg,
           giftLink: ctx.giftLink,
@@ -2417,6 +2480,11 @@
         emailLink.href = mailUrl;
         emailLink.setAttribute('href', mailUrl);
       }
+      includeGiftCheckbox.addEventListener('change', function (e) {
+        e.stopPropagation();
+        includeGiftLink = Boolean(includeGiftCheckbox.checked);
+        updateShareLinks();
+      });
       updateShareLinks();
 
       copyBtn.addEventListener('click', function (e) {
@@ -3050,7 +3118,7 @@
           digitalFallbackWrap.parentNode.removeChild(digitalFallbackWrap);
         }
 
-        // Update region pills active state
+        // Update region pills & FloristOne footer visibility
         if (surfaceInfo.isNorthAmerica) {
           usRegionBtn.classList.add('active');
           intlRegionBtn.classList.remove('active');
@@ -3061,6 +3129,15 @@
           usRegionBtn.classList.remove('active');
           intlRegionBtn.setAttribute('aria-pressed', 'true');
           usRegionBtn.setAttribute('aria-pressed', 'false');
+        }
+        if (browseLink) {
+          if (surfaceInfo.isNorthAmerica) {
+            browseLink.classList.remove('autogifter-panel-hidden');
+            browseLink.hidden = false;
+          } else {
+            browseLink.classList.add('autogifter-panel-hidden');
+            browseLink.hidden = true;
+          }
         }
 
         // Update budget filter chips active state
@@ -3243,6 +3320,7 @@
         if (!targetBtn || targetBtn.disabled) return;
         activeTab = targetBtn.dataset.tab || 'all';
         updateTabVisibility();
+        updateShareLinks();
         if (shouldFocus && typeof targetBtn.focus === 'function') {
           targetBtn.focus();
         }
@@ -3286,6 +3364,7 @@
         e.stopPropagation();
         activeTab = 'all';
         updateTabVisibility();
+        updateShareLinks();
       });
 
       giftCardsTabBtn.addEventListener('click', function (e) {
@@ -3293,17 +3372,26 @@
         if (giftCardsTabBtn.disabled) return;
         activeTab = 'giftcards';
         updateTabVisibility();
+        updateShareLinks();
       });
 
       flowersTabBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         activeTab = 'flowers';
         updateTabVisibility();
+        updateShareLinks();
       });
 
       usRegionBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         activeRegion = 'US';
+        if (!selectedItem && bestsellers.length > 0) {
+          selectedItem = bestsellers[0];
+          selectedItemId = selectedItem.id;
+        }
+        if (!selectedPartner && activeTab === 'giftcards') {
+          activeTab = 'all';
+        }
         renderCatalog();
         updateShareLinks();
       });
@@ -3311,6 +3399,8 @@
       intlRegionBtn.addEventListener('click', function (e) {
         e.stopPropagation();
         activeRegion = 'GLOBAL';
+        selectedItem = null;
+        selectedItemId = '';
         activeTab = 'giftcards';
         renderCatalog();
         updateShareLinks();
@@ -3336,16 +3426,24 @@
       card.appendChild(tabsRow);
       card.appendChild(modalBody);
 
-      // Browse all other flowers and gifts link
+      // Browse all other flowers and gifts link (US & Canada only)
       var browseFooter = document.createElement('div');
       browseFooter.className = 'autogifter-modal-footer';
-      var browseLink = document.createElement('a');
+      browseLink = document.createElement('a');
       browseLink.href = browseUrl;
       browseLink.setAttribute('href', browseUrl);
       browseLink.target = '_blank';
       browseLink.rel = 'noopener noreferrer';
       browseLink.className = 'autogifter-browse-all-link';
       browseLink.textContent = '💐 Browse All Flowers on FloristOne (US & Canada)';
+      var isInitialNorthAmerica =
+        core && typeof core.isNorthAmericaRegion === 'function'
+          ? core.isNorthAmericaRegion(activeRegion)
+          : activeRegion === 'US' || activeRegion === 'CA';
+      if (!isInitialNorthAmerica) {
+        browseLink.classList.add('autogifter-panel-hidden');
+        browseLink.hidden = true;
+      }
       browseLink.addEventListener('click', function (e) {
         e.stopPropagation();
         var telemetry = getTelemetry();
