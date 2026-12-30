@@ -114,7 +114,7 @@
         </a>
 
         <!-- Desktop Nav -->
-        <nav aria-label="Primary" class="hidden lg:flex items-center space-x-3.5 xl:space-x-6 text-xs xl:text-sm font-medium text-slate-600">
+        <nav aria-label="Primary" class="hidden lg:flex items-center space-x-3 xl:space-x-4 text-xs xl:text-sm font-medium text-slate-600">
           <a href="/" class="hover:text-rose-600 transition whitespace-nowrap">Home</a>
           <a href="/#how-it-works" class="hover:text-rose-600 transition whitespace-nowrap">How It Works</a>
           <a href="/#bouquets" class="hover:text-rose-600 transition whitespace-nowrap">Curated Bouquets</a>
@@ -126,9 +126,17 @@
         </nav>
 
         <!-- CTA & Mobile Toggle -->
-        <div class="flex items-center gap-3 shrink-0">
-          <a href="/#install" class="hidden sm:inline-flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
-            Add to Calendar
+        <div class="flex items-center gap-2 shrink-0" data-install-cta="group" data-cta-slot="header">
+          <a data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
+            data-install-cta="secondary"
+            data-cta-secondary-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
+            class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
+            <span data-install-label>Google Workspace™ Add-on</span>
+          </a>
+          <a href="/#install"
+            data-install-cta="primary" data-cta-location="header"
+            class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
+            <span data-install-label>Add to Calendar</span>
           </a>
           <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobile-menu" class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100">
             <svg aria-hidden="true" focusable="false" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -150,7 +158,15 @@
         <a href="support.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
         <a href="privacy.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Privacy Policy</a>
         <a href="terms.html" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-700 yearly-text-rose-accent bg-rose-50">Terms of Service</a>
-        <a href="/#install" class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">Add to Calendar</a>
+        <div class="pt-2 space-y-2" data-install-cta="group" data-cta-slot="mobile_menu">
+          <a href="/#install"
+            data-install-cta="primary" data-cta-location="mobile_menu"
+            class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition"><span data-install-label>Add to Calendar</span></a>
+          <a data-gwm-cta="mobile" data-gwm-show-class="block"
+            data-install-cta="secondary"
+            data-cta-secondary-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
+            class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition"><span data-install-label>Get Google Workspace™ Add-on</span></a>
+        </div>
         <p class="mobile-menu-esc-hint">Press Esc to close</p>
       </nav>
     </div>
@@ -412,6 +428,10 @@
       </div>
     </div>
   </footer>
+
+  <!-- Shared Marketplace Release Flag & Device-Aware CTA Scripts -->
+  <script src="assets/gwm-release-flag.js"></script>
+  <script src="assets/device-cta.js"></script>
 
   <!-- Shared Accessible Navigation Script -->
   <script src="assets/a11y-nav.js" defer></script>
