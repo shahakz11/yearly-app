@@ -3659,5 +3659,60 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         extracted: true,
       });
     });
+
+    it('renders turning-age and milestone pills in openGiftModal header and interpolates milestoneNumber into the modal greeting', () => {
+      const modal = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        rawTitle: "Sarah's 30th Birthday (1996)",
+        eventDate: '2026-11-15',
+        milestoneNumber: 30,
+        milestoneLabel: '30th Birthday',
+        isMilestone: true,
+      });
+
+      const occasionPill = modal?.querySelector('.autogifter-occasion-pill');
+      expect(occasionPill).not.toBeNull();
+      expect(occasionPill?.textContent).toBe('🎂 30th Birthday');
+
+      const milestonePill = modal?.querySelector('.autogifter-milestone-pill');
+      expect(milestonePill).not.toBeNull();
+      expect(milestonePill?.textContent).toBe('✨ Milestone');
+
+      const textarea = modal?.querySelector('.autogifter-greeting-input') as any;
+      expect(textarea?.value).toContain('Happy 30th Birthday, Sarah!');
+
+      // Switching tone preserves ordinal age in greeting
+      const funPill = modal
+        ?.querySelectorAll('.autogifter-tone-pill')
+        .find((p: any) => p.dataset.tone === 'fun') as any;
+      expect(funPill).toBeDefined();
+      funPill.click();
+      expect(textarea?.value).toContain('30th Birthday');
+
+      content.closeGiftModal();
+    });
+
+    it('extracts milestone metadata from calendar chip title and date during scanCelebrationEvents', () => {
+      const chip = env.document.createElement('div');
+      chip.setAttribute('data-eventchip', 'true');
+      chip.setAttribute('data-eventid', 'evt-sarah-1996');
+      chip.setAttribute('role', 'button');
+      chip.setAttribute(
+        'aria-label',
+        "Sarah's Birthday (1996), All day, Sunday, November 15, 2026"
+      );
+      const span = env.document.createElement('span');
+      span.textContent = "Sarah's Birthday (1996)";
+      chip.appendChild(span);
+      env.document.body.appendChild(chip);
+
+      const celebrations = content.scanCelebrationEvents(env.document.body);
+      const sarah = celebrations.find((c: any) => c.recipientName === 'Sarah');
+      expect(sarah).toBeDefined();
+      expect(sarah.milestoneNumber).toBe(30);
+      expect(sarah.milestoneLabel).toBe('30th Birthday');
+      expect(sarah.isMilestone).toBe(true);
+    });
   });
 });

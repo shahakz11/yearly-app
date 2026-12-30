@@ -327,6 +327,33 @@ describe('CoreEngine Adversarial Classification & Cross-Surface Parity', () => {
       expect(waGas).toBe(waShared);
       expect(waExt).toBe(waShared);
     });
+
+    it('2.5: milestone age extraction and ordinal greeting interpolation match identically across shared, gas, and extension', () => {
+      const cases = [
+        { title: "Sarah's 30th Birthday 🎂", notes: '', eventDate: '2026-11-15' },
+        { title: "David's Birthday (1986)", notes: '', eventDate: '2026-07-04' },
+        { title: "Mark & Elena's Anniversary", notes: 'since 2001', eventDate: '2026-11-18' },
+        { title: "Sarah's Birthday — May 15th", notes: '5th Ave', eventDate: '2026-05-15' },
+      ];
+
+      for (const tc of cases) {
+        const resShared = sharedCore.classifyEvent(tc.title, tc.notes, tc.eventDate);
+        const resGas = gasCore.classifyEvent(tc.title, tc.notes, tc.eventDate);
+        const resExt = extCore.classifyEvent(tc.title, tc.notes, tc.eventDate);
+
+        expect(resGas).toEqual(resShared);
+        expect(resExt).toEqual(resShared);
+
+        const greetOpts = {
+          recipientName: resShared.recipientName || 'Friend',
+          celebrationType: resShared.celebrationType || 'birthday',
+          tone: 'warm',
+          milestoneNumber: resShared.milestoneNumber || undefined,
+        };
+        expect(gasCore.generateGreeting(greetOpts)).toBe(sharedCore.generateGreeting(greetOpts));
+        expect(extCore.generateGreeting(greetOpts)).toBe(sharedCore.generateGreeting(greetOpts));
+      }
+    });
   });
   // ==========================================================================
   // Section 3: Cross-Surface Encoding & Webhook Hardening (Shipped Code)

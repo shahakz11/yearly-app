@@ -971,9 +971,10 @@
       syncFeedback.appendChild(actionsRow);
     }
 
-    function formatCelebrationTypeBadge(type, occasionCategory) {
+    function formatCelebrationTypeBadge(type, occasionCategory, milestoneLabel) {
       var lower = String(type || 'birthday').toLowerCase();
       var occ = String(occasionCategory || '').toLowerCase();
+      var mLabel = typeof milestoneLabel === 'string' ? milestoneLabel.trim() : '';
       if (lower === 'sympathy' || occ === 'sympathy') {
         return { label: '🤍 Sympathy', className: 'milestone' };
       }
@@ -987,7 +988,7 @@
         return { label: '👶 New Baby', className: 'milestone' };
       }
       if (lower.indexOf('anniv') !== -1) {
-        return { label: '💍 Anniversary', className: 'anniversary' };
+        return { label: '💍 ' + (mLabel || 'Anniversary'), className: 'anniversary' };
       }
       if (lower.indexOf('mile') !== -1) {
         return { label: '🎈 Milestone', className: 'milestone' };
@@ -1011,7 +1012,7 @@
       if (holidayBadges[lower]) {
         return holidayBadges[lower];
       }
-      return { label: '🎂 Birthday', className: 'birthday' };
+      return { label: '🎂 ' + (mLabel || 'Birthday'), className: 'birthday' };
     }
 
     function getPausedRemindersLabel() {
@@ -1116,6 +1117,34 @@
           : celebrationType);
 
       var eventDate = item.date || item.eventDate || '';
+      var fallbackMilestoneMeta =
+        item.milestoneNumber === undefined &&
+        item.milestoneLabel === undefined &&
+        core &&
+        typeof core.extractMilestoneMetadata === 'function'
+          ? core.extractMilestoneMetadata(
+              item.rawTitle || item.title || '',
+              item.description || '',
+              celebrationType,
+              eventDate
+            )
+          : null;
+      var milestoneNumber =
+        item.milestoneNumber !== undefined
+          ? item.milestoneNumber
+          : fallbackMilestoneMeta
+            ? fallbackMilestoneMeta.milestoneNumber
+            : null;
+      var milestoneLabel =
+        item.milestoneLabel !== undefined
+          ? item.milestoneLabel
+          : fallbackMilestoneMeta
+            ? fallbackMilestoneMeta.milestoneLabel
+            : null;
+      var isMilestone =
+        typeof item.isMilestone === 'boolean'
+          ? item.isMilestone
+          : Boolean(fallbackMilestoneMeta && fallbackMilestoneMeta.isMilestone);
       var sentRecord = resolveItemGiftSentRecord(item);
       var isGiftSent = Boolean(sentRecord);
 
@@ -1206,7 +1235,11 @@
         typeBadge.className = 'badge-tag gift-sent-pill';
         setIconText(typeBadge, '✓', 'Gift Sent');
       } else {
-        var badgeInfo = formatCelebrationTypeBadge(celebrationType, occasionCategory);
+        var badgeInfo = formatCelebrationTypeBadge(
+          celebrationType,
+          occasionCategory,
+          milestoneLabel
+        );
         typeBadge.className = 'badge-tag ' + badgeInfo.className;
         var badgeSpaceIdx = badgeInfo.label.indexOf(' ');
         if (badgeSpaceIdx !== -1) {
@@ -1223,6 +1256,13 @@
       var topActions = document.createElement('div');
       topActions.className = 'card-top-actions';
       topActions.appendChild(typeBadge);
+
+      if (!isGiftSent && isMilestone) {
+        var milestonePill = document.createElement('span');
+        milestonePill.className = 'badge-tag milestone milestone-pill';
+        setIconText(milestonePill, '✨', 'Milestone');
+        topActions.appendChild(milestonePill);
+      }
 
       var dismissTitle = item.rawTitle || item.title || recipientName;
       var dismissBtn = document.createElement('button');
@@ -1436,6 +1476,7 @@
             celebrationType: celebrationType,
             tone: activeTone,
             relationship: activeRelationship,
+            milestoneNumber: milestoneNumber,
           });
         }
         return 'Happy ' + celebrationType + ', ' + recipientName + '! 🎉';

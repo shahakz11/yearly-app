@@ -2161,6 +2161,8 @@ function enrichCalendarEvent(
     recipientName: recipientName,
     celebrationType: celebrationType,
     occasionCategory: occasionCategory,
+    milestoneNumber:
+      classification && classification.milestoneNumber ? classification.milestoneNumber : undefined,
     existingNotes: existingNotes,
     reminders: reminderDays,
     locale: userLocale,
@@ -2347,6 +2349,10 @@ function enrichCalendarEvent(
             recipientName: recipientName,
             celebrationType: celebrationType,
             occasionCategory: occasionCategory,
+            milestoneNumber:
+              classification && classification.milestoneNumber
+                ? classification.milestoneNumber
+                : undefined,
             existingNotes: targetNotes,
             reminders: reminderDays,
             locale: userLocale,
@@ -2510,7 +2516,11 @@ function onCalendarEventOpen(e) {
       );
     }
 
-    var classification = core.classifyEvent(title, notes);
+    var classification = core.classifyEvent(
+      title,
+      notes,
+      getEventStartDateForPolicy(event, resolveUserTimeZone())
+    );
     logAddOnInfo(
       '[Auto-Gifter] Classification: isCelebration=' +
         Boolean(classification.isCelebration) +
@@ -4169,6 +4179,33 @@ function buildCelebrationCard(
   var userTimeZone = resolveUserTimeZone();
   var localNow = getLocalWallClockDate(new Date(), userTimeZone);
   var eventStartDate = getEventStartDateForPolicy(event, userTimeZone);
+  var milestoneNumber =
+    typeof classification.milestoneNumber === 'number' ? classification.milestoneNumber : null;
+  var milestoneLabel =
+    typeof classification.milestoneLabel === 'string' && classification.milestoneLabel
+      ? classification.milestoneLabel
+      : null;
+  var isMilestone = Boolean(classification.isMilestone);
+  if (
+    milestoneNumber === null &&
+    !milestoneLabel &&
+    core &&
+    typeof core.extractMilestoneMetadata === 'function' &&
+    event &&
+    (event.summary || event.description)
+  ) {
+    var extractedMeta = core.extractMilestoneMetadata(
+      event.summary || '',
+      event.description || '',
+      celebrationType,
+      eventStartDate
+    );
+    if (extractedMeta) {
+      milestoneNumber = extractedMeta.milestoneNumber;
+      milestoneLabel = extractedMeta.milestoneLabel;
+      isMilestone = Boolean(extractedMeta.isMilestone);
+    }
+  }
   var alreadyEnriched =
     typeof isEnriched === 'boolean'
       ? isEnriched
@@ -4281,9 +4318,10 @@ function buildCelebrationCard(
     return url || gcItem.checkoutUrl || '';
   }
 
-  var card = CardService.newCardBuilder().setHeader(
-    buildCardHeader('Yearly 🎁', recipientName + "'s Celebration")
-  );
+  var cardSubtitle = milestoneLabel
+    ? recipientName + "'s " + milestoneLabel + (isMilestone ? ' ✨' : '')
+    : recipientName + "'s Celebration";
+  var card = CardService.newCardBuilder().setHeader(buildCardHeader('Yearly 🎁', cardSubtitle));
 
   // --- SECTION 0: CALENDAR REMINDERS & GIFT LINKS STATUS (EXPLICIT OPT-IN) ---
   var targetCalId = calendarId || (event && event._calendarId) || 'primary';
@@ -4296,6 +4334,9 @@ function buildCelebrationCard(
     recipientName: String(recipientName),
     celebrationType: String(celebrationType),
     occasionCategory: String(occasionCategory),
+    milestoneNumber: milestoneNumber !== null ? String(milestoneNumber) : '',
+    milestoneLabel: String(milestoneLabel || ''),
+    isMilestone: isMilestone ? 'true' : 'false',
     eventDate: String(eventStartDate || ''),
     userLocale: String(userLocale || ''),
   };
@@ -4484,6 +4525,7 @@ function buildCelebrationCard(
           tone: selectedTone,
           relationship: selectedRelationship,
           variantIndex: selectedVariantIndex,
+          milestoneNumber: milestoneNumber !== null ? milestoneNumber : undefined,
         })
       : 'Happy Celebration, ' + recipientName + '!');
 
@@ -4515,6 +4557,9 @@ function buildCelebrationCard(
     recipientName: String(recipientName),
     celebrationType: String(celebrationType),
     occasionCategory: String(occasionCategory),
+    milestoneNumber: milestoneNumber !== null ? String(milestoneNumber) : '',
+    milestoneLabel: String(milestoneLabel || ''),
+    isMilestone: isMilestone ? 'true' : 'false',
     calendarId: String(calendarId || 'primary'),
     eventId: String(eventId || (event && event.id) || ''),
     currentTone: String(selectedTone),
@@ -4635,6 +4680,9 @@ function buildCelebrationCard(
             recipientName: String(recipientName),
             celebrationType: String(celebrationType),
             occasionCategory: String(occasionCategory),
+            milestoneNumber: milestoneNumber !== null ? String(milestoneNumber) : '',
+            milestoneLabel: String(milestoneLabel || ''),
+            isMilestone: isMilestone ? 'true' : 'false',
             userLocale: String(userLocale || ''),
             currentTone: String(selectedTone),
             relationship: String(selectedRelationship),
@@ -5072,7 +5120,11 @@ function resolveActionCelebrationClassification(params, event, core, options) {
   var opts = options || {};
   var detected =
     core && typeof core.classifyEvent === 'function'
-      ? core.classifyEvent(event.summary || '', event.description || '')
+      ? core.classifyEvent(
+          event.summary || '',
+          event.description || '',
+          getEventStartDateForPolicy(event, resolveUserTimeZone())
+        )
       : null;
   var recipientName =
     params.recipientName ||
@@ -5083,12 +5135,28 @@ function resolveActionCelebrationClassification(params, event, core, options) {
     params.celebrationType || (detected && detected.celebrationType) || 'birthday';
   var occasionCategory =
     params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
+  var parsedMilestoneNum = params.milestoneNumber ? parseInt(params.milestoneNumber, 10) : NaN;
+  var milestoneNumber = !isNaN(parsedMilestoneNum)
+    ? parsedMilestoneNum
+    : detected && typeof detected.milestoneNumber === 'number'
+      ? detected.milestoneNumber
+      : null;
+  var milestoneLabel = params.milestoneLabel || (detected && detected.milestoneLabel) || null;
+  var isMilestone =
+    params.isMilestone === 'true'
+      ? true
+      : params.isMilestone === 'false'
+        ? false
+        : Boolean(detected && detected.isMilestone);
 
   return {
     isCelebration: true,
     recipientName: recipientName,
     celebrationType: celebrationType,
     occasionCategory: occasionCategory,
+    milestoneNumber: milestoneNumber,
+    milestoneLabel: milestoneLabel,
+    isMilestone: isMilestone,
   };
 }
 
@@ -5365,7 +5433,11 @@ function onUndoEnrichCalendarEvent(e) {
   ) {
     var detected =
       typeof core.classifyEvent === 'function'
-        ? core.classifyEvent(event.summary || '', event.description || '')
+        ? core.classifyEvent(
+            event.summary || '',
+            event.description || '',
+            getEventStartDateForPolicy(event, resolveUserTimeZone())
+          )
         : null;
     var celebrationType =
       params.celebrationType || (detected && detected.celebrationType) || 'birthday';
@@ -5378,6 +5450,12 @@ function onUndoEnrichCalendarEvent(e) {
         recipientName: recipientName,
         celebrationType: celebrationType,
         occasionCategory: occasionCategory,
+        milestoneNumber:
+          detected && typeof detected.milestoneNumber === 'number'
+            ? detected.milestoneNumber
+            : null,
+        milestoneLabel: (detected && detected.milestoneLabel) || null,
+        isMilestone: Boolean(detected && detected.isMilestone),
       },
       core,
       resolvedCalId,
@@ -5474,7 +5552,11 @@ function onRemoveYearlyLinks(e) {
   ) {
     var detected =
       typeof core.classifyEvent === 'function'
-        ? core.classifyEvent(event.summary || '', cleanedDescription)
+        ? core.classifyEvent(
+            event.summary || '',
+            cleanedDescription,
+            getEventStartDateForPolicy(event, resolveUserTimeZone())
+          )
         : null;
     var celebrationType =
       params.celebrationType || (detected && detected.celebrationType) || 'birthday';
@@ -5487,6 +5569,12 @@ function onRemoveYearlyLinks(e) {
         recipientName: recipientName,
         celebrationType: celebrationType,
         occasionCategory: occasionCategory,
+        milestoneNumber:
+          detected && typeof detected.milestoneNumber === 'number'
+            ? detected.milestoneNumber
+            : null,
+        milestoneLabel: (detected && detected.milestoneLabel) || null,
+        isMilestone: Boolean(detected && detected.isMilestone),
       },
       core,
       resolvedCalId,
@@ -5702,7 +5790,11 @@ function onRestoreCelebration(e) {
     typeof CardService.newNavigation === 'function' &&
     typeof responseBuilder.setNavigation === 'function'
   ) {
-    var classification = core.classifyEvent(event.summary || '', event.description || '');
+    var classification = core.classifyEvent(
+      event.summary || '',
+      event.description || '',
+      getEventStartDateForPolicy(event, resolveUserTimeZone())
+    );
     var nextCard =
       classification && classification.isCelebration
         ? buildCelebrationCard(
@@ -5894,7 +5986,13 @@ function onOverrideAsCelebration(e) {
   var rawTitle = event.summary ? String(event.summary).trim() : '';
   var existingNotes = event.description || '';
   var detected =
-    typeof core.classifyEvent === 'function' ? core.classifyEvent(rawTitle, existingNotes) : null;
+    typeof core.classifyEvent === 'function'
+      ? core.classifyEvent(
+          rawTitle,
+          existingNotes,
+          getEventStartDateForPolicy(event, resolveUserTimeZone())
+        )
+      : null;
   var fallbackRecipient =
     rawTitle.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').trim() || 'Friend';
   var recipientName =
@@ -5909,6 +6007,10 @@ function onOverrideAsCelebration(e) {
     recipientName: recipientName,
     celebrationType: celebrationType,
     occasionCategory: occasionCategory,
+    milestoneNumber:
+      detected && typeof detected.milestoneNumber === 'number' ? detected.milestoneNumber : null,
+    milestoneLabel: (detected && detected.milestoneLabel) || null,
+    isMilestone: Boolean(detected && detected.isMilestone),
     isManualOverride: true,
   };
 
@@ -6001,7 +6103,11 @@ function onTreatAsCelebration(e) {
     var existingNotes = event.description || '';
     var detected =
       typeof core.classifyEvent === 'function'
-        ? core.classifyEvent(rawSummary, existingNotes)
+        ? core.classifyEvent(
+            rawSummary,
+            existingNotes,
+            getEventStartDateForPolicy(event, resolveUserTimeZone())
+          )
         : null;
 
     var recipientName = (detected && detected.recipientName) || rawSummary || 'Friend';
@@ -6013,6 +6119,10 @@ function onTreatAsCelebration(e) {
       recipientName: recipientName,
       celebrationType: celebrationType,
       occasionCategory: occasionCategory,
+      milestoneNumber:
+        detected && typeof detected.milestoneNumber === 'number' ? detected.milestoneNumber : null,
+      milestoneLabel: (detected && detected.milestoneLabel) || null,
+      isMilestone: Boolean(detected && detected.isMilestone),
       confidence: (detected && detected.confidence) || 1.0,
     };
 
@@ -6163,6 +6273,8 @@ function onRegenerateGreeting(e) {
   var activeTone = resolveActiveGreetingTone(e, params);
   var parsedVariant = parseInt(params.variantIndex || '0', 10);
   var nextVariantIndex = (isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant) + 1;
+  var parsedMilestone = params.milestoneNumber ? parseInt(params.milestoneNumber, 10) : NaN;
+  var milestoneNumber = !isNaN(parsedMilestone) ? parsedMilestone : undefined;
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var greeting = core
@@ -6172,6 +6284,7 @@ function onRegenerateGreeting(e) {
         tone: activeTone,
         relationship: relationship,
         variantIndex: nextVariantIndex,
+        milestoneNumber: milestoneNumber,
       })
     : 'Happy Celebration!';
 
@@ -6241,11 +6354,15 @@ function buildUpdatedGreetingResponse(
       id: eventId || 'evt_regen',
       summary: recipientName + "'s Celebration",
     };
+    var parsedMilestone = params.milestoneNumber ? parseInt(params.milestoneNumber, 10) : NaN;
     var classification = {
       isCelebration: true,
       recipientName: recipientName,
       celebrationType: celebrationType,
       occasionCategory: occasionCategory,
+      milestoneNumber: !isNaN(parsedMilestone) ? parsedMilestone : null,
+      milestoneLabel: params.milestoneLabel || null,
+      isMilestone: params.isMilestone === 'true',
     };
     var updatedCard = buildCelebrationCard(
       event,
@@ -6280,6 +6397,8 @@ function onSelectGreetingTone(e) {
   var celebrationType = params.celebrationType || 'birthday';
   var relationship = params.relationship || 'friend';
   var selectedTone = resolveActiveGreetingTone(e, params);
+  var parsedMilestone = params.milestoneNumber ? parseInt(params.milestoneNumber, 10) : NaN;
+  var milestoneNumber = !isNaN(parsedMilestone) ? parsedMilestone : undefined;
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var greeting = core
@@ -6289,6 +6408,7 @@ function onSelectGreetingTone(e) {
         tone: selectedTone,
         relationship: relationship,
         variantIndex: 0,
+        milestoneNumber: milestoneNumber,
       })
     : 'Happy Celebration!';
 
@@ -6316,6 +6436,9 @@ function resolveLiveGreetingForShare(e, params, core) {
   var activeTone = resolveActiveGreetingTone(e, params);
   var parsedVariant = parseInt((params && params.variantIndex) || '0', 10);
   var variantIndex = isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant;
+  var parsedMilestone =
+    params && params.milestoneNumber ? parseInt(params.milestoneNumber, 10) : NaN;
+  var milestoneNumber = !isNaN(parsedMilestone) ? parsedMilestone : undefined;
 
   if (core && typeof core.generateGreeting === 'function') {
     return core.generateGreeting({
@@ -6324,6 +6447,7 @@ function resolveLiveGreetingForShare(e, params, core) {
       tone: activeTone,
       relationship: relationship,
       variantIndex: variantIndex,
+      milestoneNumber: milestoneNumber,
     });
   }
   return 'Happy Celebration, ' + recipientName + '!';
@@ -6484,7 +6608,11 @@ function onManualMarkSent(e) {
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   if (event && core) {
-    var classification = core.classifyEvent(event.summary || '', event.description || '');
+    var classification = core.classifyEvent(
+      event.summary || '',
+      event.description || '',
+      getEventStartDateForPolicy(event, resolveUserTimeZone())
+    );
     if (!classification || !classification.isCelebration) {
       classification = {
         isCelebration: true,
@@ -6566,7 +6694,11 @@ function onUndoMarkSent(e) {
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   if (event && core) {
-    var classification = core.classifyEvent(event.summary || '', event.description || '');
+    var classification = core.classifyEvent(
+      event.summary || '',
+      event.description || '',
+      getEventStartDateForPolicy(event, resolveUserTimeZone())
+    );
     if (!classification || !classification.isCelebration) {
       classification = {
         isCelebration: true,
@@ -6611,6 +6743,9 @@ function onSelectBudgetFilter(e) {
     recipientName: params.recipientName || 'Friend',
     celebrationType: params.celebrationType || 'birthday',
     occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
+    milestoneNumber: params.milestoneNumber || '',
+    milestoneLabel: params.milestoneLabel || '',
+    isMilestone: params.isMilestone || 'false',
     userLocale: params.userLocale || '',
     budgetFilter: selectedBudget,
     includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
@@ -6721,7 +6856,11 @@ function onOpenCelebrationFromSync(e) {
 
   var resolvedCalId = event._calendarId || calendarId;
   var resolvedEventId = event.id || eventId;
-  var classification = core.classifyEvent(event.summary || '', event.description || '');
+  var classification = core.classifyEvent(
+    event.summary || '',
+    event.description || '',
+    getEventStartDateForPolicy(event, resolveUserTimeZone())
+  );
   var detailCard = isEventIgnored(resolvedEventId, event.summary || '')
     ? buildNonCelebrationCard(event, {
         dismissed: true,
@@ -6958,7 +7097,11 @@ function scanCelebrationsInWindow(core, options) {
 
       if (isEventIgnored(eventId, title, ignoredEvents)) continue;
 
-      var classification = core.classifyEvent(title, notes);
+      var classification = core.classifyEvent(
+        title,
+        notes,
+        getEventStartDateForPolicy(event, calTimeZone)
+      );
       if (classification && classification.isCelebration) {
         var matchItem = {
           event: event,
@@ -8170,7 +8313,11 @@ function testEnrichmentInEditor() {
     var event = events[i];
     var title = event.summary || '';
     var notes = event.description || '';
-    var classification = core.classifyEvent(title, notes);
+    var classification = core.classifyEvent(
+      title,
+      notes,
+      getEventStartDateForPolicy(event, resolveUserTimeZone())
+    );
 
     if (classification && classification.isCelebration) {
       logAddOnInfo('\n----------------------------------------------------');

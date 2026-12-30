@@ -855,4 +855,60 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       CoreEngine.resetPartnerCredentials();
     }
   });
+
+  it('displays turning-age milestone subtitle and propagates milestoneNumber through greeting regeneration and tone changes', () => {
+    const milestoneEvent = {
+      id: 'evt-sarah-30th',
+      summary: "Sarah's Birthday (1996)",
+      description: '',
+      start: { date: '2026-11-15' },
+      end: { date: '2026-11-16' },
+    };
+    MockCalendarAdvancedService.addEvent('primary', milestoneEvent);
+
+    const card = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt-sarah-30th' },
+      commonEventObject: { userLocale: 'en-US' },
+    });
+
+    expect(card.header.subtitle).toBe("Sarah's 30th Birthday ✨");
+
+    const greetingInput = card.sections[1].widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+    expect(greetingInput).toBeDefined();
+    expect(greetingInput.value).toContain('Happy 30th Birthday, Sarah!');
+
+    const btnSet = card.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
+    const regenBtn = btnSet.buttons.find((b: any) => b.text.includes('Regenerate'));
+    expect(regenBtn.onClickAction.parameters.milestoneNumber).toBe('30');
+    expect(regenBtn.onClickAction.parameters.milestoneLabel).toBe('30th Birthday');
+    expect(regenBtn.onClickAction.parameters.isMilestone).toBe('true');
+
+    // Regenerating greeting preserves 30th age and card subtitle
+    const regenResp = AddOn.onRegenerateGreeting({
+      parameters: regenBtn.onClickAction.parameters,
+    });
+    const regenCard = regenResp.navigation.updateCard;
+    expect(regenCard.header.subtitle).toBe("Sarah's 30th Birthday ✨");
+    const regenInput = regenCard.sections[1].widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+    expect(regenInput.value).toContain('30th');
+
+    // Switching tone to fun preserves 30th age
+    const toneResp = AddOn.onSelectGreetingTone({
+      parameters: regenBtn.onClickAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingTone: { stringInputs: { value: ['fun'] } },
+        },
+      },
+    });
+    const toneCard = toneResp.navigation.updateCard;
+    const toneInput = toneCard.sections[1].widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+    expect(toneInput.value).toContain('30th Birthday');
+  });
 });
