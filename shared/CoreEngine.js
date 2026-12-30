@@ -192,95 +192,139 @@
     // prettier-ignore
     var CATALOG_OCCASIONS = {"birthday":["F1-120","B11","B22-5150","C28-4890","E8-4810","B23-4966","T65-1A","T212-2A","B4-4953"],"anniversary":["F1-119","B21-4969","B08","T10-1A","T55-1A","B20-4970","T8-1A","E7-4808","F1-600"],"love":["F1-121","B19-4387","C13-5166","T154-1A","E2-4305","E4-4822","T61-1A","E4-4819","T9-3A"],"christmas":["T132-1A","B10-5139","B13-3602","B12-5135","B13-3601"],"patriotic":["B30-4340","B30-4341","B30-4433","B30-4434","T163-2A"],"thanksgiving":["B2-4957","T167-1A","B3-4413","T171-1A","B4-4953"],"easter":["B21-5145","T37-1A","B21-5205","C14-4851","T64-1A"],"halloween":["B2-4957","T167-1A","B2-5123","E9-4817","T171-1A"],"hanukkah":["B14","B21-4969","B25-4126","C14-4851","B19-5143"],"new_year":["FAA-103","FAA-121","FAA-129","E9-4817","T105-1A"],"everyday":["FAA-103","FAA-123","FAA-129","FAA-125","FAA-311","T128-2A","FAA-317","B25-4126","B25-4401"],"mothers_day":["B21-5145","C9-5162","B21-5205","C14-4851","FAA-121","B23-5148","T49-1A","T37-1A","T9-2A"],"get_well":["F1-118","B07","B2-4957","FAA-105","T171-1A","B2-5123","T27-2A","B21-4968","T212-3A"],"thank_you":["B14","C30-4572","B4-5128","FAA-109","B5-5122","FAA-119","B6-5126","C10-5180","C11-5171"],"new_baby":["F1-116","E8-4812","F1-117","E9-4817","F1-122","FAA-313","T67-3A","D7-4903","T69-1A"],"sympathy":["C23-4886","T105-1A","C27-4527","T152-1A","T106-1A","T106-2A","T212-1A","T100-3A","T104-3A"],"seasonal_spring":["B21-5145","T37-1A","B21-5205","C14-4851","T64-1A","T49-1A"],"seasonal_summer":["B21-5205","FAA-121","C15-5182","T152-1A","T159-3A","C28-4890"],"seasonal_fall":["B2-4957","T167-1A","B2-5123","T171-1A","B3-4413","B3-4921"],"seasonal_winter":["T132-1A","B10-5139","B13-3602","B12-5135","B17-3603","B13-3601"],"top_overall":["F1-121","B21-4969","FAA-103","C14-4851","T106-1A","FAA-129","E9-4817","T100-3A"]};
 
-    var STOP_WORDS = {
-      wedding: true,
-      annual: true,
-      happy: true,
-      our: true,
-      my: true,
-      the: true,
-      a: true,
-      an: true,
-      first: true,
-      '1st': true,
-      second: true,
-      '2nd': true,
-      third: true,
-      '3rd': true,
-      fourth: true,
-      '4th': true,
-      fifth: true,
-      '5th': true,
-      tenth: true,
-      '10th': true,
-      '25th': true,
-      '50th': true,
-      surprise: true,
-      special: true,
-      reminder: true,
-      notice: true,
-      alert: true,
-      birthday: true,
-      bday: true,
-      'b-day': true,
-      anniversary: true,
-      office: true,
-      company: true,
-      work: true,
-      virtual: true,
-      friend: true,
-      family: true,
-      team: true,
-      celebration: true,
-      party: true,
-      milestone: true,
-      event: true,
-      dinner: true,
-      lunch: true,
-      breakfast: true,
-      drinks: true,
-      gathering: true,
-      notes: true,
-      note: true,
-      יום: true,
-      הולדת: true,
-      יומולדת: true,
-      נישואין: true,
-      נישואים: true,
-      של: true,
-      ל: true,
+    // prettier-ignore
+    var RAW_LOCALE_RULES = {
+      en: {b:'birthday|b-day|bday|born',a:'wedding anniversary|anniversary|anniv|wedding day|wedding|years together',h:{valentines:"valentine's day|valentines day|valentine day|val day|valentine's|valentines|valentine",mothers_day:"mother's day|mothers day|mother day|mom's day|moms day|mom day",fathers_day:"father's day|fathers day|father day|dad's day|dads day|dad day",thanksgiving:'thanksgiving day|thanksgiving|turkey day|friendsgiving',christmas:'christmas eve|christmas day|christmas|xmas|yuletide|holiday season|winter holiday',easter:'easter sunday|easter monday|easter|good friday|pascha',halloween:'halloween|trick or treat|all hallows',independence_day:'4th of july|fourth of july|independence day|labor day|veterans day',memorial_day:'memorial day',new_year:"new year's eve|new year's day|new year's|new years eve|new years day|new years|new year eve|new year day|new year|happy new year|rosh hashanah",womens_day:"international women's day|international womens day|women's day|womens day|women day",grandparents_day:"grandparent's day|grandparents day|grandparent day|grandma's day|grandmas day|grandpa's day|grandpas day",boss_day:"boss's day|bosses day|boss day|administrative professionals day|administrative professional day|secretary's day|secretaries day|secretary day",hanukkah:'hanukkah|chanukah|chanuka|hanuka|passover|pesach|purim|sukkot',sympathy:'sympathy|funeral|memorial|bereavement|condolences|condolence',get_well:'get well|speedy recovery|feel better',thank_you:'thank you'},m:'graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|celebration',s:'wedding|annual|happy|our|my|the|a|an|first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|tenth|10th|25th|50th|surprise|special|reminder|notice|alert|birthday|bday|b-day|anniversary|office|company|work|virtual|friend|family|team|celebration|party|milestone|event|dinner|lunch|breakfast|drinks|gathering|notes|note|memorial|service|funeral|sympathy|holiday|day|eve',g:'happy birthday|happy bday|happy b-day|happy anniversary',p:'for|of|with|celebrating'},
+      es: {b:'cumpleaños|cumple',a:'aniversario de bodas|aniversario|aniversário',h:{valentines:'día de san valentín|san valentín|día de los enamorados',mothers_day:'día de la madre|día de las madres',fathers_day:'día del padre|día de los padres',thanksgiving:'día de acción de gracias|acción de gracias',christmas:'día de navidad|nochebuena|navidad',easter:'domingo de resurrección|viernes santo|pascua',halloween:'noche de brujas|día de muertos|todos los santos',independence_day:'fiesta nacional|día de la independencia|día del trabajo',new_year:'víspera de año nuevo|nochevieja|año nuevo',womens_day:'día internacional de la mujer|día de la mujer',grandparents_day:'día de los abuelos',boss_day:'día del jefe|día de la secretaria',sympathy:'condolencias|pésame',get_well:'que te mejores|pronta recuperación',thank_you:'muchas gracias'},m:'graduación|jubilación|compromiso',s:'cumpleaños|cumple|aniversario|aniversário|feliz|día|de|del|la|las|los|el|para|madre|madres|padre|padres|san|valentín|navidad|nochebuena|nochevieja|año|nuevo|pascua|fiesta|bodas|años',g:'feliz cumpleaños|feliz cumple|feliz aniversario',p:'de|del|da|do|para'},
+      fr: {b:'anniversaire',a:"anniversaire de mariage|anniversaire de rencontre|noces d'or|noces d'argent|noces de diamant",h:{valentines:'saint-valentin|saint valentin|fête des amoureux',mothers_day:'fête des mères|fête des mère',fathers_day:'fête des pères|fête des père',christmas:'réveillon de noël|noël',easter:'dimanche de pâques|pâques',independence_day:'fête nationale|14 juillet',new_year:"réveillon du nouvel an|nouvel an|jour de l'an|bonne année",womens_day:'journée internationale des femmes|journée des femmes',grandparents_day:'fête des grands-mères|fête des grands-pères',sympathy:'condoléances|funérailles|obsèques',get_well:'bon rétablissement',thank_you:'merci beaucoup'},m:'départ à la retraite|pot de départ|remise de diplôme|pendaison de crémaillère|fiançailles|retraite',s:'anniversaire|mariage|joyeux|bon|bonne|fête|de|du|des|la|le|les|pour|mères|mère|pères|père|départ|retraite|noël|pâques|nouvel|an|année|ans|noces',g:'joyeux anniversaire|bon anniversaire|bonne fête',p:"de|du|d'|pour"},
+      de: {b:'geburtstag|wiegenfest',a:'hochzeitstag|ehejubiläum|jubiläum|jubilaeum|jahrestag',h:{valentines:'valentinstag',mothers_day:'muttertag',fathers_day:'vatertag|herrentag',thanksgiving:'erntedankfest|erntedank',christmas:'weihnachten|heiligabend',easter:'ostersonntag|ostermontag|ostern',new_year:'frohes neues jahr|silvester|neujahr',womens_day:'weltfrauentag|frauentag',sympathy:'beileid|beerdigung|trauerfeier',get_well:'gute besserung',thank_you:'vielen dank|dankeschön'},m:'abschlussfeier|abschluss|ruhestand|renteneintritt|abschiedsfeier|einweihungsparty|einweihungsfeier|verlobung|babyparty|beförderung',s:'geburtstag|hochzeitstag|jubiläum|jubilaeum|jahrestag|muttertag|vatertag|valentinstag|weihnachten|heiligabend|ostern|silvester|neujahr|ruhestand|abschluss|abschlussfeier|verlobung|alles|gute|zum|herzlichen|glückwunsch|von|für|jahre|jahr',g:'herzlichen glückwunsch zum geburtstag|alles gute zum geburtstag|frohen geburtstag|alles gute zum hochzeitstag',p:'von|für',pk:'geburtstag|hochzeitstag|jubiläum|jubilaeum|jahrestag|abschlussfeier|abschluss|ruhestand|verlobung|babyparty|einweihungsfeier|einweihungsparty'},
+      it: {b:'compleanno',a:"anniversario di matrimonio|anniversario|nozze d'oro|nozze d'argento",h:{valentines:'san valentino',mothers_day:'festa della mamma',fathers_day:'festa del papà',christmas:'vigilia di natale|buon natale|natale',easter:'pasquetta|pasqua',new_year:'capodanno|buon anno',womens_day:'festa della donna',grandparents_day:'festa dei nonni',sympathy:'condoglianze|funerale',get_well:'pronta guarigione',thank_you:'grazie mille'},m:'festa di laurea|laurea|festa di pensionamento|pensionamento|fidanzamento|inaugurazione casa|promozione',s:'compleanno|anniversario|matrimonio|buon|buona|festa|di|del|della|dei|per|natale|pasqua|capodanno|laurea|pensionamento|fidanzamento|anni|anno|nozze',g:'buon compleanno|buon anniversario|tanti auguri|auguri',p:"di|del|della|d'|per"},
+      he: {b:'יום הולדת|יומולדת|יום-הולדת',a:'יום נישואין|יום נישואים',h:{valentines:'יום האהבה|ולנטיין',mothers_day:'יום האם|יום המשפחה',fathers_day:'יום האב',thanksgiving:'חג ההודיה',christmas:'חג המולד|כריסמס',easter:'פסחא',halloween:'ליל כל הקדושים',new_year:'שנה אזרחית חדשה|נובי גוד|ראש השנה',womens_day:'יום האישה',grandparents_day:'יום הסבא|יום הסבתא',hanukkah:'חנוכה|פסח|פורים|סוכות'},m:'',s:'יום|הולדת|יומולדת|נישואין|נישואים|של|ל|שמח|חג|גיל',g:'יום הולדת שמח|מזל טוב ליום הולדת',p:'של|ל'},
     };
 
-    var NEGATIVE_KEYWORDS = [
-      'standup',
-      'sync',
-      'meeting',
-      'appointment',
-      'doctor',
-      'dentist',
-      '1:1',
-      'one-on-one',
-      'retro',
-      'retrospective',
-      'planning',
-      'sprint',
-      'interview',
-      'review',
-      'call',
-      'demo',
-      'flight',
-      'hotel',
-      'check-in',
-      'checkout',
-      'service',
-      'vet',
-      'oil change',
-      'workout',
-      'gym',
-      'exam',
-      'all-hands',
-      'touchpoint',
-    ];
+    var LOCALE_KEYS = Object.keys(RAW_LOCALE_RULES);
+    var LOCALE_RULES = (function () {
+      var out = {};
+      for (var i = 0; i < LOCALE_KEYS.length; i++) {
+        var k = LOCALE_KEYS[i];
+        var r = RAW_LOCALE_RULES[k];
+        var holidays = {};
+        var hKeys = Object.keys(r.h || {});
+        for (var j = 0; j < hKeys.length; j++) {
+          holidays[hKeys[j]] = r.h[hKeys[j]].split('|');
+        }
+        out[k] = {
+          birthdayKeywords: r.b ? r.b.split('|') : [],
+          anniversaryKeywords: r.a ? r.a.split('|') : [],
+          holidayKeywords: holidays,
+          milestoneKeywords: r.m ? r.m.split('|') : [],
+          stopWords: r.s ? r.s.split('|') : [],
+          greetingPrefixes: r.g ? r.g.split('|') : [],
+          prepositions: r.p ? r.p.split('|') : [],
+          possessiveKeywords: r.pk ? r.pk.split('|') : [],
+        };
+      }
+      return out;
+    })();
+
+    var LATIN_BOUNDARY_LEFT = '(?<![A-Za-z0-9_\\u00C0-\\u024F\\u1E00-\\u1EFF])';
+    var LATIN_BOUNDARY_RIGHT = '(?![A-Za-z0-9_\\u00C0-\\u024F\\u1E00-\\u1EFF])';
+    // prettier-ignore
+    var DIACRITIC_CLASSES = {á:'[aá]',à:'[aà]',â:'[aâ]',ä:'[aä]',é:'[eé]',è:'[eè]',ê:'[eê]',ë:'[eë]',í:'[ií]',î:'[iî]',ó:'[oó]',ô:'[oô]',ö:'[oö]',ú:'[uú]',ü:'[uü]',ñ:'[nñ]',ç:'[cç]'};
+
+    function stripDiacritics(str) {
+      return String(str)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function keywordToPattern(phrase) {
+      var isHebrew = /[\u0590-\u05FF]/.test(phrase);
+      var escaped = String(phrase)
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/'/g, "['\\u2019]");
+      if (isHebrew) {
+        return escaped.replace(/\s+/g, '\\s*');
+      }
+      return escaped
+        .replace(/[áàâäéèêëíîóôöúüñç]/gi, function (ch) {
+          return DIACRITIC_CLASSES[ch.toLowerCase()] || ch;
+        })
+        .replace(/\s+/g, '\\s+');
+    }
+
+    function uniqueSortedByLengthDesc(list) {
+      var seen = {};
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        if (!item) continue;
+        var key = item.toLowerCase();
+        if (!seen[key]) {
+          seen[key] = true;
+          out.push(item);
+        }
+      }
+      out.sort(function (a, b) {
+        return b.length - a.length;
+      });
+      return out;
+    }
+
+    function collectLocaleKeywords(category, holidayKey) {
+      var collected = [];
+      for (var i = 0; i < LOCALE_KEYS.length; i++) {
+        var locale = LOCALE_RULES[LOCALE_KEYS[i]];
+        var list = holidayKey
+          ? locale.holidayKeywords && locale.holidayKeywords[holidayKey]
+          : locale[category];
+        if (list && list.length) {
+          for (var j = 0; j < list.length; j++) {
+            collected.push(list[j]);
+          }
+        }
+      }
+      return uniqueSortedByLengthDesc(collected);
+    }
+
+    function compileKeywordRegex(keywords) {
+      var sorted = uniqueSortedByLengthDesc(keywords);
+      var latin = [];
+      var hebrew = [];
+      for (var i = 0; i < sorted.length; i++) {
+        if (/[\u0590-\u05FF]/.test(sorted[i])) {
+          hebrew.push(keywordToPattern(sorted[i]));
+        } else {
+          latin.push(keywordToPattern(sorted[i]));
+        }
+      }
+      var branches = [];
+      if (latin.length) {
+        branches.push(LATIN_BOUNDARY_LEFT + '(?:' + latin.join('|') + ')' + LATIN_BOUNDARY_RIGHT);
+      }
+      if (hebrew.length) {
+        branches.push('(?:' + hebrew.join('|') + ')');
+      }
+      return new RegExp(branches.join('|'), 'iu');
+    }
+
+    var STOP_WORDS = (function () {
+      var map = {};
+      for (var i = 0; i < LOCALE_KEYS.length; i++) {
+        var list = LOCALE_RULES[LOCALE_KEYS[i]].stopWords || [];
+        for (var j = 0; j < list.length; j++) {
+          var w = list[j].toLowerCase();
+          map[w] = true;
+          map[stripDiacritics(w)] = true;
+        }
+      }
+      return map;
+    })();
+
+    var NEGATIVE_KEYWORDS =
+      'standup|sync|meeting|appointment|doctor|dentist|1:1|one-on-one|retro|retrospective|planning|sprint|interview|review|call|demo|flight|hotel|check-in|checkout|service|vet|oil change|workout|gym|exam|all-hands|touchpoint'.split(
+        '|'
+      );
 
     var NEGATIVE_KEYWORD_RE = new RegExp(
       '\\b(' +
@@ -300,115 +344,173 @@
       return NEGATIVE_KEYWORD_RE.test(stripped);
     }
 
-    var BIRTHDAY_KEYWORD_RE =
-      /\b(b(irth)?day|b-day|bday|born|cumpleaños|cumple|anniversaire|geburtstag|compleanno)\b|יום\s*הולדת|יומולדת|יום-הולדת/i;
+    var BIRTHDAY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('birthdayKeywords'));
+    var UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE = compileKeywordRegex(
+      collectLocaleKeywords('birthdayKeywords').filter(function (kw) {
+        return kw.toLowerCase() !== 'anniversaire';
+      })
+    );
     var BIRTHDAY_EMOJI_RE = /[\u{1F382}\u{1F388}\u{1F370}]/u;
 
-    var ANNIVERSARY_KEYWORD_RE =
-      /\b(anniversary|anniv|wedding|years together|wedding day|aniversario|jubiläum)\b|יום\s*נישואין|יום\s*נישואים/i;
+    var ANNIVERSARY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('anniversaryKeywords'));
     var ANNIVERSARY_EMOJI_RE = /[\u{1F48D}\u{1F491}\u{1F492}]/u;
 
-    var VALENTINES_KEYWORD_RE =
-      /\b(valentine'?s?\s*day|valentines\s*day|val\s*day|valentine'?s?|d[ií]a\s+de\s+san\s+valent[ií]n|san\s+valent[ií]n|d[ií]a\s+de\s+los\s+enamorados)\b|יום\s*האהבה|ולנטיין/iu;
-    var VALENTINES_EMOJI_RE = /[\u{1F496}\u{1F498}\u{1F49D}\u{1F48B}\u{1F339}]/u;
+    var HOLIDAY_SPECS = [
+      ['valentines', "Valentine's Day", /[\u{1F496}\u{1F498}\u{1F49D}\u{1F48B}\u{1F339}]/u],
+      ['mothers_day', "Mother's Day", /[\u{1F931}]/u],
+      ['fathers_day', "Father's Day", /[\u{1F454}]/u],
+      ['christmas', 'Christmas', /[\u{1F384}\u{1F385}]/u],
+      ['thanksgiving', 'Thanksgiving', /[\u{1F983}\u{1F342}\u{1F37D}]/u],
+      ['easter', 'Easter', /[\u{1F430}\u{1F95A}\u{1F423}]/u],
+      ['halloween', 'Halloween', /[\u{1F383}\u{1F47B}\u{1F578}]/u],
+      ['memorial_day', 'Memorial Day', null],
+      ['independence_day', 'Independence Day', /\u{1F1FA}\u{1F1F8}|[\u{1F386}\u{1F387}]/u],
+      ['new_year', "New Year's", null],
+      ['womens_day', "Women's Day", /[\u{1F338}\u{1F469}]/u],
+      ['grandparents_day', 'Grandparents Day', /[\u{1F474}\u{1F475}\u{1F490}]/u],
+      ['boss_day', "Boss's Day", /[\u{1F454}]/u],
+      ['hanukkah', 'Hanukkah', /[\u{1F54E}\u{2721}\u{1F369}]/u],
+    ];
+    var HOLIDAY_COMPILED = HOLIDAY_SPECS.map(function (spec) {
+      return {
+        type: spec[0],
+        label: spec[1],
+        keywordRe: compileKeywordRegex(collectLocaleKeywords('holidayKeywords', spec[0])),
+        emojiRe: spec[2],
+      };
+    });
 
-    var MOTHERS_DAY_KEYWORD_RE =
-      /\b(mother'?s?\s*day|mom'?s?\s*day|mothers\s*day|d[ií]a\s+de\s+la\s+madre|d[ií]a\s+de\s+las\s+madres)\b|יום\s*האם|יום\s*המשפחה/iu;
-    var MOTHERS_DAY_EMOJI_RE = /[\u{1F931}]/u;
-
-    var FATHERS_DAY_KEYWORD_RE =
-      /\b(father'?s?\s*day|dad'?s?\s*day|fathers\s*day|d[ií]a\s+del\s+padre|d[ií]a\s+de\s+los\s+padres)\b|יום\s*האב/iu;
-    var FATHERS_DAY_EMOJI_RE = /[\u{1F454}]/u;
-
-    var THANKSGIVING_KEYWORD_RE =
-      /\b(thanksgiving(?: day)?|turkey day|friendsgiving|d[ií]a\s+de\s+acci[oó]n\s+de\s+gracias|acci[oó]n\s+de\s+gracias)\b|חג\s*ההודיה/iu;
-    var THANKSGIVING_EMOJI_RE = /[\u{1F983}\u{1F342}\u{1F37D}]/u;
-
-    var CHRISTMAS_KEYWORD_RE =
-      /\b(christmas(?: eve| day)?|xmas|yuletide|holiday season|winter holiday|nochebuena|navidad|d[ií]a\s+de\s+navidad)\b|חג\s*המולד|כריסמס/iu;
-    var CHRISTMAS_EMOJI_RE = /[\u{1F384}\u{1F385}]/u;
-
-    var EASTER_KEYWORD_RE =
-      /\b(easter(?: sunday| monday)?|good friday|pascha|pascua|domingo\s+de\s+resurrecci[oó]n|viernes\s+santo)\b|פסחא/iu;
-    var EASTER_EMOJI_RE = /[\u{1F430}\u{1F95A}\u{1F423}]/u;
-
-    var HALLOWEEN_KEYWORD_RE =
-      /\b(halloween|trick or treat|all hallows|noche\s+de\s+brujas|d[ií]a\s+de\s+muertos|todos\s+los\s+santos)\b|ליל\s*כל\s*הקדושים/iu;
-    var HALLOWEEN_EMOJI_RE = /[\u{1F383}\u{1F47B}\u{1F578}]/u;
-
-    var INDEPENDENCE_KEYWORD_RE =
-      /\b(4th of july|fourth of july|independence day|labor day|veterans day|fiesta\s+nacional|d[ií]a\s+de\s+la\s+independencia|d[ií]a\s+del\s+trabajo)\b/iu;
-    var INDEPENDENCE_EMOJI_RE = /\u{1F1FA}\u{1F1F8}|[\u{1F386}\u{1F387}]/u;
-
-    var MEMORIAL_DAY_KEYWORD_RE = /\b(memorial day)\b/i;
-
-    var NEW_YEAR_KEYWORD_RE =
-      /\b(new year'?s?(?: eve| day)?|happy new year|rosh hashanah|nochevieja|a[ñn]o\s+nuevo|v[ií]spera\s+de\s+a[ñn]o\s+nuevo)\b|שנה\s*אזרחית\s*חדשה|נובי\s*גוד|ראש\s*השנה/iu;
-
-    var WOMENS_DAY_KEYWORD_RE =
-      /\b(women'?s?\s*day|international\s+women'?s?\s*day|d[ií]a\s+(?:internacional\s+)?de\s+la\s+mujer)\b|יום\s*האישה/iu;
-    var WOMENS_DAY_EMOJI_RE = /[\u{1F338}\u{1F469}]/u;
-
-    var GRANDPARENTS_DAY_KEYWORD_RE =
-      /\b(grandparent'?s?\s*day|grandparents\s*day|grandma'?s?\s*day|grandpa'?s?\s*day|d[ií]a\s+de\s+los\s+abuelos)\b|יום\s*הסבא|יום\s*הסבתא/iu;
-    var GRANDPARENTS_DAY_EMOJI_RE = /[\u{1F474}\u{1F475}\u{1F490}]/u;
-
-    var BOSS_DAY_KEYWORD_RE =
-      /\b(boss'?s?\s*day|bosses\s*day|administrative\s+professionals?\s*day|secretar(?:y|ies)'?\s*day|d[ií]a\s+del\s+jefe|d[ií]a\s+de\s+la\s+secretaria)\b/iu;
-    var BOSS_DAY_EMOJI_RE = /[\u{1F454}]/u;
-
-    var HANUKKAH_KEYWORD_RE =
-      /\b(hanukkah|chanukah|chanuka|hanuka|passover|pesach|purim|sukkot)\b|חנוכה|פסח|פורים|סוכות/iu;
-    var HANUKKAH_EMOJI_RE = /[\u{1F54E}\u{2721}\u{1F369}]/u;
-
-    var SYMPATHY_KEYWORD_RE = /\b(sympathy|funeral|memorial|bereavement|condolences?)\b/i;
-    var GET_WELL_KEYWORD_RE = /\b(get well|speedy recovery|feel better)\b/i;
-    var THANK_YOU_KEYWORD_RE = /\b(thank you)\b/i;
-
-    var MILESTONE_KEYWORD_RE =
-      /\b(graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|celebration)\b/i;
+    var SYMPATHY_KEYWORD_RE = compileKeywordRegex(
+      collectLocaleKeywords('holidayKeywords', 'sympathy')
+    );
+    var GET_WELL_KEYWORD_RE = compileKeywordRegex(
+      collectLocaleKeywords('holidayKeywords', 'get_well')
+    );
+    var THANK_YOU_KEYWORD_RE = compileKeywordRegex(
+      collectLocaleKeywords('holidayKeywords', 'thank_you')
+    );
+    var MILESTONE_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('milestoneKeywords'));
     var MILESTONE_EMOJI_RE = /[\u{1F393}\u{1F476}\u{1F3E1}\u{1F37E}]/u;
 
-    var ALL_KEYWORD_RES = [
-      BIRTHDAY_KEYWORD_RE,
-      ANNIVERSARY_KEYWORD_RE,
-      VALENTINES_KEYWORD_RE,
-      MOTHERS_DAY_KEYWORD_RE,
-      FATHERS_DAY_KEYWORD_RE,
-      THANKSGIVING_KEYWORD_RE,
-      CHRISTMAS_KEYWORD_RE,
-      EASTER_KEYWORD_RE,
-      HALLOWEEN_KEYWORD_RE,
-      INDEPENDENCE_KEYWORD_RE,
-      MEMORIAL_DAY_KEYWORD_RE,
-      NEW_YEAR_KEYWORD_RE,
-      WOMENS_DAY_KEYWORD_RE,
-      GRANDPARENTS_DAY_KEYWORD_RE,
-      BOSS_DAY_KEYWORD_RE,
-      HANUKKAH_KEYWORD_RE,
-      SYMPATHY_KEYWORD_RE,
-      GET_WELL_KEYWORD_RE,
-      THANK_YOU_KEYWORD_RE,
-      MILESTONE_KEYWORD_RE,
-    ];
+    var ALL_HOLIDAY_KEYWORDS = (function () {
+      var all = [];
+      for (var i = 0; i < LOCALE_KEYS.length; i++) {
+        var holidays = LOCALE_RULES[LOCALE_KEYS[i]].holidayKeywords || {};
+        var hKeys = Object.keys(holidays);
+        for (var j = 0; j < hKeys.length; j++) {
+          all = all.concat(holidays[hKeys[j]]);
+        }
+      }
+      return uniqueSortedByLengthDesc(all);
+    })();
 
-    var ALL_EMOJI_RES = [
-      BIRTHDAY_EMOJI_RE,
-      ANNIVERSARY_EMOJI_RE,
-      VALENTINES_EMOJI_RE,
-      MOTHERS_DAY_EMOJI_RE,
-      FATHERS_DAY_EMOJI_RE,
-      THANKSGIVING_EMOJI_RE,
-      CHRISTMAS_EMOJI_RE,
-      EASTER_EMOJI_RE,
-      HALLOWEEN_EMOJI_RE,
-      INDEPENDENCE_EMOJI_RE,
-      WOMENS_DAY_EMOJI_RE,
-      GRANDPARENTS_DAY_EMOJI_RE,
-      BOSS_DAY_EMOJI_RE,
-      HANUKKAH_EMOJI_RE,
-      MILESTONE_EMOJI_RE,
-    ];
+    var ALL_CELEBRATION_KEYWORDS = uniqueSortedByLengthDesc(
+      collectLocaleKeywords('birthdayKeywords')
+        .concat(collectLocaleKeywords('anniversaryKeywords'))
+        .concat(collectLocaleKeywords('milestoneKeywords'))
+        .concat(ALL_HOLIDAY_KEYWORDS)
+    );
+
+    var HEBREW_NAME_RE = new RegExp(
+      '(?:' +
+        uniqueSortedByLengthDesc(
+          LOCALE_RULES.he.birthdayKeywords.concat(LOCALE_RULES.he.anniversaryKeywords)
+        )
+          .map(keywordToPattern)
+          .join('|') +
+        ')\\s+(?:(?:גיל\\s+)?\\d+\\s+)?(?:ל|של\\s*)?([^([,;]+)',
+      'i'
+    );
+
+    var INTL_PREP_NAME_RE = (function () {
+      var locales = ['es', 'fr', 'de', 'it'];
+      var kws = ['fête'];
+      var spaced = [];
+      var apos = [];
+      for (var i = 0; i < locales.length; i++) {
+        var loc = LOCALE_RULES[locales[i]];
+        kws = kws
+          .concat(loc.anniversaryKeywords)
+          .concat(loc.birthdayKeywords)
+          .concat(loc.milestoneKeywords);
+        for (var j = 0; j < loc.prepositions.length; j++) {
+          if (loc.prepositions[j].indexOf("'") !== -1) apos.push(loc.prepositions[j]);
+          else spaced.push(loc.prepositions[j]);
+        }
+      }
+      return new RegExp(
+        LATIN_BOUNDARY_LEFT +
+          '(?:' +
+          uniqueSortedByLengthDesc(kws).map(keywordToPattern).join('|') +
+          ')\\s+(?:(?:' +
+          uniqueSortedByLengthDesc(spaced).map(keywordToPattern).join('|') +
+          ')\\s+|(?:' +
+          uniqueSortedByLengthDesc(apos).map(keywordToPattern).join('|') +
+          ')\\s*)([^\\n]+)',
+        'iu'
+      );
+    })();
+
+    var GREETING_PREFIX_RE = new RegExp(
+      '^(?:' +
+        collectLocaleKeywords('greetingPrefixes').map(keywordToPattern).join('|') +
+        '|happy\\s+(?:\\d+(?:st|nd|rd|th)?\\s+)?(?:birthday|bday|b-day|anniversary))' +
+        '\\s*[,:–—-]?\\s*(?:(?:[aà]|de|para|for|f[uü]r)\\s+)?([^!?.~*]+)',
+      'iu'
+    );
+
+    var GERMAN_POSSESSIVE_RE = new RegExp(
+      "^([A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF][A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\-]+?)(?:['\\u2019]?s|['\\u2019])\\s+(?:\\d+\\.?\\s+)?(?:" +
+        uniqueSortedByLengthDesc(LOCALE_RULES.de.possessiveKeywords)
+          .map(keywordToPattern)
+          .join('|') +
+        ')' +
+        LATIN_BOUNDARY_RIGHT,
+      'iu'
+    );
+
+    var DELIM_EVENT_PATTERN = uniqueSortedByLengthDesc(
+      ALL_CELEBRATION_KEYWORDS.concat(['baby', 'shower'])
+    )
+      .map(keywordToPattern)
+      .join('|');
+    var SUFFIX_DELIM_RE = new RegExp(
+      '(?:' + DELIM_EVENT_PATTERN + ')\\s*[:–—-]\\s*([^\\n]+)',
+      'iu'
+    );
+    var PREFIX_DELIM_RE = new RegExp(
+      '^([^\\n:]+?)\\s*[:–—-]\\s*(?:(?:\\d+(?:st|nd|rd|th)?\\s+)?(?:' + DELIM_EVENT_PATTERN + '))',
+      'iu'
+    );
+
+    var STANDALONE_FALLBACK_GUARD_RE = compileKeywordRegex(
+      ALL_CELEBRATION_KEYWORDS.concat(
+        'party|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad|recovery|mariage|jahre'.split(
+          '|'
+        )
+      )
+    );
+
+    var ALL_KEYWORD_RES = [BIRTHDAY_KEYWORD_RE, ANNIVERSARY_KEYWORD_RE]
+      .concat(
+        HOLIDAY_COMPILED.map(function (h) {
+          return h.keywordRe;
+        })
+      )
+      .concat([
+        SYMPATHY_KEYWORD_RE,
+        GET_WELL_KEYWORD_RE,
+        THANK_YOU_KEYWORD_RE,
+        MILESTONE_KEYWORD_RE,
+      ]);
+
+    var ALL_EMOJI_RES = [BIRTHDAY_EMOJI_RE, ANNIVERSARY_EMOJI_RE]
+      .concat(
+        HOLIDAY_COMPILED.map(function (h) {
+          return h.emojiRe;
+        }).filter(Boolean)
+      )
+      .concat([MILESTONE_EMOJI_RE]);
 
     function buildCombinedPrefilterRegex(regexList, baseFlags) {
       var sources = [];
@@ -478,7 +580,7 @@
     var SYMPATHY_SUBTYPE_RE = SYMPATHY_KEYWORD_RE;
     var GET_WELL_SUBTYPE_RE = GET_WELL_KEYWORD_RE;
     var THANK_YOU_SUBTYPE_RE = /\b(thank you|thanks|appreciation)\b/i;
-    var NEW_BABY_SUBTYPE_RE = /\b(new baby|baby shower)\b/i;
+    var NEW_BABY_SUBTYPE_RE = /\b(new baby|baby shower|babyparty)\b/i;
 
     function resolveOccasionCategory(celebrationType, contextText) {
       if (!celebrationType) return 'everyday';
@@ -551,6 +653,7 @@
         .trim();
 
       if (!cleaned || cleaned.length < 2) return null;
+      if (/^\d+$/.test(cleaned)) return null;
 
       var lower = cleaned.toLowerCase();
       if (STOP_WORDS[lower]) return null;
@@ -597,18 +700,14 @@
         .replace(/^[~*#_!@$%^+=|:;,.?\-\s]+/, '')
         .trim();
 
-      var hebrewMatch = cleanLine.match(
-        /(?:יום\s*הולדת|יומולדת|יום-הולדת|יום\s*נישואין|יום\s*נישואים)\s+(?:ל|של)?\s*([^([,;]+)/i
-      );
+      var hebrewMatch = cleanLine.match(HEBREW_NAME_RE);
       if (hebrewMatch && hebrewMatch[1]) {
         var candHeb = hebrewMatch[1].split(/\s*[(,;]/)[0];
         var vHeb = cleanAndValidateName(candHeb);
         if (vHeb) return vHeb;
       }
 
-      var intlMatch = cleanLine.match(
-        /(?:cumplea[nñ]os|anivers[aá]rio|anniversaire|compleanno|geburtstag|f[eê]te)\s+(?:de|del|da|do|di|von|d['’])\s*([^\n]+)/i
-      );
+      var intlMatch = cleanLine.match(INTL_PREP_NAME_RE);
       if (intlMatch && intlMatch[1]) {
         var candIntl = intlMatch[1].split(
           /\s+(?:organized|hosted|planned|at|in|on|en|à|a)\s+|\s*[(,;]/i
@@ -617,20 +716,24 @@
         if (vIntl) return vIntl;
       }
 
+      var germanPossessiveMatch = cleanLine.match(GERMAN_POSSESSIVE_RE);
+      if (germanPossessiveMatch && germanPossessiveMatch[1]) {
+        var vDe = cleanAndValidateName(germanPossessiveMatch[1]);
+        if (vDe) return vDe;
+      }
+
       var possessiveMatch = cleanLine.match(
-        /^(.*?)(?:'s)\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day|anniversary|wedding|celebration|party|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone|funeral|memorial|sympathy))/i
+        /^(.*?)(?:'s)\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day|anniversary|wedding|celebration|party|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone|funeral|memorial(?:\s+service)?|sympathy))/i
       );
       if (possessiveMatch && possessiveMatch[1]) {
         var v1 = cleanAndValidateName(possessiveMatch[1]);
         if (v1) return v1;
       }
 
-      var happyMatch = cleanLine.match(
-        /^happy\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|anniversary))\s*[,:–—-]?\s*([^!?.~*]+)/i
-      );
-      if (happyMatch && happyMatch[1]) {
-        var vHappy = cleanAndValidateName(happyMatch[1]);
-        if (vHappy) return vHappy;
+      var greetingMatch = cleanLine.match(GREETING_PREFIX_RE);
+      if (greetingMatch && greetingMatch[1]) {
+        var vGreeting = cleanAndValidateName(greetingMatch[1]);
+        if (vGreeting) return vGreeting;
       }
 
       var sensitiveForMatch = cleanLine.match(
@@ -666,9 +769,7 @@
         if (v2) return v2;
       }
 
-      var suffixDelimMatch = cleanLine.match(
-        /(?:birthday|bday|b-day|anniversary|celebration|baby shower|baby|shower|graduation|retirement|milestone|יום\s*הולדת|יומולדת)\s*[:–—-]\s*([^\n]+)/i
-      );
+      var suffixDelimMatch = cleanLine.match(SUFFIX_DELIM_RE);
       if (suffixDelimMatch && suffixDelimMatch[1]) {
         var cand3a = suffixDelimMatch[1].split(
           /\s+(?:organized|hosted|planned|at|in|on|from)\s+|\s*[(,;]/i
@@ -677,9 +778,7 @@
         if (v3a) return v3a;
       }
 
-      var prefixDelimMatch = cleanLine.match(
-        /^([^\n:]+?)\s*[:–—-]\s*(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day|anniversary|celebration|baby shower|baby|shower|graduation|retirement|milestone|יום\s*הולדת|יומולדת))/i
-      );
+      var prefixDelimMatch = cleanLine.match(PREFIX_DELIM_RE);
       if (prefixDelimMatch && prefixDelimMatch[1]) {
         var v3b = cleanAndValidateName(prefixDelimMatch[1]);
         if (v3b) return v3b;
@@ -701,11 +800,7 @@
         if (vKv) return vKv;
       }
 
-      if (
-        !/(?:birthday|bday|b-day|anniversary|celebration|party|milestone|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad|cumplea[nñ]os|anniversaire|anivers[aá]rio|compleanno|geburtstag|sympathy|funeral|memorial|bereavement|condolences?|get well|feel better|thank you|recovery)/i.test(
-          cleanLine
-        )
-      ) {
+      if (!STANDALONE_FALLBACK_GUARD_RE.test(cleanLine)) {
         if (/^[A-Za-z\u00C0-\u024F\u1E00-\u1EFF\u0590-\u05FF\s&'-]+$/.test(cleanLine)) {
           var vDirect = cleanAndValidateName(cleanLine);
           if (vDirect) return vDirect;
@@ -767,97 +862,87 @@
       var baseConfidence = 0.9;
       var occasionCategory = 'everyday';
 
-      var hasExplicitBirthdayTitle =
-        BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle);
-      var hasExplicitAnniversaryTitle =
-        ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle);
+      function pickMatch(text, kwRe, emRe, fallback) {
+        var kw = text.match(kwRe);
+        var em = emRe ? text.match(emRe) : null;
+        return kw ? kw[0] : em ? em[0] : fallback;
+      }
 
-      if (hasExplicitBirthdayTitle) {
+      if (UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle)) {
         celebrationType = 'birthday';
-        var kwBT = safeTitle.match(BIRTHDAY_KEYWORD_RE);
-        var emBT = safeTitle.match(BIRTHDAY_EMOJI_RE);
-        matchedKeyword = kwBT ? kwBT[0] : emBT ? emBT[0] : 'birthday';
-      } else if (hasExplicitAnniversaryTitle) {
+        matchedKeyword = pickMatch(
+          safeTitle,
+          UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE,
+          BIRTHDAY_EMOJI_RE,
+          'birthday'
+        );
+      } else if (ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle)) {
         celebrationType = 'anniversary';
-        var kwAT = safeTitle.match(ANNIVERSARY_KEYWORD_RE);
-        var emAT = safeTitle.match(ANNIVERSARY_EMOJI_RE);
-        matchedKeyword = kwAT ? kwAT[0] : emAT ? emAT[0] : 'anniversary';
-      } else if (BIRTHDAY_KEYWORD_RE.test(combined) || BIRTHDAY_EMOJI_RE.test(combined)) {
+        matchedKeyword = pickMatch(
+          safeTitle,
+          ANNIVERSARY_KEYWORD_RE,
+          ANNIVERSARY_EMOJI_RE,
+          'anniversary'
+        );
+      } else if (BIRTHDAY_KEYWORD_RE.test(safeTitle)) {
         celebrationType = 'birthday';
-        var kwB = combined.match(BIRTHDAY_KEYWORD_RE);
-        var emB = combined.match(BIRTHDAY_EMOJI_RE);
-        matchedKeyword = kwB ? kwB[0] : emB ? emB[0] : 'birthday';
+        matchedKeyword = pickMatch(safeTitle, BIRTHDAY_KEYWORD_RE, null, 'birthday');
+      } else if (
+        UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE.test(combined) ||
+        BIRTHDAY_EMOJI_RE.test(combined)
+      ) {
+        celebrationType = 'birthday';
+        matchedKeyword = pickMatch(
+          combined,
+          UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE,
+          BIRTHDAY_EMOJI_RE,
+          'birthday'
+        );
       } else if (ANNIVERSARY_KEYWORD_RE.test(combined) || ANNIVERSARY_EMOJI_RE.test(combined)) {
         celebrationType = 'anniversary';
-        var kwA = combined.match(ANNIVERSARY_KEYWORD_RE);
-        var emA = combined.match(ANNIVERSARY_EMOJI_RE);
-        matchedKeyword = kwA ? kwA[0] : emA ? emA[0] : 'anniversary';
-      } else if (VALENTINES_KEYWORD_RE.test(combined) || VALENTINES_EMOJI_RE.test(combined)) {
-        celebrationType = 'valentines';
-        matchedKeyword = "Valentine's Day";
-      } else if (MOTHERS_DAY_KEYWORD_RE.test(combined) || MOTHERS_DAY_EMOJI_RE.test(combined)) {
-        celebrationType = 'mothers_day';
-        matchedKeyword = "Mother's Day";
-      } else if (FATHERS_DAY_KEYWORD_RE.test(combined) || FATHERS_DAY_EMOJI_RE.test(combined)) {
-        celebrationType = 'fathers_day';
-        matchedKeyword = "Father's Day";
-      } else if (CHRISTMAS_KEYWORD_RE.test(combined) || CHRISTMAS_EMOJI_RE.test(combined)) {
-        celebrationType = 'christmas';
-        matchedKeyword = 'Christmas';
-      } else if (THANKSGIVING_KEYWORD_RE.test(combined) || THANKSGIVING_EMOJI_RE.test(combined)) {
-        celebrationType = 'thanksgiving';
-        matchedKeyword = 'Thanksgiving';
-      } else if (EASTER_KEYWORD_RE.test(combined) || EASTER_EMOJI_RE.test(combined)) {
-        celebrationType = 'easter';
-        matchedKeyword = 'Easter';
-      } else if (HALLOWEEN_KEYWORD_RE.test(combined) || HALLOWEEN_EMOJI_RE.test(combined)) {
-        celebrationType = 'halloween';
-        matchedKeyword = 'Halloween';
-      } else if (MEMORIAL_DAY_KEYWORD_RE.test(combined)) {
-        celebrationType = 'memorial_day';
-        matchedKeyword = 'Memorial Day';
-      } else if (INDEPENDENCE_KEYWORD_RE.test(combined) || INDEPENDENCE_EMOJI_RE.test(combined)) {
-        celebrationType = 'independence_day';
-        matchedKeyword = 'Independence Day';
-      } else if (NEW_YEAR_KEYWORD_RE.test(combined)) {
-        celebrationType = 'new_year';
-        matchedKeyword = "New Year's";
-      } else if (WOMENS_DAY_KEYWORD_RE.test(combined) || WOMENS_DAY_EMOJI_RE.test(combined)) {
-        celebrationType = 'womens_day';
-        matchedKeyword = "Women's Day";
-      } else if (
-        GRANDPARENTS_DAY_KEYWORD_RE.test(combined) ||
-        GRANDPARENTS_DAY_EMOJI_RE.test(combined)
-      ) {
-        celebrationType = 'grandparents_day';
-        matchedKeyword = 'Grandparents Day';
-      } else if (BOSS_DAY_KEYWORD_RE.test(combined) || BOSS_DAY_EMOJI_RE.test(combined)) {
-        celebrationType = 'boss_day';
-        matchedKeyword = "Boss's Day";
-      } else if (HANUKKAH_KEYWORD_RE.test(combined) || HANUKKAH_EMOJI_RE.test(combined)) {
-        celebrationType = 'hanukkah';
-        matchedKeyword = 'Hanukkah';
-      } else if (SYMPATHY_KEYWORD_RE.test(combined)) {
-        celebrationType = 'sympathy';
-        var kwS = combined.match(SYMPATHY_KEYWORD_RE);
-        matchedKeyword = kwS ? kwS[0] : 'sympathy';
-        baseConfidence = 0.85;
-      } else if (GET_WELL_KEYWORD_RE.test(combined)) {
-        celebrationType = 'get_well';
-        var kwGW = combined.match(GET_WELL_KEYWORD_RE);
-        matchedKeyword = kwGW ? kwGW[0] : 'get well';
-        baseConfidence = 0.85;
-      } else if (THANK_YOU_KEYWORD_RE.test(combined)) {
-        celebrationType = 'thank_you';
-        var kwTY = combined.match(THANK_YOU_KEYWORD_RE);
-        matchedKeyword = kwTY ? kwTY[0] : 'thank you';
-        baseConfidence = 0.85;
-      } else if (MILESTONE_KEYWORD_RE.test(combined) || MILESTONE_EMOJI_RE.test(combined)) {
-        celebrationType = 'milestone';
-        var kwM = combined.match(MILESTONE_KEYWORD_RE);
-        var emM = combined.match(MILESTONE_EMOJI_RE);
-        matchedKeyword = kwM ? kwM[0] : emM ? emM[0] : 'milestone';
-        baseConfidence = 0.85;
+        matchedKeyword = pickMatch(
+          combined,
+          ANNIVERSARY_KEYWORD_RE,
+          ANNIVERSARY_EMOJI_RE,
+          'anniversary'
+        );
+      } else if (BIRTHDAY_KEYWORD_RE.test(combined)) {
+        celebrationType = 'birthday';
+        matchedKeyword = pickMatch(combined, BIRTHDAY_KEYWORD_RE, null, 'birthday');
+      } else {
+        for (var hIdx = 0; hIdx < HOLIDAY_COMPILED.length; hIdx++) {
+          var hRule = HOLIDAY_COMPILED[hIdx];
+          if (hRule.keywordRe.test(combined) || (hRule.emojiRe && hRule.emojiRe.test(combined))) {
+            celebrationType = hRule.type;
+            matchedKeyword = hRule.label;
+            break;
+          }
+        }
+        if (!celebrationType && SYMPATHY_KEYWORD_RE.test(combined)) {
+          celebrationType = 'sympathy';
+          var kwS = combined.match(SYMPATHY_KEYWORD_RE);
+          matchedKeyword = kwS ? kwS[0] : 'sympathy';
+          baseConfidence = 0.85;
+        } else if (!celebrationType && GET_WELL_KEYWORD_RE.test(combined)) {
+          celebrationType = 'get_well';
+          var kwGW = combined.match(GET_WELL_KEYWORD_RE);
+          matchedKeyword = kwGW ? kwGW[0] : 'get well';
+          baseConfidence = 0.85;
+        } else if (!celebrationType && THANK_YOU_KEYWORD_RE.test(combined)) {
+          celebrationType = 'thank_you';
+          var kwTY = combined.match(THANK_YOU_KEYWORD_RE);
+          matchedKeyword = kwTY ? kwTY[0] : 'thank you';
+          baseConfidence = 0.85;
+        } else if (
+          !celebrationType &&
+          (MILESTONE_KEYWORD_RE.test(combined) || MILESTONE_EMOJI_RE.test(combined))
+        ) {
+          celebrationType = 'milestone';
+          var kwM = combined.match(MILESTONE_KEYWORD_RE);
+          var emM = combined.match(MILESTONE_EMOJI_RE);
+          matchedKeyword = kwM ? kwM[0] : emM ? emM[0] : 'milestone';
+          baseConfidence = 0.85;
+        }
       }
 
       if (!celebrationType) {
@@ -2062,6 +2147,11 @@
       var relationship = String(options.relationship || 'friend')
         .toLowerCase()
         .trim();
+      var parsedVariant =
+        options.variantIndex !== undefined && options.variantIndex !== null
+          ? parseInt(options.variantIndex, 10)
+          : 0;
+      var variantIdx = isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant;
 
       if (GREETING_TONES.indexOf(tone) === -1) {
         tone = 'warm';
@@ -2661,10 +2751,156 @@
 
       var categoryGreetings = greetings[type] || greetings.everyday;
       var toneEntry = categoryGreetings[tone] || categoryGreetings.warm;
-      if (typeof toneEntry === 'string') {
-        return toneEntry;
-      }
-      return toneEntry[relationship] || toneEntry.friend;
+      var primaryGreeting =
+        typeof toneEntry === 'string' ? toneEntry : toneEntry[relationship] || toneEntry.friend;
+
+      var altGreetings = {
+        birthday: {
+          warm: [
+            'Wishing you the happiest of birthdays, ' +
+              name +
+              '! 🎂 Hope your day is as bright and wonderful as you are.',
+            'Warmest birthday wishes, ' +
+              name +
+              '! 🎂 May the year ahead bring you joy, health, and great moments.',
+          ],
+          fun: [
+            'Cheers to another trip around the sun, ' +
+              name +
+              '! 🎉 Have an awesome birthday full of laughs and cake!',
+            'Happy Birthday, ' +
+              name +
+              '! 🥳 Wishing you zero stress, extra frosting, and an unforgettable celebration!',
+          ],
+          formal: [
+            'Warmest birthday wishes, ' +
+              name +
+              '. Wishing you a pleasant celebration and a prosperous year ahead.',
+            'Please accept my best wishes on your birthday, ' +
+              name +
+              '. May the coming year be rewarding and fulfilling.',
+          ],
+        },
+        anniversary: {
+          warm: [
+            'Happy Anniversary, ' +
+              name +
+              '! 💍 Wishing you many more years of love, laughter, and shared happiness.',
+            'Warmest anniversary wishes, ' +
+              name +
+              '! 💍 Celebrating the wonderful memories you have built together.',
+          ],
+          fun: [
+            'Happy Anniversary, ' +
+              name +
+              '! 🥂 Still an unbeatable duo—hope you celebrate in style today!',
+            'Cheers to another amazing year together, ' +
+              name +
+              '! 🎊 Here is to even more adventures ahead!',
+          ],
+          formal: [
+            'Congratulations on your anniversary, ' +
+              name +
+              '. Wishing you continued happiness and many memorable years ahead.',
+            'Warmest regards on your anniversary, ' +
+              name +
+              '. May the coming year bring you lasting joy.',
+          ],
+        },
+        milestone: {
+          warm: [
+            'Congratulations on this wonderful milestone, ' +
+              name +
+              '! ✨ So proud of all you have accomplished.',
+          ],
+          fun: [
+            'Way to go, ' +
+              name +
+              '! 🎉 Huge congratulations on crushing this milestone—time to celebrate!',
+          ],
+          formal: [
+            'Please accept my sincere congratulations on this milestone, ' +
+              name +
+              '. Wishing you continued success.',
+          ],
+        },
+        sympathy: {
+          warm: [
+            'Sending heartfelt condolences and gentle thoughts to you, ' +
+              name +
+              '. 🤍 Wishing you comfort and peace.',
+          ],
+          fun: [
+            'Holding you close in my thoughts today, ' +
+              name +
+              '. 🤍 Wishing you strength and comfort.',
+          ],
+          formal: [
+            'Please accept my sincere condolences, ' +
+              name +
+              '. Wishing you and your family peace during this difficult time.',
+          ],
+        },
+        get_well: {
+          warm: [
+            'Thinking of you and wishing you a smooth, speedy recovery, ' +
+              name +
+              '. 💐 Take good care of yourself!',
+          ],
+          fun: [
+            'Sending good vibes and a speedy recovery your way, ' +
+              name +
+              '! 💐 Hope you are back on your feet soon!',
+          ],
+          formal: [
+            'Wishing you a swift and comfortable recovery, ' +
+              name +
+              '. Please take all the time you need to rest.',
+          ],
+        },
+        thank_you: {
+          warm: [
+            'Thank you so much, ' +
+              name +
+              '! 🙏 Your kindness and support truly mean a great deal.',
+          ],
+          fun: [
+            'You are the best, ' +
+              name +
+              '! 🙌 Thanks a million for everything—you really made my day!',
+          ],
+          formal: [
+            'Please accept my sincere thanks, ' +
+              name +
+              '. Your generosity and assistance are greatly appreciated.',
+          ],
+        },
+        everyday: {
+          warm: [
+            'Thinking of you today, ' +
+              name +
+              '! 💛 Wishing you a bright, peaceful, and joyful day ahead.',
+            'Sending warm wishes your way, ' +
+              name +
+              '! 💛 Hope today brings plenty of reasons to smile.',
+          ],
+          fun: [
+            'Hey ' + name + '! 🎉 Sending awesome vibes your way—hope you have a fantastic day!',
+            'Cheers to a great day, ' + name + '! ✨ Hope something fun makes you smile today!',
+          ],
+          formal: [
+            'Warmest regards, ' +
+              name +
+              '. Wishing you a pleasant day and continued success in the weeks ahead.',
+            'Best wishes to you, ' + name + '. Hoping this note finds you well and thriving.',
+          ],
+        },
+      };
+
+      var altCategory = altGreetings[type] || altGreetings.everyday;
+      var altList = altCategory[tone] || altCategory.warm || [];
+      var variants = [primaryGreeting].concat(altList);
+      return variants[variantIdx % variants.length];
     }
 
     function getCelebrationEmoji(type) {
@@ -2762,9 +2998,22 @@
       );
     }
 
+    function buildGmailComposeUrl(options) {
+      options = options || {};
+      var message = buildWhatsAppTextMessage(options);
+      var subject = options.subject || 'A gift for you!';
+      return (
+        'https://mail.google.com/mail/?view=cm&fs=1&su=' +
+        encodeURIComponent(subject) +
+        '&body=' +
+        encodeURIComponent(message)
+      );
+    }
+
     return {
       FLORIST_ONE_AFFILIATE_ID: FLORIST_ONE_AFFILIATE_ID,
       STANDARD_AMOUNTS: STANDARD_AMOUNTS,
+      LOCALE_RULES: LOCALE_RULES,
       OCCASION_CATEGORY_MAP: OCCASION_CATEGORY_MAP,
       resolveOccasionCategory: resolveOccasionCategory,
       DEFAULT_GIFT_CARD_AMOUNT: DEFAULT_GIFT_CARD_AMOUNT,
@@ -2812,6 +3061,7 @@
       buildWhatsAppTextMessage: buildWhatsAppTextMessage,
       buildWhatsAppShareUrl: buildWhatsAppShareUrl,
       buildEmailShareUrl: buildEmailShareUrl,
+      buildGmailComposeUrl: buildGmailComposeUrl,
     };
   }
 );

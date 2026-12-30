@@ -135,6 +135,8 @@
     var activeRegion = null;
     var selectedSyncWindowDays = 365;
     var selectedCalendarIdSet = null;
+    var connectedAccountEmail = null;
+    var lastSyncTimestamp = null;
 
     var DEFAULT_FALLBACK_CALENDARS = [
       {
@@ -505,10 +507,86 @@
       return 'Could not refresh from Google Calendar.';
     }
 
+    function isAuthFailureError(rawError) {
+      if (!rawError) return false;
+      return /401|expired|invalid credentials|token|auth|consent|denied|not granted|interaction required|unauthorized/i.test(
+        String(rawError)
+      );
+    }
+
+    function formatRelativeSyncTime(ts) {
+      if (typeof ts !== 'number' || !isFinite(ts) || ts <= 0) return '';
+      var diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diffSec < 60) return 'Synced just now';
+      var diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return 'Synced ' + diffMin + 'm ago';
+      var diffHours = Math.floor(diffMin / 60);
+      if (diffHours < 24) return 'Synced ' + diffHours + 'h ago';
+      var diffDays = Math.floor(diffHours / 24);
+      return 'Synced ' + diffDays + 'd ago';
+    }
+
+    function renderAccountSection() {
+      if (typeof document === 'undefined') return;
+      var labelEl = document.getElementById('accountSectionLabel');
+      var avatarEl = document.getElementById('accountAvatar');
+      var emailEl = document.getElementById('accountEmail');
+      var subtextEl = document.getElementById('accountSubtext');
+      var connectedActions = document.getElementById('accountConnectedActions');
+      var disconnectedActions = document.getElementById('accountDisconnectedActions');
+      var clearCacheRow = document.getElementById('clearCacheOnDisconnectRow');
+
+      if (isGoogleAuthorized) {
+        var displayEmail = connectedAccountEmail || 'Google Calendar Account';
+        var initial =
+          connectedAccountEmail && connectedAccountEmail.length > 0
+            ? connectedAccountEmail.charAt(0).toUpperCase()
+            : 'G';
+        var relSync = formatRelativeSyncTime(lastSyncTimestamp);
+        if (labelEl) labelEl.textContent = 'Connected Account';
+        if (avatarEl) {
+          avatarEl.textContent = initial;
+          avatarEl.classList.remove('disconnected');
+        }
+        if (emailEl) {
+          emailEl.textContent = displayEmail;
+          emailEl.title = displayEmail;
+        }
+        if (subtextEl) {
+          subtextEl.textContent = relSync
+            ? 'Primary Google Calendar • ' + relSync
+            : 'Primary Google Calendar';
+        }
+        if (connectedActions) connectedActions.classList.remove('hidden');
+        if (disconnectedActions) disconnectedActions.classList.add('hidden');
+        if (clearCacheRow) clearCacheRow.classList.remove('hidden');
+      } else {
+        if (labelEl) labelEl.textContent = 'Google Account';
+        if (avatarEl) {
+          avatarEl.textContent = '?';
+          avatarEl.classList.add('disconnected');
+        }
+        if (emailEl) {
+          emailEl.textContent = 'Not Connected';
+          emailEl.title = '';
+        }
+        if (subtextEl) {
+          subtextEl.textContent = 'Connect a Google account to sync celebrations';
+        }
+        if (connectedActions) connectedActions.classList.add('hidden');
+        if (disconnectedActions) disconnectedActions.classList.remove('hidden');
+        if (clearCacheRow) clearCacheRow.classList.add('hidden');
+      }
+    }
+
     function setStatusPill(state, customTitle) {
       if (typeof document === 'undefined') return;
       var statusPill = document.getElementById('statusPill');
       if (!statusPill) return;
+
+      var connectedTitle = connectedAccountEmail
+        ? 'Connected as ' + connectedAccountEmail
+        : 'Google Calendar connected';
 
       var config = {
         checking: {
@@ -521,7 +599,7 @@
           icon: '●',
           label: 'Connected',
           className: 'status-pill connected',
-          title: 'Google Calendar connected',
+          title: connectedTitle,
         },
         cached: {
           icon: '⏱',
@@ -531,21 +609,27 @@
         },
         idle: {
           icon: '○',
-          label: 'Not synced',
-          className: 'status-pill idle',
-          title: 'Not synced yet. Connect Google Calendar to sync celebrations.',
+          label: 'Not Connected',
+          className: 'status-pill idle not-connected',
+          title: 'Not connected. Connect Google Calendar to sync celebrations.',
         },
         not_connected: {
           icon: '○',
-          label: 'Not synced',
+          label: 'Not Connected',
           className: 'status-pill idle not-connected',
-          title: 'Not synced yet. Connect Google Calendar to sync celebrations.',
+          title: 'Not connected. Connect Google Calendar to sync celebrations.',
         },
         sync_failed: {
           icon: '✕',
-          label: 'Sync Failed',
+          label: 'Sync Error',
           className: 'status-pill error',
-          title: 'Google Calendar sync failed',
+          title: 'Google Calendar sync error',
+        },
+        sync_error: {
+          icon: '✕',
+          label: 'Sync Error',
+          className: 'status-pill error',
+          title: 'Google Calendar sync error',
         },
       };
 
@@ -556,11 +640,12 @@
       statusPill.dataset.status = state;
     }
 
-    function renderSyncFeedbackBanner(type, message, showRetry) {
+    function renderSyncFeedbackBanner(type, message, showRetry, options) {
       if (typeof document === 'undefined') return;
       var syncFeedback = document.getElementById('syncFeedback');
       if (!syncFeedback) return;
 
+      var opts = options || {};
       syncFeedback.innerHTML = '';
       syncFeedback.className = 'sync-feedback ' + type;
       syncFeedback.classList.remove('hidden');
@@ -598,11 +683,11 @@
 
       var retryBtn = document.createElement('button');
       retryBtn.type = 'button';
-      retryBtn.id = 'retrySyncBtn';
+      retryBtn.id = opts.isReconnect ? 'reconnectSyncBtn' : 'retrySyncBtn';
       retryBtn.className = 'btn-retry-sync';
-      retryBtn.textContent = 'Retry Sync';
+      retryBtn.textContent = opts.actionLabel || (opts.isReconnect ? 'Reconnect' : 'Retry Sync');
       retryBtn.addEventListener('click', function () {
-        handleSyncAllEvents(true, true);
+        handleSyncAllEvents(true, true, { selectAccount: Boolean(opts.isReconnect) });
       });
       actionsRow.appendChild(retryBtn);
 
@@ -810,7 +895,6 @@
 
       policyBanner.appendChild(scopeLine);
       policyBanner.appendChild(cutoffLine);
-      card.appendChild(policyBanner);
 
       var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 3) : [];
       var affiliateId = getConfiguredAffiliateId(core);
@@ -1078,13 +1162,16 @@
       // --- GIFT CARDS VS FLOWER BOUQUETS TAB SWITCHER ---
       var giftCardSection = null;
       var flowerSection = null;
+      var popupGcTab = null;
+      var popupFlTab = null;
+      var syncPopupGiftTabs = null;
 
       if (digitalPartners.length > 0 && bestsellers && bestsellers.length > 0) {
         var popupTabsRow = document.createElement('div');
         popupTabsRow.className = 'popup-gift-tabs';
         popupTabsRow.setAttribute('role', 'tablist');
 
-        var popupGcTab = document.createElement('button');
+        popupGcTab = document.createElement('button');
         popupGcTab.type = 'button';
         popupGcTab.className = 'popup-gift-tab' + (activeGiftTab === 'giftcards' ? ' active' : '');
         popupGcTab.dataset.tab = 'giftcards';
@@ -1092,7 +1179,7 @@
         popupGcTab.setAttribute('aria-selected', activeGiftTab === 'giftcards' ? 'true' : 'false');
         setIconText(popupGcTab, '🎁', 'Gift Cards ($15–$100)');
 
-        var popupFlTab = document.createElement('button');
+        popupFlTab = document.createElement('button');
         popupFlTab.type = 'button';
         popupFlTab.className = 'popup-gift-tab' + (activeGiftTab === 'flowers' ? ' active' : '');
         popupFlTab.dataset.tab = 'flowers';
@@ -1100,7 +1187,7 @@
         popupFlTab.setAttribute('aria-selected', activeGiftTab === 'flowers' ? 'true' : 'false');
         setIconText(popupFlTab, '💐', 'Flower Bouquets');
 
-        function syncPopupGiftTabs() {
+        syncPopupGiftTabs = function () {
           if (activeGiftTab === 'giftcards') {
             popupGcTab.classList.add('active');
             popupFlTab.classList.remove('active');
@@ -1117,7 +1204,7 @@
             if (giftCardSection) giftCardSection.classList.add('popup-panel-hidden');
           }
           updatePopupShareLinks();
-        }
+        };
 
         popupGcTab.addEventListener('click', function (e) {
           e.stopPropagation();
@@ -1284,6 +1371,7 @@
         );
         flowerHeaderRow.appendChild(floralRegionBadge);
         flowerSection.appendChild(flowerHeaderRow);
+        flowerSection.appendChild(policyBanner);
 
         var bouquetGrid = document.createElement('div');
         bouquetGrid.className = 'bouquet-grid';
@@ -1406,26 +1494,22 @@
 
         flowerSection.appendChild(bouquetGrid);
 
-        if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
-          var fallbackPartnerUrl = core.buildPartnerUrl(digitalPartners[0].id, {
-            amount: selectedAmount,
-            surface: 'chrome_popup',
-            occasion: occasionCategory || celebrationType,
-            recipientName: recipientName,
+        if (digitalPartners.length > 0) {
+          var popupFallbackBtn = document.createElement('button');
+          popupFallbackBtn.type = 'button';
+          popupFallbackBtn.className = 'popup-digital-fallback-link';
+          popupFallbackBtn.textContent = deliveryPolicy.digitalFallbackCta;
+          popupFallbackBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            activeGiftTab = 'giftcards';
+            if (typeof syncPopupGiftTabs === 'function') {
+              syncPopupGiftTabs();
+            }
+            if (popupGcTab && typeof popupGcTab.focus === 'function') {
+              popupGcTab.focus();
+            }
           });
-          if (fallbackPartnerUrl) {
-            var popupFallbackLink = document.createElement('a');
-            popupFallbackLink.href = normalizeHttpsUrl(fallbackPartnerUrl);
-            popupFallbackLink.setAttribute('href', normalizeHttpsUrl(fallbackPartnerUrl));
-            popupFallbackLink.target = '_blank';
-            popupFallbackLink.rel = 'noopener noreferrer';
-            popupFallbackLink.className = 'popup-digital-fallback-link';
-            popupFallbackLink.textContent = deliveryPolicy.digitalFallbackCta;
-            popupFallbackLink.addEventListener('click', function (e) {
-              e.stopPropagation();
-            });
-            flowerSection.appendChild(popupFallbackLink);
-          }
+          flowerSection.appendChild(popupFallbackBtn);
         }
 
         card.appendChild(flowerSection);
@@ -2163,7 +2247,31 @@
       if (connectCalendarBtn && !connectCalendarBtn.dataset.connectBound) {
         connectCalendarBtn.dataset.connectBound = 'true';
         connectCalendarBtn.addEventListener('click', function () {
-          handleSyncAllEvents(true, true);
+          handleSyncAllEvents(true, true, { selectAccount: true });
+        });
+      }
+
+      var connectAccountDrawerBtn = document.getElementById('connectAccountDrawerBtn');
+      if (connectAccountDrawerBtn && !connectAccountDrawerBtn.dataset.connectBound) {
+        connectAccountDrawerBtn.dataset.connectBound = 'true';
+        connectAccountDrawerBtn.addEventListener('click', function () {
+          handleSyncAllEvents(true, true, { selectAccount: true });
+        });
+      }
+
+      var switchAccountBtn = document.getElementById('switchAccountBtn');
+      if (switchAccountBtn && !switchAccountBtn.dataset.switchBound) {
+        switchAccountBtn.dataset.switchBound = 'true';
+        switchAccountBtn.addEventListener('click', function () {
+          handleSwitchAccount();
+        });
+      }
+
+      var disconnectAccountBtn = document.getElementById('disconnectAccountBtn');
+      if (disconnectAccountBtn && !disconnectAccountBtn.dataset.disconnectBound) {
+        disconnectAccountBtn.dataset.disconnectBound = 'true';
+        disconnectAccountBtn.addEventListener('click', function () {
+          handleDisconnectAccount();
         });
       }
 
@@ -2173,6 +2281,139 @@
         syncAllEventsBtn.addEventListener('click', function () {
           handleSyncAllEvents(true, true);
         });
+      }
+    }
+
+    async function handleSwitchAccount() {
+      var storage = getStorage();
+      var switchBtn = document.getElementById('switchAccountBtn');
+      var disconnectBtn = document.getElementById('disconnectAccountBtn');
+
+      if (!storage || typeof storage.switchGoogleAccount !== 'function') {
+        showConnectionFeedback('error', 'Account switching is unavailable.');
+        return { ok: false, error: 'Account switching is unavailable.' };
+      }
+
+      if (switchBtn) switchBtn.disabled = true;
+      if (disconnectBtn) disconnectBtn.disabled = true;
+      hideSyncFeedback();
+      updateSyncProgress({
+        stage: 'auth',
+        label: 'Selecting Google account...',
+        indeterminate: true,
+      });
+
+      try {
+        var res = await storage.switchGoogleAccount({
+          days: selectedSyncWindowDays,
+          onProgress: function (progress) {
+            updateSyncProgress(progress);
+          },
+        });
+
+        hideSyncProgress();
+
+        if (res && res.ok) {
+          isGoogleAuthorized = true;
+          connectedAccountEmail = res.email || connectedAccountEmail;
+          var syncData = (res.syncResult && res.syncResult.data && res.syncResult.data.sync) || {};
+          lastSyncTimestamp =
+            (res.syncResult && res.syncResult.lastSyncedAt) || syncData.lastSyncedAt || Date.now();
+          selectedCalendarIdSet = null;
+          if (currentSettings) {
+            currentSettings.hasConnectedCalendar = true;
+            currentSettings.selectedCalendarIds = null;
+          }
+          loadedCelebrations = Array.isArray(syncData.events) ? syncData.events : [];
+          setStatusPill('connected');
+          renderAccountSection();
+          renderCelebrationsPage();
+
+          if (
+            Array.isArray(syncData.discoveredCalendars) &&
+            syncData.discoveredCalendars.length > 0
+          ) {
+            renderCalendarsList(syncData.discoveredCalendars, null);
+          }
+
+          showConnectionFeedback(
+            'success',
+            connectedAccountEmail
+              ? '✓ Switched to ' + connectedAccountEmail
+              : '✓ Switched Google account.'
+          );
+          renderSyncFeedbackBanner(
+            'success',
+            formatSyncSummaryText(syncData, selectedSyncWindowDays),
+            false
+          );
+          return res;
+        }
+
+        var switchErrSummary = summarizeSyncError(res && res.error);
+        showConnectionFeedback('error', switchErrSummary);
+        return res || { ok: false, error: switchErrSummary };
+      } catch (err) {
+        hideSyncProgress();
+        var caughtMsg = summarizeSyncError(err && err.message ? err.message : String(err));
+        showConnectionFeedback('error', caughtMsg);
+        return { ok: false, error: caughtMsg };
+      } finally {
+        if (switchBtn) switchBtn.disabled = false;
+        if (disconnectBtn) disconnectBtn.disabled = false;
+      }
+    }
+
+    async function handleDisconnectAccount() {
+      var storage = getStorage();
+      var switchBtn = document.getElementById('switchAccountBtn');
+      var disconnectBtn = document.getElementById('disconnectAccountBtn');
+      var clearCacheCheckbox = document.getElementById('clearCacheOnDisconnectCheckbox');
+      var clearCache = Boolean(clearCacheCheckbox && clearCacheCheckbox.checked);
+
+      if (!storage || typeof storage.disconnectGoogleAccount !== 'function') {
+        showConnectionFeedback('error', 'Disconnect is unavailable.');
+        return { ok: false, error: 'Disconnect is unavailable.' };
+      }
+
+      if (switchBtn) switchBtn.disabled = true;
+      if (disconnectBtn) disconnectBtn.disabled = true;
+
+      try {
+        var res = await storage.disconnectGoogleAccount({ clearCache: clearCache });
+        isGoogleAuthorized = false;
+        connectedAccountEmail = null;
+        selectedCalendarIdSet = null;
+        if (currentSettings) {
+          currentSettings.hasConnectedCalendar = false;
+          currentSettings.selectedCalendarIds = null;
+        }
+
+        if (clearCache) {
+          loadedCelebrations = [];
+          lastSyncTimestamp = null;
+        }
+
+        setStatusPill('not_connected');
+        renderAccountSection();
+        renderCalendarsList([], null);
+        renderCelebrationsPage();
+        hideSyncFeedback();
+
+        showConnectionFeedback(
+          'info',
+          clearCache
+            ? 'Disconnected from Google Calendar and cleared cached celebrations.'
+            : 'Disconnected from Google Calendar. Cached celebrations were kept locally.'
+        );
+        return res;
+      } catch (err) {
+        var errMsg = (err && err.message) || String(err);
+        showConnectionFeedback('error', 'Could not disconnect: ' + errMsg);
+        return { ok: false, error: errMsg };
+      } finally {
+        if (switchBtn) switchBtn.disabled = false;
+        if (disconnectBtn) disconnectBtn.disabled = false;
       }
     }
 
@@ -2308,10 +2549,11 @@
       );
     }
 
-    async function handleSyncAllEvents(isInteractive, shouldOpenCalendar) {
+    async function handleSyncAllEvents(isInteractive, shouldOpenCalendar, extraOptions) {
       var storage = getStorage();
       var syncBtn = document.getElementById('syncAllEventsBtn');
       var connectBtn = document.getElementById('connectCalendarBtn');
+      var extraOpts = extraOptions || {};
 
       var interactive = isInteractive !== false;
       var openCal = shouldOpenCalendar !== false;
@@ -2352,6 +2594,9 @@
             updateSyncProgress(progress);
           },
         };
+        if (extraOpts.selectAccount === true) {
+          syncOptions.selectAccount = true;
+        }
         if (Array.isArray(selectedIds)) {
           syncOptions.selectedCalendarIds = selectedIds;
         }
@@ -2367,6 +2612,10 @@
           if (isFromCache) {
             hideSyncProgress();
             loadedCelebrations = syncEvents;
+            if (isAuthFailureError(syncError)) {
+              isGoogleAuthorized = false;
+              renderAccountSection();
+            }
             renderCelebrationsPage();
             setStatusPill('cached', 'Showing cached celebrations');
             var reasonSummary = summarizeSyncError(syncError);
@@ -2375,15 +2624,35 @@
           } else {
             if (syncSource !== 'dom_tab') {
               isGoogleAuthorized = true;
+              lastSyncTimestamp = res.lastSyncedAt || syncData.lastSyncedAt || Date.now();
+              var nextEmail =
+                res.accountEmail ||
+                syncData.accountEmail ||
+                (storage && typeof storage.getConnectedAccountEmail === 'function'
+                  ? storage.getConnectedAccountEmail()
+                  : null);
+              if (nextEmail) {
+                connectedAccountEmail = nextEmail;
+              } else if (storage && typeof storage.fetchActiveAccountEmail === 'function') {
+                try {
+                  var emailRes = await storage.fetchActiveAccountEmail(false);
+                  if (emailRes && emailRes.ok && emailRes.email) {
+                    connectedAccountEmail = emailRes.email;
+                  }
+                } catch (_) {}
+              }
               try {
                 await storage.saveSettings({ hasConnectedCalendar: true });
               } catch (_) {}
               setStatusPill('connected');
+              renderAccountSection();
             } else {
               setStatusPill(
                 isGoogleAuthorized ? 'connected' : 'cached',
                 isGoogleAuthorized
-                  ? 'Google Calendar connected'
+                  ? connectedAccountEmail
+                    ? 'Connected as ' + connectedAccountEmail
+                    : 'Google Calendar connected'
                   : 'Scanned from open Google Calendar tab'
               );
             }
@@ -2414,15 +2683,37 @@
           }
         } else {
           hideSyncProgress();
-          setStatusPill(loadedCelebrations.length > 0 ? 'cached' : 'sync_failed');
-          var syncErrSummary = summarizeSyncError(res && res.error);
-          renderSyncFeedbackBanner('error', 'Live sync failed: ' + syncErrSummary, true);
+          var rawErr = (res && res.error) || '';
+          var authFailed = isAuthFailureError(rawErr);
+          if (authFailed) {
+            isGoogleAuthorized = false;
+            renderAccountSection();
+          }
+          setStatusPill(
+            authFailed ? 'sync_error' : loadedCelebrations.length > 0 ? 'cached' : 'sync_error'
+          );
+          var syncErrSummary = summarizeSyncError(rawErr);
+          renderSyncFeedbackBanner('error', 'Live sync failed: ' + syncErrSummary, true, {
+            isReconnect: authFailed,
+            actionLabel: authFailed ? 'Reconnect' : 'Retry Sync',
+          });
         }
       } catch (err) {
         hideSyncProgress();
-        setStatusPill(loadedCelebrations.length > 0 ? 'cached' : 'sync_failed');
-        var caughtSummary = summarizeSyncError(err && err.message ? err.message : String(err));
-        renderSyncFeedbackBanner('error', 'Live sync failed: ' + caughtSummary, true);
+        var caughtRaw = err && err.message ? err.message : String(err);
+        var caughtAuthFailed = isAuthFailureError(caughtRaw);
+        if (caughtAuthFailed) {
+          isGoogleAuthorized = false;
+          renderAccountSection();
+        }
+        setStatusPill(
+          caughtAuthFailed ? 'sync_error' : loadedCelebrations.length > 0 ? 'cached' : 'sync_error'
+        );
+        var caughtSummary = summarizeSyncError(caughtRaw);
+        renderSyncFeedbackBanner('error', 'Live sync failed: ' + caughtSummary, true, {
+          isReconnect: caughtAuthFailed,
+          actionLabel: caughtAuthFailed ? 'Reconnect' : 'Retry Sync',
+        });
       } finally {
         if (syncBtn) syncBtn.disabled = false;
         if (connectBtn) connectBtn.disabled = false;
@@ -2570,17 +2861,55 @@
 
       // Determine real Google OAuth status via non-interactive token check
       var tokenAvailable = false;
+      var activeToken = null;
       if (storage && typeof storage.getGoogleAuthToken === 'function') {
         try {
           var authCheck = await storage.getGoogleAuthToken(false);
           tokenAvailable = Boolean(authCheck && authCheck.ok && authCheck.token);
+          if (tokenAvailable) {
+            activeToken = authCheck.token;
+          }
         } catch (_) {
           tokenAvailable = false;
         }
       }
       isGoogleAuthorized = tokenAvailable;
 
+      if (storage && typeof storage.getLastSyncAtAsync === 'function') {
+        try {
+          lastSyncTimestamp = await storage.getLastSyncAtAsync();
+        } catch (_) {}
+      }
+
+      if (tokenAvailable) {
+        if (storage && typeof storage.getConnectedAccountEmailAsync === 'function') {
+          try {
+            connectedAccountEmail = await storage.getConnectedAccountEmailAsync();
+          } catch (_) {}
+        }
+        if (
+          !connectedAccountEmail &&
+          storage &&
+          typeof storage.fetchActiveAccountEmail === 'function'
+        ) {
+          try {
+            var fetchedEmailRes = await storage.fetchActiveAccountEmail(false, {
+              token: activeToken,
+            });
+            if (fetchedEmailRes && fetchedEmailRes.ok && fetchedEmailRes.email) {
+              connectedAccountEmail = fetchedEmailRes.email;
+            }
+          } catch (_) {}
+        }
+      } else {
+        connectedAccountEmail = null;
+      }
+
+      renderAccountSection();
       await refreshCelebrations();
+      if (tokenAvailable && (!loadedCelebrations || loadedCelebrations.length === 0)) {
+        setStatusPill('connected');
+      }
 
       // If authorized and empty, auto-sync silently without requiring another click
       var hasConnected = !!(settings && settings.hasConnectedCalendar);
@@ -2620,6 +2949,9 @@
       getActiveRegion: getActiveRegion,
       refreshCelebrations: refreshCelebrations,
       handleSyncAllEvents: handleSyncAllEvents,
+      handleSwitchAccount: handleSwitchAccount,
+      handleDisconnectAccount: handleDisconnectAccount,
+      renderAccountSection: renderAccountSection,
       savePopupSettings: savePopupSettings,
       renderCalendarsList: renderCalendarsList,
       formatSyncSummaryText: formatSyncSummaryText,
