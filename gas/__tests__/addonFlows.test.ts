@@ -76,7 +76,11 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     const imageWidgets = floristSection.widgets.filter((w: any) => w.type === 'Image');
     expect(imageWidgets.length).toBeGreaterThanOrEqual(1);
 
-    const buttonSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+    const buttonSets = floristSection.widgets.filter(
+      (w: any) =>
+        w.type === 'ButtonSet' &&
+        w.buttons.some((b: any) => String(b.text || '').includes('Order on FloristOne'))
+    );
     expect(buttonSets.length).toBeGreaterThanOrEqual(1);
 
     for (const bs of buttonSets) {

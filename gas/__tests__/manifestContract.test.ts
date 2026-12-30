@@ -1,9 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { setupGasGlobals, resetGasGlobals } from './mocks/GasMocks';
+import { setupGasGlobals, resetGasGlobals, MockCalendarAdvancedService } from './mocks/GasMocks';
 
 setupGasGlobals();
+const AutoGifterCore = require('../CoreEngine');
 const Observability = require('../Observability');
+const AddOn = require('../AddOn');
 
 export interface GasManifest {
   oauthScopes?: string[];
@@ -209,6 +211,8 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
 
   beforeEach(() => {
     resetGasGlobals();
+    (global as any).AutoGifterCore = AutoGifterCore;
+    AutoGifterCore.resetPartnerCredentials();
   });
 
   it('all shipped gas/*.js modules strictly comply with gas/appsscript.json oauthScopes, urlFetchWhitelist, and enabledAdvancedServices', () => {
@@ -379,8 +383,12 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
 
     expect(prefixes).toContain('https://mail.google.com/');
     expect(prefixes).toContain('https://api.whatsapp.com/');
+    expect(prefixes).toContain('https://www.starbucks.com/');
+    expect(prefixes).toContain('https://www.doordash.com/');
+    expect(prefixes).toContain('https://www.target.com/');
     prefixes.forEach((prefix) => {
       expect(prefix.startsWith('https://')).toBe(true);
+      expect(prefix.endsWith('/')).toBe(true);
       expect(prefix.startsWith('mailto:')).toBe(false);
     });
 
@@ -388,5 +396,173 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
     expect(addOnSrc).toContain('buildGmailComposeUrl');
     expect(addOnSrc).not.toContain('buildEmailShareUrl');
     expect(addOnSrc).not.toContain('mailto:');
+  });
+
+  it('ensures every openLink URL on US and non-US celebration cards complies with openLinkUrlPrefixes, renders fallback CTA, and updates affiliate disclosure', () => {
+    const rawManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+      addOns?: { common?: { openLinkUrlPrefixes?: string[] } };
+    };
+    const allowedPrefixes = rawManifest.addOns?.common?.openLinkUrlPrefixes || [];
+    expect(allowedPrefixes.length).toBeGreaterThan(0);
+
+    const collectOpenLinkUrls = (node: unknown, urls: string[] = []): string[] => {
+      if (!node || typeof node !== 'object') {
+        return urls;
+      }
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          collectOpenLinkUrls(item, urls);
+        }
+        return urls;
+      }
+      const record = node as Record<string, unknown>;
+      if (
+        record.openLink &&
+        typeof record.openLink === 'object' &&
+        typeof (record.openLink as Record<string, unknown>).url === 'string'
+      ) {
+        urls.push((record.openLink as Record<string, unknown>).url as string);
+      }
+      for (const value of Object.values(record)) {
+        collectOpenLinkUrls(value, urls);
+      }
+      return urls;
+    };
+
+    const classification = {
+      isCelebration: true,
+      type: 'Birthday',
+      category: 'birthday',
+      recipientName: 'Alex',
+    };
+
+    try {
+      const scenarios = [
+        {
+          name: 'US pre-cutoff',
+          locale: 'en-US',
+          nowIso: '2026-12-29T15:00:00Z',
+          eventDate: '2026-12-29',
+          expectFallbackCta: false,
+        },
+        {
+          name: 'US post-cutoff (delivery fallback)',
+          locale: 'en-US',
+          nowIso: '2026-12-29T23:30:00Z',
+          eventDate: '2026-12-29',
+          expectFallbackCta: true,
+        },
+        {
+          name: 'non-US locale (delivery fallback)',
+          locale: 'en-GB',
+          nowIso: '2026-12-29T15:00:00Z',
+          eventDate: '2026-12-29',
+          expectFallbackCta: true,
+        },
+      ];
+
+      for (const scenario of scenarios) {
+        jest.useFakeTimers({ now: new Date(scenario.nowIso) });
+        MockCalendarAdvancedService.addCalendar({
+          id: 'primary',
+          summary: 'Primary',
+          primary: true,
+          accessRole: 'owner',
+          timeZone: 'America/Los_Angeles',
+        });
+        const card = AddOn.buildCelebrationCard(
+          {
+            id: `evt_${scenario.locale}_${scenario.expectFallbackCta ? 'fallback' : 'std'}`,
+            summary: "Alex's Birthday",
+            start: { date: scenario.eventDate },
+            end: { date: '2026-12-30' },
+          },
+          classification,
+          AutoGifterCore,
+          'primary',
+          `evt_${scenario.locale}`,
+          scenario.locale
+        );
+
+        const openLinkUrls = collectOpenLinkUrls(card);
+        expect(openLinkUrls.length).toBeGreaterThanOrEqual(10);
+
+        const unallowlisted = openLinkUrls.filter(
+          (url) => !allowedPrefixes.some((prefix) => url.startsWith(prefix))
+        );
+        expect(unallowlisted).toEqual([]);
+
+        const floristSection = card.sections.find((s: any) =>
+          String(s.header || '').includes('FloristOne')
+        );
+        expect(floristSection).toBeDefined();
+
+        const fallbackBtn = floristSection.widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((bs: any) => bs.buttons)
+          .find((b: any) => String(b.text || '').includes('Switch to'));
+
+        if (scenario.expectFallbackCta) {
+          expect(fallbackBtn).toBeDefined();
+          expect(
+            allowedPrefixes.some((prefix) => String(fallbackBtn.openLink?.url).startsWith(prefix))
+          ).toBe(true);
+        } else {
+          expect(fallbackBtn).toBeUndefined();
+        }
+
+        const disclosureSection = card.sections.find((s: any) =>
+          String(s.header || '').includes('Affiliate Disclosure')
+        );
+        expect(disclosureSection).toBeDefined();
+        const disclosureText = JSON.stringify(disclosureSection);
+        expect(disclosureText).not.toContain('Giftcards.com');
+        expect(disclosureText).toContain('FloristOne');
+        expect(disclosureText).toContain('Amazon');
+        expect(disclosureText).toContain('Starbucks');
+        expect(disclosureText).toContain('DoorDash');
+        expect(disclosureText).toContain('Target');
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('cleanly omits the delivery fallback button when unifiedGiftCards is empty', () => {
+    const classification = {
+      isCelebration: true,
+      type: 'Birthday',
+      category: 'birthday',
+      recipientName: 'Alex',
+    };
+    const coreWithoutGiftCards = {
+      ...AutoGifterCore,
+      queryUnifiedCatalog: (opts: any) =>
+        opts && opts.category === 'gift_card' ? [] : AutoGifterCore.queryUnifiedCatalog(opts),
+    };
+
+    const card = AddOn.buildCelebrationCard(
+      {
+        id: 'evt_empty_gc',
+        summary: "Alex's Birthday",
+        start: { date: '2026-12-29' },
+        end: { date: '2026-12-30' },
+      },
+      classification,
+      coreWithoutGiftCards,
+      'primary',
+      'evt_empty_gc',
+      'en-GB'
+    );
+
+    const floristSection = card.sections.find((s: any) =>
+      String(s.header || '').includes('FloristOne')
+    );
+    expect(floristSection).toBeDefined();
+    const fallbackBtn = floristSection.widgets
+      .filter((w: any) => w.type === 'ButtonSet')
+      .flatMap((bs: any) => bs.buttons)
+      .find((b: any) => String(b.text || '').includes('Switch to'));
+    expect(fallbackBtn).toBeUndefined();
   });
 });
