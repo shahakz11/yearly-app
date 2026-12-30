@@ -190,12 +190,28 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
         'utf8'
       );
 
+      expect(deployYml).toContain('CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}');
       expect(deployYml).toContain(
         'GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}'
       );
       expect(deployYml).toContain('if [[ -z "${CLASPRC_JSON}" || -z "${GAS_SCRIPT_ID}" ]]; then');
+      expect(deployYml).toContain('chmod 600 "${HOME}/.clasprc.json"');
       expect(deployYml).toContain('\'{scriptId: $scriptId, rootDir: "./gas"}\' > .clasp.json');
+      expect(deployYml).toContain('chmod 600 .clasp.json');
       expect(deployYml).toContain('trap \'rm -f "${HOME}/.clasprc.json" .clasp.json\' EXIT');
+      expect(deployYml).toContain('npm run gas:ship');
+    });
+
+    it('wires npm run gas:ship to forced manifest push (clasp push -f) and single-version Add-on deployment', () => {
+      const packageJson = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8')
+      );
+
+      expect(packageJson.scripts['gas:push']).toBe(
+        'npm run build:core && npx @google/clasp push -f'
+      );
+      expect(packageJson.scripts['gas:deploy:all']).toBe('node scripts/deploy-gas.js');
+      expect(packageJson.scripts['gas:ship']).toBe('npm run gas:push && npm run gas:deploy:all');
     });
 
     it('skips Chrome Web Store upload with a warning when ITEM_NOT_UPDATABLE is returned', () => {
@@ -211,16 +227,22 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       expect(deployYml).toContain('::warning::Skipping Chrome Web Store publish:');
     });
 
-    it('falls back to secrets.CLASPRC_JSON in deploy-gas.yml when CLASP_AUTH_JSON is unset', () => {
+    it('removes overlapping staging/production deploy jobs from deploy-gas.yml while preserving PR verification', () => {
       const deployGasYml = fs.readFileSync(
         path.resolve(__dirname, '..', '.github', 'workflows', 'deploy-gas.yml'),
         'utf8'
       );
 
-      const matches = deployGasYml.match(
-        /CLASP_AUTH_JSON: \$\{\{ secrets\.CLASP_AUTH_JSON \|\| secrets\.CLASPRC_JSON \}\}/g
-      );
-      expect(matches).toHaveLength(2);
+      expect(deployGasYml).toContain('verify:');
+      expect(deployGasYml).toContain('diff -u shared/CoreEngine.js gas/CoreEngine.js');
+      expect(deployGasYml).toContain('npm run lint:hygiene');
+      expect(deployGasYml).not.toMatch(/^\s*deploy-staging:/m);
+      expect(deployGasYml).not.toMatch(/^\s*deploy-production:/m);
+      expect(deployGasYml).not.toMatch(/^\s*package-and-attest:/m);
+      expect(deployGasYml).not.toContain('gas-staging');
+      expect(deployGasYml).not.toContain('gas-production');
+      expect(deployGasYml).not.toMatch(/push:\s*\n\s*branches:\s*\n\s*-\s*main/);
+      expect(deployGasYml).not.toMatch(/push:\s*\n\s*tags:/);
     });
 
     it('runs CWS and GAS store deployments on a 48-hour schedule (or workflow_dispatch) and skips unchanged versions', () => {

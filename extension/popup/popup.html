@@ -222,7 +222,7 @@
     <!-- Quick Sync & Actions Bar -->
     <div class="sync-banner">
       <button id="syncAllEventsBtn" type="button" class="btn btn-sync"><span aria-hidden="true">🔍</span> Scan Calendar (Read-Only)</button>
-      <a id="browseAllFlowersBtn" class="btn btn-browse" href="https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&subid=yearly_chrome_popup_browse" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">💐</span> Browse Flowers (US &amp; Canada)</a>
+      <a id="browseAllFlowersBtn" class="btn btn-browse" href="https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=yearly_chrome_popup_browse" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">💐</span> Browse Flowers (US &amp; Canada)</a>
       
       <!-- Progress Bar with Running % -->
       <div id="syncProgressContainer" class="sync-progress-container hidden">
@@ -260,6 +260,12 @@
             aria-label="Search celebrations or names"
             autocomplete="off"
           />
+        </div>
+        <div id="statusFilterChips" class="status-filter-chips" role="group" aria-label="Filter by status">
+          <button type="button" class="status-filter-chip active" data-status="upcoming" aria-pressed="true">Upcoming</button>
+          <button type="button" class="status-filter-chip" data-status="this_week" aria-pressed="false">This Week</button>
+          <button type="button" class="status-filter-chip" data-status="sent" aria-pressed="false">Sent</button>
+          <button type="button" class="status-filter-chip" data-status="dismissed" aria-pressed="false">Dismissed</button>
         </div>
         <div id="occasionFilterChips" class="occasion-filter-chips" role="group" aria-label="Filter by occasion">
           <button type="button" class="occasion-filter-chip active" data-occasion="all" aria-pressed="true">All</button>
@@ -324,7 +330,7 @@
     </main>
 
     <!-- Inline Undo Toast -->
-    <div id="undoToast" class="undo-toast hidden" role="status" aria-live="polite">
+    <div id="undoToast" class="undo-toast hidden" role="status" aria-live="polite" aria-atomic="true">
       <span id="undoToastMessage" class="undo-toast-message"></span>
       <button type="button" id="undoDismissBtn" class="undo-toast-btn">Undo</button>
     </div>
@@ -333,7 +339,7 @@
     <footer class="popup-footer">
       <div class="footer-disclosure">
         <span class="disclosure-icon" aria-hidden="true">ℹ️</span>
-        <span class="disclosure-text">Yearly is free &amp; supported by affiliate links (Giftcards.com, Amazon, FloristOne &amp; more). We may earn a commission on qualifying purchases at no extra cost to you.</span>
+        <span class="disclosure-text">Yearly is free &amp; supported by our FloristOne affiliate partnership. We may earn a commission on qualifying purchases at no extra cost to you.</span>
       </div>
       <div class="footer-meta"><a id="footerSupportLink" class="footer-support-link" href="https://yearly.click/support.html" target="_blank" rel="noopener noreferrer">Support &amp; FAQ</a><span aria-hidden="true"> • </span>Yearly • 1-Tap Calendar Gifting</div>
     </footer>

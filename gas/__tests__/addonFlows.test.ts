@@ -76,7 +76,11 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     const imageWidgets = floristSection.widgets.filter((w: any) => w.type === 'Image');
     expect(imageWidgets.length).toBeGreaterThanOrEqual(1);
 
-    const buttonSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+    const buttonSets = floristSection.widgets.filter(
+      (w: any) =>
+        w.type === 'ButtonSet' &&
+        w.buttons.some((b: any) => String(b.text || '').includes('Order on FloristOne'))
+    );
     expect(buttonSets.length).toBeGreaterThanOrEqual(1);
 
     for (const bs of buttonSets) {
@@ -265,53 +269,22 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(emailBtn.onClickAction.functionName).toBe('onShareGreetingEmail');
       expect(emailBtn.openLink).toBeNull();
 
-      // Section 2: FloristOne Bouquets render first, followed by unified $15-$100 Gift Cards
+      // Section 2: FloristOne Bouquets render at index 2; unmonetized gift cards are omitted by default
       const floristIdx = card.sections.findIndex(
         (s: any) => s.header && s.header.includes('FloristOne')
       );
       const gcIdx = card.sections.findIndex((s: any) => s.header && s.header.includes('$15–$100'));
       expect(floristIdx).toBe(2);
-      expect(gcIdx).toBeGreaterThan(floristIdx);
+      expect(gcIdx).toBe(-1);
 
-      const gcSection = card.sections[gcIdx];
-      const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
-      expect(gcBtnSets.length).toBeGreaterThanOrEqual(4);
-      gcBtnSets.forEach((bs: any) => {
-        const labels = bs.buttons.map((b: any) => b.text);
-        expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
-      });
-
-      // Verify Budget Filter dropdown is wired to onSelectBudgetFilter and filters to Under $30
+      // Verify Budget Filter dropdown is wired to onSelectBudgetFilter
       const budgetWidget = card.sections[floristIdx].widgets.find(
         (w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter'
       );
       expect(budgetWidget).toBeDefined();
       expect(budgetWidget.onChangeAction.functionName).toBe('onSelectBudgetFilter');
 
-      const under30Response = AddOn.onSelectBudgetFilter({
-        parameters: budgetWidget.onChangeAction.parameters,
-        commonEventObject: {
-          formInputs: { budgetFilter: { stringInputs: { value: ['under_30'] } } },
-        },
-      });
-      expect(under30Response.type).toBe('ActionResponse');
-      expect(under30Response.notification.text).toContain('Under $30');
-      const under30Card = under30Response.navigation.updateCard;
-      const under30Florist = under30Card.sections.find(
-        (s: any) => s.header && s.header.includes('FloristOne')
-      );
-      expect(under30Florist).toBeUndefined();
-      const under30Gc = under30Card.sections.find(
-        (s: any) => s.header && s.header.includes('$15–$100')
-      );
-      expect(under30Gc).toBeDefined();
-      const under30BtnSets = under30Gc.widgets.filter((w: any) => w.type === 'ButtonSet');
-      expect(under30BtnSets.length).toBeGreaterThanOrEqual(4);
-      under30BtnSets.forEach((bs: any) => {
-        expect(bs.buttons.map((b: any) => b.text)).toEqual(['Send $15', 'Send $25']);
-      });
-
-      // When real digital gift card credentials are configured, FloristOne still renders before Gift Cards
+      // When real digital gift card credentials are configured, FloristOne still renders before Gift Cards and Under $30 filters to $15/$25
       AutoGifterCore.configurePartnerCredentials({
         GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
         AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
@@ -326,17 +299,36 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         const gcIdxWithCreds = cardWithGc.sections.findIndex(
           (s: any) => s.header && s.header.includes('$15–$100')
         );
-        expect(floristIdxWithCreds).toBe(2);
         expect(gcIdxWithCreds).toBeGreaterThan(floristIdxWithCreds);
-
-        const gcSectionWithCreds = cardWithGc.sections[gcIdxWithCreds];
-        const gcBtnSetsWithCreds = gcSectionWithCreds.widgets.filter(
-          (w: any) => w.type === 'ButtonSet'
-        );
-        expect(gcBtnSetsWithCreds.length).toBeGreaterThanOrEqual(4);
-        gcBtnSetsWithCreds.forEach((bs: any) => {
+        const gcSection = cardWithGc.sections[gcIdxWithCreds];
+        const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+        expect(gcBtnSets.length).toBe(2);
+        gcBtnSets.forEach((bs: any) => {
           const labels = bs.buttons.map((b: any) => b.text);
           expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
+        });
+
+        const under30Response = AddOn.onSelectBudgetFilter({
+          parameters: budgetWidget.onChangeAction.parameters,
+          commonEventObject: {
+            formInputs: { budgetFilter: { stringInputs: { value: ['under_30'] } } },
+          },
+        });
+        expect(under30Response.type).toBe('ActionResponse');
+        expect(under30Response.notification.text).toContain('Under $30');
+        const under30Card = under30Response.navigation.updateCard;
+        const under30Florist = under30Card.sections.find(
+          (s: any) => s.header && s.header.includes('FloristOne')
+        );
+        expect(under30Florist).toBeUndefined();
+        const under30Gc = under30Card.sections.find(
+          (s: any) => s.header && s.header.includes('$15–$100')
+        );
+        expect(under30Gc).toBeDefined();
+        const under30BtnSets = under30Gc.widgets.filter((w: any) => w.type === 'ButtonSet');
+        expect(under30BtnSets.length).toBe(2);
+        under30BtnSets.forEach((bs: any) => {
+          expect(bs.buttons.map((b: any) => b.text)).toEqual(['Send $15', 'Send $25']);
         });
       } finally {
         AutoGifterCore.resetPartnerCredentials();

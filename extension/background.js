@@ -42,10 +42,18 @@ var SYNC_LOCK_KEY = 'yearly_sync_lock';
 var SYNC_LOCK_STALE_MS = 2 * 60 * 1000;
 var LAST_SYNC_AT_KEY = 'autogifter_last_sync_at';
 var CACHED_CELEBRATIONS_KEY = 'autogifter_cached_celebrations';
+var GIFT_HISTORY_KEY = 'autogifter_gift_history';
+var IGNORED_EVENTS_KEY = 'autogifter_ignored_events';
+var SETTINGS_KEY = 'autogifter_settings';
 var SYNC_COOLDOWN_MS = 15 * 60 * 1000;
+var SYNC_PROGRESS_BROADCAST_INTERVAL_MS = 100;
 var localSyncLockHeld = false;
 var inFlightSyncPromise = null;
 var inFlightSyncInteractive = false;
+var lastBroadcastStage = null;
+var lastBroadcastSentAt = 0;
+var pendingProgressBroadcast = null;
+var pendingProgressTimer = null;
 
 function getLastSyncAt() {
   if (
@@ -125,7 +133,63 @@ function getCachedCelebrationsFromLocal(storage) {
   return Promise.resolve([]);
 }
 
-function updateToolbarBadge(events, settings) {
+function resolveBackgroundStorage(override) {
+  if (override) return override;
+  if (typeof AutoGifterStorage !== 'undefined' && AutoGifterStorage) return AutoGifterStorage;
+  if (typeof require !== 'undefined') {
+    try {
+      return require('./storage.js');
+    } catch (_) {}
+  }
+  return null;
+}
+
+function isEventSentForBadge(ev, giftHistory, storage) {
+  if (!ev) return false;
+  if (ev.giftSent === true) return true;
+  if (!Array.isArray(giftHistory) || giftHistory.length === 0) return false;
+  if (storage && typeof storage.getGiftSentRecord === 'function') {
+    return Boolean(storage.getGiftSentRecord(ev, giftHistory));
+  }
+  var evId = String(ev.id || ev.eventId || '').trim();
+  var evYear = ev.date ? parseInt(String(ev.date).slice(0, 4), 10) : new Date().getFullYear();
+  return giftHistory.some(function (rec) {
+    if (!rec || rec.status === 'undone') return false;
+    var recYear =
+      typeof rec.year === 'number'
+        ? rec.year
+        : rec.eventDate
+          ? parseInt(String(rec.eventDate).slice(0, 4), 10)
+          : evYear;
+    if (recYear !== evYear) return false;
+    return Boolean(evId && rec.eventId && String(rec.eventId).trim() === evId);
+  });
+}
+
+function isEventDismissedForBadge(ev, ignoredEvents, storage) {
+  if (!ev) return false;
+  if (ev.dismissed === true || ev.ignored === true) return true;
+  if (!Array.isArray(ignoredEvents) || ignoredEvents.length === 0) return false;
+  if (storage && typeof storage.isEventIgnored === 'function') {
+    return Boolean(storage.isEventIgnored(ev, ignoredEvents));
+  }
+  var evId = String(ev.id || '').trim();
+  var normTitle = String(ev.rawTitle || ev.title || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  return ignoredEvents.some(function (entry) {
+    if (!entry) return false;
+    if (evId && entry.id && String(entry.id).trim() === evId) return true;
+    var entryTitle = String(entry.normalizedTitle || entry.title || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    return Boolean(normTitle && entryTitle && entryTitle === normTitle);
+  });
+}
+
+function updateToolbarBadge(events, settings, options) {
   if (typeof chrome === 'undefined' || !chrome.action || !chrome.action.setBadgeText) {
     return;
   }
@@ -133,15 +197,52 @@ function updateToolbarBadge(events, settings) {
     chrome.action.setBadgeText({ text: '' });
     return;
   }
+  var opts = options || {};
+  var giftHistory = Array.isArray(opts.giftHistory) ? opts.giftHistory : null;
+  var ignoredEvents = Array.isArray(opts.ignoredEvents) ? opts.ignoredEvents : null;
+  var storage = opts.storage || resolveBackgroundStorage();
   var list = Array.isArray(events) ? events : [];
   var upcomingCount = list.filter(function (e) {
-    return e && e.daysUntil <= 7;
+    return (
+      e &&
+      e.daysUntil <= 7 &&
+      !isEventSentForBadge(e, giftHistory, storage) &&
+      !isEventDismissedForBadge(e, ignoredEvents, storage)
+    );
   }).length;
 
   chrome.action.setBadgeText({ text: upcomingCount > 0 ? String(upcomingCount) : '' });
   if (chrome.action.setBadgeBackgroundColor) {
     chrome.action.setBadgeBackgroundColor({ color: '#e11d48' });
   }
+}
+
+async function recalculateToolbarBadge(storageOverride) {
+  var storage = resolveBackgroundStorage(storageOverride);
+  var events = await getCachedCelebrationsFromLocal(storage);
+  var settings = null;
+  var giftHistory = [];
+  var ignoredEvents = [];
+  if (storage && typeof storage.getSettings === 'function') {
+    try {
+      settings = await storage.getSettings();
+    } catch (_) {}
+  }
+  if (storage && typeof storage.getCelebrationHistory === 'function') {
+    try {
+      giftHistory = await storage.getCelebrationHistory();
+    } catch (_) {}
+  }
+  if (storage && typeof storage.getIgnoredEvents === 'function') {
+    try {
+      ignoredEvents = await storage.getIgnoredEvents();
+    } catch (_) {}
+  }
+  updateToolbarBadge(events, settings, {
+    giftHistory: giftHistory,
+    ignoredEvents: ignoredEvents,
+    storage: storage,
+  });
 }
 
 function isAuthError(errMsg) {
@@ -270,48 +371,72 @@ async function openOrFocusGoogleCalendar() {
   }
 
   return new Promise(function (resolve) {
-    chrome.tabs.query({ url: '*://calendar.google.com/*' }, function (tabs) {
-      if (chrome.runtime && chrome.runtime.lastError) {
-        chrome.tabs.create({ url: 'https://calendar.google.com/' }, function (newTab) {
-          resolve(newTab || null);
-        });
+    function openNewTab(queryError) {
+      if (!chrome.tabs || !chrome.tabs.create) {
+        resolve(null);
         return;
       }
-
-      if (Array.isArray(tabs) && tabs.length > 0) {
-        var existingTab = tabs[0];
-        chrome.tabs.update(existingTab.id, { active: true }, function (updatedTab) {
-          if (
-            typeof chrome.windows !== 'undefined' &&
-            chrome.windows.update &&
-            existingTab.windowId
-          ) {
-            chrome.windows.update(existingTab.windowId, { focused: true }, function () {});
-          }
-          resolve(updatedTab || existingTab);
-        });
-      } else {
+      try {
         chrome.tabs.create({ url: 'https://calendar.google.com/' }, function (newTab) {
+          var createError = chrome.runtime && chrome.runtime.lastError;
+          if (createError && (!queryError || createError !== queryError || !newTab)) {
+            resolve(null);
+            return;
+          }
           resolve(newTab || null);
         });
+      } catch (_) {
+        resolve(null);
       }
-    });
+    }
+
+    try {
+      chrome.tabs.query({ url: '*://calendar.google.com/*' }, function (tabs) {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          openNewTab(chrome.runtime.lastError);
+          return;
+        }
+
+        if (Array.isArray(tabs) && tabs.length > 0) {
+          var existingTab = tabs[0];
+          try {
+            chrome.tabs.update(existingTab.id, { active: true }, function (updatedTab) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                resolve(null);
+                return;
+              }
+              if (
+                typeof chrome.windows !== 'undefined' &&
+                chrome.windows.update &&
+                existingTab.windowId
+              ) {
+                try {
+                  chrome.windows.update(existingTab.windowId, { focused: true }, function () {
+                    if (chrome.runtime && chrome.runtime.lastError) {
+                      return;
+                    }
+                  });
+                } catch (_) {
+                  // Ignore window focus errors after tab activation succeeds
+                }
+              }
+              resolve(updatedTab || existingTab);
+            });
+          } catch (_) {
+            resolve(null);
+          }
+        } else {
+          openNewTab(null);
+        }
+      });
+    } catch (_) {
+      resolve(null);
+    }
   });
 }
 
-function broadcastSyncProgress(progress, startTime) {
-  if (!progress || typeof progress !== 'object') return;
-  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.set({
-      yearly_sync_status: {
-        inProgress: true,
-        startTime: startTime,
-        stage: progress.stage || 'syncing',
-        progress: progress,
-        lastError: null,
-      },
-    });
-  }
+function sendSyncProgressMessage(progress) {
+  lastBroadcastSentAt = Date.now();
   if (
     typeof chrome !== 'undefined' &&
     chrome.runtime &&
@@ -322,6 +447,67 @@ function broadcastSyncProgress(progress, startTime) {
         void (chrome.runtime && chrome.runtime.lastError);
       });
     } catch (_) {}
+  }
+}
+
+function clearPendingProgressBroadcast(resetStage) {
+  if (pendingProgressTimer !== null) {
+    clearTimeout(pendingProgressTimer);
+    pendingProgressTimer = null;
+  }
+  pendingProgressBroadcast = null;
+  if (resetStage) {
+    lastBroadcastStage = null;
+    lastBroadcastSentAt = 0;
+  }
+}
+
+function broadcastSyncProgress(progress, startTime) {
+  if (!progress || typeof progress !== 'object') return;
+
+  var stage = progress.stage || 'syncing';
+  var isStageChange = stage !== lastBroadcastStage;
+  var isCompleteProgress =
+    stage === 'complete' ||
+    progress.percent >= 100 ||
+    (typeof progress.current === 'number' &&
+      typeof progress.total === 'number' &&
+      progress.total > 0 &&
+      progress.current >= progress.total);
+
+  if (isStageChange) {
+    lastBroadcastStage = stage;
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({
+        yearly_sync_status: {
+          inProgress: true,
+          startTime: startTime,
+          stage: stage,
+          progress: progress,
+          lastError: null,
+        },
+      });
+    }
+  }
+
+  var now = Date.now();
+  var elapsed = now - lastBroadcastSentAt;
+
+  if (isStageChange || isCompleteProgress || elapsed >= SYNC_PROGRESS_BROADCAST_INTERVAL_MS) {
+    clearPendingProgressBroadcast(false);
+    sendSyncProgressMessage(progress);
+    return;
+  }
+
+  pendingProgressBroadcast = progress;
+  if (pendingProgressTimer === null) {
+    var delay = Math.max(1, SYNC_PROGRESS_BROADCAST_INTERVAL_MS - elapsed);
+    pendingProgressTimer = setTimeout(function () {
+      pendingProgressTimer = null;
+      var latest = pendingProgressBroadcast;
+      pendingProgressBroadcast = null;
+      sendSyncProgressMessage(latest);
+    }, delay);
   }
 }
 
@@ -424,7 +610,16 @@ function performBackgroundSync(options) {
               cachedSettings = await storage.getSettings();
             } catch (_) {}
           }
-          updateToolbarBadge(cachedEvents, cachedSettings);
+          var cachedHistory =
+            storage && typeof storage.getCelebrationHistory === 'function'
+              ? await storage.getCelebrationHistory().catch(function () {
+                  return [];
+                })
+              : [];
+          updateToolbarBadge(cachedEvents, cachedSettings, {
+            giftHistory: cachedHistory,
+            storage: storage,
+          });
           return {
             ok: true,
             fromCache: true,
@@ -487,6 +682,7 @@ function performBackgroundSync(options) {
             ? savedSettings.selectedCalendarIds
             : null;
 
+      clearPendingProgressBroadcast(true);
       var oauthOpts = {
         onProgress: function (progress) {
           broadcastSyncProgress(progress, syncStartTime);
@@ -499,12 +695,22 @@ function performBackgroundSync(options) {
         oauthOpts.selectedCalendarIds = selectedCalendarIds;
       }
       var res = await storage.fetchCalendarEventsViaOAuth(syncDays, isInteractive, oauthOpts);
+      clearPendingProgressBroadcast(true);
 
       if (res && res.ok && res.data && res.data.sync) {
         var events = await filterIgnoredFromStorage(res.data.sync.events || []);
         res.data.sync.events = events;
         var completedAt = Date.now();
-        updateToolbarBadge(events, savedSettings);
+        var freshHistory =
+          storage && typeof storage.getCelebrationHistory === 'function'
+            ? await storage.getCelebrationHistory().catch(function () {
+                return [];
+              })
+            : [];
+        updateToolbarBadge(events, savedSettings, {
+          giftHistory: freshHistory,
+          storage: storage,
+        });
 
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
           var syncStatePayload = {
@@ -567,6 +773,7 @@ function performBackgroundSync(options) {
       }
       return { ok: false, error: caughtMsg };
     } finally {
+      clearPendingProgressBroadcast(true);
       if (lockId) {
         await releaseSyncLock();
       }
@@ -704,6 +911,25 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     });
   }
 
+  if (
+    typeof chrome !== 'undefined' &&
+    chrome.storage &&
+    chrome.storage.onChanged &&
+    chrome.storage.onChanged.addListener
+  ) {
+    chrome.storage.onChanged.addListener(function (changes) {
+      if (
+        changes &&
+        (changes[GIFT_HISTORY_KEY] ||
+          changes[IGNORED_EVENTS_KEY] ||
+          changes[CACHED_CELEBRATIONS_KEY] ||
+          changes[SETTINGS_KEY])
+      ) {
+        recalculateToolbarBadge();
+      }
+    });
+  }
+
   // Communication channel with popup and content scripts
   if (chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
@@ -795,6 +1021,7 @@ if (typeof module !== 'undefined' && module.exports) {
     performBackgroundSync: performBackgroundSync,
     openOrFocusGoogleCalendar: openOrFocusGoogleCalendar,
     updateToolbarBadge: updateToolbarBadge,
+    recalculateToolbarBadge: recalculateToolbarBadge,
     ALARM_NAME: ALARM_NAME,
     SYNC_LOCK_KEY: SYNC_LOCK_KEY,
     SYNC_LOCK_STALE_MS: SYNC_LOCK_STALE_MS,

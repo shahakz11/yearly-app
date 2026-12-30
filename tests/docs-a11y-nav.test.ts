@@ -1,8 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DOCS_DIR = path.join(ROOT_DIR, 'docs');
+const COMPILED_STYLES_PATH = path.join(DOCS_DIR, 'assets', 'styles.css');
 
 const ALL_FIVE_PAGES = [
   { relPath: 'index.html', assetPrefix: 'assets/' },
@@ -15,14 +17,20 @@ const ALL_FIVE_PAGES = [
 const NAV_MENU_PAGES = ['index.html', 'support.html', 'privacy.html', 'terms.html'];
 
 describe('Shared accessibility navigation, focus, landmarks, headings, and decorative assets', () => {
-  test('shared a11y-nav.css and a11y-nav.js exist and include WCAG focus-visible and disclosure behaviors', () => {
-    const cssPath = path.join(DOCS_DIR, 'assets', 'a11y-nav.css');
+  beforeAll(() => {
+    execFileSync(process.execPath, [path.join(ROOT_DIR, 'scripts', 'build-docs-css.mjs')], {
+      cwd: ROOT_DIR,
+      stdio: 'pipe',
+    });
+  });
+
+  test('compiled styles.css and shared a11y-nav.js exist and include WCAG focus-visible and disclosure behaviors', () => {
     const jsPath = path.join(DOCS_DIR, 'assets', 'a11y-nav.js');
 
-    expect(fs.existsSync(cssPath)).toBe(true);
+    expect(fs.existsSync(COMPILED_STYLES_PATH)).toBe(true);
     expect(fs.existsSync(jsPath)).toBe(true);
 
-    const css = fs.readFileSync(cssPath, 'utf8');
+    const css = fs.readFileSync(COMPILED_STYLES_PATH, 'utf8');
     const js = fs.readFileSync(jsPath, 'utf8');
 
     expect(css).toContain('.skip-link');
@@ -36,11 +44,15 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
   });
 
   test.each(ALL_FIVE_PAGES)(
-    'docs/$relPath links a11y-nav.css, a11y-nav.js, has skip-link as first focusable element, and <main id="main-content" tabindex="-1">',
+    'docs/$relPath links only compiled styles.css, loads a11y-nav.js, has skip-link as first focusable element, and <main id="main-content" tabindex="-1">',
     ({ relPath, assetPrefix }) => {
       const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
+      const stylesheetLinks =
+        html.match(/<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*>/gi) || [];
 
-      expect(html).toContain(`href="${assetPrefix}a11y-nav.css"`);
+      expect(stylesheetLinks).toHaveLength(1);
+      expect(stylesheetLinks[0]).toContain(`href="${assetPrefix}styles.css"`);
+      expect(html).not.toContain(`href="${assetPrefix}a11y-nav.css"`);
       expect(html).toContain(`src="${assetPrefix}a11y-nav.js"`);
       expect(html).toMatch(
         /<body\b[^>]*>\s*<a\b[^>]*href="#main-content"[^>]*class="skip-link"[^>]*>Skip to main content<\/a>/i
@@ -87,12 +99,18 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
     expect(betweenMainAndFooter).not.toMatch(/<section\b/i);
   });
 
-  test('docs/quiz/index.html exposes an <h1> on every quiz screen and sequential h1 -> h2 -> h3 on results', () => {
+  test('docs/quiz/index.html exposes a single <h1> (#intro-heading), <h2> for #question-title and #result-tier-title, and sequential headings on results', () => {
     const html = fs.readFileSync(path.join(DOCS_DIR, 'quiz/index.html'), 'utf8');
+    const visibleHtml = html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<!--[\s\S]*?-->/g, ' ');
 
-    expect(html).toMatch(/<h1\b[^>]*id="intro-heading"[^>]*>/i);
-    expect(html).toMatch(/<h1\b[^>]*id="question-title"[^>]*>/i);
-    expect(html).toMatch(/<h1\b[^>]*id="result-tier-title"[^>]*>/i);
+    const h1Tags = visibleHtml.match(/<h1\b[^>]*>/gi) || [];
+    expect(h1Tags).toHaveLength(1);
+    expect(html).toMatch(/<h1\b[^>]*id="intro-heading"[^>]*tabindex="-1"[^>]*>/i);
+    expect(html).toMatch(/<h2\b[^>]*id="question-title"[^>]*tabindex="-1"[^>]*>/i);
+    expect(html).toMatch(/<h2\b[^>]*id="result-tier-title"[^>]*tabindex="-1"[^>]*>/i);
 
     const resultsMatch = html.match(
       /<section\b[^>]*id="screen-results"[^>]*>([\s\S]*?)<\/section>/i
@@ -101,10 +119,11 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
     const resultsHeadings = [...resultsMatch![1].matchAll(/<(h[1-6])\b/gi)].map((m) =>
       Number(m[1][1])
     );
-    expect(resultsHeadings[0]).toBe(1);
+    expect(resultsHeadings[0]).toBe(2);
     for (let i = 1; i < resultsHeadings.length; i += 1) {
       expect(resultsHeadings[i]).toBeLessThanOrEqual(resultsHeadings[i - 1] + 1);
     }
+    expect(resultsHeadings).not.toContain(1);
     expect(resultsHeadings).not.toContain(4);
   });
 

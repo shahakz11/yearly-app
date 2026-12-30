@@ -8,6 +8,7 @@ import {
 setupGasGlobals();
 
 const Observability = require('../Observability');
+const PiiRedactor = require('../PiiRedactor');
 const AddOn = require('../AddOn');
 const AutoGifterCore = require('../CoreEngine');
 
@@ -166,7 +167,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
           'INFO',
           'RingBufferTest',
           `Diagnostic entry #${i} ` + 'x'.repeat(160),
-          { durationMs: i },
+          { durationMs: i, persistHealthLog: true },
           null,
           'gas_addon'
         );
@@ -257,7 +258,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
 
       try {
         Observability.log(
-          'INFO',
+          'WARN',
           'ErrorTest',
           'Testing storage failure visibility',
           {},
@@ -273,6 +274,274 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         errorSpy.mockRestore();
         setPropSpy.mockRestore();
         getPropSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('7. Selective Persistence (WARN/ERROR/CRITICAL & Milestones), Single-Pass Redaction & RPC Budget', () => {
+    it('writes routine INFO and DEBUG logs only to Cloud Logging with 0 PropertiesService RPCs', () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const userProps = MockPropertiesService.getUserProperties();
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const setPropSpy = jest.spyOn(userProps, 'setProperty');
+
+      try {
+        Observability.log(
+          'INFO',
+          'AddOn',
+          "Routine open for Sarah Connor's Birthday (sarah@example.com)",
+          { recipientName: 'Sarah Connor', email: 'sarah@example.com' }
+        );
+        Observability.log('DEBUG', 'AddOn', 'Debug trace without persistence flag', {
+          step: 'lookup',
+        });
+
+        expect(logSpy).toHaveBeenCalledTimes(2);
+        const firstPayload = String(logSpy.mock.calls[0][0]);
+        expect(firstPayload).not.toContain('Sarah Connor');
+        expect(firstPayload).not.toContain('sarah@example.com');
+        expect(firstPayload).toContain('[REDACTED_EMAIL]');
+
+        expect(getPropSpy).not.toHaveBeenCalled();
+        expect(setPropSpy).not.toHaveBeenCalled();
+        expect(Observability.getHealthLogs()).toEqual([]);
+      } finally {
+        logSpy.mockRestore();
+        getPropSpy.mockRestore();
+        setPropSpy.mockRestore();
+      }
+    });
+
+    it('persists WARN, ERROR, CRITICAL, and persistHealthLog:true entries under MAX_PROPERTY_BYTES and renders them in onViewHealthLogsCard', () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      try {
+        Observability.log('WARN', 'AddOn', 'Slow card render (1800ms)', { durationMs: 1800 });
+        Observability.log('ERROR', 'AddOn', 'Calendar API timeout', {}, new Error('Timeout'));
+        Observability.log('CRITICAL', 'AddOn', 'Fatal initialization failure');
+        Observability.log('INFO', 'AddOn', 'Sync milestone complete', {
+          persistHealthLog: true,
+          durationMs: 420,
+        });
+
+        const raw = MockPropertiesService.getUserProperties().getProperty(
+          Observability.HEALTH_LOGS_PROP_KEY
+        );
+        expect(raw).toBeTruthy();
+        expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThanOrEqual(
+          Observability.MAX_PROPERTY_BYTES
+        );
+
+        const logs = Observability.getHealthLogs();
+        expect(logs).toHaveLength(4);
+        expect(logs.map((l: any) => l.severity)).toEqual(['INFO', 'CRITICAL', 'ERROR', 'WARN']);
+        expect(logs[0].message).toBe('Sync milestone complete');
+
+        const card = AddOn.onViewHealthLogsCard({});
+        const serializedCard = JSON.stringify(card);
+        expect(serializedCard).toContain('Slow card render (1800ms)');
+        expect(serializedCard).toContain('Calendar API timeout');
+        expect(serializedCard).toContain('Fatal initialization failure');
+        expect(serializedCard).toContain('Sync milestone complete');
+      } finally {
+        logSpy.mockRestore();
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('invokes PiiRedactor.redactEntry exactly once per Observability.log call while direct recordHealthLog still redacts PII', () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const redactSpy = jest.spyOn(PiiRedactor, 'redactEntry');
+
+      try {
+        Observability.log('INFO', 'AddOn', 'Routine info message');
+        expect(redactSpy).toHaveBeenCalledTimes(1);
+
+        redactSpy.mockClear();
+        Observability.log('WARN', 'AddOn', 'Warning message persisted');
+        expect(redactSpy).toHaveBeenCalledTimes(1);
+
+        redactSpy.mockClear();
+        Observability.log('ERROR', 'AddOn', 'Error message persisted');
+        expect(redactSpy).toHaveBeenCalledTimes(1);
+
+        redactSpy.mockClear();
+        Observability.log('INFO', 'AddOn', 'Milestone message persisted', {
+          persistHealthLog: true,
+        });
+        expect(redactSpy).toHaveBeenCalledTimes(1);
+
+        redactSpy.mockClear();
+        Observability.recordHealthLog({
+          severity: 'WARN',
+          component: 'DirectCaller',
+          message: "Direct log for Sarah Connor's Birthday (sarah@example.com)",
+        });
+        expect(redactSpy).toHaveBeenCalledTimes(1);
+
+        const logs = Observability.getHealthLogs(1);
+        expect(logs).toHaveLength(1);
+        expect(logs[0].message).not.toContain('Sarah Connor');
+        expect(logs[0].message).not.toContain('sarah@example.com');
+        expect(logs[0].message).toContain('[REDACTED_EMAIL]');
+      } finally {
+        logSpy.mockRestore();
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+        redactSpy.mockRestore();
+      }
+    });
+
+    it('benchmark & regression: happy-path onCalendarEventOpen performs 0 logging storage RPCs', () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const userProps = MockPropertiesService.getUserProperties();
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const setPropSpy = jest.spyOn(userProps, 'setProperty');
+
+      try {
+        (global as any).Calendar.addEvent('primary', {
+          id: 'evt-bench-open-1',
+          summary: "Alex's Birthday",
+          description: '',
+          start: { date: '2026-11-15' },
+          end: { date: '2026-11-16' },
+        });
+
+        const card = AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt-bench-open-1' },
+        });
+        expect(card).toBeDefined();
+        expect(card.type).toBe('Card');
+
+        const healthLogGets = getPropSpy.mock.calls.filter(
+          (call) => call[0] === Observability.HEALTH_LOGS_PROP_KEY
+        );
+        const healthLogSets = setPropSpy.mock.calls.filter(
+          (call) => call[0] === Observability.HEALTH_LOGS_PROP_KEY
+        );
+        expect(healthLogGets).toHaveLength(0);
+        expect(healthLogSets).toHaveLength(0);
+        expect(setPropSpy).not.toHaveBeenCalled();
+      } finally {
+        logSpy.mockRestore();
+        getPropSpy.mockRestore();
+        setPropSpy.mockRestore();
+      }
+    });
+
+    it('benchmark & regression: 10-event onSyncAllCelebrations enrichment performs at most 2 logging storage RPCs', () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const userProps = MockPropertiesService.getUserProperties();
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const setPropSpy = jest.spyOn(userProps, 'setProperty');
+
+      try {
+        const now = new Date();
+        for (let i = 1; i <= 10; i++) {
+          const startDate = new Date(now.getTime() + i * 24 * 60 * 60 * 1000);
+          const endDate = new Date(startDate.getTime() + 24 * 60 * 60 * 1000);
+          const fmt = (d: Date) =>
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          (global as any).Calendar.addEvent('primary', {
+            id: `evt-bench-sync-${i}`,
+            summary: `Friend${i}'s Birthday`,
+            description: '',
+            start: { date: fmt(startDate) },
+            end: { date: fmt(endDate) },
+          });
+        }
+
+        const resp = AddOn.onSyncAllCelebrations({
+          parameters: { enrichEvents: 'true' },
+        });
+        expect(resp).toBeDefined();
+
+        const healthLogGets = getPropSpy.mock.calls.filter(
+          (call) => call[0] === Observability.HEALTH_LOGS_PROP_KEY
+        );
+        const healthLogSets = setPropSpy.mock.calls.filter(
+          (call) => call[0] === Observability.HEALTH_LOGS_PROP_KEY
+        );
+        const totalLoggingRpcs = healthLogGets.length + healthLogSets.length;
+        expect(totalLoggingRpcs).toBeLessThanOrEqual(2);
+        expect(healthLogSets).toHaveLength(1);
+
+        const logs = Observability.getHealthLogs();
+        expect(logs).toHaveLength(1);
+        expect(logs[0].message).toContain('Batch sync complete');
+        expect(logs[0].message).toContain('Newly enriched: 10');
+      } finally {
+        logSpy.mockRestore();
+        getPropSpy.mockRestore();
+        setPropSpy.mockRestore();
+      }
+    });
+
+    it('regression: prior WARN/ERROR/CRITICAL logs survive 30 routine INFO logs and a full autoSyncWeeklyTrigger run', () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      try {
+        Observability.log('ERROR', 'AddOn', 'Prior quota error must survive');
+        Observability.log('WARN', 'AddOn', 'Prior slow render warning must survive');
+        Observability.log('CRITICAL', 'AddOn', 'Prior critical alert must survive');
+
+        for (let i = 0; i < 30; i++) {
+          Observability.log('INFO', 'AddOn', `Routine INFO log #${i}`);
+        }
+
+        const afterRoutineInfo = Observability.getHealthLogs();
+        expect(afterRoutineInfo).toHaveLength(3);
+        expect(afterRoutineInfo.map((l: any) => l.message)).toEqual([
+          'Prior critical alert must survive',
+          'Prior slow render warning must survive',
+          'Prior quota error must survive',
+        ]);
+
+        // Seed upcoming celebrations and run weekly background sync
+        MockPropertiesService.getUserProperties().setProperty('autogifter_auto_enrich', 'true');
+        const now = new Date();
+        for (let i = 1; i <= 5; i++) {
+          const startDate = new Date(now.getTime() + i * 24 * 60 * 60 * 1000);
+          const endDate = new Date(startDate.getTime() + 24 * 60 * 60 * 1000);
+          const fmt = (d: Date) =>
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          (global as any).Calendar.addEvent('primary', {
+            id: `evt-weekly-survive-${i}`,
+            summary: `Colleague${i}'s Birthday`,
+            description: '',
+            start: { date: fmt(startDate) },
+            end: { date: fmt(endDate) },
+          });
+        }
+
+        const weeklySummary = AddOn.autoSyncWeeklyTrigger();
+        expect(weeklySummary).toBeDefined();
+        expect(weeklySummary.persistHealthLog).toBeUndefined();
+
+        const afterWeeklySync = Observability.getHealthLogs();
+        expect(afterWeeklySync).toHaveLength(4);
+        expect(afterWeeklySync[0].message).toBe('Weekly background sync summary');
+        expect(afterWeeklySync[0].component).toBe('AddOn:autoSyncWeeklyTrigger');
+        expect(afterWeeklySync.map((l: any) => l.message)).toContain(
+          'Prior quota error must survive'
+        );
+        expect(afterWeeklySync.map((l: any) => l.message)).toContain(
+          'Prior slow render warning must survive'
+        );
+        expect(afterWeeklySync.map((l: any) => l.message)).toContain(
+          'Prior critical alert must survive'
+        );
+      } finally {
+        logSpy.mockRestore();
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
       }
     });
   });

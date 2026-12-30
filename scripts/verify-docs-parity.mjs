@@ -8,6 +8,9 @@
  *  5. Sitemap-to-llms.txt and llms-full.txt canonical URL parity
  *  6. Manifest-to-docs permission & OAuth scope parity (extension/manifest.json & gas/appsscript.json)
  *  7. Cross-page #app JSON-LD entity integrity & Quiz @graph structure
+ *  8. Extension version parity across docs/index.html, docs/llms.txt, docs/llms-full.txt, and README.md
+ *  9. Visible FTC affiliate disclosures and footer links on all four SEO intent hubs
+ * 10. Static Google Workspace Marketplace href/target/rel attributes on all [data-gwm-cta] anchors
  *
  * Zero external dependencies — runs cleanly in Node.js >= 18.
  */
@@ -19,6 +22,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_DOCS_DIR = path.resolve(DEFAULT_REPO_ROOT, 'docs');
 const APP_ENTITY_ID = 'https://yearly.click/#app';
+const GWM_MARKETPLACE_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
+
+export const SEO_INTENT_HUB_PAGES = [
+  'google-calendar-birthday-reminders/index.html',
+  'send-flowers-from-google-calendar/index.html',
+  'how-to-never-forget-birthdays/index.html',
+  'yearly-vs-calendar-reminders-and-florists/index.html',
+];
 
 export const PUBLIC_HTML_PAGES = [
   'index.html',
@@ -361,6 +372,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   const activeTagMap = new Map();
   let usesConversionHelper = false;
   const pagesMissingAnalytics = [];
+  const pagesBlockingAnalytics = [];
+  const pagesAnalyticsBeforeStylesheet = [];
+  const pagesMissingGtmPreconnect = [];
 
   const addTagForPage = (id, page) => {
     if (!activeTagMap.has(id)) activeTagMap.set(id, []);
@@ -381,6 +395,39 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     }
     if (/\bgtag_report_conversion\b/.test(html) && page !== 'privacy.html') {
       usesConversionHelper = true;
+    }
+
+    const headMatch = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+    const headHtml = headMatch ? headMatch[1] : '';
+    const analyticsTagMatch = html.match(
+      /<script\b[^>]*\bsrc\s*=\s*(?:"[^"]*(?:^|\/)analytics\.js(?:[?#][^"]*)?"|'[^']*(?:^|\/)analytics\.js(?:[?#][^']*)?')[^>]*>/i
+    );
+    if (analyticsTagMatch) {
+      if (!/\b(?:defer|async)\b/i.test(analyticsTagMatch[0])) {
+        pagesBlockingAnalytics.push(page);
+      }
+      const headAnalyticsMatch = headHtml.match(
+        /<script\b[^>]*\bsrc\s*=\s*(?:"[^"]*(?:^|\/)analytics\.js(?:[?#][^"]*)?"|'[^']*(?:^|\/)analytics\.js(?:[?#][^']*)?')[^>]*>/i
+      );
+      if (headAnalyticsMatch) {
+        const stylesheetMatches = [
+          ...headHtml.matchAll(/<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*>/gi),
+        ];
+        if (stylesheetMatches.length > 0) {
+          const lastStylesheet = stylesheetMatches[stylesheetMatches.length - 1];
+          const lastStylesheetEnd = (lastStylesheet.index ?? 0) + lastStylesheet[0].length;
+          if ((headAnalyticsMatch.index ?? -1) < lastStylesheetEnd) {
+            pagesAnalyticsBeforeStylesheet.push(page);
+          }
+        }
+      }
+    }
+    if (
+      !/<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/www\.googletagmanager\.com["'][^>]*>/i.test(
+        headHtml
+      )
+    ) {
+      pagesMissingGtmPreconnect.push(page);
     }
 
     const pageDir = path.dirname(path.join(resolvedDocsDir, page));
@@ -424,6 +471,36 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   } else {
     fail(
       `public HTML page(s) missing assets/analytics.js include: ${pagesMissingAnalytics.join(', ')}`
+    );
+  }
+
+  if (pagesBlockingAnalytics.length === 0) {
+    pass(
+      `all ${pageContents.size} public HTML pages load assets/analytics.js non-blocking (defer/async)`
+    );
+  } else {
+    fail(
+      `public HTML page(s) load assets/analytics.js without defer or async: ${pagesBlockingAnalytics.join(', ')}`
+    );
+  }
+
+  if (pagesAnalyticsBeforeStylesheet.length === 0) {
+    pass(
+      `all ${pageContents.size} public HTML pages place assets/analytics.js after head stylesheets`
+    );
+  } else {
+    fail(
+      `public HTML page(s) place assets/analytics.js before stylesheet links in <head>: ${pagesAnalyticsBeforeStylesheet.join(', ')}`
+    );
+  }
+
+  if (pagesMissingGtmPreconnect.length === 0) {
+    pass(
+      `all ${pageContents.size} public HTML pages include <link rel="preconnect" href="https://www.googletagmanager.com">`
+    );
+  } else {
+    fail(
+      `public HTML page(s) missing https://www.googletagmanager.com preconnect hint: ${pagesMissingGtmPreconnect.join(', ')}`
     );
   }
 
@@ -494,12 +571,38 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     }
   }
 
-  // 4. Cross-page reminder cadence consistency (14d, 7d, 3d, 1d; defaulting to 7d and 3d; weekly 30-day sync)
+  // 4. Cross-page reminder cadence consistency (14d, 7d, 3d, 1d; defaulting to 7d and 3d; accurate sync copy on intent hubs)
+  const INTENT_HUB_PAGES = new Set([
+    'google-calendar-birthday-reminders/index.html',
+    'send-flowers-from-google-calendar/index.html',
+    'how-to-never-forget-birthdays/index.html',
+    'yearly-vs-calendar-reminders-and-florists/index.html',
+  ]);
   for (const [page, html] of pageContents.entries()) {
     const text = normalizeHtmlText(html);
     const hasOptions =
       /\b14d\b/i.test(text) && /\b7d\b/i.test(text) && /\b3d\b/i.test(text) && /\b1d\b/i.test(text);
     const hasDefaults = /defaulting\s+to\s+7d\s+and\s+3d/i.test(text);
+
+    if (INTENT_HUB_PAGES.has(page)) {
+      const hasAccurateSync =
+        /daily\s+24-hour/i.test(text) && /\b365-day\b/i.test(text) && /weekly/i.test(text);
+      const hasStaleWeekly30 = /weekly\s+30-day/i.test(text);
+      if (hasOptions && hasDefaults && hasAccurateSync && !hasStaleWeekly30) {
+        pass(
+          `docs/${page}: reminder cadence aligned (14d/7d/3d/1d, defaulting to 7d and 3d, daily 24-hour Chrome sync & 365-day Workspace window)`
+        );
+      } else {
+        const missing = [];
+        if (!hasOptions) missing.push('14d/7d/3d/1d options');
+        if (!hasDefaults) missing.push('defaulting to 7d and 3d');
+        if (!hasAccurateSync) missing.push('daily 24-hour Chrome sync & 365-day Workspace window');
+        if (hasStaleWeekly30) missing.push('contains stale weekly 30-day claim');
+        fail(`docs/${page}: missing standardized reminder cadence details (${missing.join(', ')})`);
+      }
+      continue;
+    }
+
     const hasWeekly30 =
       /weekly/i.test(text) && /\b30(?:-day|\s+calendar\s+days|\s+days)\b/i.test(text);
 
@@ -552,6 +655,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   // 6. Manifest-to-docs permission & OAuth scope parity (extension/manifest.json & gas/appsscript.json)
   const extManifestPath = path.join(repoRoot, 'extension', 'manifest.json');
   const gasManifestPath = path.join(repoRoot, 'gas', 'appsscript.json');
+  let expectedExtensionVersion = '';
 
   if (!fs.existsSync(extManifestPath)) {
     fail(`Missing Chrome Extension manifest at ${extManifestPath}`);
@@ -560,6 +664,8 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   } else {
     const extManifest = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
     const gasManifest = JSON.parse(fs.readFileSync(gasManifestPath, 'utf8'));
+    expectedExtensionVersion =
+      typeof extManifest.version === 'string' ? extManifest.version.trim() : '';
 
     const extPermissions = Array.isArray(extManifest.permissions) ? extManifest.permissions : [];
     const extScopes = Array.isArray(extManifest.oauth2?.scopes) ? extManifest.oauth2.scopes : [];
@@ -732,6 +838,97 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
         }
       }
     }
+
+    // 6e. marketing-kit/gwm-store-listing.md Section 4 & Section 5 GAS OAuth scope parity
+    const gwmListingPath = path.join(repoRoot, 'marketing-kit', 'gwm-store-listing.md');
+    if (fs.existsSync(gwmListingPath)) {
+      const gwmMarkdown = fs.readFileSync(gwmListingPath, 'utf8');
+      const sec4Match =
+        /##\s*4\.\s*OAuth Scope Parity Checklist[\s\S]*?(?=\n---|\n##\s*5\.|$)/i.exec(gwmMarkdown);
+      if (!sec4Match) {
+        fail('marketing-kit/gwm-store-listing.md: missing Section 4 OAuth Scope Parity Checklist');
+      } else {
+        const gasSet = new Set(gasScopes);
+        const gwmEntries = sec4Match[0]
+          .split(/\r?\n/)
+          .map((line) => {
+            const trimmed = line.trim();
+            const numberedRow = /^\|\s*\d+\s*\|\s*`([^`]+)`\s*\|/.exec(trimmed);
+            if (numberedRow) return numberedRow[1].trim();
+            const uriRow = /^\|\s*[^|]+\|\s*`(https:\/\/[^`]+)`\s*\|/.exec(trimmed);
+            return uriRow ? uriRow[1].trim() : null;
+          })
+          .filter(Boolean);
+        const gwmSet = new Set(gwmEntries);
+        const missingGwm = gasScopes.filter((s) => !gwmSet.has(s));
+        const extraGwm = gwmEntries.filter((s) => !gasSet.has(s));
+        const hasDuplicates = gwmEntries.length !== gwmSet.size;
+
+        if (missingGwm.length === 0 && extraGwm.length === 0 && !hasDuplicates) {
+          pass(
+            `marketing-kit/gwm-store-listing.md Section 4 vs gas/appsscript.json: exact 1-to-1 parity (${gasScopes.length} scopes)`
+          );
+        } else {
+          const details = [];
+          if (missingGwm.length > 0) details.push(`missing: ${missingGwm.join(', ')}`);
+          if (extraGwm.length > 0) details.push(`extra/stale: ${extraGwm.join(', ')}`);
+          if (hasDuplicates) details.push('contains duplicate scope rows');
+          fail(
+            `marketing-kit/gwm-store-listing.md Section 4 vs gas/appsscript.json: ${details.join('; ')}`
+          );
+        }
+
+        const sec4CountMatches = [
+          ...sec4Match[0].matchAll(/\b(\d+)\s+(?:active\s+)?(?:OAuth\s+)?scopes\b/gi),
+        ];
+        const sec4WrongCounts = sec4CountMatches
+          .map((m) => Number(m[1]))
+          .filter((n) => n !== gasScopes.length);
+        if (sec4CountMatches.length === 0) {
+          fail(
+            `marketing-kit/gwm-store-listing.md: Section 4 missing explicit declared scope count (${gasScopes.length})`
+          );
+        } else if (sec4WrongCounts.length > 0) {
+          fail(
+            `marketing-kit/gwm-store-listing.md: Section 4 states stale OAuth scope count (${sec4WrongCounts.join(', ')}) instead of ${gasScopes.length}`
+          );
+        } else {
+          pass(
+            `marketing-kit/gwm-store-listing.md: Section 4 declared scope count matches gas/appsscript.json (${gasScopes.length})`
+          );
+        }
+      }
+
+      const sec5Match =
+        /##\s*5\.\s*Store Listing Maintenance Checklist[\s\S]*?(?=\n---|\n##\s*6\.|$)/i.exec(
+          gwmMarkdown
+        );
+      if (!sec5Match) {
+        fail(
+          'marketing-kit/gwm-store-listing.md: missing Section 5 Store Listing Maintenance Checklist'
+        );
+      } else {
+        const sec5CountMatches = [
+          ...sec5Match[0].matchAll(/\b(\d+)\s+(?:active\s+)?(?:OAuth\s+)?scopes\b/gi),
+        ];
+        const sec5WrongCounts = sec5CountMatches
+          .map((m) => Number(m[1]))
+          .filter((n) => n !== gasScopes.length);
+        if (sec5CountMatches.length === 0) {
+          fail(
+            `marketing-kit/gwm-store-listing.md: Section 5 missing explicit declared scope count (${gasScopes.length})`
+          );
+        } else if (sec5WrongCounts.length > 0) {
+          fail(
+            `marketing-kit/gwm-store-listing.md: Section 5 states stale OAuth scope count (${sec5WrongCounts.join(', ')}) instead of ${gasScopes.length}`
+          );
+        } else {
+          pass(
+            `marketing-kit/gwm-store-listing.md: Section 5 declared scope count matches gas/appsscript.json (${gasScopes.length})`
+          );
+        }
+      }
+    }
   }
 
   // 7. Cross-page #app JSON-LD entity integrity & Quiz @graph verification
@@ -781,6 +978,18 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
           fail(
             `docs/index.html: canonical ${APP_ENTITY_ID} SoftwareApplication missing field(s): ${missingFields.join(', ')}`
           );
+        }
+
+        if (expectedExtensionVersion) {
+          if (fullAppNodes[0].softwareVersion === expectedExtensionVersion) {
+            pass(
+              `docs/index.html: JSON-LD softwareVersion matches extension/manifest.json (${expectedExtensionVersion})`
+            );
+          } else {
+            fail(
+              `docs/index.html: JSON-LD softwareVersion is "${fullAppNodes[0].softwareVersion}" instead of extension/manifest.json version "${expectedExtensionVersion}"`
+            );
+          }
         }
       }
     } else {
@@ -837,6 +1046,144 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     }
   }
 
+  // 8. Extension version parity across docs/llms.txt, docs/llms-full.txt, and README.md
+  if (expectedExtensionVersion) {
+    const checkVersionPatterns = (filePath, label, patterns) => {
+      if (!fs.existsSync(filePath)) {
+        fail(`${label}: file missing for version parity check`);
+        return;
+      }
+      const content = fs.readFileSync(filePath, 'utf8');
+      const mismatches = [];
+      for (const { name, regex } of patterns) {
+        const match = regex.exec(content);
+        if (!match) {
+          mismatches.push(`${name} (pattern not found)`);
+        } else if (match[1] !== expectedExtensionVersion) {
+          mismatches.push(`${name} (found "${match[1]}", expected "${expectedExtensionVersion}")`);
+        }
+      }
+      if (mismatches.length === 0) {
+        pass(
+          `${label}: all ${patterns.length} version reference(s) match extension/manifest.json (${expectedExtensionVersion})`
+        );
+      } else {
+        fail(`${label}: version drift vs extension/manifest.json — ${mismatches.join('; ')}`);
+      }
+    };
+
+    checkVersionPatterns(path.join(docsDir, 'llms.txt'), 'docs/llms.txt', [
+      {
+        name: 'Chrome Extension Version',
+        regex: /\*\*Chrome Extension Version\*\*:\s*([0-9]+\.[0-9]+\.[0-9]+)/,
+      },
+    ]);
+
+    checkVersionPatterns(llmsFullPath, 'docs/llms-full.txt', [
+      {
+        name: 'intro summary',
+        regex: /Google Chrome Extension \(v([0-9]+\.[0-9]+\.[0-9]+)\)/,
+      },
+      {
+        name: 'Current Chrome Extension Version',
+        regex: /\*\*Current Chrome Extension Version\*\*:\s*([0-9]+\.[0-9]+\.[0-9]+)/,
+      },
+      {
+        name: 'Installation Source row',
+        regex: /Chrome Web Store \(Live,\s*v([0-9]+\.[0-9]+\.[0-9]+)\)/,
+      },
+    ]);
+
+    checkVersionPatterns(path.join(repoRoot, 'README.md'), 'README.md', [
+      {
+        name: 'header Current version',
+        regex: /Current version:\s*\*\*([0-9]+\.[0-9]+\.[0-9]+)\*\*/,
+      },
+      {
+        name: 'Surfaces Manifest V3 version',
+        regex: /Manifest V3\s*[—-]\s*v([0-9]+\.[0-9]+\.[0-9]+)/,
+      },
+      {
+        name: 'Code Layout extension comment',
+        regex: /Chrome Extension Manifest V3 \(v([0-9]+\.[0-9]+\.[0-9]+)\)/,
+      },
+      {
+        name: 'Load Unpacked Extension step',
+        regex: /appears in your extension list with version `([0-9]+\.[0-9]+\.[0-9]+)`/,
+      },
+    ]);
+  }
+
+  // 9. Visible FTC affiliate disclosure & footer link on all four SEO intent hubs
+  for (const page of SEO_INTENT_HUB_PAGES) {
+    const html = pageContents.get(page);
+    if (!html) continue;
+    const visibleText = normalizeHtmlText(html);
+    const hasFtcDisclosure =
+      /FTC 16 CFR Part 255/i.test(visibleText) &&
+      /affiliate/i.test(visibleText) &&
+      /(?:commission|referral fee)/i.test(visibleText);
+    const footerMatch = /<footer\b[^>]*>([\s\S]*?)<\/footer>/i.exec(html);
+    const hasFooterLink =
+      footerMatch !== null &&
+      /href\s*=\s*["']\.\.\/terms\.html#affiliate-disclosure["']/i.test(footerMatch[1]);
+
+    if (hasFtcDisclosure && hasFooterLink) {
+      pass(
+        `docs/${page}: includes visible FTC 16 CFR Part 255 affiliate disclosure and footer link`
+      );
+    } else {
+      const missing = [];
+      if (!hasFtcDisclosure) missing.push('visible FTC 16 CFR Part 255 affiliate disclosure text');
+      if (!hasFooterLink) missing.push('footer link to ../terms.html#affiliate-disclosure');
+      fail(`docs/${page}: missing ${missing.join(' and ')}`);
+    }
+  }
+
+  // 10. Static Google Workspace Marketplace href/target/rel on all [data-gwm-cta] anchors
+  const getTagAttr = (tag, attrName) => {
+    const re = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i');
+    const match = re.exec(tag);
+    if (!match) return null;
+    return decodeHtmlEntities((match[1] ?? match[2] ?? '').trim());
+  };
+
+  for (const page of ['index.html', ...SEO_INTENT_HUB_PAGES]) {
+    const html = pageContents.get(page);
+    if (!html) continue;
+    const gwmAnchors = [...html.matchAll(/<a\b[^>]*>/gi)]
+      .map((m) => m[0])
+      .filter((tag) => /\bdata-gwm-cta\s*=/i.test(tag));
+
+    if (gwmAnchors.length === 0) {
+      fail(`docs/${page}: expected at least one [data-gwm-cta] anchor, found 0`);
+      continue;
+    }
+
+    const invalid = [];
+    for (const tag of gwmAnchors) {
+      const ctaId = getTagAttr(tag, 'data-gwm-cta') || 'unknown';
+      const href = getTagAttr(tag, 'href');
+      const target = getTagAttr(tag, 'target');
+      const rel = getTagAttr(tag, 'rel');
+      if (href !== GWM_MARKETPLACE_URL || target !== '_blank' || rel !== 'noopener noreferrer') {
+        invalid.push(
+          `${ctaId} (href=${href || 'missing'}, target=${target || 'missing'}, rel=${rel || 'missing'})`
+        );
+      }
+    }
+
+    if (invalid.length === 0) {
+      pass(
+        `docs/${page}: all ${gwmAnchors.length} [data-gwm-cta] anchor(s) have static Marketplace href, target="_blank", and rel="noopener noreferrer"`
+      );
+    } else {
+      fail(
+        `docs/${page}: [data-gwm-cta] anchor(s) missing static Marketplace attributes: ${invalid.join('; ')}`
+      );
+    }
+  }
+
   return { passes, failures };
 }
 
@@ -847,9 +1194,14 @@ function runCli() {
   if (dirFlagIdx !== -1 && args[dirFlagIdx + 1]) {
     docsDir = path.resolve(args[dirFlagIdx + 1]);
   }
+  let repoRoot = DEFAULT_REPO_ROOT;
+  const repoRootFlagIdx = args.indexOf('--repo-root');
+  if (repoRootFlagIdx !== -1 && args[repoRootFlagIdx + 1]) {
+    repoRoot = path.resolve(args[repoRootFlagIdx + 1]);
+  }
 
   console.log(`=== Verifying docs/ Content & FAQ Schema Parity (${docsDir}) ===`);
-  const { passes, failures } = checkDocsParity(docsDir);
+  const { passes, failures } = checkDocsParity(docsDir, { repoRoot });
   for (const msg of passes) console.log(`  ✓ ${msg}`);
   for (const msg of failures) console.error(`  ✗ ${msg}`);
   console.log(`\nParity Summary: ${passes.length} passed, ${failures.length} failed.`);
