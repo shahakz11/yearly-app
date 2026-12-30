@@ -16,6 +16,9 @@ var MANUAL_SYNC_BUDGET_MS = 3500;
 var MANUAL_SYNC_MAX_ENRICH = 10;
 var MANUAL_SYNC_PAGE_SIZE = 25;
 var WEEKLY_SYNC_BUDGET_MS = 270000;
+var MAX_ENRICHMENT_SNAPSHOTS = 50;
+var SNAPSHOT_INDEX_PROP = 'autogifter_snapshot_index';
+var SNAPSHOT_PROP_PREFIX = 'autogifter_snap_';
 var SYNC_CURSOR_PROP_KEY = 'autogifter_sync_cursor';
 var YEARLY_SUPPORT_URL = 'https://yearly.click/support.html';
 
@@ -820,6 +823,241 @@ function saveUserSyncWindowDays(days) {
 }
 
 /**
+ * Helper to check whether the user explicitly opted into automatic enrichment during sync.
+ * Defaults to false (strictly read-only sync unless opted in).
+ *
+ * @return {boolean}
+ */
+function getAutoEnrichOnSyncEnabled() {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var val = PropertiesService.getUserProperties().getProperty('autogifter_auto_enrich_on_sync');
+      return val === 'true';
+    }
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      throw err;
+    }
+  }
+  return false;
+}
+
+/**
+ * Helper to persist the user's auto-enrich-on-sync preference.
+ *
+ * @param {boolean} enabled
+ */
+function saveAutoEnrichOnSyncEnabled(enabled) {
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      PropertiesService.getUserProperties().setProperty(
+        'autogifter_auto_enrich_on_sync',
+        enabled ? 'true' : 'false'
+      );
+    }
+  } catch (_) {}
+}
+
+function buildSnapshotKey(calendarId, eventId) {
+  return String(calendarId || 'primary') + '::' + String(eventId || '');
+}
+
+function cloneRemindersForSnapshot(reminders) {
+  if (!reminders || typeof reminders !== 'object') {
+    return null;
+  }
+  var cloned = {};
+  if (typeof reminders.useDefault === 'boolean') {
+    cloned.useDefault = reminders.useDefault;
+  }
+  if (Array.isArray(reminders.overrides)) {
+    cloned.overrides = reminders.overrides.map(function (o) {
+      return { method: String(o.method || 'popup'), minutes: Number(o.minutes) };
+    });
+  }
+  return cloned;
+}
+
+function readSnapshotIndex(userProps) {
+  if (!userProps || typeof userProps.getProperty !== 'function') return [];
+  try {
+    var raw = userProps.getProperty(SNAPSHOT_INDEX_PROP);
+    if (!raw) return [];
+    var parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+/**
+ * Retrieves a saved pre-enrichment snapshot for a calendar event from PropertiesService.
+ *
+ * @param {string} calendarId
+ * @param {string} eventId
+ * @return {Object|null}
+ */
+function getEnrichmentSnapshot(calendarId, eventId) {
+  if (!eventId) return null;
+  try {
+    if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
+      return null;
+    }
+    var userProps = PropertiesService.getUserProperties();
+    var key = buildSnapshotKey(calendarId, eventId);
+    var raw = userProps.getProperty(SNAPSHOT_PROP_PREFIX + key);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Persists a pre-enrichment snapshot in PropertiesService.getUserProperties()
+ * with LRU eviction capped at MAX_ENRICHMENT_SNAPSHOTS (50) entries.
+ * Never overwrites the original pre-enrichment description/reminders if a snapshot already exists.
+ *
+ * @param {string} calendarId
+ * @param {string} eventId
+ * @param {Object} snapshotData
+ * @return {Object|null}
+ */
+function saveEnrichmentSnapshot(calendarId, eventId, snapshotData) {
+  if (!eventId) return null;
+  try {
+    if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
+      return null;
+    }
+    var userProps = PropertiesService.getUserProperties();
+    var key = buildSnapshotKey(calendarId, eventId);
+    var existing = getEnrichmentSnapshot(calendarId, eventId);
+    var data = snapshotData || {};
+
+    var record = existing
+      ? {
+          key: key,
+          calendarId: existing.calendarId || String(calendarId || 'primary'),
+          eventId: existing.eventId || String(eventId),
+          originalDescription:
+            typeof existing.originalDescription === 'string'
+              ? existing.originalDescription
+              : String(data.originalDescription || ''),
+          originalReminders:
+            existing.originalReminders !== undefined
+              ? existing.originalReminders
+              : cloneRemindersForSnapshot(data.originalReminders),
+          recurringEventId: existing.recurringEventId || data.recurringEventId || null,
+          masterOriginalDescription:
+            typeof existing.masterOriginalDescription === 'string'
+              ? existing.masterOriginalDescription
+              : typeof data.masterOriginalDescription === 'string'
+                ? data.masterOriginalDescription
+                : null,
+          masterOriginalReminders:
+            existing.masterOriginalReminders !== undefined
+              ? existing.masterOriginalReminders
+              : cloneRemindersForSnapshot(data.masterOriginalReminders),
+          companionEventId: data.companionEventId || existing.companionEventId || null,
+          companionCalendarId:
+            data.companionCalendarId ||
+            existing.companionCalendarId ||
+            (data.companionEventId ? 'primary' : null),
+          isReadOnlySource: Boolean(existing.isReadOnlySource || data.isReadOnlySource),
+          updatedAt: Date.now(),
+        }
+      : {
+          key: key,
+          calendarId: String(calendarId || 'primary'),
+          eventId: String(eventId),
+          originalDescription: String(data.originalDescription || ''),
+          originalReminders: cloneRemindersForSnapshot(data.originalReminders),
+          recurringEventId: data.recurringEventId || null,
+          masterOriginalDescription:
+            typeof data.masterOriginalDescription === 'string'
+              ? data.masterOriginalDescription
+              : null,
+          masterOriginalReminders: cloneRemindersForSnapshot(data.masterOriginalReminders),
+          companionEventId: data.companionEventId || null,
+          companionCalendarId:
+            data.companionCalendarId || (data.companionEventId ? 'primary' : null),
+          isReadOnlySource: Boolean(data.isReadOnlySource),
+          updatedAt: Date.now(),
+        };
+
+    var index = readSnapshotIndex(userProps).filter(function (k) {
+      return k !== key;
+    });
+    index.push(key);
+
+    while (index.length > MAX_ENRICHMENT_SNAPSHOTS) {
+      var evictedKey = index.shift();
+      if (evictedKey && typeof userProps.deleteProperty === 'function') {
+        try {
+          userProps.deleteProperty(SNAPSHOT_PROP_PREFIX + evictedKey);
+        } catch (_) {}
+      }
+    }
+
+    userProps.setProperty(SNAPSHOT_PROP_PREFIX + key, JSON.stringify(record));
+    userProps.setProperty(SNAPSHOT_INDEX_PROP, JSON.stringify(index));
+    return record;
+  } catch (err) {
+    logAddOnInfo('[Auto-Gifter] Note saving enrichment snapshot: ' + err);
+    return null;
+  }
+}
+
+/**
+ * Deletes a stored enrichment snapshot and removes it from the LRU index.
+ *
+ * @param {string} calendarId
+ * @param {string} eventId
+ */
+function removeEnrichmentSnapshot(calendarId, eventId) {
+  if (!eventId) return;
+  try {
+    if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
+      return;
+    }
+    var userProps = PropertiesService.getUserProperties();
+    var key = buildSnapshotKey(calendarId, eventId);
+    if (typeof userProps.deleteProperty === 'function') {
+      userProps.deleteProperty(SNAPSHOT_PROP_PREFIX + key);
+    }
+    var index = readSnapshotIndex(userProps).filter(function (k) {
+      return k !== key;
+    });
+    userProps.setProperty(SNAPSHOT_INDEX_PROP, JSON.stringify(index));
+  } catch (_) {}
+}
+
+/**
+ * Lists all stored enrichment snapshots ordered from most recent to oldest.
+ *
+ * @return {Array<Object>}
+ */
+function listEnrichmentSnapshots() {
+  var results = [];
+  try {
+    if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
+      return results;
+    }
+    var userProps = PropertiesService.getUserProperties();
+    var index = readSnapshotIndex(userProps);
+    for (var i = index.length - 1; i >= 0; i--) {
+      var raw = userProps.getProperty(SNAPSHOT_PROP_PREFIX + index[i]);
+      if (raw) {
+        try {
+          results.push(JSON.parse(raw));
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  return results;
+}
+
+/**
  * Helper to check whether the user explicitly opted into weekly automatic background sync.
  * Defaults to false (opt-in only).
  *
@@ -1437,7 +1675,38 @@ function enrichCalendarEvent(
       );
       success = true;
     } else {
-      // 2. Patch only changed description and/or merged reminders on owned/editable event
+      // 2. Capture pre-enrichment snapshot BEFORE writing to Google Calendar
+      var hadPriorSnapshot = Boolean(getEnrichmentSnapshot(targetCalId, targetEventId));
+      var masterOrigDesc = null;
+      var masterOrigReminders = null;
+      if (
+        event.recurringEventId &&
+        event.recurringEventId !== targetEventId &&
+        typeof Calendar.Events.get === 'function'
+      ) {
+        try {
+          var masterBefore = Calendar.Events.get(targetCalId, event.recurringEventId);
+          if (masterBefore) {
+            masterOrigDesc =
+              typeof masterBefore.description === 'string' ? masterBefore.description : '';
+            masterOrigReminders = cloneRemindersForSnapshot(masterBefore.reminders);
+          }
+        } catch (_) {}
+      }
+      saveEnrichmentSnapshot(targetCalId, targetEventId, {
+        calendarId: targetCalId,
+        eventId: targetEventId,
+        originalDescription: existingNotes || '',
+        originalReminders: cloneRemindersForSnapshot(event.reminders),
+        recurringEventId:
+          event.recurringEventId && event.recurringEventId !== targetEventId
+            ? event.recurringEventId
+            : null,
+        masterOriginalDescription: masterOrigDesc,
+        masterOriginalReminders: masterOrigReminders,
+      });
+
+      // 3. Patch only changed description and/or merged reminders on owned/editable event
       var patchBody = {};
       if (descriptionChanged) {
         patchBody.description = enrichedDescription;
@@ -1460,10 +1729,13 @@ function enrichCalendarEvent(
         );
         success = true;
       } catch (err) {
+        if (!hadPriorSnapshot) {
+          removeEnrichmentSnapshot(targetCalId, targetEventId);
+        }
         logAddOnInfo('[Auto-Gifter] Note updating event directly: ' + err);
       }
 
-      // 3. Update recurring master event if applicable
+      // 4. Update recurring master event if applicable
       if (event.recurringEventId && event.recurringEventId !== targetEventId) {
         try {
           Calendar.Events.patch(patchBody, targetCalId, event.recurringEventId);
@@ -1597,6 +1869,17 @@ function enrichCalendarEvent(
 
         var created = Calendar.Events.insert(newEventResource, 'primary');
         if (created) {
+          if (targetEventId && created.id) {
+            saveEnrichmentSnapshot(targetCalId, targetEventId, {
+              calendarId: targetCalId,
+              eventId: targetEventId,
+              originalDescription: existingNotes || '',
+              originalReminders: cloneRemindersForSnapshot(event.reminders),
+              companionEventId: created.id,
+              companionCalendarId: 'primary',
+              isReadOnlySource: true,
+            });
+          }
           if (
             opts.primaryEventsByDate &&
             typeof opts.primaryEventsByDate === 'object' &&
@@ -2338,6 +2621,21 @@ function createReminderSettingsSection(currentReminders, options) {
     );
     settingsSection.addWidget(weeklySwitch);
 
+    var autoEnrichOnSyncEnabled = getAutoEnrichOnSyncEnabled();
+    var autoEnrichSwitch = CardService.newSelectionInput().setFieldName('autoEnrichOnSync');
+    if (switchType && typeof autoEnrichSwitch.setType === 'function') {
+      autoEnrichSwitch.setType(switchType);
+    }
+    if (typeof autoEnrichSwitch.setTitle === 'function') {
+      autoEnrichSwitch.setTitle('Auto-Enrich During Sync');
+    }
+    autoEnrichSwitch.addItem(
+      'Auto-enrich events during sync (off by default)',
+      'true',
+      autoEnrichOnSyncEnabled
+    );
+    settingsSection.addWidget(autoEnrichSwitch);
+
     var saveBtn = CardService.newTextButton()
       .setText('Save Reminder Settings')
       .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
@@ -2699,6 +2997,15 @@ function onSaveAddonSettings(e) {
   }
   saveWeeklyAutoSyncEnabled(weeklyEnabled);
 
+  var rawAutoEnrich = formInputs.autoEnrichOnSync;
+  var autoEnrichEnabled = false;
+  if (Array.isArray(rawAutoEnrich)) {
+    autoEnrichEnabled = rawAutoEnrich.indexOf('true') !== -1 || rawAutoEnrich.indexOf(true) !== -1;
+  } else if (rawAutoEnrich === 'true' || rawAutoEnrich === true) {
+    autoEnrichEnabled = true;
+  }
+  saveAutoEnrichOnSyncEnabled(autoEnrichEnabled);
+
   if (weeklyEnabled) {
     ensureWeeklyTriggerInstalled();
   } else {
@@ -2931,29 +3238,54 @@ function buildCelebrationCard(
     userLocale: String(userLocale || ''),
   };
 
+  var eventSnapshot = targetEvtId ? getEnrichmentSnapshot(targetCalId, targetEvtId) : null;
+  var hasCompanionSnapshot = Boolean(eventSnapshot && eventSnapshot.companionEventId);
+
   var statusSection = CardService.newCardSection().setHeader('📅 Calendar Reminders & Gift Links');
   var statusBtnSet = CardService.newButtonSet();
 
   if (eventIsReadOnly) {
-    statusSection.addWidget(
-      CardService.newDecoratedText()
-        .setText('<b>Read-only calendar event</b>')
-        .setBottomLabel(
-          'Yearly leaves your primary calendar untouched unless you create an editable reminder copy below.'
-        )
-        .setWrapText(true)
-    );
+    if (hasCompanionSnapshot) {
+      statusSection.addWidget(
+        CardService.newDecoratedText()
+          .setText('<b>✅ Reminder Copy Active</b>')
+          .setBottomLabel(
+            'A personal editable copy was added to your primary calendar. Click Undo Enrichment to remove only that copy.'
+          )
+          .setWrapText(true)
+      );
 
-    statusBtnSet.addButton(
-      CardService.newTextButton()
-        .setText('Create Editable Reminder Copy')
-        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-        .setOnClickAction(
-          CardService.newAction()
-            .setFunctionName('onCreateEditableReminderCopy')
-            .setParameters(eventActionParams)
-        )
-    );
+      statusBtnSet.addButton(
+        CardService.newTextButton()
+          .setText('Undo Enrichment')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onUndoEnrichCalendarEvent')
+              .setParameters(eventActionParams)
+          )
+      );
+    } else {
+      statusSection.addWidget(
+        CardService.newDecoratedText()
+          .setText('<b>Read-only calendar event</b>')
+          .setBottomLabel(
+            'Yearly leaves your primary calendar untouched unless you create an editable reminder copy below.'
+          )
+          .setWrapText(true)
+      );
+
+      statusBtnSet.addButton(
+        CardService.newTextButton()
+          .setText('Create Editable Reminder Copy')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onCreateEditableReminderCopy')
+              .setParameters(eventActionParams)
+          )
+      );
+    }
   } else if (alreadyEnriched) {
     var activeBadgeText =
       resolvedUserReminders.length > 0
@@ -2963,8 +3295,8 @@ function buildCelebrationCard(
       resolvedUserReminders.length > 0
         ? 'Configured alerts: ' +
           resolvedUserReminders.join('d, ') +
-          'd before • Yearly gift links are active on this event.'
-        : 'Yearly gift links are active on this event • Popup reminders are turned off in settings.';
+          'd before • Original alarms kept.'
+        : 'Yearly gift links are active on this event • Original alarms kept.';
 
     statusSection.addWidget(
       CardService.newDecoratedText()
@@ -2975,11 +3307,11 @@ function buildCelebrationCard(
 
     statusBtnSet.addButton(
       CardService.newTextButton()
-        .setText('Remove Gift Links')
+        .setText('Undo Enrichment')
         .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
         .setOnClickAction(
           CardService.newAction()
-            .setFunctionName('onRemoveYearlyLinks')
+            .setFunctionName('onUndoEnrichCalendarEvent')
             .setParameters(eventActionParams)
         )
     );
@@ -2995,7 +3327,7 @@ function buildCelebrationCard(
 
     statusBtnSet.addButton(
       CardService.newTextButton()
-        .setText('Add Yearly Reminders & Gift Links')
+        .setText('Enrich Event')
         .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
         .setOnClickAction(
           CardService.newAction()
@@ -3631,6 +3963,212 @@ function onEnrichCalendarEvent(e) {
 }
 
 /**
+ * Action callback to undo Yearly enrichment on a calendar event.
+ * Restores exact pre-enrichment description & reminders from snapshot (or deletes ONLY the
+ * Yearly-created companion event for read-only calendars), falling back to
+ * CoreEngine.revertEnrichedEventDescription when no snapshot is stored.
+ */
+function onUndoEnrichCalendarEvent(e) {
+  var params = (e && e.parameters) || {};
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId;
+  var recipientName = params.recipientName || 'Friend';
+  var userLocale =
+    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+
+  if (!eventId) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText('No event selected.'))
+      .build();
+  }
+
+  var event = findCalendarEvent(calendarId, eventId);
+  if (!event) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText('Event not found.'))
+      .build();
+  }
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (!core) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText('Core Engine not available.'))
+      .build();
+  }
+
+  var resolvedCalId = event._calendarId || calendarId;
+  var resolvedCal = event._calendar || null;
+  var targetEventId = event.id || eventId;
+  var snapshot =
+    getEnrichmentSnapshot(resolvedCalId, targetEventId) ||
+    getEnrichmentSnapshot(calendarId, eventId);
+
+  if (typeof Calendar === 'undefined' || !Calendar.Events) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText('Calendar service unavailable.'))
+      .build();
+  }
+
+  var notificationText = '';
+
+  // Case 1: Read-only source event with a Yearly-created companion event on primary calendar
+  if (snapshot && snapshot.companionEventId) {
+    if (typeof Calendar.Events.remove !== 'function') {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText('Could not remove companion reminder copy.')
+        )
+        .build();
+    }
+    try {
+      Calendar.Events.remove(snapshot.companionCalendarId || 'primary', snapshot.companionEventId);
+      removeEnrichmentSnapshot(
+        snapshot.calendarId || resolvedCalId,
+        snapshot.eventId || targetEventId
+      );
+      notificationText =
+        '✓ Undid enrichment: removed Yearly reminder copy for ' + recipientName + '.';
+    } catch (compErr) {
+      logAddOnInfo('[Auto-Gifter] Note removing companion event: ' + compErr);
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText('Could not remove companion reminder copy.')
+        )
+        .build();
+    }
+  } else {
+    // Case 2: Editable event — restore from snapshot or fallback to revertEnrichedEventDescription
+    if (
+      isCalendarReadOnly(resolvedCal, resolvedCalId) ||
+      typeof Calendar.Events.patch !== 'function'
+    ) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText('Cannot undo enrichment on a read-only event.')
+        )
+        .build();
+    }
+
+    var revertFn =
+      typeof core.revertEnrichedEventDescription === 'function'
+        ? core.revertEnrichedEventDescription
+        : core.cleanExistingNotes;
+    var restoredDescription = snapshot
+      ? snapshot.originalDescription
+      : typeof revertFn === 'function'
+        ? revertFn(event.description || '')
+        : '';
+
+    var patchBody = { description: restoredDescription };
+    var restoredReminders = null;
+    if (snapshot) {
+      restoredReminders = snapshot.originalReminders
+        ? snapshot.originalReminders
+        : { useDefault: true };
+      patchBody.reminders = restoredReminders;
+    }
+
+    try {
+      Calendar.Events.patch(patchBody, resolvedCalId, targetEventId);
+      event.description = restoredDescription;
+      if (restoredReminders !== null) {
+        event.reminders = restoredReminders;
+      }
+
+      var masterId =
+        (snapshot && snapshot.recurringEventId) ||
+        (event.recurringEventId && event.recurringEventId !== targetEventId
+          ? event.recurringEventId
+          : null);
+      if (masterId && masterId !== targetEventId) {
+        try {
+          var masterPatch = {};
+          if (snapshot && typeof snapshot.masterOriginalDescription === 'string') {
+            masterPatch.description = snapshot.masterOriginalDescription;
+          } else {
+            var masterEvent =
+              typeof Calendar.Events.get === 'function'
+                ? Calendar.Events.get(resolvedCalId, masterId)
+                : null;
+            masterPatch.description =
+              masterEvent && typeof revertFn === 'function'
+                ? revertFn(masterEvent.description || '')
+                : restoredDescription;
+          }
+          if (snapshot && snapshot.masterOriginalReminders !== undefined) {
+            masterPatch.reminders = snapshot.masterOriginalReminders
+              ? snapshot.masterOriginalReminders
+              : { useDefault: true };
+          }
+          Calendar.Events.patch(masterPatch, resolvedCalId, masterId);
+        } catch (masterErr) {
+          logAddOnInfo('[Auto-Gifter] Recurring series undo note: ' + masterErr);
+        }
+      }
+
+      if (snapshot) {
+        removeEnrichmentSnapshot(
+          snapshot.calendarId || resolvedCalId,
+          snapshot.eventId || targetEventId
+        );
+      }
+      notificationText = snapshot
+        ? '✓ Undid enrichment for ' + recipientName + ' and restored original notes & reminders.'
+        : '✓ Removed Yearly gift links from ' +
+          recipientName +
+          "'s event (your notes were preserved).";
+    } catch (err) {
+      logAddOnInfo('[Auto-Gifter] Note undoing enrichment: ' + err);
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText('Could not undo enrichment on this event.')
+        )
+        .build();
+    }
+  }
+
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText(notificationText)
+  );
+  if (typeof responseBuilder.setStateChanged === 'function') {
+    responseBuilder.setStateChanged(true);
+  }
+
+  if (
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    var detected =
+      typeof core.classifyEvent === 'function'
+        ? core.classifyEvent(event.summary || '', event.description || '')
+        : null;
+    var celebrationType =
+      params.celebrationType || (detected && detected.celebrationType) || 'birthday';
+    var occasionCategory =
+      params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
+    var updatedCard = buildCelebrationCard(
+      event,
+      {
+        isCelebration: true,
+        recipientName: recipientName,
+        celebrationType: celebrationType,
+        occasionCategory: occasionCategory,
+      },
+      core,
+      resolvedCalId,
+      targetEventId,
+      null,
+      userLocale,
+      null,
+      false
+    );
+    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
+  }
+
+  return responseBuilder.build();
+}
+
+/**
  * Action callback to strip only the Yearly marker block from an editable calendar event,
  * preserving all user notes and reminders.
  */
@@ -3818,17 +4356,38 @@ function onCreateEditableReminderCopy(e) {
     { allowReadOnlyBridge: true }
   );
 
-  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+  var copyResponseBuilder = CardService.newActionResponseBuilder().setNotification(
     CardService.newNotification().setText(
       ok
         ? '✨ Created editable reminder copy for ' + recipientName + ' on your primary calendar!'
         : 'Could not create editable reminder copy.'
     )
   );
-  if (ok && typeof responseBuilder.setStateChanged === 'function') {
-    responseBuilder.setStateChanged(true);
+  if (ok && typeof copyResponseBuilder.setStateChanged === 'function') {
+    copyResponseBuilder.setStateChanged(true);
   }
-  return responseBuilder.build();
+
+  if (
+    ok &&
+    typeof CardService.newNavigation === 'function' &&
+    typeof copyResponseBuilder.setNavigation === 'function'
+  ) {
+    var refreshedCard = buildCelebrationCard(
+      event,
+      classification,
+      core,
+      resolvedCalId,
+      event.id || eventId,
+      null,
+      userLocale,
+      null,
+      false,
+      userReminders
+    );
+    copyResponseBuilder.setNavigation(CardService.newNavigation().updateCard(refreshedCard));
+  }
+
+  return copyResponseBuilder.build();
 }
 
 /**
@@ -5204,6 +5763,9 @@ function onSyncAllCelebrations(e) {
 
     var userReminders = getUserReminderSettings();
     var weeklyAutoSyncEnabled = getWeeklyAutoSyncEnabled();
+    var autoEnrichEnabled =
+      getAutoEnrichOnSyncEnabled() ||
+      Boolean(e && e.parameters && String(e.parameters.enrichEvents) === 'true');
     if (weeklyAutoSyncEnabled) {
       ensureWeeklyTriggerInstalled(true);
     }
@@ -5213,13 +5775,14 @@ function onSyncAllCelebrations(e) {
       var timeElapsed = Date.now() - enrichStartTime;
       var withinBudget = timeElapsed < MANUAL_SYNC_BUDGET_MS;
       var itemIsReadOnly = isCalendarReadOnly(item.cal, item.calId);
-      var itemStatus = 'Pending';
+      var itemStatus = autoEnrichEnabled ? 'Pending' : 'ReadOnlyScan';
 
       if (item.isAlreadyEnriched) {
         alreadyActiveCount++;
         itemStatus = 'Active';
         // Single-pass reminder reconciliation when reminders differ and calendar is editable
         if (
+          autoEnrichEnabled &&
           !isPagination &&
           withinBudget &&
           !itemIsReadOnly &&
@@ -5262,6 +5825,8 @@ function onSyncAllCelebrations(e) {
           readOnlyCount++;
           itemStatus = 'ReadOnly';
         }
+      } else if (!autoEnrichEnabled) {
+        itemStatus = 'Ready';
       } else if (!isPagination && withinBudget && newlyEnrichedCount < MANUAL_SYNC_MAX_ENRICH) {
         // enrichCalendarEvent patches description and merged reminders in a single write
         try {
@@ -5366,18 +5931,25 @@ function onSyncAllCelebrations(e) {
     var card = CardService.newCardBuilder().setHeader(
       buildCardHeader(
         'Yearly 🌸',
-        pendingCount > 0 ? 'Calendar Sync Summary' : 'Calendar Sync Complete'
+        !autoEnrichEnabled
+          ? 'Read-Only Scan Complete'
+          : pendingCount > 0
+            ? 'Calendar Sync Summary'
+            : 'Calendar Sync Complete'
       )
     );
 
     var section = CardService.newCardSection().setHeader(
-      'Sync Results (Next ' + windowDays + ' Days)'
+      (!autoEnrichEnabled ? 'Scan Results' : 'Sync Results') + ' (Next ' + windowDays + ' Days)'
     );
 
-    var summaryParts = [
-      'Newly enriched: ' + newlyEnrichedCount,
-      'Already active: ' + alreadyActiveCount,
-    ];
+    var summaryParts = !autoEnrichEnabled
+      ? [
+          'Found: ' + enrichedDetails.length,
+          'Already enriched: ' + alreadyActiveCount,
+          'Read-only scan (0 edits)',
+        ]
+      : ['Newly enriched: ' + newlyEnrichedCount, 'Already active: ' + alreadyActiveCount];
     if (pendingCount > 0) {
       summaryParts.push('Pending: ' + pendingCount);
     }
@@ -5391,7 +5963,11 @@ function onSyncAllCelebrations(e) {
     var calendarCountLabel = cals.length === 1 ? '1 calendar' : cals.length + ' calendars';
     section.addWidget(
       CardService.newDecoratedText()
-        .setText('<b>' + newlyEnrichedCount + ' Celebrations Enriched</b>')
+        .setText(
+          !autoEnrichEnabled
+            ? '<b>' + enrichedDetails.length + ' Celebrations Found (Read-Only)</b>'
+            : '<b>' + newlyEnrichedCount + ' Celebrations Enriched</b>'
+        )
         .setBottomLabel(
           summaryParts.join(' • ') +
             ' (scanned ' +
@@ -5400,7 +5976,10 @@ function onSyncAllCelebrations(e) {
             calendarCountLabel +
             ' for the next ' +
             windowDays +
-            ' days).'
+            ' days).' +
+            (!autoEnrichEnabled
+              ? ' Open any celebration to click Enrich Event, or enable Auto-Enrich During Sync in Settings.'
+              : '')
         )
         .setWrapText(true)
     );
@@ -5485,11 +6064,13 @@ function onSyncAllCelebrations(e) {
             ? '✨ Enriched'
             : it.status === 'Active'
               ? '✅ Active'
-              : it.status === 'ReadOnly'
-                ? '🔒 Read-only calendar'
-                : it.status === 'Failed'
-                  ? '⚠️ Failed'
-                  : '⏳ Pending';
+              : it.status === 'Ready'
+                ? '🔍 Ready to Enrich'
+                : it.status === 'ReadOnly'
+                  ? '🔒 Read-only calendar'
+                  : it.status === 'Failed'
+                    ? '⚠️ Failed'
+                    : '⏳ Pending';
 
         listSection.addWidget(
           CardService.newDecoratedText()
@@ -5834,6 +6415,7 @@ function autoSyncWeeklyTrigger() {
 
       var userReminders = getUserReminderSettings();
       var syncWindowDays = getUserSyncWindowDays();
+      var autoEnrichEnabled = getAutoEnrichOnSyncEnabled();
 
       var scanResult = scanCelebrationsInWindow(core, {
         windowDays: syncWindowDays,
@@ -5866,6 +6448,13 @@ function autoSyncWeeklyTrigger() {
           }
         },
         onMatch: function (match) {
+          if (!autoEnrichEnabled) {
+            if (match.isAlreadyEnriched) {
+              alreadyEnriched++;
+            }
+            return;
+          }
+
           if (match.isAlreadyEnriched) {
             alreadyEnriched++;
             if (
@@ -5946,6 +6535,7 @@ function autoSyncWeeklyTrigger() {
         calendarErrors: calendarErrors,
         eventErrors: eventErrors,
         budgetExhausted: budgetExhausted,
+        readOnlyScan: !autoEnrichEnabled,
         durationMs: Date.now() - syncStartTime,
       };
 
@@ -6146,12 +6736,20 @@ if (typeof module !== 'undefined' && module.exports) {
     saveUserSyncWindowDays: saveUserSyncWindowDays,
     getWeeklyAutoSyncEnabled: getWeeklyAutoSyncEnabled,
     saveWeeklyAutoSyncEnabled: saveWeeklyAutoSyncEnabled,
+    getAutoEnrichOnSyncEnabled: getAutoEnrichOnSyncEnabled,
+    saveAutoEnrichOnSyncEnabled: saveAutoEnrichOnSyncEnabled,
+    getEnrichmentSnapshot: getEnrichmentSnapshot,
+    saveEnrichmentSnapshot: saveEnrichmentSnapshot,
+    removeEnrichmentSnapshot: removeEnrichmentSnapshot,
+    listEnrichmentSnapshots: listEnrichmentSnapshots,
+    MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
     pruneObsoleteTriggers: pruneObsoleteTriggers,
     removeWeeklyTrigger: removeWeeklyTrigger,
     ensureWeeklyTriggerInstalled: ensureWeeklyTriggerInstalled,
     autoSyncWeeklyTrigger: autoSyncWeeklyTrigger,
     runWeeklyTriggerNow: runWeeklyTriggerNow,
     onEnrichCalendarEvent: onEnrichCalendarEvent,
+    onUndoEnrichCalendarEvent: onUndoEnrichCalendarEvent,
     onRemoveYearlyLinks: onRemoveYearlyLinks,
     onCreateEditableReminderCopy: onCreateEditableReminderCopy,
     onSyncAllCelebrations: onSyncAllCelebrations,

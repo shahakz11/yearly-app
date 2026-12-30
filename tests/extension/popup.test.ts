@@ -1403,15 +1403,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       description: 'User note\n<!-- autogifter:start -->links<!-- autogifter:end -->',
       reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 9420 }] },
     });
-    const removeSpy = jest.spyOn(storage, 'removeYearlyLinksFromEvent').mockResolvedValue({
+    const undoSpy = jest.spyOn(storage, 'undoEventEnrichment').mockResolvedValue({
       ok: true,
+      mode: 'snapshot_restored',
       eventId: 'evt-editable-card',
+      calendarId: 'primary',
       description: 'User note',
     });
     const copySpy = jest.spyOn(storage, 'createEditableReminderCopy').mockResolvedValue({
       ok: true,
       eventId: 'evt-copy-created',
     });
+    const snapsSpy = jest.spyOn(storage, 'getEnrichmentSnapshots').mockResolvedValue([]);
 
     try {
       const editableCard = popup.renderCelebrationCard(
@@ -1429,25 +1432,33 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       );
 
       const enrichBtn = editableCard.querySelector('.btn-enrich-event') as any;
-      const removeBtn = editableCard.querySelector('.btn-remove-links') as any;
       expect(enrichBtn).not.toBeNull();
-      expect(removeBtn).not.toBeNull();
-      expect(enrichBtn.textContent).toContain('Add Links & Reminders to Event');
-      expect(removeBtn.textContent).toContain('Remove Gift Links');
+      expect(enrichBtn.textContent).toContain('Enrich Event');
+      expect(editableCard.querySelector('.btn-undo-enrichment')).toBeNull();
 
       enrichBtn.dispatchEvent(new MockEvent('click'));
       await new Promise((r) => setTimeout(r, 10));
       expect(enrichSpy).toHaveBeenCalledTimes(1);
       expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain(
-        'Gift links & reminders added'
+        'Event enriched'
       );
 
-      removeBtn.dispatchEvent(new MockEvent('click'));
+      // Card swaps in place to emerald status bar + Undo Enrichment button
+      const enrichedBar = editableCard.querySelector('.card-enriched-bar') as any;
+      expect(enrichedBar).not.toBeNull();
+      expect(enrichedBar.textContent).toContain('Enriched · Original alarms kept');
+      const undoBtn = editableCard.querySelector('.btn-undo-enrichment') as any;
+      expect(undoBtn).not.toBeNull();
+      expect(undoBtn.textContent).toContain('Undo Enrichment');
+
+      undoBtn.dispatchEvent(new MockEvent('click'));
       await new Promise((r) => setTimeout(r, 10));
-      expect(removeSpy).toHaveBeenCalledTimes(1);
+      expect(undoSpy).toHaveBeenCalledTimes(1);
       expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain(
-        'Gift links removed'
+        'Enrichment undone'
       );
+      // Card swaps back to Enrich Event button
+      expect(editableCard.querySelector('.btn-enrich-event')).not.toBeNull();
 
       const readOnlyCard = popup.renderCelebrationCard(
         {
@@ -1473,10 +1484,13 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(readOnlyCard.querySelector('.card-action-feedback')!.textContent).toContain(
         'Editable reminder copy added'
       );
+      // Read-only card swaps to Undo Enrichment button for the companion copy
+      expect(readOnlyCard.querySelector('.btn-undo-enrichment')).not.toBeNull();
     } finally {
       enrichSpy.mockRestore();
-      removeSpy.mockRestore();
+      undoSpy.mockRestore();
       copySpy.mockRestore();
+      snapsSpy.mockRestore();
     }
   });
 
