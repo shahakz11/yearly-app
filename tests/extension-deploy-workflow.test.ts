@@ -65,7 +65,7 @@ describe('.github/workflows/deploy.yml extension path filter & CWS review-lock g
         'extension_changed: ${{ steps.extension-changes.outputs.changed }}'
       );
       expect(deployYml).toContain(
-        'git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- extension/ shared/CoreEngine.js shared/tokens.css shared/tokens.json scripts/sync-core-engine.js scripts/sync-design-tokens.mjs scripts/package-extension.mjs .github/workflows/deploy.yml'
+        'git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- extension/ shared/CoreEngine.js shared/piiRedactor.js shared/tokens.css shared/tokens.json scripts/sync-core-engine.js scripts/sync-design-tokens.mjs scripts/package-extension.mjs .github/workflows/deploy.yml'
       );
     });
 
