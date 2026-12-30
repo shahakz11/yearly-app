@@ -2277,6 +2277,363 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(syncBag.autogifter_ignored_events.some((e: any) => e.id === 'evt-local-2')).toBe(true);
   });
 
+  describe('Calendar list field projection and slim celebration cache writes', () => {
+    const EXPECTED_CALENDAR_LIST_FIELDS =
+      'nextPageToken,items(id,summary,summaryOverride,primary,accessRole,selected,deleted,hidden)';
+
+    it('includes encoded CALENDAR_LIST_FIELDS projection on calendarList requests and preserves HTTP 403 primary fallback', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+
+      const requestedUrls: string[] = [];
+      (global as any).fetch = jest.fn(async (url: string) => {
+        requestedUrls.push(url);
+        if (url.includes('/users/me/calendarList') && !url.includes('pageToken=page2')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [
+                {
+                  id: 'alice@example.com',
+                  summary: 'Alice',
+                  primary: true,
+                  accessRole: 'owner',
+                  selected: true,
+                },
+              ],
+              nextPageToken: 'page2',
+            }),
+          };
+        }
+        if (url.includes('/users/me/calendarList') && url.includes('pageToken=page2')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [
+                {
+                  id: 'family@group.calendar.google.com',
+                  summary: 'Family',
+                  summaryOverride: 'Family Birthdays',
+                  accessRole: 'reader',
+                  selected: true,
+                },
+              ],
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      });
+
+      const listRes = await storage.fetchCalendarList(false);
+      expect(listRes.ok).toBe(true);
+      expect(listRes.calendars).toHaveLength(2);
+      expect(listRes.calendars[1].summary).toBe('Family Birthdays');
+
+      const encodedFields = encodeURIComponent(EXPECTED_CALENDAR_LIST_FIELDS);
+      expect(requestedUrls).toHaveLength(2);
+      for (const reqUrl of requestedUrls) {
+        expect(reqUrl).toContain('/users/me/calendarList');
+        expect(reqUrl).toContain(`fields=${encodedFields}`);
+      }
+
+      // Preserve HTTP 403 fallback to primary calendar
+      (global as any).fetch = jest.fn(async (url: string) => {
+        expect(url).toContain(`fields=${encodedFields}`);
+        return { ok: false, status: 403, json: async () => ({}) };
+      });
+
+      const fallbackRes = await storage.fetchCalendarList(false);
+      expect(fallbackRes.ok).toBe(false);
+      expect(fallbackRes.calendars).toHaveLength(1);
+      expect(fallbackRes.calendars[0].id).toBe('primary');
+    });
+
+    it('reads only CACHE_UPDATED_AT_KEY on normal saveCachedCelebrations writes and reads full cache only on stale-write conflict', async () => {
+      const localBag: Record<string, any> = {};
+      const getCalls: string[][] = [];
+
+      mockChrome.storage.local.get = jest.fn((keys: string[], cb: (res: any) => void) => {
+        getCalls.push(Array.isArray(keys) ? [...keys] : [String(keys)]);
+        const out: Record<string, any> = {};
+        (Array.isArray(keys) ? keys : [keys]).forEach((k) => {
+          if (Object.prototype.hasOwnProperty.call(localBag, k)) out[k] = localBag[k];
+        });
+        cb(out);
+      });
+      mockChrome.storage.local.set = jest.fn((obj: Record<string, any>, cb?: () => void) => {
+        Object.assign(localBag, obj);
+        if (cb) cb();
+      });
+
+      const freshEvents = [
+        { id: 'fresh-1', recipientName: 'Clara', celebrationType: 'birthday', daysUntil: 2 },
+      ];
+      const staleEvents = [
+        { id: 'stale-1', recipientName: 'Old', celebrationType: 'birthday', daysUntil: 9 },
+      ];
+      const newerTs = Date.now() + 1000;
+      const olderTs = newerTs - 500;
+
+      // Normal write path: only reads autogifter_cache_updated_at
+      const written = await storage.saveCachedCelebrations(freshEvents, newerTs);
+      expect(written).toBe(true);
+      expect(getCalls).toEqual([['autogifter_cache_updated_at']]);
+      expect(storage.getCachedCelebrations()).toEqual(freshEvents);
+      expect(localBag.autogifter_cached_celebrations).toEqual(freshEvents);
+      expect(localBag.autogifter_cache_updated_at).toBe(newerTs);
+
+      // Fresh module instance with empty memory but newer timestamp in chrome.storage.local
+      jest.resetModules();
+      const freshStorage = require('../../extension/storage.js');
+      getCalls.length = 0;
+
+      const staleWritten = await freshStorage.saveCachedCelebrations(staleEvents, olderTs);
+      expect(staleWritten).toBe(false);
+      // First read checks timestamp only; second read fetches array to refresh memory on conflict
+      expect(getCalls).toEqual([
+        ['autogifter_cache_updated_at'],
+        ['autogifter_cached_celebrations'],
+      ]);
+      expect(freshStorage.getCachedCelebrations()).toEqual(freshEvents);
+      expect(localBag.autogifter_cached_celebrations).toEqual(freshEvents);
+    });
+
+    it('defers localStorage writes when chrome.storage.local is available, cancels pending writes on clearSettings, and writes synchronously without chrome.storage.local', async () => {
+      const store: Record<string, string> = {};
+      const setItemSpy = jest.fn((key: string, val: string) => {
+        store[key] = String(val);
+      });
+      const originalLocalStorage = (global as any).localStorage;
+      (global as any).localStorage = {
+        getItem: (key: string) =>
+          Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null,
+        setItem: setItemSpy,
+        removeItem: (key: string) => {
+          delete store[key];
+        },
+      };
+
+      try {
+        const eventsA = [{ id: 'def-1', recipientName: 'Nora', celebrationType: 'birthday' }];
+        const tsA = Date.now() + 2000;
+
+        // 1. Deferred write when chrome.storage.local is available, cancelled by clearSettings()
+        const okA = await storage.saveCachedCelebrations(eventsA, tsA);
+        expect(okA).toBe(true);
+        expect(storage.getCachedCelebrations()).toEqual(eventsA);
+        expect(setItemSpy).not.toHaveBeenCalled();
+
+        await storage.clearSettings();
+        await new Promise((r) => setTimeout(r, 25));
+        expect(store['autogifter_cached_celebrations']).toBeUndefined();
+        expect(setItemSpy).not.toHaveBeenCalled();
+
+        // 2. Deferred write flushes to localStorage once timer fires when not cleared
+        const eventsB = [{ id: 'def-2', recipientName: 'Eli', celebrationType: 'anniversary' }];
+        const tsB = tsA + 500;
+        const okB = await storage.saveCachedCelebrations(eventsB, tsB);
+        expect(okB).toBe(true);
+        expect(setItemSpy).not.toHaveBeenCalled();
+
+        await new Promise((r) => setTimeout(r, 25));
+        expect(JSON.parse(store['autogifter_cached_celebrations'])).toEqual(eventsB);
+        expect(store['autogifter_cache_updated_at']).toBe(String(tsB));
+
+        // 3. Synchronous write when chrome.storage.local is unavailable
+        const origChrome = (global as any).chrome;
+        (global as any).chrome = undefined;
+        try {
+          setItemSpy.mockClear();
+          const eventsC = [{ id: 'sync-1', recipientName: 'Sam', celebrationType: 'birthday' }];
+          const tsC = tsB + 500;
+          const okC = await storage.saveCachedCelebrations(eventsC, tsC);
+          expect(okC).toBe(true);
+          expect(setItemSpy).toHaveBeenCalledWith(
+            'autogifter_cached_celebrations',
+            JSON.stringify(eventsC)
+          );
+          expect(store['autogifter_cache_updated_at']).toBe(String(tsC));
+        } finally {
+          (global as any).chrome = origChrome;
+        }
+      } finally {
+        if (originalLocalStorage === undefined) {
+          delete (global as any).localStorage;
+        } else {
+          (global as any).localStorage = originalLocalStorage;
+        }
+      }
+    });
+
+    it('strips Yearly HTML blocks from cached descriptions while preserving user notes, hasYearlyLinks, and enrichCalendarEvent return value', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+
+      const futureDate = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
+      const alreadyEnrichedDesc = core.buildEnrichedEventDescription({
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        existingNotes: 'Loves tulips',
+        surface: 'cal_desc',
+      });
+
+      const patchBodies: any[] = [];
+      (global as any).fetch = jest.fn(async (url: string, init?: any) => {
+        if (url.includes('/users/me/calendarList')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+            }),
+          };
+        }
+        if (url.includes('/calendars/primary/events') && (!init || !init.method)) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [
+                {
+                  id: 'evt-enriched',
+                  summary: "Maya's Birthday",
+                  description: alreadyEnrichedDesc,
+                  start: { date: futureDate },
+                  reminders: { useDefault: false, overrides: [] },
+                },
+                {
+                  id: 'evt-fresh',
+                  summary: "Leo's Birthday",
+                  description: 'Bring chocolate cake',
+                  start: { date: futureDate },
+                  reminders: { useDefault: true },
+                },
+              ],
+            }),
+          };
+        }
+        if (init && init.method === 'PATCH') {
+          patchBodies.push(JSON.parse(init.body));
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      });
+
+      const syncRes = await storage.fetchCalendarEventsViaOAuth(30, false, { enrichEvents: true });
+      expect(syncRes.ok).toBe(true);
+      const syncedEvents = syncRes.data.sync.events;
+      expect(syncedEvents).toHaveLength(2);
+
+      const maya = syncedEvents.find((e: any) => e.id === 'evt-enriched');
+      const leo = syncedEvents.find((e: any) => e.id === 'evt-fresh');
+      expect(maya.hasYearlyLinks).toBe(true);
+      expect(maya.description).toBe('Loves tulips');
+      expect(maya.description).not.toContain('autogifter:start');
+
+      expect(leo.hasYearlyLinks).toBe(true);
+      expect(leo.description).toBe('Bring chocolate cake');
+      expect(leo.description).not.toContain('autogifter:start');
+
+      // PATCH payload to Google Calendar still contains the full Yearly HTML block
+      expect(
+        patchBodies.some((b) => String(b.description || '').includes('autogifter:start'))
+      ).toBe(true);
+
+      // Single-event enrichCalendarEvent returns raw enriched description but caches cleaned note
+      const enrichRes = await storage.enrichCalendarEvent(
+        {
+          id: 'evt-fresh',
+          calendarId: 'primary',
+          recipientName: 'Leo',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          description: 'Loves lilies',
+          isAllDay: true,
+        },
+        { interactive: false }
+      );
+      expect(enrichRes.ok).toBe(true);
+      expect(enrichRes.description).toContain('autogifter:start');
+      expect(enrichRes.description).toContain('Loves lilies');
+
+      const cachedAfterEnrich = storage.getCachedCelebrations();
+      const cachedLeo = cachedAfterEnrich.find((e: any) => e.id === 'evt-fresh');
+      expect(cachedLeo.hasYearlyLinks).toBe(true);
+      expect(cachedLeo.description).toBe('Loves lilies');
+      expect(cachedLeo.description).not.toContain('autogifter:start');
+    });
+
+    it('reduces serialized celebration cache payload size for enriched celebrations', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+
+      const futureDate = new Date(Date.now() + 6 * 86400000).toISOString().split('T')[0];
+      const count = 10;
+      const calendarItems = Array.from({ length: count }, (_, idx) => {
+        const name = `Guest${idx}`;
+        const rawEnriched = core.buildEnrichedEventDescription({
+          recipientName: name,
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          existingNotes: `Favorite cake #${idx}`,
+          surface: 'cal_desc',
+        });
+        return {
+          id: `evt-slim-${idx}`,
+          summary: `${name}'s Birthday`,
+          description: rawEnriched,
+          start: { date: futureDate },
+          reminders: { useDefault: true },
+        };
+      });
+
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+            }),
+          };
+        }
+        if (url.includes('/calendars/primary/events')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ items: calendarItems }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      });
+
+      const syncRes = await storage.fetchCalendarEventsViaOAuth(30, false, { enrichEvents: false });
+      expect(syncRes.ok).toBe(true);
+      const syncedEvents = syncRes.data.sync.events;
+      expect(syncedEvents).toHaveLength(count);
+
+      // Compare serialized byte size before (with raw Yearly HTML descriptions) vs after (slim cache)
+      const beforeEntries = syncedEvents.map((ev: any, idx: number) => ({
+        ...ev,
+        description: calendarItems[idx].description,
+      }));
+      const beforeBytes = Buffer.byteLength(JSON.stringify(beforeEntries), 'utf8');
+      const afterSerialized = JSON.stringify(syncedEvents);
+      const afterBytes = Buffer.byteLength(afterSerialized, 'utf8');
+      const savedPerEvent = (beforeBytes - afterBytes) / count;
+
+      expect(afterSerialized).not.toContain('autogifter:start');
+      expect(afterBytes).toBeLessThan(beforeBytes);
+      expect(savedPerEvent).toBeGreaterThanOrEqual(1500);
+    });
+  });
+
   describe('saveSettings celebration cache retention & background sync metadata', () => {
     it('keeps cachedCelebrationsData warm on hasConnectedCalendar updates and invalidates only when fetch settings change', async () => {
       setupMockEnvironment();
