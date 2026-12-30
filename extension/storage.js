@@ -2079,6 +2079,13 @@
           opts.selectedCalendarIds !== undefined
             ? normalizeSelectedCalendarIds(opts.selectedCalendarIds)
             : normalizeSelectedCalendarIds(settings.selectedCalendarIds);
+        if (Array.isArray(configuredSelectedIds) && configuredSelectedIds.length === 0) {
+          return {
+            ok: false,
+            code: 'NO_CALENDARS_SELECTED',
+            error: 'No calendars selected. Open Settings and select at least one calendar to sync.',
+          };
+        }
         var now = new Date();
         // Cover today's events across all time zones
         var startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0);
@@ -2112,6 +2119,14 @@
                 }
               }
               calendarIds = filteredIds;
+              if (calendarIds.length === 0) {
+                return {
+                  ok: false,
+                  code: 'NO_CALENDARS_SELECTED',
+                  error:
+                    'None of your selected calendars were found. Open Settings to select a calendar to sync.',
+                };
+              }
             } else {
               var defaultIds = getDefaultSelectedCalendarIds(discoveredCalendars);
               var defaultSet = {};
@@ -2636,6 +2651,13 @@
         opts.selectedCalendarIds !== undefined
           ? normalizeSelectedCalendarIds(opts.selectedCalendarIds)
           : normalizeSelectedCalendarIds(settings.selectedCalendarIds);
+      if (Array.isArray(selectedCalendarIds) && selectedCalendarIds.length === 0) {
+        return {
+          ok: false,
+          code: 'NO_CALENDARS_SELECTED',
+          error: 'No calendars selected. Open Settings and select at least one calendar to sync.',
+        };
+      }
       var isInteractive = opts.interactive !== false;
       var isForced = opts.force !== undefined ? opts.force === true : isInteractive;
       var shouldOpenCalendar = opts.openCalendar === true;
