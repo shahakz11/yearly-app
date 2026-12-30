@@ -4,10 +4,14 @@ import path from 'node:path';
 const ROOT_DIR = path.resolve(__dirname, '..');
 const INDEX_HTML_PATH = path.join(ROOT_DIR, 'docs', 'index.html');
 const QUIZ_HTML_PATH = path.join(ROOT_DIR, 'docs', 'quiz', 'index.html');
+const QUIZ_JS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'quiz.js');
+const QUIZ_EXTRAS_JS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'quiz-results-extras.js');
 
 describe('Milestone Memory Quiz honest copy, state integrity, and accessibility guardrails', () => {
   const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
   const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
+  const quizJs = fs.readFileSync(QUIZ_JS_PATH, 'utf8');
+  const quizExtrasJs = fs.readFileSync(QUIZ_EXTRAS_JS_PATH, 'utf8');
 
   test('contains zero fabricated social proof, unverified star ratings, unverified percentiles, or fear-based copy', () => {
     expect(quizHtml).not.toContain('14,200+');
@@ -32,38 +36,38 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(quizHtml).toContain(
       'href="https://www.floristone.com/index.cfm?source_id=aff&amp;affiliateid=2026097209&amp;sub_id=web_quiz__result__browse"'
     );
-    expect(quizHtml).toContain("document.getElementById('result-gifting-cta')");
-    expect(quizHtml).toContain("trackQuizEvent('quiz_affiliate_click'");
-    expect(quizHtml).toContain("affiliate_partner: 'floristone'");
-    expect(quizHtml).toContain("transport_type: 'beacon'");
+    expect(quizJs).toContain("document.getElementById('result-gifting-cta')");
+    expect(quizJs).toContain("trackQuizEvent('quiz_affiliate_click'");
+    expect(quizJs).toContain("affiliate_partner: 'floristone'");
+    expect(quizJs).toContain("transport_type: 'beacon'");
   });
 
   test('decorates mobile handoff and share channel URLs with distinct utm_content parameters', () => {
-    expect(quizHtml).toContain('function buildHandoffStoreUrl(baseUrl, action)');
-    expect(quizHtml).toContain("urlObj.searchParams.set('utm_source', 'quiz_handoff')");
-    expect(quizHtml).toContain("urlObj.searchParams.set('utm_medium', 'mobile_handoff')");
-    expect(quizHtml).toContain("urlObj.searchParams.set('utm_content', action)");
-    expect(quizHtml).toContain("buildHandoffStoreUrl(CHROME_STORE_URL, 'calendar')");
-    expect(quizHtml).toContain("buildHandoffStoreUrl(WORKSPACE_ADDON_URL, 'calendar')");
-    expect(quizHtml).toContain("buildHandoffStoreUrl(CHROME_STORE_URL, 'email')");
-    expect(quizHtml).toContain("buildHandoffStoreUrl(WORKSPACE_ADDON_URL, 'email')");
-    expect(quizHtml).toContain("buildHandoffStoreUrl(CHROME_STORE_URL, 'sms')");
-    expect(quizHtml).toContain("buildHandoffStoreUrl(CHROME_STORE_URL, 'copy')");
+    expect(quizJs).toContain('function buildHandoffStoreUrl(baseUrl, action)');
+    expect(quizJs).toContain("urlObj.searchParams.set('utm_source', 'quiz_handoff')");
+    expect(quizJs).toContain("urlObj.searchParams.set('utm_medium', 'mobile_handoff')");
+    expect(quizJs).toContain("urlObj.searchParams.set('utm_content', action)");
+    expect(quizJs).toContain("buildHandoffStoreUrl(CHROME_STORE_URL, 'calendar')");
+    expect(quizJs).toContain("buildHandoffStoreUrl(WORKSPACE_ADDON_URL, 'calendar')");
+    expect(quizJs).toContain("buildHandoffStoreUrl(CHROME_STORE_URL, 'email')");
+    expect(quizJs).toContain("buildHandoffStoreUrl(WORKSPACE_ADDON_URL, 'email')");
+    expect(quizJs).toContain("buildHandoffStoreUrl(CHROME_STORE_URL, 'sms')");
+    expect(quizJs).toContain("buildHandoffStoreUrl(CHROME_STORE_URL, 'copy')");
 
-    expect(quizHtml).toContain('function buildChallengeUrl(score, tierKey, channel)');
-    expect(quizHtml).toContain("params.set('utm_content', String(channel))");
-    expect(quizHtml).toContain("buildChallengeUrl(score, currentTierKey, 'native_share')");
-    expect(quizHtml).toContain("buildChallengeUrl(score, currentTierKey, 'story_card')");
-    expect(quizHtml).toContain("buildChallengeUrl(score, currentTierKey, 'sms')");
-    expect(quizHtml).toContain("buildChallengeUrl(score, currentTierKey, 'whatsapp')");
-    expect(quizHtml).toContain("buildChallengeUrl(score, currentTierKey, 'twitter')");
-    expect(quizHtml).toContain("buildChallengeUrl(score, currentTierKey, 'clipboard')");
+    expect(quizJs).toContain('function buildChallengeUrl(score, tierKey, channel)');
+    expect(quizJs).toContain("params.set('utm_content', String(channel))");
+    expect(quizJs).toContain("buildChallengeUrl(score, currentTierKey, 'native_share')");
+    expect(quizJs).toContain("buildChallengeUrl(score, currentTierKey, 'story_card')");
+    expect(quizJs).toContain("buildChallengeUrl(score, currentTierKey, 'sms')");
+    expect(quizJs).toContain("buildChallengeUrl(score, currentTierKey, 'whatsapp')");
+    expect(quizJs).toContain("buildChallengeUrl(score, currentTierKey, 'twitter')");
+    expect(quizJs).toContain("buildChallengeUrl(score, currentTierKey, 'clipboard')");
   });
 
   test('updates #story-preview-modal-desc with desktop download instructions when direct download is allowed', () => {
-    expect(quizHtml).toContain("document.getElementById('story-preview-modal-desc')");
-    expect(quizHtml).toContain("? 'Click Download PNG to save your card'");
-    expect(quizHtml).toContain(": 'Press and hold the image to save to Photos'");
+    expect(quizExtrasJs).toContain("document.getElementById('story-preview-modal-desc')");
+    expect(quizExtrasJs).toContain("? 'Click Download PNG to save your card'");
+    expect(quizExtrasJs).toContain(": 'Press and hold the image to save to Photos'");
   });
 
   test('displays honest local-browser privacy messaging on the intro card', () => {
@@ -85,17 +89,17 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
   });
 
   test('validates answers before scoring and never defaults missing answers to index 0', () => {
-    expect(quizHtml).not.toMatch(/userAnswers\[qIdx\]\s*\?\?\s*0/);
-    expect(quizHtml).toContain('findFirstUnansweredIndex');
-    expect(quizHtml).toContain('isValidAnswerForQuestion');
+    expect(quizJs).not.toMatch(/userAnswers\[qIdx\]\s*\?\?\s*0/);
+    expect(quizJs).toContain('findFirstUnansweredIndex');
+    expect(quizJs).toContain('isValidAnswerForQuestion');
   });
 
   test('resets score gauge strokeDashoffset, score text, and active timers on retake', () => {
-    expect(quizHtml).toContain("const GAUGE_CIRCUMFERENCE = '314.159'");
-    expect(quizHtml).toContain('circle.style.strokeDashoffset = GAUGE_CIRCUMFERENCE');
-    expect(quizHtml).toContain("scoreDisplay.textContent = '0%'");
-    expect(quizHtml).toContain('clearTimeout(gaugeAnimationTimer)');
-    expect(quizHtml).toContain('clearInterval(scoreCountUpTimer)');
+    expect(quizJs).toContain("const GAUGE_CIRCUMFERENCE = '314.159'");
+    expect(quizJs).toContain('circle.style.strokeDashoffset = GAUGE_CIRCUMFERENCE');
+    expect(quizJs).toContain("scoreDisplay.textContent = '0%'");
+    expect(quizJs).toContain('clearTimeout(gaugeAnimationTimer)');
+    expect(quizJs).toContain('clearInterval(scoreCountUpTimer)');
   });
 
   test('includes required WAI-ARIA semantics and reduced-motion safeguards', () => {
@@ -106,7 +110,7 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(quizHtml).toMatch(/id="btn-share-twitter"[^>]*aria-label=/i);
     expect(quizHtml).toMatch(/id="btn-share-whatsapp"[^>]*aria-label=/i);
     expect(quizHtml).toMatch(/<canvas\b[^>]*id="confetti-canvas"[^>]*aria-hidden="true"/i);
-    expect(quizHtml).toContain("window.matchMedia('(prefers-reduced-motion: reduce)').matches");
+    expect(quizJs).toContain("window.matchMedia('(prefers-reduced-motion: reduce)').matches");
   });
 
   test('stacks #story-preview-modal and top-anchored #toast above the consent banner without losing ARIA attributes', () => {
@@ -129,8 +133,8 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(overviewTag).toBeTruthy();
     expect(overviewTag).not.toMatch(/\bhidden\b/);
 
-    expect(quizHtml).toContain("const quizOverview = document.getElementById('quiz-overview');");
-    expect(quizHtml).toMatch(
+    expect(quizJs).toContain("const quizOverview = document.getElementById('quiz-overview');");
+    expect(quizJs).toMatch(
       /function transitionToScreen\([\s\S]*?if \(quizOverview\)[\s\S]*?targetScreen === screenIntro[\s\S]*?quizOverview\.classList\.remove\('hidden'\)[\s\S]*?quizOverview\.classList\.add\('hidden'\)/
     );
   });

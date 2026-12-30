@@ -6,6 +6,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const ANALYTICS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'analytics.js');
 const INDEX_HTML_PATH = path.join(ROOT_DIR, 'docs', 'index.html');
 const QUIZ_HTML_PATH = path.join(ROOT_DIR, 'docs', 'quiz', 'index.html');
+const QUIZ_JS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'quiz.js');
 
 interface MockAnchor {
   attrs: Record<string, string>;
@@ -736,6 +737,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
   it('includes sm:hidden mobile quiz handoff card, hidden sm:block desktop quiz band, shared GWM flag script, analytics.js, and funnel hooks in docs/index.html and docs/quiz/index.html', () => {
     const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
     const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
+    const quizJs = fs.readFileSync(QUIZ_JS_PATH, 'utf8');
 
     expect(indexHtml).toContain('id="mobile-quiz-handoff"');
     expect(indexHtml).toContain('class="sm:hidden');
@@ -747,11 +749,12 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(indexHtml).toContain('<script src="assets/analytics.js"></script>');
     expect(indexHtml).toContain("window.YearlyAnalytics.trackEvent('mobile_quiz_handoff_click'");
     expect(quizHtml).toContain('<script src="../assets/analytics.js"></script>');
-    expect(quizHtml).toContain("trackQuizEvent('quiz_start'");
-    expect(quizHtml).toContain("trackQuizEvent('quiz_complete'");
-    expect(quizHtml).toContain("trackQuizEvent('quiz_share'");
-    expect(quizHtml).toContain("trackQuizEvent('quiz_desktop_handoff_click'");
-    expect(quizHtml).toContain('trackQuizEvent(`quiz_handoff_${action}`');
+    expect(quizHtml).toContain('<script src="../assets/quiz.js" defer></script>');
+    expect(quizJs).toContain("trackQuizEvent('quiz_start'");
+    expect(quizJs).toContain("trackQuizEvent('quiz_complete'");
+    expect(quizJs).toContain("trackQuizEvent('quiz_share'");
+    expect(quizJs).toContain("trackQuizEvent('quiz_desktop_handoff_click'");
+    expect(quizJs).toContain('trackQuizEvent(`quiz_handoff_${action}`');
   });
 });
 

@@ -269,13 +269,14 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
 
   test('docs/quiz/index.html uses accessible gauge track, tier strokes, and unselected radio borders', () => {
     const quizHtml = fs.readFileSync(path.join(ROOT_DIR, 'docs', 'quiz', 'index.html'), 'utf8');
+    const quizJs = fs.readFileSync(path.join(ROOT_DIR, 'docs', 'assets', 'quiz.js'), 'utf8');
 
     expect(quizHtml).toContain('stroke="var(--yearly-gauge-track, #64748b)"');
-    expect(quizHtml).toContain('color: "#047857"');
-    expect(quizHtml).toContain('color: "#b45309"');
-    expect(quizHtml).toContain('color: "#c2410c"');
-    expect(quizHtml).toContain('color: "#be123c"');
-    expect(quizHtml).toContain('yearly-control-border');
+    expect(quizJs).toContain('color: "#047857"');
+    expect(quizJs).toContain('color: "#b45309"');
+    expect(quizJs).toContain('color: "#c2410c"');
+    expect(quizJs).toContain('color: "#be123c"');
+    expect(quizJs).toContain('yearly-control-border');
     expect(quizHtml).not.toContain('stroke="#f1f5f9"');
   });
 });

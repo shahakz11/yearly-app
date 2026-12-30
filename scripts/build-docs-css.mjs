@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DOCS_DIR = path.join(ROOT_DIR, 'docs');
+const DOCS_ASSETS_DIR = path.join(DOCS_DIR, 'assets');
 const INPUT_CSS = path.join(ROOT_DIR, 'styles', 'docs.css');
 const OUTPUT_CSS = path.join(DOCS_DIR, 'assets', 'styles.css');
 const TAILWIND_DIR = path.join(ROOT_DIR, 'node_modules', 'tailwindcss');
@@ -43,12 +44,18 @@ function resolveV3Config(tailwindConfig) {
   };
 }
 
+function isScannableDocsFile(fullPath, name) {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.html')) return true;
+  return fullPath.startsWith(`${DOCS_ASSETS_DIR}${path.sep}`) && lower.endsWith('.js');
+}
+
 function findHtmlFiles(dir, results = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       findHtmlFiles(fullPath, results);
-    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.html')) {
+    } else if (entry.isFile() && isScannableDocsFile(fullPath, entry.name)) {
       results.push(fullPath);
     }
   }
@@ -184,11 +191,18 @@ if (process.argv.includes('--watch')) {
   };
 
   fs.watch(DOCS_DIR, { recursive: true }, (_event, filename) => {
-    if (filename && filename.endsWith('.html')) {
+    if (!filename) return;
+    const normalized = filename.split(path.sep).join('/');
+    if (
+      normalized.endsWith('.html') ||
+      (normalized.startsWith('assets/') && normalized.endsWith('.js'))
+    ) {
       schedule();
     }
   });
   fs.watch(INPUT_CSS, schedule);
   fs.watch(path.join(ROOT_DIR, 'tailwind.config.js'), schedule);
-  console.log('Watching docs/**/*.html, styles/docs.css, and tailwind.config.js...');
+  console.log(
+    'Watching docs/**/*.html, docs/assets/*.js, styles/docs.css, and tailwind.config.js...'
+  );
 }
