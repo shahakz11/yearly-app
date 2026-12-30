@@ -449,7 +449,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       expect(headMatch).not.toBeNull();
       const headHtml = headMatch![1];
       const analyticsIdx = headHtml.search(
-        /<script\s+src="(?:\.\.\/)?assets\/analytics\.js"><\/script>/
+        /<script\b[^>]*\bsrc\s*=\s*["'](?:\.\.\/)?assets\/analytics\.js["'][^>]*>\s*<\/script>/i
       );
       const gtagIdx = headHtml.indexOf(staticGtagTag);
       expect(analyticsIdx).toBeGreaterThan(-1);
@@ -820,14 +820,57 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(indexHtml).toContain('id="hero-mobile-quiz-cta" href="quiz/"');
     expect(indexHtml).toContain('<script src="assets/gwm-release-flag.js"></script>');
     expect(indexHtml).not.toContain('YEARLY_GWM_MARKETPLACE_APPROVED = false');
-    expect(indexHtml).toContain('<script src="assets/analytics.js"></script>');
+    expect(indexHtml).toContain('<script src="assets/analytics.js" defer></script>');
     expect(indexHtml).toContain("window.YearlyAnalytics.trackEvent('mobile_quiz_handoff_click'");
-    expect(quizHtml).toContain('<script src="../assets/analytics.js"></script>');
+    expect(quizHtml).toContain('<script src="../assets/analytics.js" defer></script>');
     expect(quizHtml).toContain("trackQuizEvent('quiz_start'");
     expect(quizHtml).toContain("trackQuizEvent('quiz_complete'");
     expect(quizHtml).toContain("trackQuizEvent('quiz_share'");
     expect(quizHtml).toContain("trackQuizEvent('quiz_desktop_handoff_click'");
     expect(quizHtml).toContain('trackQuizEvent(`quiz_handoff_${action}`');
+  });
+
+  it('loads analytics.js with defer after stylesheets and preconnects to googletagmanager.com on all 9 public HTML pages', () => {
+    const publicPages = [
+      'index.html',
+      'privacy.html',
+      'support.html',
+      'terms.html',
+      'quiz/index.html',
+      'google-calendar-birthday-reminders/index.html',
+      'how-to-never-forget-birthdays/index.html',
+      'send-flowers-from-google-calendar/index.html',
+      'yearly-vs-calendar-reminders-and-florists/index.html',
+    ];
+
+    for (const relPage of publicPages) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', relPage), 'utf8');
+      const headMatch = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+      expect(headMatch).not.toBeNull();
+      const headHtml = headMatch![1];
+
+      // Preconnect hint for Google Tag Manager
+      expect(headHtml).toMatch(
+        /<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/www\.googletagmanager\.com["'][^>]*>/i
+      );
+
+      // analytics.js script tag must exist in <head> and include defer (non-blocking)
+      const analyticsScriptMatch = headHtml.match(
+        /<script\b[^>]*\bsrc\s*=\s*["'](?:\.\.\/)?assets\/analytics\.js["'][^>]*>\s*<\/script>/i
+      );
+      expect(analyticsScriptMatch).not.toBeNull();
+      expect(analyticsScriptMatch![0]).toMatch(/\bdefer\b/i);
+
+      // Deferred analytics.js must appear after all <link rel="stylesheet"> tags in <head>
+      const stylesheetMatches = [
+        ...headHtml.matchAll(/<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*>/gi),
+      ];
+      expect(stylesheetMatches.length).toBeGreaterThan(0);
+      const lastStylesheet = stylesheetMatches[stylesheetMatches.length - 1];
+      const lastStylesheetEnd = (lastStylesheet.index ?? 0) + lastStylesheet[0].length;
+      const analyticsStart = analyticsScriptMatch!.index ?? -1;
+      expect(analyticsStart).toBeGreaterThan(lastStylesheetEnd);
+    }
   });
 });
 
