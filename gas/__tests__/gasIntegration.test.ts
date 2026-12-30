@@ -248,7 +248,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (s: any) => s.header && s.header.includes('FloristOne')
       );
       expect(floristSection).toBeDefined();
-      const floristButtons = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      const floristButtons = floristSection.widgets.filter(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          w.buttons.some((b: any) => String(b.text || '').includes('Order on FloristOne'))
+      );
       expect(floristButtons.length).toBeGreaterThanOrEqual(1);
       const firstFloristBtn = floristButtons[0].buttons[0];
       expect(firstFloristBtn.openLink.url).toContain('floristone.com/cart.cfm');
@@ -486,6 +490,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(ukFloristSection.numUncollapsibleWidgets).toBe(1);
       const ukFloristBtnSets = ukFloristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
       expect(ukFloristBtnSets.map((bs: any) => bs.buttons[0].style)).toEqual([
+        'OUTLINED',
         'OUTLINED',
         'OUTLINED',
         'OUTLINED',
@@ -1094,7 +1099,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (s: any) => s.header && s.header.includes('FloristOne')
       );
       expect(floristSection).toBeDefined();
-      const orderBtnSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      const orderBtnSets = floristSection.widgets.filter(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          w.buttons.some((b: any) => String(b.text || '').includes('Order on FloristOne'))
+      );
       expect(orderBtnSets.length).toBeGreaterThanOrEqual(2);
       expect(orderBtnSets[0].buttons[0].openLink.url).toContain(
         'https://www.floristone.com/cart.cfm?'
@@ -4573,7 +4582,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       ).not.toThrow();
     });
 
-    it('keeps warning notice visible and promotes unified digital gift cards without a broken affiliate fallback button when digitalPartners is empty', () => {
+    it('keeps warning notice visible, promotes unified digital gift cards, and renders unified gift card fallback button when digitalPartners is empty', () => {
       jest.useFakeTimers({ now: new Date('2026-12-29T20:30:00Z') });
       setPrimaryCalendarTimeZone('America/New_York');
       AutoGifterCore.resetPartnerCredentials();
@@ -4615,7 +4624,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           w.type === 'ButtonSet' &&
           w.buttons.some((b: any) => String(b.text || '').includes('Switch to'))
       );
-      expect(fallbackBtnSet).toBeUndefined();
+      expect(fallbackBtnSet).toBeDefined();
+      expect(fallbackBtnSet.buttons[0].openLink.url).toMatch(/^https:\/\//);
+      expect(fallbackBtnSet.buttons[0].openLink.url).not.toContain('autogifter-20');
     });
   });
 
@@ -4651,6 +4662,62 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const supportBtn = allButtons.find((b: any) => b.text === 'Support & FAQ');
       expect(supportBtn).toBeDefined();
       expect(supportBtn.openLink.url).toBe('https://yearly.click/support.html');
+    });
+
+    it('buildNonCelebrationCard forwards explicit non-primary calendarId, distinct eventId, and fallback calendarId parameters cleanly', () => {
+      const getOverrideParams = (card: any) => {
+        const allButtons = card.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((w: any) => w.buttons);
+        const overrideBtn = allButtons.find((b: any) => b.text.includes('Treat as Celebration'));
+        expect(overrideBtn).toBeDefined();
+        expect(overrideBtn.onClickAction.functionName).toBe('onTreatAsCelebration');
+        return overrideBtn.onClickAction.parameters;
+      };
+
+      const explicitCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_original_1', summary: 'Family Reunion Dinner' },
+        'family_cal@group.calendar.google.com',
+        'evt_override_target_2'
+      );
+      const explicitParams = getOverrideParams(explicitCard);
+      expect(explicitParams).toEqual({
+        calendarId: 'family_cal@group.calendar.google.com',
+        eventId: 'evt_override_target_2',
+      });
+      expect(explicitParams.calendarId).not.toBe('[object Object]');
+
+      const eventFallbackCard = AddOn.buildNonCelebrationCard({
+        id: 'evt_from_event_3',
+        _calendarId: 'shared_birthdays_cal',
+        summary: 'Dinner with Sam',
+      });
+      expect(getOverrideParams(eventFallbackCard)).toEqual({
+        calendarId: 'shared_birthdays_cal',
+        eventId: 'evt_from_event_3',
+      });
+
+      const primaryFallbackCard = AddOn.buildNonCelebrationCard({
+        id: 'evt_primary_fallback_4',
+        summary: 'Coffee Catch-Up',
+      });
+      expect(getOverrideParams(primaryFallbackCard)).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_primary_fallback_4',
+      });
+
+      const legacySignatureCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_legacy_5', summary: 'Legacy Signature Check' },
+        { isCelebration: false },
+        'team_cal@group.calendar.google.com',
+        'evt_legacy_override_6'
+      );
+      const legacyParams = getOverrideParams(legacySignatureCard);
+      expect(legacyParams).toEqual({
+        calendarId: 'team_cal@group.calendar.google.com',
+        eventId: 'evt_legacy_override_6',
+      });
+      expect(legacyParams.calendarId).not.toBe('[object Object]');
     });
 
     it('onCalendarEventOpen passes calendarId and eventId to buildNonCelebrationCard and buildEmptyCard', () => {

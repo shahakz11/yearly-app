@@ -3020,7 +3020,7 @@ function createAffiliateDisclosureSection() {
       CardService.newDecoratedText()
         .setText('<b>Yearly is free &amp; reader-supported</b>')
         .setBottomLabel(
-          'When you order digital gift cards or bouquets through our curated links (Giftcards.com, Amazon, FloristOne &amp; partner networks), we may receive an affiliate commission at no additional cost to you.'
+          'When you order bouquets or digital gift cards through our curated links (FloristOne, Amazon, Starbucks, DoorDash, Target &amp; partner networks), we may receive an affiliate commission at no additional cost to you.'
         )
         .setWrapText(true)
     );
@@ -3823,19 +3823,19 @@ function buildCelebrationCard(
         .setWrapText(true)
     );
 
-    if (
-      deliveryPolicy.recommendDigitalGiftCard &&
-      deliveryPolicy.digitalFallbackCta &&
-      digitalPartners.length > 0 &&
-      core &&
-      typeof core.buildPartnerUrl === 'function'
-    ) {
-      var policyFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
-        amount: 25,
-        surface: 'gas_addon',
-        occasion: occasionCategory,
-        recipientName: recipientName,
-      });
+    if (deliveryPolicy.recommendDigitalGiftCard && deliveryPolicy.digitalFallbackCta) {
+      var policyFallbackUrl = '';
+      if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
+        policyFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
+          amount: 25,
+          surface: 'gas_addon',
+          occasion: occasionCategory,
+          recipientName: recipientName,
+        });
+      }
+      if (!policyFallbackUrl && unifiedGiftCards.length > 0) {
+        policyFallbackUrl = buildGasGiftCardUrl(unifiedGiftCards[0], 25);
+      }
       if (policyFallbackUrl) {
         floristSection.addWidget(
           CardService.newButtonSet().addButton(
@@ -4809,9 +4809,12 @@ function buildNonCelebrationCard(event, calendarIdOrOptions, eventId, core) {
     ) {
       opts = calendarIdOrOptions;
     } else {
-      core = arguments[4];
-      eventId = arguments[3];
-      calendarIdOrOptions = arguments[2];
+      var legacyCalendarId = arguments[2];
+      var legacyEventId = arguments[3];
+      var legacyCore = arguments[4];
+      calendarIdOrOptions = legacyCalendarId;
+      eventId = legacyEventId;
+      core = legacyCore;
     }
   }
   var isDismissed = Boolean(opts && opts.dismissed);

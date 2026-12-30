@@ -111,8 +111,8 @@
           {
             "@type": "HowToStep",
             "position": 2,
-            "name": "Select a curated bouquet",
-            "text": "Choose from proven arrangements such as the Best Day Bouquet, Pink Posh Bouquet, High Style Bouquet, or The True Romance Rose Bouquet without sifting through dozens of catalog pages."
+            "name": "Select a curated bouquet or plant",
+            "text": "Choose from proven arrangements such as the Best Day Bouquet, Pink Posh Bouquet, High Style Bouquet, or Peace Lily Plant without sifting through dozens of catalog pages."
           },
           {
             "@type": "HowToStep",
@@ -153,7 +153,7 @@
             "name": "Can I schedule flowers in advance when a calendar reminder pops up?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Because Yearly sends advance reminders at 14d, 7d, 3d, and 1d before milestones (defaulting to 7d and 3d) via a weekly 30-day calendar sync, you can order ahead and pick the exact celebration date inside FloristOne checkout."
+              "text": "Yes. Because Yearly sends advance reminders at 14d, 7d, 3d, and 1d before milestones (defaulting to 7d and 3d)—kept current via daily 24-hour Chrome Extension sync and a 365-day Workspace Add-on window with opt-in weekly auto-sync—you can order ahead and pick the exact celebration date inside FloristOne checkout."
             }
           },
           {
@@ -206,19 +206,25 @@
           <a href="../support.html" class="hover:text-rose-600 transition">Support &amp; FAQ</a>
         </nav>
 
-        <div class="flex items-center gap-2 sm:gap-3">
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0" data-install-slot="header">
           <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
             data-gwm-cta="header" data-gwm-responsive-show="md:inline-flex"
-            class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80">
-            <span>Google Workspace™ Add-on</span>
+            data-install-role="secondary" data-cta-location="header" data-cta-target="workspace_marketplace"
+            data-install-quiet-class="hidden md:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
+            class="hidden md:inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
+            <span data-install-label>Google Workspace™ Add-on</span>
           </a>
           <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-            class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm transition">
-            <span>Add to Chrome</span>
+            data-install-role="primary" data-cta-location="header" data-cta-target="chrome_web_store"
+            class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
+            <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+            </svg>
+            <span data-install-label>Add to Chrome</span>
           </a>
           <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation"
             class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 focus:outline-none">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg aria-hidden="true" focusable="false" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
             </svg>
           </button>
@@ -234,19 +240,30 @@
       <a href="../how-to-never-forget-birthdays/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Never Forget Guide</a>
       <a href="../yearly-vs-calendar-reminders-and-florists/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Compare Alternatives</a>
       <a href="../support.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
-      <div class="pt-2 space-y-2">
+      <div class="pt-2 space-y-2" data-install-slot="mobile_menu">
         <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-          class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">Add to Chrome (Free)</a>
+          data-install-role="primary" data-cta-location="mobile_menu" data-cta-target="chrome_web_store"
+          class="flex items-center justify-center gap-2 w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
+          <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+          </svg>
+          <span data-install-label>Add to Chrome (Free)</span>
+        </a>
         <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
           data-gwm-cta="mobile" data-gwm-show-class="block"
-          class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">Get Google Workspace™ Add-on</a>
+          data-install-role="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
+          data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
+          class="block w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
+          <span data-install-label>Get Google Workspace™ Add-on</span>
+        </a>
+        <p data-install-note class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
       </div>
     </div>
   </header>
 
   <main class="flex-1">
     <!-- Hero Section -->
-    <section class="relative overflow-hidden pt-10 pb-16 md:pt-16 md:pb-24 bg-gradient-to-b from-white via-rose-50/30 to-slate-50">
+    <section id="hero" class="relative overflow-hidden pt-10 pb-16 md:pt-16 md:pb-24 bg-gradient-to-br from-rose-50/70 via-white to-indigo-50/40">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <nav class="flex text-xs text-slate-500 mb-6 gap-2" aria-label="Breadcrumb">
           <a href="/" class="hover:text-slate-800">Home</a>
@@ -254,37 +271,102 @@
           <span class="text-slate-800 font-medium">Send Flowers From Google Calendar™</span>
         </nav>
 
-        <div class="max-w-4xl space-y-6">
-          <div class="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">
-            <span>💐</span> 1-Click Calendar Flower Delivery • US &amp; Canada
-          </div>
-          <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-900 leading-[1.12]">
-            Send Fresh Flowers Directly From Google Calendar™ in Seconds
-          </h1>
-          <p class="text-base sm:text-lg text-slate-600 leading-relaxed max-w-3xl">
-            Skip opening five florist tabs and scrolling endless catalogs. When a birthday or anniversary appears on your schedule, Yearly surfaces curated <strong>FloristOne</strong> bouquets and balloon arrangements right inside Google Calendar™—opening a pre-loaded checkout cart fulfilled by local florists across the United States and Canada.
-          </p>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          <!-- Left Column -->
+          <div class="lg:col-span-7 space-y-6">
+            <div class="inline-flex flex-wrap items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-700 border border-rose-200/70">
+              <span>💐</span> 1-Click Calendar Flower Delivery • US &amp; Canada
+            </div>
+            <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-900 leading-[1.12]">
+              Send Fresh Flowers Directly From Google Calendar™ in Seconds
+            </h1>
+            <p class="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
+              Turn every upcoming birthday or anniversary into a thoughtful moment. Browse curated <strong>FloristOne</strong> bouquets and potted plants right inside Google Calendar™—with daily 24-hour Chrome Extension sync and a 365-day Workspace™ Add-on window with opt-in weekly auto-sync.
+            </p>
 
-          <div class="flex flex-col sm:flex-row gap-3 pt-2">
-            <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-              class="inline-flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white text-base font-semibold px-6 py-3.5 rounded-2xl shadow-md hover:shadow-lg transition">
-              <span>Add Yearly to Chrome (Free)</span>
-            </a>
-            <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
-              data-gwm-cta="hero" data-gwm-show-class="inline-flex"
-              class="hidden items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 text-base font-semibold px-6 py-3.5 rounded-2xl shadow-xs transition">
-              <span>Install Google Workspace™ Add-on</span>
-            </a>
-            <a href="#curated-bouquets"
-              class="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 text-base font-semibold px-6 py-3.5 rounded-2xl shadow-xs transition">
-              <span>Preview Curated Bouquets</span>
-            </a>
+            <!-- Dual Adaptive Install CTAs -->
+            <div data-install-slot="hero" class="pt-2">
+              <div class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+                  data-install-role="primary" data-cta-location="hero" data-cta-target="chrome_web_store"
+                  class="inline-flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white text-base font-semibold px-6 py-3.5 rounded-2xl shadow-md hover:shadow-lg transition">
+                  <svg aria-hidden="true" focusable="false" data-install-icon="chrome" class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 0C5.372 0 0 5.373 0 12c0 6.628 5.372 12 12 12 6.627 0 12-5.372 12-12 0-6.627-5.373-12-12-12zm-1.071 4.708a7.29 7.29 0 0 1 2.142 0l4.316 7.476a7.288 7.288 0 0 1-5.387 7.108l-4.316-7.476a7.303 7.303 0 0 1 3.245-7.108zm-6.221 3.592a7.296 7.296 0 0 1 4.292-3.238l4.316 7.476a7.29 7.29 0 0 1-3.245 7.108L5.755 12.17a7.284 7.284 0 0 1-1.047-3.87zm14.584 7.4a7.297 7.297 0 0 1-4.292 3.238l-4.316-7.476a7.29 7.29 0 0 1 3.245-7.108l4.316 7.476a7.288 7.288 0 0 1 1.047 3.87z"/>
+                  </svg>
+                  <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+                  </svg>
+                  <span data-install-label>Add to Chrome</span>
+                </a>
+                <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
+                  data-gwm-cta="hero" data-gwm-show-class="inline-flex"
+                  data-install-role="secondary" data-cta-location="hero" data-cta-target="workspace_marketplace"
+                  data-install-quiet-class="inline-flex items-center justify-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline underline-offset-4 px-2 py-2 transition-colors"
+                  class="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 hover:border-slate-400 text-base font-semibold px-6 py-3.5 rounded-2xl shadow-xs transition">
+                  <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="w-5 h-5 text-indigo-600 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3z"/>
+                  </svg>
+                  <span data-install-label>Google Workspace™ Add-on</span>
+                </a>
+              </div>
+              <p data-install-note class="hidden text-xs text-slate-600 mt-3"></p>
+            </div>
+
+            <!-- Quiet Inline Trust Strip -->
+            <div class="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs text-slate-600 font-medium">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="text-emerald-600 font-bold">✓</span> Local US &amp; CA Florists
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="text-emerald-600 font-bold">✓</span> Zero Markup
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="text-emerald-600 font-bold">✓</span> 100% Private
+              </span>
+            </div>
+          </div>
+
+          <!-- Right Column: Compact Google Calendar Event Popover Preview -->
+          <div class="lg:col-span-5 flex justify-center lg:justify-end">
+            <div id="hero-calendar-preview" class="w-full max-w-md bg-white rounded-3xl border border-rose-200/80 p-6 shadow-xl">
+              <!-- Popover Header -->
+              <div class="flex items-start justify-between gap-4 pb-4 border-b border-slate-200/80">
+                <div class="flex items-start gap-3">
+                  <div class="w-3.5 h-3.5 rounded-sm bg-rose-600 mt-1.5 shrink-0"></div>
+                  <div>
+                    <h2 class="text-base font-bold text-slate-900">Mom's Birthday (7d Reminder)</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Tuesday, May 14 • Yearly Gifting</p>
+                  </div>
+                </div>
+                <span class="text-slate-400 text-sm font-semibold" aria-hidden="true">✕</span>
+              </div>
+              <!-- Popover Body: Suggested Bouquet -->
+              <div class="py-5">
+                <div class="flex items-center gap-4 p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                  <img src="https://cdn.floristone.com/small/B07_t1.jpg" alt="Best Day Bouquet preview inside Google Calendar" width="80" height="80" decoding="async"
+                    class="w-20 h-20 rounded-xl object-cover shrink-0 border border-slate-200/70">
+                  <div class="flex-1 min-w-0">
+                    <span class="inline-block text-[11px] font-bold text-rose-600 uppercase tracking-wider">Suggested Bouquet</span>
+                    <h3 class="text-base font-bold text-slate-900 truncate">Best Day Bouquet</h3>
+                    <p class="text-sm font-extrabold text-slate-900 mt-0.5">$94.95</p>
+                  </div>
+                </div>
+              </div>
+              <!-- Popover Action -->
+              <a href="#curated-bouquets"
+                class="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold shadow-sm transition">
+                <svg aria-hidden="true" focusable="false" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                </svg>
+                <span>Order in 1 Click</span>
+              </a>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Curated Bouquets Showcase -->
+    <!-- Curated Bouquets & Plants Showcase -->
     <section id="curated-bouquets" class="py-16 md:py-20 bg-white border-t border-slate-100">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div class="text-center max-w-3xl mx-auto mb-14">
@@ -293,75 +375,168 @@
             Curated Arrangements Ready Inside Your Calendar
           </p>
           <p class="mt-3 text-base text-slate-600">
-            Hand-crafted and hand-delivered by certified local florists across the US and Canada (same-day and scheduled delivery available).
+            Hand-crafted bouquets and potted plants hand-delivered by certified local florists across the US and Canada with zero service markup.
           </p>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          <div class="bg-slate-50 rounded-3xl border border-slate-200 overflow-hidden flex flex-col">
-            <div class="relative aspect-square bg-slate-100">
-              <img src="https://cdn.floristone.com/large/B07_d1.jpg" alt="Best Day Bouquet" loading="lazy" decoding="async" width="451" height="514" class="w-full h-full object-cover">
-              <span class="absolute top-3 right-3 bg-white/95 font-bold text-slate-900 px-2.5 py-1 rounded-full text-xs shadow-xs">$94.95</span>
+          <article class="group bg-white rounded-3xl border border-slate-200 overflow-hidden flex flex-col transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5">
+            <div class="relative aspect-square bg-slate-100 overflow-hidden">
+              <img src="https://cdn.floristone.com/large/B07_d1.jpg" alt="Best Day Bouquet" loading="lazy" decoding="async" width="451" height="514"
+                class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105">
+              <span class="absolute top-3 right-3 bg-white/95 font-bold text-slate-900 px-3 py-1 rounded-full text-xs border border-slate-200/80 shadow-xs">$94.95</span>
             </div>
-            <div class="p-5 space-y-2 flex-1 flex flex-col justify-between">
+            <div class="p-5 flex-1 flex flex-col justify-between">
               <div>
                 <span class="text-[11px] font-semibold text-rose-600 uppercase">Birthdays &amp; Milestones</span>
                 <h3 class="font-bold text-slate-900 text-lg mt-0.5">Best Day Bouquet</h3>
                 <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">Sunflowers, hot pink roses, double lisianthus, and lilies arranged in a clear glass vase.</p>
               </div>
-              <div class="pt-3 border-t border-slate-200 text-[11px] text-emerald-700 font-medium">🌸 Local US &amp; CA Florist</div>
+              <div class="mt-5 pt-4 border-t border-slate-200 flex flex-col gap-3">
+                <div class="flex items-center justify-between text-xs text-slate-600">
+                  <span class="inline-flex items-center gap-1 text-emerald-700 font-medium">🌸 Local US &amp; CA Florist</span>
+                  <span class="text-[11px] text-slate-600">US &amp; Canada</span>
+                </div>
+                <a href="https://www.floristone.com/cart.cfm?dcode=B07&amp;source_id=aff&amp;affiliateid=2026097209&amp;sub_id=web_calendar_flowers__featured__slot1"
+                  target="_blank" rel="noopener noreferrer sponsored"
+                  aria-label="Order Best Day Bouquet on FloristOne (opens in a new tab)"
+                  class="inline-flex w-full items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                  <span>Order on FloristOne</span>
+                  <span aria-hidden="true">&rarr;</span>
+                </a>
+                <div data-install-slot="bouquet_card_best_day">
+                  <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+                    data-install-role="primary" data-cta-location="bouquet_card_best_day" data-cta-target="chrome_web_store"
+                    class="inline-flex w-full items-center justify-between text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors">
+                    <span>Install Yearly to Send <span class="sr-only">(<span data-install-label>Add to Chrome</span>)</span></span>
+                    <span aria-hidden="true" class="transition-transform duration-200 group-hover:translate-x-1">&rarr;</span>
+                  </a>
+                </div>
+              </div>
             </div>
-          </div>
+          </article>
 
-          <div class="bg-slate-50 rounded-3xl border border-slate-200 overflow-hidden flex flex-col">
-            <div class="relative aspect-square bg-slate-100">
-              <img src="https://cdn.floristone.com/large/B08_d1.jpg" alt="Pink Posh Bouquet" loading="lazy" decoding="async" width="451" height="514" class="w-full h-full object-cover">
-              <span class="absolute top-3 right-3 bg-white/95 font-bold text-slate-900 px-2.5 py-1 rounded-full text-xs shadow-xs">$89.95</span>
+          <article class="group bg-white rounded-3xl border border-slate-200 overflow-hidden flex flex-col transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5">
+            <div class="relative aspect-square bg-slate-100 overflow-hidden">
+              <img src="https://cdn.floristone.com/large/B08_d1.jpg" alt="Pink Posh Bouquet" loading="lazy" decoding="async" width="451" height="514"
+                class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105">
+              <span class="absolute top-3 right-3 bg-white/95 font-bold text-slate-900 px-3 py-1 rounded-full text-xs border border-slate-200/80 shadow-xs">$89.95</span>
             </div>
-            <div class="p-5 space-y-2 flex-1 flex flex-col justify-between">
+            <div class="p-5 flex-1 flex flex-col justify-between">
               <div>
                 <span class="text-[11px] font-semibold text-rose-600 uppercase">Vibrant &amp; Modern</span>
                 <h3 class="font-bold text-slate-900 text-lg mt-0.5">Pink Posh Bouquet</h3>
                 <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">Hot pink roses, Asiatic lilies, pink stock, and fresh greenery arranged in a chic vase.</p>
               </div>
-              <div class="pt-3 border-t border-slate-200 text-[11px] text-emerald-700 font-medium">🌸 Local US &amp; CA Florist</div>
+              <div class="mt-5 pt-4 border-t border-slate-200 flex flex-col gap-3">
+                <div class="flex items-center justify-between text-xs text-slate-600">
+                  <span class="inline-flex items-center gap-1 text-emerald-700 font-medium">🌸 Local US &amp; CA Florist</span>
+                  <span class="text-[11px] text-slate-600">US &amp; Canada</span>
+                </div>
+                <a href="https://www.floristone.com/cart.cfm?dcode=B08&amp;source_id=aff&amp;affiliateid=2026097209&amp;sub_id=web_calendar_flowers__featured__slot2"
+                  target="_blank" rel="noopener noreferrer sponsored"
+                  aria-label="Order Pink Posh Bouquet on FloristOne (opens in a new tab)"
+                  class="inline-flex w-full items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                  <span>Order on FloristOne</span>
+                  <span aria-hidden="true">&rarr;</span>
+                </a>
+                <div data-install-slot="bouquet_card_pink_posh">
+                  <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+                    data-install-role="primary" data-cta-location="bouquet_card_pink_posh" data-cta-target="chrome_web_store"
+                    class="inline-flex w-full items-center justify-between text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors">
+                    <span>Install Yearly to Send <span class="sr-only">(<span data-install-label>Add to Chrome</span>)</span></span>
+                    <span aria-hidden="true" class="transition-transform duration-200 group-hover:translate-x-1">&rarr;</span>
+                  </a>
+                </div>
+              </div>
             </div>
-          </div>
+          </article>
 
-          <div class="bg-slate-50 rounded-3xl border border-slate-200 overflow-hidden flex flex-col">
-            <div class="relative aspect-square bg-slate-100">
-              <img src="https://cdn.floristone.com/large/B11_d1.jpg" alt="High Style Bouquet" loading="lazy" decoding="async" width="451" height="514" class="w-full h-full object-cover">
-              <span class="absolute top-3 right-3 bg-white/95 font-bold text-slate-900 px-2.5 py-1 rounded-full text-xs shadow-xs">$99.95</span>
+          <article class="group bg-white rounded-3xl border border-slate-200 overflow-hidden flex flex-col transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5">
+            <div class="relative aspect-square bg-slate-100 overflow-hidden">
+              <img src="https://cdn.floristone.com/large/B11_d1.jpg" alt="High Style Bouquet" loading="lazy" decoding="async" width="451" height="514"
+                class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105">
+              <span class="absolute top-3 right-3 bg-white/95 font-bold text-slate-900 px-3 py-1 rounded-full text-xs border border-slate-200/80 shadow-xs">$99.95</span>
             </div>
-            <div class="p-5 space-y-2 flex-1 flex flex-col justify-between">
+            <div class="p-5 flex-1 flex flex-col justify-between">
               <div>
                 <span class="text-[11px] font-semibold text-rose-600 uppercase">Statement Gift</span>
                 <h3 class="font-bold text-slate-900 text-lg mt-0.5">High Style Bouquet</h3>
                 <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">Rich red roses, Stargazer lilies, Peruvian lilies, and carnations in a stylish glass vase.</p>
               </div>
-              <div class="pt-3 border-t border-slate-200 text-[11px] text-emerald-700 font-medium">🌸 Local US &amp; CA Florist</div>
-            </div>
-          </div>
-
-          <div class="bg-slate-50 rounded-3xl border border-slate-200 overflow-hidden flex flex-col">
-            <div class="relative aspect-square bg-slate-100">
-              <img src="https://cdn.floristone.com/large/B19-4387_d1.jpg" alt="The True Romance Rose Bouquet" loading="lazy" decoding="async" width="451" height="514" class="w-full h-full object-cover">
-              <span class="absolute top-3 right-3 bg-white/95 font-bold text-slate-900 px-2.5 py-1 rounded-full text-xs shadow-xs">$99.95</span>
-            </div>
-            <div class="p-5 space-y-2 flex-1 flex flex-col justify-between">
-              <div>
-                <span class="text-[11px] font-semibold text-rose-600 uppercase">Anniversaries</span>
-                <h3 class="font-bold text-slate-900 text-lg mt-0.5">The True Romance Rose Bouquet</h3>
-                <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">Long-stemmed red roses paired with fresh seeded eucalyptus for timeless anniversary gifting.</p>
+              <div class="mt-5 pt-4 border-t border-slate-200 flex flex-col gap-3">
+                <div class="flex items-center justify-between text-xs text-slate-600">
+                  <span class="inline-flex items-center gap-1 text-emerald-700 font-medium">🌸 Local US &amp; CA Florist</span>
+                  <span class="text-[11px] text-slate-600">US &amp; Canada</span>
+                </div>
+                <a href="https://www.floristone.com/cart.cfm?dcode=B11&amp;source_id=aff&amp;affiliateid=2026097209&amp;sub_id=web_calendar_flowers__featured__slot3"
+                  target="_blank" rel="noopener noreferrer sponsored"
+                  aria-label="Order High Style Bouquet on FloristOne (opens in a new tab)"
+                  class="inline-flex w-full items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                  <span>Order on FloristOne</span>
+                  <span aria-hidden="true">&rarr;</span>
+                </a>
+                <div data-install-slot="bouquet_card_high_style">
+                  <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+                    data-install-role="primary" data-cta-location="bouquet_card_high_style" data-cta-target="chrome_web_store"
+                    class="inline-flex w-full items-center justify-between text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors">
+                    <span>Install Yearly to Send <span class="sr-only">(<span data-install-label>Add to Chrome</span>)</span></span>
+                    <span aria-hidden="true" class="transition-transform duration-200 group-hover:translate-x-1">&rarr;</span>
+                  </a>
+                </div>
               </div>
-              <div class="pt-3 border-t border-slate-200 text-[11px] text-emerald-700 font-medium">🌸 Local US &amp; CA Florist</div>
             </div>
-          </div>
+          </article>
+
+          <article class="group bg-white rounded-3xl border border-slate-200 overflow-hidden flex flex-col transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5">
+            <div class="relative aspect-square bg-slate-100 overflow-hidden">
+              <img src="https://cdn.floristone.com/large/F1-CPP_d1.jpg" alt="Peace Lily Plant" loading="lazy" decoding="async" width="451" height="514"
+                class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105">
+              <span class="absolute top-3 right-3 bg-white/95 font-bold text-slate-900 px-3 py-1 rounded-full text-xs border border-slate-200/80 shadow-xs">$104.95</span>
+            </div>
+            <div class="p-5 flex-1 flex flex-col justify-between">
+              <div>
+                <span class="text-[11px] font-semibold text-emerald-700 uppercase">Potted Indoor Plant</span>
+                <h3 class="font-bold text-slate-900 text-lg mt-0.5">Peace Lily Plant</h3>
+                <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">A long-lasting potted indoor plant with serene white blooms, ideal for home or office desks.</p>
+              </div>
+              <div class="mt-5 pt-4 border-t border-slate-200 flex flex-col gap-3">
+                <div class="flex items-center justify-between text-xs text-slate-600">
+                  <span class="inline-flex items-center gap-1 text-emerald-700 font-medium">🪴 Local US &amp; CA Florist</span>
+                  <span class="text-[11px] text-slate-600">US &amp; Canada</span>
+                </div>
+                <a href="https://www.floristone.com/cart.cfm?dcode=F1-CPP&amp;source_id=aff&amp;affiliateid=2026097209&amp;sub_id=web_calendar_flowers__featured__slot4"
+                  target="_blank" rel="noopener noreferrer sponsored"
+                  aria-label="Order Peace Lily Plant on FloristOne (opens in a new tab)"
+                  class="inline-flex w-full items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+                  <span>Order on FloristOne</span>
+                  <span aria-hidden="true">&rarr;</span>
+                </a>
+                <div data-install-slot="bouquet_card_peace_lily">
+                  <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+                    data-install-role="primary" data-cta-location="bouquet_card_peace_lily" data-cta-target="chrome_web_store"
+                    class="inline-flex w-full items-center justify-between text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors">
+                    <span>Install Yearly to Send <span class="sr-only">(<span data-install-label>Add to Chrome</span>)</span></span>
+                    <span aria-hidden="true" class="transition-transform duration-200 group-hover:translate-x-1">&rarr;</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </article>
         </div>
 
-        <p class="mt-6 text-center text-xs text-slate-500">
-          Retail prices shown match FloristOne standard pricing. In accordance with FTC 16 CFR Part 255, Yearly may earn an affiliate referral fee at no extra cost to you.
-        </p>
+        <div class="mt-10 text-center space-y-3">
+          <a id="calendar-bouquets-browse-all-cta"
+            href="https://www.floristone.com/index.cfm?source_id=aff&amp;affiliateid=2026097209&amp;sub_id=web_calendar_flowers__general__browse"
+            target="_blank" rel="noopener noreferrer sponsored"
+            class="inline-flex items-center justify-center gap-2 bg-white hover:bg-rose-50 text-rose-700 border-2 border-rose-200 hover:border-rose-300 text-sm sm:text-base font-bold px-6 py-3 rounded-2xl shadow-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2">
+            <span>Browse All FloristOne Bouquets</span>
+            <span aria-hidden="true">&rarr;</span>
+          </a>
+          <p class="text-center text-xs text-slate-500 max-w-2xl mx-auto leading-relaxed">
+            Retail prices shown match FloristOne standard pricing. In accordance with FTC 16 CFR Part 255, Yearly may earn an affiliate referral fee at no extra cost to you.
+          </p>
+        </div>
       </div>
     </section>
 
@@ -378,7 +553,7 @@
           <div class="bg-white rounded-3xl border border-slate-200 p-6 space-y-2">
             <span class="text-xs font-bold text-rose-600">STEP 1</span>
             <h3 class="font-bold text-slate-900 text-base">Get Notified Early</h3>
-            <p class="text-sm text-slate-600">Receive customizable 14d, 7d, 3d, or 1d reminders (defaulting to 7d and 3d) refreshed via a weekly 30-day calendar sync.</p>
+            <p class="text-sm text-slate-600">Receive customizable 14d, 7d, 3d, or 1d reminders (defaulting to 7d and 3d) kept fresh by daily 24-hour Chrome Extension sync and a 365-day Workspace™ Add-on window with opt-in weekly auto-sync.</p>
           </div>
           <div class="bg-white rounded-3xl border border-slate-200 p-6 space-y-2">
             <span class="text-xs font-bold text-indigo-600">STEP 2</span>
@@ -436,7 +611,7 @@
               <span class="text-rose-600 group-open:rotate-180 transition-transform">▼</span>
             </summary>
             <p class="mt-3 text-sm text-slate-600 leading-relaxed">
-              Yes. Because Yearly sends advance reminders at 14d, 7d, 3d, and 1d before milestones (defaulting to 7d and 3d) via a weekly 30-day calendar sync, you can order ahead and pick the exact celebration date inside FloristOne checkout.
+              Yes. Because Yearly sends advance reminders at 14d, 7d, 3d, and 1d before milestones (defaulting to 7d and 3d)—kept current via daily 24-hour Chrome Extension sync and a 365-day Workspace Add-on window with opt-in weekly auto-sync—you can order ahead and pick the exact celebration date inside FloristOne checkout.
             </p>
           </details>
 
@@ -488,6 +663,45 @@
         </div>
       </div>
     </section>
+
+    <!-- Bottom Adaptive Install Band -->
+    <section id="install"
+      class="py-16 md:py-20 bg-gradient-to-r from-rose-600 via-rose-700 to-indigo-700 text-white text-center">
+      <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight">
+          Never miss another birthday or anniversary
+        </h2>
+        <p class="text-base sm:text-lg text-rose-100 max-w-2xl mx-auto leading-relaxed">
+          Install Yearly free for automatic 14d, 7d, 3d, and 1d reminders and 1-click FloristOne flower delivery right inside Google Calendar™.
+        </p>
+        <div data-install-slot="bottom_install" class="pt-2 space-y-3">
+          <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
+            <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+              data-install-role="primary" data-cta-location="install" data-cta-target="chrome_web_store"
+              class="inline-flex items-center gap-2 bg-white hover:bg-rose-50 text-rose-600 font-bold px-7 py-3.5 rounded-2xl shadow-lg transition text-base">
+              <svg aria-hidden="true" focusable="false" data-install-icon="chrome" class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 0C5.372 0 0 5.373 0 12c0 6.628 5.372 12 12 12 6.627 0 12-5.372 12-12 0-6.627-5.373-12-12-12zm-1.071 4.708a7.29 7.29 0 0 1 2.142 0l4.316 7.476a7.288 7.288 0 0 1-5.387 7.108l-4.316-7.476a7.303 7.303 0 0 1 3.245-7.108zm-6.221 3.592a7.296 7.296 0 0 1 4.292-3.238l4.316 7.476a7.29 7.29 0 0 1-3.245 7.108L5.755 12.17a7.284 7.284 0 0 1-1.047-3.87zm14.584 7.4a7.297 7.297 0 0 1-4.292 3.238l-4.316-7.476a7.29 7.29 0 0 1 3.245-7.108l4.316 7.476a7.288 7.288 0 0 1 1.047 3.87z"/>
+              </svg>
+              <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+              </svg>
+              <span data-install-label>Add to Chrome (Free)</span>
+            </a>
+            <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
+              data-gwm-cta="bottom" data-gwm-show-class="inline-flex"
+              data-install-role="secondary" data-cta-location="install" data-cta-target="workspace_marketplace"
+              data-install-quiet-class="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white font-semibold px-5 py-3.5 rounded-2xl border border-white/25 transition text-sm"
+              class="inline-flex items-center gap-2 bg-indigo-900/80 hover:bg-indigo-900 text-white font-bold px-7 py-3.5 rounded-2xl border border-white/30 shadow-lg transition text-base">
+              <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="w-5 h-5 text-indigo-300 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3z"/>
+              </svg>
+              <span data-install-label>Google Workspace™ Add-on</span>
+            </a>
+          </div>
+          <p data-install-note class="hidden text-xs text-rose-100 font-medium"></p>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Footer -->
@@ -536,8 +750,9 @@
     </div>
   </footer>
 
-  <!-- Shared Marketplace Release Flag Script -->
+  <!-- Shared Marketplace Release Flag & Adaptive Install CTA Scripts -->
   <script src="../assets/gwm-release-flag.js"></script>
+  <script src="../assets/install-cta.js"></script>
 
   <!-- Mobile Menu Script -->
   <script>

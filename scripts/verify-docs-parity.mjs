@@ -505,12 +505,38 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     }
   }
 
-  // 4. Cross-page reminder cadence consistency (14d, 7d, 3d, 1d; defaulting to 7d and 3d; weekly 30-day sync)
+  // 4. Cross-page reminder cadence consistency (14d, 7d, 3d, 1d; defaulting to 7d and 3d; accurate sync copy on intent hubs)
+  const INTENT_HUB_PAGES = new Set([
+    'google-calendar-birthday-reminders/index.html',
+    'send-flowers-from-google-calendar/index.html',
+    'how-to-never-forget-birthdays/index.html',
+    'yearly-vs-calendar-reminders-and-florists/index.html',
+  ]);
   for (const [page, html] of pageContents.entries()) {
     const text = normalizeHtmlText(html);
     const hasOptions =
       /\b14d\b/i.test(text) && /\b7d\b/i.test(text) && /\b3d\b/i.test(text) && /\b1d\b/i.test(text);
     const hasDefaults = /defaulting\s+to\s+7d\s+and\s+3d/i.test(text);
+
+    if (INTENT_HUB_PAGES.has(page)) {
+      const hasAccurateSync =
+        /daily\s+24-hour/i.test(text) && /\b365-day\b/i.test(text) && /weekly/i.test(text);
+      const hasStaleWeekly30 = /weekly\s+30-day/i.test(text);
+      if (hasOptions && hasDefaults && hasAccurateSync && !hasStaleWeekly30) {
+        pass(
+          `docs/${page}: reminder cadence aligned (14d/7d/3d/1d, defaulting to 7d and 3d, daily 24-hour Chrome sync & 365-day Workspace window)`
+        );
+      } else {
+        const missing = [];
+        if (!hasOptions) missing.push('14d/7d/3d/1d options');
+        if (!hasDefaults) missing.push('defaulting to 7d and 3d');
+        if (!hasAccurateSync) missing.push('daily 24-hour Chrome sync & 365-day Workspace window');
+        if (hasStaleWeekly30) missing.push('contains stale weekly 30-day claim');
+        fail(`docs/${page}: missing standardized reminder cadence details (${missing.join(', ')})`);
+      }
+      continue;
+    }
+
     const hasWeekly30 =
       /weekly/i.test(text) && /\b30(?:-day|\s+calendar\s+days|\s+days)\b/i.test(text);
 

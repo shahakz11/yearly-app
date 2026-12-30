@@ -594,5 +594,95 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       expect(quizHtml).toContain(`href="${CHROME_STORE_URL}"`);
       expect(quizHtml).toContain(`href="${WORKSPACE_URL}"`);
     });
+
+    const INTENT_HUBS = [
+      {
+        relPath: 'docs/google-calendar-birthday-reminders/index.html',
+        expectedSlots: ['header', 'mobile_menu', 'hero'],
+      },
+      {
+        relPath: 'docs/send-flowers-from-google-calendar/index.html',
+        expectedSlots: [
+          'header',
+          'mobile_menu',
+          'hero',
+          'bottom_install',
+          'bouquet_card_best_day',
+          'bouquet_card_pink_posh',
+          'bouquet_card_high_style',
+          'bouquet_card_peace_lily',
+        ],
+      },
+      {
+        relPath: 'docs/how-to-never-forget-birthdays/index.html',
+        expectedSlots: ['header', 'mobile_menu', 'hero'],
+      },
+      {
+        relPath: 'docs/yearly-vs-calendar-reminders-and-florists/index.html',
+        expectedSlots: ['header', 'mobile_menu', 'bottom_install'],
+      },
+    ];
+
+    it.each(INTENT_HUBS)(
+      'wires install-cta.js after gwm-release-flag.js, data-install-slot containers, static Workspace hrefs, and accurate copy on $relPath',
+      ({ relPath, expectedSlots }) => {
+        const html = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+
+        // Requirement 1: load ../assets/install-cta.js after ../assets/gwm-release-flag.js
+        const gwmIdx = html.indexOf('<script src="../assets/gwm-release-flag.js"></script>');
+        const installCtaIdx = html.indexOf('<script src="../assets/install-cta.js"></script>');
+        expect(gwmIdx).toBeGreaterThan(-1);
+        expect(installCtaIdx).toBeGreaterThan(gwmIdx);
+
+        // Requirement 2: data-install-slot wiring and adaptive role/label/icon/note attributes
+        for (const slot of expectedSlots) {
+          expect(html).toContain(`data-install-slot="${slot}"`);
+        }
+        expect(html).toContain('data-install-role="primary"');
+        expect(html).toContain('data-install-role="secondary"');
+        expect(html).toContain('data-cta-location=');
+        expect(html).toContain('data-install-label');
+        expect(html).toContain('data-install-icon="workspace"');
+        expect(html).toContain('data-install-note');
+
+        // Requirement 3: id="hero" and static Workspace Marketplace href/target/rel on every [data-gwm-cta]
+        expect(html).toMatch(/<section\b[^>]*\bid="hero"/i);
+        const gwmAnchors = [...html.matchAll(/<a\b[^>]*\bdata-gwm-cta="[^"]+"[^>]*>/gi)].map(
+          (m) => m[0]
+        );
+        expect(gwmAnchors.length).toBeGreaterThanOrEqual(3);
+        for (const anchorTag of gwmAnchors) {
+          expect(anchorTag).toContain(`href="${WORKSPACE_URL}"`);
+          expect(anchorTag).toContain('target="_blank"');
+          expect(anchorTag).toContain('rel="noopener noreferrer"');
+        }
+        expect(html).toContain(`href="${CHROME_STORE_URL}"`);
+
+        // Requirements 4 & 5: zero stale pre-release review text and zero "weekly 30-day" claims
+        expect(html).not.toMatch(/Under\s+Review/i);
+        expect(html).not.toMatch(/once\s+published/i);
+        expect(html).not.toMatch(/weekly\s+30-day/i);
+        expect(html).not.toMatch(/30\s+days\s+on\s+a\s+weekly/i);
+
+        // Accurate sync copy present
+        expect(html).toMatch(/daily\s+24-hour/i);
+        expect(html).toMatch(/365-day/i);
+      }
+    );
+
+    it('upgrades docs/send-flowers-from-google-calendar/index.html with hero preview card, Peace Lily Plant card with per-card install CTAs, and #install bottom band', () => {
+      const sfHtml = fs.readFileSync(
+        path.join(ROOT_DIR, 'docs', 'send-flowers-from-google-calendar', 'index.html'),
+        'utf8'
+      );
+
+      expect(sfHtml).toContain('id="hero-calendar-preview"');
+      expect(sfHtml).toContain("Mom's Birthday (7d Reminder)");
+      expect(sfHtml).toContain('Peace Lily Plant');
+      expect(sfHtml).toContain('https://cdn.floristone.com/large/F1-CPP_d1.jpg');
+      expect(sfHtml).toContain('Install Yearly to Send');
+      expect(sfHtml).toContain('FTC 16 CFR Part 255');
+      expect(sfHtml).toMatch(/<section\b[^>]*\bid="install"/i);
+    });
   });
 });

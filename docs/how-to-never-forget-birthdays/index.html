@@ -111,7 +111,7 @@
             "@type": "HowToStep",
             "position": 4,
             "name": "Keep upcoming milestones synced automatically",
-            "text": "Let Yearly's weekly 30-day calendar sync automatically apply your reminder schedule to newly added birthdays and anniversaries without manual upkeep."
+            "text": "Let Yearly's daily 24-hour Chrome Extension sync and 365-day Google Workspace Add-on window (with opt-in weekly auto-sync) automatically apply your reminder schedule to newly added birthdays and anniversaries without manual upkeep."
           },
           {
             "@type": "HowToStep",
@@ -138,7 +138,7 @@
             "name": "What is the best reminder schedule for birthdays and anniversaries?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "A two-stage alert works best for most schedules: an early alert 7d before to plan or schedule delivery, and a backup alert 3d before to confirm details. Yearly supports 14d, 7d, 3d, and 1d reminders (defaulting to 7d and 3d) refreshed via a weekly 30-day calendar sync."
+              "text": "A two-stage alert works best for most schedules: an early alert 7d before to plan or schedule delivery, and a backup alert 3d before to confirm details. Yearly supports 14d, 7d, 3d, and 1d reminders (defaulting to 7d and 3d) refreshed via daily 24-hour Chrome Extension sync and a 365-day Google Workspace Add-on window with opt-in weekly auto-sync."
             }
           },
           {
@@ -196,19 +196,25 @@
           <a href="../support.html" class="hover:text-rose-600 transition">Support &amp; FAQ</a>
         </nav>
 
-        <div class="flex items-center gap-2 sm:gap-3">
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0" data-install-slot="header">
           <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
             data-gwm-cta="header" data-gwm-responsive-show="md:inline-flex"
-            class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80">
-            <span>Google Workspace™ Add-on</span>
+            data-install-role="secondary" data-cta-location="header" data-cta-target="workspace_marketplace"
+            data-install-quiet-class="hidden md:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
+            class="hidden md:inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
+            <span data-install-label>Google Workspace™ Add-on</span>
           </a>
           <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-            class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm transition">
-            <span>Add to Chrome</span>
+            data-install-role="primary" data-cta-location="header" data-cta-target="chrome_web_store"
+            class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
+            <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+            </svg>
+            <span data-install-label>Add to Chrome</span>
           </a>
           <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation"
             class="lg:hidden p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 focus:outline-none">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg aria-hidden="true" focusable="false" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
             </svg>
           </button>
@@ -224,19 +230,30 @@
       <a href="../how-to-never-forget-birthdays/" class="block px-3 py-2 rounded-lg text-base font-semibold text-rose-600 bg-rose-50">Never Forget Guide</a>
       <a href="../yearly-vs-calendar-reminders-and-florists/" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Compare Alternatives</a>
       <a href="../support.html" class="block px-3 py-2 rounded-lg text-base font-medium text-slate-700 hover:bg-slate-100">Support &amp; FAQ</a>
-      <div class="pt-2 space-y-2">
+      <div class="pt-2 space-y-2" data-install-slot="mobile_menu">
         <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-          class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">Add to Chrome (Free)</a>
+          data-install-role="primary" data-cta-location="mobile_menu" data-cta-target="chrome_web_store"
+          class="flex items-center justify-center gap-2 w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
+          <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+          </svg>
+          <span data-install-label>Add to Chrome (Free)</span>
+        </a>
         <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
           data-gwm-cta="mobile" data-gwm-show-class="block"
-          class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">Get Google Workspace™ Add-on</a>
+          data-install-role="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
+          data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
+          class="block w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
+          <span data-install-label>Get Google Workspace™ Add-on</span>
+        </a>
+        <p data-install-note class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
       </div>
     </div>
   </header>
 
   <main class="flex-1">
     <!-- Hero -->
-    <section class="pt-10 pb-14 md:pt-16 md:pb-20 bg-gradient-to-b from-white via-rose-50/30 to-slate-50">
+    <section id="hero" class="pt-10 pb-14 md:pt-16 md:pb-20 bg-gradient-to-b from-white via-rose-50/30 to-slate-50">
       <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <nav class="flex text-xs text-slate-500 mb-6 gap-2" aria-label="Breadcrumb">
           <a href="/" class="hover:text-slate-800">Home</a>
@@ -254,20 +271,35 @@
           <p class="text-base sm:text-lg text-slate-600 leading-relaxed max-w-3xl">
             If you have ever felt that sinking stomach drop when someone asks &ldquo;What's on Tuesday?&rdquo;, the fix is not trying harder to memorize dates. The fix is a low-effort system inside the calendar you already open every day—pairing advance alerts (14d, 7d, 3d, and 1d; defaulting to 7d and 3d) with instant follow-through.
           </p>
-          <div class="flex flex-col sm:flex-row gap-3 pt-2">
-            <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
-              class="inline-flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white text-base font-semibold px-6 py-3.5 rounded-2xl shadow-md transition">
-              <span>Install Yearly Free for Chrome</span>
-            </a>
-            <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
-              data-gwm-cta="hero" data-gwm-show-class="inline-flex"
-              class="hidden items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 text-base font-semibold px-6 py-3.5 rounded-2xl transition">
-              <span>Google Workspace™ Add-on</span>
-            </a>
-            <a href="../quiz/"
-              class="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 text-base font-semibold px-6 py-3.5 rounded-2xl transition">
-              <span>Take the 60s Memory Quiz</span>
-            </a>
+          <div data-install-slot="hero" class="pt-2">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+              <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
+                data-install-role="primary" data-cta-location="hero" data-cta-target="chrome_web_store"
+                class="inline-flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white text-base font-semibold px-6 py-3.5 rounded-2xl shadow-md transition">
+                <svg aria-hidden="true" focusable="false" data-install-icon="chrome" class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 0C5.372 0 0 5.373 0 12c0 6.628 5.372 12 12 12 6.627 0 12-5.372 12-12 0-6.627-5.373-12-12-12zm-1.071 4.708a7.29 7.29 0 0 1 2.142 0l4.316 7.476a7.288 7.288 0 0 1-5.387 7.108l-4.316-7.476a7.303 7.303 0 0 1 3.245-7.108zm-6.221 3.592a7.296 7.296 0 0 1 4.292-3.238l4.316 7.476a7.29 7.29 0 0 1-3.245 7.108L5.755 12.17a7.284 7.284 0 0 1-1.047-3.87zm14.584 7.4a7.297 7.297 0 0 1-4.292 3.238l-4.316-7.476a7.29 7.29 0 0 1 3.245-7.108l4.316 7.476a7.288 7.288 0 0 1 1.047 3.87z"/>
+                </svg>
+                <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="hidden w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+                </svg>
+                <span data-install-label>Add to Chrome</span>
+              </a>
+              <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
+                data-gwm-cta="hero" data-gwm-show-class="inline-flex"
+                data-install-role="secondary" data-cta-location="hero" data-cta-target="workspace_marketplace"
+                data-install-quiet-class="inline-flex items-center justify-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline underline-offset-4 px-2 py-2 transition-colors"
+                class="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 text-base font-semibold px-6 py-3.5 rounded-2xl transition">
+                <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="w-5 h-5 text-indigo-600 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3z"/>
+                </svg>
+                <span data-install-label>Google Workspace™ Add-on</span>
+              </a>
+              <a href="../quiz/"
+                class="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 text-base font-semibold px-6 py-3.5 rounded-2xl transition">
+                <span>Take the 60s Memory Quiz</span>
+              </a>
+            </div>
+            <p data-install-note class="hidden text-xs text-slate-600 mt-3"></p>
           </div>
         </div>
       </div>
@@ -316,7 +348,7 @@
             <div>
               <h3 class="font-bold text-slate-900 text-lg">Keep upcoming milestones synced automatically</h3>
               <p class="text-sm text-slate-600 mt-1 leading-relaxed">
-                Yearly runs a weekly 30-day calendar sync so any new birthday or anniversary you add automatically inherits your reminder preferences with zero maintenance.
+                Yearly runs a daily 24-hour sync in the Chrome™ Extension and scans a 365-day default window (with opt-in weekly auto-sync) in the Google Workspace™ Add-on so any new birthday or anniversary you add automatically inherits your reminder preferences with zero maintenance.
               </p>
             </div>
           </li>
@@ -398,7 +430,7 @@
               <span class="text-rose-600 group-open:rotate-180 transition-transform">▼</span>
             </summary>
             <p class="mt-3 text-sm text-slate-600 leading-relaxed">
-              A two-stage alert works best for most schedules: an early alert 7d before to plan or schedule delivery, and a backup alert 3d before to confirm details. Yearly supports 14d, 7d, 3d, and 1d reminders (defaulting to 7d and 3d) refreshed via a weekly 30-day calendar sync.
+              A two-stage alert works best for most schedules: an early alert 7d before to plan or schedule delivery, and a backup alert 3d before to confirm details. Yearly supports 14d, 7d, 3d, and 1d reminders (defaulting to 7d and 3d) refreshed via daily 24-hour Chrome Extension sync and a 365-day Google Workspace Add-on window with opt-in weekly auto-sync.
             </p>
           </details>
 
@@ -492,8 +524,9 @@
     </div>
   </footer>
 
-  <!-- Shared Marketplace Release Flag Script -->
+  <!-- Shared Marketplace Release Flag & Adaptive Install CTA Scripts -->
   <script src="../assets/gwm-release-flag.js"></script>
+  <script src="../assets/install-cta.js"></script>
 
   <!-- Mobile Menu Script -->
   <script>

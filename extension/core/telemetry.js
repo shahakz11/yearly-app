@@ -15,6 +15,7 @@
   var FLUSH_BATCH_SIZE = 5;
   var inMemoryBuffer = [];
   var isFlushing = false;
+  var pendingFlushCallbacks = [];
 
   function getPiiRedactor() {
     if (global && global.AutoGifterPiiRedactor) return global.AutoGifterPiiRedactor;
@@ -331,38 +332,113 @@
     return Promise.resolve();
   }
 
+  function hasChromeRuntimeError() {
+    return typeof chrome !== 'undefined' && Boolean(chrome.runtime && chrome.runtime.lastError);
+  }
+
+  function requeueBatch(batch) {
+    if (!Array.isArray(batch) || batch.length === 0) return;
+    inMemoryBuffer = batch.concat(inMemoryBuffer).slice(-MAX_STORED_LOGS);
+  }
+
+  function finishFlush() {
+    isFlushing = false;
+    var callbacks = pendingFlushCallbacks.slice();
+    pendingFlushCallbacks = [];
+    for (var i = 0; i < callbacks.length; i++) {
+      try {
+        callbacks[i]();
+      } catch (_) {}
+    }
+  }
+
   function flush() {
-    if (isFlushing || inMemoryBuffer.length === 0) return Promise.resolve();
+    if (isFlushing) {
+      return new Promise(function (resolve) {
+        pendingFlushCallbacks.push(resolve);
+      });
+    }
+    if (inMemoryBuffer.length === 0) {
+      finishFlush();
+      return Promise.resolve();
+    }
+
+    var storage = getChromeStorage();
+    if (!storage) {
+      finishFlush();
+      return Promise.resolve();
+    }
+
     isFlushing = true;
     var batch = inMemoryBuffer.slice();
     inMemoryBuffer = [];
 
-    var storage = getChromeStorage();
-    if (!storage) {
-      isFlushing = false;
-      return Promise.resolve();
-    }
-
     return new Promise(function (resolve) {
-      storage.get([LOGS_STORAGE_KEY], function (res) {
-        var existing = (res && res[LOGS_STORAGE_KEY]) || [];
-        var redactedBatch = batch.map(redactEntrySafe);
-        var combined = existing.concat(redactedBatch).slice(-MAX_STORED_LOGS);
-        var update = {};
-        update[LOGS_STORAGE_KEY] = combined;
+      pendingFlushCallbacks.push(resolve);
 
-        storage.set(update, function () {
-          // Diagnostic logs remain strictly local in chrome.storage.local and are never
-          // automatically transmitted to external servers. Users may manually export
-          // diagnostics via exportDiagnosticsJson() if needed for support.
-          isFlushing = false;
-          if (inMemoryBuffer.length > 0) {
-            flush().then(resolve);
-          } else {
-            resolve();
+      var settled = false;
+      function failFlush() {
+        if (settled) return;
+        settled = true;
+        requeueBatch(batch);
+        finishFlush();
+      }
+
+      var getThrew = false;
+      try {
+        storage.get([LOGS_STORAGE_KEY], function (res) {
+          if (settled) return;
+          if (hasChromeRuntimeError()) {
+            failFlush();
+            return;
+          }
+
+          var update = {};
+          try {
+            var existing = (res && res[LOGS_STORAGE_KEY]) || [];
+            var redactedBatch = batch.map(redactEntrySafe);
+            var combined = existing.concat(redactedBatch).slice(-MAX_STORED_LOGS);
+            update[LOGS_STORAGE_KEY] = combined;
+          } catch (_) {
+            failFlush();
+            return;
+          }
+
+          var setThrew = false;
+          try {
+            storage.set(update, function () {
+              if (settled) return;
+              if (hasChromeRuntimeError()) {
+                failFlush();
+                return;
+              }
+
+              settled = true;
+              // Diagnostic logs remain strictly local in chrome.storage.local and are never
+              // automatically transmitted to external servers. Users may manually export
+              // diagnostics via exportDiagnosticsJson() if needed for support.
+              isFlushing = false;
+              if (inMemoryBuffer.length > 0) {
+                flush();
+              } else {
+                finishFlush();
+              }
+            });
+          } catch (_) {
+            setThrew = true;
+          } finally {
+            if (setThrew) {
+              failFlush();
+            }
           }
         });
-      });
+      } catch (_) {
+        getThrew = true;
+      } finally {
+        if (getThrew) {
+          failFlush();
+        }
+      }
     });
   }
 

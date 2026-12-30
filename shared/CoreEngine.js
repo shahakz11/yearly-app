@@ -185,9 +185,9 @@
         isGlobal: false,
         regionLabel: 'US & Canada Delivery',
         affiliateUrlTemplate:
-          'https://www.floristone.com/cart.cfm?dcode={code}&source_id=aff&affiliateid={affiliateId}&subid={subId}',
+          'https://www.floristone.com/cart.cfm?dcode={code}&source_id=aff&affiliateid={affiliateId}&sub_id={subId}',
         browseUrlTemplate:
-          'https://www.floristone.com/index.cfm?source_id=aff&affiliateid={affiliateId}&subid={subId}',
+          'https://www.floristone.com/index.cfm?source_id=aff&affiliateid={affiliateId}&sub_id={subId}',
       },
     ];
     var UNIFIED_GIFT_CARD_IDS = [
@@ -332,7 +332,7 @@
     })();
 
     var NEGATIVE_KEYWORDS =
-      'standup|sync|meeting|appointment|doctor|dentist|1:1|one-on-one|retro|retrospective|planning|sprint|interview|review|call|demo|flight|hotel|check-in|checkout|service|vet|oil change|workout|gym|exam|all-hands|touchpoint'.split(
+      'standup|sync|meeting|appointment|doctor|dentist|1:1|one-on-one|retro|retrospective|planning|sprint|interview|review|call|demo|flight|hotel|check-in|checkout|service|vet|oil change|workout|gym|exam|all-hands|touchpoint|kickoff|feature|bug|triage|seo|brainstorm|landing page|qa|legacy|api|release|go/no-go|town hall|company|macro|templates|code freeze|dark mode|audit'.split(
         '|'
       );
 
@@ -360,7 +360,19 @@
         return kw.toLowerCase() !== 'anniversaire';
       })
     );
-    var BIRTHDAY_EMOJI_RE = /[\u{1F382}\u{1F388}\u{1F370}]/u;
+    var BIRTHDAY_EMOJI_RE = /[\u{1F382}\u{1F370}]/u;
+    var BALLOON_EMOJI_RE = /\u{1F388}/u;
+    var BALLOON_CELEBRATION_CONTEXT_RE =
+      /\b(?:surprise|party|celebrat(?:e|ing|ion)|happy|turning\s+\d+|bash|fiesta|congrats|congratulations|cheers|wish(?:es)?)\b/i;
+
+    function hasContextualBalloonBirthday(text) {
+      if (!text || !BALLOON_EMOJI_RE.test(text)) return false;
+      return (
+        BIRTHDAY_KEYWORD_RE.test(text) ||
+        BIRTHDAY_EMOJI_RE.test(text) ||
+        BALLOON_CELEBRATION_CONTEXT_RE.test(text)
+      );
+    }
 
     var ANNIVERSARY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('anniversaryKeywords'));
     var ANNIVERSARY_EMOJI_RE = /[\u{1F48D}\u{1F491}\u{1F492}]/u;
@@ -514,7 +526,7 @@
         MILESTONE_KEYWORD_RE,
       ]);
 
-    var ALL_EMOJI_RES = [BIRTHDAY_EMOJI_RE, ANNIVERSARY_EMOJI_RE]
+    var ALL_EMOJI_RES = [BIRTHDAY_EMOJI_RE, BALLOON_EMOJI_RE, ANNIVERSARY_EMOJI_RE]
       .concat(
         HOLIDAY_COMPILED.map(function (h) {
           return h.emojiRe;
@@ -878,13 +890,17 @@
         return kw ? kw[0] : em ? em[0] : fallback;
       }
 
-      if (UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle)) {
+      if (
+        UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE.test(safeTitle) ||
+        BIRTHDAY_EMOJI_RE.test(safeTitle) ||
+        hasContextualBalloonBirthday(safeTitle)
+      ) {
         celebrationType = 'birthday';
         matchedKeyword = pickMatch(
           safeTitle,
           UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE,
           BIRTHDAY_EMOJI_RE,
-          'birthday'
+          BALLOON_EMOJI_RE.test(safeTitle) ? '🎈' : 'birthday'
         );
       } else if (ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle)) {
         celebrationType = 'anniversary';
@@ -899,14 +915,15 @@
         matchedKeyword = pickMatch(safeTitle, BIRTHDAY_KEYWORD_RE, null, 'birthday');
       } else if (
         UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE.test(combined) ||
-        BIRTHDAY_EMOJI_RE.test(combined)
+        BIRTHDAY_EMOJI_RE.test(combined) ||
+        hasContextualBalloonBirthday(combined)
       ) {
         celebrationType = 'birthday';
         matchedKeyword = pickMatch(
           combined,
           UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE,
           BIRTHDAY_EMOJI_RE,
-          'birthday'
+          BALLOON_EMOJI_RE.test(combined) ? '🎈' : 'birthday'
         );
       } else if (ANNIVERSARY_KEYWORD_RE.test(combined) || ANNIVERSARY_EMOJI_RE.test(combined)) {
         celebrationType = 'anniversary';
