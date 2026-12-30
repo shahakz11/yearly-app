@@ -5153,5 +5153,171 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         false
       );
     });
+
+    it('listEventsInRange and listAllCalendarListEntries pass Calendar API v3 field masks and max page sizes, preserve pagination, and cut multi-page RPC counts', () => {
+      const expectedEventsFields =
+        'nextPageToken,items(id,summary,description,start,end,reminders,recurringEventId)';
+      const expectedCalendarListFields =
+        'nextPageToken,items(id,summary,primary,accessRole,timeZone)';
+
+      expect(AddOn.EVENTS_LIST_MAX_RESULTS).toBe(2500);
+      expect(AddOn.EVENTS_LIST_FIELDS).toBe(expectedEventsFields);
+      expect(AddOn.CALENDAR_LIST_MAX_RESULTS).toBe(250);
+      expect(AddOn.CALENDAR_LIST_FIELDS).toBe(expectedCalendarListFields);
+
+      // 1. Verify listAllCalendarListEntries passes fields + maxResults across multi-page pagination
+      //    and reduces RPC count vs default maxResults (100) on a 200-calendar fixture.
+      const calFixture = Array.from({ length: 200 }, (_, i) => ({
+        id: i === 0 ? 'primary' : `cal_${i}@group.calendar.google.com`,
+        summary: i === 0 ? 'Primary Calendar' : `Calendar ${i}`,
+        primary: i === 0,
+        accessRole: 'owner' as const,
+        timeZone: 'America/New_York',
+      }));
+      const calListCalls: Array<Record<string, any>> = [];
+      const origCalList = MockCalendarAdvancedService.CalendarList.list;
+      MockCalendarAdvancedService.CalendarList.list = (optionalArgs?: {
+        maxResults?: number;
+        fields?: string;
+        pageToken?: string;
+      }) => {
+        calListCalls.push({ ...(optionalArgs || {}) });
+        const pageSize = optionalArgs?.maxResults ?? 100;
+        const offset = optionalArgs?.pageToken ? Number(optionalArgs.pageToken) : 0;
+        const slice = calFixture.slice(offset, offset + pageSize);
+        const nextOffset = offset + slice.length;
+        return {
+          items: slice,
+          ...(nextOffset < calFixture.length ? { nextPageToken: String(nextOffset) } : {}),
+        } as any;
+      };
+
+      try {
+        // 200 calendars fit in 1 RPC when maxResults is 250 (instead of 2 RPCs at default 100)
+        const cals = AddOn.listAllCalendarListEntries();
+        expect(cals).toHaveLength(200);
+        expect(calListCalls).toHaveLength(1);
+        expect(calListCalls[0]).toEqual({
+          maxResults: 250,
+          fields: expectedCalendarListFields,
+        });
+
+        // Multi-page pagination (>250 calendars) preserves pageToken and sends fields+maxResults on every page
+        for (let i = 200; i < 310; i++) {
+          calFixture.push({
+            id: `cal_${i}@group.calendar.google.com`,
+            summary: `Calendar ${i}`,
+            primary: false,
+            accessRole: 'owner',
+            timeZone: 'America/New_York',
+          });
+        }
+        calListCalls.length = 0;
+        const multiPageCals = AddOn.listAllCalendarListEntries();
+        expect(multiPageCals).toHaveLength(310);
+        expect(calListCalls).toHaveLength(2);
+        expect(calListCalls[0]).toEqual({
+          maxResults: 250,
+          fields: expectedCalendarListFields,
+        });
+        expect(calListCalls[1]).toEqual({
+          maxResults: 250,
+          fields: expectedCalendarListFields,
+          pageToken: '250',
+        });
+      } finally {
+        MockCalendarAdvancedService.CalendarList.list = origCalList;
+      }
+
+      // 2. Verify listEventsInRange passes fields + maxResults across multi-page pagination
+      //    and reduces RPC count vs default maxResults (250) on a 600-event fixture.
+      const start = new Date('2026-01-01T00:00:00.000Z');
+      const end = new Date('2027-01-01T00:00:00.000Z');
+      const eventFixture = Array.from({ length: 600 }, (_, i) => ({
+        id: `evt_${i}`,
+        summary: `Event ${i}`,
+        description: '',
+        start: { date: '2026-06-15' },
+        end: { date: '2026-06-16' },
+        reminders: { useDefault: true },
+        recurringEventId: i % 2 === 0 ? `series_${i}` : undefined,
+      }));
+      const eventsListCalls: Array<{ calendarId: string; args: Record<string, any> }> = [];
+      const origEventsList = MockCalendarAdvancedService.Events.list;
+      MockCalendarAdvancedService.Events.list = (
+        calendarId: string,
+        optionalArgs?: {
+          timeMin?: string;
+          timeMax?: string;
+          singleEvents?: boolean;
+          orderBy?: string;
+          maxResults?: number;
+          fields?: string;
+          pageToken?: string;
+        }
+      ) => {
+        eventsListCalls.push({ calendarId, args: { ...(optionalArgs || {}) } });
+        const pageSize = optionalArgs?.maxResults ?? 250;
+        const offset = optionalArgs?.pageToken ? Number(optionalArgs.pageToken) : 0;
+        const slice = eventFixture.slice(offset, offset + pageSize);
+        const nextOffset = offset + slice.length;
+        return {
+          items: slice,
+          ...(nextOffset < eventFixture.length ? { nextPageToken: String(nextOffset) } : {}),
+        } as any;
+      };
+
+      try {
+        // 600 events fit in 1 RPC when maxResults is 2500 (instead of 3 RPCs at default 250)
+        const events = AddOn.listEventsInRange('primary', start, end);
+        expect(events).toHaveLength(600);
+        expect(eventsListCalls).toHaveLength(1);
+        expect(eventsListCalls[0]).toEqual({
+          calendarId: 'primary',
+          args: {
+            timeMin: start.toISOString(),
+            timeMax: end.toISOString(),
+            singleEvents: true,
+            orderBy: 'startTime',
+            maxResults: 2500,
+            fields: expectedEventsFields,
+          },
+        });
+
+        // Multi-page pagination (>2500 events) preserves pageToken and sends fields+maxResults on every page
+        for (let i = 600; i < 2650; i++) {
+          eventFixture.push({
+            id: `evt_${i}`,
+            summary: `Event ${i}`,
+            description: '',
+            start: { date: '2026-06-15' },
+            end: { date: '2026-06-16' },
+            reminders: { useDefault: true },
+            recurringEventId: undefined,
+          });
+        }
+        eventsListCalls.length = 0;
+        const multiPageEvents = AddOn.listEventsInRange('primary', start, end);
+        expect(multiPageEvents).toHaveLength(2650);
+        expect(eventsListCalls).toHaveLength(2);
+        expect(eventsListCalls[0].args.pageToken).toBeUndefined();
+        expect(eventsListCalls[0].args.maxResults).toBe(2500);
+        expect(eventsListCalls[0].args.fields).toBe(expectedEventsFields);
+        expect(eventsListCalls[1]).toEqual({
+          calendarId: 'primary',
+          args: {
+            timeMin: start.toISOString(),
+            timeMax: end.toISOString(),
+            singleEvents: true,
+            orderBy: 'startTime',
+            maxResults: 2500,
+            fields: expectedEventsFields,
+            pageToken: '2500',
+          },
+        });
+      } finally {
+        MockCalendarAdvancedService.Events.list = origEventsList;
+      }
+    });
   });
 });
