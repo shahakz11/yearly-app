@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkDocsParity, decodeHtmlEntities } from './verify-docs-parity.mjs';
+import { checkDocsParity, decodeHtmlEntities, extractJsonLdBlocks } from './verify-docs-parity.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -91,6 +91,13 @@ function pass(msg) {
 function fail(msg) {
   failures.push(msg);
   console.error(`  ✗ ${msg}`);
+}
+
+function stripNonVisibleMarkup(html) {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ');
 }
 
 function stripTagsAndNormalize(html) {
@@ -422,6 +429,15 @@ for (const [page, data] of pageCache.entries()) {
   } else {
     fail(`docs/${page}: ${unsizedImgs.length} <img> element(s) missing explicit width or height`);
   }
+
+  // 5a-6. Enforce exactly one <h1> per page (ignoring scripts, styles, and HTML comments)
+  const visibleHtml = stripNonVisibleMarkup(data.html);
+  const h1Matches = visibleHtml.match(/<h1\b/gi) || [];
+  if (h1Matches.length === 1) {
+    pass(`docs/${page}: declares exactly 1 <h1> element`);
+  } else {
+    fail(`docs/${page}: expected exactly 1 <h1> element, found ${h1Matches.length}`);
+  }
 }
 
 // 5b. Verify required homepage section & sitelink anchors
@@ -505,16 +521,71 @@ if (indexData) {
   }
 
   // 5b-3. Verify <h1> precedes any <h2> on docs/index.html
-  const indexVisibleHtml = indexHtml
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ');
+  const indexVisibleHtml = stripNonVisibleMarkup(indexHtml);
   const firstH1Idx = indexVisibleHtml.search(/<h1\b/i);
   const firstH2Idx = indexVisibleHtml.search(/<h2\b/i);
   if (firstH1Idx !== -1 && (firstH2Idx === -1 || firstH1Idx < firstH2Idx)) {
     pass('docs/index.html: <h1> precedes any <h2> in document order');
   } else {
     fail('docs/index.html: <h1> must appear before any <h2> in document order');
+  }
+
+  // 5b-3b. Verify required SoftwareApplication JSON-LD fields on docs/index.html
+  try {
+    const indexJsonLdNodes = extractJsonLdBlocks(indexHtml).flatMap((raw) => {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
+    });
+    const appNode = indexJsonLdNodes.find((n) => n && n['@type'] === 'SoftwareApplication');
+    if (!appNode) {
+      fail('docs/index.html: missing SoftwareApplication JSON-LD node');
+    } else {
+      const requiredSeoAppFields = ['url', 'downloadUrl', 'screenshot', 'softwareHelp'];
+      const missingSeoAppFields = requiredSeoAppFields.filter(
+        (field) => typeof appNode[field] !== 'string' || appNode[field].trim().length === 0
+      );
+      if (missingSeoAppFields.length === 0) {
+        pass(
+          'docs/index.html: SoftwareApplication JSON-LD declares url, downloadUrl, screenshot, and softwareHelp'
+        );
+      } else {
+        fail(
+          `docs/index.html: SoftwareApplication JSON-LD missing required field(s): ${missingSeoAppFields.join(', ')}`
+        );
+      }
+    }
+  } catch (err) {
+    fail(`docs/index.html: failed parsing JSON-LD (${err.message})`);
+  }
+}
+
+// 5b-3c. Verify Quiz JSON-LD hasPart contains all 6 Question items on docs/quiz/index.html
+const quizData = pageCache.get('quiz/index.html');
+if (quizData) {
+  try {
+    const quizJsonLdNodes = extractJsonLdBlocks(quizData.html).flatMap((raw) => {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
+    });
+    const quizNode = quizJsonLdNodes.find((n) => n && n['@type'] === 'Quiz');
+    if (!quizNode) {
+      fail('docs/quiz/index.html: missing Quiz JSON-LD node');
+    } else {
+      const questions = Array.isArray(quizNode.hasPart) ? quizNode.hasPart : [];
+      const validQuestions = questions.filter(
+        (q) =>
+          q && q['@type'] === 'Question' && typeof q.name === 'string' && q.name.trim().length > 0
+      );
+      if (questions.length === 6 && validQuestions.length === 6) {
+        pass('docs/quiz/index.html: Quiz JSON-LD declares hasPart with 6 valid Question items');
+      } else {
+        fail(
+          `docs/quiz/index.html: Quiz JSON-LD expected 6 valid hasPart Question items, found ${validQuestions.length}/${questions.length}`
+        );
+      }
+    }
+  } catch (err) {
+    fail(`docs/quiz/index.html: failed parsing JSON-LD (${err.message})`);
   }
 }
 
@@ -577,6 +648,38 @@ if (fs.existsSync(sitemapPath)) {
     fail(
       `docs/sitemap.xml: expected ${REQUIRED_SITEMAP_URLS.length} canonical URLs (found ${locs.length}, missing: ${missingUrls.join(', ') || 'none'})`
     );
+  }
+}
+
+// 5d. Verify docs/robots.txt uses current Anthropic crawler tokens and omits deprecated ones
+const robotsPath = path.join(DOCS_DIR, 'robots.txt');
+if (fs.existsSync(robotsPath)) {
+  const robotsTxt = fs.readFileSync(robotsPath, 'utf8');
+  const requiredAnthropicTokens = ['ClaudeBot', 'Claude-SearchBot', 'Claude-User'];
+  const deprecatedAnthropicTokens = ['Claude-Web', 'anthropic-ai'];
+
+  const missingTokens = requiredAnthropicTokens.filter(
+    (token) => !new RegExp(`^User-agent:\\s*${token}\\s*$`, 'im').test(robotsTxt)
+  );
+  const presentDeprecated = deprecatedAnthropicTokens.filter((token) =>
+    new RegExp(`^User-agent:\\s*${token}\\s*$`, 'im').test(robotsTxt)
+  );
+
+  if (missingTokens.length === 0 && presentDeprecated.length === 0) {
+    pass(
+      'docs/robots.txt: declares ClaudeBot, Claude-SearchBot, and Claude-User with zero deprecated Anthropic tokens'
+    );
+  } else {
+    if (missingTokens.length > 0) {
+      fail(
+        `docs/robots.txt: missing required Anthropic user-agent token(s): ${missingTokens.join(', ')}`
+      );
+    }
+    if (presentDeprecated.length > 0) {
+      fail(
+        `docs/robots.txt: contains deprecated Anthropic user-agent token(s): ${presentDeprecated.join(', ')}`
+      );
+    }
   }
 }
 

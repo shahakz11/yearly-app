@@ -2,8 +2,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const INDEX_HTML_PATH = path.join(ROOT_DIR, 'docs', 'index.html');
-const QUIZ_HTML_PATH = path.join(ROOT_DIR, 'docs', 'quiz', 'index.html');
+const DOCS_DIR = path.join(ROOT_DIR, 'docs');
+const INDEX_HTML_PATH = path.join(DOCS_DIR, 'index.html');
+const QUIZ_HTML_PATH = path.join(DOCS_DIR, 'quiz', 'index.html');
+const CALENDAR_FLOWERS_HTML_PATH = path.join(
+  DOCS_DIR,
+  'send-flowers-from-google-calendar',
+  'index.html'
+);
+const CORE_ENGINE_PATHS = [
+  path.join(ROOT_DIR, 'shared', 'CoreEngine.js'),
+  path.join(ROOT_DIR, 'gas', 'CoreEngine.js'),
+  path.join(ROOT_DIR, 'extension', 'core', 'CoreEngine.js'),
+];
+const POPUP_HTML_PATH = path.join(ROOT_DIR, 'extension', 'popup', 'popup.html');
 
 const EXPECTED_SKUS = ['B07', 'B08', 'B11', 'B19-4387'];
 const AFFILIATE_ID = '2026097209';
@@ -23,11 +35,25 @@ function getAttr(tag: string, name: string): string | null {
   return decodeHtmlAttr((match[1] ?? match[2] ?? '').trim());
 }
 
-describe('Homepage and Quiz FloristOne affiliate checkout links', () => {
+function collectFilesRecursive(dir: string, exts: string[]): string[] {
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectFilesRecursive(fullPath, exts));
+    } else if (exts.some((ext) => entry.name.toLowerCase().endsWith(ext))) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
+
+describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout links', () => {
   const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
   const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
+  const calendarFlowersHtml = fs.readFileSync(CALENDAR_FLOWERS_HTML_PATH, 'utf8');
 
-  it('links all four featured bouquet cards in docs/index.html #bouquets to attributed HTTPS FloristOne cart URLs', () => {
+  it('links all four featured bouquet cards in docs/index.html #bouquets to attributed HTTPS FloristOne cart URLs with deterministic sub_id', () => {
     const bouquetsMatch = indexHtml.match(
       /<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i
     );
@@ -35,16 +61,16 @@ describe('Homepage and Quiz FloristOne affiliate checkout links', () => {
     const bouquetsSection = bouquetsMatch![1];
     const anchors = extractAnchorTags(bouquetsSection);
 
-    for (const sku of EXPECTED_SKUS) {
-      const expectedHref = `https://www.floristone.com/cart.cfm?dcode=${sku}&source_id=aff&affiliateid=${AFFILIATE_ID}`;
+    EXPECTED_SKUS.forEach((sku, idx) => {
+      const expectedHref = `https://www.floristone.com/cart.cfm?dcode=${sku}&source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_homepage__featured__slot${idx + 1}`;
       const match = anchors.find((tag) => getAttr(tag, 'href') === expectedHref);
       expect(match).toBeDefined();
       expect(getAttr(match!, 'target')).toBe('_blank');
       expect(getAttr(match!, 'rel')).toBe('noopener noreferrer sponsored');
-    }
+    });
   });
 
-  it('includes a centered browse-all FloristOne HTTPS link and visible affiliate disclosure in docs/index.html #bouquets', () => {
+  it('includes a centered browse-all FloristOne HTTPS link with sub_id and visible affiliate disclosure in docs/index.html #bouquets', () => {
     const bouquetsMatch = indexHtml.match(
       /<section\b[^>]*\bid\s*=\s*["']bouquets["'][^>]*>([\s\S]*?)<\/section>/i
     );
@@ -52,7 +78,7 @@ describe('Homepage and Quiz FloristOne affiliate checkout links', () => {
     const bouquetsSection = bouquetsMatch![1];
     const anchors = extractAnchorTags(bouquetsSection);
 
-    const browseHref = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${AFFILIATE_ID}`;
+    const browseHref = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_homepage__general__browse`;
     const browseAnchor = anchors.find((tag) => getAttr(tag, 'href') === browseHref);
     expect(browseAnchor).toBeDefined();
     expect(getAttr(browseAnchor!, 'target')).toBe('_blank');
@@ -62,7 +88,39 @@ describe('Homepage and Quiz FloristOne affiliate checkout links', () => {
     expect(bouquetsSection).toMatch(/commission/i);
   });
 
-  it('includes a secondary attributed HTTPS FloristOne gifting CTA and affiliate note in docs/quiz/index.html without displacing primary install CTAs', () => {
+  it('links all four curated bouquet cards and browse-all CTA in docs/send-flowers-from-google-calendar/index.html to attributed HTTPS FloristOne URLs', () => {
+    const sectionMatch = calendarFlowersHtml.match(
+      /<section\b[^>]*\bid\s*=\s*["']curated-bouquets["'][^>]*>([\s\S]*?)<\/section>/i
+    );
+    expect(sectionMatch).not.toBeNull();
+    const section = sectionMatch![1];
+    const anchors = extractAnchorTags(section);
+
+    EXPECTED_SKUS.forEach((sku, idx) => {
+      const expectedHref = `https://www.floristone.com/cart.cfm?dcode=${sku}&source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_calendar_flowers__featured__slot${idx + 1}`;
+      const match = anchors.find((tag) => getAttr(tag, 'href') === expectedHref);
+      expect(match).toBeDefined();
+      expect(getAttr(match!, 'target')).toBe('_blank');
+      expect(getAttr(match!, 'rel')).toBe('noopener noreferrer sponsored');
+      expect(getAttr(match!, 'aria-label')).toMatch(/Order .+ on FloristOne/i);
+    });
+
+    const browseHref = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_calendar_flowers__general__browse`;
+    const browseAnchor = anchors.find(
+      (tag) => getAttr(tag, 'id') === 'calendar-bouquets-browse-all-cta'
+    );
+    expect(browseAnchor).toBeDefined();
+    expect(getAttr(browseAnchor!, 'href')).toBe(browseHref);
+    expect(getAttr(browseAnchor!, 'target')).toBe('_blank');
+    expect(getAttr(browseAnchor!, 'rel')).toBe('noopener noreferrer sponsored');
+
+    const browseIdx = section.indexOf('id="calendar-bouquets-browse-all-cta"');
+    const ftcIdx = section.indexOf('FTC 16 CFR Part 255');
+    expect(browseIdx).toBeGreaterThan(-1);
+    expect(ftcIdx).toBeGreaterThan(browseIdx);
+  });
+
+  it('includes a secondary attributed HTTPS FloristOne gifting CTA with sub_id and affiliate note in docs/quiz/index.html without displacing primary install CTAs', () => {
     const resultsMatch = quizHtml.match(
       /<section\b[^>]*\bid\s*=\s*["']screen-results["'][^>]*>([\s\S]*?)<\/section>/i
     );
@@ -78,7 +136,7 @@ describe('Homepage and Quiz FloristOne affiliate checkout links', () => {
     expect(giftingIdx).toBeGreaterThan(secondaryIdx);
 
     const anchors = extractAnchorTags(resultsSection);
-    const browseHref = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${AFFILIATE_ID}`;
+    const browseHref = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_quiz__result__browse`;
     const giftingAnchor = anchors.find((tag) => getAttr(tag, 'id') === 'result-gifting-cta');
     expect(giftingAnchor).toBeDefined();
     expect(getAttr(giftingAnchor!, 'href')).toBe(browseHref);
@@ -89,8 +147,60 @@ describe('Homepage and Quiz FloristOne affiliate checkout links', () => {
     expect(resultsSection).toMatch(/commission/i);
   });
 
-  it('uses HTTPS exclusively for all FloristOne URLs across docs/index.html and docs/quiz/index.html', () => {
-    expect(indexHtml).not.toMatch(/http:\/\/[^"'\s]*floristone\.com/i);
-    expect(quizHtml).not.toMatch(/http:\/\/[^"'\s]*floristone\.com/i);
+  it('enforces HTTPS, affiliate attribution, non-empty sub_id, target="_blank", and sponsored rel on every floristone.com anchor across docs/', () => {
+    const htmlFiles = collectFilesRecursive(DOCS_DIR, ['.html']);
+    expect(htmlFiles.length).toBeGreaterThan(0);
+
+    let totalFloristAnchors = 0;
+
+    for (const filePath of htmlFiles) {
+      const html = fs.readFileSync(filePath, 'utf8');
+      expect(html).not.toMatch(/http:\/\/[^"'\s]*floristone\.com/i);
+
+      for (const tag of extractAnchorTags(html)) {
+        const href = getAttr(tag, 'href');
+        if (!href) continue;
+
+        let urlObj: URL;
+        try {
+          urlObj = new URL(href, 'https://yearly.click/');
+        } catch {
+          continue;
+        }
+
+        const host = urlObj.hostname.toLowerCase();
+        if (host !== 'floristone.com' && !host.endsWith('.floristone.com')) {
+          continue;
+        }
+
+        totalFloristAnchors += 1;
+        expect(urlObj.protocol).toBe('https:');
+        expect(urlObj.searchParams.get('source_id')).toBe('aff');
+        expect(urlObj.searchParams.get('affiliateid')).toBe(AFFILIATE_ID);
+        expect((urlObj.searchParams.get('sub_id') || '').trim().length).toBeGreaterThan(0);
+        expect(getAttr(tag, 'target')).toBe('_blank');
+        expect(getAttr(tag, 'rel')).toBe('noopener noreferrer sponsored');
+      }
+    }
+
+    expect(totalFloristAnchors).toBeGreaterThanOrEqual(11);
+  });
+
+  it('has zero legacy subid= occurrences across docs/, CoreEngine bundles, and extension/popup/popup.html', () => {
+    const docsFiles = collectFilesRecursive(DOCS_DIR, ['.html', '.js']);
+    for (const filePath of docsFiles) {
+      const content = fs.readFileSync(filePath, 'utf8');
+      expect(content).not.toMatch(/\bsubid=/i);
+    }
+
+    for (const corePath of CORE_ENGINE_PATHS) {
+      const content = fs.readFileSync(corePath, 'utf8');
+      expect(content).not.toMatch(/\bsubid=/);
+      expect(content).not.toMatch(/floristone\.com[^"'\s]*\bsubid=/i);
+    }
+
+    const popupHtml = fs.readFileSync(POPUP_HTML_PATH, 'utf8');
+    expect(popupHtml).not.toMatch(/\bsubid=/i);
+    expect(popupHtml).toContain('&sub_id=yearly_chrome_popup_browse');
   });
 });

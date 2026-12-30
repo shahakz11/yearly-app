@@ -248,7 +248,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (s: any) => s.header && s.header.includes('FloristOne')
       );
       expect(floristSection).toBeDefined();
-      const floristButtons = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      const floristButtons = floristSection.widgets.filter(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          w.buttons.some((b: any) => String(b.text || '').includes('Order on FloristOne'))
+      );
       expect(floristButtons.length).toBeGreaterThanOrEqual(1);
       const firstFloristBtn = floristButtons[0].buttons[0];
       expect(firstFloristBtn.openLink.url).toContain('floristone.com/cart.cfm');
@@ -1093,7 +1097,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (s: any) => s.header && s.header.includes('FloristOne')
       );
       expect(floristSection).toBeDefined();
-      const orderBtnSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      const orderBtnSets = floristSection.widgets.filter(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          w.buttons.some((b: any) => String(b.text || '').includes('Order on FloristOne'))
+      );
       expect(orderBtnSets.length).toBeGreaterThanOrEqual(2);
       expect(orderBtnSets[0].buttons[0].openLink.url).toContain(
         'https://www.floristone.com/cart.cfm?'
@@ -2176,6 +2184,74 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(userLock.hasLock()).toBe(false);
       } finally {
         deleteSpy.mockRestore();
+      }
+    });
+
+    it('dailyCelebrationScan tombstone invokes pruneObsoleteTriggers(false), deletes orphaned dailyCelebrationScan triggers, and exits cleanly without throwing', () => {
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+
+      const deleteSpy = jest.spyOn(MockScriptApp, 'deleteTrigger');
+      const userLock = MockLockService.getUserLock();
+
+      try {
+        const result = AddOn.dailyCelebrationScan();
+
+        expect(result).toEqual({
+          prunedObsolete: 2,
+          prunedDuplicates: 0,
+          hasWeeklyTrigger: true,
+        });
+        expect(deleteSpy).toHaveBeenCalledTimes(2);
+        const remaining = MockScriptApp.getProjectTriggers();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].getHandlerFunction()).toBe('autoSyncWeeklyTrigger');
+
+        // Acquires and releases user lock cleanly via pruneObsoleteTriggers(false)
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    });
+
+    it('dailyCelebrationScan tombstone skips cleanly without throwing when user lock is already held or ScriptApp throws', () => {
+      MockScriptApp.newTrigger('dailyCelebrationScan').timeBased().everyDays(1).create();
+
+      const userLock = MockLockService.getUserLock();
+      const tryLockSpy = jest.spyOn(userLock, 'tryLock').mockReturnValue(false);
+
+      try {
+        expect(() => AddOn.dailyCelebrationScan()).not.toThrow();
+        const lockSkippedResult = AddOn.dailyCelebrationScan();
+        expect(lockSkippedResult).toEqual({
+          prunedObsolete: 0,
+          prunedDuplicates: 0,
+          hasWeeklyTrigger: false,
+        });
+        // Trigger remains untouched while lock is held
+        expect(MockScriptApp.getProjectTriggers()).toHaveLength(1);
+      } finally {
+        tryLockSpy.mockRestore();
+      }
+
+      const getTriggersSpy = jest
+        .spyOn(MockScriptApp, 'getProjectTriggers')
+        .mockImplementation(() => {
+          throw new Error('Simulated ScriptApp failure');
+        });
+
+      try {
+        expect(() => AddOn.dailyCelebrationScan()).not.toThrow();
+        expect(AddOn.dailyCelebrationScan()).toEqual({
+          prunedObsolete: 0,
+          prunedDuplicates: 0,
+          hasWeeklyTrigger: false,
+        });
+      } finally {
+        getTriggersSpy.mockRestore();
       }
     });
 
@@ -4574,6 +4650,62 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const supportBtn = allButtons.find((b: any) => b.text === 'Support & FAQ');
       expect(supportBtn).toBeDefined();
       expect(supportBtn.openLink.url).toBe('https://yearly.click/support.html');
+    });
+
+    it('buildNonCelebrationCard forwards explicit non-primary calendarId, distinct eventId, and fallback calendarId parameters cleanly', () => {
+      const getOverrideParams = (card: any) => {
+        const allButtons = card.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((w: any) => w.buttons);
+        const overrideBtn = allButtons.find((b: any) => b.text.includes('Treat as Celebration'));
+        expect(overrideBtn).toBeDefined();
+        expect(overrideBtn.onClickAction.functionName).toBe('onTreatAsCelebration');
+        return overrideBtn.onClickAction.parameters;
+      };
+
+      const explicitCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_original_1', summary: 'Family Reunion Dinner' },
+        'family_cal@group.calendar.google.com',
+        'evt_override_target_2'
+      );
+      const explicitParams = getOverrideParams(explicitCard);
+      expect(explicitParams).toEqual({
+        calendarId: 'family_cal@group.calendar.google.com',
+        eventId: 'evt_override_target_2',
+      });
+      expect(explicitParams.calendarId).not.toBe('[object Object]');
+
+      const eventFallbackCard = AddOn.buildNonCelebrationCard({
+        id: 'evt_from_event_3',
+        _calendarId: 'shared_birthdays_cal',
+        summary: 'Dinner with Sam',
+      });
+      expect(getOverrideParams(eventFallbackCard)).toEqual({
+        calendarId: 'shared_birthdays_cal',
+        eventId: 'evt_from_event_3',
+      });
+
+      const primaryFallbackCard = AddOn.buildNonCelebrationCard({
+        id: 'evt_primary_fallback_4',
+        summary: 'Coffee Catch-Up',
+      });
+      expect(getOverrideParams(primaryFallbackCard)).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_primary_fallback_4',
+      });
+
+      const legacySignatureCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_legacy_5', summary: 'Legacy Signature Check' },
+        { isCelebration: false },
+        'team_cal@group.calendar.google.com',
+        'evt_legacy_override_6'
+      );
+      const legacyParams = getOverrideParams(legacySignatureCard);
+      expect(legacyParams).toEqual({
+        calendarId: 'team_cal@group.calendar.google.com',
+        eventId: 'evt_legacy_override_6',
+      });
+      expect(legacyParams.calendarId).not.toBe('[object Object]');
     });
 
     it('onCalendarEventOpen passes calendarId and eventId to buildNonCelebrationCard and buildEmptyCard', () => {

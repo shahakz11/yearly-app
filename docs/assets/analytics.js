@@ -33,6 +33,40 @@
     'utm_term',
     'utm_content',
   ];
+  var EEA_UK_CH_REGIONS = [
+    'AT',
+    'BE',
+    'BG',
+    'CH',
+    'CY',
+    'CZ',
+    'DE',
+    'DK',
+    'EE',
+    'ES',
+    'FI',
+    'FR',
+    'GB',
+    'GR',
+    'HR',
+    'HU',
+    'IE',
+    'IS',
+    'IT',
+    'LI',
+    'LT',
+    'LU',
+    'LV',
+    'MT',
+    'NL',
+    'NO',
+    'PL',
+    'PT',
+    'RO',
+    'SE',
+    'SI',
+    'SK',
+  ];
 
   var pageContext = {};
   var memoryAttribution = {};
@@ -106,6 +140,13 @@
     ad_personalization: 'denied',
     analytics_storage: 'denied',
     wait_for_update: 500,
+    region: EEA_UK_CH_REGIONS.slice(),
+  });
+  gtag('consent', 'default', {
+    ad_storage: 'granted',
+    ad_user_data: 'granted',
+    ad_personalization: 'granted',
+    analytics_storage: 'granted',
   });
   gtag('set', 'url_passthrough', true);
 
@@ -153,14 +194,46 @@
     return '/privacy.html';
   }
 
+  function isEeaUkChTimezone() {
+    try {
+      if (
+        typeof Intl !== 'undefined' &&
+        Intl.DateTimeFormat &&
+        typeof Intl.DateTimeFormat === 'function'
+      ) {
+        var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (typeof tz === 'string' && tz) {
+          if (tz.indexOf('Europe/') === 0) {
+            return true;
+          }
+          if (
+            tz === 'Atlantic/Reykjavik' ||
+            tz === 'Atlantic/Canary' ||
+            tz === 'Atlantic/Madeira' ||
+            tz === 'Atlantic/Azores' ||
+            tz === 'Atlantic/Faroe'
+          ) {
+            return true;
+          }
+        }
+      }
+    } catch (_err) {
+      // Fall back to non-EEA when Intl is unavailable.
+    }
+    return false;
+  }
+
   function updateConsentUi() {
     var current = readStoredConsent();
+    var isEea = isEeaUkChTimezone();
+    var shouldShowBanner = !current && isEea;
     if (bannerEl) {
-      bannerEl.style.display = current ? 'none' : 'block';
+      bannerEl.style.display = shouldShowBanner ? 'block' : 'none';
     }
     if (toggleEl) {
-      toggleEl.style.display = current ? 'inline-flex' : 'none';
-      var statusLabel = current === 'granted' ? 'Analytics: On' : 'Analytics: Off';
+      toggleEl.style.display = shouldShowBanner ? 'none' : 'inline-flex';
+      var effectiveGranted = current ? current === 'granted' : !isEea;
+      var statusLabel = effectiveGranted ? 'Analytics: On' : 'Analytics: Off';
       toggleEl.textContent = statusLabel;
       toggleEl.setAttribute('aria-label', statusLabel + ' — Manage analytics consent preferences');
     }
@@ -421,7 +494,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Link decoration (internal yearly.click links & outbound CWS links)
+  // 3. Link decoration (internal yearly.click links & outbound store links)
   // ---------------------------------------------------------------------------
   function isInternalYearlyUrl(urlObj) {
     if (!urlObj || (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:')) {
@@ -443,6 +516,17 @@
     var host = (urlObj.hostname || '').toLowerCase();
     var pathname = (urlObj.pathname || '').toLowerCase();
     return host === 'workspace.google.com' && pathname.indexOf('/marketplace') === 0;
+  }
+
+  function isFloristOneUrl(urlObj) {
+    if (!urlObj || (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:')) {
+      return false;
+    }
+    var host = (urlObj.hostname || '').toLowerCase();
+    if (host === 'cdn.floristone.com') {
+      return false;
+    }
+    return host === 'floristone.com' || host.slice(-15) === '.floristone.com';
   }
 
   function decorateAnchor(anchor, attribution) {
@@ -490,16 +574,16 @@
           anchor.setAttribute('href', urlObj.toString());
         }
       }
-    } else if (isChromeWebStoreUrl(urlObj)) {
-      var changedCws = false;
+    } else if (isChromeWebStoreUrl(urlObj) || isWorkspaceMarketplaceUrl(urlObj)) {
+      var changedStore = false;
       for (var j = 0; j < UTM_KEYS.length; j++) {
         var utmKey = UTM_KEYS[j];
         if (attribution[utmKey] && !urlObj.searchParams.has(utmKey)) {
           urlObj.searchParams.set(utmKey, attribution[utmKey]);
-          changedCws = true;
+          changedStore = true;
         }
       }
-      if (changedCws) {
+      if (changedStore) {
         anchor.setAttribute('href', urlObj.toString());
       }
     }
@@ -610,12 +694,6 @@
       decorateAnchor(anchor, attribution);
     }
 
-    // Defer store CTA conversion beacons to install-cta.js when loaded so each
-    // click fires once with platform-tagged event_label metadata.
-    if (window.YearlyInstallCta && window.YearlyInstallCta._handlesStoreClickTracking) {
-      return;
-    }
-
     var rawHref = anchor.getAttribute('href');
     if (!rawHref) {
       return;
@@ -625,6 +703,34 @@
     try {
       urlObj = new URL(rawHref, window.location.href);
     } catch (_err) {
+      return;
+    }
+
+    if (isFloristOneUrl(urlObj)) {
+      if (typeof window.gtag === 'function') {
+        var floristSubId = urlObj.searchParams.get('sub_id');
+        var floristDcode = urlObj.searchParams.get('dcode');
+        var floristParams = mergeParams(mergeParams(getUtmEventParams(), pageContext), {
+          event_category: 'affiliate',
+          cta_location: inferCtaLocation(anchor),
+          link_url: urlObj.toString(),
+          page_path: window.location.pathname || '/',
+          transport_type: 'beacon',
+        });
+        if (floristSubId) {
+          floristParams.sub_id = floristSubId;
+        }
+        if (floristDcode) {
+          floristParams.dcode = floristDcode;
+        }
+        window.gtag('event', 'floristone_outbound_click', floristParams);
+      }
+      return;
+    }
+
+    // Defer store CTA conversion beacons to install-cta.js when loaded so each
+    // click fires once with platform-tagged event_label metadata.
+    if (window.YearlyInstallCta && window.YearlyInstallCta._handlesStoreClickTracking) {
       return;
     }
 

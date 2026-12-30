@@ -489,6 +489,108 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
           expect(f1).toBe(1);
         });
       });
+
+      describe('Adversarial Engineering, Product & Corporate Work Events (N01-N25) & Standalone Balloon Guard', () => {
+        const engineeringWorkEvents: Array<{ id: string; title: string; notes?: string }> = [
+          { id: 'N01', title: 'Q4 Feature Kickoff Milestone' },
+          { id: 'N02', title: 'Weekly Bug Triage Standup' },
+          { id: 'N03', title: 'Sprint Retro & Demo 🎉' },
+          { id: 'N04', title: 'Architecture Review Call' },
+          { id: 'N05', title: '1:1 Career Check-in' },
+          { id: 'N06', title: 'SEO Promotion & Landing Page Brainstorm' },
+          { id: 'N07', title: 'Customer Onboarding Sync' },
+          { id: 'N08', title: 'Quarterly Planning Review' },
+          { id: 'N09', title: 'Backend Interview Loop' },
+          { id: 'N10', title: 'QA Bug Triage Celebration' },
+          { id: 'N11', title: 'Design Review Meeting' },
+          { id: 'N12', title: 'Legacy API Retirement Milestone' },
+          { id: 'N13', title: 'Product Roadmap Planning' },
+          { id: 'N14', title: 'Feature Launch Milestone Prep' },
+          { id: 'N15', title: '🎈 Release 1.0.25 Go/No-Go' },
+          { id: 'N16', title: 'Company 5th Anniversary Town Hall' },
+          { id: 'N17', title: 'Weekly Engineering All-Hands' },
+          { id: 'N18', title: 'Vendor Contract Touchpoint' },
+          { id: 'N19', title: 'Macro Templates Promotion Rollout' },
+          { id: 'N20', title: 'Security Incident Postmortem Sync' },
+          { id: 'N21', title: 'Cloud Cost Review Call' },
+          { id: 'N22', title: 'Holiday Code Freeze Milestone' },
+          { id: 'N23', title: 'Mobile Release Demo' },
+          { id: 'N24', title: 'Dark Mode Accessibility Audit Celebration' },
+          { id: 'N25', title: 'Release Go/No-Go Readiness', notes: 'Thank you team 🎉' },
+        ];
+
+        it('rejects all 25 adversarial engineering, product, and corporate work events (N01-N25) with 0 false positives', () => {
+          expect(engineeringWorkEvents).toHaveLength(25);
+
+          for (const testCase of engineeringWorkEvents) {
+            const result = AutoGifterCore.classifyEvent(testCase.title, testCase.notes);
+            expect({
+              id: testCase.id,
+              isCelebration: result.isCelebration,
+              celebrationType: result.celebrationType,
+              recipientName: result.recipientName,
+              confidenceScore: result.confidenceScore,
+            }).toEqual({
+              id: testCase.id,
+              isCelebration: false,
+              celebrationType: null,
+              recipientName: null,
+              confidenceScore: 0,
+            });
+          }
+        });
+
+        it('rejects standalone balloon emojis without celebration context and accepts contextual balloons', () => {
+          const standaloneBalloons = [
+            '🎈 Release 1.0.25 Go/No-Go',
+            '🎈 Q4 Launch Prep',
+            '🎈 Design Handoff',
+            '🎈 Hot Air Ride',
+            'Company Celebration 🎈',
+            'Release Party 🎈',
+          ];
+
+          for (const title of standaloneBalloons) {
+            const result = AutoGifterCore.classifyEvent(title);
+            expect(result.isCelebration).toBe(false);
+            expect(result.celebrationType).toBeNull();
+          }
+
+          const contextualBalloons = [
+            'Surprise evening 🎈',
+            "~*~ Maya's Bday ~*~ 🎈",
+            'Happy 30th 🎈',
+            'Dinner 🎂 🎈',
+            'Cake 🍰 🎈',
+          ];
+
+          for (const title of contextualBalloons) {
+            const result = AutoGifterCore.classifyEvent(title);
+            expect(result.isCelebration).toBe(true);
+            expect(result.celebrationType).toBe('birthday');
+          }
+        });
+
+        it('preserves possessive personal celebrations even when a work word appears in the title', () => {
+          const featureDinner = AutoGifterCore.classifyEvent("Sarah's Birthday feature dinner");
+          expect(featureDinner.isCelebration).toBe(true);
+          expect(featureDinner.celebrationType).toBe('birthday');
+          expect(featureDinner.recipientName).toBe('Sarah');
+
+          const personalCases: Array<[string, string]> = [
+            ["Sarah Johnson's 30th Birthday", 'Sarah Johnson'],
+            ["Dad's 60th Bday", 'Dad'],
+            ["Mom's Birthday", 'Mom'],
+          ];
+
+          for (const [title, expectedRecipient] of personalCases) {
+            const result = AutoGifterCore.classifyEvent(title);
+            expect(result.isCelebration).toBe(true);
+            expect(result.celebrationType).toBe('birthday');
+            expect(result.recipientName).toBe(expectedRecipient);
+          }
+        });
+      });
     });
 
     describe('Name Extraction Heuristics', () => {

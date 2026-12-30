@@ -105,7 +105,153 @@
         },
         "about": {
           "@id": "https://yearly.click/#app"
-        }
+        },
+        "hasPart": [
+          {
+            "@type": "Question",
+            "position": 1,
+            "eduQuestionType": "Multiple choice",
+            "name": "Your close friend's birthday is next Tuesday. When do you usually notice it?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "1 to 2 weeks ahead — my message or gift is already planned."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "The morning of, when I see a calendar alert or social post."
+              },
+              {
+                "@type": "Answer",
+                "text": "Late in the evening when I check messages or social updates."
+              },
+              {
+                "@type": "Answer",
+                "text": "Usually a day or two later when it comes up in conversation."
+              }
+            ]
+          },
+          {
+            "@type": "Question",
+            "position": 2,
+            "eduQuestionType": "Multiple choice",
+            "name": "Can you name your partner or closest friend's exact birthdate without checking a phone or calendar?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes, right away without needing to double-check."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "Usually, after pausing for a few seconds to think."
+              },
+              {
+                "@type": "Answer",
+                "text": "I remember the month, though I often verify the exact day."
+              },
+              {
+                "@type": "Answer",
+                "text": "I usually need to check my phone or messages to be sure."
+              }
+            ]
+          },
+          {
+            "@type": "Question",
+            "position": 3,
+            "eduQuestionType": "Multiple choice",
+            "name": "How often do you find yourself looking for a gift the evening before a birthday or anniversary?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Rarely — I like having a week or two of lead time."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "Once or twice a year during especially busy weeks."
+              },
+              {
+                "@type": "Answer",
+                "text": "Pretty regularly, even when I mean to shop earlier."
+              },
+              {
+                "@type": "Answer",
+                "text": "Almost every time — short-notice shopping is my usual pattern."
+              }
+            ]
+          },
+          {
+            "@type": "Question",
+            "position": 4,
+            "eduQuestionType": "Multiple choice",
+            "name": "How do you currently track birthdays and anniversaries?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Automated calendar reminders timed 14d, 7d, & 3d in advance."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "A mix of social notifications, group chats, and notes."
+              },
+              {
+                "@type": "Answer",
+                "text": "Mostly from memory without dedicated reminders."
+              },
+              {
+                "@type": "Answer",
+                "text": "I don't have a consistent tracking system yet."
+              }
+            ]
+          },
+          {
+            "@type": "Question",
+            "position": 5,
+            "eduQuestionType": "Multiple choice",
+            "name": "If someone asked what your mom, dad, or partner would enjoy for their next milestone, could you answer?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes, I keep a running list of gift ideas throughout the year."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "I have a general direction in mind (like something cozy or practical)."
+              },
+              {
+                "@type": "Answer",
+                "text": "I would need some time to brainstorm or ask around."
+              },
+              {
+                "@type": "Answer",
+                "text": "I usually pick up a quick gift card at the last minute."
+              }
+            ]
+          },
+          {
+            "@type": "Question",
+            "position": 6,
+            "eduQuestionType": "Multiple choice",
+            "name": "What is the hardest part of keeping up with birthdays and anniversaries?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Nothing major — early calendar reminders give me plenty of runway."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "Finding time to plan a thoughtful gift during busy work weeks."
+              },
+              {
+                "@type": "Answer",
+                "text": "Remembering early enough to reach out before the day gets away."
+              },
+              {
+                "@type": "Answer",
+                "text": "Keeping all the dates organized in one reliable place."
+              }
+            ]
+          }
+        ]
       }
     ]
   }
@@ -345,9 +491,9 @@
         <!-- Question Content -->
         <div id="question-wrapper" class="min-h-[280px] flex flex-col justify-between">
           <div>
-            <h1 id="question-title" tabindex="-1" class="text-xl sm:text-2xl font-bold text-slate-900 leading-snug mb-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
+            <h2 id="question-title" tabindex="-1" class="text-xl sm:text-2xl font-bold text-slate-900 leading-snug mb-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
               Milestone Memory Assessment Question
-            </h1>
+            </h2>
 
             <!-- Options Container (Native Radio Group) -->
             <fieldset id="options-container" role="radiogroup" aria-labelledby="question-title" class="space-y-3 border-0 p-0 m-0">
@@ -421,9 +567,9 @@
             <!-- Tier Title & Tagline -->
             <div class="text-center sm:text-left space-y-2">
               <div class="text-xs font-bold text-slate-600 yearly-text-muted uppercase tracking-widest" id="result-tier-label">Your Reminder Profile</div>
-              <h1 id="result-tier-title" tabindex="-1" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
+              <h2 id="result-tier-title" tabindex="-1" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
                 Your Milestone Reminder Profile
-              </h1>
+              </h2>
               <p id="result-tier-tagline" class="text-sm sm:text-base font-semibold text-rose-700 yearly-text-rose-accent">
                 <!-- Tagline (JS) -->
               </p>
@@ -632,7 +778,7 @@
                     Need a gift today? Send hand-arranged flowers right away.
                   </p>
                   <a id="result-gifting-cta"
-                    href="https://www.floristone.com/index.cfm?source_id=aff&amp;affiliateid=2026097209"
+                    href="https://www.floristone.com/index.cfm?source_id=aff&amp;affiliateid=2026097209&amp;sub_id=web_quiz__result__browse"
                     target="_blank" rel="noopener noreferrer sponsored"
                     class="inline-flex items-center justify-center gap-1.5 bg-white/10 hover:bg-white/15 active:bg-white/20 text-rose-100 border border-rose-300/30 hover:border-rose-300/50 text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900">
                     <span aria-hidden="true">💐</span>
@@ -1158,6 +1304,7 @@
     const toastMessage = document.getElementById('toast-message');
     const storyPreviewModal = document.getElementById('story-preview-modal');
     const storyPreviewModalPanel = document.getElementById('story-preview-modal-panel');
+    const storyPreviewModalDesc = document.getElementById('story-preview-modal-desc');
     const storyPreviewImage = document.getElementById('story-preview-image');
     const btnCloseStoryModal = document.getElementById('btn-close-story-modal');
     const btnStoryModalDownload = document.getElementById('btn-story-modal-download');
@@ -1477,6 +1624,29 @@
       return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
     }
 
+    function buildHandoffStoreUrl(baseUrl, action) {
+      try {
+        const urlObj = new URL(baseUrl);
+        const inbound =
+          window.YearlyAnalytics && typeof window.YearlyAnalytics.getAttributionParams === 'function'
+            ? window.YearlyAnalytics.getAttributionParams()
+            : {};
+        Object.keys(inbound).forEach((key) => {
+          if (inbound[key] && !urlObj.searchParams.has(key)) {
+            urlObj.searchParams.set(key, inbound[key]);
+          }
+        });
+        urlObj.searchParams.set('utm_source', 'quiz_handoff');
+        urlObj.searchParams.set('utm_medium', 'mobile_handoff');
+        if (action) {
+          urlObj.searchParams.set('utm_content', action);
+        }
+        return urlObj.toString();
+      } catch (_err) {
+        return baseUrl;
+      }
+    }
+
     function buildGoogleCalendarReminderUrl(scorePercent, tier) {
       const now = new Date();
       const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 10, 0, 0);
@@ -1485,11 +1655,13 @@
         ? Math.min(100, Math.max(0, Math.round(scorePercent)))
         : currentCalculatedScore;
       const tierTitle = (tier && tier.title) || (currentTierData && currentTierData.title) || 'Milestone Memory Quiz';
+      const chromeUrl = buildHandoffStoreUrl(CHROME_STORE_URL, 'calendar');
+      const workspaceUrl = buildHandoffStoreUrl(WORKSPACE_ADDON_URL, 'calendar');
       const details = [
-        `Open on desktop Chrome to install Yearly (Free): ${CHROME_STORE_URL}`,
+        `Open on desktop Chrome to install Yearly (Free): ${chromeUrl}`,
         '',
         `Quiz result: ${tierTitle} (${safeScore}%).`,
-        `Or add directly to Google Calendar: ${WORKSPACE_ADDON_URL}`
+        `Or add directly to Google Calendar: ${workspaceUrl}`
       ].join('\n');
 
       const params = new URLSearchParams({
@@ -1507,9 +1679,13 @@
       const calendarBtn = document.getElementById('btn-handoff-ics');
       const fallbackBox = document.getElementById('handoff-copy-fallback');
 
+      const emailChromeUrl = buildHandoffStoreUrl(CHROME_STORE_URL, 'email');
+      const emailWorkspaceUrl = buildHandoffStoreUrl(WORKSPACE_ADDON_URL, 'email');
+      const smsChromeUrl = buildHandoffStoreUrl(CHROME_STORE_URL, 'sms');
+
       const subject = `Install Yearly Chrome Extension on Desktop (Quiz: ${scorePercent}%)`;
-      const emailBody = `I scored ${scorePercent}% (${tier.title}) on the Milestone Memory Quiz.\n\nOpen this link on desktop Chrome to install Yearly for free:\n${CHROME_STORE_URL}\n\nOr install the Google Workspace Add-on from any browser:\n${WORKSPACE_ADDON_URL}`;
-      const smsBody = `Open on desktop Chrome to install Yearly (Free): ${CHROME_STORE_URL}`;
+      const emailBody = `I scored ${scorePercent}% (${tier.title}) on the Milestone Memory Quiz.\n\nOpen this link on desktop Chrome to install Yearly for free:\n${emailChromeUrl}\n\nOr install the Google Workspace Add-on from any browser:\n${emailWorkspaceUrl}`;
+      const smsBody = `Open on desktop Chrome to install Yearly (Free): ${smsChromeUrl}`;
 
       if (emailBtn) {
         emailBtn.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailBody)}`;
@@ -1529,11 +1705,12 @@
       const copyLabel = document.getElementById('handoff-copy-label');
       const fallbackBox = document.getElementById('handoff-copy-fallback');
       const fallbackInput = document.getElementById('handoff-copy-fallback-input');
+      const copyChromeUrl = buildHandoffStoreUrl(CHROME_STORE_URL, 'copy');
 
       let copied = false;
       try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          await navigator.clipboard.writeText(CHROME_STORE_URL);
+          await navigator.clipboard.writeText(copyChromeUrl);
           copied = true;
         }
       } catch (_err) {
@@ -1554,7 +1731,7 @@
         // Restricted WebView fallback: surface selectable link instead of a false success toast
         if (fallbackBox) fallbackBox.classList.remove('hidden');
         if (fallbackInput) {
-          fallbackInput.value = CHROME_STORE_URL;
+          fallbackInput.value = copyChromeUrl;
           fallbackInput.focus();
           fallbackInput.select();
         }
@@ -1967,7 +2144,7 @@
     // -------------------------------------------------------------
     // Social Sharing, Challenge Links & 9:16 Story Card Export
     // -------------------------------------------------------------
-    function buildChallengeUrl(score, tierKey) {
+    function buildChallengeUrl(score, tierKey, channel) {
       const safeScore = Math.min(100, Math.max(0, Math.round(Number(score) || 0)));
       const safeTier = ALLOWED_TIER_KEYS.has(tierKey) ? tierKey : getTierKeyForScore(safeScore);
       const params = new URLSearchParams({
@@ -1976,6 +2153,9 @@
         utm_source: 'quiz_share',
         utm_medium: 'referral'
       });
+      if (channel) {
+        params.set('utm_content', String(channel));
+      }
       return `${QUIZ_CANONICAL_URL}?${params.toString()}`;
     }
 
@@ -2342,8 +2522,13 @@
       storyPreviewTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : btnDownloadStory;
       storyPreviewImage.src = currentStoryPreviewUrl;
 
+      const allowDirectDownload = !deviceContext.isMobile && !isIosOrSocialWebView();
+      if (storyPreviewModalDesc) {
+        storyPreviewModalDesc.textContent = allowDirectDownload
+          ? 'Click Download PNG to save your card'
+          : 'Press and hold the image to save to Photos';
+      }
       if (btnStoryModalDownload) {
-        const allowDirectDownload = !deviceContext.isMobile && !isIosOrSocialWebView();
         btnStoryModalDownload.classList.toggle('hidden', !allowDirectDownload);
         btnStoryModalDownload.classList.toggle('inline-flex', allowDirectDownload);
       }
@@ -2427,9 +2612,13 @@
     }
 
     function updateShareLinks(score, tier) {
-      const shareUrl = buildChallengeUrl(score, currentTierKey);
+      const nativeShareUrl = buildChallengeUrl(score, currentTierKey, 'native_share');
+      const storyCardShareUrl = buildChallengeUrl(score, currentTierKey, 'story_card');
+      const smsShareUrl = buildChallengeUrl(score, currentTierKey, 'sms');
+      const whatsappShareUrl = buildChallengeUrl(score, currentTierKey, 'whatsapp');
+      const twitterShareUrl = buildChallengeUrl(score, currentTierKey, 'twitter');
+      const clipboardShareUrl = buildChallengeUrl(score, currentTierKey, 'clipboard');
       const shareMessage = `I scored ${score}% on the Milestone Memory Quiz: "${tier.title}"! 🧠 Can you beat my score? Take the 60s test:`;
-      const fullShareText = `${shareMessage} ${shareUrl}`;
 
       if (shareModuleSubtitle) {
         shareModuleSubtitle.textContent = `Send your ${score}% score and see if they can beat it.`;
@@ -2441,7 +2630,7 @@
         shareCopyFallback.classList.add('hidden');
       }
       if (shareCopyFallbackInput) {
-        shareCopyFallbackInput.value = shareUrl;
+        shareCopyFallbackInput.value = clipboardShareUrl;
       }
 
       // Primary Share Challenge Button (navigator.share with desktop fallback)
@@ -2453,7 +2642,7 @@
               await navigator.share({
                 title: `Milestone Memory Quiz — ${score}% Score`,
                 text: shareMessage,
-                url: shareUrl
+                url: nativeShareUrl
               });
               return;
             } catch (err) {
@@ -2465,20 +2654,20 @@
           } else {
             trackShareEvent('native_share_fallback', score);
           }
-          await copyShareLinkToClipboard(fullShareText, shareUrl);
+          await copyShareLinkToClipboard(`${shareMessage} ${nativeShareUrl}`, nativeShareUrl);
         };
       }
 
       // Save 9:16 Story Card Button
       if (btnDownloadStory) {
         btnDownloadStory.onclick = () => {
-          handleDownloadStoryCard(score, tier, shareUrl);
+          handleDownloadStoryCard(score, tier, storyCardShareUrl);
         };
       }
 
       // SMS Link
       if (btnShareSms) {
-        btnShareSms.href = `sms:?&body=${encodeURIComponent(fullShareText)}`;
+        btnShareSms.href = `sms:?&body=${encodeURIComponent(`${shareMessage} ${smsShareUrl}`)}`;
         btnShareSms.onclick = () => {
           trackShareEvent('sms', score);
         };
@@ -2486,7 +2675,7 @@
 
       // WhatsApp Web Intent
       if (btnShareWhatsapp) {
-        btnShareWhatsapp.href = `https://api.whatsapp.com/send?text=${encodeURIComponent(fullShareText)}`;
+        btnShareWhatsapp.href = `https://api.whatsapp.com/send?text=${encodeURIComponent(`${shareMessage} ${whatsappShareUrl}`)}`;
         btnShareWhatsapp.onclick = () => {
           trackShareEvent('whatsapp', score);
         };
@@ -2494,7 +2683,7 @@
 
       // X / Twitter Web Intent
       if (btnShareTwitter) {
-        btnShareTwitter.href = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareMessage)}&url=${encodeURIComponent(shareUrl)}`;
+        btnShareTwitter.href = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareMessage)}&url=${encodeURIComponent(twitterShareUrl)}`;
         btnShareTwitter.onclick = () => {
           trackShareEvent('twitter', score);
         };
@@ -2504,7 +2693,7 @@
       if (btnCopyScore) {
         btnCopyScore.onclick = async () => {
           trackShareEvent('clipboard', score);
-          await copyShareLinkToClipboard(shareUrl, shareUrl);
+          await copyShareLinkToClipboard(clipboardShareUrl, clipboardShareUrl);
         };
       }
     }
@@ -2605,6 +2794,20 @@
 
       if (shareCopyFallbackInput) {
         shareCopyFallbackInput.addEventListener('click', () => shareCopyFallbackInput.select());
+      }
+
+      const resultGiftingCta = document.getElementById('result-gifting-cta');
+      if (resultGiftingCta) {
+        resultGiftingCta.addEventListener('click', () => {
+          trackQuizEvent('quiz_affiliate_click', {
+            event_category: 'affiliate',
+            event_label: 'floristone_quiz_result',
+            affiliate_partner: 'floristone',
+            quiz_tier: currentTierKey || 'unknown',
+            score: currentCalculatedScore,
+            transport_type: 'beacon',
+          });
+        });
       }
 
       // Track & handle mobile send-to-desktop handoff actions
