@@ -223,6 +223,7 @@ try {
     '_locales/en/messages.json',
     'background.js',
     'core/CoreEngine.js',
+    'core/piiRedactor.js',
     'core/telemetry.js',
     'content/content.js',
     'popup/popup.html',

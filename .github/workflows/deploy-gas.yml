@@ -12,6 +12,7 @@ on:
     paths:
       - 'gas/**'
       - 'shared/CoreEngine.js'
+      - 'shared/piiRedactor.js'
       - '.claspignore'
       - '.clasp.example.json'
       - '.clasp.json.example'
@@ -43,18 +44,24 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Check pre-existing CoreEngine.js parity (if present)
+      - name: Check pre-existing shared bundle parity (if present)
         run: |
           set -euo pipefail
           if [[ -f gas/CoreEngine.js ]]; then
             diff -u shared/CoreEngine.js gas/CoreEngine.js
           fi
+          if [[ -f gas/PiiRedactor.js ]]; then
+            diff -u shared/piiRedactor.js gas/PiiRedactor.js
+          fi
 
       - name: Run full Jest test suite
         run: npm test
 
-      - name: Verify zero diff between shared/CoreEngine.js and gas/CoreEngine.js
-        run: diff -u shared/CoreEngine.js gas/CoreEngine.js
+      - name: Verify zero diff between shared bundles and gas/ copies
+        run: |
+          set -euo pipefail
+          diff -u shared/CoreEngine.js gas/CoreEngine.js
+          diff -u shared/piiRedactor.js gas/PiiRedactor.js
 
       - name: Run repository hygiene and GAS manifest checks
         run: npm run lint:hygiene
