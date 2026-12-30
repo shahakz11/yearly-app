@@ -3629,4 +3629,243 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(listEl.children.length).toBe(0);
     expect(badgeCalls[badgeCalls.length - 1]).toEqual({ text: '2' });
   });
+
+  describe('Startup parallelization and sync render deduplication', () => {
+    it('runs getSettings, getCachedCalendarsAsync, and getGoogleAuthToken(false) concurrently in init() with per-call error fallbacks', async () => {
+      env.document.readyState = 'loading';
+      jest.resetModules();
+      core = require('../../extension/core/CoreEngine.js');
+      (global as any).AutoGifterCore = core;
+      storage = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = storage;
+
+      const DELAY_MS = 45;
+      const events: string[] = [];
+      const started = { settings: false, calendars: false, auth: false };
+      let allStartedBeforeFirstResolve = false;
+
+      const getSettingsSpy = jest.spyOn(storage, 'getSettings').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            started.settings = true;
+            events.push('start:settings');
+            setTimeout(() => {
+              if (started.settings && started.calendars && started.auth) {
+                allStartedBeforeFirstResolve = true;
+              }
+              events.push('end:settings');
+              resolve({
+                defaultTone: 'warm',
+                reminders: [7, 3],
+                syncWindowDays: 365,
+                hasConnectedCalendar: true,
+              });
+            }, DELAY_MS);
+          })
+      );
+
+      const getCalsSpy = jest.spyOn(storage, 'getCachedCalendarsAsync').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            started.calendars = true;
+            events.push('start:calendars');
+            setTimeout(() => {
+              events.push('end:calendars');
+              resolve([{ id: 'primary', summary: 'Primary', primary: true }]);
+            }, DELAY_MS);
+          })
+      );
+
+      const getAuthSpy = jest.spyOn(storage, 'getGoogleAuthToken').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            started.auth = true;
+            events.push('start:auth');
+            setTimeout(() => {
+              events.push('end:auth');
+              resolve({ ok: true, token: 'parallel-token-1' });
+            }, DELAY_MS);
+          })
+      );
+
+      const loadCelsSpy = jest
+        .spyOn(storage, 'loadCelebrations')
+        .mockResolvedValue({ celebrations: [], source: 'cache' });
+      const emailSpy = jest
+        .spyOn(storage, 'getConnectedAccountEmailAsync')
+        .mockResolvedValue('user@example.com');
+
+      try {
+        popup = require('../../extension/popup/popup.js');
+        const t0 = Date.now();
+        await popup.init();
+        const elapsedMs = Date.now() - t0;
+
+        // All three independent lookups must start before any resolves
+        expect(allStartedBeforeFirstResolve).toBe(true);
+        expect(events.slice(0, 3)).toEqual(['start:settings', 'start:calendars', 'start:auth']);
+        // Parallel duration (~45ms) should be well below sequential sum (3 * 45ms = 135ms)
+        expect(elapsedMs).toBeLessThan(DELAY_MS * 2.5);
+
+        // Per-call error fallback: failing calendar and auth lookups still complete init() cleanly
+        getCalsSpy.mockRejectedValueOnce(new Error('Calendar storage unavailable'));
+        getAuthSpy.mockRejectedValueOnce(new Error('Auth lookup failed'));
+        await expect(popup.init()).resolves.toBeUndefined();
+      } finally {
+        getSettingsSpy.mockRestore();
+        getCalsSpy.mockRestore();
+        getAuthSpy.mockRestore();
+        loadCelsSpy.mockRestore();
+        emailSpy.mockRestore();
+      }
+    });
+
+    it('renders each visible celebration card once (O(K)) per sync across both chrome.storage.onChanged orderings and still renders idle background updates', async () => {
+      const K = 6;
+      const syncedEvents = Array.from({ length: K }, (_, i) => ({
+        id: `dedupe-evt-${i + 1}`,
+        calendarId: 'primary',
+        recipientName: `Friend ${i + 1}`,
+        celebrationType: 'birthday',
+        date: `2026-11-${String(i + 10).padStart(2, '0')}`,
+        daysUntil: i + 2,
+      }));
+
+      env.document.readyState = 'loading';
+      jest.resetModules();
+      core = require('../../extension/core/CoreEngine.js');
+      (global as any).AutoGifterCore = core;
+      storage = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = storage;
+      popup = require('../../extension/popup/popup.js');
+      await popup.init();
+
+      const celebrationsList = env.document.getElementById('celebrationsList')!;
+
+      // Count rendered celebration cards via getBestsellers (called once per renderCelebrationCard)
+      const cardRenderSpy = jest.spyOn(core, 'getBestsellers');
+      const syncSpy = jest.spyOn(storage, 'syncAllCelebrations');
+      const saveSettingsSpy = jest.spyOn(storage, 'saveSettings');
+
+      try {
+        // Ordering A: chrome.storage.onChanged fires DURING storage.syncAllCelebrations()
+        cardRenderSpy.mockClear();
+        syncSpy.mockImplementationOnce(async () => {
+          storage.saveCachedCelebrations(syncedEvents);
+          return {
+            ok: true,
+            source: 'oauth',
+            handledByBackground: true,
+            data: { sync: { events: syncedEvents, scanned: K, enriched: K } },
+          };
+        });
+
+        await popup.handleSyncAllEvents(true, false);
+        expect(celebrationsList.children.length).toBe(K);
+        // Exactly K card renders (1 pass), NOT 2 * K
+        expect(cardRenderSpy).toHaveBeenCalledTimes(K);
+        // Background worker already persisted hasConnectedCalendar
+        expect(saveSettingsSpy).not.toHaveBeenCalled();
+
+        // Ordering B: chrome.storage.onChanged arrives AFTER handleSyncAllEvents() finishes
+        const nextEvents = syncedEvents.map((ev) => ({
+          ...ev,
+          id: `${ev.id}-v2`,
+          recipientName: `${ev.recipientName} Updated`,
+        }));
+        cardRenderSpy.mockClear();
+        syncSpy.mockImplementationOnce(async () => ({
+          ok: true,
+          source: 'oauth',
+          handledByBackground: true,
+          data: { sync: { events: nextEvents, scanned: K, enriched: K } },
+        }));
+
+        await popup.handleSyncAllEvents(true, false);
+        expect(cardRenderSpy).toHaveBeenCalledTimes(K);
+        const firstCardAfterSync = celebrationsList.children[0];
+
+        // Late chrome.storage.onChanged with a cloned array of identical synced events
+        const clonedFromIpc = JSON.parse(JSON.stringify(nextEvents));
+        env.chrome.storage.onChanged._listeners.forEach((fn: any) =>
+          fn({ autogifter_cached_celebrations: { newValue: clonedFromIpc } }, 'local')
+        );
+        // Must skip redundant DOM rebuild
+        expect(cardRenderSpy).toHaveBeenCalledTimes(K);
+        expect(celebrationsList.children[0]).toBe(firstCardAfterSync);
+
+        // Edge case: Idle background alarm sync with NEW celebrations still renders immediately
+        const alarmEvents = [
+          {
+            id: 'alarm-evt-1',
+            calendarId: 'primary',
+            recipientName: 'Alarm Sync Friend',
+            celebrationType: 'anniversary',
+            date: '2026-12-01',
+            daysUntil: 5,
+          },
+        ];
+        cardRenderSpy.mockClear();
+        env.chrome.storage.onChanged._listeners.forEach((fn: any) =>
+          fn({ autogifter_cached_celebrations: { newValue: alarmEvents } }, 'local')
+        );
+        expect(celebrationsList.children.length).toBe(1);
+        expect(celebrationsList.children[0].textContent).toContain('Alarm Sync Friend');
+        expect(cardRenderSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        cardRenderSpy.mockRestore();
+        syncSpy.mockRestore();
+        saveSettingsSpy.mockRestore();
+      }
+    });
+
+    it('persists hasConnectedCalendar once on direct OAuth fallback when unset and skips redundant writes once connected', async () => {
+      env.document.readyState = 'loading';
+      jest.resetModules();
+      core = require('../../extension/core/CoreEngine.js');
+      (global as any).AutoGifterCore = core;
+      storage = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = storage;
+      await storage.saveSettings({ hasConnectedCalendar: false });
+
+      popup = require('../../extension/popup/popup.js');
+      await popup.init();
+
+      const saveSettingsSpy = jest.spyOn(storage, 'saveSettings');
+      const syncSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValue({
+        ok: true,
+        source: 'oauth',
+        data: {
+          sync: {
+            events: [
+              {
+                id: 'direct-oauth-1',
+                recipientName: 'Direct OAuth Friend',
+                celebrationType: 'birthday',
+                date: '2026-11-15',
+                daysUntil: 4,
+              },
+            ],
+            scanned: 1,
+            enriched: 1,
+          },
+        },
+      });
+
+      try {
+        // First sync via direct OAuth fallback (not handledByBackground, hasConnectedCalendar=false)
+        await popup.handleSyncAllEvents(true, false);
+        expect(saveSettingsSpy).toHaveBeenCalledTimes(1);
+        expect(saveSettingsSpy).toHaveBeenCalledWith({ hasConnectedCalendar: true });
+
+        // Second sync: currentSettings.hasConnectedCalendar is now true in memory -> skip write
+        saveSettingsSpy.mockClear();
+        await popup.handleSyncAllEvents(true, false);
+        expect(saveSettingsSpy).not.toHaveBeenCalled();
+      } finally {
+        saveSettingsSpy.mockRestore();
+        syncSpy.mockRestore();
+      }
+    });
+  });
 });

@@ -1162,6 +1162,16 @@
       });
     }
 
+    function didCelebrationFetchSettingsChange(existing, next) {
+      var prevWindow = normalizeSyncWindowDays(existing && existing.syncWindowDays);
+      var nextWindow = normalizeSyncWindowDays(next && next.syncWindowDays);
+      if (prevWindow !== nextWindow) return true;
+
+      var prevCals = normalizeSelectedCalendarIds(existing && existing.selectedCalendarIds);
+      var nextCals = normalizeSelectedCalendarIds(next && next.selectedCalendarIds);
+      return JSON.stringify(prevCals) !== JSON.stringify(nextCals);
+    }
+
     function saveSettings(settings) {
       return new Promise(function (resolve) {
         getSettings().then(function (existing) {
@@ -1174,7 +1184,9 @@
             toSave.autoEnrichBackground = settings.autoEnrichBackground;
           }
           normalizeSettingsObject(toSave);
-          cachedCelebrationsData = null;
+          if (didCelebrationFetchSettingsChange(existing, toSave)) {
+            cachedCelebrationsData = null;
+          }
           Object.assign(memoryStorage, toSave);
 
           try {
@@ -3235,6 +3247,7 @@
                 stale: Boolean(bgResult.stale),
                 error: bgResult.error || null,
                 lastSyncedAt: bgSyncedAt,
+                handledByBackground: true,
               };
               if (bgFromCache) {
                 bgMeta.fromCache = true;

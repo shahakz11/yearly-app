@@ -839,16 +839,19 @@ class WebsiteVerifier:
 
             expected_href = "../assets/styles.css" if "/" in page_name else "assets/styles.css"
             soup = BeautifulSoup(raw_html, "html.parser")
-            has_compiled_link = any(
-                link.get("href", "").strip() == expected_href
-                for link in soup.find_all("link", rel=lambda v: v and "stylesheet" in (v if isinstance(v, list) else [v]))
+            stylesheet_links = soup.find_all(
+                "link",
+                rel=lambda v: v and "stylesheet" in (v if isinstance(v, list) else [v]),
             )
-            if has_compiled_link:
-                self.record_pass(f"{page_name}: Links to compiled stylesheet '{expected_href}'")
+            hrefs = [link.get("href", "").strip() for link in stylesheet_links]
+            if len(stylesheet_links) == 1 and hrefs == [expected_href]:
+                self.record_pass(
+                    f"{page_name}: Links to exactly 1 compiled stylesheet '{expected_href}'"
+                )
             else:
                 self.record_fail(
-                    f"{page_name}: missing compiled Tailwind stylesheet link",
-                    f"Expected <link rel=\"stylesheet\" href=\"{expected_href}\">",
+                    f"{page_name}: expected exactly 1 stylesheet link '{expected_href}'",
+                    f"Found {len(stylesheet_links)} stylesheet link(s): {hrefs}",
                 )
 
     # =========================================================================
