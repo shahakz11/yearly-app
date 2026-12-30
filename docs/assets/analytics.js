@@ -518,6 +518,17 @@
     return host === 'workspace.google.com' && pathname.indexOf('/marketplace') === 0;
   }
 
+  function isFloristOneUrl(urlObj) {
+    if (!urlObj || (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:')) {
+      return false;
+    }
+    var host = (urlObj.hostname || '').toLowerCase();
+    if (host === 'cdn.floristone.com') {
+      return false;
+    }
+    return host === 'floristone.com' || host.slice(-15) === '.floristone.com';
+  }
+
   function decorateAnchor(anchor, attribution) {
     if (!anchor || !anchor.getAttribute) {
       return;
@@ -683,12 +694,6 @@
       decorateAnchor(anchor, attribution);
     }
 
-    // Defer store CTA conversion beacons to install-cta.js when loaded so each
-    // click fires once with platform-tagged event_label metadata.
-    if (window.YearlyInstallCta && window.YearlyInstallCta._handlesStoreClickTracking) {
-      return;
-    }
-
     var rawHref = anchor.getAttribute('href');
     if (!rawHref) {
       return;
@@ -698,6 +703,34 @@
     try {
       urlObj = new URL(rawHref, window.location.href);
     } catch (_err) {
+      return;
+    }
+
+    if (isFloristOneUrl(urlObj)) {
+      if (typeof window.gtag === 'function') {
+        var floristSubId = urlObj.searchParams.get('sub_id');
+        var floristDcode = urlObj.searchParams.get('dcode');
+        var floristParams = mergeParams(mergeParams(getUtmEventParams(), pageContext), {
+          event_category: 'affiliate',
+          cta_location: inferCtaLocation(anchor),
+          link_url: urlObj.toString(),
+          page_path: window.location.pathname || '/',
+          transport_type: 'beacon',
+        });
+        if (floristSubId) {
+          floristParams.sub_id = floristSubId;
+        }
+        if (floristDcode) {
+          floristParams.dcode = floristDcode;
+        }
+        window.gtag('event', 'floristone_outbound_click', floristParams);
+      }
+      return;
+    }
+
+    // Defer store CTA conversion beacons to install-cta.js when loaded so each
+    // click fires once with platform-tagged event_label metadata.
+    if (window.YearlyInstallCta && window.YearlyInstallCta._handlesStoreClickTracking) {
       return;
     }
 
