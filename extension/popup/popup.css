@@ -3143,6 +3143,260 @@ textarea:focus-visible,
   }
 }
 
+/* Search & Occasion Filter Bar */
+.celebrations-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.search-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-input-icon {
+  position: absolute;
+  left: 10px;
+  font-size: 12px;
+  color: var(--popup-text-muted);
+  pointer-events: none;
+  line-height: 1;
+}
+
+.celebration-search-input {
+  width: 100%;
+  padding: 7px 10px 7px 28px;
+  border-radius: 8px;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface);
+  color: var(--popup-text-primary);
+  font-size: 12px;
+  font-family: inherit;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.celebration-search-input:focus {
+  outline: none;
+  border-color: var(--yearly-rose-primary, #e11d48);
+  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.16);
+}
+
+.occasion-filter-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.occasion-filter-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.occasion-filter-chip {
+  flex: 0 0 auto;
+  appearance: none;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface);
+  color: var(--popup-text-secondary);
+  border-radius: 9999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.occasion-filter-chip:hover {
+  background: var(--popup-surface-muted);
+  border-color: #94a3b8;
+}
+
+.occasion-filter-chip.active {
+  background: var(--yearly-rose-primary, #e11d48);
+  border-color: var(--yearly-rose-primary, #e11d48);
+  color: #ffffff;
+}
+
+.occasion-filter-chip:focus-visible,
+.card-dismiss-btn:focus-visible,
+.undo-toast-btn:focus-visible,
+.btn-restore-event:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Card Top Actions & Compact Dismiss Button */
+.card-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.card-dismiss-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: var(--popup-text-muted);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.card-dismiss-btn:hover {
+  background: var(--popup-surface-muted);
+  color: var(--popup-text-primary);
+}
+
+.btn-clear-filters {
+  margin-top: 8px;
+  padding: 6px 14px;
+  width: auto;
+  flex: none;
+}
+
+/* Inline Undo Toast */
+.undo-toast {
+  position: sticky;
+  bottom: 8px;
+  margin: 0 12px 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #1e293b;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.28);
+  z-index: 90;
+  font-size: 12px;
+}
+
+.undo-toast-message {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.undo-toast-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: #fda4af;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.undo-toast-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Dismissed Events Section in Settings Drawer */
+.dismissed-events-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dismissed-events-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dismissed-events-count {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  background: var(--popup-surface-muted);
+  color: var(--popup-text-secondary);
+}
+
+.dismissed-events-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 140px;
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--popup-surface-subtle);
+  border: 1px solid var(--popup-border);
+}
+
+.dismissed-events-empty {
+  font-size: 11.5px;
+  color: var(--popup-text-muted);
+  text-align: center;
+  padding: 4px 0;
+}
+
+.dismissed-event-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--popup-surface);
+  border: 1px solid var(--popup-border);
+}
+
+.dismissed-event-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--popup-text-primary);
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.btn-restore-event {
+  appearance: none;
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface-muted);
+  color: var(--popup-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-restore-event:hover {
+  background: var(--yearly-rose-subtle, #fff1f2);
+  border-color: var(--yearly-rose-primary, #e11d48);
+  color: var(--yearly-rose-hover, #be123c);
+}
+
 /* Gift Sent Controls & Collapsible Sent Gifts History */
 .celebration-card--sent {
   border-top: 2px solid #006c4a;
@@ -3288,6 +3542,71 @@ textarea:focus-visible,
 }
 
 @media (prefers-color-scheme: dark) {
+  .celebration-search-input {
+    background: var(--popup-surface);
+    border-color: var(--popup-border-strong);
+    color: var(--popup-text-primary);
+  }
+
+  .celebration-search-input::placeholder {
+    color: var(--popup-text-muted);
+  }
+
+  .occasion-filter-chip {
+    background: var(--popup-surface);
+    border-color: var(--popup-border-strong);
+    color: var(--popup-text-secondary);
+  }
+
+  .occasion-filter-chip:hover {
+    background: var(--popup-surface-muted);
+  }
+
+  .occasion-filter-chip.active {
+    background: var(--yearly-rose-primary, #e11d48);
+    border-color: var(--yearly-rose-primary, #e11d48);
+    color: #ffffff;
+  }
+
+  .card-dismiss-btn {
+    color: var(--popup-text-muted);
+  }
+
+  .card-dismiss-btn:hover {
+    background: var(--popup-surface-muted);
+    color: var(--popup-text-primary);
+  }
+
+  .dismissed-events-list {
+    background: var(--popup-surface-subtle);
+    border-color: var(--popup-border);
+  }
+
+  .dismissed-event-row {
+    background: var(--popup-surface);
+    border-color: var(--popup-border);
+  }
+
+  .dismissed-event-title {
+    color: var(--popup-text-primary);
+  }
+
+  .dismissed-events-empty {
+    color: var(--popup-text-muted);
+  }
+
+  .btn-restore-event {
+    background: var(--popup-surface-muted);
+    border-color: var(--popup-border-strong);
+    color: var(--popup-text-primary);
+  }
+
+  .btn-restore-event:hover {
+    background: rgba(225, 29, 72, 0.2);
+    border-color: #fb7185;
+    color: #fecdd3;
+  }
+
   .badge-tag.gift-sent-pill {
     background: rgba(16, 185, 129, 0.2);
     color: #6ee7b7;

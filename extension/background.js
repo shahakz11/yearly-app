@@ -396,11 +396,28 @@ function performBackgroundSync(options) {
         } catch (_) {}
       }
 
+      async function filterIgnoredFromStorage(eventsList) {
+        if (
+          !Array.isArray(eventsList) ||
+          !storage ||
+          typeof storage.getIgnoredEvents !== 'function' ||
+          typeof storage.isEventIgnored !== 'function'
+        ) {
+          return Array.isArray(eventsList) ? eventsList : [];
+        }
+        var ignored = await storage.getIgnoredEvents();
+        return eventsList.filter(function (ev) {
+          return !storage.isEventIgnored(ev, ignored);
+        });
+      }
+
       // Enforce 15-minute persistent cooldown for non-forced automatic syncs
       if (!isForced) {
         var lastSyncAt = await getLastSyncAt();
         if (typeof lastSyncAt === 'number' && Date.now() - lastSyncAt < SYNC_COOLDOWN_MS) {
-          var cachedEvents = await getCachedCelebrationsFromLocal(storage);
+          var cachedEvents = await filterIgnoredFromStorage(
+            await getCachedCelebrationsFromLocal(storage)
+          );
           var cachedSettings = null;
           if (storage && typeof storage.getSettings === 'function') {
             try {
@@ -484,7 +501,8 @@ function performBackgroundSync(options) {
       var res = await storage.fetchCalendarEventsViaOAuth(syncDays, isInteractive, oauthOpts);
 
       if (res && res.ok && res.data && res.data.sync) {
-        var events = res.data.sync.events || [];
+        var events = await filterIgnoredFromStorage(res.data.sync.events || []);
+        res.data.sync.events = events;
         var completedAt = Date.now();
         updateToolbarBadge(events, savedSettings);
 

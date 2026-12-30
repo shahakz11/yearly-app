@@ -262,7 +262,15 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         const falsePositives: Array<[string, string?]> = [
           ['Sprint Milestone Review'],
           ['Q3 Promotion Review Meeting'],
+          ['Q4 Milestone Review Meeting'],
+          ['Promotion Sync'],
+          ['Sprint Planning Milestone'],
+          ['Team Celebration Standup'],
+          ['Milestone Check-in'],
+          ['Promotion 1:1'],
+          ['Quarterly Celebration All-Hands'],
           ['Team Standup', 'Thank you for the demo'],
+          ['Team Sync', 'Celebrating Q4 milestone'],
           ['Doctor Appointment', 'Get well soon'],
           ['Quarterly Planning Celebration'],
         ];
@@ -273,6 +281,21 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
           expect(result.celebrationType).toBeNull();
           expect(result.recipientName).toBeNull();
           expect(result.confidenceScore).toBe(0);
+        });
+      });
+
+      it('should preserve true personal celebrations with a work word when strong birthday/anniversary signal and named recipient exist', () => {
+        const cases: Array<[string, string, string]> = [
+          ["Sarah's Birthday Lunch Meeting", 'birthday', 'Sarah'],
+          ['Birthday Lunch Meeting for Sarah', 'birthday', 'Sarah'],
+          ["David's Anniversary Dinner Sync", 'anniversary', 'David'],
+        ];
+
+        cases.forEach(([title, expectedType, expectedRecipient]) => {
+          const result = AutoGifterCore.classifyEvent(title);
+          expect(result.isCelebration).toBe(true);
+          expect(result.celebrationType).toBe(expectedType);
+          expect(result.recipientName).toBe(expectedRecipient);
         });
       });
 

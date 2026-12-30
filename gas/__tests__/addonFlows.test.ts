@@ -619,6 +619,86 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     }
   });
 
+  it('supports Not a celebration dismiss (persisting ignore, clearing Yearly links & popup reminders while preserving user notes/reminders), Restore, and skipping ignored events in sync', () => {
+    const startDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const yearly7dMins = AddOn.getReminderMinutesFor11Am({ start: { date: startDate } }, 7);
+    const yearly3dMins = AddOn.getReminderMinutesFor11Am({ start: { date: startDate } }, 3);
+
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_dismiss_gas_1',
+      summary: "Taylor's Birthday 🎂",
+      description:
+        'Bring homemade cake.\n\n🎁 Yearly — Quick Gift & Flowers\n<a href="https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209">Order</a>',
+      start: { date: startDate },
+      end: { date: startDate },
+      reminders: {
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: 1440 },
+          { method: 'popup', minutes: yearly7dMins },
+          { method: 'popup', minutes: yearly3dMins },
+        ],
+      },
+    });
+
+    // Open event -> celebration card includes "Not a celebration" button
+    const openCard = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_dismiss_gas_1' },
+    });
+    const allButtons = openCard.sections.flatMap((s: any) =>
+      (s.widgets || []).flatMap((w: any) => (w.type === 'ButtonSet' ? w.buttons || [] : []))
+    );
+    const dismissBtn = allButtons.find((b: any) => b.text === 'Not a celebration');
+    expect(dismissBtn).toBeDefined();
+    expect(dismissBtn.onClickAction.functionName).toBe('onDismissCelebration');
+
+    // Dismiss event
+    const dismissResp = AddOn.onDismissCelebration({
+      parameters: dismissBtn.onClickAction.parameters,
+    });
+    expect(dismissResp.type).toBe('ActionResponse');
+    expect(AddOn.isEventIgnored('evt_dismiss_gas_1', "Taylor's Birthday 🎂")).toBe(true);
+
+    // Verify Yearly links & popup reminders were cleared while user note and email reminder were preserved
+    const updatedEvent = (global as any).Calendar.Events.get('primary', 'evt_dismiss_gas_1');
+    expect(updatedEvent.description).toContain('Bring homemade cake.');
+    expect(updatedEvent.description).not.toContain('floristone.com');
+    expect(updatedEvent.reminders.overrides).toEqual([{ method: 'email', minutes: 1440 }]);
+
+    // Dismissed card offers Restore button
+    const dismissedCard = dismissResp.navigation.updateCard;
+    expect(dismissedCard.header.subtitle).toBe('Dismissed Event');
+    const dismissedButtons = dismissedCard.sections.flatMap((s: any) =>
+      (s.widgets || []).flatMap((w: any) => (w.type === 'ButtonSet' ? w.buttons || [] : []))
+    );
+    const restoreBtn = dismissedButtons.find((b: any) => b.text === 'Restore');
+    expect(restoreBtn).toBeDefined();
+    expect(restoreBtn.onClickAction.functionName).toBe('onRestoreCelebration');
+
+    // Re-opening event renders dismissed card
+    const reopenedCard = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_dismiss_gas_1' },
+    });
+    expect(reopenedCard.header.subtitle).toBe('Dismissed Event');
+
+    // Manual sync and weekly trigger both skip the dismissed event
+    const patchSpy = jest.spyOn((global as any).Calendar.Events, 'patch');
+    try {
+      AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '30' } });
+      AddOn.autoSyncWeeklyTrigger();
+      expect(patchSpy).not.toHaveBeenCalled();
+    } finally {
+      patchSpy.mockRestore();
+    }
+
+    // Restore event -> removes from ignore list and updates card back to celebration card
+    const restoreResp = AddOn.onRestoreCelebration({
+      parameters: restoreBtn.onClickAction.parameters,
+    });
+    expect(AddOn.isEventIgnored('evt_dismiss_gas_1', "Taylor's Birthday 🎂")).toBe(false);
+    expect(restoreResp.navigation.updateCard.header.subtitle).not.toBe('Dismissed Event');
+  });
+
   it('never attaches FloristOne URLs for non-North-America userLocale and supports Include gift link toggle via onToggleShareGiftLink', () => {
     const CoreEngine = require('../../shared/CoreEngine.js');
     const sampleEvent = {

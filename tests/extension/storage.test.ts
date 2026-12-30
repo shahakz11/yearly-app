@@ -1412,6 +1412,129 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(cached).toHaveLength(8);
   });
 
+  it('persists, restores, and checks ignored events in chrome.storage.sync and skips them during OAuth sync without patching', async () => {
+    expect(await storage.getIgnoredEvents()).toEqual([]);
+
+    const afterIgnore1 = await storage.ignoreEvent({
+      id: 'evt-ign-1',
+      title: 'Team Milestone Lunch',
+    });
+    expect(afterIgnore1).toHaveLength(1);
+    expect(afterIgnore1[0]).toMatchObject({
+      id: 'evt-ign-1',
+      title: 'Team Milestone Lunch',
+      normalizedTitle: 'team milestone lunch',
+    });
+
+    // Adding duplicate ID or normalized title does not duplicate entries
+    const afterDup = await storage.ignoreEvent({
+      id: 'evt-ign-1',
+      title: '  team   milestone lunch ',
+    });
+    expect(afterDup).toHaveLength(1);
+
+    await storage.ignoreEvent({ id: '', title: "Bob's Birthday" });
+    const ignored = await storage.getIgnoredEvents();
+    expect(ignored).toHaveLength(2);
+    expect(storage.isEventIgnored({ id: 'evt-ign-1', title: 'Other' }, ignored)).toBe(true);
+    expect(storage.isEventIgnored({ id: 'different-id', title: "bob's birthday" }, ignored)).toBe(
+      true
+    );
+    expect(storage.isEventIgnored({ id: 'evt-keep', title: "Sarah's Birthday" }, ignored)).toBe(
+      false
+    );
+
+    // OAuth sync skips ignored ID and normalized title and never PATCHes them
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const patchUrls: string[] = [];
+
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      const method = (opts && opts.method) || 'GET';
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+        });
+      }
+      if (method === 'GET') {
+        return makeResponse(200, {
+          items: [
+            {
+              id: 'evt-ign-1',
+              summary: "Alice's Birthday",
+              description: '',
+              start: { date: futureDate },
+            },
+            {
+              id: 'evt-ign-by-title',
+              summary: "Bob's Birthday",
+              description: '',
+              start: { date: futureDate },
+            },
+            {
+              id: 'evt-keep-1',
+              summary: "Sarah's Birthday",
+              description: '',
+              start: { date: futureDate },
+            },
+          ],
+        });
+      }
+      if (method === 'PATCH') {
+        patchUrls.push(url);
+        return makeResponse(200, { ok: true });
+      }
+      return makeResponse(404, {});
+    });
+
+    const syncRes = await storage.fetchCalendarEventsViaOAuth(30, false, { enrichEvents: true });
+    expect(syncRes.ok).toBe(true);
+    expect(syncRes.data.sync.events).toHaveLength(1);
+    expect(syncRes.data.sync.events[0].id).toBe('evt-keep-1');
+    expect(patchUrls).toHaveLength(1);
+    expect(patchUrls[0]).toContain('evt-keep-1');
+
+    // Restore removes entry from ignore list
+    const afterRestore = await storage.restoreIgnoredEvent({ id: 'evt-ign-1' });
+    expect(afterRestore).toHaveLength(1);
+    expect(storage.isEventIgnored({ id: 'evt-ign-1', title: 'Other' }, afterRestore)).toBe(false);
+  });
+
+  it('falls back to localStorage for ignored events when chrome.storage.sync is unavailable', async () => {
+    const store: Record<string, string> = {};
+    const origChrome = (global as any).chrome;
+    const origLS = (global as any).localStorage;
+    delete (global as any).chrome;
+    (global as any).localStorage = {
+      getItem: (k: string) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+      setItem: (k: string, v: string) => {
+        store[k] = String(v);
+      },
+      removeItem: (k: string) => {
+        delete store[k];
+      },
+    };
+    try {
+      jest.resetModules();
+      const freshStorage = require('../../extension/storage.js');
+      await freshStorage.ignoreEvent({ id: 'ls-ign-1', title: 'Noisy Event' });
+      const list = await freshStorage.getIgnoredEvents();
+      expect(list).toHaveLength(1);
+      expect(list[0].id).toBe('ls-ign-1');
+      await freshStorage.restoreIgnoredEvent({ id: 'ls-ign-1' });
+      expect(await freshStorage.getIgnoredEvents()).toEqual([]);
+    } finally {
+      (global as any).chrome = origChrome;
+      if (origLS === undefined) {
+        delete (global as any).localStorage;
+      } else {
+        (global as any).localStorage = origLS;
+      }
+    }
+  });
+
   describe('Opt-In Auto-Enrich, Pre-Enrichment Snapshots (LRU-50) & Undo Enrichment', () => {
     it('defaults autoEnrichOnSync to false and syncs it with autoEnrichBackground', async () => {
       const defaults = await storage.getSettings();

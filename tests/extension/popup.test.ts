@@ -2480,6 +2480,212 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
+  it('filters celebrations live via search input and occasion chips, shows empty-filter state, and clears filters', async () => {
+    // Add filter, count, & empty-filter DOM elements matching popup.html
+    const countSpan = env.document.createElement('span');
+    countSpan.id = 'celebrationCount';
+    env.document.body.appendChild(countSpan);
+
+    const filtersWrap = env.document.createElement('div');
+    filtersWrap.id = 'celebrationsFilters';
+    const searchInput = env.document.createElement('input') as any;
+    searchInput.id = 'celebrationSearchInput';
+    searchInput.type = 'search';
+    filtersWrap.appendChild(searchInput);
+
+    const chipsWrap = env.document.createElement('div');
+    chipsWrap.id = 'occasionFilterChips';
+    for (const occ of ['all', 'birthday', 'anniversary', 'milestone', 'holiday']) {
+      const chip = env.document.createElement('button');
+      chip.className = 'occasion-filter-chip' + (occ === 'all' ? ' active' : '');
+      chip.dataset.occasion = occ;
+      chip.textContent = occ;
+      chipsWrap.appendChild(chip);
+    }
+    filtersWrap.appendChild(chipsWrap);
+    env.document.body.appendChild(filtersWrap);
+
+    const emptyFilterState = env.document.createElement('div');
+    emptyFilterState.id = 'emptyFilterState';
+    emptyFilterState.className = 'empty-state hidden';
+    const clearBtn = env.document.createElement('button');
+    clearBtn.id = 'clearFiltersBtn';
+    clearBtn.textContent = 'Clear filters';
+    emptyFilterState.appendChild(clearBtn);
+    env.document.body.appendChild(emptyFilterState);
+
+    const futureDate = storage.formatLocalDateString(
+      new Date(Date.now() + 4 * 24 * 60 * 60 * 1000)
+    );
+    await storage.saveCachedCelebrations([
+      {
+        id: 'f-1',
+        recipientName: 'Sarah',
+        rawTitle: "Sarah's Birthday",
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        date: futureDate,
+        daysUntil: 4,
+      },
+      {
+        id: 'f-2',
+        recipientName: 'Maya & Leo',
+        rawTitle: 'Wedding Anniversary',
+        celebrationType: 'anniversary',
+        occasionCategory: 'anniversary',
+        date: futureDate,
+        daysUntil: 4,
+      },
+      {
+        id: 'f-3',
+        recipientName: 'Alex',
+        rawTitle: "Alex's Graduation",
+        celebrationType: 'milestone',
+        occasionCategory: 'milestone',
+        date: futureDate,
+        daysUntil: 4,
+      },
+      {
+        id: 'f-4',
+        recipientName: 'Mom',
+        rawTitle: "Mother's Day",
+        celebrationType: 'mothers_day',
+        occasionCategory: 'mothers_day',
+        date: futureDate,
+        daysUntil: 4,
+      },
+    ]);
+
+    await popup.init();
+
+    const listEl = env.document.getElementById('celebrationsList')!;
+    const countEl = env.document.getElementById('celebrationCount')!;
+    expect(listEl.children.length).toBe(4);
+    expect(countEl.textContent).toBe('4');
+
+    // Click Birthday chip
+    const bdayChip = chipsWrap.querySelectorAll('.occasion-filter-chip')[1]!;
+    bdayChip.dispatchEvent(new MockEvent('click'));
+    expect(listEl.children.length).toBe(1);
+    expect(countEl.textContent).toBe('1');
+    expect(bdayChip.getAttribute('aria-pressed')).toBe('true');
+
+    // Click Holiday chip
+    const holidayChip = chipsWrap.querySelectorAll('.occasion-filter-chip')[4]!;
+    holidayChip.dispatchEvent(new MockEvent('click'));
+    expect(listEl.children.length).toBe(1);
+    expect(listEl.children[0].dataset.id).toBe('f-4');
+
+    // Search for non-matching query -> emptyFilterState visible
+    searchInput.value = 'NoSuchPerson';
+    searchInput.dispatchEvent(new MockEvent('input'));
+    expect(listEl.children.length).toBe(0);
+    expect(countEl.textContent).toBe('0');
+    expect(emptyFilterState.classList.contains('hidden')).toBe(false);
+
+    // Click Clear filters -> restores all 4 cards
+    clearBtn.dispatchEvent(new MockEvent('click'));
+    expect(listEl.children.length).toBe(4);
+    expect(countEl.textContent).toBe('4');
+    expect(emptyFilterState.classList.contains('hidden')).toBe(true);
+    expect(searchInput.value).toBe('');
+  });
+
+  it('dismisses a celebration card with 5-second undo toast, restores via Undo, and restores via Settings Drawer Dismissed Events list', async () => {
+    jest.useFakeTimers();
+    try {
+      const undoToast = env.document.createElement('div');
+      undoToast.id = 'undoToast';
+      undoToast.className = 'undo-toast hidden';
+      const undoMsg = env.document.createElement('span');
+      undoMsg.id = 'undoToastMessage';
+      const undoBtn = env.document.createElement('button');
+      undoBtn.id = 'undoDismissBtn';
+      undoBtn.textContent = 'Undo';
+      undoToast.appendChild(undoMsg);
+      undoToast.appendChild(undoBtn);
+      env.document.body.appendChild(undoToast);
+
+      const dismissedCount = env.document.createElement('span');
+      dismissedCount.id = 'dismissedEventsCount';
+      const dismissedList = env.document.createElement('div');
+      dismissedList.id = 'dismissedEventsList';
+      env.document.body.appendChild(dismissedCount);
+      env.document.body.appendChild(dismissedList);
+
+      const futureDate = storage.formatLocalDateString(
+        new Date(Date.now() + 6 * 24 * 60 * 60 * 1000)
+      );
+      await storage.saveCachedCelebrations([
+        {
+          id: 'd-1',
+          recipientName: 'Sarah',
+          rawTitle: "Sarah's Birthday",
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          date: futureDate,
+          daysUntil: 6,
+        },
+        {
+          id: 'd-2',
+          recipientName: 'Team',
+          rawTitle: 'Team Milestone Dinner',
+          celebrationType: 'milestone',
+          occasionCategory: 'milestone',
+          date: futureDate,
+          daysUntil: 6,
+        },
+      ]);
+
+      await popup.init();
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      expect(listEl.children.length).toBe(2);
+
+      // Click per-card dismiss button on second card
+      const secondCard = listEl.children[1];
+      const dismissBtn = secondCard.querySelector('.card-dismiss-btn')!;
+      expect(dismissBtn).not.toBeNull();
+      dismissBtn.dispatchEvent(new MockEvent('click'));
+      await jest.advanceTimersByTimeAsync(10);
+
+      expect(listEl.children.length).toBe(1);
+      expect(undoToast.classList.contains('hidden')).toBe(false);
+      expect(undoMsg.textContent).toContain("Dismissed 'Team Milestone Dinner'");
+      expect(dismissedCount.textContent).toBe('1');
+      expect(dismissedList.querySelectorAll('.dismissed-event-row').length).toBe(1);
+
+      // Click Undo -> restores card and hides toast
+      undoBtn.dispatchEvent(new MockEvent('click'));
+      await jest.advanceTimersByTimeAsync(10);
+
+      expect(listEl.children.length).toBe(2);
+      expect(undoToast.classList.contains('hidden')).toBe(true);
+      expect(dismissedCount.textContent).toBe('0');
+
+      // Dismiss again and verify toast auto-hides after 5 seconds
+      const dismissBtnAgain = listEl.children[1].querySelector('.card-dismiss-btn')!;
+      dismissBtnAgain.dispatchEvent(new MockEvent('click'));
+      await jest.advanceTimersByTimeAsync(10);
+      expect(undoToast.classList.contains('hidden')).toBe(false);
+
+      await jest.advanceTimersByTimeAsync(5000);
+      expect(undoToast.classList.contains('hidden')).toBe(true);
+
+      // Restore via Settings Drawer Dismissed Events list
+      const restoreBtn = dismissedList.querySelector('.btn-restore-event')!;
+      expect(restoreBtn).not.toBeNull();
+      restoreBtn.dispatchEvent(new MockEvent('click'));
+      await jest.advanceTimersByTimeAsync(10);
+
+      expect(dismissedCount.textContent).toBe('0');
+      const remainingIgnored = await storage.getIgnoredEvents();
+      expect(remainingIgnored).toHaveLength(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('hides browseAllFlowersBtn and removes FloristOne URLs in Global mode, and supports per-card Include gift link toggle', () => {
     let browseBtn: any = env.document.getElementById('browseAllFlowersBtn');
     if (!browseBtn) {

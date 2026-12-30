@@ -769,7 +769,7 @@
       }
 
       var markerMatch = cleanLine.match(
-        /(?:birthday|bday|b-day|anniversary|wedding|party|celebration|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone)\s+(?:for|of|with|celebrating)\s+([^\n]+)/i
+        /(?:birthday|bday|b-day|anniversary|wedding|party|celebration|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone)(?:\s+(?:lunch|dinner|brunch|breakfast|drinks|coffee|cake|outing|gathering|party|celebration|meeting|call|sync|check-?in)){0,2}\s+(?:for|of|with|celebrating)\s+([^\n]+)/i
       );
       if (markerMatch && markerMatch[1]) {
         var cand2 = markerMatch[1].split(
@@ -832,39 +832,38 @@
     }
 
     function classifyEvent(title, notes) {
+      function noMatch() {
+        return {
+          isCelebration: false,
+          celebrationType: null,
+          recipientName: null,
+          confidenceScore: 0,
+        };
+      }
       var safeTitle = (title || '').replace(ZERO_WIDTH_RE, '').trim();
       var cleanedNotes = cleanExistingNotes(notes || '');
       var safeNotes = cleanedNotes.replace(ZERO_WIDTH_RE, '').trim();
       var combined = (safeTitle + ' ' + safeNotes).trim();
 
-      if (!combined) {
-        return {
-          isCelebration: false,
-          celebrationType: null,
-          recipientName: null,
-          confidenceScore: 0,
-        };
-      }
+      if (!combined) return noMatch();
 
       if (
         !CELEBRATION_KEYWORD_PREFILTER_RE.test(combined) &&
         !CELEBRATION_EMOJI_PREFILTER_RE.test(combined)
       ) {
-        return {
-          isCelebration: false,
-          celebrationType: null,
-          recipientName: null,
-          confidenceScore: 0,
-        };
+        return noMatch();
       }
 
-      if (hasNegativeTitleKeyword(safeTitle) && !PERSONAL_CELEBRATION_OVERRIDE_RE.test(safeTitle)) {
-        return {
-          isCelebration: false,
-          celebrationType: null,
-          recipientName: null,
-          confidenceScore: 0,
-        };
+      var hasPersonalCelebrationSignal =
+        PERSONAL_CELEBRATION_OVERRIDE_RE.test(safeTitle) ||
+        ((BIRTHDAY_KEYWORD_RE.test(safeTitle) ||
+          BIRTHDAY_EMOJI_RE.test(safeTitle) ||
+          ANNIVERSARY_KEYWORD_RE.test(safeTitle) ||
+          ANNIVERSARY_EMOJI_RE.test(safeTitle)) &&
+          Boolean(extractRecipientName(safeTitle)));
+
+      if (hasNegativeTitleKeyword(safeTitle) && !hasPersonalCelebrationSignal) {
+        return noMatch();
       }
 
       var celebrationType = null;
@@ -930,39 +929,35 @@
         }
         if (!celebrationType && SYMPATHY_KEYWORD_RE.test(combined)) {
           celebrationType = 'sympathy';
-          var kwS = combined.match(SYMPATHY_KEYWORD_RE);
-          matchedKeyword = kwS ? kwS[0] : 'sympathy';
+          matchedKeyword = pickMatch(combined, SYMPATHY_KEYWORD_RE, null, 'sympathy');
           baseConfidence = 0.85;
         } else if (!celebrationType && GET_WELL_KEYWORD_RE.test(combined)) {
           celebrationType = 'get_well';
-          var kwGW = combined.match(GET_WELL_KEYWORD_RE);
-          matchedKeyword = kwGW ? kwGW[0] : 'get well';
+          matchedKeyword = pickMatch(combined, GET_WELL_KEYWORD_RE, null, 'get well');
           baseConfidence = 0.85;
         } else if (!celebrationType && THANK_YOU_KEYWORD_RE.test(combined)) {
           celebrationType = 'thank_you';
-          var kwTY = combined.match(THANK_YOU_KEYWORD_RE);
-          matchedKeyword = kwTY ? kwTY[0] : 'thank you';
+          matchedKeyword = pickMatch(combined, THANK_YOU_KEYWORD_RE, null, 'thank you');
           baseConfidence = 0.85;
         } else if (
           !celebrationType &&
           (MILESTONE_KEYWORD_RE.test(combined) || MILESTONE_EMOJI_RE.test(combined))
         ) {
+          if (hasNegativeTitleKeyword(combined) && !hasPersonalCelebrationSignal) {
+            return noMatch();
+          }
           celebrationType = 'milestone';
-          var kwM = combined.match(MILESTONE_KEYWORD_RE);
-          var emM = combined.match(MILESTONE_EMOJI_RE);
-          matchedKeyword = kwM ? kwM[0] : emM ? emM[0] : 'milestone';
+          matchedKeyword = pickMatch(
+            combined,
+            MILESTONE_KEYWORD_RE,
+            MILESTONE_EMOJI_RE,
+            'milestone'
+          );
           baseConfidence = 0.85;
         }
       }
 
-      if (!celebrationType) {
-        return {
-          isCelebration: false,
-          celebrationType: null,
-          recipientName: null,
-          confidenceScore: 0,
-        };
-      }
+      if (!celebrationType) return noMatch();
 
       occasionCategory = resolveOccasionCategory(celebrationType, matchedKeyword + ' ' + combined);
 
