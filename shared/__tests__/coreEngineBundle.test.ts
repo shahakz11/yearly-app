@@ -489,6 +489,108 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
           expect(f1).toBe(1);
         });
       });
+
+      describe('Adversarial Engineering, Product & Corporate Work Events (N01-N25) & Standalone Balloon Guard', () => {
+        const engineeringWorkEvents: Array<{ id: string; title: string; notes?: string }> = [
+          { id: 'N01', title: 'Q4 Feature Kickoff Milestone' },
+          { id: 'N02', title: 'Weekly Bug Triage Standup' },
+          { id: 'N03', title: 'Sprint Retro & Demo 🎉' },
+          { id: 'N04', title: 'Architecture Review Call' },
+          { id: 'N05', title: '1:1 Career Check-in' },
+          { id: 'N06', title: 'SEO Promotion & Landing Page Brainstorm' },
+          { id: 'N07', title: 'Customer Onboarding Sync' },
+          { id: 'N08', title: 'Quarterly Planning Review' },
+          { id: 'N09', title: 'Backend Interview Loop' },
+          { id: 'N10', title: 'QA Bug Triage Celebration' },
+          { id: 'N11', title: 'Design Review Meeting' },
+          { id: 'N12', title: 'Legacy API Retirement Milestone' },
+          { id: 'N13', title: 'Product Roadmap Planning' },
+          { id: 'N14', title: 'Feature Launch Milestone Prep' },
+          { id: 'N15', title: '🎈 Release 1.0.25 Go/No-Go' },
+          { id: 'N16', title: 'Company 5th Anniversary Town Hall' },
+          { id: 'N17', title: 'Weekly Engineering All-Hands' },
+          { id: 'N18', title: 'Vendor Contract Touchpoint' },
+          { id: 'N19', title: 'Macro Templates Promotion Rollout' },
+          { id: 'N20', title: 'Security Incident Postmortem Sync' },
+          { id: 'N21', title: 'Cloud Cost Review Call' },
+          { id: 'N22', title: 'Holiday Code Freeze Milestone' },
+          { id: 'N23', title: 'Mobile Release Demo' },
+          { id: 'N24', title: 'Dark Mode Accessibility Audit Celebration' },
+          { id: 'N25', title: 'Release Go/No-Go Readiness', notes: 'Thank you team 🎉' },
+        ];
+
+        it('rejects all 25 adversarial engineering, product, and corporate work events (N01-N25) with 0 false positives', () => {
+          expect(engineeringWorkEvents).toHaveLength(25);
+
+          for (const testCase of engineeringWorkEvents) {
+            const result = AutoGifterCore.classifyEvent(testCase.title, testCase.notes);
+            expect({
+              id: testCase.id,
+              isCelebration: result.isCelebration,
+              celebrationType: result.celebrationType,
+              recipientName: result.recipientName,
+              confidenceScore: result.confidenceScore,
+            }).toEqual({
+              id: testCase.id,
+              isCelebration: false,
+              celebrationType: null,
+              recipientName: null,
+              confidenceScore: 0,
+            });
+          }
+        });
+
+        it('rejects standalone balloon emojis without celebration context and accepts contextual balloons', () => {
+          const standaloneBalloons = [
+            '🎈 Release 1.0.25 Go/No-Go',
+            '🎈 Q4 Launch Prep',
+            '🎈 Design Handoff',
+            '🎈 Hot Air Ride',
+            'Company Celebration 🎈',
+            'Release Party 🎈',
+          ];
+
+          for (const title of standaloneBalloons) {
+            const result = AutoGifterCore.classifyEvent(title);
+            expect(result.isCelebration).toBe(false);
+            expect(result.celebrationType).toBeNull();
+          }
+
+          const contextualBalloons = [
+            'Surprise evening 🎈',
+            "~*~ Maya's Bday ~*~ 🎈",
+            'Happy 30th 🎈',
+            'Dinner 🎂 🎈',
+            'Cake 🍰 🎈',
+          ];
+
+          for (const title of contextualBalloons) {
+            const result = AutoGifterCore.classifyEvent(title);
+            expect(result.isCelebration).toBe(true);
+            expect(result.celebrationType).toBe('birthday');
+          }
+        });
+
+        it('preserves possessive personal celebrations even when a work word appears in the title', () => {
+          const featureDinner = AutoGifterCore.classifyEvent("Sarah's Birthday feature dinner");
+          expect(featureDinner.isCelebration).toBe(true);
+          expect(featureDinner.celebrationType).toBe('birthday');
+          expect(featureDinner.recipientName).toBe('Sarah');
+
+          const personalCases: Array<[string, string]> = [
+            ["Sarah Johnson's 30th Birthday", 'Sarah Johnson'],
+            ["Dad's 60th Bday", 'Dad'],
+            ["Mom's Birthday", 'Mom'],
+          ];
+
+          for (const [title, expectedRecipient] of personalCases) {
+            const result = AutoGifterCore.classifyEvent(title);
+            expect(result.isCelebration).toBe(true);
+            expect(result.celebrationType).toBe('birthday');
+            expect(result.recipientName).toBe(expectedRecipient);
+          }
+        });
+      });
     });
 
     describe('Name Extraction Heuristics', () => {
@@ -977,9 +1079,8 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(normalizedCart).toContain('sub_id=chrome_popup__anniversary');
 
       expect(AutoGifterCore.buildGiftUrl('fakebrand', 25)).toBe('');
-      const targetDirectUrl = AutoGifterCore.buildGiftUrl('target', 25);
-      expect(targetDirectUrl).toBe('https://www.target.com/c/gift-cards/-/N-5xsxu?amount=25');
-      expect(targetDirectUrl).not.toContain('autogifter-20');
+      expect(AutoGifterCore.buildGiftUrl('target', 25)).toBe('');
+      expect(AutoGifterCore.buildGiftUrl('starbucks', 25)).toBe('');
       expect(AutoGifterCore.buildPartnerUrl('target_egift', { amount: 25 })).toBe('');
     });
 
@@ -1767,43 +1868,44 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
   });
 
   describe('Unified Gift Catalog & Budget Filtering (queryUnifiedCatalog)', () => {
-    it('returns Starbucks, DoorDash, Amazon, and Target with $15 and $25 tiers and zero $89.95+ bouquets for maxPrice: 30', () => {
-      const results = AutoGifterCore.queryUnifiedCatalog({
-        occasion: 'birthday',
-        maxPrice: 30,
-      });
-
-      expect(results.length).toBe(4);
-      expect(results.every((item: { type: string }) => item.type === 'gift_card')).toBe(true);
-      expect(results.map((item: { id: string }) => item.id).sort()).toEqual([
-        'amazon',
-        'doordash',
-        'starbucks',
-        'target',
-      ]);
-
-      results.forEach(
-        (item: {
-          matchingAmounts: number[];
-          defaultAmount: number;
-          price: number;
-          checkoutUrl: string;
-        }) => {
-          expect(item.matchingAmounts).toEqual([15, 25]);
-          expect(item.defaultAmount).toBe(25);
-          expect(item.price).toBeLessThanOrEqual(30);
-          expect(item.checkoutUrl.startsWith('https://')).toBe(true);
-          expect(item.checkoutUrl).not.toContain('autogifter-20');
-        }
-      );
+    it('returns an empty array for gift cards and maxPrice: 30 when no verified gift card credentials are configured', () => {
+      AutoGifterCore.resetPartnerCredentials();
+      expect(AutoGifterCore.queryUnifiedCatalog({ category: 'gift_card' })).toEqual([]);
+      expect(
+        AutoGifterCore.queryUnifiedCatalog({
+          occasion: 'birthday',
+          maxPrice: 30,
+        })
+      ).toEqual([]);
     });
 
-    it('supports budget presets (under_30, under_60, 80_plus), category filtering, and price sorting', () => {
+    it('returns verified affiliate gift card entries with tracked HTTPS URLs when credentials are provided', () => {
+      AutoGifterCore.resetPartnerCredentials();
+      const results = AutoGifterCore.queryUnifiedCatalog({
+        category: 'gift_card',
+        credentials: { GIFTCARDS_COM_AFFILIATE_ID: 'verified_id' },
+      });
+
+      expect(results.length).toBe(1);
+      expect(results[0].type).toBe('gift_card');
+      expect(results[0].partnerId).toBe('giftcards_com');
+      expect(results[0].isVerifiedAffiliate).toBe(true);
+      expect(results[0].checkoutUrl.startsWith('https://')).toBe(true);
+      expect(results[0].checkoutUrl).toContain('partnerId=verified_id');
+      expect(results[0].checkoutUrl).not.toContain('autogifter-20');
+    });
+
+    it('supports budget presets (under_30, under_60, 80_plus), category filtering, and price sorting with verified credentials', () => {
+      const credentials = {
+        GIFTCARDS_COM_AFFILIATE_ID: 'verified_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'verified_amz-20',
+      };
       const allRecommended = AutoGifterCore.queryUnifiedCatalog({
         occasion: 'birthday',
         category: 'all',
         budget: 'all',
         sort: 'recommended',
+        credentials,
       });
       const flowerItems = allRecommended.filter(
         (item: { type: string }) => item.type === 'flowers'
@@ -1812,23 +1914,26 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         (item: { type: string }) => item.type === 'gift_card'
       );
       expect(flowerItems.length).toBeGreaterThan(0);
-      expect(giftCardItems.length).toBe(4);
+      expect(giftCardItems.length).toBe(2);
       // Recommended keeps FloristOne bouquets visible first in All Gifts view
       expect(allRecommended[0].type).toBe('flowers');
 
       const under60 = AutoGifterCore.queryUnifiedCatalog({
         occasion: 'birthday',
         budget: 'under_60',
+        credentials,
       });
-      expect(under60.length).toBe(4);
-      under60.forEach((item: { matchingAmounts: number[]; type: string }) => {
+      expect(under60.length).toBe(2);
+      under60.forEach((item: { matchingAmounts: number[]; type: string; checkoutUrl: string }) => {
         expect(item.type).toBe('gift_card');
         expect(item.matchingAmounts).toEqual([15, 25, 50]);
+        expect(item.checkoutUrl.startsWith('https://')).toBe(true);
       });
 
       const eightyPlus = AutoGifterCore.queryUnifiedCatalog({
         occasion: 'birthday',
         budget: '80_plus',
+        credentials,
       });
       expect(eightyPlus.some((item: { type: string }) => item.type === 'flowers')).toBe(true);
       expect(eightyPlus.some((item: { type: string }) => item.type === 'gift_card')).toBe(true);
@@ -1846,6 +1951,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       const asc = AutoGifterCore.queryUnifiedCatalog({
         occasion: 'birthday',
         sort: 'price_asc',
+        credentials,
       });
       for (let i = 1; i < asc.length; i++) {
         expect(asc[i].price).toBeGreaterThanOrEqual(asc[i - 1].price);
@@ -1854,6 +1960,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       const desc = AutoGifterCore.queryUnifiedCatalog({
         occasion: 'birthday',
         sort: 'price_desc',
+        credentials,
       });
       for (let i = 1; i < desc.length; i++) {
         expect(desc[i].price).toBeLessThanOrEqual(desc[i - 1].price);
@@ -1869,32 +1976,93 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(flowersOnly[0].checkoutUrl).toContain('affiliateid=2026097209');
     });
 
-    it('includes a compact Quick Gift Cards ($25) block in buildEnrichedEventDescription when no affiliate gift card partners are configured', () => {
+    it('omits unmonetized Quick Gift Cards in buildEnrichedEventDescription for US/CA and non-US/CA locales when no gift card partners are configured', () => {
       AutoGifterCore.resetPartnerCredentials();
-      const desc = AutoGifterCore.buildEnrichedEventDescription({
-        recipientName: 'Alex',
-        celebrationType: 'birthday',
-        region: 'US',
-      });
+      for (const region of ['US', 'GB']) {
+        const desc = AutoGifterCore.buildEnrichedEventDescription({
+          recipientName: 'Alex',
+          celebrationType: 'birthday',
+          region,
+        });
 
-      expect(desc).toContain('<!-- autogifter:start -->');
-      expect(desc).toContain('<!-- autogifter:end -->');
-      expect(desc).toContain('🎁 Quick Gift Cards ($25):');
-      expect(desc).toContain('https://www.starbucks.com/gift?amount=25');
-      expect(desc).toContain('https://www.doordash.com/gift-cards/?amount=25');
-      expect(desc).toContain('https://www.amazon.com/dp/B07PCMWTSG?amount=25');
-      expect(desc).toContain('https://www.target.com/c/gift-cards/-/N-5xsxu?amount=25');
-      expect(desc).not.toContain('autogifter-20');
-      expect(desc).not.toContain('http://');
+        expect(desc).toContain('<!-- autogifter:start -->');
+        expect(desc).toContain('<!-- autogifter:end -->');
+        expect(desc).not.toContain('Quick Gift Cards');
+        expect(desc).not.toContain('starbucks.com');
+        expect(desc).not.toContain('doordash.com');
+        expect(desc).not.toContain('amazon.com');
+        expect(desc).not.toContain('target.com');
+        expect(desc).not.toContain('Giftcards.com');
+        expect(desc).toContain('FloristOne');
+        expect(desc).not.toContain('autogifter-20');
+        expect(desc).not.toContain('http://');
 
-      // Idempotent when re-applied to an already enriched description
-      const reEnriched = AutoGifterCore.buildEnrichedEventDescription({
-        existingDescription: desc,
-        recipientName: 'Alex',
-        celebrationType: 'birthday',
-        region: 'US',
+        // Idempotent when re-applied to an already enriched description
+        const reEnriched = AutoGifterCore.buildEnrichedEventDescription({
+          existingDescription: desc,
+          recipientName: 'Alex',
+          celebrationType: 'birthday',
+          region,
+        });
+        expect(reEnriched).toBe(desc);
+      }
+    });
+
+    it('aligns buildAffiliateDisclosure across surfaces with active verified partners', () => {
+      AutoGifterCore.resetPartnerCredentials();
+      for (const variant of ['modal', 'popup', 'gas', 'calendar']) {
+        const text = AutoGifterCore.buildAffiliateDisclosure({ variant });
+        expect(text).toContain('FloristOne');
+        expect(text).not.toContain('Giftcards.com');
+        expect(text).not.toContain('Amazon');
+        if (variant === 'gas') {
+          expect(text).not.toContain('digital gift cards');
+        }
+      }
+
+      const withCreds = AutoGifterCore.buildAffiliateDisclosure({
+        variant: 'gas',
+        credentials: {
+          GIFTCARDS_COM_AFFILIATE_ID: 'verified_gc_123',
+          AMAZON_ASSOCIATES_TAG: 'verified_amz-20',
+        },
       });
-      expect(reEnriched).toBe(desc);
+      expect(withCreds).toContain('FloristOne');
+      expect(withCreds).toContain('Giftcards.com');
+      expect(withCreds).toContain('Amazon');
+      expect(withCreds).toContain('digital gift cards');
+    });
+
+    it('suppresses celebrations matching optional user ignore list in classifyEvent', () => {
+      expect(AutoGifterCore.classifyEvent("Sarah's Birthday 🎂").isCelebration).toBe(true);
+
+      // String title array ignore list (case & whitespace insensitive)
+      const ignoredByString = AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', [
+        "  sarah's   birthday 🎂 ",
+      ]);
+      expect(ignoredByString.isCelebration).toBe(false);
+      expect(ignoredByString.celebrationType).toBeNull();
+      expect(ignoredByString.confidenceScore).toBe(0);
+
+      // Object entry array matching by normalizedTitle
+      const ignoredByObject = AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', [
+        { id: 'evt-99', title: "Sarah's Birthday 🎂", normalizedTitle: "sarah's birthday 🎂" },
+      ]);
+      expect(ignoredByObject.isCelebration).toBe(false);
+
+      // Options object matching by recurring base eventId
+      const ignoredByEventId = AutoGifterCore.classifyEvent("Mom's Birthday", '', {
+        eventId: 'evt_rec_123_20260501',
+        ignoreList: [{ id: 'evt_rec_123', title: 'Other Title' }],
+      });
+      expect(ignoredByEventId.isCelebration).toBe(false);
+
+      // Non-matching ignore list preserves celebration classification
+      const notIgnored = AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', [
+        { id: 'evt-other', title: "David's Anniversary" },
+      ]);
+      expect(notIgnored.isCelebration).toBe(true);
+      expect(notIgnored.celebrationType).toBe('birthday');
     });
   });
 });

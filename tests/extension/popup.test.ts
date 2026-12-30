@@ -871,27 +871,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const celebrationsList = env.document.getElementById('celebrationsList');
     const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
     expect(card).toBeDefined();
-    expect(card?.querySelector('.popup-gift-tabs')).not.toBeNull();
-    expect(card?.querySelector('.giftcard-section')).not.toBeNull();
+    expect(card?.querySelector('.popup-gift-tabs')).toBeNull();
+    expect(card?.querySelector('.giftcard-section')).toBeNull();
     const flowerSection = card?.querySelector('.flowers-section');
     expect(flowerSection).not.toBeNull();
     expect(flowerSection?.classList.contains('popup-panel-hidden')).toBe(false);
-    const gcChips = card?.querySelectorAll('.chip-giftcard') || [];
-    expect(gcChips.length).toBe(4);
-    gcChips.forEach((chip: any) => {
-      const href = chip.getAttribute('href') || '';
-      expect(href.startsWith('https://')).toBe(true);
-      expect(href).not.toContain('autogifter-20');
-    });
+    expect(card?.querySelectorAll('.chip-giftcard') || []).toHaveLength(0);
 
-    // Filtering by Under $30 hides $79.95+ flowers and keeps $15/$25 gift card tiers
+    // Filtering by Under $30 hides $79.95+ flowers without rendering unmonetized gift cards
     popup.setBudgetFilter('under_30');
     const filteredCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
     expect(filteredCard?.querySelector('.flowers-section')).toBeNull();
-    const filteredTiers = Array.from(filteredCard?.querySelectorAll('.tier-chip') || []).map(
-      (b: any) => b.textContent
-    );
-    expect(filteredTiers).toEqual(['$15', '$25']);
+    expect(filteredCard?.querySelector('.giftcard-section')).toBeNull();
     popup.setBudgetFilter('all');
   });
 
@@ -1811,7 +1802,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
-  it('renders popup digital fallback tab-switch button for unified gift cards without affiliate credentials and includes dark-mode rules in popup.css', () => {
+  it('omits popup digital fallback tab-switch button and gift card section without affiliate credentials and includes dark-mode rules in popup.css', () => {
     core.resetPartnerCredentials();
     const container = env.document.createElement('div');
     const card = popup.renderCelebrationCard(
@@ -1825,14 +1816,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       },
       container
     );
-    const fallbackBtn = card.querySelector('.popup-digital-fallback-link');
-    expect(fallbackBtn).not.toBeNull();
-    expect(fallbackBtn?.tagName).toBe('BUTTON');
-    fallbackBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(card.querySelector('.popup-digital-fallback-link')).toBeNull();
+    expect(card.querySelector('.giftcard-section')).toBeNull();
     expect(card.querySelector('.flowers-section')?.classList.contains('popup-panel-hidden')).toBe(
-      true
-    );
-    expect(card.querySelector('.giftcard-section')?.classList.contains('popup-panel-hidden')).toBe(
       false
     );
     expect(
@@ -1951,6 +1937,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   });
 
   it('syncs aria-pressed on popup region toggle buttons and exposes role="group" + aria-pressed on budget tier pills', async () => {
+    core.configurePartnerCredentials({
+      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+    });
     const partnersSpy = jest
       .spyOn(core, 'getPartnersForSurface')
       .mockImplementation(({ region }: any) => ({
@@ -2040,6 +2029,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(tier25?.getAttribute('aria-pressed')).toBe('false');
       expect(tier100?.getAttribute('aria-pressed')).toBe('true');
     } finally {
+      core.resetPartnerCredentials();
       partnersSpy.mockRestore();
       buildUrlSpy.mockRestore();
     }
@@ -3503,5 +3493,140 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const footerHtml = footerMatch![0];
     expect(footerHtml).toContain('href="https://yearly.click/support.html"');
     expect(footerHtml).toContain('Support &amp; FAQ');
+  });
+
+  it('supports Upcoming, This Week, Sent, and Dismissed status filter chips with Mark Sent undo toast, badge decrement, and Restore', async () => {
+    const badgeCalls: any[] = [];
+    env.chrome.action = {
+      setBadgeText: jest.fn((payload: any) => badgeCalls.push(payload)),
+      setBadgeBackgroundColor: jest.fn(),
+    };
+
+    // Mount status filter chips + search input + undo toast
+    const filtersWrap = env.document.createElement('div');
+    filtersWrap.id = 'celebrationsFilters';
+
+    const searchInput = env.document.createElement('input');
+    searchInput.id = 'celebrationSearchInput';
+    searchInput.type = 'search';
+    filtersWrap.appendChild(searchInput);
+
+    const statusGroup = env.document.createElement('div');
+    statusGroup.id = 'statusFilterChips';
+    const statuses = [
+      { key: 'upcoming', label: 'Upcoming', active: true },
+      { key: 'this_week', label: 'This Week', active: false },
+      { key: 'sent', label: 'Sent', active: false },
+      { key: 'dismissed', label: 'Dismissed', active: false },
+    ];
+    const chipMap: Record<string, any> = {};
+    statuses.forEach((st) => {
+      const btn = env.document.createElement('button');
+      btn.className = st.active ? 'status-filter-chip active' : 'status-filter-chip';
+      btn.dataset.status = st.key;
+      btn.setAttribute('aria-pressed', st.active ? 'true' : 'false');
+      btn.textContent = st.label;
+      statusGroup.appendChild(btn);
+      chipMap[st.key] = btn;
+    });
+    filtersWrap.appendChild(statusGroup);
+    env.document.body.appendChild(filtersWrap);
+
+    const undoToast = env.document.createElement('div');
+    undoToast.id = 'undoToast';
+    undoToast.className = 'undo-toast hidden';
+    const undoMsg = env.document.createElement('span');
+    undoMsg.id = 'undoToastMessage';
+    const undoToastBtn = env.document.createElement('button');
+    undoToastBtn.id = 'undoDismissBtn';
+    undoToast.appendChild(undoMsg);
+    undoToast.appendChild(undoToastBtn);
+    env.document.body.appendChild(undoToast);
+
+    const d2 = new Date(Date.now() + 2 * 86400000).toISOString().split('T')[0];
+    const d5 = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
+    const d20 = new Date(Date.now() + 20 * 86400000).toISOString().split('T')[0];
+
+    await storage.saveCachedCelebrations([
+      {
+        id: 'evt-status-sarah',
+        calendarId: 'primary',
+        title: "Sarah's Birthday",
+        rawTitle: "Sarah's Birthday",
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        date: d2,
+        daysUntil: 2,
+      },
+      {
+        id: 'evt-status-david',
+        calendarId: 'primary',
+        title: "David's Anniversary",
+        rawTitle: "David's Anniversary",
+        recipientName: 'David',
+        celebrationType: 'anniversary',
+        date: d5,
+        daysUntil: 5,
+      },
+      {
+        id: 'evt-status-emma',
+        calendarId: 'primary',
+        title: "Emma's Graduation",
+        rawTitle: "Emma's Graduation",
+        recipientName: 'Emma',
+        celebrationType: 'milestone',
+        date: d20,
+        daysUntil: 20,
+      },
+    ]);
+
+    await popup.init();
+    const listEl = env.document.getElementById('celebrationsList')!;
+    expect(listEl.children.length).toBe(3);
+
+    // Filter to This Week (only daysUntil <= 7: Sarah + David)
+    chipMap.this_week.dispatchEvent(new MockEvent('click'));
+    expect(chipMap.this_week.getAttribute('aria-pressed')).toBe('true');
+    expect(chipMap.upcoming.getAttribute('aria-pressed')).toBe('false');
+    expect(listEl.children.length).toBe(2);
+
+    // Mark Sarah as Sent -> moves out of This Week, shows undo toast, decrements badge to 1
+    const markBtn = listEl.querySelector('.btn-mark-sent')!;
+    markBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 25));
+
+    expect(listEl.children.length).toBe(1);
+    expect(undoToast.classList.contains('hidden')).toBe(false);
+    expect(undoMsg.textContent).toContain("Marked 'Sarah' as sent");
+    expect(badgeCalls[badgeCalls.length - 1]).toEqual({ text: '1' });
+
+    // Switch to Sent view -> Sarah appears with Undo Sent button
+    chipMap.sent.dispatchEvent(new MockEvent('click'));
+    expect(listEl.children.length).toBe(1);
+    const undoSentBtn = listEl.querySelector('.btn-undo-sent')!;
+    expect(undoSentBtn).toBeTruthy();
+    expect(undoSentBtn.textContent).toBe('Undo Sent');
+
+    // Undo Sent -> Sarah returns to Upcoming and badge restores to 2
+    undoSentBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 25));
+    expect(badgeCalls[badgeCalls.length - 1]).toEqual({ text: '2' });
+
+    // Switch to Upcoming, dismiss David -> badge decrements to 1, David appears in Dismissed view
+    chipMap.upcoming.dispatchEvent(new MockEvent('click'));
+    expect(listEl.children.length).toBe(3);
+    const davidCard = listEl.children[1];
+    davidCard.querySelector('.card-dismiss-btn')!.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 25));
+    expect(badgeCalls[badgeCalls.length - 1]).toEqual({ text: '1' });
+
+    chipMap.dismissed.dispatchEvent(new MockEvent('click'));
+    expect(listEl.children.length).toBe(1);
+    const restoreBtn = listEl.querySelector('.btn-restore-event')!;
+    expect(restoreBtn).toBeTruthy();
+    restoreBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 25));
+    expect(listEl.children.length).toBe(0);
+    expect(badgeCalls[badgeCalls.length - 1]).toEqual({ text: '2' });
   });
 });

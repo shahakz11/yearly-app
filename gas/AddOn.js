@@ -1094,6 +1094,17 @@ function saveWeeklyAutoSyncEnabled(enabled) {
 }
 
 var IGNORED_EVENTS_PROP_KEY = 'autogifter_ignored_events';
+var MAX_IGNORED_EVENTS_PROP = 50;
+var MAX_IGNORED_PROPERTY_BYTES = 7500;
+
+function estimatePropertyUtf8Bytes(str) {
+  if (!str) return 0;
+  try {
+    return unescape(encodeURIComponent(String(str))).length;
+  } catch (_) {
+    return String(str).length * 2;
+  }
+}
 
 function normalizeIgnoredTitle(title) {
   return String(title || '')
@@ -1125,17 +1136,32 @@ function getIgnoredEvents() {
 }
 
 /**
- * Persists the user's list of dismissed (ignored) events to UserProperties.
+ * Persists the user's list of dismissed (ignored) events to UserProperties
+ * using a bounded ring buffer strictly under 7500 UTF-8 bytes.
  *
  * @param {Array<Object>} list
  */
 function saveIgnoredEvents(list) {
+  var entries = Array.isArray(list) ? list.slice() : [];
+  if (entries.length > MAX_IGNORED_EVENTS_PROP) {
+    entries = entries.slice(entries.length - MAX_IGNORED_EVENTS_PROP);
+  }
   try {
+    var obs = getObservability();
+    if (obs && typeof obs.writeBoundedUserRingBuffer === 'function') {
+      obs.writeBoundedUserRingBuffer(IGNORED_EVENTS_PROP_KEY, entries, MAX_IGNORED_EVENTS_PROP);
+      return;
+    }
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
-      PropertiesService.getUserProperties().setProperty(
-        IGNORED_EVENTS_PROP_KEY,
-        JSON.stringify(Array.isArray(list) ? list : [])
-      );
+      var serialized = JSON.stringify(entries);
+      while (
+        entries.length > 0 &&
+        estimatePropertyUtf8Bytes(serialized) > MAX_IGNORED_PROPERTY_BYTES
+      ) {
+        entries.shift();
+        serialized = JSON.stringify(entries);
+      }
+      PropertiesService.getUserProperties().setProperty(IGNORED_EVENTS_PROP_KEY, serialized);
     }
   } catch (_) {}
 }
@@ -2587,6 +2613,104 @@ function onCalendarHomepage(_e) {
     card.addSection(infoSection);
 
     try {
+      var homeObs = getObservability();
+      var homeSentGifts =
+        homeObs && typeof homeObs.getCelebrationHistory === 'function'
+          ? homeObs.getCelebrationHistory(5)
+          : homeObs && typeof homeObs.getGiftHistory === 'function'
+            ? homeObs.getGiftHistory(5)
+            : [];
+      if (Array.isArray(homeSentGifts) && homeSentGifts.length > 0) {
+        var homeSentSection = CardService.newCardSection().setHeader(
+          '✅ Sent Gifts (' + homeSentGifts.length + ')'
+        );
+        homeSentGifts.forEach(function (entry) {
+          if (!entry) return;
+          var recipientLabel = entry.recipientName || 'Friend';
+          var giftDetail = entry.giftName || entry.brand || entry.celebrationType || 'Gift sent';
+          var subParts = [];
+          if (entry.eventDate) subParts.push(entry.eventDate);
+          if (entry.timestamp) subParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
+          homeSentSection.addWidget(
+            CardService.newDecoratedText()
+              .setText('<b>✅ ' + recipientLabel + '</b> · ' + giftDetail)
+              .setBottomLabel(subParts.join(' • ') || 'Gift Sent')
+              .setWrapText(true)
+          );
+          if (entry.eventId) {
+            homeSentSection.addWidget(
+              CardService.newButtonSet().addButton(
+                CardService.newTextButton()
+                  .setText('Undo Sent')
+                  .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+                  .setOnClickAction(
+                    CardService.newAction()
+                      .setFunctionName('onUndoMarkSent')
+                      .setParameters({
+                        eventId: String(entry.eventId),
+                        calendarId: String(entry.calendarId || 'primary'),
+                        recipientName: String(recipientLabel),
+                        eventDate: String(entry.eventDate || ''),
+                        source: 'homepage',
+                      })
+                  )
+              )
+            );
+          }
+        });
+        configureCollapsibleSection(homeSentSection, 2);
+        card.addSection(homeSentSection);
+      }
+    } catch (hSentErr) {
+      if (isAuthorizationError(hSentErr)) {
+        throw hSentErr;
+      }
+      logAddOnInfo('[Auto-Gifter] Note adding homepage sent gifts section: ' + hSentErr);
+    }
+
+    try {
+      var homeIgnoredEvents = getIgnoredEvents();
+      if (Array.isArray(homeIgnoredEvents) && homeIgnoredEvents.length > 0) {
+        var homeDismissedSection = CardService.newCardSection().setHeader(
+          '🚫 Dismissed Events (' + homeIgnoredEvents.length + ')'
+        );
+        homeIgnoredEvents.slice(0, 10).forEach(function (entry) {
+          if (!entry) return;
+          var dismissedLabel = entry.title || entry.id || 'Dismissed event';
+          homeDismissedSection.addWidget(
+            CardService.newDecoratedText()
+              .setText('<b>' + dismissedLabel + '</b>')
+              .setBottomLabel('Dismissed from celebration reminders')
+              .setWrapText(true)
+          );
+          homeDismissedSection.addWidget(
+            CardService.newButtonSet().addButton(
+              CardService.newTextButton()
+                .setText('Restore')
+                .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+                .setOnClickAction(
+                  CardService.newAction()
+                    .setFunctionName('onRestoreCelebration')
+                    .setParameters({
+                      eventId: String(entry.id || ''),
+                      title: String(dismissedLabel),
+                      source: 'homepage',
+                    })
+                )
+            )
+          );
+        });
+        configureCollapsibleSection(homeDismissedSection, 2);
+        card.addSection(homeDismissedSection);
+      }
+    } catch (hIgnErr) {
+      if (isAuthorizationError(hIgnErr)) {
+        throw hIgnErr;
+      }
+      logAddOnInfo('[Auto-Gifter] Note adding homepage dismissed events section: ' + hIgnErr);
+    }
+
+    try {
       var settingsSec = createReminderSettingsSection(undefined, {
         includeSyncWindow: false,
         includeSyncButton: false,
@@ -3013,15 +3137,18 @@ function onForceReauthorization(e) {
 /**
  * Creates a compliant affiliate & partner disclosure section for add-on cards.
  */
-function createAffiliateDisclosureSection() {
+function createAffiliateDisclosureSection(coreArg) {
   try {
+    var core = coreArg || _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+    var disclosureText =
+      core && typeof core.buildAffiliateDisclosure === 'function'
+        ? core.buildAffiliateDisclosure({ variant: 'gas' })
+        : 'When you order bouquets through our curated FloristOne links, we may receive an affiliate commission at no additional cost to you.';
     var sec = CardService.newCardSection().setHeader('ℹ️ Partner & Affiliate Disclosure');
     sec.addWidget(
       CardService.newDecoratedText()
         .setText('<b>Yearly is free &amp; reader-supported</b>')
-        .setBottomLabel(
-          'When you order digital gift cards or bouquets through our curated links (Giftcards.com, Amazon, FloristOne &amp; partner networks), we may receive an affiliate commission at no additional cost to you.'
-        )
+        .setBottomLabel(disclosureText)
         .setWrapText(true)
     );
     return sec;
@@ -3823,19 +3950,19 @@ function buildCelebrationCard(
         .setWrapText(true)
     );
 
-    if (
-      deliveryPolicy.recommendDigitalGiftCard &&
-      deliveryPolicy.digitalFallbackCta &&
-      digitalPartners.length > 0 &&
-      core &&
-      typeof core.buildPartnerUrl === 'function'
-    ) {
-      var policyFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
-        amount: 25,
-        surface: 'gas_addon',
-        occasion: occasionCategory,
-        recipientName: recipientName,
-      });
+    if (deliveryPolicy.recommendDigitalGiftCard && deliveryPolicy.digitalFallbackCta) {
+      var policyFallbackUrl = '';
+      if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
+        policyFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
+          amount: 25,
+          surface: 'gas_addon',
+          occasion: occasionCategory,
+          recipientName: recipientName,
+        });
+      }
+      if (!policyFallbackUrl && unifiedGiftCards.length > 0) {
+        policyFallbackUrl = buildGasGiftCardUrl(unifiedGiftCards[0], 25);
+      }
       if (policyFallbackUrl) {
         floristSection.addWidget(
           CardService.newButtonSet().addButton(
@@ -4763,6 +4890,12 @@ function onRestoreCelebration(e) {
   );
 
   if (
+    params.source === 'homepage' &&
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    responseBuilder.setNavigation(CardService.newNavigation().updateCard(onCalendarHomepage(e)));
+  } else if (
     event &&
     core &&
     typeof CardService.newNavigation === 'function' &&
@@ -4809,9 +4942,12 @@ function buildNonCelebrationCard(event, calendarIdOrOptions, eventId, core) {
     ) {
       opts = calendarIdOrOptions;
     } else {
-      core = arguments[4];
-      eventId = arguments[3];
-      calendarIdOrOptions = arguments[2];
+      var legacyCalendarId = arguments[2];
+      var legacyEventId = arguments[3];
+      var legacyCore = arguments[4];
+      calendarIdOrOptions = legacyCalendarId;
+      eventId = legacyEventId;
+      core = legacyCore;
     }
   }
   var isDismissed = Boolean(opts && opts.dismissed);

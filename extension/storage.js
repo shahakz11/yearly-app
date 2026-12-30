@@ -315,22 +315,51 @@
         }
       } catch (_) {}
 
+      var writes = [];
+      var payload = {};
+      payload[IGNORED_EVENTS_KEY] = normalized;
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.set === 'function'
+      ) {
+        writes.push(
+          new Promise(function (resolve) {
+            try {
+              chrome.storage.local.set(payload, function () {
+                resolve();
+              });
+            } catch (_) {
+              resolve();
+            }
+          })
+        );
+      }
+
       if (
         typeof chrome !== 'undefined' &&
         chrome.storage &&
         chrome.storage.sync &&
         typeof chrome.storage.sync.set === 'function'
       ) {
-        return new Promise(function (resolve) {
-          var payload = {};
-          payload[IGNORED_EVENTS_KEY] = normalized;
-          try {
-            chrome.storage.sync.set(payload, function () {
-              resolve(normalized);
-            });
-          } catch (_) {
-            resolve(normalized);
-          }
+        writes.push(
+          new Promise(function (resolve) {
+            try {
+              chrome.storage.sync.set(payload, function () {
+                resolve();
+              });
+            } catch (_) {
+              resolve();
+            }
+          })
+        );
+      }
+
+      if (writes.length > 0) {
+        return Promise.all(writes).then(function () {
+          return normalized;
         });
       }
       return Promise.resolve(normalized);
@@ -339,37 +368,67 @@
     function getIgnoredEvents() {
       return new Promise(function (resolve) {
         var localFallback = readLocalIgnoredEvents();
+
+        function readFromSyncFallback() {
+          if (
+            typeof chrome !== 'undefined' &&
+            chrome.storage &&
+            chrome.storage.sync &&
+            typeof chrome.storage.sync.get === 'function'
+          ) {
+            try {
+              chrome.storage.sync.get([IGNORED_EVENTS_KEY], function (res) {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  var errFallback = localFallback || cachedIgnoredEvents || [];
+                  cachedIgnoredEvents = errFallback;
+                  resolve(errFallback.slice());
+                  return;
+                }
+                var syncVal = res && res[IGNORED_EVENTS_KEY];
+                if (Array.isArray(syncVal)) {
+                  var normalized = normalizeIgnoredList(syncVal);
+                  cachedIgnoredEvents = normalized;
+                  resolve(normalized.slice());
+                  return;
+                }
+                var fallback = localFallback || cachedIgnoredEvents || [];
+                cachedIgnoredEvents = fallback;
+                resolve(fallback.slice());
+              });
+              return;
+            } catch (_) {}
+          }
+          var finalList = localFallback || cachedIgnoredEvents || [];
+          cachedIgnoredEvents = finalList;
+          resolve(finalList.slice());
+        }
+
         if (
           typeof chrome !== 'undefined' &&
           chrome.storage &&
-          chrome.storage.sync &&
-          typeof chrome.storage.sync.get === 'function'
+          chrome.storage.local &&
+          typeof chrome.storage.local.get === 'function'
         ) {
           try {
-            chrome.storage.sync.get([IGNORED_EVENTS_KEY], function (res) {
+            chrome.storage.local.get([IGNORED_EVENTS_KEY], function (res) {
               if (chrome.runtime && chrome.runtime.lastError) {
-                var errFallback = localFallback || cachedIgnoredEvents || [];
-                cachedIgnoredEvents = errFallback;
-                resolve(errFallback.slice());
+                readFromSyncFallback();
                 return;
               }
-              var syncVal = res && res[IGNORED_EVENTS_KEY];
-              if (Array.isArray(syncVal)) {
-                var normalized = normalizeIgnoredList(syncVal);
+              var localVal = res && res[IGNORED_EVENTS_KEY];
+              if (Array.isArray(localVal)) {
+                var normalized = normalizeIgnoredList(localVal);
                 cachedIgnoredEvents = normalized;
                 resolve(normalized.slice());
                 return;
               }
-              var fallback = localFallback || cachedIgnoredEvents || [];
-              cachedIgnoredEvents = fallback;
-              resolve(fallback.slice());
+              readFromSyncFallback();
             });
             return;
           } catch (_) {}
         }
-        var finalList = localFallback || cachedIgnoredEvents || [];
-        cachedIgnoredEvents = finalList;
-        resolve(finalList.slice());
+
+        readFromSyncFallback();
       });
     }
 
@@ -1275,22 +1334,53 @@
         }
       } catch (_) {}
 
+      var writes = [];
+      var payload = {};
+      payload[GIFT_HISTORY_KEY] = sanitized;
+
       if (
         typeof chrome !== 'undefined' &&
         chrome.storage &&
         chrome.storage.local &&
         typeof chrome.storage.local.set === 'function'
       ) {
-        return new Promise(function (resolve) {
-          var payload = {};
-          payload[GIFT_HISTORY_KEY] = sanitized;
-          try {
-            chrome.storage.local.set(payload, function () {
-              resolve(sanitized);
-            });
-          } catch (_) {
-            resolve(sanitized);
-          }
+        writes.push(
+          new Promise(function (resolve) {
+            try {
+              chrome.storage.local.set(payload, function () {
+                resolve();
+              });
+            } catch (_) {
+              resolve();
+            }
+          })
+        );
+      }
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.sync &&
+        typeof chrome.storage.sync.set === 'function'
+      ) {
+        writes.push(
+          new Promise(function (resolve) {
+            try {
+              var syncPayload = {};
+              syncPayload[GIFT_HISTORY_KEY] = sanitized.slice(0, 25);
+              chrome.storage.sync.set(syncPayload, function () {
+                resolve();
+              });
+            } catch (_) {
+              resolve();
+            }
+          })
+        );
+      }
+
+      if (writes.length > 0) {
+        return Promise.all(writes).then(function () {
+          return sanitized;
         });
       }
       return Promise.resolve(sanitized);
@@ -1319,6 +1409,39 @@
           resolve(items);
         }
 
+        function readFromSyncFallback() {
+          if (
+            typeof chrome !== 'undefined' &&
+            chrome.storage &&
+            chrome.storage.sync &&
+            typeof chrome.storage.sync.get === 'function'
+          ) {
+            try {
+              chrome.storage.sync.get([GIFT_HISTORY_KEY], function (res) {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  var errFallback = cachedGiftHistoryData || readLocalGiftHistory() || [];
+                  cachedGiftHistoryData = errFallback;
+                  finalize(errFallback);
+                  return;
+                }
+                var syncStored = res && res[GIFT_HISTORY_KEY];
+                if (Array.isArray(syncStored)) {
+                  cachedGiftHistoryData = syncStored;
+                  finalize(syncStored);
+                  return;
+                }
+                var localFallback = cachedGiftHistoryData || readLocalGiftHistory() || [];
+                cachedGiftHistoryData = localFallback;
+                finalize(localFallback);
+              });
+              return;
+            } catch (_) {}
+          }
+          var fallback = cachedGiftHistoryData || readLocalGiftHistory() || [];
+          cachedGiftHistoryData = fallback;
+          finalize(fallback);
+        }
+
         if (
           typeof chrome !== 'undefined' &&
           chrome.storage &&
@@ -1328,7 +1451,7 @@
           try {
             chrome.storage.local.get([GIFT_HISTORY_KEY], function (res) {
               if (chrome.runtime && chrome.runtime.lastError) {
-                finalize(cachedGiftHistoryData || readLocalGiftHistory() || []);
+                readFromSyncFallback();
                 return;
               }
               var stored = res && res[GIFT_HISTORY_KEY];
@@ -1336,17 +1459,14 @@
                 cachedGiftHistoryData = stored;
                 finalize(stored);
               } else {
-                var local = cachedGiftHistoryData || readLocalGiftHistory() || [];
-                finalize(local);
+                readFromSyncFallback();
               }
             });
             return;
           } catch (_) {}
         }
 
-        var fallback = cachedGiftHistoryData || readLocalGiftHistory() || [];
-        cachedGiftHistoryData = fallback;
-        finalize(fallback);
+        readFromSyncFallback();
       });
     }
 
@@ -2595,7 +2715,10 @@
           if (isEventIgnored(item.id, title, ignoredEvents)) continue;
 
           var result = core
-            ? core.classifyEvent(title, description)
+            ? core.classifyEvent(title, description, {
+                ignoreList: ignoredEvents,
+                eventId: item.id,
+              })
             : { isCelebration: /birthday|anniversary|milestone|🎂|💍|🎉|🎈/i.test(title) };
           if (result && result.isCelebration) {
             var rName = (result.recipientName || result.name || title.replace(/'s.*/i, '')).trim();

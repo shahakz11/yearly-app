@@ -322,6 +322,109 @@ describe('Background Service Worker (extension/background.js)', () => {
       const tab = await bg.openOrFocusGoogleCalendar();
       expect(tab).toBeNull();
     });
+
+    it('consumes chrome.runtime.lastError and resolves null when chrome.tabs.create fails', async () => {
+      env.chrome.tabs._mockTabs = [];
+      let lastErrorReadCount = 0;
+      env.chrome.tabs.create = jest.fn((_opts: any, cb?: (tab?: any) => void) => {
+        Object.defineProperty(env.chrome.runtime, 'lastError', {
+          configurable: true,
+          get() {
+            lastErrorReadCount += 1;
+            return { message: 'Tab creation blocked' };
+          },
+        });
+        if (cb) cb(undefined);
+        delete env.chrome.runtime.lastError;
+        env.chrome.runtime.lastError = null;
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toBeNull();
+      expect(lastErrorReadCount).toBeGreaterThan(0);
+    });
+
+    it('resolves null when chrome.tabs.create throws synchronously', async () => {
+      env.chrome.tabs._mockTabs = [];
+      env.chrome.tabs.create = jest.fn(() => {
+        throw new Error('tabs.create sync throw');
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toBeNull();
+    });
+
+    it('consumes chrome.runtime.lastError, skips windows.update, and resolves null when chrome.tabs.update fails', async () => {
+      env.chrome.tabs._mockTabs = [
+        { id: 42, windowId: 77, url: 'https://calendar.google.com/calendar/u/0/r' },
+      ];
+      let lastErrorReadCount = 0;
+      const winUpdateSpy = jest.spyOn(env.chrome.windows, 'update');
+      env.chrome.tabs.update = jest.fn((_id: number, _props: any, cb?: (tab?: any) => void) => {
+        Object.defineProperty(env.chrome.runtime, 'lastError', {
+          configurable: true,
+          get() {
+            lastErrorReadCount += 1;
+            return { message: 'No tab with id: 42' };
+          },
+        });
+        if (cb) cb(undefined);
+        delete env.chrome.runtime.lastError;
+        env.chrome.runtime.lastError = null;
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toBeNull();
+      expect(lastErrorReadCount).toBeGreaterThan(0);
+      expect(winUpdateSpy).not.toHaveBeenCalled();
+    });
+
+    it('resolves null when chrome.tabs.update throws synchronously', async () => {
+      env.chrome.tabs._mockTabs = [
+        { id: 42, windowId: 77, url: 'https://calendar.google.com/calendar/u/0/r' },
+      ];
+      env.chrome.tabs.update = jest.fn(() => {
+        throw new Error('tabs.update sync throw');
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toBeNull();
+    });
+
+    it('consumes chrome.runtime.lastError in chrome.windows.update callback without failing tab focus', async () => {
+      env.chrome.tabs._mockTabs = [
+        { id: 42, windowId: 77, url: 'https://calendar.google.com/calendar/u/0/r' },
+      ];
+      let lastErrorReadCount = 0;
+      env.chrome.windows.update = jest.fn((_winId: number, _info: any, cb?: () => void) => {
+        Object.defineProperty(env.chrome.runtime, 'lastError', {
+          configurable: true,
+          get() {
+            lastErrorReadCount += 1;
+            return { message: 'No window with id: 77' };
+          },
+        });
+        if (cb) cb();
+        delete env.chrome.runtime.lastError;
+        env.chrome.runtime.lastError = null;
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toEqual({ id: 42, active: true });
+      expect(lastErrorReadCount).toBeGreaterThan(0);
+    });
+
+    it('resolves with the updated tab when chrome.windows.update throws synchronously', async () => {
+      env.chrome.tabs._mockTabs = [
+        { id: 42, windowId: 77, url: 'https://calendar.google.com/calendar/u/0/r' },
+      ];
+      env.chrome.windows.update = jest.fn(() => {
+        throw new Error('windows.update sync throw');
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(tab).toEqual({ id: 42, active: true });
+    });
   });
 
   describe('chrome.runtime.onMessage bridge', () => {
@@ -949,6 +1052,67 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     expect(cachedRes.ok).toBe(true);
     expect(cachedRes.fromCache).toBe(true);
     expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+  });
+
+  it('excludes sent and dismissed celebrations from updateToolbarBadge and recalculates on storage changes', async () => {
+    const storageListeners: Array<(changes: Record<string, any>) => void> = [];
+    mockChrome.storage.onChanged = {
+      addListener: jest.fn((fn: (changes: Record<string, any>) => void) => {
+        storageListeners.push(fn);
+      }),
+    };
+
+    const bg = loadBackground();
+    const events = [
+      { id: 'ev-active', title: "Sarah's Birthday", daysUntil: 2, date: '2026-12-31' },
+      {
+        id: 'ev-sent-flag',
+        title: "Alex's Birthday",
+        daysUntil: 3,
+        date: '2026-12-31',
+        giftSent: true,
+      },
+      { id: 'ev-sent-hist', title: "Maya's Birthday", daysUntil: 4, date: '2026-12-31' },
+      { id: 'ev-dismissed', title: 'Team Birthday', daysUntil: 1, date: '2026-12-31' },
+      { id: 'ev-far', title: "Liam's Birthday", daysUntil: 20, date: '2027-01-19' },
+    ];
+
+    // Direct call with giftHistory & ignoredEvents (no storage helper needed)
+    bg.updateToolbarBadge(
+      events,
+      { showBadge: true, remindersMuted: false },
+      {
+        storage: {},
+        giftHistory: [{ eventId: 'ev-sent-hist', year: 2026, status: 'sent' }],
+        ignoredEvents: [{ id: 'ev-dismissed', title: 'Team Birthday' }],
+      }
+    );
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+    // Trigger recalculation via chrome.storage.onChanged when gift history updates
+    mockChrome.action.setBadgeText.mockClear();
+    localStore['autogifter_cached_celebrations'] = events;
+    mockStorage.getSettings = jest
+      .fn()
+      .mockResolvedValue({ showBadge: true, remindersMuted: false });
+    mockStorage.getCelebrationHistory = jest.fn().mockResolvedValue([
+      { eventId: 'ev-sent-hist', year: 2026, status: 'sent' },
+      { eventId: 'ev-active', year: 2026, status: 'sent' },
+    ]);
+    mockStorage.getIgnoredEvents = jest
+      .fn()
+      .mockResolvedValue([{ id: 'ev-dismissed', title: 'Team Birthday' }]);
+    mockStorage.getGiftSentRecord = jest.fn(
+      (ev: any, list: any[]) => list.find((r) => r.eventId === ev.id) || null
+    );
+    mockStorage.isEventIgnored = jest.fn((ev: any, list: any[]) =>
+      list.some((i) => i.id === ev.id)
+    );
+
+    expect(storageListeners.length).toBeGreaterThan(0);
+    storageListeners[0]({ autogifter_gift_history: { newValue: [] } });
+    await new Promise((r) => setTimeout(r, 20));
     expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
   });
 });

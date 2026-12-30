@@ -307,6 +307,33 @@
       }
     }
 
+    function isCelebrationSent(item) {
+      if (!item) return false;
+      if (item.giftSent === true) return true;
+      var storage = null;
+      try {
+        storage = getStorage();
+      } catch (_) {}
+      if (storage && typeof storage.getGiftSentRecord === 'function') {
+        return Boolean(storage.getGiftSentRecord(item, loadedGiftHistory));
+      }
+      return false;
+    }
+
+    function isCelebrationDismissed(item) {
+      if (!item) return false;
+      if (item.dismissed === true || item.ignored === true) return true;
+      if (!Array.isArray(ignoredEventsList) || ignoredEventsList.length === 0) return false;
+      var storage = null;
+      try {
+        storage = getStorage();
+      } catch (_) {}
+      if (storage && typeof storage.isEventIgnored === 'function') {
+        return Boolean(storage.isEventIgnored(item, ignoredEventsList));
+      }
+      return false;
+    }
+
     function syncToolbarBadge(settings) {
       if (typeof chrome === 'undefined' || !chrome.action || !chrome.action.setBadgeText) {
         return;
@@ -317,7 +344,14 @@
       }
       var list = Array.isArray(loadedCelebrations) ? loadedCelebrations : [];
       var upcomingCount = list.filter(function (e) {
-        return e && typeof e.daysUntil === 'number' && e.daysUntil >= 0 && e.daysUntil <= 7;
+        return (
+          e &&
+          typeof e.daysUntil === 'number' &&
+          e.daysUntil >= 0 &&
+          e.daysUntil <= 7 &&
+          !isCelebrationSent(e) &&
+          !isCelebrationDismissed(e)
+        );
       }).length;
       chrome.action.setBadgeText({ text: upcomingCount > 0 ? String(upcomingCount) : '' });
       if (chrome.action.setBadgeBackgroundColor) {
@@ -1220,7 +1254,8 @@
         undoBtn.type = 'button';
         undoBtn.className = 'btn-undo-sent';
         undoBtn.dataset.action = 'undo-sent';
-        undoBtn.textContent = 'Undo';
+        undoBtn.textContent = 'Undo Sent';
+        undoBtn.setAttribute('aria-label', 'Undo sent for ' + recipientName);
         undoBtn.addEventListener('click', async function (e) {
           e.stopPropagation();
           undoBtn.disabled = true;
@@ -1235,10 +1270,11 @@
             item.giftSent = false;
             item.giftSentRecord = null;
             await refreshGiftHistory();
+            syncToolbarBadge(currentSettings);
             renderCelebrationsPage();
           } catch (_) {
             undoBtn.disabled = false;
-            undoBtn.textContent = 'Undo';
+            undoBtn.textContent = 'Undo Sent';
           }
         });
 
@@ -2336,7 +2372,21 @@
             status: 'sent',
           };
           await refreshGiftHistory();
+          syncToolbarBadge(currentSettings);
           renderCelebrationsPage();
+          showUndoToast("Marked '" + recipientName + "' as sent", async function () {
+            var undoStorage = getStorage();
+            if (undoStorage && typeof undoStorage.undoCelebrationSent === 'function') {
+              await undoStorage.undoCelebrationSent(item, { interactive: false });
+            } else if (undoStorage && typeof undoStorage.undoGiftSent === 'function') {
+              await undoStorage.undoGiftSent(item);
+            }
+            item.giftSent = false;
+            item.giftSentRecord = null;
+            await refreshGiftHistory();
+            syncToolbarBadge(currentSettings);
+            renderCelebrationsPage();
+          });
         } catch (_) {
           markSentBtn.disabled = false;
           markSentBtn.textContent = '✓ Mark as Sent';
@@ -2355,11 +2405,13 @@
     var renderedCount = 0;
     var renderedCelebrationsRef = null;
     var isGoogleAuthorized = false;
+    var activeStatusFilter = 'upcoming';
     var activeOccasionFilter = 'all';
     var searchQuery = '';
     var ignoredEventsList = [];
     var undoToastTimer = null;
     var lastDismissedRecord = null;
+    var pendingUndoHandler = null;
     var UNDO_TOAST_DURATION_MS = 5000;
 
     var HOLIDAY_FILTER_TYPES = {
@@ -2396,18 +2448,83 @@
       return 'milestone';
     }
 
+    function hasStatusFilterUi() {
+      return Boolean(
+        typeof document !== 'undefined' && document.getElementById('statusFilterChips')
+      );
+    }
+
     function getFilteredCelebrations(list) {
       var source = Array.isArray(list) ? list : [];
       var query = String(searchQuery || '')
         .trim()
         .toLowerCase();
+      var status = String(activeStatusFilter || 'upcoming').toLowerCase();
       var occasion = String(activeOccasionFilter || 'all').toLowerCase();
 
-      if (!query && occasion === 'all') {
-        return source;
+      if (status === 'dismissed') {
+        var dismissedEntries = Array.isArray(ignoredEventsList) ? ignoredEventsList : [];
+        if (!query) return dismissedEntries.slice();
+        return dismissedEntries.filter(function (entry) {
+          if (!entry) return false;
+          var haystack = [entry.title || '', entry.recipientName || '', entry.id || '']
+            .join(' ')
+            .toLowerCase();
+          return haystack.indexOf(query) !== -1;
+        });
       }
 
-      return source.filter(function (item) {
+      var statusUiActive = hasStatusFilterUi();
+      var candidates = source;
+
+      if (status === 'sent') {
+        var sentItems = source.filter(function (item) {
+          return isCelebrationSent(item);
+        });
+        var existingSentIds = {};
+        sentItems.forEach(function (item) {
+          if (item && item.id) existingSentIds[item.id] = true;
+        });
+        if (Array.isArray(loadedGiftHistory)) {
+          loadedGiftHistory.forEach(function (rec) {
+            if (!rec || rec.status === 'undone') return;
+            var recId = rec.eventId || rec.id || '';
+            if (recId && existingSentIds[recId]) return;
+            sentItems.push({
+              id: recId,
+              calendarId: rec.calendarId || 'primary',
+              title: (rec.recipientName || 'Friend') + "'s Celebration",
+              rawTitle: (rec.recipientName || 'Friend') + "'s Celebration",
+              recipientName: rec.recipientName || 'Friend',
+              celebrationType: rec.celebrationType || 'birthday',
+              date: rec.eventDate || '',
+              giftSent: true,
+              giftSentRecord: rec,
+            });
+          });
+        }
+        candidates = sentItems;
+      } else if (status === 'this_week') {
+        candidates = source.filter(function (item) {
+          return (
+            item &&
+            !isCelebrationSent(item) &&
+            typeof item.daysUntil === 'number' &&
+            item.daysUntil >= 0 &&
+            item.daysUntil <= 7
+          );
+        });
+      } else if (statusUiActive) {
+        candidates = source.filter(function (item) {
+          return item && !isCelebrationSent(item);
+        });
+      }
+
+      if (!query && occasion === 'all') {
+        return candidates;
+      }
+
+      return candidates.filter(function (item) {
         if (!item) return false;
         if (occasion !== 'all' && getOccasionFilterBucket(item) !== occasion) {
           return false;
@@ -2430,6 +2547,24 @@
       });
     }
 
+    function updateStatusFilterChips() {
+      if (typeof document === 'undefined') return;
+      var group = document.getElementById('statusFilterChips');
+      if (!group || typeof group.querySelectorAll !== 'function') return;
+      var chips = group.querySelectorAll('.status-filter-chip');
+      for (var i = 0; i < chips.length; i++) {
+        var chipStatus = String((chips[i].dataset && chips[i].dataset.status) || 'upcoming');
+        var isActive = chipStatus === activeStatusFilter;
+        if (isActive) {
+          chips[i].classList.add('active');
+          chips[i].setAttribute('aria-pressed', 'true');
+        } else {
+          chips[i].classList.remove('active');
+          chips[i].setAttribute('aria-pressed', 'false');
+        }
+      }
+    }
+
     function updateOccasionFilterChips() {
       if (typeof document === 'undefined') return;
       var group = document.getElementById('occasionFilterChips');
@@ -2449,6 +2584,7 @@
     }
 
     function resetCelebrationFilters() {
+      activeStatusFilter = 'upcoming';
       activeOccasionFilter = 'all';
       searchQuery = '';
       currentLimit = PAGE_SIZE;
@@ -2456,6 +2592,7 @@
         var searchInput = document.getElementById('celebrationSearchInput');
         if (searchInput) searchInput.value = '';
       }
+      updateStatusFilterChips();
       updateOccasionFilterChips();
       renderCelebrationsPage();
     }
@@ -2465,6 +2602,7 @@
         clearTimeout(undoToastTimer);
         undoToastTimer = null;
       }
+      pendingUndoHandler = null;
       if (typeof document === 'undefined') return;
       var toast = document.getElementById('undoToast');
       if (toast) {
@@ -2472,24 +2610,66 @@
       }
     }
 
-    function showUndoToast(displayTitle) {
+    function showUndoToast(displayMessageOrTitle, onUndo) {
       if (undoToastTimer) {
         clearTimeout(undoToastTimer);
         undoToastTimer = null;
       }
+      pendingUndoHandler = typeof onUndo === 'function' ? onUndo : null;
       if (typeof document === 'undefined') return;
       var toast = document.getElementById('undoToast');
       var messageEl = document.getElementById('undoToastMessage');
       if (!toast) return;
       if (messageEl) {
-        messageEl.textContent = "Dismissed '" + String(displayTitle || 'Event') + "'";
+        messageEl.textContent =
+          typeof onUndo === 'function'
+            ? String(displayMessageOrTitle || 'Updated')
+            : "Dismissed '" + String(displayMessageOrTitle || 'Event') + "'";
       }
       toast.classList.remove('hidden');
       undoToastTimer = setTimeout(function () {
         undoToastTimer = null;
         lastDismissedRecord = null;
+        pendingUndoHandler = null;
         if (toast) toast.classList.add('hidden');
       }, UNDO_TOAST_DURATION_MS);
+    }
+
+    function renderDismissedCard(entry, container) {
+      var card = document.createElement('div');
+      card.className = 'celebration-card celebration-card--dismissed';
+      if (entry && entry.id) card.dataset.eventId = entry.id;
+
+      var meta = document.createElement('div');
+      meta.className = 'dismissed-card-meta';
+
+      var titleEl = document.createElement('div');
+      titleEl.className = 'dismissed-card-title';
+      var label = (entry && (entry.title || entry.recipientName || entry.id)) || 'Dismissed event';
+      titleEl.textContent = label;
+
+      var subEl = document.createElement('div');
+      subEl.className = 'dismissed-card-sub';
+      subEl.textContent = 'Dismissed · Hidden from reminders & calendar badges';
+
+      meta.appendChild(titleEl);
+      meta.appendChild(subEl);
+
+      var restoreBtn = document.createElement('button');
+      restoreBtn.type = 'button';
+      restoreBtn.className = 'btn-restore-event';
+      restoreBtn.dataset.action = 'restore-event';
+      restoreBtn.textContent = 'Restore';
+      restoreBtn.setAttribute('aria-label', 'Restore ' + label);
+      restoreBtn.addEventListener('click', async function (e) {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        await handleRestoreDismissedEvent(entry);
+      });
+
+      card.appendChild(meta);
+      card.appendChild(restoreBtn);
+      container.appendChild(card);
+      return card;
     }
 
     function renderDismissedEventsList() {
@@ -2594,6 +2774,7 @@
       }
 
       renderDismissedEventsList();
+      syncToolbarBadge(currentSettings);
       renderCelebrationsPage();
       showUndoToast(eventTitle);
 
@@ -2609,6 +2790,15 @@
     }
 
     async function handleUndoDismiss() {
+      var customUndo = pendingUndoHandler;
+      if (typeof customUndo === 'function') {
+        hideUndoToast();
+        try {
+          await customUndo();
+        } catch (_) {}
+        return;
+      }
+
       var rec = lastDismissedRecord;
       lastDismissedRecord = null;
       hideUndoToast();
@@ -2640,6 +2830,7 @@
       });
 
       renderDismissedEventsList();
+      syncToolbarBadge(currentSettings);
       renderCelebrationsPage();
 
       if (storage && typeof storage.restoreIgnoredEvent === 'function') {
@@ -2704,6 +2895,7 @@
       }
 
       renderDismissedEventsList();
+      syncToolbarBadge(currentSettings);
       renderCelebrationsPage();
     }
 
@@ -2725,7 +2917,13 @@
         celebrationCount.textContent = String(filteredCelebrations.length);
       }
 
-      if (!loadedCelebrations || loadedCelebrations.length === 0) {
+      var hasAnyItemsAcrossViews =
+        (Array.isArray(loadedCelebrations) && loadedCelebrations.length > 0) ||
+        (hasStatusFilterUi() &&
+          ((Array.isArray(ignoredEventsList) && ignoredEventsList.length > 0) ||
+            (Array.isArray(loadedGiftHistory) && loadedGiftHistory.length > 0)));
+
+      if (!hasAnyItemsAcrossViews) {
         if (celebrationsList) celebrationsList.innerHTML = '';
         if (celebrationsFilters) celebrationsFilters.classList.add('hidden');
         if (emptyFilterState) emptyFilterState.classList.add('hidden');
@@ -2806,16 +3004,21 @@
 
       var startIndex = shouldAppend ? renderedCount : 0;
       var toDisplay = filteredCelebrations.slice(startIndex, currentLimit);
+      var isDismissedView = activeStatusFilter === 'dismissed';
+      if (budgetFilterBar && isDismissedView) {
+        budgetFilterBar.classList.add('hidden');
+      }
       if (celebrationsList && toDisplay.length > 0) {
+        var renderItem = isDismissedView ? renderDismissedCard : renderCelebrationCard;
         if (typeof document.createDocumentFragment === 'function') {
           var fragment = document.createDocumentFragment();
           toDisplay.forEach(function (item) {
-            renderCelebrationCard(item, fragment);
+            renderItem(item, fragment);
           });
           celebrationsList.appendChild(fragment);
         } else {
           toDisplay.forEach(function (item) {
-            renderCelebrationCard(item, celebrationsList);
+            renderItem(item, celebrationsList);
           });
         }
       }
@@ -3490,6 +3693,26 @@
         });
       }
 
+      var statusFilterChips = document.getElementById('statusFilterChips');
+      if (statusFilterChips && typeof statusFilterChips.querySelectorAll === 'function') {
+        var statusChipBtns = statusFilterChips.querySelectorAll('.status-filter-chip');
+        for (var statusChipIdx = 0; statusChipIdx < statusChipBtns.length; statusChipIdx++) {
+          (function (chipBtn) {
+            if (chipBtn.dataset && chipBtn.dataset.statusBound) return;
+            if (chipBtn.dataset) chipBtn.dataset.statusBound = 'true';
+            chipBtn.addEventListener('click', function () {
+              activeStatusFilter = String(
+                (chipBtn.dataset && chipBtn.dataset.status) || 'upcoming'
+              );
+              currentLimit = PAGE_SIZE;
+              updateStatusFilterChips();
+              renderCelebrationsPage();
+            });
+          })(statusChipBtns[statusChipIdx]);
+        }
+      }
+      updateStatusFilterChips();
+
       var occasionFilterChips = document.getElementById('occasionFilterChips');
       if (occasionFilterChips && typeof occasionFilterChips.querySelectorAll === 'function') {
         var chipBtns = occasionFilterChips.querySelectorAll('.occasion-filter-chip');
@@ -4051,6 +4274,16 @@
 
       var settings = await storage.getSettings();
       currentSettings = settings;
+
+      var coreForDisclosure = getCoreEngine();
+      var disclosureEl = document.querySelector('.disclosure-text');
+      if (
+        disclosureEl &&
+        coreForDisclosure &&
+        typeof coreForDisclosure.buildAffiliateDisclosure === 'function'
+      ) {
+        disclosureEl.textContent = coreForDisclosure.buildAffiliateDisclosure({ variant: 'popup' });
+      }
 
       var browseAllFlowersBtn = document.getElementById('browseAllFlowersBtn');
       if (browseAllFlowersBtn) {

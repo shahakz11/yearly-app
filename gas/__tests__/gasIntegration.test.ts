@@ -248,7 +248,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (s: any) => s.header && s.header.includes('FloristOne')
       );
       expect(floristSection).toBeDefined();
-      const floristButtons = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      const floristButtons = floristSection.widgets.filter(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          w.buttons.some((b: any) => String(b.text || '').includes('Order on FloristOne'))
+      );
       expect(floristButtons.length).toBeGreaterThanOrEqual(1);
       const firstFloristBtn = floristButtons[0].buttons[0];
       expect(firstFloristBtn.openLink.url).toContain('floristone.com/cart.cfm');
@@ -387,7 +391,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'en-US'
       );
       assertCardButtonInvariants(naCard);
-      expect(countInitialVisibleWidgets(naCard)).toBe(14);
+      expect(countInitialVisibleWidgets(naCard)).toBe(11);
 
       const statusSection = naCard.sections[0];
       expect(statusSection.collapsible).toBe(false);
@@ -419,17 +423,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'OUTLINED',
       ]);
 
-      const giftCardSection = naCard.sections[3];
-      expect(giftCardSection.header).toContain('Digital Gift Cards');
-      expect(giftCardSection.collapsible).toBe(true);
-      expect(giftCardSection.numUncollapsibleWidgets).toBe(3);
-
-      const moreSection = naCard.sections[4];
+      const moreSection = naCard.sections[3];
       expect(moreSection.header).toContain('More Gifts');
       expect(moreSection.collapsible).toBe(false);
       expect(moreSection.widgets[1].buttons[0].style).toBe('OUTLINED');
 
-      const reminderSection = naCard.sections[5];
+      const reminderSection = naCard.sections[4];
       expect(reminderSection.header).toContain('Reminder & Sync Settings');
       expect(reminderSection.collapsible).toBe(true);
       expect(reminderSection.numUncollapsibleWidgets).toBe(0);
@@ -441,9 +440,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         reminderBtnSet.buttons.find((b: any) => b.text === 'Sync All Celebrations').style
       ).toBe('OUTLINED');
 
-      const disclosureSection = naCard.sections[6];
+      const disclosureSection = naCard.sections[5];
       expect(disclosureSection.header).toContain('Disclosure');
       expect(disclosureSection.collapsible).toBe(false);
+      expect(disclosureSection.widgets[0].bottomLabel).toContain('FloristOne');
+      expect(disclosureSection.widgets[0].bottomLabel).not.toContain('Giftcards.com');
+      expect(disclosureSection.widgets[0].bottomLabel).not.toContain('Amazon');
+      expect(disclosureSection.widgets[0].bottomLabel).not.toContain('digital gift cards');
 
       // Homepage card keeps Reminder & Sync Settings expanded
       const homepageCard = AddOn.onCalendarHomepage({});
@@ -584,7 +587,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           'evt_minimal_mock'
         );
         expect(compatCard.type).toBe('Card');
-        expect(compatCard.sections.length).toBe(7);
+        expect(compatCard.sections.length).toBe(6);
       } finally {
         (global as any).CardService.newCardSection = origNewCardSection;
       }
@@ -1094,7 +1097,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (s: any) => s.header && s.header.includes('FloristOne')
       );
       expect(floristSection).toBeDefined();
-      const orderBtnSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      const orderBtnSets = floristSection.widgets.filter(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          w.buttons.some((b: any) => String(b.text || '').includes('Order on FloristOne'))
+      );
       expect(orderBtnSets.length).toBeGreaterThanOrEqual(2);
       expect(orderBtnSets[0].buttons[0].openLink.url).toContain(
         'https://www.floristone.com/cart.cfm?'
@@ -4573,7 +4580,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       ).not.toThrow();
     });
 
-    it('keeps warning notice visible and promotes unified digital gift cards without a broken affiliate fallback button when digitalPartners is empty', () => {
+    it('keeps warning notice visible and omits unmonetized digital gift cards without a broken affiliate fallback button when digitalPartners is empty', () => {
       jest.useFakeTimers({ now: new Date('2026-12-29T20:30:00Z') });
       setPrimaryCalendarTimeZone('America/New_York');
       AutoGifterCore.resetPartnerCredentials();
@@ -4596,15 +4603,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const digitalSection = card.sections.find((s: any) =>
         String(s.header || '').includes('Digital Gift Cards')
       );
-      expect(digitalSection).toBeDefined();
-      const gcButtonSets = digitalSection.widgets.filter((w: any) => w.type === 'ButtonSet');
-      expect(gcButtonSets.length).toBeGreaterThanOrEqual(4);
-      gcButtonSets.forEach((bs: any) => {
-        bs.buttons.forEach((btn: any) => {
-          expect(btn.openLink.url).toMatch(/^https:\/\//);
-          expect(btn.openLink.url).not.toContain('autogifter-20');
-        });
-      });
+      expect(digitalSection).toBeUndefined();
 
       const { floristSection, policyWidget } = getPolicyWidget(card);
       expect(policyWidget.topLabel).toBe('⚠️ Same-Day Cutoff Passed');
@@ -4651,6 +4650,62 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const supportBtn = allButtons.find((b: any) => b.text === 'Support & FAQ');
       expect(supportBtn).toBeDefined();
       expect(supportBtn.openLink.url).toBe('https://yearly.click/support.html');
+    });
+
+    it('buildNonCelebrationCard forwards explicit non-primary calendarId, distinct eventId, and fallback calendarId parameters cleanly', () => {
+      const getOverrideParams = (card: any) => {
+        const allButtons = card.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((w: any) => w.buttons);
+        const overrideBtn = allButtons.find((b: any) => b.text.includes('Treat as Celebration'));
+        expect(overrideBtn).toBeDefined();
+        expect(overrideBtn.onClickAction.functionName).toBe('onTreatAsCelebration');
+        return overrideBtn.onClickAction.parameters;
+      };
+
+      const explicitCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_original_1', summary: 'Family Reunion Dinner' },
+        'family_cal@group.calendar.google.com',
+        'evt_override_target_2'
+      );
+      const explicitParams = getOverrideParams(explicitCard);
+      expect(explicitParams).toEqual({
+        calendarId: 'family_cal@group.calendar.google.com',
+        eventId: 'evt_override_target_2',
+      });
+      expect(explicitParams.calendarId).not.toBe('[object Object]');
+
+      const eventFallbackCard = AddOn.buildNonCelebrationCard({
+        id: 'evt_from_event_3',
+        _calendarId: 'shared_birthdays_cal',
+        summary: 'Dinner with Sam',
+      });
+      expect(getOverrideParams(eventFallbackCard)).toEqual({
+        calendarId: 'shared_birthdays_cal',
+        eventId: 'evt_from_event_3',
+      });
+
+      const primaryFallbackCard = AddOn.buildNonCelebrationCard({
+        id: 'evt_primary_fallback_4',
+        summary: 'Coffee Catch-Up',
+      });
+      expect(getOverrideParams(primaryFallbackCard)).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_primary_fallback_4',
+      });
+
+      const legacySignatureCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_legacy_5', summary: 'Legacy Signature Check' },
+        { isCelebration: false },
+        'team_cal@group.calendar.google.com',
+        'evt_legacy_override_6'
+      );
+      const legacyParams = getOverrideParams(legacySignatureCard);
+      expect(legacyParams).toEqual({
+        calendarId: 'team_cal@group.calendar.google.com',
+        eventId: 'evt_legacy_override_6',
+      });
+      expect(legacyParams.calendarId).not.toBe('[object Object]');
     });
 
     it('onCalendarEventOpen passes calendarId and eventId to buildNonCelebrationCard and buildEmptyCard', () => {
@@ -5052,6 +5107,51 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         buildDescSpy.mockRestore();
         logSpy.mockRestore();
       }
+    });
+
+    it('bounds ignored events in UserProperties strictly under 7500 UTF-8 bytes and renders Sent Gifts & Dismissed Events sections on homepage', () => {
+      // 1. Bounded ring buffer under 7500 UTF-8 bytes even with many long titles
+      for (let i = 0; i < 65; i++) {
+        AddOn.ignoreEvent(`evt_big_${i}`, `Very Long Work Event Title #${i} ${'x'.repeat(160)}`);
+      }
+      const rawStored = MockPropertiesService.getUserProperties().getProperty(
+        'autogifter_ignored_events'
+      );
+      expect(rawStored).toBeTruthy();
+      expect(Buffer.byteLength(rawStored!, 'utf8')).toBeLessThanOrEqual(7500);
+      const storedIgnored = AddOn.getIgnoredEvents();
+      expect(storedIgnored.length).toBeGreaterThan(0);
+      expect(storedIgnored.length).toBeLessThanOrEqual(50);
+
+      // 2. Seed a sent gift record in AUTOGIFTER_GIFT_HISTORY
+      Observability.recordGiftHistory({
+        eventId: 'evt_home_sent_1',
+        calendarId: 'primary',
+        recipientName: 'Clara',
+        celebrationType: 'birthday',
+        eventDate: '2026-12-31',
+        giftName: 'Best Day Bouquet',
+        brand: 'FloristOne',
+      });
+
+      const homeCard = AddOn.onCalendarHomepage({});
+      const sectionHeaders = homeCard.sections.map((s: any) => s.header || '');
+      expect(sectionHeaders.some((h: string) => h.includes('Sent Gifts'))).toBe(true);
+      expect(sectionHeaders.some((h: string) => h.includes('Dismissed Events'))).toBe(true);
+
+      // 3. Restoring a dismissed event from homepage updates card via navigation
+      const firstDismissed = storedIgnored[0];
+      const restoreResp = AddOn.onRestoreCelebration({
+        parameters: {
+          eventId: firstDismissed.id,
+          title: firstDismissed.title,
+          source: 'homepage',
+        },
+      });
+      expect(restoreResp.navigation && restoreResp.navigation.updateCard).toBeTruthy();
+      expect(AddOn.getIgnoredEvents().some((entry: any) => entry.id === firstDismissed.id)).toBe(
+        false
+      );
     });
   });
 });

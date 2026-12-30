@@ -181,11 +181,16 @@
 
   // ---------------------------------------------------------------------------
   // 1b. Consent Banner & Preference Toggle (dependency-free, zero CLS)
+  // Unified overlay stacking scale across yearly.click:
+  //   Sticky header (40-50) < Confetti (100) < Consent banner (200)
+  //   < Modal dialogs (300) < Transient toasts (400) < Skip link (1000).
   // ---------------------------------------------------------------------------
   var bannerEl = null;
+  var toggleWrapEl = null;
   var toggleEl = null;
   var toggleDotEl = null;
   var toggleLabelEl = null;
+  var toggleInFooter = false;
 
   function getPrivacyHref() {
     try {
@@ -234,6 +239,9 @@
     if (bannerEl) {
       bannerEl.style.display = shouldShowBanner ? 'block' : 'none';
     }
+    if (toggleWrapEl) {
+      toggleWrapEl.style.display = shouldShowBanner ? 'none' : 'flex';
+    }
     if (toggleEl) {
       toggleEl.style.display = shouldShowBanner ? 'none' : 'inline-flex';
       var isOn = current ? current === 'granted' : !isEea;
@@ -246,9 +254,15 @@
       if (toggleDotEl) {
         toggleDotEl.style.background = isOn ? '#10b981' : '#94a3b8';
       }
-      toggleEl.style.borderColor = isOn ? '#6ee7b7' : '#cbd5e1';
-      toggleEl.style.background = isOn ? 'rgba(236,253,245,0.96)' : 'rgba(255,255,255,0.95)';
-      toggleEl.style.color = isOn ? '#065f46' : '#475569';
+      if (toggleInFooter) {
+        toggleEl.style.borderColor = isOn ? '#059669' : '#475569';
+        toggleEl.style.background = isOn ? 'rgba(6,78,59,0.45)' : 'rgba(30,41,59,0.9)';
+        toggleEl.style.color = isOn ? '#d1fae5' : '#e2e8f0';
+      } else {
+        toggleEl.style.borderColor = isOn ? '#6ee7b7' : '#cbd5e1';
+        toggleEl.style.background = isOn ? 'rgba(236,253,245,0.96)' : '#f8fafc';
+        toggleEl.style.color = isOn ? '#065f46' : '#1e293b';
+      }
       toggleEl.setAttribute('aria-pressed', isOn ? 'true' : 'false');
       toggleEl.setAttribute('data-consent-state', current || 'default');
       toggleEl.setAttribute(
@@ -276,6 +290,9 @@
     if (bannerEl) {
       bannerEl.style.display = 'block';
     }
+    if (toggleWrapEl) {
+      toggleWrapEl.style.display = 'none';
+    }
     if (toggleEl) {
       toggleEl.style.display = 'none';
     }
@@ -292,6 +309,7 @@
     }
     if (document.getElementById && document.getElementById('yearly-consent-banner')) {
       bannerEl = document.getElementById('yearly-consent-banner');
+      toggleWrapEl = document.getElementById('yearly-consent-footer-slot');
       toggleEl = document.getElementById('yearly-consent-toggle');
       updateConsentUi();
       return;
@@ -308,7 +326,7 @@
       'bottom:16px',
       'max-width:560px',
       'margin:0 auto',
-      'z-index:9999',
+      'z-index:200',
       'background:#ffffff',
       'color:#0f172a',
       'border:1px solid #e2e8f0',
@@ -321,7 +339,8 @@
     ].join(';');
 
     var row = document.createElement('div');
-    row.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;';
+    row.style.cssText =
+      'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;';
 
     var textWrap = document.createElement('p');
     textWrap.style.cssText = 'margin:0;flex:1 1 280px;color:#334155;';
@@ -384,29 +403,65 @@
     row.appendChild(actions);
     banner.appendChild(row);
 
+    var footerEl =
+      typeof document.querySelector === 'function' ? document.querySelector('footer') : null;
+    var hasFooter = Boolean(footerEl && typeof footerEl.appendChild === 'function');
+
+    var toggleWrap = document.createElement('div');
+    toggleWrap.id = 'yearly-consent-footer-slot';
+    toggleWrap.style.cssText = hasFooter
+      ? 'margin-top:12px;display:none;align-items:center;flex-wrap:wrap;gap:8px;'
+      : 'margin:16px auto;padding:0 16px;display:none;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;';
+
+    var toggleStyle = document.createElement('style');
+    toggleStyle.textContent = hasFooter
+      ? '#yearly-consent-toggle:hover{background:#334155 !important;color:#ffffff !important;border-color:#64748b !important;}' +
+        '#yearly-consent-toggle:focus-visible{outline:2px solid #fb7185;outline-offset:2px;box-shadow:0 0 0 2px #0f172a,0 0 0 5px #fb7185;}'
+      : '#yearly-consent-toggle:hover{background:#e2e8f0 !important;color:#0f172a !important;border-color:#94a3b8 !important;}' +
+        '#yearly-consent-toggle:focus-visible{outline:2px solid #e11d48;outline-offset:2px;box-shadow:0 0 0 2px #ffffff,0 0 0 5px #e11d48;}';
+
     var toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.id = 'yearly-consent-toggle';
-    toggle.style.cssText = [
-      'position:fixed',
-      'right:14px',
-      'bottom:14px',
-      'z-index:9998',
-      'display:none',
-      'align-items:center',
-      'gap:6px',
-      'appearance:none',
-      'border:1px solid #cbd5e1',
-      'background:rgba(255,255,255,0.95)',
-      'color:#475569',
-      'font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif',
-      'font-size:11px',
-      'font-weight:600',
-      'padding:6px 11px',
-      'border-radius:9999px',
-      'box-shadow:0 4px 12px rgba(15,23,42,0.08)',
-      'cursor:pointer',
-    ].join(';');
+    toggle.style.cssText = (
+      hasFooter
+        ? [
+            'position:static',
+            'display:none',
+            'align-items:center',
+            'gap:6px',
+            'appearance:none',
+            'border:1px solid #475569',
+            'background:rgba(30,41,59,0.9)',
+            'color:#e2e8f0',
+            'font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif',
+            'font-size:12px',
+            'font-weight:600',
+            'line-height:1.25',
+            'padding:6px 12px',
+            'border-radius:9999px',
+            'cursor:pointer',
+            'transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease',
+          ]
+        : [
+            'position:static',
+            'display:none',
+            'align-items:center',
+            'gap:6px',
+            'appearance:none',
+            'border:1px solid #cbd5e1',
+            'background:#f8fafc',
+            'color:#1e293b',
+            'font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif',
+            'font-size:12px',
+            'font-weight:600',
+            'line-height:1.25',
+            'padding:6px 12px',
+            'border-radius:9999px',
+            'cursor:pointer',
+            'transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease',
+          ]
+    ).join(';');
 
     var toggleDot = document.createElement('span');
     toggleDot.setAttribute('aria-hidden', 'true');
@@ -420,12 +475,24 @@
       openConsentBanner();
     });
 
+    toggleWrap.appendChild(toggleStyle);
+    toggleWrap.appendChild(toggle);
     document.body.appendChild(banner);
-    document.body.appendChild(toggle);
+    if (hasFooter) {
+      var footerContainer =
+        footerEl.firstElementChild && typeof footerEl.firstElementChild.appendChild === 'function'
+          ? footerEl.firstElementChild
+          : footerEl;
+      footerContainer.appendChild(toggleWrap);
+    } else {
+      document.body.appendChild(toggleWrap);
+    }
     bannerEl = banner;
+    toggleWrapEl = toggleWrap;
     toggleEl = toggle;
     toggleDotEl = toggleDot;
     toggleLabelEl = toggleLabel;
+    toggleInFooter = hasFooter;
     updateConsentUi();
   }
 
@@ -546,6 +613,17 @@
     var host = (urlObj.hostname || '').toLowerCase();
     var pathname = (urlObj.pathname || '').toLowerCase();
     return host === 'workspace.google.com' && pathname.indexOf('/marketplace') === 0;
+  }
+
+  function isFloristOneUrl(urlObj) {
+    if (!urlObj || (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:')) {
+      return false;
+    }
+    var host = (urlObj.hostname || '').toLowerCase();
+    if (host === 'cdn.floristone.com') {
+      return false;
+    }
+    return host === 'floristone.com' || host.slice(-15) === '.floristone.com';
   }
 
   function decorateAnchor(anchor, attribution) {
@@ -713,12 +791,6 @@
       decorateAnchor(anchor, attribution);
     }
 
-    // Defer store CTA conversion beacons to install-cta.js when loaded so each
-    // click fires once with platform-tagged event_label metadata.
-    if (window.YearlyInstallCta && window.YearlyInstallCta._handlesStoreClickTracking) {
-      return;
-    }
-
     var rawHref = anchor.getAttribute('href');
     if (!rawHref) {
       return;
@@ -728,6 +800,34 @@
     try {
       urlObj = new URL(rawHref, window.location.href);
     } catch (_err) {
+      return;
+    }
+
+    if (isFloristOneUrl(urlObj)) {
+      if (typeof window.gtag === 'function') {
+        var floristSubId = urlObj.searchParams.get('sub_id');
+        var floristDcode = urlObj.searchParams.get('dcode');
+        var floristParams = mergeParams(mergeParams(getUtmEventParams(), pageContext), {
+          event_category: 'affiliate',
+          cta_location: inferCtaLocation(anchor),
+          link_url: urlObj.toString(),
+          page_path: window.location.pathname || '/',
+          transport_type: 'beacon',
+        });
+        if (floristSubId) {
+          floristParams.sub_id = floristSubId;
+        }
+        if (floristDcode) {
+          floristParams.dcode = floristDcode;
+        }
+        window.gtag('event', 'floristone_outbound_click', floristParams);
+      }
+      return;
+    }
+
+    // Defer store CTA conversion beacons to install-cta.js when loaded so each
+    // click fires once with platform-tagged event_label metadata.
+    if (window.YearlyInstallCta && window.YearlyInstallCta._handlesStoreClickTracking) {
       return;
     }
 
