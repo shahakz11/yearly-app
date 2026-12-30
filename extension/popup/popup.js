@@ -4275,6 +4275,16 @@
       var settings = await storage.getSettings();
       currentSettings = settings;
 
+      var coreForDisclosure = getCoreEngine();
+      var disclosureEl = document.querySelector('.disclosure-text');
+      if (
+        disclosureEl &&
+        coreForDisclosure &&
+        typeof coreForDisclosure.buildAffiliateDisclosure === 'function'
+      ) {
+        disclosureEl.textContent = coreForDisclosure.buildAffiliateDisclosure({ variant: 'popup' });
+      }
+
       var browseAllFlowersBtn = document.getElementById('browseAllFlowersBtn');
       if (browseAllFlowersBtn) {
         var core = getCoreEngine();

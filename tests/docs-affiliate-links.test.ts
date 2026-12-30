@@ -18,6 +18,7 @@ const CORE_ENGINE_PATHS = [
 const POPUP_HTML_PATH = path.join(ROOT_DIR, 'extension', 'popup', 'popup.html');
 
 const EXPECTED_SKUS = ['B07', 'B08', 'B11', 'B19-4387'];
+const CALENDAR_FLOWERS_EXPECTED_SKUS = ['B07', 'B08', 'B11', 'F1-CPP'];
 const AFFILIATE_ID = '2026097209';
 
 function decodeHtmlAttr(val: string): string {
@@ -96,7 +97,7 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
     const section = sectionMatch![1];
     const anchors = extractAnchorTags(section);
 
-    EXPECTED_SKUS.forEach((sku, idx) => {
+    CALENDAR_FLOWERS_EXPECTED_SKUS.forEach((sku, idx) => {
       const expectedHref = `https://www.floristone.com/cart.cfm?dcode=${sku}&source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_calendar_flowers__featured__slot${idx + 1}`;
       const match = anchors.find((tag) => getAttr(tag, 'href') === expectedHref);
       expect(match).toBeDefined();
@@ -202,5 +203,54 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
     const popupHtml = fs.readFileSync(POPUP_HTML_PATH, 'utf8');
     expect(popupHtml).not.toMatch(/\bsubid=/i);
     expect(popupHtml).toContain('&sub_id=yearly_chrome_popup_browse');
+  });
+});
+
+describe('SEO intent hub affiliate disclosures and static Marketplace CTA links', () => {
+  const GWM_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
+  const INTENT_HUBS = [
+    'google-calendar-birthday-reminders/index.html',
+    'send-flowers-from-google-calendar/index.html',
+    'how-to-never-forget-birthdays/index.html',
+    'yearly-vs-calendar-reminders-and-florists/index.html',
+  ];
+
+  it('includes visible FTC 16 CFR Part 255 affiliate disclosure text and a footer disclosure link on all four SEO intent hubs', () => {
+    for (const relPath of INTENT_HUBS) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', relPath), 'utf8');
+      expect(html).toMatch(/FTC 16 CFR Part 255/i);
+      expect(html).toMatch(/affiliate/i);
+      expect(html).toMatch(/(?:commission|referral fee)/i);
+
+      const footerMatch = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/i);
+      expect(footerMatch).not.toBeNull();
+      const footerAnchors = extractAnchorTags(footerMatch![1]);
+      const disclosureLink = footerAnchors.find(
+        (tag) => getAttr(tag, 'href') === '../terms.html#affiliate-disclosure'
+      );
+      expect(disclosureLink).toBeDefined();
+    }
+  });
+
+  it('populates static Google Workspace Marketplace href, target, and rel on all [data-gwm-cta] anchors', () => {
+    const pages = ['index.html', ...INTENT_HUBS];
+    let totalGwmAnchors = 0;
+
+    for (const relPath of pages) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', relPath), 'utf8');
+      const gwmAnchors = extractAnchorTags(html).filter(
+        (tag) => getAttr(tag, 'data-gwm-cta') !== null
+      );
+      expect(gwmAnchors.length).toBeGreaterThan(0);
+      totalGwmAnchors += gwmAnchors.length;
+
+      for (const anchor of gwmAnchors) {
+        expect(getAttr(anchor, 'href')).toBe(GWM_URL);
+        expect(getAttr(anchor, 'target')).toBe('_blank');
+        expect(getAttr(anchor, 'rel')).toBe('noopener noreferrer');
+      }
+    }
+
+    expect(totalGwmAnchors).toBeGreaterThanOrEqual(20);
   });
 });
