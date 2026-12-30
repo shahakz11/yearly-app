@@ -6,21 +6,33 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const DOCS_DIR = path.join(ROOT_DIR, 'docs');
 const COMPILED_STYLES_PATH = path.join(DOCS_DIR, 'assets', 'styles.css');
 
-const ALL_NINE_PAGES = [
-  { relPath: 'index.html', assetPrefix: 'assets/' },
-  { relPath: 'support.html', assetPrefix: 'assets/' },
-  { relPath: 'privacy.html', assetPrefix: 'assets/' },
-  { relPath: 'terms.html', assetPrefix: 'assets/' },
-  { relPath: 'quiz/index.html', assetPrefix: '../assets/' },
-  { relPath: 'google-calendar-birthday-reminders/index.html', assetPrefix: '../assets/' },
-  { relPath: 'send-flowers-from-google-calendar/index.html', assetPrefix: '../assets/' },
-  { relPath: 'how-to-never-forget-birthdays/index.html', assetPrefix: '../assets/' },
-  { relPath: 'yearly-vs-calendar-reminders-and-florists/index.html', assetPrefix: '../assets/' },
-];
+interface DocsPageInfo {
+  relPath: string;
+  assetPrefix: string;
+}
 
-const NAV_MENU_PAGES = ALL_NINE_PAGES.map((p) => p.relPath);
+function discoverDocsHtmlPages(dir: string, results: DocsPageInfo[] = []): DocsPageInfo[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      discoverDocsHtmlPages(fullPath, results);
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.html')) {
+      const relPath = path.relative(DOCS_DIR, fullPath).split(path.sep).join('/');
+      const depth = relPath.split('/').length - 1;
+      const assetPrefix = `${'../'.repeat(depth)}assets/`;
+      results.push({ relPath, assetPrefix });
+    }
+  }
+  return results.sort((a, b) => a.relPath.localeCompare(b.relPath));
+}
 
-describe('Shared accessibility navigation, focus, landmarks, headings, and decorative assets', () => {
+const ALL_DOCS_PAGES = discoverDocsHtmlPages(DOCS_DIR);
+const NAV_MENU_PAGES = ALL_DOCS_PAGES.filter(({ relPath }) => {
+  const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
+  return /\bid=["']mobile-menu-btn["']/i.test(html) || /\bid=["']mobile-menu["']/i.test(html);
+});
+
+describe('Shared accessibility navigation, focus, landmarks, headings, tables, and decorative assets', () => {
   beforeAll(() => {
     execFileSync(process.execPath, [path.join(ROOT_DIR, 'scripts', 'build-docs-css.mjs')], {
       cwd: ROOT_DIR,
@@ -28,7 +40,12 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
     });
   });
 
-  test('compiled styles.css and shared a11y-nav.js exist and include WCAG focus-visible and disclosure behaviors', () => {
+  test('dynamically discovers all docs/ HTML pages without hardcoded exclusions', () => {
+    expect(ALL_DOCS_PAGES.length).toBeGreaterThanOrEqual(9);
+    expect(NAV_MENU_PAGES.length).toBeGreaterThanOrEqual(8);
+  });
+
+  test('compiled styles.css bundles shared-layout, a11y-nav, and contrast-tokens rules and shared a11y-nav.js includes disclosure behaviors', () => {
     const jsPath = path.join(DOCS_DIR, 'assets', 'a11y-nav.js');
 
     expect(fs.existsSync(COMPILED_STYLES_PATH)).toBe(true);
@@ -37,18 +54,28 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
     const css = fs.readFileSync(COMPILED_STYLES_PATH, 'utf8');
     const js = fs.readFileSync(jsPath, 'utf8');
 
+    // shared-layout.css (SC 2.4.11 sticky header scroll offsets)
+    expect(css).toContain('scroll-padding-top');
+    expect(css).toContain('scroll-margin-top');
+
+    // a11y-nav.css (SC 2.4.1, 2.4.7 skip link, focus-visible + fallback, mobile menu esc hint)
     expect(css).toContain('.skip-link');
     expect(css).toContain(':focus-visible');
     expect(css).toContain('@supports not selector(:focus-visible)');
+    expect(css).toContain('.mobile-menu-esc-hint');
 
+    // contrast-tokens.css (WCAG 2.2 AA semantic color tokens)
+    expect(css).toContain('--yearly-text-muted');
+
+    // a11y-nav.js (SC 4.1.2, 2.1.1 disclosure state, Escape dismissal, focus return)
     expect(js).toContain('aria-expanded');
     expect(js).toContain('aria-controls');
     expect(js).toContain('Escape');
     expect(js).toContain('btn.focus()');
   });
 
-  test.each(ALL_NINE_PAGES)(
-    'docs/$relPath links only compiled styles.css, loads a11y-nav.js, has skip-link as first focusable element, and <main id="main-content" tabindex="-1">',
+  test.each(ALL_DOCS_PAGES)(
+    'docs/$relPath links only compiled styles.css, loads deferred a11y-nav.js, has skip-link as first focusable element, and <main id="main-content" tabindex="-1">',
     ({ relPath, assetPrefix }) => {
       const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
       const stylesheetLinks =
@@ -57,7 +84,13 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
       expect(stylesheetLinks).toHaveLength(1);
       expect(stylesheetLinks[0]).toContain(`href="${assetPrefix}styles.css"`);
       expect(html).not.toContain(`href="${assetPrefix}a11y-nav.css"`);
-      expect(html).toContain(`src="${assetPrefix}a11y-nav.js"`);
+      expect(html).not.toContain(`href="${assetPrefix}shared-layout.css"`);
+      expect(html).not.toContain(`href="${assetPrefix}contrast-tokens.css"`);
+
+      const escapedPrefix = assetPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expect(html).toMatch(
+        new RegExp(`<script\\b[^>]*src="${escapedPrefix}a11y-nav\\.js"[^>]*\\bdefer\\b[^>]*>`, 'i')
+      );
       expect(html).toMatch(
         /<body\b[^>]*>\s*<a\b[^>]*href="#main-content"[^>]*class="skip-link"[^>]*>Skip to main content<\/a>/i
       );
@@ -66,8 +99,8 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
   );
 
   test.each(NAV_MENU_PAGES)(
-    'docs/%s removes focus:outline-none from #mobile-menu-btn, adds disclosure attributes, and labels primary/mobile nav landmarks',
-    (relPath) => {
+    'docs/$relPath removes focus:outline-none from #mobile-menu-btn, adds disclosure attributes, labels primary/mobile nav landmarks, and includes Escape hint',
+    ({ relPath }) => {
       const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
 
       const btnMatch = html.match(/<button\b[^>]*id="mobile-menu-btn"[^>]*>/i);
@@ -79,7 +112,7 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
 
       expect(html).toMatch(/<nav\b[^>]*aria-label="Primary"[^>]*>/i);
       expect(html).toMatch(
-        /<div\b[^>]*id="mobile-menu"[^>]*>[\s\S]*?<nav\b[^>]*aria-label="Mobile navigation"[^>]*>/i
+        /<div\b[^>]*id="mobile-menu"[^>]*>[\s\S]*?<nav\b[^>]*aria-label="Mobile navigation"[^>]*>[\s\S]*?<p\b[^>]*class="[^"]*\bmobile-menu-esc-hint\b[^"]*"[^>]*>/i
       );
       expect(html).toMatch(/\baria-current="page"/i);
       expect(html).not.toContain("menu.classList.toggle('hidden')");
@@ -117,6 +150,48 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
       expect(tocIndex).toBeGreaterThan(-1);
       expect(articleIndex).toBeGreaterThan(tocIndex);
     }
+  });
+
+  test('every .overflow-x-auto table across docs/ has a keyboard-scrollable labeled region and scoped column/row headers', () => {
+    let totalOverflowTables = 0;
+
+    for (const { relPath } of ALL_DOCS_PAGES) {
+      const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
+      const wrapperRegex =
+        /(<div\b[^>]*class="[^"]*\boverflow-x-auto\b[^"]*"[^>]*>)\s*(<table\b[\s\S]*?<\/table>)/gi;
+
+      let match: RegExpExecArray | null;
+      while ((match = wrapperRegex.exec(html)) !== null) {
+        totalOverflowTables += 1;
+        const wrapperTag = match[1];
+        const tableHtml = match[2];
+
+        expect(wrapperTag).toMatch(/\btabindex="0"/i);
+        expect(wrapperTag).toMatch(/\brole="region"/i);
+        expect(wrapperTag).toMatch(/\baria-label="[^"]+"/i);
+
+        const theadMatch = tableHtml.match(/<thead\b[^>]*>([\s\S]*?)<\/thead>/i);
+        expect(theadMatch).not.toBeNull();
+        const colHeaders = [...theadMatch![1].matchAll(/<th\b[^>]*>/gi)].map((m) => m[0]);
+        expect(colHeaders.length).toBeGreaterThan(0);
+        for (const thTag of colHeaders) {
+          expect(thTag).toMatch(/\bscope="col"/i);
+        }
+
+        const tbodyMatch = tableHtml.match(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/i);
+        expect(tbodyMatch).not.toBeNull();
+        const rows = [...tbodyMatch![1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((m) => m[1]);
+        expect(rows.length).toBeGreaterThan(0);
+        for (const rowHtml of rows) {
+          const firstCellMatch = rowHtml.match(/<(th|td)\b[^>]*>/i);
+          expect(firstCellMatch).not.toBeNull();
+          expect(firstCellMatch![1].toLowerCase()).toBe('th');
+          expect(firstCellMatch![0]).toMatch(/\bscope="row"/i);
+        }
+      }
+    }
+
+    expect(totalOverflowTables).toBeGreaterThanOrEqual(3);
   });
 
   test('docs/index.html wraps all primary sections between </header> and <footer inside <main id="main-content">', () => {
@@ -165,11 +240,11 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
     expect(resultsHeadings).not.toContain(4);
   });
 
-  test('all decorative SVGs have aria-hidden="true" and focusable="false", and all 18 brand logos have alt=""', () => {
+  test('all decorative SVGs have aria-hidden="true" and focusable="false", and all brand logos across docs/ have alt=""', () => {
     let totalLogos = 0;
     let totalSvgs = 0;
 
-    for (const { relPath } of ALL_NINE_PAGES) {
+    for (const { relPath } of ALL_DOCS_PAGES) {
       const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
 
       const svgs = [...html.matchAll(/<svg\b[^>]*>/gi)].map((m) => m[0]);
@@ -187,7 +262,7 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
       }
     }
 
-    expect(totalSvgs).toBeGreaterThanOrEqual(60);
-    expect(totalLogos).toBe(18);
+    expect(totalSvgs).toBeGreaterThanOrEqual(66);
+    expect(totalLogos).toBe(ALL_DOCS_PAGES.length * 2);
   });
 });
