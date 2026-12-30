@@ -306,6 +306,80 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     });
   });
 
+  it('fires exactly one floristone_outbound_click GA4 beacon with sub_id, dcode, and UTMs without firing a Google Ads conversion even when YearlyInstallCta is loaded', () => {
+    const cartHref =
+      'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209&sub_id=web_calendar_flowers__featured__slot1';
+    const cartAnchor = createMockAnchor(cartHref, {
+      'data-cta-location': 'curated-bouquets',
+    });
+
+    const { windowMock, dataLayer, dispatchClick } = runAnalyticsSandbox({
+      url: 'https://yearly.click/send-flowers-from-google-calendar/?utm_source=google&utm_medium=organic&utm_campaign=calendar_flowers',
+      anchors: [cartAnchor],
+    });
+
+    // Simulate install-cta.js being active on the page
+    windowMock.YearlyInstallCta = { _handlesStoreClickTracking: true };
+
+    dispatchClick(cartAnchor);
+
+    const events = dataLayer
+      .map((args) => Array.from(args))
+      .filter((entry) => entry[0] === 'event');
+
+    const floristClicks = events.filter((e) => e[1] === 'floristone_outbound_click');
+    expect(floristClicks).toHaveLength(1);
+    expect(floristClicks[0][2]).toEqual({
+      event_category: 'affiliate',
+      cta_location: 'curated-bouquets',
+      link_url: cartHref,
+      page_path: '/send-flowers-from-google-calendar/',
+      transport_type: 'beacon',
+      sub_id: 'web_calendar_flowers__featured__slot1',
+      dcode: 'B07',
+      utm_source: 'google',
+      utm_medium: 'organic',
+      utm_campaign: 'calendar_flowers',
+    });
+
+    // Must never fire Google Ads install conversion or store click events for FloristOne clicks
+    expect(events.filter((e) => e[1] === 'conversion')).toHaveLength(0);
+    expect(events.filter((e) => e[1] === 'chrome_web_store_click')).toHaveLength(0);
+    expect(events.filter((e) => e[1] === 'workspace_addon_click')).toHaveLength(0);
+  });
+
+  it('omits dcode on FloristOne browse link clicks while preserving sub_id and beacon metadata', () => {
+    const browseHref =
+      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=web_quiz__result__browse';
+    const browseAnchor = createMockAnchor(browseHref);
+
+    const { windowMock, dataLayer, dispatchClick } = runAnalyticsSandbox({
+      url: 'https://yearly.click/quiz/',
+      anchors: [browseAnchor],
+    });
+
+    windowMock.YearlyInstallCta = { _handlesStoreClickTracking: true };
+
+    dispatchClick(browseAnchor);
+
+    const events = dataLayer
+      .map((args) => Array.from(args))
+      .filter((entry) => entry[0] === 'event');
+
+    const floristClicks = events.filter((e) => e[1] === 'floristone_outbound_click');
+    expect(floristClicks).toHaveLength(1);
+    expect(floristClicks[0][2]).toEqual({
+      event_category: 'affiliate',
+      cta_location: 'page_body',
+      link_url: browseHref,
+      page_path: '/quiz/',
+      transport_type: 'beacon',
+      sub_id: 'web_quiz__result__browse',
+    });
+    expect(floristClicks[0][2]).not.toHaveProperty('dcode');
+    expect(events.filter((e) => e[1] === 'conversion')).toHaveLength(0);
+  });
+
   it('includes sm:hidden mobile quiz handoff card, hidden sm:block desktop quiz band, shared GWM flag script, analytics.js, and funnel hooks in docs/index.html and docs/quiz/index.html', () => {
     const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
     const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');

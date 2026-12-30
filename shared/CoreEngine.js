@@ -185,9 +185,9 @@
         isGlobal: false,
         regionLabel: 'US & Canada Delivery',
         affiliateUrlTemplate:
-          'https://www.floristone.com/cart.cfm?dcode={code}&source_id=aff&affiliateid={affiliateId}&subid={subId}',
+          'https://www.floristone.com/cart.cfm?dcode={code}&source_id=aff&affiliateid={affiliateId}&sub_id={subId}',
         browseUrlTemplate:
-          'https://www.floristone.com/index.cfm?source_id=aff&affiliateid={affiliateId}&subid={subId}',
+          'https://www.floristone.com/index.cfm?source_id=aff&affiliateid={affiliateId}&sub_id={subId}',
       },
     ];
     var UNIFIED_GIFT_CARD_IDS = [
