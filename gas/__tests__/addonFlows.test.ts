@@ -197,7 +197,8 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       end: { date: fmt(nextDay) },
     });
 
-    // Run twice to verify strict idempotency / deduplication
+    // Opt in to batch auto-enrichment and run twice to verify strict idempotency / deduplication
+    AddOn.saveAutoEnrichOnSyncEnabled(true);
     AddOn.autoSyncWeeklyTrigger();
     const countAfterFirst = MockCalendarAdvancedService.getEventsForCalendar('primary').length;
     const descAfterFirst = primaryEvt.description || '';
@@ -212,100 +213,164 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
   });
 
   it('buildCelebrationCard renders Suggested Greeting with Regenerate, WhatsApp, Email, and $15-$100 gift cards; onRegenerateGreeting returns updateCard navigation', () => {
-    MockCalendarAdvancedService.addEvent('primary', {
-      id: 'evt_greet_1',
-      summary: "Sarah's Birthday 🎂",
-      start: { date: '2026-10-15' },
-      end: { date: '2026-10-16' },
-    });
-
-    const card = AddOn.onCalendarEventOpen({
-      calendar: { calendarId: 'primary', id: 'evt_greet_1' },
-    });
-
-    // Section 0: Calendar Reminders & Gift Links (unenriched read-only notice + opt-in button)
-    const statusSection = card.sections[0];
-    expect(statusSection.header).toContain('Calendar Reminders & Gift Links');
-    const statusWidget = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
-    expect(statusWidget.text).toContain('Not yet added to this event');
-    const statusBtnSet = statusSection.widgets.find((w: any) => w.type === 'ButtonSet');
-    expect(
-      statusBtnSet.buttons.some((b: any) => b.text.includes('Add Yearly Reminders & Gift Links'))
-    ).toBe(true);
-
-    // Section 1: Suggested Greeting
-    const greetingSection = card.sections[1];
-    expect(greetingSection.header).toContain('Suggested Greeting');
-    const greetingWidget = greetingSection.widgets.find((w: any) => w.type === 'DecoratedText');
-    expect(greetingWidget.text).toContain('Sarah');
-    expect(greetingWidget.topLabel).toContain('Warm');
-
-    const btnSet = greetingSection.widgets.find((w: any) => w.type === 'ButtonSet');
-    const regenBtn = btnSet.buttons.find((b: any) => b.text.includes('Regenerate'));
-    const waBtn = btnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
-    const emailBtn = btnSet.buttons.find((b: any) => b.text.includes('Email'));
-
-    expect(regenBtn.onClickAction.functionName).toBe('onRegenerateGreeting');
-    expect(waBtn.openLink.url).toContain('https://api.whatsapp.com/send?text=');
-    expect(emailBtn.openLink.url).toContain('mailto:?subject=');
-
-    // Section 2: FloristOne Bouquets render first, and no Digital Gift Card section renders when unverified
-    const floristSection = card.sections[2];
-    expect(floristSection.header).toContain('FloristOne');
-    const giftCardSectionWhenDisabled = card.sections.find(
-      (s: any) => s.header && s.header.includes('Digital Gift Cards')
-    );
-    expect(giftCardSectionWhenDisabled).toBeUndefined();
-
-    // When real digital gift card credentials are configured, FloristOne still renders before Digital Gift Cards
-    AutoGifterCore.configurePartnerCredentials({
-      GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
-      AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
-    });
+    jest.useFakeTimers({ now: new Date('2026-10-01T15:00:00Z') });
     try {
-      const cardWithGc = AddOn.onCalendarEventOpen({
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_greet_1',
+        summary: "Sarah's Birthday 🎂",
+        start: { date: '2026-10-15' },
+        end: { date: '2026-10-16' },
+      });
+
+      const card = AddOn.onCalendarEventOpen({
         calendar: { calendarId: 'primary', id: 'evt_greet_1' },
       });
-      const floristIdx = cardWithGc.sections.findIndex(
+
+      // Section 0: Calendar Reminders & Gift Links (unenriched read-only notice + opt-in button)
+      const statusSection = card.sections[0];
+      expect(statusSection.header).toContain('Calendar Reminders & Gift Links');
+      const statusWidget = statusSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(statusWidget.text).toContain('Not yet added to this event');
+      const statusBtnSet = statusSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(statusBtnSet.buttons.some((b: any) => b.text.includes('Enrich Event'))).toBe(true);
+
+      // Section 1: Suggested Greeting (single editable input, no duplicate DecoratedText preview)
+      const greetingSection = card.sections[1];
+      expect(greetingSection.header).toContain('Suggested Greeting');
+      const duplicatePreview = greetingSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(duplicatePreview).toBeUndefined();
+
+      const toneSelector = greetingSection.widgets.find(
+        (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
+      );
+      expect(toneSelector).toBeDefined();
+      expect(toneSelector.items.find((i: any) => i.value === 'warm').selected).toBe(true);
+
+      const greetingInput = greetingSection.widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+      );
+      expect(greetingInput).toBeDefined();
+      expect(greetingInput.multiline).toBe(true);
+      expect(greetingInput.value).toContain('Sarah');
+      expect(greetingInput.onChangeAction).toBeNull();
+
+      const btnSet = greetingSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      const regenBtn = btnSet.buttons.find((b: any) => b.text.includes('Regenerate'));
+      const waBtn = btnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+      const emailBtn = btnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+      expect(regenBtn.onClickAction.functionName).toBe('onRegenerateGreeting');
+      expect(waBtn.onClickAction.functionName).toBe('onShareGreetingWhatsApp');
+      expect(waBtn.openLink).toBeNull();
+      expect(emailBtn.onClickAction.functionName).toBe('onShareGreetingEmail');
+      expect(emailBtn.openLink).toBeNull();
+
+      // Section 2: FloristOne Bouquets render first, followed by unified $15-$100 Gift Cards
+      const floristIdx = card.sections.findIndex(
         (s: any) => s.header && s.header.includes('FloristOne')
       );
-      const gcIdx = cardWithGc.sections.findIndex(
-        (s: any) => s.header && s.header.includes('$15–$100')
-      );
+      const gcIdx = card.sections.findIndex((s: any) => s.header && s.header.includes('$15–$100'));
       expect(floristIdx).toBe(2);
       expect(gcIdx).toBeGreaterThan(floristIdx);
 
-      const gcSection = cardWithGc.sections[gcIdx];
+      const gcSection = card.sections[gcIdx];
       const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
-      expect(gcBtnSets.length).toBe(2);
+      expect(gcBtnSets.length).toBeGreaterThanOrEqual(4);
       gcBtnSets.forEach((bs: any) => {
         const labels = bs.buttons.map((b: any) => b.text);
         expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
       });
+
+      // Verify Budget Filter dropdown is wired to onSelectBudgetFilter and filters to Under $30
+      const budgetWidget = card.sections[floristIdx].widgets.find(
+        (w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter'
+      );
+      expect(budgetWidget).toBeDefined();
+      expect(budgetWidget.onChangeAction.functionName).toBe('onSelectBudgetFilter');
+
+      const under30Response = AddOn.onSelectBudgetFilter({
+        parameters: budgetWidget.onChangeAction.parameters,
+        commonEventObject: {
+          formInputs: { budgetFilter: { stringInputs: { value: ['under_30'] } } },
+        },
+      });
+      expect(under30Response.type).toBe('ActionResponse');
+      expect(under30Response.notification.text).toContain('Under $30');
+      const under30Card = under30Response.navigation.updateCard;
+      const under30Florist = under30Card.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
+      expect(under30Florist).toBeUndefined();
+      const under30Gc = under30Card.sections.find(
+        (s: any) => s.header && s.header.includes('$15–$100')
+      );
+      expect(under30Gc).toBeDefined();
+      const under30BtnSets = under30Gc.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(under30BtnSets.length).toBeGreaterThanOrEqual(4);
+      under30BtnSets.forEach((bs: any) => {
+        expect(bs.buttons.map((b: any) => b.text)).toEqual(['Send $15', 'Send $25']);
+      });
+
+      // When real digital gift card credentials are configured, FloristOne still renders before Gift Cards
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+      });
+      try {
+        const cardWithGc = AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt_greet_1' },
+        });
+        const floristIdxWithCreds = cardWithGc.sections.findIndex(
+          (s: any) => s.header && s.header.includes('FloristOne')
+        );
+        const gcIdxWithCreds = cardWithGc.sections.findIndex(
+          (s: any) => s.header && s.header.includes('$15–$100')
+        );
+        expect(floristIdxWithCreds).toBe(2);
+        expect(gcIdxWithCreds).toBeGreaterThan(floristIdxWithCreds);
+
+        const gcSectionWithCreds = cardWithGc.sections[gcIdxWithCreds];
+        const gcBtnSetsWithCreds = gcSectionWithCreds.widgets.filter(
+          (w: any) => w.type === 'ButtonSet'
+        );
+        expect(gcBtnSetsWithCreds.length).toBeGreaterThanOrEqual(4);
+        gcBtnSetsWithCreds.forEach((bs: any) => {
+          const labels = bs.buttons.map((b: any) => b.text);
+          expect(labels).toEqual(['Send $15', 'Send $25', 'Send $50', 'Send $100']);
+        });
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
+
+      // Invoking onRegenerateGreeting preserves the active Warm tone and rotates template variants
+      const regenResponse = AddOn.onRegenerateGreeting({
+        parameters: regenBtn.onClickAction.parameters,
+      });
+      expect(regenResponse.type).toBe('ActionResponse');
+      expect(regenResponse.notification.text).toContain('warm');
+      expect(regenResponse.navigation).not.toBeNull();
+      expect(regenResponse.navigation.type).toBe('Navigation');
+
+      const updatedCard = regenResponse.navigation.updateCard;
+      expect(updatedCard).not.toBeNull();
+      const updatedToneSelector = updatedCard.sections[1].widgets.find(
+        (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
+      );
+      expect(updatedToneSelector.items.find((i: any) => i.value === 'warm').selected).toBe(true);
+      expect(updatedToneSelector.items.find((i: any) => i.value === 'fun').selected).toBe(false);
+
+      const updatedGreetingInput = updatedCard.sections[1].widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+      );
+      expect(updatedGreetingInput.value).not.toBe(greetingInput.value);
+      expect(updatedGreetingInput.value).toContain('Sarah');
     } finally {
-      AutoGifterCore.resetPartnerCredentials();
+      jest.useRealTimers();
     }
-
-    // Invoking onRegenerateGreeting cycles tone and returns a Navigation updateCard response
-    const regenResponse = AddOn.onRegenerateGreeting({
-      parameters: regenBtn.onClickAction.parameters,
-    });
-    expect(regenResponse.type).toBe('ActionResponse');
-    expect(regenResponse.notification.text).toContain('fun');
-    expect(regenResponse.navigation).not.toBeNull();
-    expect(regenResponse.navigation.type).toBe('Navigation');
-
-    const updatedCard = regenResponse.navigation.updateCard;
-    expect(updatedCard).not.toBeNull();
-    const updatedGreetingWidget = updatedCard.sections[1].widgets.find(
-      (w: any) => w.type === 'DecoratedText'
-    );
-    expect(updatedGreetingWidget.topLabel).toContain('Fun');
-    expect(updatedGreetingWidget.text).not.toBe(greetingWidget.text);
-    expect(updatedGreetingWidget.text).toContain('Sarah');
   });
 
   test('Delivery policy banner & event.getStartTime() support in GAS celebration card', () => {
+    jest.useFakeTimers({ now: new Date('2026-12-01T15:00:00Z') });
     const core = require('../../shared/CoreEngine.js');
     const legacyEvent = {
       id: 'evt_policy_sat',
@@ -330,7 +395,6 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         core,
         'primary',
         'evt_policy_sat',
-        null,
         'en-US'
       );
 
@@ -364,6 +428,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(digitalFallbackBtn.openLink.url).toMatch(/^https:\/\//);
     } finally {
       core.resetPartnerCredentials();
+      jest.useRealTimers();
     }
   });
 
@@ -399,7 +464,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     }
   });
 
-  it('renders greeting tone dropdown and editable greeting input; selecting Formal or editing text updates card and share links in place', () => {
+  it('renders single editable greeting input, preserves selected tone on regenerate, and shares live edited text over HTTPS WhatsApp and Gmail compose', () => {
     MockCalendarAdvancedService.addEvent('primary', {
       id: 'evt_greet_2',
       summary: "Alex's Birthday 🎂",
@@ -412,6 +477,8 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     });
 
     const greetingSection = card.sections[1];
+    expect(greetingSection.widgets.find((w: any) => w.type === 'DecoratedText')).toBeUndefined();
+
     const toneSelector = greetingSection.widgets.find(
       (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
     );
@@ -427,9 +494,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(textInput).toBeDefined();
     expect(textInput.multiline).toBe(true);
     expect(textInput.value).toContain('Alex');
-    expect(textInput.onChangeAction.functionName).toBe('onGreetingTextChange');
+    expect(textInput.onChangeAction).toBeNull();
 
-    // Selecting Formal directly rebuilds card with Formal tone & updated share links
+    // Selecting Formal directly rebuilds card with Formal tone selected
     const formalResp = AddOn.onSelectGreetingTone({
       parameters: toneSelector.onChangeAction.parameters,
       commonEventObject: {
@@ -441,31 +508,324 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(formalResp.type).toBe('ActionResponse');
     expect(formalResp.navigation.type).toBe('Navigation');
     const formalCard = formalResp.navigation.updateCard;
-    const formalDecorated = formalCard.sections[1].widgets.find(
-      (w: any) => w.type === 'DecoratedText'
+    const formalToneSelector = formalCard.sections[1].widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
     );
     const formalInput = formalCard.sections[1].widgets.find(
       (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
     );
     const formalBtnSet = formalCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
+    const formalRegenBtn = formalBtnSet.buttons.find((b: any) => b.text.includes('Regenerate'));
+    const formalWaBtn = formalBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
     const formalEmailBtn = formalBtnSet.buttons.find((b: any) => b.text.includes('Email'));
 
-    expect(formalDecorated.topLabel).toContain('Formal');
+    expect(formalToneSelector.items.find((i: any) => i.value === 'formal').selected).toBe(true);
     expect(formalInput.value).toContain('continued success');
-    expect(decodeURIComponent(formalEmailBtn.openLink.url)).toContain('continued success');
 
-    // Editing greeting text updates WhatsApp and Email share URLs with the custom text
+    // Clicking Regenerate while Formal is active preserves Formal tone and returns a different Formal template
+    const regenFormalResp = AddOn.onRegenerateGreeting({
+      parameters: formalRegenBtn.onClickAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingTone: { stringInputs: { value: ['formal'] } },
+        },
+      },
+    });
+    const regenFormalCard = regenFormalResp.navigation.updateCard;
+    const regenFormalTone = regenFormalCard.sections[1].widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
+    );
+    const regenFormalInput = regenFormalCard.sections[1].widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+    expect(regenFormalTone.items.find((i: any) => i.value === 'formal').selected).toBe(true);
+    expect(regenFormalInput.value).not.toBe(formalInput.value);
+    expect(regenFormalInput.value).toContain('Alex');
+
+    // Clicking WhatsApp or Email immediately after editing reads live greetingText from formInput
     const customText = 'Warmest birthday wishes, Alex! Enjoy your special day 🎉';
-    const editedResp = AddOn.onGreetingTextChange({
-      parameters: textInput.onChangeAction.parameters,
+    const waShareResp = AddOn.onShareGreetingWhatsApp({
+      parameters: formalWaBtn.onClickAction.parameters,
       formInput: { greetingText: customText },
     });
-    const editedCard = editedResp.navigation.updateCard;
-    const editedBtnSet = editedCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
-    const editedWaBtn = editedBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
-    const editedEmailBtn = editedBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+    expect(waShareResp.type).toBe('ActionResponse');
+    expect(waShareResp.openLink.url).toContain('https://api.whatsapp.com/send?text=');
+    expect(decodeURIComponent(waShareResp.openLink.url)).toContain(customText);
 
-    expect(decodeURIComponent(editedWaBtn.openLink.url)).toContain(customText);
-    expect(decodeURIComponent(editedEmailBtn.openLink.url)).toContain(customText);
+    const emailShareResp = AddOn.onShareGreetingEmail({
+      parameters: formalEmailBtn.onClickAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingText: { stringInputs: { value: [customText] } },
+        },
+      },
+    });
+    expect(emailShareResp.type).toBe('ActionResponse');
+    expect(emailShareResp.openLink.url).toContain('https://mail.google.com/mail/?view=cm&fs=1&su=');
+    expect(emailShareResp.openLink.url).not.toContain('mailto:');
+    expect(decodeURIComponent(emailShareResp.openLink.url)).toContain(customText);
+
+    // Clearing greetingText falls back to the default generated greeting so share links are never empty
+    const emptyWaResp = AddOn.onShareGreetingWhatsApp({
+      parameters: formalWaBtn.onClickAction.parameters,
+      formInput: { greetingText: '   ' },
+    });
+    expect(emptyWaResp.openLink.url).toContain('https://api.whatsapp.com/send?text=');
+    expect(decodeURIComponent(emptyWaResp.openLink.url)).toContain('Alex');
+
+    const emptyEmailResp = AddOn.onShareGreetingEmail({
+      parameters: formalEmailBtn.onClickAction.parameters,
+      formInput: { greetingText: '' },
+    });
+    expect(emptyEmailResp.openLink.url).toContain('https://mail.google.com/mail/?view=cm&fs=1&su=');
+    expect(decodeURIComponent(emptyEmailResp.openLink.url)).toContain('Alex');
+  });
+
+  it('onCalendarHomepage renders Account & Authorization section with active identity and Re-authorize Calendar Access button wired to onForceReauthorization', () => {
+    const invalidateAuthMock = jest.fn();
+    (global as any).ScriptApp.invalidateAuth = invalidateAuthMock;
+    (global as any).Session = {
+      getActiveUser: () => ({ getEmail: () => 'alex.workspace@company.com' }),
+    };
+
+    try {
+      const card = AddOn.onCalendarHomepage({});
+      const accountSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('Account & Authorization')
+      );
+      expect(accountSection).toBeDefined();
+
+      const identityWidget = accountSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(identityWidget).toBeDefined();
+      expect(identityWidget.text).toContain('alex.workspace@company.com');
+
+      const btnSet = accountSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(btnSet).toBeDefined();
+      const reauthBtn = btnSet.buttons.find((b: any) =>
+        b.text.includes('Re-authorize Calendar Access')
+      );
+      expect(reauthBtn).toBeDefined();
+      expect(reauthBtn.onClickAction.functionName).toBe('onForceReauthorization');
+
+      const actionResp = AddOn.onForceReauthorization({});
+      expect(invalidateAuthMock).toHaveBeenCalledTimes(1);
+      expect(actionResp.type).toBe('ActionResponse');
+      expect(actionResp.notification.text).toContain('authorization refreshed');
+      expect(actionResp.navigation.type).toBe('Navigation');
+      expect(actionResp.navigation.updateCard.type).toBe('Card');
+    } finally {
+      delete (global as any).ScriptApp.invalidateAuth;
+      delete (global as any).Session;
+    }
+  });
+
+  it('supports Not a celebration dismiss (persisting ignore, clearing Yearly links & popup reminders while preserving user notes/reminders), Restore, and skipping ignored events in sync', () => {
+    const startDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const yearly7dMins = AddOn.getReminderMinutesFor11Am({ start: { date: startDate } }, 7);
+    const yearly3dMins = AddOn.getReminderMinutesFor11Am({ start: { date: startDate } }, 3);
+
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_dismiss_gas_1',
+      summary: "Taylor's Birthday 🎂",
+      description:
+        'Bring homemade cake.\n\n🎁 Yearly — Quick Gift & Flowers\n<a href="https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209">Order</a>',
+      start: { date: startDate },
+      end: { date: startDate },
+      reminders: {
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: 1440 },
+          { method: 'popup', minutes: yearly7dMins },
+          { method: 'popup', minutes: yearly3dMins },
+        ],
+      },
+    });
+
+    // Open event -> celebration card includes "Not a celebration" button
+    const openCard = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_dismiss_gas_1' },
+    });
+    const allButtons = openCard.sections.flatMap((s: any) =>
+      (s.widgets || []).flatMap((w: any) => (w.type === 'ButtonSet' ? w.buttons || [] : []))
+    );
+    const dismissBtn = allButtons.find((b: any) => b.text === 'Not a celebration');
+    expect(dismissBtn).toBeDefined();
+    expect(dismissBtn.onClickAction.functionName).toBe('onDismissCelebration');
+
+    // Dismiss event
+    const dismissResp = AddOn.onDismissCelebration({
+      parameters: dismissBtn.onClickAction.parameters,
+    });
+    expect(dismissResp.type).toBe('ActionResponse');
+    expect(AddOn.isEventIgnored('evt_dismiss_gas_1', "Taylor's Birthday 🎂")).toBe(true);
+
+    // Verify Yearly links & popup reminders were cleared while user note and email reminder were preserved
+    const updatedEvent = (global as any).Calendar.Events.get('primary', 'evt_dismiss_gas_1');
+    expect(updatedEvent.description).toContain('Bring homemade cake.');
+    expect(updatedEvent.description).not.toContain('floristone.com');
+    expect(updatedEvent.reminders.overrides).toEqual([{ method: 'email', minutes: 1440 }]);
+
+    // Dismissed card offers Restore button
+    const dismissedCard = dismissResp.navigation.updateCard;
+    expect(dismissedCard.header.subtitle).toBe('Dismissed Event');
+    const dismissedButtons = dismissedCard.sections.flatMap((s: any) =>
+      (s.widgets || []).flatMap((w: any) => (w.type === 'ButtonSet' ? w.buttons || [] : []))
+    );
+    const restoreBtn = dismissedButtons.find((b: any) => b.text === 'Restore');
+    expect(restoreBtn).toBeDefined();
+    expect(restoreBtn.onClickAction.functionName).toBe('onRestoreCelebration');
+
+    // Re-opening event renders dismissed card
+    const reopenedCard = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_dismiss_gas_1' },
+    });
+    expect(reopenedCard.header.subtitle).toBe('Dismissed Event');
+
+    // Manual sync and weekly trigger both skip the dismissed event
+    const patchSpy = jest.spyOn((global as any).Calendar.Events, 'patch');
+    try {
+      AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '30' } });
+      AddOn.autoSyncWeeklyTrigger();
+      expect(patchSpy).not.toHaveBeenCalled();
+    } finally {
+      patchSpy.mockRestore();
+    }
+
+    // Restore event -> removes from ignore list and updates card back to celebration card
+    const restoreResp = AddOn.onRestoreCelebration({
+      parameters: restoreBtn.onClickAction.parameters,
+    });
+    expect(AddOn.isEventIgnored('evt_dismiss_gas_1', "Taylor's Birthday 🎂")).toBe(false);
+    expect(restoreResp.navigation.updateCard.header.subtitle).not.toBe('Dismissed Event');
+  });
+
+  it('never attaches FloristOne URLs for non-North-America userLocale and supports Include gift link toggle via onToggleShareGiftLink', () => {
+    const CoreEngine = require('../../shared/CoreEngine.js');
+    const sampleEvent = {
+      id: 'evt_intl_1',
+      summary: "Sarah's Birthday 🎂",
+      start: { date: '2026-10-14' },
+      end: { date: '2026-10-15' },
+    };
+    const classification = {
+      isCelebration: true,
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      occasionCategory: 'birthday',
+    };
+
+    // Non-North-America locale (en-GB) with no enabled digital partners never attaches floristone.com
+    const ukCard = AddOn.buildCelebrationCard(
+      sampleEvent,
+      classification,
+      CoreEngine,
+      'primary',
+      'evt_intl_1',
+      'en-GB'
+    );
+    const ukGreetingSection = ukCard.sections[1];
+    const ukBtnSet = ukGreetingSection.widgets.find((w: any) => w.type === 'ButtonSet');
+    const ukWaBtn = ukBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+    const ukEmailBtn = ukBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+    expect(ukWaBtn.onClickAction.parameters.giftLink).toBe('');
+    const ukWaResp = AddOn.onShareGreetingWhatsApp({
+      parameters: ukWaBtn.onClickAction.parameters,
+    });
+    const ukEmailResp = AddOn.onShareGreetingEmail({
+      parameters: ukEmailBtn.onClickAction.parameters,
+    });
+    expect(decodeURIComponent(ukWaResp.openLink.url)).not.toContain('floristone.com');
+    expect(decodeURIComponent(ukEmailResp.openLink.url)).not.toContain('floristone.com');
+    expect(decodeURIComponent(ukWaResp.openLink.url)).toContain('Sarah');
+
+    // North America locale (en-US) renders includeGiftLink toggle wired to onToggleShareGiftLink
+    const usCard = AddOn.buildCelebrationCard(
+      sampleEvent,
+      classification,
+      CoreEngine,
+      'primary',
+      'evt_intl_1',
+      'en-US'
+    );
+    const usGreetingSection = usCard.sections[1];
+    const toggleWidget = usGreetingSection.widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'includeGiftLink'
+    );
+    const usBtnSet = usGreetingSection.widgets.find((w: any) => w.type === 'ButtonSet');
+    const usWaBtn = usBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+
+    expect(toggleWidget).toBeDefined();
+    expect(toggleWidget.onChangeAction.functionName).toBe('onToggleShareGiftLink');
+    expect(toggleWidget.title).toContain('Gift link included');
+    const usWaResp = AddOn.onShareGreetingWhatsApp({
+      parameters: usWaBtn.onClickAction.parameters,
+    });
+    expect(decodeURIComponent(usWaResp.openLink.url)).toContain('floristone.com');
+
+    // Toggling includeGiftLink OFF rebuilds card via updateCard with greeting-only share links
+    const offResp = AddOn.onToggleShareGiftLink({
+      parameters: toggleWidget.onChangeAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingText: {
+            stringInputs: { value: ['Happy Birthday, Sarah! Have a wonderful day!'] },
+          },
+        },
+      },
+    });
+    expect(offResp.type).toBe('ActionResponse');
+    expect(offResp.navigation.type).toBe('Navigation');
+    const offCard = offResp.navigation.updateCard;
+    const offToggleWidget = offCard.sections[1].widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'includeGiftLink'
+    );
+    expect(offToggleWidget.title).toContain('Greeting only');
+    const offBtnSet = offCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
+    const offWaBtn = offBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+    const offEmailBtn = offBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+
+    const offWaShare = AddOn.onShareGreetingWhatsApp({
+      parameters: offWaBtn.onClickAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingText: {
+            stringInputs: { value: ['Happy Birthday, Sarah! Have a wonderful day!'] },
+          },
+        },
+      },
+    });
+    const offEmailShare = AddOn.onShareGreetingEmail({
+      parameters: offEmailBtn.onClickAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingText: {
+            stringInputs: { value: ['Happy Birthday, Sarah! Have a wonderful day!'] },
+          },
+        },
+      },
+    });
+    expect(decodeURIComponent(offWaShare.openLink.url)).not.toContain('floristone.com');
+    expect(decodeURIComponent(offEmailShare.openLink.url)).not.toContain('floristone.com');
+    expect(decodeURIComponent(offWaShare.openLink.url)).toContain(
+      'Happy Birthday, Sarah! Have a wonderful day!'
+    );
+
+    // Toggling includeGiftLink back ON restores FloristOne share link for en-US
+    const onResp = AddOn.onToggleShareGiftLink({
+      parameters: toggleWidget.onChangeAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          includeGiftLink: { stringInputs: { value: ['true'] } },
+        },
+      },
+    });
+    const onCard = onResp.navigation.updateCard;
+    const onBtnSet = onCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
+    const onWaBtn = onBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+    const onWaShare = AddOn.onShareGreetingWhatsApp({
+      parameters: onWaBtn.onClickAction.parameters,
+    });
+    expect(decodeURIComponent(onWaShare.openLink.url)).toContain('floristone.com');
   });
 });

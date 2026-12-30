@@ -1411,4 +1411,800 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     const cached = await storage.getCachedCelebrationsAsync();
     expect(cached).toHaveLength(8);
   });
+
+  it('persists, restores, and checks ignored events in chrome.storage.sync and skips them during OAuth sync without patching', async () => {
+    expect(await storage.getIgnoredEvents()).toEqual([]);
+
+    const afterIgnore1 = await storage.ignoreEvent({
+      id: 'evt-ign-1',
+      title: 'Team Milestone Lunch',
+    });
+    expect(afterIgnore1).toHaveLength(1);
+    expect(afterIgnore1[0]).toMatchObject({
+      id: 'evt-ign-1',
+      title: 'Team Milestone Lunch',
+      normalizedTitle: 'team milestone lunch',
+    });
+
+    // Adding duplicate ID or normalized title does not duplicate entries
+    const afterDup = await storage.ignoreEvent({
+      id: 'evt-ign-1',
+      title: '  team   milestone lunch ',
+    });
+    expect(afterDup).toHaveLength(1);
+
+    await storage.ignoreEvent({ id: '', title: "Bob's Birthday" });
+    const ignored = await storage.getIgnoredEvents();
+    expect(ignored).toHaveLength(2);
+    expect(storage.isEventIgnored({ id: 'evt-ign-1', title: 'Other' }, ignored)).toBe(true);
+    expect(storage.isEventIgnored({ id: 'different-id', title: "bob's birthday" }, ignored)).toBe(
+      true
+    );
+    expect(storage.isEventIgnored({ id: 'evt-keep', title: "Sarah's Birthday" }, ignored)).toBe(
+      false
+    );
+
+    // OAuth sync skips ignored ID and normalized title and never PATCHes them
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const patchUrls: string[] = [];
+
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      const method = (opts && opts.method) || 'GET';
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+        });
+      }
+      if (method === 'GET') {
+        return makeResponse(200, {
+          items: [
+            {
+              id: 'evt-ign-1',
+              summary: "Alice's Birthday",
+              description: '',
+              start: { date: futureDate },
+            },
+            {
+              id: 'evt-ign-by-title',
+              summary: "Bob's Birthday",
+              description: '',
+              start: { date: futureDate },
+            },
+            {
+              id: 'evt-keep-1',
+              summary: "Sarah's Birthday",
+              description: '',
+              start: { date: futureDate },
+            },
+          ],
+        });
+      }
+      if (method === 'PATCH') {
+        patchUrls.push(url);
+        return makeResponse(200, { ok: true });
+      }
+      return makeResponse(404, {});
+    });
+
+    const syncRes = await storage.fetchCalendarEventsViaOAuth(30, false, { enrichEvents: true });
+    expect(syncRes.ok).toBe(true);
+    expect(syncRes.data.sync.events).toHaveLength(1);
+    expect(syncRes.data.sync.events[0].id).toBe('evt-keep-1');
+    expect(patchUrls).toHaveLength(1);
+    expect(patchUrls[0]).toContain('evt-keep-1');
+
+    // Restore removes entry from ignore list
+    const afterRestore = await storage.restoreIgnoredEvent({ id: 'evt-ign-1' });
+    expect(afterRestore).toHaveLength(1);
+    expect(storage.isEventIgnored({ id: 'evt-ign-1', title: 'Other' }, afterRestore)).toBe(false);
+  });
+
+  it('falls back to localStorage for ignored events when chrome.storage.sync is unavailable', async () => {
+    const store: Record<string, string> = {};
+    const origChrome = (global as any).chrome;
+    const origLS = (global as any).localStorage;
+    delete (global as any).chrome;
+    (global as any).localStorage = {
+      getItem: (k: string) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+      setItem: (k: string, v: string) => {
+        store[k] = String(v);
+      },
+      removeItem: (k: string) => {
+        delete store[k];
+      },
+    };
+    try {
+      jest.resetModules();
+      const freshStorage = require('../../extension/storage.js');
+      await freshStorage.ignoreEvent({ id: 'ls-ign-1', title: 'Noisy Event' });
+      const list = await freshStorage.getIgnoredEvents();
+      expect(list).toHaveLength(1);
+      expect(list[0].id).toBe('ls-ign-1');
+      await freshStorage.restoreIgnoredEvent({ id: 'ls-ign-1' });
+      expect(await freshStorage.getIgnoredEvents()).toEqual([]);
+    } finally {
+      (global as any).chrome = origChrome;
+      if (origLS === undefined) {
+        delete (global as any).localStorage;
+      } else {
+        (global as any).localStorage = origLS;
+      }
+    }
+  });
+
+  describe('Opt-In Auto-Enrich, Pre-Enrichment Snapshots (LRU-50) & Undo Enrichment', () => {
+    it('defaults autoEnrichOnSync to false and syncs it with autoEnrichBackground', async () => {
+      const defaults = await storage.getSettings();
+      expect(defaults.autoEnrichOnSync).toBe(false);
+      expect(defaults.autoEnrichBackground).toBe(false);
+
+      await storage.saveSettings({ autoEnrichOnSync: true });
+      const updated = await storage.getSettings();
+      expect(updated.autoEnrichOnSync).toBe(true);
+      expect(updated.autoEnrichBackground).toBe(true);
+    });
+
+    it('caps pre-enrichment snapshots at 50 entries with LRU eviction', async () => {
+      for (let i = 1; i <= 55; i++) {
+        await storage.saveEnrichmentSnapshot('primary', `evt-lru-${i}`, {
+          originalDescription: `Original notes ${i}`,
+          originalReminders: null,
+          enrichedAt: 1000 + i,
+        });
+      }
+
+      const snaps = await storage.getEnrichmentSnapshots();
+      expect(snaps).toHaveLength(50);
+      // Oldest 5 evicted
+      for (let i = 1; i <= 5; i++) {
+        expect(await storage.getEnrichmentSnapshot('primary', `evt-lru-${i}`)).toBeNull();
+      }
+      // Newest 50 retained
+      expect(await storage.getEnrichmentSnapshot('primary', 'evt-lru-6')).not.toBeNull();
+      expect(
+        (await storage.getEnrichmentSnapshot('primary', 'evt-lru-55')).originalDescription
+      ).toBe('Original notes 55');
+    });
+
+    it('captures snapshot on enrichCalendarEvent and restores exact description & reminders on undoEventEnrichment', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      const originalDesc = 'Reservation at 7pm\n--------------------\nBring cake';
+      const originalReminders = {
+        useDefault: false,
+        overrides: [{ method: 'email', minutes: 1440 }],
+      };
+      const patchBodies: any[] = [];
+      (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+        if (opts && opts.method === 'PATCH') {
+          patchBodies.push(JSON.parse(opts.body));
+          return makeResponse(200, { ok: true });
+        }
+        return makeResponse(404, {});
+      });
+
+      const eventItem = {
+        id: 'evt-undo-1',
+        calendarId: 'primary',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        description: originalDesc,
+        reminders: originalReminders,
+        isAllDay: true,
+        isReadOnly: false,
+      };
+
+      const enrichRes = await storage.enrichCalendarEvent(eventItem, { interactive: false });
+      expect(enrichRes.ok).toBe(true);
+      expect(patchBodies).toHaveLength(1);
+      expect(patchBodies[0].description).toContain('<!-- autogifter:start -->');
+      expect(patchBodies[0].description).toContain('Bring cake');
+      expect(patchBodies[0].reminders.overrides).toHaveLength(3); // 1 email + 2 popup
+
+      const snap = await storage.getEnrichmentSnapshot('primary', 'evt-undo-1');
+      expect(snap).not.toBeNull();
+      expect(snap.originalDescription).toBe(originalDesc);
+      expect(snap.originalReminders).toEqual(originalReminders);
+
+      const undoRes = await storage.undoEventEnrichment(
+        { ...eventItem, description: enrichRes.description, reminders: enrichRes.reminders },
+        { interactive: false }
+      );
+      expect(undoRes.ok).toBe(true);
+      expect(undoRes.mode).toBe('snapshot_restored');
+      expect(patchBodies).toHaveLength(2);
+      expect(patchBodies[1].description).toBe(originalDesc);
+      expect(patchBodies[1].reminders).toEqual(originalReminders);
+      expect(await storage.getEnrichmentSnapshot('primary', 'evt-undo-1')).toBeNull();
+    });
+
+    it('deletes ONLY the Yearly-created companion event when undoing a read-only calendar copy', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      const calls: Array<{ method: string; url: string }> = [];
+      (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+        const method = (opts && opts.method) || 'GET';
+        calls.push({ method, url });
+        if (method === 'POST') {
+          return makeResponse(200, { id: 'evt-companion-99' });
+        }
+        if (method === 'DELETE') {
+          return makeResponse(204, {});
+        }
+        return makeResponse(404, {});
+      });
+
+      const roItem = {
+        id: 'evt-ro-source-1',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+        recipientName: 'Sofia',
+        celebrationType: 'birthday',
+        date: '2026-11-12',
+        isReadOnly: true,
+        isAllDay: true,
+      };
+
+      const copyRes = await storage.createEditableReminderCopy(roItem, { interactive: false });
+      expect(copyRes.ok).toBe(true);
+      expect(copyRes.eventId).toBe('evt-companion-99');
+
+      const snap = await storage.getEnrichmentSnapshot(roItem.calendarId, roItem.id);
+      expect(snap).not.toBeNull();
+      expect(snap.companionEventId).toBe('evt-companion-99');
+
+      const undoRes = await storage.undoEventEnrichment(roItem, { interactive: false });
+      expect(undoRes.ok).toBe(true);
+      expect(undoRes.mode).toBe('companion_deleted');
+      expect(calls).toContainEqual({
+        method: 'DELETE',
+        url: 'https://www.googleapis.com/calendar/v3/calendars/primary/events/evt-companion-99',
+      });
+      expect(await storage.getEnrichmentSnapshot(roItem.calendarId, roItem.id)).toBeNull();
+    });
+
+    it('falls back to revertEnrichedEventDescription when undoing an event with no snapshot and supports undoAllRecentEdits', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      const methods: string[] = [];
+      (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+        methods.push((opts && opts.method) || 'GET');
+        return makeResponse(200, { ok: true });
+      });
+
+      // Fallback undo without snapshot
+      const fallbackRes = await storage.undoEventEnrichment(
+        {
+          id: 'evt-no-snap',
+          calendarId: 'primary',
+          description:
+            'Keep me\n\n<!-- autogifter:start -->\n🌸 FloristOne\n<!-- autogifter:end -->',
+        },
+        { interactive: false }
+      );
+      expect(fallbackRes.ok).toBe(true);
+      expect(fallbackRes.mode).toBe('marker_stripped');
+      expect(fallbackRes.description).toBe('Keep me');
+
+      // Batch undoAllRecentEdits across 2 snapshots (1 editable + 1 companion)
+      await storage.saveEnrichmentSnapshot('primary', 'evt-batch-1', {
+        originalDescription: 'Orig 1',
+        originalReminders: { useDefault: true },
+        enrichedAt: 2001,
+      });
+      await storage.saveEnrichmentSnapshot('ro-cal', 'evt-batch-2', {
+        originalDescription: '',
+        originalReminders: null,
+        companionEventId: 'evt-comp-2',
+        companionCalendarId: 'primary',
+        isReadOnlySource: true,
+        enrichedAt: 2002,
+      });
+
+      methods.length = 0;
+      const undoAllRes = await storage.undoAllRecentEdits({ interactive: false });
+      expect(undoAllRes.ok).toBe(true);
+      expect(undoAllRes.total).toBe(2);
+      expect(undoAllRes.undoneCount).toBe(2);
+      expect(undoAllRes.failedCount).toBe(0);
+      expect(methods).toContain('PATCH');
+      expect(methods).toContain('DELETE');
+      expect(await storage.getEnrichmentSnapshots()).toHaveLength(0);
+    });
+  });
+
+  describe('Gift Sent History & Reminder Suppression', () => {
+    it('logs gift sent, matches by (eventId, year) or (recipientName, eventDate), and resets automatically next year', async () => {
+      const saved = await storage.logGiftSent({
+        eventId: 'evt-sarah-2026',
+        calendarId: 'primary',
+        recipientName: 'Sarah Chen',
+        eventTitle: "Sarah Chen's Birthday",
+        eventDate: '2026-10-02',
+        celebrationType: 'birthday',
+        giftName: 'Pink Roses Bouquet',
+        brand: 'FloristOne',
+      });
+
+      expect(saved).toMatchObject({
+        eventId: 'evt-sarah-2026',
+        recipientName: 'Sarah Chen',
+        year: 2026,
+        giftName: 'Pink Roses Bouquet',
+      });
+
+      const history = await storage.getCelebrationHistory();
+      expect(history).toHaveLength(1);
+
+      // Matches by (eventId, year)
+      expect(
+        storage.getGiftSentRecord(
+          {
+            id: 'evt-sarah-2026',
+            eventDate: '2026-10-02',
+          },
+          history
+        )
+      ).toEqual(expect.objectContaining({ eventId: 'evt-sarah-2026', year: 2026 }));
+
+      // Fallback match by (recipientName, eventDate) when eventId differs
+      expect(
+        storage.getGiftSentRecord(
+          {
+            id: 'different-id',
+            recipientName: 'Sarah Chen',
+            eventDate: '2026-10-02',
+          },
+          history
+        )
+      ).toEqual(expect.objectContaining({ recipientName: 'Sarah Chen', year: 2026 }));
+
+      // Recurring annual reset: next year's occurrence does NOT match 2026 record
+      expect(
+        storage.getGiftSentRecord(
+          {
+            id: 'evt-sarah-2026',
+            recipientName: 'Sarah Chen',
+            eventDate: '2027-10-02',
+          },
+          history
+        )
+      ).toBeNull();
+    });
+
+    it('deduplicates re-logged gifts for the same year and removes them on undoGiftSent', async () => {
+      await storage.logGiftSent({
+        eventId: 'evt-dedup',
+        recipientName: 'Maya',
+        eventDate: '2026-11-10',
+        giftName: 'First Gift',
+      });
+      await storage.logGiftSent({
+        eventId: 'evt-dedup',
+        recipientName: 'Maya',
+        eventDate: '2026-11-10',
+        giftName: 'Updated Gift',
+      });
+
+      let history = await storage.getCelebrationHistory();
+      expect(history).toHaveLength(1);
+      expect(history[0].giftName).toBe('Updated Gift');
+
+      const undoRes = await storage.undoGiftSent({
+        eventId: 'evt-dedup',
+        recipientName: 'Maya',
+        eventDate: '2026-11-10',
+      });
+      expect(undoRes.ok).toBe(true);
+      expect(undoRes.removedCount).toBe(1);
+
+      history = await storage.getCelebrationHistory();
+      expect(history).toHaveLength(0);
+    });
+
+    it('suppressEventReminders clears overrides and restoreEventReminders re-applies configured overrides', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('oauth-token')
+      );
+      await storage.saveSettings({ reminders: [7, 3] });
+
+      const patchBodies: any[] = [];
+      (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+        if (opts && opts.method === 'PATCH') {
+          patchBodies.push(JSON.parse(opts.body));
+        }
+        return makeResponse(200, { ok: true });
+      });
+
+      const supRes = await storage.suppressEventReminders({
+        id: 'evt-rem-1',
+        calendarId: 'primary',
+        isAllDay: false,
+      });
+      expect(supRes.ok).toBe(true);
+      expect(patchBodies[0]).toEqual({
+        reminders: { useDefault: false, overrides: [] },
+      });
+
+      const resRes = await storage.restoreEventReminders({
+        id: 'evt-rem-1',
+        calendarId: 'primary',
+        isAllDay: false,
+      });
+      expect(resRes.ok).toBe(true);
+      expect(patchBodies[1]).toEqual({
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: 'popup', minutes: (7 * 24 - 11) * 60 },
+            { method: 'popup', minutes: (3 * 24 - 11) * 60 },
+          ],
+        },
+      });
+    });
+
+    it('fetchCalendarEventsViaOAuth skips re-applying reminders for events marked as sent in the current year', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+      await storage.logGiftSent({
+        eventId: 'evt-sent-1',
+        recipientName: 'Sarah',
+        eventDate: futureDate,
+        giftName: 'Roses',
+      });
+
+      const patchesByEvent: Record<string, any> = {};
+      (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+        const method = (opts && opts.method) || 'GET';
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, {
+            items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+          });
+        }
+        if (method === 'GET') {
+          return makeResponse(200, {
+            items: [
+              {
+                id: 'evt-sent-1',
+                summary: "Sarah's Birthday 🎂",
+                description: '',
+                start: { date: futureDate },
+              },
+              {
+                id: 'evt-pending-2',
+                summary: "Alex's Birthday 🎂",
+                description: '',
+                start: { date: futureDate },
+              },
+            ],
+          });
+        }
+        if (method === 'PATCH') {
+          const eventId = url.includes('evt-sent-1') ? 'evt-sent-1' : 'evt-pending-2';
+          patchesByEvent[eventId] = JSON.parse(opts.body);
+          return makeResponse(200, { ok: true });
+        }
+        return makeResponse(404, {});
+      });
+
+      const res = await storage.fetchCalendarEventsViaOAuth(30, false, { enrichEvents: true });
+      expect(res.ok).toBe(true);
+
+      const sentEvent = res.data.sync.events.find((e: any) => e.id === 'evt-sent-1');
+      const pendingEvent = res.data.sync.events.find((e: any) => e.id === 'evt-pending-2');
+      expect(sentEvent.giftSent).toBe(true);
+      expect(pendingEvent.giftSent).toBe(false);
+
+      // Sent event patch must NOT include reminders, while pending event MUST include reminders
+      expect(patchesByEvent['evt-sent-1']).toBeDefined();
+      expect(patchesByEvent['evt-sent-1'].reminders).toBeUndefined();
+      expect(patchesByEvent['evt-pending-2'].reminders).toBeDefined();
+      expect(patchesByEvent['evt-pending-2'].reminders.overrides.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('Unified reminder preferences (remindersMuted, alertHour, reminderChannel, showBadge)', () => {
+    it('migrates legacy { reminders: [7, 3] } settings with defaults for new keys', async () => {
+      await new Promise<void>((resolve) =>
+        mockChrome.storage.sync.set({ reminders: [7, 3] }, () => resolve())
+      );
+
+      const settings = await storage.getSettings();
+      expect(settings.reminders).toEqual([7, 3]);
+      expect(settings.remindersMuted).toBe(false);
+      expect(settings.alertHour).toBe(11);
+      expect(settings.reminderChannel).toBe('popup');
+      expect(settings.showBadge).toBe(true);
+    });
+
+    it('computes all-day and timed reminder overrides from alertHour, channel, and Same Day (0), capping at 5 overrides', () => {
+      const emailAllDay = storage.buildReminderOverridesForDays([7, 0], true, {
+        alertHour: 9,
+        reminderChannel: 'email',
+      });
+      expect(emailAllDay).toEqual([
+        { method: 'email', minutes: (7 * 24 - 9) * 60 },
+        { method: 'email', minutes: 0 },
+      ]);
+
+      const timedOverrides = storage.buildReminderOverridesForDays([1], false, {
+        alertHour: 9,
+        reminderChannel: 'popup',
+        startDateTime: '2026-06-15T14:30:00',
+      });
+      expect(timedOverrides).toEqual([
+        { method: 'popup', minutes: 1 * 1440 + (14 * 60 + 30) - 9 * 60 },
+      ]);
+
+      const bothCapped = storage.buildReminderOverridesForDays([14, 7, 3], true, {
+        alertHour: 11,
+        reminderChannel: 'both',
+      });
+      expect(bothCapped.length).toBeLessThanOrEqual(5);
+      expect(bothCapped).toHaveLength(5);
+      expect(bothCapped.some((o: any) => o.method === 'popup')).toBe(true);
+      expect(bothCapped.some((o: any) => o.method === 'email')).toBe(true);
+    });
+
+    it('patches { useDefault: false, overrides: [] } when remindersMuted is true and never restores [7, 3]', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      await storage.saveSettings({
+        reminders: [],
+        remindersMuted: true,
+        alertHour: 9,
+        reminderChannel: 'email',
+        showBadge: false,
+      });
+
+      const reloaded = await storage.getSettings();
+      expect(reloaded.reminders).toEqual([]);
+      expect(reloaded.remindersMuted).toBe(true);
+      expect(reloaded.showBadge).toBe(false);
+
+      const patchBodies: any[] = [];
+      (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+        if (opts && opts.method === 'PATCH') {
+          patchBodies.push(JSON.parse(opts.body));
+          return makeResponse(200, { ok: true });
+        }
+        return makeResponse(200, {
+          id: 'evt-muted-1',
+          summary: "Alex's Birthday",
+          description: '',
+          start: { date: '2026-09-10' },
+          reminders: {
+            useDefault: false,
+            overrides: [{ method: 'popup', minutes: (7 * 24 - 11) * 60 }],
+          },
+        });
+      });
+
+      const res = await storage.enrichCalendarEvent({
+        id: 'evt-muted-1',
+        calendarId: 'primary',
+        title: "Alex's Birthday",
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+        date: '2026-09-10',
+        isAllDay: true,
+      });
+
+      expect(res.ok).toBe(true);
+      expect(patchBodies).toHaveLength(1);
+      expect(patchBodies[0].reminders).toEqual({ useDefault: false, overrides: [] });
+    });
+
+    it('patches email overrides at custom alertHour (9 AM) including Same Day (0)', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      await storage.saveSettings({
+        reminders: [7, 0],
+        remindersMuted: false,
+        alertHour: 9,
+        reminderChannel: 'email',
+      });
+
+      const patchBodies: any[] = [];
+      (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+        if (opts && opts.method === 'PATCH') {
+          patchBodies.push(JSON.parse(opts.body));
+          return makeResponse(200, { ok: true });
+        }
+        return makeResponse(200, {
+          id: 'evt-email-9am',
+          summary: "Maya's Birthday",
+          description: '',
+          start: { date: '2026-09-12' },
+          reminders: { useDefault: true },
+        });
+      });
+
+      const res = await storage.enrichCalendarEvent({
+        id: 'evt-email-9am',
+        calendarId: 'primary',
+        title: "Maya's Birthday",
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        date: '2026-09-12',
+        isAllDay: true,
+      });
+
+      expect(res.ok).toBe(true);
+      expect(patchBodies).toHaveLength(1);
+      expect(patchBodies[0].reminders).toEqual({
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: (7 * 24 - 9) * 60 },
+          { method: 'email', minutes: 0 },
+        ],
+      });
+    });
+  });
+
+  it('refuses to wipe cached celebrations when syncAllCelebrations or fetchCalendarEventsViaOAuth is called with empty selectedCalendarIds', async () => {
+    const existingCelebrations = [
+      {
+        id: 'evt-keep-1',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        date: '2026-10-15',
+        daysUntil: 5,
+      },
+    ];
+    await storage.saveCachedCelebrations(existingCelebrations);
+    await storage.saveSettings({ selectedCalendarIds: [] });
+
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+    );
+    const fetchSpy = jest.fn();
+    (global as any).fetch = fetchSpy;
+
+    const oauthRes = await storage.fetchCalendarEventsViaOAuth(90, false);
+    expect(oauthRes.ok).toBe(false);
+    expect(oauthRes.code).toBe('NO_CALENDARS_SELECTED');
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const syncRes = await storage.syncAllCelebrations(90, { interactive: false });
+    expect(syncRes.ok).toBe(false);
+    expect(syncRes.code).toBe('NO_CALENDARS_SELECTED');
+
+    // Cached celebrations must remain completely intact
+    const cachedAfter = await storage.getCachedCelebrationsAsync();
+    expect(cachedAfter).toEqual(existingCelebrations);
+  });
+
+  it('uses launchWebAuthFlow with prompt=select_account when selectAccount is true (bypassing profile getAuthToken)', async () => {
+    const authUrls: string[] = [];
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('profile-bound-token')
+    );
+    mockChrome.identity.launchWebAuthFlow.mockImplementation(
+      (details: { url: string; interactive: boolean }, cb: (url?: string) => void) => {
+        authUrls.push(details.url);
+        cb('https://test-ext.chromiumapp.org/#access_token=selected-acct-token&expires_in=3600');
+      }
+    );
+
+    const res = await storage.getGoogleAuthToken(true, { selectAccount: true });
+    expect(res.ok).toBe(true);
+    expect(res.token).toBe('selected-acct-token');
+    expect(res.source).toBe('webAuthFlow');
+    expect(mockChrome.identity.getAuthToken).not.toHaveBeenCalled();
+    expect(authUrls).toHaveLength(1);
+    expect(authUrls[0]).toContain('prompt=select_account');
+  });
+
+  it('switches Google accounts via prompt=select_account, fetches primary calendar email, and syncs celebrations', async () => {
+    const futureDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    let launchedUrl = '';
+    mockChrome.identity.launchWebAuthFlow.mockImplementation(
+      (details: { url: string; interactive: boolean }, cb: (url?: string) => void) => {
+        launchedUrl = details.url;
+        cb('https://test-ext.chromiumapp.org/#access_token=personal-acct-token&expires_in=3600');
+      }
+    );
+
+    (global as any).fetch = jest.fn(async (url: string) => {
+      if (url.includes('/calendars/primary?fields=id,summary')) {
+        return makeResponse(200, {
+          id: 'alex.personal@gmail.com',
+          summary: 'alex.personal@gmail.com',
+        });
+      }
+      if (url.includes('/users/me/calendarList')) {
+        return makeResponse(200, {
+          items: [
+            {
+              id: 'alex.personal@gmail.com',
+              summary: 'Personal Calendar',
+              primary: true,
+              selected: true,
+              accessRole: 'owner',
+            },
+          ],
+        });
+      }
+      if (url.includes('/events?')) {
+        return makeResponse(200, {
+          items: [
+            {
+              id: 'evt-personal-1',
+              summary: "Sarah's Birthday 🎂",
+              start: { date: futureDate },
+            },
+          ],
+        });
+      }
+      return makeResponse(404, {});
+    });
+
+    const switchRes = await storage.switchGoogleAccount({ days: 30 });
+    expect(switchRes.ok).toBe(true);
+    expect(launchedUrl).toContain('prompt=select_account');
+    expect(switchRes.email).toBe('alex.personal@gmail.com');
+    expect(await storage.getConnectedAccountEmailAsync()).toBe('alex.personal@gmail.com');
+    expect(switchRes.syncResult.data.sync.events).toHaveLength(1);
+    expect(switchRes.syncResult.data.sync.events[0].recipientName).toBe('Sarah');
+  });
+
+  it('disconnectGoogleAccount revokes tokens, clears cached auth tokens, and honors keep vs clear cache choice', async () => {
+    const revokedTokens: string[] = [];
+    mockChrome.identity.getAuthToken.mockImplementation(
+      (_opts: any, cb: (token: string | null) => void) => cb('native-tok-1')
+    );
+    mockChrome.identity.launchWebAuthFlow.mockImplementation(
+      (_details: any, cb: (url?: string) => void) => {
+        cb('https://test-ext.chromiumapp.org/#access_token=session-tok-2&expires_in=3600');
+      }
+    );
+
+    // Seed session token and cached celebrations
+    await storage.getGoogleAuthToken(true, { selectAccount: true });
+    await storage.saveSettings({ hasConnectedCalendar: true, reminders: [14, 7] });
+    await storage.saveCachedCelebrations([
+      { id: 'c1', recipientName: 'Sarah', celebrationType: 'birthday', date: '2026-10-15' },
+    ]);
+
+    (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+      if (url.includes('oauth2.googleapis.com/revoke')) {
+        revokedTokens.push(String((opts && opts.body) || ''));
+        return makeResponse(200, {});
+      }
+      return makeResponse(200, {});
+    });
+
+    // 1. Disconnect while keeping cached celebrations
+    const keepRes = await storage.disconnectGoogleAccount({ clearCache: false });
+    expect(keepRes.ok).toBe(true);
+    expect(keepRes.clearedCache).toBe(false);
+    expect(revokedTokens.some((b) => b.includes('session-tok-2'))).toBe(true);
+    expect(revokedTokens.some((b) => b.includes('native-tok-1'))).toBe(true);
+    expect(mockChrome.identity.removeCachedAuthToken).toHaveBeenCalledWith(
+      { token: 'native-tok-1' },
+      expect.any(Function)
+    );
+    const settingsAfterKeep = await storage.getSettings();
+    expect(settingsAfterKeep.hasConnectedCalendar).toBe(false);
+    expect(settingsAfterKeep.reminders).toEqual([14, 7]);
+    expect(await storage.getCachedCelebrationsAsync()).toHaveLength(1);
+
+    // 2. Disconnect with clearCache: true removes cached celebrations
+    const clearRes = await storage.disconnectGoogleAccount({ clearCache: true });
+    expect(clearRes.ok).toBe(true);
+    expect(clearRes.clearedCache).toBe(true);
+    expect(await storage.getCachedCelebrationsAsync()).toHaveLength(0);
+    expect(await storage.getConnectedAccountEmailAsync()).toBeNull();
+  });
 });

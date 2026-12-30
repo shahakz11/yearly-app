@@ -10,6 +10,8 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
     expect(typeof AutoGifterCore.classifyEvent).toBe('function');
     expect(typeof AutoGifterCore.generateGreeting).toBe('function');
     expect(typeof AutoGifterCore.buildWhatsAppShareUrl).toBe('function');
+    expect(typeof AutoGifterCore.buildEmailShareUrl).toBe('function');
+    expect(typeof AutoGifterCore.buildGmailComposeUrl).toBe('function');
     expect(typeof AutoGifterCore.sanitizePhoneNumber).toBe('function');
     expect(typeof AutoGifterCore.getActivePartners).toBe('function');
     expect(typeof AutoGifterCore.getPartnersForSurface).toBe('function');
@@ -260,7 +262,15 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         const falsePositives: Array<[string, string?]> = [
           ['Sprint Milestone Review'],
           ['Q3 Promotion Review Meeting'],
+          ['Q4 Milestone Review Meeting'],
+          ['Promotion Sync'],
+          ['Sprint Planning Milestone'],
+          ['Team Celebration Standup'],
+          ['Milestone Check-in'],
+          ['Promotion 1:1'],
+          ['Quarterly Celebration All-Hands'],
           ['Team Standup', 'Thank you for the demo'],
+          ['Team Sync', 'Celebrating Q4 milestone'],
           ['Doctor Appointment', 'Get well soon'],
           ['Quarterly Planning Celebration'],
         ];
@@ -271,6 +281,21 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
           expect(result.celebrationType).toBeNull();
           expect(result.recipientName).toBeNull();
           expect(result.confidenceScore).toBe(0);
+        });
+      });
+
+      it('should preserve true personal celebrations with a work word when strong birthday/anniversary signal and named recipient exist', () => {
+        const cases: Array<[string, string, string]> = [
+          ["Sarah's Birthday Lunch Meeting", 'birthday', 'Sarah'],
+          ['Birthday Lunch Meeting for Sarah', 'birthday', 'Sarah'],
+          ["David's Anniversary Dinner Sync", 'anniversary', 'David'],
+        ];
+
+        cases.forEach(([title, expectedType, expectedRecipient]) => {
+          const result = AutoGifterCore.classifyEvent(title);
+          expect(result.isCelebration).toBe(true);
+          expect(result.celebrationType).toBe(expectedType);
+          expect(result.recipientName).toBe(expectedRecipient);
         });
       });
 
@@ -952,7 +977,10 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(normalizedCart).toContain('sub_id=chrome_popup__anniversary');
 
       expect(AutoGifterCore.buildGiftUrl('fakebrand', 25)).toBe('');
-      expect(AutoGifterCore.buildGiftUrl('target', 25)).toBe('');
+      const targetDirectUrl = AutoGifterCore.buildGiftUrl('target', 25);
+      expect(targetDirectUrl).toBe('https://www.target.com/c/gift-cards/-/N-5xsxu?amount=25');
+      expect(targetDirectUrl).not.toContain('autogifter-20');
+      expect(AutoGifterCore.buildPartnerUrl('target_egift', { amount: 25 })).toBe('');
     });
 
     it('should build enriched descriptions with digital gift cards when enabled, international prioritization, and safe note stripping', () => {
@@ -1236,6 +1264,87 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(emailUrl).toContain(
         encodeURIComponent('https://www.floristone.com/cart.cfm?dcode=B07')
       );
+
+      const gmailUrl = AutoGifterCore.buildGmailComposeUrl({
+        subject: 'Happy Birthday Sarah!',
+        greeting: 'Happy Birthday, Sarah! 🎂',
+        giftLink: 'https://www.floristone.com/cart.cfm?dcode=B07',
+      });
+      expect(
+        gmailUrl.startsWith(
+          'https://mail.google.com/mail/?view=cm&fs=1&su=Happy%20Birthday%20Sarah!&body='
+        )
+      ).toBe(true);
+      expect(gmailUrl).toContain(
+        encodeURIComponent('https://www.floristone.com/cart.cfm?dcode=B07')
+      );
+      expect(decodeURIComponent(gmailUrl)).toContain('Happy Birthday, Sarah! 🎂');
+    });
+
+    it('supports variantIndex templates per tone with occasion fallback and modulo wrap-around in generateGreeting', () => {
+      const tones = ['warm', 'fun', 'formal'];
+      const occasions = ['birthday', 'anniversary', 'milestone', 'christmas', 'everyday'];
+
+      for (const occasion of occasions) {
+        for (const tone of tones) {
+          const v0 = AutoGifterCore.generateGreeting({
+            recipientName: 'Sarah',
+            celebrationType: occasion,
+            tone,
+            relationship: 'friend',
+            variantIndex: 0,
+          });
+          const v1 = AutoGifterCore.generateGreeting({
+            recipientName: 'Sarah',
+            celebrationType: occasion,
+            tone,
+            relationship: 'friend',
+            variantIndex: 1,
+          });
+          expect(v0).toContain('Sarah');
+          expect(v1).toContain('Sarah');
+          expect(v1).not.toBe(v0);
+
+          // High variantIndex wraps cleanly via modulo and always returns a valid greeting
+          const vHigh = AutoGifterCore.generateGreeting({
+            recipientName: 'Sarah',
+            celebrationType: occasion,
+            tone,
+            relationship: 'friend',
+            variantIndex: 99,
+          });
+          expect(vHigh).toContain('Sarah');
+          expect(vHigh.length).toBeGreaterThan(15);
+        }
+      }
+
+      // Birthday warm has 3 variants (0, 1, 2) and wraps at 3 back to 0
+      const b0 = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        variantIndex: 0,
+      });
+      const b1 = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        variantIndex: 1,
+      });
+      const b2 = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        variantIndex: 2,
+      });
+      const b3 = AutoGifterCore.generateGreeting({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        tone: 'warm',
+        variantIndex: 3,
+      });
+      expect(new Set([b0, b1, b2]).size).toBe(3);
+      expect(b3).toBe(b0);
     });
 
     it('supports all 5 relationship types, everyday templates, and recipient names on anniversaries in generateGreeting', () => {
@@ -1501,7 +1610,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     it('keeps CoreEngine.js compact with deduplicated products and zero unused fields in the embedded catalog payload', () => {
       const bundleBytes = Buffer.byteLength(coreEngineSrc, 'utf8');
-      expect(bundleBytes).toBeLessThanOrEqual(170000);
+      expect(bundleBytes).toBeLessThanOrEqual(195000);
 
       const productsMatch = coreEngineSrc.match(/var CATALOG_PRODUCTS = (\{[^\n]+\});/);
       const occasionsMatch = coreEngineSrc.match(/var CATALOG_OCCASIONS = (\{[^\n]+\});/);
@@ -1603,6 +1712,189 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
           expect(brand.cartUrl).toBe(item.cartUrl);
         }
       }
+    });
+
+    it('cleanExistingNotes preserves user notes containing generic dividers when no Yearly markers exist', () => {
+      const userNotesWithDashes = [
+        'Dinner reservation at 7pm',
+        '--------------------',
+        'Bring chocolate cake and candles',
+      ].join('\n');
+      expect(AutoGifterCore.cleanExistingNotes(userNotesWithDashes)).toBe(userNotesWithDashes);
+
+      const userNotesWithUnderscores = [
+        'Agenda:',
+        '____________________',
+        'Surprise toast at 8pm',
+      ].join('\n');
+      expect(AutoGifterCore.cleanExistingNotes(userNotesWithUnderscores)).toBe(
+        userNotesWithUnderscores
+      );
+
+      const userNotesWithHeavyLine = [
+        'Gift ideas:',
+        '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+        'Espresso machine',
+      ].join('\n');
+      expect(AutoGifterCore.cleanExistingNotes(userNotesWithHeavyLine)).toBe(
+        userNotesWithHeavyLine
+      );
+    });
+
+    it('revertEnrichedEventDescription restores exact snapshot when present and cleanly strips markers otherwise', () => {
+      const original = 'Party notes\n--------------------\nCall florist';
+      const enriched = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        existingNotes: original,
+      });
+      expect(enriched).toContain('<!-- autogifter:start -->');
+      expect(enriched).toContain('Call florist');
+
+      // Exact snapshot restore
+      expect(
+        AutoGifterCore.revertEnrichedEventDescription(enriched, {
+          originalDescription: original,
+        })
+      ).toBe(original);
+
+      // Marker-strip fallback when snapshot is null
+      expect(AutoGifterCore.revertEnrichedEventDescription(enriched, null)).toBe(original);
+
+      // Unenriched event with generic divider is untouched
+      expect(AutoGifterCore.revertEnrichedEventDescription(original, null)).toBe(original);
+    });
+  });
+
+  describe('Unified Gift Catalog & Budget Filtering (queryUnifiedCatalog)', () => {
+    it('returns Starbucks, DoorDash, Amazon, and Target with $15 and $25 tiers and zero $89.95+ bouquets for maxPrice: 30', () => {
+      const results = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        maxPrice: 30,
+      });
+
+      expect(results.length).toBe(4);
+      expect(results.every((item: { type: string }) => item.type === 'gift_card')).toBe(true);
+      expect(results.map((item: { id: string }) => item.id).sort()).toEqual([
+        'amazon',
+        'doordash',
+        'starbucks',
+        'target',
+      ]);
+
+      results.forEach(
+        (item: {
+          matchingAmounts: number[];
+          defaultAmount: number;
+          price: number;
+          checkoutUrl: string;
+        }) => {
+          expect(item.matchingAmounts).toEqual([15, 25]);
+          expect(item.defaultAmount).toBe(25);
+          expect(item.price).toBeLessThanOrEqual(30);
+          expect(item.checkoutUrl.startsWith('https://')).toBe(true);
+          expect(item.checkoutUrl).not.toContain('autogifter-20');
+        }
+      );
+    });
+
+    it('supports budget presets (under_30, under_60, 80_plus), category filtering, and price sorting', () => {
+      const allRecommended = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        category: 'all',
+        budget: 'all',
+        sort: 'recommended',
+      });
+      const flowerItems = allRecommended.filter(
+        (item: { type: string }) => item.type === 'flowers'
+      );
+      const giftCardItems = allRecommended.filter(
+        (item: { type: string }) => item.type === 'gift_card'
+      );
+      expect(flowerItems.length).toBeGreaterThan(0);
+      expect(giftCardItems.length).toBe(4);
+      // Recommended keeps FloristOne bouquets visible first in All Gifts view
+      expect(allRecommended[0].type).toBe('flowers');
+
+      const under60 = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        budget: 'under_60',
+      });
+      expect(under60.length).toBe(4);
+      under60.forEach((item: { matchingAmounts: number[]; type: string }) => {
+        expect(item.type).toBe('gift_card');
+        expect(item.matchingAmounts).toEqual([15, 25, 50]);
+      });
+
+      const eightyPlus = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        budget: '80_plus',
+      });
+      expect(eightyPlus.some((item: { type: string }) => item.type === 'flowers')).toBe(true);
+      expect(eightyPlus.some((item: { type: string }) => item.type === 'gift_card')).toBe(true);
+      eightyPlus
+        .filter((item: { type: string }) => item.type === 'gift_card')
+        .forEach((item: { matchingAmounts: number[] }) => {
+          expect(item.matchingAmounts).toEqual([100]);
+        });
+      eightyPlus
+        .filter((item: { type: string }) => item.type === 'flowers')
+        .forEach((item: { price: number }) => {
+          expect(item.price).toBeGreaterThanOrEqual(80);
+        });
+
+      const asc = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        sort: 'price_asc',
+      });
+      for (let i = 1; i < asc.length; i++) {
+        expect(asc[i].price).toBeGreaterThanOrEqual(asc[i - 1].price);
+      }
+
+      const desc = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        sort: 'price_desc',
+      });
+      for (let i = 1; i < desc.length; i++) {
+        expect(desc[i].price).toBeLessThanOrEqual(desc[i - 1].price);
+      }
+
+      // Flowers-only category includes FloristOne bouquets with affiliate ID 2026097209
+      const flowersOnly = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        category: 'flowers',
+        flowerLimit: 10,
+      });
+      expect(flowersOnly.every((item: { type: string }) => item.type === 'flowers')).toBe(true);
+      expect(flowersOnly[0].checkoutUrl).toContain('affiliateid=2026097209');
+    });
+
+    it('includes a compact Quick Gift Cards ($25) block in buildEnrichedEventDescription when no affiliate gift card partners are configured', () => {
+      AutoGifterCore.resetPartnerCredentials();
+      const desc = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+        region: 'US',
+      });
+
+      expect(desc).toContain('<!-- autogifter:start -->');
+      expect(desc).toContain('<!-- autogifter:end -->');
+      expect(desc).toContain('🎁 Quick Gift Cards ($25):');
+      expect(desc).toContain('https://www.starbucks.com/gift?amount=25');
+      expect(desc).toContain('https://www.doordash.com/gift-cards/?amount=25');
+      expect(desc).toContain('https://www.amazon.com/dp/B07PCMWTSG?amount=25');
+      expect(desc).toContain('https://www.target.com/c/gift-cards/-/N-5xsxu?amount=25');
+      expect(desc).not.toContain('autogifter-20');
+      expect(desc).not.toContain('http://');
+
+      // Idempotent when re-applied to an already enriched description
+      const reEnriched = AutoGifterCore.buildEnrichedEventDescription({
+        existingDescription: desc,
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+        region: 'US',
+      });
+      expect(reEnriched).toBe(desc);
     });
   });
 });

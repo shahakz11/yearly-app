@@ -91,6 +91,7 @@
         supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'DE', 'FR', 'JP', 'AU'],
         isGlobal: true,
         regionLabel: 'Global Digital Delivery',
+        directUrlTemplate: 'https://www.amazon.com/dp/B07PCMWTSG?amount={amount}',
         affiliateUrlTemplate:
           'https://www.amazon.com/dp/B07PCMWTSG?amount={amount}&tag={affiliateId}&ascsubtag={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
       },
@@ -114,6 +115,7 @@
         supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'EU'],
         isGlobal: true,
         regionLabel: 'Global Digital Delivery',
+        directUrlTemplate: 'https://www.starbucks.com/gift?amount={amount}',
         affiliateUrlTemplate: '',
       },
       {
@@ -136,6 +138,7 @@
         supportedRegions: ['US', 'CA', 'AU'],
         isGlobal: false,
         regionLabel: 'US, CA & AU Digital',
+        directUrlTemplate: 'https://www.doordash.com/gift-cards/?amount={amount}',
         affiliateUrlTemplate: '',
       },
       {
@@ -158,6 +161,7 @@
         supportedRegions: ['US'],
         isGlobal: false,
         regionLabel: 'US Only',
+        directUrlTemplate: 'https://www.target.com/c/gift-cards/-/N-5xsxu?amount={amount}',
         affiliateUrlTemplate: '',
       },
       {
@@ -186,101 +190,151 @@
           'https://www.floristone.com/index.cfm?source_id=aff&affiliateid={affiliateId}&subid={subId}',
       },
     ];
+    var UNIFIED_GIFT_CARD_IDS = [
+      'starbucks_egift',
+      'doordash_egift',
+      'amazon_egift',
+      'target_egift',
+    ];
 
     // prettier-ignore
     var CATALOG_PRODUCTS = {"F1-120":{"id":"F1-120","name":"Happy Birthday Balloon Bouquet","price":79.95,"description":"Festive balloon bouquet consisting of 6 latex balloons and 2 mylar Happy Birthday balloons. Balloon types may vary.","thumbnailImage":"https://cdn.floristone.com/small/fam120_t1.jpg","detailImage":"https://cdn.floristone.com/large/fam120_d1.jpg","category":"Balloons"},"B11":{"id":"B11","name":"High Style Bouquet","price":99.95,"description":"The High Style Bouquet is on-trend and ready to wow your special recipient with it's mix of bold and beautiful blooms! Rich red roses, Stargazer Lilies, pink Peruvian Lilies, burgundy mini carnations, pink statice, and lush greens are arranged to perfection by our floral professionals to create a gift of flowers that is set to impress. Presented in a clear glass vase, this fresh flower bouquet is a wonderful way to express your happy anniversary, happy birthday, or thinking of you wishes.","thumbnailImage":"https://cdn.floristone.com/small/B11_t1.jpg","detailImage":"https://cdn.floristone.com/large/B11_d1.jpg","category":"Vase Arrangements"},"B22-5150":{"id":"B22-5150","name":"The Sweet Beginnings Bouquet","price":89.95,"description":"Bringing a blush to their cheeks with each soft, sweet bloom, this stunning spring flower bouquet is ready to surprise and delight your recipient. Clouds of white hydrangea blooms are the base of this arrangement, making the colors of the hot pink roses, pink gerbera daisies, and pink Peruvian Lilies pop against their clean, textured background. Accented with seeded eucalyptus and presented in a hot pink cylinder ceramic vase, this gorgeous flower bouquet is the perfect way to celebrate a birthday, the birth of a new baby girl, or a special anniversary.","thumbnailImage":"https://cdn.floristone.com/small/B22-5150_t1.jpg","detailImage":"https://cdn.floristone.com/large/B22-5150_d1.jpg","category":"Centerpieces"},"C28-4890":{"id":"C28-4890","name":"The Schefflera Arboricola","price":124.95,"description":"The Schefflera Arboricola, or more commonly known as a Dwarf Umbrella Tree, is a lush and vibrant way to bring nature into any space. This incredible plant displays its beautiful foliage presented in a round graphite container for a look of modern sophistication, making it an ideal plant suited to fit into any interior decor. 1 plant.","thumbnailImage":"https://cdn.floristone.com/small/C28-4890_t1.jpg","detailImage":"https://cdn.floristone.com/large/C28-4890_d1.jpg","category":"Plants"},"E8-4810":{"id":"E8-4810","name":"The Graceful Grandeur Rose Bouquet","price":99.95,"description":"The Graceful Grandeur Rose Bouquet offers your special recipient a bright assortment of roses to bring them joy with its exquisite beauty. Cream, orange, hot pink, coral and light pink roses are accented with lush greens and gorgeously arranged within a clear glass vase to create a lovely way to send your love, say thank you or even to extend your happy birthday wishes.","thumbnailImage":"https://cdn.floristone.com/small/E8-4810_t1.jpg","detailImage":"https://cdn.floristone.com/large/E8-4810_d1.jpg","category":"Roses"},"B23-4966":{"id":"B23-4966","name":"The Always True Bouquet","price":89.95,"description":"The Always True Bouquet is blooming with sunlit color and gorgeous grace to create a stunning gift for any of life's special moments. Brilliant orange roses, spray roses and tulips are simply stunning arranged amongst hot pink mini carnations, purple tulips, dark pink Asiatic lilies and lush greens. Presented in a designer rectangular clear glass vase, this fresh flower arrangement will make that perfect impression when sent in honor of a birthday, anniversary or as a way to express your thanks and gratitude.","thumbnailImage":"https://cdn.floristone.com/small/B23-4966_t1.jpg","detailImage":"https://cdn.floristone.com/large/B23-4966_d1.jpg","category":"Vase Arrangements"},"T65-1A":{"id":"T65-1A","name":"Never Let Go","price":159.95,"description":"Let someone special know how much their love means to you by sending them this truly original arrangement. A vision in red with lavender accents, this beautiful gift is a poignant way to celebrate love that endures. 24 pretty red roses with lavender waxflower and greens are delivered in a stunning ruby red cube vase.","thumbnailImage":"https://cdn.floristone.com/small/T65-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T65-1A_d1.jpg","category":"Centerpieces"},"T212-2A":{"id":"T212-2A","name":"Medium Dish Garden","price":109.95,"description":"This planter filled with living plants will also carry comfort and compassion for many months to come. Perfect to send to the home or service. Variety of plants and container style will vary.","thumbnailImage":"https://cdn.floristone.com/small/T212-2A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T212-2A_d1.jpg","category":"Plants"},"B4-4953":{"id":"B4-4953","name":"The Natural Elegance Bouquet","price":89.95,"description":"The Natural Elegance Bouquet exudes the warm comforts and essence of the autumn months with its rich and vibrant colors. Rust Asiatic lilies, orange roses, bronze traditional daisies, yellow chrysanthemums, burgundy mini carnations and lush greens are perfectly arranged to create a simply stunning fresh flower bouquet. Presented in a clear glass cylinder vase lined with red ti leaves to create an elegant finished effect, this flower arrangement makes an excellent way to share in the fun of your special recipient's Thanksgiving get-together, fall birthday, or can be sent to express your thanks or get well wishes.","thumbnailImage":"https://cdn.floristone.com/small/B4-4953_t1.jpg","detailImage":"https://cdn.floristone.com/large/B4-4953_d1.jpg","category":"Centerpieces"},"F1-119":{"id":"F1-119","name":"Happy Anniversary Balloon Bouquet","price":79.95,"description":"Festive balloon bouquet consisting of 6 latex balloons and 2 mylar Happy Anniversary balloons. Balloon types may vary.","thumbnailImage":"https://cdn.floristone.com/small/fam119_t1.jpg","detailImage":"https://cdn.floristone.com/large/fam119_d1.jpg","category":"Balloons"},"B21-4969":{"id":"B21-4969","name":"Pure Perfection Bouquet","price":94.95,"description":"The Pure Perfection Bouquet exudes a bright beauty and bold sophistication to send your sweetest wishes to friends and family near and far. Hot pink roses, carnations, mini carnations and gerbera daisies are accented with brilliant blue iris and lush greens to create a fascinating flower arrangement. Presented in a clear glass cylinder vase lined with a ti leaf green material to give it an elegant and finished look, this gorgeous bouquet is set to make that perfect impression in honor of a birthday, anniversary, or as a way to express your congratulations or thank you sentiments.","thumbnailImage":"https://cdn.floristone.com/small/B21-4969_t1.jpg","detailImage":"https://cdn.floristone.com/large/B21-4969_d1.jpg","category":"Centerpieces"},"B08":{"id":"B08","name":"Pink Posh Bouquet","price":89.95,"description":"The Pink Posh Bouquet is chic and pink to help you celebrate life's most treasured moments in style! Hot pink roses are bright and beautiful arranged amongst pink Asiatic Lilies, pink stock, green button poms, bupleurum and lush greens to create that perfect gift of flowers. Presented in a clear glass vase, this blushing fresh flower arrangement is ready to send your sweetest wishes in honor of a birthday, an anniversary, or as a way to express your thanks and gratitude.","thumbnailImage":"https://cdn.floristone.com/small/B08_t1.jpg","detailImage":"https://cdn.floristone.com/large/B08_d1.jpg","category":"Vase Arrangements"},"T10-1A":{"id":"T10-1A","name":"Roman Holiday","price":149.95,"description":"Want to know the true meaning of a Roman Holiday? If you ask us, it's really a romance holiday where true love blossoms! In this case, it's presented gorgeously. Beautiful dark pink hydrangea, red and lavender roses, carnations in dark purple and lavender, hot pink freesia and lavender phlox are perfectly arranged in a simply lovely cylinder vase.","thumbnailImage":"https://cdn.floristone.com/small/T10-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T10-1A_d1.jpg","category":"Centerpieces"},"T55-1A":{"id":"T55-1A","name":"Heavenly & Harmony","price":94.95,"description":"Heavenly hues and pretty petals are in perfect harmony in this gorgeous arrangement. Lovely for a birthday, anniversary or just because, it's simply stunning! Light pink roses, white asiatic lilies, Queen Anne's lace and salal are beautifully arranged in a glass vase. Heaven sent? Well, someone will think you're an angel for sending it!Style of vase may vary.","thumbnailImage":"https://cdn.floristone.com/small/T55-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T55-1A_d1.jpg","category":"Vase Arrangements"},"B20-4970":{"id":"B20-4970","name":"The Tranquil Bouquet","price":89.95,"description":"This bouquet blooms with a sweet sophistication and style to bring a calming grace to any event or occasion. Hot pink and pink roses are brought together with purple, lavender and fuchsia stock stems accented with pink Peruvian lilies and lush greens to create a simply stunning flower arrangement. Presented in a clear glass bubble bowl vase, this exquisite fresh flower bouquet will make an excellent birthday, anniversary or sympathy gift.","thumbnailImage":"https://cdn.floristone.com/small/B20-4970_t1.jpg","detailImage":"https://cdn.floristone.com/large/B20-4970_d1.jpg","category":"Centerpieces"},"T8-1A":{"id":"T8-1A","name":"Always a Lady","price":149.95,"description":"A gift like this one is always appreciated. An eye-catching display of roses and lilies is perfectly arranged in a feminine vase which makes a beautiful and lasting impression. Elegant white roses and sweet pink asiatic lilies are hand-arranged with greens. It's the perfect way to show you love her always and forever.","thumbnailImage":"https://cdn.floristone.com/small/T8-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T8-1A_d1.jpg","category":"Vase Arrangements"},"E7-4808":{"id":"E7-4808","name":"The Yellow Rose Bouquet","price":99.95,"description":"Sunny yellow roses are a cheery and wonderful gift. Celebrate a birthday, anniversary, graduation or any occasion with this lively bouquet arranged with seeded eucalyptus in a clear glass vase.","thumbnailImage":"https://cdn.floristone.com/small/E7-4808_t1.jpg","detailImage":"https://cdn.floristone.com/large/E7-4808_d1.jpg","category":"Roses"},"F1-600":{"id":"F1-600","name":"Three Dozen Red Roses","price":269.95,"description":"Three dozen premium, long-stemmed red roses is more than a thoughtful gesture. This stunning bouquet creates a memory that lasts a lifetime! Leave them awestruck and ensure you are always remembered.","thumbnailImage":"https://cdn.floristone.com/small/F1-600_t1.jpg","detailImage":"https://cdn.floristone.com/large/F1-600_d1.jpg","category":"Roses"},"F1-121":{"id":"F1-121","name":"I Love You Balloon Bouquet","price":79.95,"description":"Festive balloon bouquet consisting of 6 latex balloons and 2 mylar I Love You balloons. Balloon types may vary.","thumbnailImage":"https://cdn.floristone.com/small/fam121_t1.jpg","detailImage":"https://cdn.floristone.com/large/fam121_d1.jpg","category":"Balloons"},"B19-4387":{"id":"B19-4387","name":"The True Romance Rose Bouquet","price":99.95,"description":"The True Romance Rose Bouquet is the perfect expression of love and passion. A bright burst of color, this bouquet combines red, pink and fuchsia roses, accented with beautiful greens and seated in a clear glass vase, to create a truly romantic representation of your love.","thumbnailImage":"https://cdn.floristone.com/small/B19-4387_t1.jpg","detailImage":"https://cdn.floristone.com/large/B19-4387_d1.jpg","category":"Roses"},"C13-5166":{"id":"C13-5166","name":"The Blushing Beauty Bouquet","price":89.95,"description":"Melt their heart with sun-crushed blooms blossoming with an array of color and light your recipient won't soon forget. Coral and hot pink gerbera daisies captivate the eye surrounded by pink Peruvian Lilies, pink and hot pink gilly flower, pale pink carnations and mini carnations, and lush greens situated beautifully in a modern clear glass vase. A simply wonderful way to send your warmest wishes in honor of their birthday, as a thank you or get well gift, or to shower them with your love and affection!","thumbnailImage":"https://cdn.floristone.com/small/C13-5166_t1.jpg","detailImage":"https://cdn.floristone.com/large/C13-5166_d1.jpg","category":"Vase Arrangements"},"T154-1A":{"id":"T154-1A","name":"Glorious Day","price":119.95,"description":"Some people like their lemonade yellow, while others prefer pink. Guess what? This glorious arrangement caters to both! Pretty pink and lemon yellow blossoms are served up gloriously in a vase. Yellow and light pink roses, pink spray roses and fresh greenery are delivered in a stylish vase.","thumbnailImage":"https://cdn.floristone.com/small/T154-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T154-1A_d1.jpg","category":"Roses"},"E2-4305":{"id":"E2-4305","name":"The Red Rose Bouquet","price":99.95,"description":"Nothing speaks of love so much as a bouquet of beautiful red roses. Arranged with seeded eucalyptus in a classic glass vase, this bouquet is a gift to her heart from yours.","thumbnailImage":"https://cdn.floristone.com/small/E2-4305_t1.jpg","detailImage":"https://cdn.floristone.com/large/E2-4305_d1.jpg","category":"Roses"},"E4-4822":{"id":"E4-4822","name":"The Simply Enchanting Rose Bouquet","price":89.95,"description":"The Simply Enchanting Rose Bouquet brings together lush red roses to make a lasting impression. Gorgeous red roses are simply accented with a variety of fresh greens and perfectly situated in a classic clear glass vase to create a flower bouquet that conveys your hearts deepest desires for love and romance. Arrangement includes 6 stems. Approx. 15H x 12W.","thumbnailImage":"https://cdn.floristone.com/small/E4-4822_t1.jpg","detailImage":"https://cdn.floristone.com/large/E4-4822_d1.jpg","category":"Roses"},"T61-1A":{"id":"T61-1A","name":"My Perfect Love","price":199.95,"description":"When it comes to romance, the red rose rules! And when it comes to delivering romance in a big way, two dozen gorgeous red roses are a brilliant choice. Twenty-four stunning red roses are arranged with greenery and delivered in a feminine vase.","thumbnailImage":"https://cdn.floristone.com/small/T61-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T61-1A_d1.jpg","category":"Roses"},"E4-4819":{"id":"E4-4819","name":"The Blooming Masterpiece Rose Bouquet","price":99.95,"description":"The Blooming Masterpiece Rose Bouquet is a classic expression of love and sweet affection! A dozen red roses arrive accented with lush greens, all beautifully arranged in a clear glass vase. Approximately 17H x 14W.","thumbnailImage":"https://cdn.floristone.com/small/E4-4819_t1.jpg","detailImage":"https://cdn.floristone.com/large/E4-4819_d1.jpg","category":"Roses"},"T9-3A":{"id":"T9-3A","name":"Madly in Love","price":209.95,"description":"If you're crazy about someone and not afraid to show it, this bright jewel-toned arrangement is the perfect way to express your love. Lavender, red and hot pink roses along with coral and red spray roses arranged in a red-hot cube vase are an absolutely beautiful way to get your message across.","thumbnailImage":"https://cdn.floristone.com/small/T9-3A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T9-3A_d1.jpg","category":"Roses"},"T132-1A":{"id":"T132-1A","name":"Silver Elegance Centerpiece","price":89.95,"description":"This silvery centerpiece is so elegant it practically speaks for itself. Perfect for a Christmas, New Year's or any other winter gala, its shimmery sophistication will light up the room. Beautiful winter white hydrangea, asiatic lilies, carnations and greens surround three exquisite silver taper candles. It's as graceful as it is grand.","thumbnailImage":"https://cdn.floristone.com/small/T132-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T132-1A_d1.jpg","category":"Centerpieces"},"B10-5139":{"id":"B10-5139","name":"The Christmas Coziness  Basket","price":94.95,"description":"Adding warmth and a homespun look to your Christmas décor, this fresh and fragrant floral arrangement is a wonderful way to bring color and life to any corner of the home. An assortment of Christmas greens and variegated holly are arranged to perfection in a rectangular stained woodchip basket, accented with clusters of red berries, natural pinecones, and a festive red plaid ribbon. A wonderful holiday gift for your relatives, neighbors, or friends throughout the yuletide season ahead","thumbnailImage":"https://cdn.floristone.com/small/B10-5139_t1.jpg","detailImage":"https://cdn.floristone.com/large/B10-5139_d1.jpg","category":"Centerpieces"},"B13-3602":{"id":"B13-3602","name":"Red Poinsettia Basket (Large)","price":119.95,"description":"The traditional holiday blooming plant, a Christmas Poinsettia, with its dark leaves and deep red flowers is the perfect gift for family and friends.","thumbnailImage":"https://cdn.floristone.com/small/B11-3602_t1.jpg","detailImage":"https://cdn.floristone.com/large/B11-3602_d1.jpg","category":"Plants"},"B12-5135":{"id":"B12-5135","name":"The Winter Wishes Basket","price":94.95,"description":"Taking traditional Christmas colors and turning up the volume to create a bright and brilliant arrangement, this fresh flower bouquet is ready to bring holiday joy to even the darkest corner of your recipient's home. Rich red roses and red carnations are accented with green hypericum berries, green button poms, clusters of shining red glass holiday balls, and an assortment of fragrant Christmas greens. Arranged to perfection in a white wash woodchip basket, this gift of flowers is ready to make a splash as a centerpiece, or when placed on the buffet table or side counter for their holiday gathering.","thumbnailImage":"https://cdn.floristone.com/small/B12-5135_t1.jpg","detailImage":"https://cdn.floristone.com/large/B12-5135_d1.jpg","category":"Centerpieces"},"B13-3601":{"id":"B13-3601","name":"Red Poinsettia Basket (Small)","price":94.95,"description":"The traditional holiday blooming plant, a Christmas Poinsettia, with its dark leaves and deep red flowers is the perfect gift for family and friends.","thumbnailImage":"https://cdn.floristone.com/small/B11-3601_t1.jpg","detailImage":"https://cdn.floristone.com/large/B11-3601_d1.jpg","category":"Plants"},"B30-4340":{"id":"B30-4340","name":"The Justice Basket","price":89.95,"description":"The Justice Basket is a perfect display of patriotic beauty. Red spray roses, carnations and miniature carnations are accented with a spray of white standard daisies presented in a whitewash basket gorgeously accented with a blue designer ribbon to create a floral arrangement that will do your heartfelt sentiment justice.","thumbnailImage":"https://cdn.floristone.com/small/B30-4340_t1.jpg","detailImage":"https://cdn.floristone.com/large/B30-4340_d1.jpg","category":"Centerpieces"},"B30-4341":{"id":"B30-4341","name":"The Independence Bouquet","price":89.95,"description":"The Independence Bouquet will dazzle your recipient this Summer just in time for the exciting celebration that the Fourth of July brings. Brilliant red roses and white Asiatic lilies are subtly accented with Queen Anne's Lace and a sheer blue ribbon all perfectly presented in a clear glass bubble bowl creating a gorgeous gift that will make their holiday complete.","thumbnailImage":"https://cdn.floristone.com/small/B30-4341_t1.jpg","detailImage":"https://cdn.floristone.com/large/B30-4341_d1.jpg","category":"Vase Arrangements"},"B30-4433":{"id":"B30-4433","name":"The American Glory Bouquet","price":89.95,"description":"The American Glory Bouquet bursts with patriotic pride and heartfelt beauty. Blue delphinium, bright red carnations and mini carnations and brilliant white Asiatic lilies create a spectacular display arranged amongst American Flags in a round whitewash basket, creating a lovely way to celebrate this coming July 4th holiday.","thumbnailImage":"https://cdn.floristone.com/small/B30-4433_t1.jpg","detailImage":"https://cdn.floristone.com/large/B30-4433_d1.jpg","category":"Centerpieces"},"B30-4434":{"id":"B30-4434","name":"The Unity Bouquet","price":89.95,"description":"The Unity Bouquet sparks the hearts of all Americans with its patriotic beauty and dazzling color. Bright red roses mingle with blue iris arranged amongst white Peruvian lilies and assorted greens. Accented with two American Flags and a red, white and blue ribbon, this stunning bouquet arrives arranged in a clear glass vase to create a gorgeous way to celebrate our Independence Day.","thumbnailImage":"https://cdn.floristone.com/small/B30-4434_t1.jpg","detailImage":"https://cdn.floristone.com/large/B30-4434_d1.jpg","category":"Vase Arrangements"},"T163-2A":{"id":"T163-2A","name":"America the Beautiful","price":89.95,"description":"This patriotic arrangement is such a stunning way to honor the courage, the character, the people and the places in this country we call home. Red roses and carnations, white asiatic lilies and alstroemeria, blue statice and an American flag fill an exclusive blue glass cube. It's certain to be appreciated from sea to shining sea.","thumbnailImage":"https://cdn.floristone.com/small/T163-2A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T163-2A_d1.jpg","category":"Centerpieces"},"B2-4957":{"id":"B2-4957","name":"The Harvest Heartstrings Bouquet","price":89.95,"description":"The Harvest Heartstrings Bouquet brings sunlit autumn beauty straight to their door. Unforgettable mini sunflowers catch the eye at every turn surrounded by yellow Asiatic lilies, red dianthus, orange spray roses and lush greens to create a stunning fresh flower arrangement. Presented in a clear glass gathered square vase and accented throughout with red glycerized oak leaves, this flower bouquet is set to make an excellent birthday, thank you, get well or Thanksgiving gift.","thumbnailImage":"https://cdn.floristone.com/small/B2-4957_t1.jpg","detailImage":"https://cdn.floristone.com/large/B2-4957_d1.jpg","category":"Vase Arrangements"},"T167-1A":{"id":"T167-1A","name":"Fall Fantasia","price":94.95,"description":"Absolutely exquisite! This bouquet is a fall flower fantasy come true. All the richness of this colorful season is captured in a stylish glass vase. So pretty, you might have to order one for a friend and one for yourself! Beautiful orange and red roses, yellow asiatic lilies, autumn oak leaves and more are beautifully arranged in a vase. Isn't fall fantastic?","thumbnailImage":"https://cdn.floristone.com/small/T167-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T167-1A_d1.jpg","category":"Vase Arrangements"},"B3-4413":{"id":"B3-4413","name":"The Harvest Home Cornucopia","price":89.95,"description":"Offer happy wishes and abundant beauty this harvest season with our traditional cornucopia bursting with Fall's richest hues. The royal combination of orange roses, peach lilies, burgundy mini carnations, eucalyptus and lush greens, arranged in a natural cornucopia basket, create a dazzling display of Autumn elegance your special recipient will treasure.","thumbnailImage":"https://cdn.floristone.com/small/B3-4413_t1.jpg","detailImage":"https://cdn.floristone.com/large/B3-4413_d1.jpg","category":"Arrangements"},"T171-1A":{"id":"T171-1A","name":"Pure Happiness","price":94.95,"description":"Pure happiness is what this pretty bouquet delivers – whether you're sending it for a fall birthday, Thanksgiving, thank you, or simply just because. Surely, no one can be in the presence of something so inherently happy and not smile. Sunny sunflowers, red roses and miniature carnations, bronze daisy spray chrysanthemums, large lavender monte cassino asters and autumn greens are beautifully arranged in a clear glass vase.","thumbnailImage":"https://cdn.floristone.com/small/T171-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T171-1A_d1.jpg","category":"Centerpieces"},"B21-5145":{"id":"B21-5145","name":"The Blushing Invitations Bouquet","price":89.95,"description":"Exuding a special charm, with a casual fresh-from-the-garden look, this gorgeous spring bouquet is the perfect way to delight your recipient in honor of any of life's most treasured moments. Peach gerbera daisies are soft and sophisticated surrounded by pink roses, pink snapdragons, pink mini carnations, purple liatris, and lush greens arranged with an artist's eye in a gathered square clear glass vase. A wonderful way to celebrate a spring birthday, Mother's Day, or to express your thanks and gratitude.","thumbnailImage":"https://cdn.floristone.com/small/B21-5145_t1.jpg","detailImage":"https://cdn.floristone.com/large/B21-5145_d1.jpg","category":"Vase Arrangements"},"T37-1A":{"id":"T37-1A","name":"Cotton Candy","price":94.95,"description":"What a sweet way to celebrate the arrival of sugar and spice and everything nice! This pretty arrangement will delight any new mom or mom-to-be, that's for sure! Feminine flowers fill a charming ribbon-wrapped vase. It's a beautiful thing! Pretty pink roses, spray roses and miniature carnations, white button spray chrysanthemums, lavender limonium and green pittosporum fill a spring glass vase that's wrapped with a pink satin ribbon. It's confection perfection!","thumbnailImage":"https://cdn.floristone.com/small/T37-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T37-1A_d1.jpg","category":"Vase Arrangements"},"B21-5205":{"id":"B21-5205","name":"The Spring Sunshine Bouquet","price":89.95,"description":"Ready to wake your recipient up to the arrival of the spring season with a bright array of sun crushed blooms, this vibrant flower bouquet exudes fun and beauty to their day. A bold rush of yellow, this flower arrangement brings together roses, daisies, gerbera daisies, and solidago accented with red and yellow tulips, lush greens, and tropical leaves. Arranged beautifully in a clear glass cubed vase to give it a modern trend forward look they will adore, this spring flower bouquet is ready to celebrate a birthday, Mother's Day, or Easter in blooming style.","thumbnailImage":"https://cdn.floristone.com/small/B21-5205_t1.jpg","detailImage":"https://cdn.floristone.com/large/B21-5205_d1.jpg","category":"Centerpieces"},"C14-4851":{"id":"C14-4851","name":"Garden Walk Bouquet","price":114.95,"description":"The Garden Walk Bouquet is an exquisite expression of natural beauty and grace. Assorted lavender roses, rich red roses, purple stock and lush greens have a fresh look of floral elegance presented in a modern clear glass vase to create a sweet sentiment ideal to celebrate any of life's special moments.","thumbnailImage":"https://cdn.floristone.com/small/C14-4851_t1.jpg","detailImage":"https://cdn.floristone.com/large/C14-4851_d1.jpg","category":"Vase Arrangements"},"T64-1A":{"id":"T64-1A","name":"Always on My Mind","price":99.95,"description":"A dozen gorgeous red roses are the perfect romantic gift to send to the one who's always on your mind and in your heart. Say I love you by sending this lovely arrangement of twelve radiant red roses and fresh greens delivered in a beautiful spring garden vase. Love always.","thumbnailImage":"https://cdn.floristone.com/small/T64-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T64-1A_d1.jpg","category":"Roses"},"B2-5123":{"id":"B2-5123","name":"The Vibrant Views Bouquet","price":89.95,"description":"Blooming with a vibrant light that can't be denied, this brilliant fall flower bouquet is ready to lift any mood and raise any spirit throughout the autumn months ahead. Swirling orange roses, orange spray roses, and star-shaped peach Asiatic Lilies are surrounded with the eye-catching textures of yellow solidago, bittersweet stems, aralia leaves and lush greens with brilliant yellow gourd accents tucked in a just the right spot, all beautifully arranged in an orange ceramic cylinder vase. A wonderful fall birthday, get well, thank you, or happy harvest gift!","thumbnailImage":"https://cdn.floristone.com/small/B2-5123_t1.jpg","detailImage":"https://cdn.floristone.com/large/B2-5123_d1.jpg","category":"Vase Arrangements"},"E9-4817":{"id":"E9-4817","name":"Sundance Rose Bouquet","price":114.95,"description":"The Rose Bouquet employs a soft assortment of roses to create a sweet and stunning arrangement. Cream, white, orange and pink roses are simply brought together in a clear glass bubble bowl vase to make an exquisite flower bouquet set to warm their heart when extending your warmest wishes for their birthday or just to say thinking of you.","thumbnailImage":"https://cdn.floristone.com/small/E9-4817_t1.jpg","detailImage":"https://cdn.floristone.com/large/E9-4817_d1.jpg","category":"Roses"},"B14":{"id":"B14","name":"Free Spirit Bouquet","price":89.95,"description":"The Free Spirit Bouquet celebrates life's most treasured moments in alluring blues and purples to create a fantastic gift of flowers. Inviting blue iris blooms add depth and texture to this fresh flower arrangement when set against lavender daisies, lavender statice, green button poms, and lush greens. Presented in a clear glass vase, this beautiful flower bouquet creates an impressive congratulations, thinking of you, or thank you gift.","thumbnailImage":"https://cdn.floristone.com/small/B14_t1.jpg","detailImage":"https://cdn.floristone.com/large/B14_d1.jpg","category":"Vase Arrangements"},"B25-4126":{"id":"B25-4126","name":"Spirit of Spring","price":89.95,"description":"Capture the Spirit of Spring with this traditional bouquet. A handled bamboo basket holds bold purple iris and statice that defer to lemon yellow Asiatic lilies, soft yellow carnations and bright yellow daisy poms. It's the perfect petite basket to celebrate any occasion.","thumbnailImage":"https://cdn.floristone.com/small/B25-4126_t1.jpg","detailImage":"https://cdn.floristone.com/large/B25-4126_d1.jpg","category":"Centerpieces"},"B19-5143":{"id":"B19-5143","name":"Peace & Light Hanukkah Bouquet","price":104.95,"description":"A soft, charming, and stylish flower bouquet, this arrangement exudes warmth and light in celebration of Hanukkah helping you celebrate with those recipient's close to your heart. Clouds of blue hydrangea standout amongst the clean white of roses, carnations, and Peruvian Lilies accented with lush greens while seated in a modern blue glass cubed vase. A memorable way to spread peace, light, and love throughout the this festive holiday season!","thumbnailImage":"https://cdn.floristone.com/small/B19-5143_t1.jpg","detailImage":"https://cdn.floristone.com/large/B19-5143_d1.jpg","category":"Centerpieces"},"FAA-103":{"id":"FAA-103","name":"Fresh","price":84.95,"description":"Fresh is a one-sided arrangement vase arrangement that is pure, alive and fresh. Fresh comes in a slender vase and includes hot pink spray roses, montecasino and white daisy pompons.","thumbnailImage":"https://cdn.floristone.com/small/FAA-103.jpg","detailImage":"https://cdn.floristone.com/large/FAA-103.jpg","category":"Arrangements"},"FAA-121":{"id":"FAA-121","name":"Petal Splendor","price":94.95,"description":"Petal Splendor is a centerpiece comes in a glass tropical vasefilled with lavender snapdragons, white alstroemeria, pink standard carnations, lavender daisy pompons.","thumbnailImage":"https://cdn.floristone.com/small/FAA-121.jpg","detailImage":"https://cdn.floristone.com/large/FAA-121.jpg","category":"Arrangements"},"FAA-129":{"id":"FAA-129","name":"Lively Flower Arrangement","price":84.95,"description":"Lively Flower Arrangements is a vibrant centerpiece arrangement in a clear glass cylinder vase that includes peach asiatic lilies and white alstroemeria.","thumbnailImage":"https://cdn.floristone.com/small/FAA-129.jpg","detailImage":"https://cdn.floristone.com/large/FAA-129.jpg","category":"Arrangements"},"T105-1A":{"id":"T105-1A","name":"Simply Elegant Spathiphyllum","price":94.95,"description":"Also known as the peace lily, this dark leafy plant with its delicate white blossoms makes a simply elegant gift. There's nothing small about the sentiment delivered along with this pretty plant. A brilliant green spathiphyllum is delivered in a natural wicker basket. Long live elegance!","thumbnailImage":"https://cdn.floristone.com/small/T105-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T105-1A_d1.jpg","category":"Plants"},"FAA-123":{"id":"FAA-123","name":"Orange Splash Bouquet","price":94.95,"description":"Orange Splash Bouquet is a splash of color. This centerpiece is an all-around flower arrangement in a clear glass bubble bowl that includes orange asiatic lilies, red gerbera daisies, orange miniature carnations, and peach hypericum.","thumbnailImage":"https://cdn.floristone.com/small/FAA-123.jpg","detailImage":"https://cdn.floristone.com/large/FAA-123.jpg","category":"Arrangements"},"FAA-125":{"id":"FAA-125","name":"Gerbera and Rose Bouquet","price":94.95,"description":"The Gerbera and Rose Bouquet is a centerpiece in an clear glass bubble bowl that includes yellow gerbera daisies, red spray roses, yellow alstroemeria and solidago for filler.","thumbnailImage":"https://cdn.floristone.com/small/FAA-125.jpg","detailImage":"https://cdn.floristone.com/large/FAA-125.jpg","category":"Arrangements"},"FAA-311":{"id":"FAA-311","name":"Splendid","price":84.95,"description":"Splendid is centerpiece arrangement in whitewash handled basket to with yellow roses, pink spray roses, white daisy pompons, yellow cushion pompons, purple statice, lavender montecasino and lavender waxflower for filler.","thumbnailImage":"https://cdn.floristone.com/small/FAA-311.jpg","detailImage":"https://cdn.floristone.com/large/FAA-311.jpg","category":"Arrangements"},"T128-2A":{"id":"T128-2A","name":"Be My Love","price":94.95,"description":"Add some romance with this rich arrangement of luxurious flowers in classic Valentine's colors. Red roses, white lilies and playful daisies are gathered in a ruby red vase!","thumbnailImage":"https://cdn.floristone.com/small/T128-2A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T128-2A_d1.jpg","category":"Vase Arrangements"},"FAA-317":{"id":"FAA-317","name":"The Happy Yellow Basket","price":84.95,"description":"The Happy Yellow Basket is a basket of yellow flowers contrasted against some striking but subtle purple. This centerpiece is made in a brown handled basket that has yellow gerbera daisies, yellow standard carnations, yellow alstroemeria, purple daisy pompons, and yellow solidago and baby's breath for filler.","thumbnailImage":"https://cdn.floristone.com/small/FAA-317.jpg","detailImage":"https://cdn.floristone.com/large/FAA-317.jpg","category":"Arrangements"},"B25-4401":{"id":"B25-4401","name":"The Deep Emotions Rose Bouquet by Better Homes and Gardens","price":89.95,"description":"The Deep Emotions Rose Bouquet showers your special recipient with affection and admiration in sun-crushed hues. Deep fuchsia roses and spray roses share the spotlight with bright orange roses, green hypericum berries and lily grass blades gorgeously arranged in a clear glass vase. Fresh and eye-catching with extraordinary color, this bouquet will evoke warm feelings with its undeniable charm.","thumbnailImage":"https://cdn.floristone.com/small/B25-4401_t1.jpg","detailImage":"https://cdn.floristone.com/large/B25-4401_d1.jpg","category":"Vase Arrangements"},"C9-5162":{"id":"C9-5162","name":"The Light of My Life Bouquet","price":94.95,"description":"They always brighten your day and now it's time to return the favor. Send light and love with this gorgeous flower arrangement, bringing together orange Asiatic Lilies, fuchsia carnations, and red Peruvian Lilies, beautifully accented with lavender button poms and lush greens in a classic clear glass vase. A warm and sunny way to express your appreciation for your recipient's place in your life, this flower bouquet is that perfect birthday, anniversary, or thank you gift!","thumbnailImage":"https://cdn.floristone.com/small/C9-5162_t1.jpg","detailImage":"https://cdn.floristone.com/large/C9-5162_d1.jpg","category":"Vase Arrangements"},"B23-5148":{"id":"B23-5148","name":"The Blooming Visions Bouquet","price":89.95,"description":"Elegant and chic, this flower bouquet is laced in lavender to send your love, kindness, and gratitude to your recipient this spring season. Lavender roses and purple double lisianthus flaunt their twilight inspired beauty, mingling amongst purple button poms, purple larkspur, pink limonium, and lush greens, presented in a purple swirled glass vase. The perfect thank you, birthday, or Mother's Day gift.","thumbnailImage":"https://cdn.floristone.com/small/B23-5148_t1.jpg","detailImage":"https://cdn.floristone.com/large/B23-5148_d1.jpg","category":"Vase Arrangements"},"T49-1A":{"id":"T49-1A","name":"Steal the Show","price":114.95,"description":"You won't have to worry about any other bouquet upstaging this gift! At over two feet tall, this is a fabulous way to show someone how much they mean to you. Lovely lavender roses, alstroemeria, larkspur, freesia, matsumoto asters and limonium are joined by light pink snapdragons, purple monte cassino asters and statice in an exclusive lavender vase. The bouquet will definitely steal the show. You might even steal someone's heart.Container and/ or color of container may vary.","thumbnailImage":"https://cdn.floristone.com/small/T49-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T49-1A_d1.jpg","category":"Vase Arrangements"},"T9-2A":{"id":"T9-2A","name":"Delicate Dozen","price":114.95,"description":"As soft and delicate as the first blush of love, this rose bouquet carries a lot of romance. Gorgeous sweet pink roses arranged in a clear glass vase sends such a beautiful message of love, it just might leave you and your love blushing.","thumbnailImage":"https://cdn.floristone.com/small/T9-2A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T9-2A_d1.jpg","category":"Vase Arrangements"},"F1-118":{"id":"F1-118","name":"Get Well Balloon Bouquet","price":79.95,"description":"Balloon bouquet consisting of 6 latex balloons and 2 mylar Get Well balloons. Balloon types may vary.","thumbnailImage":"https://cdn.floristone.com/small/fam118_t1.jpg","detailImage":"https://cdn.floristone.com/large/fam118_d1.jpg","category":"Balloons"},"B07":{"id":"B07","name":"Best Day Bouquet","price":94.95,"description":"The Best Day Bouquet is ready to create a moment your recipient will always remember! An instant mood booster with it's mix of bright bold colors, this gorgeous fresh flower arrangement brings together sunflowers, hot pink roses, purple double lisianthus, orange LA Hybrid Lilies, yellow snapdragons, green button poms, and lush greens to make this day, their best day. Presented in a clear glass vase, this fresh flower arrangement is made just for you to help you send your warmest birthday, congratulations, or get well wishes to your favorite friends and family.","thumbnailImage":"https://cdn.floristone.com/small/B07_t1.jpg","detailImage":"https://cdn.floristone.com/large/B07_d1.jpg","category":"Vase Arrangements"},"FAA-105":{"id":"FAA-105","name":"Simply Rose","price":114.95,"description":"Nothing is more classic than a dozen red roses. One dozen red roses are presented as a one-sided arrangement with leather leaf and salal in a clear glass vase.","thumbnailImage":"https://cdn.floristone.com/small/FAA-105.jpg","detailImage":"https://cdn.floristone.com/large/FAA-105.jpg","category":"Arrangements"},"T27-2A":{"id":"T27-2A","name":"Basket Full of Wishes","price":94.95,"description":"Wishes do come true, by the basketful, actually. This delightful arrangement is so full of sunny blossoms, it even includes a pretty yellow butterfly who obviously feels right at home, basking in the warmth. Brilliant yellow spray roses, asiatic lilies, miniature gerberas, carnations, alstroemeria, button spray chrysanthemums and delightful greenery are joined by a delicate butterfly in an oval basket. It's a basket of wonder and wishes!","thumbnailImage":"https://cdn.floristone.com/small/T27-2A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T27-2A_d1.jpg","category":"Centerpieces"},"B21-4968":{"id":"B21-4968","name":"The Bright Lights Bouquet","price":89.95,"description":"The Bright Lights Bouquet brings color and beauty straight to your special recipient's door! Yellow Asiatic lilies, pink roses, purple stock, lavender monte casino asters, pink carnations, pink mini carnations and lush greens are brought together to create a sweetly fascinating flower arrangement. Presented in a square lavender pastel washed basket, this fresh flower bouquet is set to make an excellent birthday, thank you or get well gift.","thumbnailImage":"https://cdn.floristone.com/small/B21-4968_t1.jpg","detailImage":"https://cdn.floristone.com/large/B21-4968_d1.jpg","category":"Centerpieces"},"T212-3A":{"id":"T212-3A","name":"Small Garden Dish","price":89.95,"description":"A lovely array of cheerful plants is just the right size for a mid-size desk or table. It's also just the right choice for that special someone. Variety of plants and container style will vary.","thumbnailImage":"https://cdn.floristone.com/small/T212-3A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T212-3A_d1.jpg","category":"Plants"},"C30-4572":{"id":"C30-4572","name":"Fruit & Flowers Basket","price":94.95,"description":"The Fruit & Flowers Basket is a thoughtful gift that conveys your warmest sentiments. Pink roses, pink stock, orange spray roses, green gladiolus, variegated ivy, and lush greens are arranged amongst a collection of fruit, gorgeously seated in a large green basket to create a stunning gift.","thumbnailImage":"https://cdn.floristone.com/small/C30-4572_t1.jpg","detailImage":"https://cdn.floristone.com/large/C30-4572_d1.jpg","category":"Fruit Baskets"},"B4-5128":{"id":"B4-5128","name":"The Autumn Roads Bouquet","price":89.95,"description":"Leading to a journey full of crisp fresh air and harvest sunlight, this stunning fall bouquet weaves together the fabric of this festive season. Bronze chrysanthemums, orange Peruvian Lilies, and butterscotch daisies blend together to create a warm and inviting bouquet accented with lush greens and dried wheat stems to give it a homespun, natural look. Presented in classic clear glass vase tied with a copper satin ribbon at the neck, this autumn flower arrangement is set to create a memorable thank you, thinking of you, or Thanksgiving gift.","thumbnailImage":"https://cdn.floristone.com/small/B4-5128_t1.jpg","detailImage":"https://cdn.floristone.com/large/B4-5128_d1.jpg","category":"Vase Arrangements"},"FAA-109":{"id":"FAA-109","name":"Lily Surprise","price":94.95,"description":"Lily Surprise is an centerpiece, all around arrangement, in a clear glass cylinder vase that includes orange Asiatic Lilies, yellow Roses, green Kermit Pompons, purple statice for filler. The orange Asiatic lilies make this arrangement pop!","thumbnailImage":"https://cdn.floristone.com/small/FAA-109.jpg","detailImage":"https://cdn.floristone.com/large/FAA-109.jpg","category":"Arrangements"},"B5-5122":{"id":"B5-5122","name":"The Abundant Harvest Basket","price":89.95,"description":"Doting on fall color and harvest beauty, this fresh flower arrangement exhibits deep burgundy hues against alluring oranges to create a unique moment for your recipient. Orange roses have a truly charming look surrounded by orange carnations, orange Peruvian Lilies, and peach hypericum berries, offset by burgundy mini carnations and lush greens for an enchanting affect. Presented in a rectangular stained woodchip basket, this harvest flower arrangement is a sensational way to express your love and gratitude throughout the fall months ahead.","thumbnailImage":"https://cdn.floristone.com/small/B5-5122_t1.jpg","detailImage":"https://cdn.floristone.com/large/B5-5122_d1.jpg","category":"Centerpieces"},"FAA-119":{"id":"FAA-119","name":"Lavish Surprise","price":94.95,"description":"Lavish Surprise is centerpiece clear glass cube vase filled with pink Asiatic lilies, yellow spray roses and limonium for filler.","thumbnailImage":"https://cdn.floristone.com/small/FAA-119.jpg","detailImage":"https://cdn.floristone.com/large/FAA-119.jpg","category":"Arrangements"},"B6-5126":{"id":"B6-5126","name":"The Autumn Treasures Bouquet","price":89.95,"description":"Mirroring the hue of a great cabernet, sipped on a cool autumn day, this elegant flower bouquet is sure to capture their heart. Rich red roses, burgundy daisies, burgundy carnations, and red Asiatic Lilies are accented with red hypericum berries, seeded eucalyptus, and glycerized oak leaf stems styled in a ruby glass vase. An impressive thank you, birthday, or Thanksgiving gift.","thumbnailImage":"https://cdn.floristone.com/small/B6-5126_t1.jpg","detailImage":"https://cdn.floristone.com/large/B6-5126_d1.jpg","category":"Vase Arrangements"},"C10-5180":{"id":"C10-5180","name":"The Thoughtful Expressions Bouquet","price":89.95,"description":"Brilliantly rosy in color, this fresh flower arrangement is out to have your recipient tickled pink with delight. Hot pink carnations and mini carnations start as the color base surrounded by the deeper red hues of roses, carnations, and Peruvian Lilies, accented with the lighter shade brought on by lavender button poms contrasting with assorted greens for a full and lush effect. Presented in a classic clear glass vase, this eye-catching flower bouquet is a standout thank you, thinking of you, or happy birthday gift","thumbnailImage":"https://cdn.floristone.com/small/C10-5180_t1.jpg","detailImage":"https://cdn.floristone.com/large/C10-5180_d1.jpg","category":"Vase Arrangements"},"C11-5171":{"id":"C11-5171","name":"The Soft Persuasion Bouquet","price":89.95,"description":"Blossoming with a blushing grace and casual appeal your recipient will adore, this fresh flower arrangement will persuade them to see the beauty of all that surrounds them. Pink Asiatic Lilies are the star of this bouquet surrounded by hot pink carnations, hot pink roses, yellow solidago, green button poms, and lush greens, arranged to perfection in an oval woodchip basket to give it a chic country garden styling. A lovely way to say thank you, get well, or congratulations!","thumbnailImage":"https://cdn.floristone.com/small/C11-5171_t1.jpg","detailImage":"https://cdn.floristone.com/large/C11-5171_d1.jpg","category":"Centerpieces"},"F1-116":{"id":"F1-116","name":"Baby Boy Balloon Bouquet","price":79.95,"description":"Festive balloon bouquet consisting of 6 latex balloons and 2 mylar Baby Boy balloons. Balloon types may vary.","thumbnailImage":"https://cdn.floristone.com/small/fam116_t1.jpg","detailImage":"https://cdn.floristone.com/large/fam116_d1.jpg","category":"Balloons"},"E8-4812":{"id":"E8-4812","name":"The White Rose Bouquet","price":99.95,"description":"The beauty of white roses is unchallenged. Representing innocence, their versatility makes them a favorite gift to offer congratulations for graduation, engagements, bridal showers, new baby, or even a gift of sympathy.","thumbnailImage":"https://cdn.floristone.com/small/E8-4812_t1.jpg","detailImage":"https://cdn.floristone.com/large/E8-4812_d1.jpg","category":"Roses"},"F1-117":{"id":"F1-117","name":"Baby Girl Balloon Bouquet","price":79.95,"description":"Festive balloon bouquet consisting of 6 latex balloons and 2 mylar Baby Girl balloons. Balloon types may vary.","thumbnailImage":"https://cdn.floristone.com/small/fam117_t1.jpg","detailImage":"https://cdn.floristone.com/large/fam117_d1.jpg","category":"Balloons"},"F1-122":{"id":"F1-122","name":"Precious Pink Roses","price":99.95,"description":"Offer your eternal love and adoration with one dozen soft pink roses arranged with baby’s breath and lush greens in a clear glass vase.","thumbnailImage":"https://cdn.floristone.com/small/F1-122_t1.jpg","detailImage":"https://cdn.floristone.com/large/F1-122_d1.jpg","category":"Roses"},"FAA-313":{"id":"FAA-313","name":"Happiness Flower Basket","price":84.95,"description":"The Happiness Flower Basket brings brings happiness and joy to the lucky recipient. This centerpiece comes in a brown handled basket filled with hot pink matsumoto asters, white alstroemeria, purple standard carnations, lavender daisy pompons and baby's breath for filler.","thumbnailImage":"https://cdn.floristone.com/small/FAA-313.jpg","detailImage":"https://cdn.floristone.com/large/FAA-313.jpg","category":"Arrangements"},"T67-3A":{"id":"T67-3A","name":"Parisian Pinks","price":114.95,"description":"Named after the most romantic city in the world, this pretty rose arrangement delivers romance ever so beautifully. Light pink roses symbolize femininity, elegance and refinement, especially when they are perfectly arranged in a white French country pot. Enchanting light pink roses and spray roses arranged with delicate Queen Anne's lace and greens are delivered in an exclusive ceramic container. C'est magnifique!Color and style of container may vary.","thumbnailImage":"https://cdn.floristone.com/small/T67-3A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T67-3A_d1.jpg","category":"Centerpieces"},"D7-4903":{"id":"D7-4903","name":"Boys Are Best! Bouquet","price":109.95,"description":"The Boys Are Best! Bouquet is blooming with sweet love to congratulate the new family on their darling baby boy! Lavender roses, blue iris, lavender carnations, lavender daisies, white Asiatic lilies and lush greens are beautifully arranged in a round whitewash woodchip basket. Presented with a Mylar balloon declaring, It's a Boy! this incredible flower arrangement is the perfect welcome for their new addition.","thumbnailImage":"https://cdn.floristone.com/small/D7-4903_t1.jpg","detailImage":"https://cdn.floristone.com/large/D7-4903_d1.jpg","category":"Balloons"},"T69-1A":{"id":"T69-1A","name":"Victorian Romance","price":114.95,"description":"Romance blossoms beautifully within this elegant bouquet. The serenity and innocence of cream-colored roses is in delightful juxtaposition with lavender waxflower and fresh ivy greens. It's as romantic as a stroll through the English countryside. A dozen crème roses, lavender waxflower and ivy are perfectly arranged in a glass vase.","thumbnailImage":"https://cdn.floristone.com/small/T69-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T69-1A_d1.jpg","category":"Vase Arrangements"},"C23-4886":{"id":"C23-4886","name":"French Garden","price":89.95,"description":"The French Garden employs lush, green plants to create a gift ideal for any of life's special occasions. Containing a varied assortment of green plants, this dish garden arrives presented in a basket to create a wonderful way to send your sentiments across the miles. Variety of plants and basket style will vary.","thumbnailImage":"https://cdn.floristone.com/small/C23-4886_t1.jpg","detailImage":"https://cdn.floristone.com/large/C23-4886_d1.jpg","category":"Plants"},"C27-4527":{"id":"C27-4527","name":"The Loving Light Dishgarden","price":89.95,"description":"The Loving Light Dishgarden is a ray of hope and a beautiful symbol of eternal life offered through our finest collection of plants. Adorned with a yellow fresh cut chrusanthemums, this gorgeous dishgarden will bring comfort and extend sympathy throughout the months ahead. Variety of plants and basket style will vary.","thumbnailImage":"https://cdn.floristone.com/small/C27-4527_t1.jpg","detailImage":"https://cdn.floristone.com/large/C27-4527_d1.jpg","category":"Plants"},"T152-1A":{"id":"T152-1A","name":"Here Comes The Sun","price":114.95,"description":"Here comes the sun and it's all bright, especially when it comes to this gorgeous bouquet. Anyone who receives this golden arrangement will definitely feel its warmth. As if green roses next to yellow sunflowers and snapdragons weren't brilliant enough, we've added white stock, green button spray chrysanthemums in a  vase.Vase may vary.","thumbnailImage":"https://cdn.floristone.com/small/T152-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T152-1A_d1.jpg","category":"Vase Arrangements"},"T106-1A":{"id":"T106-1A","name":"Emerald Garden Basket","price":94.95,"description":"You don't have to follow the yellow brick road to find this emerald jewel. All kinds of gorgeous greens fill this basket that makes a perfect gift for men or women. Celebration or sympathy. Birthday or any day. So beautiful and bountiful it will deliver any message eloquently. Variety of plants and container style will vary.","thumbnailImage":"https://cdn.floristone.com/small/T106-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T106-1A_d1.jpg","category":"Plants"},"T106-2A":{"id":"T106-2A","name":"Stately Croton","price":89.95,"description":"The croton is dignified and delightful. Its glossy green leaves carry vibrant accents of red and orange, making it the perfect plant for a wide variety of locations. Easy to care for and easy to love, this is one plant that is sure to brighten everyone's day. An impressively graceful croton is delivered in an elegant burgundy footed planter. A grand gesture indeed! Container may vary","thumbnailImage":"https://cdn.floristone.com/small/T106-2A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T106-2A_d1.jpg","category":"Plants"},"T212-1A":{"id":"T212-1A","name":"Large Basket Garden","price":114.95,"description":"This impressive garden of indoor plants will be a warm welcome to any home or office. And you'll get glowing reviews for sending it. Variety of plants and container style will vary.","thumbnailImage":"https://cdn.floristone.com/small/T212-1A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T212-1A_d1.jpg","category":"Plants"},"T100-3A":{"id":"T100-3A","name":"Serene Retreat","price":104.95,"description":"A wondrous collection of assorted indoor green plants perfect for a home or office, it's a great gift for any occasion. Container and plants will vary.","thumbnailImage":"https://cdn.floristone.com/small/T100-3A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T100-3A_d1.jpg","category":"Plants"},"T104-3A":{"id":"T104-3A","name":"Amazing Arboricola","price":129.95,"description":"Also known as the umbrella plant due to its lovely arching leafy branches, this is an amazing gift. It can last for years and lend its graceful beauty to any home or office. Standing almost three feet tall in its olive green ceramic planter, this arboricola is a natural. Color and style of container may vary.","thumbnailImage":"https://cdn.floristone.com/small/T104-3A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T104-3A_d1.jpg","category":"Plants"},"C15-5182":{"id":"C15-5182","name":"The Sweet Perfection Bouquet","price":89.95,"description":"As perfect as a summer day, this flower arrangement has a sweet look and style that is set to delight your recipient with each bold bloom. Bright red gerbera daisies, carnations, mini carnations, and roses catch the eye against a back drop of clean white daisies, gilly flower, and limonium, accented with lush greens. Presented in a red glass vase tied with a red and white gingham ribbon for that extra special touch, this beautiful flower bouquet is ready to celebrate a birthday, anniversary, or as a way to send your congratulations wishes.","thumbnailImage":"https://cdn.floristone.com/small/C15-5182_t1.jpg","detailImage":"https://cdn.floristone.com/large/C15-5182_d1.jpg","category":"Vase Arrangements"},"T159-3A":{"id":"T159-3A","name":"Burst of Beauty Basket","price":104.95,"description":"A fantastic array of summer's brightest blossoms fill a charming wicker basket that can be used over and over again. It really is bursting with beauty and bounty. Light orange spray roses, hot pink dahlias, carnations and matsumoto asters, green button spray chrysanthemums are delivered in a rectangular basket.","thumbnailImage":"https://cdn.floristone.com/small/T159-3A_t1.jpg","detailImage":"https://cdn.floristone.com/large/T159-3A_d1.jpg","category":"Centerpieces"},"B3-4921":{"id":"B3-4921","name":"The Happy Thoughts Bouquet","price":89.95,"description":"The Happy Thoughts Bouquet pops with brilliant color to celebrate the coming of the harvest months. Yellow, deep orange, rich red and bright orange Asiatic lilies create an incredible display of beauty perfectly arranged in a designer ruby square glass vase to bring your special recipient a warm wish for autumn days full of happiness.","thumbnailImage":"https://cdn.floristone.com/small/B3-4921_t1.jpg","detailImage":"https://cdn.floristone.com/large/B3-4921_d1.jpg","category":"Vase Arrangements"},"B17-3603":{"id":"B17-3603","name":"WhitePoinsettia Basket (Large)","price":119.95,"description":"The elegant winter white poinsettia is a lovely variation to a classic holiday gift.","thumbnailImage":"https://cdn.floristone.com/small/B17-3603_t1.jpg","detailImage":"https://cdn.floristone.com/large/B17-3603_d1.jpg","category":"Plants"}};
     // prettier-ignore
     var CATALOG_OCCASIONS = {"birthday":["F1-120","B11","B22-5150","C28-4890","E8-4810","B23-4966","T65-1A","T212-2A","B4-4953"],"anniversary":["F1-119","B21-4969","B08","T10-1A","T55-1A","B20-4970","T8-1A","E7-4808","F1-600"],"love":["F1-121","B19-4387","C13-5166","T154-1A","E2-4305","E4-4822","T61-1A","E4-4819","T9-3A"],"christmas":["T132-1A","B10-5139","B13-3602","B12-5135","B13-3601"],"patriotic":["B30-4340","B30-4341","B30-4433","B30-4434","T163-2A"],"thanksgiving":["B2-4957","T167-1A","B3-4413","T171-1A","B4-4953"],"easter":["B21-5145","T37-1A","B21-5205","C14-4851","T64-1A"],"halloween":["B2-4957","T167-1A","B2-5123","E9-4817","T171-1A"],"hanukkah":["B14","B21-4969","B25-4126","C14-4851","B19-5143"],"new_year":["FAA-103","FAA-121","FAA-129","E9-4817","T105-1A"],"everyday":["FAA-103","FAA-123","FAA-129","FAA-125","FAA-311","T128-2A","FAA-317","B25-4126","B25-4401"],"mothers_day":["B21-5145","C9-5162","B21-5205","C14-4851","FAA-121","B23-5148","T49-1A","T37-1A","T9-2A"],"get_well":["F1-118","B07","B2-4957","FAA-105","T171-1A","B2-5123","T27-2A","B21-4968","T212-3A"],"thank_you":["B14","C30-4572","B4-5128","FAA-109","B5-5122","FAA-119","B6-5126","C10-5180","C11-5171"],"new_baby":["F1-116","E8-4812","F1-117","E9-4817","F1-122","FAA-313","T67-3A","D7-4903","T69-1A"],"sympathy":["C23-4886","T105-1A","C27-4527","T152-1A","T106-1A","T106-2A","T212-1A","T100-3A","T104-3A"],"seasonal_spring":["B21-5145","T37-1A","B21-5205","C14-4851","T64-1A","T49-1A"],"seasonal_summer":["B21-5205","FAA-121","C15-5182","T152-1A","T159-3A","C28-4890"],"seasonal_fall":["B2-4957","T167-1A","B2-5123","T171-1A","B3-4413","B3-4921"],"seasonal_winter":["T132-1A","B10-5139","B13-3602","B12-5135","B17-3603","B13-3601"],"top_overall":["F1-121","B21-4969","FAA-103","C14-4851","T106-1A","FAA-129","E9-4817","T100-3A"]};
 
-    var STOP_WORDS = {
-      wedding: true,
-      annual: true,
-      happy: true,
-      our: true,
-      my: true,
-      the: true,
-      a: true,
-      an: true,
-      first: true,
-      '1st': true,
-      second: true,
-      '2nd': true,
-      third: true,
-      '3rd': true,
-      fourth: true,
-      '4th': true,
-      fifth: true,
-      '5th': true,
-      tenth: true,
-      '10th': true,
-      '25th': true,
-      '50th': true,
-      surprise: true,
-      special: true,
-      reminder: true,
-      notice: true,
-      alert: true,
-      birthday: true,
-      bday: true,
-      'b-day': true,
-      anniversary: true,
-      office: true,
-      company: true,
-      work: true,
-      virtual: true,
-      friend: true,
-      family: true,
-      team: true,
-      celebration: true,
-      party: true,
-      milestone: true,
-      event: true,
-      dinner: true,
-      lunch: true,
-      breakfast: true,
-      drinks: true,
-      gathering: true,
-      notes: true,
-      note: true,
-      יום: true,
-      הולדת: true,
-      יומולדת: true,
-      נישואין: true,
-      נישואים: true,
-      של: true,
-      ל: true,
+    // prettier-ignore
+    var RAW_LOCALE_RULES = {
+      en: {b:'birthday|b-day|bday|born',a:'wedding anniversary|anniversary|anniv|wedding day|wedding|years together',h:{valentines:"valentine's day|valentines day|valentine day|val day|valentine's|valentines|valentine",mothers_day:"mother's day|mothers day|mother day|mom's day|moms day|mom day",fathers_day:"father's day|fathers day|father day|dad's day|dads day|dad day",thanksgiving:'thanksgiving day|thanksgiving|turkey day|friendsgiving',christmas:'christmas eve|christmas day|christmas|xmas|yuletide|holiday season|winter holiday',easter:'easter sunday|easter monday|easter|good friday|pascha',halloween:'halloween|trick or treat|all hallows',independence_day:'4th of july|fourth of july|independence day|labor day|veterans day',memorial_day:'memorial day',new_year:"new year's eve|new year's day|new year's|new years eve|new years day|new years|new year eve|new year day|new year|happy new year|rosh hashanah",womens_day:"international women's day|international womens day|women's day|womens day|women day",grandparents_day:"grandparent's day|grandparents day|grandparent day|grandma's day|grandmas day|grandpa's day|grandpas day",boss_day:"boss's day|bosses day|boss day|administrative professionals day|administrative professional day|secretary's day|secretaries day|secretary day",hanukkah:'hanukkah|chanukah|chanuka|hanuka|passover|pesach|purim|sukkot',sympathy:'sympathy|funeral|memorial|bereavement|condolences|condolence',get_well:'get well|speedy recovery|feel better',thank_you:'thank you'},m:'graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|celebration',s:'wedding|annual|happy|our|my|the|a|an|first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|tenth|10th|25th|50th|surprise|special|reminder|notice|alert|birthday|bday|b-day|anniversary|office|company|work|virtual|friend|family|team|celebration|party|milestone|event|dinner|lunch|breakfast|drinks|gathering|notes|note|memorial|service|funeral|sympathy|holiday|day|eve',g:'happy birthday|happy bday|happy b-day|happy anniversary',p:'for|of|with|celebrating'},
+      es: {b:'cumpleaños|cumple',a:'aniversario de bodas|aniversario|aniversário',h:{valentines:'día de san valentín|san valentín|día de los enamorados',mothers_day:'día de la madre|día de las madres',fathers_day:'día del padre|día de los padres',thanksgiving:'día de acción de gracias|acción de gracias',christmas:'día de navidad|nochebuena|navidad',easter:'domingo de resurrección|viernes santo|pascua',halloween:'noche de brujas|día de muertos|todos los santos',independence_day:'fiesta nacional|día de la independencia|día del trabajo',new_year:'víspera de año nuevo|nochevieja|año nuevo',womens_day:'día internacional de la mujer|día de la mujer',grandparents_day:'día de los abuelos',boss_day:'día del jefe|día de la secretaria',sympathy:'condolencias|pésame',get_well:'que te mejores|pronta recuperación',thank_you:'muchas gracias'},m:'graduación|jubilación|compromiso',s:'cumpleaños|cumple|aniversario|aniversário|feliz|día|de|del|la|las|los|el|para|madre|madres|padre|padres|san|valentín|navidad|nochebuena|nochevieja|año|nuevo|pascua|fiesta|bodas|años',g:'feliz cumpleaños|feliz cumple|feliz aniversario',p:'de|del|da|do|para'},
+      fr: {b:'anniversaire',a:"anniversaire de mariage|anniversaire de rencontre|noces d'or|noces d'argent|noces de diamant",h:{valentines:'saint-valentin|saint valentin|fête des amoureux',mothers_day:'fête des mères|fête des mère',fathers_day:'fête des pères|fête des père',christmas:'réveillon de noël|noël',easter:'dimanche de pâques|pâques',independence_day:'fête nationale|14 juillet',new_year:"réveillon du nouvel an|nouvel an|jour de l'an|bonne année",womens_day:'journée internationale des femmes|journée des femmes',grandparents_day:'fête des grands-mères|fête des grands-pères',sympathy:'condoléances|funérailles|obsèques',get_well:'bon rétablissement',thank_you:'merci beaucoup'},m:'départ à la retraite|pot de départ|remise de diplôme|pendaison de crémaillère|fiançailles|retraite',s:'anniversaire|mariage|joyeux|bon|bonne|fête|de|du|des|la|le|les|pour|mères|mère|pères|père|départ|retraite|noël|pâques|nouvel|an|année|ans|noces',g:'joyeux anniversaire|bon anniversaire|bonne fête',p:"de|du|d'|pour"},
+      de: {b:'geburtstag|wiegenfest',a:'hochzeitstag|ehejubiläum|jubiläum|jubilaeum|jahrestag',h:{valentines:'valentinstag',mothers_day:'muttertag',fathers_day:'vatertag|herrentag',thanksgiving:'erntedankfest|erntedank',christmas:'weihnachten|heiligabend',easter:'ostersonntag|ostermontag|ostern',new_year:'frohes neues jahr|silvester|neujahr',womens_day:'weltfrauentag|frauentag',sympathy:'beileid|beerdigung|trauerfeier',get_well:'gute besserung',thank_you:'vielen dank|dankeschön'},m:'abschlussfeier|abschluss|ruhestand|renteneintritt|abschiedsfeier|einweihungsparty|einweihungsfeier|verlobung|babyparty|beförderung',s:'geburtstag|hochzeitstag|jubiläum|jubilaeum|jahrestag|muttertag|vatertag|valentinstag|weihnachten|heiligabend|ostern|silvester|neujahr|ruhestand|abschluss|abschlussfeier|verlobung|alles|gute|zum|herzlichen|glückwunsch|von|für|jahre|jahr',g:'herzlichen glückwunsch zum geburtstag|alles gute zum geburtstag|frohen geburtstag|alles gute zum hochzeitstag',p:'von|für',pk:'geburtstag|hochzeitstag|jubiläum|jubilaeum|jahrestag|abschlussfeier|abschluss|ruhestand|verlobung|babyparty|einweihungsfeier|einweihungsparty'},
+      it: {b:'compleanno',a:"anniversario di matrimonio|anniversario|nozze d'oro|nozze d'argento",h:{valentines:'san valentino',mothers_day:'festa della mamma',fathers_day:'festa del papà',christmas:'vigilia di natale|buon natale|natale',easter:'pasquetta|pasqua',new_year:'capodanno|buon anno',womens_day:'festa della donna',grandparents_day:'festa dei nonni',sympathy:'condoglianze|funerale',get_well:'pronta guarigione',thank_you:'grazie mille'},m:'festa di laurea|laurea|festa di pensionamento|pensionamento|fidanzamento|inaugurazione casa|promozione',s:'compleanno|anniversario|matrimonio|buon|buona|festa|di|del|della|dei|per|natale|pasqua|capodanno|laurea|pensionamento|fidanzamento|anni|anno|nozze',g:'buon compleanno|buon anniversario|tanti auguri|auguri',p:"di|del|della|d'|per"},
+      he: {b:'יום הולדת|יומולדת|יום-הולדת',a:'יום נישואין|יום נישואים',h:{valentines:'יום האהבה|ולנטיין',mothers_day:'יום האם|יום המשפחה',fathers_day:'יום האב',thanksgiving:'חג ההודיה',christmas:'חג המולד|כריסמס',easter:'פסחא',halloween:'ליל כל הקדושים',new_year:'שנה אזרחית חדשה|נובי גוד|ראש השנה',womens_day:'יום האישה',grandparents_day:'יום הסבא|יום הסבתא',hanukkah:'חנוכה|פסח|פורים|סוכות'},m:'',s:'יום|הולדת|יומולדת|נישואין|נישואים|של|ל|שמח|חג|גיל',g:'יום הולדת שמח|מזל טוב ליום הולדת',p:'של|ל'},
     };
 
-    var NEGATIVE_KEYWORDS = [
-      'standup',
-      'sync',
-      'meeting',
-      'appointment',
-      'doctor',
-      'dentist',
-      '1:1',
-      'one-on-one',
-      'retro',
-      'retrospective',
-      'planning',
-      'sprint',
-      'interview',
-      'review',
-      'call',
-      'demo',
-      'flight',
-      'hotel',
-      'check-in',
-      'checkout',
-      'service',
-      'vet',
-      'oil change',
-      'workout',
-      'gym',
-      'exam',
-      'all-hands',
-      'touchpoint',
-    ];
+    var LOCALE_KEYS = Object.keys(RAW_LOCALE_RULES);
+    var LOCALE_RULES = (function () {
+      var out = {};
+      for (var i = 0; i < LOCALE_KEYS.length; i++) {
+        var k = LOCALE_KEYS[i];
+        var r = RAW_LOCALE_RULES[k];
+        var holidays = {};
+        var hKeys = Object.keys(r.h || {});
+        for (var j = 0; j < hKeys.length; j++) {
+          holidays[hKeys[j]] = r.h[hKeys[j]].split('|');
+        }
+        out[k] = {
+          birthdayKeywords: r.b ? r.b.split('|') : [],
+          anniversaryKeywords: r.a ? r.a.split('|') : [],
+          holidayKeywords: holidays,
+          milestoneKeywords: r.m ? r.m.split('|') : [],
+          stopWords: r.s ? r.s.split('|') : [],
+          greetingPrefixes: r.g ? r.g.split('|') : [],
+          prepositions: r.p ? r.p.split('|') : [],
+          possessiveKeywords: r.pk ? r.pk.split('|') : [],
+        };
+      }
+      return out;
+    })();
+
+    var LATIN_BOUNDARY_LEFT = '(?<![A-Za-z0-9_\\u00C0-\\u024F\\u1E00-\\u1EFF])';
+    var LATIN_BOUNDARY_RIGHT = '(?![A-Za-z0-9_\\u00C0-\\u024F\\u1E00-\\u1EFF])';
+    // prettier-ignore
+    var DIACRITIC_CLASSES = {á:'[aá]',à:'[aà]',â:'[aâ]',ä:'[aä]',é:'[eé]',è:'[eè]',ê:'[eê]',ë:'[eë]',í:'[ií]',î:'[iî]',ó:'[oó]',ô:'[oô]',ö:'[oö]',ú:'[uú]',ü:'[uü]',ñ:'[nñ]',ç:'[cç]'};
+
+    function stripDiacritics(str) {
+      return String(str)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function keywordToPattern(phrase) {
+      var isHebrew = /[\u0590-\u05FF]/.test(phrase);
+      var escaped = String(phrase)
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/'/g, "['\\u2019]");
+      if (isHebrew) {
+        return escaped.replace(/\s+/g, '\\s*');
+      }
+      return escaped
+        .replace(/[áàâäéèêëíîóôöúüñç]/gi, function (ch) {
+          return DIACRITIC_CLASSES[ch.toLowerCase()] || ch;
+        })
+        .replace(/\s+/g, '\\s+');
+    }
+
+    function uniqueSortedByLengthDesc(list) {
+      var seen = {};
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        if (!item) continue;
+        var key = item.toLowerCase();
+        if (!seen[key]) {
+          seen[key] = true;
+          out.push(item);
+        }
+      }
+      out.sort(function (a, b) {
+        return b.length - a.length;
+      });
+      return out;
+    }
+
+    function collectLocaleKeywords(category, holidayKey) {
+      var collected = [];
+      for (var i = 0; i < LOCALE_KEYS.length; i++) {
+        var locale = LOCALE_RULES[LOCALE_KEYS[i]];
+        var list = holidayKey
+          ? locale.holidayKeywords && locale.holidayKeywords[holidayKey]
+          : locale[category];
+        if (list && list.length) {
+          for (var j = 0; j < list.length; j++) {
+            collected.push(list[j]);
+          }
+        }
+      }
+      return uniqueSortedByLengthDesc(collected);
+    }
+
+    function compileKeywordRegex(keywords) {
+      var sorted = uniqueSortedByLengthDesc(keywords);
+      var latin = [];
+      var hebrew = [];
+      for (var i = 0; i < sorted.length; i++) {
+        if (/[\u0590-\u05FF]/.test(sorted[i])) {
+          hebrew.push(keywordToPattern(sorted[i]));
+        } else {
+          latin.push(keywordToPattern(sorted[i]));
+        }
+      }
+      var branches = [];
+      if (latin.length) {
+        branches.push(LATIN_BOUNDARY_LEFT + '(?:' + latin.join('|') + ')' + LATIN_BOUNDARY_RIGHT);
+      }
+      if (hebrew.length) {
+        branches.push('(?:' + hebrew.join('|') + ')');
+      }
+      return new RegExp(branches.join('|'), 'iu');
+    }
+
+    var STOP_WORDS = (function () {
+      var map = {};
+      for (var i = 0; i < LOCALE_KEYS.length; i++) {
+        var list = LOCALE_RULES[LOCALE_KEYS[i]].stopWords || [];
+        for (var j = 0; j < list.length; j++) {
+          var w = list[j].toLowerCase();
+          map[w] = true;
+          map[stripDiacritics(w)] = true;
+        }
+      }
+      return map;
+    })();
+
+    var NEGATIVE_KEYWORDS =
+      'standup|sync|meeting|appointment|doctor|dentist|1:1|one-on-one|retro|retrospective|planning|sprint|interview|review|call|demo|flight|hotel|check-in|checkout|service|vet|oil change|workout|gym|exam|all-hands|touchpoint'.split(
+        '|'
+      );
 
     var NEGATIVE_KEYWORD_RE = new RegExp(
       '\\b(' +
@@ -300,115 +354,173 @@
       return NEGATIVE_KEYWORD_RE.test(stripped);
     }
 
-    var BIRTHDAY_KEYWORD_RE =
-      /\b(b(irth)?day|b-day|bday|born|cumpleaños|cumple|anniversaire|geburtstag|compleanno)\b|יום\s*הולדת|יומולדת|יום-הולדת/i;
+    var BIRTHDAY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('birthdayKeywords'));
+    var UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE = compileKeywordRegex(
+      collectLocaleKeywords('birthdayKeywords').filter(function (kw) {
+        return kw.toLowerCase() !== 'anniversaire';
+      })
+    );
     var BIRTHDAY_EMOJI_RE = /[\u{1F382}\u{1F388}\u{1F370}]/u;
 
-    var ANNIVERSARY_KEYWORD_RE =
-      /\b(anniversary|anniv|wedding|years together|wedding day|aniversario|jubiläum)\b|יום\s*נישואין|יום\s*נישואים/i;
+    var ANNIVERSARY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('anniversaryKeywords'));
     var ANNIVERSARY_EMOJI_RE = /[\u{1F48D}\u{1F491}\u{1F492}]/u;
 
-    var VALENTINES_KEYWORD_RE =
-      /\b(valentine'?s?\s*day|valentines\s*day|val\s*day|valentine'?s?|d[ií]a\s+de\s+san\s+valent[ií]n|san\s+valent[ií]n|d[ií]a\s+de\s+los\s+enamorados)\b|יום\s*האהבה|ולנטיין/iu;
-    var VALENTINES_EMOJI_RE = /[\u{1F496}\u{1F498}\u{1F49D}\u{1F48B}\u{1F339}]/u;
+    var HOLIDAY_SPECS = [
+      ['valentines', "Valentine's Day", /[\u{1F496}\u{1F498}\u{1F49D}\u{1F48B}\u{1F339}]/u],
+      ['mothers_day', "Mother's Day", /[\u{1F931}]/u],
+      ['fathers_day', "Father's Day", /[\u{1F454}]/u],
+      ['christmas', 'Christmas', /[\u{1F384}\u{1F385}]/u],
+      ['thanksgiving', 'Thanksgiving', /[\u{1F983}\u{1F342}\u{1F37D}]/u],
+      ['easter', 'Easter', /[\u{1F430}\u{1F95A}\u{1F423}]/u],
+      ['halloween', 'Halloween', /[\u{1F383}\u{1F47B}\u{1F578}]/u],
+      ['memorial_day', 'Memorial Day', null],
+      ['independence_day', 'Independence Day', /\u{1F1FA}\u{1F1F8}|[\u{1F386}\u{1F387}]/u],
+      ['new_year', "New Year's", null],
+      ['womens_day', "Women's Day", /[\u{1F338}\u{1F469}]/u],
+      ['grandparents_day', 'Grandparents Day', /[\u{1F474}\u{1F475}\u{1F490}]/u],
+      ['boss_day', "Boss's Day", /[\u{1F454}]/u],
+      ['hanukkah', 'Hanukkah', /[\u{1F54E}\u{2721}\u{1F369}]/u],
+    ];
+    var HOLIDAY_COMPILED = HOLIDAY_SPECS.map(function (spec) {
+      return {
+        type: spec[0],
+        label: spec[1],
+        keywordRe: compileKeywordRegex(collectLocaleKeywords('holidayKeywords', spec[0])),
+        emojiRe: spec[2],
+      };
+    });
 
-    var MOTHERS_DAY_KEYWORD_RE =
-      /\b(mother'?s?\s*day|mom'?s?\s*day|mothers\s*day|d[ií]a\s+de\s+la\s+madre|d[ií]a\s+de\s+las\s+madres)\b|יום\s*האם|יום\s*המשפחה/iu;
-    var MOTHERS_DAY_EMOJI_RE = /[\u{1F931}]/u;
-
-    var FATHERS_DAY_KEYWORD_RE =
-      /\b(father'?s?\s*day|dad'?s?\s*day|fathers\s*day|d[ií]a\s+del\s+padre|d[ií]a\s+de\s+los\s+padres)\b|יום\s*האב/iu;
-    var FATHERS_DAY_EMOJI_RE = /[\u{1F454}]/u;
-
-    var THANKSGIVING_KEYWORD_RE =
-      /\b(thanksgiving(?: day)?|turkey day|friendsgiving|d[ií]a\s+de\s+acci[oó]n\s+de\s+gracias|acci[oó]n\s+de\s+gracias)\b|חג\s*ההודיה/iu;
-    var THANKSGIVING_EMOJI_RE = /[\u{1F983}\u{1F342}\u{1F37D}]/u;
-
-    var CHRISTMAS_KEYWORD_RE =
-      /\b(christmas(?: eve| day)?|xmas|yuletide|holiday season|winter holiday|nochebuena|navidad|d[ií]a\s+de\s+navidad)\b|חג\s*המולד|כריסמס/iu;
-    var CHRISTMAS_EMOJI_RE = /[\u{1F384}\u{1F385}]/u;
-
-    var EASTER_KEYWORD_RE =
-      /\b(easter(?: sunday| monday)?|good friday|pascha|pascua|domingo\s+de\s+resurrecci[oó]n|viernes\s+santo)\b|פסחא/iu;
-    var EASTER_EMOJI_RE = /[\u{1F430}\u{1F95A}\u{1F423}]/u;
-
-    var HALLOWEEN_KEYWORD_RE =
-      /\b(halloween|trick or treat|all hallows|noche\s+de\s+brujas|d[ií]a\s+de\s+muertos|todos\s+los\s+santos)\b|ליל\s*כל\s*הקדושים/iu;
-    var HALLOWEEN_EMOJI_RE = /[\u{1F383}\u{1F47B}\u{1F578}]/u;
-
-    var INDEPENDENCE_KEYWORD_RE =
-      /\b(4th of july|fourth of july|independence day|labor day|veterans day|fiesta\s+nacional|d[ií]a\s+de\s+la\s+independencia|d[ií]a\s+del\s+trabajo)\b/iu;
-    var INDEPENDENCE_EMOJI_RE = /\u{1F1FA}\u{1F1F8}|[\u{1F386}\u{1F387}]/u;
-
-    var MEMORIAL_DAY_KEYWORD_RE = /\b(memorial day)\b/i;
-
-    var NEW_YEAR_KEYWORD_RE =
-      /\b(new year'?s?(?: eve| day)?|happy new year|rosh hashanah|nochevieja|a[ñn]o\s+nuevo|v[ií]spera\s+de\s+a[ñn]o\s+nuevo)\b|שנה\s*אזרחית\s*חדשה|נובי\s*גוד|ראש\s*השנה/iu;
-
-    var WOMENS_DAY_KEYWORD_RE =
-      /\b(women'?s?\s*day|international\s+women'?s?\s*day|d[ií]a\s+(?:internacional\s+)?de\s+la\s+mujer)\b|יום\s*האישה/iu;
-    var WOMENS_DAY_EMOJI_RE = /[\u{1F338}\u{1F469}]/u;
-
-    var GRANDPARENTS_DAY_KEYWORD_RE =
-      /\b(grandparent'?s?\s*day|grandparents\s*day|grandma'?s?\s*day|grandpa'?s?\s*day|d[ií]a\s+de\s+los\s+abuelos)\b|יום\s*הסבא|יום\s*הסבתא/iu;
-    var GRANDPARENTS_DAY_EMOJI_RE = /[\u{1F474}\u{1F475}\u{1F490}]/u;
-
-    var BOSS_DAY_KEYWORD_RE =
-      /\b(boss'?s?\s*day|bosses\s*day|administrative\s+professionals?\s*day|secretar(?:y|ies)'?\s*day|d[ií]a\s+del\s+jefe|d[ií]a\s+de\s+la\s+secretaria)\b/iu;
-    var BOSS_DAY_EMOJI_RE = /[\u{1F454}]/u;
-
-    var HANUKKAH_KEYWORD_RE =
-      /\b(hanukkah|chanukah|chanuka|hanuka|passover|pesach|purim|sukkot)\b|חנוכה|פסח|פורים|סוכות/iu;
-    var HANUKKAH_EMOJI_RE = /[\u{1F54E}\u{2721}\u{1F369}]/u;
-
-    var SYMPATHY_KEYWORD_RE = /\b(sympathy|funeral|memorial|bereavement|condolences?)\b/i;
-    var GET_WELL_KEYWORD_RE = /\b(get well|speedy recovery|feel better)\b/i;
-    var THANK_YOU_KEYWORD_RE = /\b(thank you)\b/i;
-
-    var MILESTONE_KEYWORD_RE =
-      /\b(graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|celebration)\b/i;
+    var SYMPATHY_KEYWORD_RE = compileKeywordRegex(
+      collectLocaleKeywords('holidayKeywords', 'sympathy')
+    );
+    var GET_WELL_KEYWORD_RE = compileKeywordRegex(
+      collectLocaleKeywords('holidayKeywords', 'get_well')
+    );
+    var THANK_YOU_KEYWORD_RE = compileKeywordRegex(
+      collectLocaleKeywords('holidayKeywords', 'thank_you')
+    );
+    var MILESTONE_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('milestoneKeywords'));
     var MILESTONE_EMOJI_RE = /[\u{1F393}\u{1F476}\u{1F3E1}\u{1F37E}]/u;
 
-    var ALL_KEYWORD_RES = [
-      BIRTHDAY_KEYWORD_RE,
-      ANNIVERSARY_KEYWORD_RE,
-      VALENTINES_KEYWORD_RE,
-      MOTHERS_DAY_KEYWORD_RE,
-      FATHERS_DAY_KEYWORD_RE,
-      THANKSGIVING_KEYWORD_RE,
-      CHRISTMAS_KEYWORD_RE,
-      EASTER_KEYWORD_RE,
-      HALLOWEEN_KEYWORD_RE,
-      INDEPENDENCE_KEYWORD_RE,
-      MEMORIAL_DAY_KEYWORD_RE,
-      NEW_YEAR_KEYWORD_RE,
-      WOMENS_DAY_KEYWORD_RE,
-      GRANDPARENTS_DAY_KEYWORD_RE,
-      BOSS_DAY_KEYWORD_RE,
-      HANUKKAH_KEYWORD_RE,
-      SYMPATHY_KEYWORD_RE,
-      GET_WELL_KEYWORD_RE,
-      THANK_YOU_KEYWORD_RE,
-      MILESTONE_KEYWORD_RE,
-    ];
+    var ALL_HOLIDAY_KEYWORDS = (function () {
+      var all = [];
+      for (var i = 0; i < LOCALE_KEYS.length; i++) {
+        var holidays = LOCALE_RULES[LOCALE_KEYS[i]].holidayKeywords || {};
+        var hKeys = Object.keys(holidays);
+        for (var j = 0; j < hKeys.length; j++) {
+          all = all.concat(holidays[hKeys[j]]);
+        }
+      }
+      return uniqueSortedByLengthDesc(all);
+    })();
 
-    var ALL_EMOJI_RES = [
-      BIRTHDAY_EMOJI_RE,
-      ANNIVERSARY_EMOJI_RE,
-      VALENTINES_EMOJI_RE,
-      MOTHERS_DAY_EMOJI_RE,
-      FATHERS_DAY_EMOJI_RE,
-      THANKSGIVING_EMOJI_RE,
-      CHRISTMAS_EMOJI_RE,
-      EASTER_EMOJI_RE,
-      HALLOWEEN_EMOJI_RE,
-      INDEPENDENCE_EMOJI_RE,
-      WOMENS_DAY_EMOJI_RE,
-      GRANDPARENTS_DAY_EMOJI_RE,
-      BOSS_DAY_EMOJI_RE,
-      HANUKKAH_EMOJI_RE,
-      MILESTONE_EMOJI_RE,
-    ];
+    var ALL_CELEBRATION_KEYWORDS = uniqueSortedByLengthDesc(
+      collectLocaleKeywords('birthdayKeywords')
+        .concat(collectLocaleKeywords('anniversaryKeywords'))
+        .concat(collectLocaleKeywords('milestoneKeywords'))
+        .concat(ALL_HOLIDAY_KEYWORDS)
+    );
+
+    var HEBREW_NAME_RE = new RegExp(
+      '(?:' +
+        uniqueSortedByLengthDesc(
+          LOCALE_RULES.he.birthdayKeywords.concat(LOCALE_RULES.he.anniversaryKeywords)
+        )
+          .map(keywordToPattern)
+          .join('|') +
+        ')\\s+(?:(?:גיל\\s+)?\\d+\\s+)?(?:ל|של\\s*)?([^([,;]+)',
+      'i'
+    );
+
+    var INTL_PREP_NAME_RE = (function () {
+      var locales = ['es', 'fr', 'de', 'it'];
+      var kws = ['fête'];
+      var spaced = [];
+      var apos = [];
+      for (var i = 0; i < locales.length; i++) {
+        var loc = LOCALE_RULES[locales[i]];
+        kws = kws
+          .concat(loc.anniversaryKeywords)
+          .concat(loc.birthdayKeywords)
+          .concat(loc.milestoneKeywords);
+        for (var j = 0; j < loc.prepositions.length; j++) {
+          if (loc.prepositions[j].indexOf("'") !== -1) apos.push(loc.prepositions[j]);
+          else spaced.push(loc.prepositions[j]);
+        }
+      }
+      return new RegExp(
+        LATIN_BOUNDARY_LEFT +
+          '(?:' +
+          uniqueSortedByLengthDesc(kws).map(keywordToPattern).join('|') +
+          ')\\s+(?:(?:' +
+          uniqueSortedByLengthDesc(spaced).map(keywordToPattern).join('|') +
+          ')\\s+|(?:' +
+          uniqueSortedByLengthDesc(apos).map(keywordToPattern).join('|') +
+          ')\\s*)([^\\n]+)',
+        'iu'
+      );
+    })();
+
+    var GREETING_PREFIX_RE = new RegExp(
+      '^(?:' +
+        collectLocaleKeywords('greetingPrefixes').map(keywordToPattern).join('|') +
+        '|happy\\s+(?:\\d+(?:st|nd|rd|th)?\\s+)?(?:birthday|bday|b-day|anniversary))' +
+        '\\s*[,:–—-]?\\s*(?:(?:[aà]|de|para|for|f[uü]r)\\s+)?([^!?.~*]+)',
+      'iu'
+    );
+
+    var GERMAN_POSSESSIVE_RE = new RegExp(
+      "^([A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF][A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\-]+?)(?:['\\u2019]?s|['\\u2019])\\s+(?:\\d+\\.?\\s+)?(?:" +
+        uniqueSortedByLengthDesc(LOCALE_RULES.de.possessiveKeywords)
+          .map(keywordToPattern)
+          .join('|') +
+        ')' +
+        LATIN_BOUNDARY_RIGHT,
+      'iu'
+    );
+
+    var DELIM_EVENT_PATTERN = uniqueSortedByLengthDesc(
+      ALL_CELEBRATION_KEYWORDS.concat(['baby', 'shower'])
+    )
+      .map(keywordToPattern)
+      .join('|');
+    var SUFFIX_DELIM_RE = new RegExp(
+      '(?:' + DELIM_EVENT_PATTERN + ')\\s*[:–—-]\\s*([^\\n]+)',
+      'iu'
+    );
+    var PREFIX_DELIM_RE = new RegExp(
+      '^([^\\n:]+?)\\s*[:–—-]\\s*(?:(?:\\d+(?:st|nd|rd|th)?\\s+)?(?:' + DELIM_EVENT_PATTERN + '))',
+      'iu'
+    );
+
+    var STANDALONE_FALLBACK_GUARD_RE = compileKeywordRegex(
+      ALL_CELEBRATION_KEYWORDS.concat(
+        'party|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad|recovery|mariage|jahre'.split(
+          '|'
+        )
+      )
+    );
+
+    var ALL_KEYWORD_RES = [BIRTHDAY_KEYWORD_RE, ANNIVERSARY_KEYWORD_RE]
+      .concat(
+        HOLIDAY_COMPILED.map(function (h) {
+          return h.keywordRe;
+        })
+      )
+      .concat([
+        SYMPATHY_KEYWORD_RE,
+        GET_WELL_KEYWORD_RE,
+        THANK_YOU_KEYWORD_RE,
+        MILESTONE_KEYWORD_RE,
+      ]);
+
+    var ALL_EMOJI_RES = [BIRTHDAY_EMOJI_RE, ANNIVERSARY_EMOJI_RE]
+      .concat(
+        HOLIDAY_COMPILED.map(function (h) {
+          return h.emojiRe;
+        }).filter(Boolean)
+      )
+      .concat([MILESTONE_EMOJI_RE]);
 
     function buildCombinedPrefilterRegex(regexList, baseFlags) {
       var sources = [];
@@ -478,7 +590,7 @@
     var SYMPATHY_SUBTYPE_RE = SYMPATHY_KEYWORD_RE;
     var GET_WELL_SUBTYPE_RE = GET_WELL_KEYWORD_RE;
     var THANK_YOU_SUBTYPE_RE = /\b(thank you|thanks|appreciation)\b/i;
-    var NEW_BABY_SUBTYPE_RE = /\b(new baby|baby shower)\b/i;
+    var NEW_BABY_SUBTYPE_RE = /\b(new baby|baby shower|babyparty)\b/i;
 
     function resolveOccasionCategory(celebrationType, contextText) {
       if (!celebrationType) return 'everyday';
@@ -551,6 +663,7 @@
         .trim();
 
       if (!cleaned || cleaned.length < 2) return null;
+      if (/^\d+$/.test(cleaned)) return null;
 
       var lower = cleaned.toLowerCase();
       if (STOP_WORDS[lower]) return null;
@@ -597,18 +710,14 @@
         .replace(/^[~*#_!@$%^+=|:;,.?\-\s]+/, '')
         .trim();
 
-      var hebrewMatch = cleanLine.match(
-        /(?:יום\s*הולדת|יומולדת|יום-הולדת|יום\s*נישואין|יום\s*נישואים)\s+(?:ל|של)?\s*([^([,;]+)/i
-      );
+      var hebrewMatch = cleanLine.match(HEBREW_NAME_RE);
       if (hebrewMatch && hebrewMatch[1]) {
         var candHeb = hebrewMatch[1].split(/\s*[(,;]/)[0];
         var vHeb = cleanAndValidateName(candHeb);
         if (vHeb) return vHeb;
       }
 
-      var intlMatch = cleanLine.match(
-        /(?:cumplea[nñ]os|anivers[aá]rio|anniversaire|compleanno|geburtstag|f[eê]te)\s+(?:de|del|da|do|di|von|d['’])\s*([^\n]+)/i
-      );
+      var intlMatch = cleanLine.match(INTL_PREP_NAME_RE);
       if (intlMatch && intlMatch[1]) {
         var candIntl = intlMatch[1].split(
           /\s+(?:organized|hosted|planned|at|in|on|en|à|a)\s+|\s*[(,;]/i
@@ -617,20 +726,24 @@
         if (vIntl) return vIntl;
       }
 
+      var germanPossessiveMatch = cleanLine.match(GERMAN_POSSESSIVE_RE);
+      if (germanPossessiveMatch && germanPossessiveMatch[1]) {
+        var vDe = cleanAndValidateName(germanPossessiveMatch[1]);
+        if (vDe) return vDe;
+      }
+
       var possessiveMatch = cleanLine.match(
-        /^(.*?)(?:'s)\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day|anniversary|wedding|celebration|party|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone|funeral|memorial|sympathy))/i
+        /^(.*?)(?:'s)\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day|anniversary|wedding|celebration|party|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone|funeral|memorial(?:\s+service)?|sympathy))/i
       );
       if (possessiveMatch && possessiveMatch[1]) {
         var v1 = cleanAndValidateName(possessiveMatch[1]);
         if (v1) return v1;
       }
 
-      var happyMatch = cleanLine.match(
-        /^happy\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|anniversary))\s*[,:–—-]?\s*([^!?.~*]+)/i
-      );
-      if (happyMatch && happyMatch[1]) {
-        var vHappy = cleanAndValidateName(happyMatch[1]);
-        if (vHappy) return vHappy;
+      var greetingMatch = cleanLine.match(GREETING_PREFIX_RE);
+      if (greetingMatch && greetingMatch[1]) {
+        var vGreeting = cleanAndValidateName(greetingMatch[1]);
+        if (vGreeting) return vGreeting;
       }
 
       var sensitiveForMatch = cleanLine.match(
@@ -656,7 +769,7 @@
       }
 
       var markerMatch = cleanLine.match(
-        /(?:birthday|bday|b-day|anniversary|wedding|party|celebration|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone)\s+(?:for|of|with|celebrating)\s+([^\n]+)/i
+        /(?:birthday|bday|b-day|anniversary|wedding|party|celebration|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone)(?:\s+(?:lunch|dinner|brunch|breakfast|drinks|coffee|cake|outing|gathering|party|celebration|meeting|call|sync|check-?in)){0,2}\s+(?:for|of|with|celebrating)\s+([^\n]+)/i
       );
       if (markerMatch && markerMatch[1]) {
         var cand2 = markerMatch[1].split(
@@ -666,9 +779,7 @@
         if (v2) return v2;
       }
 
-      var suffixDelimMatch = cleanLine.match(
-        /(?:birthday|bday|b-day|anniversary|celebration|baby shower|baby|shower|graduation|retirement|milestone|יום\s*הולדת|יומולדת)\s*[:–—-]\s*([^\n]+)/i
-      );
+      var suffixDelimMatch = cleanLine.match(SUFFIX_DELIM_RE);
       if (suffixDelimMatch && suffixDelimMatch[1]) {
         var cand3a = suffixDelimMatch[1].split(
           /\s+(?:organized|hosted|planned|at|in|on|from)\s+|\s*[(,;]/i
@@ -677,9 +788,7 @@
         if (v3a) return v3a;
       }
 
-      var prefixDelimMatch = cleanLine.match(
-        /^([^\n:]+?)\s*[:–—-]\s*(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day|anniversary|celebration|baby shower|baby|shower|graduation|retirement|milestone|יום\s*הולדת|יומולדת))/i
-      );
+      var prefixDelimMatch = cleanLine.match(PREFIX_DELIM_RE);
       if (prefixDelimMatch && prefixDelimMatch[1]) {
         var v3b = cleanAndValidateName(prefixDelimMatch[1]);
         if (v3b) return v3b;
@@ -701,11 +810,7 @@
         if (vKv) return vKv;
       }
 
-      if (
-        !/(?:birthday|bday|b-day|anniversary|celebration|party|milestone|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad|cumplea[nñ]os|anniversaire|anivers[aá]rio|compleanno|geburtstag|sympathy|funeral|memorial|bereavement|condolences?|get well|feel better|thank you|recovery)/i.test(
-          cleanLine
-        )
-      ) {
+      if (!STANDALONE_FALLBACK_GUARD_RE.test(cleanLine)) {
         if (/^[A-Za-z\u00C0-\u024F\u1E00-\u1EFF\u0590-\u05FF\s&'-]+$/.test(cleanLine)) {
           var vDirect = cleanAndValidateName(cleanLine);
           if (vDirect) return vDirect;
@@ -727,39 +832,38 @@
     }
 
     function classifyEvent(title, notes) {
+      function noMatch() {
+        return {
+          isCelebration: false,
+          celebrationType: null,
+          recipientName: null,
+          confidenceScore: 0,
+        };
+      }
       var safeTitle = (title || '').replace(ZERO_WIDTH_RE, '').trim();
       var cleanedNotes = cleanExistingNotes(notes || '');
       var safeNotes = cleanedNotes.replace(ZERO_WIDTH_RE, '').trim();
       var combined = (safeTitle + ' ' + safeNotes).trim();
 
-      if (!combined) {
-        return {
-          isCelebration: false,
-          celebrationType: null,
-          recipientName: null,
-          confidenceScore: 0,
-        };
-      }
+      if (!combined) return noMatch();
 
       if (
         !CELEBRATION_KEYWORD_PREFILTER_RE.test(combined) &&
         !CELEBRATION_EMOJI_PREFILTER_RE.test(combined)
       ) {
-        return {
-          isCelebration: false,
-          celebrationType: null,
-          recipientName: null,
-          confidenceScore: 0,
-        };
+        return noMatch();
       }
 
-      if (hasNegativeTitleKeyword(safeTitle) && !PERSONAL_CELEBRATION_OVERRIDE_RE.test(safeTitle)) {
-        return {
-          isCelebration: false,
-          celebrationType: null,
-          recipientName: null,
-          confidenceScore: 0,
-        };
+      var hasPersonalCelebrationSignal =
+        PERSONAL_CELEBRATION_OVERRIDE_RE.test(safeTitle) ||
+        ((BIRTHDAY_KEYWORD_RE.test(safeTitle) ||
+          BIRTHDAY_EMOJI_RE.test(safeTitle) ||
+          ANNIVERSARY_KEYWORD_RE.test(safeTitle) ||
+          ANNIVERSARY_EMOJI_RE.test(safeTitle)) &&
+          Boolean(extractRecipientName(safeTitle)));
+
+      if (hasNegativeTitleKeyword(safeTitle) && !hasPersonalCelebrationSignal) {
+        return noMatch();
       }
 
       var celebrationType = null;
@@ -767,107 +871,93 @@
       var baseConfidence = 0.9;
       var occasionCategory = 'everyday';
 
-      var hasExplicitBirthdayTitle =
-        BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle);
-      var hasExplicitAnniversaryTitle =
-        ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle);
+      function pickMatch(text, kwRe, emRe, fallback) {
+        var kw = text.match(kwRe);
+        var em = emRe ? text.match(emRe) : null;
+        return kw ? kw[0] : em ? em[0] : fallback;
+      }
 
-      if (hasExplicitBirthdayTitle) {
+      if (UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle)) {
         celebrationType = 'birthday';
-        var kwBT = safeTitle.match(BIRTHDAY_KEYWORD_RE);
-        var emBT = safeTitle.match(BIRTHDAY_EMOJI_RE);
-        matchedKeyword = kwBT ? kwBT[0] : emBT ? emBT[0] : 'birthday';
-      } else if (hasExplicitAnniversaryTitle) {
+        matchedKeyword = pickMatch(
+          safeTitle,
+          UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE,
+          BIRTHDAY_EMOJI_RE,
+          'birthday'
+        );
+      } else if (ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle)) {
         celebrationType = 'anniversary';
-        var kwAT = safeTitle.match(ANNIVERSARY_KEYWORD_RE);
-        var emAT = safeTitle.match(ANNIVERSARY_EMOJI_RE);
-        matchedKeyword = kwAT ? kwAT[0] : emAT ? emAT[0] : 'anniversary';
-      } else if (BIRTHDAY_KEYWORD_RE.test(combined) || BIRTHDAY_EMOJI_RE.test(combined)) {
+        matchedKeyword = pickMatch(
+          safeTitle,
+          ANNIVERSARY_KEYWORD_RE,
+          ANNIVERSARY_EMOJI_RE,
+          'anniversary'
+        );
+      } else if (BIRTHDAY_KEYWORD_RE.test(safeTitle)) {
         celebrationType = 'birthday';
-        var kwB = combined.match(BIRTHDAY_KEYWORD_RE);
-        var emB = combined.match(BIRTHDAY_EMOJI_RE);
-        matchedKeyword = kwB ? kwB[0] : emB ? emB[0] : 'birthday';
+        matchedKeyword = pickMatch(safeTitle, BIRTHDAY_KEYWORD_RE, null, 'birthday');
+      } else if (
+        UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE.test(combined) ||
+        BIRTHDAY_EMOJI_RE.test(combined)
+      ) {
+        celebrationType = 'birthday';
+        matchedKeyword = pickMatch(
+          combined,
+          UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE,
+          BIRTHDAY_EMOJI_RE,
+          'birthday'
+        );
       } else if (ANNIVERSARY_KEYWORD_RE.test(combined) || ANNIVERSARY_EMOJI_RE.test(combined)) {
         celebrationType = 'anniversary';
-        var kwA = combined.match(ANNIVERSARY_KEYWORD_RE);
-        var emA = combined.match(ANNIVERSARY_EMOJI_RE);
-        matchedKeyword = kwA ? kwA[0] : emA ? emA[0] : 'anniversary';
-      } else if (VALENTINES_KEYWORD_RE.test(combined) || VALENTINES_EMOJI_RE.test(combined)) {
-        celebrationType = 'valentines';
-        matchedKeyword = "Valentine's Day";
-      } else if (MOTHERS_DAY_KEYWORD_RE.test(combined) || MOTHERS_DAY_EMOJI_RE.test(combined)) {
-        celebrationType = 'mothers_day';
-        matchedKeyword = "Mother's Day";
-      } else if (FATHERS_DAY_KEYWORD_RE.test(combined) || FATHERS_DAY_EMOJI_RE.test(combined)) {
-        celebrationType = 'fathers_day';
-        matchedKeyword = "Father's Day";
-      } else if (CHRISTMAS_KEYWORD_RE.test(combined) || CHRISTMAS_EMOJI_RE.test(combined)) {
-        celebrationType = 'christmas';
-        matchedKeyword = 'Christmas';
-      } else if (THANKSGIVING_KEYWORD_RE.test(combined) || THANKSGIVING_EMOJI_RE.test(combined)) {
-        celebrationType = 'thanksgiving';
-        matchedKeyword = 'Thanksgiving';
-      } else if (EASTER_KEYWORD_RE.test(combined) || EASTER_EMOJI_RE.test(combined)) {
-        celebrationType = 'easter';
-        matchedKeyword = 'Easter';
-      } else if (HALLOWEEN_KEYWORD_RE.test(combined) || HALLOWEEN_EMOJI_RE.test(combined)) {
-        celebrationType = 'halloween';
-        matchedKeyword = 'Halloween';
-      } else if (MEMORIAL_DAY_KEYWORD_RE.test(combined)) {
-        celebrationType = 'memorial_day';
-        matchedKeyword = 'Memorial Day';
-      } else if (INDEPENDENCE_KEYWORD_RE.test(combined) || INDEPENDENCE_EMOJI_RE.test(combined)) {
-        celebrationType = 'independence_day';
-        matchedKeyword = 'Independence Day';
-      } else if (NEW_YEAR_KEYWORD_RE.test(combined)) {
-        celebrationType = 'new_year';
-        matchedKeyword = "New Year's";
-      } else if (WOMENS_DAY_KEYWORD_RE.test(combined) || WOMENS_DAY_EMOJI_RE.test(combined)) {
-        celebrationType = 'womens_day';
-        matchedKeyword = "Women's Day";
-      } else if (
-        GRANDPARENTS_DAY_KEYWORD_RE.test(combined) ||
-        GRANDPARENTS_DAY_EMOJI_RE.test(combined)
-      ) {
-        celebrationType = 'grandparents_day';
-        matchedKeyword = 'Grandparents Day';
-      } else if (BOSS_DAY_KEYWORD_RE.test(combined) || BOSS_DAY_EMOJI_RE.test(combined)) {
-        celebrationType = 'boss_day';
-        matchedKeyword = "Boss's Day";
-      } else if (HANUKKAH_KEYWORD_RE.test(combined) || HANUKKAH_EMOJI_RE.test(combined)) {
-        celebrationType = 'hanukkah';
-        matchedKeyword = 'Hanukkah';
-      } else if (SYMPATHY_KEYWORD_RE.test(combined)) {
-        celebrationType = 'sympathy';
-        var kwS = combined.match(SYMPATHY_KEYWORD_RE);
-        matchedKeyword = kwS ? kwS[0] : 'sympathy';
-        baseConfidence = 0.85;
-      } else if (GET_WELL_KEYWORD_RE.test(combined)) {
-        celebrationType = 'get_well';
-        var kwGW = combined.match(GET_WELL_KEYWORD_RE);
-        matchedKeyword = kwGW ? kwGW[0] : 'get well';
-        baseConfidence = 0.85;
-      } else if (THANK_YOU_KEYWORD_RE.test(combined)) {
-        celebrationType = 'thank_you';
-        var kwTY = combined.match(THANK_YOU_KEYWORD_RE);
-        matchedKeyword = kwTY ? kwTY[0] : 'thank you';
-        baseConfidence = 0.85;
-      } else if (MILESTONE_KEYWORD_RE.test(combined) || MILESTONE_EMOJI_RE.test(combined)) {
-        celebrationType = 'milestone';
-        var kwM = combined.match(MILESTONE_KEYWORD_RE);
-        var emM = combined.match(MILESTONE_EMOJI_RE);
-        matchedKeyword = kwM ? kwM[0] : emM ? emM[0] : 'milestone';
-        baseConfidence = 0.85;
+        matchedKeyword = pickMatch(
+          combined,
+          ANNIVERSARY_KEYWORD_RE,
+          ANNIVERSARY_EMOJI_RE,
+          'anniversary'
+        );
+      } else if (BIRTHDAY_KEYWORD_RE.test(combined)) {
+        celebrationType = 'birthday';
+        matchedKeyword = pickMatch(combined, BIRTHDAY_KEYWORD_RE, null, 'birthday');
+      } else {
+        for (var hIdx = 0; hIdx < HOLIDAY_COMPILED.length; hIdx++) {
+          var hRule = HOLIDAY_COMPILED[hIdx];
+          if (hRule.keywordRe.test(combined) || (hRule.emojiRe && hRule.emojiRe.test(combined))) {
+            celebrationType = hRule.type;
+            matchedKeyword = hRule.label;
+            break;
+          }
+        }
+        if (!celebrationType && SYMPATHY_KEYWORD_RE.test(combined)) {
+          celebrationType = 'sympathy';
+          matchedKeyword = pickMatch(combined, SYMPATHY_KEYWORD_RE, null, 'sympathy');
+          baseConfidence = 0.85;
+        } else if (!celebrationType && GET_WELL_KEYWORD_RE.test(combined)) {
+          celebrationType = 'get_well';
+          matchedKeyword = pickMatch(combined, GET_WELL_KEYWORD_RE, null, 'get well');
+          baseConfidence = 0.85;
+        } else if (!celebrationType && THANK_YOU_KEYWORD_RE.test(combined)) {
+          celebrationType = 'thank_you';
+          matchedKeyword = pickMatch(combined, THANK_YOU_KEYWORD_RE, null, 'thank you');
+          baseConfidence = 0.85;
+        } else if (
+          !celebrationType &&
+          (MILESTONE_KEYWORD_RE.test(combined) || MILESTONE_EMOJI_RE.test(combined))
+        ) {
+          if (hasNegativeTitleKeyword(combined) && !hasPersonalCelebrationSignal) {
+            return noMatch();
+          }
+          celebrationType = 'milestone';
+          matchedKeyword = pickMatch(
+            combined,
+            MILESTONE_KEYWORD_RE,
+            MILESTONE_EMOJI_RE,
+            'milestone'
+          );
+          baseConfidence = 0.85;
+        }
       }
 
-      if (!celebrationType) {
-        return {
-          isCelebration: false,
-          celebrationType: null,
-          recipientName: null,
-          confidenceScore: 0,
-        };
-      }
+      if (!celebrationType) return noMatch();
 
       occasionCategory = resolveOccasionCategory(celebrationType, matchedKeyword + ' ' + combined);
 
@@ -1705,6 +1795,174 @@
       return activeGiftCards.concat(floristBrands);
     }
 
+    function buildDirectGiftCardUrl(partner, amount) {
+      if (!partner || !partner.directUrlTemplate) return '';
+      var amt =
+        typeof amount === 'number' && isFinite(amount) && amount > 0
+          ? amount
+          : DEFAULT_GIFT_CARD_AMOUNT;
+      return enforceHttps(
+        normalizeHttpsUrl(
+          partner.directUrlTemplate.replace(/\{amount\}/g, encodeURIComponent(String(amt)))
+        )
+      );
+    }
+
+    function queryUnifiedCatalog(options) {
+      var o = options || {};
+      var occ = o.occasion || 'birthday';
+      var rc = String(o.category || 'all')
+        .toLowerCase()
+        .trim();
+      var cat = /^(gift_?cards?|digital_gift_card)$/.test(rc)
+        ? 'gift_card'
+        : /^(flowers?|floral|bouquets)$/.test(rc)
+          ? 'flowers'
+          : 'all';
+      var bgt = String(o.budget || 'all')
+        .toLowerCase()
+        .trim();
+      var minP =
+        typeof o.minPrice === 'number' && isFinite(o.minPrice)
+          ? o.minPrice
+          : bgt === '80_plus'
+            ? 80
+            : null;
+      var maxP =
+        typeof o.maxPrice === 'number' && isFinite(o.maxPrice)
+          ? o.maxPrice
+          : bgt === 'under_30'
+            ? 30
+            : bgt === 'under_60'
+              ? 60
+              : null;
+      var sort = String(o.sort || 'recommended')
+        .toLowerCase()
+        .trim();
+      var region = o.region || o.locale ? detectUserRegion(o.region || o.locale) : undefined;
+      var surface = o.surface || 'ext_modal';
+      var flLimit = typeof o.flowerLimit === 'number' && o.flowerLimit > 0 ? o.flowerLimit : 5;
+      var results = [];
+      var rank = 0;
+
+      if (cat === 'all' || cat === 'flowers') {
+        var bs = getBestsellers(occ, flLimit, o.referenceDate);
+        for (var f = 0; f < bs.length; f++) {
+          var b = bs[f];
+          var bp = typeof b.price === 'number' ? b.price : 0;
+          if ((maxP !== null && bp > maxP) || (minP !== null && bp < minP)) continue;
+          var cartUrl = getFloristOneCartUrl(b.id, {
+            affiliateId: o.affiliateId,
+            surface: surface,
+            occasion: occ,
+            slot: 'slot' + (f + 1),
+            deliveryDate: o.deliveryDate,
+          });
+          results.push({
+            id: b.id,
+            type: 'flowers',
+            category: 'flowers',
+            name: b.name,
+            subtitle: b.category || 'Hand-Delivered Bouquet',
+            description: b.description || '',
+            logoEmoji: '💐',
+            primaryColor: '#E11D48',
+            price: bp,
+            minPrice: bp,
+            maxPrice: bp,
+            supportedAmounts: [bp],
+            matchingAmounts: [bp],
+            defaultAmount: bp,
+            thumbnailImage: b.thumbnailImage || '',
+            detailImage: b.detailImage || '',
+            cartUrl: cartUrl,
+            checkoutUrl: cartUrl,
+            isGlobal: false,
+            regionLabel: 'US & Canada Delivery',
+            _rank: rank++,
+          });
+        }
+      }
+
+      if (cat === 'all' || cat === 'gift_card') {
+        var seen = {};
+        var gcList = getActivePartners({
+          category: 'digital_gift_card',
+          region: region,
+          credentials: o.credentials,
+        });
+        for (var u = 0; u < UNIFIED_GIFT_CARD_IDS.length; u++) {
+          var up = getPartnerById(UNIFIED_GIFT_CARD_IDS[u]);
+          if (up) gcList.push(up);
+        }
+        var subid =
+          'yearly_' +
+          sanitizeTrackingToken(surface, 'direct') +
+          '_' +
+          sanitizeTrackingToken(occ, 'general');
+        for (var g = 0; g < gcList.length; g++) {
+          var p = gcList[g];
+          if (!p || seen[p.id]) continue;
+          if (
+            region &&
+            !isNorthAmericaRegion(region) &&
+            !p.isGlobal &&
+            p.supportedRegions.indexOf('GLOBAL') === -1 &&
+            p.supportedRegions.indexOf(region) === -1
+          )
+            continue;
+          seen[p.id] = true;
+          var amts = Array.isArray(p.supportedAmounts) ? p.supportedAmounts : STANDARD_AMOUNTS;
+          var match = amts.filter(function (a) {
+            return (maxP === null || a <= maxP) && (minP === null || a >= minP);
+          });
+          if (!match.length) continue;
+          var defAmt =
+            match.indexOf(DEFAULT_GIFT_CARD_AMOUNT) !== -1
+              ? DEFAULT_GIFT_CARD_AMOUNT
+              : match[match.length - 1];
+          var url = buildGiftUrl(p.id, defAmt, subid, o.recipientName, undefined, surface);
+          if (!url) continue;
+          results.push({
+            id: Array.isArray(p.aliases) && p.aliases[0] ? p.aliases[0] : p.id,
+            partnerId: p.id,
+            type: 'gift_card',
+            category: 'gift_card',
+            name: p.name.replace(/\s+eGift(?:\s+Card)?$/i, ''),
+            subtitle: p.subcategory || 'Digital Gift Card',
+            description: p.tagline || '',
+            logoEmoji: p.logoEmoji || '🎁',
+            primaryColor: p.primaryColor || '#0F766E',
+            price: defAmt,
+            minPrice: match[0],
+            maxPrice: match[match.length - 1],
+            supportedAmounts: amts.slice(),
+            matchingAmounts: match,
+            defaultAmount: defAmt,
+            checkoutUrl: url,
+            isVerifiedAffiliate: isPartnerEnabled(p, o.credentials),
+            isGlobal: Boolean(p.isGlobal),
+            regionLabel: p.regionLabel || 'Digital Delivery',
+            _rank: rank++,
+          });
+        }
+      }
+
+      if (sort === 'price_asc' || sort === 'price_desc') {
+        results.sort(function (a, b) {
+          var d =
+            sort === 'price_asc'
+              ? (a.type === 'gift_card' ? a.minPrice : a.price) -
+                (b.type === 'gift_card' ? b.minPrice : b.price)
+              : b.price - a.price;
+          return d !== 0 ? d : a._rank - b._rank;
+        });
+      }
+
+      for (var i = 0; i < results.length; i++) delete results[i]._rank;
+      return typeof o.limit === 'number' && o.limit > 0 ? results.slice(0, o.limit) : results;
+    }
+
     function getBrand(brandId) {
       if (!brandId) return undefined;
       var partner = getPartnerById(brandId);
@@ -1757,7 +2015,7 @@
           : deliveryContext;
       var partner = getPartnerById(brandIdOrCode);
       if (partner) {
-        return normalizeHttpsUrl(
+        var partnerUrl = normalizeHttpsUrl(
           buildPartnerUrl(brandIdOrCode, {
             amount: amount,
             subId: subId,
@@ -1767,6 +2025,12 @@
             deliveryDate: deliveryDate,
           })
         );
+        if (partnerUrl) {
+          return partnerUrl;
+        }
+        if (partner.directUrlTemplate) {
+          return buildDirectGiftCardUrl(partner, amount);
+        }
       }
 
       var code = String(brandIdOrCode).trim();
@@ -1793,6 +2057,7 @@
       '<!-- autogifter:start -->',
       '💬 suggested greeting:',
       '🎁 instant digital gift cards',
+      '🎁 quick gift cards',
       '🌍 global digital gift cards',
       '🌸 floristone flower delivery',
       'top 5 hand-delivered flower bouquets',
@@ -1803,6 +2068,8 @@
       'floristone.com/detail.cfm',
       'or gift card brands:',
       '🔔 reminder',
+    ];
+    var LEGACY_GENERIC_DIVIDERS_LOWER = [
       '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
       '____________________',
       '--------------------',
@@ -1818,20 +2085,35 @@
         return notes.replace(/\n{3,}/g, '\n\n').trim();
       }
 
-      // 2. Fallback legacy stripping for un-tagged previous versions
+      // 2. Legacy stripping only when Yearly/FloristOne markers are present
       var lowerNotes = notes.toLowerCase();
-      var earliestIdx = -1;
+      var earliestMarkerIdx = -1;
       for (var i = 0; i < LEGACY_NOTE_PATTERNS_LOWER.length; i++) {
         var idx = lowerNotes.indexOf(LEGACY_NOTE_PATTERNS_LOWER[i]);
-        if (idx !== -1 && (earliestIdx === -1 || idx < earliestIdx)) {
-          earliestIdx = idx;
+        if (idx !== -1 && (earliestMarkerIdx === -1 || idx < earliestMarkerIdx)) {
+          earliestMarkerIdx = idx;
         }
       }
-      if (earliestIdx !== -1) {
-        notes = notes.slice(0, earliestIdx);
+      if (earliestMarkerIdx === -1) {
+        return notes.trim();
       }
-
+      var stripIdx = earliestMarkerIdx;
+      for (var d = 0; d < LEGACY_GENERIC_DIVIDERS_LOWER.length; d++) {
+        var divIdx = lowerNotes.indexOf(LEGACY_GENERIC_DIVIDERS_LOWER[d]);
+        if (divIdx !== -1 && divIdx < stripIdx) {
+          stripIdx = divIdx;
+        }
+      }
+      notes = notes.slice(0, stripIdx);
       return notes.replace(/[-_━─\s]+$/, '').trim();
+    }
+
+    // Restores originalDescription from snapshot or strips Yearly blocks.
+    function revertEnrichedEventDescription(description, snapshot) {
+      if (snapshot && typeof snapshot.originalDescription === 'string') {
+        return snapshot.originalDescription;
+      }
+      return cleanExistingNotes(description);
     }
 
     function formatFloristOneOrderLabel(item, options) {
@@ -1916,6 +2198,44 @@
             );
           }
         });
+      } else {
+        var quickCardAmt =
+          STANDARD_AMOUNTS.indexOf(giftCardAmt) !== -1 ? giftCardAmt : DEFAULT_GIFT_CARD_AMOUNT;
+        var quickCards = queryUnifiedCatalog({
+          category: 'gift_card',
+          region: region,
+          surface: surface,
+          occasion: occasion,
+          recipientName: recipient,
+        });
+        if (quickCards.length > 0) {
+          digitalLines.push('🎁 Quick Gift Cards ($' + quickCardAmt + '):');
+          quickCards.forEach(function (card, idx) {
+            var cardUrl = buildGiftUrl(
+              card.id,
+              quickCardAmt,
+              'yearly_' + surface + '_' + sanitizeTrackingToken(occasion, 'general'),
+              recipient,
+              undefined,
+              surface
+            );
+            if (cardUrl) {
+              digitalLines.push(
+                idx +
+                  1 +
+                  '. <a href="' +
+                  cardUrl +
+                  '">' +
+                  card.logoEmoji +
+                  ' Send ' +
+                  card.name +
+                  ' Gift Card ($' +
+                  quickCardAmt +
+                  ')</a>'
+              );
+            }
+          });
+        }
       }
 
       var floralLines = [];
@@ -2033,6 +2353,11 @@
       var relationship = String(options.relationship || 'friend')
         .toLowerCase()
         .trim();
+      var parsedVariant =
+        options.variantIndex !== undefined && options.variantIndex !== null
+          ? parseInt(options.variantIndex, 10)
+          : 0;
+      var variantIdx = isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant;
 
       if (GREETING_TONES.indexOf(tone) === -1) {
         tone = 'warm';
@@ -2632,10 +2957,156 @@
 
       var categoryGreetings = greetings[type] || greetings.everyday;
       var toneEntry = categoryGreetings[tone] || categoryGreetings.warm;
-      if (typeof toneEntry === 'string') {
-        return toneEntry;
-      }
-      return toneEntry[relationship] || toneEntry.friend;
+      var primaryGreeting =
+        typeof toneEntry === 'string' ? toneEntry : toneEntry[relationship] || toneEntry.friend;
+
+      var altGreetings = {
+        birthday: {
+          warm: [
+            'Wishing you the happiest of birthdays, ' +
+              name +
+              '! 🎂 Hope your day is as bright and wonderful as you are.',
+            'Warmest birthday wishes, ' +
+              name +
+              '! 🎂 May the year ahead bring you joy, health, and great moments.',
+          ],
+          fun: [
+            'Cheers to another trip around the sun, ' +
+              name +
+              '! 🎉 Have an awesome birthday full of laughs and cake!',
+            'Happy Birthday, ' +
+              name +
+              '! 🥳 Wishing you zero stress, extra frosting, and an unforgettable celebration!',
+          ],
+          formal: [
+            'Warmest birthday wishes, ' +
+              name +
+              '. Wishing you a pleasant celebration and a prosperous year ahead.',
+            'Please accept my best wishes on your birthday, ' +
+              name +
+              '. May the coming year be rewarding and fulfilling.',
+          ],
+        },
+        anniversary: {
+          warm: [
+            'Happy Anniversary, ' +
+              name +
+              '! 💍 Wishing you many more years of love, laughter, and shared happiness.',
+            'Warmest anniversary wishes, ' +
+              name +
+              '! 💍 Celebrating the wonderful memories you have built together.',
+          ],
+          fun: [
+            'Happy Anniversary, ' +
+              name +
+              '! 🥂 Still an unbeatable duo—hope you celebrate in style today!',
+            'Cheers to another amazing year together, ' +
+              name +
+              '! 🎊 Here is to even more adventures ahead!',
+          ],
+          formal: [
+            'Congratulations on your anniversary, ' +
+              name +
+              '. Wishing you continued happiness and many memorable years ahead.',
+            'Warmest regards on your anniversary, ' +
+              name +
+              '. May the coming year bring you lasting joy.',
+          ],
+        },
+        milestone: {
+          warm: [
+            'Congratulations on this wonderful milestone, ' +
+              name +
+              '! ✨ So proud of all you have accomplished.',
+          ],
+          fun: [
+            'Way to go, ' +
+              name +
+              '! 🎉 Huge congratulations on crushing this milestone—time to celebrate!',
+          ],
+          formal: [
+            'Please accept my sincere congratulations on this milestone, ' +
+              name +
+              '. Wishing you continued success.',
+          ],
+        },
+        sympathy: {
+          warm: [
+            'Sending heartfelt condolences and gentle thoughts to you, ' +
+              name +
+              '. 🤍 Wishing you comfort and peace.',
+          ],
+          fun: [
+            'Holding you close in my thoughts today, ' +
+              name +
+              '. 🤍 Wishing you strength and comfort.',
+          ],
+          formal: [
+            'Please accept my sincere condolences, ' +
+              name +
+              '. Wishing you and your family peace during this difficult time.',
+          ],
+        },
+        get_well: {
+          warm: [
+            'Thinking of you and wishing you a smooth, speedy recovery, ' +
+              name +
+              '. 💐 Take good care of yourself!',
+          ],
+          fun: [
+            'Sending good vibes and a speedy recovery your way, ' +
+              name +
+              '! 💐 Hope you are back on your feet soon!',
+          ],
+          formal: [
+            'Wishing you a swift and comfortable recovery, ' +
+              name +
+              '. Please take all the time you need to rest.',
+          ],
+        },
+        thank_you: {
+          warm: [
+            'Thank you so much, ' +
+              name +
+              '! 🙏 Your kindness and support truly mean a great deal.',
+          ],
+          fun: [
+            'You are the best, ' +
+              name +
+              '! 🙌 Thanks a million for everything—you really made my day!',
+          ],
+          formal: [
+            'Please accept my sincere thanks, ' +
+              name +
+              '. Your generosity and assistance are greatly appreciated.',
+          ],
+        },
+        everyday: {
+          warm: [
+            'Thinking of you today, ' +
+              name +
+              '! 💛 Wishing you a bright, peaceful, and joyful day ahead.',
+            'Sending warm wishes your way, ' +
+              name +
+              '! 💛 Hope today brings plenty of reasons to smile.',
+          ],
+          fun: [
+            'Hey ' + name + '! 🎉 Sending awesome vibes your way—hope you have a fantastic day!',
+            'Cheers to a great day, ' + name + '! ✨ Hope something fun makes you smile today!',
+          ],
+          formal: [
+            'Warmest regards, ' +
+              name +
+              '. Wishing you a pleasant day and continued success in the weeks ahead.',
+            'Best wishes to you, ' + name + '. Hoping this note finds you well and thriving.',
+          ],
+        },
+      };
+
+      var altCategory = altGreetings[type] || altGreetings.everyday;
+      var altList = altCategory[tone] || altCategory.warm || [];
+      var variants = [primaryGreeting].concat(altList);
+      return variants[variantIdx % variants.length];
     }
 
     function getCelebrationEmoji(type) {
@@ -2733,9 +3204,176 @@
       );
     }
 
+    function resolveShareGiftContext(options) {
+      options = options || {};
+      var hasExplicitRegion = Boolean(options.region || options.locale);
+      var region = hasExplicitRegion
+        ? detectUserRegion(options.region || options.locale)
+        : typeof options.isNorthAmerica === 'boolean'
+          ? options.isNorthAmerica
+            ? 'US'
+            : 'GLOBAL'
+          : detectUserRegion();
+      var isNA = isNorthAmericaRegion(region);
+      var includeGiftLink = options.includeGiftLink !== false;
+
+      if (!includeGiftLink) {
+        return {
+          giftLink: '',
+          brandName: undefined,
+          amount: undefined,
+          source: 'none',
+          isNorthAmerica: isNA,
+        };
+      }
+
+      var activeTab = String(options.activeTab || 'flowers')
+        .trim()
+        .toLowerCase();
+
+      if (activeTab === 'all') {
+        if (options.selectedPartner) {
+          activeTab = 'giftcards';
+        } else if (isNA && (options.selectedItem || options.bouquet)) {
+          activeTab = 'flowers';
+        } else {
+          activeTab = 'giftcards';
+        }
+      }
+
+      if (activeTab === 'giftcards') {
+        var resolvedPartner = null;
+        if (options.selectedPartner) {
+          var candidate =
+            typeof options.selectedPartner === 'string'
+              ? getPartnerById(options.selectedPartner)
+              : options.selectedPartner;
+          if (candidate && isPartnerEnabled(candidate, options.credentials)) {
+            resolvedPartner = candidate;
+          }
+        } else if (Array.isArray(options.digitalPartners)) {
+          var partners = options.digitalPartners;
+          if (options.selectedBrandId) {
+            for (var pi = 0; pi < partners.length; pi++) {
+              if (
+                partners[pi] &&
+                partners[pi].id === options.selectedBrandId &&
+                isPartnerEnabled(partners[pi], options.credentials)
+              ) {
+                resolvedPartner = partners[pi];
+                break;
+              }
+            }
+          }
+          if (!resolvedPartner) {
+            for (var pj = 0; pj < partners.length; pj++) {
+              if (partners[pj] && isPartnerEnabled(partners[pj], options.credentials)) {
+                resolvedPartner = partners[pj];
+                break;
+              }
+            }
+          }
+        } else {
+          var activeDigitalPartners = getActivePartners({
+            category: 'digital_gift_card',
+            region: region,
+            credentials: options.credentials,
+          });
+          if (activeDigitalPartners.length > 0) {
+            resolvedPartner = activeDigitalPartners[0];
+          }
+        }
+
+        if (resolvedPartner && resolvedPartner.id) {
+          var resolvedAmount =
+            typeof options.selectedAmount === 'number' && isFinite(options.selectedAmount)
+              ? options.selectedAmount
+              : typeof options.amount === 'number' && isFinite(options.amount)
+                ? options.amount
+                : DEFAULT_GIFT_CARD_AMOUNT;
+          var rawPartnerUrl = buildPartnerUrl(resolvedPartner.id, {
+            amount: resolvedAmount,
+            surface: options.partnerSurface || options.surface || 'direct',
+            occasion: options.occasion || options.celebrationType || 'general',
+            recipientName: options.recipientName || '',
+            credentials: options.credentials,
+          });
+          var safePartnerUrl = rawPartnerUrl ? normalizeHttpsUrl(rawPartnerUrl) : '';
+          if (safePartnerUrl) {
+            return {
+              giftLink: safePartnerUrl,
+              brandName: resolvedPartner.name,
+              amount: resolvedAmount,
+              source: 'giftcard',
+              isNorthAmerica: isNA,
+            };
+          }
+        }
+
+        return {
+          giftLink: '',
+          brandName: undefined,
+          amount: undefined,
+          source: 'none',
+          isNorthAmerica: isNA,
+        };
+      }
+
+      if (activeTab === 'flowers') {
+        var selectedItem = options.selectedItem || options.bouquet || null;
+        if (!isNA || !selectedItem) {
+          return {
+            giftLink: '',
+            brandName: undefined,
+            amount: undefined,
+            source: 'none',
+            isNorthAmerica: isNA,
+          };
+        }
+
+        var rawBouquetUrl = selectedItem.id
+          ? getFloristOneCartUrl(selectedItem.id, {
+              affiliateId: options.affiliateId,
+              surface: options.floristSurface || options.surface || 'direct',
+              occasion: options.occasion || options.celebrationType || 'general',
+              slot: options.slot || 'slot1',
+            })
+          : selectedItem.cartUrl || '';
+        var safeBouquetUrl = rawBouquetUrl ? normalizeHttpsUrl(rawBouquetUrl) : '';
+        return {
+          giftLink: safeBouquetUrl,
+          brandName: undefined,
+          amount: undefined,
+          source: safeBouquetUrl ? 'floristone' : 'none',
+          isNorthAmerica: isNA,
+        };
+      }
+
+      return {
+        giftLink: '',
+        brandName: undefined,
+        amount: undefined,
+        source: 'none',
+        isNorthAmerica: isNA,
+      };
+    }
+
+    function buildGmailComposeUrl(options) {
+      options = options || {};
+      var message = buildWhatsAppTextMessage(options);
+      var subject = options.subject || 'A gift for you!';
+      return (
+        'https://mail.google.com/mail/?view=cm&fs=1&su=' +
+        encodeURIComponent(subject) +
+        '&body=' +
+        encodeURIComponent(message)
+      );
+    }
+
     return {
       FLORIST_ONE_AFFILIATE_ID: FLORIST_ONE_AFFILIATE_ID,
       STANDARD_AMOUNTS: STANDARD_AMOUNTS,
+      LOCALE_RULES: LOCALE_RULES,
       OCCASION_CATEGORY_MAP: OCCASION_CATEGORY_MAP,
       resolveOccasionCategory: resolveOccasionCategory,
       DEFAULT_GIFT_CARD_AMOUNT: DEFAULT_GIFT_CARD_AMOUNT,
@@ -2762,6 +3400,7 @@
       getBestsellers: getBestsellers,
       getFullCatalog: getFullCatalog,
       getCatalog: getCatalog,
+      queryUnifiedCatalog: queryUnifiedCatalog,
       getBrand: getBrand,
       getCelebrationEmoji: getCelebrationEmoji,
       normalizeHttpsUrl: normalizeHttpsUrl,
@@ -2773,6 +3412,7 @@
       formatFloristOneOrderLabel: formatFloristOneOrderLabel,
       buildGiftUrl: buildGiftUrl,
       cleanExistingNotes: cleanExistingNotes,
+      revertEnrichedEventDescription: revertEnrichedEventDescription,
       buildEnrichedEventDescription: buildEnrichedEventDescription,
       inspectEventDescription: inspectEventDescription,
       GREETING_TONES: GREETING_TONES,
@@ -2782,6 +3422,8 @@
       buildWhatsAppTextMessage: buildWhatsAppTextMessage,
       buildWhatsAppShareUrl: buildWhatsAppShareUrl,
       buildEmailShareUrl: buildEmailShareUrl,
+      resolveShareGiftContext: resolveShareGiftContext,
+      buildGmailComposeUrl: buildGmailComposeUrl,
     };
   }
 );

@@ -58,10 +58,22 @@ function resolveChromiumExecutable(): string | undefined {
   return undefined;
 }
 
+interface MockCalendarResponse {
+  status: number;
+  body: unknown;
+  headers?: Record<string, string>;
+}
+
+type CalendarApiMockHandler = (
+  url: string,
+  headers: Record<string, string>
+) => MockCalendarResponse | null;
+
 test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1–F8)', () => {
   let context: BrowserContext;
   let userDataDir: string;
   let extensionId: string;
+  let calendarApiMock: CalendarApiMockHandler | null = null;
 
   test.beforeAll(async () => {
     userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-pw-ext-'));
@@ -104,6 +116,17 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
           contentType: 'image/svg+xml',
           body: PLACEHOLDER_SVG,
         });
+      }
+      if (url.startsWith('https://www.googleapis.com/calendar/v3/') && calendarApiMock) {
+        const mocked = calendarApiMock(url, route.request().headers());
+        if (mocked) {
+          return route.fulfill({
+            status: mocked.status,
+            contentType: 'application/json',
+            headers: mocked.headers,
+            body: JSON.stringify(mocked.body),
+          });
+        }
       }
       // Block any live network calls (FloristOne, WhatsApp, Google APIs)
       return route.fulfill({
@@ -222,6 +245,29 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       )
     ).toHaveCount(1);
 
+    // Multi-day event deduplication: 3 split chips sharing one data-eventid get only 1 badge on the first chip
+    await page.evaluate(() => {
+      const cells = Array.from(document.querySelectorAll('.cal-cell'));
+      for (let i = 0; i < 3 && i < cells.length; i++) {
+        const chip = document.createElement('div');
+        chip.setAttribute('role', 'button');
+        chip.setAttribute('data-eventchip', 'true');
+        chip.setAttribute('data-eventid', 'evt-multiday-alex');
+        chip.setAttribute(
+          'aria-label',
+          `Alex's Birthday Trip 🎂, All day, October ${12 + i}, 2026`
+        );
+        const span = document.createElement('span');
+        span.className = 'event-title';
+        span.textContent = "Alex's Birthday Trip 🎂";
+        chip.appendChild(span);
+        cells[i].appendChild(chip);
+      }
+    });
+    await expect(
+      page.locator('button.autogifter-badge[data-autogifter-for="evt-multiday-alex"]')
+    ).toHaveCount(1, { timeout: 3000 });
+
     // Save screenshot of injected calendar badges
     await page.screenshot({ path: '/tmp/playwright-calendar-badges.png' });
     await page.screenshot({ path: '/tmp/after-calendar-badges.png' });
@@ -240,36 +286,51 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await sarahBadge.click();
     await expect(page.locator('#autogifter-modal')).toHaveCount(1);
 
-    // F3: Modal dialog opens as native <dialog> with celebrant name "Sarah" and accessible backdrop
+    // F3: Modal dialog opens inside #autogifter-modal-host open Shadow DOM as native <dialog>
+    const shadowMeta = await page.evaluate(() => {
+      const host = document.getElementById('autogifter-modal-host');
+      if (!host || !host.shadowRoot) return null;
+      return {
+        mode: host.shadowRoot.mode,
+        hasStyle: Boolean(host.shadowRoot.querySelector('style')),
+        hasDialog: Boolean(host.shadowRoot.getElementById('autogifter-modal')),
+      };
+    });
+    expect(shadowMeta).toEqual({ mode: 'open', hasStyle: true, hasDialog: true });
+
     const modal = page.locator('#autogifter-modal');
     await expect(modal).toBeVisible();
     await expect(modal).toHaveRole('dialog');
     expect(await modal.evaluate((el) => el.tagName)).toBe('DIALOG');
     await expect(modal.locator('.autogifter-modal-title')).toContainText('Sarah');
 
-    // F4: At least 4 curated FloristOne bouquets with affiliateid=2026097209 and unique accessible order labels
+    // F4: Featured Hero Card + >= 4 curated FloristOne bouquets in compact strip with affiliateid=2026097209 and unique accessible order labels
     await modal.locator('.autogifter-tab-btn[data-tab="flowers"]').click();
     const bouquetCards = modal.locator('.autogifter-bouquet-card');
-    expect(await bouquetCards.count()).toBeGreaterThanOrEqual(4);
-    const orderLinks = modal.locator('.autogifter-btn-order');
-    const orderLinkCount = await orderLinks.count();
-    expect(orderLinkCount).toBeGreaterThanOrEqual(4);
-    const firstOrderHref = await orderLinks.first().getAttribute('href');
+    const bouquetCardCount = await bouquetCards.count();
+    expect(bouquetCardCount).toBeGreaterThanOrEqual(4);
+    const heroOrderLink = modal.locator('.autogifter-bouquet-hero .autogifter-btn-order');
+    await expect(heroOrderLink).toBeVisible();
+    const firstOrderHref = await heroOrderLink.getAttribute('href');
     expect(firstOrderHref).toContain('https://www.floristone.com/cart.cfm');
     expect(firstOrderHref).toContain('affiliateid=2026097209');
 
     const observedAriaLabels = new Set<string>();
-    for (let i = 0; i < orderLinkCount; i++) {
-      const link = orderLinks.nth(i);
-      const visibleText = await link.textContent();
-      const ariaLabel = (await link.getAttribute('aria-label')) || '';
+    for (let i = 0; i < bouquetCardCount; i++) {
+      if (i > 0) {
+        await bouquetCards.nth(i).locator('.autogifter-bouquet-toggle').click();
+      }
+      const visibleText = await heroOrderLink.textContent();
+      const ariaLabel = (await heroOrderLink.getAttribute('aria-label')) || '';
       expect(visibleText).toBe('🛒 Order on FloristOne');
       expect(ariaLabel.startsWith('Order on FloristOne: ')).toBe(true);
       expect(ariaLabel).toMatch(/\(\$\d+\.\d{2}\)$/);
       observedAriaLabels.add(ariaLabel);
     }
-    expect(observedAriaLabels.size).toBe(orderLinkCount);
+    expect(observedAriaLabels.size).toBe(bouquetCardCount);
+    await bouquetCards.first().locator('.autogifter-bouquet-toggle').click();
     await page.screenshot({ path: '/tmp/playwright-gift-modal-flowers.png' });
+    await page.screenshot({ path: '/tmp/shadow-modal-light.png' });
 
     // F5: Dynamic personalized greeting & Regenerate rotation
     const greetingInput = modal.locator('.autogifter-greeting-input');
@@ -341,51 +402,88 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     );
     expect(hasHorizontalOverflow).toBe(false);
 
-    // Verify per-event explicit opt-in calendar action buttons on celebration cards
+    // Verify read-only scan button and per-event explicit opt-in calendar action buttons on celebration cards
+    await expect(popupPage.locator('#syncAllEventsBtn')).toContainText('Scan Calendar (Read-Only)');
     const firstEnrichBtn = popupPage.locator('.celebration-card .btn-enrich-event').first();
-    await expect(firstEnrichBtn).toContainText('Add Links & Reminders to Event');
-    await expect(popupPage.locator('.celebration-card .btn-remove-links').first()).toContainText(
-      'Remove Gift Links'
+    await expect(firstEnrichBtn).toContainText('Enrich Event');
+    await expect(popupPage.locator('.celebration-card .card-enrich-caption').first()).toContainText(
+      'Preserves your existing notes and reminders.'
     );
     await firstEnrichBtn.scrollIntoViewIfNeeded();
     await popupPage.screenshot({ path: '/tmp/popup-card-opt-in-actions.png' });
     await popupPage.evaluate(() => window.scrollTo(0, 0));
 
-    // F8: Open Settings Drawer, verify auto-enrich defaults off, toggle 14-day and 1-day reminders, save, reload, and verify persistence
+    // F8: Open Settings Drawer, verify reminders start collapsed, expand reminders, verify auto-enrich defaults off & Undo All Recent Edits (0) disabled, toggle 14-day and 1-day reminders, save, reload, and verify persistence
     await popupPage.locator('#settingsToggleBtn').click();
     await expect(popupPage.locator('#settingsDrawer')).not.toHaveClass(/hidden/);
+    await expect(popupPage.locator('#remindersPanel')).toHaveClass(/hidden/);
+    await popupPage.locator('#remindersToggle').click();
+    await expect(popupPage.locator('#remindersPanel')).not.toHaveClass(/hidden/);
     await expect(popupPage.locator('#autoEnrichToggle')).not.toBeChecked();
+    await expect(popupPage.locator('#undoAllRecentEditsBtn')).toContainText(
+      'Undo All Recent Edits (0)'
+    );
+    await expect(popupPage.locator('#undoAllRecentEditsBtn')).toBeDisabled();
 
     await popupPage.locator('#remind14d').check();
     await popupPage.locator('#remind1d').check();
+    await popupPage.locator('#remind0d').check();
+    await popupPage.locator('#alertHourSelect').selectOption('9');
+    await popupPage.locator('#channelEmailBtn').click();
+    await expect(popupPage.locator('#channelEmailBtn')).toHaveAttribute('aria-checked', 'true');
     await popupPage.locator('#saveSettingsBtn').click();
-    await expect(popupPage.locator('#connectionFeedback')).toContainText('Reminder settings saved');
+    await expect(popupPage.locator('#connectionFeedback')).toContainText('Settings saved');
 
+    await popupPage.screenshot({ path: '/tmp/popup-reminders-active.png' });
     await popupPage.screenshot({ path: '/tmp/playwright-popup.png' });
 
-    // Reload popup page and verify checkboxes persisted in chrome.storage.sync
+    // Reload popup page and verify all unified reminder preferences persisted in chrome.storage.sync
     await popupPage.reload({ waitUntil: 'domcontentloaded' });
     await popupPage.locator('#settingsToggleBtn').click();
+    await popupPage.locator('#remindersToggle').click();
+    await expect(popupPage.locator('#enableRemindersToggle')).toBeChecked();
     await expect(popupPage.locator('#remind14d')).toBeChecked();
     await expect(popupPage.locator('#remind1d')).toBeChecked();
+    await expect(popupPage.locator('#remind0d')).toBeChecked();
+    await expect(popupPage.locator('#alertHourSelect')).toHaveValue('9');
+    await expect(popupPage.locator('#channelEmailBtn')).toHaveAttribute('aria-checked', 'true');
+    await expect(popupPage.locator('#showBadgeToggle')).toBeChecked();
     await expect(popupPage.locator('#autoEnrichToggle')).not.toBeChecked();
 
-    // Uncheck all reminders and verify [] persists across reload with "Reminders turned off" banner
+    // Verify 5-override inline warning when Channel = Both with >2 lead days
+    await popupPage.locator('#channelBothBtn').click();
+    await expect(popupPage.locator('#reminderLimitWarning')).toBeVisible();
+    await expect(popupPage.locator('#reminderLimitWarning')).toContainText('5 reminders');
+    await expect(popupPage.locator('#saveSettingsBtn')).toBeDisabled();
+    await popupPage.screenshot({ path: '/tmp/popup-reminders-limit-warning.png' });
+
+    // Switch back to Popup and uncheck all reminders; verify muted state persists across reload
+    await popupPage.locator('#channelPopupBtn').click();
+    await expect(popupPage.locator('#reminderLimitWarning')).toBeHidden();
     await popupPage.locator('#remind14d').uncheck();
     await popupPage.locator('#remind7d').uncheck();
     await popupPage.locator('#remind3d').uncheck();
     await popupPage.locator('#remind1d').uncheck();
+    await popupPage.locator('#remind0d').uncheck();
+    await expect(popupPage.locator('#enableRemindersToggle')).not.toBeChecked();
+    await popupPage.locator('label[for="showBadgeToggle"]').click();
+    await expect(popupPage.locator('#showBadgeToggle')).not.toBeChecked();
     await popupPage.locator('#saveSettingsBtn').click();
     await expect(popupPage.locator('#connectionFeedback')).toContainText('Reminders turned off');
 
+    await popupPage.screenshot({ path: '/tmp/popup-reminders-muted.png' });
     await popupPage.screenshot({ path: '/tmp/popup-settings-reminders-off.png' });
 
     await popupPage.reload({ waitUntil: 'domcontentloaded' });
     await popupPage.locator('#settingsToggleBtn').click();
+    await popupPage.locator('#remindersToggle').click();
+    await expect(popupPage.locator('#enableRemindersToggle')).not.toBeChecked();
     await expect(popupPage.locator('#remind14d')).not.toBeChecked();
     await expect(popupPage.locator('#remind7d')).not.toBeChecked();
     await expect(popupPage.locator('#remind3d')).not.toBeChecked();
     await expect(popupPage.locator('#remind1d')).not.toBeChecked();
+    await expect(popupPage.locator('#remind0d')).not.toBeChecked();
+    await expect(popupPage.locator('#showBadgeToggle')).not.toBeChecked();
   });
 
   test('Modal single-scroll body at 1280x600 & 640x400: unclipped cards, >=260px scroll viewport, WAI-ARIA tabs, and aria-pressed toggles', async () => {
@@ -404,43 +502,74 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     const modal = page.locator('#autogifter-modal');
     await expect(modal).toBeVisible();
 
-    // Verify WAI-ARIA tablist/tab/tabpanel semantics with Flowers active by default
+    // Verify WAI-ARIA tablist/tab/tabpanel semantics with All Gifts active by default
     const tabsRow = modal.locator('.autogifter-tabs-row');
+    const allTab = modal.locator('#autogifter-tab-all');
+    const gcTab = modal.locator('#autogifter-tab-giftcards');
     const flTab = modal.locator('#autogifter-tab-flowers');
     const flPanel = modal.locator('#autogifter-panel-flowers');
     await expect(tabsRow).toHaveAttribute('role', 'tablist');
     await expect(tabsRow).toHaveAttribute('aria-label', 'Gift categories');
+    await expect(allTab).toHaveAttribute('role', 'tab');
+    await expect(allTab).toHaveAttribute('aria-selected', 'true');
+    await expect(allTab).toHaveAttribute('tabindex', '0');
+    await expect(gcTab).toHaveAttribute('role', 'tab');
+    await expect(gcTab).toHaveAttribute('aria-selected', 'false');
     await expect(flTab).toHaveAttribute('role', 'tab');
-    await expect(flTab).toHaveAttribute('aria-selected', 'true');
-    await expect(flTab).toHaveAttribute('tabindex', '0');
+    await expect(flTab).toHaveAttribute('aria-selected', 'false');
     await expect(flPanel).toHaveAttribute('role', 'tabpanel');
     await expect(flPanel).toHaveAttribute('aria-labelledby', 'autogifter-tab-flowers');
 
-    // Verify Flowers tab at 1280x600: >=260px modal body, full expanded first bouquet card visible, no nested scrollbar
+    // Verify All Gifts tab at 1280x600: >=260px modal body, Featured Hero Card visible, no nested scrollbar
     const flMetrics = await page.evaluate(() => {
-      const body = document.querySelector('.autogifter-modal-body');
-      const bouquets = document.querySelector('.autogifter-bouquets-list');
-      const firstCard = document.querySelector('.autogifter-bouquet-card');
-      if (!body || !bouquets || !firstCard) return null;
+      const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+      if (!root) return null;
+      const body = root.querySelector('.autogifter-modal-body');
+      const bouquets = root.querySelector('.autogifter-bouquets-list');
+      const heroCard = root.querySelector('.autogifter-bouquet-hero');
+      if (!body || !bouquets || !heroCard) return null;
       const bodyRect = body.getBoundingClientRect();
-      const firstRect = firstCard.getBoundingClientRect();
+      const heroRect = heroCard.getBoundingClientRect();
       return {
         bodyHeight: Math.round(bodyRect.height),
-        bouquetsOverflowY: getComputedStyle(bouquets).overflowY,
-        firstCardFullyVisible:
-          firstRect.top >= bodyRect.top - 1 && firstRect.bottom <= bodyRect.bottom + 1,
+        bouquetsHasVerticalScroll: bouquets.scrollHeight > bouquets.clientHeight + 2,
+        heroCardFullyVisible:
+          heroRect.top >= bodyRect.top - 1 && heroRect.bottom <= bodyRect.bottom + 1,
       };
     });
     expect(flMetrics).not.toBeNull();
     expect(flMetrics!.bodyHeight).toBeGreaterThanOrEqual(260);
-    expect(flMetrics!.bouquetsOverflowY).toBe('visible');
-    expect(flMetrics!.firstCardFullyVisible).toBe(true);
+    expect(flMetrics!.bouquetsHasVerticalScroll).toBe(false);
+    expect(flMetrics!.heroCardFullyVisible).toBe(true);
 
-    // Verify keyboard navigation keeps enabled Flowers tab focused when Gift Cards tab is gated
-    await flTab.focus();
+    // Verify keyboard ArrowRight navigation cycles All Gifts -> Gift Cards -> Flowers
+    await allTab.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(gcTab).toHaveAttribute('aria-selected', 'true');
+    await expect(gcTab).toHaveAttribute('tabindex', '0');
     await page.keyboard.press('ArrowRight');
     await expect(flTab).toHaveAttribute('aria-selected', 'true');
     await expect(flTab).toHaveAttribute('tabindex', '0');
+    await allTab.click();
+    await expect(allTab).toHaveAttribute('aria-selected', 'true');
+
+    // Verify budget filter chip ("Under $30") hides flowers and updates inline denomination pills
+    const under30Chip = modal.locator('.autogifter-budget-chip[data-budget="under_30"]');
+    const allBudgetChip = modal.locator('.autogifter-budget-chip[data-budget="all"]');
+    await under30Chip.click();
+    await expect(under30Chip).toHaveAttribute('aria-pressed', 'true');
+    await expect(modal.locator('.autogifter-bouquets-list')).toBeHidden();
+    const firstCard15Pill = modal
+      .locator('.autogifter-partner-card')
+      .first()
+      .locator('.autogifter-denom-pill[data-amount="15"]');
+    await expect(firstCard15Pill).toBeVisible();
+    await firstCard15Pill.click();
+    await expect(
+      modal.locator('.autogifter-partner-card').first().locator('.autogifter-btn-giftcard')
+    ).toContainText('$15');
+    await allBudgetChip.click();
+    await expect(allBudgetChip).toHaveAttribute('aria-pressed', 'true');
 
     // Verify region pill aria-pressed updates
     const intlPill = modal.locator('.autogifter-region-pill[data-region="GLOBAL"]');
@@ -457,7 +586,8 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     // Verify short viewport (@media max-height: 420px) keeps close button visible & pinned
     await page.setViewportSize({ width: 640, height: 400 });
     await page.evaluate(() => {
-      const body = document.querySelector('.autogifter-modal-body');
+      const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+      const body = root?.querySelector('.autogifter-modal-body');
       if (body) body.scrollTop = body.scrollHeight;
     });
     const closeBtn = modal.locator('.autogifter-modal-close');
@@ -600,11 +730,30 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(popupPage.locator('#emptyState')).toBeVisible();
     await expect(popupPage.locator('#syncAllEventsBtn')).toBeVisible();
 
-    // Calendar modal adapts to dark mode
+    // Calendar modal adapts to dark mode (both OS prefers-color-scheme: dark and Google Calendar dark surface)
     const calPage = await context.newPage();
+    await calPage.setViewportSize({ width: 1280, height: 800 });
     await calPage.emulateMedia({ colorScheme: 'dark' });
     await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
       waitUntil: 'domcontentloaded',
+    });
+    // Style fixture calendar surface dark to mirror Google Calendar Dark Theme for visual verification
+    await calPage.evaluate(() => {
+      document.body.style.backgroundColor = '#131314';
+      document.body.style.color = '#e3e3e3';
+      const header = document.querySelector('.cal-header') as HTMLElement | null;
+      if (header) {
+        header.style.backgroundColor = '#1b1b1b';
+        header.style.borderBottomColor = '#33353a';
+      }
+      const grid = document.querySelector('.cal-grid') as HTMLElement | null;
+      if (grid) {
+        grid.style.backgroundColor = '#282a2f';
+        grid.style.borderColor = '#33353a';
+      }
+      document.querySelectorAll('.cal-cell').forEach((cell) => {
+        (cell as HTMLElement).style.backgroundColor = '#131314';
+      });
     });
     const sarahBadge = calPage.locator(
       'button.autogifter-badge[data-autogifter-for="evt-sarah-bday"]'
@@ -612,10 +761,30 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(sarahBadge).toBeVisible({ timeout: 5000 });
     await sarahBadge.click();
     await expect(calPage.locator('#autogifter-modal')).toBeVisible();
-    const darkModalBg = await calPage.evaluate(
-      () => getComputedStyle(document.querySelector('.autogifter-modal-card')!).backgroundColor
+    const darkModalBg = await calPage.evaluate(() => {
+      const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+      const card = root?.querySelector('.autogifter-modal-card');
+      return card ? getComputedStyle(card).backgroundColor : null;
+    });
+    expect(darkModalBg).toBe('rgb(30, 32, 37)');
+    await calPage.screenshot({ path: '/tmp/shadow-modal-dark.png' });
+
+    // Also verify Google Calendar dark theme detection works even when OS colorScheme is light
+    await calPage.keyboard.press('Escape');
+    await calPage.emulateMedia({ colorScheme: 'light' });
+    await sarahBadge.click();
+    await expect(calPage.locator('#autogifter-modal')).toBeVisible();
+    const darkThemeAttr = await calPage.evaluate(() =>
+      document.getElementById('autogifter-modal-host')?.getAttribute('data-theme')
     );
-    expect(darkModalBg).toBe('rgb(30, 41, 59)');
+    expect(darkThemeAttr).toBe('dark');
+    const hostDarkModalBg = await calPage.evaluate(() => {
+      const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+      const card = root?.querySelector('.autogifter-modal-card');
+      return card ? getComputedStyle(card).backgroundColor : null;
+    });
+    expect(hostDarkModalBg).toBe('rgb(30, 32, 37)');
+    await calPage.close();
   });
 
   test('Scoped observer re-attaches on [role="main"] view navigation and refreshes popup celebration count', async () => {
@@ -927,6 +1096,604 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       });
       expect(hidden).toBe(false);
     }
+
+    await popupPage.close();
+  });
+
+  test('Multi-day all-day event badge deduplication: split chips sharing data-eventid receive a single badge and single popup entry', async () => {
+    for (const existingPage of context.pages()) {
+      if (existingPage.url().startsWith('https://calendar.google.com/')) {
+        await existingPage.close();
+      }
+    }
+
+    const calPage = await context.newPage();
+    await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(calPage.locator('[data-eventid="evt-sarah-bday"]')).toHaveAttribute(
+      'data-yearly-badge',
+      'true',
+      { timeout: 5000 }
+    );
+
+    // Inject a 3-day all-day birthday event split across 3 day cells with the same data-eventid
+    await calPage.evaluate(() => {
+      const cells = Array.from(document.querySelectorAll('.cal-cell'));
+      const days = [
+        { cell: cells[0], label: "Elena's Birthday 🎂, All day, Monday, October 12, 2026" },
+        { cell: cells[1], label: "Elena's Birthday 🎂, All day, Tuesday, October 13, 2026" },
+        { cell: cells[2], label: "Elena's Birthday 🎂, All day, Wednesday, October 14, 2026" },
+      ];
+      for (let i = 0; i < days.length; i += 1) {
+        if (!days[i].cell) continue;
+        const chip = document.createElement('div');
+        chip.setAttribute('role', 'button');
+        chip.setAttribute('data-eventchip', 'true');
+        chip.setAttribute('data-eventid', 'evt-elena-multiday');
+        chip.setAttribute('data-split-day', String(i + 1));
+        chip.setAttribute('aria-label', days[i].label);
+        const span = document.createElement('span');
+        span.className = 'event-title';
+        span.textContent = "Elena's Birthday 🎂";
+        chip.appendChild(span);
+        days[i].cell.appendChild(chip);
+      }
+    });
+
+    // Primary chip (day 1) receives the single badge; split chips (days 2 & 3) receive none
+    const primaryChip = calPage.locator('[data-eventid="evt-elena-multiday"][data-split-day="1"]');
+    await expect(primaryChip).toHaveAttribute('data-yearly-badge', 'true', { timeout: 5000 });
+    await expect(
+      calPage.locator('button.autogifter-badge[data-autogifter-for^="evt-elena-multiday"]')
+    ).toHaveCount(1);
+    await expect(
+      calPage.locator('[data-eventid="evt-elena-multiday"][data-split-day="2"]')
+    ).not.toHaveAttribute('data-yearly-badge', 'true');
+    await expect(
+      calPage.locator('[data-eventid="evt-elena-multiday"][data-split-day="3"]')
+    ).not.toHaveAttribute('data-yearly-badge', 'true');
+
+    // Popup list also deduplicates Elena to a single celebration card
+    const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 420, height: 680 });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+    const elenaCards = popupPage.locator('.celebration-card', { hasText: 'Elena' });
+    await expect(elenaCards).toHaveCount(1, { timeout: 5000 });
+
+    await popupPage.close();
+    await calPage.close();
+  });
+
+  test('Popup sync button & OAuth 401 token removal and retry: removes stale token, acquires fresh token, and renders synced celebrations', async () => {
+    let [sw] = context.serviceWorkers();
+    if (!sw) {
+      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
+    }
+
+    const upcomingDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const secondDate = new Date(Date.now() + 12 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const seenAuthHeaders: string[] = [];
+
+    calendarApiMock = (url, headers) => {
+      const auth = headers['authorization'] || '';
+      seenAuthHeaders.push(auth);
+      if (auth === 'Bearer expired-token-401') {
+        return {
+          status: 401,
+          body: { error: { code: 401, message: 'Invalid Credentials' } },
+        };
+      }
+      if (url.includes('/users/me/calendarList')) {
+        return {
+          status: 200,
+          body: {
+            items: [
+              { id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner' },
+            ],
+          },
+        };
+      }
+      if (url.includes('/events')) {
+        return {
+          status: 200,
+          body: {
+            items: [
+              {
+                id: 'oauth-evt-noah',
+                summary: "Noah's Birthday 🎂",
+                start: { date: upcomingDate },
+                end: { date: upcomingDate },
+              },
+              {
+                id: 'oauth-evt-claire',
+                summary: "Claire's Anniversary 💍",
+                start: { date: secondDate },
+                end: { date: secondDate },
+              },
+            ],
+          },
+        };
+      }
+      return null;
+    };
+
+    try {
+      // Stub chrome.identity in the MV3 service worker to hand out an expired token first, then a fresh token
+      await sw.evaluate(async () => {
+        const g = globalThis as any;
+        g.__pwIdentityState = {
+          tokenQueue: ['expired-token-401', 'fresh-token-200', 'fresh-token-200'],
+          removedTokens: [] as string[],
+          getCalls: 0,
+        };
+        if (g.chrome && g.chrome.identity) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: any, cb?: (token: string) => void) => {
+              g.__pwIdentityState.getCalls += 1;
+              const nextToken =
+                g.__pwIdentityState.tokenQueue.length > 0
+                  ? g.__pwIdentityState.tokenQueue.shift()
+                  : 'fresh-token-200';
+              if (typeof cb === 'function') {
+                cb(nextToken);
+              }
+              return Promise.resolve({ token: nextToken });
+            },
+          });
+          Object.defineProperty(g.chrome.identity, 'removeCachedAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (details: { token: string }, cb?: () => void) => {
+              g.__pwIdentityState.removedTokens.push(details && details.token);
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            },
+          });
+        }
+        await new Promise<void>((resolve) =>
+          g.chrome.storage.local.remove(
+            [
+              'autogifter_cached_celebrations',
+              'autogifter_cache_updated_at',
+              'autogifter_last_sync_at',
+              'yearly_sync_lock',
+              'yearly_sync_status',
+            ],
+            () => resolve()
+          )
+        );
+        await new Promise<void>((resolve) =>
+          g.chrome.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+        );
+      });
+
+      const popupPage = await context.newPage();
+      await popupPage.setViewportSize({ width: 420, height: 680 });
+      await popupPage.addInitScript(() => {
+        const g = globalThis as any;
+        if (g.chrome && g.chrome.identity) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: any, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('popup-init-oauth-token');
+              return Promise.resolve({ token: 'popup-init-oauth-token' });
+            },
+          });
+        }
+      });
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+
+      const syncBtn = popupPage.locator('#syncAllEventsBtn');
+      await expect(syncBtn).toBeVisible({ timeout: 5000 });
+      await syncBtn.click();
+
+      // Verify OAuth 401 triggered removeCachedAuthToken and retried with fresh token
+      await expect(popupPage.locator('[data-testid="celebration-count"]')).toHaveText('2', {
+        timeout: 8000,
+      });
+      await expect(popupPage.locator('.celebration-card', { hasText: 'Noah' })).toHaveCount(1);
+      await expect(popupPage.locator('.celebration-card', { hasText: 'Claire' })).toHaveCount(1);
+      await expect(popupPage.locator('#syncFeedback')).toBeVisible();
+      await expect(popupPage.locator('#syncFeedback')).toHaveClass(/success/);
+      await expect(popupPage.locator('#statusPill')).toContainText('Connected');
+
+      const identityAudit = await sw.evaluate(() => (globalThis as any).__pwIdentityState);
+      expect(identityAudit.removedTokens).toContain('expired-token-401');
+      expect(seenAuthHeaders).toContain('Bearer expired-token-401');
+      expect(seenAuthHeaders).toContain('Bearer fresh-token-200');
+
+      await popupPage.screenshot({ path: '/tmp/playwright-popup-sync-success.png' });
+      await popupPage.close();
+    } finally {
+      calendarApiMock = null;
+    }
+  });
+
+  test('MV3 chrome.alarms background sync: yearly_periodic_sync alarm fetches Calendar API, updates storage cache, and sets toolbar badge', async () => {
+    let [sw] = context.serviceWorkers();
+    if (!sw) {
+      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
+    }
+
+    const alarmEventDate = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    let alarmApiHits = 0;
+
+    calendarApiMock = (url) => {
+      alarmApiHits += 1;
+      if (url.includes('/users/me/calendarList')) {
+        return {
+          status: 200,
+          body: {
+            items: [
+              { id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner' },
+            ],
+          },
+        };
+      }
+      if (url.includes('/events')) {
+        return {
+          status: 200,
+          body: {
+            items: [
+              {
+                id: 'alarm-evt-oliver',
+                summary: "Oliver's Birthday 🎂",
+                start: { date: alarmEventDate },
+                end: { date: alarmEventDate },
+              },
+            ],
+          },
+        };
+      }
+      return null;
+    };
+
+    try {
+      await sw.evaluate(async () => {
+        const g = globalThis as any;
+        if (g.chrome && g.chrome.identity) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: any, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('alarm-oauth-token');
+              return Promise.resolve({ token: 'alarm-oauth-token' });
+            },
+          });
+        }
+        await new Promise<void>((resolve) =>
+          g.chrome.storage.local.remove(
+            [
+              'autogifter_cached_celebrations',
+              'autogifter_cache_updated_at',
+              'autogifter_last_sync_at',
+              'yearly_sync_lock',
+              'yearly_sync_status',
+            ],
+            () => resolve()
+          )
+        );
+        // Clear badge text before triggering alarm
+        if (g.chrome.action && g.chrome.action.setBadgeText) {
+          await new Promise<void>((resolve) =>
+            g.chrome.action.setBadgeText({ text: '' }, () => resolve())
+          );
+        }
+      });
+
+      // Verify yearly_periodic_sync alarm is registered by onInstalled and schedule an immediate fire
+      const existingAlarm = await sw.evaluate(async () => {
+        const g = globalThis as any;
+        return new Promise<any>((resolve) =>
+          g.chrome.alarms.get('yearly_periodic_sync', (alarm: any) => resolve(alarm || null))
+        );
+      });
+      expect(existingAlarm).not.toBeNull();
+      expect(existingAlarm.name).toBe('yearly_periodic_sync');
+
+      await sw.evaluate(async () => {
+        const g = globalThis as any;
+        await new Promise<void>((resolve) =>
+          g.chrome.alarms.create('yearly_periodic_sync', { when: Date.now() + 100 }, () =>
+            resolve()
+          )
+        );
+      });
+
+      // Poll chrome.storage.local until the MV3 chrome.alarms.onAlarm handler completes background sync
+      await expect
+        .poll(
+          async () =>
+            sw.evaluate(async () => {
+              const g = globalThis as any;
+              return new Promise<any>((resolve) =>
+                g.chrome.storage.local.get(
+                  ['yearly_sync_status', 'autogifter_cached_celebrations'],
+                  (res: any) => resolve(res || {})
+                )
+              );
+            }),
+          { timeout: 10000 }
+        )
+        .toMatchObject({
+          yearly_sync_status: expect.objectContaining({
+            inProgress: false,
+            celebrationCount: 1,
+            lastError: null,
+          }),
+          autogifter_cached_celebrations: expect.arrayContaining([
+            expect.objectContaining({ recipientName: 'Oliver' }),
+          ]),
+        });
+
+      expect(alarmApiHits).toBeGreaterThanOrEqual(2);
+
+      // Verify toolbar badge was updated by background sync
+      const badgeText = await sw.evaluate(async () => {
+        const g = globalThis as any;
+        return new Promise<string>((resolve) =>
+          g.chrome.action.getBadgeText({}, (text: string) => resolve(text || ''))
+        );
+      });
+      expect(badgeText).toBe('1');
+    } finally {
+      calendarApiMock = null;
+      // Restore daily periodic alarm schedule
+      await sw.evaluate(async () => {
+        const g = globalThis as any;
+        await new Promise<void>((resolve) =>
+          g.chrome.alarms.create('yearly_periodic_sync', { periodInMinutes: 1440 }, () => resolve())
+        );
+      });
+    }
+  });
+
+  test('Calendar API 429 & 5xx error states: surfaces error banner with Retry Sync and recovers cleanly on subsequent 200', async () => {
+    for (const existingPage of context.pages()) {
+      if (existingPage.url().startsWith('https://calendar.google.com/')) {
+        await existingPage.close();
+      }
+    }
+
+    let [sw] = context.serviceWorkers();
+    if (!sw) {
+      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
+    }
+
+    let apiMode: '429' | '503' | '200' = '429';
+    const recoveredDate = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    calendarApiMock = (url) => {
+      if (url.includes('/users/me/calendarList')) {
+        return {
+          status: 200,
+          body: {
+            items: [
+              { id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner' },
+            ],
+          },
+        };
+      }
+      if (url.includes('/events')) {
+        if (apiMode === '429') {
+          return {
+            status: 429,
+            headers: { 'Retry-After': '0.01' },
+            body: { error: { code: 429, message: 'Rate Limit Exceeded' } },
+          };
+        }
+        if (apiMode === '503') {
+          return {
+            status: 503,
+            headers: { 'Retry-After': '0.01' },
+            body: { error: { code: 503, message: 'Service Unavailable' } },
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            items: [
+              {
+                id: 'recovered-evt-sofia',
+                summary: "Sofia's Birthday 🎂",
+                start: { date: recoveredDate },
+                end: { date: recoveredDate },
+              },
+            ],
+          },
+        };
+      }
+      return null;
+    };
+
+    try {
+      await sw.evaluate(async () => {
+        const g = globalThis as any;
+        if (g.chrome && g.chrome.identity) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: any, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('error-test-oauth-token');
+              return Promise.resolve({ token: 'error-test-oauth-token' });
+            },
+          });
+        }
+        await new Promise<void>((resolve) =>
+          g.chrome.storage.local.remove(
+            [
+              'autogifter_cached_celebrations',
+              'autogifter_cache_updated_at',
+              'autogifter_last_sync_at',
+              'yearly_sync_lock',
+              'yearly_sync_status',
+            ],
+            () => resolve()
+          )
+        );
+        await new Promise<void>((resolve) =>
+          g.chrome.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+        );
+      });
+
+      const popupPage = await context.newPage();
+      await popupPage.setViewportSize({ width: 420, height: 680 });
+      await popupPage.addInitScript(() => {
+        const g = globalThis as any;
+        if (g.chrome && g.chrome.identity) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: any, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('error-test-oauth-token');
+              return Promise.resolve({ token: 'error-test-oauth-token' });
+            },
+          });
+        }
+      });
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await popupPage.evaluate(() => {
+        localStorage.clear();
+      });
+      await popupPage.reload({ waitUntil: 'domcontentloaded' });
+
+      // 1. Trigger HTTP 429 rate-limit error state
+      await popupPage.locator('#syncAllEventsBtn').click();
+      await expect(popupPage.locator('#syncFeedback')).toBeVisible({ timeout: 8000 });
+      await expect(popupPage.locator('#syncFeedback')).toHaveClass(/error/);
+      await expect(popupPage.locator('#syncFeedback')).toContainText('Live sync failed');
+      await expect(popupPage.locator('#retrySyncBtn')).toBeVisible();
+      await expect(popupPage.locator('#statusPill')).toContainText('Sync Error');
+      await expect(popupPage.locator('#statusPill')).toHaveAttribute('data-status', 'sync_error');
+      await popupPage.screenshot({ path: '/tmp/playwright-popup-api-error.png' });
+
+      // 2. Trigger HTTP 503 server error state via Retry Sync button
+      apiMode = '503';
+      await popupPage.locator('#retrySyncBtn').click();
+      await expect(popupPage.locator('#syncFeedback')).toBeVisible({ timeout: 8000 });
+      await expect(popupPage.locator('#syncFeedback')).toHaveClass(/error/);
+      await expect(popupPage.locator('#retrySyncBtn')).toBeVisible();
+
+      // 3. Recover cleanly on HTTP 200 via Retry Sync button
+      apiMode = '200';
+      await popupPage.locator('#retrySyncBtn').click();
+      await expect(popupPage.locator('[data-testid="celebration-count"]')).toHaveText('1', {
+        timeout: 8000,
+      });
+      await expect(popupPage.locator('.celebration-card', { hasText: 'Sofia' })).toHaveCount(1);
+      await expect(popupPage.locator('#syncFeedback')).toHaveClass(/success/);
+      await expect(popupPage.locator('#statusPill')).toContainText('Connected');
+
+      await popupPage.close();
+    } finally {
+      calendarApiMock = null;
+    }
+  });
+
+  test('Settings drawer fits within 380x600 popup for 2 and 10 calendars, enforces selection guard, supports radiogroup arrow keys, and auto-closes on authorized Save & Sync', async () => {
+    const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 380, height: 600 });
+    await popupPage.emulateMedia({ colorScheme: 'light' });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'load',
+    });
+
+    await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      localStorage.clear();
+      await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+      await new Promise<void>((resolve) => chromeApi.storage.sync.clear(() => resolve()));
+    });
+    await popupPage.reload({ waitUntil: 'load' });
+
+    // 1. Default 2 fallback calendars fit within 600px with fallback notice visible
+    await popupPage.locator('#settingsToggleBtn').click();
+    await expect(popupPage.locator('#settingsDrawer')).toBeVisible();
+    await expect(popupPage.locator('#remindersPanel')).toHaveClass(/hidden/);
+    await expect(popupPage.locator('#calendarsFallbackNotice')).toBeVisible();
+    await expect(popupPage.locator('#refreshCalendarsBtn')).toBeVisible();
+
+    const bounds2 = await popupPage.evaluate(() => ({
+      drawerBottom: document.getElementById('settingsDrawer')!.getBoundingClientRect().bottom,
+      saveBottom: document.getElementById('saveSettingsBtn')!.getBoundingClientRect().bottom,
+      exportBottom: document.getElementById('exportDiagnosticsBtn')!.getBoundingClientRect().bottom,
+    }));
+    expect(bounds2.drawerBottom).toBeLessThanOrEqual(600);
+    expect(bounds2.saveBottom).toBeLessThanOrEqual(600);
+    expect(bounds2.exportBottom).toBeLessThanOrEqual(600);
+
+    // 2. Roving tabindex + ArrowRight / ArrowLeft keyboard navigation on #syncWindowGroup
+    const btn365 = popupPage.locator('#syncWindowGroup .sync-window-btn[data-days="365"]');
+    const btn30 = popupPage.locator('#syncWindowGroup .sync-window-btn[data-days="30"]');
+    const btn90 = popupPage.locator('#syncWindowGroup .sync-window-btn[data-days="90"]');
+    await expect(btn365).toHaveAttribute('tabindex', '0');
+    await expect(btn30).toHaveAttribute('tabindex', '-1');
+    await btn365.focus();
+    await popupPage.keyboard.press('ArrowRight');
+    await expect(btn30).toBeFocused();
+    await expect(btn30).toHaveAttribute('aria-checked', 'true');
+    await expect(btn30).toHaveAttribute('tabindex', '0');
+    await expect(btn365).toHaveAttribute('tabindex', '-1');
+    await popupPage.keyboard.press('ArrowRight');
+    await expect(btn90).toBeFocused();
+    await expect(btn90).toHaveAttribute('aria-checked', 'true');
+
+    // 3. 10 mocked calendars scroll internally inside .calendars-list while footer stays <= 600px
+    const tenCalendars = Array.from({ length: 10 }, (_, idx) => ({
+      id: idx === 0 ? 'primary' : `cal-${idx}@group.calendar.google.com`,
+      summary: idx === 0 ? 'Primary Calendar' : `Team Calendar ${idx + 1}`,
+      primary: idx === 0,
+      accessRole: idx % 2 === 0 ? 'owner' : 'reader',
+      isReadOnly: idx % 2 !== 0,
+      selected: idx < 3,
+    }));
+    await popupPage.evaluate(async (cals) => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set({ autogifter_cached_calendars: cals }, () => resolve())
+      );
+    }, tenCalendars);
+    await popupPage.reload({ waitUntil: 'load' });
+    await popupPage.locator('#settingsToggleBtn').click();
+    await expect(popupPage.locator('#calendarsFallbackNotice')).toBeHidden();
+
+    const bounds10 = await popupPage.evaluate(() => {
+      const list = document.getElementById('calendarsList')!;
+      return {
+        drawerBottom: document.getElementById('settingsDrawer')!.getBoundingClientRect().bottom,
+        saveBottom: document.getElementById('saveSettingsBtn')!.getBoundingClientRect().bottom,
+        exportBottom: document.getElementById('exportDiagnosticsBtn')!.getBoundingClientRect()
+          .bottom,
+        listScrollable: list.scrollHeight > list.clientHeight,
+      };
+    });
+    expect(bounds10.drawerBottom).toBeLessThanOrEqual(600);
+    expect(bounds10.saveBottom).toBeLessThanOrEqual(600);
+    expect(bounds10.exportBottom).toBeLessThanOrEqual(600);
+    expect(bounds10.listScrollable).toBe(true);
+
+    // 4. Unchecking all calendars disables #saveSettingsBtn and displays #calendarSelectionError
+    const checkboxes = popupPage.locator('#calendarsList .calendar-checkbox');
+    const cbCount = await checkboxes.count();
+    for (let i = 0; i < cbCount; i++) {
+      if (await checkboxes.nth(i).isChecked()) {
+        await checkboxes.nth(i).uncheck();
+      }
+    }
+    await expect(popupPage.locator('#saveSettingsBtn')).toBeDisabled();
+    await expect(popupPage.locator('#calendarSelectionError')).toBeVisible();
 
     await popupPage.close();
   });

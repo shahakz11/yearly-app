@@ -45,7 +45,7 @@ describe('Background Service Worker (extension/background.js)', () => {
   });
 
   describe('Lifecycle listeners (onInstalled, onStartup, onAlarm)', () => {
-    it('onInstalled creates daily alarm, opens Google Calendar on fresh install, and triggers background sync', async () => {
+    it('onInstalled creates daily alarm, opens Google Calendar on fresh install, and skips silent background sync', async () => {
       env.chrome.tabs._mockTabs = [];
       env.chrome.runtime.onInstalled._trigger({ reason: 'install' });
 
@@ -56,14 +56,21 @@ describe('Background Service Worker (extension/background.js)', () => {
 
       await new Promise((r) => setTimeout(r, 10));
       expect(env.openedUrls).toContain('https://calendar.google.com/');
-      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
-        365,
-        false,
-        expect.objectContaining({ onProgress: expect.any(Function) })
-      );
+      expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
     });
 
-    it('onInstalled does NOT open a new calendar tab on extension update', async () => {
+    it('onInstalled does NOT open a new calendar tab on extension update and skips sync when disconnected', async () => {
+      mockStorage.getSettings = jest.fn().mockResolvedValue({ hasConnectedCalendar: false });
+      env.chrome.tabs._mockTabs = [];
+      env.chrome.runtime.onInstalled._trigger({ reason: 'update' });
+
+      await new Promise((r) => setTimeout(r, 10));
+      expect(env.openedUrls).toHaveLength(0);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
+    });
+
+    it('onInstalled runs silent background sync on extension update when account is connected', async () => {
+      mockStorage.getSettings = jest.fn().mockResolvedValue({ hasConnectedCalendar: true });
       env.chrome.tabs._mockTabs = [];
       env.chrome.runtime.onInstalled._trigger({ reason: 'update' });
 
@@ -73,6 +80,22 @@ describe('Background Service Worker (extension/background.js)', () => {
         365,
         false,
         expect.objectContaining({ onProgress: expect.any(Function) })
+      );
+    });
+
+    it('forwards selectAccount option through performBackgroundSync to fetchCalendarEventsViaOAuth', async () => {
+      const res = await bg.performBackgroundSync({
+        interactive: true,
+        selectAccount: true,
+      });
+      expect(res.ok).toBe(true);
+      expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledWith(
+        365,
+        true,
+        expect.objectContaining({
+          selectAccount: true,
+          onProgress: expect.any(Function),
+        })
       );
     });
 
@@ -362,6 +385,90 @@ describe('Background Service Worker (extension/background.js)', () => {
         })
       );
       expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+    });
+
+    it('handles SUPPRESS_EVENT_REMINDERS and RESTORE_EVENT_REMINDERS messages (success, error, and unavailable storage)', async () => {
+      mockStorage.suppressEventReminders = jest.fn().mockResolvedValue({ ok: true });
+      mockStorage.restoreEventReminders = jest.fn().mockResolvedValue({ ok: true });
+
+      // 1. SUPPRESS_EVENT_REMINDERS success
+      const suppressResp = await new Promise<any>((resolve) => {
+        const keepAlive = env.chrome.runtime.onMessage._trigger(
+          {
+            type: 'SUPPRESS_EVENT_REMINDERS',
+            event: { id: 'evt-bg-1', calendarId: 'primary' },
+          },
+          {},
+          resolve
+        );
+        expect(keepAlive).toBe(true);
+      });
+      expect(suppressResp).toEqual({ ok: true });
+      expect(mockStorage.suppressEventReminders).toHaveBeenCalledWith(
+        { id: 'evt-bg-1', calendarId: 'primary' },
+        { interactive: false }
+      );
+
+      // 2. RESTORE_EVENT_REMINDERS success
+      const restoreResp = await new Promise<any>((resolve) => {
+        const keepAlive = env.chrome.runtime.onMessage._trigger(
+          {
+            type: 'RESTORE_EVENT_REMINDERS',
+            event: { id: 'evt-bg-1', calendarId: 'primary' },
+          },
+          {},
+          resolve
+        );
+        expect(keepAlive).toBe(true);
+      });
+      expect(restoreResp).toEqual({ ok: true });
+      expect(mockStorage.restoreEventReminders).toHaveBeenCalledWith(
+        { id: 'evt-bg-1', calendarId: 'primary' },
+        { interactive: false }
+      );
+
+      // 3. Rejection paths
+      mockStorage.suppressEventReminders.mockRejectedValueOnce(new Error('Suppress failed'));
+      const suppressErr = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger(
+          { type: 'SUPPRESS_EVENT_REMINDERS', event: { id: 'evt-bg-2' } },
+          {},
+          resolve
+        );
+      });
+      expect(suppressErr).toEqual({ ok: false, error: 'Suppress failed' });
+
+      mockStorage.restoreEventReminders.mockRejectedValueOnce(new Error('Restore failed'));
+      const restoreErr = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger(
+          { type: 'RESTORE_EVENT_REMINDERS', event: { id: 'evt-bg-2' } },
+          {},
+          resolve
+        );
+      });
+      expect(restoreErr).toEqual({ ok: false, error: 'Restore failed' });
+
+      // 4. Storage helper unavailable fallback
+      delete mockStorage.suppressEventReminders;
+      delete mockStorage.restoreEventReminders;
+
+      const suppressUnavailable = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger(
+          { type: 'SUPPRESS_EVENT_REMINDERS', event: { id: 'evt-bg-3' } },
+          {},
+          resolve
+        );
+      });
+      expect(suppressUnavailable).toEqual(expect.objectContaining({ ok: false }));
+
+      const restoreUnavailable = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger(
+          { type: 'RESTORE_EVENT_REMINDERS', event: { id: 'evt-bg-3' } },
+          {},
+          resolve
+        );
+      });
+      expect(restoreUnavailable).toEqual(expect.objectContaining({ ok: false }));
     });
   });
 });
@@ -698,5 +805,150 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     } finally {
       delete (global as any).AutoGifterTelemetry;
     }
+  });
+
+  it('filters ignored events from background sync results and cooldown cache before updating toolbar badge', async () => {
+    const ignoredList = [
+      { id: 'evt-ignored', title: 'Ignored Birthday', normalizedTitle: 'ignored birthday' },
+    ];
+    const mockStorage = {
+      getSettings: jest.fn().mockResolvedValue({ syncWindowDays: 365 }),
+      saveSettings: jest.fn().mockResolvedValue(true),
+      getIgnoredEvents: jest.fn().mockResolvedValue(ignoredList),
+      isEventIgnored: jest.fn((ev: any, list: any[]) => list.some((entry) => entry.id === ev.id)),
+      fetchCalendarEventsViaOAuth: jest.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          sync: {
+            events: [
+              { id: 'evt-ignored', recipientName: 'Ignored', daysUntil: 1 },
+              { id: 'evt-keep', recipientName: 'Sarah', daysUntil: 2 },
+            ],
+          },
+        },
+      }),
+    };
+
+    const localStore: Record<string, any> = {
+      autogifter_cached_celebrations: [
+        { id: 'evt-ignored', recipientName: 'Ignored', daysUntil: 1 },
+        { id: 'evt-keep', recipientName: 'Sarah', daysUntil: 2 },
+      ],
+    };
+    const mockChrome: any = {
+      runtime: {
+        lastError: null,
+        onMessage: { addListener: jest.fn() },
+        onInstalled: { addListener: jest.fn() },
+        onStartup: { addListener: jest.fn() },
+        sendMessage: jest.fn(),
+      },
+      alarms: { create: jest.fn(), get: jest.fn(), onAlarm: { addListener: jest.fn() } },
+      action: { setBadgeText: jest.fn(), setBadgeBackgroundColor: jest.fn() },
+      tabs: { query: jest.fn(), create: jest.fn(), update: jest.fn() },
+      storage: {
+        local: {
+          get: jest.fn((keys: string[], cb: (res: any) => void) => {
+            const out: Record<string, any> = {};
+            for (const k of keys) out[k] = localStore[k];
+            cb(out);
+          }),
+          set: jest.fn((items: any, cb?: () => void) => {
+            Object.assign(localStore, items);
+            if (cb) cb();
+          }),
+        },
+        session: {
+          get: jest.fn((_k: string[], cb: (res: any) => void) => cb({})),
+          set: jest.fn((_i: any, cb?: () => void) => {
+            if (cb) cb();
+          }),
+          remove: jest.fn((_k: string[], cb?: () => void) => {
+            if (cb) cb();
+          }),
+        },
+      },
+    };
+
+    (global as any).chrome = mockChrome;
+    (global as any).AutoGifterStorage = mockStorage;
+    jest.resetModules();
+    const bg = require('../../extension/background.js');
+
+    // Live forced sync filters out ignored event
+    const liveRes = await bg.performBackgroundSync({ force: true, interactive: false });
+    expect(liveRes.ok).toBe(true);
+    expect(liveRes.data.sync.events).toHaveLength(1);
+    expect(liveRes.data.sync.events[0].id).toBe('evt-keep');
+    expect(mockChrome.action.setBadgeText).toHaveBeenCalledWith({ text: '1' });
+
+    // Non-forced cooldown cache path also filters out ignored event
+    const cachedRes = await bg.performBackgroundSync({ force: false, interactive: false });
+    expect(cachedRes.ok).toBe(true);
+    expect(cachedRes.fromCache).toBe(true);
+    expect(cachedRes.data.sync.events).toHaveLength(1);
+    expect(cachedRes.data.sync.events[0].id).toBe('evt-keep');
+  });
+
+  it('clears toolbar badge when showBadge is false or remindersMuted is true and keeps it empty across background syncs', async () => {
+    const bg = loadBackground();
+    const urgentEvents = [{ id: 'ev-urgent', daysUntil: 2, recipientName: 'Sam' }];
+
+    // 1. Direct updateToolbarBadge checks
+    bg.updateToolbarBadge(urgentEvents, { showBadge: false, remindersMuted: false });
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+
+    bg.updateToolbarBadge(urgentEvents, { showBadge: true, remindersMuted: true });
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+
+    bg.updateToolbarBadge(urgentEvents, { showBadge: true, remindersMuted: false });
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+    // 2. Live performBackgroundSync with showBadge: false keeps badge empty
+    mockChrome.action.setBadgeText.mockClear();
+    mockStorage.getSettings = jest.fn().mockResolvedValue({
+      syncWindowDays: 365,
+      autoEnrichCalendar: false,
+      showBadge: false,
+      remindersMuted: false,
+    });
+    mockStorage.fetchCalendarEventsViaOAuth.mockResolvedValue({
+      ok: true,
+      data: {
+        status: 'ok',
+        sync: { scanned: 1, enriched: 0, events: urgentEvents },
+      },
+    });
+
+    const liveRes = await bg.performBackgroundSync({ interactive: false, force: true });
+    expect(liveRes.ok).toBe(true);
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+
+    // 3. Cooldown cache-hit performBackgroundSync with remindersMuted: true keeps badge empty
+    mockChrome.action.setBadgeText.mockClear();
+    mockStorage.fetchCalendarEventsViaOAuth.mockClear();
+    mockChrome.storage.local.get = jest.fn(
+      (keys: string[], cb: (res: Record<string, any>) => void) => {
+        const out: Record<string, any> = {};
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(localStore, k)) out[k] = localStore[k];
+        }
+        cb(out);
+      }
+    );
+    mockStorage.getSettings = jest.fn().mockResolvedValue({
+      syncWindowDays: 365,
+      autoEnrichCalendar: false,
+      showBadge: true,
+      remindersMuted: true,
+    });
+    mockStorage.getCachedCelebrationsAsync = jest.fn().mockResolvedValue(urgentEvents);
+    localStore[bg.LAST_SYNC_AT_KEY] = Date.now();
+
+    const cachedRes = await bg.performBackgroundSync({ interactive: false, force: false });
+    expect(cachedRes.ok).toBe(true);
+    expect(cachedRes.fromCache).toBe(true);
+    expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
   });
 });

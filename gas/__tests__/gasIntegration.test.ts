@@ -3,6 +3,8 @@ import path from 'path';
 import {
   setupGasGlobals,
   resetGasGlobals,
+  MockCardService,
+  MockAuthorizationException,
   MockCalendarAdvancedService,
   MockPropertiesService,
   MockScriptApp,
@@ -76,11 +78,17 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect.arrayContaining([
           'https://www.floristone.com/',
           'https://floristone.com/',
+          'https://api.whatsapp.com/',
+          'https://mail.google.com/',
           'https://yearly.click/',
         ])
       );
       expect(manifest.addOns.common.universalActions).toEqual(
         expect.arrayContaining([
+          expect.objectContaining({
+            label: 'View Health Logs',
+            runFunction: 'onViewHealthLogsCard',
+          }),
           expect.objectContaining({
             label: 'Privacy Policy',
             openLink: 'https://yearly.click/privacy.html',
@@ -194,9 +202,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(statusText.bottomLabel).toContain('never edits your calendar');
 
       const actionBtnSet = statusSection.widgets.find((w: any) => w.type === 'ButtonSet');
-      const addBtn = actionBtnSet.buttons.find((b: any) =>
-        b.text.includes('Add Yearly Reminders & Gift Links')
-      );
+      const addBtn = actionBtnSet.buttons.find((b: any) => b.text.includes('Enrich Event'));
       expect(addBtn).toBeDefined();
       expect(addBtn.onClickAction.functionName).toBe('onEnrichCalendarEvent');
 
@@ -216,7 +222,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(refreshedDecor.text).toContain('Reminders Active');
       expect(refreshedDecor.bottomLabel).toContain('7d, 3d');
       const refreshedBtnSet = refreshedStatus.widgets.find((w: any) => w.type === 'ButtonSet');
-      expect(refreshedBtnSet.buttons.some((b: any) => b.text.includes('Remove Gift Links'))).toBe(
+      expect(refreshedBtnSet.buttons.some((b: any) => b.text.includes('Undo Enrichment'))).toBe(
         true
       );
 
@@ -340,14 +346,248 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           expect(label).not.toContain(`$${item.price.toFixed(2)}`);
         });
 
-        // Secondary browse CTA uses low-emphasis TEXT button style
+        // Secondary browse CTA uses OUTLINED button style (replacing deprecated TEXT)
         const moreSection = card.sections.find(
           (s: any) => s.header && s.header.includes('More Gifts')
         );
         expect(moreSection).toBeDefined();
         const browseBtnSet = moreSection.widgets.find((w: any) => w.type === 'ButtonSet');
-        expect(browseBtnSet.buttons[0].style).toBe('TEXT');
+        expect(browseBtnSet.buttons[0].style).toBe('OUTLINED');
       });
+    });
+
+    it('configures collapsible sections, single FILLED primary CTA per section, OUTLINED secondary buttons, and zero TEXT buttons across NA, en-GB, enriched, and digital-partner celebration cards', () => {
+      const assertCardButtonInvariants = (card: any) => {
+        card.sections.forEach((sec: any) => {
+          const buttons = sec.widgets
+            .filter((w: any) => w.type === 'ButtonSet')
+            .flatMap((w: any) => w.buttons);
+          const filledButtons = buttons.filter((b: any) => b.style === 'FILLED');
+          const textButtons = buttons.filter((b: any) => b.style === 'TEXT');
+          expect(filledButtons.length).toBeLessThanOrEqual(1);
+          expect(textButtons).toHaveLength(0);
+        });
+      };
+
+      const countInitialVisibleWidgets = (card: any) =>
+        card.sections.reduce((total: number, sec: any) => {
+          if (sec.collapsible) {
+            return total + Math.min(sec.widgets.length, sec.numUncollapsibleWidgets ?? 0);
+          }
+          return total + sec.widgets.length;
+        }, 0);
+
+      // 1. Default North American unenriched celebration card
+      const naCard = AddOn.buildCelebrationCard(
+        { id: 'evt_na_collapse', summary: "Sarah's Birthday 🎂" },
+        { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_na_collapse',
+        'en-US'
+      );
+      assertCardButtonInvariants(naCard);
+      expect(countInitialVisibleWidgets(naCard)).toBe(14);
+
+      const statusSection = naCard.sections[0];
+      expect(statusSection.collapsible).toBe(false);
+      expect(statusSection.widgets[1].buttons[0].style).toBe('FILLED');
+
+      const greetingSection = naCard.sections[1];
+      expect(greetingSection.header).toContain('Suggested Greeting');
+      expect(greetingSection.collapsible).toBe(true);
+      expect(greetingSection.numUncollapsibleWidgets).toBe(2);
+      expect(greetingSection.widgets.map((w: any) => w.type)).toEqual([
+        'TextInput',
+        'ButtonSet',
+        'SelectionInput',
+        'SelectionInput',
+      ]);
+      const greetingBtns = greetingSection.widgets[1].buttons;
+      expect(greetingBtns.find((b: any) => b.text.includes('Regenerate')).style).toBe('OUTLINED');
+      expect(greetingBtns.find((b: any) => b.text.includes('WhatsApp')).style).toBe('FILLED');
+      expect(greetingBtns.find((b: any) => b.text.includes('Email')).style).toBe('OUTLINED');
+
+      const floristSection = naCard.sections[2];
+      expect(floristSection.header).toContain('FloristOne');
+      expect(floristSection.collapsible).toBe(true);
+      expect(floristSection.numUncollapsibleWidgets).toBe(4);
+      const floristBtnSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(floristBtnSets.map((bs: any) => bs.buttons[0].style)).toEqual([
+        'FILLED',
+        'OUTLINED',
+        'OUTLINED',
+      ]);
+
+      const giftCardSection = naCard.sections[3];
+      expect(giftCardSection.header).toContain('Digital Gift Cards');
+      expect(giftCardSection.collapsible).toBe(true);
+      expect(giftCardSection.numUncollapsibleWidgets).toBe(3);
+
+      const moreSection = naCard.sections[4];
+      expect(moreSection.header).toContain('More Gifts');
+      expect(moreSection.collapsible).toBe(false);
+      expect(moreSection.widgets[1].buttons[0].style).toBe('OUTLINED');
+
+      const reminderSection = naCard.sections[5];
+      expect(reminderSection.header).toContain('Reminder & Sync Settings');
+      expect(reminderSection.collapsible).toBe(true);
+      expect(reminderSection.numUncollapsibleWidgets).toBe(0);
+      const reminderBtnSet = reminderSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(
+        reminderBtnSet.buttons.find((b: any) => b.text === 'Save Reminder Settings').style
+      ).toBe('FILLED');
+      expect(
+        reminderBtnSet.buttons.find((b: any) => b.text === 'Sync All Celebrations').style
+      ).toBe('OUTLINED');
+
+      const disclosureSection = naCard.sections[6];
+      expect(disclosureSection.header).toContain('Disclosure');
+      expect(disclosureSection.collapsible).toBe(false);
+
+      // Homepage card keeps Reminder & Sync Settings expanded
+      const homepageCard = AddOn.onCalendarHomepage({});
+      const homepageReminderSection = homepageCard.sections.find(
+        (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+      );
+      expect(homepageReminderSection).toBeDefined();
+      expect(homepageReminderSection.collapsible).toBe(false);
+
+      // 2. Enriched NA card styles Undo Enrichment as OUTLINED
+      const enrichedCard = AddOn.buildCelebrationCard(
+        { id: 'evt_na_enriched', summary: "Sarah's Birthday 🎂" },
+        { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_na_enriched',
+        'en-US',
+        undefined,
+        true
+      );
+      assertCardButtonInvariants(enrichedCard);
+      expect(enrichedCard.sections[0].collapsible).toBe(false);
+      expect(enrichedCard.sections[0].widgets[1].buttons[0].text).toBe('Undo Enrichment');
+      expect(enrichedCard.sections[0].widgets[1].buttons[0].style).toBe('OUTLINED');
+
+      // 3. Non-North American (en-GB) celebration card collapses florist to policy banner and uses OUTLINED for all 3 bouquets
+      const ukCard = AddOn.buildCelebrationCard(
+        { id: 'evt_uk_collapse', summary: "Oliver's Birthday 🎂" },
+        { recipientName: 'Oliver', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_uk_collapse',
+        'en-GB'
+      );
+      assertCardButtonInvariants(ukCard);
+      const ukFloristSection = ukCard.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
+      expect(ukFloristSection.collapsible).toBe(true);
+      expect(ukFloristSection.numUncollapsibleWidgets).toBe(1);
+      const ukFloristBtnSets = ukFloristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(ukFloristBtnSets.map((bs: any) => bs.buttons[0].style)).toEqual([
+        'OUTLINED',
+        'OUTLINED',
+        'OUTLINED',
+      ]);
+
+      // 4. Verified digital gift card partners (NA and en-GB)
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+      });
+      try {
+        const naGcCard = AddOn.buildCelebrationCard(
+          { id: 'evt_na_gc', summary: "Sarah's Birthday 🎂" },
+          { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_na_gc',
+          'en-US'
+        );
+        assertCardButtonInvariants(naGcCard);
+        const naGcSection = naGcCard.sections.find(
+          (s: any) => s.header && s.header.includes('Digital Gift Cards')
+        );
+        expect(naGcSection.collapsible).toBe(true);
+        expect(naGcSection.numUncollapsibleWidgets).toBe(3);
+        const naGcBtnSets = naGcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+        expect(naGcBtnSets[0].buttons.map((b: any) => b.style)).toEqual([
+          'OUTLINED',
+          'FILLED',
+          'OUTLINED',
+          'OUTLINED',
+        ]);
+        expect(naGcBtnSets[1].buttons.map((b: any) => b.style)).toEqual([
+          'OUTLINED',
+          'OUTLINED',
+          'OUTLINED',
+          'OUTLINED',
+        ]);
+
+        const naMoreSection = naGcCard.sections.find(
+          (s: any) => s.header && s.header.includes('More Gifts')
+        );
+        const naMoreButtons = naMoreSection.widgets.find(
+          (w: any) => w.type === 'ButtonSet'
+        ).buttons;
+        expect(naMoreButtons.map((b: any) => b.style)).toEqual(['OUTLINED', 'OUTLINED']);
+
+        const ukGcCard = AddOn.buildCelebrationCard(
+          { id: 'evt_uk_gc', summary: "Oliver's Birthday 🎂" },
+          { recipientName: 'Oliver', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_uk_gc',
+          'en-GB'
+        );
+        assertCardButtonInvariants(ukGcCard);
+        const ukGcSection = ukGcCard.sections.find(
+          (s: any) => s.header && s.header.includes('Digital Gift Cards')
+        );
+        expect(ukGcSection.collapsible).toBe(true);
+        expect(ukGcSection.numUncollapsibleWidgets).toBe(5);
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
+
+      // 5. Minimal CardSection mock without setCollapsible / setNumUncollapsibleWidgets does not throw
+      const origNewCardSection = (global as any).CardService.newCardSection;
+      (global as any).CardService.newCardSection = () => {
+        const widgets: any[] = [];
+        let header = '';
+        const minimalSection: any = {
+          setHeader(h: string) {
+            header = h;
+            return minimalSection;
+          },
+          addWidget(w: any) {
+            widgets.push(w);
+            return minimalSection;
+          },
+          build() {
+            return {
+              type: 'Section',
+              header,
+              widgets: widgets.map((w) => (w && typeof w.build === 'function' ? w.build() : w)),
+            };
+          },
+        };
+        return minimalSection;
+      };
+      try {
+        const compatCard = AddOn.buildCelebrationCard(
+          { id: 'evt_minimal_mock', summary: "Alex's Birthday" },
+          { recipientName: 'Alex', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_minimal_mock'
+        );
+        expect(compatCard.type).toBe('Card');
+        expect(compatCard.sections.length).toBe(7);
+      } finally {
+        (global as any).CardService.newCardSection = origNewCardSection;
+      }
     });
 
     it('falls back safely in buildCelebrationCard when item names are missing and guards null reminder settings', () => {
@@ -414,7 +654,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(manifest.addOns.common.layoutProperties.primaryColor).toBe('#E11D48');
       expect(manifest.addOns.common.layoutProperties.secondaryColor).toBe('#9F1239');
 
-      const nonCelCard = AddOn.buildNonCelebrationCard({ summary: 'Team Standup' }, {});
+      const nonCelCard = AddOn.buildNonCelebrationCard({ summary: 'Team Standup' });
       expect(nonCelCard.sections[0].widgets[0].wrapText).toBe(true);
 
       const emptyCard = AddOn.buildEmptyCard('Sample notice');
@@ -520,6 +760,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         end: { date: endStr },
       });
 
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
       const resp = AddOn.onSyncAllCelebrations({});
       expect(resp.type).toBe('ActionResponse');
       expect(resp.navigation).toBeDefined();
@@ -573,23 +814,38 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         end: { date: endStr },
       });
 
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
       AddOn.autoSyncWeeklyTrigger();
       expect(evt.description).toContain('FloristOne Flower Delivery');
       expect(evt.reminders?.overrides?.length).toBe(2);
     });
 
-    it('handles action callbacks onRegenerateGreeting, onManualMarkSent, and onSaveAddonSettings', () => {
+    it('handles action callbacks onRegenerateGreeting, onShareGreetingWhatsApp, onShareGreetingEmail, and onSaveAddonSettings', () => {
       const regResp = AddOn.onRegenerateGreeting({
-        parameters: { recipientName: 'Sarah', celebrationType: 'birthday' },
+        parameters: { recipientName: 'Sarah', celebrationType: 'birthday', currentTone: 'warm' },
       });
       expect(regResp.type).toBe('ActionResponse');
-      expect(regResp.notification.text).toContain('greeting');
+      expect(regResp.notification.text).toContain('warm');
 
-      const markResp = AddOn.onManualMarkSent({
-        parameters: { eventId: 'evt_sarah_1', recipientName: 'Sarah', celebrationType: 'birthday' },
+      const waResp = AddOn.onShareGreetingWhatsApp({
+        parameters: { recipientName: 'Sarah', celebrationType: 'birthday' },
+        formInput: { greetingText: 'Live WhatsApp greeting for Sarah!' },
       });
-      expect(markResp.type).toBe('ActionResponse');
-      expect(markResp.notification.text).toContain('Sarah');
+      expect(waResp.type).toBe('ActionResponse');
+      expect(waResp.openLink.url).toContain('https://api.whatsapp.com/send?text=');
+      expect(decodeURIComponent(waResp.openLink.url)).toContain(
+        'Live WhatsApp greeting for Sarah!'
+      );
+
+      const emailResp = AddOn.onShareGreetingEmail({
+        parameters: { recipientName: 'Sarah', celebrationType: 'birthday' },
+        formInput: { greetingText: 'Live Gmail greeting for Sarah!' },
+      });
+      expect(emailResp.type).toBe('ActionResponse');
+      expect(emailResp.openLink.url).toContain('https://mail.google.com/mail/?view=cm&fs=1&su=');
+      expect(decodeURIComponent(emailResp.openLink.url)).toContain(
+        'Live Gmail greeting for Sarah!'
+      );
 
       const saveResp = AddOn.onSaveAddonSettings({
         formInputs: { reminders: ['14', '3'] },
@@ -600,7 +856,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       );
     });
 
-    it('renders FloristOne ahead of tiered digital gift card section when real credentials are configured for non-US/CA locales', () => {
+    it('prioritizes tiered Global Digital Gift Cards ahead of FloristOne when real credentials are configured for non-US/CA locales', () => {
       AutoGifterCore.configurePartnerCredentials({
         GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
         AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
@@ -621,15 +877,16 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
         expect(card.sections.length).toBeGreaterThanOrEqual(5);
         // Section 0 is Calendar Reminders & Gift Links; Section 1 is Suggested Greeting;
-        // Section 2 is FloristOne; Section 3 is Global Digital Gift Cards
+        // Section 2 is Global Digital Gift Cards (prioritized); Section 3 is FloristOne (US & Canada Only)
         expect(card.sections[0].header).toContain('Calendar Reminders & Gift Links');
         expect(card.sections[1].header).toContain('Suggested Greeting');
-        expect(card.sections[2].header).toContain('US & Canada Only');
-        expect(card.sections[3].header).toContain('Global Digital Gift Cards');
+        expect(card.sections[2].header).toContain('Global Digital Gift Cards');
+        expect(card.sections[3].header).toContain('US & Canada Only');
 
-        const gcButtonSets = card.sections[3].widgets.filter((w: any) => w.type === 'ButtonSet');
-        expect(gcButtonSets.length).toBe(2);
-        gcButtonSets.forEach((bs: any) => {
+        const gcButtonSets = card.sections[2].widgets.filter((w: any) => w.type === 'ButtonSet');
+        expect(gcButtonSets.length).toBeGreaterThanOrEqual(2);
+        // First two verified affiliate partners carry gas_addon UTM attribution
+        gcButtonSets.slice(0, 2).forEach((bs: any) => {
           expect(bs.buttons.length).toBe(4); // $15, $25, $50, $100
           bs.buttons.forEach((btn: any) => {
             const url = btn.openLink.url;
@@ -638,6 +895,30 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
             expect(url).not.toContain('autogifter-20');
           });
         });
+        gcButtonSets.forEach((bs: any) => {
+          expect(bs.buttons.length).toBe(4);
+          bs.buttons.forEach((btn: any) => {
+            expect(btn.openLink.url.startsWith('https://')).toBe(true);
+            expect(btn.openLink.url).not.toContain('autogifter-20');
+          });
+        });
+
+        // FloristOne section displays warning top label and digitalFallbackCta button
+        const floristPolicyWidget = card.sections[3].widgets.find(
+          (w: any) =>
+            w.type === 'DecoratedText' &&
+            String(w.text || '').includes('Service fee applies at checkout')
+        );
+        expect(floristPolicyWidget.topLabel).toBe('⚠️ US & Canada Delivery Only');
+        const fallbackBtnSet = card.sections[3].widgets.find(
+          (w: any) =>
+            w.type === 'ButtonSet' &&
+            w.buttons.some((b: any) =>
+              String(b.text || '').includes('Delivering outside US or Canada?')
+            )
+        );
+        expect(fallbackBtnSet).toBeDefined();
+        expect(fallbackBtnSet.buttons[0].openLink.url).toMatch(/^https:\/\//);
 
         // Zero writes on open; user explicitly clicks Add Gift Links & Reminders
         expect(event.description).toBe('Bring birthday cake!');
@@ -943,6 +1224,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         });
 
       try {
+        AddOn.saveAutoEnrichOnSyncEnabled(true);
         const resp = AddOn.onSyncAllCelebrations({});
         expect(resp.type).toBe('ActionResponse');
         const card = resp.navigation.pushCard;
@@ -1059,6 +1341,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         });
 
       try {
+        AddOn.saveAutoEnrichOnSyncEnabled(true);
         const result = AddOn.autoSyncWeeklyTrigger();
 
         // Lock acquired and released
@@ -1273,7 +1556,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders?.overrides?.length).toBe(5);
     });
 
-    it('persists empty reminders [] when all checkboxes are unchecked, shows re-sync guidance, renders all checkboxes unchecked on reopen, and omits reminders from PATCH', () => {
+    it('persists empty reminders [] when all checkboxes are unchecked, shows re-sync guidance, renders all 5 checkboxes unchecked on reopen, and clears reminders on PATCH', () => {
       const saveResp = AddOn.onSaveAddonSettings({
         formInputs: {},
       });
@@ -1284,11 +1567,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         '[]'
       );
 
-      // Reopening settings must render all reminder checkboxes unchecked + Sync All Celebrations button
+      // Reopening settings must render all 5 reminder checkboxes (14, 7, 3, 1, 0) unchecked + Sync All Celebrations button
       const settingsSection = AddOn.createReminderSettingsSection().build();
       const remindersInput = settingsSection.widgets.find((w: any) => w.fieldName === 'reminders');
       expect(remindersInput).toBeDefined();
-      expect(remindersInput.items).toHaveLength(4);
+      expect(remindersInput.items).toHaveLength(5);
       expect(remindersInput.items.every((item: any) => item.selected === false)).toBe(true);
 
       const helperText = settingsSection.widgets.find((w: any) => w.type === 'TextParagraph');
@@ -1335,8 +1618,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
       expect(evt.description).toContain('Cake order confirmed');
       expect(evt.description).toContain('autogifter:start');
-      // Existing reminder must remain untouched when user turned reminders off
-      expect(evt.reminders).toEqual(existingReminders);
+      // Muted state clears Calendar reminder overrides so stale alerts stop firing
+      expect(evt.reminders).toEqual({ useDefault: false, overrides: [] });
     });
 
     it('onRemoveYearlyLinks strips only the Yearly marker block, preserves user notes and reminders, and refreshes the card back to unenriched', () => {
@@ -1394,6 +1677,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         });
       }
 
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
       const resp = AddOn.onSyncAllCelebrations({});
       expect(resp.type).toBe('ActionResponse');
       const card = resp.navigation.pushCard;
@@ -1422,6 +1706,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(continueBtn.onClickAction.parameters).toEqual({
         isContinuation: 'true',
         syncWindowDays: '365',
+        cursorCalendarIndex: '0',
+        cursorEventOffset: '10',
       });
     });
 
@@ -1439,6 +1725,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         end: { date: farDate.endDate },
       });
 
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
       const summary = AddOn.autoSyncWeeklyTrigger();
       expect(summary.newlyEnriched).toBe(1);
       expect(farEvt.description).toContain('FloristOne Flower Delivery');
@@ -1495,6 +1782,83 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       ]);
     });
 
+    it('renders unique SelectionInput fieldNames across all sections and a single onSyncAllCelebrations button on onCalendarHomepage', () => {
+      const card = AddOn.onCalendarHomepage({});
+      const allWidgets = card.sections.flatMap((s: any) => s.widgets || []);
+      const selectionInputs = allWidgets.filter((w: any) => w.type === 'SelectionInput');
+      const fieldNames = selectionInputs.map((w: any) => w.fieldName);
+
+      expect(fieldNames.length).toBe(new Set(fieldNames).size);
+      expect(fieldNames.filter((name: string) => name === 'syncWindowDays')).toHaveLength(1);
+
+      const settingsSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+      );
+      expect(settingsSection).toBeDefined();
+      const settingsFieldNames = settingsSection.widgets
+        .filter((w: any) => w.type === 'SelectionInput')
+        .map((w: any) => w.fieldName);
+      expect(settingsFieldNames).not.toContain('syncWindowDays');
+      expect(settingsFieldNames).toEqual(expect.arrayContaining(['reminders', 'weeklyAutoSync']));
+
+      const allButtons = allWidgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons || []);
+      const syncButtons = allButtons.filter(
+        (b: any) => b.onClickAction && b.onClickAction.functionName === 'onSyncAllCelebrations'
+      );
+      expect(syncButtons).toHaveLength(1);
+
+      const settingsButtons = settingsSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons || []);
+      expect(
+        settingsButtons.some(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onSaveAddonSettings'
+        )
+      ).toBe(true);
+      expect(
+        settingsButtons.some(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onSyncAllCelebrations'
+        )
+      ).toBe(false);
+    });
+
+    it('keeps unique SelectionInput fieldNames and retains Sync Window and Sync All Celebrations in buildCelebrationCard', () => {
+      const card = AddOn.buildCelebrationCard(
+        { id: 'evt_unique_fields', summary: "Jordan's Birthday 🎂" },
+        { recipientName: 'Jordan', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_unique_fields'
+      );
+      const allWidgets = card.sections.flatMap((s: any) => s.widgets || []);
+      const fieldNames = allWidgets
+        .filter((w: any) => w.type === 'SelectionInput')
+        .map((w: any) => w.fieldName);
+
+      expect(fieldNames.length).toBe(new Set(fieldNames).size);
+      expect(fieldNames.filter((name: string) => name === 'syncWindowDays')).toHaveLength(1);
+
+      const settingsSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+      );
+      expect(settingsSection).toBeDefined();
+      const settingsButtons = settingsSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons || []);
+      expect(
+        settingsButtons.some(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onSaveAddonSettings'
+        )
+      ).toBe(true);
+      expect(
+        settingsButtons.some(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onSyncAllCelebrations'
+        )
+      ).toBe(true);
+    });
+
     it('enriches at most 10 of 15 celebrations on initial sync (pushCard), shows Sync Next Batch (5 left), and finishes remaining 5 on continuation (updateCard)', () => {
       const events = [];
       for (let i = 1; i <= 15; i++) {
@@ -1510,7 +1874,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         );
       }
 
-      // Batch 1: initial sync via pushCard
+      // Batch 1: initial sync via pushCard (opted into autoEnrichOnSync)
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
       const batch1Resp = AddOn.onSyncAllCelebrations({
         formInputs: { syncWindowDays: ['30'] },
       });
@@ -1536,6 +1901,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(nextBtn1.onClickAction.parameters).toEqual({
         isContinuation: 'true',
         syncWindowDays: '30',
+        cursorCalendarIndex: '0',
+        cursorEventOffset: '10',
       });
       expect(backBtn1).toBeDefined();
       expect(backBtn1.onClickAction.functionName).toBe('onBackToHome');
@@ -1589,7 +1956,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
 
-    it('skips applyPopupReminders and Calendar.Events.patch for read-only holiday/contacts events and reports Failed status without hanging Sync Next Batch', () => {
+    it('skips applyPopupReminders and Calendar.Events.patch for read-only holiday/contacts events and reports Read-only status without hanging Sync Next Batch', () => {
       const d = futureDateStrings(4);
       MockCalendarAdvancedService.addCalendar({
         id: 'en.usa#holiday@group.v.calendar.google.com',
@@ -1606,19 +1973,22 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
       const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
       try {
+        AddOn.saveAutoEnrichOnSyncEnabled(true);
         const resp = AddOn.onSyncAllCelebrations({});
         expect(patchSpy).not.toHaveBeenCalled();
 
         const card = resp.navigation.pushCard;
-        expect(card.sections[0].widgets[0].bottomLabel).toContain('Failed: 1');
+        expect(card.sections[0].widgets[0].bottomLabel).toContain('Read-only: 1');
+        expect(card.sections[0].widgets[0].bottomLabel).not.toContain('Failed:');
         expect(card.sections[0].widgets[0].bottomLabel).not.toContain('Pending:');
 
-        // Sync Next Batch must not appear for read-only failures
+        // Sync Next Batch must not appear for read-only events
         const navBtnSet = card.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
         expect(navBtnSet.buttons.some((b: any) => b.text.includes('Sync Next Batch'))).toBe(false);
 
         const row = card.sections[1].widgets[0];
-        expect(row.bottomLabel).toContain('Failed');
+        expect(row.bottomLabel).toContain('🔒 Read-only calendar');
+        expect(row.bottomLabel).not.toContain('Failed');
         expect(row.onClickAction.functionName).toBe('onOpenCelebrationFromSync');
         expect(row.onClickAction.parameters).toEqual({
           calendarId: 'en.usa#holiday@group.v.calendar.google.com',
@@ -1692,10 +2062,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         )
       ).toBe(true);
 
-      // Clicking Back to Home returns popToRoot navigation
+      // Clicking Back to Home pops to root and replaces card with homepage
       const backResp = AddOn.onBackToHome({});
       expect(backResp.type).toBe('ActionResponse');
       expect(backResp.navigation.popToRoot).toBe(true);
+      expect(backResp.navigation.updateCard).toBeDefined();
+      expect(backResp.navigation.updateCard.sections[0].header).toBe('Ready to Celebrate');
     });
 
     it('respects 90-day and 365-day scan windows selected from the homepage dropdown', () => {
@@ -1707,6 +2079,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         end: { date: d60.endDate },
       });
 
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
       // Explicit 30-day window does not include event 60 days out
       const resp30 = AddOn.onSyncAllCelebrations({
         formInputs: { syncWindowDays: ['30'] },
@@ -1807,9 +2180,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
 
-    it('onCalendarEventOpen catches OAuth/authorization exceptions and returns a clear re-authorization card matching appsscript.json scopes and openLinkUrlPrefixes', () => {
-      const manifest = require('../appsscript.json');
-      const allowedPrefixes: string[] = manifest.addOns.common.openLinkUrlPrefixes;
+    it('onCalendarEventOpen launches Workspace OAuth AuthorizationException with consent URL and custom UI callback', () => {
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-event-test';
+      MockScriptApp.setAuthorizationUrl(consentUrl);
+      const authInfoSpy = jest.spyOn(MockScriptApp, 'getAuthorizationInfo');
       const getSpy = jest
         .spyOn(MockCalendarAdvancedService.Events, 'get')
         .mockImplementation(() => {
@@ -1819,35 +2193,29 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         });
 
       try {
-        const card = AddOn.onCalendarEventOpen({
-          calendar: { calendarId: 'primary', id: 'evt_oauth_err' },
-        });
-
-        expect(card.type).toBe('Card');
-        expect(card.header.subtitle).toBe('Authorization Required');
-        const serialized = JSON.stringify(card);
-        expect(serialized).toContain('Re-authorize Yearly');
-        expect(serialized).toContain('Calendar events');
-        expect(serialized).toContain('Apps Script triggers');
-
-        // Verify any openLink URL in the re-authorization card is allowlisted in appsscript.json
-        const buttonSets = card.sections
-          .flatMap((s: any) => s.widgets)
-          .filter((w: any) => w.type === 'ButtonSet');
-        const openLinkUrls = buttonSets
-          .flatMap((bs: any) => bs.buttons)
-          .filter((b: any) => b.openLink && b.openLink.url)
-          .map((b: any) => b.openLink.url as string);
-        expect(openLinkUrls.length).toBeGreaterThanOrEqual(1);
-        for (const url of openLinkUrls) {
-          expect(allowedPrefixes.some((prefix) => url.startsWith(prefix))).toBe(true);
+        let caught: any = null;
+        try {
+          AddOn.onCalendarEventOpen({
+            calendar: { calendarId: 'primary', id: 'evt_oauth_err' },
+          });
+        } catch (err) {
+          caught = err;
         }
+
+        expect(caught).toBeInstanceOf(MockAuthorizationException);
+        expect(authInfoSpy).toHaveBeenCalledWith(MockScriptApp.AuthMode.FULL);
+        expect(caught.authorizationUrl).toBe(consentUrl);
+        expect(caught.resourceDisplayName).toBe('Yearly for Google Calendar');
+        expect(caught.customUiCallback).toBe('buildReauthorizationCard');
       } finally {
         getSpy.mockRestore();
+        authInfoSpy.mockRestore();
       }
     });
 
-    it('onCalendarHomepage catches OAuth/authorization exceptions and returns a clear re-authorization card', () => {
+    it('onCalendarHomepage launches Workspace OAuth AuthorizationException with consent URL and custom UI callback', () => {
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-home-test';
+      MockScriptApp.setAuthorizationUrl(consentUrl);
       const propsSpy = jest
         .spyOn(MockPropertiesService, 'getUserProperties')
         .mockImplementation(() => {
@@ -1855,15 +2223,238 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         });
 
       try {
-        const card = AddOn.onCalendarHomepage({});
-        expect(card.type).toBe('Card');
-        expect(card.header.subtitle).toBe('Authorization Required');
-        const serialized = JSON.stringify(card);
-        expect(serialized).toContain('Reconnect Google Calendar');
-        expect(serialized).toContain('Re-authorize Yearly');
-        expect(serialized).toContain('Calendar Homepage');
+        let caught: any = null;
+        try {
+          AddOn.onCalendarHomepage({});
+        } catch (err) {
+          caught = err;
+        }
+
+        expect(caught).toBeInstanceOf(MockAuthorizationException);
+        expect(caught.authorizationUrl).toBe(consentUrl);
+        expect(caught.resourceDisplayName).toBe('Yearly for Google Calendar');
+        expect(caught.customUiCallback).toBe('buildReauthorizationCard');
       } finally {
         propsSpy.mockRestore();
+      }
+    });
+
+    it('buildReauthorizationCard uses plain-language copy without internal paths/jargon, wires Authorize Google Calendar via AuthorizationAction, and keeps all openLink URLs compliant with appsscript.json', () => {
+      const manifest = require('../appsscript.json');
+      const allowedPrefixes: string[] = manifest.addOns.common.openLinkUrlPrefixes;
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-card-test';
+
+      const card = AddOn.buildReauthorizationCard('Calendar Event', consentUrl);
+      expect(card.type).toBe('Card');
+      expect(card.header.subtitle).toBe('Authorization Required');
+
+      const serialized = JSON.stringify(card);
+      expect(serialized).toContain('Reconnect Google Calendar');
+      expect(serialized).toContain('Re-authorize Yearly to continue');
+      expect(serialized).toContain('What Yearly accesses:');
+      expect(serialized).toContain(
+        'View your calendars and events to detect upcoming celebrations'
+      );
+      expect(serialized).toContain('Update opted-in events with gift ideas and reminders');
+      expect(serialized).toContain('Run optional weekly sync when you turn it on');
+      expect(serialized).not.toContain('gas/appsscript.json');
+      expect(serialized).not.toContain('Apps Script triggers');
+
+      const buttons = card.sections
+        .flatMap((s: any) => s.widgets)
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons);
+
+      const authBtn = buttons.find((b: any) => b.text === 'Authorize Google Calendar');
+      expect(authBtn).toBeDefined();
+      expect(authBtn.style).toBe('FILLED');
+      expect(authBtn.authorizationAction).toEqual({
+        type: 'AuthorizationAction',
+        authorizationUrl: consentUrl,
+      });
+      expect(authBtn.onClickAction).toBeNull();
+
+      const helpBtn = buttons.find((b: any) => b.text === 'Re-authorization Help');
+      expect(helpBtn).toBeDefined();
+      expect(helpBtn.openLink.url).toBe('https://yearly.click/support.html');
+
+      const openLinkUrls = buttons
+        .filter((b: any) => b.openLink && b.openLink.url)
+        .map((b: any) => b.openLink.url as string);
+      expect(openLinkUrls.length).toBeGreaterThanOrEqual(1);
+      for (const url of openLinkUrls) {
+        expect(allowedPrefixes.some((prefix) => url.startsWith(prefix))).toBe(true);
+      }
+
+      // Also verify custom UI callback invocation passing an event object instead of a string
+      const callbackCard = AddOn.buildReauthorizationCard(
+        { calendar: { calendarId: 'primary', id: 'evt_1' } },
+        consentUrl
+      );
+      expect(JSON.stringify(callbackCard)).toContain('Calendar Event');
+      expect(JSON.stringify(callbackCard)).not.toContain('[object Object]');
+    });
+
+    it('buildReauthorizationCard falls back to OpenLink with OVERLAY and OnClose.RELOAD_ADD_ON when AuthorizationAction is unavailable', () => {
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-overlay-test';
+      const origNewAuthAction = MockCardService.newAuthorizationAction;
+      (MockCardService as any).newAuthorizationAction = undefined;
+
+      try {
+        const card = AddOn.buildReauthorizationCard('Calendar Homepage', consentUrl);
+        const buttons = card.sections
+          .flatMap((s: any) => s.widgets)
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((bs: any) => bs.buttons);
+        const authBtn = buttons.find((b: any) => b.text === 'Authorize Google Calendar');
+        expect(authBtn).toBeDefined();
+        expect(authBtn.openLink).toEqual({
+          type: 'OpenLink',
+          url: consentUrl,
+          openAs: 'OVERLAY',
+          onClose: 'RELOAD_ADD_ON',
+        });
+      } finally {
+        (MockCardService as any).newAuthorizationAction = origNewAuthAction;
+      }
+    });
+
+    it('handleAuthorizationError falls back cleanly to buildReauthorizationCard when AuthorizationException is unavailable or getAuthorizationInfo throws/returns empty', () => {
+      const origNewAuthEx = MockCardService.newAuthorizationException;
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-fallback';
+      MockScriptApp.setAuthorizationUrl(consentUrl);
+
+      try {
+        // Case 1: CardService.newAuthorizationException unavailable -> returns card with Authorize button
+        (MockCardService as any).newAuthorizationException = undefined;
+        const cardWithUrl = AddOn.handleAuthorizationError('Calendar Homepage');
+        expect(cardWithUrl.type).toBe('Card');
+        expect(JSON.stringify(cardWithUrl)).toContain('Authorize Google Calendar');
+        expect(JSON.stringify(cardWithUrl)).toContain(consentUrl);
+      } finally {
+        (MockCardService as any).newAuthorizationException = origNewAuthEx;
+      }
+
+      // Case 2: ScriptApp.getAuthorizationInfo returns empty URL -> safe manual retry fallback
+      MockScriptApp.setAuthorizationUrl('');
+      const cardEmptyUrl = AddOn.handleAuthorizationError('Calendar Event');
+      expect(cardEmptyUrl.type).toBe('Card');
+      const emptyButtons = cardEmptyUrl.sections
+        .flatMap((s: any) => s.widgets)
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons);
+      expect(emptyButtons.some((b: any) => b.text === 'Retry Connection')).toBe(true);
+      expect(
+        emptyButtons.some(
+          (b: any) => b.openLink && b.openLink.url === 'https://yearly.click/support.html'
+        )
+      ).toBe(true);
+
+      // Case 3: ScriptApp.getAuthorizationInfo throws -> does not crash, falls back cleanly
+      const authInfoSpy = jest
+        .spyOn(MockScriptApp, 'getAuthorizationInfo')
+        .mockImplementation(() => {
+          throw new Error('Auth info unavailable');
+        });
+      try {
+        const cardAfterThrow = AddOn.handleAuthorizationError('Calendar Event');
+        expect(cardAfterThrow.type).toBe('Card');
+        expect(JSON.stringify(cardAfterThrow)).toContain('Re-authorization Help');
+      } finally {
+        authInfoSpy.mockRestore();
+      }
+    });
+
+    it('onSyncAllCelebrations propagates OAuth errors from listEventsInRange, launches consent flow instead of 0 Celebrations Enriched, and releases the user lock', () => {
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-sync-test';
+      MockScriptApp.setAuthorizationUrl(consentUrl);
+      const userLock = MockLockService.getUserLock();
+      const listSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation(() => {
+          throw new Error(
+            'Exception: You do not have permission to call Calendar.Events.list. Required permissions: https://www.googleapis.com/auth/calendar.events'
+          );
+        });
+
+      try {
+        let caught: any = null;
+        try {
+          AddOn.onSyncAllCelebrations({});
+        } catch (err) {
+          caught = err;
+        }
+
+        expect(caught).toBeInstanceOf(MockAuthorizationException);
+        expect(caught.authorizationUrl).toBe(consentUrl);
+        expect(caught.resourceDisplayName).toBe('Yearly for Google Calendar');
+        expect(caught.customUiCallback).toBe('buildReauthorizationCard');
+
+        // User lock must be released even when OAuth exception aborts sync
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        listSpy.mockRestore();
+      }
+    });
+
+    it('onSyncAllCelebrations returns a re-authorization card ActionResponse and releases user lock when AuthorizationException is unavailable, while still skipping non-auth secondary calendar errors', () => {
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-sync-fallback';
+      MockScriptApp.setAuthorizationUrl(consentUrl);
+      const userLock = MockLockService.getUserLock();
+      const origNewAuthEx = MockCardService.newAuthorizationException;
+      (MockCardService as any).newAuthorizationException = undefined;
+
+      const listAuthSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation(() => {
+          throw new Error('Authorization is required to perform that action.');
+        });
+
+      try {
+        const response = AddOn.onSyncAllCelebrations({});
+        expect(response.type).toBe('ActionResponse');
+        const updatedCard = response.navigation.updateCard;
+        expect(updatedCard.type).toBe('Card');
+        expect(updatedCard.header.subtitle).toBe('Authorization Required');
+        const serialized = JSON.stringify(updatedCard);
+        expect(serialized).toContain('Sync Celebrations');
+        expect(serialized).toContain('Authorize Google Calendar');
+        expect(serialized).not.toContain('0 Celebrations Enriched');
+        expect(serialized).not.toContain('gas/appsscript.json');
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        listAuthSpy.mockRestore();
+        (MockCardService as any).newAuthorizationException = origNewAuthEx;
+      }
+
+      // Non-auth error on a secondary calendar should still be logged and skipped without aborting sync
+      MockCalendarAdvancedService.addCalendar({
+        id: 'secondary_flaky@group.calendar.google.com',
+        summary: 'Secondary Holidays',
+        accessRole: 'reader',
+        timeZone: 'America/New_York',
+      });
+      const origList = MockCalendarAdvancedService.Events.list;
+      const listMixedSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation((calId: string, opts?: any) => {
+          if (calId === 'secondary_flaky@group.calendar.google.com') {
+            throw new Error('Backend Error 503: temporary calendar outage');
+          }
+          return origList.call(MockCalendarAdvancedService.Events, calId, opts);
+        });
+
+      try {
+        const response = AddOn.onSyncAllCelebrations({});
+        expect(response.type).toBe('ActionResponse');
+        const summaryCard = response.navigation.pushCard || response.navigation.updateCard;
+        expect(JSON.stringify(summaryCard)).toContain('Celebrations Found (Read-Only)');
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        listMixedSpy.mockRestore();
       }
     });
   });
@@ -2086,6 +2677,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
       // 1. AddOn.onSyncAllCelebrations
       seedDataset();
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
       let listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
       let patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
       try {
@@ -2104,6 +2696,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
 
       // 2. AddOn.autoSyncWeeklyTrigger
       seedDataset();
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
       listSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
       patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
       try {
@@ -2218,7 +2811,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(nonCelebJoined).not.toContain('<a href=');
       expect(nonCelebJoined).not.toContain(marker);
 
-      // Celebration card Suggested Greeting widget also escapes injected markup
+      // Celebration card renders greeting only in plain-text TextInput (no DecoratedText markup injection)
       const celebCard = AddOn.buildCelebrationCard(
         { id: 'evt_celeb_xss', summary: `Alice Birthday ${marker}` },
         {
@@ -2233,9 +2826,15 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       );
       const celebFields = collectDecoratedTextFields(celebCard);
       const celebJoined = celebFields.join('\n');
-      expect(celebJoined).toContain('&lt;a href=');
       expect(celebJoined).not.toContain('<a href=');
       expect(celebJoined).not.toContain(marker);
+      const greetingTextWidget = celebCard.sections[1].widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+      );
+      expect(greetingTextWidget).toBeDefined();
+      expect(
+        celebCard.sections[1].widgets.find((w: any) => w.type === 'DecoratedText')
+      ).toBeUndefined();
 
       // Fallback cards escape dynamic notice/context labels too
       const emptyCard = AddOn.buildEmptyCard(`Error: ${marker}`);
@@ -2306,7 +2905,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
     });
 
     it('buildNonCelebrationCard omits Treat as Celebration when eventId is missing', () => {
-      const card = AddOn.buildNonCelebrationCard({ summary: 'Ad-hoc Meeting' }, null);
+      const card = AddOn.buildNonCelebrationCard({ summary: 'Ad-hoc Meeting' });
       const btnSet = card.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
       expect(btnSet).toBeDefined();
       expect(btnSet.buttons.some((b: any) => b.text.includes('Treat as Celebration'))).toBe(false);
@@ -2509,6 +3108,16 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
       );
       expect(settingsSection).toBeDefined();
+
+      const diagnosticsSection = card.sections.find((s: any) => s.header === 'Diagnostics');
+      expect(diagnosticsSection).toBeDefined();
+      const diagBtnSet = diagnosticsSection.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(diagBtnSet).toBeDefined();
+      const healthLogsBtn = diagBtnSet.buttons.find(
+        (b: any) => b.onClickAction && b.onClickAction.functionName === 'onViewHealthLogsCard'
+      );
+      expect(healthLogsBtn).toBeDefined();
+      expect(healthLogsBtn.text).toContain('View Health Logs');
     });
   });
 
@@ -2780,13 +3389,1175 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         getPropSpy.mockRestore();
       }
     });
+
+    it('migrates legacy autogifter_reminders and supports alertHour, email channel, Same Day (0), 5-override cap, and muted clearing', () => {
+      // 1. Legacy migration defaults
+      MockPropertiesService.getUserProperties().setProperty('autogifter_reminders', '[7,3]');
+      const migrated = AddOn.getUserReminderPreferences();
+      expect(migrated).toEqual({
+        reminders: [7, 3],
+        remindersMuted: false,
+        alertHour: 11,
+        reminderChannel: 'popup',
+      });
+
+      // 2. Alert hour offset math for all-day (including Same Day = 0) and timed events
+      expect(AddOn.getReminderMinutesForHour({ start: { date: '2026-06-15' } }, 7, 9)).toBe(
+        (7 * 24 - 9) * 60
+      );
+      expect(AddOn.getReminderMinutesForHour({ start: { date: '2026-06-15' } }, 0, 9)).toBe(0);
+      expect(
+        AddOn.getReminderMinutesForHour(
+          { start: { dateTime: '2026-06-15T14:30:00-04:00' } },
+          1,
+          9,
+          'America/New_York'
+        )
+      ).toBe(1 * 1440 + (14 * 60 + 30) - 9 * 60);
+
+      // 3. Save alertHour=9, reminderChannel=email, reminders=[7, 0] and verify PATCH overrides
+      const emailSave = AddOn.onSaveAddonSettings({
+        formInputs: {
+          enableReminders: ['true'],
+          reminders: ['7', '0'],
+          alertHour: ['9'],
+          reminderChannel: ['email'],
+        },
+      });
+      expect(emailSave.notification.text).toContain('9:00 AM');
+      expect(emailSave.notification.text).toContain('email');
+
+      const emailEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_email_9am',
+        summary: "Nora's Birthday 🎂",
+        description: '',
+        start: { date: '2026-12-10' },
+        end: { date: '2026-12-11' },
+      });
+      AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_email_9am' },
+      });
+      expect(emailEvt.reminders).toEqual({
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: (7 * 24 - 9) * 60 },
+          { method: 'email', minutes: 0 },
+        ],
+      });
+
+      // 4. Channel='both' with >2 lead days caps to 2 days (4 overrides <= 5 max) with feedback
+      const bothSave = AddOn.onSaveAddonSettings({
+        formInputs: {
+          enableReminders: ['true'],
+          reminders: ['14', '7', '3'],
+          alertHour: ['11'],
+          reminderChannel: ['both'],
+        },
+      });
+      expect(bothSave.notification.text).toContain('max 5 reminders');
+      expect(AddOn.getUserReminderPreferences()).toEqual({
+        reminders: [14, 7],
+        remindersMuted: false,
+        alertHour: 11,
+        reminderChannel: 'both',
+      });
+
+      // 5. Muted state clears reminders on legacy CalendarEvent-like objects via removeAllReminders()
+      const removeAllReminders = jest.fn();
+      const legacyEvent = {
+        isAllDayEvent: () => true,
+        removeAllReminders,
+        addPopupReminder: jest.fn(),
+        addEmailReminder: jest.fn(),
+      };
+      AddOn.applyPopupReminders(legacyEvent, [], {
+        remindersMuted: true,
+        alertHour: 9,
+        reminderChannel: 'popup',
+      });
+      expect(removeAllReminders).toHaveBeenCalledTimes(1);
+      expect(legacyEvent.addPopupReminder).not.toHaveBeenCalled();
+      expect(legacyEvent.addEmailReminder).not.toHaveBeenCalled();
+    });
   });
 
+  describe('Gift Sent Controls & Reminder Suppression (GAS)', () => {
+    it('onManualMarkSent logs history, clears popup reminders immediately, and renders Gift Sent state with Undo; onUndoMarkSent restores reminders', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gift_sent_1',
+        summary: "Sarah's Birthday 🎂",
+        description: '',
+        start: { date: '2026-10-02' },
+        end: { date: '2026-10-03' },
+        reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 10080 }] },
+      });
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+
+      try {
+        // Before marking sent, buildCelebrationCard shows "✓ Mark Gift as Sent"
+        const pendingCard = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_gift_sent_1',
+            summary: "Sarah's Birthday 🎂",
+            description: '',
+            start: { date: '2026-10-02' },
+          },
+          { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_gift_sent_1'
+        );
+        const pendingButtons = pendingCard.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((bs: any) => bs.buttons);
+        expect(
+          pendingButtons.some((b: any) => b.text && b.text.includes('Mark Gift as Sent'))
+        ).toBe(true);
+
+        // Trigger onManualMarkSent
+        const markResponse = AddOn.onManualMarkSent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_gift_sent_1',
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            eventDate: '2026-10-02',
+            giftName: 'Pink Roses Bouquet',
+          },
+        });
+
+        expect(markResponse).toBeDefined();
+        // Immediately cleared popup reminders via Calendar.Events.patch
+        expect(patchSpy).toHaveBeenCalledWith(
+          { reminders: { useDefault: false, overrides: [] } },
+          'primary',
+          'evt_gift_sent_1'
+        );
+
+        // Persisted in AUTOGIFTER_GIFT_HISTORY
+        const history = Observability.getCelebrationHistory();
+        expect(history).toHaveLength(1);
+        expect(history[0]).toMatchObject({
+          eventId: 'evt_gift_sent_1',
+          recipientName: 'Sarah',
+          year: 2026,
+        });
+
+        // Re-building the card for 2026 shows Gift Sent + Undo Gift Sent + Recent Sent Gifts section
+        const sentCard = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_gift_sent_1',
+            summary: "Sarah's Birthday 🎂",
+            description: '',
+            start: { date: '2026-10-02' },
+          },
+          { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_gift_sent_1'
+        );
+        const sentButtons = sentCard.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((bs: any) => bs.buttons);
+        expect(sentButtons.some((b: any) => b.text && b.text.includes('Undo Gift Sent'))).toBe(
+          true
+        );
+        expect(
+          sentCard.sections.some((s: any) => s.header && s.header.includes('Recent Sent Gifts'))
+        ).toBe(true);
+
+        // Recurring annual reset: 2027 occurrence is NOT marked sent
+        const nextYearCard = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_gift_sent_1',
+            summary: "Sarah's Birthday 🎂",
+            description: '',
+            start: { date: '2027-10-02' },
+          },
+          { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_gift_sent_1'
+        );
+        const nextYearButtons = nextYearCard.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((bs: any) => bs.buttons);
+        expect(
+          nextYearButtons.some((b: any) => b.text && b.text.includes('Mark Gift as Sent'))
+        ).toBe(true);
+
+        // Trigger onUndoMarkSent -> removes history entry and restores popup reminders
+        patchSpy.mockClear();
+        AddOn.onUndoMarkSent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_gift_sent_1',
+            recipientName: 'Sarah',
+            eventDate: '2026-10-02',
+          },
+        });
+
+        expect(Observability.getCelebrationHistory()).toHaveLength(0);
+        expect(patchSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            reminders: expect.objectContaining({
+              useDefault: false,
+              overrides: expect.arrayContaining([expect.objectContaining({ method: 'popup' })]),
+            }),
+          }),
+          'primary',
+          'evt_gift_sent_1'
+        );
+      } finally {
+        patchSpy.mockRestore();
+      }
+    });
+
+    it('enrichCalendarEvent skips applying reminders when the celebration is already marked Gift Sent', () => {
+      Observability.recordGiftHistory({
+        eventId: 'evt_skip_rem_1',
+        recipientName: 'Elena',
+        eventDate: '2026-11-20',
+        celebrationType: 'birthday',
+        giftName: 'Orchid Plant',
+      });
+
+      const elenaEvent = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_skip_rem_1',
+        summary: "Elena's Birthday 🎂",
+        description: '',
+        start: { date: '2026-11-20' },
+        end: { date: '2026-11-21' },
+      });
+
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      try {
+        AddOn.enrichCalendarEvent(
+          elenaEvent,
+          null,
+          'primary',
+          'evt_skip_rem_1',
+          { recipientName: 'Elena', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          '',
+          AutoGifterCore,
+          [7, 3],
+          ''
+        );
+
+        expect(patchSpy).toHaveBeenCalledTimes(1);
+        const patchPayload = patchSpy.mock.calls[0][0];
+        expect(patchPayload.description).toContain('Yearly');
+        expect(patchPayload.reminders).toBeUndefined();
+      } finally {
+        patchSpy.mockRestore();
+      }
+    });
+  });
+
+  // =========================================================================
+  // 14. Opt-In Auto-Enrich Gating, Pre-Enrichment Snapshots & Undo Enrichment
+  // =========================================================================
+  describe('14. Opt-In Auto-Enrich Gating, Pre-Enrichment Snapshots & Undo Enrichment', () => {
+    it('defaults autoEnrichOnSync to false and performs zero calendar mutations during onSyncAllCelebrations and autoSyncWeeklyTrigger', () => {
+      const future = new Date(Date.now() + 5 * 86400000);
+      const startDate = future.toISOString().split('T')[0];
+      const endDate = new Date(future.getTime() + 86400000).toISOString().split('T')[0];
+
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_readonly_default',
+        summary: "Jordan's Birthday 🎂",
+        description: 'Existing user notes\n--------------------\nGift ideas: espresso',
+        start: { date: startDate },
+        end: { date: endDate },
+        reminders: {
+          useDefault: false,
+          overrides: [{ method: 'email', minutes: 1440 }],
+        },
+      });
+
+      expect(AddOn.getAutoEnrichOnSyncEnabled()).toBe(false);
+
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      const insertSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'insert');
+      try {
+        const syncResp = AddOn.onSyncAllCelebrations({});
+        expect(patchSpy).not.toHaveBeenCalled();
+        expect(insertSpy).not.toHaveBeenCalled();
+        expect(evt.description).toBe(
+          'Existing user notes\n--------------------\nGift ideas: espresso'
+        );
+        expect(syncResp.navigation.pushCard.header.subtitle).toBe('Read-Only Scan Complete');
+        expect(syncResp.navigation.pushCard.sections[0].widgets[0].text).toContain(
+          '1 Celebrations Found (Read-Only)'
+        );
+        expect(syncResp.navigation.pushCard.sections[1].widgets[0].bottomLabel).toContain(
+          'Ready to Enrich'
+        );
+
+        const weeklySummary = AddOn.autoSyncWeeklyTrigger();
+        expect(patchSpy).not.toHaveBeenCalled();
+        expect(insertSpy).not.toHaveBeenCalled();
+        expect(weeklySummary).toMatchObject({ newlyEnriched: 0 });
+      } finally {
+        patchSpy.mockRestore();
+        insertSpy.mockRestore();
+      }
+    });
+
+    it('persists autoEnrichOnSync via onSaveAddonSettings', () => {
+      expect(AddOn.getAutoEnrichOnSyncEnabled()).toBe(false);
+      AddOn.onSaveAddonSettings({
+        formInputs: { reminders: ['7', '3'], autoEnrichOnSync: ['true'] },
+      });
+      expect(AddOn.getAutoEnrichOnSyncEnabled()).toBe(true);
+
+      AddOn.onSaveAddonSettings({
+        formInputs: { reminders: ['7', '3'] },
+      });
+      expect(AddOn.getAutoEnrichOnSyncEnabled()).toBe(false);
+    });
+
+    it('saves pre-enrichment snapshot and restores exact description (with generic dividers) and reminders on onUndoEnrichCalendarEvent', () => {
+      const originalDesc = 'Reservation at 7pm\n--------------------\nBring cake & candles';
+      const originalReminders = {
+        useDefault: false,
+        overrides: [
+          { method: 'email', minutes: 1440 },
+          { method: 'popup', minutes: 60 },
+        ],
+      };
+
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_snap_undo',
+        summary: "Elena's Birthday 🎂",
+        description: originalDesc,
+        start: { date: '2026-10-20' },
+        end: { date: '2026-10-21' },
+        reminders: originalReminders,
+      });
+
+      // 1. Enrich via explicit 1-click button
+      const enrichResp = AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_snap_undo' },
+      });
+      expect(enrichResp.type).toBe('ActionResponse');
+      expect(evt.description).toContain('Reservation at 7pm');
+      expect(evt.description).toContain('Bring cake & candles');
+      expect(evt.description).toContain('<!-- autogifter:start -->');
+      // Additive reminders: 2 existing + 2 Yearly = 4 overrides
+      expect(evt.reminders?.overrides).toHaveLength(4);
+
+      // Snapshot should exist in UserProperties
+      const snap = AddOn.getEnrichmentSnapshot('primary', 'evt_snap_undo');
+      expect(snap).not.toBeNull();
+      expect(snap.originalDescription).toBe(originalDesc);
+      expect(snap.originalReminders).toEqual(originalReminders);
+
+      // 2. Undo enrichment -> exact pre-enrichment state restored & snapshot removed
+      const undoResp = AddOn.onUndoEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_snap_undo' },
+      });
+      expect(undoResp.type).toBe('ActionResponse');
+      expect(undoResp.notification.text).toContain('restored');
+      expect(evt.description).toBe(originalDesc);
+      expect(evt.reminders).toEqual(originalReminders);
+      expect(AddOn.getEnrichmentSnapshot('primary', 'evt_snap_undo')).toBeNull();
+      // Refreshed card returns to Enrich Event button
+      const refreshedBtnSet = undoResp.navigation.updateCard.sections[0].widgets.find(
+        (w: any) => w.type === 'ButtonSet'
+      );
+      expect(refreshedBtnSet.buttons.some((b: any) => b.text.includes('Enrich Event'))).toBe(true);
+    });
+
+    it('falls back to revertEnrichedEventDescription when undoing an event with no saved snapshot', () => {
+      const evt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_undo_fallback',
+        summary: "Noah's Birthday 🎂",
+        description:
+          'Dinner with family\n\n<!-- autogifter:start -->\n🌸 FloristOne Flower Delivery\n<!-- autogifter:end -->',
+        start: { date: '2026-11-05' },
+        end: { date: '2026-11-06' },
+      });
+
+      expect(AddOn.getEnrichmentSnapshot('primary', 'evt_undo_fallback')).toBeNull();
+
+      const undoResp = AddOn.onUndoEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_undo_fallback' },
+      });
+      expect(undoResp.type).toBe('ActionResponse');
+      expect(evt.description).toBe('Dinner with family');
+    });
+
+    it('deletes ONLY the Yearly-created companion event when undoing a read-only calendar copy', () => {
+      MockCalendarAdvancedService.addCalendar({
+        id: 'addressbook#contacts@group.v.calendar.google.com',
+        summary: 'Birthdays',
+        accessRole: 'reader',
+        timeZone: 'America/New_York',
+      });
+      MockCalendarAdvancedService.addEvent('addressbook#contacts@group.v.calendar.google.com', {
+        id: 'evt_ro_src',
+        summary: "Sofia's Birthday",
+        description: '',
+        start: { date: '2026-11-12' },
+        end: { date: '2026-11-13' },
+      });
+      // Unrelated user event on primary calendar that must never be deleted
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_unrelated_primary',
+        summary: 'Dentist Appointment',
+        description: 'Do not delete',
+        start: { date: '2026-11-12' },
+        end: { date: '2026-11-13' },
+      });
+
+      const createResp = AddOn.onCreateEditableReminderCopy({
+        parameters: {
+          calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+          eventId: 'evt_ro_src',
+        },
+      });
+      expect(createResp.type).toBe('ActionResponse');
+      expect(MockCalendarAdvancedService.getEventsForCalendar('primary')).toHaveLength(2);
+
+      const snap = AddOn.getEnrichmentSnapshot(
+        'addressbook#contacts@group.v.calendar.google.com',
+        'evt_ro_src'
+      );
+      expect(snap).not.toBeNull();
+      expect(snap.companionEventId).toBeTruthy();
+
+      const removeSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'remove');
+      try {
+        const undoResp = AddOn.onUndoEnrichCalendarEvent({
+          parameters: {
+            calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+            eventId: 'evt_ro_src',
+          },
+        });
+        expect(undoResp.type).toBe('ActionResponse');
+        expect(removeSpy).toHaveBeenCalledTimes(1);
+        expect(removeSpy).toHaveBeenCalledWith('primary', snap.companionEventId);
+        const remainingPrimary = MockCalendarAdvancedService.getEventsForCalendar('primary');
+        expect(remainingPrimary).toHaveLength(1);
+        expect(remainingPrimary[0].id).toBe('evt_unrelated_primary');
+        expect(
+          AddOn.getEnrichmentSnapshot(
+            'addressbook#contacts@group.v.calendar.google.com',
+            'evt_ro_src'
+          )
+        ).toBeNull();
+      } finally {
+        removeSpy.mockRestore();
+      }
+    });
+
+    it('caps pre-enrichment snapshots at 50 entries with LRU eviction', () => {
+      for (let i = 1; i <= 55; i++) {
+        AddOn.saveEnrichmentSnapshot('primary', `evt_lru_${i}`, {
+          calendarId: 'primary',
+          eventId: `evt_lru_${i}`,
+          originalDescription: `Notes ${i}`,
+          originalReminders: null,
+        });
+      }
+
+      const list = AddOn.listEnrichmentSnapshots();
+      expect(list).toHaveLength(50);
+      // Oldest 5 evicted
+      for (let i = 1; i <= 5; i++) {
+        expect(AddOn.getEnrichmentSnapshot('primary', `evt_lru_${i}`)).toBeNull();
+      }
+      // Newest 50 retained
+      expect(AddOn.getEnrichmentSnapshot('primary', 'evt_lru_6')).not.toBeNull();
+      expect(AddOn.getEnrichmentSnapshot('primary', 'evt_lru_55')?.originalDescription).toBe(
+        'Notes 55'
+      );
+    });
+  });
+
+  // =========================================================================
+  // 15. Batch Sync Read-Only Status, Pagination, Emojis, State Refresh & Cursors
+  // =========================================================================
+  describe('15. Batch Sync Read-Only Status, Pagination, Emojis, State Refresh & Cursors', () => {
+    const ENRICHED_COMPANION_DESC =
+      '🌸 FloristOne Flower Delivery:\n<a href="https://www.floristone.com/cart.cfm?code=T1-1&affiliateid=2026097209">Order</a>';
+
+    function makeFutureDate(daysAhead: number) {
+      const start = new Date();
+      start.setDate(start.getDate() + daysAhead);
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+      const fmt = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return { startDate: fmt(start), endDate: fmt(end) };
+    }
+
+    it('separates read-only calendar status from failures and marks read-only events with an enriched primary companion as Active', () => {
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
+      const d1 = makeFutureDate(3);
+      const d2 = makeFutureDate(5);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'en.usa#holiday@group.v.calendar.google.com',
+        summary: 'Holidays in United States',
+        accessRole: 'reader',
+        timeZone: 'America/New_York',
+      });
+
+      // Enriched companion on primary for Mother's Day
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_primary_mothers_companion',
+        summary: "💐 Mother's Day",
+        description: ENRICHED_COMPANION_DESC,
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      // Read-only Mother's Day (has enriched companion -> Active)
+      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
+        id: 'evt_ro_mothers_bridged',
+        summary: "Mother's Day",
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      // Read-only Memorial Day (no companion -> ReadOnly)
+      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
+        id: 'evt_ro_memorial_unbridged',
+        summary: 'Memorial Day',
+        description: '',
+        start: { date: d2.startDate },
+        end: { date: d2.endDate },
+      });
+
+      const resp = AddOn.onSyncAllCelebrations({});
+      const card = resp.navigation.pushCard;
+      const summaryLabel = card.sections[0].widgets[0].bottomLabel;
+
+      expect(summaryLabel).toContain('Already active: 2');
+      expect(summaryLabel).toContain('Read-only: 1');
+      expect(summaryLabel).not.toContain('Failed:');
+
+      const listWidgets = card.sections[1].widgets;
+      const bridgedRow = listWidgets.find(
+        (w: any) => w.onClickAction?.parameters?.eventId === 'evt_ro_mothers_bridged'
+      );
+      const unbridgedRow = listWidgets.find(
+        (w: any) => w.onClickAction?.parameters?.eventId === 'evt_ro_memorial_unbridged'
+      );
+
+      expect(bridgedRow).toBeDefined();
+      expect(bridgedRow.bottomLabel).toContain('✅ Active');
+      expect(unbridgedRow).toBeDefined();
+      expect(unbridgedRow.bottomLabel).toContain('🔒 Read-only calendar');
+      expect(unbridgedRow.bottomLabel).not.toContain('Failed');
+    });
+
+    it('paginates 120 matched celebrations to stay well under the 100-widget card limit and clamps out-of-range pageOffset', () => {
+      for (let i = 1; i <= 120; i++) {
+        const d = makeFutureDate(i);
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_page_${i}`,
+          summary: `Friend ${i}'s Birthday`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+
+      // Page 1 (1–25 of 120)
+      const resp1 = AddOn.onSyncAllCelebrations({});
+      const card1 = resp1.navigation.pushCard;
+      const totalWidgets1 = card1.sections.reduce(
+        (sum: number, sec: any) => sum + sec.widgets.length,
+        0
+      );
+      expect(totalWidgets1).toBeLessThan(100);
+
+      const listSec1 = card1.sections[1];
+      expect(listSec1.header).toBe('📋 Celebrations Found (1–25 of 120)');
+      const rows1 = listSec1.widgets.filter((w: any) => w.type === 'DecoratedText');
+      expect(rows1).toHaveLength(25);
+      const pageBtnSet1 = listSec1.widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(pageBtnSet1).toBeDefined();
+      expect(pageBtnSet1.buttons.some((b: any) => b.text === 'Previous')).toBe(false);
+      const nextBtn1 = pageBtnSet1.buttons.find((b: any) => b.text === 'Next');
+      expect(nextBtn1).toBeDefined();
+      expect(nextBtn1.onClickAction.parameters.pageOffset).toBe('25');
+
+      // Page 2 via Next button (26–50 of 120) — read-only pagination does not patch events
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      try {
+        const resp2 = AddOn.onSyncAllCelebrations({
+          parameters: nextBtn1.onClickAction.parameters,
+        });
+        expect(patchSpy).not.toHaveBeenCalled();
+        const card2 = resp2.navigation.updateCard;
+        const listSec2 = card2.sections[1];
+        expect(listSec2.header).toBe('📋 Celebrations Found (26–50 of 120)');
+        const rows2 = listSec2.widgets.filter((w: any) => w.type === 'DecoratedText');
+        expect(rows2).toHaveLength(25);
+        const pageBtnSet2 = listSec2.widgets.find((w: any) => w.type === 'ButtonSet');
+        expect(pageBtnSet2.buttons.some((b: any) => b.text === 'Previous')).toBe(true);
+        expect(pageBtnSet2.buttons.some((b: any) => b.text === 'Next')).toBe(true);
+
+        // Out-of-range pageOffset clamps cleanly to the last valid page (101–120 of 120)
+        const respClamped = AddOn.onSyncAllCelebrations({
+          parameters: {
+            isContinuation: 'true',
+            isPagination: 'true',
+            syncWindowDays: '365',
+            pageOffset: '999',
+          },
+        });
+        const cardClamped = respClamped.navigation.updateCard;
+        const listSecClamped = cardClamped.sections[1];
+        expect(listSecClamped.header).toBe('📋 Celebrations Found (101–120 of 120)');
+        const rowsClamped = listSecClamped.widgets.filter((w: any) => w.type === 'DecoratedText');
+        expect(rowsClamped).toHaveLength(20);
+        const pageBtnSetClamped = listSecClamped.widgets.find((w: any) => w.type === 'ButtonSet');
+        expect(pageBtnSetClamped.buttons.some((b: any) => b.text === 'Previous')).toBe(true);
+        expect(pageBtnSetClamped.buttons.some((b: any) => b.text === 'Next')).toBe(false);
+      } finally {
+        patchSpy.mockRestore();
+      }
+    });
+
+    it('renders shared occasion emojis for Sympathy and Memorial Day via core.getCelebrationEmoji with safe fallback', () => {
+      const d1 = makeFutureDate(2);
+      const d2 = makeFutureDate(4);
+      const d3 = makeFutureDate(6);
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_sympathy',
+        summary: 'In Memory of Grandpa Sympathy',
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_memorial',
+        summary: 'Memorial Day',
+        description: '',
+        start: { date: d2.startDate },
+        end: { date: d2.endDate },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_mothers',
+        summary: "Mother's Day",
+        description: '',
+        start: { date: d3.startDate },
+        end: { date: d3.endDate },
+      });
+
+      const resp = AddOn.onSyncAllCelebrations({});
+      const rows = resp.navigation.pushCard.sections[1].widgets;
+      const sympathyRow = rows.find(
+        (w: any) => w.onClickAction?.parameters?.eventId === 'evt_sympathy'
+      );
+      const memorialRow = rows.find(
+        (w: any) => w.onClickAction?.parameters?.eventId === 'evt_memorial'
+      );
+      const mothersRow = rows.find(
+        (w: any) => w.onClickAction?.parameters?.eventId === 'evt_mothers'
+      );
+
+      expect(sympathyRow.text).toContain('🤍');
+      expect(memorialRow.text).toContain('🇺🇸');
+      expect(mothersRow.text).toContain('💐');
+    });
+
+    it('sets setStateChanged(true) on detail card mutation handlers (enrich, remove links, create editable copy)', () => {
+      const d = makeFutureDate(5);
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_state_mut',
+        summary: "Maya's Birthday",
+        description: 'Family dinner',
+        start: { date: d.startDate },
+        end: { date: d.endDate },
+      });
+
+      const enrichResp = AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_state_mut' },
+      });
+      expect(enrichResp.stateChanged).toBe(true);
+
+      const removeResp = AddOn.onRemoveYearlyLinks({
+        parameters: { calendarId: 'primary', eventId: 'evt_state_mut', recipientName: 'Maya' },
+      });
+      expect(removeResp.stateChanged).toBe(true);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'en.usa#holiday@group.v.calendar.google.com',
+        summary: 'Holidays in United States',
+        accessRole: 'reader',
+        timeZone: 'America/New_York',
+      });
+      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
+        id: 'evt_ro_copy_state',
+        summary: "Mother's Day",
+        description: '',
+        start: { date: d.startDate },
+        end: { date: d.endDate },
+      });
+
+      const copyResp = AddOn.onCreateEditableReminderCopy({
+        parameters: {
+          calendarId: 'en.usa#holiday@group.v.calendar.google.com',
+          eventId: 'evt_ro_copy_state',
+        },
+      });
+      expect(copyResp.stateChanged).toBe(true);
+    });
+
+    it('onBackToHome from event settings replaces the root card with onCalendarHomepage instead of returning to an event card', () => {
+      const backResp = AddOn.onBackToHome({
+        calendar: { calendarId: 'primary', id: 'evt_some_event' },
+      });
+      expect(backResp.type).toBe('ActionResponse');
+      expect(backResp.navigation.popToRoot).toBe(true);
+      expect(backResp.navigation.updateCard).toBeDefined();
+      expect(backResp.navigation.updateCard.header.title).toContain('Yearly');
+      expect(backResp.navigation.updateCard.sections[0].header).toBe('Ready to Celebrate');
+    });
+
+    it('persists continuation cursor across batches, starts enrichment budget after scanning, clears cursor on completion, and resets cleanly if calendar list changes', () => {
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
+      MockCalendarAdvancedService.addCalendar({
+        id: 'secondary_owned@example.com',
+        summary: 'Family Celebrations',
+        accessRole: 'owner',
+        timeZone: 'America/New_York',
+      });
+
+      // 10 events on primary, 5 on secondary_owned
+      for (let i = 1; i <= 10; i++) {
+        const d = makeFutureDate(i);
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_cur_p_${i}`,
+          summary: `Primary Friend ${i}'s Birthday`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+      for (let j = 1; j <= 5; j++) {
+        const d = makeFutureDate(10 + j);
+        MockCalendarAdvancedService.addEvent('secondary_owned@example.com', {
+          id: `evt_cur_s_${j}`,
+          summary: `Family Member ${j}'s Birthday`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+
+      // Simulate slow calendar listing (>3500ms) during Batch 1 to verify budget starts AFTER scan
+      let fakeNow = Date.now();
+      const dateNowSpy = jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+      const origList = MockCalendarAdvancedService.Events.list;
+      const listSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation((calId: string, opts?: any) => {
+          fakeNow += 2000; // 2 calendars = 4000ms > 3500ms budget if budget started before scan
+          return origList(calId, opts);
+        });
+
+      try {
+        // Batch 1 enriches 10 on primary and saves cursor at (1, 0) for secondary_owned
+        const batch1 = AddOn.onSyncAllCelebrations({});
+        const card1 = batch1.navigation.pushCard;
+        expect(card1.sections[0].widgets[0].text).toContain('10 Celebrations Enriched');
+        expect(card1.sections[0].widgets[0].bottomLabel).toContain('Pending: 5');
+
+        const savedRaw =
+          MockPropertiesService.getUserProperties().getProperty('autogifter_sync_cursor');
+        expect(savedRaw).toBeTruthy();
+        const saved = JSON.parse(savedRaw as string);
+        expect(saved.cursorCalendarIndex).toBe(1);
+        expect(saved.cursorEventOffset).toBe(0);
+
+        const navBtnSet1 = card1.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+        const nextBatchBtn = navBtnSet1.buttons.find((b: any) =>
+          b.text.includes('Sync Next Batch')
+        );
+        expect(nextBatchBtn.onClickAction.parameters.cursorCalendarIndex).toBe('1');
+        expect(nextBatchBtn.onClickAction.parameters.cursorEventOffset).toBe('0');
+
+        // Batch 2 resumes from calendar index 1 (skips listing primary!) and enriches remaining 5
+        listSpy.mockClear();
+        const batch2 = AddOn.onSyncAllCelebrations({
+          parameters: nextBatchBtn.onClickAction.parameters,
+        });
+        expect(listSpy).toHaveBeenCalledTimes(1);
+        expect(listSpy).toHaveBeenCalledWith('secondary_owned@example.com', expect.anything());
+
+        const card2 = batch2.navigation.updateCard;
+        expect(card2.sections[0].widgets[0].text).toContain('5 Celebrations Enriched');
+        expect(card2.sections[0].widgets[0].bottomLabel).toContain('Already active: 10');
+        expect(card2.sections[0].widgets[0].bottomLabel).not.toContain('Pending:');
+
+        // Saved cursor is cleared once pendingCount reaches 0
+        expect(
+          MockPropertiesService.getUserProperties().getProperty('autogifter_sync_cursor')
+        ).toBeNull();
+
+        // Test calendar list invalidation: save a cursor pointing to calendar index 3 (out of bounds)
+        MockPropertiesService.getUserProperties().setProperty(
+          'autogifter_sync_cursor',
+          JSON.stringify({
+            cursorCalendarIndex: 3,
+            cursorEventOffset: 2,
+            calendarIds: ['primary', 'cal_a', 'cal_b', 'cal_removed'],
+            windowDays: 365,
+            carriedActiveCount: 5,
+          })
+        );
+        const invalidResp = AddOn.onSyncAllCelebrations({
+          parameters: {
+            isContinuation: 'true',
+            syncWindowDays: '365',
+            cursorCalendarIndex: '3',
+            cursorEventOffset: '2',
+          },
+        });
+        expect(invalidResp.notification).not.toBeNull();
+        expect(invalidResp.notification.text).toContain('calendar list changed');
+        expect(
+          MockPropertiesService.getUserProperties().getProperty('autogifter_sync_cursor')
+        ).toBeNull();
+      } finally {
+        listSpy.mockRestore();
+        dateNowSpy.mockRestore();
+      }
+    });
+  });
+
+  // =========================================================================
+  // Timezone-Aware Delivery Policy & Prioritized Digital Fallback
+  // =========================================================================
+  describe('Timezone-Aware Delivery Policy & Prioritized Digital Fallback', () => {
+    const classification = {
+      isCelebration: true,
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      occasionCategory: 'birthday',
+    };
+
+    function setPrimaryCalendarTimeZone(timeZone: string) {
+      MockCalendarAdvancedService.addCalendar({
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        timeZone,
+      });
+    }
+
+    function getPolicyWidget(card: any) {
+      const floristSection = card.sections.find((s: any) =>
+        String(s.header || '').includes('FloristOne')
+      );
+      expect(floristSection).toBeDefined();
+      return {
+        floristSection,
+        policyWidget: floristSection.widgets.find(
+          (w: any) =>
+            w.type === 'DecoratedText' &&
+            String(w.text || '').includes('Service fee applies at checkout')
+        ),
+      };
+    }
+
+    afterEach(() => {
+      jest.useRealTimers();
+      AutoGifterCore.resetPartnerCredentials();
+    });
+
+    it.each([
+      {
+        label: 'America/New_York at 11:00 AM EST (16:00 UTC, past 3:00 PM UTC)',
+        timeZone: 'America/New_York',
+        nowIso: '2026-12-29T16:00:00Z',
+      },
+      {
+        label: 'America/Los_Angeles at 11:00 AM PST (19:00 UTC, past 3:00 PM UTC)',
+        timeZone: 'America/Los_Angeles',
+        nowIso: '2026-12-29T19:00:00Z',
+      },
+    ])(
+      'keeps same-day open and FloristOne above Digital Gift Cards before local 3:00 PM ($label)',
+      ({ timeZone, nowIso }) => {
+        jest.useFakeTimers({ now: new Date(nowIso) });
+        setPrimaryCalendarTimeZone(timeZone);
+        AutoGifterCore.configurePartnerCredentials({
+          GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+          AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+        });
+
+        const card = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_pre_cutoff',
+            summary: "Sarah's Birthday",
+            start: { date: '2026-12-29' },
+            end: { date: '2026-12-30' },
+          },
+          classification,
+          AutoGifterCore,
+          'primary',
+          'evt_pre_cutoff',
+          null,
+          'en-US'
+        );
+
+        const floristIdx = card.sections.findIndex((s: any) =>
+          String(s.header || '').includes('FloristOne')
+        );
+        const digitalIdx = card.sections.findIndex((s: any) =>
+          String(s.header || '').includes('Digital Gift Cards')
+        );
+        expect(floristIdx).toBe(2);
+        expect(digitalIdx).toBe(3);
+
+        const { floristSection, policyWidget } = getPolicyWidget(card);
+        expect(policyWidget.topLabel).toBe('🇺🇸🇨🇦 US & Canada Delivery Policy');
+        expect(policyWidget.bottomLabel).toContain('Order before 3:00 PM recipient time');
+        expect(policyWidget.bottomLabel).not.toContain('Past 3:00 PM cutoff');
+
+        const fallbackBtnSet = floristSection.widgets.find(
+          (w: any) =>
+            w.type === 'ButtonSet' &&
+            w.buttons.some((b: any) =>
+              String(b.text || '').includes('Switch to instant digital gift cards')
+            )
+        );
+        expect(fallbackBtnSet).toBeUndefined();
+      }
+    );
+
+    it.each([
+      {
+        label: 'America/New_York at 3:30 PM EST (20:30 UTC)',
+        timeZone: 'America/New_York',
+        nowIso: '2026-12-29T20:30:00Z',
+      },
+      {
+        label: 'America/Los_Angeles at 3:30 PM PST (23:30 UTC)',
+        timeZone: 'America/Los_Angeles',
+        nowIso: '2026-12-29T23:30:00Z',
+      },
+    ])(
+      'shows warning banner, digitalFallbackCta button, and promotes Digital Gift Cards after local 3:00 PM ($label)',
+      ({ timeZone, nowIso }) => {
+        jest.useFakeTimers({ now: new Date(nowIso) });
+        setPrimaryCalendarTimeZone(timeZone);
+        AutoGifterCore.configurePartnerCredentials({
+          GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+          AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+        });
+
+        const card = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_post_cutoff',
+            summary: "Sarah's Birthday",
+            start: { date: '2026-12-29' },
+            end: { date: '2026-12-30' },
+          },
+          classification,
+          AutoGifterCore,
+          'primary',
+          'evt_post_cutoff',
+          null,
+          'en-US'
+        );
+
+        const digitalIdx = card.sections.findIndex((s: any) =>
+          String(s.header || '').includes('Digital Gift Cards')
+        );
+        const floristIdx = card.sections.findIndex((s: any) =>
+          String(s.header || '').includes('FloristOne')
+        );
+        expect(digitalIdx).toBe(2);
+        expect(floristIdx).toBe(3);
+
+        const { floristSection, policyWidget } = getPolicyWidget(card);
+        expect(policyWidget.topLabel).toBe('⚠️ Same-Day Cutoff Passed');
+        expect(policyWidget.bottomLabel).toContain('Past 3:00 PM cutoff');
+
+        const expectedPartnerUrl = AutoGifterCore.buildPartnerUrl(
+          AutoGifterCore.getPartnersForSurface({ locale: 'en-US' }).digitalGiftCards[0].id,
+          {
+            amount: 25,
+            surface: 'gas_addon',
+            occasion: 'birthday',
+            recipientName: 'Sarah',
+          }
+        );
+
+        const fallbackBtnSet = floristSection.widgets.find(
+          (w: any) =>
+            w.type === 'ButtonSet' &&
+            w.buttons.some(
+              (b: any) => b.text === 'Need a gift today? Switch to instant digital gift cards'
+            )
+        );
+        expect(fallbackBtnSet).toBeDefined();
+        expect(fallbackBtnSet.buttons[0].openLink.url).toBe(expectedPartnerUrl);
+      }
+    );
+
+    it.each([
+      {
+        label: 'America/New_York at 8:00 PM EST (01:00 UTC next day) all-day event',
+        timeZone: 'America/New_York',
+        nowIso: '2026-12-30T01:00:00Z',
+        eventStart: { date: '2026-12-29' },
+      },
+      {
+        label: 'America/New_York at 8:00 PM EST (01:00 UTC next day) timed evening event',
+        timeZone: 'America/New_York',
+        nowIso: '2026-12-30T01:00:00Z',
+        eventStart: { dateTime: '2026-12-29T20:00:00-05:00' },
+      },
+      {
+        label: 'America/Los_Angeles at 6:00 PM PST (02:00 UTC next day) all-day event',
+        timeZone: 'America/Los_Angeles',
+        nowIso: '2026-12-30T02:00:00Z',
+        eventStart: { date: '2026-12-29' },
+      },
+      {
+        label: 'America/Los_Angeles at 6:00 PM PST (02:00 UTC next day) timed evening event',
+        timeZone: 'America/Los_Angeles',
+        nowIso: '2026-12-30T02:00:00Z',
+        eventStart: { dateTime: '2026-12-29T18:00:00-08:00' },
+      },
+    ])(
+      'keeps celebration on today (same_day_missed, not Event date passed) after UTC midnight ($label)',
+      ({ timeZone, nowIso, eventStart }) => {
+        jest.useFakeTimers({ now: new Date(nowIso) });
+        setPrimaryCalendarTimeZone(timeZone);
+        AutoGifterCore.configurePartnerCredentials({
+          GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+          AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+        });
+
+        const card = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_evening_utc_rollover',
+            summary: "Sarah's Birthday",
+            start: eventStart,
+            end: { date: '2026-12-30' },
+          },
+          classification,
+          AutoGifterCore,
+          'primary',
+          'evt_evening_utc_rollover',
+          null,
+          'en-US'
+        );
+
+        const digitalIdx = card.sections.findIndex((s: any) =>
+          String(s.header || '').includes('Digital Gift Cards')
+        );
+        const floristIdx = card.sections.findIndex((s: any) =>
+          String(s.header || '').includes('FloristOne')
+        );
+        expect(digitalIdx).toBe(2);
+        expect(floristIdx).toBe(3);
+
+        const { policyWidget } = getPolicyWidget(card);
+        expect(policyWidget.topLabel).toBe('⚠️ Same-Day Cutoff Passed');
+        expect(policyWidget.bottomLabel).toContain('Scheduled for Tue, Dec 29');
+        expect(policyWidget.bottomLabel).toContain('Past 3:00 PM cutoff');
+        expect(policyWidget.bottomLabel).not.toContain('Event date passed');
+      }
+    );
+
+    it('falls back safely to Etc/UTC when resolveUserTimeZone returns an invalid timezone', () => {
+      jest.useFakeTimers({ now: new Date('2026-12-29T16:30:00Z') });
+      setPrimaryCalendarTimeZone('Invalid/Timezone_Name');
+
+      const wallDate = AddOn.getLocalWallClockDate(
+        new Date('2026-12-29T16:30:00Z'),
+        'Invalid/Timezone_Name'
+      );
+      expect(wallDate.getFullYear()).toBe(2026);
+      expect(wallDate.getMonth()).toBe(11);
+      expect(wallDate.getDate()).toBe(29);
+      expect(wallDate.getHours()).toBe(16);
+      expect(wallDate.getMinutes()).toBe(30);
+
+      expect(() =>
+        AddOn.buildCelebrationCard(
+          {
+            id: 'evt_invalid_tz',
+            summary: "Sarah's Birthday",
+            start: { dateTime: '2026-12-29T19:00:00Z' },
+          },
+          classification,
+          AutoGifterCore,
+          'primary',
+          'evt_invalid_tz',
+          null,
+          'en-US'
+        )
+      ).not.toThrow();
+    });
+
+    it('keeps warning notice visible and promotes unified digital gift cards without a broken affiliate fallback button when digitalPartners is empty', () => {
+      jest.useFakeTimers({ now: new Date('2026-12-29T20:30:00Z') });
+      setPrimaryCalendarTimeZone('America/New_York');
+      AutoGifterCore.resetPartnerCredentials();
+
+      const card = AddOn.buildCelebrationCard(
+        {
+          id: 'evt_no_partners_post_cutoff',
+          summary: "Sarah's Birthday",
+          start: { date: '2026-12-29' },
+          end: { date: '2026-12-30' },
+        },
+        classification,
+        AutoGifterCore,
+        'primary',
+        'evt_no_partners_post_cutoff',
+        null,
+        'en-US'
+      );
+
+      const digitalSection = card.sections.find((s: any) =>
+        String(s.header || '').includes('Digital Gift Cards')
+      );
+      expect(digitalSection).toBeDefined();
+      const gcButtonSets = digitalSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+      expect(gcButtonSets.length).toBeGreaterThanOrEqual(4);
+      gcButtonSets.forEach((bs: any) => {
+        bs.buttons.forEach((btn: any) => {
+          expect(btn.openLink.url).toMatch(/^https:\/\//);
+          expect(btn.openLink.url).not.toContain('autogifter-20');
+        });
+      });
+
+      const { floristSection, policyWidget } = getPolicyWidget(card);
+      expect(policyWidget.topLabel).toBe('⚠️ Same-Day Cutoff Passed');
+      expect(policyWidget.bottomLabel).toContain('Past 3:00 PM cutoff');
+
+      const fallbackBtnSet = floristSection.widgets.find(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          w.buttons.some((b: any) => String(b.text || '').includes('Switch to'))
+      );
+      expect(fallbackBtnSet).toBeUndefined();
+    });
+  });
+
+  // =========================================================================
+  // 15. Manual Celebration Override, Retry Actions & Help Center Links
+  // =========================================================================
   describe('Manual Celebration Override, Retry Actions & Help Center Links', () => {
     it('buildNonCelebrationCard renders Treat as Celebration override button and Support & FAQ link', () => {
       const card = AddOn.buildNonCelebrationCard(
         { id: 'evt_mom_60', summary: "Mom's Big 60" },
-        { isCelebration: false },
         'primary',
         'evt_mom_60'
       );
@@ -2925,6 +4696,294 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(homeNoEvent.onClickAction.functionName).toBe('onCalendarHomepage');
       const supportNoEvent = noEventButtons.find((b: any) => b.text === 'Support & FAQ');
       expect(supportNoEvent.openLink.url).toBe('https://yearly.click/support.html');
+    });
+  });
+
+  // =========================================================================
+  // 13. Shared Calendar Sync Scanner & autoSyncWeeklyTrigger Coverage
+  // =========================================================================
+  describe('13. Shared Calendar Sync Scanner & autoSyncWeeklyTrigger Coverage', () => {
+    beforeEach(() => {
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
+    });
+
+    function futureDateStrings(offsetDays: number) {
+      const start = new Date();
+      start.setDate(start.getDate() + offsetDays);
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+      const fmt = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return { startDate: fmt(start), endDate: fmt(end) };
+    }
+
+    it('autoSyncWeeklyTrigger scans multiple editable calendars, enriches celebrations inline, and skips non-celebrations', () => {
+      const d1 = futureDateStrings(3);
+      const d2 = futureDateStrings(6);
+      const d3 = futureDateStrings(8);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'family@group.calendar.google.com',
+        summary: 'Family Birthdays',
+        accessRole: 'owner',
+      });
+
+      const primaryBday = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_multi_1',
+        summary: "Noah's Birthday 🎂",
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      const standup = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_multi_standup',
+        summary: 'Weekly Team Sync',
+        description: 'Status updates',
+        start: { date: d2.startDate },
+        end: { date: d2.endDate },
+      });
+
+      const familyAnniv = MockCalendarAdvancedService.addEvent('family@group.calendar.google.com', {
+        id: 'evt_wk_multi_2',
+        summary: "Parents' Anniversary 💍",
+        description: '',
+        start: { date: d3.startDate },
+        end: { date: d3.endDate },
+      });
+
+      const summary = AddOn.autoSyncWeeklyTrigger();
+      expect(summary).toMatchObject({
+        totalScanned: 3,
+        newlyEnriched: 2,
+        alreadyEnriched: 0,
+        calendarErrors: 0,
+        eventErrors: 0,
+        budgetExhausted: false,
+      });
+      expect(primaryBday.description).toContain('FloristOne Flower Delivery');
+      expect(familyAnniv.description).toContain('FloristOne Flower Delivery');
+      expect(standup.description).toBe('Status updates');
+    });
+
+    it('autoSyncWeeklyTrigger deduplicates shared event IDs across calendars and handles events missing id, summary, or description', () => {
+      const d1 = futureDateStrings(4);
+      const d2 = futureDateStrings(5);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'shared-family@group.calendar.google.com',
+        summary: 'Shared Family',
+        accessRole: 'writer',
+      });
+
+      const primaryCopy = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_shared_dup_id',
+        summary: "Chloe's Birthday 🎂",
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      const duplicateCopy = MockCalendarAdvancedService.addEvent(
+        'shared-family@group.calendar.google.com',
+        {
+          id: 'evt_shared_dup_id',
+          summary: "Chloe's Birthday 🎂",
+          description: '',
+          start: { date: d1.startDate },
+          end: { date: d1.endDate },
+        }
+      );
+
+      // Events without an explicit id should use fallback 'evt_<c>_<i>' without crashing
+      const origList = MockCalendarAdvancedService.Events.list;
+      const listSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation((calId: string, opts?: any) => {
+          const res = origList(calId, opts);
+          if (calId === 'primary') {
+            return {
+              items: [
+                ...(res.items || []),
+                {
+                  summary: undefined,
+                  description: undefined,
+                  start: { date: d2.startDate },
+                  end: { date: d2.endDate },
+                } as any,
+                null as any,
+              ],
+            };
+          }
+          return res;
+        });
+
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      try {
+        const summary = AddOn.autoSyncWeeklyTrigger();
+        expect(summary.newlyEnriched).toBe(1);
+        expect(summary.calendarErrors).toBe(0);
+        expect(summary.eventErrors).toBe(0);
+        expect(primaryCopy.description).toContain('FloristOne Flower Delivery');
+        expect(duplicateCopy.description).toBe('');
+        expect(patchSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        listSpy.mockRestore();
+        patchSpy.mockRestore();
+      }
+    });
+
+    it('autoSyncWeeklyTrigger scans read-only holiday calendars without silent bridging while enriching editable calendars', () => {
+      const d1 = futureDateStrings(4);
+      const d2 = futureDateStrings(9);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'en.usa#holiday@group.v.calendar.google.com',
+        summary: 'Holidays in United States',
+        accessRole: 'reader',
+      });
+
+      MockCalendarAdvancedService.addEvent('en.usa#holiday@group.v.calendar.google.com', {
+        id: 'evt_wk_holiday_ro',
+        summary: "Mother's Day",
+        description: 'Holiday observance',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      const primaryBday = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_editable_bday',
+        summary: "Lucas's Birthday 🎂",
+        description: '',
+        start: { date: d2.startDate },
+        end: { date: d2.endDate },
+      });
+
+      const insertSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'insert');
+      try {
+        const summary = AddOn.autoSyncWeeklyTrigger();
+        expect(summary.totalScanned).toBe(2);
+        expect(summary.newlyEnriched).toBe(1);
+        expect(summary.calendarErrors).toBe(0);
+        expect(primaryBday.description).toContain('FloristOne Flower Delivery');
+        expect(insertSpy).not.toHaveBeenCalled();
+        expect(MockCalendarAdvancedService.getEventsForCalendar('primary')).toHaveLength(1);
+      } finally {
+        insertSpy.mockRestore();
+      }
+    });
+
+    it('autoSyncWeeklyTrigger and onSyncAllCelebrations recover when fetching one calendar throws', () => {
+      const d1 = futureDateStrings(5);
+
+      MockCalendarAdvancedService.addCalendar({
+        id: 'broken-cal@group.calendar.google.com',
+        summary: 'Broken Calendar',
+        accessRole: 'owner',
+      });
+
+      const healthyEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_fetch_resilience',
+        summary: "Hannah's Birthday 🎂",
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      const origList = MockCalendarAdvancedService.Events.list;
+      const listSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation((calId: string, opts?: any) => {
+          if (calId === 'broken-cal@group.calendar.google.com') {
+            throw new Error('Calendar temporarily unavailable');
+          }
+          return origList(calId, opts);
+        });
+      const logSpy = jest.spyOn(Observability, 'log');
+
+      try {
+        const weeklySummary = AddOn.autoSyncWeeklyTrigger();
+        expect(weeklySummary).toMatchObject({
+          totalScanned: 1,
+          newlyEnriched: 1,
+          calendarErrors: 1,
+          eventErrors: 0,
+        });
+        expect(healthyEvt.description).toContain('FloristOne Flower Delivery');
+        expect(
+          logSpy.mock.calls.some(
+            (call) =>
+              call[0] === 'WARN' &&
+              call[1] === 'AddOn:autoSyncWeeklyTrigger' &&
+              String(call[2]).includes('Failed listing events')
+          )
+        ).toBe(true);
+
+        // Manual sync should also remain resilient and return a valid summary card
+        const manualResp = AddOn.onSyncAllCelebrations({});
+        expect(manualResp.type).toBe('ActionResponse');
+        expect(manualResp.navigation.pushCard.header.subtitle).toBe('Calendar Sync Complete');
+      } finally {
+        listSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+    });
+
+    it('autoSyncWeeklyTrigger logs inline enrichment failures and continues enriching subsequent celebrations', () => {
+      const d1 = futureDateStrings(3);
+      const d2 = futureDateStrings(7);
+
+      const failingEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_enrich_fail',
+        summary: "Ethan's Birthday 🎂",
+        description: '',
+        start: { date: d1.startDate },
+        end: { date: d1.endDate },
+      });
+
+      const okEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_wk_enrich_ok',
+        summary: "Zoe's Birthday 🎂",
+        description: '',
+        start: { date: d2.startDate },
+        end: { date: d2.endDate },
+      });
+
+      const origBuildDesc = AutoGifterCore.buildEnrichedEventDescription;
+      const buildDescSpy = jest
+        .spyOn(AutoGifterCore, 'buildEnrichedEventDescription')
+        .mockImplementation((params: any) => {
+          if (params && params.recipientName === 'Ethan') {
+            throw new Error('Simulated description build failure');
+          }
+          return origBuildDesc(params);
+        });
+      const logSpy = jest.spyOn(Observability, 'log');
+
+      try {
+        const summary = AddOn.autoSyncWeeklyTrigger();
+        expect(summary).toMatchObject({
+          totalScanned: 2,
+          newlyEnriched: 1,
+          eventErrors: 1,
+        });
+        expect(failingEvt.description).toBe('');
+        expect(okEvt.description).toContain('FloristOne Flower Delivery');
+        expect(
+          logSpy.mock.calls.some(
+            (call) =>
+              call[0] === 'WARN' &&
+              call[1] === 'AddOn:autoSyncWeeklyTrigger' &&
+              String(call[2]).includes('Event enrichment failed')
+          )
+        ).toBe(true);
+        // PII must never leak into observability logs
+        const serialized = JSON.stringify(logSpy.mock.calls);
+        expect(serialized).not.toContain('Ethan');
+        expect(serialized).not.toContain('Zoe');
+      } finally {
+        buildDescSpy.mockRestore();
+        logSpy.mockRestore();
+      }
     });
   });
 });

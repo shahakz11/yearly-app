@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { setupMockEnvironment, MockEvent } from './helpers/domMock';
 
 describe('Popup Controller & UI (extension/popup/popup.js)', () => {
@@ -31,6 +33,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const closeSettingsBtn = env.document.createElement('button');
     closeSettingsBtn.id = 'closeSettingsBtn';
 
+    const enableRemindersToggle = env.document.createElement('input');
+    enableRemindersToggle.id = 'enableRemindersToggle';
+    enableRemindersToggle.type = 'checkbox';
+    enableRemindersToggle.checked = true;
+
+    const remindersControlsGroup = env.document.createElement('div');
+    remindersControlsGroup.id = 'remindersControlsGroup';
+
+    const remindersSummaryText = env.document.createElement('p');
+    remindersSummaryText.id = 'remindersSummaryText';
+
     const remind14d = env.document.createElement('input');
     remind14d.id = 'remind14d';
     remind14d.type = 'checkbox';
@@ -47,6 +60,48 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     remind1d.id = 'remind1d';
     remind1d.type = 'checkbox';
 
+    const remind0d = env.document.createElement('input');
+    remind0d.id = 'remind0d';
+    remind0d.type = 'checkbox';
+
+    const alertHourSelect = env.document.createElement('select');
+    alertHourSelect.id = 'alertHourSelect';
+    alertHourSelect.value = '11';
+
+    const reminderChannelGroup = env.document.createElement('div');
+    reminderChannelGroup.id = 'reminderChannelGroup';
+
+    const channelPopupBtn = env.document.createElement('button');
+    channelPopupBtn.id = 'channelPopupBtn';
+    channelPopupBtn.className = 'reminder-channel-btn active';
+    channelPopupBtn.setAttribute('data-channel', 'popup');
+    channelPopupBtn.setAttribute('aria-checked', 'true');
+
+    const channelEmailBtn = env.document.createElement('button');
+    channelEmailBtn.id = 'channelEmailBtn';
+    channelEmailBtn.className = 'reminder-channel-btn';
+    channelEmailBtn.setAttribute('data-channel', 'email');
+    channelEmailBtn.setAttribute('aria-checked', 'false');
+
+    const channelBothBtn = env.document.createElement('button');
+    channelBothBtn.id = 'channelBothBtn';
+    channelBothBtn.className = 'reminder-channel-btn';
+    channelBothBtn.setAttribute('data-channel', 'both');
+    channelBothBtn.setAttribute('aria-checked', 'false');
+
+    reminderChannelGroup.appendChild(channelPopupBtn);
+    reminderChannelGroup.appendChild(channelEmailBtn);
+    reminderChannelGroup.appendChild(channelBothBtn);
+
+    const reminderLimitWarning = env.document.createElement('div');
+    reminderLimitWarning.id = 'reminderLimitWarning';
+    reminderLimitWarning.className = 'reminder-limit-warning hidden';
+
+    const showBadgeToggle = env.document.createElement('input');
+    showBadgeToggle.id = 'showBadgeToggle';
+    showBadgeToggle.type = 'checkbox';
+    showBadgeToggle.checked = true;
+
     const autoEnrichToggle = env.document.createElement('input');
     autoEnrichToggle.id = 'autoEnrichToggle';
     autoEnrichToggle.type = 'checkbox';
@@ -61,10 +116,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     connectionFeedback.id = 'connectionFeedback';
 
     settingsDrawer.appendChild(closeSettingsBtn);
+    settingsDrawer.appendChild(enableRemindersToggle);
+    settingsDrawer.appendChild(remindersControlsGroup);
+    settingsDrawer.appendChild(remindersSummaryText);
     settingsDrawer.appendChild(remind14d);
     settingsDrawer.appendChild(remind7d);
     settingsDrawer.appendChild(remind3d);
     settingsDrawer.appendChild(remind1d);
+    settingsDrawer.appendChild(remind0d);
+    settingsDrawer.appendChild(alertHourSelect);
+    settingsDrawer.appendChild(reminderChannelGroup);
+    settingsDrawer.appendChild(reminderLimitWarning);
+    settingsDrawer.appendChild(showBadgeToggle);
     settingsDrawer.appendChild(autoEnrichToggle);
     settingsDrawer.appendChild(saveSettingsBtn);
     settingsDrawer.appendChild(exportDiagnosticsBtn);
@@ -275,7 +338,10 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(stored.reminders).toEqual([14, 7, 3]);
 
     const feedback = env.document.getElementById('connectionFeedback');
-    expect(feedback?.textContent).toContain('Reminder settings saved');
+    expect(feedback?.textContent).toContain('Settings saved');
+    expect(feedback?.textContent).toContain('365-day window');
+    expect(feedback?.textContent).toContain('3 reminders');
+    expect(feedback?.textContent).toContain('Syncing calendars');
   });
 
   it('supports pagination displaying 8 events initially and expanding on load more', async () => {
@@ -805,12 +871,28 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const celebrationsList = env.document.getElementById('celebrationsList');
     const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
     expect(card).toBeDefined();
-    expect(card?.querySelector('.popup-gift-tabs')).toBeNull();
-    expect(card?.querySelector('.giftcard-section')).toBeNull();
+    expect(card?.querySelector('.popup-gift-tabs')).not.toBeNull();
+    expect(card?.querySelector('.giftcard-section')).not.toBeNull();
     const flowerSection = card?.querySelector('.flowers-section');
     expect(flowerSection).not.toBeNull();
     expect(flowerSection?.classList.contains('popup-panel-hidden')).toBe(false);
-    expect(card?.querySelectorAll('.chip-giftcard') || []).toHaveLength(0);
+    const gcChips = card?.querySelectorAll('.chip-giftcard') || [];
+    expect(gcChips.length).toBe(4);
+    gcChips.forEach((chip: any) => {
+      const href = chip.getAttribute('href') || '';
+      expect(href.startsWith('https://')).toBe(true);
+      expect(href).not.toContain('autogifter-20');
+    });
+
+    // Filtering by Under $30 hides $79.95+ flowers and keeps $15/$25 gift card tiers
+    popup.setBudgetFilter('under_30');
+    const filteredCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
+    expect(filteredCard?.querySelector('.flowers-section')).toBeNull();
+    const filteredTiers = Array.from(filteredCard?.querySelectorAll('.tier-chip') || []).map(
+      (b: any) => b.textContent
+    );
+    expect(filteredTiers).toEqual(['$15', '$25']);
+    popup.setBudgetFilter('all');
   });
 
   it('connects suggestedBrandId and suggestedAmount to pre-select digital gift card tier, partner, and click telemetry in popup when real credentials are configured', async () => {
@@ -1264,13 +1346,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         container
       );
       const giftTabs = enabledCard.querySelectorAll('.popup-gift-tab');
-      expect(giftTabs.length).toBe(2);
+      expect(giftTabs.length).toBe(3);
       const tierPills = enabledCard.querySelectorAll('.tier-chip');
       const tierTexts = Array.from(tierPills).map((p: any) => p.textContent);
       expect(tierTexts).toEqual(expect.arrayContaining(['$15', '$25', '$50', '$100']));
 
+      const allTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'all') as any;
       const flowersTab = Array.from(giftTabs).find((t: any) => t.dataset.tab === 'flowers') as any;
-      expect(flowersTab.getAttribute('aria-selected')).toBe('true');
+      expect(allTab.getAttribute('aria-selected')).toBe('true');
       flowersTab.dispatchEvent(new MockEvent('click'));
       expect(flowersTab.getAttribute('aria-selected')).toBe('true');
     } finally {
@@ -1320,15 +1403,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       description: 'User note\n<!-- autogifter:start -->links<!-- autogifter:end -->',
       reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 9420 }] },
     });
-    const removeSpy = jest.spyOn(storage, 'removeYearlyLinksFromEvent').mockResolvedValue({
+    const undoSpy = jest.spyOn(storage, 'undoEventEnrichment').mockResolvedValue({
       ok: true,
+      mode: 'snapshot_restored',
       eventId: 'evt-editable-card',
+      calendarId: 'primary',
       description: 'User note',
     });
     const copySpy = jest.spyOn(storage, 'createEditableReminderCopy').mockResolvedValue({
       ok: true,
       eventId: 'evt-copy-created',
     });
+    const snapsSpy = jest.spyOn(storage, 'getEnrichmentSnapshots').mockResolvedValue([]);
 
     try {
       const editableCard = popup.renderCelebrationCard(
@@ -1346,25 +1432,33 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       );
 
       const enrichBtn = editableCard.querySelector('.btn-enrich-event') as any;
-      const removeBtn = editableCard.querySelector('.btn-remove-links') as any;
       expect(enrichBtn).not.toBeNull();
-      expect(removeBtn).not.toBeNull();
-      expect(enrichBtn.textContent).toContain('Add Links & Reminders to Event');
-      expect(removeBtn.textContent).toContain('Remove Gift Links');
+      expect(enrichBtn.textContent).toContain('Enrich Event');
+      expect(editableCard.querySelector('.btn-undo-enrichment')).toBeNull();
 
       enrichBtn.dispatchEvent(new MockEvent('click'));
       await new Promise((r) => setTimeout(r, 10));
       expect(enrichSpy).toHaveBeenCalledTimes(1);
       expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain(
-        'Gift links & reminders added'
+        'Event enriched'
       );
 
-      removeBtn.dispatchEvent(new MockEvent('click'));
+      // Card swaps in place to emerald status bar + Undo Enrichment button
+      const enrichedBar = editableCard.querySelector('.card-enriched-bar') as any;
+      expect(enrichedBar).not.toBeNull();
+      expect(enrichedBar.textContent).toContain('Enriched · Original alarms kept');
+      const undoBtn = editableCard.querySelector('.btn-undo-enrichment') as any;
+      expect(undoBtn).not.toBeNull();
+      expect(undoBtn.textContent).toContain('Undo Enrichment');
+
+      undoBtn.dispatchEvent(new MockEvent('click'));
       await new Promise((r) => setTimeout(r, 10));
-      expect(removeSpy).toHaveBeenCalledTimes(1);
+      expect(undoSpy).toHaveBeenCalledTimes(1);
       expect(editableCard.querySelector('.card-action-feedback')!.textContent).toContain(
-        'Gift links removed'
+        'Enrichment undone'
       );
+      // Card swaps back to Enrich Event button
+      expect(editableCard.querySelector('.btn-enrich-event')).not.toBeNull();
 
       const readOnlyCard = popup.renderCelebrationCard(
         {
@@ -1390,10 +1484,13 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(readOnlyCard.querySelector('.card-action-feedback')!.textContent).toContain(
         'Editable reminder copy added'
       );
+      // Read-only card swaps to Undo Enrichment button for the companion copy
+      expect(readOnlyCard.querySelector('.btn-undo-enrichment')).not.toBeNull();
     } finally {
       enrichSpy.mockRestore();
-      removeSpy.mockRestore();
+      undoSpy.mockRestore();
       copySpy.mockRestore();
+      snapsSpy.mockRestore();
     }
   });
 
@@ -1432,7 +1529,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     await popup.init();
     const statusPill = env.document.getElementById('statusPill')!;
-    expect(statusPill.textContent).toContain('Not synced');
+    expect(statusPill.textContent).toContain('Not Connected');
     expect(statusPill.classList.contains('idle')).toBe(true);
     expect(statusPill.classList.contains('connected')).toBe(false);
 
@@ -1658,23 +1755,40 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         container
       );
 
-      const banner = futureCard.querySelector('.popup-delivery-policy-banner');
+      const flowerSection = futureCard.querySelector('.flowers-section');
+      const giftCardSection = futureCard.querySelector('.giftcard-section');
+      const banner = flowerSection?.querySelector('.popup-delivery-policy-banner');
       expect(banner).not.toBeNull();
       expect(banner?.textContent).toContain('US & Canada local florist delivery');
       expect(banner?.textContent).toContain('Service fee applies at checkout');
       expect(banner?.textContent).toContain('Sat, Dec 12 (in 3 days)');
       expect(banner?.dataset.cutoffStatus).toBe('scheduled_open');
+      expect(giftCardSection?.querySelector('.popup-delivery-policy-banner')).toBeNull();
 
-      const flowerSection = futureCard.querySelector('.flowers-section');
       const flowerCard = flowerSection?.querySelector('.bouquet-card');
       expect(flowerCard?.getAttribute('href')).toContain('delivery_date=2026-12-12');
 
-      const fallbackLink = futureCard.querySelector('.popup-digital-fallback-link');
-      expect(fallbackLink).not.toBeNull();
-      expect(fallbackLink?.textContent).toContain('Switch to digital gift cards');
-      expect(fallbackLink?.getAttribute('href')).toMatch(/^https:\/\//);
+      const fallbackBtn = flowerSection?.querySelector('.popup-digital-fallback-link') as any;
+      expect(fallbackBtn).not.toBeNull();
+      expect(fallbackBtn?.tagName).toBe('BUTTON');
+      expect(fallbackBtn?.type).toBe('button');
+      expect(fallbackBtn?.getAttribute('href')).toBeNull();
+      expect(fallbackBtn?.textContent).toContain('Switch to digital gift cards');
 
-      // Past-cutoff same-day Saturday card shows warning banner and instant gift card CTA
+      // Clicking fallback button switches to Digital Gift Cards tab in place and hides Flowers panel (and banner)
+      const giftTabs = futureCard.querySelectorAll('.popup-gift-tab');
+      const gcTab = giftTabs.find((t: any) => t.dataset.tab === 'giftcards') as any;
+      const flTab = giftTabs.find((t: any) => t.dataset.tab === 'flowers') as any;
+      const focusSpy = jest.fn();
+      gcTab.focus = focusSpy;
+      fallbackBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(gcTab.getAttribute('aria-selected')).toBe('true');
+      expect(flTab.getAttribute('aria-selected')).toBe('false');
+      expect(giftCardSection?.classList.contains('popup-panel-hidden')).toBe(false);
+      expect(flowerSection?.classList.contains('popup-panel-hidden')).toBe(true);
+      expect(focusSpy).toHaveBeenCalledTimes(1);
+
+      // Past-cutoff same-day Saturday card shows warning banner inside Flowers section
       const missedCard = popup.renderCelebrationCard(
         {
           id: 'evt-policy-missed',
@@ -1686,13 +1800,58 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         },
         container
       );
-      const missedBanner = missedCard.querySelector('.popup-delivery-policy-banner');
+      const missedBanner = missedCard
+        .querySelector('.flowers-section')
+        ?.querySelector('.popup-delivery-policy-banner');
       expect(missedBanner?.classList.contains('warning')).toBe(true);
       expect(missedBanner?.dataset.cutoffStatus).toBe('same_day_missed');
       expect(missedBanner?.textContent).toContain('Past 2:00 PM cutoff');
     } finally {
       core.resetPartnerCredentials();
     }
+  });
+
+  it('renders popup digital fallback tab-switch button for unified gift cards without affiliate credentials and includes dark-mode rules in popup.css', () => {
+    core.resetPartnerCredentials();
+    const container = env.document.createElement('div');
+    const card = popup.renderCelebrationCard(
+      {
+        id: 'evt-no-partners',
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+        date: '2026-12-15',
+        daysUntil: 5,
+        now: new Date(2026, 11, 10, 10, 0, 0),
+      },
+      container
+    );
+    const fallbackBtn = card.querySelector('.popup-digital-fallback-link');
+    expect(fallbackBtn).not.toBeNull();
+    expect(fallbackBtn?.tagName).toBe('BUTTON');
+    fallbackBtn?.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(card.querySelector('.flowers-section')?.classList.contains('popup-panel-hidden')).toBe(
+      true
+    );
+    expect(card.querySelector('.giftcard-section')?.classList.contains('popup-panel-hidden')).toBe(
+      false
+    );
+    expect(
+      card.querySelector('.flowers-section')?.querySelector('.popup-delivery-policy-banner')
+    ).not.toBeNull();
+
+    const css = fs.readFileSync(path.resolve(__dirname, '../../extension/popup/popup.css'), 'utf8');
+    const darkIdx = css.indexOf('@media (prefers-color-scheme: dark)');
+    expect(darkIdx).toBeGreaterThan(-1);
+    const darkBlock = css.slice(darkIdx);
+    expect(darkBlock).toContain('.popup-delivery-policy-banner');
+    expect(darkBlock).toContain('.popup-delivery-policy-banner.warning');
+    expect(darkBlock).toContain('.popup-digital-fallback-link');
+    expect(darkBlock).toContain('.status-pill.checking');
+    expect(darkBlock).toContain('.status-pill.cached');
+    expect(darkBlock).toContain('.status-pill.not-connected');
+    expect(darkBlock).toContain('.status-pill.error');
+    expect(darkBlock).toContain('.sync-feedback.warning');
+    expect(darkBlock).toContain('.btn-retry-sync');
   });
 
   it('persists syncWindowDays (30/90/365) and selectedCalendarIds from Settings Drawer and displays calendar labels on cards', async () => {
@@ -2321,6 +2480,967 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
+  it('filters celebrations live via search input and occasion chips, shows empty-filter state, and clears filters', async () => {
+    // Add filter, count, & empty-filter DOM elements matching popup.html
+    const countSpan = env.document.createElement('span');
+    countSpan.id = 'celebrationCount';
+    env.document.body.appendChild(countSpan);
+
+    const filtersWrap = env.document.createElement('div');
+    filtersWrap.id = 'celebrationsFilters';
+    const searchInput = env.document.createElement('input') as any;
+    searchInput.id = 'celebrationSearchInput';
+    searchInput.type = 'search';
+    filtersWrap.appendChild(searchInput);
+
+    const chipsWrap = env.document.createElement('div');
+    chipsWrap.id = 'occasionFilterChips';
+    for (const occ of ['all', 'birthday', 'anniversary', 'milestone', 'holiday']) {
+      const chip = env.document.createElement('button');
+      chip.className = 'occasion-filter-chip' + (occ === 'all' ? ' active' : '');
+      chip.dataset.occasion = occ;
+      chip.textContent = occ;
+      chipsWrap.appendChild(chip);
+    }
+    filtersWrap.appendChild(chipsWrap);
+    env.document.body.appendChild(filtersWrap);
+
+    const emptyFilterState = env.document.createElement('div');
+    emptyFilterState.id = 'emptyFilterState';
+    emptyFilterState.className = 'empty-state hidden';
+    const clearBtn = env.document.createElement('button');
+    clearBtn.id = 'clearFiltersBtn';
+    clearBtn.textContent = 'Clear filters';
+    emptyFilterState.appendChild(clearBtn);
+    env.document.body.appendChild(emptyFilterState);
+
+    const futureDate = storage.formatLocalDateString(
+      new Date(Date.now() + 4 * 24 * 60 * 60 * 1000)
+    );
+    await storage.saveCachedCelebrations([
+      {
+        id: 'f-1',
+        recipientName: 'Sarah',
+        rawTitle: "Sarah's Birthday",
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        date: futureDate,
+        daysUntil: 4,
+      },
+      {
+        id: 'f-2',
+        recipientName: 'Maya & Leo',
+        rawTitle: 'Wedding Anniversary',
+        celebrationType: 'anniversary',
+        occasionCategory: 'anniversary',
+        date: futureDate,
+        daysUntil: 4,
+      },
+      {
+        id: 'f-3',
+        recipientName: 'Alex',
+        rawTitle: "Alex's Graduation",
+        celebrationType: 'milestone',
+        occasionCategory: 'milestone',
+        date: futureDate,
+        daysUntil: 4,
+      },
+      {
+        id: 'f-4',
+        recipientName: 'Mom',
+        rawTitle: "Mother's Day",
+        celebrationType: 'mothers_day',
+        occasionCategory: 'mothers_day',
+        date: futureDate,
+        daysUntil: 4,
+      },
+    ]);
+
+    await popup.init();
+
+    const listEl = env.document.getElementById('celebrationsList')!;
+    const countEl = env.document.getElementById('celebrationCount')!;
+    expect(listEl.children.length).toBe(4);
+    expect(countEl.textContent).toBe('4');
+
+    // Click Birthday chip
+    const bdayChip = chipsWrap.querySelectorAll('.occasion-filter-chip')[1]!;
+    bdayChip.dispatchEvent(new MockEvent('click'));
+    expect(listEl.children.length).toBe(1);
+    expect(countEl.textContent).toBe('1');
+    expect(bdayChip.getAttribute('aria-pressed')).toBe('true');
+
+    // Click Holiday chip
+    const holidayChip = chipsWrap.querySelectorAll('.occasion-filter-chip')[4]!;
+    holidayChip.dispatchEvent(new MockEvent('click'));
+    expect(listEl.children.length).toBe(1);
+    expect(listEl.children[0].dataset.id).toBe('f-4');
+
+    // Search for non-matching query -> emptyFilterState visible
+    searchInput.value = 'NoSuchPerson';
+    searchInput.dispatchEvent(new MockEvent('input'));
+    expect(listEl.children.length).toBe(0);
+    expect(countEl.textContent).toBe('0');
+    expect(emptyFilterState.classList.contains('hidden')).toBe(false);
+
+    // Click Clear filters -> restores all 4 cards
+    clearBtn.dispatchEvent(new MockEvent('click'));
+    expect(listEl.children.length).toBe(4);
+    expect(countEl.textContent).toBe('4');
+    expect(emptyFilterState.classList.contains('hidden')).toBe(true);
+    expect(searchInput.value).toBe('');
+  });
+
+  it('dismisses a celebration card with 5-second undo toast, restores via Undo, and restores via Settings Drawer Dismissed Events list', async () => {
+    jest.useFakeTimers();
+    try {
+      const undoToast = env.document.createElement('div');
+      undoToast.id = 'undoToast';
+      undoToast.className = 'undo-toast hidden';
+      const undoMsg = env.document.createElement('span');
+      undoMsg.id = 'undoToastMessage';
+      const undoBtn = env.document.createElement('button');
+      undoBtn.id = 'undoDismissBtn';
+      undoBtn.textContent = 'Undo';
+      undoToast.appendChild(undoMsg);
+      undoToast.appendChild(undoBtn);
+      env.document.body.appendChild(undoToast);
+
+      const dismissedCount = env.document.createElement('span');
+      dismissedCount.id = 'dismissedEventsCount';
+      const dismissedList = env.document.createElement('div');
+      dismissedList.id = 'dismissedEventsList';
+      env.document.body.appendChild(dismissedCount);
+      env.document.body.appendChild(dismissedList);
+
+      const futureDate = storage.formatLocalDateString(
+        new Date(Date.now() + 6 * 24 * 60 * 60 * 1000)
+      );
+      await storage.saveCachedCelebrations([
+        {
+          id: 'd-1',
+          recipientName: 'Sarah',
+          rawTitle: "Sarah's Birthday",
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          date: futureDate,
+          daysUntil: 6,
+        },
+        {
+          id: 'd-2',
+          recipientName: 'Team',
+          rawTitle: 'Team Milestone Dinner',
+          celebrationType: 'milestone',
+          occasionCategory: 'milestone',
+          date: futureDate,
+          daysUntil: 6,
+        },
+      ]);
+
+      await popup.init();
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      expect(listEl.children.length).toBe(2);
+
+      // Click per-card dismiss button on second card
+      const secondCard = listEl.children[1];
+      const dismissBtn = secondCard.querySelector('.card-dismiss-btn')!;
+      expect(dismissBtn).not.toBeNull();
+      dismissBtn.dispatchEvent(new MockEvent('click'));
+      await jest.advanceTimersByTimeAsync(10);
+
+      expect(listEl.children.length).toBe(1);
+      expect(undoToast.classList.contains('hidden')).toBe(false);
+      expect(undoMsg.textContent).toContain("Dismissed 'Team Milestone Dinner'");
+      expect(dismissedCount.textContent).toBe('1');
+      expect(dismissedList.querySelectorAll('.dismissed-event-row').length).toBe(1);
+
+      // Click Undo -> restores card and hides toast
+      undoBtn.dispatchEvent(new MockEvent('click'));
+      await jest.advanceTimersByTimeAsync(10);
+
+      expect(listEl.children.length).toBe(2);
+      expect(undoToast.classList.contains('hidden')).toBe(true);
+      expect(dismissedCount.textContent).toBe('0');
+
+      // Dismiss again and verify toast auto-hides after 5 seconds
+      const dismissBtnAgain = listEl.children[1].querySelector('.card-dismiss-btn')!;
+      dismissBtnAgain.dispatchEvent(new MockEvent('click'));
+      await jest.advanceTimersByTimeAsync(10);
+      expect(undoToast.classList.contains('hidden')).toBe(false);
+
+      await jest.advanceTimersByTimeAsync(5000);
+      expect(undoToast.classList.contains('hidden')).toBe(true);
+
+      // Restore via Settings Drawer Dismissed Events list
+      const restoreBtn = dismissedList.querySelector('.btn-restore-event')!;
+      expect(restoreBtn).not.toBeNull();
+      restoreBtn.dispatchEvent(new MockEvent('click'));
+      await jest.advanceTimersByTimeAsync(10);
+
+      expect(dismissedCount.textContent).toBe('0');
+      const remainingIgnored = await storage.getIgnoredEvents();
+      expect(remainingIgnored).toHaveLength(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('hides browseAllFlowersBtn and removes FloristOne URLs in Global mode, and supports per-card Include gift link toggle', () => {
+    let browseBtn: any = env.document.getElementById('browseAllFlowersBtn');
+    if (!browseBtn) {
+      browseBtn = env.document.createElement('a');
+      browseBtn.id = 'browseAllFlowersBtn';
+      env.document.body.appendChild(browseBtn);
+    }
+
+    const sampleEvent = {
+      id: 'evt-popup-gating',
+      recipientName: 'Sarah',
+      celebrationType: 'birthday',
+      occasionCategory: 'birthday',
+      rawTitle: "Sarah's Birthday 🎂",
+      date: '2026-10-14',
+      daysUntil: 5,
+    };
+
+    // US mode: browse button visible, FloristOne URL included when checkbox is checked
+    popup.setRegion('US');
+    expect(browseBtn.classList.contains('hidden')).toBe(false);
+    expect(browseBtn.hidden).toBe(false);
+
+    const container = env.document.createElement('div');
+    const usCard = popup.renderCelebrationCard(sampleEvent, container);
+    const waUs = usCard.querySelector('.btn-popup-whatsapp');
+    const emailUs = usCard.querySelector('.btn-popup-email');
+    const checkboxUs = usCard.querySelector('.popup-include-gift-checkbox');
+    const badgeUs = usCard.querySelector('.popup-share-status-badge');
+
+    expect(checkboxUs).toBeTruthy();
+    expect(checkboxUs.getAttribute('aria-label')).toContain('Include gift link');
+    expect(badgeUs.textContent).toBe('Gift link included');
+    expect(decodeURIComponent(waUs.getAttribute('href') || '')).toContain('floristone.com');
+    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).toContain('floristone.com');
+
+    // Turning off Include gift link strips gift URL while preserving greeting text
+    checkboxUs.checked = false;
+    checkboxUs.dispatchEvent({ type: 'change', stopPropagation: jest.fn() });
+    expect(badgeUs.textContent).toBe('Greeting only');
+    expect(decodeURIComponent(waUs.getAttribute('href') || '')).not.toContain('floristone.com');
+    expect(decodeURIComponent(waUs.getAttribute('href') || '')).toContain('Sarah');
+    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).not.toContain('floristone.com');
+    expect(decodeURIComponent(emailUs.getAttribute('href') || '')).toContain('Sarah');
+
+    // Global mode: hides browseAllFlowersBtn and omits floristone.com from share links
+    popup.setRegion('GLOBAL');
+    expect(browseBtn.classList.contains('hidden')).toBe(true);
+    expect(browseBtn.hidden).toBe(true);
+
+    const globalCard = popup.renderCelebrationCard(sampleEvent, container);
+    const waGlobal = globalCard.querySelector('.btn-popup-whatsapp');
+    const emailGlobal = globalCard.querySelector('.btn-popup-email');
+    const badgeGlobal = globalCard.querySelector('.popup-share-status-badge');
+
+    expect(badgeGlobal.textContent).toBe('Greeting only');
+    expect(decodeURIComponent(waGlobal.getAttribute('href') || '')).not.toContain('floristone.com');
+    expect(decodeURIComponent(emailGlobal.getAttribute('href') || '')).not.toContain(
+      'floristone.com'
+    );
+  });
+
+  describe('Gift Sent Controls & Sent Gifts History', () => {
+    function mountSentHistoryDom() {
+      const container = env.document.getElementById('celebrationsContainer');
+      const section = env.document.createElement('section');
+      section.id = 'sentHistorySection';
+      section.className = 'sent-history-section hidden';
+
+      const toggle = env.document.createElement('button');
+      toggle.id = 'sentHistoryToggle';
+      toggle.setAttribute('aria-expanded', 'false');
+
+      const title = env.document.createElement('span');
+      title.id = 'sentHistoryTitle';
+      title.textContent = 'Sent Gifts History (0)';
+
+      const chevron = env.document.createElement('span');
+      chevron.id = 'sentHistoryChevron';
+      chevron.textContent = '▾';
+
+      toggle.appendChild(title);
+      toggle.appendChild(chevron);
+
+      const list = env.document.createElement('div');
+      list.id = 'sentHistoryList';
+      list.className = 'sent-history-list hidden';
+
+      section.appendChild(toggle);
+      section.appendChild(list);
+      container!.appendChild(section);
+
+      return { section, toggle, title, list };
+    }
+
+    it('renders Mark as Sent on pending cards, transitions to Gift Sent with paused reminders bar on click, and restores on Undo', async () => {
+      const { section, toggle, title, list } = mountSentHistoryDom();
+
+      const futureDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const markSpy = jest.spyOn(storage, 'markCelebrationSent');
+      const undoSpy = jest.spyOn(storage, 'undoCelebrationSent');
+
+      try {
+        await storage.saveCachedCelebrations([
+          {
+            id: 'evt-popup-sarah',
+            calendarId: 'primary',
+            title: "Sarah Chen's Birthday",
+            recipientName: 'Sarah Chen',
+            celebrationType: 'birthday',
+            date: futureDate,
+            daysUntil: 4,
+          },
+        ]);
+        await popup.init();
+
+        const listEl = env.document.getElementById('celebrationsList')!;
+        const markBtn = listEl.querySelector('.btn-mark-sent')!;
+        expect(markBtn).toBeTruthy();
+        expect(markBtn.textContent).toContain('Mark as Sent');
+
+        // Click "Mark as Sent"
+        markBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+
+        // Card should now be in handled state with Gift Sent pill, paused bar, and Undo button
+        const sentCard = listEl.querySelector('.celebration-card--sent')!;
+        expect(sentCard).toBeTruthy();
+        expect(sentCard.querySelector('.gift-sent-pill')?.textContent).toContain('Gift Sent');
+        expect(sentCard.querySelector('.gift-sent-bar')?.textContent).toContain('reminders paused');
+        const undoBtn = sentCard.querySelector('.btn-undo-sent')!;
+        expect(undoBtn).toBeTruthy();
+
+        // markCelebrationSent was invoked with the celebration event
+        expect(markSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'evt-popup-sarah' }),
+          expect.anything()
+        );
+
+        // Sent Gifts History drawer is visible with count 1 and expands on toggle
+        expect(section.className).not.toContain('hidden');
+        expect(title.textContent).toBe('Sent Gifts History (1)');
+        expect(list.className).toContain('hidden');
+
+        // Click toggle to expand history list
+        toggle.dispatchEvent(new MockEvent('click'));
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(list.className).not.toContain('hidden');
+        expect(list.querySelectorAll('.sent-history-item')).toHaveLength(1);
+
+        // Click Undo to revert to pending state
+        undoBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+
+        expect(listEl.querySelector('.celebration-card--sent')).toBeNull();
+        expect(listEl.querySelector('.btn-mark-sent')).toBeTruthy();
+        expect(undoSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'evt-popup-sarah' }),
+          expect.anything()
+        );
+      } finally {
+        markSpy.mockRestore();
+        undoSpy.mockRestore();
+      }
+    });
+  });
+
+  it('persists alertHour, reminderChannel, Same Day (0), and immediately clears toolbar badge when showBadge is toggled off', async () => {
+    const badgeCalls: any[] = [];
+    env.chrome.action = {
+      setBadgeText: jest.fn((payload: any) => badgeCalls.push(payload)),
+      setBadgeBackgroundColor: jest.fn(),
+    };
+    await popup.init();
+
+    const enableToggle = env.document.getElementById('enableRemindersToggle') as any;
+    const r0 = env.document.getElementById('remind0d') as any;
+    const alertHourSelect = env.document.getElementById('alertHourSelect') as any;
+    const emailBtn = env.document.getElementById('channelEmailBtn') as any;
+    const showBadgeToggle = env.document.getElementById('showBadgeToggle') as any;
+
+    expect(enableToggle.checked).toBe(true);
+    expect(showBadgeToggle.checked).toBe(true);
+
+    r0.checked = true;
+    alertHourSelect.value = '9';
+    emailBtn.dispatchEvent(new MockEvent('click'));
+    showBadgeToggle.checked = false;
+
+    const saveRes = await popup.savePopupSettings();
+    expect(saveRes.ok).toBe(true);
+    expect(saveRes.settings.alertHour).toBe(9);
+    expect(saveRes.settings.reminderChannel).toBe('email');
+    expect(saveRes.settings.reminders).toEqual([7, 3, 0]);
+    expect(saveRes.settings.showBadge).toBe(false);
+    expect(badgeCalls[badgeCalls.length - 1]).toEqual({ text: '' });
+
+    await popup.init();
+    expect((env.document.getElementById('remind0d') as any).checked).toBe(true);
+    expect((env.document.getElementById('alertHourSelect') as any).value).toBe('9');
+    expect(env.document.getElementById('channelEmailBtn')!.getAttribute('aria-checked')).toBe(
+      'true'
+    );
+    expect((env.document.getElementById('showBadgeToggle') as any).checked).toBe(false);
+  });
+
+  it('shows inline 5-override limit warning and blocks save when Channel=Both has >2 lead days', async () => {
+    await popup.init();
+    const r14 = env.document.getElementById('remind14d') as any;
+    const r7 = env.document.getElementById('remind7d') as any;
+    const r3 = env.document.getElementById('remind3d') as any;
+    const bothBtn = env.document.getElementById('channelBothBtn') as any;
+    const warning = env.document.getElementById('reminderLimitWarning') as any;
+    const saveBtn = env.document.getElementById('saveSettingsBtn') as any;
+
+    r14.checked = true;
+    r7.checked = true;
+    r3.checked = true;
+    bothBtn.dispatchEvent(new MockEvent('click'));
+
+    expect(warning.classList.contains('hidden')).toBe(false);
+    expect(warning.textContent).toContain('5 reminders');
+    expect(saveBtn.disabled).toBe(true);
+
+    const blocked = await popup.savePopupSettings();
+    expect(blocked.ok).toBe(false);
+
+    // Reducing to 2 lead days clears the warning and enables saving
+    r14.checked = false;
+    r14.dispatchEvent(new MockEvent('change'));
+    expect(warning.classList.contains('hidden')).toBe(true);
+    expect(saveBtn.disabled).toBe(false);
+
+    const allowed = await popup.savePopupSettings();
+    expect(allowed.ok).toBe(true);
+    expect(allowed.settings.reminderChannel).toBe('both');
+    expect(allowed.settings.reminders).toEqual([7, 3]);
+  });
+
+  it('flips master Enable Reminders switch off when all lead days are unchecked and preserves muted state on reload', async () => {
+    await popup.init();
+    const enableToggle = env.document.getElementById('enableRemindersToggle') as any;
+    const r14 = env.document.getElementById('remind14d') as any;
+    const r7 = env.document.getElementById('remind7d') as any;
+    const r3 = env.document.getElementById('remind3d') as any;
+    const r1 = env.document.getElementById('remind1d') as any;
+    const r0 = env.document.getElementById('remind0d') as any;
+
+    r14.checked = false;
+    r7.checked = false;
+    r3.checked = false;
+    r1.checked = false;
+    r0.checked = false;
+    r3.dispatchEvent(new MockEvent('change'));
+
+    expect(enableToggle.checked).toBe(false);
+
+    const res = await popup.savePopupSettings();
+    expect(res.ok).toBe(true);
+    expect(res.settings.remindersMuted).toBe(true);
+    expect(res.settings.reminders).toEqual([]);
+
+    await popup.init();
+    expect((env.document.getElementById('enableRemindersToggle') as any).checked).toBe(false);
+    expect((env.document.getElementById('remind7d') as any).checked).toBe(false);
+    expect((env.document.getElementById('remind3d') as any).checked).toBe(false);
+  });
+
+  it('disables #saveSettingsBtn, shows inline validation, and blocks saving empty selectedCalendarIds when all calendars are unchecked', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    const calendarSelectionError = env.document.createElement('div');
+    calendarSelectionError.id = 'calendarSelectionError';
+    calendarSelectionError.className = 'calendar-selection-error hidden';
+    settingsDrawer.appendChild(calendarsList);
+    settingsDrawer.appendChild(calendarSelectionError);
+
+    await storage.saveSettings({ selectedCalendarIds: ['primary'] });
+    await popup.init();
+
+    const saveBtn = env.document.getElementById('saveSettingsBtn') as any;
+    const checkboxes = calendarsList.querySelectorAll('.calendar-checkbox') as any[];
+    expect(checkboxes.length).toBeGreaterThanOrEqual(2);
+
+    // Uncheck every calendar
+    checkboxes.forEach((cb: any) => {
+      cb.checked = false;
+      cb.dispatchEvent(new MockEvent('change'));
+    });
+
+    expect(saveBtn.disabled).toBe(true);
+    expect(saveBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(calendarSelectionError.classList.contains('hidden')).toBe(false);
+    expect(calendarSelectionError.textContent).toContain('Select at least one calendar');
+
+    // Direct call to savePopupSettings must refuse to persist []
+    const saveRes = await popup.savePopupSettings();
+    expect(saveRes).toEqual({ saved: false, reason: 'no_calendars_selected' });
+
+    const persisted = await storage.getSettings();
+    expect(persisted.selectedCalendarIds).toEqual(['primary']);
+
+    // Re-checking one calendar re-enables save and hides inline error
+    checkboxes[0].checked = true;
+    checkboxes[0].dispatchEvent(new MockEvent('change'));
+    expect(saveBtn.disabled).toBe(false);
+    expect(calendarSelectionError.classList.contains('hidden')).toBe(true);
+  });
+
+  it('closes #settingsDrawer automatically on Save & Sync when authorized and keeps drawer open with accurate copy when unauthorized', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    const syncProgressContainer = env.document.createElement('div');
+    syncProgressContainer.id = 'syncProgressContainer';
+    syncProgressContainer.className = 'sync-progress-container hidden';
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    syncFeedback.className = 'sync-feedback hidden';
+    settingsDrawer.appendChild(calendarsList);
+    env.document.body.appendChild(syncProgressContainer);
+    env.document.body.appendChild(syncFeedback);
+
+    // 1. Unauthorized: clicking Save keeps drawer open and shows accurate copy
+    const authSpy = jest
+      .spyOn(storage, 'getGoogleAuthToken')
+      .mockResolvedValue({ ok: false, error: 'not signed in' });
+    await popup.init();
+    popup.setDrawerOpen(true);
+
+    const saveBtn = env.document.getElementById('saveSettingsBtn')!;
+    const feedback = env.document.getElementById('connectionFeedback')!;
+    await saveBtn.dispatchEvent(new MockEvent('click'));
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+    expect(feedback.textContent).toContain('2 calendars');
+    expect(feedback.textContent).toContain('Connect Google Calendar to sync');
+    expect(feedback.textContent).not.toContain('Reminder settings saved successfully');
+
+    // 2. Authorized: clicking Save & Sync closes drawer and triggers sync
+    authSpy.mockResolvedValue({ ok: true, token: 'tok-authorized' });
+    const syncSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValue({
+      ok: true,
+      source: 'oauth',
+      data: { status: 'ok', sync: { calendarsScanned: 2, syncWindowDays: 365, events: [] } },
+    });
+    try {
+      await popup.init();
+      popup.setDrawerOpen(true);
+      expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+
+      saveBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+      expect(syncSpy).toHaveBeenCalled();
+    } finally {
+      authSpy.mockRestore();
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('displays active account email in settings drawer & status tooltip, switches accounts, and disconnects with keep/clear cache choice', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+
+    const accountSection = env.document.createElement('div');
+    accountSection.id = 'accountSection';
+    const accountSectionLabel = env.document.createElement('span');
+    accountSectionLabel.id = 'accountSectionLabel';
+    const accountAvatar = env.document.createElement('div');
+    accountAvatar.id = 'accountAvatar';
+    const accountEmail = env.document.createElement('span');
+    accountEmail.id = 'accountEmail';
+    const accountSubtext = env.document.createElement('span');
+    accountSubtext.id = 'accountSubtext';
+    const connectedActions = env.document.createElement('div');
+    connectedActions.id = 'accountConnectedActions';
+    const switchAccountBtn = env.document.createElement('button');
+    switchAccountBtn.id = 'switchAccountBtn';
+    const disconnectAccountBtn = env.document.createElement('button');
+    disconnectAccountBtn.id = 'disconnectAccountBtn';
+    connectedActions.appendChild(switchAccountBtn);
+    connectedActions.appendChild(disconnectAccountBtn);
+
+    const disconnectedActions = env.document.createElement('div');
+    disconnectedActions.id = 'accountDisconnectedActions';
+    const connectAccountDrawerBtn = env.document.createElement('button');
+    connectAccountDrawerBtn.id = 'connectAccountDrawerBtn';
+    disconnectedActions.appendChild(connectAccountDrawerBtn);
+
+    const clearCacheRow = env.document.createElement('label');
+    clearCacheRow.id = 'clearCacheOnDisconnectRow';
+    const clearCacheCheckbox = env.document.createElement('input') as any;
+    clearCacheCheckbox.id = 'clearCacheOnDisconnectCheckbox';
+    clearCacheCheckbox.type = 'checkbox';
+    clearCacheRow.appendChild(clearCacheCheckbox);
+
+    accountSection.appendChild(accountSectionLabel);
+    accountSection.appendChild(accountAvatar);
+    accountSection.appendChild(accountEmail);
+    accountSection.appendChild(accountSubtext);
+    accountSection.appendChild(connectedActions);
+    accountSection.appendChild(disconnectedActions);
+    accountSection.appendChild(clearCacheRow);
+    settingsDrawer.appendChild(accountSection);
+
+    const switchSpy = jest.spyOn(storage, 'switchGoogleAccount').mockResolvedValueOnce({
+      ok: true,
+      email: 'alex.personal@gmail.com',
+      syncResult: {
+        ok: true,
+        lastSyncedAt: Date.now(),
+        data: {
+          sync: {
+            calendarsScanned: 1,
+            syncWindowDays: 365,
+            events: [
+              {
+                id: 'evt-p1',
+                recipientName: 'Sarah Chen',
+                celebrationType: 'birthday',
+                date: '2026-10-15',
+                daysUntil: 4,
+              },
+            ],
+          },
+        },
+      },
+    });
+    const disconnectSpy = jest
+      .spyOn(storage, 'disconnectGoogleAccount')
+      .mockResolvedValueOnce({ ok: true, clearedCache: false, revokedTokensCount: 1 })
+      .mockResolvedValueOnce({ ok: true, clearedCache: true, revokedTokensCount: 1 });
+
+    try {
+      await popup.init();
+
+      // Switch Account updates email, avatar, tooltip, and status pill
+      await popup.handleSwitchAccount();
+      expect(switchSpy).toHaveBeenCalledTimes(1);
+
+      const statusPill = env.document.getElementById('statusPill')!;
+      expect(statusPill.textContent).toContain('Connected');
+      expect(statusPill.title).toContain('alex.personal@gmail.com');
+      expect(accountEmail.textContent).toBe('alex.personal@gmail.com');
+      expect(accountAvatar.textContent).toBe('A');
+      expect(connectedActions.classList.contains('hidden')).toBe(false);
+      expect(disconnectedActions.classList.contains('hidden')).toBe(true);
+
+      // Disconnect with clearCache unchecked keeps celebrations and resets badge to Not Connected
+      clearCacheCheckbox.checked = false;
+      await popup.handleDisconnectAccount();
+      expect(disconnectSpy).toHaveBeenNthCalledWith(1, { clearCache: false });
+      expect(statusPill.textContent).toContain('Not Connected');
+      expect(statusPill.classList.contains('connected')).toBe(false);
+      expect(accountEmail.textContent).toBe('Not Connected');
+      expect(
+        env.document.getElementById('celebrationsList')?.querySelectorAll('.celebration-card')
+          .length
+      ).toBe(1);
+
+      // Disconnect with clearCache checked clears celebrations list
+      clearCacheCheckbox.checked = true;
+      await popup.handleDisconnectAccount();
+      expect(disconnectSpy).toHaveBeenNthCalledWith(2, { clearCache: true });
+      expect(
+        env.document.getElementById('celebrationsList')?.querySelectorAll('.celebration-card')
+          .length
+      ).toBe(0);
+    } finally {
+      switchSpy.mockRestore();
+      disconnectSpy.mockRestore();
+    }
+  });
+
+  it('clears connected badge state to Sync Error and shows Reconnect button on HTTP 401 or rejected sync', async () => {
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncFeedback);
+
+    const statusPill = env.document.getElementById('statusPill')!;
+    popup.setStatusPill('connected');
+    expect(statusPill.classList.contains('connected')).toBe(true);
+
+    const syncSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValueOnce({
+      ok: false,
+      error: 'Google Calendar API error (HTTP 401)',
+    });
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+
+      expect(statusPill.classList.contains('connected')).toBe(false);
+      expect(statusPill.classList.contains('error')).toBe(true);
+      expect(statusPill.textContent).toContain('Sync Error');
+
+      const reconnectBtn = syncFeedback.querySelector('#reconnectSyncBtn') as any;
+      expect(reconnectBtn).not.toBeNull();
+      expect(reconnectBtn.textContent).toBe('Reconnect');
+    } finally {
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('bounds HTTP 401 retry to a single attempt so revoked grants do not loop infinitely', async () => {
+    let tokenCalls = 0;
+    env.chrome.identity.getAuthToken = jest.fn((_opts: any, cb: (token: string | null) => void) => {
+      tokenCalls += 1;
+      cb(`revoked-token-${tokenCalls}`);
+    });
+    const removeSpy = jest.spyOn(env.chrome.identity, 'removeCachedAuthToken');
+
+    (global as any).fetch = jest.fn().mockImplementation(() =>
+      Promise.resolve({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: { code: 401, message: 'Invalid Credentials' } }),
+      })
+    );
+
+    const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('HTTP 401');
+    expect(removeSpy).toHaveBeenCalledTimes(1);
+    expect(tokenCalls).toBe(2);
+  });
+
+  it('falls back to manifest client ID ending in 024ffd6 when chrome.runtime.getManifest is unavailable', () => {
+    const prevId = env.chrome.runtime.id;
+    const prevGetManifest = env.chrome.runtime.getManifest;
+    env.chrome.runtime.id = 'unmapped-test-extension-id';
+    delete env.chrome.runtime.getManifest;
+
+    try {
+      const clientId = storage.getOAuthClientId();
+      expect(clientId).toBe(
+        '729862306327-an80jd949sgt4j0crmleunlhm024ffd6.apps.googleusercontent.com'
+      );
+    } finally {
+      env.chrome.runtime.id = prevId;
+      env.chrome.runtime.getManifest = prevGetManifest;
+    }
+  });
+
+  it('maps OAuth 401 and authorization failures in handleSyncAllEvents to plain recovery copy directing users to Retry Sync', async () => {
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncFeedback);
+
+    const syncSpy = jest
+      .spyOn(storage, 'syncAllCelebrations')
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'Google Calendar API error (HTTP 401)',
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'Google Calendar authorization could not be completed.',
+      });
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+      expect(syncFeedback.className).toContain('error');
+      expect(syncFeedback.textContent).toContain(
+        'Google Calendar access expired. Click Retry Sync to reconnect.'
+      );
+      expect(syncFeedback.textContent).not.toContain('HTTP 401');
+      expect(syncFeedback.querySelector('.btn-retry-sync')).not.toBeNull();
+
+      await popup.handleSyncAllEvents(true, false);
+      expect(syncFeedback.className).toContain('error');
+      expect(syncFeedback.textContent).toContain(
+        'Google Calendar authorization was not completed. Click Retry Sync to try again.'
+      );
+      expect(syncFeedback.querySelector('.btn-retry-sync')).not.toBeNull();
+    } finally {
+      syncSpy.mockRestore();
+    }
+  });
+
+  it('shows fallback calendar notice before discovery and calls storage.fetchCalendarList when Refresh calendars is clicked', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const calendarsList = env.document.createElement('div');
+    calendarsList.id = 'calendarsList';
+    const fallbackNotice = env.document.createElement('p');
+    fallbackNotice.id = 'calendarsFallbackNotice';
+    fallbackNotice.className = 'calendars-fallback-notice hidden';
+    const refreshBtn = env.document.createElement('button');
+    refreshBtn.id = 'refreshCalendarsBtn';
+    settingsDrawer.appendChild(fallbackNotice);
+    settingsDrawer.appendChild(refreshBtn);
+    settingsDrawer.appendChild(calendarsList);
+
+    await popup.init();
+
+    // Before discovery, fallback calendars notice is visible
+    expect(fallbackNotice.classList.contains('hidden')).toBe(false);
+    expect(calendarsList.querySelectorAll('.calendar-checkbox')).toHaveLength(2);
+
+    const fetchCalSpy = jest.spyOn(storage, 'fetchCalendarList').mockResolvedValue({
+      ok: true,
+      calendars: [
+        {
+          id: 'primary',
+          summary: 'Primary Calendar',
+          primary: true,
+          accessRole: 'owner',
+          isReadOnly: false,
+          selected: true,
+        },
+        {
+          id: 'family@group.calendar.google.com',
+          summary: 'Family Birthdays',
+          primary: false,
+          accessRole: 'writer',
+          isReadOnly: false,
+          selected: true,
+        },
+        {
+          id: 'holidays@group.v.calendar.google.com',
+          summary: 'US Holidays',
+          primary: false,
+          accessRole: 'reader',
+          isReadOnly: true,
+          selected: false,
+        },
+      ],
+    });
+
+    try {
+      await popup.handleRefreshCalendars();
+      expect(fetchCalSpy).toHaveBeenCalledWith(true);
+      expect(fallbackNotice.classList.contains('hidden')).toBe(true);
+      expect(calendarsList.querySelectorAll('.calendar-checkbox')).toHaveLength(3);
+      const feedback = env.document.getElementById('connectionFeedback')!;
+      expect(feedback.textContent).toContain('Loaded 3 Google calendars');
+    } finally {
+      fetchCalSpy.mockRestore();
+    }
+  });
+
+  it('supports roving tabindex and ArrowLeft/ArrowRight/Home/End keyboard navigation on #syncWindowGroup', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+    const syncWindowGroup = env.document.createElement('div');
+    syncWindowGroup.id = 'syncWindowGroup';
+    syncWindowGroup.setAttribute('role', 'radiogroup');
+
+    const btns: any[] = [];
+    [30, 90, 365].forEach((d) => {
+      const btn = env.document.createElement('button');
+      btn.className = 'sync-window-btn' + (d === 365 ? ' active' : '');
+      btn.dataset.days = String(d);
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', d === 365 ? 'true' : 'false');
+      btn.setAttribute('tabindex', d === 365 ? '0' : '-1');
+      syncWindowGroup.appendChild(btn);
+      btns.push(btn);
+    });
+    settingsDrawer.appendChild(syncWindowGroup);
+
+    await popup.init();
+
+    // Initial state: 365 days is active with tabindex="0", others "-1"
+    expect(btns[0].getAttribute('tabindex')).toBe('-1');
+    expect(btns[1].getAttribute('tabindex')).toBe('-1');
+    expect(btns[2].getAttribute('tabindex')).toBe('0');
+    expect(btns[2].getAttribute('aria-checked')).toBe('true');
+
+    // ArrowRight wraps from 365 -> 30
+    const rightEvt = new MockEvent('keydown', { key: 'ArrowRight' });
+    btns[2].dispatchEvent(rightEvt);
+    expect(rightEvt.defaultPrevented).toBe(true);
+    expect(btns[0].getAttribute('aria-checked')).toBe('true');
+    expect(btns[0].getAttribute('tabindex')).toBe('0');
+    expect(btns[2].getAttribute('tabindex')).toBe('-1');
+    expect(env.document.activeElement).toBe(btns[0]);
+
+    // ArrowRight moves 30 -> 90
+    btns[0].dispatchEvent(new MockEvent('keydown', { key: 'ArrowRight' }));
+    expect(btns[1].getAttribute('aria-checked')).toBe('true');
+    expect(btns[1].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[1]);
+
+    // ArrowLeft moves 90 -> 30
+    btns[1].dispatchEvent(new MockEvent('keydown', { key: 'ArrowLeft' }));
+    expect(btns[0].getAttribute('aria-checked')).toBe('true');
+    expect(btns[0].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[0]);
+
+    // End jumps to 365, Home jumps to 30
+    btns[0].dispatchEvent(new MockEvent('keydown', { key: 'End' }));
+    expect(btns[2].getAttribute('aria-checked')).toBe('true');
+    expect(btns[2].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[2]);
+
+    btns[2].dispatchEvent(new MockEvent('keydown', { key: 'Home' }));
+    expect(btns[0].getAttribute('aria-checked')).toBe('true');
+    expect(btns[0].getAttribute('tabindex')).toBe('0');
+    expect(env.document.activeElement).toBe(btns[0]);
+  });
+
+  it('shows recovery prompt and Open Calendar Settings button in #emptyState when stored selectedCalendarIds is empty', async () => {
+    const emptyState = env.document.getElementById('emptyState')!;
+    const emptyTitle = env.document.createElement('p');
+    emptyTitle.id = 'emptyStateTitle';
+    const emptyHint = env.document.createElement('p');
+    emptyHint.id = 'emptyStateHint';
+    const emptyOpenBtn = env.document.createElement('button');
+    emptyOpenBtn.id = 'emptyStateOpenSettingsBtn';
+    emptyOpenBtn.className = 'btn btn-secondary empty-settings-btn hidden';
+    emptyState.appendChild(emptyTitle);
+    emptyState.appendChild(emptyHint);
+    emptyState.appendChild(emptyOpenBtn);
+
+    await storage.saveSettings({ selectedCalendarIds: [] });
+    const authSpy = jest
+      .spyOn(storage, 'getGoogleAuthToken')
+      .mockResolvedValue({ ok: true, token: 'tok-valid' });
+    const loadSpy = jest
+      .spyOn(storage, 'loadCelebrations')
+      .mockResolvedValue({ celebrations: [], source: 'cache' });
+
+    try {
+      await popup.init();
+      expect(emptyState.classList.contains('hidden')).toBe(false);
+      expect(emptyTitle.textContent).toContain('No calendars are selected');
+      expect(emptyOpenBtn.classList.contains('hidden')).toBe(false);
+
+      const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+      expect(settingsDrawer.classList.contains('hidden')).toBe(true);
+      emptyOpenBtn.dispatchEvent(new MockEvent('click'));
+      expect(settingsDrawer.classList.contains('hidden')).toBe(false);
+    } finally {
+      authSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
+  });
+
+  it('collapses #remindersPanel by default in popup.html and includes roving tabindex on #syncWindowGroup', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const popupHtml = fs.readFileSync(
+      path.resolve(__dirname, '../../extension/popup/popup.html'),
+      'utf8'
+    );
+    expect(popupHtml).toContain(
+      'id="remindersToggle" class="reminders-toggle-row" aria-expanded="false" aria-controls="remindersPanel"'
+    );
+    expect(popupHtml).toContain('id="remindersPanel" class="reminders-panel hidden"');
+    expect(popupHtml).toContain('data-days="30" role="radio" aria-checked="false" tabindex="-1"');
+    expect(popupHtml).toContain('data-days="365" role="radio" aria-checked="true" tabindex="0"');
+  });
+
   it('renders inline Retry Sync, Open Google Calendar, and Support & FAQ recovery controls in #syncFeedback on sync errors without injecting HTML', async () => {
     const syncFeedback = env.document.createElement('div');
     syncFeedback.id = 'syncFeedback';
@@ -2368,7 +3488,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       'utf8'
     );
 
-    const emptyStateMatch = html.match(/<div id="emptyState"[\s\S]*?<\/div>\s*<\/main>/);
+    const emptyStateMatch = html.match(
+      /<div id="emptyState"[\s\S]*?<\/div>\s*(?=<section id="sentHistorySection"|<\/main>)/
+    );
     expect(emptyStateMatch).not.toBeNull();
     const emptyStateHtml = emptyStateMatch![0];
     expect(emptyStateHtml).toContain('href="https://calendar.google.com/"');

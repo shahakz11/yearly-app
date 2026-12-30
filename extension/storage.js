@@ -108,6 +108,11 @@
     var DEFAULT_SETTINGS = {
       defaultTone: 'warm',
       reminders: [7, 3],
+      autoEnrichOnSync: false,
+      remindersMuted: false,
+      alertHour: 11,
+      reminderChannel: 'popup',
+      showBadge: true,
       autoEnrichBackground: false,
       floristAffiliateId: '2026097209',
       syncWindowDays: 365,
@@ -118,6 +123,14 @@
     var LAST_SYNC_AT_KEY = 'autogifter_last_sync_at';
     var MS_PER_DAY = 24 * 60 * 60 * 1000;
     var CACHED_CALENDARS_KEY = 'autogifter_cached_calendars';
+    var IGNORED_EVENTS_KEY = 'autogifter_ignored_events';
+    var MAX_IGNORED_EVENTS = 100;
+    var ENRICHMENT_SNAPSHOTS_KEY = 'autogifter_enrichment_snapshots';
+    var MAX_ENRICHMENT_SNAPSHOTS = 50;
+    var enrichmentSnapshotsMemory = null;
+    var GIFT_HISTORY_KEY = 'autogifter_gift_history';
+    var MAX_GIFT_HISTORY_ENTRIES = 100;
+    var CONNECTED_ACCOUNT_EMAIL_KEY = 'autogifter_connected_account_email';
 
     function pad2(n) {
       return n < 10 ? '0' + n : String(n);
@@ -221,6 +234,235 @@
     var cachedCelebrationsData = null;
     var cachedCelebrationsUpdatedAt = 0;
     var cachedCalendarsData = null;
+    var cachedIgnoredEvents = null;
+    var cachedGiftHistoryData = null;
+    var cachedAccountEmail = null;
+
+    function normalizeEventTitle(title) {
+      if (!title) return '';
+      return String(title).trim().toLowerCase().replace(/\s+/g, ' ');
+    }
+
+    function normalizeIgnoredEntry(raw) {
+      if (!raw) return null;
+      if (typeof raw === 'string') {
+        var str = raw.trim();
+        if (!str) return null;
+        return {
+          id: str,
+          title: str,
+          normalizedTitle: normalizeEventTitle(str),
+          dismissedAt: Date.now(),
+        };
+      }
+      if (typeof raw !== 'object') return null;
+      var id = typeof raw.id === 'string' ? raw.id.trim() : '';
+      var title = String(raw.rawTitle || raw.title || raw.recipientName || '').trim();
+      var normalizedTitle = normalizeEventTitle(raw.normalizedTitle || title);
+      if (!id && !normalizedTitle) return null;
+      var entry = {
+        id: id,
+        title: title || id,
+        normalizedTitle: normalizedTitle,
+        dismissedAt:
+          typeof raw.dismissedAt === 'number' && isFinite(raw.dismissedAt)
+            ? raw.dismissedAt
+            : Date.now(),
+      };
+      if (raw.recipientName) entry.recipientName = String(raw.recipientName).trim();
+      if (raw.celebrationType) entry.celebrationType = String(raw.celebrationType).trim();
+      return entry;
+    }
+
+    function normalizeIgnoredList(list) {
+      if (!Array.isArray(list)) return [];
+      var result = [];
+      var seenIds = {};
+      var seenTitles = {};
+      for (var i = 0; i < list.length; i++) {
+        var entry = normalizeIgnoredEntry(list[i]);
+        if (!entry) continue;
+        if (entry.id && seenIds[entry.id]) continue;
+        if (!entry.id && entry.normalizedTitle && seenTitles[entry.normalizedTitle]) continue;
+        if (entry.id) seenIds[entry.id] = true;
+        if (entry.normalizedTitle) seenTitles[entry.normalizedTitle] = true;
+        result.push(entry);
+      }
+      if (result.length > MAX_IGNORED_EVENTS) {
+        result = result.slice(result.length - MAX_IGNORED_EVENTS);
+      }
+      return result;
+    }
+
+    function readLocalIgnoredEvents() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(IGNORED_EVENTS_KEY);
+          if (raw) {
+            return normalizeIgnoredList(JSON.parse(raw));
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function persistIgnoredEvents(list) {
+      var normalized = normalizeIgnoredList(list);
+      cachedIgnoredEvents = normalized;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(IGNORED_EVENTS_KEY, JSON.stringify(normalized));
+        }
+      } catch (_) {}
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.sync &&
+        typeof chrome.storage.sync.set === 'function'
+      ) {
+        return new Promise(function (resolve) {
+          var payload = {};
+          payload[IGNORED_EVENTS_KEY] = normalized;
+          try {
+            chrome.storage.sync.set(payload, function () {
+              resolve(normalized);
+            });
+          } catch (_) {
+            resolve(normalized);
+          }
+        });
+      }
+      return Promise.resolve(normalized);
+    }
+
+    function getIgnoredEvents() {
+      return new Promise(function (resolve) {
+        var localFallback = readLocalIgnoredEvents();
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.sync &&
+          typeof chrome.storage.sync.get === 'function'
+        ) {
+          try {
+            chrome.storage.sync.get([IGNORED_EVENTS_KEY], function (res) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                var errFallback = localFallback || cachedIgnoredEvents || [];
+                cachedIgnoredEvents = errFallback;
+                resolve(errFallback.slice());
+                return;
+              }
+              var syncVal = res && res[IGNORED_EVENTS_KEY];
+              if (Array.isArray(syncVal)) {
+                var normalized = normalizeIgnoredList(syncVal);
+                cachedIgnoredEvents = normalized;
+                resolve(normalized.slice());
+                return;
+              }
+              var fallback = localFallback || cachedIgnoredEvents || [];
+              cachedIgnoredEvents = fallback;
+              resolve(fallback.slice());
+            });
+            return;
+          } catch (_) {}
+        }
+        var finalList = localFallback || cachedIgnoredEvents || [];
+        cachedIgnoredEvents = finalList;
+        resolve(finalList.slice());
+      });
+    }
+
+    function isEventIgnored(eventIdOrObj, titleOrList, maybeIgnoredList) {
+      var eventId = '';
+      var eventTitle = '';
+      var ignoredList = null;
+
+      if (eventIdOrObj && typeof eventIdOrObj === 'object') {
+        eventId = typeof eventIdOrObj.id === 'string' ? eventIdOrObj.id.trim() : '';
+        eventTitle = String(
+          eventIdOrObj.rawTitle || eventIdOrObj.title || eventIdOrObj.summary || ''
+        ).trim();
+        ignoredList = Array.isArray(titleOrList) ? titleOrList : maybeIgnoredList;
+      } else {
+        eventId = typeof eventIdOrObj === 'string' ? eventIdOrObj.trim() : '';
+        eventTitle = typeof titleOrList === 'string' ? titleOrList.trim() : '';
+        ignoredList = maybeIgnoredList;
+      }
+
+      if (!Array.isArray(ignoredList) || ignoredList.length === 0) return false;
+      var normTitle = normalizeEventTitle(eventTitle);
+
+      for (var i = 0; i < ignoredList.length; i++) {
+        var entry = ignoredList[i];
+        if (!entry) continue;
+        if (eventId && entry.id && entry.id === eventId) {
+          return true;
+        }
+        if (normTitle && entry.normalizedTitle && entry.normalizedTitle === normTitle) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function filterIgnoredCelebrations(events, ignoredList) {
+      if (!Array.isArray(events) || events.length === 0) return [];
+      if (!Array.isArray(ignoredList) || ignoredList.length === 0) return events;
+      return events.filter(function (ev) {
+        return !isEventIgnored(ev, ignoredList);
+      });
+    }
+
+    async function ignoreEvent(eventOrMeta) {
+      var entry = normalizeIgnoredEntry(eventOrMeta);
+      var existing = await getIgnoredEvents();
+      if (!entry) return existing;
+
+      var alreadyPresent = existing.some(function (item) {
+        if (entry.id && item.id && item.id === entry.id) return true;
+        if (entry.normalizedTitle && item.normalizedTitle === entry.normalizedTitle) return true;
+        return false;
+      });
+      var nextList = alreadyPresent ? existing : existing.concat([entry]);
+      var saved = await persistIgnoredEvents(nextList);
+
+      // Prune the dismissed event from cached celebrations immediately
+      var cached = await getCachedCelebrationsAsync();
+      if (Array.isArray(cached) && cached.length > 0) {
+        var filtered = filterIgnoredCelebrations(cached, saved);
+        if (filtered.length !== cached.length) {
+          await saveCachedCelebrations(filtered);
+        }
+      }
+
+      return saved;
+    }
+
+    async function restoreIgnoredEvent(idOrTitleOrObj) {
+      var targetId = '';
+      var targetTitle = '';
+      if (idOrTitleOrObj && typeof idOrTitleOrObj === 'object') {
+        targetId = typeof idOrTitleOrObj.id === 'string' ? idOrTitleOrObj.id.trim() : '';
+        targetTitle = String(
+          idOrTitleOrObj.rawTitle || idOrTitleOrObj.title || idOrTitleOrObj.normalizedTitle || ''
+        ).trim();
+      } else if (typeof idOrTitleOrObj === 'string') {
+        targetId = idOrTitleOrObj.trim();
+        targetTitle = idOrTitleOrObj.trim();
+      }
+      var normTargetTitle = normalizeEventTitle(targetTitle);
+      var existing = await getIgnoredEvents();
+      var nextList = existing.filter(function (item) {
+        if (!item) return false;
+        if (targetId && item.id && item.id === targetId) return false;
+        if (normTargetTitle && item.normalizedTitle && item.normalizedTitle === normTargetTitle) {
+          return false;
+        }
+        return true;
+      });
+      return persistIgnoredEvents(nextList);
+    }
 
     function normalizeSyncWindowDays(value) {
       var num = Number(value);
@@ -228,6 +470,52 @@
         return Math.round(num);
       }
       return DEFAULT_SETTINGS.syncWindowDays;
+    }
+
+    function normalizeAlertHour(value) {
+      if (value === null || value === undefined || value === '') {
+        return DEFAULT_SETTINGS.alertHour;
+      }
+      var num = Number(value);
+      if (isFinite(num)) {
+        var rounded = Math.round(num);
+        if (rounded >= 0 && rounded <= 23) {
+          return rounded;
+        }
+      }
+      return DEFAULT_SETTINGS.alertHour;
+    }
+
+    function normalizeReminderChannel(value) {
+      var str = typeof value === 'string' ? value.trim().toLowerCase() : '';
+      if (str === 'popup' || str === 'email' || str === 'both') {
+        return str;
+      }
+      return DEFAULT_SETTINGS.reminderChannel;
+    }
+
+    function normalizeRemindersMuted(value) {
+      return value === true;
+    }
+
+    function normalizeShowBadge(value) {
+      return value !== false;
+    }
+
+    function normalizeSettingsObject(obj) {
+      if (!Array.isArray(obj.reminders)) {
+        obj.reminders = [7, 3];
+      }
+      obj.remindersMuted = normalizeRemindersMuted(obj.remindersMuted);
+      obj.alertHour = normalizeAlertHour(obj.alertHour);
+      obj.reminderChannel = normalizeReminderChannel(obj.reminderChannel);
+      obj.showBadge = normalizeShowBadge(obj.showBadge);
+      var resolvedAutoEnrich = obj.autoEnrichOnSync === true || obj.autoEnrichBackground === true;
+      obj.autoEnrichOnSync = resolvedAutoEnrich;
+      obj.autoEnrichBackground = resolvedAutoEnrich;
+      obj.syncWindowDays = normalizeSyncWindowDays(obj.syncWindowDays);
+      obj.selectedCalendarIds = normalizeSelectedCalendarIds(obj.selectedCalendarIds);
+      return obj;
     }
 
     function normalizeSelectedCalendarIds(value) {
@@ -352,6 +640,217 @@
         });
       }
       return Promise.resolve(list);
+    }
+
+    function looksLikeEmail(value) {
+      if (typeof value !== 'string') return false;
+      var trimmed = value.trim();
+      return trimmed.indexOf('@') > 0 && trimmed.indexOf(' ') === -1;
+    }
+
+    function extractPrimaryAccountEmail(calendars) {
+      if (!Array.isArray(calendars)) return null;
+      for (var i = 0; i < calendars.length; i++) {
+        var cal = calendars[i];
+        if (cal && cal.primary === true && looksLikeEmail(cal.id)) {
+          return cal.id.trim();
+        }
+      }
+      return null;
+    }
+
+    function getConnectedAccountEmail() {
+      if (looksLikeEmail(cachedAccountEmail)) {
+        return cachedAccountEmail;
+      }
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(CONNECTED_ACCOUNT_EMAIL_KEY);
+          if (looksLikeEmail(raw)) {
+            cachedAccountEmail = raw.trim();
+            return cachedAccountEmail;
+          }
+        }
+      } catch (_) {}
+      var fromCals = extractPrimaryAccountEmail(getCachedCalendars());
+      if (fromCals) {
+        cachedAccountEmail = fromCals;
+        return fromCals;
+      }
+      return null;
+    }
+
+    function getConnectedAccountEmailAsync() {
+      return new Promise(function (resolve) {
+        var mem = getConnectedAccountEmail();
+        if (mem) {
+          resolve(mem);
+          return;
+        }
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.local &&
+          typeof chrome.storage.local.get === 'function'
+        ) {
+          try {
+            chrome.storage.local.get(
+              [CONNECTED_ACCOUNT_EMAIL_KEY, CACHED_CALENDARS_KEY],
+              function (res) {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  resolve(null);
+                  return;
+                }
+                var storedEmail = res && res[CONNECTED_ACCOUNT_EMAIL_KEY];
+                if (looksLikeEmail(storedEmail)) {
+                  cachedAccountEmail = storedEmail.trim();
+                  resolve(cachedAccountEmail);
+                  return;
+                }
+                var calEmail = extractPrimaryAccountEmail(res && res[CACHED_CALENDARS_KEY]);
+                if (calEmail) {
+                  cachedAccountEmail = calEmail;
+                  resolve(calEmail);
+                  return;
+                }
+                resolve(null);
+              }
+            );
+            return;
+          } catch (_) {}
+        }
+        resolve(null);
+      });
+    }
+
+    function saveConnectedAccountEmail(email) {
+      var normalized = looksLikeEmail(email) ? email.trim() : null;
+      cachedAccountEmail = normalized;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          if (normalized) {
+            localStorage.setItem(CONNECTED_ACCOUNT_EMAIL_KEY, normalized);
+          } else {
+            localStorage.removeItem(CONNECTED_ACCOUNT_EMAIL_KEY);
+          }
+        }
+      } catch (_) {}
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        return new Promise(function (resolve) {
+          try {
+            if (normalized && typeof chrome.storage.local.set === 'function') {
+              var payload = {};
+              payload[CONNECTED_ACCOUNT_EMAIL_KEY] = normalized;
+              chrome.storage.local.set(payload, function () {
+                resolve(normalized);
+              });
+              return;
+            }
+            if (!normalized && typeof chrome.storage.local.remove === 'function') {
+              chrome.storage.local.remove([CONNECTED_ACCOUNT_EMAIL_KEY], function () {
+                resolve(null);
+              });
+              return;
+            }
+            if (!normalized && typeof chrome.storage.local.set === 'function') {
+              var clearPayload = {};
+              clearPayload[CONNECTED_ACCOUNT_EMAIL_KEY] = null;
+              chrome.storage.local.set(clearPayload, function () {
+                resolve(null);
+              });
+              return;
+            }
+          } catch (_) {}
+          resolve(normalized);
+        });
+      }
+      return Promise.resolve(normalized);
+    }
+
+    function clearConnectedAccountEmail() {
+      return saveConnectedAccountEmail(null);
+    }
+
+    function clearCachedCalendars() {
+      cachedCalendarsData = null;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(CACHED_CALENDARS_KEY);
+        }
+      } catch (_) {}
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        return new Promise(function (resolve) {
+          try {
+            if (typeof chrome.storage.local.remove === 'function') {
+              chrome.storage.local.remove([CACHED_CALENDARS_KEY], function () {
+                resolve();
+              });
+              return;
+            }
+            if (typeof chrome.storage.local.set === 'function') {
+              var payload = {};
+              payload[CACHED_CALENDARS_KEY] = [];
+              chrome.storage.local.set(payload, function () {
+                resolve();
+              });
+              return;
+            }
+          } catch (_) {}
+          resolve();
+        });
+      }
+      return Promise.resolve();
+    }
+
+    function clearCachedCelebrations() {
+      cachedCelebrationsData = [];
+      cachedCelebrationsUpdatedAt = 0;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem('autogifter_cached_celebrations');
+          localStorage.removeItem(CACHE_UPDATED_AT_KEY);
+          localStorage.removeItem(LAST_SYNC_AT_KEY);
+        }
+      } catch (_) {}
+      if (typeof chrome !== 'undefined' && chrome.action && chrome.action.setBadgeText) {
+        try {
+          chrome.action.setBadgeText({ text: '' });
+        } catch (_) {}
+      }
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        return new Promise(function (resolve) {
+          try {
+            if (typeof chrome.storage.local.remove === 'function') {
+              chrome.storage.local.remove(
+                [
+                  'autogifter_cached_celebrations',
+                  CACHE_UPDATED_AT_KEY,
+                  LAST_SYNC_AT_KEY,
+                  'yearly_sync_status',
+                ],
+                function () {
+                  resolve();
+                }
+              );
+              return;
+            }
+            if (typeof chrome.storage.local.set === 'function') {
+              var payload = {
+                autogifter_cached_celebrations: [],
+                yearly_sync_status: null,
+              };
+              payload[CACHE_UPDATED_AT_KEY] = 0;
+              payload[LAST_SYNC_AT_KEY] = 0;
+              chrome.storage.local.set(payload, function () {
+                resolve();
+              });
+              return;
+            }
+          } catch (_) {}
+          resolve();
+        });
+      }
+      return Promise.resolve();
     }
 
     function readLocalCelebrationsCache() {
@@ -524,9 +1023,7 @@
 
         if (typeof chrome === 'undefined' || !chrome.storage) {
           var merged = Object.assign({}, DEFAULT_SETTINGS, memoryStorage, webLocalData || {});
-          if (!Array.isArray(merged.reminders)) merged.reminders = [7, 3];
-          merged.syncWindowDays = normalizeSyncWindowDays(merged.syncWindowDays);
-          merged.selectedCalendarIds = normalizeSelectedCalendarIds(merged.selectedCalendarIds);
+          normalizeSettingsObject(merged);
           resolve(merged);
           return;
         }
@@ -549,11 +1046,7 @@
               syncData || {},
               localData || {}
             );
-            if (!Array.isArray(result.reminders)) {
-              result.reminders = [7, 3];
-            }
-            result.syncWindowDays = normalizeSyncWindowDays(result.syncWindowDays);
-            result.selectedCalendarIds = normalizeSelectedCalendarIds(result.selectedCalendarIds);
+            normalizeSettingsObject(result);
             resolve(result);
           }
         }
@@ -570,6 +1063,11 @@
           'affiliateTag',
           'defaultTone',
           'reminders',
+          'autoEnrichOnSync',
+          'remindersMuted',
+          'alertHour',
+          'reminderChannel',
+          'showBadge',
           'autoEnrichBackground',
           'floristAffiliateId',
           'hasConnectedCalendar',
@@ -608,6 +1106,14 @@
       return new Promise(function (resolve) {
         getSettings().then(function (existing) {
           var toSave = Object.assign({}, DEFAULT_SETTINGS, existing, settings);
+          if (settings && typeof settings.autoEnrichOnSync === 'boolean') {
+            toSave.autoEnrichOnSync = settings.autoEnrichOnSync;
+            toSave.autoEnrichBackground = settings.autoEnrichOnSync;
+          } else if (settings && typeof settings.autoEnrichBackground === 'boolean') {
+            toSave.autoEnrichOnSync = settings.autoEnrichBackground;
+            toSave.autoEnrichBackground = settings.autoEnrichBackground;
+          }
+          normalizeSettingsObject(toSave);
           cachedCelebrationsData = null;
           Object.assign(memoryStorage, toSave);
 
@@ -638,13 +1144,23 @@
         cachedCelebrationsData = null;
         cachedCelebrationsUpdatedAt = 0;
         cachedCalendarsData = null;
+        cachedIgnoredEvents = null;
+        enrichmentSnapshotsMemory = null;
+        cachedGiftHistoryData = null;
+        cachedAccountEmail = null;
+        hasGrantedConsentInMemory = false;
         memoryStorage = {};
+        clearSessionAuthToken();
         try {
           if (typeof localStorage !== 'undefined') {
             localStorage.removeItem('autogifter_settings');
             localStorage.removeItem('autogifter_cached_celebrations');
             localStorage.removeItem(CACHE_UPDATED_AT_KEY);
             localStorage.removeItem(CACHED_CALENDARS_KEY);
+            localStorage.removeItem(IGNORED_EVENTS_KEY);
+            localStorage.removeItem(ENRICHMENT_SNAPSHOTS_KEY);
+            localStorage.removeItem(GIFT_HISTORY_KEY);
+            localStorage.removeItem(CONNECTED_ACCOUNT_EMAIL_KEY);
           }
         } catch (_) {}
         if (typeof chrome !== 'undefined' && chrome.storage) {
@@ -660,21 +1176,256 @@
       });
     }
 
+    function resolveCelebrationYear(obj) {
+      if (obj && typeof obj.year === 'number' && isFinite(obj.year) && obj.year >= 1970) {
+        return Math.round(obj.year);
+      }
+      var dateStr = (obj && (obj.eventDate || obj.date)) || '';
+      if (dateStr) {
+        var parsed = parseLocalDateString(String(dateStr));
+        if (parsed) return parsed.year;
+        var dt = new Date(dateStr);
+        if (!isNaN(dt.getTime())) return dt.getFullYear();
+      }
+      if (obj && obj.timestamp) {
+        var ts = new Date(obj.timestamp);
+        if (!isNaN(ts.getTime())) return ts.getFullYear();
+      }
+      return new Date().getFullYear();
+    }
+
+    function normalizeDateKey(dateStr) {
+      if (!dateStr) return '';
+      var str = String(dateStr).trim();
+      var parsed = parseLocalDateString(str);
+      if (parsed) {
+        return parsed.year + '-' + pad2(parsed.month) + '-' + pad2(parsed.day);
+      }
+      var dt = new Date(str);
+      if (!isNaN(dt.getTime())) {
+        return formatLocalDateString(dt) || '';
+      }
+      return '';
+    }
+
+    function normalizeRecipientKey(name) {
+      return String(name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+    }
+
+    /**
+     * Matches a gift history record against a celebration event or query.
+     * Primary match: (eventId, year).
+     * Fallback match: (recipientName, eventDate) so recurring annual celebrations reset next year.
+     */
+    function matchesGiftHistoryRecord(record, target) {
+      if (!record || !target) return false;
+      if (record.status === 'undone') return false;
+
+      var recordYear = resolveCelebrationYear(record);
+      var targetYear = resolveCelebrationYear(target);
+      if (recordYear !== targetYear) return false;
+
+      var recEventId = String(record.eventId || '').trim();
+      var targetEventId = String(target.eventId || target.id || '').trim();
+      if (recEventId && targetEventId && recEventId === targetEventId) {
+        return true;
+      }
+
+      var recName = normalizeRecipientKey(record.recipientName);
+      var targetName = normalizeRecipientKey(target.recipientName);
+      if (!recName || !targetName || recName !== targetName) {
+        return false;
+      }
+
+      var recDate = normalizeDateKey(record.eventDate || record.date);
+      var targetDate = normalizeDateKey(target.eventDate || target.date);
+      if (recDate && targetDate) {
+        return recDate === targetDate;
+      }
+      if (!recDate || !targetDate) {
+        return true;
+      }
+      return false;
+    }
+
+    function readLocalGiftHistory() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(GIFT_HISTORY_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              return parsed;
+            }
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function saveGiftHistoryList(list) {
+      var sanitized = Array.isArray(list) ? list.slice(0, MAX_GIFT_HISTORY_ENTRIES) : [];
+      cachedGiftHistoryData = sanitized;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(GIFT_HISTORY_KEY, JSON.stringify(sanitized));
+        }
+      } catch (_) {}
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.set === 'function'
+      ) {
+        return new Promise(function (resolve) {
+          var payload = {};
+          payload[GIFT_HISTORY_KEY] = sanitized;
+          try {
+            chrome.storage.local.set(payload, function () {
+              resolve(sanitized);
+            });
+          } catch (_) {
+            resolve(sanitized);
+          }
+        });
+      }
+      return Promise.resolve(sanitized);
+    }
+
+    function getCelebrationHistory(filter) {
+      return new Promise(function (resolve) {
+        function finalize(list) {
+          var items = Array.isArray(list) ? list.slice() : [];
+          items.sort(function (a, b) {
+            var ta = a && a.timestamp ? Date.parse(a.timestamp) || 0 : 0;
+            var tb = b && b.timestamp ? Date.parse(b.timestamp) || 0 : 0;
+            return tb - ta;
+          });
+          if (filter && typeof filter === 'object') {
+            items = items.filter(function (rec) {
+              if (typeof filter.year === 'number' && resolveCelebrationYear(rec) !== filter.year) {
+                return false;
+              }
+              if (filter.eventId || filter.recipientName || filter.eventDate || filter.date) {
+                return matchesGiftHistoryRecord(rec, filter);
+              }
+              return true;
+            });
+          }
+          resolve(items);
+        }
+
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.local &&
+          typeof chrome.storage.local.get === 'function'
+        ) {
+          try {
+            chrome.storage.local.get([GIFT_HISTORY_KEY], function (res) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                finalize(cachedGiftHistoryData || readLocalGiftHistory() || []);
+                return;
+              }
+              var stored = res && res[GIFT_HISTORY_KEY];
+              if (Array.isArray(stored)) {
+                cachedGiftHistoryData = stored;
+                finalize(stored);
+              } else {
+                var local = cachedGiftHistoryData || readLocalGiftHistory() || [];
+                finalize(local);
+              }
+            });
+            return;
+          } catch (_) {}
+        }
+
+        var fallback = cachedGiftHistoryData || readLocalGiftHistory() || [];
+        cachedGiftHistoryData = fallback;
+        finalize(fallback);
+      });
+    }
+
+    function getGiftSentRecord(eventOrQuery, historyList) {
+      if (!eventOrQuery) return null;
+      var list = Array.isArray(historyList)
+        ? historyList
+        : cachedGiftHistoryData || readLocalGiftHistory() || [];
+      for (var i = 0; i < list.length; i++) {
+        if (matchesGiftHistoryRecord(list[i], eventOrQuery)) {
+          return list[i];
+        }
+      }
+      return null;
+    }
+
+    async function logGiftSent(record) {
+      var input = record || {};
+      var normalizedDate = normalizeDateKey(input.eventDate || input.date);
+      var year = resolveCelebrationYear({
+        year: input.year,
+        eventDate: normalizedDate,
+        timestamp: input.timestamp,
+      });
+      var entry = {
+        id:
+          String(input.eventId || input.id || '').trim() ||
+          'gift-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+        eventId: String(input.eventId || input.id || '').trim(),
+        calendarId: String(input.calendarId || 'primary').trim(),
+        recipientName: String(input.recipientName || 'Friend').trim(),
+        celebrationType: String(input.celebrationType || 'birthday').trim(),
+        eventDate: normalizedDate,
+        year: year,
+        giftName: String(input.giftName || input.bouquetName || '').trim(),
+        brand: String(input.brand || 'FloristOne').trim(),
+        timestamp: input.timestamp ? String(input.timestamp) : new Date().toISOString(),
+        status: 'sent',
+      };
+
+      var existing = await getCelebrationHistory();
+      var filtered = existing.filter(function (rec) {
+        return !matchesGiftHistoryRecord(rec, entry);
+      });
+      filtered.unshift(entry);
+      await saveGiftHistoryList(filtered);
+      return entry;
+    }
+
+    async function undoGiftSent(eventOrQuery) {
+      if (!eventOrQuery) {
+        return { ok: false, removedCount: 0 };
+      }
+      var existing = await getCelebrationHistory();
+      var next = existing.filter(function (rec) {
+        return !matchesGiftHistoryRecord(rec, eventOrQuery);
+      });
+      var removedCount = existing.length - next.length;
+      await saveGiftHistoryList(next);
+      return { ok: true, removedCount: removedCount };
+    }
+
     /**
      * Load celebrations: checks local cache first unless forceRefresh is set.
      */
     async function loadCelebrations(liveFetcher) {
+      var ignoredEvents = await getIgnoredEvents();
       if (typeof liveFetcher === 'function') {
         try {
           var fetched = await liveFetcher();
           var list = Array.isArray(fetched)
             ? fetched
             : (fetched && (fetched.events || fetched.celebrations)) || [];
-          if (list.length > 0) {
-            saveCachedCelebrations(list);
+          var filteredList = filterIgnoredCelebrations(list, ignoredEvents);
+          if (filteredList.length > 0) {
+            saveCachedCelebrations(filteredList);
             return {
               source: 'gas',
-              celebrations: list,
+              celebrations: filteredList,
             };
           }
         } catch (_) {}
@@ -684,7 +1435,7 @@
       if (memCached && memCached.length > 0) {
         return {
           source: 'local',
-          celebrations: memCached,
+          celebrations: filterIgnoredCelebrations(memCached, ignoredEvents),
           cached: true,
         };
       }
@@ -693,7 +1444,7 @@
       if (asyncCached && asyncCached.length > 0) {
         return {
           source: 'local',
-          celebrations: asyncCached,
+          celebrations: filterIgnoredCelebrations(asyncCached, ignoredEvents),
           cached: true,
         };
       }
@@ -899,32 +1650,66 @@
 
     var MAX_REMINDER_OVERRIDES = 5;
 
-    function buildReminderOverridesForDays(reminderDays, isAllDay) {
+    function buildReminderOverridesForDays(reminderDays, isAllDay, options) {
+      var opts = options || {};
+      if (opts.remindersMuted === true) {
+        return [];
+      }
       if (!Array.isArray(reminderDays) || reminderDays.length === 0) {
         return [];
       }
+      var alertHour = normalizeAlertHour(opts.alertHour);
+      var channel = normalizeReminderChannel(opts.reminderChannel);
+      var methods = channel === 'both' ? ['popup', 'email'] : [channel];
+      var startDateTime = opts.startDateTime || null;
+      var parsedStart = null;
+      if (!isAllDay && startDateTime) {
+        var dt = new Date(startDateTime);
+        if (!isNaN(dt.getTime())) {
+          parsedStart = dt;
+        }
+      }
+
       var seen = {};
       var overrides = [];
       for (var i = 0; i < reminderDays.length; i++) {
         var d = Number(reminderDays[i]);
-        if (!isFinite(d) || d <= 0) continue;
-        var mins = isAllDay ? (d * 24 - 11) * 60 : d * 24 * 60;
-        var clamped = Math.max(1, Math.round(mins));
-        if (!seen[clamped]) {
-          seen[clamped] = true;
-          overrides.push({ method: 'popup', minutes: clamped });
+        if (!isFinite(d) || d < 0) continue;
+        var mins;
+        if (isAllDay) {
+          mins = Math.max(0, Math.round((d * 24 - alertHour) * 60));
+        } else if (parsedStart) {
+          var localMinutesOfDay = parsedStart.getHours() * 60 + parsedStart.getMinutes();
+          mins = Math.max(0, Math.round(d * 24 * 60 + localMinutesOfDay - alertHour * 60));
+        } else {
+          mins = Math.max(0, Math.round((d * 24 - alertHour) * 60));
+        }
+        for (var m = 0; m < methods.length && overrides.length < MAX_REMINDER_OVERRIDES; m++) {
+          var method = methods[m];
+          var key = method + ':' + mins;
+          if (!seen[key]) {
+            seen[key] = true;
+            overrides.push({ method: method, minutes: mins });
+          }
         }
       }
-      return overrides;
+      return overrides.slice(0, MAX_REMINDER_OVERRIDES);
     }
 
     /**
-     * Additively merges desired Yearly popup reminders with an event's existing reminders.
-     * Preserves all pre-existing email, SMS, and popup alerts.
+     * Additively merges desired Yearly reminders with an event's existing reminders.
+     * Preserves all pre-existing email, SMS, and popup alerts unless explicitly muted.
      * Respects Google Calendar API's 5-override limit by prioritizing existing alerts.
-     * Returns null when desiredOverrides is empty (caller should omit `reminders` from PATCH).
+     * When options.muted === true, returns `{ useDefault: false, overrides: [] }` to silence alerts.
+     * Returns null when desiredOverrides is empty and not muted (caller omits `reminders` from PATCH).
      */
-    function mergeEventReminders(existingReminders, desiredOverrides) {
+    function mergeEventReminders(existingReminders, desiredOverrides, options) {
+      if (options && options.muted === true) {
+        return {
+          useDefault: false,
+          overrides: [],
+        };
+      }
       if (!Array.isArray(desiredOverrides) || desiredOverrides.length === 0) {
         return null;
       }
@@ -953,7 +1738,7 @@
         var want = desiredOverrides[j];
         if (!want || typeof want.minutes !== 'number' || !isFinite(want.minutes)) continue;
         var wantMethod = String(want.method || 'popup').toLowerCase();
-        var wantMins = Math.max(1, Math.round(want.minutes));
+        var wantMins = Math.max(0, Math.round(want.minutes));
         var wantKey = wantMethod + ':' + wantMins;
         if (!seen[wantKey]) {
           seen[wantKey] = true;
@@ -967,7 +1752,15 @@
       };
     }
 
-    function remindersMatch(existingReminders, desiredOverrides) {
+    function remindersMatch(existingReminders, desiredOverrides, isMuted) {
+      if (isMuted === true) {
+        return Boolean(
+          existingReminders &&
+          existingReminders.useDefault === false &&
+          Array.isArray(existingReminders.overrides) &&
+          existingReminders.overrides.length === 0
+        );
+      }
       if (!Array.isArray(desiredOverrides) || desiredOverrides.length === 0) {
         return true;
       }
@@ -1000,12 +1793,12 @@
       return true;
     }
 
-    function isAlreadyEnriched(item, desiredOverrides) {
+    function isAlreadyEnriched(item, desiredOverrides, isMuted) {
       var desc = item && item.description ? String(item.description) : '';
       if (desc.indexOf('autogifter:start') === -1) {
         return false;
       }
-      return remindersMatch(item && item.reminders, desiredOverrides);
+      return remindersMatch(item && item.reminders, desiredOverrides, isMuted);
     }
 
     /**
@@ -1016,18 +1809,24 @@
       var isInteractive = interactive !== false;
       var opts = options || {};
       var bypassCache = opts.bypassCache === true;
+      var selectAccount = opts.selectAccount === true;
       var lastErrorMessage = '';
 
       // 0. Reuse valid non-expired token cached in chrome.storage.session
-      if (!bypassCache) {
+      if (!bypassCache && !selectAccount) {
         var sessionToken = await getSessionAuthToken();
         if (sessionToken) {
           return { ok: true, token: sessionToken, source: 'session' };
         }
       }
 
-      // 1. Try native getAuthToken
-      if (typeof chrome !== 'undefined' && chrome.identity && chrome.identity.getAuthToken) {
+      // 1. Try native getAuthToken (skip when explicit account selection is requested)
+      if (
+        !selectAccount &&
+        typeof chrome !== 'undefined' &&
+        chrome.identity &&
+        chrome.identity.getAuthToken
+      ) {
         var nativeToken = await new Promise(function (resolve) {
           chrome.identity.getAuthToken({ interactive: isInteractive }, function (authToken) {
             if (chrome.runtime && chrome.runtime.lastError) {
@@ -1046,7 +1845,7 @@
         }
       }
 
-      // 2. Try launchWebAuthFlow (universal fallback across dev & production extension IDs)
+      // 2. Try launchWebAuthFlow (universal fallback & explicit account chooser)
       if (typeof chrome !== 'undefined' && chrome.identity && chrome.identity.launchWebAuthFlow) {
         try {
           var extId = (chrome.runtime && chrome.runtime.id) || 'lhifmijfheppabhbjphipdeafeklnpnn';
@@ -1066,8 +1865,10 @@
             '&scope=' +
             scope;
 
-          // Only prompt for explicit consent during initial interactive authorization
-          if (isInteractive && !priorConsent) {
+          // Explicit account selection uses prompt=select_account; initial consent uses prompt=consent
+          if (selectAccount) {
+            authUrl += '&prompt=select_account';
+          } else if (isInteractive && !priorConsent) {
             authUrl += '&prompt=consent';
           }
 
@@ -1231,6 +2032,10 @@
 
       if (!fallbackToPrimary && discovered.length > 0) {
         await saveCachedCalendars(discovered);
+        var discoveredEmail = extractPrimaryAccountEmail(discovered);
+        if (discoveredEmail) {
+          await saveConnectedAccountEmail(discoveredEmail);
+        }
       }
 
       return {
@@ -1284,6 +2089,273 @@
       }
     }
 
+    /**
+     * Fetches the active Google account email using primary calendar metadata
+     * (GET /calendar/v3/calendars/primary?fields=id,summary) with local cache reuse.
+     */
+    async function fetchActiveAccountEmail(interactive, options) {
+      var opts = options || {};
+      var forceRefresh = opts.forceRefresh === true;
+
+      if (!forceRefresh) {
+        var existingEmail = await getConnectedAccountEmailAsync();
+        if (existingEmail) {
+          return { ok: true, email: existingEmail, cached: true };
+        }
+      }
+
+      var token = opts.token || null;
+      if (!token) {
+        var authRes = await getGoogleAuthToken(interactive === true);
+        if (!authRes.ok || !authRes.token) {
+          return {
+            ok: false,
+            email: null,
+            error: authRes.error || 'Google authorization was not completed.',
+          };
+        }
+        token = authRes.token;
+      }
+
+      var authState = {
+        token: token,
+        interactive: interactive === true,
+        authRetried: false,
+      };
+
+      try {
+        var primaryResp = await fetchWithAuthAndRetry(
+          'https://www.googleapis.com/calendar/v3/calendars/primary?fields=id,summary',
+          {
+            headers: {
+              Accept: 'application/json',
+            },
+          },
+          authState
+        );
+
+        if (primaryResp && primaryResp.ok) {
+          var primaryData = await primaryResp.json();
+          var emailCandidate =
+            (primaryData && looksLikeEmail(primaryData.id) && primaryData.id.trim()) ||
+            (primaryData && looksLikeEmail(primaryData.summary) && primaryData.summary.trim()) ||
+            null;
+          if (emailCandidate) {
+            await saveConnectedAccountEmail(emailCandidate);
+            return { ok: true, email: emailCandidate, cached: false };
+          }
+        }
+        return {
+          ok: false,
+          email: null,
+          error:
+            primaryResp && primaryResp.status
+              ? 'Primary calendar metadata error (HTTP ' + primaryResp.status + ')'
+              : 'Could not determine active account email',
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          email: null,
+          error: err && err.message ? err.message : String(err),
+        };
+      }
+    }
+
+    async function revokeOAuthToken(token) {
+      if (!token || typeof fetch !== 'function') {
+        return false;
+      }
+      try {
+        await fetch('https://oauth2.googleapis.com/revoke', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: 'token=' + encodeURIComponent(token),
+        });
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function getCachedNativeAuthTokenSilent() {
+      if (
+        typeof chrome === 'undefined' ||
+        !chrome.identity ||
+        typeof chrome.identity.getAuthToken !== 'function'
+      ) {
+        return null;
+      }
+      return new Promise(function (resolve) {
+        try {
+          chrome.identity.getAuthToken({ interactive: false }, function (token) {
+            if (chrome.runtime && chrome.runtime.lastError) {
+              resolve(null);
+            } else {
+              resolve(token || null);
+            }
+          });
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    /**
+     * User-triggered disconnect: revokes active OAuth tokens, clears Chrome cached
+     * identity/session tokens, resets connection state, and honors keep-or-delete cache choice.
+     */
+    async function disconnectGoogleAccount(options) {
+      var opts = options || {};
+      var shouldClearCache = opts.clearCache === true;
+      var tokensToRevoke = [];
+      var seenTokens = {};
+
+      var sessionToken = await getSessionAuthToken();
+      if (sessionToken && !seenTokens[sessionToken]) {
+        seenTokens[sessionToken] = true;
+        tokensToRevoke.push(sessionToken);
+      }
+
+      var nativeToken = await getCachedNativeAuthTokenSilent();
+      if (nativeToken && !seenTokens[nativeToken]) {
+        seenTokens[nativeToken] = true;
+        tokensToRevoke.push(nativeToken);
+      }
+
+      var revokedCount = 0;
+      for (var i = 0; i < tokensToRevoke.length; i++) {
+        var tok = tokensToRevoke[i];
+        var revoked = await revokeOAuthToken(tok);
+        if (revoked) revokedCount += 1;
+        await removeCachedAuthTokenAsync(tok);
+      }
+
+      await clearSessionAuthToken();
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.identity &&
+        typeof chrome.identity.clearAllCachedAuthTokens === 'function'
+      ) {
+        await new Promise(function (resolve) {
+          try {
+            chrome.identity.clearAllCachedAuthTokens(function () {
+              void (chrome.runtime && chrome.runtime.lastError);
+              resolve();
+            });
+          } catch (_) {
+            resolve();
+          }
+        });
+      }
+
+      hasGrantedConsentInMemory = false;
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.remove === 'function'
+      ) {
+        await new Promise(function (resolve) {
+          try {
+            chrome.storage.local.remove([OAUTH_CONSENTED_KEY], function () {
+              resolve();
+            });
+          } catch (_) {
+            resolve();
+          }
+        });
+      }
+
+      await clearConnectedAccountEmail();
+      await clearCachedCalendars();
+
+      // Preserve cachedCelebrationsData across saveSettings when keeping cache
+      var preservedCache = shouldClearCache ? null : getCachedCelebrations();
+      await saveSettings({
+        hasConnectedCalendar: false,
+        selectedCalendarIds: null,
+      });
+
+      if (shouldClearCache) {
+        await clearCachedCelebrations();
+      } else if (Array.isArray(preservedCache) && preservedCache.length > 0) {
+        cachedCelebrationsData = preservedCache;
+      }
+
+      return {
+        ok: true,
+        clearedCache: shouldClearCache,
+        revokedTokensCount: revokedCount,
+      };
+    }
+
+    /**
+     * Launches Google account selection (prompt=select_account) so users can switch
+     * between work and personal Google accounts, then syncs the newly chosen calendar.
+     */
+    async function switchGoogleAccount(options) {
+      var opts = options || {};
+      var authRes = await getGoogleAuthToken(true, {
+        bypassCache: true,
+        selectAccount: true,
+      });
+
+      if (!authRes || !authRes.ok || !authRes.token) {
+        return {
+          ok: false,
+          error: (authRes && authRes.error) || 'Google account selection was cancelled.',
+        };
+      }
+
+      await clearConnectedAccountEmail();
+      await clearCachedCalendars();
+
+      var emailRes = await fetchActiveAccountEmail(false, {
+        token: authRes.token,
+        forceRefresh: true,
+      });
+      var resolvedEmail = emailRes && emailRes.ok ? emailRes.email : null;
+
+      await saveSettings({
+        hasConnectedCalendar: true,
+        selectedCalendarIds: null,
+      });
+
+      var syncDays =
+        typeof opts.days === 'number' && isFinite(opts.days) && opts.days > 0
+          ? Math.round(opts.days)
+          : undefined;
+      var syncResult = await fetchCalendarEventsViaOAuth(syncDays, false, {
+        onProgress: opts.onProgress,
+        selectedCalendarIds: null,
+      });
+
+      if (syncResult && syncResult.ok) {
+        if (!resolvedEmail) {
+          resolvedEmail =
+            syncResult.accountEmail ||
+            (syncResult.data && syncResult.data.sync && syncResult.data.sync.accountEmail) ||
+            (await getConnectedAccountEmailAsync());
+        }
+        return {
+          ok: true,
+          email: resolvedEmail,
+          syncResult: syncResult,
+        };
+      }
+
+      return {
+        ok: false,
+        email: resolvedEmail,
+        error: (syncResult && syncResult.error) || 'Could not sync selected Google Calendar.',
+        syncResult: syncResult,
+      };
+    }
+
     function isCalendarSelectedByUser(cal, selectedSet) {
       if (!cal || !cal.id) return false;
       var idLower = String(cal.id).toLowerCase();
@@ -1312,7 +2384,14 @@
         label: 'Authenticating with Google Calendar...',
         indeterminate: true,
       });
-      var authRes = await getGoogleAuthToken(interactive);
+      var tokenOpts = {};
+      if (opts.selectAccount === true) {
+        tokenOpts.selectAccount = true;
+        tokenOpts.bypassCache = true;
+      } else if (opts.bypassCache === true) {
+        tokenOpts.bypassCache = true;
+      }
+      var authRes = await getGoogleAuthToken(interactive, tokenOpts);
       if (!authRes.ok || !authRes.token) {
         return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
       }
@@ -1338,6 +2417,13 @@
           opts.selectedCalendarIds !== undefined
             ? normalizeSelectedCalendarIds(opts.selectedCalendarIds)
             : normalizeSelectedCalendarIds(settings.selectedCalendarIds);
+        if (Array.isArray(configuredSelectedIds) && configuredSelectedIds.length === 0) {
+          return {
+            ok: false,
+            code: 'NO_CALENDARS_SELECTED',
+            error: 'No calendars selected. Open Settings and select at least one calendar to sync.',
+          };
+        }
         var now = new Date();
         // Cover today's events across all time zones
         var startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0);
@@ -1371,6 +2457,14 @@
                 }
               }
               calendarIds = filteredIds;
+              if (calendarIds.length === 0) {
+                return {
+                  ok: false,
+                  code: 'NO_CALENDARS_SELECTED',
+                  error:
+                    'None of your selected calendars were found. Open Settings to select a calendar to sync.',
+                };
+              }
             } else {
               var defaultIds = getDefaultSelectedCalendarIds(discoveredCalendars);
               var defaultSet = {};
@@ -1479,20 +2573,26 @@
         var patchFailures = [];
 
         var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+        var remindersMuted = settings.remindersMuted === true;
+        var alertHour = normalizeAlertHour(settings.alertHour);
+        var reminderChannel = normalizeReminderChannel(settings.reminderChannel);
         var shouldEnrich =
           typeof opts.enrichEvents === 'boolean'
             ? opts.enrichEvents
-            : settings.autoEnrichBackground === true;
+            : settings.autoEnrichOnSync === true || settings.autoEnrichBackground === true;
         var floristAffiliateId =
           settings.floristAffiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+        var giftHistory = await getCelebrationHistory();
 
         var enrichCandidates = [];
+        var ignoredEvents = await getIgnoredEvents();
 
         for (var i = 0; i < items.length; i++) {
           var item = items[i];
           var title = (item.summary || '').trim();
           var description = (item.description || '').trim();
           if (!title) continue;
+          if (isEventIgnored(item.id, title, ignoredEvents)) continue;
 
           var result = core
             ? core.classifyEvent(title, description)
@@ -1560,6 +2660,14 @@
                 : [];
             var suggestedBrand = activeCards.length > 0 ? activeCards[0].id : 'giftcards_com';
             var hasYearlyLinks = description.indexOf('autogifter:start') !== -1;
+            var sentRecord = getGiftSentRecord(
+              {
+                eventId: item.id || '',
+                recipientName: rName || 'Friend',
+                eventDate: startDate || '',
+              },
+              giftHistory
+            );
 
             var celebrationEntry = {
               id: item.id || 'gcal-' + i,
@@ -1569,6 +2677,8 @@
               isReadOnly: !isWritableCalendar,
               isAllDay: isAllDay,
               hasYearlyLinks: hasYearlyLinks,
+              giftSent: Boolean(sentRecord),
+              giftSentRecord: sentRecord || null,
               description: description,
               reminders: item.reminders || null,
               start: item.start || null,
@@ -1624,9 +2734,20 @@
           for (var eIdx = 0; eIdx < totalToEnrich; eIdx++) {
             var cand = enrichCandidates[eIdx];
             try {
-              var reminderOverrides = buildReminderOverridesForDays(activeReminders, cand.isAllDay);
+              var isSentForYear = Boolean(cand.celebrationEntry && cand.celebrationEntry.giftSent);
+              var reminderOverrides = isSentForYear
+                ? []
+                : buildReminderOverridesForDays(activeReminders, cand.isAllDay, {
+                    alertHour: alertHour,
+                    reminderChannel: reminderChannel,
+                    remindersMuted: remindersMuted,
+                    startDateTime:
+                      cand.item && cand.item.start && cand.item.start.dateTime
+                        ? cand.item.start.dateTime
+                        : null,
+                  });
 
-              if (isAlreadyEnriched(cand.item, reminderOverrides)) {
+              if (isAlreadyEnriched(cand.item, reminderOverrides, remindersMuted)) {
                 skippedPatchCount += 1;
                 completedEnrichSteps += 1;
                 emitProgress({
@@ -1653,7 +2774,7 @@
               var trimmedUpdatedDesc = String(updatedDescription || '').trim();
               if (
                 cand.description === trimmedUpdatedDesc &&
-                remindersMatch(cand.item.reminders, reminderOverrides)
+                remindersMatch(cand.item.reminders, reminderOverrides, remindersMuted)
               ) {
                 skippedPatchCount += 1;
                 completedEnrichSteps += 1;
@@ -1672,7 +2793,9 @@
               var patchBody = {
                 description: updatedDescription,
               };
-              var mergedReminders = mergeEventReminders(cand.item.reminders, reminderOverrides);
+              var mergedReminders = mergeEventReminders(cand.item.reminders, reminderOverrides, {
+                muted: remindersMuted,
+              });
               if (mergedReminders !== null) {
                 patchBody.reminders = mergedReminders;
               }
@@ -1722,6 +2845,21 @@
                 var task = patchQueue[queueIdx];
                 var taskCand = task.cand;
                 try {
+                  var hadPriorSnap = Boolean(
+                    await getEnrichmentSnapshot(taskCand.eventCalId, taskCand.item.id)
+                  );
+                  if (!hadPriorSnap) {
+                    await saveEnrichmentSnapshot(taskCand.eventCalId, taskCand.item.id, {
+                      calendarId: taskCand.eventCalId,
+                      eventId: taskCand.item.id,
+                      originalDescription:
+                        typeof taskCand.item.description === 'string'
+                          ? taskCand.item.description
+                          : '',
+                      originalReminders: cloneRemindersForSnapshot(taskCand.item.reminders),
+                    });
+                  }
+
                   var patchRes = await fetchWithAuthAndRetry(
                     task.patchUrl,
                     {
@@ -1735,6 +2873,9 @@
                   );
 
                   if (!patchRes || !patchRes.ok) {
+                    if (!hadPriorSnap) {
+                      await removeEnrichmentSnapshot(taskCand.eventCalId, taskCand.item.id);
+                    }
                     var patchStatus = patchRes ? patchRes.status : 0;
                     patchFailures.push({
                       eventId: taskCand.item.id,
@@ -1817,6 +2958,9 @@
           } catch (_) {}
         }
 
+        var resolvedAccountEmail =
+          extractPrimaryAccountEmail(discoveredCalendars) || getConnectedAccountEmail();
+
         emitProgress({
           stage: 'complete',
           label: 'Sync complete!',
@@ -1830,6 +2974,7 @@
           stale: false,
           error: null,
           lastSyncedAt: syncedAt,
+          accountEmail: resolvedAccountEmail,
           data: {
             status: 'ok',
             sync: {
@@ -1844,6 +2989,7 @@
               skipped: skippedPatchCount,
               patchFailures: patchFailures,
               discoveredCalendars: discoveredCalendars,
+              accountEmail: resolvedAccountEmail,
               events: celebrations,
               source: 'oauth',
               fromCache: false,
@@ -1876,6 +3022,13 @@
         opts.selectedCalendarIds !== undefined
           ? normalizeSelectedCalendarIds(opts.selectedCalendarIds)
           : normalizeSelectedCalendarIds(settings.selectedCalendarIds);
+      if (Array.isArray(selectedCalendarIds) && selectedCalendarIds.length === 0) {
+        return {
+          ok: false,
+          code: 'NO_CALENDARS_SELECTED',
+          error: 'No calendars selected. Open Settings and select at least one calendar to sync.',
+        };
+      }
       var isInteractive = opts.interactive !== false;
       var isForced = opts.force !== undefined ? opts.force === true : isInteractive;
       var shouldOpenCalendar = opts.openCalendar === true;
@@ -1927,6 +3080,9 @@
             interactive: isInteractive,
             openCalendar: shouldOpenCalendar,
           };
+          if (opts.selectAccount === true) {
+            bgMsg.selectAccount = true;
+          }
           if (Array.isArray(selectedCalendarIds)) {
             bgMsg.selectedCalendarIds = selectedCalendarIds;
           }
@@ -1989,6 +3145,7 @@
           var oauthOpts = {
             onProgress: onProgress,
             enrichEvents: opts.enrichEvents,
+            selectAccount: opts.selectAccount === true,
           };
           if (Array.isArray(selectedCalendarIds)) {
             oauthOpts.selectedCalendarIds = selectedCalendarIds;
@@ -2040,7 +3197,8 @@
               Array.isArray(scanResponse.celebrations) &&
               scanResponse.celebrations.length > 0
             ) {
-              var events = scanResponse.celebrations;
+              var domIgnored = await getIgnoredEvents();
+              var events = filterIgnoredCelebrations(scanResponse.celebrations, domIgnored);
               var existingCached = await getCachedCelebrationsAsync();
               var hasUndatedDom = events.some(function (ev) {
                 return !ev || !ev.date || ev.dateSource === 'dom_unknown';
@@ -2082,7 +3240,9 @@
       }
 
       // 4. Tertiary: Check local cached celebrations (preserve oauthError & structured fallback metadata)
-      var cached = await getCachedCelebrationsAsync();
+      var rawCached = await getCachedCelebrationsAsync();
+      var cacheIgnored = await getIgnoredEvents();
+      var cached = filterIgnoredCelebrations(rawCached, cacheIgnored);
       if (Array.isArray(cached) && cached.length > 0) {
         var lastSyncedAt = await getLastSyncAtAsync();
         var fallbackError =
@@ -2122,6 +3282,194 @@
           'Could not connect to Google Calendar. Please grant Google Calendar permissions or open calendar.google.com in a tab.',
         lastSyncedAt: null,
       };
+    }
+
+    function buildSnapshotKey(calendarId, eventId) {
+      return String(calendarId || 'primary') + '::' + String(eventId || '');
+    }
+
+    function cloneRemindersForSnapshot(reminders) {
+      if (!reminders || typeof reminders !== 'object') return null;
+      var cloned = {
+        useDefault: Boolean(reminders.useDefault),
+      };
+      if (Array.isArray(reminders.overrides)) {
+        cloned.overrides = reminders.overrides.map(function (ov) {
+          return {
+            method: String((ov && ov.method) || 'popup').toLowerCase(),
+            minutes: Number(ov && ov.minutes),
+          };
+        });
+      }
+      return cloned;
+    }
+
+    function readEnrichmentSnapshotsMap() {
+      return new Promise(function (resolve) {
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.local &&
+          typeof chrome.storage.local.get === 'function'
+        ) {
+          try {
+            chrome.storage.local.get([ENRICHMENT_SNAPSHOTS_KEY], function (res) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                resolve(
+                  enrichmentSnapshotsMemory ? Object.assign({}, enrichmentSnapshotsMemory) : {}
+                );
+                return;
+              }
+              var stored = res && res[ENRICHMENT_SNAPSHOTS_KEY];
+              if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+                enrichmentSnapshotsMemory = Object.assign({}, stored);
+                resolve(Object.assign({}, stored));
+                return;
+              }
+              resolve(
+                enrichmentSnapshotsMemory ? Object.assign({}, enrichmentSnapshotsMemory) : {}
+              );
+            });
+            return;
+          } catch (_) {}
+        }
+
+        if (enrichmentSnapshotsMemory && typeof enrichmentSnapshotsMemory === 'object') {
+          resolve(Object.assign({}, enrichmentSnapshotsMemory));
+          return;
+        }
+
+        try {
+          if (typeof localStorage !== 'undefined') {
+            var raw = localStorage.getItem(ENRICHMENT_SNAPSHOTS_KEY);
+            if (raw) {
+              var parsed = JSON.parse(raw);
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                enrichmentSnapshotsMemory = parsed;
+                resolve(Object.assign({}, parsed));
+                return;
+              }
+            }
+          }
+        } catch (_) {}
+        resolve({});
+      });
+    }
+
+    function writeEnrichmentSnapshotsMap(map) {
+      var safeMap = map && typeof map === 'object' && !Array.isArray(map) ? map : {};
+      enrichmentSnapshotsMemory = Object.assign({}, safeMap);
+
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(ENRICHMENT_SNAPSHOTS_KEY, JSON.stringify(safeMap));
+        }
+      } catch (_) {}
+
+      return new Promise(function (resolve) {
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.local &&
+          typeof chrome.storage.local.set === 'function'
+        ) {
+          var payload = {};
+          payload[ENRICHMENT_SNAPSHOTS_KEY] = safeMap;
+          try {
+            chrome.storage.local.set(payload, function () {
+              resolve(safeMap);
+            });
+            return;
+          } catch (_) {}
+        }
+        resolve(safeMap);
+      });
+    }
+
+    async function getEnrichmentSnapshots() {
+      var map = await readEnrichmentSnapshotsMap();
+      return Object.keys(map)
+        .map(function (k) {
+          return map[k];
+        })
+        .filter(function (entry) {
+          return Boolean(entry && entry.eventId);
+        })
+        .sort(function (a, b) {
+          return (b.enrichedAt || 0) - (a.enrichedAt || 0);
+        });
+    }
+
+    async function getEnrichmentSnapshot(calendarId, eventId) {
+      if (!eventId) return null;
+      var map = await readEnrichmentSnapshotsMap();
+      var key = buildSnapshotKey(calendarId, eventId);
+      return map[key] || null;
+    }
+
+    async function saveEnrichmentSnapshot(calendarId, eventId, snapshot) {
+      if (!eventId || !snapshot || typeof snapshot !== 'object') return null;
+      var map = await readEnrichmentSnapshotsMap();
+      var key = buildSnapshotKey(calendarId, eventId);
+      var existing = map[key];
+
+      var record = {
+        key: key,
+        calendarId: calendarId || 'primary',
+        eventId: String(eventId),
+        originalDescription:
+          existing && typeof existing.originalDescription === 'string'
+            ? existing.originalDescription
+            : typeof snapshot.originalDescription === 'string'
+              ? snapshot.originalDescription
+              : '',
+        originalReminders:
+          existing && existing.originalReminders !== undefined
+            ? existing.originalReminders
+            : snapshot.originalReminders !== undefined
+              ? cloneRemindersForSnapshot(snapshot.originalReminders)
+              : null,
+        companionEventId:
+          snapshot.companionEventId || (existing && existing.companionEventId) || null,
+        companionCalendarId:
+          snapshot.companionCalendarId || (existing && existing.companionCalendarId) || null,
+        isReadOnlySource: Boolean(
+          snapshot.isReadOnlySource || (existing && existing.isReadOnlySource)
+        ),
+        enrichedAt:
+          typeof snapshot.enrichedAt === 'number' && isFinite(snapshot.enrichedAt)
+            ? snapshot.enrichedAt
+            : Date.now(),
+      };
+
+      map[key] = record;
+
+      // Enforce LRU cap at MAX_ENRICHMENT_SNAPSHOTS (50)
+      var keys = Object.keys(map);
+      if (keys.length > MAX_ENRICHMENT_SNAPSHOTS) {
+        keys.sort(function (a, b) {
+          var aTs = map[a] && typeof map[a].enrichedAt === 'number' ? map[a].enrichedAt : 0;
+          var bTs = map[b] && typeof map[b].enrichedAt === 'number' ? map[b].enrichedAt : 0;
+          return aTs - bTs;
+        });
+        var evictCount = keys.length - MAX_ENRICHMENT_SNAPSHOTS;
+        for (var i = 0; i < evictCount; i++) {
+          delete map[keys[i]];
+        }
+      }
+
+      await writeEnrichmentSnapshotsMap(map);
+      return record;
+    }
+
+    async function removeEnrichmentSnapshot(calendarId, eventId) {
+      if (!eventId) return;
+      var map = await readEnrichmentSnapshotsMap();
+      var key = buildSnapshotKey(calendarId, eventId);
+      if (Object.prototype.hasOwnProperty.call(map, key)) {
+        delete map[key];
+        await writeEnrichmentSnapshotsMap(map);
+      }
     }
 
     async function updateCachedCelebration(eventId, patchFields) {
@@ -2172,6 +3520,9 @@
       try {
         var settings = await getSettings();
         var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+        var remindersMuted = settings.remindersMuted === true;
+        var alertHour = normalizeAlertHour(settings.alertHour);
+        var reminderChannel = normalizeReminderChannel(settings.reminderChannel);
         var floristAffiliateId =
           settings.floristAffiliateId || core.FLORIST_ONE_AFFILIATE_ID || '2026097209';
         var calendarId = eventItem.calendarId || 'primary';
@@ -2187,14 +3538,39 @@
           surface: 'cal_desc',
         });
 
-        var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay);
-        var mergedReminders = mergeEventReminders(eventItem.reminders, desiredOverrides);
+        var giftHistory = await getCelebrationHistory();
+        var isSentForYear = Boolean(getGiftSentRecord(eventItem, giftHistory));
+        var desiredOverrides = isSentForYear
+          ? []
+          : buildReminderOverridesForDays(activeReminders, isAllDay, {
+              alertHour: alertHour,
+              reminderChannel: reminderChannel,
+              remindersMuted: remindersMuted,
+              startDateTime:
+                eventItem && eventItem.start && eventItem.start.dateTime
+                  ? eventItem.start.dateTime
+                  : null,
+            });
+        var mergedReminders = mergeEventReminders(eventItem.reminders, desiredOverrides, {
+          muted: remindersMuted,
+        });
 
         var patchBody = {
           description: updatedDescription,
         };
         if (mergedReminders !== null) {
           patchBody.reminders = mergedReminders;
+        }
+
+        // Capture pre-enrichment snapshot before mutating the calendar event
+        var hadPriorSnapshot = Boolean(await getEnrichmentSnapshot(calendarId, eventItem.id));
+        if (!hadPriorSnapshot) {
+          await saveEnrichmentSnapshot(calendarId, eventItem.id, {
+            calendarId: calendarId,
+            eventId: eventItem.id,
+            originalDescription: existingNotes,
+            originalReminders: cloneRemindersForSnapshot(eventItem.reminders),
+          });
         }
 
         var patchUrl =
@@ -2213,6 +3589,9 @@
         );
 
         if (!patchRes || !patchRes.ok) {
+          if (!hadPriorSnapshot) {
+            await removeEnrichmentSnapshot(calendarId, eventItem.id);
+          }
           var status = patchRes ? patchRes.status : 0;
           return { ok: false, error: 'Google Calendar update failed (HTTP ' + status + ')' };
         }
@@ -2339,6 +3718,9 @@
       try {
         var settings = await getSettings();
         var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+        var remindersMuted = settings.remindersMuted === true;
+        var alertHour = normalizeAlertHour(settings.alertHour);
+        var reminderChannel = normalizeReminderChannel(settings.reminderChannel);
         var floristAffiliateId =
           settings.floristAffiliateId || core.FLORIST_ONE_AFFILIATE_ID || '2026097209';
         var isAllDay = eventItem.isAllDay !== false;
@@ -2375,8 +3757,15 @@
           description: updatedDescription,
         };
 
-        var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay);
-        var mergedReminders = mergeEventReminders(null, desiredOverrides);
+        var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay, {
+          alertHour: alertHour,
+          reminderChannel: reminderChannel,
+          remindersMuted: remindersMuted,
+          startDateTime: startObj && startObj.dateTime ? startObj.dateTime : null,
+        });
+        var mergedReminders = mergeEventReminders(null, desiredOverrides, {
+          muted: remindersMuted,
+        });
         if (mergedReminders !== null) {
           insertBody.reminders = mergedReminders;
         }
@@ -2402,9 +3791,28 @@
           created = await insertRes.json();
         } catch (_) {}
 
+        var companionId = created && created.id ? created.id : null;
+        if (eventItem.id && companionId) {
+          var sourceCalId = eventItem.calendarId || 'primary';
+          await saveEnrichmentSnapshot(sourceCalId, eventItem.id, {
+            calendarId: sourceCalId,
+            eventId: eventItem.id,
+            originalDescription:
+              typeof eventItem.description === 'string' ? eventItem.description : '',
+            originalReminders: cloneRemindersForSnapshot(eventItem.reminders),
+            companionEventId: companionId,
+            companionCalendarId: 'primary',
+            isReadOnlySource: true,
+          });
+          await updateCachedCelebration(eventItem.id, {
+            hasYearlyLinks: true,
+            companionEventId: companionId,
+          });
+        }
+
         return {
           ok: true,
-          eventId: created && created.id ? created.id : null,
+          eventId: companionId,
           calendarId: 'primary',
           event: created,
         };
@@ -2413,8 +3821,453 @@
       }
     }
 
+    /**
+     * Undoes a Yearly enrichment for a single event:
+     * - If a read-only companion event was created by Yearly (stored in snapshot), deletes ONLY that companion event.
+     * - If a pre-enrichment snapshot exists for an editable event, restores exact original description & reminders.
+     * - Otherwise falls back to stripping only Yearly's marker block via CoreEngine.revertEnrichedEventDescription.
+     */
+    async function undoEventEnrichment(eventItem, options) {
+      var opts = options || {};
+      if (!eventItem || !eventItem.id) {
+        return { ok: false, error: 'Missing calendar event ID.' };
+      }
+
+      var calendarId = eventItem.calendarId || 'primary';
+      var snapshot = await getEnrichmentSnapshot(calendarId, eventItem.id);
+      var companionEventId =
+        (snapshot && snapshot.companionEventId) || eventItem.companionEventId || null;
+      var companionCalendarId = (snapshot && snapshot.companionCalendarId) || 'primary';
+
+      if (!companionEventId && eventItem.isReadOnly) {
+        return {
+          ok: false,
+          error: 'This calendar event is read-only and has no Yearly companion event to undo.',
+        };
+      }
+
+      var authState = opts.authState || null;
+      if (!authState) {
+        var authRes = await getGoogleAuthToken(opts.interactive !== false);
+        if (!authRes.ok || !authRes.token) {
+          return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
+        }
+        authState = {
+          token: authRes.token,
+          interactive: opts.interactive !== false,
+          authRetried: false,
+        };
+      }
+
+      try {
+        // Case A: Read-only companion copy created by Yearly -> delete ONLY the stored companionEventId
+        if (companionEventId) {
+          var deleteUrl =
+            'https://www.googleapis.com/calendar/v3/calendars/' +
+            encodeURIComponent(companionCalendarId) +
+            '/events/' +
+            encodeURIComponent(companionEventId);
+          var delRes = await fetchWithAuthAndRetry(deleteUrl, { method: 'DELETE' }, authState);
+          var delStatus = delRes ? delRes.status : 0;
+          if (!delRes || (!delRes.ok && delStatus !== 404 && delStatus !== 410)) {
+            return {
+              ok: false,
+              error: 'Failed to delete Yearly reminder copy (HTTP ' + delStatus + ')',
+            };
+          }
+
+          await removeEnrichmentSnapshot(calendarId, eventItem.id);
+          await updateCachedCelebration(eventItem.id, {
+            hasYearlyLinks: false,
+            companionEventId: null,
+          });
+
+          return {
+            ok: true,
+            mode: 'companion_deleted',
+            eventId: eventItem.id,
+            calendarId: calendarId,
+            companionEventId: companionEventId,
+          };
+        }
+
+        // Case B: Editable event with pre-enrichment snapshot -> restore exact description & reminders
+        var patchUrl =
+          'https://www.googleapis.com/calendar/v3/calendars/' +
+          encodeURIComponent(calendarId) +
+          '/events/' +
+          encodeURIComponent(eventItem.id);
+
+        if (snapshot) {
+          var restoredDesc =
+            typeof snapshot.originalDescription === 'string' ? snapshot.originalDescription : '';
+          var restoredReminders =
+            snapshot.originalReminders && typeof snapshot.originalReminders === 'object'
+              ? cloneRemindersForSnapshot(snapshot.originalReminders)
+              : { useDefault: true };
+
+          var restoreRes = await fetchWithAuthAndRetry(
+            patchUrl,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                description: restoredDesc,
+                reminders: restoredReminders,
+              }),
+            },
+            authState
+          );
+
+          if (!restoreRes || !restoreRes.ok) {
+            var restoreStatus = restoreRes ? restoreRes.status : 0;
+            return {
+              ok: false,
+              error: 'Google Calendar undo failed (HTTP ' + restoreStatus + ')',
+            };
+          }
+
+          await removeEnrichmentSnapshot(calendarId, eventItem.id);
+          await updateCachedCelebration(eventItem.id, {
+            hasYearlyLinks: false,
+            description: restoredDesc,
+            reminders: restoredReminders,
+          });
+
+          return {
+            ok: true,
+            mode: 'snapshot_restored',
+            eventId: eventItem.id,
+            calendarId: calendarId,
+            description: restoredDesc,
+            reminders: restoredReminders,
+          };
+        }
+
+        // Case C: No snapshot available -> fall back to stripping Yearly's marker block cleanly
+        var core = getCoreEngine();
+        var existingNotes = typeof eventItem.description === 'string' ? eventItem.description : '';
+        var revertedDesc =
+          core && typeof core.revertEnrichedEventDescription === 'function'
+            ? core.revertEnrichedEventDescription(existingNotes, null)
+            : core && typeof core.cleanExistingNotes === 'function'
+              ? core.cleanExistingNotes(existingNotes)
+              : existingNotes;
+
+        var fallbackRes = await fetchWithAuthAndRetry(
+          patchUrl,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ description: revertedDesc }),
+          },
+          authState
+        );
+
+        if (!fallbackRes || !fallbackRes.ok) {
+          var fallbackStatus = fallbackRes ? fallbackRes.status : 0;
+          return {
+            ok: false,
+            error: 'Google Calendar undo failed (HTTP ' + fallbackStatus + ')',
+          };
+        }
+
+        await updateCachedCelebration(eventItem.id, {
+          hasYearlyLinks: false,
+          description: revertedDesc,
+        });
+
+        return {
+          ok: true,
+          mode: 'marker_stripped',
+          eventId: eventItem.id,
+          calendarId: calendarId,
+          description: revertedDesc,
+        };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }
+
+    /**
+     * Batch-undoes all recent Yearly enrichments stored in the snapshot log.
+     */
+    async function undoAllRecentEdits(options) {
+      var opts = options || {};
+      var snapshots = await getEnrichmentSnapshots();
+      if (!snapshots || snapshots.length === 0) {
+        return {
+          ok: true,
+          total: 0,
+          undoneCount: 0,
+          failedCount: 0,
+          failures: [],
+        };
+      }
+
+      var authRes = await getGoogleAuthToken(opts.interactive !== false);
+      if (!authRes.ok || !authRes.token) {
+        return {
+          ok: false,
+          total: snapshots.length,
+          undoneCount: 0,
+          failedCount: snapshots.length,
+          error: authRes.error || 'Google authorization was not completed.',
+          failures: [],
+        };
+      }
+
+      var authState = {
+        token: authRes.token,
+        interactive: opts.interactive !== false,
+        authRetried: false,
+      };
+
+      var undoneCount = 0;
+      var failures = [];
+
+      for (var i = 0; i < snapshots.length; i++) {
+        var snap = snapshots[i];
+        var res = await undoEventEnrichment(
+          {
+            id: snap.eventId,
+            calendarId: snap.calendarId || 'primary',
+            isReadOnly: Boolean(snap.isReadOnlySource),
+            companionEventId: snap.companionEventId || null,
+          },
+          {
+            interactive: opts.interactive !== false,
+            authState: authState,
+          }
+        );
+        if (res && res.ok) {
+          undoneCount += 1;
+        } else {
+          failures.push({
+            eventId: snap.eventId,
+            calendarId: snap.calendarId || 'primary',
+            error: (res && res.error) || 'Undo failed',
+          });
+        }
+      }
+
+      return {
+        ok: failures.length === 0,
+        total: snapshots.length,
+        undoneCount: undoneCount,
+        failedCount: failures.length,
+        failures: failures,
+      };
+    }
+
+    /**
+     * Suppresses pending Google Calendar popup reminders for a handled celebration by patching
+     * the event with empty reminder overrides ({ useDefault: false, overrides: [] }).
+     */
+    async function suppressEventReminders(eventItem, options) {
+      var opts = options || {};
+      if (!eventItem || !eventItem.id) {
+        return { ok: false, skipped: true, reason: 'missing_event_id' };
+      }
+      if (eventItem.isReadOnly) {
+        return { ok: false, skipped: true, reason: 'read_only' };
+      }
+
+      var authRes = await getGoogleAuthToken(opts.interactive === true);
+      if (!authRes.ok || !authRes.token) {
+        return {
+          ok: false,
+          skipped: true,
+          reason: 'unauthorized',
+          error: authRes.error || 'Google authorization unavailable.',
+        };
+      }
+
+      var authState = {
+        token: authRes.token,
+        interactive: opts.interactive === true,
+        authRetried: false,
+      };
+
+      try {
+        var calendarId = eventItem.calendarId || 'primary';
+        var suppressedReminders = { useDefault: false, overrides: [] };
+        var patchUrl =
+          'https://www.googleapis.com/calendar/v3/calendars/' +
+          encodeURIComponent(calendarId) +
+          '/events/' +
+          encodeURIComponent(eventItem.id);
+        var patchRes = await fetchWithAuthAndRetry(
+          patchUrl,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reminders: suppressedReminders }),
+          },
+          authState
+        );
+
+        if (!patchRes || !patchRes.ok) {
+          var status = patchRes ? patchRes.status : 0;
+          return {
+            ok: false,
+            error: 'Google Calendar reminder update failed (HTTP ' + status + ')',
+          };
+        }
+
+        await updateCachedCelebration(eventItem.id, {
+          reminders: suppressedReminders,
+          giftSent: true,
+        });
+
+        return {
+          ok: true,
+          eventId: eventItem.id,
+          calendarId: calendarId,
+          reminders: suppressedReminders,
+        };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }
+
+    /**
+     * Restores configured Yearly popup reminders (default [7, 3]) on a Google Calendar event
+     * after a user undoes a "Gift Sent" mark.
+     */
+    async function restoreEventReminders(eventItem, options) {
+      var opts = options || {};
+      if (!eventItem || !eventItem.id) {
+        return { ok: false, skipped: true, reason: 'missing_event_id' };
+      }
+      if (eventItem.isReadOnly) {
+        return { ok: false, skipped: true, reason: 'read_only' };
+      }
+
+      var settings = await getSettings();
+      var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+      var isAllDay = eventItem.isAllDay !== false;
+      var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay, {
+        alertHour: settings.alertHour,
+        reminderChannel: settings.reminderChannel,
+        remindersMuted: settings.remindersMuted === true,
+        startDateTime:
+          eventItem && eventItem.start && eventItem.start.dateTime
+            ? eventItem.start.dateTime
+            : null,
+      });
+      if (desiredOverrides.length === 0) {
+        await updateCachedCelebration(eventItem.id, { giftSent: false });
+        return { ok: true, skipped: true, reason: 'reminders_disabled' };
+      }
+
+      var authRes = await getGoogleAuthToken(opts.interactive === true);
+      if (!authRes.ok || !authRes.token) {
+        return {
+          ok: false,
+          skipped: true,
+          reason: 'unauthorized',
+          error: authRes.error || 'Google authorization unavailable.',
+        };
+      }
+
+      var authState = {
+        token: authRes.token,
+        interactive: opts.interactive === true,
+        authRetried: false,
+      };
+
+      try {
+        var calendarId = eventItem.calendarId || 'primary';
+        var restoredReminders = { useDefault: false, overrides: desiredOverrides };
+        var patchUrl =
+          'https://www.googleapis.com/calendar/v3/calendars/' +
+          encodeURIComponent(calendarId) +
+          '/events/' +
+          encodeURIComponent(eventItem.id);
+        var patchRes = await fetchWithAuthAndRetry(
+          patchUrl,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reminders: restoredReminders }),
+          },
+          authState
+        );
+
+        if (!patchRes || !patchRes.ok) {
+          var status = patchRes ? patchRes.status : 0;
+          return {
+            ok: false,
+            error: 'Google Calendar reminder restore failed (HTTP ' + status + ')',
+          };
+        }
+
+        await updateCachedCelebration(eventItem.id, {
+          reminders: restoredReminders,
+          giftSent: false,
+        });
+
+        return {
+          ok: true,
+          eventId: eventItem.id,
+          calendarId: calendarId,
+          reminders: restoredReminders,
+        };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }
+
+    async function markCelebrationSent(eventItem, options) {
+      var opts = options || {};
+      var record = await logGiftSent({
+        eventId: (eventItem && (eventItem.id || eventItem.eventId)) || '',
+        calendarId: (eventItem && eventItem.calendarId) || 'primary',
+        recipientName: (eventItem && eventItem.recipientName) || opts.recipientName || 'Friend',
+        celebrationType:
+          (eventItem && eventItem.celebrationType) || opts.celebrationType || 'birthday',
+        eventDate: (eventItem && (eventItem.date || eventItem.eventDate)) || opts.eventDate || '',
+        year: opts.year,
+        giftName: opts.giftName || '',
+        brand: opts.brand || 'FloristOne',
+      });
+      var suppressRes = await suppressEventReminders(eventItem, {
+        interactive: opts.interactive === true,
+      });
+      return {
+        ok: true,
+        record: record,
+        calendarSuppressed: Boolean(suppressRes && suppressRes.ok),
+        suppressResult: suppressRes,
+      };
+    }
+
+    async function undoCelebrationSent(eventItem, options) {
+      var opts = options || {};
+      var undoRes = await undoGiftSent(eventItem);
+      var restoreRes = await restoreEventReminders(eventItem, {
+        interactive: opts.interactive === true,
+      });
+      return {
+        ok: true,
+        removedCount: undoRes.removedCount,
+        calendarRestored: Boolean(restoreRes && restoreRes.ok),
+        restoreResult: restoreRes,
+      };
+    }
+
     return {
       DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+      IGNORED_EVENTS_KEY: IGNORED_EVENTS_KEY,
+      normalizeEventTitle: normalizeEventTitle,
+      getIgnoredEvents: getIgnoredEvents,
+      ignoreEvent: ignoreEvent,
+      restoreIgnoredEvent: restoreIgnoredEvent,
+      isEventIgnored: isEventIgnored,
+      filterIgnoredCelebrations: filterIgnoredCelebrations,
+      MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
+      GIFT_HISTORY_KEY: GIFT_HISTORY_KEY,
       parseLocalDateString: parseLocalDateString,
       formatLocalDateString: formatLocalDateString,
       computeDaysUntilLocalDate: computeDaysUntilLocalDate,
@@ -2423,21 +4276,42 @@
       getSettings: getSettings,
       saveSettings: saveSettings,
       clearSettings: clearSettings,
+      getCelebrationHistory: getCelebrationHistory,
+      getGiftSentRecord: getGiftSentRecord,
+      matchesGiftHistoryRecord: matchesGiftHistoryRecord,
+      logGiftSent: logGiftSent,
+      undoGiftSent: undoGiftSent,
+      suppressEventReminders: suppressEventReminders,
+      restoreEventReminders: restoreEventReminders,
+      markCelebrationSent: markCelebrationSent,
+      undoCelebrationSent: undoCelebrationSent,
       getCachedCelebrations: getCachedCelebrations,
       getCachedCelebrationsAsync: getCachedCelebrationsAsync,
       saveCachedCelebrations: saveCachedCelebrations,
       getCachedCalendars: getCachedCalendars,
       getCachedCalendarsAsync: getCachedCalendarsAsync,
       saveCachedCalendars: saveCachedCalendars,
+      getEnrichmentSnapshots: getEnrichmentSnapshots,
+      getEnrichmentSnapshot: getEnrichmentSnapshot,
+      saveEnrichmentSnapshot: saveEnrichmentSnapshot,
+      removeEnrichmentSnapshot: removeEnrichmentSnapshot,
+      getConnectedAccountEmail: getConnectedAccountEmail,
+      getConnectedAccountEmailAsync: getConnectedAccountEmailAsync,
+      fetchActiveAccountEmail: fetchActiveAccountEmail,
+      switchGoogleAccount: switchGoogleAccount,
+      disconnectGoogleAccount: disconnectGoogleAccount,
       getDefaultSelectedCalendarIds: getDefaultSelectedCalendarIds,
       fetchCalendarList: fetchCalendarList,
       loadCelebrations: loadCelebrations,
       getGoogleAuthToken: getGoogleAuthToken,
       fetchCalendarEventsViaOAuth: fetchCalendarEventsViaOAuth,
+      buildReminderOverridesForDays: buildReminderOverridesForDays,
       mergeEventReminders: mergeEventReminders,
       enrichCalendarEvent: enrichCalendarEvent,
       removeYearlyLinksFromEvent: removeYearlyLinksFromEvent,
       createEditableReminderCopy: createEditableReminderCopy,
+      undoEventEnrichment: undoEventEnrichment,
+      undoAllRecentEdits: undoAllRecentEdits,
       syncAllCelebrations: syncAllCelebrations,
     };
   }
