@@ -20,10 +20,10 @@ node -v
 # 2. Install dependencies deterministically from package-lock.json
 npm ci
 
-# 3. Run strict ESLint 9 checks (zero errors, zero warnings)
+# 3. Run strict ESLint 9 checks (zero errors, zero warnings; matches .github/workflows/lint.yml)
 npm run lint
 
-# 4. Verify Prettier formatting across all tracked source, test, and config files
+# 4. Verify Prettier formatting across all tracked source, test, and config files (matches .github/workflows/lint.yml)
 npm run format:check
 
 # 5. Run strict TypeScript typechecking (tsc --noEmit; owned by .github/workflows/lint.yml)
