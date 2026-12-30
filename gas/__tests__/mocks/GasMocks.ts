@@ -280,7 +280,7 @@ export class MockDecoratedText {
   private topLabel = '';
   private text = '';
   private bottomLabel = '';
-  private wrapText = true;
+  private wrapText = false;
   private onClickAction: any = null;
   private openLink: any = null;
 

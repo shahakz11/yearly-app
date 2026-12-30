@@ -3111,7 +3111,7 @@ function onCalendarHomepage(_e) {
     var fallbackCard = CardService.newCardBuilder().setHeader(
       buildCardHeader('Yearly 🌸', 'Calendar Assistant')
     );
-    var fallbackSec = CardService.newCardSection();
+    var fallbackSec = CardService.newCardSection().setHeader('Calendar Assistant Status');
     fallbackSec.addWidget(
       CardService.newDecoratedText()
         .setText('Yearly is ready!')
@@ -3758,6 +3758,19 @@ function getEventStartDateForPolicy(event, timeZone) {
     }
   }
   return null;
+}
+
+/**
+ * Formats a self-describing gift card button label with the dollar amount and
+ * partner name, falling back safely to "Gift Card" if partner.name is missing.
+ *
+ * @param {Object|null} partner
+ * @param {number|string} amount
+ * @return {string}
+ */
+function formatGiftCardButtonLabel(partner, amount) {
+  var rawName = partner && typeof partner.name === 'string' ? partner.name.trim() : '';
+  return 'Send $' + amount + ' ' + (rawName || 'Gift Card');
 }
 
 function buildCelebrationCard(
@@ -4440,7 +4453,7 @@ function buildCelebrationCard(
         var gcUrl = buildGasGiftCardUrl(gcItem, amt);
         if (gcUrl) {
           var btn = CardService.newTextButton()
-            .setText('Send $' + amt)
+            .setText(formatGiftCardButtonLabel(gcItem, amt))
             .setTextButtonStyle(
               gcIndex === 0 && amt === (gcItem.defaultAmount || 25)
                 ? CardService.TextButtonStyle.FILLED
@@ -4503,7 +4516,7 @@ function buildCelebrationCard(
       if (gasFallbackUrl) {
         moreBtnSet.addButton(
           CardService.newTextButton()
-            .setText('🎁 Digital Gift Cards')
+            .setText('🎁 ' + formatGiftCardButtonLabel(unifiedGiftCards[0], 25))
             .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOpenLink(
               CardService.newOpenLink()
@@ -5314,7 +5327,7 @@ function buildNonCelebrationCard(event, calendarIdOrOptions, eventId, core) {
     buildCardHeader('Yearly 🎁', isDismissed ? 'Dismissed Event' : 'No Celebration Detected')
   );
 
-  var section = CardService.newCardSection();
+  var section = CardService.newCardSection().setHeader('Event Details');
   section.addWidget(
     CardService.newDecoratedText()
       .setText(escapeCardHtml(title))
@@ -5626,11 +5639,10 @@ function buildEmptyCard(message, retryContext, eventId) {
   }
   var card = CardService.newCardBuilder().setHeader(buildCardHeader('Yearly 🎁', 'Assistant'));
 
-  var section = CardService.newCardSection();
+  var section = CardService.newCardSection().setHeader('Event Status');
   section.addWidget(
     CardService.newDecoratedText()
-      .setText('Notice')
-      .setBottomLabel(escapeCardHtml(message || 'No event data available.'))
+      .setText(escapeCardHtml(message || 'No event data available.'))
       .setWrapText(true)
   );
 
@@ -5639,7 +5651,7 @@ function buildEmptyCard(message, retryContext, eventId) {
   if (resolvedEventId) {
     btnSet.addButton(
       CardService.newTextButton()
-        .setText('🔄 Retry')
+        .setText('🔄 Retry loading event')
         .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
         .setOnClickAction(
           CardService.newAction()
@@ -7042,6 +7054,7 @@ function onSyncAllCelebrations(e) {
             ? 'Yearly refreshes your opted-in reminders weekly on Mondays at 2:00 AM.'
             : 'Weekly background sync is off. Enable it in Reminder & Sync Settings if you want automatic weekly updates.'
         )
+        .setWrapText(true)
     );
 
     card.addSection(section);
@@ -7808,6 +7821,7 @@ if (typeof module !== 'undefined' && module.exports) {
     buildEmptyCard: buildEmptyCard,
     getBrowseFlowersUrl: getBrowseFlowersUrl,
     formatAddonErrorMessage: formatAddonErrorMessage,
+    formatGiftCardButtonLabel: formatGiftCardButtonLabel,
     onTreatAsCelebration: onTreatAsCelebration,
     isAuthorizationError: isAuthorizationError,
     handleAuthorizationError: handleAuthorizationError,
