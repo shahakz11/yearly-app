@@ -1344,7 +1344,7 @@ function onCalendarEventOpen(e) {
       );
     }
     if (isAuthorizationError(err)) {
-      return buildReauthorizationCard('Calendar Event');
+      return handleAuthorizationError('Calendar Event');
     }
     var retryContext = eventId ? { calendarId: calendarId || 'primary', eventId: eventId } : null;
     return buildEmptyCard(formatAddonErrorMessage(err), retryContext);
@@ -1405,13 +1405,82 @@ function isAuthorizationError(err) {
 }
 
 /**
- * Builds a clear re-authorization card explaining the exact least-privilege scopes
- * declared in gas/appsscript.json without requesting any additional scopes.
+ * Safely resolves the Google Workspace OAuth authorization URL for the current script.
+ * Returns an empty string when unavailable or when ScriptApp.getAuthorizationInfo throws.
+ *
+ * @return {string}
+ */
+function resolveAuthorizationUrl() {
+  try {
+    if (
+      typeof ScriptApp !== 'undefined' &&
+      typeof ScriptApp.getAuthorizationInfo === 'function' &&
+      ScriptApp.AuthMode &&
+      ScriptApp.AuthMode.FULL
+    ) {
+      var authInfo = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
+      if (authInfo && typeof authInfo.getAuthorizationUrl === 'function') {
+        var url = authInfo.getAuthorizationUrl();
+        return typeof url === 'string' ? url.trim() : '';
+      }
+    }
+  } catch (err) {
+    logAddOnInfo('[Auto-Gifter] Unable to resolve OAuth authorization URL: ' + err);
+  }
+  return '';
+}
+
+/**
+ * Triggers Google Workspace's official OAuth consent flow when available,
+ * or falls back cleanly to the re-authorization card when unavailable or when
+ * an authorization URL cannot be resolved.
  *
  * @param {string} [contextLabel]
  * @return {CardService.Card}
  */
-function buildReauthorizationCard(contextLabel) {
+function handleAuthorizationError(contextLabel) {
+  var authUrl = resolveAuthorizationUrl();
+  if (
+    authUrl &&
+    typeof CardService !== 'undefined' &&
+    typeof CardService.newAuthorizationException === 'function'
+  ) {
+    var authException = CardService.newAuthorizationException();
+    if (typeof authException.setAuthorizationUrl === 'function') {
+      authException.setAuthorizationUrl(authUrl);
+    }
+    if (typeof authException.setResourceDisplayName === 'function') {
+      authException.setResourceDisplayName('Yearly for Google Calendar');
+    }
+    if (typeof authException.setCustomUiCallback === 'function') {
+      authException.setCustomUiCallback('buildReauthorizationCard');
+    }
+    if (typeof authException.throwException === 'function') {
+      authException.throwException();
+    }
+    throw authException;
+  }
+  return buildReauthorizationCard(contextLabel, authUrl);
+}
+
+/**
+ * Builds a plain-language re-authorization card that launches Google Workspace's
+ * OAuth consent flow and reloads the Add-on after permission grant.
+ *
+ * @param {string|Object} [contextLabel]
+ * @param {string} [authUrl]
+ * @return {CardService.Card}
+ */
+function buildReauthorizationCard(contextLabel, authUrl) {
+  var resolvedContext = 'Yearly Add-on';
+  if (typeof contextLabel === 'string' && contextLabel.trim()) {
+    resolvedContext = contextLabel.trim();
+  } else if (contextLabel && typeof contextLabel === 'object' && contextLabel.calendar) {
+    resolvedContext = 'Calendar Event';
+  }
+
+  var resolvedAuthUrl = typeof authUrl === 'string' ? authUrl.trim() : resolveAuthorizationUrl();
+
   var card = CardService.newCardBuilder().setHeader(
     buildCardHeader('Yearly 🌸', 'Authorization Required')
   );
@@ -1419,27 +1488,56 @@ function buildReauthorizationCard(contextLabel) {
   var section = CardService.newCardSection().setHeader('Reconnect Google Calendar');
   section.addWidget(
     CardService.newDecoratedText()
-      .setTopLabel(escapeCardHtml(contextLabel || 'Yearly Add-on'))
+      .setTopLabel(escapeCardHtml(resolvedContext))
       .setText('<b>Re-authorize Yearly to continue</b>')
       .setBottomLabel(
-        'Your Google Workspace authorization for Yearly expired or is missing required permissions. Re-authorize the add-on so it can read celebrations, optionally add gift links/reminders, and manage weekly sync.'
+        'Your Google Calendar access for Yearly expired or needs permission. Reconnect so Yearly can find celebrations, add optional gift reminders, and manage weekly sync.'
       )
       .setWrapText(true)
   );
 
   section.addWidget(
     CardService.newTextParagraph().setText(
-      '<b>Required permissions (gas/appsscript.json):</b><br>' +
-        '• Calendar events &amp; Calendar list (read-only) to detect celebrations<br>' +
-        '• Current Calendar event access to render sidebar cards and opt-in links<br>' +
-        '• Apps Script triggers to maintain or prune background weekly sync'
+      '<b>What Yearly accesses:</b><br>' +
+        '• View your calendars and events to detect upcoming celebrations<br>' +
+        '• Update opted-in events with gift ideas and reminders<br>' +
+        '• Run optional weekly sync when you turn it on'
     )
   );
 
-  var retryBtn = CardService.newTextButton()
-    .setText('🔄 Retry Connection')
-    .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-    .setOnClickAction(CardService.newAction().setFunctionName('onCalendarHomepage'));
+  var primaryBtn = CardService.newTextButton().setTextButtonStyle(
+    CardService.TextButtonStyle.FILLED
+  );
+
+  if (resolvedAuthUrl) {
+    primaryBtn.setText('Authorize Google Calendar');
+    if (
+      typeof CardService !== 'undefined' &&
+      typeof CardService.newAuthorizationAction === 'function' &&
+      typeof primaryBtn.setAuthorizationAction === 'function'
+    ) {
+      primaryBtn.setAuthorizationAction(
+        CardService.newAuthorizationAction().setAuthorizationUrl(resolvedAuthUrl)
+      );
+    } else {
+      var authOpenLink = CardService.newOpenLink()
+        .setUrl(resolvedAuthUrl)
+        .setOpenAs(CardService.OpenAs.OVERLAY);
+      if (
+        typeof CardService !== 'undefined' &&
+        CardService.OnClose &&
+        CardService.OnClose.RELOAD_ADD_ON &&
+        typeof authOpenLink.setOnClose === 'function'
+      ) {
+        authOpenLink.setOnClose(CardService.OnClose.RELOAD_ADD_ON);
+      }
+      primaryBtn.setOpenLink(authOpenLink);
+    }
+  } else {
+    primaryBtn
+      .setText('Retry Connection')
+      .setOnClickAction(CardService.newAction().setFunctionName('onCalendarHomepage'));
+  }
 
   var helpBtn = CardService.newTextButton()
     .setText('Re-authorization Help')
@@ -1449,7 +1547,7 @@ function buildReauthorizationCard(contextLabel) {
         .setOpenAs(CardService.OpenAs.FULL_SIZE)
     );
 
-  section.addWidget(CardService.newButtonSet().addButton(retryBtn).addButton(helpBtn));
+  section.addWidget(CardService.newButtonSet().addButton(primaryBtn).addButton(helpBtn));
   card.addSection(section);
   return card.build();
 }
@@ -1646,7 +1744,7 @@ function onCalendarHomepage(_e) {
       _obs.log('ERROR', 'AddOn:onCalendarHomepage', (err && err.message) || String(err), {}, err);
     }
     if (isAuthorizationError(err)) {
-      return buildReauthorizationCard('Calendar Homepage');
+      return handleAuthorizationError('Calendar Homepage');
     }
     var fallbackCard = CardService.newCardBuilder().setHeader(
       buildCardHeader('Yearly 🌸', 'Calendar Assistant')
@@ -3140,7 +3238,7 @@ function onTreatAsCelebration(e) {
       _obs.log('ERROR', 'AddOn:onTreatAsCelebration', (err && err.message) || String(err), {}, err);
     }
     if (isAuthorizationError(err)) {
-      return buildReauthorizationCard('Calendar Event');
+      return handleAuthorizationError('Calendar Event');
     }
     var retryContext = eventId ? { calendarId: calendarId, eventId: eventId } : null;
     return buildEmptyCard(formatAddonErrorMessage(err), retryContext);
@@ -3726,6 +3824,9 @@ function onSyncAllCelebrations(e) {
       defaultTimeZone: defaultTimeZone,
       includeDateMeta: true,
       onFetchError: function (_cal, err, _calIndex, calName) {
+        if (isAuthorizationError(err)) {
+          throw err;
+        }
         logAddOnInfo('[Auto-Gifter] Error fetching events from ' + calName + ': ' + err);
       },
     });
@@ -3988,6 +4089,26 @@ function onSyncAllCelebrations(e) {
     }
 
     return CardService.newActionResponseBuilder().setNavigation(nav).build();
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      logAddOnInfo('[Auto-Gifter] Authorization error in onSyncAllCelebrations: ' + err);
+      if (_obs) {
+        _obs.log(
+          'ERROR',
+          'AddOn:onSyncAllCelebrations',
+          (err && err.message) || String(err),
+          {},
+          err
+        );
+      }
+      var reauthCard = handleAuthorizationError('Sync Celebrations');
+      var authNav = CardService.newNavigation();
+      if (typeof authNav.updateCard === 'function') {
+        authNav.updateCard(reauthCard);
+      }
+      return CardService.newActionResponseBuilder().setNavigation(authNav).build();
+    }
+    throw err;
   } finally {
     releaseUserLock(lock);
   }
@@ -4521,6 +4642,7 @@ if (typeof module !== 'undefined' && module.exports) {
     formatAddonErrorMessage: formatAddonErrorMessage,
     onTreatAsCelebration: onTreatAsCelebration,
     isAuthorizationError: isAuthorizationError,
+    handleAuthorizationError: handleAuthorizationError,
     buildReauthorizationCard: buildReauthorizationCard,
     createReminderSettingsSection: createReminderSettingsSection,
     onSaveAddonSettings: onSaveAddonSettings,

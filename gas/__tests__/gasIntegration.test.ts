@@ -3,6 +3,8 @@ import path from 'path';
 import {
   setupGasGlobals,
   resetGasGlobals,
+  MockCardService,
+  MockAuthorizationException,
   MockCalendarAdvancedService,
   MockPropertiesService,
   MockScriptApp,
@@ -1899,9 +1901,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
 
-    it('onCalendarEventOpen catches OAuth/authorization exceptions and returns a clear re-authorization card matching appsscript.json scopes and openLinkUrlPrefixes', () => {
-      const manifest = require('../appsscript.json');
-      const allowedPrefixes: string[] = manifest.addOns.common.openLinkUrlPrefixes;
+    it('onCalendarEventOpen launches Workspace OAuth AuthorizationException with consent URL and custom UI callback', () => {
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-event-test';
+      MockScriptApp.setAuthorizationUrl(consentUrl);
+      const authInfoSpy = jest.spyOn(MockScriptApp, 'getAuthorizationInfo');
       const getSpy = jest
         .spyOn(MockCalendarAdvancedService.Events, 'get')
         .mockImplementation(() => {
@@ -1911,35 +1914,29 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         });
 
       try {
-        const card = AddOn.onCalendarEventOpen({
-          calendar: { calendarId: 'primary', id: 'evt_oauth_err' },
-        });
-
-        expect(card.type).toBe('Card');
-        expect(card.header.subtitle).toBe('Authorization Required');
-        const serialized = JSON.stringify(card);
-        expect(serialized).toContain('Re-authorize Yearly');
-        expect(serialized).toContain('Calendar events');
-        expect(serialized).toContain('Apps Script triggers');
-
-        // Verify any openLink URL in the re-authorization card is allowlisted in appsscript.json
-        const buttonSets = card.sections
-          .flatMap((s: any) => s.widgets)
-          .filter((w: any) => w.type === 'ButtonSet');
-        const openLinkUrls = buttonSets
-          .flatMap((bs: any) => bs.buttons)
-          .filter((b: any) => b.openLink && b.openLink.url)
-          .map((b: any) => b.openLink.url as string);
-        expect(openLinkUrls.length).toBeGreaterThanOrEqual(1);
-        for (const url of openLinkUrls) {
-          expect(allowedPrefixes.some((prefix) => url.startsWith(prefix))).toBe(true);
+        let caught: any = null;
+        try {
+          AddOn.onCalendarEventOpen({
+            calendar: { calendarId: 'primary', id: 'evt_oauth_err' },
+          });
+        } catch (err) {
+          caught = err;
         }
+
+        expect(caught).toBeInstanceOf(MockAuthorizationException);
+        expect(authInfoSpy).toHaveBeenCalledWith(MockScriptApp.AuthMode.FULL);
+        expect(caught.authorizationUrl).toBe(consentUrl);
+        expect(caught.resourceDisplayName).toBe('Yearly for Google Calendar');
+        expect(caught.customUiCallback).toBe('buildReauthorizationCard');
       } finally {
         getSpy.mockRestore();
+        authInfoSpy.mockRestore();
       }
     });
 
-    it('onCalendarHomepage catches OAuth/authorization exceptions and returns a clear re-authorization card', () => {
+    it('onCalendarHomepage launches Workspace OAuth AuthorizationException with consent URL and custom UI callback', () => {
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-home-test';
+      MockScriptApp.setAuthorizationUrl(consentUrl);
       const propsSpy = jest
         .spyOn(MockPropertiesService, 'getUserProperties')
         .mockImplementation(() => {
@@ -1947,15 +1944,238 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         });
 
       try {
-        const card = AddOn.onCalendarHomepage({});
-        expect(card.type).toBe('Card');
-        expect(card.header.subtitle).toBe('Authorization Required');
-        const serialized = JSON.stringify(card);
-        expect(serialized).toContain('Reconnect Google Calendar');
-        expect(serialized).toContain('Re-authorize Yearly');
-        expect(serialized).toContain('Calendar Homepage');
+        let caught: any = null;
+        try {
+          AddOn.onCalendarHomepage({});
+        } catch (err) {
+          caught = err;
+        }
+
+        expect(caught).toBeInstanceOf(MockAuthorizationException);
+        expect(caught.authorizationUrl).toBe(consentUrl);
+        expect(caught.resourceDisplayName).toBe('Yearly for Google Calendar');
+        expect(caught.customUiCallback).toBe('buildReauthorizationCard');
       } finally {
         propsSpy.mockRestore();
+      }
+    });
+
+    it('buildReauthorizationCard uses plain-language copy without internal paths/jargon, wires Authorize Google Calendar via AuthorizationAction, and keeps all openLink URLs compliant with appsscript.json', () => {
+      const manifest = require('../appsscript.json');
+      const allowedPrefixes: string[] = manifest.addOns.common.openLinkUrlPrefixes;
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-card-test';
+
+      const card = AddOn.buildReauthorizationCard('Calendar Event', consentUrl);
+      expect(card.type).toBe('Card');
+      expect(card.header.subtitle).toBe('Authorization Required');
+
+      const serialized = JSON.stringify(card);
+      expect(serialized).toContain('Reconnect Google Calendar');
+      expect(serialized).toContain('Re-authorize Yearly to continue');
+      expect(serialized).toContain('What Yearly accesses:');
+      expect(serialized).toContain(
+        'View your calendars and events to detect upcoming celebrations'
+      );
+      expect(serialized).toContain('Update opted-in events with gift ideas and reminders');
+      expect(serialized).toContain('Run optional weekly sync when you turn it on');
+      expect(serialized).not.toContain('gas/appsscript.json');
+      expect(serialized).not.toContain('Apps Script triggers');
+
+      const buttons = card.sections
+        .flatMap((s: any) => s.widgets)
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons);
+
+      const authBtn = buttons.find((b: any) => b.text === 'Authorize Google Calendar');
+      expect(authBtn).toBeDefined();
+      expect(authBtn.style).toBe('FILLED');
+      expect(authBtn.authorizationAction).toEqual({
+        type: 'AuthorizationAction',
+        authorizationUrl: consentUrl,
+      });
+      expect(authBtn.onClickAction).toBeNull();
+
+      const helpBtn = buttons.find((b: any) => b.text === 'Re-authorization Help');
+      expect(helpBtn).toBeDefined();
+      expect(helpBtn.openLink.url).toBe('https://yearly.click/support.html');
+
+      const openLinkUrls = buttons
+        .filter((b: any) => b.openLink && b.openLink.url)
+        .map((b: any) => b.openLink.url as string);
+      expect(openLinkUrls.length).toBeGreaterThanOrEqual(1);
+      for (const url of openLinkUrls) {
+        expect(allowedPrefixes.some((prefix) => url.startsWith(prefix))).toBe(true);
+      }
+
+      // Also verify custom UI callback invocation passing an event object instead of a string
+      const callbackCard = AddOn.buildReauthorizationCard(
+        { calendar: { calendarId: 'primary', id: 'evt_1' } },
+        consentUrl
+      );
+      expect(JSON.stringify(callbackCard)).toContain('Calendar Event');
+      expect(JSON.stringify(callbackCard)).not.toContain('[object Object]');
+    });
+
+    it('buildReauthorizationCard falls back to OpenLink with OVERLAY and OnClose.RELOAD_ADD_ON when AuthorizationAction is unavailable', () => {
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-overlay-test';
+      const origNewAuthAction = MockCardService.newAuthorizationAction;
+      (MockCardService as any).newAuthorizationAction = undefined;
+
+      try {
+        const card = AddOn.buildReauthorizationCard('Calendar Homepage', consentUrl);
+        const buttons = card.sections
+          .flatMap((s: any) => s.widgets)
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((bs: any) => bs.buttons);
+        const authBtn = buttons.find((b: any) => b.text === 'Authorize Google Calendar');
+        expect(authBtn).toBeDefined();
+        expect(authBtn.openLink).toEqual({
+          type: 'OpenLink',
+          url: consentUrl,
+          openAs: 'OVERLAY',
+          onClose: 'RELOAD_ADD_ON',
+        });
+      } finally {
+        (MockCardService as any).newAuthorizationAction = origNewAuthAction;
+      }
+    });
+
+    it('handleAuthorizationError falls back cleanly to buildReauthorizationCard when AuthorizationException is unavailable or getAuthorizationInfo throws/returns empty', () => {
+      const origNewAuthEx = MockCardService.newAuthorizationException;
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-fallback';
+      MockScriptApp.setAuthorizationUrl(consentUrl);
+
+      try {
+        // Case 1: CardService.newAuthorizationException unavailable -> returns card with Authorize button
+        (MockCardService as any).newAuthorizationException = undefined;
+        const cardWithUrl = AddOn.handleAuthorizationError('Calendar Homepage');
+        expect(cardWithUrl.type).toBe('Card');
+        expect(JSON.stringify(cardWithUrl)).toContain('Authorize Google Calendar');
+        expect(JSON.stringify(cardWithUrl)).toContain(consentUrl);
+      } finally {
+        (MockCardService as any).newAuthorizationException = origNewAuthEx;
+      }
+
+      // Case 2: ScriptApp.getAuthorizationInfo returns empty URL -> safe manual retry fallback
+      MockScriptApp.setAuthorizationUrl('');
+      const cardEmptyUrl = AddOn.handleAuthorizationError('Calendar Event');
+      expect(cardEmptyUrl.type).toBe('Card');
+      const emptyButtons = cardEmptyUrl.sections
+        .flatMap((s: any) => s.widgets)
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons);
+      expect(emptyButtons.some((b: any) => b.text === 'Retry Connection')).toBe(true);
+      expect(
+        emptyButtons.some(
+          (b: any) => b.openLink && b.openLink.url === 'https://yearly.click/support.html'
+        )
+      ).toBe(true);
+
+      // Case 3: ScriptApp.getAuthorizationInfo throws -> does not crash, falls back cleanly
+      const authInfoSpy = jest
+        .spyOn(MockScriptApp, 'getAuthorizationInfo')
+        .mockImplementation(() => {
+          throw new Error('Auth info unavailable');
+        });
+      try {
+        const cardAfterThrow = AddOn.handleAuthorizationError('Calendar Event');
+        expect(cardAfterThrow.type).toBe('Card');
+        expect(JSON.stringify(cardAfterThrow)).toContain('Re-authorization Help');
+      } finally {
+        authInfoSpy.mockRestore();
+      }
+    });
+
+    it('onSyncAllCelebrations propagates OAuth errors from listEventsInRange, launches consent flow instead of 0 Celebrations Enriched, and releases the user lock', () => {
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-sync-test';
+      MockScriptApp.setAuthorizationUrl(consentUrl);
+      const userLock = MockLockService.getUserLock();
+      const listSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation(() => {
+          throw new Error(
+            'Exception: You do not have permission to call Calendar.Events.list. Required permissions: https://www.googleapis.com/auth/calendar.events'
+          );
+        });
+
+      try {
+        let caught: any = null;
+        try {
+          AddOn.onSyncAllCelebrations({});
+        } catch (err) {
+          caught = err;
+        }
+
+        expect(caught).toBeInstanceOf(MockAuthorizationException);
+        expect(caught.authorizationUrl).toBe(consentUrl);
+        expect(caught.resourceDisplayName).toBe('Yearly for Google Calendar');
+        expect(caught.customUiCallback).toBe('buildReauthorizationCard');
+
+        // User lock must be released even when OAuth exception aborts sync
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        listSpy.mockRestore();
+      }
+    });
+
+    it('onSyncAllCelebrations returns a re-authorization card ActionResponse and releases user lock when AuthorizationException is unavailable, while still skipping non-auth secondary calendar errors', () => {
+      const consentUrl = 'https://accounts.google.com/o/oauth2/auth?client_id=yearly-sync-fallback';
+      MockScriptApp.setAuthorizationUrl(consentUrl);
+      const userLock = MockLockService.getUserLock();
+      const origNewAuthEx = MockCardService.newAuthorizationException;
+      (MockCardService as any).newAuthorizationException = undefined;
+
+      const listAuthSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation(() => {
+          throw new Error('Authorization is required to perform that action.');
+        });
+
+      try {
+        const response = AddOn.onSyncAllCelebrations({});
+        expect(response.type).toBe('ActionResponse');
+        const updatedCard = response.navigation.updateCard;
+        expect(updatedCard.type).toBe('Card');
+        expect(updatedCard.header.subtitle).toBe('Authorization Required');
+        const serialized = JSON.stringify(updatedCard);
+        expect(serialized).toContain('Sync Celebrations');
+        expect(serialized).toContain('Authorize Google Calendar');
+        expect(serialized).not.toContain('0 Celebrations Enriched');
+        expect(serialized).not.toContain('gas/appsscript.json');
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        listAuthSpy.mockRestore();
+        (MockCardService as any).newAuthorizationException = origNewAuthEx;
+      }
+
+      // Non-auth error on a secondary calendar should still be logged and skipped without aborting sync
+      MockCalendarAdvancedService.addCalendar({
+        id: 'secondary_flaky@group.calendar.google.com',
+        summary: 'Secondary Holidays',
+        accessRole: 'reader',
+        timeZone: 'America/New_York',
+      });
+      const origList = MockCalendarAdvancedService.Events.list;
+      const listMixedSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation((calId: string, opts?: any) => {
+          if (calId === 'secondary_flaky@group.calendar.google.com') {
+            throw new Error('Backend Error 503: temporary calendar outage');
+          }
+          return origList.call(MockCalendarAdvancedService.Events, calId, opts);
+        });
+
+      try {
+        const response = AddOn.onSyncAllCelebrations({});
+        expect(response.type).toBe('ActionResponse');
+        const summaryCard = response.navigation.pushCard || response.navigation.updateCard;
+        expect(JSON.stringify(summaryCard)).toContain('Celebrations Enriched');
+        expect(userLock.hasLock()).toBe(false);
+      } finally {
+        listMixedSpy.mockRestore();
       }
     });
   });

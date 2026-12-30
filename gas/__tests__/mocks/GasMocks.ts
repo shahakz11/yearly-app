@@ -26,6 +26,11 @@ export class MockCardService {
     OVERLAY: 'OVERLAY',
   };
 
+  static OnClose = {
+    NOTHING: 'NOTHING',
+    RELOAD_ADD_ON: 'RELOAD_ADD_ON',
+  };
+
   static TextButtonStyle = {
     FILLED: 'FILLED',
     TEXT: 'TEXT',
@@ -107,6 +112,14 @@ export class MockCardService {
 
   static newNavigation() {
     return new MockNavigation();
+  }
+
+  static newAuthorizationAction() {
+    return new MockAuthorizationAction();
+  }
+
+  static newAuthorizationException() {
+    return new MockAuthorizationException();
   }
 }
 
@@ -415,6 +428,7 @@ export class MockTextButton {
   private openLink: any = null;
   private onClickAction: any = null;
   private onClickOpenLinkAction: any = null;
+  private authorizationAction: any = null;
 
   setText(t: string) {
     this.text = t;
@@ -441,6 +455,11 @@ export class MockTextButton {
     return this;
   }
 
+  setAuthorizationAction(a: any) {
+    this.authorizationAction = a;
+    return this;
+  }
+
   build() {
     return {
       type: 'TextButton',
@@ -449,6 +468,7 @@ export class MockTextButton {
       openLink: this.openLink ? this.openLink.build() : null,
       onClickAction: this.onClickAction ? this.onClickAction.build() : null,
       onClickOpenLinkAction: this.onClickOpenLinkAction ? this.onClickOpenLinkAction.build() : null,
+      authorizationAction: this.authorizationAction ? this.authorizationAction.build() : null,
     };
   }
 }
@@ -456,6 +476,7 @@ export class MockTextButton {
 export class MockOpenLink {
   private url = '';
   private openAs = 'FULL_SIZE';
+  private onClose = 'NOTHING';
 
   setUrl(u: string) {
     this.url = u;
@@ -467,12 +488,64 @@ export class MockOpenLink {
     return this;
   }
 
+  setOnClose(oc: string) {
+    this.onClose = oc;
+    return this;
+  }
+
   build() {
     return {
       type: 'OpenLink',
       url: this.url,
       openAs: this.openAs,
+      onClose: this.onClose,
     };
+  }
+}
+
+export class MockAuthorizationAction {
+  private authorizationUrl = '';
+
+  setAuthorizationUrl(url: string) {
+    this.authorizationUrl = url;
+    return this;
+  }
+
+  build() {
+    return {
+      type: 'AuthorizationAction',
+      authorizationUrl: this.authorizationUrl,
+    };
+  }
+}
+
+export class MockAuthorizationException extends Error {
+  public authorizationUrl = '';
+  public resourceDisplayName = '';
+  public customUiCallback = '';
+
+  constructor() {
+    super('AuthorizationException');
+    this.name = 'AuthorizationException';
+  }
+
+  setAuthorizationUrl(url: string) {
+    this.authorizationUrl = url;
+    return this;
+  }
+
+  setResourceDisplayName(name: string) {
+    this.resourceDisplayName = name;
+    return this;
+  }
+
+  setCustomUiCallback(callback: string) {
+    this.customUiCallback = callback;
+    return this;
+  }
+
+  throwException(): never {
+    throw this;
   }
 }
 
@@ -1154,6 +1227,14 @@ export class MockTriggerBuilder {
 
 export class MockScriptApp {
   private static triggers: MockTrigger[] = [];
+  private static authorizationUrl = 'https://accounts.google.com/o/oauth2/auth?mock=yearly';
+
+  static AuthMode = {
+    NONE: 'NONE',
+    CUSTOM_FUNCTION: 'CUSTOM_FUNCTION',
+    LIMITED: 'LIMITED',
+    FULL: 'FULL',
+  };
 
   static WeekDay = {
     MONDAY: 'MONDAY',
@@ -1164,6 +1245,17 @@ export class MockScriptApp {
     SATURDAY: 'SATURDAY',
     SUNDAY: 'SUNDAY',
   };
+
+  static getAuthorizationInfo(_authMode?: string) {
+    const url = MockScriptApp.authorizationUrl;
+    return {
+      getAuthorizationUrl: () => url,
+    };
+  }
+
+  static setAuthorizationUrl(url: string) {
+    MockScriptApp.authorizationUrl = url;
+  }
 
   static newTrigger(functionName: string) {
     return new MockTriggerBuilder(functionName);
@@ -1185,6 +1277,7 @@ export class MockScriptApp {
 
   static reset() {
     MockScriptApp.triggers = [];
+    MockScriptApp.authorizationUrl = 'https://accounts.google.com/o/oauth2/auth?mock=yearly';
   }
 }
 
