@@ -46,9 +46,14 @@ var GIFT_HISTORY_KEY = 'autogifter_gift_history';
 var IGNORED_EVENTS_KEY = 'autogifter_ignored_events';
 var SETTINGS_KEY = 'autogifter_settings';
 var SYNC_COOLDOWN_MS = 15 * 60 * 1000;
+var SYNC_PROGRESS_BROADCAST_INTERVAL_MS = 100;
 var localSyncLockHeld = false;
 var inFlightSyncPromise = null;
 var inFlightSyncInteractive = false;
+var lastBroadcastStage = null;
+var lastBroadcastSentAt = 0;
+var pendingProgressBroadcast = null;
+var pendingProgressTimer = null;
 
 function getLastSyncAt() {
   if (
@@ -430,19 +435,8 @@ async function openOrFocusGoogleCalendar() {
   });
 }
 
-function broadcastSyncProgress(progress, startTime) {
-  if (!progress || typeof progress !== 'object') return;
-  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.set({
-      yearly_sync_status: {
-        inProgress: true,
-        startTime: startTime,
-        stage: progress.stage || 'syncing',
-        progress: progress,
-        lastError: null,
-      },
-    });
-  }
+function sendSyncProgressMessage(progress) {
+  lastBroadcastSentAt = Date.now();
   if (
     typeof chrome !== 'undefined' &&
     chrome.runtime &&
@@ -453,6 +447,67 @@ function broadcastSyncProgress(progress, startTime) {
         void (chrome.runtime && chrome.runtime.lastError);
       });
     } catch (_) {}
+  }
+}
+
+function clearPendingProgressBroadcast(resetStage) {
+  if (pendingProgressTimer !== null) {
+    clearTimeout(pendingProgressTimer);
+    pendingProgressTimer = null;
+  }
+  pendingProgressBroadcast = null;
+  if (resetStage) {
+    lastBroadcastStage = null;
+    lastBroadcastSentAt = 0;
+  }
+}
+
+function broadcastSyncProgress(progress, startTime) {
+  if (!progress || typeof progress !== 'object') return;
+
+  var stage = progress.stage || 'syncing';
+  var isStageChange = stage !== lastBroadcastStage;
+  var isCompleteProgress =
+    stage === 'complete' ||
+    progress.percent >= 100 ||
+    (typeof progress.current === 'number' &&
+      typeof progress.total === 'number' &&
+      progress.total > 0 &&
+      progress.current >= progress.total);
+
+  if (isStageChange) {
+    lastBroadcastStage = stage;
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({
+        yearly_sync_status: {
+          inProgress: true,
+          startTime: startTime,
+          stage: stage,
+          progress: progress,
+          lastError: null,
+        },
+      });
+    }
+  }
+
+  var now = Date.now();
+  var elapsed = now - lastBroadcastSentAt;
+
+  if (isStageChange || isCompleteProgress || elapsed >= SYNC_PROGRESS_BROADCAST_INTERVAL_MS) {
+    clearPendingProgressBroadcast(false);
+    sendSyncProgressMessage(progress);
+    return;
+  }
+
+  pendingProgressBroadcast = progress;
+  if (pendingProgressTimer === null) {
+    var delay = Math.max(1, SYNC_PROGRESS_BROADCAST_INTERVAL_MS - elapsed);
+    pendingProgressTimer = setTimeout(function () {
+      pendingProgressTimer = null;
+      var latest = pendingProgressBroadcast;
+      pendingProgressBroadcast = null;
+      sendSyncProgressMessage(latest);
+    }, delay);
   }
 }
 
@@ -627,6 +682,7 @@ function performBackgroundSync(options) {
             ? savedSettings.selectedCalendarIds
             : null;
 
+      clearPendingProgressBroadcast(true);
       var oauthOpts = {
         onProgress: function (progress) {
           broadcastSyncProgress(progress, syncStartTime);
@@ -639,6 +695,7 @@ function performBackgroundSync(options) {
         oauthOpts.selectedCalendarIds = selectedCalendarIds;
       }
       var res = await storage.fetchCalendarEventsViaOAuth(syncDays, isInteractive, oauthOpts);
+      clearPendingProgressBroadcast(true);
 
       if (res && res.ok && res.data && res.data.sync) {
         var events = await filterIgnoredFromStorage(res.data.sync.events || []);
@@ -716,6 +773,7 @@ function performBackgroundSync(options) {
       }
       return { ok: false, error: caughtMsg };
     } finally {
+      clearPendingProgressBroadcast(true);
       if (lockId) {
         await releaseSyncLock();
       }
