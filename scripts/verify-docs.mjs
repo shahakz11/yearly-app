@@ -538,12 +538,42 @@ if (sendFlowersData) {
     );
   }
 
-  const sfBouquetImgs = [...sfHtml.matchAll(/<img\b[^>]*cdn\.floristone\.com[^>]*>/gi)].map(
-    (m) => m[0]
+  const sfHeroPreviewMatch = sfHtml.match(
+    /<img\b[^>]*\bsrc\s*=\s*["']https:\/\/cdn\.floristone\.com\/small\/B07_t1\.jpg["'][^>]*>/i
   );
+  if (!sfHeroPreviewMatch) {
+    fail(
+      'docs/send-flowers-from-google-calendar/index.html: missing above-the-fold hero FloristOne preview <img>'
+    );
+  } else {
+    const sfHeroTag = sfHeroPreviewMatch[0];
+    const sfHeroOk =
+      /\bwidth\s*=\s*["']\d+["']/i.test(sfHeroTag) &&
+      /\bheight\s*=\s*["']\d+["']/i.test(sfHeroTag) &&
+      /\bdecoding\s*=\s*["']async["']/i.test(sfHeroTag) &&
+      !/\bloading\s*=\s*["']lazy["']/i.test(sfHeroTag);
+    if (sfHeroOk) {
+      pass(
+        'docs/send-flowers-from-google-calendar/index.html: above-the-fold hero preview <img> is eager with explicit width, height, and decoding="async"'
+      );
+    } else {
+      fail(
+        'docs/send-flowers-from-google-calendar/index.html: hero preview <img> must be eager with explicit width, height, and decoding="async"'
+      );
+    }
+  }
+
+  const sfBouquetsSectionMatch = sfHtml.match(
+    /<section\b[^>]*\bid\s*=\s*["']curated-bouquets["'][^>]*>([\s\S]*?)<\/section>/i
+  );
+  const sfBouquetImgs = sfBouquetsSectionMatch
+    ? [...sfBouquetsSectionMatch[1].matchAll(/<img\b[^>]*cdn\.floristone\.com[^>]*>/gi)].map(
+        (m) => m[0]
+      )
+    : [];
   if (sfBouquetImgs.length !== 4) {
     fail(
-      `docs/send-flowers-from-google-calendar/index.html: expected 4 FloristOne bouquet <img> elements, found ${sfBouquetImgs.length}`
+      `docs/send-flowers-from-google-calendar/index.html: expected 4 FloristOne bouquet <img> elements in #curated-bouquets, found ${sfBouquetImgs.length}`
     );
   } else {
     const invalidSfImgs = sfBouquetImgs.filter(
@@ -555,7 +585,7 @@ if (sendFlowersData) {
     );
     if (invalidSfImgs.length === 0) {
       pass(
-        'docs/send-flowers-from-google-calendar/index.html: all 4 FloristOne bouquet <img> elements have loading="lazy", decoding="async", width, and height'
+        'docs/send-flowers-from-google-calendar/index.html: all 4 FloristOne #curated-bouquets <img> elements have loading="lazy", decoding="async", width, and height'
       );
     } else {
       fail(
@@ -663,7 +693,7 @@ const LANDING_PAGES = [
   {
     page: 'send-flowers-from-google-calendar/index.html',
     expectedScript: '../assets/gwm-release-flag.js',
-    expectedCtaCount: 3,
+    expectedCtaCount: 4,
   },
   {
     page: 'yearly-vs-calendar-reminders-and-florists/index.html',
@@ -721,10 +751,10 @@ for (const { page, expectedScript, expectedCtaCount } of LANDING_PAGES) {
     );
   }
 }
-if (totalGwmCtas === 19) {
-  pass('all 5 landing pages declare 19 data-gwm-cta elements total');
+if (totalGwmCtas === 20) {
+  pass('all 5 landing pages declare 20 data-gwm-cta elements total');
 } else {
-  fail(`expected 19 total data-gwm-cta elements across 5 landing pages, found ${totalGwmCtas}`);
+  fail(`expected 20 total data-gwm-cta elements across 5 landing pages, found ${totalGwmCtas}`);
 }
 
 for (const llmsFile of ['llms.txt', 'llms-full.txt']) {
