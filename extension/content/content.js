@@ -76,6 +76,7 @@
     var activeBadgePairs = [];
     var chipKeyCounter = 0;
     var resizeListenerAttached = false;
+    var resizeRafScheduled = false;
     var BADGE_TARGET_SIZE_PX = 24;
     var BADGE_RIGHT_INSET_PX = 2;
     var BADGE_TALL_CHIP_THRESHOLD_PX = 34;
@@ -1091,29 +1092,72 @@
       return null;
     }
 
-    function positionBadgeForChip(chip, badge) {
-      if (!chip || !badge || !badge.style) return;
+    function computeBadgePosition(chip) {
+      if (!chip) return null;
+      var offsetLeft = chip.offsetLeft;
+      var offsetTop = chip.offsetTop;
+      var offsetWidth = chip.offsetWidth;
       var hasOffsetGeometry =
-        typeof chip.offsetLeft === 'number' &&
-        typeof chip.offsetTop === 'number' &&
-        typeof chip.offsetWidth === 'number';
-      if (!hasOffsetGeometry) return;
+        typeof offsetLeft === 'number' &&
+        typeof offsetTop === 'number' &&
+        typeof offsetWidth === 'number';
+      if (!hasOffsetGeometry) return null;
 
       var left = Math.max(
-        chip.offsetLeft,
-        chip.offsetLeft + chip.offsetWidth - BADGE_TARGET_SIZE_PX - BADGE_RIGHT_INSET_PX
+        offsetLeft,
+        offsetLeft + offsetWidth - BADGE_TARGET_SIZE_PX - BADGE_RIGHT_INSET_PX
       );
-      var top = chip.offsetTop;
-      if (typeof chip.offsetHeight === 'number' && chip.offsetHeight > 0) {
-        if (chip.offsetHeight <= BADGE_TALL_CHIP_THRESHOLD_PX) {
-          top = chip.offsetTop + Math.round((chip.offsetHeight - BADGE_TARGET_SIZE_PX) / 2);
+      var top = offsetTop;
+      var offsetHeight = chip.offsetHeight;
+      if (typeof offsetHeight === 'number' && offsetHeight > 0) {
+        if (offsetHeight <= BADGE_TALL_CHIP_THRESHOLD_PX) {
+          top = offsetTop + Math.round((offsetHeight - BADGE_TARGET_SIZE_PX) / 2);
         } else {
-          top = chip.offsetTop + BADGE_TALL_CHIP_TOP_INSET_PX;
+          top = offsetTop + BADGE_TALL_CHIP_TOP_INSET_PX;
         }
       }
 
-      badge.style.left = left + 'px';
-      badge.style.top = top + 'px';
+      return {
+        left: left + 'px',
+        top: top + 'px',
+      };
+    }
+
+    function applyBadgePosition(badge, coords) {
+      if (!badge || !badge.style || !coords) return false;
+      var didWrite = false;
+      if (badge.style.left !== coords.left) {
+        badge.style.left = coords.left;
+        didWrite = true;
+      }
+      if (badge.style.top !== coords.top) {
+        badge.style.top = coords.top;
+        didWrite = true;
+      }
+      return didWrite;
+    }
+
+    function positionBadgePairsBatched(pairs) {
+      if (!pairs || pairs.length === 0) return;
+      var measurements = [];
+      for (var i = 0; i < pairs.length; i++) {
+        var pair = pairs[i];
+        if (!pair || !pair.chip || !pair.badge || !pair.badge.style) continue;
+        var coords = computeBadgePosition(pair.chip);
+        if (coords) {
+          measurements.push({ badge: pair.badge, coords: coords });
+        }
+      }
+      for (var j = 0; j < measurements.length; j++) {
+        applyBadgePosition(measurements[j].badge, measurements[j].coords);
+      }
+    }
+
+    function positionBadgeForChip(chip, badge) {
+      if (!chip || !badge || !badge.style) return;
+      var coords = computeBadgePosition(chip);
+      if (!coords) return;
+      applyBadgePosition(badge, coords);
     }
 
     function registerBadgePair(chip, badge) {
@@ -1170,13 +1214,29 @@
 
     function repositionTrackedBadges() {
       pruneOrphanedBadges();
-      for (var i = 0; i < activeBadgePairs.length; i++) {
-        positionBadgeForChip(activeBadgePairs[i].chip, activeBadgePairs[i].badge);
-      }
+      positionBadgePairsBatched(activeBadgePairs);
     }
 
-    function injectBadge(chip, classification, rawTitle, eventDateInfo) {
+    function scheduleRepositionTrackedBadges() {
+      var raf =
+        typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+          ? window.requestAnimationFrame
+          : null;
+      if (!raf) {
+        repositionTrackedBadges();
+        return;
+      }
+      if (resizeRafScheduled) return;
+      resizeRafScheduled = true;
+      raf.call(window, function () {
+        resizeRafScheduled = false;
+        repositionTrackedBadges();
+      });
+    }
+
+    function injectBadge(chip, classification, rawTitle, eventDateInfo, options) {
       if (!chip || !classification || !chip.parentNode) return null;
+      var deferPosition = Boolean(options && options.deferPosition);
 
       var existingBadge = findBadgeForChip(chip);
       if (existingBadge) {
@@ -1193,7 +1253,9 @@
                 : '',
         });
         applyBadgeSentState(existingBadge, classification.recipientName || '', existingSentRecord);
-        positionBadgeForChip(chip, existingBadge);
+        if (!deferPosition) {
+          positionBadgeForChip(chip, existingBadge);
+        }
         return null;
       }
 
@@ -1254,7 +1316,9 @@
       chip.setAttribute('data-autogifter-injected', 'true');
       chip.setAttribute('data-yearly-badge', 'true');
       registerBadgePair(chip, badge);
-      positionBadgeForChip(chip, badge);
+      if (!deferPosition) {
+        positionBadgeForChip(chip, badge);
+      }
 
       return badge;
     }
@@ -1462,6 +1526,7 @@
       var seenEventIds = {};
       var seenBadgedEventIds = {};
       var suggestedBrand = null;
+      var pairsToPosition = [];
 
       if (shouldInject) {
         for (var p = 0; p < activeBadgePairs.length; p++) {
@@ -1522,7 +1587,7 @@
               chip.getAttribute('data-autogifter-injected') === 'true' ||
               chip.getAttribute('data-yearly-badge') === 'true';
             if (existingBadge && hasInjectedAttr) {
-              positionBadgeForChip(chip, existingBadge);
+              pairsToPosition.push({ chip: chip, badge: existingBadge });
               if (chipEventId) {
                 seenBadgedEventIds[chipEventId] = chip;
               }
@@ -1541,13 +1606,19 @@
         }
 
         if (needsBadgeInjection) {
-          var badge = injectBadge(chip, result, title, eventDateInfo);
+          var badge = injectBadge(chip, result, title, eventDateInfo, { deferPosition: true });
           if (badge) {
             injectedCount++;
+            pairsToPosition.push({ chip: chip, badge: badge });
             if (chipEventId) {
               seenBadgedEventIds[chipEventId] = chip;
             }
             updateChipCacheEntry(chip, title, result, true);
+          } else {
+            var fallbackExistingBadge = findBadgeForChip(chip);
+            if (fallbackExistingBadge) {
+              pairsToPosition.push({ chip: chip, badge: fallbackExistingBadge });
+            }
           }
         }
 
@@ -1591,6 +1662,10 @@
             source: 'dom',
           });
         }
+      }
+
+      if (pairsToPosition.length > 0) {
+        positionBadgePairsBatched(pairsToPosition);
       }
 
       if (shouldCollect) {
@@ -4035,7 +4110,7 @@
         typeof window.addEventListener === 'function'
       ) {
         resizeListenerAttached = true;
-        window.addEventListener('resize', repositionTrackedBadges);
+        window.addEventListener('resize', scheduleRepositionTrackedBadges);
       }
 
       return currentObserver;

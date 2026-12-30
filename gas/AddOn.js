@@ -16,6 +16,11 @@ var MANUAL_SYNC_BUDGET_MS = 3500;
 var MANUAL_SYNC_MAX_ENRICH = 10;
 var MANUAL_SYNC_PAGE_SIZE = 25;
 var WEEKLY_SYNC_BUDGET_MS = 270000;
+var EVENTS_LIST_MAX_RESULTS = 2500;
+var EVENTS_LIST_FIELDS =
+  'nextPageToken,items(id,summary,description,start,end,reminders,recurringEventId)';
+var CALENDAR_LIST_MAX_RESULTS = 250;
+var CALENDAR_LIST_FIELDS = 'nextPageToken,items(id,summary,primary,accessRole,timeZone)';
 var MAX_ENRICHMENT_SNAPSHOTS = 50;
 var SNAPSHOT_INDEX_PROP = 'autogifter_snapshot_index';
 var SNAPSHOT_PROP_PREFIX = 'autogifter_snap_';
@@ -448,7 +453,13 @@ function listAllCalendarListEntries() {
   try {
     var pageToken = null;
     do {
-      var args = pageToken ? { pageToken: pageToken } : {};
+      var args = {
+        maxResults: CALENDAR_LIST_MAX_RESULTS,
+        fields: CALENDAR_LIST_FIELDS,
+      };
+      if (pageToken) {
+        args.pageToken = pageToken;
+      }
       var resp = Calendar.CalendarList.list(args);
       if (resp && Array.isArray(resp.items)) {
         for (var i = 0; i < resp.items.length; i++) {
@@ -487,6 +498,8 @@ function listEventsInRange(calendarId, startDate, endDate) {
       timeMax: endDate.toISOString(),
       singleEvents: true,
       orderBy: 'startTime',
+      maxResults: EVENTS_LIST_MAX_RESULTS,
+      fields: EVENTS_LIST_FIELDS,
     };
     if (pageToken) {
       args.pageToken = pageToken;
@@ -7428,5 +7441,11 @@ if (typeof module !== 'undefined' && module.exports) {
     onShareGreetingEmail: onShareGreetingEmail,
     testEnrichmentInEditor: testEnrichmentInEditor,
     forceReauthorization: forceReauthorization,
+    listAllCalendarListEntries: listAllCalendarListEntries,
+    listEventsInRange: listEventsInRange,
+    EVENTS_LIST_MAX_RESULTS: EVENTS_LIST_MAX_RESULTS,
+    EVENTS_LIST_FIELDS: EVENTS_LIST_FIELDS,
+    CALENDAR_LIST_MAX_RESULTS: CALENDAR_LIST_MAX_RESULTS,
+    CALENDAR_LIST_FIELDS: CALENDAR_LIST_FIELDS,
   };
 }
