@@ -2276,4 +2276,78 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(localBag.autogifter_ignored_events.some((e: any) => e.id === 'evt-local-2')).toBe(true);
     expect(syncBag.autogifter_ignored_events.some((e: any) => e.id === 'evt-local-2')).toBe(true);
   });
+
+  describe('saveSettings celebration cache retention & background sync metadata', () => {
+    it('keeps cachedCelebrationsData warm on hasConnectedCalendar updates and invalidates only when fetch settings change', async () => {
+      setupMockEnvironment();
+      jest.resetModules();
+      const testCore = require('../../extension/core/CoreEngine.js');
+      (global as any).AutoGifterCore = testCore;
+      const testStorage = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = testStorage;
+
+      const cached = [
+        {
+          id: 'warm-evt-1',
+          recipientName: 'Warm Cache Friend',
+          celebrationType: 'birthday',
+          date: '2026-11-20',
+          daysUntil: 10,
+        },
+      ];
+      testStorage.saveCachedCelebrations(cached);
+      // Remove localStorage fallback so getCachedCelebrations() proves in-memory cache stays warm
+      (global as any).localStorage.removeItem('autogifter_cached_celebrations');
+      expect(testStorage.getCachedCelebrations()).toEqual(cached);
+
+      // Non-fetch settings must NOT wipe in-memory cachedCelebrationsData
+      await testStorage.saveSettings({ hasConnectedCalendar: true });
+      expect(testStorage.getCachedCelebrations()).toEqual(cached);
+
+      await testStorage.saveSettings({ showBadge: false, defaultTone: 'funny' });
+      expect(testStorage.getCachedCelebrations()).toEqual(cached);
+
+      // Changing syncWindowDays affects fetched celebrations -> invalidates in-memory cache
+      await testStorage.saveSettings({ syncWindowDays: 90 });
+      expect(testStorage.getCachedCelebrations()).toBeNull();
+
+      // Re-warm cache and verify selectedCalendarIds change invalidates it
+      testStorage.saveCachedCelebrations(cached);
+      (global as any).localStorage.removeItem('autogifter_cached_celebrations');
+      expect(testStorage.getCachedCelebrations()).toEqual(cached);
+
+      await testStorage.saveSettings({
+        selectedCalendarIds: ['primary', 'family@calendar.google.com'],
+      });
+      expect(testStorage.getCachedCelebrations()).toBeNull();
+    });
+
+    it('tags syncAllCelebrations responses with handledByBackground when the background worker handles sync', async () => {
+      const testEnv = setupMockEnvironment();
+      jest.resetModules();
+      const testCore = require('../../extension/core/CoreEngine.js');
+      (global as any).AutoGifterCore = testCore;
+      const testStorage = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = testStorage;
+
+      testEnv.chrome.runtime.sendMessage = jest.fn((_msg: any, cb?: (res: any) => void) => {
+        if (cb) {
+          cb({
+            ok: true,
+            data: {
+              sync: {
+                events: [{ id: 'bg-evt-1', recipientName: 'Background Friend' }],
+                scanned: 1,
+                enriched: 1,
+              },
+            },
+          });
+        }
+      });
+
+      const res = await testStorage.syncAllCelebrations(30, { interactive: false });
+      expect(res.ok).toBe(true);
+      expect(res.handledByBackground).toBe(true);
+    });
+  });
 });
