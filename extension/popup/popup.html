@@ -13,15 +13,27 @@
     <!-- Header -->
     <header class="popup-header">
       <div class="header-brand">
-        <img src="../icons/icon32.png" alt="Yearly" class="header-logo" width="28" height="28" />
+        <div class="header-logo-wrap" aria-hidden="true">
+          <img src="../icons/icon32.png" alt="" class="header-logo" width="24" height="24" />
+        </div>
         <div class="header-titles">
           <h1>Yearly</h1>
           <span class="header-subtitle">Google Calendar Assistant</span>
         </div>
       </div>
       <div class="header-controls">
+        <button id="syncAllEventsBtn" type="button" class="icon-button header-action-btn" title="Scan Calendar (Read-Only)" aria-label="Scan Calendar (Read-Only)">
+          <svg class="header-action-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <span class="sr-only">Scan Calendar (Read-Only)</span>
+        </button>
+        <button id="toggleQuickAddBtn" type="button" class="icon-button header-action-btn btn-quick-add-toggle hidden" title="Add Celebration" aria-label="Add Celebration" aria-expanded="false" aria-controls="celebrationCreatorCard">
+          <svg class="header-action-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          <span class="sr-only">Add Celebration</span>
+        </button>
         <span id="statusPill" class="status-pill idle not-connected" title="Not connected. Connect Google Calendar to sync celebrations."><span aria-hidden="true">○</span> Not Connected</span>
-        <button id="settingsToggleBtn" type="button" class="icon-button" title="Configure Settings" aria-label="Settings" aria-expanded="false" aria-controls="settingsDrawer"><span aria-hidden="true">⚙️</span></button>
+        <button id="settingsToggleBtn" type="button" class="icon-button" title="Configure Settings" aria-label="Settings" aria-expanded="false" aria-controls="settingsDrawer">
+          <svg class="header-action-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        </button>
       </div>
     </header>
 
@@ -219,14 +231,8 @@
       </div>
     </section>
 
-    <!-- Quick Sync & Actions Bar -->
-    <div class="sync-banner">
-      <div class="sync-banner-primary-row">
-        <button id="syncAllEventsBtn" type="button" class="btn btn-sync"><span aria-hidden="true">🔍</span> Scan Calendar (Read-Only)</button>
-        <button id="toggleQuickAddBtn" type="button" class="btn btn-quick-add-toggle hidden" aria-expanded="false" aria-controls="celebrationCreatorCard"><span aria-hidden="true">＋</span> Add Celebration</button>
-      </div>
-      <a id="browseAllFlowersBtn" class="btn btn-browse" href="https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=yearly_chrome_popup_browse" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">💐</span> Browse Flowers (US &amp; Canada)</a>
-      
+    <!-- Transient Sync Progress & Feedback Strip (zero height when idle) -->
+    <div id="syncStatusStrip" class="sync-status-strip hidden">
       <!-- Progress Bar with Running % -->
       <div id="syncProgressContainer" class="sync-progress-container hidden">
         <div class="sync-progress-header">
@@ -244,53 +250,63 @@
     <!-- Celebrations Container -->
     <main id="celebrationsContainer" class="celebrations-container">
       <h2 class="sr-only">Upcoming Celebrations</h2>
-      <div class="celebrations-summary">
-        <span>Upcoming Celebrations <span id="celebrationCount" class="celebration-count" data-testid="celebration-count">0</span></span>
-        <div class="popup-region-toggle" role="group" aria-label="Recipient region">
-          <button type="button" id="regionUSBtn" class="popup-region-btn active" data-region="US" aria-pressed="true"><span aria-hidden="true">🇺🇸</span> US/CA</button>
-          <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false"><span aria-hidden="true">🌍</span> Global</button>
-        </div>
-      </div>
-      <!-- Live Search & Occasion Filter Chips -->
+      <!-- Unified Single-Row Search & Filter Toolbar -->
       <div id="celebrationsFilters" class="celebrations-filters">
-        <div class="search-input-wrap">
-          <span class="search-input-icon" aria-hidden="true">🔍</span>
-          <input
-            type="search"
-            id="celebrationSearchInput"
-            class="celebration-search-input"
-            placeholder="Search celebrations or names..."
-            aria-label="Search celebrations or names"
-            autocomplete="off"
-          />
+        <div class="celebrations-toolbar">
+          <div class="search-input-wrap">
+            <svg class="search-input-svg" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input
+              type="search"
+              id="celebrationSearchInput"
+              class="celebration-search-input"
+              placeholder="Search celebrations or names..."
+              aria-label="Search celebrations or names"
+              autocomplete="off"
+            />
+            <span id="celebrationCount" class="celebration-count" data-testid="celebration-count" title="Upcoming celebrations">0</span>
+          </div>
+          <button
+            type="button"
+            id="filterDrawerToggleBtn"
+            class="btn-filter-toggle"
+            aria-expanded="false"
+            aria-controls="filterDrawerPanel"
+          >
+            <svg class="filter-toggle-svg" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+            <span>Filters</span>
+            <span id="activeFilterCountBadge" class="active-filter-badge hidden" aria-label="Active filters">0</span>
+          </button>
         </div>
-        <div id="statusFilterChips" class="status-filter-chips" role="group" aria-label="Filter by status">
-          <button type="button" class="status-filter-chip active" data-status="upcoming" aria-pressed="true">Upcoming</button>
-          <button type="button" class="status-filter-chip" data-status="this_week" aria-pressed="false">This Week</button>
-          <button type="button" class="status-filter-chip" data-status="sent" aria-pressed="false">Sent</button>
-          <button type="button" class="status-filter-chip" data-status="dismissed" aria-pressed="false">Dismissed</button>
-        </div>
-        <div id="occasionFilterChips" class="occasion-filter-chips" role="group" aria-label="Filter by occasion">
-          <button type="button" class="occasion-filter-chip active" data-occasion="all" aria-pressed="true">All</button>
-          <button type="button" class="occasion-filter-chip" data-occasion="birthday" aria-pressed="false">Birthday</button>
-          <button type="button" class="occasion-filter-chip" data-occasion="anniversary" aria-pressed="false">Anniversary</button>
-          <button type="button" class="occasion-filter-chip" data-occasion="milestone" aria-pressed="false">Milestone</button>
-          <button type="button" class="occasion-filter-chip" data-occasion="holiday" aria-pressed="false">Holiday</button>
-        </div>
-      </div>
 
-      <div id="popupBudgetFilterBar" class="popup-budget-bar hidden">
-        <div class="popup-budget-chips" role="group" aria-label="Filter gifts by budget">
-          <button type="button" class="popup-budget-chip active" data-budget="all" aria-pressed="true">All</button>
-          <button type="button" class="popup-budget-chip" data-budget="under_30" aria-pressed="false">Under $30</button>
-          <button type="button" class="popup-budget-chip" data-budget="under_60" aria-pressed="false">Under $60</button>
-          <button type="button" class="popup-budget-chip" data-budget="80_plus" aria-pressed="false">$80+</button>
+        <!-- Collapsible Filter Tray (Status, Occasion, Region) -->
+        <div id="filterDrawerPanel" class="filter-drawer-panel hidden" role="region" aria-label="Filter celebrations">
+          <div class="filter-drawer-group">
+            <span class="filter-drawer-label">Status</span>
+            <div id="statusFilterChips" class="status-filter-chips" role="group" aria-label="Filter by status">
+              <button type="button" class="status-filter-chip active" data-status="upcoming" aria-pressed="true">Upcoming</button>
+              <button type="button" class="status-filter-chip" data-status="this_week" aria-pressed="false">This Week</button>
+              <button type="button" class="status-filter-chip" data-status="sent" aria-pressed="false">Sent</button>
+              <button type="button" class="status-filter-chip" data-status="dismissed" aria-pressed="false">Dismissed</button>
+            </div>
+          </div>
+          <div class="filter-drawer-group">
+            <span class="filter-drawer-label">Occasion</span>
+            <div id="occasionFilterChips" class="occasion-filter-chips" role="group" aria-label="Filter by occasion">
+              <button type="button" class="occasion-filter-chip active" data-occasion="all" aria-pressed="true">All</button>
+              <button type="button" class="occasion-filter-chip" data-occasion="birthday" aria-pressed="false">Birthday</button>
+              <button type="button" class="occasion-filter-chip" data-occasion="anniversary" aria-pressed="false">Anniversary</button>
+              <button type="button" class="occasion-filter-chip" data-occasion="milestone" aria-pressed="false">Milestone</button>
+              <button type="button" class="occasion-filter-chip" data-occasion="holiday" aria-pressed="false">Holiday</button>
+            </div>
+          </div>
+          <div class="filter-drawer-row">
+            <span class="filter-drawer-label">Gift Region</span>
+            <div class="popup-region-toggle" role="group" aria-label="Recipient region">
+              <button type="button" id="regionUSBtn" class="popup-region-btn active" data-region="US" aria-pressed="true"><span aria-hidden="true">🇺🇸</span> US/CA</button>
+              <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false"><span aria-hidden="true">🌍</span> Global</button>
+            </div>
+          </div>
         </div>
-        <select id="popupSortSelect" class="popup-sort-select" aria-label="Sort gifts">
-          <option value="recommended">Recommended</option>
-          <option value="price_asc">Low → High</option>
-          <option value="price_desc">High → Low</option>
-        </select>
       </div>
       <div id="loadingIndicator" class="loading-state hidden" role="status" aria-live="polite">
         <div class="spinner" aria-hidden="true"></div>
@@ -500,6 +516,7 @@
 
     <!-- Footer -->
     <footer class="popup-footer">
+      <a id="browseAllFlowersBtn" class="btn btn-browse" href="https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=yearly_chrome_popup_browse" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">💐</span> Browse Flowers (US &amp; Canada)</a>
       <div class="footer-disclosure">
         <span class="disclosure-icon" aria-hidden="true">ℹ️</span>
         <span class="disclosure-text">Yearly is free &amp; supported by our FloristOne affiliate partnership. We may earn a commission on qualifying purchases at no extra cost to you.</span>

@@ -390,16 +390,18 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     const cardCount = await popupPage.locator('.celebration-card').count();
     expect(cardCount).toBeGreaterThanOrEqual(4);
 
-    // Verify visual FloristOne bouquet cards (3 thumbnails + https:// affiliate cart URLs) inside popup celebration cards
-    const firstCardBouquets = popupPage
-      .locator('.celebration-card')
-      .first()
-      .locator('a.bouquet-card');
+    // Expand first celebration accordion row and switch to Gifts tab to verify FloristOne bouquet cards
+    const firstCard = popupPage.locator('.celebration-card').first();
+    await firstCard.locator('.card-accordion-trigger').click();
+    await expect(firstCard.locator('.card-accordion-trigger')).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    await firstCard.locator('[data-subtab="gifts"]').click();
+
+    const firstCardBouquets = firstCard.locator('a.bouquet-card');
     await expect(firstCardBouquets).toHaveCount(3);
-    const firstCardImages = popupPage
-      .locator('.celebration-card')
-      .first()
-      .locator('img.bouquet-thumb');
+    const firstCardImages = firstCard.locator('img.bouquet-thumb');
     await expect(firstCardImages).toHaveCount(3);
     const firstPopupFlowerHref = await firstCardBouquets.first().getAttribute('href');
     expect(firstPopupFlowerHref).toContain('https://www.floristone.com/cart.cfm');
@@ -411,13 +413,13 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     );
     expect(hasHorizontalOverflow).toBe(false);
 
-    // Verify read-only scan button and per-event explicit opt-in calendar action buttons on celebration cards
-    await expect(popupPage.locator('#syncAllEventsBtn')).toContainText('Scan Calendar (Read-Only)');
-    const firstEnrichBtn = popupPage.locator('.celebration-card .btn-enrich-event').first();
-    await expect(firstEnrichBtn).toContainText('Enrich Event');
-    await expect(popupPage.locator('.celebration-card .card-enrich-caption').first()).toContainText(
-      'Preserves your existing notes and reminders.'
+    // Verify compact header scan button and per-event explicit opt-in calendar action buttons on expanded card
+    await expect(popupPage.locator('#syncAllEventsBtn')).toHaveAttribute(
+      'aria-label',
+      /Scan Calendar/i
     );
+    const firstEnrichBtn = firstCard.locator('.btn-enrich-event').first();
+    await expect(firstEnrichBtn).toContainText('Enrich Event');
     await firstEnrichBtn.scrollIntoViewIfNeeded();
     await popupPage.screenshot({ path: '/tmp/popup-card-opt-in-actions.png' });
     await popupPage.evaluate(() => window.scrollTo(0, 0));
@@ -1107,6 +1109,9 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       return { totalFocusable, completelyObscured, partiallyObscured };
     };
 
+    // Expand first celebration row so reverse-tab audit covers both collapsed rows and expanded controls
+    await popupPage.locator('.celebration-card .card-accordion-trigger').first().click();
+
     const baselineAudit = await auditReverseTab('/tmp/popup-reverse-tab-visible.png');
     expect(baselineAudit.totalFocusable).toBeGreaterThanOrEqual(20);
     expect(baselineAudit.completelyObscured).toEqual([]);
@@ -1770,6 +1775,137 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await popupPage.close();
   });
 
+  test('380x600 compact accordion rows & unified filter bar: list top <= 140px, >=5 rows above fold, single-row accordion & Greeting/Gifts tabs', async () => {
+    const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 380, height: 600 });
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+
+    // Seed 6 upcoming celebrations in chrome.storage.local so we verify >=5 rows above the fold
+    await popupPage.evaluate(async () => {
+      const makeDate = (daysAhead: number) => {
+        const d = new Date(Date.now() + daysAhead * 86400000);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      };
+      const items = [
+        {
+          id: 'acc-1',
+          recipientName: 'Elena Rostova',
+          celebrationType: 'birthday',
+          date: makeDate(2),
+          daysUntil: 2,
+        },
+        {
+          id: 'acc-2',
+          recipientName: 'Marcus Vance',
+          celebrationType: 'anniversary',
+          date: makeDate(6),
+          daysUntil: 6,
+        },
+        {
+          id: 'acc-3',
+          recipientName: 'Chloe Sterling',
+          celebrationType: 'birthday',
+          date: makeDate(10),
+          daysUntil: 10,
+        },
+        {
+          id: 'acc-4',
+          recipientName: 'Julian Vance',
+          celebrationType: 'milestone',
+          date: makeDate(18),
+          daysUntil: 18,
+        },
+        {
+          id: 'acc-5',
+          recipientName: 'Maya Lin',
+          celebrationType: 'birthday',
+          date: makeDate(25),
+          daysUntil: 25,
+        },
+        {
+          id: 'acc-6',
+          recipientName: 'David Park',
+          celebrationType: 'anniversary',
+          date: makeDate(32),
+          daysUntil: 32,
+        },
+      ];
+      await new Promise<void>((resolve) =>
+        (window as any).chrome.storage.local.set({ autogifter_cached_celebrations: items }, () =>
+          resolve()
+        )
+      );
+    });
+
+    await popupPage.reload({ waitUntil: 'domcontentloaded' });
+    await expect(popupPage.locator('.celebration-card')).toHaveCount(6, { timeout: 5000 });
+
+    const metrics = await popupPage.evaluate(() => {
+      const list = document.getElementById('celebrationsList')!;
+      const cards = Array.from(list.querySelectorAll('.celebration-card'));
+      const rects = cards.map((c) => {
+        const r = c.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, height: r.height };
+      });
+      return {
+        listTop: list.getBoundingClientRect().top,
+        heights: rects.map((r) => Math.round(r.height)),
+        aboveFoldCount: rects.filter((r) => r.bottom <= 600).length,
+        hasHorizontalOverflow:
+          document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        filterDrawerHidden: document
+          .getElementById('filterDrawerPanel')!
+          .classList.contains('hidden'),
+        browseInFooter: Boolean(document.querySelector('.popup-footer #browseAllFlowersBtn')),
+      };
+    });
+
+    expect(metrics.listTop).toBeLessThanOrEqual(140);
+    expect(metrics.aboveFoldCount).toBeGreaterThanOrEqual(5);
+    metrics.heights.forEach((h) => expect(h).toBeLessThanOrEqual(76));
+    expect(metrics.hasHorizontalOverflow).toBe(false);
+    expect(metrics.filterDrawerHidden).toBe(true);
+    expect(metrics.browseInFooter).toBe(true);
+
+    // Expand row 1 -> Greeting tab active, claim disclosure collapsed
+    const row1 = popupPage.locator('.celebration-card').nth(0);
+    const row2 = popupPage.locator('.celebration-card').nth(1);
+    await row1.locator('.card-accordion-trigger').click();
+    await expect(row1.locator('.card-accordion-trigger')).toHaveAttribute('aria-expanded', 'true');
+    await expect(row1.locator('[data-subtab="greeting"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(row1.locator('.btn-claim-link-disclosure')).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    await expect(row1.locator('.popup-claim-disclosure-body')).toBeHidden();
+
+    // Switch to Gifts tab -> inline #popupBudgetFilterBar & bouquets visible
+    await row1.locator('[data-subtab="gifts"]').click();
+    await expect(row1.locator('[data-subtab="gifts"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(row1.locator('#popupBudgetFilterBar')).toBeVisible();
+    await expect(row1.locator('#popupSortSelect')).toBeVisible();
+    await expect(row1.locator('.bouquet-card')).toHaveCount(3);
+
+    // Expanding row 2 collapses row 1
+    await row2.locator('.card-accordion-trigger').click();
+    await expect(row1.locator('.card-accordion-trigger')).toHaveAttribute('aria-expanded', 'false');
+    await expect(row2.locator('.card-accordion-trigger')).toHaveAttribute('aria-expanded', 'true');
+
+    // Toggle Filter drawer & verify active filter badge
+    await popupPage.locator('#filterDrawerToggleBtn').click();
+    await expect(popupPage.locator('#filterDrawerPanel')).toBeVisible();
+    await popupPage.locator('#occasionFilterChips [data-occasion="birthday"]').click();
+    await expect(popupPage.locator('#activeFilterCountBadge')).toBeVisible();
+    await expect(popupPage.locator('#activeFilterCountBadge')).toHaveText('1');
+
+    await popupPage.close();
+  });
+
   test('Popup & Calendar modal synchronize Include gift link toggle across all 4 states and copy exact share payload to clipboard', async () => {
     const claimUrl = 'https://gifts.example.com/claim/abc123';
 
@@ -1823,6 +1959,8 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
 
     const card = popupPage.locator('.celebration-card').first();
     await expect(card).toBeVisible({ timeout: 8000 });
+    await card.locator('.card-accordion-trigger').click();
+    await card.locator('.btn-claim-link-disclosure').click();
     const popupGreeting = card.locator('.greeting-preview-box');
     const popupClaim = card.locator('.popup-claim-link-input');
     const popupCb = card.locator('.popup-include-gift-checkbox');

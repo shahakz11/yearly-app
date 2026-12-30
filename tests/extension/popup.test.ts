@@ -8,6 +8,15 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   let storage: any;
   let core: any;
 
+  function expandCard(card: any) {
+    if (!card) return card;
+    const trigger = card.querySelector('.card-accordion-trigger');
+    if (trigger && trigger.getAttribute('aria-expanded') !== 'true') {
+      trigger.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    }
+    return card;
+  }
+
   beforeEach(async () => {
     env = setupMockEnvironment();
 
@@ -272,7 +281,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
 
     const celebrationsList = env.document.getElementById('celebrationsList');
-    const firstCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
+    const firstCard = expandCard(celebrationsList?.querySelectorAll('.celebration-card')[0]);
     expect(firstCard).toBeDefined();
 
     // Check visual FloristOne bouquet cards (3 thumbnails + https:// 1-click cart URLs)
@@ -773,11 +782,13 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(cards.length).toBe(2);
 
     const sympExpected = core.getBestsellers('sympathy', 3);
+    expandCard(cards[0]);
     expect(cards[0].textContent).toContain(sympExpected[0].name);
     expect(cards[0].textContent).not.toContain('Best Day Bouquet');
     expect(cards[0].textContent).not.toContain('Independence Bouquet');
 
     const hanukkahExpected = core.getBestsellers('hanukkah', 3);
+    expandCard(cards[1]);
     expect(cards[1].textContent).toContain(hanukkahExpected[0].name);
     expect(cards[1].textContent).not.toContain('Christmas');
     expect(cards[1].textContent).not.toContain('Best Day Bouquet');
@@ -880,7 +891,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
 
     const celebrationsList = env.document.getElementById('celebrationsList');
-    const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+    const card = expandCard(celebrationsList?.querySelectorAll('.celebration-card')[0]);
     expect(card).toBeDefined();
     expect(card?.querySelector('.popup-gift-tabs')).toBeNull();
     expect(card?.querySelector('.giftcard-section')).toBeNull();
@@ -891,7 +902,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     // Filtering by Under $30 hides $79.95+ flowers without rendering unmonetized gift cards
     popup.setBudgetFilter('under_30');
-    const filteredCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
+    const filteredCard = expandCard(celebrationsList?.querySelectorAll('.celebration-card')[0]);
     expect(filteredCard?.querySelector('.flowers-section')).toBeNull();
     expect(filteredCard?.querySelector('.giftcard-section')).toBeNull();
     popup.setBudgetFilter('all');
@@ -925,7 +936,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
 
       const celebrationsList = env.document.getElementById('celebrationsList');
-      const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+      const card = expandCard(celebrationsList?.querySelectorAll('.celebration-card')[0]);
       expect(card).toBeDefined();
       expect(card?.dataset.suggestedBrand).toBe('amazon_egift');
       expect(card?.dataset.selectedAmount).toBe('50');
@@ -999,7 +1010,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       );
 
       const celebrationsList = env.document.getElementById('celebrationsList');
-      const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+      const card = expandCard(celebrationsList?.querySelectorAll('.celebration-card')[0]);
       const orderCards = card?.querySelectorAll('.bouquet-card') || [];
       const browseChip = card?.querySelector('.chip-more');
       const topBrowseBtn = env.document.getElementById('browseAllFlowersBtn');
@@ -1062,7 +1073,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     );
 
     const celebrationsList = env.document.getElementById('celebrationsList');
-    const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+    const card = expandCard(celebrationsList?.querySelectorAll('.celebration-card')[0]);
     expect(card?.querySelector('.chip-more')).toBeNull();
 
     const bouquetCards = card?.querySelectorAll('.bouquet-card') || [];
@@ -1110,7 +1121,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       );
 
       const celebrationsList = env.document.getElementById('celebrationsList');
-      const card = celebrationsList?.querySelectorAll('.celebration-card')[0];
+      const card = expandCard(celebrationsList?.querySelectorAll('.celebration-card')[0]);
       const orderCards = card?.querySelectorAll('.bouquet-card') || [];
 
       expect(orderCards.length).toBe(3);
@@ -1149,6 +1160,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     popup = require('../../extension/popup/popup.js');
 
     const celebrationsList = env.document.getElementById('celebrationsList')!;
+    const cardRenderSpy = jest.spyOn(core, 'resolveOccasionCategory');
     const bestsellersSpy = jest.spyOn(core, 'getBestsellers');
     const appendSpy = jest.spyOn(celebrationsList, 'appendChild');
 
@@ -1157,12 +1169,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
       const cards = celebrationsList.querySelectorAll('.celebration-card');
       expect(cards.length).toBe(8);
-      expect(bestsellersSpy).toHaveBeenCalledTimes(8);
+      expect(cardRenderSpy).toHaveBeenCalledTimes(8);
+      expect(bestsellersSpy).toHaveBeenCalledTimes(0);
       expect(appendSpy).toHaveBeenCalledTimes(1);
 
       const statusPill = env.document.getElementById('statusPill');
       expect(statusPill?.textContent).toContain('Connected');
     } finally {
+      cardRenderSpy.mockRestore();
       bestsellersSpy.mockRestore();
       appendSpy.mockRestore();
     }
@@ -1193,7 +1207,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const initialCards = celebrationsList.children.slice();
     expect(initialCards.length).toBe(8);
 
-    const bestsellersSpy = jest.spyOn(core, 'getBestsellers');
+    const cardRenderSpy = jest.spyOn(core, 'resolveOccasionCategory');
     const appendSpy = jest.spyOn(celebrationsList, 'appendChild');
 
     try {
@@ -1204,22 +1218,22 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       for (let i = 0; i < 8; i++) {
         expect(celebrationsList.children[i]).toBe(initialCards[i]);
       }
-      expect(bestsellersSpy).toHaveBeenCalledTimes(8);
+      expect(cardRenderSpy).toHaveBeenCalledTimes(8);
       expect(appendSpy).toHaveBeenCalledTimes(1);
 
       // Load final 4 cards
       loadMoreBtn.dispatchEvent(new MockEvent('click'));
       expect(celebrationsList.children.length).toBe(20);
-      expect(bestsellersSpy).toHaveBeenCalledTimes(12);
+      expect(cardRenderSpy).toHaveBeenCalledTimes(12);
       expect(appendSpy).toHaveBeenCalledTimes(2);
 
       // Calling append-only render again past the end performs zero DOM writes
       popup.renderCelebrationsPage(true);
       expect(celebrationsList.children.length).toBe(20);
-      expect(bestsellersSpy).toHaveBeenCalledTimes(12);
+      expect(cardRenderSpy).toHaveBeenCalledTimes(12);
       expect(appendSpy).toHaveBeenCalledTimes(2);
     } finally {
-      bestsellersSpy.mockRestore();
+      cardRenderSpy.mockRestore();
       appendSpy.mockRestore();
     }
   });
@@ -1292,15 +1306,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
   it('renders greeting composer, Copy/WhatsApp/Email share bar, and Gift Cards ($15-$100) vs Flowers switcher on celebration cards', () => {
     const container = env.document.getElementById('celebrationsList')!;
-    const card = popup.renderCelebrationCard(
-      {
-        id: 'evt-hub-1',
-        recipientName: 'Sarah',
-        celebrationType: 'birthday',
-        date: '2026-10-15',
-        daysUntil: 3,
-      },
-      container
+    const card = expandCard(
+      popup.renderCelebrationCard(
+        {
+          id: 'evt-hub-1',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: '2026-10-15',
+          daysUntil: 3,
+        },
+        container
+      )
     );
 
     const textarea = card.querySelector('.greeting-preview-box') as any;
@@ -1337,15 +1353,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
     });
     try {
-      const enabledCard = popup.renderCelebrationCard(
-        {
-          id: 'evt-hub-2',
-          recipientName: 'Sarah',
-          celebrationType: 'birthday',
-          date: '2026-10-15',
-          daysUntil: 3,
-        },
-        container
+      const enabledCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-hub-2',
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            date: '2026-10-15',
+            daysUntil: 3,
+          },
+          container
+        )
       );
       const giftTabs = enabledCard.querySelectorAll('.popup-gift-tab');
       expect(giftTabs.length).toBe(3);
@@ -1419,18 +1437,20 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const snapsSpy = jest.spyOn(storage, 'getEnrichmentSnapshots').mockResolvedValue([]);
 
     try {
-      const editableCard = popup.renderCelebrationCard(
-        {
-          id: 'evt-editable-card',
-          calendarId: 'primary',
-          isReadOnly: false,
-          recipientName: 'Maya',
-          celebrationType: 'birthday',
-          date: '2026-10-20',
-          daysUntil: 5,
-          description: 'User note',
-        },
-        container
+      const editableCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-editable-card',
+            calendarId: 'primary',
+            isReadOnly: false,
+            recipientName: 'Maya',
+            celebrationType: 'birthday',
+            date: '2026-10-20',
+            daysUntil: 5,
+            description: 'User note',
+          },
+          container
+        )
       );
 
       const enrichBtn = editableCard.querySelector('.btn-enrich-event') as any;
@@ -1462,17 +1482,19 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       // Card swaps back to Enrich Event button
       expect(editableCard.querySelector('.btn-enrich-event')).not.toBeNull();
 
-      const readOnlyCard = popup.renderCelebrationCard(
-        {
-          id: 'evt-ro-card',
-          calendarId: 'en.usa#holiday@group.v.calendar.google.com',
-          isReadOnly: true,
-          recipientName: 'Mom',
-          celebrationType: 'mothers_day',
-          date: '2026-05-10',
-          daysUntil: 8,
-        },
-        container
+      const readOnlyCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-ro-card',
+            calendarId: 'en.usa#holiday@group.v.calendar.google.com',
+            isReadOnly: true,
+            recipientName: 'Mom',
+            celebrationType: 'mothers_day',
+            date: '2026-05-10',
+            daysUntil: 8,
+          },
+          container
+        )
       );
 
       const copyBtn = readOnlyCard.querySelector('.btn-create-copy') as any;
@@ -1762,16 +1784,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     });
     try {
       const container = env.document.createElement('div');
-      const futureCard = popup.renderCelebrationCard(
-        {
-          id: 'evt-policy-future',
-          recipientName: 'Maya',
-          celebrationType: 'birthday',
-          date: '2026-12-12',
-          daysUntil: 3,
-          now: new Date(2026, 11, 9, 10, 0, 0),
-        },
-        container
+      const futureCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-policy-future',
+            recipientName: 'Maya',
+            celebrationType: 'birthday',
+            date: '2026-12-12',
+            daysUntil: 3,
+            now: new Date(2026, 11, 9, 10, 0, 0),
+          },
+          container
+        )
       );
 
       const flowerSection = futureCard.querySelector('.flowers-section');
@@ -1808,16 +1832,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(focusSpy).toHaveBeenCalledTimes(1);
 
       // Past-cutoff same-day Saturday card shows warning banner inside Flowers section
-      const missedCard = popup.renderCelebrationCard(
-        {
-          id: 'evt-policy-missed',
-          recipientName: 'Dan',
-          celebrationType: 'birthday',
-          date: '2026-12-12',
-          daysUntil: 0,
-          now: new Date(2026, 11, 12, 15, 30, 0),
-        },
-        container
+      const missedCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-policy-missed',
+            recipientName: 'Dan',
+            celebrationType: 'birthday',
+            date: '2026-12-12',
+            daysUntil: 0,
+            now: new Date(2026, 11, 12, 15, 30, 0),
+          },
+          container
+        )
       );
       const missedBanner = missedCard
         .querySelector('.flowers-section')
@@ -1833,16 +1859,18 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
   it('omits popup digital fallback tab-switch button and gift card section without affiliate credentials and includes dark-mode rules in popup.css', () => {
     core.resetPartnerCredentials();
     const container = env.document.createElement('div');
-    const card = popup.renderCelebrationCard(
-      {
-        id: 'evt-no-partners',
-        recipientName: 'Alex',
-        celebrationType: 'birthday',
-        date: '2026-12-15',
-        daysUntil: 5,
-        now: new Date(2026, 11, 10, 10, 0, 0),
-      },
-      container
+    const card = expandCard(
+      popup.renderCelebrationCard(
+        {
+          id: 'evt-no-partners',
+          recipientName: 'Alex',
+          celebrationType: 'birthday',
+          date: '2026-12-15',
+          daysUntil: 5,
+          now: new Date(2026, 11, 10, 10, 0, 0),
+        },
+        container
+      )
     );
     expect(card.querySelector('.popup-digital-fallback-link')).toBeNull();
     expect(card.querySelector('.giftcard-section')).toBeNull();
@@ -2077,9 +2105,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(globalBtn.classList.contains('active')).toBe(false);
       expect(globalBtn.getAttribute('aria-pressed')).toBe('false');
 
-      const card = env.document
-        .getElementById('celebrationsList')
-        ?.querySelector('.celebration-card');
+      const card = expandCard(
+        env.document.getElementById('celebrationsList')?.querySelector('.celebration-card')
+      );
       expect(card).not.toBeNull();
       const tierGroup = card?.querySelector('.tier-chips-row');
       expect(tierGroup?.getAttribute('role')).toBe('group');
@@ -2466,15 +2494,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     // Rendered celebration card wraps decorative emojis in aria-hidden="true" spans
     const container = env.document.createElement('div');
-    const card = popup.renderCelebrationCard(
-      {
-        id: 'evt-emoji-check',
-        recipientName: 'Sarah',
-        celebrationType: 'birthday',
-        date: '2026-10-15',
-        daysUntil: 3,
-      },
-      container
+    const card = expandCard(
+      popup.renderCelebrationCard(
+        {
+          id: 'evt-emoji-check',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: '2026-10-15',
+          daysUntil: 3,
+        },
+        container
+      )
     );
     const hiddenIcons = card.querySelectorAll('[aria-hidden="true"]');
     expect(hiddenIcons.length).toBeGreaterThanOrEqual(5);
@@ -2766,7 +2796,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(browseBtn.hidden).toBe(false);
 
     const container = env.document.createElement('div');
-    const usCard = popup.renderCelebrationCard(sampleEvent, container);
+    const usCard = expandCard(popup.renderCelebrationCard(sampleEvent, container));
     const waUs = usCard.querySelector('.btn-popup-whatsapp');
     const emailUs = usCard.querySelector('.btn-popup-email');
     const checkboxUs = usCard.querySelector('.popup-include-gift-checkbox');
@@ -2813,7 +2843,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(browseBtn.classList.contains('hidden')).toBe(true);
     expect(browseBtn.hidden).toBe(true);
 
-    const globalCard = popup.renderCelebrationCard(sampleEvent, container);
+    const globalCard = expandCard(popup.renderCelebrationCard(sampleEvent, container));
     const waGlobal = globalCard.querySelector('.btn-popup-whatsapp');
     const emailGlobal = globalCard.querySelector('.btn-popup-email');
     const badgeGlobal = globalCard.querySelector('.popup-share-status-badge');
@@ -2845,6 +2875,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         },
         container
       );
+      card
+        .querySelector('.card-accordion-trigger')
+        ?.dispatchEvent(new MockEvent('click', { bubbles: true }));
 
       const greetingInput = card.querySelector('.greeting-preview-box') as any;
       const claimInput = card.querySelector('.popup-claim-link-input') as any;
@@ -2940,13 +2973,13 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       const container = env.document.createElement('div');
 
       // Absent when unconfigured
-      const cardNoPartner = popup.renderCelebrationCard(sampleEvent, container);
+      const cardNoPartner = expandCard(popup.renderCelebrationCard(sampleEvent, container));
       expect(cardNoPartner.querySelector('.popup-address-mode-toggle')).toBeNull();
       expect(cardNoPartner.querySelector('.popup-addressless-panel')).toBeNull();
 
       // Enabled when GOODY_PARTNER_ID is configured
       core.configurePartnerCredentials({ GOODY_PARTNER_ID: 'verified_goody_popup_1' });
-      const cardWithPartner = popup.renderCelebrationCard(sampleEvent, container);
+      const cardWithPartner = expandCard(popup.renderCelebrationCard(sampleEvent, container));
       const toggle = cardWithPartner.querySelector('.popup-address-mode-toggle');
       const addresslessPanel = cardWithPartner.querySelector('.popup-addressless-panel');
       expect(toggle).toBeTruthy();
@@ -3030,6 +3063,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         await popup.init();
 
         const listEl = env.document.getElementById('celebrationsList')!;
+        expandCard(listEl.querySelector('.celebration-card'));
         const markBtn = listEl.querySelector('.btn-mark-sent')!;
         expect(markBtn).toBeTruthy();
         expect(markBtn.textContent).toContain('Mark as Sent');
@@ -3068,6 +3102,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         await new Promise((r) => setTimeout(r, 25));
 
         expect(listEl.querySelector('.celebration-card--sent')).toBeNull();
+        expandCard(listEl.querySelector('.celebration-card'));
         expect(listEl.querySelector('.btn-mark-sent')).toBeTruthy();
         expect(undoSpy).toHaveBeenCalledWith(
           expect.objectContaining({ id: 'evt-popup-sarah' }),
@@ -3828,6 +3863,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(listEl.children.length).toBe(2);
 
     // Mark Sarah as Sent -> moves out of This Week, shows undo toast, decrements badge to 1
+    expandCard(listEl.querySelector('.celebration-card'));
     const markBtn = listEl.querySelector('.btn-mark-sent')!;
     markBtn.dispatchEvent(new MockEvent('click'));
     await new Promise((r) => setTimeout(r, 25));
@@ -3979,8 +4015,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
       const celebrationsList = env.document.getElementById('celebrationsList')!;
 
-      // Count rendered celebration cards via getBestsellers (called once per renderCelebrationCard)
-      const cardRenderSpy = jest.spyOn(core, 'getBestsellers');
+      // Count rendered celebration cards via resolveOccasionCategory (called once per renderCelebrationCard)
+      const cardRenderSpy = jest.spyOn(core, 'resolveOccasionCategory');
       const syncSpy = jest.spyOn(storage, 'syncAllCelebrations');
       const saveSettingsSpy = jest.spyOn(storage, 'saveSettings');
 
@@ -4146,6 +4182,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(milestonePill).not.toBeNull();
       expect(milestonePill?.textContent?.replace(/\s+/g, ' ').trim()).toBe('✨ Milestone');
 
+      expandCard(milestoneCard);
       const greetingInput = milestoneCard.querySelector('.greeting-preview-box') as any;
       expect(greetingInput?.value).toContain('Happy 30th Birthday, Sarah!');
 
@@ -4171,6 +4208,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         .find((el: any) => el.classList.contains('birthday'));
       expect(regularTypeBadge?.textContent?.replace(/\s+/g, ' ').trim()).toBe('🎂 27th Birthday');
       expect(regularAgeCard.querySelector('.milestone-pill')).toBeNull();
+      expandCard(regularAgeCard);
       const regularGreetingInput = regularAgeCard.querySelector('.greeting-preview-box') as any;
       expect(regularGreetingInput?.value).toContain('Happy 27th Birthday, Alex!');
     });
@@ -4189,15 +4227,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         await popup.refreshRecipientProfiles();
 
         const container = env.document.createElement('div');
-        popup.renderCelebrationCard(
-          {
-            id: 'evt-sarah-profile',
-            recipientName: 'Sarah Chen',
-            celebrationType: 'birthday',
-            date: '2026-10-18',
-            daysUntil: 5,
-          },
-          container
+        expandCard(
+          popup.renderCelebrationCard(
+            {
+              id: 'evt-sarah-profile',
+              recipientName: 'Sarah Chen',
+              celebrationType: 'birthday',
+              date: '2026-10-18',
+              daysUntil: 5,
+            },
+            container
+          )
         );
 
         const tonePills = container.querySelectorAll('.popup-tone-pill');
@@ -4275,15 +4315,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       const freshPopup = require('../../extension/popup/popup.js');
 
       const container = env.document.createElement('div');
-      freshPopup.renderCelebrationCard(
-        {
-          id: 'evt-cross-1',
-          recipientName: 'Maya Lin',
-          celebrationType: 'birthday',
-          date: '2026-11-01',
-          daysUntil: 8,
-        },
-        container
+      expandCard(
+        freshPopup.renderCelebrationCard(
+          {
+            id: 'evt-cross-1',
+            recipientName: 'Maya Lin',
+            celebrationType: 'birthday',
+            date: '2026-11-01',
+            daysUntil: 8,
+          },
+          container
+        )
       );
 
       expect(listeners.length).toBeGreaterThan(0);
@@ -4573,6 +4615,183 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(dom.quickPanel.classList.contains('hidden')).toBe(false);
 
       createSpy.mockRestore();
+    });
+  });
+
+  describe('Compact Accordion Rows & Unified Filter Bar', () => {
+    it('renders collapsed rows by default, enforces single-row accordion expand/collapse, and switches Greeting/Gifts sub-tabs', async () => {
+      const mockEvents = [
+        {
+          id: 'acc-evt-1',
+          recipientName: 'Elena Rostova',
+          celebrationType: 'birthday',
+          date: '2026-11-12',
+          daysUntil: 2,
+        },
+        {
+          id: 'acc-evt-2',
+          recipientName: 'Marcus Vance',
+          celebrationType: 'anniversary',
+          date: '2026-11-18',
+          daysUntil: 8,
+        },
+      ];
+
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const cards = listEl.querySelectorAll('.celebration-card');
+      expect(cards).toHaveLength(2);
+
+      // Collapsed by default: aria-expanded="false" and lazy panel not yet mounted
+      const trigger0 = cards[0].querySelector('.card-accordion-trigger')!;
+      const trigger1 = cards[1].querySelector('.card-accordion-trigger')!;
+      expect(trigger0.getAttribute('aria-expanded')).toBe('false');
+      expect(trigger1.getAttribute('aria-expanded')).toBe('false');
+      expect(cards[0].querySelector('.greeting-preview-box')).toBeNull();
+      expect(cards[0].querySelector('.bouquet-card')).toBeNull();
+
+      // Expand first card -> Greeting tab active, claim disclosure collapsed, Gifts hidden
+      trigger0.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(trigger0.getAttribute('aria-expanded')).toBe('true');
+      expect(cards[0].classList.contains('celebration-card--expanded')).toBe(true);
+      expect(popup.getExpandedCelebrationId()).toBe('acc-evt-1');
+
+      const greetingTab = cards[0].querySelector('[data-subtab="greeting"]')!;
+      const giftsTab = cards[0].querySelector('[data-subtab="gifts"]')!;
+      const greetingPanel = cards[0].querySelector('[data-subtab-panel="greeting"]')!;
+      const giftsPanel = cards[0].querySelector('[data-subtab-panel="gifts"]')!;
+      expect(greetingTab.getAttribute('aria-selected')).toBe('true');
+      expect(giftsTab.getAttribute('aria-selected')).toBe('false');
+      expect(greetingPanel.classList.contains('hidden')).toBe(false);
+      expect(giftsPanel.classList.contains('hidden')).toBe(true);
+
+      // Claim link disclosure starts collapsed and toggles on click
+      const claimBtn = cards[0].querySelector('.btn-claim-link-disclosure')!;
+      const claimBody = cards[0].querySelector('.popup-claim-disclosure-body')!;
+      expect(claimBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(claimBody.classList.contains('hidden')).toBe(true);
+      claimBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(claimBtn.getAttribute('aria-expanded')).toBe('true');
+      expect(claimBody.classList.contains('hidden')).toBe(false);
+
+      // Switch to Gifts tab -> inline #popupBudgetFilterBar and bouquets revealed
+      giftsTab.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(giftsTab.getAttribute('aria-selected')).toBe('true');
+      expect(giftsPanel.classList.contains('hidden')).toBe(false);
+      expect(greetingPanel.classList.contains('hidden')).toBe(true);
+      expect(giftsPanel.querySelector('#popupBudgetFilterBar')).not.toBeNull();
+      expect(giftsPanel.querySelector('#popupSortSelect')).not.toBeNull();
+      expect(giftsPanel.querySelectorAll('.bouquet-card')).toHaveLength(3);
+
+      // Changing budget filter inside Gifts tab re-renders while keeping row expanded on Gifts tab
+      popup.setBudgetFilter('80_plus');
+      const rerenderedCard0 = listEl.querySelectorAll('.celebration-card')[0];
+      expect(rerenderedCard0.classList.contains('celebration-card--expanded')).toBe(true);
+      expect(
+        rerenderedCard0.querySelector('[data-subtab="gifts"]')?.getAttribute('aria-selected')
+      ).toBe('true');
+      popup.setBudgetFilter('all');
+
+      // Expanding second card collapses first card
+      const freshCards = listEl.querySelectorAll('.celebration-card');
+      freshCards[1]
+        .querySelector('.card-accordion-trigger')!
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(
+        freshCards[0].querySelector('.card-accordion-trigger')?.getAttribute('aria-expanded')
+      ).toBe('false');
+      expect(freshCards[0].classList.contains('celebration-card--expanded')).toBe(false);
+      expect(
+        freshCards[1].querySelector('.card-accordion-trigger')?.getAttribute('aria-expanded')
+      ).toBe('true');
+      expect(popup.getExpandedCelebrationId()).toBe('acc-evt-2');
+
+      // Clicking second card again collapses it
+      freshCards[1]
+        .querySelector('.card-accordion-trigger')!
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(
+        freshCards[1].querySelector('.card-accordion-trigger')?.getAttribute('aria-expanded')
+      ).toBe('false');
+      expect(popup.getExpandedCelebrationId()).toBeNull();
+    });
+
+    it('toggles collapsible filter drawer and updates active filter count badge', async () => {
+      let filtersWrap = env.document.getElementById('celebrationsFilters');
+      if (!filtersWrap) {
+        filtersWrap = env.document.createElement('div');
+        filtersWrap.id = 'celebrationsFilters';
+        env.document.body.appendChild(filtersWrap);
+      }
+      const filterBtn = env.document.createElement('button');
+      filterBtn.id = 'filterDrawerToggleBtn';
+      filterBtn.setAttribute('aria-expanded', 'false');
+      const badge = env.document.createElement('span');
+      badge.id = 'activeFilterCountBadge';
+      badge.className = 'active-filter-badge hidden';
+      badge.textContent = '0';
+      filterBtn.appendChild(badge);
+
+      const drawerPanel = env.document.createElement('div');
+      drawerPanel.id = 'filterDrawerPanel';
+      drawerPanel.className = 'filter-drawer-panel hidden';
+
+      const statusGroup = env.document.createElement('div');
+      statusGroup.id = 'statusFilterChips';
+      const upcomingChip = env.document.createElement('button');
+      upcomingChip.className = 'status-filter-chip active';
+      upcomingChip.dataset.status = 'upcoming';
+      const weekChip = env.document.createElement('button');
+      weekChip.className = 'status-filter-chip';
+      weekChip.dataset.status = 'this_week';
+      statusGroup.appendChild(upcomingChip);
+      statusGroup.appendChild(weekChip);
+
+      const occGroup = env.document.createElement('div');
+      occGroup.id = 'occasionFilterChips';
+      const allOccChip = env.document.createElement('button');
+      allOccChip.className = 'occasion-filter-chip active';
+      allOccChip.dataset.occasion = 'all';
+      const bdayChip = env.document.createElement('button');
+      bdayChip.className = 'occasion-filter-chip';
+      bdayChip.dataset.occasion = 'birthday';
+      occGroup.appendChild(allOccChip);
+      occGroup.appendChild(bdayChip);
+
+      drawerPanel.appendChild(statusGroup);
+      drawerPanel.appendChild(occGroup);
+      filtersWrap.appendChild(filterBtn);
+      filtersWrap.appendChild(drawerPanel);
+
+      await popup.init();
+
+      expect(drawerPanel.classList.contains('hidden')).toBe(true);
+      expect(badge.classList.contains('hidden')).toBe(true);
+
+      // Click toggle opens drawer
+      filterBtn.dispatchEvent(new MockEvent('click'));
+      expect(drawerPanel.classList.contains('hidden')).toBe(false);
+      expect(filterBtn.getAttribute('aria-expanded')).toBe('true');
+
+      // Selecting non-default status + occasion increments badge to 2
+      weekChip.dispatchEvent(new MockEvent('click'));
+      expect(badge.classList.contains('hidden')).toBe(false);
+      expect(badge.textContent).toBe('1');
+
+      bdayChip.dispatchEvent(new MockEvent('click'));
+      expect(badge.textContent).toBe('2');
+
+      // Reset clears active filter badge
+      popup.resetCelebrationFilters();
+      expect(badge.classList.contains('hidden')).toBe(true);
+      expect(badge.textContent).toBe('0');
+
+      // Escape closes drawer
+      env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
+      expect(drawerPanel.classList.contains('hidden')).toBe(true);
+      expect(filterBtn.getAttribute('aria-expanded')).toBe('false');
     });
   });
 
