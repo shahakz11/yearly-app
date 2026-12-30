@@ -30,7 +30,7 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(indexHtml).toContain("transport_type: 'beacon'");
 
     expect(quizHtml).toContain(
-      'href="https://www.floristone.com/index.cfm?source_id=aff&amp;affiliateid=2026097209"'
+      'href="https://www.floristone.com/index.cfm?source_id=aff&amp;affiliateid=2026097209&amp;sub_id=web_quiz__result__browse"'
     );
     expect(quizHtml).toContain("document.getElementById('result-gifting-cta')");
     expect(quizHtml).toContain("trackQuizEvent('quiz_affiliate_click'");
