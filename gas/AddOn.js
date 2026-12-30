@@ -4809,9 +4809,12 @@ function buildNonCelebrationCard(event, calendarIdOrOptions, eventId, core) {
     ) {
       opts = calendarIdOrOptions;
     } else {
-      core = arguments[4];
-      eventId = arguments[3];
-      calendarIdOrOptions = arguments[2];
+      var legacyCalendarId = arguments[2];
+      var legacyEventId = arguments[3];
+      var legacyCore = arguments[4];
+      calendarIdOrOptions = legacyCalendarId;
+      eventId = legacyEventId;
+      core = legacyCore;
     }
   }
   var isDismissed = Boolean(opts && opts.dismissed);
