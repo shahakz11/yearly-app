@@ -2888,7 +2888,7 @@ function onCalendarHomepage(_e) {
             defaultWindowDays +
             ' days, up to ' +
             MANUAL_SYNC_MAX_ENRICH +
-            ' celebrations per batch), schedule reminders, and add FloristOne gift links.'
+            ' celebrations per batch), schedule reminders, and add FloristOne gift links. Select any calendar event to view bouquets.'
         )
         .setWrapText(true)
     );
@@ -2935,20 +2935,13 @@ function onCalendarHomepage(_e) {
 
     section.addWidget(CardService.newButtonSet().addButton(syncBtn).addButton(browseFlowersBtn));
 
-    var infoSection = CardService.newCardSection().setHeader('Single Event View');
-
-    infoSection.addWidget(
-      CardService.newDecoratedText()
-        .setText('Select any calendar event')
-        .setBottomLabel(
-          'Open any event in Google Calendar to view bouquets and optionally add gift links or reminders.'
-        )
-        .setWrapText(true)
-    );
-
     card.addSection(section);
-    card.addSection(createQuickAddCelebrationSection());
-    card.addSection(infoSection);
+    card.addSection(
+      createQuickAddCelebrationSection({
+        collapsible: true,
+        numUncollapsibleWidgets: 0,
+      })
+    );
 
     try {
       var homeSentGifts;
@@ -3001,7 +2994,7 @@ function onCalendarHomepage(_e) {
             );
           }
         });
-        configureCollapsibleSection(homeSentSection, 2);
+        configureCollapsibleSection(homeSentSection, 0);
         card.addSection(homeSentSection);
       }
     } catch (hSentErr) {
@@ -3045,7 +3038,7 @@ function onCalendarHomepage(_e) {
             )
           );
         });
-        configureCollapsibleSection(homeDismissedSection, 2);
+        configureCollapsibleSection(homeDismissedSection, 0);
         card.addSection(homeDismissedSection);
       }
     } catch (hIgnErr) {
@@ -3060,6 +3053,8 @@ function onCalendarHomepage(_e) {
         includeSyncWindow: false,
         includeSyncButton: false,
         syncWindowDays: defaultWindowDays,
+        collapsible: true,
+        numUncollapsibleWidgets: 0,
       };
       var homeReminders;
       if (homeUserProps) {
@@ -3083,21 +3078,11 @@ function onCalendarHomepage(_e) {
       logAddOnInfo('[Auto-Gifter] Note adding settings section: ' + sErr);
     }
 
-    var diagnosticsSection = CardService.newCardSection().setHeader('Diagnostics');
-    diagnosticsSection.addWidget(
-      CardService.newDecoratedText()
-        .setText('<b>System Health &amp; Logs</b>')
-        .setBottomLabel('Inspect recent local diagnostic entries recorded by Yearly.')
-        .setWrapText(true)
-    );
-    var healthLogsBtn = CardService.newTextButton()
-      .setText('📊 View Health Logs')
-      .setOnClickAction(CardService.newAction().setFunctionName('onViewHealthLogsCard'));
-    diagnosticsSection.addWidget(CardService.newButtonSet().addButton(healthLogsBtn));
-    card.addSection(diagnosticsSection);
-
     try {
-      var accountAuthSec = createAccountAuthorizationSection();
+      var accountAuthSec = createAccountAuthorizationSection({
+        collapsible: true,
+        numUncollapsibleWidgets: 0,
+      });
       if (accountAuthSec) {
         card.addSection(accountAuthSec);
       }
@@ -3234,7 +3219,11 @@ function createReminderSettingsSection(currentReminders, options) {
     if (typeof enableSwitch.setTitle === 'function') {
       enableSwitch.setTitle('Enable Reminders');
     }
-    enableSwitch.addItem('Pause all calendar alerts without losing gift links', 'true', !isMuted);
+    enableSwitch.addItem(
+      'Send calendar alerts before celebrations (turn off to pause without losing gift links)',
+      'true',
+      !isMuted
+    );
     settingsSection.addWidget(enableSwitch);
 
     var selectionInput = CardService.newSelectionInput().setFieldName('reminders');
@@ -3433,10 +3422,12 @@ function getActiveCalendarIdentity() {
  * Creates the Account & Authorization CardSection displaying the active calendar identity
  * and a button to trigger calendar reauthorization directly from the Add-on sidebar.
  *
+ * @param {{ collapsible?: boolean, numUncollapsibleWidgets?: number }} [options]
  * @return {CardService.CardSection|null}
  */
-function createAccountAuthorizationSection() {
+function createAccountAuthorizationSection(options) {
   try {
+    var opts = options && typeof options === 'object' ? options : {};
     var activeIdentity = getActiveCalendarIdentity();
     var accountSection = CardService.newCardSection().setHeader('🔐 Account & Authorization');
 
@@ -3455,6 +3446,11 @@ function createAccountAuthorizationSection() {
       .setOnClickAction(CardService.newAction().setFunctionName('onForceReauthorization'));
 
     accountSection.addWidget(CardService.newButtonSet().addButton(reauthBtn));
+    if (opts.collapsible) {
+      var uncollapsibleCount =
+        typeof opts.numUncollapsibleWidgets === 'number' ? opts.numUncollapsibleWidgets : 0;
+      configureCollapsibleSection(accountSection, uncollapsibleCount);
+    }
     return accountSection;
   } catch (err) {
     if (isAuthorizationError(err)) {
@@ -3603,7 +3599,7 @@ function onViewHealthLogsCard(_e) {
 
   var backHomeBtn = CardService.newTextButton()
     .setText('← Back to Home')
-    .setOnClickAction(CardService.newAction().setFunctionName('onCalendarHomepage'));
+    .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'));
   section.addWidget(CardService.newButtonSet().addButton(backHomeBtn));
 
   card.addSection(section);
@@ -3779,9 +3775,11 @@ function buildQuickAddEventResource(
  * Builds the homepage Quick Add Celebration CardService section and Google Contacts sync tip.
  * Uses zero PropertiesService calls so homepage RPC budgets stay intact.
  *
+ * @param {{ collapsible?: boolean, numUncollapsibleWidgets?: number }} [options]
  * @return {CardService.CardSection}
  */
-function createQuickAddCelebrationSection() {
+function createQuickAddCelebrationSection(options) {
+  var opts = options && typeof options === 'object' ? options : {};
   var now = new Date();
   var currentMonth = now.getMonth() + 1;
   var currentDay = now.getDate();
@@ -3890,6 +3888,12 @@ function createQuickAddCelebrationSection() {
       )
       .setWrapText(true)
   );
+
+  if (opts.collapsible) {
+    var uncollapsibleCount =
+      typeof opts.numUncollapsibleWidgets === 'number' ? opts.numUncollapsibleWidgets : 0;
+    configureCollapsibleSection(quickAddSection, uncollapsibleCount);
+  }
 
   return quickAddSection;
 }
@@ -6278,7 +6282,7 @@ function buildEmptyCard(message, retryContext, eventId) {
   btnSet.addButton(
     CardService.newTextButton()
       .setText('🏠 Back to Home')
-      .setOnClickAction(CardService.newAction().setFunctionName('onCalendarHomepage'))
+      .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'))
   );
 
   section.addWidget(btnSet);
