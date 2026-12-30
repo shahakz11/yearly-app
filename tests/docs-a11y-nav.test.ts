@@ -87,12 +87,18 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
     expect(betweenMainAndFooter).not.toMatch(/<section\b/i);
   });
 
-  test('docs/quiz/index.html exposes an <h1> on every quiz screen and sequential h1 -> h2 -> h3 on results', () => {
+  test('docs/quiz/index.html exposes a single <h1> (#intro-heading), <h2> for #question-title and #result-tier-title, and sequential headings on results', () => {
     const html = fs.readFileSync(path.join(DOCS_DIR, 'quiz/index.html'), 'utf8');
+    const visibleHtml = html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<!--[\s\S]*?-->/g, ' ');
 
-    expect(html).toMatch(/<h1\b[^>]*id="intro-heading"[^>]*>/i);
-    expect(html).toMatch(/<h1\b[^>]*id="question-title"[^>]*>/i);
-    expect(html).toMatch(/<h1\b[^>]*id="result-tier-title"[^>]*>/i);
+    const h1Tags = visibleHtml.match(/<h1\b[^>]*>/gi) || [];
+    expect(h1Tags).toHaveLength(1);
+    expect(html).toMatch(/<h1\b[^>]*id="intro-heading"[^>]*tabindex="-1"[^>]*>/i);
+    expect(html).toMatch(/<h2\b[^>]*id="question-title"[^>]*tabindex="-1"[^>]*>/i);
+    expect(html).toMatch(/<h2\b[^>]*id="result-tier-title"[^>]*tabindex="-1"[^>]*>/i);
 
     const resultsMatch = html.match(
       /<section\b[^>]*id="screen-results"[^>]*>([\s\S]*?)<\/section>/i
@@ -101,10 +107,11 @@ describe('Shared accessibility navigation, focus, landmarks, headings, and decor
     const resultsHeadings = [...resultsMatch![1].matchAll(/<(h[1-6])\b/gi)].map((m) =>
       Number(m[1][1])
     );
-    expect(resultsHeadings[0]).toBe(1);
+    expect(resultsHeadings[0]).toBe(2);
     for (let i = 1; i < resultsHeadings.length; i += 1) {
       expect(resultsHeadings[i]).toBeLessThanOrEqual(resultsHeadings[i - 1] + 1);
     }
+    expect(resultsHeadings).not.toContain(1);
     expect(resultsHeadings).not.toContain(4);
   });
 

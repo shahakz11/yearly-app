@@ -86,6 +86,10 @@
         "@type": "SoftwareApplication",
         "@id": "https://yearly.click/#app",
         "name": "Yearly for Google Calendar™",
+        "url": "https://yearly.click/",
+        "downloadUrl": "https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn",
+        "screenshot": "https://yearly.click/assets/og-card-default.png",
+        "softwareHelp": "https://yearly.click/support.html",
         "softwareVersion": "1.0.32",
         "applicationCategory": "ProductivityApplication",
         "operatingSystem": "Google Workspace™ / Google Chrome™",
@@ -312,7 +316,7 @@
           Take the Birthday Memory Quiz
         </p>
         <p class="mt-1 text-xs text-slate-600 leading-relaxed">
-          Test your milestone recall right on your phone and see your panic-risk score.
+          Test your milestone recall right on your phone and get your Memory Score.
         </p>
         <a id="hero-mobile-quiz-cta" href="quiz/" data-cta-location="hero_mobile_handoff"
           class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold px-4 py-2.5 shadow-sm transition">
@@ -455,10 +459,10 @@
             Not ready to install yet? Take the Birthday Memory Quiz
           </p>
           <p class="text-sm text-slate-600 leading-relaxed">
-            Test your milestone recall in 6 quick questions and see your personal panic-risk score.
+            Test your milestone recall in 6 quick questions and get your personal Memory Score.
           </p>
         </div>
-        <a id="desktop-quiz-band-cta" href="quiz/"
+        <a id="desktop-quiz-band-cta" href="quiz/" data-cta-location="desktop_quiz_band"
           class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold px-5 py-3 shadow-sm transition">
           <span>Start Memory Quiz</span>
           <span aria-hidden="true">&rarr;</span>
@@ -1201,9 +1205,9 @@
   <!-- Shared Accessible Navigation Script -->
   <script src="assets/a11y-nav.js" defer></script>
 
-  <!-- Mobile Handoff Click Script -->
+  <!-- Quiz Banner Click Tracking Script -->
   <script>
-    // Track mobile quiz handoff clicks (store CTA tracking handled by assets/analytics.js)
+    // Track homepage quiz banner clicks (store CTA tracking handled by assets/analytics.js)
     document.addEventListener('DOMContentLoaded', () => {
       const mobileQuizCta = document.getElementById('hero-mobile-quiz-cta');
       if (mobileQuizCta) {
@@ -1213,6 +1217,20 @@
               event_category: 'mobile_handoff',
               event_label: 'hero_mobile_quiz_banner',
               cta_location: 'hero_mobile_handoff',
+              transport_type: 'beacon',
+            });
+          }
+        });
+      }
+
+      const desktopQuizCta = document.getElementById('desktop-quiz-band-cta');
+      if (desktopQuizCta) {
+        desktopQuizCta.addEventListener('click', () => {
+          if (window.YearlyAnalytics && typeof window.YearlyAnalytics.trackEvent === 'function') {
+            window.YearlyAnalytics.trackEvent('desktop_quiz_band_click', {
+              event_category: 'quiz_entry',
+              event_label: 'desktop_quiz_band',
+              cta_location: 'desktop_quiz_band',
               transport_type: 'beacon',
             });
           }

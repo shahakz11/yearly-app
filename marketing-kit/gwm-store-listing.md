@@ -61,26 +61,23 @@ All required visual assets are version-controlled under `marketplace-assets/`:
 
 ---
 
-## 4. OAuth Scope Parity Checklist (9 Active Scopes)
+## 4. OAuth Scope Parity Checklist (6 Active Scopes)
 
-All **9 active OAuth scopes** declared in `gas/appsscript.json` (`L25-L35`) must match **1-to-1** across:
+All **6 active OAuth scopes** declared in `gas/appsscript.json` (`L14-L21`) must match **1-to-1** across:
 1. `gas/appsscript.json` (`oauthScopes`)
 2. **Google Workspace™ Marketplace SDK** -> App Configuration -> OAuth Scopes
 3. **Google Cloud Console** -> OAuth Consent Screen -> Scopes
 
-> **Guardrail:** The legacy `https://www.googleapis.com/auth/spreadsheets` scope has been removed and must **NOT** be present in any of the three configurations.
+> **Guardrail:** Removed legacy scopes (`spreadsheets`, `userinfo.email`, `userinfo.profile`, `calendar`, `script.external_request`) must **NOT** be present in any of the three configurations.
 
 | # | OAuth Scope URI | `gas/appsscript.json` | GWM Marketplace SDK | OAuth Consent Screen | Feature / Purpose |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| 1 | `https://www.googleapis.com/auth/userinfo.email` | [x] | [ ] Verify | [ ] Verify | Identify authenticated user for user-scoped preferences (`PropertiesService`) |
-| 2 | `https://www.googleapis.com/auth/userinfo.profile` | [x] | [ ] Verify | [ ] Verify | Display personalized first-name greeting in the Add-on sidebar |
-| 3 | `https://www.googleapis.com/auth/calendar` | [x] | [ ] Verify | [ ] Verify | Manage popup notification alarms and calendar event reminders via `CalendarApp` |
-| 4 | `https://www.googleapis.com/auth/calendar.events` | [x] | [ ] Verify | [ ] Verify | Background trigger scan across upcoming 14–30 days for milestone reminders |
-| 5 | `https://www.googleapis.com/auth/calendar.addons.execute` | [x] | [ ] Verify | [ ] Verify | Core Google Workspace™ Add-on runtime execution and sidebar card rendering |
-| 6 | `https://www.googleapis.com/auth/calendar.addons.current.event.read` | [x] | [ ] Verify | [ ] Verify | Read title and date of the currently open event to detect celebrations |
-| 7 | `https://www.googleapis.com/auth/calendar.addons.current.event.write` | [x] | [ ] Verify | [ ] Verify | Enrich the currently open event description with bouquet links and reminders |
-| 8 | `https://www.googleapis.com/auth/script.external_request` | [x] | [ ] Verify | [ ] Verify | Query FloristOne product catalog via `UrlFetchApp` for live pricing and photos |
-| 9 | `https://www.googleapis.com/auth/script.scriptapp` | [x] | [ ] Verify | [ ] Verify | Install and maintain the weekly background celebration sync trigger |
+| 1 | `https://www.googleapis.com/auth/calendar.events` | [x] | [ ] Verify | [ ] Verify | **Calendar Events Sync & Proactive Celebration Scanner:** Scan upcoming events across the next 30 days via `Calendar.Events`, enrich celebration descriptions, configure 11:00 AM popup reminders, bridge read-only holiday/observance events to the primary calendar, and run the weekly background scan (`autoSyncWeeklyTrigger`) |
+| 2 | `https://www.googleapis.com/auth/calendar.calendarlist.readonly` | [x] | [ ] Verify | [ ] Verify | **Secondary Calendar Discovery & Timezone Resolution:** Discover secondary birthday and family calendars via `Calendar.CalendarList.list()` and resolve the primary calendar timezone via `Calendar.CalendarList.get('primary')` for accurate daytime reminder scheduling |
+| 3 | `https://www.googleapis.com/auth/calendar.addons.execute` | [x] | [ ] Verify | [ ] Verify | **Workspace Add-on Execution & Sidebar UI:** Required by the Google Workspace™ Add-on runtime to render contextual UI cards in the right sidebar of Google Calendar (`onCalendarHomepage` and `onCalendarEventOpen`) |
+| 4 | `https://www.googleapis.com/auth/calendar.addons.current.event.read` | [x] | [ ] Verify | [ ] Verify | **Contextual Celebration Detection:** Read the title and timestamp of the currently open event (`onCalendarEventOpen`) to identify milestone keywords (e.g., birthdays, anniversaries) |
+| 5 | `https://www.googleapis.com/auth/calendar.addons.current.event.write` | [x] | [ ] Verify | [ ] Verify | **1-Click Celebration Enrichment:** Update the currently open event description with curated FloristOne bouquet recommendations (served from the bundled static catalog in `gas/CoreEngine.js` and opened via `CardService.newOpenLink()`) and configure popup reminders |
+| 6 | `https://www.googleapis.com/auth/script.scriptapp` | [x] | [ ] Verify | [ ] Verify | **Background Reminder Trigger Management:** Programmatically install and maintain the weekly background celebration sync trigger (`autoSyncWeeklyTrigger`) via `ensureWeeklyTriggerInstalled()` |
 
 ---
 
@@ -90,4 +87,4 @@ All **9 active OAuth scopes** declared in `gas/appsscript.json` (`L25-L35`) must
 - [ ] Confirm EU DSA Trader status is set to **Trader** in Google Cloud Console → Google Workspace Marketplace SDK → Store Listing (matching `internal-docs/STORE_RELEASE_RUNBOOK.md`).
 - [ ] Confirm the Detailed Description includes the FTC affiliate disclosure for FloristOne orders and verified 14 / 7 / 3 / 1-day reminder options.
 - [ ] Upload the updated `marketplace-assets/banner-220x140.png` and `marketplace-assets/gwm-screenshot-{1,2,3}-1280x800.png` assets in Cloud Console.
-- [ ] Confirm all 9 scopes above match identically across `gas/appsscript.json`, Marketplace SDK, and OAuth Consent Screen (and no `spreadsheets` scope appears anywhere).
+- [ ] Confirm all 6 scopes above match identically across `gas/appsscript.json`, Marketplace SDK, and OAuth Consent Screen (and no removed legacy scopes appear anywhere).
