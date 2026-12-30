@@ -8,6 +8,9 @@
  *  5. Sitemap-to-llms.txt and llms-full.txt canonical URL parity
  *  6. Manifest-to-docs permission & OAuth scope parity (extension/manifest.json & gas/appsscript.json)
  *  7. Cross-page #app JSON-LD entity integrity & Quiz @graph structure
+ *  8. Extension version parity across docs/index.html, docs/llms.txt, docs/llms-full.txt, and README.md
+ *  9. Visible FTC affiliate disclosures and footer links on all four SEO intent hubs
+ * 10. Static Google Workspace Marketplace href/target/rel attributes on all [data-gwm-cta] anchors
  *
  * Zero external dependencies — runs cleanly in Node.js >= 18.
  */
@@ -19,6 +22,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_DOCS_DIR = path.resolve(DEFAULT_REPO_ROOT, 'docs');
 const APP_ENTITY_ID = 'https://yearly.click/#app';
+const GWM_MARKETPLACE_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
+
+export const SEO_INTENT_HUB_PAGES = [
+  'google-calendar-birthday-reminders/index.html',
+  'send-flowers-from-google-calendar/index.html',
+  'how-to-never-forget-birthdays/index.html',
+  'yearly-vs-calendar-reminders-and-florists/index.html',
+];
 
 export const PUBLIC_HTML_PAGES = [
   'index.html',
@@ -552,6 +563,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   // 6. Manifest-to-docs permission & OAuth scope parity (extension/manifest.json & gas/appsscript.json)
   const extManifestPath = path.join(repoRoot, 'extension', 'manifest.json');
   const gasManifestPath = path.join(repoRoot, 'gas', 'appsscript.json');
+  let expectedExtensionVersion = '';
 
   if (!fs.existsSync(extManifestPath)) {
     fail(`Missing Chrome Extension manifest at ${extManifestPath}`);
@@ -560,6 +572,8 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   } else {
     const extManifest = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
     const gasManifest = JSON.parse(fs.readFileSync(gasManifestPath, 'utf8'));
+    expectedExtensionVersion =
+      typeof extManifest.version === 'string' ? extManifest.version.trim() : '';
 
     const extPermissions = Array.isArray(extManifest.permissions) ? extManifest.permissions : [];
     const extScopes = Array.isArray(extManifest.oauth2?.scopes) ? extManifest.oauth2.scopes : [];
@@ -782,6 +796,18 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
             `docs/index.html: canonical ${APP_ENTITY_ID} SoftwareApplication missing field(s): ${missingFields.join(', ')}`
           );
         }
+
+        if (expectedExtensionVersion) {
+          if (fullAppNodes[0].softwareVersion === expectedExtensionVersion) {
+            pass(
+              `docs/index.html: JSON-LD softwareVersion matches extension/manifest.json (${expectedExtensionVersion})`
+            );
+          } else {
+            fail(
+              `docs/index.html: JSON-LD softwareVersion is "${fullAppNodes[0].softwareVersion}" instead of extension/manifest.json version "${expectedExtensionVersion}"`
+            );
+          }
+        }
       }
     } else {
       const invalidAppNodes = appNodes.filter((n) => {
@@ -834,6 +860,144 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
         if (quizNode && !quizRefsAppById) missing.push('Quiz.about @id-only reference to #app');
         fail(`docs/quiz/index.html: JSON-LD @graph missing or invalid (${missing.join(', ')})`);
       }
+    }
+  }
+
+  // 8. Extension version parity across docs/llms.txt, docs/llms-full.txt, and README.md
+  if (expectedExtensionVersion) {
+    const checkVersionPatterns = (filePath, label, patterns) => {
+      if (!fs.existsSync(filePath)) {
+        fail(`${label}: file missing for version parity check`);
+        return;
+      }
+      const content = fs.readFileSync(filePath, 'utf8');
+      const mismatches = [];
+      for (const { name, regex } of patterns) {
+        const match = regex.exec(content);
+        if (!match) {
+          mismatches.push(`${name} (pattern not found)`);
+        } else if (match[1] !== expectedExtensionVersion) {
+          mismatches.push(`${name} (found "${match[1]}", expected "${expectedExtensionVersion}")`);
+        }
+      }
+      if (mismatches.length === 0) {
+        pass(
+          `${label}: all ${patterns.length} version reference(s) match extension/manifest.json (${expectedExtensionVersion})`
+        );
+      } else {
+        fail(`${label}: version drift vs extension/manifest.json — ${mismatches.join('; ')}`);
+      }
+    };
+
+    checkVersionPatterns(path.join(docsDir, 'llms.txt'), 'docs/llms.txt', [
+      {
+        name: 'Chrome Extension Version',
+        regex: /\*\*Chrome Extension Version\*\*:\s*([0-9]+\.[0-9]+\.[0-9]+)/,
+      },
+    ]);
+
+    checkVersionPatterns(llmsFullPath, 'docs/llms-full.txt', [
+      {
+        name: 'intro summary',
+        regex: /Google Chrome Extension \(v([0-9]+\.[0-9]+\.[0-9]+)\)/,
+      },
+      {
+        name: 'Current Chrome Extension Version',
+        regex: /\*\*Current Chrome Extension Version\*\*:\s*([0-9]+\.[0-9]+\.[0-9]+)/,
+      },
+      {
+        name: 'Installation Source row',
+        regex: /Chrome Web Store \(Live,\s*v([0-9]+\.[0-9]+\.[0-9]+)\)/,
+      },
+    ]);
+
+    checkVersionPatterns(path.join(repoRoot, 'README.md'), 'README.md', [
+      {
+        name: 'header Current version',
+        regex: /Current version:\s*\*\*([0-9]+\.[0-9]+\.[0-9]+)\*\*/,
+      },
+      {
+        name: 'Surfaces Manifest V3 version',
+        regex: /Manifest V3\s*[—-]\s*v([0-9]+\.[0-9]+\.[0-9]+)/,
+      },
+      {
+        name: 'Code Layout extension comment',
+        regex: /Chrome Extension Manifest V3 \(v([0-9]+\.[0-9]+\.[0-9]+)\)/,
+      },
+      {
+        name: 'Load Unpacked Extension step',
+        regex: /appears in your extension list with version `([0-9]+\.[0-9]+\.[0-9]+)`/,
+      },
+    ]);
+  }
+
+  // 9. Visible FTC affiliate disclosure & footer link on all four SEO intent hubs
+  for (const page of SEO_INTENT_HUB_PAGES) {
+    const html = pageContents.get(page);
+    if (!html) continue;
+    const visibleText = normalizeHtmlText(html);
+    const hasFtcDisclosure =
+      /FTC 16 CFR Part 255/i.test(visibleText) &&
+      /affiliate/i.test(visibleText) &&
+      /(?:commission|referral fee)/i.test(visibleText);
+    const footerMatch = /<footer\b[^>]*>([\s\S]*?)<\/footer>/i.exec(html);
+    const hasFooterLink =
+      footerMatch !== null &&
+      /href\s*=\s*["']\.\.\/terms\.html#affiliate-disclosure["']/i.test(footerMatch[1]);
+
+    if (hasFtcDisclosure && hasFooterLink) {
+      pass(
+        `docs/${page}: includes visible FTC 16 CFR Part 255 affiliate disclosure and footer link`
+      );
+    } else {
+      const missing = [];
+      if (!hasFtcDisclosure) missing.push('visible FTC 16 CFR Part 255 affiliate disclosure text');
+      if (!hasFooterLink) missing.push('footer link to ../terms.html#affiliate-disclosure');
+      fail(`docs/${page}: missing ${missing.join(' and ')}`);
+    }
+  }
+
+  // 10. Static Google Workspace Marketplace href/target/rel on all [data-gwm-cta] anchors
+  const getTagAttr = (tag, attrName) => {
+    const re = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i');
+    const match = re.exec(tag);
+    if (!match) return null;
+    return decodeHtmlEntities((match[1] ?? match[2] ?? '').trim());
+  };
+
+  for (const page of ['index.html', ...SEO_INTENT_HUB_PAGES]) {
+    const html = pageContents.get(page);
+    if (!html) continue;
+    const gwmAnchors = [...html.matchAll(/<a\b[^>]*>/gi)]
+      .map((m) => m[0])
+      .filter((tag) => /\bdata-gwm-cta\s*=/i.test(tag));
+
+    if (gwmAnchors.length === 0) {
+      fail(`docs/${page}: expected at least one [data-gwm-cta] anchor, found 0`);
+      continue;
+    }
+
+    const invalid = [];
+    for (const tag of gwmAnchors) {
+      const ctaId = getTagAttr(tag, 'data-gwm-cta') || 'unknown';
+      const href = getTagAttr(tag, 'href');
+      const target = getTagAttr(tag, 'target');
+      const rel = getTagAttr(tag, 'rel');
+      if (href !== GWM_MARKETPLACE_URL || target !== '_blank' || rel !== 'noopener noreferrer') {
+        invalid.push(
+          `${ctaId} (href=${href || 'missing'}, target=${target || 'missing'}, rel=${rel || 'missing'})`
+        );
+      }
+    }
+
+    if (invalid.length === 0) {
+      pass(
+        `docs/${page}: all ${gwmAnchors.length} [data-gwm-cta] anchor(s) have static Marketplace href, target="_blank", and rel="noopener noreferrer"`
+      );
+    } else {
+      fail(
+        `docs/${page}: [data-gwm-cta] anchor(s) missing static Marketplace attributes: ${invalid.join('; ')}`
+      );
     }
   }
 

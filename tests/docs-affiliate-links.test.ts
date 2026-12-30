@@ -94,3 +94,52 @@ describe('Homepage and Quiz FloristOne affiliate checkout links', () => {
     expect(quizHtml).not.toMatch(/http:\/\/[^"'\s]*floristone\.com/i);
   });
 });
+
+describe('SEO intent hub affiliate disclosures and static Marketplace CTA links', () => {
+  const GWM_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
+  const INTENT_HUBS = [
+    'google-calendar-birthday-reminders/index.html',
+    'send-flowers-from-google-calendar/index.html',
+    'how-to-never-forget-birthdays/index.html',
+    'yearly-vs-calendar-reminders-and-florists/index.html',
+  ];
+
+  it('includes visible FTC 16 CFR Part 255 affiliate disclosure text and a footer disclosure link on all four SEO intent hubs', () => {
+    for (const relPath of INTENT_HUBS) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', relPath), 'utf8');
+      expect(html).toMatch(/FTC 16 CFR Part 255/i);
+      expect(html).toMatch(/affiliate/i);
+      expect(html).toMatch(/(?:commission|referral fee)/i);
+
+      const footerMatch = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/i);
+      expect(footerMatch).not.toBeNull();
+      const footerAnchors = extractAnchorTags(footerMatch![1]);
+      const disclosureLink = footerAnchors.find(
+        (tag) => getAttr(tag, 'href') === '../terms.html#affiliate-disclosure'
+      );
+      expect(disclosureLink).toBeDefined();
+    }
+  });
+
+  it('populates static Google Workspace Marketplace href, target, and rel on all 19 [data-gwm-cta] anchors', () => {
+    const pages = ['index.html', ...INTENT_HUBS];
+    let totalGwmAnchors = 0;
+
+    for (const relPath of pages) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', relPath), 'utf8');
+      const gwmAnchors = extractAnchorTags(html).filter(
+        (tag) => getAttr(tag, 'data-gwm-cta') !== null
+      );
+      expect(gwmAnchors.length).toBeGreaterThan(0);
+      totalGwmAnchors += gwmAnchors.length;
+
+      for (const anchor of gwmAnchors) {
+        expect(getAttr(anchor, 'href')).toBe(GWM_URL);
+        expect(getAttr(anchor, 'target')).toBe('_blank');
+        expect(getAttr(anchor, 'rel')).toBe('noopener noreferrer');
+      }
+    }
+
+    expect(totalGwmAnchors).toBe(19);
+  });
+});
