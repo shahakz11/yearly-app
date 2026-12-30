@@ -105,7 +105,153 @@
         },
         "about": {
           "@id": "https://yearly.click/#app"
-        }
+        },
+        "hasPart": [
+          {
+            "@type": "Question",
+            "position": 1,
+            "eduQuestionType": "Multiple choice",
+            "name": "Your close friend's birthday is next Tuesday. When do you usually notice it?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "1 to 2 weeks ahead — my message or gift is already planned."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "The morning of, when I see a calendar alert or social post."
+              },
+              {
+                "@type": "Answer",
+                "text": "Late in the evening when I check messages or social updates."
+              },
+              {
+                "@type": "Answer",
+                "text": "Usually a day or two later when it comes up in conversation."
+              }
+            ]
+          },
+          {
+            "@type": "Question",
+            "position": 2,
+            "eduQuestionType": "Multiple choice",
+            "name": "Can you name your partner or closest friend's exact birthdate without checking a phone or calendar?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes, right away without needing to double-check."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "Usually, after pausing for a few seconds to think."
+              },
+              {
+                "@type": "Answer",
+                "text": "I remember the month, though I often verify the exact day."
+              },
+              {
+                "@type": "Answer",
+                "text": "I usually need to check my phone or messages to be sure."
+              }
+            ]
+          },
+          {
+            "@type": "Question",
+            "position": 3,
+            "eduQuestionType": "Multiple choice",
+            "name": "How often do you find yourself looking for a gift the evening before a birthday or anniversary?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Rarely — I like having a week or two of lead time."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "Once or twice a year during especially busy weeks."
+              },
+              {
+                "@type": "Answer",
+                "text": "Pretty regularly, even when I mean to shop earlier."
+              },
+              {
+                "@type": "Answer",
+                "text": "Almost every time — short-notice shopping is my usual pattern."
+              }
+            ]
+          },
+          {
+            "@type": "Question",
+            "position": 4,
+            "eduQuestionType": "Multiple choice",
+            "name": "How do you currently track birthdays and anniversaries?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Automated calendar reminders timed 14d, 7d, & 3d in advance."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "A mix of social notifications, group chats, and notes."
+              },
+              {
+                "@type": "Answer",
+                "text": "Mostly from memory without dedicated reminders."
+              },
+              {
+                "@type": "Answer",
+                "text": "I don't have a consistent tracking system yet."
+              }
+            ]
+          },
+          {
+            "@type": "Question",
+            "position": 5,
+            "eduQuestionType": "Multiple choice",
+            "name": "If someone asked what your mom, dad, or partner would enjoy for their next milestone, could you answer?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes, I keep a running list of gift ideas throughout the year."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "I have a general direction in mind (like something cozy or practical)."
+              },
+              {
+                "@type": "Answer",
+                "text": "I would need some time to brainstorm or ask around."
+              },
+              {
+                "@type": "Answer",
+                "text": "I usually pick up a quick gift card at the last minute."
+              }
+            ]
+          },
+          {
+            "@type": "Question",
+            "position": 6,
+            "eduQuestionType": "Multiple choice",
+            "name": "What is the hardest part of keeping up with birthdays and anniversaries?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Nothing major — early calendar reminders give me plenty of runway."
+            },
+            "suggestedAnswer": [
+              {
+                "@type": "Answer",
+                "text": "Finding time to plan a thoughtful gift during busy work weeks."
+              },
+              {
+                "@type": "Answer",
+                "text": "Remembering early enough to reach out before the day gets away."
+              },
+              {
+                "@type": "Answer",
+                "text": "Keeping all the dates organized in one reliable place."
+              }
+            ]
+          }
+        ]
       }
     ]
   }
@@ -345,9 +491,9 @@
         <!-- Question Content -->
         <div id="question-wrapper" class="min-h-[280px] flex flex-col justify-between">
           <div>
-            <h1 id="question-title" tabindex="-1" class="text-xl sm:text-2xl font-bold text-slate-900 leading-snug mb-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
+            <h2 id="question-title" tabindex="-1" class="text-xl sm:text-2xl font-bold text-slate-900 leading-snug mb-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
               Milestone Memory Assessment Question
-            </h1>
+            </h2>
 
             <!-- Options Container (Native Radio Group) -->
             <fieldset id="options-container" role="radiogroup" aria-labelledby="question-title" class="space-y-3 border-0 p-0 m-0">
@@ -421,9 +567,9 @@
             <!-- Tier Title & Tagline -->
             <div class="text-center sm:text-left space-y-2">
               <div class="text-xs font-bold text-slate-600 yearly-text-muted uppercase tracking-widest" id="result-tier-label">Your Reminder Profile</div>
-              <h1 id="result-tier-title" tabindex="-1" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
+              <h2 id="result-tier-title" tabindex="-1" class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 rounded-lg">
                 Your Milestone Reminder Profile
-              </h1>
+              </h2>
               <p id="result-tier-tagline" class="text-sm sm:text-base font-semibold text-rose-700 yearly-text-rose-accent">
                 <!-- Tagline (JS) -->
               </p>
