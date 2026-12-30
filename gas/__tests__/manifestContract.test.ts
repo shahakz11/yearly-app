@@ -516,12 +516,14 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
         expect(disclosureText).not.toContain('Starbucks');
         expect(disclosureText).not.toContain('DoorDash');
         expect(disclosureText).not.toContain('Target');
+        expect(disclosureText).not.toContain('Goody');
 
-        // With verified digital gift card credentials configured, all links stay allowlisted,
+        // With verified digital gift card and Goody credentials configured, all links stay allowlisted,
         // delivery fallback CTAs render for post-cutoff/non-US scenarios, and disclosure updates.
         AutoGifterCore.configurePartnerCredentials({
           GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
           AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+          GOODY_PARTNER_ID: 'prod_goody_123',
         });
         try {
           const verifiedCard = AddOn.buildCelebrationCard(
@@ -540,6 +542,9 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
 
           const verifiedOpenLinkUrls = collectOpenLinkUrls(verifiedCard);
           expect(verifiedOpenLinkUrls.length).toBeGreaterThanOrEqual(8);
+          expect(
+            verifiedOpenLinkUrls.some((url) => url.startsWith('https://www.ongoody.com/send-gift'))
+          ).toBe(true);
           const verifiedUnallowlisted = verifiedOpenLinkUrls.filter(
             (url) => !allowedPrefixes.some((prefix) => url.startsWith(prefix))
           );
@@ -573,6 +578,9 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
           expect(verifiedDisclosureText).toContain('FloristOne');
           expect(verifiedDisclosureText).toContain('Giftcards.com');
           expect(verifiedDisclosureText).toContain('Amazon');
+          expect(verifiedDisclosureText).toContain('Goody');
+          expect(verifiedDisclosureText).toContain('gift links');
+          expect(verifiedDisclosureText).not.toContain('Goody Gift Link');
         } finally {
           AutoGifterCore.resetPartnerCredentials();
         }
