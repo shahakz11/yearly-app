@@ -630,9 +630,9 @@ describe('Shared device-aware CTA module (docs/assets/device-cta.js)', () => {
         'Or install the Google Workspace™ Add-on below — works on mobile &amp; any browser.'
       );
 
-      const quizHtml = fs.readFileSync(path.join(DOCS_DIR, 'quiz', 'index.html'), 'utf8');
-      expect(quizHtml).toContain('window.YearlyDeviceCta.detectDeviceContext()');
-      expect(quizHtml).toContain('window.YearlyDeviceCta.applyDeviceAwareCtas()');
+      const quizJs = fs.readFileSync(path.join(DOCS_DIR, 'assets', 'quiz.js'), 'utf8');
+      expect(quizJs).toContain('window.YearlyDeviceCta.detectDeviceContext()');
+      expect(quizJs).toContain('window.YearlyDeviceCta.applyDeviceAwareCtas()');
     });
   });
 });

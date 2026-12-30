@@ -7,6 +7,7 @@ const DOCS_DIR = path.join(ROOT_DIR, 'docs');
 const ANALYTICS_PATH = path.join(DOCS_DIR, 'assets', 'analytics.js');
 const INDEX_HTML_PATH = path.join(DOCS_DIR, 'index.html');
 const QUIZ_HTML_PATH = path.join(DOCS_DIR, 'quiz', 'index.html');
+const QUIZ_JS_PATH = path.join(DOCS_DIR, 'assets', 'quiz.js');
 
 const ALL_PUBLIC_HTML_PAGES = [
   'index.html',
@@ -812,6 +813,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
   it('includes sm:hidden mobile quiz handoff card, hidden sm:block desktop quiz band, shared GWM flag script, analytics.js, and funnel hooks in docs/index.html and docs/quiz/index.html', () => {
     const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
     const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
+    const quizJs = fs.readFileSync(QUIZ_JS_PATH, 'utf8');
 
     expect(indexHtml).toContain('id="mobile-quiz-handoff"');
     expect(indexHtml).toContain('class="sm:hidden');
@@ -823,11 +825,12 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(indexHtml).toContain('<script src="assets/analytics.js" defer></script>');
     expect(indexHtml).toContain("window.YearlyAnalytics.trackEvent('mobile_quiz_handoff_click'");
     expect(quizHtml).toContain('<script src="../assets/analytics.js" defer></script>');
-    expect(quizHtml).toContain("trackQuizEvent('quiz_start'");
-    expect(quizHtml).toContain("trackQuizEvent('quiz_complete'");
-    expect(quizHtml).toContain("trackQuizEvent('quiz_share'");
-    expect(quizHtml).toContain("trackQuizEvent('quiz_desktop_handoff_click'");
-    expect(quizHtml).toContain('trackQuizEvent(`quiz_handoff_${action}`');
+    expect(quizHtml).toContain('<script src="../assets/quiz.js" defer></script>');
+    expect(quizJs).toContain("trackQuizEvent('quiz_start'");
+    expect(quizJs).toContain("trackQuizEvent('quiz_complete'");
+    expect(quizJs).toContain("trackQuizEvent('quiz_share'");
+    expect(quizJs).toContain("trackQuizEvent('quiz_desktop_handoff_click'");
+    expect(quizJs).toContain('trackQuizEvent(`quiz_handoff_${action}`');
   });
 
   it('loads analytics.js with defer after stylesheets and preconnects to googletagmanager.com on all 9 public HTML pages', () => {
