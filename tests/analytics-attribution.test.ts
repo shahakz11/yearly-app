@@ -782,4 +782,43 @@ describe('Shared Google Workspace Marketplace release flag (docs/assets/gwm-rele
     const parsedPrerelease = JSON.parse(jsonLdEl.textContent);
     expect(parsedPrerelease['@graph'][0].installUrl).not.toContain(GWM_URL);
   });
+
+  it('strips pre-populated static href, target, and rel attributes when applyGwmReleaseFlag(false) is called', () => {
+    const scriptCode = fs.readFileSync(GWM_FLAG_PATH, 'utf8');
+
+    const staticHeroCta = createMockElement(
+      {
+        href: GWM_URL,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        'data-gwm-cta': 'hero',
+        'data-gwm-show-class': 'inline-flex',
+      },
+      ['hidden']
+    );
+
+    const documentMock = {
+      readyState: 'complete',
+      addEventListener: () => {},
+      getElementById: () => null,
+      querySelectorAll: (selector: string) => {
+        if (selector === '[data-gwm-cta]') return [staticHeroCta];
+        return [];
+      },
+    };
+
+    const windowMock: Record<string, unknown> = {
+      document: documentMock,
+      YEARLY_GWM_MARKETPLACE_APPROVED: false,
+    };
+    windowMock.window = windowMock;
+
+    vm.runInNewContext(scriptCode, windowMock, { filename: 'gwm-release-flag.js' });
+
+    expect(staticHeroCta.getAttribute('href')).toBeNull();
+    expect(staticHeroCta.getAttribute('target')).toBeNull();
+    expect(staticHeroCta.getAttribute('rel')).toBeNull();
+    expect(staticHeroCta.classList.contains('hidden')).toBe(true);
+    expect(staticHeroCta.classList.contains('inline-flex')).toBe(false);
+  });
 });
