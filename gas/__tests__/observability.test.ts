@@ -71,11 +71,18 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
   });
 
   describe('3. Google Workspace AddOn Diagnostics Integration', () => {
-    it('does not expose external webhook configuration or unreachable diagnostics handlers in AddOn', () => {
+    it('does not expose external webhook configuration in AddOn while exposing wired mark-sent and health logs handlers', () => {
       expect(AddOn.createHealthAndAlertSettingsSection).toBeUndefined();
       expect(AddOn.onSaveAndTestChatWebhook).toBeUndefined();
-      expect(AddOn.onViewHealthLogsCard).toBeUndefined();
       expect(typeof AddOn.onManualMarkSent).toBe('function');
+      expect(typeof AddOn.onViewHealthLogsCard).toBe('function');
+    });
+
+    it('onViewHealthLogsCard renders Cloud Logging diagnostics card without external webhooks', () => {
+      const card = AddOn.onViewHealthLogsCard({});
+      expect(card).toBeDefined();
+      expect(card.type).toBe('Card');
+      expect(card.sections[0].header).toContain('Cloud Logging');
     });
   });
 
@@ -176,6 +183,39 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(logs.length).toBeGreaterThan(0);
       expect(logs.length).toBeLessThanOrEqual(Observability.MAX_HEALTH_LOG_ENTRIES);
       expect(logs[0].message).toContain('Diagnostic entry #39');
+    });
+
+    it('getHealthLogs returns stored entries newest-first, respects limit, handles invalid limits, and returns empty array when unset', () => {
+      // Empty UserProperties returns [] cleanly
+      expect(Observability.getHealthLogs()).toEqual([]);
+      expect(Observability.getHealthLogs(5)).toEqual([]);
+
+      const emptyCard = AddOn.onViewHealthLogsCard({});
+      expect(JSON.stringify(emptyCard)).toContain('No recent diagnostic entries recorded yet.');
+      const emptyBtnSet = emptyCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(emptyBtnSet).toBeDefined();
+      expect(emptyBtnSet.buttons[0].onClickAction.functionName).toBe('onCalendarHomepage');
+
+      for (let i = 1; i <= 12; i++) {
+        Observability.recordHealthLog({
+          severity: 'INFO',
+          component: 'LimitTest',
+          message: `Entry #${i}`,
+          durationMs: i * 10,
+        });
+      }
+
+      const top3 = Observability.getHealthLogs(3);
+      expect(top3).toHaveLength(3);
+      expect(top3[0].message).toBe('Entry #12');
+      expect(top3[1].message).toBe('Entry #11');
+      expect(top3[2].message).toBe('Entry #10');
+
+      // Invalid / non-positive limits fall back to all stored entries (bounded at 25)
+      expect(Observability.getHealthLogs(0)).toHaveLength(12);
+      expect(Observability.getHealthLogs(-5)).toHaveLength(12);
+      expect(Observability.getHealthLogs(Number.NaN)).toHaveLength(12);
+      expect(Observability.getHealthLogs(100)).toHaveLength(12);
     });
 
     it('recordGiftHistory writes bounded gift history records to UserProperties under 9 KB', () => {

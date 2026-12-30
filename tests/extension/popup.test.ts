@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { setupMockEnvironment, MockEvent } from './helpers/domMock';
 
 describe('Popup Controller & UI (extension/popup/popup.js)', () => {
@@ -1432,7 +1434,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     await popup.init();
     const statusPill = env.document.getElementById('statusPill')!;
-    expect(statusPill.textContent).toContain('Not synced');
+    expect(statusPill.textContent).toContain('Not Connected');
     expect(statusPill.classList.contains('idle')).toBe(true);
     expect(statusPill.classList.contains('connected')).toBe(false);
 
@@ -1658,23 +1660,40 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         container
       );
 
-      const banner = futureCard.querySelector('.popup-delivery-policy-banner');
+      const flowerSection = futureCard.querySelector('.flowers-section');
+      const giftCardSection = futureCard.querySelector('.giftcard-section');
+      const banner = flowerSection?.querySelector('.popup-delivery-policy-banner');
       expect(banner).not.toBeNull();
       expect(banner?.textContent).toContain('US & Canada local florist delivery');
       expect(banner?.textContent).toContain('Service fee applies at checkout');
       expect(banner?.textContent).toContain('Sat, Dec 12 (in 3 days)');
       expect(banner?.dataset.cutoffStatus).toBe('scheduled_open');
+      expect(giftCardSection?.querySelector('.popup-delivery-policy-banner')).toBeNull();
 
-      const flowerSection = futureCard.querySelector('.flowers-section');
       const flowerCard = flowerSection?.querySelector('.bouquet-card');
       expect(flowerCard?.getAttribute('href')).toContain('delivery_date=2026-12-12');
 
-      const fallbackLink = futureCard.querySelector('.popup-digital-fallback-link');
-      expect(fallbackLink).not.toBeNull();
-      expect(fallbackLink?.textContent).toContain('Switch to digital gift cards');
-      expect(fallbackLink?.getAttribute('href')).toMatch(/^https:\/\//);
+      const fallbackBtn = flowerSection?.querySelector('.popup-digital-fallback-link') as any;
+      expect(fallbackBtn).not.toBeNull();
+      expect(fallbackBtn?.tagName).toBe('BUTTON');
+      expect(fallbackBtn?.type).toBe('button');
+      expect(fallbackBtn?.getAttribute('href')).toBeNull();
+      expect(fallbackBtn?.textContent).toContain('Switch to digital gift cards');
 
-      // Past-cutoff same-day Saturday card shows warning banner and instant gift card CTA
+      // Clicking fallback button switches to Digital Gift Cards tab in place and hides Flowers panel (and banner)
+      const giftTabs = futureCard.querySelectorAll('.popup-gift-tab');
+      const gcTab = giftTabs.find((t: any) => t.dataset.tab === 'giftcards') as any;
+      const flTab = giftTabs.find((t: any) => t.dataset.tab === 'flowers') as any;
+      const focusSpy = jest.fn();
+      gcTab.focus = focusSpy;
+      fallbackBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(gcTab.getAttribute('aria-selected')).toBe('true');
+      expect(flTab.getAttribute('aria-selected')).toBe('false');
+      expect(giftCardSection?.classList.contains('popup-panel-hidden')).toBe(false);
+      expect(flowerSection?.classList.contains('popup-panel-hidden')).toBe(true);
+      expect(focusSpy).toHaveBeenCalledTimes(1);
+
+      // Past-cutoff same-day Saturday card shows warning banner inside Flowers section
       const missedCard = popup.renderCelebrationCard(
         {
           id: 'evt-policy-missed',
@@ -1686,13 +1705,49 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         },
         container
       );
-      const missedBanner = missedCard.querySelector('.popup-delivery-policy-banner');
+      const missedBanner = missedCard
+        .querySelector('.flowers-section')
+        ?.querySelector('.popup-delivery-policy-banner');
       expect(missedBanner?.classList.contains('warning')).toBe(true);
       expect(missedBanner?.dataset.cutoffStatus).toBe('same_day_missed');
       expect(missedBanner?.textContent).toContain('Past 2:00 PM cutoff');
     } finally {
       core.resetPartnerCredentials();
     }
+  });
+
+  it('omits popup digital fallback button when no digital partners are configured and includes dark-mode rules in popup.css', () => {
+    core.resetPartnerCredentials();
+    const container = env.document.createElement('div');
+    const card = popup.renderCelebrationCard(
+      {
+        id: 'evt-no-partners',
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+        date: '2026-12-15',
+        daysUntil: 5,
+        now: new Date(2026, 11, 10, 10, 0, 0),
+      },
+      container
+    );
+    expect(card.querySelector('.popup-digital-fallback-link')).toBeNull();
+    expect(
+      card.querySelector('.flowers-section')?.querySelector('.popup-delivery-policy-banner')
+    ).not.toBeNull();
+
+    const css = fs.readFileSync(path.resolve(__dirname, '../../extension/popup/popup.css'), 'utf8');
+    const darkIdx = css.indexOf('@media (prefers-color-scheme: dark)');
+    expect(darkIdx).toBeGreaterThan(-1);
+    const darkBlock = css.slice(darkIdx);
+    expect(darkBlock).toContain('.popup-delivery-policy-banner');
+    expect(darkBlock).toContain('.popup-delivery-policy-banner.warning');
+    expect(darkBlock).toContain('.popup-digital-fallback-link');
+    expect(darkBlock).toContain('.status-pill.checking');
+    expect(darkBlock).toContain('.status-pill.cached');
+    expect(darkBlock).toContain('.status-pill.not-connected');
+    expect(darkBlock).toContain('.status-pill.error');
+    expect(darkBlock).toContain('.sync-feedback.warning');
+    expect(darkBlock).toContain('.btn-retry-sync');
   });
 
   it('persists syncWindowDays (30/90/365) and selectedCalendarIds from Settings Drawer and displays calendar labels on cards', async () => {
@@ -2424,6 +2479,148 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         undoSpy.mockRestore();
       }
     });
+  });
+
+  it('displays active account email in settings drawer & status tooltip, switches accounts, and disconnects with keep/clear cache choice', async () => {
+    const settingsDrawer = env.document.getElementById('settingsDrawer')!;
+
+    const accountSection = env.document.createElement('div');
+    accountSection.id = 'accountSection';
+    const accountSectionLabel = env.document.createElement('span');
+    accountSectionLabel.id = 'accountSectionLabel';
+    const accountAvatar = env.document.createElement('div');
+    accountAvatar.id = 'accountAvatar';
+    const accountEmail = env.document.createElement('span');
+    accountEmail.id = 'accountEmail';
+    const accountSubtext = env.document.createElement('span');
+    accountSubtext.id = 'accountSubtext';
+    const connectedActions = env.document.createElement('div');
+    connectedActions.id = 'accountConnectedActions';
+    const switchAccountBtn = env.document.createElement('button');
+    switchAccountBtn.id = 'switchAccountBtn';
+    const disconnectAccountBtn = env.document.createElement('button');
+    disconnectAccountBtn.id = 'disconnectAccountBtn';
+    connectedActions.appendChild(switchAccountBtn);
+    connectedActions.appendChild(disconnectAccountBtn);
+
+    const disconnectedActions = env.document.createElement('div');
+    disconnectedActions.id = 'accountDisconnectedActions';
+    const connectAccountDrawerBtn = env.document.createElement('button');
+    connectAccountDrawerBtn.id = 'connectAccountDrawerBtn';
+    disconnectedActions.appendChild(connectAccountDrawerBtn);
+
+    const clearCacheRow = env.document.createElement('label');
+    clearCacheRow.id = 'clearCacheOnDisconnectRow';
+    const clearCacheCheckbox = env.document.createElement('input') as any;
+    clearCacheCheckbox.id = 'clearCacheOnDisconnectCheckbox';
+    clearCacheCheckbox.type = 'checkbox';
+    clearCacheRow.appendChild(clearCacheCheckbox);
+
+    accountSection.appendChild(accountSectionLabel);
+    accountSection.appendChild(accountAvatar);
+    accountSection.appendChild(accountEmail);
+    accountSection.appendChild(accountSubtext);
+    accountSection.appendChild(connectedActions);
+    accountSection.appendChild(disconnectedActions);
+    accountSection.appendChild(clearCacheRow);
+    settingsDrawer.appendChild(accountSection);
+
+    const switchSpy = jest.spyOn(storage, 'switchGoogleAccount').mockResolvedValueOnce({
+      ok: true,
+      email: 'alex.personal@gmail.com',
+      syncResult: {
+        ok: true,
+        lastSyncedAt: Date.now(),
+        data: {
+          sync: {
+            calendarsScanned: 1,
+            syncWindowDays: 365,
+            events: [
+              {
+                id: 'evt-p1',
+                recipientName: 'Sarah Chen',
+                celebrationType: 'birthday',
+                date: '2026-10-15',
+                daysUntil: 4,
+              },
+            ],
+          },
+        },
+      },
+    });
+    const disconnectSpy = jest
+      .spyOn(storage, 'disconnectGoogleAccount')
+      .mockResolvedValueOnce({ ok: true, clearedCache: false, revokedTokensCount: 1 })
+      .mockResolvedValueOnce({ ok: true, clearedCache: true, revokedTokensCount: 1 });
+
+    try {
+      await popup.init();
+
+      // Switch Account updates email, avatar, tooltip, and status pill
+      await popup.handleSwitchAccount();
+      expect(switchSpy).toHaveBeenCalledTimes(1);
+
+      const statusPill = env.document.getElementById('statusPill')!;
+      expect(statusPill.textContent).toContain('Connected');
+      expect(statusPill.title).toContain('alex.personal@gmail.com');
+      expect(accountEmail.textContent).toBe('alex.personal@gmail.com');
+      expect(accountAvatar.textContent).toBe('A');
+      expect(connectedActions.classList.contains('hidden')).toBe(false);
+      expect(disconnectedActions.classList.contains('hidden')).toBe(true);
+
+      // Disconnect with clearCache unchecked keeps celebrations and resets badge to Not Connected
+      clearCacheCheckbox.checked = false;
+      await popup.handleDisconnectAccount();
+      expect(disconnectSpy).toHaveBeenNthCalledWith(1, { clearCache: false });
+      expect(statusPill.textContent).toContain('Not Connected');
+      expect(statusPill.classList.contains('connected')).toBe(false);
+      expect(accountEmail.textContent).toBe('Not Connected');
+      expect(
+        env.document.getElementById('celebrationsList')?.querySelectorAll('.celebration-card')
+          .length
+      ).toBe(1);
+
+      // Disconnect with clearCache checked clears celebrations list
+      clearCacheCheckbox.checked = true;
+      await popup.handleDisconnectAccount();
+      expect(disconnectSpy).toHaveBeenNthCalledWith(2, { clearCache: true });
+      expect(
+        env.document.getElementById('celebrationsList')?.querySelectorAll('.celebration-card')
+          .length
+      ).toBe(0);
+    } finally {
+      switchSpy.mockRestore();
+      disconnectSpy.mockRestore();
+    }
+  });
+
+  it('clears connected badge state to Sync Error and shows Reconnect button on HTTP 401 or rejected sync', async () => {
+    const syncFeedback = env.document.createElement('div');
+    syncFeedback.id = 'syncFeedback';
+    env.document.body.appendChild(syncFeedback);
+
+    const statusPill = env.document.getElementById('statusPill')!;
+    popup.setStatusPill('connected');
+    expect(statusPill.classList.contains('connected')).toBe(true);
+
+    const syncSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValueOnce({
+      ok: false,
+      error: 'Google Calendar API error (HTTP 401)',
+    });
+
+    try {
+      await popup.handleSyncAllEvents(true, false);
+
+      expect(statusPill.classList.contains('connected')).toBe(false);
+      expect(statusPill.classList.contains('error')).toBe(true);
+      expect(statusPill.textContent).toContain('Sync Error');
+
+      const reconnectBtn = syncFeedback.querySelector('#reconnectSyncBtn') as any;
+      expect(reconnectBtn).not.toBeNull();
+      expect(reconnectBtn.textContent).toBe('Reconnect');
+    } finally {
+      syncSpy.mockRestore();
+    }
   });
 
   it('bounds HTTP 401 retry to a single attempt so revoked grants do not loop infinitely', async () => {

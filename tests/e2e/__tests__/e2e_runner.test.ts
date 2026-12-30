@@ -161,13 +161,14 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       expect(badge?.textContent).toBe('🎁');
 
       badge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-      const modal = env.document.getElementById('autogifter-modal');
+      const modalHost = env.document.getElementById('autogifter-modal-host');
+      const modal = modalHost?.shadowRoot?.getElementById('autogifter-modal') || null;
       expect(modal).not.toBeNull();
       expect(modal?.textContent).toContain('Sarah');
 
       // Escape key closes modal cleanly
       env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
-      expect(env.document.getElementById('autogifter-modal')).toBeNull();
+      expect(env.document.getElementById('autogifter-modal-host')).toBeNull();
     });
 
     it('AC3.3: Background service worker syncs Calendar API events and updates action badge', async () => {
@@ -211,7 +212,8 @@ describe('Yearly: Master E2E Acceptance Suite (Shipped Extension & GAS Code)', (
       expect(badge).not.toBeNull();
 
       badge?.dispatchEvent(new MockEvent('click', { bubbles: true }));
-      const modal = env.document.getElementById('autogifter-modal');
+      const modalHost = env.document.getElementById('autogifter-modal-host');
+      const modal = modalHost?.shadowRoot?.getElementById('autogifter-modal');
       const waLink = modal?.querySelector('.autogifter-btn-whatsapp');
       const waHref = waLink?.getAttribute('href') || '';
       expect(waHref).toContain('https://api.whatsapp.com/send?text=');
