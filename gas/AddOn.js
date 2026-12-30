@@ -2397,6 +2397,12 @@ function buildCelebrationCard(
   var digitalPartners = surfaceInfo.digitalGiftCards || [];
   var selectedTone = (greetingOptions && greetingOptions.tone) || 'warm';
   var selectedRelationship = (greetingOptions && greetingOptions.relationship) || 'friend';
+  var parsedVariantIndex =
+    greetingOptions && greetingOptions.variantIndex !== undefined
+      ? parseInt(greetingOptions.variantIndex, 10)
+      : 0;
+  var selectedVariantIndex =
+    isNaN(parsedVariantIndex) || parsedVariantIndex < 0 ? 0 : parsedVariantIndex;
   var suggestedGreeting =
     (greetingOptions && greetingOptions.greeting) ||
     (core && typeof core.generateGreeting === 'function'
@@ -2405,6 +2411,7 @@ function buildCelebrationCard(
           celebrationType: celebrationType,
           tone: selectedTone,
           relationship: selectedRelationship,
+          variantIndex: selectedVariantIndex,
         })
       : 'Happy Celebration, ' + recipientName + '!');
 
@@ -2425,32 +2432,7 @@ function buildCelebrationCard(
     });
   }
 
-  var whatsAppShareUrl =
-    core && typeof core.buildWhatsAppShareUrl === 'function'
-      ? core.buildWhatsAppShareUrl({ greeting: suggestedGreeting, giftLink: defaultShareGiftUrl })
-      : '';
-  var emailSubject =
-    celebrationType === 'sympathy'
-      ? 'Thinking of you, ' + recipientName
-      : celebrationType === 'get_well'
-        ? 'Get Well Soon, ' + recipientName
-        : celebrationType === 'thank_you'
-          ? 'Thank You, ' + recipientName + '!'
-          : celebrationType === 'memorial_day'
-            ? 'Memorial Day Wishes, ' + recipientName
-            : celebrationType === 'anniversary'
-              ? 'Happy Anniversary, ' + recipientName + '!'
-              : 'Happy Birthday, ' + recipientName + '!';
-  var emailShareUrl =
-    core && typeof core.buildEmailShareUrl === 'function'
-      ? core.buildEmailShareUrl({
-          greeting: suggestedGreeting,
-          giftLink: defaultShareGiftUrl,
-          subject: emailSubject,
-        })
-      : '';
-
-  var toneLabel = selectedTone.charAt(0).toUpperCase() + selectedTone.slice(1);
+  var emailSubject = buildGreetingEmailSubject(celebrationType, recipientName);
   var greetingSection = CardService.newCardSection().setHeader('💬 Suggested Greeting');
 
   var greetingActionParams = {
@@ -2461,15 +2443,11 @@ function buildCelebrationCard(
     eventId: String(eventId || (event && event.id) || ''),
     currentTone: String(selectedTone),
     relationship: String(selectedRelationship),
+    variantIndex: String(selectedVariantIndex),
+    giftLink: String(defaultShareGiftUrl || ''),
+    emailSubject: String(emailSubject),
     userLocale: String(userLocale || ''),
   };
-
-  greetingSection.addWidget(
-    CardService.newDecoratedText()
-      .setTopLabel('Tone: ' + escapeCardHtml(toneLabel) + ' • 100% Private Local Engine')
-      .setText(escapeCardHtml(suggestedGreeting))
-      .setWrapText(true)
-  );
 
   if (typeof CardService.newSelectionInput === 'function') {
     var toneSelector = CardService.newSelectionInput()
@@ -2495,46 +2473,38 @@ function buildCelebrationCard(
       .setTitle('Edit Greeting')
       .setMultiline(true)
       .setValue(suggestedGreeting);
-    if (typeof greetingTextInput.setOnChangeAction === 'function') {
-      greetingTextInput.setOnChangeAction(
-        CardService.newAction()
-          .setFunctionName('onGreetingTextChange')
-          .setParameters(greetingActionParams)
-      );
-    }
     greetingSection.addWidget(greetingTextInput);
   }
 
-  var greetingBtnSet = CardService.newButtonSet().addButton(
-    CardService.newTextButton()
-      .setText('🔄 Regenerate')
-      .setOnClickAction(
-        CardService.newAction()
-          .setFunctionName('onRegenerateGreeting')
-          .setParameters(greetingActionParams)
-      )
-  );
-
-  if (whatsAppShareUrl) {
-    greetingBtnSet.addButton(
+  var greetingBtnSet = CardService.newButtonSet()
+    .addButton(
+      CardService.newTextButton()
+        .setText('🔄 Regenerate')
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onRegenerateGreeting')
+            .setParameters(greetingActionParams)
+        )
+    )
+    .addButton(
       CardService.newTextButton()
         .setText('💬 WhatsApp')
         .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-        .setOpenLink(
-          CardService.newOpenLink().setUrl(whatsAppShareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onShareGreetingWhatsApp')
+            .setParameters(greetingActionParams)
         )
-    );
-  }
-
-  if (emailShareUrl) {
-    greetingBtnSet.addButton(
+    )
+    .addButton(
       CardService.newTextButton()
         .setText('✉️ Email')
-        .setOpenLink(
-          CardService.newOpenLink().setUrl(emailShareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onShareGreetingEmail')
+            .setParameters(greetingActionParams)
         )
     );
-  }
 
   greetingSection.addWidget(greetingBtnSet);
   card.addSection(greetingSection);
@@ -3118,6 +3088,11 @@ function onCreateEditableReminderCopy(e) {
  * @return {CardService.Card}
  */
 function buildNonCelebrationCard(event, calendarId, eventId, core) {
+  if (calendarId && typeof calendarId === 'object') {
+    core = arguments[4];
+    eventId = arguments[3];
+    calendarId = arguments[2];
+  }
   var title = event && event.summary ? event.summary : 'Event';
   var resolvedCalendarId = calendarId || (event && event._calendarId) || 'primary';
   var resolvedEventId = eventId || (event && event.id) || '';
@@ -3461,67 +3436,69 @@ function buildEmptyCard(message, retryContext, eventId) {
 }
 
 /**
- * CardService action callback to regenerate greeting with a new tone.
+ * Builds a celebration-appropriate email subject line for greeting share links.
+ */
+function buildGreetingEmailSubject(celebrationType, recipientName) {
+  var name = recipientName || 'Friend';
+  if (celebrationType === 'sympathy') {
+    return 'Thinking of you, ' + name;
+  }
+  if (celebrationType === 'get_well') {
+    return 'Get Well Soon, ' + name;
+  }
+  if (celebrationType === 'thank_you') {
+    return 'Thank You, ' + name + '!';
+  }
+  if (celebrationType === 'memorial_day') {
+    return 'Memorial Day Wishes, ' + name;
+  }
+  if (celebrationType === 'anniversary') {
+    return 'Happy Anniversary, ' + name + '!';
+  }
+  return 'Happy Birthday, ' + name + '!';
+}
+
+/**
+ * Resolves a validated greeting tone from form input or action parameters.
+ */
+function resolveActiveGreetingTone(e, params) {
+  var rawTone =
+    extractCardFormStringInput(e, 'greetingTone') || (params && params.currentTone) || 'warm';
+  var allowedTones = ['warm', 'fun', 'formal'];
+  return allowedTones.indexOf(rawTone) !== -1 ? rawTone : 'warm';
+}
+
+/**
+ * CardService action callback to regenerate greeting using another template in the active tone.
  */
 function onRegenerateGreeting(e) {
   var params = (e && e.parameters) || {};
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
-  var occasionCategory = params.occasionCategory || celebrationType;
-  var calendarId = params.calendarId || 'primary';
-  var eventId = params.eventId || '';
-  var currentTone = params.currentTone || 'warm';
   var relationship = params.relationship || 'friend';
-  var userLocale = params.userLocale || undefined;
-
-  var tones = ['warm', 'fun', 'formal'];
-  var currentIdx = tones.indexOf(currentTone);
-  var nextTone = tones[(currentIdx + 1) % tones.length];
+  var activeTone = resolveActiveGreetingTone(e, params);
+  var parsedVariant = parseInt(params.variantIndex || '0', 10);
+  var nextVariantIndex = (isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant) + 1;
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var greeting = core
     ? core.generateGreeting({
         recipientName: recipientName,
         celebrationType: celebrationType,
-        tone: nextTone,
+        tone: activeTone,
         relationship: relationship,
+        variantIndex: nextVariantIndex,
       })
     : 'Happy Celebration!';
 
-  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
-    CardService.newNotification().setText('Generated ' + nextTone + ' greeting!')
+  return buildUpdatedGreetingResponse(
+    params,
+    activeTone,
+    relationship,
+    greeting,
+    'Generated another ' + activeTone + ' greeting!',
+    nextVariantIndex
   );
-
-  if (core && typeof CardService.newNavigation === 'function') {
-    var event = (eventId ? findCalendarEvent(calendarId, eventId) : null) || {
-      id: eventId || 'evt_regen',
-      summary: recipientName + "'s Celebration",
-    };
-    var classification = {
-      isCelebration: true,
-      recipientName: recipientName,
-      celebrationType: celebrationType,
-      occasionCategory: occasionCategory,
-    };
-    var updatedCard = buildCelebrationCard(
-      event,
-      classification,
-      core,
-      calendarId,
-      eventId || event.id,
-      userLocale,
-      {
-        tone: nextTone,
-        relationship: relationship,
-        greeting: greeting,
-      }
-    );
-    if (typeof responseBuilder.setNavigation === 'function') {
-      responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
-    }
-  }
-
-  return responseBuilder.build();
 }
 
 /**
@@ -3548,13 +3525,22 @@ function extractCardFormStringInput(e, fieldName) {
 /**
  * Shared helper to rebuild the celebration card and return an updateCard navigation response.
  */
-function buildUpdatedGreetingResponse(params, nextTone, relationship, greeting, notificationText) {
+function buildUpdatedGreetingResponse(
+  params,
+  nextTone,
+  relationship,
+  greeting,
+  notificationText,
+  variantIndex
+) {
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
   var occasionCategory = params.occasionCategory || celebrationType;
   var calendarId = params.calendarId || 'primary';
   var eventId = params.eventId || '';
   var userLocale = params.userLocale || undefined;
+  var parsedVariant = variantIndex !== undefined ? parseInt(variantIndex, 10) : 0;
+  var safeVariantIndex = isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant;
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
 
   var responseBuilder = CardService.newActionResponseBuilder().setNotification(
@@ -3583,6 +3569,7 @@ function buildUpdatedGreetingResponse(params, nextTone, relationship, greeting, 
         tone: nextTone,
         relationship: relationship,
         greeting: greeting,
+        variantIndex: safeVariantIndex,
       }
     );
     if (typeof responseBuilder.setNavigation === 'function') {
@@ -3601,9 +3588,7 @@ function onSelectGreetingTone(e) {
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
   var relationship = params.relationship || 'friend';
-  var rawTone = extractCardFormStringInput(e, 'greetingTone') || params.currentTone || 'warm';
-  var allowedTones = ['warm', 'fun', 'formal'];
-  var selectedTone = allowedTones.indexOf(rawTone) !== -1 ? rawTone : 'warm';
+  var selectedTone = resolveActiveGreetingTone(e, params);
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var greeting = core
@@ -3612,6 +3597,7 @@ function onSelectGreetingTone(e) {
         celebrationType: celebrationType,
         tone: selectedTone,
         relationship: relationship,
+        variantIndex: 0,
       })
     : 'Happy Celebration!';
 
@@ -3620,27 +3606,89 @@ function onSelectGreetingTone(e) {
     selectedTone,
     relationship,
     greeting,
-    'Updated greeting tone to ' + selectedTone + '!'
+    'Updated greeting tone to ' + selectedTone + '!',
+    0
   );
 }
 
 /**
- * CardService action callback when the user edits the greeting text input,
- * updating the WhatsApp and Email open-link buttons with the edited message.
+ * Resolves live edited greeting text from form input, falling back to a generated greeting if empty.
  */
-function onGreetingTextChange(e) {
-  var params = (e && e.parameters) || {};
-  var currentTone = params.currentTone || 'warm';
-  var relationship = params.relationship || 'friend';
-  var editedGreeting = extractCardFormStringInput(e, 'greetingText');
+function resolveLiveGreetingForShare(e, params, core) {
+  var editedGreeting = extractCardFormStringInput(e, 'greetingText').trim();
+  if (editedGreeting) {
+    return editedGreeting;
+  }
+  var recipientName = (params && params.recipientName) || 'Friend';
+  var celebrationType = (params && params.celebrationType) || 'birthday';
+  var relationship = (params && params.relationship) || 'friend';
+  var activeTone = resolveActiveGreetingTone(e, params);
+  var parsedVariant = parseInt((params && params.variantIndex) || '0', 10);
+  var variantIndex = isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant;
 
-  return buildUpdatedGreetingResponse(
-    params,
-    currentTone,
-    relationship,
-    editedGreeting || undefined,
-    'Updated greeting share links!'
-  );
+  if (core && typeof core.generateGreeting === 'function') {
+    return core.generateGreeting({
+      recipientName: recipientName,
+      celebrationType: celebrationType,
+      tone: activeTone,
+      relationship: relationship,
+      variantIndex: variantIndex,
+    });
+  }
+  return 'Happy Celebration, ' + recipientName + '!';
+}
+
+/**
+ * CardService action callback to open WhatsApp with the live edited greeting text.
+ */
+function onShareGreetingWhatsApp(e) {
+  var params = (e && e.parameters) || {};
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (!core || typeof core.buildWhatsAppShareUrl !== 'function') {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText('Core Engine not available.'))
+      .build();
+  }
+
+  var greeting = resolveLiveGreetingForShare(e, params, core);
+  var giftLink = params.giftLink || '';
+  var shareUrl = core.buildWhatsAppShareUrl({
+    greeting: greeting,
+    giftLink: giftLink,
+  });
+
+  return CardService.newActionResponseBuilder()
+    .setOpenLink(CardService.newOpenLink().setUrl(shareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE))
+    .build();
+}
+
+/**
+ * CardService action callback to open HTTPS Gmail compose with the live edited greeting text.
+ */
+function onShareGreetingEmail(e) {
+  var params = (e && e.parameters) || {};
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (!core || typeof core.buildGmailComposeUrl !== 'function') {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText('Core Engine not available.'))
+      .build();
+  }
+
+  var recipientName = params.recipientName || 'Friend';
+  var celebrationType = params.celebrationType || 'birthday';
+  var greeting = resolveLiveGreetingForShare(e, params, core);
+  var giftLink = params.giftLink || '';
+  var emailSubject =
+    params.emailSubject || buildGreetingEmailSubject(celebrationType, recipientName);
+  var shareUrl = core.buildGmailComposeUrl({
+    greeting: greeting,
+    giftLink: giftLink,
+    subject: emailSubject,
+  });
+
+  return CardService.newActionResponseBuilder()
+    .setOpenLink(CardService.newOpenLink().setUrl(shareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE))
+    .build();
 }
 
 /**
@@ -4821,7 +4869,8 @@ if (typeof module !== 'undefined' && module.exports) {
     isCalendarReadOnly: isCalendarReadOnly,
     onRegenerateGreeting: onRegenerateGreeting,
     onSelectGreetingTone: onSelectGreetingTone,
-    onGreetingTextChange: onGreetingTextChange,
+    onShareGreetingWhatsApp: onShareGreetingWhatsApp,
+    onShareGreetingEmail: onShareGreetingEmail,
     testEnrichmentInEditor: testEnrichmentInEditor,
     forceReauthorization: forceReauthorization,
   };

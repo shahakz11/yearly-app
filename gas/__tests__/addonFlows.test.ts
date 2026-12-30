@@ -235,12 +235,25 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         statusBtnSet.buttons.some((b: any) => b.text.includes('Add Yearly Reminders & Gift Links'))
       ).toBe(true);
 
-      // Section 1: Suggested Greeting
+      // Section 1: Suggested Greeting (single editable input, no duplicate DecoratedText preview)
       const greetingSection = card.sections[1];
       expect(greetingSection.header).toContain('Suggested Greeting');
-      const greetingWidget = greetingSection.widgets.find((w: any) => w.type === 'DecoratedText');
-      expect(greetingWidget.text).toContain('Sarah');
-      expect(greetingWidget.topLabel).toContain('Warm');
+      const duplicatePreview = greetingSection.widgets.find((w: any) => w.type === 'DecoratedText');
+      expect(duplicatePreview).toBeUndefined();
+
+      const toneSelector = greetingSection.widgets.find(
+        (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
+      );
+      expect(toneSelector).toBeDefined();
+      expect(toneSelector.items.find((i: any) => i.value === 'warm').selected).toBe(true);
+
+      const greetingInput = greetingSection.widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+      );
+      expect(greetingInput).toBeDefined();
+      expect(greetingInput.multiline).toBe(true);
+      expect(greetingInput.value).toContain('Sarah');
+      expect(greetingInput.onChangeAction).toBeNull();
 
       const btnSet = greetingSection.widgets.find((w: any) => w.type === 'ButtonSet');
       const regenBtn = btnSet.buttons.find((b: any) => b.text.includes('Regenerate'));
@@ -248,8 +261,10 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       const emailBtn = btnSet.buttons.find((b: any) => b.text.includes('Email'));
 
       expect(regenBtn.onClickAction.functionName).toBe('onRegenerateGreeting');
-      expect(waBtn.openLink.url).toContain('https://api.whatsapp.com/send?text=');
-      expect(emailBtn.openLink.url).toContain('mailto:?subject=');
+      expect(waBtn.onClickAction.functionName).toBe('onShareGreetingWhatsApp');
+      expect(waBtn.openLink).toBeNull();
+      expect(emailBtn.onClickAction.functionName).toBe('onShareGreetingEmail');
+      expect(emailBtn.openLink).toBeNull();
 
       // Section 2: FloristOne Bouquets render first, and no Digital Gift Card section renders when unverified
       const floristSection = card.sections[2];
@@ -288,23 +303,28 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         AutoGifterCore.resetPartnerCredentials();
       }
 
-      // Invoking onRegenerateGreeting cycles tone and returns a Navigation updateCard response
+      // Invoking onRegenerateGreeting preserves the active Warm tone and rotates template variants
       const regenResponse = AddOn.onRegenerateGreeting({
         parameters: regenBtn.onClickAction.parameters,
       });
       expect(regenResponse.type).toBe('ActionResponse');
-      expect(regenResponse.notification.text).toContain('fun');
+      expect(regenResponse.notification.text).toContain('warm');
       expect(regenResponse.navigation).not.toBeNull();
       expect(regenResponse.navigation.type).toBe('Navigation');
 
       const updatedCard = regenResponse.navigation.updateCard;
       expect(updatedCard).not.toBeNull();
-      const updatedGreetingWidget = updatedCard.sections[1].widgets.find(
-        (w: any) => w.type === 'DecoratedText'
+      const updatedToneSelector = updatedCard.sections[1].widgets.find(
+        (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
       );
-      expect(updatedGreetingWidget.topLabel).toContain('Fun');
-      expect(updatedGreetingWidget.text).not.toBe(greetingWidget.text);
-      expect(updatedGreetingWidget.text).toContain('Sarah');
+      expect(updatedToneSelector.items.find((i: any) => i.value === 'warm').selected).toBe(true);
+      expect(updatedToneSelector.items.find((i: any) => i.value === 'fun').selected).toBe(false);
+
+      const updatedGreetingInput = updatedCard.sections[1].widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+      );
+      expect(updatedGreetingInput.value).not.toBe(greetingInput.value);
+      expect(updatedGreetingInput.value).toContain('Sarah');
     } finally {
       jest.useRealTimers();
     }
@@ -405,7 +425,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     }
   });
 
-  it('renders greeting tone dropdown and editable greeting input; selecting Formal or editing text updates card and share links in place', () => {
+  it('renders single editable greeting input, preserves selected tone on regenerate, and shares live edited text over HTTPS WhatsApp and Gmail compose', () => {
     MockCalendarAdvancedService.addEvent('primary', {
       id: 'evt_greet_2',
       summary: "Alex's Birthday 🎂",
@@ -418,6 +438,8 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     });
 
     const greetingSection = card.sections[1];
+    expect(greetingSection.widgets.find((w: any) => w.type === 'DecoratedText')).toBeUndefined();
+
     const toneSelector = greetingSection.widgets.find(
       (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
     );
@@ -433,9 +455,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(textInput).toBeDefined();
     expect(textInput.multiline).toBe(true);
     expect(textInput.value).toContain('Alex');
-    expect(textInput.onChangeAction.functionName).toBe('onGreetingTextChange');
+    expect(textInput.onChangeAction).toBeNull();
 
-    // Selecting Formal directly rebuilds card with Formal tone & updated share links
+    // Selecting Formal directly rebuilds card with Formal tone selected
     const formalResp = AddOn.onSelectGreetingTone({
       parameters: toneSelector.onChangeAction.parameters,
       commonEventObject: {
@@ -447,32 +469,77 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(formalResp.type).toBe('ActionResponse');
     expect(formalResp.navigation.type).toBe('Navigation');
     const formalCard = formalResp.navigation.updateCard;
-    const formalDecorated = formalCard.sections[1].widgets.find(
-      (w: any) => w.type === 'DecoratedText'
+    const formalToneSelector = formalCard.sections[1].widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
     );
     const formalInput = formalCard.sections[1].widgets.find(
       (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
     );
     const formalBtnSet = formalCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
+    const formalRegenBtn = formalBtnSet.buttons.find((b: any) => b.text.includes('Regenerate'));
+    const formalWaBtn = formalBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
     const formalEmailBtn = formalBtnSet.buttons.find((b: any) => b.text.includes('Email'));
 
-    expect(formalDecorated.topLabel).toContain('Formal');
+    expect(formalToneSelector.items.find((i: any) => i.value === 'formal').selected).toBe(true);
     expect(formalInput.value).toContain('continued success');
-    expect(decodeURIComponent(formalEmailBtn.openLink.url)).toContain('continued success');
 
-    // Editing greeting text updates WhatsApp and Email share URLs with the custom text
+    // Clicking Regenerate while Formal is active preserves Formal tone and returns a different Formal template
+    const regenFormalResp = AddOn.onRegenerateGreeting({
+      parameters: formalRegenBtn.onClickAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingTone: { stringInputs: { value: ['formal'] } },
+        },
+      },
+    });
+    const regenFormalCard = regenFormalResp.navigation.updateCard;
+    const regenFormalTone = regenFormalCard.sections[1].widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'greetingTone'
+    );
+    const regenFormalInput = regenFormalCard.sections[1].widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+    expect(regenFormalTone.items.find((i: any) => i.value === 'formal').selected).toBe(true);
+    expect(regenFormalInput.value).not.toBe(formalInput.value);
+    expect(regenFormalInput.value).toContain('Alex');
+
+    // Clicking WhatsApp or Email immediately after editing reads live greetingText from formInput
     const customText = 'Warmest birthday wishes, Alex! Enjoy your special day 🎉';
-    const editedResp = AddOn.onGreetingTextChange({
-      parameters: textInput.onChangeAction.parameters,
+    const waShareResp = AddOn.onShareGreetingWhatsApp({
+      parameters: formalWaBtn.onClickAction.parameters,
       formInput: { greetingText: customText },
     });
-    const editedCard = editedResp.navigation.updateCard;
-    const editedBtnSet = editedCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
-    const editedWaBtn = editedBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
-    const editedEmailBtn = editedBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+    expect(waShareResp.type).toBe('ActionResponse');
+    expect(waShareResp.openLink.url).toContain('https://api.whatsapp.com/send?text=');
+    expect(decodeURIComponent(waShareResp.openLink.url)).toContain(customText);
 
-    expect(decodeURIComponent(editedWaBtn.openLink.url)).toContain(customText);
-    expect(decodeURIComponent(editedEmailBtn.openLink.url)).toContain(customText);
+    const emailShareResp = AddOn.onShareGreetingEmail({
+      parameters: formalEmailBtn.onClickAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          greetingText: { stringInputs: { value: [customText] } },
+        },
+      },
+    });
+    expect(emailShareResp.type).toBe('ActionResponse');
+    expect(emailShareResp.openLink.url).toContain('https://mail.google.com/mail/?view=cm&fs=1&su=');
+    expect(emailShareResp.openLink.url).not.toContain('mailto:');
+    expect(decodeURIComponent(emailShareResp.openLink.url)).toContain(customText);
+
+    // Clearing greetingText falls back to the default generated greeting so share links are never empty
+    const emptyWaResp = AddOn.onShareGreetingWhatsApp({
+      parameters: formalWaBtn.onClickAction.parameters,
+      formInput: { greetingText: '   ' },
+    });
+    expect(emptyWaResp.openLink.url).toContain('https://api.whatsapp.com/send?text=');
+    expect(decodeURIComponent(emptyWaResp.openLink.url)).toContain('Alex');
+
+    const emptyEmailResp = AddOn.onShareGreetingEmail({
+      parameters: formalEmailBtn.onClickAction.parameters,
+      formInput: { greetingText: '' },
+    });
+    expect(emptyEmailResp.openLink.url).toContain('https://mail.google.com/mail/?view=cm&fs=1&su=');
+    expect(decodeURIComponent(emptyEmailResp.openLink.url)).toContain('Alex');
   });
 
   it('onCalendarHomepage renders Account & Authorization section with active identity and Re-authorize Calendar Access button wired to onForceReauthorization', () => {
