@@ -42,7 +42,7 @@
     "gas:staging:deploy": "npm run gas:verify && npx @google/clasp --project .clasp.staging.json --ignore .claspignore deploy",
     "gas:status": "npx @google/clasp status",
     "gas:pull": "npx @google/clasp pull",
-    "gas:push": "npm run build:core && npx @google/clasp push -f",
+    "gas:push": "npm run build:core && node scripts/deploy-gas.js --push-only",
     "gas:deploy": "npx @google/clasp deploy",
     "gas:deploy:all": "node scripts/deploy-gas.js",
     "gas:archive:stale": "node scripts/archive-stale-gas-deployments.js",

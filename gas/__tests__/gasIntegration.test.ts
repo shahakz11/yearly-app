@@ -700,11 +700,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
     it('renders clean fallback card when event id is missing or not found', () => {
       const card = AddOn.onCalendarEventOpen(null);
       expect(card.type).toBe('Card');
-      expect(card.sections[0].widgets[0].text).toBe('Notice');
+      expect(card.sections[0].header).toBe('Event Status');
+      expect(card.sections[0].widgets[0].text).toContain('No calendar event selected');
 
       const card2 = AddOn.onCalendarEventOpen({ calendar: { id: 'non_existent' } });
       expect(card2.type).toBe('Card');
-      expect(card2.sections[0].widgets[0].bottomLabel).toContain('not be found');
+      expect(card2.sections[0].header).toBe('Event Status');
+      expect(card2.sections[0].widgets[0].text).toContain('not be found');
     });
 
     it('renders homepage card on onCalendarHomepage', () => {
@@ -3016,7 +3018,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
     it('onTreatAsCelebration returns friendly empty card when eventId is missing, event is not found, or AutoGifterCore is unavailable', () => {
       // Missing eventId -> no Retry button, Back to Home present
       const missingIdCard = AddOn.onTreatAsCelebration({ parameters: {} });
-      expect(missingIdCard.sections[0].widgets[0].text).toBe('Notice');
+      expect(missingIdCard.sections[0].header).toBe('Event Status');
+      expect(missingIdCard.sections[0].widgets[0].text).toContain('No calendar event selected');
       const missingBtnSet = missingIdCard.sections[0].widgets.find(
         (w: any) => w.type === 'ButtonSet'
       );
@@ -3027,7 +3030,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const notFoundCard = AddOn.onTreatAsCelebration({
         parameters: { calendarId: 'primary', eventId: 'evt_missing_404' },
       });
-      expect(notFoundCard.sections[0].widgets[0].bottomLabel).toContain('couldn&#39;t find');
+      expect(notFoundCard.sections[0].widgets[0].text).toContain('couldn&#39;t find');
       const notFoundBtnSet = notFoundCard.sections[0].widgets.find(
         (w: any) => w.type === 'ButtonSet'
       );
@@ -3047,8 +3050,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         const noCoreCard = AddOn.onTreatAsCelebration({
           parameters: { calendarId: 'primary', eventId: 'evt_no_core' },
         });
-        expect(noCoreCard.sections[0].widgets[0].text).toBe('Notice');
-        expect(noCoreCard.sections[0].widgets[0].bottomLabel).toContain('starting up');
+        expect(noCoreCard.sections[0].header).toBe('Event Status');
+        expect(noCoreCard.sections[0].widgets[0].text).toContain('starting up');
       } finally {
         (global as any).AutoGifterCore = prevCore;
       }
@@ -3099,10 +3102,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         });
 
         expect(card.type).toBe('Card');
+        expect(card.sections[0].header).toBe('Event Status');
         const noticeWidget = card.sections[0].widgets[0];
-        expect(noticeWidget.text).toBe('Notice');
-        expect(noticeWidget.bottomLabel).toContain('too long to respond');
-        expect(noticeWidget.bottomLabel).not.toContain('internal_trace_xyz');
+        expect(noticeWidget.text).toContain('too long to respond');
+        expect(noticeWidget.text).not.toContain('internal_trace_xyz');
+        expect(noticeWidget.text).not.toBe('Notice');
 
         const btnSet = card.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
         expect(btnSet).toBeDefined();
@@ -5750,6 +5754,149 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         scriptGetPropsSpy.mockRestore();
         scriptGetPropSpy.mockRestore();
       }
+    });
+  });
+
+  describe('Add-on Card Accessibility: Labels, Section Headers, and Text Wrapping', () => {
+    it('qualifies digital gift card tier buttons and More Gifts $25 fallback button with partner names', () => {
+      expect(AddOn.formatGiftCardButtonLabel({ name: 'Giftcards.com eGift' }, 15)).toBe(
+        'Send $15 Giftcards.com eGift'
+      );
+      expect(AddOn.formatGiftCardButtonLabel({ name: 'Amazon eGift Card' }, 25)).toBe(
+        'Send $25 Amazon eGift Card'
+      );
+      expect(AddOn.formatGiftCardButtonLabel({ name: '' }, 50)).toBe('Send $50 Gift Card');
+      expect(AddOn.formatGiftCardButtonLabel(null, 100)).toBe('Send $100 Gift Card');
+
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+      });
+      try {
+        const card = AddOn.buildCelebrationCard(
+          { id: 'evt_a11y_gc', summary: "Sarah's Birthday 🎂" },
+          { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_a11y_gc',
+          'en-US'
+        );
+
+        const gcSection = card.sections.find(
+          (s: any) => s.header && s.header.includes('Digital Gift Cards')
+        );
+        expect(gcSection).toBeDefined();
+        const gcBtnSets = gcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+        expect(gcBtnSets.length).toBeGreaterThanOrEqual(2);
+
+        const allTierLabels = gcBtnSets.flatMap((bs: any) =>
+          bs.buttons.map((b: any) => String(b.text || ''))
+        );
+        expect(gcBtnSets[0].buttons.map((b: any) => b.text)).toEqual([
+          'Send $15 Giftcards.com',
+          'Send $25 Giftcards.com',
+          'Send $50 Giftcards.com',
+          'Send $100 Giftcards.com',
+        ]);
+        expect(gcBtnSets[1].buttons.map((b: any) => b.text)).toEqual([
+          'Send $15 Amazon',
+          'Send $25 Amazon',
+          'Send $50 Amazon',
+          'Send $100 Amazon',
+        ]);
+        // All tier button labels across partners must be unique
+        expect(new Set(allTierLabels).size).toBe(allTierLabels.length);
+
+        const moreSection = card.sections.find(
+          (s: any) => s.header && s.header.includes('More Gifts')
+        );
+        expect(moreSection).toBeDefined();
+        const moreBtnSet = moreSection.widgets.find((w: any) => w.type === 'ButtonSet');
+        const fallbackBtn = moreBtnSet.buttons.find((b: any) =>
+          String(b.text || '').includes('Send $25 Giftcards.com')
+        );
+        expect(fallbackBtn).toBeDefined();
+        expect(fallbackBtn.text).toBe('🎁 Send $25 Giftcards.com');
+        expect(fallbackBtn.text).not.toBe('🎁 Digital Gift Cards');
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
+    });
+
+    it('sets descriptive headers on all fallback sections and uses specific primary text and retry label in buildEmptyCard', () => {
+      // 1. buildEmptyCard
+      const emptyCard = AddOn.buildEmptyCard('Temporary calendar error.', {
+        calendarId: 'primary',
+        eventId: 'evt_a11y_empty',
+      });
+      expect(emptyCard.sections[0].header).toBe('Event Status');
+      expect(emptyCard.sections[0].widgets[0].text).toBe('Temporary calendar error.');
+      expect(emptyCard.sections[0].widgets[0].text).not.toBe('Notice');
+      expect(emptyCard.sections[0].widgets[0].wrapText).toBe(true);
+      const emptyBtnSet = emptyCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+      expect(emptyBtnSet.buttons[0].text).toBe('🔄 Retry loading event');
+
+      // 2. buildNonCelebrationCard (normal and dismissed)
+      const nonCelebCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_standup', summary: 'Daily Standup' },
+        'primary',
+        'evt_standup',
+        AutoGifterCore
+      );
+      expect(nonCelebCard.sections[0].header).toBe('Event Details');
+
+      const dismissedCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_dismissed', summary: 'Quarterly Sync' },
+        { dismissed: true, calendarId: 'primary', eventId: 'evt_dismissed', core: AutoGifterCore }
+      );
+      expect(dismissedCard.sections[0].header).toBe('Event Details');
+
+      // 3. onCalendarHomepage catch fallback
+      const origNewCardBuilder = (global as any).CardService.newCardBuilder;
+      let builderCalls = 0;
+      (global as any).CardService.newCardBuilder = () => {
+        builderCalls += 1;
+        if (builderCalls === 1) {
+          throw new Error('Synthetic homepage render failure');
+        }
+        return origNewCardBuilder();
+      };
+      try {
+        const fallbackCard = AddOn.onCalendarHomepage({});
+        expect(fallbackCard.type).toBe('Card');
+        expect(fallbackCard.sections[0].header).toBe('Calendar Assistant Status');
+        expect(fallbackCard.sections[0].widgets[0].wrapText).toBe(true);
+      } finally {
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+      }
+    });
+
+    it('defaults MockDecoratedText.wrapText to false and enables wrapText on Automatic Background Sync in onSyncAllCelebrations', () => {
+      // Verify mock matches real CardService default (wrapText === false unless explicitly enabled)
+      const defaultDecorated = (global as any).CardService.newDecoratedText()
+        .setText('Sample')
+        .build();
+      expect(defaultDecorated.wrapText).toBe(false);
+
+      // Off-state Automatic Background Sync has a 107-character bottomLabel and must wrap
+      const syncResOff = AddOn.onSyncAllCelebrations({});
+      const syncCardOff = syncResOff.navigation.pushCard || syncResOff.navigation.updateCard;
+      const syncWidgetOff = syncCardOff.sections[0].widgets.find(
+        (w: any) => w.type === 'DecoratedText' && w.topLabel === 'Automatic Background Sync'
+      );
+      expect(syncWidgetOff).toBeDefined();
+      expect(syncWidgetOff.wrapText).toBe(true);
+      expect(syncWidgetOff.bottomLabel.length).toBeGreaterThan(80);
+
+      // Active-state Automatic Background Sync must also wrap
+      AddOn.saveWeeklyAutoSyncEnabled(true);
+      const syncResOn = AddOn.onSyncAllCelebrations({});
+      const syncCardOn = syncResOn.navigation.pushCard || syncResOn.navigation.updateCard;
+      const syncWidgetOn = syncCardOn.sections[0].widgets.find(
+        (w: any) => w.type === 'DecoratedText' && w.topLabel === 'Automatic Background Sync'
+      );
+      expect(syncWidgetOn).toBeDefined();
+      expect(syncWidgetOn.wrapText).toBe(true);
     });
   });
 
