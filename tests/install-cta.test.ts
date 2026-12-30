@@ -552,6 +552,24 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
         detected_platform: 'mobile',
       });
     });
+
+    it('decorates dynamically rewritten Workspace Marketplace CTAs with stored UTM params (without gclid) before user click', () => {
+      const hero = createInstallSlot('hero');
+      runInstallCtaSandbox({
+        url: 'https://yearly.click/?gclid=abc123&utm_source=google&utm_medium=cpc&utm_campaign=us_ca_search',
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+        slots: [hero.slot],
+        loadAnalytics: true,
+      });
+
+      const primaryUrl = new URL(hero.primary.getAttribute('href') || '');
+      expect(primaryUrl.origin + primaryUrl.pathname).toBe(WORKSPACE_URL);
+      expect(primaryUrl.searchParams.get('utm_source')).toBe('google');
+      expect(primaryUrl.searchParams.get('utm_medium')).toBe('cpc');
+      expect(primaryUrl.searchParams.get('utm_campaign')).toBe('us_ca_search');
+      expect(primaryUrl.searchParams.has('gclid')).toBe(false);
+    });
   });
 
   describe('HTML integration & progressive enhancement', () => {

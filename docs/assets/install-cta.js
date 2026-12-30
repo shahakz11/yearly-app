@@ -520,6 +520,9 @@
 
   function init() {
     applyAdaptiveCtas();
+    if (window.YearlyAnalytics && typeof window.YearlyAnalytics.decorateLinks === 'function') {
+      window.YearlyAnalytics.decorateLinks();
+    }
   }
 
   if (document.readyState === 'loading') {

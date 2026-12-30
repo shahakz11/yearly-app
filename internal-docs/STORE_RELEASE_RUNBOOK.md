@@ -169,3 +169,29 @@ After submitting updates to both consoles and waiting for Google review approval
 - [ ] Live Google Workspace Marketplace (`https://workspace.google.com/marketplace/app/yearly/729862306327`) shows:
   - [ ] Trader status **`Trader`**
   - [ ] Overview includes FTC FloristOne affiliate disclosure and verified 14 / 7 / 3 / 1-day reminder options
+
+---
+
+## 6. GitHub Repository Metadata Sync & CLI Fallback
+
+GitHub repository discovery metadata (`homepage` and `topics`) is declared in `.github/repository-metadata.json` so it stays in sync with `docs/index.html` (`SoftwareApplication.sameAs`).
+
+- **Automated sync:** `.github/workflows/sync-repo-metadata.yml` applies changes on merges to `main` touching `.github/repository-metadata.json`, runs a daily read-only drift `audit`, and supports manual `workflow_dispatch` (`mode=audit|apply`, `dry_run=true|false`) using `secrets.ADMIN_RULESET_TOKEN` (Repository Administration: Read and write).
+- **Local audit / dry-run:**
+  ```bash
+  npm run sync:repo-metadata -- --mode audit
+  npm run sync:repo-metadata -- --mode apply --dry-run
+  ```
+- **Manual one-step `gh` CLI fallback** (use when `ADMIN_RULESET_TOKEN` is unset or lacks Repository Administration write permission):
+  ```bash
+  gh repo edit shahakz11/yearly-app \
+    --homepage https://yearly.click \
+    --add-topic google-calendar \
+    --add-topic chrome-extension \
+    --add-topic google-workspace-addon \
+    --add-topic birthday-reminders \
+    --add-topic apps-script \
+    --add-topic floristone \
+    --add-topic gifting
+  ```
+
