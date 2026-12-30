@@ -41,6 +41,7 @@
     var MAX_BACKOFF_RETRIES = 3;
     var BACKOFF_BASE_DELAY_MS = 200;
     var MAX_PAGES_PER_CALENDAR = 20;
+    var MAX_FETCH_CONCURRENCY = 5;
     var MAX_PATCH_CONCURRENCY = 5;
     var EVENTS_LIST_FIELDS = 'nextPageToken,items(id,summary,description,start,reminders)';
 
@@ -2042,22 +2043,54 @@
      */
     async function fetchWithAuthAndRetry(url, fetchOptions, authState) {
       var backoffAttempt = 0;
+      var hasRetriedAuth = false;
 
       while (true) {
+        var requestToken = authState.token;
         var headers = Object.assign({}, (fetchOptions && fetchOptions.headers) || {}, {
-          Authorization: 'Bearer ' + authState.token,
+          Authorization: 'Bearer ' + requestToken,
         });
         var opts = Object.assign({}, fetchOptions || {}, { headers: headers });
         var response = await fetch(url, opts);
 
-        if (response && response.status === 401 && !authState.authRetried) {
-          authState.authRetried = true;
-          await removeCachedAuthTokenAsync(authState.token);
-          var refreshed = await getGoogleAuthToken(authState.interactive, { bypassCache: true });
-          if (refreshed && refreshed.ok && refreshed.token) {
-            authState.token = refreshed.token;
+        if (response && response.status === 401 && !hasRetriedAuth) {
+          hasRetriedAuth = true;
+
+          // Another worker already refreshed the token while this request was in flight
+          if (authState.token && authState.token !== requestToken) {
             continue;
           }
+
+          var inFlightRefresh = authState.refreshPromise;
+          if (!inFlightRefresh && !authState.authRetried) {
+            authState.authRetried = true;
+            inFlightRefresh = (async function () {
+              try {
+                await removeCachedAuthTokenAsync(requestToken);
+                var refreshed = await getGoogleAuthToken(authState.interactive, {
+                  bypassCache: true,
+                });
+                if (refreshed && refreshed.ok && refreshed.token) {
+                  authState.token = refreshed.token;
+                  return true;
+                }
+                return false;
+              } finally {
+                if (authState.refreshPromise === inFlightRefresh) {
+                  authState.refreshPromise = null;
+                }
+              }
+            })();
+            authState.refreshPromise = inFlightRefresh;
+          }
+
+          if (inFlightRefresh) {
+            var refreshOk = await inFlightRefresh;
+            if (refreshOk && authState.token) {
+              continue;
+            }
+          }
+
           return response;
         }
 
@@ -2520,6 +2553,7 @@
         token: authRes.token,
         interactive: interactive,
         authRetried: false,
+        refreshPromise: null,
       };
 
       try {
@@ -2610,69 +2644,109 @@
         var items = [];
         var primaryFailed = false;
         var lastApiErrorStatus = 0;
+        var calendarSlots = new Array(calendarIds.length);
+        var nextCalIdx = 0;
+        var fetchWorkerCount = Math.min(MAX_FETCH_CONCURRENCY, calendarIds.length);
+        var fetchWorkers = [];
 
-        for (var calIndex = 0; calIndex < calendarIds.length; calIndex++) {
-          var targetCalId = calendarIds[calIndex];
-          var baseApiUrl =
-            'https://www.googleapis.com/calendar/v3/calendars/' +
-            encodeURIComponent(targetCalId) +
-            '/events?' +
-            'singleEvents=true&orderBy=startTime&maxResults=250' +
-            '&timeMin=' +
-            encodeURIComponent(timeMin) +
-            '&timeMax=' +
-            encodeURIComponent(timeMax) +
-            '&fields=' +
-            encodeURIComponent(EVENTS_LIST_FIELDS);
-          var pageToken = null;
-          var seenPageTokens = {};
-          var pageCount = 0;
+        var runFetchWorker = async function () {
+          while (nextCalIdx < calendarIds.length) {
+            var calIndex = nextCalIdx;
+            nextCalIdx += 1;
+            var targetCalId = calendarIds[calIndex];
+            var slot = {
+              items: [],
+              failed: false,
+              primaryFailed: false,
+              errorStatus: 0,
+            };
+            calendarSlots[calIndex] = slot;
 
-          try {
-            do {
-              var apiUrl =
-                baseApiUrl + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
-              var response = await fetchWithAuthAndRetry(
-                apiUrl,
-                {
-                  headers: {
-                    Accept: 'application/json',
+            var baseApiUrl =
+              'https://www.googleapis.com/calendar/v3/calendars/' +
+              encodeURIComponent(targetCalId) +
+              '/events?' +
+              'singleEvents=true&orderBy=startTime&maxResults=250' +
+              '&timeMin=' +
+              encodeURIComponent(timeMin) +
+              '&timeMax=' +
+              encodeURIComponent(timeMax) +
+              '&fields=' +
+              encodeURIComponent(EVENTS_LIST_FIELDS);
+            var pageToken = null;
+            var seenPageTokens = {};
+            var pageCount = 0;
+
+            try {
+              do {
+                var apiUrl =
+                  baseApiUrl + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+                var response = await fetchWithAuthAndRetry(
+                  apiUrl,
+                  {
+                    headers: {
+                      Accept: 'application/json',
+                    },
                   },
-                },
-                authState
-              );
+                  authState
+                );
 
-              if (!response || !response.ok) {
-                var status = response ? response.status : 0;
-                lastApiErrorStatus = status;
-                if (targetCalId === 'primary' || calendarIds.length === 1) {
-                  primaryFailed = true;
-                  if (calendarIds.length === 1) {
-                    return { ok: false, error: 'Google Calendar API error (HTTP ' + status + ')' };
+                if (!response || !response.ok) {
+                  var status = response ? response.status : 0;
+                  slot.failed = true;
+                  slot.errorStatus = status;
+                  if (targetCalId === 'primary' || calendarIds.length === 1) {
+                    slot.primaryFailed = true;
+                  }
+                  break;
+                }
+
+                var data = await response.json();
+                var calItems = (data && data.items) || [];
+                for (var itemIdx = 0; itemIdx < calItems.length; itemIdx++) {
+                  var curItem = calItems[itemIdx];
+                  if (curItem) {
+                    curItem._calendarId = targetCalId;
+                    slot.items.push(curItem);
                   }
                 }
-                break;
-              }
 
-              var data = await response.json();
-              var calItems = (data && data.items) || [];
-              for (var itemIdx = 0; itemIdx < calItems.length; itemIdx++) {
-                var curItem = calItems[itemIdx];
-                if (curItem) {
-                  curItem._calendarId = targetCalId;
-                  items.push(curItem);
+                pageToken = data && data.nextPageToken ? data.nextPageToken : null;
+                if (pageToken) {
+                  if (seenPageTokens[pageToken]) break;
+                  seenPageTokens[pageToken] = true;
                 }
-              }
+                pageCount += 1;
+              } while (pageToken && pageCount < MAX_PAGES_PER_CALENDAR);
+            } catch (fetchErr) {
+              console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
+            }
+          }
+        };
 
-              pageToken = data && data.nextPageToken ? data.nextPageToken : null;
-              if (pageToken) {
-                if (seenPageTokens[pageToken]) break;
-                seenPageTokens[pageToken] = true;
-              }
-              pageCount += 1;
-            } while (pageToken && pageCount < MAX_PAGES_PER_CALENDAR);
-          } catch (fetchErr) {
-            console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
+        for (var fetchWorkerIdx = 0; fetchWorkerIdx < fetchWorkerCount; fetchWorkerIdx++) {
+          fetchWorkers.push(runFetchWorker());
+        }
+        await Promise.all(fetchWorkers);
+
+        if (calendarIds.length === 1 && calendarSlots[0] && calendarSlots[0].failed) {
+          return {
+            ok: false,
+            error: 'Google Calendar API error (HTTP ' + calendarSlots[0].errorStatus + ')',
+          };
+        }
+
+        for (var slotIdx = 0; slotIdx < calendarSlots.length; slotIdx++) {
+          var calSlot = calendarSlots[slotIdx];
+          if (!calSlot) continue;
+          if (calSlot.failed) {
+            lastApiErrorStatus = calSlot.errorStatus;
+          }
+          if (calSlot.primaryFailed) {
+            primaryFailed = true;
+          }
+          for (var slotItemIdx = 0; slotItemIdx < calSlot.items.length; slotItemIdx++) {
+            items.push(calSlot.items[slotItemIdx]);
           }
         }
 
