@@ -312,6 +312,7 @@ export function evaluateInstagramHygiene({
   maxDormancyDays = DEFAULT_MAX_DORMANCY_DAYS,
   canonicalBioUrl = CANONICAL_BIO_URL,
   baselineDate = null,
+  prGate = false,
 }) {
   const nowMs = now instanceof Date ? now.getTime() : parseIsoDateMs(String(now));
   if (nowMs === null) {
@@ -325,12 +326,16 @@ export function evaluateInstagramHygiene({
     throw new Error(`Invalid baseline date: ${effectiveBaselineDate}`);
   }
   const checks = [];
+  const notices = [];
 
   function addPass(id, message) {
     checks.push({ id, ok: true, message });
   }
   function addFail(id, message) {
     checks.push({ id, ok: false, message });
+  }
+  function addNotice(message) {
+    notices.push(message);
   }
 
   // Check 1: Zero unchecked `[ ] ARCHIVE` rows
@@ -343,10 +348,12 @@ export function evaluateInstagramHygiene({
       parsed.uncheckedArchiveRows.length > 5
         ? ` (+${parsed.uncheckedArchiveRows.length - 5} more)`
         : '';
-    addFail(
-      'archive_runbook',
-      `${parsed.uncheckedArchiveRows.length} unchecked [ ] ARCHIVE row(s) remain in the manual cleanup runbook (${sampleIds}${more}).`
-    );
+    const archiveMsg = `${parsed.uncheckedArchiveRows.length} unchecked [ ] ARCHIVE row(s) remain in the manual cleanup runbook (${sampleIds}${more}).`;
+    if (prGate) {
+      addNotice(`Pending manual Instagram app action: ${archiveMsg}`);
+    } else {
+      addFail('archive_runbook', archiveMsg);
+    }
   } else {
     addPass(
       'archive_runbook',
@@ -371,10 +378,20 @@ export function evaluateInstagramHygiene({
       `Bio target URL mismatch in Section 6: found ${parsed.bioTargetUrl}, expected ${canonicalBioUrl}.`
     );
   } else if (!parsed.bioUpdatedChecked) {
-    addFail(
-      'bio_url',
-      `Bio target URL matches canonical HTTPS UTM URL (${canonicalBioUrl}), but the Instagram app update checkbox in Section 6 is still unchecked.`
-    );
+    if (prGate) {
+      addPass(
+        'bio_url',
+        `Bio target URL in Section 6 matches canonical HTTPS UTM URL (${canonicalBioUrl}).`
+      );
+      addNotice(
+        `Pending manual Instagram app action: Bio target URL matches canonical HTTPS UTM URL (${canonicalBioUrl}), but the Instagram app update checkbox in Section 6 is still unchecked.`
+      );
+    } else {
+      addFail(
+        'bio_url',
+        `Bio target URL matches canonical HTTPS UTM URL (${canonicalBioUrl}), but the Instagram app update checkbox in Section 6 is still unchecked.`
+      );
+    }
   } else {
     addPass(
       'bio_url',
@@ -463,18 +480,22 @@ export function evaluateInstagramHygiene({
     .sort((a, b) => b.dateMs - a.dateMs);
 
   if (nonAiReels.length === 0) {
-    addFail(
-      'non_ai_cadence',
-      `No published non-AI Reel logged in Section 5 (expected at least 1 within the last ${maxDormancyDays} days).`
-    );
+    const cadenceMsg = `No published non-AI Reel logged in Section 5 (expected at least 1 within the last ${maxDormancyDays} days).`;
+    if (prGate) {
+      addNotice(`Pending manual Instagram app action: ${cadenceMsg}`);
+    } else {
+      addFail('non_ai_cadence', cadenceMsg);
+    }
   } else {
     const latest = nonAiReels[0];
     const ageDays = daysBetween(latest.dateMs, nowMs);
     if (ageDays > maxDormancyDays) {
-      addFail(
-        'non_ai_cadence',
-        `Latest logged non-AI Reel (${latest.date}, ${latest.permalink}) is ${ageDays} days old (exceeds ${maxDormancyDays}-day dormancy limit).`
-      );
+      const dormancyMsg = `Latest logged non-AI Reel (${latest.date}, ${latest.permalink}) is ${ageDays} days old (exceeds ${maxDormancyDays}-day dormancy limit).`;
+      if (prGate) {
+        addNotice(`Pending manual Instagram app action: ${dormancyMsg}`);
+      } else {
+        addFail('non_ai_cadence', dormancyMsg);
+      }
     } else {
       addPass(
         'non_ai_cadence',
@@ -719,6 +740,7 @@ export function evaluateInstagramHygiene({
     expectedMediaCount,
     checks,
     failures,
+    notices,
   };
 }
 
@@ -766,6 +788,7 @@ function parseCliArgs(argv) {
     now: new Date(),
     maxDormancyDays: DEFAULT_MAX_DORMANCY_DAYS,
     baselineDate: null,
+    prGate: false,
     json: false,
   };
 
@@ -781,6 +804,8 @@ function parseCliArgs(argv) {
       args.maxDormancyDays = Number.parseInt(argv[++i], 10);
     } else if (arg === '--baseline-date' && argv[i + 1]) {
       args.baselineDate = argv[++i];
+    } else if (arg === '--pr-gate') {
+      args.prGate = true;
     } else if (arg === '--json') {
       args.json = true;
     } else if (arg === '--help' || arg === '-h') {
@@ -796,7 +821,7 @@ export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
   const args = parseCliArgs(argv);
   if (args.help) {
     console.log(
-      'Usage: node scripts/check-instagram-hygiene.mjs [--registry <path>] [--snapshot <path>] [--now <iso-or-YYYY-MM-DD>] [--max-dormancy-days <n>] [--baseline-date <YYYY-MM-DD>] [--json]'
+      'Usage: node scripts/check-instagram-hygiene.mjs [--registry <path>] [--snapshot <path>] [--now <iso-or-YYYY-MM-DD>] [--max-dormancy-days <n>] [--baseline-date <YYYY-MM-DD>] [--pr-gate] [--json]'
     );
     return 0;
   }
@@ -834,6 +859,7 @@ export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
     now: args.now,
     maxDormancyDays: args.maxDormancyDays,
     baselineDate: args.baselineDate,
+    prGate: args.prGate,
   });
 
   if (args.json) {
@@ -841,12 +867,20 @@ export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
   } else {
     console.log('=== Running Instagram Hygiene Checks ===');
     console.log(`  ℹ ${liveModeNote}`);
+    if (args.prGate) {
+      console.log(
+        '  ℹ Mode: PR registry integrity gate (enforces duplicate captions & canonical HTTPS UTM bio URL; pending manual Instagram app actions reported as notices).'
+      );
+    }
     for (const check of result.checks) {
       if (check.ok) {
         console.log(`  ✓ ${check.message}`);
       } else {
         console.error(`  ✗ ${check.message}`);
       }
+    }
+    for (const notice of result.notices) {
+      console.log(`  ⚠ ${notice}`);
     }
     console.log(`\nSummary: ${result.passedCount} passed, ${result.failedCount} failed.`);
   }

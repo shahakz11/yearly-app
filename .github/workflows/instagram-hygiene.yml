@@ -7,6 +7,7 @@ on:
     paths:
       - 'marketing-kit/**'
       - 'scripts/check-instagram-hygiene.mjs'
+      - '.github/workflows/instagram-hygiene.yml'
   workflow_dispatch:
 
 permissions:
@@ -33,16 +34,25 @@ jobs:
         env:
           IG_ACCESS_TOKEN: ${{ github.event_name != 'pull_request' && secrets.IG_ACCESS_TOKEN || '' }}
           IG_ACCOUNT_ID: ${{ github.event_name != 'pull_request' && secrets.IG_ACCOUNT_ID || '' }}
+          IS_PR: ${{ github.event_name == 'pull_request' }}
         run: |
           set -euo pipefail
           status=0
-          output=$(npm run verify:instagram 2>&1) || status=$?
+          if [ "$IS_PR" = "true" ]; then
+            output=$(npm run verify:instagram -- --pr-gate 2>&1) || status=$?
+          else
+            output=$(npm run verify:instagram 2>&1) || status=$?
+          fi
           printf '%s\n' "$output"
           {
             echo "## @yearly.click Instagram Hygiene Check"
             echo ""
             if [ "$status" -eq 0 ]; then
-              echo "Status: **PASS** — No unchecked archive items, bio URL drift, duplicate captions, guardrail violations, or >14-day dormancy detected."
+              if [ "$IS_PR" = "true" ]; then
+                echo "Status: **PASS** — PR registry integrity gate passed (zero duplicate captions and canonical HTTPS UTM bio URL verified)."
+              else
+                echo "Status: **PASS** — No unchecked archive items, bio URL drift, duplicate captions, guardrail violations, or >14-day dormancy detected."
+              fi
             else
               echo "Status: **ACTION REQUIRED** — Profile drift, unchecked runbook items, duplicate captions, AI-labeled/unlogged Reels, missing CTAs/UTMs, or >14-day dormancy detected."
             fi

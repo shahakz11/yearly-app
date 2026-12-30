@@ -21,6 +21,7 @@ interface HygieneResult {
   expectedMediaCount: number;
   checks: HygieneCheckItem[];
   failures: HygieneCheckItem[];
+  notices?: string[];
   liveModeNote: string;
 }
 
@@ -640,5 +641,58 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
     ]);
     expect(histRes.status).toBe(1);
     expect(histRes.json.failures.some((f) => f.id === 'live_unique_caption')).toBe(true);
+  });
+
+  it('supports --pr-gate mode: passes with pending manual app notices while still failing duplicate captions or non-canonical bio URLs', () => {
+    const repoRegistryPath = path.join(
+      ROOT_DIR,
+      'marketing-kit',
+      'instagram-reels-caption-registry.md'
+    );
+    const prRepoRes = runCheck([
+      '--registry',
+      repoRegistryPath,
+      '--now',
+      '2026-12-30',
+      '--pr-gate',
+    ]);
+    expect(prRepoRes.status).toBe(0);
+    expect(prRepoRes.json.ok).toBe(true);
+    expect(prRepoRes.json.checks.map((c) => c.id)).toEqual(
+      expect.arrayContaining(['bio_url', 'duplicate_captions'])
+    );
+    expect((prRepoRes.json.notices ?? []).length).toBeGreaterThan(0);
+
+    // PR gate must still fail on duplicate captions
+    const dupPath = writeTempFile(
+      'pr-dup.md',
+      buildRegistryFixture({
+        uncheckedArchives: 2,
+        bioChecked: false,
+        publishedNonAiDate: '2026-12-29',
+        duplicatePublishedCaption: true,
+      })
+    );
+    const dupRes = runCheck(['--registry', dupPath, '--now', '2026-12-30', '--pr-gate']);
+    expect(dupRes.status).toBe(1);
+    expect(dupRes.json.failures.some((f) => f.id === 'duplicate_captions')).toBe(true);
+
+    // PR gate must still fail on cleartext HTTP bio URL
+    const httpBioPath = writeTempFile(
+      'pr-http-bio.md',
+      buildRegistryFixture({
+        uncheckedArchives: 2,
+        bioUrl: 'http://Yearly.click',
+        bioChecked: false,
+        publishedNonAiDate: null,
+      })
+    );
+    const httpBioRes = runCheck(['--registry', httpBioPath, '--now', '2026-12-30', '--pr-gate']);
+    expect(httpBioRes.status).toBe(1);
+    expect(
+      httpBioRes.json.failures.some(
+        (f) => f.id === 'bio_url' && f.message.includes('Cleartext HTTP')
+      )
+    ).toBe(true);
   });
 });
