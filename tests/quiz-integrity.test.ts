@@ -108,4 +108,30 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(quizHtml).toMatch(/<canvas\b[^>]*id="confetti-canvas"[^>]*aria-hidden="true"/i);
     expect(quizHtml).toContain("window.matchMedia('(prefers-reduced-motion: reduce)').matches");
   });
+
+  test('stacks #story-preview-modal and top-anchored #toast above the consent banner without losing ARIA attributes', () => {
+    const modalTag = quizHtml.match(/<div\b[^>]*id="story-preview-modal"[^>]*>/i)?.[0] || '';
+    expect(modalTag).toContain('role="dialog"');
+    expect(modalTag).toContain('aria-modal="true"');
+    expect(modalTag).toContain('z-[300]');
+
+    const toastTag = quizHtml.match(/<div\b[^>]*id="toast"[^>]*>/i)?.[0] || '';
+    expect(toastTag).toContain('role="status"');
+    expect(toastTag).toContain('aria-live="polite"');
+    expect(toastTag).toContain('aria-atomic="true"');
+    expect(toastTag).toContain('top-20');
+    expect(toastTag).toContain('z-[400]');
+    expect(toastTag).not.toContain('bottom-6');
+  });
+
+  test('keeps #quiz-overview visible in static HTML on initial load and toggles hidden in transitionToScreen()', () => {
+    const overviewTag = quizHtml.match(/<section\b[^>]*id="quiz-overview"[^>]*>/i)?.[0] || '';
+    expect(overviewTag).toBeTruthy();
+    expect(overviewTag).not.toMatch(/\bhidden\b/);
+
+    expect(quizHtml).toContain("const quizOverview = document.getElementById('quiz-overview');");
+    expect(quizHtml).toMatch(
+      /function transitionToScreen\([\s\S]*?if \(quizOverview\)[\s\S]*?targetScreen === screenIntro[\s\S]*?quizOverview\.classList\.remove\('hidden'\)[\s\S]*?quizOverview\.classList\.add\('hidden'\)/
+    );
+  });
 });

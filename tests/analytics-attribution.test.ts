@@ -41,6 +41,7 @@ interface MockUiElement {
   style: { cssText: string; display: string };
   attrs: Record<string, string>;
   children: unknown[];
+  firstElementChild?: MockUiElement | null;
   listeners: Record<string, Array<() => void>>;
   setAttribute: (name: string, val: string) => void;
   getAttribute: (name: string) => string | null;
@@ -86,6 +87,7 @@ function runAnalyticsSandbox(options: {
   anchors?: MockAnchor[];
   timeZone?: string;
   mountUi?: boolean;
+  includeFooter?: boolean;
 }) {
   const sessionMap = new Map<string, string>(Object.entries(options.initialSessionStorage || {}));
   const localMap = new Map<string, string>(Object.entries(options.initialLocalStorage || {}));
@@ -95,6 +97,12 @@ function runAnalyticsSandbox(options: {
   const appendedScripts: Array<{ async: boolean; src: string }> = [];
   const createdElements: MockUiElement[] = [];
   const bodyChildren: MockUiElement[] = [];
+  const footerContainerEl = options.includeFooter ? createMockUiElement('div') : null;
+  const footerEl = options.includeFooter ? createMockUiElement('footer') : null;
+  if (footerEl && footerContainerEl) {
+    footerEl.appendChild(footerContainerEl);
+    footerEl.firstElementChild = footerContainerEl;
+  }
 
   const findById = (id: string): MockUiElement | null => {
     for (const el of createdElements) {
@@ -150,7 +158,7 @@ function runAnalyticsSandbox(options: {
     },
     createTextNode: (text: string) => ({ textContent: text }),
     getElementById: (id: string) => findById(id),
-    querySelector: () => null,
+    querySelector: (selector: string) => (selector === 'footer' ? footerEl : null),
     querySelectorAll: (selector: string) => (selector === 'a[href]' ? anchors : []),
     addEventListener: (type: string, cb: (ev: unknown) => void) => {
       if (!listeners[type]) listeners[type] = [];
@@ -220,6 +228,9 @@ function runAnalyticsSandbox(options: {
     sessionMap,
     localMap,
     appendedScripts,
+    bodyChildren,
+    footerEl,
+    footerContainerEl,
     dataLayer,
     YearlyAnalytics,
     getElementById: findById,
@@ -410,6 +421,73 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
 
     expect(eeaBanner?.style.display).toBe('block');
     expect(eeaToggle?.style.display).toBe('none');
+  });
+
+  it('mounts #yearly-consent-toggle inside <footer> with non-fixed dark-footer styling and uses a unified overlay z-index for #yearly-consent-banner', () => {
+    const visit = runAnalyticsSandbox({
+      url: 'https://yearly.click/quiz/',
+      timeZone: 'Europe/Berlin',
+      mountUi: true,
+      includeFooter: true,
+    });
+
+    const banner = visit.getElementById('yearly-consent-banner');
+    const toggleSlot = visit.getElementById('yearly-consent-footer-slot');
+    const toggle = visit.getElementById('yearly-consent-toggle');
+    const acceptBtn = visit.getElementById('yearly-consent-accept');
+    const declineBtn = visit.getElementById('yearly-consent-decline');
+
+    expect(banner?.style.cssText).toContain('z-index:200');
+    expect(banner?.style.cssText).not.toContain('z-index:9999');
+    expect(banner?.style.display).toBe('block');
+    expect(toggleSlot?.style.display).toBe('none');
+    expect(toggle?.style.display).toBe('none');
+
+    // Toggle slot is mounted inside the footer container rather than floating fixed in body
+    expect(visit.footerContainerEl?.children).toContain(toggleSlot);
+    expect(visit.bodyChildren).toContain(banner);
+    expect(visit.bodyChildren).not.toContain(toggleSlot);
+    expect(visit.bodyChildren).not.toContain(toggle);
+    expect(toggle?.style.cssText).toContain('position:static');
+    expect(toggle?.style.cssText).not.toContain('position:fixed');
+    expect(toggle?.style.cssText).toContain('color:#e2e8f0');
+
+    // Accepting consent hides banner and shows footer toggle
+    acceptBtn?.click();
+    expect(visit.localMap.get('yearly_consent_choice')).toBe('granted');
+    expect(banner?.style.display).toBe('none');
+    expect(toggleSlot?.style.display).toBe('flex');
+    expect(toggle?.style.display).toBe('inline-flex');
+    expect(toggle?.textContent).toBe('Analytics: On');
+
+    // Clicking the footer toggle reopens the banner and lets the visitor switch to denied
+    toggle?.click();
+    expect(banner?.style.display).toBe('block');
+    expect(toggleSlot?.style.display).toBe('none');
+    expect(toggle?.style.display).toBe('none');
+
+    declineBtn?.click();
+    expect(visit.localMap.get('yearly_consent_choice')).toBe('denied');
+    expect(banner?.style.display).toBe('none');
+    expect(toggle?.style.display).toBe('inline-flex');
+    expect(toggle?.textContent).toBe('Analytics: Off');
+  });
+
+  it('uses a non-occluding inline fallback in document.body when no <footer> is present', () => {
+    const visit = runAnalyticsSandbox({
+      url: 'https://yearly.click/',
+      timeZone: 'America/New_York',
+      mountUi: true,
+      includeFooter: false,
+    });
+
+    const toggleSlot = visit.getElementById('yearly-consent-footer-slot');
+    const toggle = visit.getElementById('yearly-consent-toggle');
+
+    expect(visit.bodyChildren).toContain(toggleSlot);
+    expect(toggle?.style.cssText).toContain('position:static');
+    expect(toggle?.style.cssText).not.toContain('position:fixed');
+    expect(toggle?.style.display).toBe('inline-flex');
   });
 
   it('captures UTM parameters into sessionStorage without setting cookies', () => {
