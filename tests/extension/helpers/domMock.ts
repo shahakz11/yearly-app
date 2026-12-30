@@ -97,6 +97,7 @@ export class MockElement {
   public disabled: boolean = false;
   public showModalCalled: boolean = false;
   public ownerDocument: MockDocument | null = null;
+  public shadowRoot: MockShadowRoot | null = null;
   public src: string = '';
   public alt: string = '';
   public loading: string = '';
@@ -266,6 +267,10 @@ export class MockElement {
 
   public focus(): void {
     const doc = this.ownerDocument || (global as any).document;
+    const rootNode = this.getRootNode();
+    if (rootNode && rootNode !== doc && (rootNode as any).isShadowRoot) {
+      (rootNode as MockShadowRoot).activeElement = this;
+    }
     if (doc) {
       doc.activeElement = this;
     }
@@ -273,9 +278,39 @@ export class MockElement {
 
   public blur(): void {
     const doc = this.ownerDocument || (global as any).document;
+    const rootNode = this.getRootNode();
+    if (
+      rootNode &&
+      (rootNode as any).isShadowRoot &&
+      (rootNode as MockShadowRoot).activeElement === this
+    ) {
+      (rootNode as MockShadowRoot).activeElement = null;
+    }
     if (doc && doc.activeElement === this) {
       doc.activeElement = doc.body || null;
     }
+  }
+
+  public attachShadow(init: { mode: 'open' | 'closed' }): MockShadowRoot {
+    const sr = new MockShadowRoot(this, init.mode);
+    sr.ownerDocument = this.ownerDocument;
+    if (init.mode === 'open') {
+      this.shadowRoot = sr;
+    }
+    return sr;
+  }
+
+  public getRootNode(): MockElement {
+    if (!this.parentNode) return this;
+    let current: MockElement = this.parentNode;
+    while (current.parentNode) {
+      current = current.parentNode;
+    }
+    return current;
+  }
+
+  public matches(selector: string): boolean {
+    return this.matchesSelector(selector);
   }
 
   public showModal(): void {
@@ -372,13 +407,41 @@ export class MockElement {
   }
 }
 
+export class MockShadowRoot extends MockElement {
+  public readonly isShadowRoot = true;
+  public host: MockElement;
+  public mode: 'open' | 'closed';
+  public activeElement: MockElement | null = null;
+
+  constructor(host: MockElement, mode: 'open' | 'closed' = 'open') {
+    super('#shadow-root');
+    this.host = host;
+    this.mode = mode;
+  }
+
+  public getElementById(id: string): MockElement | null {
+    const search = (node: MockElement): MockElement | null => {
+      if (node !== this && node.id === id) return node;
+      for (const child of node.children) {
+        const found = search(child);
+        if (found) return found;
+      }
+      return null;
+    };
+    return search(this);
+  }
+}
+
 export class MockDocument extends MockElement {
   public body: MockElement;
+  public documentElement: MockElement;
   public activeElement: MockElement | null = null;
   public readyState: string = 'complete';
 
   constructor() {
     super('#document');
+    this.documentElement = new MockElement('html');
+    this.documentElement.ownerDocument = this;
     this.body = new MockElement('body');
     this.body.parentNode = this;
     this.body.ownerDocument = this;
@@ -455,6 +518,17 @@ export function setupMockEnvironment(): {
       openedUrls.push(url);
       return {};
     },
+    matchMedia: (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+    getComputedStyle: (el: MockElement) => ({
+      backgroundColor: (el && el.style && el.style.backgroundColor) || '',
+      display: (el && el.style && el.style.display) || '',
+      visibility: (el && el.style && el.style.visibility) || '',
+    }),
     addEventListener: doc.addEventListener.bind(doc),
     removeEventListener: doc.removeEventListener.bind(doc),
   };

@@ -51,7 +51,9 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
 
     // 2. Click badge -> open modal
     badge.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    const modal = env.document.getElementById('autogifter-modal')!;
+    const modal = env.document
+      .getElementById('autogifter-modal-host')!
+      .shadowRoot!.getElementById('autogifter-modal')!;
     expect(modal).not.toBeNull();
     expect(modal.textContent).toContain('Sarah');
 
@@ -64,7 +66,7 @@ describe('Tier 4: Real-World Scenarios (Shipped Runtime Workflows)', () => {
 
     // 4. Close modal via backdrop click
     modal.dispatchEvent(new MockEvent('click', { bubbles: true }));
-    expect(env.document.getElementById('autogifter-modal')).toBeNull();
+    expect(env.document.getElementById('autogifter-modal-host')).toBeNull();
 
     // 5. Verify GAS enrichment coexistence
     const gasEvt = MockCalendarAdvancedService.addEvent('primary', {

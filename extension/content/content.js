@@ -940,10 +940,29 @@
       var injectedCount = 0;
       var celebrations = [];
       var seenKeys = {};
+      var seenEventIds = {};
+      var seenBadgedEventIds = {};
       var suggestedBrand = null;
+
+      if (shouldInject) {
+        for (var p = 0; p < activeBadgePairs.length; p++) {
+          var trackedChip = activeBadgePairs[p].chip;
+          var trackedEventId =
+            trackedChip && typeof trackedChip.getAttribute === 'function'
+              ? String(trackedChip.getAttribute('data-eventid') || '').trim()
+              : '';
+          if (trackedEventId && !seenBadgedEventIds[trackedEventId]) {
+            seenBadgedEventIds[trackedEventId] = trackedChip;
+          }
+        }
+      }
 
       for (var i = 0; i < chips.length; i++) {
         var chip = chips[i];
+        var chipEventId =
+          chip && typeof chip.getAttribute === 'function'
+            ? String(chip.getAttribute('data-eventid') || '').trim()
+            : '';
         var classified = classifyChipWithCache(chip, core);
         var title = classified.title;
         var result = classified.result;
@@ -963,17 +982,36 @@
 
         var needsBadgeInjection = false;
         if (shouldInject) {
-          var existingBadge = findBadgeForChip(chip);
-          var hasInjectedAttr =
-            chip.getAttribute('data-autogifter-injected') === 'true' ||
-            chip.getAttribute('data-yearly-badge') === 'true';
-          if (existingBadge && hasInjectedAttr) {
-            positionBadgeForChip(chip, existingBadge);
-            if (!classified.cacheHit || !classified.badged) {
-              updateChipCacheEntry(chip, title, result, true);
+          var isDuplicateMultiDayChip = Boolean(
+            chipEventId &&
+            seenBadgedEventIds[chipEventId] &&
+            seenBadgedEventIds[chipEventId] !== chip
+          );
+          if (isDuplicateMultiDayChip) {
+            if (
+              Boolean(findBadgeForChip(chip)) ||
+              chip.getAttribute('data-autogifter-injected') === 'true' ||
+              chip.getAttribute('data-yearly-badge') === 'true'
+            ) {
+              removeStaleBadge(chip);
+              updateChipCacheEntry(chip, title, result, false);
             }
           } else {
-            needsBadgeInjection = true;
+            var existingBadge = findBadgeForChip(chip);
+            var hasInjectedAttr =
+              chip.getAttribute('data-autogifter-injected') === 'true' ||
+              chip.getAttribute('data-yearly-badge') === 'true';
+            if (existingBadge && hasInjectedAttr) {
+              positionBadgeForChip(chip, existingBadge);
+              if (chipEventId) {
+                seenBadgedEventIds[chipEventId] = chip;
+              }
+              if (!classified.cacheHit || !classified.badged) {
+                updateChipCacheEntry(chip, title, result, true);
+              }
+            } else {
+              needsBadgeInjection = true;
+            }
           }
         }
 
@@ -986,12 +1024,16 @@
           var badge = injectBadge(chip, result, title, eventDateInfo);
           if (badge) {
             injectedCount++;
+            if (chipEventId) {
+              seenBadgedEventIds[chipEventId] = chip;
+            }
             updateChipCacheEntry(chip, title, result, true);
           }
         }
 
         if (shouldCollect) {
-          var eventId = chip.getAttribute('data-eventid') || 'dom-evt-' + i;
+          var eventId = chipEventId || 'dom-evt-' + i;
+          if (chipEventId && seenEventIds[chipEventId]) continue;
           var rName = result.recipientName || result.name || 'Friend';
           var cType = result.celebrationType || result.type || 'birthday';
           var occasionCategory =
@@ -1003,6 +1045,9 @@
           var dedupKey = rName + '_' + cType + '_' + occasionCategory + '_' + (dateInfo.date || '');
           if (seenKeys[dedupKey]) continue;
           seenKeys[dedupKey] = true;
+          if (chipEventId) {
+            seenEventIds[chipEventId] = true;
+          }
 
           if (suggestedBrand === null) {
             var activeCards =
@@ -1068,6 +1113,340 @@
 
     var activeDialogController = null;
 
+    function parseRgbColor(colorStr) {
+      if (!colorStr || typeof colorStr !== 'string') return null;
+      var trimmed = colorStr.trim().toLowerCase();
+      if (!trimmed || trimmed === 'transparent' || trimmed === 'none') return null;
+      var match = trimmed.match(
+        /^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)$/
+      );
+      if (!match) return null;
+      var alpha = match[4] !== undefined ? parseFloat(match[4]) : 1;
+      if (!isFinite(alpha) || alpha === 0) return null;
+      return {
+        r: Math.max(0, Math.min(255, parseFloat(match[1]))),
+        g: Math.max(0, Math.min(255, parseFloat(match[2]))),
+        b: Math.max(0, Math.min(255, parseFloat(match[3]))),
+      };
+    }
+
+    function getRelativeLuminance(r, g, b) {
+      var channels = [r, g, b];
+      var linearized = [];
+      for (var i = 0; i < channels.length; i++) {
+        var srgb = channels[i] / 255;
+        linearized.push(srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4));
+      }
+      return 0.2126 * linearized[0] + 0.7152 * linearized[1] + 0.0722 * linearized[2];
+    }
+
+    function detectCalendarTheme(doc, win) {
+      var targetDoc = doc || (typeof document !== 'undefined' ? document : null);
+      var targetWin = win || (typeof window !== 'undefined' ? window : null);
+
+      if (targetWin && typeof targetWin.matchMedia === 'function') {
+        try {
+          var mq = targetWin.matchMedia('(prefers-color-scheme: dark)');
+          if (mq && mq.matches) {
+            return 'dark';
+          }
+        } catch (_) {}
+      }
+
+      if (targetDoc) {
+        var candidates = [];
+        if (typeof targetDoc.querySelector === 'function') {
+          var mainEl = targetDoc.querySelector('[role="main"]');
+          if (mainEl) candidates.push(mainEl);
+        }
+        if (targetDoc.body) candidates.push(targetDoc.body);
+        if (targetDoc.documentElement) candidates.push(targetDoc.documentElement);
+
+        for (var i = 0; i < candidates.length; i++) {
+          var el = candidates[i];
+          var bgColor = '';
+          if (targetWin && typeof targetWin.getComputedStyle === 'function') {
+            try {
+              var computed = targetWin.getComputedStyle(el);
+              if (computed && computed.backgroundColor) {
+                bgColor = computed.backgroundColor;
+              }
+            } catch (_) {}
+          }
+          if (!bgColor && el && el.style && el.style.backgroundColor) {
+            bgColor = el.style.backgroundColor;
+          }
+          var rgb = parseRgbColor(bgColor);
+          if (rgb) {
+            return getRelativeLuminance(rgb.r, rgb.g, rgb.b) < 0.2 ? 'dark' : 'light';
+          }
+        }
+      }
+
+      return 'light';
+    }
+
+    function getModalShadowStyles() {
+      return [
+        ':host {',
+        '  all: initial;',
+        '  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;',
+        '  color-scheme: light dark;',
+        '  --ag-modal-gutter: 16px;',
+        '  --ag-thumb-size: 96px;',
+        '  --ag-modal-bg: #ffffff;',
+        '  --ag-surface-bg: #f8fafc;',
+        '  --ag-surface-low: #f1f5f9;',
+        '  --ag-surface-muted: #e2e8f0;',
+        '  --ag-border: #cbd5e1;',
+        '  --ag-border-strong: #64748b;',
+        '  --ag-text-primary: #0f172a;',
+        '  --ag-text-body: #1e293b;',
+        '  --ag-text-secondary: #334155;',
+        '  --ag-text-muted: #475569;',
+        '  --ag-accent: #e11d48;',
+        '  --ag-accent-hover: #be123c;',
+        '  --ag-accent-text: #be123c;',
+        '  --ag-price-bg: #ffe4e6;',
+        '  --ag-hero-border: #e11d48;',
+        '  --ag-hero-bg: #fff5f6;',
+        '  --ag-cta-bg: linear-gradient(135deg, #e11d48 0%, #be123c 100%);',
+        '  --ag-cta-bg-hover: linear-gradient(135deg, #be123c 0%, #9f1239 100%);',
+        '  --ag-cta-text: #ffffff;',
+        '  --ag-focus-ring: #be123c;',
+        '  --ag-backdrop: rgba(15, 23, 42, 0.65);',
+        '  --ag-card-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(15, 23, 42, 0.08);',
+        '  --ag-whatsapp-bg: #117a3e;',
+        '  --ag-whatsapp-fg: #ffffff;',
+        '  --ag-email-bg: #1e293b;',
+        '  --ag-email-fg: #ffffff;',
+        '  --ag-notice-bg: #f0fdf4;',
+        '  --ag-notice-border: #bbf7d0;',
+        '  --ag-notice-text: #166534;',
+        '  --ag-warning-bg: #fffbeb;',
+        '  --ag-warning-border: #fde68a;',
+        '  --ag-warning-text: #92400e;',
+        '  --ag-copied-bg: #ecfdf5;',
+        '  --ag-copied-border: #10b981;',
+        '  --ag-copied-text: #065f46;',
+        '  --ag-brand-pill-bg: #ffe4e6;',
+        '  --ag-brand-pill-text: #9f1239;',
+        '}',
+        ':host([data-theme="dark"]), .autogifter-modal-backdrop[data-theme="dark"] {',
+        '  --ag-modal-bg: #1e2025;',
+        '  --ag-surface-bg: #282a2f;',
+        '  --ag-surface-low: #191c20;',
+        '  --ag-surface-muted: #33353a;',
+        '  --ag-border: #4b4e57;',
+        '  --ag-border-strong: #6e727d;',
+        '  --ag-text-primary: #f1f3f9;',
+        '  --ag-text-body: #e2e2e9;',
+        '  --ag-text-secondary: #d4d6df;',
+        '  --ag-text-muted: #c2c5d0;',
+        '  --ag-accent: #ff516a;',
+        '  --ag-accent-hover: #ff6b81;',
+        '  --ag-accent-text: #ffb2b7;',
+        '  --ag-price-bg: rgba(255, 81, 106, 0.22);',
+        '  --ag-hero-border: #ff516a;',
+        '  --ag-hero-bg: #282a2f;',
+        '  --ag-cta-bg: linear-gradient(135deg, #ff516a 0%, #ffb2b9 100%);',
+        '  --ag-cta-bg-hover: linear-gradient(135deg, #ff6b81 0%, #ffc7cc 100%);',
+        '  --ag-cta-text: #40000d;',
+        '  --ag-focus-ring: #ffb2b7;',
+        '  --ag-backdrop: rgba(12, 14, 19, 0.8);',
+        '  --ag-card-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(91, 64, 65, 0.6);',
+        '  --ag-whatsapp-bg: #117a3e;',
+        '  --ag-whatsapp-fg: #ffffff;',
+        '  --ag-email-bg: #33353a;',
+        '  --ag-email-fg: #f1f3f9;',
+        '  --ag-notice-bg: rgba(6, 78, 59, 0.55);',
+        '  --ag-notice-border: rgba(52, 211, 153, 0.45);',
+        '  --ag-notice-text: #a7f3d0;',
+        '  --ag-warning-bg: rgba(120, 53, 15, 0.55);',
+        '  --ag-warning-border: rgba(251, 191, 36, 0.45);',
+        '  --ag-warning-text: #fde68a;',
+        '  --ag-copied-bg: rgba(6, 78, 59, 0.6);',
+        '  --ag-copied-border: #34d399;',
+        '  --ag-copied-text: #a7f3d0;',
+        '  --ag-brand-pill-bg: rgba(159, 18, 57, 0.55);',
+        '  --ag-brand-pill-text: #fecdd3;',
+        '}',
+        '@media (prefers-color-scheme: dark) {',
+        '  :host(:not([data-theme="light"])), .autogifter-modal-backdrop:not([data-theme="light"]) {',
+        '    --ag-modal-bg: #1e2025;',
+        '    --ag-surface-bg: #282a2f;',
+        '    --ag-surface-low: #191c20;',
+        '    --ag-surface-muted: #33353a;',
+        '    --ag-border: #4b4e57;',
+        '    --ag-border-strong: #6e727d;',
+        '    --ag-text-primary: #f1f3f9;',
+        '    --ag-text-body: #e2e2e9;',
+        '    --ag-text-secondary: #d4d6df;',
+        '    --ag-text-muted: #c2c5d0;',
+        '    --ag-accent: #ff516a;',
+        '    --ag-accent-hover: #ff6b81;',
+        '    --ag-accent-text: #ffb2b7;',
+        '    --ag-price-bg: rgba(255, 81, 106, 0.22);',
+        '    --ag-hero-border: #ff516a;',
+        '    --ag-hero-bg: #282a2f;',
+        '    --ag-cta-bg: linear-gradient(135deg, #ff516a 0%, #ffb2b9 100%);',
+        '    --ag-cta-bg-hover: linear-gradient(135deg, #ff6b81 0%, #ffc7cc 100%);',
+        '    --ag-cta-text: #40000d;',
+        '    --ag-focus-ring: #ffb2b7;',
+        '    --ag-backdrop: rgba(12, 14, 19, 0.8);',
+        '    --ag-card-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(91, 64, 65, 0.6);',
+        '    --ag-email-bg: #33353a;',
+        '    --ag-email-fg: #f1f3f9;',
+        '    --ag-notice-bg: rgba(6, 78, 59, 0.55);',
+        '    --ag-notice-border: rgba(52, 211, 153, 0.45);',
+        '    --ag-notice-text: #a7f3d0;',
+        '    --ag-warning-bg: rgba(120, 53, 15, 0.55);',
+        '    --ag-warning-border: rgba(251, 191, 36, 0.45);',
+        '    --ag-warning-text: #fde68a;',
+        '    --ag-copied-bg: rgba(6, 78, 59, 0.6);',
+        '    --ag-copied-border: #34d399;',
+        '    --ag-copied-text: #a7f3d0;',
+        '    --ag-brand-pill-bg: rgba(159, 18, 57, 0.55);',
+        '    --ag-brand-pill-text: #fecdd3;',
+        '  }',
+        '}',
+        '*, *::before, *::after { box-sizing: border-box; }',
+        'dialog#autogifter-modal { margin: auto; padding: 0; border: none; background: transparent; max-width: calc(100vw - 2 * var(--ag-modal-gutter)); max-height: calc(100vh - 2 * var(--ag-modal-gutter)); max-height: calc(100dvh - 2 * var(--ag-modal-gutter)); overflow: visible; color: var(--ag-text-body); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }',
+        'dialog#autogifter-modal:not([open]) { display: none; }',
+        'dialog#autogifter-modal::backdrop { background: var(--ag-backdrop); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }',
+        'dialog#autogifter-modal[data-autogifter-fallback="true"] { position: fixed; inset: 0; width: 100%; height: 100%; max-width: 100vw; max-height: 100vh; padding: var(--ag-modal-gutter); background: var(--ag-backdrop); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; overflow: hidden; z-index: 999999; }',
+        '.autogifter-modal-card { position: relative; display: flex; flex-direction: column; width: min(500px, calc(100vw - 2 * var(--ag-modal-gutter))); max-width: 100%; max-height: calc(100vh - 2 * var(--ag-modal-gutter)); max-height: calc(100dvh - 2 * var(--ag-modal-gutter)); overflow: hidden; background: var(--ag-modal-bg); border: 1px solid var(--ag-border); border-radius: 16px; box-shadow: var(--ag-card-shadow); padding: 16px 20px 14px; font-family: inherit; color: var(--ag-text-body); animation: autogifter-fade-in 0.2s cubic-bezier(0.16, 1, 0.3, 1); }',
+        '@keyframes autogifter-fade-in { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }',
+        '.autogifter-modal-close { position: absolute; top: 12px; right: 12px; z-index: 2; background: var(--ag-surface-low); border: 1px solid transparent; font-size: 20px; line-height: 1; color: var(--ag-text-muted); cursor: pointer; padding: 0; border-radius: 8px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; transition: background-color 0.15s ease, color 0.15s ease; }',
+        '.autogifter-modal-close:hover { background: var(--ag-surface-muted); color: var(--ag-text-primary); }',
+        '.autogifter-modal-header { display: flex; align-items: center; flex-shrink: 0; gap: 10px; margin-bottom: 10px; padding-bottom: 10px; padding-right: 36px; border-bottom: 1px solid var(--ag-border); }',
+        '.autogifter-modal-header-text { flex: 1; min-width: 0; }',
+        '.autogifter-modal-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }',
+        '.autogifter-brand-pill { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 9999px; background: var(--ag-brand-pill-bg); color: var(--ag-brand-pill-text); font-size: 11px; font-weight: 700; letter-spacing: 0.2px; flex-shrink: 0; }',
+        '.autogifter-modal-icon { font-size: 20px; line-height: 1; flex-shrink: 0; }',
+        '.autogifter-modal-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--ag-text-primary); line-height: 1.25; white-space: normal; word-break: break-word; }',
+        '.autogifter-modal-subtitle { margin: 3px 0 0; font-size: 12.5px; color: var(--ag-text-muted); font-weight: 500; line-height: 1.35; }',
+        '.autogifter-region-bar { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; padding: 5px 10px; background: var(--ag-surface-low); border: 1px solid var(--ag-border); border-radius: 10px; }',
+        '.autogifter-region-label, .autogifter-tier-label { font-size: 11.5px; font-weight: 600; color: var(--ag-text-muted); }',
+        '.autogifter-region-pills, .autogifter-tier-pills, .autogifter-tone-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }',
+        '.autogifter-region-pill, .autogifter-tier-pill, .autogifter-tone-pill { padding: 4px 10px; font-size: 11.5px; font-weight: 600; border-radius: 9999px; border: 1px solid var(--ag-border-strong); background: var(--ag-surface-bg); color: var(--ag-text-secondary); cursor: pointer; transition: all 0.15s ease; }',
+        '.autogifter-region-pill:hover, .autogifter-tier-pill:hover, .autogifter-tone-pill:hover { border-color: var(--ag-accent); color: var(--ag-text-primary); }',
+        '.autogifter-region-pill.active, .autogifter-tier-pill.active, .autogifter-tone-pill.active { background: var(--ag-accent); border-color: var(--ag-accent); color: var(--ag-cta-text); }',
+        '.autogifter-tabs-row { display: flex; flex-shrink: 0; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--ag-border); }',
+        '.autogifter-tab-btn { flex: 1; padding: 7px 10px; font-size: 12px; font-weight: 700; border-radius: 10px; border: 1.5px solid var(--ag-border); background: var(--ag-surface-low); color: var(--ag-text-secondary); cursor: pointer; transition: all 0.15s ease; }',
+        '.autogifter-tab-btn.active { background: var(--ag-accent); border-color: var(--ag-accent); color: var(--ag-cta-text); }',
+        '.autogifter-panel-hidden { display: none !important; }',
+        '.autogifter-modal-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 4px 6px; margin: 0 -4px; }',
+        '.autogifter-modal-body::-webkit-scrollbar { width: 6px; }',
+        '.autogifter-modal-body::-webkit-scrollbar-track { background: transparent; }',
+        '.autogifter-modal-body::-webkit-scrollbar-thumb { background: var(--ag-border-strong); border-radius: 9999px; }',
+        '.autogifter-modal-columns { display: flex; flex-direction: column; gap: 14px; flex: 0 0 auto; overflow: visible; }',
+        '.autogifter-gift-column, .autogifter-section { display: flex; flex-direction: column; flex: 0 0 auto; overflow: visible; }',
+        '.autogifter-delivery-policy-banner { flex-shrink: 0; margin-bottom: 10px; padding: 8px 12px; border-radius: 10px; background: var(--ag-surface-low); border: 1px solid var(--ag-border); color: var(--ag-text-muted); font-size: 11.5px; line-height: 1.45; display: flex; flex-direction: column; gap: 4px; }',
+        '.autogifter-delivery-policy-banner.warning { background: var(--ag-warning-bg); border-color: var(--ag-warning-border); color: var(--ag-warning-text); }',
+        '.autogifter-policy-line { display: flex; align-items: center; gap: 6px; }',
+        '.autogifter-policy-dot { width: 6px; height: 6px; border-radius: 9999px; flex-shrink: 0; }',
+        '.autogifter-policy-dot.scope { background: #10b981; }',
+        '.autogifter-policy-dot.cutoff { background: var(--ag-accent); }',
+        '.autogifter-policy-dot.warning { background: #f59e0b; }',
+        '.autogifter-region-notice { flex-shrink: 0; margin-bottom: 10px; padding: 7px 10px; border-radius: 8px; background: var(--ag-notice-bg); border: 1px solid var(--ag-notice-border); color: var(--ag-notice-text); font-size: 11.5px; font-weight: 600; }',
+        '.autogifter-region-notice.warning { background: var(--ag-warning-bg); border-color: var(--ag-warning-border); color: var(--ag-warning-text); }',
+        /* Featured Hero Card */
+        '.autogifter-bouquet-hero { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 12px; background: var(--ag-hero-bg); border: 2px solid var(--ag-hero-border); margin-bottom: 12px; transition: border-color 0.2s ease, background-color 0.2s ease; }',
+        '.autogifter-bouquet-hero-img-wrap { width: var(--ag-thumb-size); height: var(--ag-thumb-size); min-width: var(--ag-thumb-size); border-radius: 10px; overflow: hidden; background: var(--ag-surface-low); border: 1px solid var(--ag-border); flex-shrink: 0; }',
+        '.autogifter-bouquet-hero-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }',
+        '.autogifter-bouquet-hero-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }',
+        '.autogifter-bouquet-hero-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
+        '.autogifter-bouquet-hero-name { margin: 0; font-size: 15px; font-weight: 700; color: var(--ag-text-primary); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }',
+        '.autogifter-bouquet-price { font-size: 12.5px; font-weight: 700; color: var(--ag-accent-text); background: var(--ag-price-bg); padding: 2px 9px; border-radius: 9999px; white-space: nowrap; flex-shrink: 0; }',
+        '.autogifter-bouquet-hero-desc { margin: 0; font-size: 12.5px; color: var(--ag-text-muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+        '.autogifter-bouquet-action-row { display: flex; justify-content: flex-end; margin-top: 2px; }',
+        '.autogifter-btn-order { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 10px; background: var(--ag-cta-bg); color: var(--ag-cta-text); font-size: 12.5px; font-weight: 700; text-decoration: none; white-space: nowrap; transition: filter 0.15s ease, transform 0.1s ease; }',
+        '.autogifter-btn-order:hover { background: var(--ag-cta-bg-hover); filter: brightness(1.05); transform: translateY(-1px); }',
+        '.autogifter-btn-order:active { transform: translateY(0); }',
+        /* Compact Bouquet Selector Strip */
+        '.autogifter-bouquet-strip { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 20px) / 3); gap: 10px; overflow-x: auto; overflow-y: visible; padding-bottom: 4px; scroll-snap-type: x proximity; }',
+        '.autogifter-bouquet-strip::-webkit-scrollbar { height: 5px; }',
+        '.autogifter-bouquet-strip::-webkit-scrollbar-thumb { background: var(--ag-border-strong); border-radius: 9999px; }',
+        '.autogifter-bouquet-card { scroll-snap-align: start; border-radius: 12px; background: var(--ag-surface-bg); border: 1.5px solid var(--ag-border); transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease; overflow: hidden; display: flex; flex-direction: column; }',
+        '.autogifter-bouquet-card:hover { border-color: var(--ag-accent); transform: translateY(-1px); }',
+        '.autogifter-bouquet-card.active { border-color: var(--ag-hero-border); box-shadow: 0 0 0 1px var(--ag-hero-border); }',
+        '.autogifter-bouquet-toggle { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 8px; padding: 8px; background: transparent; border: none; text-align: left; font-family: inherit; cursor: pointer; color: inherit; }',
+        '.autogifter-bouquet-img-wrap { width: 100%; height: 76px; border-radius: 8px; overflow: hidden; background: var(--ag-surface-low); flex-shrink: 0; }',
+        '.autogifter-bouquet-thumb { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.2s ease; }',
+        '.autogifter-bouquet-card:hover .autogifter-bouquet-thumb { transform: scale(1.04); }',
+        '.autogifter-bouquet-tile-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }',
+        '.autogifter-bouquet-name { font-size: 12px; font-weight: 600; color: var(--ag-text-primary); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+        '.autogifter-bouquet-tile-price { font-size: 11.5px; font-weight: 700; color: var(--ag-accent-text); }',
+        /* Gift Cards Panel */
+        '.autogifter-tier-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }',
+        '.autogifter-partners-list { display: flex; flex-direction: column; gap: 9px; }',
+        '.autogifter-partner-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; border: 1.5px solid var(--ag-border); border-radius: 12px; background: var(--ag-surface-bg); cursor: pointer; transition: border-color 0.15s ease; }',
+        '.autogifter-partner-card:hover, .autogifter-partner-card.active { border-color: var(--ag-accent); }',
+        '.autogifter-partner-info { flex: 1; min-width: 0; }',
+        '.autogifter-partner-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 3px; }',
+        '.autogifter-partner-name { font-size: 13.5px; font-weight: 700; color: var(--ag-text-primary); }',
+        '.autogifter-partner-region { font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 9999px; background: var(--ag-surface-muted); color: var(--ag-text-secondary); }',
+        '.autogifter-partner-region.global { background: var(--ag-brand-pill-bg); color: var(--ag-brand-pill-text); }',
+        '.autogifter-partner-tagline { font-size: 11.5px; color: var(--ag-text-muted); line-height: 1.35; }',
+        '.autogifter-btn-giftcard { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; padding: 8px 12px; border-radius: 9px; background: var(--ag-cta-bg); color: var(--ag-cta-text); font-size: 12px; font-weight: 700; text-decoration: none; white-space: nowrap; }',
+        /* Greeting Composer */
+        '.autogifter-greeting-section { padding-top: 12px; border-top: 1px solid var(--ag-border); }',
+        '.autogifter-column-title { margin: 0 0 8px; font-size: 14px; font-weight: 700; color: var(--ag-text-primary); }',
+        '.autogifter-greeting-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }',
+        '.autogifter-relationship-select { padding: 5px 10px; border-radius: 8px; border: 1px solid var(--ag-border-strong); background: var(--ag-surface-bg); color: var(--ag-text-primary); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }',
+        '.autogifter-message-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--ag-border); background: var(--ag-surface-low); }',
+        '.autogifter-greeting-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }',
+        '.autogifter-section-label { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--ag-text-muted); }',
+        '.autogifter-btn-regenerate { background: var(--ag-surface-bg); border: 1px solid var(--ag-border-strong); border-radius: 7px; padding: 4px 10px; font-size: 12px; font-weight: 600; color: var(--ag-text-secondary); cursor: pointer; }',
+        '.autogifter-btn-regenerate:hover { background: var(--ag-surface-muted); color: var(--ag-text-primary); }',
+        '.autogifter-greeting-input { width: 100%; border: none; border-radius: 6px; padding: 4px 2px; font-family: inherit; font-size: 13px; line-height: 1.45; color: var(--ag-text-primary); background: transparent; resize: none; }',
+        '.autogifter-share-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 10px; }',
+        '.autogifter-btn-copy, .autogifter-btn-whatsapp, .autogifter-btn-email { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 10px; border-radius: 9px; font-size: 12.5px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }',
+        '.autogifter-btn-copy { background: var(--ag-surface-bg); color: var(--ag-text-primary); border: 1px solid var(--ag-border-strong); }',
+        '.autogifter-btn-copy:hover { background: var(--ag-surface-muted); }',
+        '.autogifter-btn-copy.copied { background: var(--ag-copied-bg); border-color: var(--ag-copied-border); color: var(--ag-copied-text); }',
+        '.autogifter-btn-whatsapp { background: var(--ag-whatsapp-bg); color: var(--ag-whatsapp-fg); border: none; }',
+        '.autogifter-btn-email { background: var(--ag-email-bg); color: var(--ag-email-fg); border: 1px solid var(--ag-border); }',
+        /* Footer & Disclosure */
+        '.autogifter-modal-footer { flex-shrink: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ag-border); text-align: center; }',
+        '.autogifter-digital-fallback-wrap { margin-top: 8px; margin-bottom: 0; text-align: left; }',
+        '.autogifter-digital-fallback-link { display: inline-block; padding: 0; background: transparent; border: none; font-family: inherit; font-size: 12px; font-weight: 600; color: var(--ag-text-muted); text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; transition: color 0.15s ease; }',
+        '.autogifter-digital-fallback-link:hover { color: var(--ag-accent-text); }',
+        '.autogifter-digital-fallback-link:focus-visible { outline: 2px solid var(--ag-focus-ring); outline-offset: 2px; border-radius: 4px; }',
+        '.autogifter-browse-all-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 10px 14px; background: var(--ag-surface-bg); border: 1.5px solid var(--ag-border-strong); border-radius: 10px; color: var(--ag-text-primary); font-size: 13px; font-weight: 600; text-decoration: none; text-align: center; transition: background-color 0.15s ease; }',
+        '.autogifter-browse-all-link:hover { background: var(--ag-surface-muted); }',
+        '.autogifter-modal-disclosure { margin: 10px 0 0; padding: 6px 10px; background: var(--ag-surface-low); border: 1px solid var(--ag-border); border-radius: 8px; font-size: 11px; line-height: 1.4; color: var(--ag-text-muted); text-align: left; display: flex; align-items: flex-start; gap: 6px; }',
+        '.autogifter-disclosure-icon { font-size: 12px; line-height: 1.2; flex-shrink: 0; }',
+        /* Focus-visible outlines */
+        'button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--ag-focus-ring); outline-offset: 2px; }',
+        '@media (max-width: 420px) {',
+        '  :host { --ag-modal-gutter: 8px; --ag-thumb-size: 72px; }',
+        '  .autogifter-modal-card { padding: 12px 14px 10px; border-radius: 14px; }',
+        '  .autogifter-bouquet-hero { flex-direction: column; align-items: stretch; }',
+        '  .autogifter-bouquet-strip { grid-auto-columns: calc((100% - 10px) / 2); }',
+        '  .autogifter-btn-order { width: 100%; }',
+        '}',
+        '@media (max-height: 420px) {',
+        '  :host { --ag-modal-gutter: 8px; }',
+        '  .autogifter-modal-card { padding: 10px 14px 8px; }',
+        '  .autogifter-modal-header { margin-bottom: 6px; padding-bottom: 6px; }',
+        '}',
+      ].join('\n');
+    }
+
+    function removeModalHost() {
+      if (typeof document === 'undefined') return;
+      var host = document.getElementById('autogifter-modal-host');
+      if (host && host.parentNode) {
+        host.parentNode.removeChild(host);
+      }
+      var legacy = document.getElementById('autogifter-modal');
+      if (legacy && legacy.parentNode) {
+        legacy.parentNode.removeChild(legacy);
+      }
+    }
+
     function closeGiftModal() {
       if (activeDialogController) {
         var controllerToClose = activeDialogController;
@@ -1079,10 +1458,7 @@
           controllerLib.closeActiveDialog();
         }
       }
-      var existing = document.getElementById('autogifter-modal');
-      if (existing && existing.parentNode) {
-        existing.parentNode.removeChild(existing);
-      }
+      removeModalHost();
     }
 
     function formatFloristOneOrderLabelFallback(item) {
@@ -1685,21 +2061,6 @@
 
       bouquetSection.appendChild(deliveryPolicyBanner);
 
-      var bouquetsContainer = document.createElement('div');
-      bouquetsContainer.className = 'autogifter-bouquets-list';
-
-      function toggleBouquet(item) {
-        selectedPartner = null;
-        if (selectedItemId === item.id) {
-          selectedItemId = null;
-          selectedItem = null;
-        } else {
-          selectedItemId = item.id;
-          selectedItem = item;
-        }
-        updateBouquetSelection();
-      }
-
       var FLORAL_PLACEHOLDER_SVG =
         'data:image/svg+xml;charset=utf-8,' +
         encodeURIComponent(
@@ -1716,88 +2077,8 @@
             '</svg>'
         );
 
-      bestsellers.forEach(function (item, index) {
+      function buildBouquetOrderUrl(item, index) {
         var slot = 'slot' + (index + 1);
-        var isExpanded = item.id === selectedItemId;
-        var descId =
-          'autogifter-bouquet-desc-' + String(item.id || index).replace(/[^a-zA-Z0-9_-]/g, '');
-
-        var itemCard = document.createElement('div');
-        itemCard.className = 'autogifter-bouquet-card' + (isExpanded ? ' active' : '');
-        itemCard.dataset.itemId = item.id;
-
-        // 1. Large Product Image (Visual Hero)
-        var imgWrap = document.createElement('div');
-        imgWrap.className = 'autogifter-bouquet-img-wrap';
-        var thumb = document.createElement('img');
-        thumb.className = 'autogifter-bouquet-thumb';
-        thumb.src = item.thumbnailImage || item.detailImage || FLORAL_PLACEHOLDER_SVG;
-        thumb.alt = item.name;
-        thumb.loading = 'lazy';
-        thumb.decoding = 'async';
-        thumb.width = 96;
-        thumb.height = 96;
-        thumb.onerror = function () {
-          thumb.onerror = null;
-          thumb.src = FLORAL_PLACEHOLDER_SVG;
-          thumb.setAttribute('src', FLORAL_PLACEHOLDER_SVG);
-        };
-        imgWrap.appendChild(thumb);
-        itemCard.appendChild(imgWrap);
-
-        // 2. Info column with semantic disclosure button (Name, Price, Chevron) and description panel
-        var infoDiv = document.createElement('div');
-        infoDiv.className = 'autogifter-bouquet-info';
-
-        var titlePriceRow = document.createElement('div');
-        titlePriceRow.className = 'autogifter-bouquet-head-row';
-
-        var toggleBtn = document.createElement('button');
-        toggleBtn.type = 'button';
-        toggleBtn.className = 'autogifter-bouquet-toggle';
-        toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
-        toggleBtn.setAttribute('aria-controls', descId);
-
-        var nameSpan = document.createElement('span');
-        nameSpan.className = 'autogifter-bouquet-name';
-        nameSpan.textContent = item.name;
-
-        var metaSpan = document.createElement('span');
-        metaSpan.className = 'autogifter-bouquet-meta';
-
-        var priceSpan = document.createElement('span');
-        priceSpan.className = 'autogifter-bouquet-price';
-        priceSpan.textContent =
-          typeof item.price === 'number' && isFinite(item.price) ? '$' + item.price.toFixed(2) : '';
-
-        var chevronSpan = document.createElement('span');
-        chevronSpan.className = 'autogifter-bouquet-chevron';
-        chevronSpan.setAttribute('aria-hidden', 'true');
-        chevronSpan.textContent = '▾';
-
-        metaSpan.appendChild(priceSpan);
-        metaSpan.appendChild(chevronSpan);
-        toggleBtn.appendChild(nameSpan);
-        toggleBtn.appendChild(metaSpan);
-
-        toggleBtn.addEventListener('click', function (e) {
-          e.stopPropagation();
-          toggleBouquet(item);
-        });
-
-        titlePriceRow.appendChild(toggleBtn);
-        infoDiv.appendChild(titlePriceRow);
-
-        var descDiv = document.createElement('div');
-        descDiv.id = descId;
-        descDiv.className = 'autogifter-bouquet-desc';
-        descDiv.textContent = item.description || '';
-        infoDiv.appendChild(descDiv);
-
-        // 3. CTA Link (sibling outside toggle button to avoid nested interactive controls)
-        var actionRow = document.createElement('div');
-        actionRow.className = 'autogifter-bouquet-action-row';
-
         var rawOrderUrl =
           core && typeof core.getFloristOneCartUrl === 'function'
             ? core.getFloristOneCartUrl(item.id, {
@@ -1818,48 +2099,180 @@
                   deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
                 )
               : item.cartUrl || '';
-        var orderUrl = normalizeHttpsUrl(rawOrderUrl || item.cartUrl || '');
+        return normalizeHttpsUrl(rawOrderUrl || item.cartUrl || '');
+      }
 
-        var orderLink = document.createElement('a');
-        orderLink.href = orderUrl;
-        orderLink.setAttribute('href', orderUrl);
-        orderLink.target = '_blank';
-        orderLink.rel = 'noopener noreferrer';
-        orderLink.className = 'autogifter-btn-order';
-        orderLink.textContent = '🛒 Order on FloristOne';
+      // Featured Selected Bouquet Hero Card
+      var heroCard = document.createElement('div');
+      heroCard.className = 'autogifter-bouquet-hero';
+
+      var heroImgWrap = document.createElement('div');
+      heroImgWrap.className = 'autogifter-bouquet-hero-img-wrap';
+      var heroThumb = document.createElement('img');
+      heroThumb.className = 'autogifter-bouquet-hero-thumb';
+      heroThumb.loading = 'lazy';
+      heroThumb.decoding = 'async';
+      heroThumb.width = 96;
+      heroThumb.height = 96;
+      heroImgWrap.appendChild(heroThumb);
+
+      var heroInfo = document.createElement('div');
+      heroInfo.className = 'autogifter-bouquet-hero-info';
+
+      var heroHead = document.createElement('div');
+      heroHead.className = 'autogifter-bouquet-hero-head';
+      var heroName = document.createElement('h4');
+      heroName.className = 'autogifter-bouquet-hero-name';
+      var heroPrice = document.createElement('span');
+      heroPrice.className = 'autogifter-bouquet-hero-price autogifter-bouquet-price';
+      heroHead.appendChild(heroName);
+      heroHead.appendChild(heroPrice);
+
+      var heroDesc = document.createElement('p');
+      heroDesc.className = 'autogifter-bouquet-hero-desc';
+
+      var heroActionRow = document.createElement('div');
+      heroActionRow.className = 'autogifter-bouquet-action-row';
+      var heroOrderLink = document.createElement('a');
+      heroOrderLink.className = 'autogifter-btn-order';
+      heroOrderLink.target = '_blank';
+      heroOrderLink.rel = 'noopener noreferrer';
+      heroOrderLink.textContent = '🛒 Order on FloristOne';
+      heroOrderLink.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var activeItem = selectedItem || bestsellers[0];
+        if (!activeItem) return;
+        var activeIdx = bestsellers.indexOf(activeItem);
+        var slot = 'slot' + (activeIdx >= 0 ? activeIdx + 1 : 1);
+        var telemetry = getTelemetry();
+        if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+          try {
+            telemetry.logOutboundClick({
+              surface: 'ext_modal',
+              occasion: celebrationType,
+              slot: slot,
+              actionType: 'order',
+              sku: activeItem.id,
+            });
+          } catch (_) {}
+        }
+      });
+      heroActionRow.appendChild(heroOrderLink);
+
+      heroInfo.appendChild(heroHead);
+      heroInfo.appendChild(heroDesc);
+      heroInfo.appendChild(heroActionRow);
+      heroCard.appendChild(heroImgWrap);
+      heroCard.appendChild(heroInfo);
+
+      if (bestsellers.length > 0) {
+        bouquetSection.appendChild(heroCard);
+      }
+
+      // Compact Bouquet Selector Strip
+      var bouquetsContainer = document.createElement('div');
+      bouquetsContainer.className = 'autogifter-bouquet-strip autogifter-bouquets-list';
+
+      function updateHeroCard(item, index) {
+        if (!item) return;
+        heroCard.dataset.itemId = item.id;
+        var imgSrc = item.thumbnailImage || item.detailImage || FLORAL_PLACEHOLDER_SVG;
+        heroThumb.src = imgSrc;
+        heroThumb.setAttribute('src', imgSrc);
+        heroThumb.alt = item.name || 'Bouquet';
+        heroThumb.onerror = function () {
+          heroThumb.onerror = null;
+          heroThumb.src = FLORAL_PLACEHOLDER_SVG;
+          heroThumb.setAttribute('src', FLORAL_PLACEHOLDER_SVG);
+        };
+        heroName.textContent = item.name || '';
+        heroPrice.textContent =
+          typeof item.price === 'number' && isFinite(item.price) ? '$' + item.price.toFixed(2) : '';
+        heroDesc.textContent = item.description || '';
+        var orderUrl = buildBouquetOrderUrl(item, index);
+        heroOrderLink.href = orderUrl;
+        heroOrderLink.setAttribute('href', orderUrl);
         var orderAriaLabel =
           core && typeof core.formatFloristOneOrderLabel === 'function'
             ? core.formatFloristOneOrderLabel(item)
             : formatFloristOneOrderLabelFallback(item);
-        orderLink.setAttribute('aria-label', orderAriaLabel);
-        orderLink.addEventListener('click', function (e) {
+        heroOrderLink.setAttribute('aria-label', orderAriaLabel);
+      }
+
+      function selectBouquet(item) {
+        selectedPartner = null;
+        if (selectedItemId === item.id) {
+          selectedItemId = null;
+          selectedItem = null;
+        } else {
+          selectedItemId = item.id;
+          selectedItem = item;
+        }
+        updateBouquetSelection();
+      }
+
+      bestsellers.forEach(function (item) {
+        var isSelected = item.id === selectedItemId;
+        var itemCard = document.createElement('div');
+        itemCard.className = 'autogifter-bouquet-card' + (isSelected ? ' active' : '');
+        itemCard.dataset.itemId = item.id;
+
+        var toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'autogifter-bouquet-toggle';
+        toggleBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+
+        var imgWrap = document.createElement('div');
+        imgWrap.className = 'autogifter-bouquet-img-wrap';
+        var thumb = document.createElement('img');
+        thumb.className = 'autogifter-bouquet-thumb';
+        thumb.src = item.thumbnailImage || item.detailImage || FLORAL_PLACEHOLDER_SVG;
+        thumb.alt = item.name;
+        thumb.loading = 'lazy';
+        thumb.decoding = 'async';
+        thumb.width = 96;
+        thumb.height = 96;
+        thumb.onerror = function () {
+          thumb.onerror = null;
+          thumb.src = FLORAL_PLACEHOLDER_SVG;
+          thumb.setAttribute('src', FLORAL_PLACEHOLDER_SVG);
+        };
+        imgWrap.appendChild(thumb);
+
+        var tileMeta = document.createElement('div');
+        tileMeta.className = 'autogifter-bouquet-tile-meta';
+
+        var nameSpan = document.createElement('span');
+        nameSpan.className = 'autogifter-bouquet-name';
+        nameSpan.textContent = item.name;
+
+        var priceSpan = document.createElement('span');
+        priceSpan.className = 'autogifter-bouquet-tile-price';
+        priceSpan.textContent =
+          typeof item.price === 'number' && isFinite(item.price) ? '$' + item.price.toFixed(2) : '';
+
+        tileMeta.appendChild(nameSpan);
+        tileMeta.appendChild(priceSpan);
+        toggleBtn.appendChild(imgWrap);
+        toggleBtn.appendChild(tileMeta);
+
+        toggleBtn.addEventListener('click', function (e) {
           e.stopPropagation();
-          var telemetry = getTelemetry();
-          if (telemetry && typeof telemetry.logOutboundClick === 'function') {
-            try {
-              telemetry.logOutboundClick({
-                surface: 'ext_modal',
-                occasion: celebrationType,
-                slot: slot,
-                actionType: 'order',
-                sku: item.id,
-              });
-            } catch (_) {}
-          }
+          selectBouquet(item);
         });
-        actionRow.appendChild(orderLink);
-        infoDiv.appendChild(actionRow);
 
-        itemCard.appendChild(infoDiv);
-
-        // Pointer convenience on non-interactive card surface (semantic toggle button handles keyboard/AT)
+        itemCard.appendChild(toggleBtn);
         itemCard.addEventListener('click', function () {
-          toggleBouquet(item);
+          selectBouquet(item);
         });
 
         bouquetsContainer.appendChild(itemCard);
       });
       bouquetSection.appendChild(bouquetsContainer);
+
+      if (bestsellers.length > 0) {
+        updateHeroCard(bestsellers[0], 0);
+      }
 
       giftColumn.appendChild(giftCardsSection);
       giftColumn.appendChild(bouquetSection);
@@ -1875,8 +2288,12 @@
           }
           var toggle = cards[i].querySelector('.autogifter-bouquet-toggle');
           if (toggle) {
-            toggle.setAttribute('aria-expanded', isActive ? 'true' : 'false');
+            toggle.setAttribute('aria-pressed', isActive ? 'true' : 'false');
           }
+        }
+        if (selectedItem) {
+          var activeIdx = bestsellers.indexOf(selectedItem);
+          updateHeroCard(selectedItem, activeIdx >= 0 ? activeIdx : 0);
         }
         updateShareLinks();
       }
@@ -2200,7 +2617,24 @@
 
       dialog.appendChild(card);
 
-      document.body.appendChild(dialog);
+      var detectedTheme = detectCalendarTheme();
+      dialog.setAttribute('data-theme', detectedTheme);
+
+      var modalHost = document.createElement('div');
+      modalHost.id = 'autogifter-modal-host';
+      modalHost.setAttribute('data-theme', detectedTheme);
+
+      var shadowRoot =
+        typeof modalHost.attachShadow === 'function'
+          ? modalHost.attachShadow({ mode: 'open' })
+          : modalHost;
+
+      var shadowStyle = document.createElement('style');
+      shadowStyle.textContent = getModalShadowStyles();
+      shadowRoot.appendChild(shadowStyle);
+      shadowRoot.appendChild(dialog);
+
+      document.body.appendChild(modalHost);
 
       var controllerLib = getDialogController();
       if (controllerLib && typeof controllerLib.createDialogController === 'function') {
@@ -2213,6 +2647,9 @@
             }
             if (closedDialog && closedDialog.parentNode) {
               closedDialog.parentNode.removeChild(closedDialog);
+            }
+            if (modalHost && modalHost.parentNode) {
+              modalHost.parentNode.removeChild(modalHost);
             }
           },
         });
@@ -2373,17 +2810,39 @@
               var recordHasRelevantNode = false;
               var recordAddedRoot = false;
 
+              var nodeHasRelevantChip = function (node) {
+                if (!node) return false;
+                if (isChipElement(node)) return true;
+                if (findChipAncestor(node, target)) return true;
+                if (typeof node.querySelector === 'function') {
+                  try {
+                    if (node.querySelector(adapter.EVENT_CHIP_SELECTOR)) return true;
+                  } catch (_) {}
+                }
+                return false;
+              };
+
               for (var a = 0; a < addedNodes.length; a++) {
                 var added = addedNodes[a];
                 if (isAutoGifterUiNode(added)) continue;
-                recordHasRelevantNode = true;
-                if (
-                  added &&
-                  (typeof added.querySelectorAll === 'function' || isChipElement(added))
+                if (nodeHasRelevantChip(added)) {
+                  recordHasRelevantNode = true;
+                  if (
+                    added &&
+                    (typeof added.querySelectorAll === 'function' || isChipElement(added))
+                  ) {
+                    addPendingRoot(added);
+                    recordAddedRoot = true;
+                  } else if (mutation.target && !isAutoGifterUiNode(mutation.target)) {
+                    addPendingRoot(mutation.target);
+                    recordAddedRoot = true;
+                  }
+                } else if (
+                  mutation.target &&
+                  !isAutoGifterUiNode(mutation.target) &&
+                  findChipAncestor(mutation.target, target)
                 ) {
-                  addPendingRoot(added);
-                  recordAddedRoot = true;
-                } else if (mutation.target && !isAutoGifterUiNode(mutation.target)) {
+                  recordHasRelevantNode = true;
                   addPendingRoot(mutation.target);
                   recordAddedRoot = true;
                 }
@@ -2392,10 +2851,12 @@
               for (var rm = 0; rm < removedNodes.length; rm++) {
                 var removed = removedNodes[rm];
                 if (isAutoGifterUiNode(removed)) continue;
-                recordHasRelevantNode = true;
-                if (mutation.target && !isAutoGifterUiNode(mutation.target)) {
-                  addPendingRoot(mutation.target);
-                  recordAddedRoot = true;
+                if (nodeHasRelevantChip(removed) || activeBadgePairs.length > 0) {
+                  recordHasRelevantNode = true;
+                  if (mutation.target && !isAutoGifterUiNode(mutation.target)) {
+                    addPendingRoot(mutation.target);
+                    recordAddedRoot = true;
+                  }
                 }
               }
 
@@ -2752,6 +3213,9 @@
       handleRuntimeMessage: handleRuntimeMessage,
       openGiftModal: openGiftModal,
       closeGiftModal: closeGiftModal,
+      detectCalendarTheme: detectCalendarTheme,
+      getRelativeLuminance: getRelativeLuminance,
+      getModalShadowStyles: getModalShadowStyles,
       initCalendarObserver: initCalendarObserver,
     };
   }
