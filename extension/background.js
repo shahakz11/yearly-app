@@ -270,32 +270,67 @@ async function openOrFocusGoogleCalendar() {
   }
 
   return new Promise(function (resolve) {
-    chrome.tabs.query({ url: '*://calendar.google.com/*' }, function (tabs) {
-      if (chrome.runtime && chrome.runtime.lastError) {
-        chrome.tabs.create({ url: 'https://calendar.google.com/' }, function (newTab) {
-          resolve(newTab || null);
-        });
+    function openNewTab(queryError) {
+      if (!chrome.tabs || !chrome.tabs.create) {
+        resolve(null);
         return;
       }
-
-      if (Array.isArray(tabs) && tabs.length > 0) {
-        var existingTab = tabs[0];
-        chrome.tabs.update(existingTab.id, { active: true }, function (updatedTab) {
-          if (
-            typeof chrome.windows !== 'undefined' &&
-            chrome.windows.update &&
-            existingTab.windowId
-          ) {
-            chrome.windows.update(existingTab.windowId, { focused: true }, function () {});
-          }
-          resolve(updatedTab || existingTab);
-        });
-      } else {
+      try {
         chrome.tabs.create({ url: 'https://calendar.google.com/' }, function (newTab) {
+          var createError = chrome.runtime && chrome.runtime.lastError;
+          if (createError && (!queryError || createError !== queryError || !newTab)) {
+            resolve(null);
+            return;
+          }
           resolve(newTab || null);
         });
+      } catch (_) {
+        resolve(null);
       }
-    });
+    }
+
+    try {
+      chrome.tabs.query({ url: '*://calendar.google.com/*' }, function (tabs) {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          openNewTab(chrome.runtime.lastError);
+          return;
+        }
+
+        if (Array.isArray(tabs) && tabs.length > 0) {
+          var existingTab = tabs[0];
+          try {
+            chrome.tabs.update(existingTab.id, { active: true }, function (updatedTab) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                resolve(null);
+                return;
+              }
+              if (
+                typeof chrome.windows !== 'undefined' &&
+                chrome.windows.update &&
+                existingTab.windowId
+              ) {
+                try {
+                  chrome.windows.update(existingTab.windowId, { focused: true }, function () {
+                    if (chrome.runtime && chrome.runtime.lastError) {
+                      return;
+                    }
+                  });
+                } catch (_) {
+                  // Ignore window focus errors after tab activation succeeds
+                }
+              }
+              resolve(updatedTab || existingTab);
+            });
+          } catch (_) {
+            resolve(null);
+          }
+        } else {
+          openNewTab(null);
+        }
+      });
+    } catch (_) {
+      resolve(null);
+    }
   });
 }
 
