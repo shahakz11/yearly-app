@@ -19,9 +19,9 @@ Formula: PLFS = (Leverage + Fit + Speed + Ethics) − Implementation Cost  [Rang
 
 ### Model 2: Friction Elimination & The Default Effect
 - **PLFS:** `+13` (High-confidence lever — Apply immediately)
-- **Why it works:** Forgetfulness ("שכחנות") and low-effort procrastination ("עצלנות") cause people to delay until it's too late. When the solution is reduced from a 15-minute search chore to a Chrome extension Google Calendar reminder (default 7-day and 3-day alerts, with an optional 14-day setting) that opens a curated FloristOne cart, resistance drops dramatically.
+- **Why it works:** Forgetfulness ("שכחנות") and low-effort procrastination ("עצלנות") cause people to delay until it's too late. When the solution is reduced from a 15-minute search chore to a Yearly Google Calendar reminder (across the Chrome extension and the live Google Workspace Add-on at `https://workspace.google.com/marketplace/app/yearly/729862306327`, with 5 reminder lead times—`14d`, `7d`, `3d`, `1d`, and `Same day`—Alert Time defaulting to `11:00 AM`, and `Popup`, `Email`, or `Both` delivery channels) that opens a curated FloristOne cart (99 bouquets from `$79.95` to `$269.95` with `US/CA` vs `Global` and budget filters), resistance drops dramatically.
 - **Behavior targeted:** Click reminder → open curated FloristOne cart and complete bouquet checkout.
-- **Where to apply:** Mid-video product demo transition (Chrome extension calendar alert → "Open FloristOne Cart" → Checkout complete).
+- **Where to apply:** Mid-video product demo transition (Chrome extension / Google Workspace Add-on calendar alert → "Open FloristOne Cart" → Checkout complete).
 
 ### Model 3: Tension-and-Relief Comic Reversal (Twist Ending)
 - **PLFS:** `+12` (High-confidence lever)
@@ -55,9 +55,9 @@ You can produce authentic, non-AI 9:16 vertical Reels in **under 30 minutes** wi
 ```
 ┌───────────────────────────┐     ┌────────────────────────┐     ┌──────────────────────────┐
 │  1. Native Chat Capture   │     │  2. Voice & Sound FX   │     │  3. Real Stock B-Roll    │
-│  - video-ad-player.html   │     │  - Human VO (preferred)│     │  - Pexels Video (free)   │
+│  - Native iOS capture     │     │  - Human VO (preferred)│     │  - Pexels Video (free)   │
 │  - imessage-format-spec   │     │  - Apple iOS SFX pack  │     │  - Mixkit (free)         │
-│  - Real screen capture    │     │  - Doorbell / Bass SFX │     │  - Real flower delivery  │
+│  - Local studio export    │     │  - Doorbell / Bass SFX │     │  - Real flower delivery  │
 └─────────────┬─────────────┘     └───────────┬────────────┘     └────────────┬─────────────┘
               │                               │                               │
               └───────────────────────►───────┴───────◄───────────────────────┘
@@ -76,8 +76,8 @@ You can produce authentic, non-AI 9:16 vertical Reels in **under 30 minutes** wi
 ```
 
 ### Tool Recommendations:
-1. **Primary Visuals — Native iOS iMessage Studio (Required for Chat Replays):**
-   - **`marketing-kit/video-ad-player.html`**: Use the repository's built-in 9:16 native iOS iMessage video studio to export clean screen-capture chat replays without AI video artifacts.
+1. **Primary Visuals — Native iOS Capture or Local Studio Export (Required for Chat Replays):**
+   - **Native iOS Screen Capture or Local Studio Export**: Record a real 9:16 native iOS Messages screen capture, or export a clean chat replay from an optional local (gitignored) studio build to avoid AI video artifacts.
    - **Visual Token Compliance:** Follow the exact native iOS visual tokens in [`marketing-kit/imessage-format-spec.md`](./imessage-format-spec.md) (`L7–L22`: `#000000` OLED canvas, `#26252a` / `#2b2a2f` received gray bubble, `#007aff` / `#0b84fe` sent iMessage blue, `#ffffff` primary text, `#8e8e93` meta text, `rgba(20, 20, 24, 0.85)` frosted bars, and `#bf5af2` / `#ff9f0a` / `#30d158` / `#ff375f` group sender colors).
 2. **Real Stock B-Roll Repositories (Primary B-Roll — Non-AI):**
    - **Pexels Video / Mixkit**: Search `holding flowers`, `couple texting`, `happy surprise door`, `stressed at desk`, `flower delivery doorstep`. Real camera footage avoids `is_ai_generated` detection while keeping production fast and free.
@@ -102,7 +102,7 @@ You can produce authentic, non-AI 9:16 vertical Reels in **under 30 minutes** wi
 
 ```
 [0:00 - 0:02] THE 2-SECOND TENSION HOOK
-Visual: Full-screen native iMessage conversation (`video-ad-player.html`).
+Visual: Full-screen native iMessage conversation (native iOS capture or local studio export).
 Audio: iOS receive ding (immediate frame-1 pop).
 Wife: "I really don't feel like celebrating this Tuesday."
 
@@ -112,7 +112,7 @@ Husband types letter by letter: "what's on Tuesd..."
 
 [0:04 - 0:08] THE INTERVENTION (The Pivot)
 Audio: Loud distinct Notification Ding + subtle bass whoosh.
-Visual: Yearly Google Calendar reminder slides in (works across Chrome and the Google Workspace Add-on; default 7-day & 3-day alerts, optional 14-day setting):
+Visual: Yearly Google Calendar reminder slides in (works across Chrome and the live Google Workspace Add-on; 5 lead times—14d, 7d, 3d, 1d, Same day—with 7d & 3d defaults, 11:00 AM default Alert Time, and Popup, Email, or Both channels):
 ┌────────────────────────────────────────────────────────────────┐
 │ 📅 GOOGLE CALENDAR • YEARLY (CHROME & WORKSPACE ADD-ON)        │
 │ 💍 Wifey's 3rd Anniversary is in 3 Days (Tuesday)!             │
@@ -142,7 +142,7 @@ On-Screen Graphic & CTA: "💾 Save this / 📤 Send to someone who forgets → 
 
 ```
 [0:00 - 0:02] THE 2-SECOND TENSION HOOK (Group Panic)
-Visual: Native iMessage group chat (`video-ad-player.html`) titled "Sibling Survival Squad 👨‍👩‍👧‍👦".
+Visual: Native iMessage group chat (native iOS capture or local studio export) titled "Sibling Survival Squad 👨‍👩‍👧‍👦".
 Sister 1 (frame 1 pop): "Guys... mom and dad's 30th anniversary is TOMORROW."
 
 [0:02 - 0:05] THE SCRAMBLE
@@ -150,7 +150,7 @@ Sister 2: "OMG I have 4 meetings back-to-back, I literally don't have time to or
 Brother A: "I'm travelling today someone please handle it 🙏"
 
 [0:05 - 0:11] THE CALENDAR REMINDER HERO
-Visual: Real Pexels/Mixkit B-roll of Brother B at his laptop with coffee, cutting to the Yearly Google Calendar reminder across Chrome and the Google Workspace Add-on (7-day & 3-day default alerts, optional 14-day alert):
+Visual: Real Pexels/Mixkit B-roll of Brother B at his laptop with coffee, cutting to the Yearly Google Calendar reminder across Chrome and the live Google Workspace Add-on (5 lead times: 14d, 7d, 3d, 1d, Same day; 11:00 AM default Alert Time; Popup, Email, or Both channels):
 "🎉 Parents 30th Anniversary Soon • Curated High Style Bouquet ($99.95) ready on FloristOne"
 Visual: Screen-recording shows clicking "Open FloristOne Cart" and completing checkout in under a minute.
 Visual: FloristOne order confirmed for doorstep delivery.
@@ -175,7 +175,7 @@ CTA Button: "📤 Share with your sibling group chat • Take the quiz → yearl
 
 ```
 [0:00 - 0:02] THE 2-SECOND DRAMA HOOK (High Curiosity)
-Visual: Split screen — Top: Real stock/selfie reaction clip / Bottom: Native iMessage bank alert & chat (`video-ad-player.html`).
+Visual: Split screen — Top: Real stock/selfie reaction clip / Bottom: Native iMessage bank alert & chat (native iOS capture or local studio export).
 Audio / Voiceover (Emotional, fast-paced):
 "I literally thought Derek was cheating on me when I saw a $99.95 flower shop charge..."
 
@@ -192,11 +192,11 @@ Text on screen: "I was literally packing my bags..."
 Audio: Loud doorbell ring (`doorbell_chime.mp3`).
 Visual: Real Pexels/Mixkit B-roll opening front door to a delivery person handing over a stunning bouquet of red roses with card.
 Card reads: "Happy Anniversary my love. Best 4 years of my life."
-Voiceover (Laughing & embarrassed): "Turns out Yearly reminded him in Google Calendar—across Chrome and the Google Workspace Add-on—7 days and 3 days early and linked him straight to a curated FloristOne cart so he never forgets."
+Voiceover (Laughing & embarrassed): "Turns out Yearly reminded him in Google Calendar—across Chrome and the live Google Workspace Add-on—with customizable lead times and delivery channels, and linked him straight to a curated FloristOne cart so he never forgets."
 
 [0:19 - 0:25] THE RECOMMENDATION & SHARE/SAVE CTA
 Voiceover: "Send this to your partner right now—or save it before you end up in the doghouse. Take the Milestone Memory Quiz at yearly.click/quiz."
-On-Screen Text: "Yearly: Google Calendar reminders (Chrome & Google Workspace Add-on; 7d & 3d defaults, optional 14d) + curated FloristOne flower carts ($89.95–$119.95)."
+On-Screen Text: "Yearly: Google Calendar reminders (Chrome & live Google Workspace Add-on; 14d, 7d, 3d, 1d, Same day; 11:00 AM default Alert Time; Popup, Email, or Both) + 99 curated FloristOne bouquets ($79.95–$269.95) with US/CA vs Global & budget filters."
 Bottom Sticky CTA: "📤 Send to your partner / 💾 Save for later → yearly.click/quiz"
 ```
 
@@ -206,7 +206,7 @@ Bottom Sticky CTA: "📤 Send to your partner / 💾 Save for later → yearly.c
 
 | Asset Type | Specifications | Visual Style | Approved Non-AI Source |
 |---|---|---|---|
-| **Native iMessage Chat & Notification Overlay** | 9:16 `1080x1920`, OLED `#000000` canvas | Exact native iOS tokens from [`marketing-kit/imessage-format-spec.md`](./imessage-format-spec.md) (`L7–L22`) | [`marketing-kit/video-ad-player.html`](./video-ad-player.html) screen capture |
+| **Native iMessage Chat & Notification Overlay** | 9:16 `1080x1920`, OLED `#000000` canvas | Exact native iOS tokens from [`marketing-kit/imessage-format-spec.md`](./imessage-format-spec.md) (`L7–L22`) | Native iOS screen capture or local studio export |
 | **Bouquet Unboxing & Delivery B-Roll** | 9:16 1080p, 30–60fps | Warm, authentic doorstep flower delivery & reaction shots | **Pexels Video** / **Mixkit** (`flower delivery surprise`, `holding flowers`, `couple texting`) |
 | **Audio & SFX** | Clear stereo AAC | iOS keyboard clicks, notification dings, doorbell, light lo-fi bed | Freesound.org / CapCut sound library / human voiceover |
 
@@ -217,7 +217,7 @@ Bottom Sticky CTA: "📤 Send to your partner / 💾 Save for later → yearly.c
 Every Reel published to `@yearly.click` **must pass all 6 checks below** before tapping **Share**. Maintain the companion registry in [`marketing-kit/instagram-reels-caption-registry.md`](./instagram-reels-caption-registry.md) so historical captions and series state stay accurate.
 
 - [ ] **1. Unique Caption Verified (Zero Verbatim Reuse):** Search [`marketing-kit/instagram-reels-caption-registry.md`](./instagram-reels-caption-registry.md) for the draft's opening line and body. Confirm the caption is **100% unique** (never reuse any of the 36 historical captions verbatim, and vary both the opening hook and hashtag block).
-- [ ] **2. Non-AI Visual Sourcing (No `is_ai_generated` Trigger):** Confirm primary visuals were exported from [`marketing-kit/video-ad-player.html`](./video-ad-player.html) (adhering to [`marketing-kit/imessage-format-spec.md`](./imessage-format-spec.md) `L7–L22`) and paired only with real stock B-roll from **Pexels** or **Mixkit** (or real camera footage). Do **not** include AI-generated video segments unless a deliberate creative test is logged in the registry. Confirm Instagram's "AI info" / `is_ai_generated` flag is **not** triggered.
+- [ ] **2. Non-AI Visual Sourcing (No `is_ai_generated` Trigger):** Confirm primary visuals come from native iOS screen capture or a local studio export (adhering to [`marketing-kit/imessage-format-spec.md`](./imessage-format-spec.md) `L7–L22`) and are paired only with real stock B-roll from **Pexels** or **Mixkit** (or real camera footage). Do **not** include AI-generated video segments unless a deliberate creative test is logged in the registry. Confirm Instagram's "AI info" / `is_ai_generated` flag is **not** triggered.
 - [ ] **3. First-2-Second Tension & 3-Second Skip Review:** Scrub `0:00–0:03` muted and with audio. Confirm frame 1 opens immediately on relational tension or a relatable chat hook (no slow fades, no logos, no filler intros). Target: **< 55% 3-second skip rate** (down from the 66.25% baseline).
 - [ ] **4. Standalone Story Completion (18–26 Seconds):** Confirm runtime is **18–26 seconds**, follows a top-priority format (**POV iMessage Chat Replay** or **Dramatic Twist Storytime**), and resolves its complete narrative arc in **one single post**. **Hard guardrail:** Do **not** publish a `[Part 1/N]` cliffhanger unless every subsequent part is already edited and scheduled.
 - [ ] **5. Explicit Share or Save CTA Tied to `yearly.click`:** Confirm both the ending visual/voiceover and caption include a concrete **share** ("Send this to your partner / sibling group chat") or **save** ("Save this before your next anniversary") prompt tied directly to `yearly.click`.
@@ -231,4 +231,4 @@ Every Reel published to `@yearly.click` **must pass all 6 checks below** before 
 - [x] 3 standalone 18–26s viral script storyboards aligned with first-2s hooks and share/save CTAs.
 - [x] Documented pre-publish Reels guardrails and logged all 36 historical `@yearly.click` captions in [`marketing-kit/instagram-reels-caption-registry.md`](./instagram-reels-caption-registry.md).
 - [ ] Execute the 16-Reel **Archive** sweep on `@yearly.click` in the Instagram app (2 stray posts + 14 redundant verbatim duplicate copies) using the runbook in [`marketing-kit/instagram-reels-caption-registry.md`](./instagram-reels-caption-registry.md).
-- [ ] Publish the next 6 standalone non-AI Reels using `marketing-kit/video-ad-player.html` + Pexels/Mixkit B-roll and log their 3-second skip rate, views, shares, and saves in the registry.
+- [ ] Publish the next 6 standalone non-AI Reels using native iOS capture or local studio export + Pexels/Mixkit B-roll and log their 3-second skip rate, views, shares, and saves in the registry.

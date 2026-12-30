@@ -448,14 +448,14 @@ When the family chat blows up about a milestone, I just tap Yearly and the flowe
 
 Log every new Reel here immediately after passing the 6-point checklist in [`marketing-kit/creative-strategy-and-video-scripts.md`](./creative-strategy-and-video-scripts.md). Target for the next 6–12 Reels: **unique caption**, **standalone 18–26s**, **no `is_ai_generated` flag**, **< 55% 3-second skip rate**, and **> 108.3 mean views**.
 
-| # | Publish Date | Permalink | Format (`POV iMessage` / `Dramatic Twist`) | Duration (18–26s) | Visual Source (`video-ad-player.html` + Pexels/Mixkit) | `is_ai_generated` | Unique Caption Verified | Share/Save CTA | Opening Line (Verbatim) | 3s Skip Rate | Views | Shares | Saves |
+| # | Publish Date | Permalink | Format (`POV iMessage` / `Dramatic Twist`) | Duration (18–26s) | Visual Source (Native iOS capture / local studio export + Pexels/Mixkit) | `is_ai_generated` | Unique Caption Verified | Share/Save CTA | Opening Line (Verbatim) | 3s Skip Rate | Views | Shares | Saves |
 |---:|---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
-| 1 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _video-ad-player.html + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
-| 2 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _video-ad-player.html + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
-| 3 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _video-ad-player.html + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
-| 4 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _video-ad-player.html + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
-| 5 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _video-ad-player.html + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
-| 6 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _video-ad-player.html + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+| 1 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+| 2 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+| 3 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+| 4 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+| 5 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+| 6 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 
 ---
 
