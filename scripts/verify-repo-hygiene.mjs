@@ -91,6 +91,27 @@ export function verifyDesignTokensAndBrandHygiene(rootDir = DEFAULT_ROOT_DIR) {
     }
   }
 
+  // 7a-2. Verify extension/core/contrast-tokens.css matches shared/tokens/contrast-tokens.css byte-for-byte
+  const contrastSourcePath = path.join(rootDir, 'shared', 'tokens', 'contrast-tokens.css');
+  const contrastTargetPath = path.join(rootDir, 'extension', 'core', 'contrast-tokens.css');
+  if (!fs.existsSync(contrastSourcePath)) {
+    recordFail('Missing canonical contrast tokens file: shared/tokens/contrast-tokens.css');
+  } else if (!fs.existsSync(contrastTargetPath)) {
+    recordFail(
+      'Missing synced contrast token stylesheet: extension/core/contrast-tokens.css — run npm run build:tokens'
+    );
+  } else {
+    const canonicalContrastBuf = fs.readFileSync(contrastSourcePath);
+    const extensionContrastBuf = fs.readFileSync(contrastTargetPath);
+    if (!extensionContrastBuf.equals(canonicalContrastBuf)) {
+      recordFail(
+        'extension/core/contrast-tokens.css does not match shared/tokens/contrast-tokens.css — edit shared/tokens/contrast-tokens.css and run npm run build:tokens'
+      );
+    } else {
+      recordPass('extension/core/contrast-tokens.css matches shared/tokens/contrast-tokens.css');
+    }
+  }
+
   // 7b. Verify token stylesheet load order in popup.html and manifest.json
   const popupHtmlPath = path.join(rootDir, 'extension', 'popup', 'popup.html');
   if (fs.existsSync(popupHtmlPath)) {

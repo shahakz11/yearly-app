@@ -51,6 +51,7 @@ function createTempHygieneFixture(): string {
   const filesToCopy = [
     '.clasp.json.example',
     'shared/tokens.json',
+    'shared/tokens/contrast-tokens.css',
     'shared/CoreEngine.js',
     'gas/appsscript.json',
     'gas/CoreEngine.js',
@@ -59,6 +60,7 @@ function createTempHygieneFixture(): string {
     'extension/background.js',
     'extension/storage.js',
     'extension/core/CoreEngine.js',
+    'extension/core/contrast-tokens.css',
     'extension/core/piiRedactor.js',
     'extension/core/telemetry.js',
     'extension/content/dialogController.js',
@@ -163,7 +165,67 @@ describe('Shared Yearly Design Tokens & Automated Parity Checks', () => {
     const res = runNode(HYGIENE_SCRIPT);
     expect(res.status).toBe(0);
     expect(res.stdout).toContain('extension/shared/tokens.css matches shared/tokens.json');
+    expect(res.stdout).toContain(
+      'extension/core/contrast-tokens.css matches shared/tokens/contrast-tokens.css'
+    );
     expect(res.stdout).toContain('gas/appsscript.json layoutProperties match Yearly tokens');
+  });
+
+  it('syncs extension/core/contrast-tokens.css verbatim from shared/tokens/contrast-tokens.css via scripts/sync-design-tokens.mjs', () => {
+    const tempRoot = createTempHygieneFixture();
+    try {
+      const canonicalPath = path.join(tempRoot, 'shared', 'tokens', 'contrast-tokens.css');
+      const extContrastPath = path.join(tempRoot, 'extension', 'core', 'contrast-tokens.css');
+
+      // Remove the extension copy and verify --check fails
+      fs.rmSync(extContrastPath);
+      const missingCheck = runNode(SYNC_TOKENS_SCRIPT, ['--root', tempRoot, '--check']);
+      expect(missingCheck.status).toBe(1);
+      expect(missingCheck.stderr).toContain('extension/core/contrast-tokens.css');
+      expect(missingCheck.stderr).toContain('npm run build:tokens');
+
+      // Run sync without --check and verify byte-identical copy is restored
+      const syncRes = runNode(SYNC_TOKENS_SCRIPT, ['--root', tempRoot]);
+      expect(syncRes.status).toBe(0);
+      expect(fs.readFileSync(extContrastPath).equals(fs.readFileSync(canonicalPath))).toBe(true);
+
+      // Verify --check now passes
+      const passCheck = runNode(SYNC_TOKENS_SCRIPT, ['--root', tempRoot, '--check']);
+      expect(passCheck.status).toBe(0);
+      expect(passCheck.stdout).toContain(
+        'extension/core/contrast-tokens.css matches shared/tokens/contrast-tokens.css'
+      );
+
+      // Introduce drift and verify --check fails with actionable message
+      fs.appendFileSync(extContrastPath, '\n/* manual contrast drift */\n', 'utf8');
+      const driftCheck = runNode(SYNC_TOKENS_SCRIPT, ['--root', tempRoot, '--check']);
+      expect(driftCheck.status).toBe(1);
+      expect(driftCheck.stderr).toContain(
+        'extension/core/contrast-tokens.css is out of sync with shared/tokens/contrast-tokens.css'
+      );
+      expect(driftCheck.stderr).toContain('npm run build:tokens');
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('fails scripts/verify-repo-hygiene.mjs when extension/core/contrast-tokens.css drifts from shared/tokens/contrast-tokens.css', () => {
+    const tempRoot = createTempHygieneFixture();
+    try {
+      fs.appendFileSync(
+        path.join(tempRoot, 'extension', 'core', 'contrast-tokens.css'),
+        '\n/* manual contrast drift */\n',
+        'utf8'
+      );
+      const res = runNode(HYGIENE_SCRIPT, ['--root', tempRoot]);
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain(
+        'extension/core/contrast-tokens.css does not match shared/tokens/contrast-tokens.css'
+      );
+      expect(res.stderr).toContain('npm run build:tokens');
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 
   it('fails scripts/verify-repo-hygiene.mjs when extension/shared/tokens.css drifts from shared/tokens.json', () => {
