@@ -11,7 +11,7 @@ Remote Streamable HTTP MCP service built for **Stitch Loop** (`MCP_REMOTE`), mir
 | `/cws/mcp` | `yearly-cws-mcp` | `DEV_TOOLS_IT` | Chrome Web Store live listing, API status, CI-artifact draft upload, gated publish |
 | `/gwm/mcp` | `yearly-gwm-mcp` | `MARKETING` | Google Workspace Marketplace listing status (`729862306327`), readiness audit, Add-on version sync, Console links |
 | `/ops/mcp` | `yearly-github-ops-mcp` | `DEV_TOOLS_IT` | GitHub Actions workflow runs/jobs, deploy secrets audit, gated `deploy.yml` dispatch, URL health checks |
-| `/health` | — | — | Unauthenticated health & boolean config status (never exposes secrets) |
+| `/health` | — | — | Unauthenticated minimal liveness check (`ok`, `service`) |
 
 ## Local Development & Testing
 
