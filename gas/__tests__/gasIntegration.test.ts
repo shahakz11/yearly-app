@@ -4585,6 +4585,62 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(supportBtn.openLink.url).toBe('https://yearly.click/support.html');
     });
 
+    it('buildNonCelebrationCard forwards explicit non-primary calendarId, distinct eventId, and fallback calendarId parameters cleanly', () => {
+      const getOverrideParams = (card: any) => {
+        const allButtons = card.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((w: any) => w.buttons);
+        const overrideBtn = allButtons.find((b: any) => b.text.includes('Treat as Celebration'));
+        expect(overrideBtn).toBeDefined();
+        expect(overrideBtn.onClickAction.functionName).toBe('onTreatAsCelebration');
+        return overrideBtn.onClickAction.parameters;
+      };
+
+      const explicitCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_original_1', summary: 'Family Reunion Dinner' },
+        'family_cal@group.calendar.google.com',
+        'evt_override_target_2'
+      );
+      const explicitParams = getOverrideParams(explicitCard);
+      expect(explicitParams).toEqual({
+        calendarId: 'family_cal@group.calendar.google.com',
+        eventId: 'evt_override_target_2',
+      });
+      expect(explicitParams.calendarId).not.toBe('[object Object]');
+
+      const eventFallbackCard = AddOn.buildNonCelebrationCard({
+        id: 'evt_from_event_3',
+        _calendarId: 'shared_birthdays_cal',
+        summary: 'Dinner with Sam',
+      });
+      expect(getOverrideParams(eventFallbackCard)).toEqual({
+        calendarId: 'shared_birthdays_cal',
+        eventId: 'evt_from_event_3',
+      });
+
+      const primaryFallbackCard = AddOn.buildNonCelebrationCard({
+        id: 'evt_primary_fallback_4',
+        summary: 'Coffee Catch-Up',
+      });
+      expect(getOverrideParams(primaryFallbackCard)).toEqual({
+        calendarId: 'primary',
+        eventId: 'evt_primary_fallback_4',
+      });
+
+      const legacySignatureCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_legacy_5', summary: 'Legacy Signature Check' },
+        { isCelebration: false },
+        'team_cal@group.calendar.google.com',
+        'evt_legacy_override_6'
+      );
+      const legacyParams = getOverrideParams(legacySignatureCard);
+      expect(legacyParams).toEqual({
+        calendarId: 'team_cal@group.calendar.google.com',
+        eventId: 'evt_legacy_override_6',
+      });
+      expect(legacyParams.calendarId).not.toBe('[object Object]');
+    });
+
     it('onCalendarEventOpen passes calendarId and eventId to buildNonCelebrationCard and buildEmptyCard', () => {
       MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_informal_60',
