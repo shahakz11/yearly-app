@@ -372,6 +372,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   const activeTagMap = new Map();
   let usesConversionHelper = false;
   const pagesMissingAnalytics = [];
+  const pagesBlockingAnalytics = [];
+  const pagesAnalyticsBeforeStylesheet = [];
+  const pagesMissingGtmPreconnect = [];
 
   const addTagForPage = (id, page) => {
     if (!activeTagMap.has(id)) activeTagMap.set(id, []);
@@ -392,6 +395,39 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     }
     if (/\bgtag_report_conversion\b/.test(html) && page !== 'privacy.html') {
       usesConversionHelper = true;
+    }
+
+    const headMatch = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+    const headHtml = headMatch ? headMatch[1] : '';
+    const analyticsTagMatch = html.match(
+      /<script\b[^>]*\bsrc\s*=\s*(?:"[^"]*(?:^|\/)analytics\.js(?:[?#][^"]*)?"|'[^']*(?:^|\/)analytics\.js(?:[?#][^']*)?')[^>]*>/i
+    );
+    if (analyticsTagMatch) {
+      if (!/\b(?:defer|async)\b/i.test(analyticsTagMatch[0])) {
+        pagesBlockingAnalytics.push(page);
+      }
+      const headAnalyticsMatch = headHtml.match(
+        /<script\b[^>]*\bsrc\s*=\s*(?:"[^"]*(?:^|\/)analytics\.js(?:[?#][^"]*)?"|'[^']*(?:^|\/)analytics\.js(?:[?#][^']*)?')[^>]*>/i
+      );
+      if (headAnalyticsMatch) {
+        const stylesheetMatches = [
+          ...headHtml.matchAll(/<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*>/gi),
+        ];
+        if (stylesheetMatches.length > 0) {
+          const lastStylesheet = stylesheetMatches[stylesheetMatches.length - 1];
+          const lastStylesheetEnd = (lastStylesheet.index ?? 0) + lastStylesheet[0].length;
+          if ((headAnalyticsMatch.index ?? -1) < lastStylesheetEnd) {
+            pagesAnalyticsBeforeStylesheet.push(page);
+          }
+        }
+      }
+    }
+    if (
+      !/<link\b[^>]*\brel\s*=\s*["']preconnect["'][^>]*\bhref\s*=\s*["']https:\/\/www\.googletagmanager\.com["'][^>]*>/i.test(
+        headHtml
+      )
+    ) {
+      pagesMissingGtmPreconnect.push(page);
     }
 
     const pageDir = path.dirname(path.join(resolvedDocsDir, page));
@@ -435,6 +471,36 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   } else {
     fail(
       `public HTML page(s) missing assets/analytics.js include: ${pagesMissingAnalytics.join(', ')}`
+    );
+  }
+
+  if (pagesBlockingAnalytics.length === 0) {
+    pass(
+      `all ${pageContents.size} public HTML pages load assets/analytics.js non-blocking (defer/async)`
+    );
+  } else {
+    fail(
+      `public HTML page(s) load assets/analytics.js without defer or async: ${pagesBlockingAnalytics.join(', ')}`
+    );
+  }
+
+  if (pagesAnalyticsBeforeStylesheet.length === 0) {
+    pass(
+      `all ${pageContents.size} public HTML pages place assets/analytics.js after head stylesheets`
+    );
+  } else {
+    fail(
+      `public HTML page(s) place assets/analytics.js before stylesheet links in <head>: ${pagesAnalyticsBeforeStylesheet.join(', ')}`
+    );
+  }
+
+  if (pagesMissingGtmPreconnect.length === 0) {
+    pass(
+      `all ${pageContents.size} public HTML pages include <link rel="preconnect" href="https://www.googletagmanager.com">`
+    );
+  } else {
+    fail(
+      `public HTML page(s) missing https://www.googletagmanager.com preconnect hint: ${pagesMissingGtmPreconnect.join(', ')}`
     );
   }
 
