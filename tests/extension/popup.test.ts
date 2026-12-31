@@ -6922,5 +6922,157 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         jest.restoreAllMocks();
       }
     });
+
+    it('strips untrusted htmlLink values on backup restore and enforces https://calendar.google.com/ on both read-only Open in Calendar links', async () => {
+      const validCalUrl = 'https://calendar.google.com/calendar/event?eid=valid-ro-1';
+      const untrustedBackup = {
+        schemaVersion: 1,
+        exportedAt: '2026-08-01T12:00:00.000Z',
+        data: {
+          celebrations: [
+            {
+              id: 'inert-ro-plain',
+              title: "Alice's Birthday",
+              recipientName: 'Alice',
+              date: '2027-01-15',
+              daysUntil: 15,
+              celebrationType: 'birthday',
+              isReadOnly: true,
+              htmlLink: 'https://example.invalid/not-google-calendar',
+            },
+            {
+              id: 'inert-ro-companion',
+              title: "Bob's Birthday",
+              recipientName: 'Bob',
+              date: '2027-01-20',
+              daysUntil: 20,
+              celebrationType: 'birthday',
+              isReadOnly: true,
+              hasYearlyLinks: true,
+              companionEventId: 'comp-inert-1',
+              htmlLink: 'https://example.invalid/companion-not-calendar',
+            },
+            {
+              id: 'inert-ro-js',
+              title: "Carol's Birthday",
+              recipientName: 'Carol',
+              date: '2027-01-22',
+              daysUntil: 22,
+              celebrationType: 'birthday',
+              isReadOnly: true,
+              htmlLink: 'javascript:alert(1)',
+            },
+            {
+              id: 'inert-ro-spoof',
+              title: "Dan's Birthday",
+              recipientName: 'Dan',
+              date: '2027-01-24',
+              daysUntil: 24,
+              celebrationType: 'birthday',
+              isReadOnly: true,
+              hasYearlyLinks: true,
+              companionEventId: 'comp-inert-2',
+              htmlLink: 'https://calendar.google.com.example.invalid/event',
+            },
+            {
+              id: 'valid-ro-card',
+              title: "Eve's Birthday",
+              recipientName: 'Eve',
+              date: '2027-01-26',
+              daysUntil: 26,
+              celebrationType: 'birthday',
+              isReadOnly: true,
+              htmlLink: validCalUrl,
+            },
+          ],
+        },
+      };
+
+      await popup.init();
+      const previewRes = popup.handleRestoreBackupFileContent(
+        JSON.stringify(untrustedBackup),
+        'untrusted-backup.json'
+      );
+      expect(previewRes.ok).toBe(true);
+
+      const confirmRes = await popup.handleConfirmRestoreBackup();
+      expect(confirmRes.ok).toBe(true);
+
+      const cached = await storage.getCachedCelebrationsAsync();
+      const cachedById = new Map(cached.map((c: any) => [c.id, c]));
+      expect((cachedById.get('inert-ro-plain') as any).htmlLink).toBeNull();
+      expect((cachedById.get('inert-ro-companion') as any).htmlLink).toBeNull();
+      expect((cachedById.get('inert-ro-js') as any).htmlLink).toBeNull();
+      expect((cachedById.get('inert-ro-spoof') as any).htmlLink).toBeNull();
+      expect((cachedById.get('valid-ro-card') as any).htmlLink).toBe(validCalUrl);
+
+      const container = env.document.createElement('div');
+      const openCalLinks: any[] = [];
+      for (const item of cached) {
+        const card = expandCard(popup.renderCelebrationCard(item, container));
+        const anchors = card.querySelectorAll('.btn-open-calendar-link');
+        for (const a of anchors) {
+          if (String(a.textContent || '').includes('Open in Calendar')) {
+            openCalLinks.push({ id: item.id, href: a.href });
+          }
+        }
+      }
+
+      expect(openCalLinks).toHaveLength(5);
+      for (const link of openCalLinks) {
+        const parsed = new URL(link.href);
+        expect(parsed.protocol).toBe('https:');
+        expect(parsed.hostname).toBe('calendar.google.com');
+        if (link.id === 'valid-ro-card') {
+          expect(link.href).toBe(validCalUrl);
+        } else {
+          expect(link.href).toBe('https://calendar.google.com/');
+        }
+      }
+
+      // Defense in depth: direct popup render with unsanitized in-memory items also rejects invalid links
+      const directContainer = env.document.createElement('div');
+      const plainDirectCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'direct-plain-evil',
+            recipientName: 'Mallory',
+            celebrationType: 'birthday',
+            date: '2027-02-01',
+            daysUntil: 30,
+            isReadOnly: true,
+            htmlLink: 'https://calendar.google.com@example.invalid/phish',
+          },
+          directContainer
+        )
+      );
+      const compDirectCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'direct-comp-evil',
+            recipientName: 'Trudy',
+            celebrationType: 'birthday',
+            date: '2027-02-02',
+            daysUntil: 31,
+            isReadOnly: true,
+            hasYearlyLinks: true,
+            companionEventId: 'comp-direct-1',
+            htmlLink: 'http://calendar.google.com/calendar/event?eid=downgrade',
+          },
+          directContainer
+        )
+      );
+
+      const plainAnchor = plainDirectCard
+        .querySelectorAll('.btn-open-calendar-link')
+        .find((a: any) => String(a.textContent || '').includes('Open in Calendar'));
+      const compAnchor = compDirectCard
+        .querySelectorAll('.btn-open-calendar-link')
+        .find((a: any) => String(a.textContent || '').includes('Open in Calendar'));
+      expect(plainAnchor).toBeDefined();
+      expect(compAnchor).toBeDefined();
+      expect(plainAnchor.href).toBe('https://calendar.google.com/');
+      expect(compAnchor.href).toBe('https://calendar.google.com/');
+    });
   });
 });

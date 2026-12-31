@@ -6334,5 +6334,112 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(settings.defaultTone).toBe('formal');
       expect(settings.gchatWebhookUrl).toBeUndefined();
     });
+
+    it('sanitizes calendar htmlLink values to strict https://calendar.google.com/ URLs', () => {
+      expect(
+        storage.sanitizeCalendarHtmlLink('https://calendar.google.com/calendar/event?eid=abc123')
+      ).toBe('https://calendar.google.com/calendar/event?eid=abc123');
+      expect(storage.sanitizeCalendarHtmlLink('https://calendar.google.com/')).toBe(
+        'https://calendar.google.com/'
+      );
+      expect(
+        storage.sanitizeCalendarHtmlLink('  HTTPS://CALENDAR.GOOGLE.COM/calendar/event?eid=xy  ')
+      ).toBe('https://calendar.google.com/calendar/event?eid=xy');
+
+      const rejected = [
+        '',
+        '   ',
+        null,
+        undefined,
+        123,
+        { toString: () => 'https://calendar.google.com/' },
+        'https://example.invalid/not-google-calendar',
+        'http://calendar.google.com/calendar/event?eid=1',
+        'HTTP://CALENDAR.GOOGLE.COM/calendar/event?eid=1',
+        'javascript:alert(1)',
+        'JavaScript:alert(1)',
+        'data:text/html,<script>alert(1)</script>',
+        'https://calendar.google.com@example.invalid/phish',
+        'https://user:pass@calendar.google.com/calendar/event?eid=1',
+        'https://calendar.google.com.example.invalid/calendar/event?eid=1',
+        'https://calendar.google.com:8443/calendar/event?eid=1',
+        'not a url',
+      ];
+      for (const candidate of rejected) {
+        expect(storage.sanitizeCalendarHtmlLink(candidate)).toBe('');
+      }
+    });
+
+    it('strips untrusted htmlLink values from imported backup celebrations while preserving valid Google Calendar links', async () => {
+      const validEventUrl = 'https://calendar.google.com/calendar/event?eid=valid123';
+      const backupPayload = {
+        schemaVersion: 1,
+        exportedAt: '2026-07-01T10:00:00.000Z',
+        data: {
+          celebrations: [
+            {
+              id: 'evt-valid-link',
+              recipientName: 'Valid Friend',
+              celebrationType: 'birthday',
+              date: '2027-01-10',
+              isReadOnly: true,
+              htmlLink: validEventUrl,
+            },
+            {
+              id: 'evt-phish-link',
+              recipientName: 'Alice',
+              celebrationType: 'birthday',
+              date: '2027-01-15',
+              isReadOnly: true,
+              htmlLink: 'https://example.invalid/not-google-calendar',
+            },
+            {
+              id: 'evt-js-link',
+              recipientName: 'Bob',
+              celebrationType: 'birthday',
+              date: '2027-01-20',
+              isReadOnly: true,
+              htmlLink: 'JavaScript:alert(1)',
+            },
+            {
+              id: 'evt-spoof-subdomain',
+              recipientName: 'Carol',
+              celebrationType: 'birthday',
+              date: '2027-01-25',
+              isReadOnly: true,
+              htmlLink: 'https://calendar.google.com.example.invalid/event',
+            },
+            {
+              id: 'evt-cred-url',
+              recipientName: 'Dan',
+              celebrationType: 'birthday',
+              date: '2027-01-28',
+              isReadOnly: true,
+              htmlLink: 'https://calendar.google.com@example.invalid/event',
+            },
+          ],
+        },
+      };
+
+      const parsed = storage.parseAndValidateBackupJson(JSON.stringify(backupPayload));
+      expect(parsed.ok).toBe(true);
+      const parsedById = new Map(parsed.normalizedData.celebrations.map((c: any) => [c.id, c]));
+      expect((parsedById.get('evt-valid-link') as any).htmlLink).toBe(validEventUrl);
+      expect((parsedById.get('evt-phish-link') as any).htmlLink).toBeNull();
+      expect((parsedById.get('evt-js-link') as any).htmlLink).toBeNull();
+      expect((parsedById.get('evt-spoof-subdomain') as any).htmlLink).toBeNull();
+      expect((parsedById.get('evt-cred-url') as any).htmlLink).toBeNull();
+
+      const restoreRes = await storage.restoreBackupData(JSON.stringify(backupPayload));
+      expect(restoreRes.ok).toBe(true);
+
+      const cached = await storage.getCachedCelebrationsAsync();
+      const cachedById = new Map(cached.map((c: any) => [c.id, c]));
+      expect((cachedById.get('evt-valid-link') as any).htmlLink).toBe(validEventUrl);
+      expect((cachedById.get('evt-phish-link') as any).htmlLink).toBeNull();
+      expect((cachedById.get('evt-js-link') as any).htmlLink).toBeNull();
+      expect((cachedById.get('evt-spoof-subdomain') as any).htmlLink).toBeNull();
+      expect((cachedById.get('evt-cred-url') as any).htmlLink).toBeNull();
+    });
   });
 });
