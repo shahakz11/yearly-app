@@ -5641,7 +5641,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const expectedEventsFields =
         'nextPageToken,items(id,summary,description,start,end,reminders,recurringEventId)';
       const expectedCalendarListFields =
-        'nextPageToken,items(id,summary,primary,accessRole,timeZone)';
+        'nextPageToken,items(id,summary,summaryOverride,primary,accessRole,timeZone,hidden,deleted,selected)';
 
       expect(AddOn.EVENTS_LIST_MAX_RESULTS).toBe(2500);
       expect(AddOn.EVENTS_LIST_FIELDS).toBe(expectedEventsFields);
