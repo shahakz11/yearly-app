@@ -1,0 +1,741 @@
+import { setupMockEnvironment, MockEvent } from './helpers/domMock';
+
+describe('Inline Edit & Delete Celebrations (storage, background, popup, content)', () => {
+  // =========================================================================
+  // 1. Storage layer (extension/storage.js)
+  // =========================================================================
+  describe('extension/storage.js — update, delete, undo & recurring resolution', () => {
+    let env: ReturnType<typeof setupMockEnvironment>;
+    let storage: any;
+    let core: any;
+
+    function reloadStorage() {
+      jest.resetModules();
+      const mod = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = mod;
+      return mod;
+    }
+
+    beforeEach(() => {
+      env = setupMockEnvironment();
+      core = require('../../extension/core/CoreEngine.js');
+      (global as any).AutoGifterCore = core;
+      storage = reloadStorage();
+      env.chrome.identity._mockToken = 'mock-oauth-token';
+    });
+
+    afterEach(() => {
+      delete (global as any).fetch;
+      delete (global as any).AutoGifterStorage;
+      jest.restoreAllMocks();
+    });
+
+    it('resolves master event ID for recurring instances and detects recurring celebrations', () => {
+      expect(storage.resolveMasterEventId({ id: 'evt1_20260514', recurringEventId: 'evt1' })).toBe(
+        'evt1'
+      );
+      expect(storage.resolveMasterEventId({ id: 'evt2' })).toBe('evt2');
+      expect(storage.resolveMasterEventId(null)).toBe('');
+
+      expect(
+        storage.isRecurringCelebration({ id: 'evt1_20260514', recurringEventId: 'evt1' })
+      ).toBe(true);
+      expect(
+        storage.isRecurringCelebration({ id: 'evt2', recurrence: ['RRULE:FREQ=YEARLY'] })
+      ).toBe(true);
+      expect(storage.isRecurringCelebration({ id: 'evt3' })).toBe(false);
+    });
+
+    it('builds PATCH payload preserving notes when notesModified is false and rebuilding enriched notes when modified', () => {
+      const baseEvent = {
+        id: 'evt-100',
+        summary: "Sarah's Birthday",
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        dateISO: '2026-05-14',
+        isEnriched: false,
+      };
+
+      const preserved = storage.buildUpdateCelebrationPayload(baseEvent, {
+        recipientName: 'Sarah Chen',
+        occasionType: 'birthday',
+        month: 5,
+        day: 15,
+        repeatYearly: true,
+        notesModified: false,
+      });
+      expect(preserved.ok).toBe(true);
+      expect(preserved.payload.summary).toContain("Sarah Chen's Birthday");
+      expect(preserved.payload.start).toEqual({ date: '2027-05-15' });
+      expect(preserved.payload.end).toEqual({ date: '2027-05-16' });
+      expect(preserved.payload.recurrence).toEqual(['RRULE:FREQ=YEARLY']);
+      expect(preserved.payload.description).toBeUndefined();
+
+      const invalidDate = storage.buildUpdateCelebrationPayload(baseEvent, {
+        recipientName: 'Sarah',
+        occasionType: 'birthday',
+        month: 2,
+        day: 31,
+      });
+      expect(invalidDate.ok).toBe(false);
+
+      const emptyName = storage.buildUpdateCelebrationPayload(baseEvent, {
+        recipientName: '   ',
+        occasionType: 'birthday',
+        month: 5,
+        day: 15,
+      });
+      expect(emptyName.ok).toBe(false);
+
+      const modifiedNotes = storage.buildUpdateCelebrationPayload(
+        {
+          ...baseEvent,
+          isEnriched: true,
+          description: 'Old note\n🌸 Yearly Gift Ideas\nhttps://yearly.click/test',
+        },
+        {
+          recipientName: 'Sarah Chen',
+          occasionType: 'anniversary',
+          month: 6,
+          day: 20,
+          repeatYearly: false,
+          notes: 'Loves dark chocolate',
+          notesModified: true,
+        }
+      );
+      expect(modifiedNotes.ok).toBe(true);
+      expect(modifiedNotes.payload.recurrence).toEqual([]);
+      expect(modifiedNotes.payload.description).toContain('Loves dark chocolate');
+    });
+
+    it('rejects direct PATCH and DELETE on read-only events without calling Google Calendar API', async () => {
+      const fetchSpy = jest.fn();
+      (global as any).fetch = fetchSpy;
+
+      const roEvent = {
+        id: 'ro-1',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+        isReadOnly: true,
+        recipientName: 'Mom',
+        summary: "Mom's Birthday",
+        dateISO: '2026-05-14',
+      };
+
+      const upd = await storage.updateCelebrationEvent(roEvent, {
+        recipientName: 'Mom',
+        occasionType: 'birthday',
+        month: 5,
+        day: 15,
+      });
+      expect(upd.ok).toBe(false);
+      expect(upd.error).toContain('read-only');
+
+      const del = await storage.deleteCelebrationEvent(roEvent);
+      expect(del.ok).toBe(false);
+      expect(del.error).toContain('read-only');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('updates a recurring event via master ID PATCH, updates local cache, and supports undoCelebrationEdit', async () => {
+      const cached = [
+        {
+          id: 'master-1_20260514',
+          recurringEventId: 'master-1',
+          calendarId: 'primary',
+          summary: "Sarah's Birthday",
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          dateISO: '2026-05-14',
+          description: 'Original note',
+          isReadOnly: false,
+        },
+      ];
+      storage.saveCachedCelebrations(cached);
+
+      const fetchMock = jest.fn().mockImplementation((url: string, opts?: any) => {
+        if (opts && opts.method === 'PATCH') {
+          const body = JSON.parse(opts.body);
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: 'master-1',
+              summary: body.summary,
+              start: body.start,
+              end: body.end,
+              recurrence: body.recurrence,
+              description: body.description || 'Original note\n--- Yearly ---',
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'master-1',
+            summary: "Sarah's Birthday",
+            start: { date: '2026-05-14' },
+            end: { date: '2026-05-15' },
+            description: 'Original note\n--- Yearly ---',
+            recurrence: ['RRULE:FREQ=YEARLY'],
+          }),
+        });
+      });
+      (global as any).fetch = fetchMock;
+
+      const res = await storage.updateCelebrationEvent(cached[0], {
+        recipientName: 'Sarah Chen',
+        occasionType: 'birthday',
+        month: 5,
+        day: 16,
+        repeatYearly: true,
+        notesModified: false,
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.targetEventId).toBe('master-1');
+      // Verify PATCH targeted master-1 and did NOT overwrite description
+      const patchCall = fetchMock.mock.calls.find((c: any[]) => c[1]?.method === 'PATCH');
+      expect(patchCall[0]).toContain('/events/master-1');
+      expect(JSON.parse(patchCall[1].body).description).toBeUndefined();
+
+      // Verify local cache updated
+      const afterCache = storage.getCachedCelebrations();
+      expect(afterCache[0].recipientName).toBe('Sarah Chen');
+      expect(afterCache[0].date).toBe('2027-05-16');
+
+      // Verify undo snapshot saved and undoCelebrationEdit reverts via PATCH
+      const snap = await storage.getCelebrationUndoSnapshot();
+      expect(snap).toBeTruthy();
+      expect(snap.kind).toBe('edit');
+
+      const undoRes = await storage.undoCelebrationEdit(snap);
+      expect(undoRes.ok).toBe(true);
+      const revertedCache = storage.getCachedCelebrations();
+      expect(revertedCache[0].recipientName).toBe('Sarah');
+    });
+
+    it('deletes a recurring series via master ID DELETE, removes instances from cache, and restores via POST on undo', async () => {
+      const cached = [
+        {
+          id: 'series-1_20260514',
+          recurringEventId: 'series-1',
+          calendarId: 'primary',
+          summary: "Alex's Birthday",
+          recipientName: 'Alex',
+          celebrationType: 'birthday',
+          dateISO: '2026-05-14',
+          isReadOnly: false,
+        },
+        {
+          id: 'series-1_20270514',
+          recurringEventId: 'series-1',
+          calendarId: 'primary',
+          summary: "Alex's Birthday",
+          recipientName: 'Alex',
+          celebrationType: 'birthday',
+          dateISO: '2027-05-14',
+          isReadOnly: false,
+        },
+        {
+          id: 'other-evt',
+          calendarId: 'primary',
+          summary: "Jordan's Anniversary",
+          recipientName: 'Jordan',
+          celebrationType: 'anniversary',
+          dateISO: '2026-07-01',
+          isReadOnly: false,
+        },
+      ];
+      storage.saveCachedCelebrations(cached);
+
+      const fetchMock = jest.fn().mockImplementation((url: string, opts?: any) => {
+        if (!opts || !opts.method || opts.method === 'GET') {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: 'series-1',
+              summary: "Alex's Birthday",
+              description: 'Prefers orchids',
+              start: { date: '2026-05-14' },
+              end: { date: '2026-05-15' },
+              recurrence: ['RRULE:FREQ=YEARLY'],
+            }),
+          });
+        }
+        if (opts.method === 'DELETE') {
+          return Promise.resolve({ ok: true, status: 204, json: async () => ({}) });
+        }
+        if (opts.method === 'POST') {
+          const body = JSON.parse(opts.body);
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: 'restored-series-1',
+              summary: body.summary,
+              description: body.description,
+              start: body.start,
+              end: body.end,
+              recurrence: body.recurrence,
+            }),
+          });
+        }
+        return Promise.resolve({ ok: false, status: 500, json: async () => ({}) });
+      });
+      (global as any).fetch = fetchMock;
+
+      const delRes = await storage.deleteCelebrationEvent(cached[0]);
+      expect(delRes.ok).toBe(true);
+      expect(delRes.targetEventId).toBe('series-1');
+      expect(delRes.isRecurring).toBe(true);
+
+      const deleteCall = fetchMock.mock.calls.find((c: any[]) => c[1]?.method === 'DELETE');
+      expect(deleteCall[0]).toContain('/events/series-1');
+
+      // Both recurring instances removed, unrelated event preserved
+      const remaining = storage.getCachedCelebrations();
+      expect(remaining.map((e: any) => e.id)).toEqual(['other-evt']);
+
+      // Restore via undo snapshot
+      const restoreRes = await storage.restoreDeletedCelebrationEvent(delRes.undoSnapshot);
+      expect(restoreRes.ok).toBe(true);
+      expect(restoreRes.eventId).toBe('restored-series-1');
+      expect(storage.getCachedCelebrations().some((e: any) => e.id === 'restored-series-1')).toBe(
+        true
+      );
+    });
+  });
+
+  // =========================================================================
+  // 2. Background Service Worker (extension/background.js)
+  // =========================================================================
+  describe('extension/background.js — message handlers & badge refresh', () => {
+    let env: ReturnType<typeof setupMockEnvironment>;
+    let mockStorage: any;
+
+    function loadBg(storageOverride?: any) {
+      jest.resetModules();
+      (global as any).AutoGifterStorage =
+        storageOverride !== undefined ? storageOverride : mockStorage;
+      return require('../../extension/background.js');
+    }
+
+    beforeEach(() => {
+      env = setupMockEnvironment();
+      mockStorage = {
+        getCachedCelebrationsAsync: jest
+          .fn()
+          .mockResolvedValue([{ id: 'e1', recipientName: 'Sarah', daysUntil: 3 }]),
+        updateCelebrationEvent: jest.fn().mockResolvedValue({ ok: true, event: { id: 'e1' } }),
+        deleteCelebrationEvent: jest.fn().mockResolvedValue({ ok: true, masterEventId: 'e1' }),
+        restoreDeletedCelebrationEvent: jest
+          .fn()
+          .mockResolvedValue({ ok: true, event: { id: 'e1-restored' } }),
+        undoCelebrationEdit: jest.fn().mockResolvedValue({ ok: true, event: { id: 'e1' } }),
+      };
+      loadBg();
+    });
+
+    afterEach(() => {
+      delete (global as any).AutoGifterStorage;
+      jest.restoreAllMocks();
+    });
+
+    it('proxies UPDATE_CELEBRATION_EVENT, DELETE_CELEBRATION_EVENT, RESTORE_DELETED_CELEBRATION, and UNDO_CELEBRATION_EDIT and refreshes badge', async () => {
+      const sendMsg = (msg: any) =>
+        new Promise<any>((resolve) => {
+          env.chrome.runtime.onMessage._trigger(msg, {}, resolve);
+        });
+
+      const upd = await sendMsg({
+        type: 'UPDATE_CELEBRATION_EVENT',
+        eventObj: { id: 'e1' },
+        updates: { recipientName: 'Sarah Chen', month: 5, day: 15 },
+      });
+      expect(upd.ok).toBe(true);
+      expect(mockStorage.updateCelebrationEvent).toHaveBeenCalledTimes(1);
+
+      const del = await sendMsg({
+        type: 'DELETE_CELEBRATION_EVENT',
+        eventObj: { id: 'e1' },
+      });
+      expect(del.ok).toBe(true);
+      expect(mockStorage.deleteCelebrationEvent).toHaveBeenCalledTimes(1);
+
+      const res = await sendMsg({
+        type: 'RESTORE_DELETED_CELEBRATION',
+        snapshot: { kind: 'delete' },
+      });
+      expect(res.ok).toBe(true);
+      expect(mockStorage.restoreDeletedCelebrationEvent).toHaveBeenCalledTimes(1);
+
+      const undo = await sendMsg({
+        type: 'UNDO_CELEBRATION_EDIT',
+        snapshot: { kind: 'edit' },
+      });
+      expect(undo.ok).toBe(true);
+      expect(mockStorage.undoCelebrationEdit).toHaveBeenCalledTimes(1);
+      expect(mockStorage.getCachedCelebrationsAsync).toHaveBeenCalled();
+    });
+
+    it('returns graceful error when storage module is unavailable', async () => {
+      loadBg(null);
+      const sendMsg = (msg: any) =>
+        new Promise<any>((resolve) => {
+          env.chrome.runtime.onMessage._trigger(msg, {}, resolve);
+        });
+
+      const res = await sendMsg({ type: 'DELETE_CELEBRATION_EVENT', eventObj: { id: 'e1' } });
+      expect(res.ok).toBe(false);
+    });
+  });
+
+  // =========================================================================
+  // 3. Popup UI (extension/popup/popup.js)
+  // =========================================================================
+  describe('extension/popup/popup.js — inline edit, two-step delete, read-only & undo toast', () => {
+    let env: ReturnType<typeof setupMockEnvironment>;
+    let popup: any;
+    let storage: any;
+
+    function buildMinimalPopupDom() {
+      env.document.body.innerHTML = '';
+      const ids = [
+        ['span', 'statusPill'],
+        ['button', 'settingsToggleBtn'],
+        ['section', 'settingsDrawer'],
+        ['button', 'closeSettingsBtn'],
+        ['input', 'enableRemindersToggle'],
+        ['div', 'remindersControlsGroup'],
+        ['p', 'remindersSummaryText'],
+        ['input', 'remind14d'],
+        ['input', 'remind7d'],
+        ['input', 'remind3d'],
+        ['input', 'remind1d'],
+        ['input', 'remind0d'],
+        ['select', 'alertHourSelect'],
+        ['div', 'reminderChannelGroup'],
+        ['button', 'channelPopupBtn'],
+        ['button', 'channelEmailBtn'],
+        ['input', 'gchatWebhookInput'],
+        ['button', 'saveSettingsBtn'],
+        ['span', 'saveFeedback'],
+        ['button', 'reconnectCalendarBtn'],
+        ['button', 'resetSettingsBtn'],
+        ['button', 'addCelebrationToggleBtn'],
+        ['section', 'addCelebrationPanel'],
+        ['form', 'addCelebrationForm'],
+        ['input', 'addRecipientName'],
+        ['select', 'addOccasionType'],
+        ['select', 'addCelebrationMonth'],
+        ['select', 'addCelebrationDay'],
+        ['input', 'addRepeatYearly'],
+        ['input', 'addCelebrationNotes'],
+        ['span', 'addCelebrationError'],
+        ['button', 'addCelebrationSubmitBtn'],
+        ['button', 'addCelebrationCancelBtn'],
+        ['section', 'connectBanner'],
+        ['button', 'connectCalendarBtn'],
+        ['button', 'syncNowBtn'],
+        ['span', 'syncBannerMeta'],
+        ['div', 'syncProgressBar'],
+        ['div', 'syncProgressFill'],
+        ['section', 'upcomingSection'],
+        ['div', 'celebrationList'],
+        ['div', 'emptyState'],
+        ['div', 'onboardingTip'],
+        ['button', 'dismissTipBtn'],
+        ['div', 'undoToast'],
+        ['span', 'undoToastMessage'],
+        ['button', 'undoDismissBtn'],
+        ['button', 'viewAllCalendarsBtn'],
+        ['button', 'openCalendarBtn'],
+      ];
+      for (const [tag, id] of ids) {
+        const el = env.document.createElement(tag);
+        el.id = id;
+        env.document.body.appendChild(el);
+      }
+    }
+
+    beforeEach(async () => {
+      jest.resetModules();
+      env = setupMockEnvironment();
+      buildMinimalPopupDom();
+      const core = require('../../extension/core/CoreEngine.js');
+      (global as any).AutoGifterCore = core;
+      storage = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = storage;
+      jest.spyOn(storage, 'loadCelebrations').mockResolvedValue({
+        ok: true,
+        source: 'cache',
+        events: [],
+      });
+      popup = require('../../extension/popup/popup.js');
+      if (typeof popup.init === 'function') {
+        await popup.init();
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    });
+
+    afterEach(() => {
+      delete (global as any).AutoGifterStorage;
+      delete (global as any).AutoGifterCore;
+      jest.restoreAllMocks();
+    });
+
+    it('renders header Edit button, opens inline edit form, saves changes, and shows Undo toast', async () => {
+      const writableEvent = {
+        id: 'evt-edit-1',
+        calendarId: 'primary',
+        summary: "Sarah's Birthday",
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        dateISO: '2026-05-14',
+        daysUntil: 5,
+        isReadOnly: false,
+        description: 'Likes jasmine tea',
+        recurrence: ['RRULE:FREQ=YEARLY'],
+      };
+      storage.saveCachedCelebrations([writableEvent]);
+
+      const updateSpy = jest.spyOn(storage, 'updateCelebrationEvent').mockResolvedValue({
+        ok: true,
+        event: { ...writableEvent, recipientName: 'Sarah Chen', summary: "Sarah Chen's Birthday" },
+        undoSnapshot: { kind: 'edit', eventObj: writableEvent },
+      });
+      const undoSpy = jest.spyOn(storage, 'undoCelebrationEdit').mockResolvedValue({
+        ok: true,
+        event: writableEvent,
+      });
+
+      const container = env.document.getElementById('celebrationList')!;
+      const card = popup.renderCelebrationCard(writableEvent, container);
+
+      // Click header Edit button (<= 3 clicks to save)
+      const headerEditBtn = card.querySelector('.card-edit-btn');
+      expect(headerEditBtn).toBeTruthy();
+      expect(headerEditBtn.getAttribute('aria-label')).toContain('Edit');
+      headerEditBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      const nameInput = card.querySelector('.inline-edit-input');
+      expect(nameInput).toBeTruthy();
+      nameInput.value = 'Sarah Chen';
+
+      const form = card.querySelector('.inline-edit-form');
+      form.dispatchEvent(new MockEvent('submit', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      const toastText = env.document.getElementById('undoToastMessage')!.textContent;
+      expect(toastText).toContain('Updated');
+
+      // Click Undo on toast
+      env.document
+        .getElementById('undoDismissBtn')!
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+      expect(undoSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows two-step inline delete confirmation with recurring warning and restores on Undo', async () => {
+      const recurringEvent = {
+        id: 'evt-del-1_20260514',
+        recurringEventId: 'evt-del-1',
+        calendarId: 'primary',
+        summary: "Alex's Birthday",
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+        dateISO: '2026-05-14',
+        daysUntil: 3,
+        isReadOnly: false,
+      };
+      storage.saveCachedCelebrations([recurringEvent]);
+
+      const deleteSpy = jest.spyOn(storage, 'deleteCelebrationEvent').mockResolvedValue({
+        ok: true,
+        targetEventId: 'evt-del-1',
+        isRecurring: true,
+        undoSnapshot: { kind: 'delete', eventObj: recurringEvent },
+      });
+      const restoreSpy = jest.spyOn(storage, 'restoreDeletedCelebrationEvent').mockResolvedValue({
+        ok: true,
+        event: recurringEvent,
+      });
+
+      const container = env.document.getElementById('celebrationList')!;
+      const card = popup.renderCelebrationCard(recurringEvent, container);
+
+      // Open inline edit panel -> click Delete Event -> confirm deletion
+      card.querySelector('.card-edit-btn').dispatchEvent(new MockEvent('click', { bubbles: true }));
+      card
+        .querySelector('.btn-inline-delete')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      const confirmBox = card.querySelector('.inline-delete-confirm');
+      expect(confirmBox).toBeTruthy();
+      expect(confirmBox.textContent).toContain('recurring yearly series');
+
+      card
+        .querySelector('.btn-confirm-delete')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+      expect(env.document.getElementById('undoToastMessage')!.textContent).toContain('Deleted');
+
+      // Click Undo on toast
+      env.document
+        .getElementById('undoDismissBtn')!
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+      expect(restoreSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('never renders direct Edit/Delete controls for read-only events and shows clear guidance', () => {
+      const readOnlyEvent = {
+        id: 'ro-bday-1',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+        summary: "Mom's Birthday",
+        recipientName: 'Mom',
+        celebrationType: 'birthday',
+        dateISO: '2026-05-14',
+        daysUntil: 10,
+        isReadOnly: true,
+        htmlLink: 'https://calendar.google.com/calendar/event?eid=abc',
+      };
+
+      const container = env.document.getElementById('celebrationList')!;
+      const card = popup.renderCelebrationCard(readOnlyEvent, container);
+      expect(card.querySelector('.card-edit-btn')).toBeNull();
+      expect(card.querySelector('.btn-inline-delete')).toBeNull();
+
+      // Expand card to check read-only guidance
+      card
+        .querySelector('.card-accordion-trigger')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(card.textContent).toContain('Read-only calendar');
+      expect(card.textContent).toContain('Google Contacts');
+      // Dismiss button clearly distinguishes hiding in Yearly from deleting
+      const dismissBtn = card.querySelector('.card-dismiss-btn');
+      expect(dismissBtn).toBeTruthy();
+      expect(dismissBtn.title).toContain('Hide in Yearly');
+    });
+  });
+
+  // =========================================================================
+  // 4. In-Calendar Modal (extension/content/content.js)
+  // =========================================================================
+  describe('extension/content/content.js — in-calendar modal inline edit, delete & undo', () => {
+    let env: ReturnType<typeof setupMockEnvironment>;
+    let content: any;
+
+    beforeEach(() => {
+      jest.resetModules();
+      env = setupMockEnvironment();
+      (global as any).AutoGifterCore = require('../../extension/core/CoreEngine.js');
+      (
+        global as any
+      ).AutoGifterDialogController = require('../../extension/content/dialogController.js');
+      (
+        global as any
+      ).AutoGifterCalendarDomAdapter = require('../../extension/content/calendarDomAdapter.js');
+      content = require('../../extension/content/content.js');
+    });
+
+    afterEach(() => {
+      content.closeGiftModal();
+    });
+
+    it('opens inline edit and two-step delete in modal and proxies writes via background messages', async () => {
+      const sentMessages: any[] = [];
+      (env.chrome.runtime as any).sendMessage = jest.fn((msg: any, cb: any) => {
+        sentMessages.push(msg);
+        if (msg.type === 'UPDATE_CELEBRATION_EVENT') {
+          cb({
+            ok: true,
+            event: { id: 'evt-modal-1', recipientName: 'Taylor Swift', dateISO: '2026-12-13' },
+            undoSnapshot: { kind: 'edit' },
+          });
+        } else if (msg.type === 'DELETE_CELEBRATION_EVENT') {
+          cb({
+            ok: true,
+            masterEventId: 'evt-modal-1',
+            wasRecurring: true,
+            undoSnapshot: { kind: 'delete' },
+          });
+        } else if (msg.type === 'RESTORE_DELETED_CELEBRATION') {
+          cb({ ok: true, event: { id: 'evt-modal-restored' } });
+        } else {
+          cb({ ok: true });
+        }
+      });
+
+      const modal = content.openGiftModal({
+        eventId: 'evt-modal-1_20261213',
+        recurringEventId: 'evt-modal-1',
+        calendarId: 'primary',
+        recipientName: 'Taylor',
+        celebrationType: 'birthday',
+        dateISO: '2026-12-13',
+        summary: "Taylor's Birthday",
+        isReadOnly: false,
+      });
+
+      const editBtn = modal.querySelector('.autogifter-btn-modal-edit');
+      expect(editBtn).toBeTruthy();
+      editBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      const nameInput = modal.querySelector('#autogifter-modal-edit-name');
+      nameInput.value = 'Taylor Swift';
+      modal
+        .querySelector('.autogifter-modal-edit-form')
+        .dispatchEvent(new MockEvent('submit', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(sentMessages.some((m) => m.type === 'UPDATE_CELEBRATION_EVENT')).toBe(true);
+
+      // Now trigger two-step delete
+      modal
+        .querySelector('.autogifter-btn-modal-delete')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const confirmBox = modal.querySelector('.autogifter-modal-delete-confirm');
+      expect(confirmBox).toBeTruthy();
+      expect(confirmBox.textContent).toContain('recurring yearly series');
+
+      modal
+        .querySelector('.autogifter-btn-modal-confirm-delete')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(sentMessages.some((m) => m.type === 'DELETE_CELEBRATION_EVENT')).toBe(true);
+
+      // Undo restore from banner
+      const undoBtn = modal.querySelector('.autogifter-btn-modal-undo');
+      expect(undoBtn).toBeTruthy();
+      undoBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(sentMessages.some((m) => m.type === 'RESTORE_DELETED_CELEBRATION')).toBe(true);
+    });
+
+    it('hides direct edit/delete buttons in modal for read-only events', () => {
+      const modal = content.openGiftModal({
+        eventId: 'ro-modal-1',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+        recipientName: 'Dad',
+        celebrationType: 'birthday',
+        dateISO: '2026-06-10',
+        isReadOnly: true,
+      });
+
+      expect(modal.querySelector('.autogifter-btn-modal-edit')).toBeNull();
+      expect(modal.querySelector('.autogifter-btn-modal-delete')).toBeNull();
+      expect(modal.querySelector('.autogifter-modal-readonly-label')).toBeTruthy();
+    });
+  });
+});
+
+export {};

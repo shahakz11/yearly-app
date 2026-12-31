@@ -2634,4 +2634,25 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(impossible.facetCounts).toBeDefined();
     });
   });
+
+  describe('Shared copy helpers (formatReminderSummary & AFFILIATE_DISCLOSURE_HEADING)', () => {
+    it('exports canonical AFFILIATE_DISCLOSURE_HEADING constant', () => {
+      expect(AutoGifterCore.AFFILIATE_DISCLOSURE_HEADING).toBe(
+        'Yearly is free & affiliate-supported'
+      );
+    });
+
+    it('formats empty, invalid, single, two-day, and multi-day reminder arrays consistently', () => {
+      expect(AutoGifterCore.formatReminderSummary([])).toBe('');
+      expect(AutoGifterCore.formatReminderSummary(null)).toBe('');
+      expect(AutoGifterCore.formatReminderSummary(undefined)).toBe('');
+      expect(AutoGifterCore.formatReminderSummary([-1, NaN, '', 'abc', false])).toBe('');
+      expect(AutoGifterCore.formatReminderSummary([14])).toBe('14d');
+      expect(AutoGifterCore.formatReminderSummary([0])).toBe('0d');
+      expect(AutoGifterCore.formatReminderSummary([7, 3])).toBe('7d & 3d');
+      expect(AutoGifterCore.formatReminderSummary([14, 3])).toBe('14d & 3d');
+      expect(AutoGifterCore.formatReminderSummary([14, 7, 3])).toBe('14d, 7d, 3d');
+      expect(AutoGifterCore.formatReminderSummary([14, 14, '3', 3])).toBe('14d & 3d');
+    });
+  });
 });
