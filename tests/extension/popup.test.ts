@@ -4124,6 +4124,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       const emailSpy = jest
         .spyOn(storage, 'getConnectedAccountEmailAsync')
         .mockResolvedValue('user@example.com');
+      const syncSpy = jest
+        .spyOn(storage, 'syncAllCelebrations')
+        .mockResolvedValue({ ok: false, skipped: true } as any);
 
       try {
         popup = require('../../extension/popup/popup.js');
@@ -4142,6 +4145,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         getAuthSpy.mockRejectedValueOnce(new Error('Auth lookup failed'));
         await expect(popup.init()).resolves.toBeUndefined();
       } finally {
+        syncSpy.mockRestore();
         getSettingsSpy.mockRestore();
         getCalsSpy.mockRestore();
         getAuthSpy.mockRestore();
@@ -5409,10 +5413,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         syncWindowDays: 365,
       });
       await storage.saveCachedCelebrations([]);
-      await popup.init();
+      const syncSpy = jest
+        .spyOn(storage, 'syncAllCelebrations')
+        .mockResolvedValue({ ok: false, skipped: true } as any);
+      try {
+        await popup.init();
 
-      expect(emptyHint.innerHTML).toContain('Scan Calendar (Read-Only)');
-      expect(emptyHint.innerHTML).not.toContain('Sync Calendar Celebrations');
+        expect(emptyHint.innerHTML).toContain('Scan Calendar (Read-Only)');
+        expect(emptyHint.innerHTML).not.toContain('Sync Calendar Celebrations');
+      } finally {
+        syncSpy.mockRestore();
+      }
     });
   });
 
@@ -5436,8 +5447,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       (global as any).chrome.storage.onChanged = {
         addListener: jest.fn((fn: any) => storageChangeListeners.push(fn)),
       };
+      const prevReadyState = env.document.readyState;
+      env.document.readyState = 'loading';
       jest.resetModules();
       const freshPopup = require('../../extension/popup/popup.js');
+      env.document.readyState = prevReadyState;
+      const syncSpy = jest
+        .spyOn(storage, 'syncAllCelebrations')
+        .mockResolvedValue({ ok: false, skipped: true } as any);
 
       const usBtn = env.document.createElement('button');
       usBtn.id = 'regionUSBtn';
@@ -5454,57 +5471,61 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       const browseBtn = env.document.getElementById('browseAllFlowersBtn') as any;
       browseBtn.href = 'https://www.floristone.com/catalog';
 
-      await storage.saveSettings({
-        hasConnectedCalendar: true,
-        selectedCalendarIds: ['primary'],
-        recipientRegion: 'GLOBAL',
-      });
+      try {
+        await storage.saveSettings({
+          hasConnectedCalendar: true,
+          selectedCalendarIds: ['primary'],
+          recipientRegion: 'GLOBAL',
+        });
 
-      await freshPopup.init();
-      await freshPopup.refreshCelebrations(
-        jest.fn().mockResolvedValue([
-          {
-            id: 'evt-intl-1',
-            recipientName: 'Priya',
-            occasion: 'birthday',
-            celebrationType: 'birthday',
-            daysUntil: 2,
-            date: new Date(Date.now() + 2 * 86400000).toISOString(),
-          },
-        ])
-      );
+        await freshPopup.init();
+        await freshPopup.refreshCelebrations(
+          jest.fn().mockResolvedValue([
+            {
+              id: 'evt-intl-1',
+              recipientName: 'Priya',
+              occasion: 'birthday',
+              celebrationType: 'birthday',
+              daysUntil: 2,
+              date: new Date(Date.now() + 2 * 86400000).toISOString(),
+            },
+          ])
+        );
 
-      expect(globalBtn.classList.contains('active')).toBe(true);
-      expect(usBtn.classList.contains('active')).toBe(false);
-      expect(footerDisclosure.classList.contains('hidden')).toBe(true);
-      expect(browseBtn.classList.contains('hidden')).toBe(true);
-      expect(browseBtn.getAttribute('href')).toBeNull();
+        expect(globalBtn.classList.contains('active')).toBe(true);
+        expect(usBtn.classList.contains('active')).toBe(false);
+        expect(footerDisclosure.classList.contains('hidden')).toBe(true);
+        expect(browseBtn.classList.contains('hidden')).toBe(true);
+        expect(browseBtn.getAttribute('href')).toBeNull();
 
-      // Verify zero floristone.com links anywhere in the celebrations list
-      const listEl = env.document.getElementById('celebrationsList')!;
-      const allAnchors = listEl.querySelectorAll('a');
-      const floristAnchors = Array.from(allAnchors).filter((a: any) =>
-        String(a.href || a.getAttribute('href') || '')
-          .toLowerCase()
-          .includes('floristone.com')
-      );
-      expect(floristAnchors).toHaveLength(0);
+        // Verify zero floristone.com links anywhere in the celebrations list
+        const listEl = env.document.getElementById('celebrationsList')!;
+        const allAnchors = listEl.querySelectorAll('a');
+        const floristAnchors = Array.from(allAnchors).filter((a: any) =>
+          String(a.href || a.getAttribute('href') || '')
+            .toLowerCase()
+            .includes('floristone.com')
+        );
+        expect(floristAnchors).toHaveLength(0);
 
-      // Click US button -> persists 'US' to settings and restores disclosure/browse button
-      usBtn.dispatchEvent(new MockEvent('click'));
-      await new Promise((r) => setTimeout(r, 25));
-      const savedUs = await storage.getSettings();
-      expect(savedUs.recipientRegion).toBe('US');
-      expect(usBtn.classList.contains('active')).toBe(true);
-      expect(footerDisclosure.classList.contains('hidden')).toBe(false);
+        // Click US button -> persists 'US' to settings and restores disclosure/browse button
+        usBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+        const savedUs = await storage.getSettings();
+        expect(savedUs.recipientRegion).toBe('US');
+        expect(usBtn.classList.contains('active')).toBe(true);
+        expect(footerDisclosure.classList.contains('hidden')).toBe(false);
 
-      // Simulate cross-surface change from Calendar modal via chrome.storage.onChanged
-      expect(storageChangeListeners.length).toBeGreaterThan(0);
-      storageChangeListeners.forEach((fn) =>
-        fn({ recipientRegion: { oldValue: 'US', newValue: 'GLOBAL' } }, 'sync')
-      );
-      expect(globalBtn.classList.contains('active')).toBe(true);
-      expect(footerDisclosure.classList.contains('hidden')).toBe(true);
+        // Simulate cross-surface change from Calendar modal via chrome.storage.onChanged
+        expect(storageChangeListeners.length).toBeGreaterThan(0);
+        storageChangeListeners.forEach((fn) =>
+          fn({ recipientRegion: { oldValue: 'US', newValue: 'GLOBAL' } }, 'sync')
+        );
+        expect(globalBtn.classList.contains('active')).toBe(true);
+        expect(footerDisclosure.classList.contains('hidden')).toBe(true);
+      } finally {
+        syncSpy.mockRestore();
+      }
     });
 
     it('renders clean international empty state with one-click Switch to US & Canada when no digital gift partners exist', async () => {
@@ -5523,6 +5544,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       env.document.body.appendChild(usBtn);
       env.document.body.appendChild(globalBtn);
 
+      const syncSpy = jest
+        .spyOn(storage, 'syncAllCelebrations')
+        .mockResolvedValue({ ok: false, skipped: true } as any);
       try {
         await storage.saveSettings({
           hasConnectedCalendar: true,
@@ -5566,6 +5590,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         expect(savedAfterSwitch.recipientRegion).toBe('US');
         expect(usBtn.classList.contains('active')).toBe(true);
       } finally {
+        syncSpy.mockRestore();
         if (targetCore && origGetPartners) {
           targetCore.getPartnersForSurface = origGetPartners;
         }
