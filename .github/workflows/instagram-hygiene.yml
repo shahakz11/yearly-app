@@ -41,7 +41,7 @@ jobs:
           if [ "$IS_PR" = "true" ]; then
             output=$(npm run verify:instagram -- --pr-gate 2>&1) || status=$?
           else
-            output=$(npm run verify:instagram 2>&1) || status=$?
+            output=$(npm run verify:instagram -- --require-live 2>&1) || status=$?
           fi
           printf '%s\n' "$output"
           {
@@ -54,7 +54,7 @@ jobs:
                 echo "Status: **PASS** — No unchecked archive items, bio URL drift, duplicate captions, guardrail violations, or >14-day dormancy detected."
               fi
             else
-              echo "Status: **ACTION REQUIRED** — Profile drift, unchecked runbook items, duplicate captions, AI-labeled/unlogged Reels, missing CTAs/UTMs, or >14-day dormancy detected."
+              echo "Status: **ACTION REQUIRED** — Missing/expired Instagram API credentials, profile drift, unchecked runbook items, duplicate captions, AI-labeled/unlogged Reels, missing CTAs/UTMs, or >14-day dormancy detected."
             fi
             echo ""
             echo '```text'
@@ -62,6 +62,6 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$status" -ne 0 ]; then
-            echo "::warning title=Instagram Hygiene Drift::@yearly.click hygiene check failed. Review unchecked runbook items, bio HTTPS UTM URL, live Reel guardrails (Gates #1/#2/#5/#6), or >14-day publishing dormancy."
+            echo "::warning title=Instagram Hygiene Drift::@yearly.click hygiene check failed. Review IG_ACCESS_TOKEN/IG_ACCOUNT_ID secrets, unchecked runbook items, bio HTTPS UTM URL, live Reel guardrails (Gates #1/#2/#5/#6), or >14-day publishing dormancy."
           fi
           exit "$status"
