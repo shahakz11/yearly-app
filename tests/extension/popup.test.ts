@@ -4424,6 +4424,102 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       const regularGreetingInput = regularAgeCard.querySelector('.greeting-preview-box') as any;
       expect(regularGreetingInput?.value).toContain('Happy 27th Birthday, Alex!');
     });
+
+    it('renders upcoming celebration card headers in a two-row stacked layout while preserving gift-sent cards', async () => {
+      await storage.saveRecipientProfile('Sarah Chen', {
+        reminderDays: [7, 1],
+      });
+      await popup.refreshRecipientProfiles();
+
+      const container = document.getElementById('celebrationsList')!;
+      const card = popup.renderCelebrationCard(
+        {
+          id: 'evt-sarah-two-row',
+          recipientName: 'Sarah Chen',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Sarah Chen's 30th Birthday",
+          date: '2026-01-03',
+          daysUntil: 3,
+          calendarName: 'Primary',
+          milestoneNumber: 30,
+          milestoneLabel: '30th Birthday',
+          isMilestone: true,
+          isReadOnly: false,
+        },
+        container
+      );
+
+      const header = card.querySelector('.card-accordion-header')!;
+      const trigger = header.querySelector('.card-accordion-trigger')!;
+      const actions = header.querySelector('.card-header-actions')!;
+      const metaRow = header.querySelector('.card-header-meta-row')!;
+
+      expect(header).toBeTruthy();
+      expect(trigger).toBeTruthy();
+      expect(actions).toBeTruthy();
+      expect(metaRow).toBeTruthy();
+
+      // Row 1: recipient name + chevron inside trigger; quick actions in sibling actions container
+      expect(trigger.querySelector('.card-recipient-name')?.textContent).toBe('Sarah Chen');
+      expect(trigger.querySelector('.card-accordion-chevron')).toBeTruthy();
+      expect(trigger.querySelector('.card-date')).toBeNull();
+      expect(trigger.querySelector('.milestone-pill')).toBeNull();
+      expect(trigger.querySelector('.card-custom-reminders-pill')).toBeNull();
+
+      const snoozeBtn = actions.querySelector('.card-snooze-btn')!;
+      const editBtn = actions.querySelector('.card-edit-btn')!;
+      const dismissBtn = actions.querySelector('.card-dismiss-btn')!;
+      expect(snoozeBtn).toBeTruthy();
+      expect(editBtn).toBeTruthy();
+      expect(dismissBtn).toBeTruthy();
+      expect(snoozeBtn.getAttribute('aria-label')).toContain('Snooze');
+      expect(editBtn.getAttribute('aria-label')).toContain('Edit');
+      expect(dismissBtn.getAttribute('aria-label')).toContain('Dismiss');
+
+      // Row 2: date subline, occasion pill, milestone pill, and custom reminders pill
+      expect(metaRow.querySelector('.card-date')?.textContent).toContain('Primary');
+      const occasionPill = metaRow
+        .querySelectorAll('.badge-tag')
+        .find((el: any) => el.classList.contains('birthday'));
+      expect(occasionPill?.textContent?.replace(/\s+/g, ' ').trim()).toBe('🎂 30th Birthday');
+      expect(metaRow.querySelector('.milestone-pill')).toBeTruthy();
+      const customPill = metaRow.querySelector('.card-custom-reminders-pill')!;
+      expect(customPill).toBeTruthy();
+      expect(customPill.classList.contains('hidden')).toBe(false);
+
+      // Clicking Row 2 toggles accordion expansion without needing to hit Row 1
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      metaRow.click();
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+      expect(card.classList.contains('celebration-card--expanded')).toBe(true);
+
+      // Clicking Snooze opens popover without collapsing the expanded card
+      snoozeBtn.click();
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+      expect(card.querySelector('.card-snooze-popover')?.classList.contains('hidden')).toBe(false);
+
+      // Clicking Row 2 again collapses the card
+      metaRow.click();
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      expect(card.classList.contains('celebration-card--expanded')).toBe(false);
+
+      // Gift-sent card layout remains unchanged (single .card-top, no .card-header-meta-row)
+      const sentCard = popup.renderCelebrationCard(
+        {
+          id: 'evt-sent-unchanged',
+          recipientName: 'Jamie',
+          celebrationType: 'birthday',
+          date: '2026-01-05',
+          daysUntil: 5,
+          giftSent: true,
+          giftSentRecord: { giftName: 'Rose Bouquet' },
+        },
+        container
+      );
+      expect(sentCard.querySelector('.card-top')).toBeTruthy();
+      expect(sentCard.querySelector('.card-header-meta-row')).toBeNull();
+    });
   });
 
   describe('Recipient Profile Persistence & Live Sync in Popup Cards', () => {

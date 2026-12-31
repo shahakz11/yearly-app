@@ -2571,7 +2571,6 @@
       }
       dateSpan.textContent = dateText;
       recipientInfo.appendChild(nameEl);
-      recipientInfo.appendChild(dateSpan);
 
       var cardInitialProfile = getLoadedRecipientProfile(recipientName);
       var cardHeaderCustomLeadPill = document.createElement('span');
@@ -2588,7 +2587,11 @@
         }
       }
       syncCardHeaderCustomLeadPill(cardInitialProfile && cardInitialProfile.reminderDays);
-      recipientInfo.appendChild(cardHeaderCustomLeadPill);
+
+      if (isGiftSent) {
+        recipientInfo.appendChild(dateSpan);
+        recipientInfo.appendChild(cardHeaderCustomLeadPill);
+      }
 
       var typeBadge = document.createElement('span');
       if (isGiftSent) {
@@ -2684,7 +2687,7 @@
         return card;
       }
 
-      // Upcoming celebration: Compact Accordion Header Row
+      // Upcoming celebration: Two-Row Stacked Accordion Header
       var accordionHeader = document.createElement('div');
       accordionHeader.className = 'card-accordion-header';
 
@@ -2699,22 +2702,6 @@
 
       var topRight = document.createElement('span');
       topRight.className = 'card-top-right';
-      if (isOverdueCard) {
-        var overdueBadge = document.createElement('span');
-        overdueBadge.className = 'badge-tag overdue-pill';
-        overdueBadge.textContent =
-          overdueDaysCount === 1 ? '1 day ago' : overdueDaysCount + ' days ago';
-        topRight.appendChild(overdueBadge);
-      } else {
-        topRight.appendChild(typeBadge);
-      }
-
-      if (isMilestone && !isOverdueCard) {
-        var milestonePill = document.createElement('span');
-        milestonePill.className = 'badge-tag milestone milestone-pill';
-        setIconText(milestonePill, '✨', 'Milestone');
-        topRight.appendChild(milestonePill);
-      }
 
       var chevronSpan = document.createElement('span');
       chevronSpan.className = 'card-accordion-chevron';
@@ -2726,6 +2713,9 @@
 
       accordionHeading.appendChild(accordionTrigger);
       accordionHeader.appendChild(accordionHeading);
+
+      var headerActions = document.createElement('div');
+      headerActions.className = 'card-header-actions';
 
       var snoozePopover = null;
       if (isSnoozedCard) {
@@ -2739,7 +2729,7 @@
           if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
           handleUnsnoozeCelebration(item);
         });
-        accordionHeader.appendChild(unsnoozeBtn);
+        headerActions.appendChild(unsnoozeBtn);
       } else {
         var snoozeBtn = document.createElement('button');
         snoozeBtn.type = 'button';
@@ -2875,7 +2865,7 @@
           }
         });
 
-        accordionHeader.appendChild(snoozeBtn);
+        headerActions.appendChild(snoozeBtn);
       }
 
       var openInlineEditFromHeader = null;
@@ -2896,10 +2886,40 @@
             openInlineEditFromHeader();
           }
         });
-        accordionHeader.appendChild(headerEditBtn);
+        headerActions.appendChild(headerEditBtn);
       }
 
-      accordionHeader.appendChild(dismissBtn);
+      headerActions.appendChild(dismissBtn);
+      accordionHeader.appendChild(headerActions);
+
+      // Row 2: Date subline, occasion/overdue pill, milestone pill, and custom reminders pill
+      var headerMetaRow = document.createElement('div');
+      headerMetaRow.className = 'card-header-meta-row';
+      headerMetaRow.appendChild(dateSpan);
+
+      if (isOverdueCard) {
+        var overdueBadge = document.createElement('span');
+        overdueBadge.className = 'badge-tag overdue-pill';
+        overdueBadge.textContent =
+          overdueDaysCount === 1 ? '1 day ago' : overdueDaysCount + ' days ago';
+        headerMetaRow.appendChild(overdueBadge);
+      } else {
+        headerMetaRow.appendChild(typeBadge);
+      }
+
+      if (isMilestone && !isOverdueCard) {
+        var milestonePill = document.createElement('span');
+        milestonePill.className = 'badge-tag milestone milestone-pill';
+        setIconText(milestonePill, '✨', 'Milestone');
+        headerMetaRow.appendChild(milestonePill);
+      }
+
+      headerMetaRow.appendChild(cardHeaderCustomLeadPill);
+      headerMetaRow.addEventListener('click', function () {
+        toggleAccordion();
+      });
+      accordionHeader.appendChild(headerMetaRow);
+
       card.appendChild(accordionHeader);
       if (snoozePopover) {
         card.appendChild(snoozePopover);
