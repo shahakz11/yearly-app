@@ -354,6 +354,47 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         AutoGifterCore.resetPartnerCredentials();
       }
 
+      // With zero active gift card partners, selecting Under $30 or Under $60 keeps Budget Filter dropdown visible and renders Show All Budgets reset
+      for (const emptyBudget of ['under_30', 'under_60']) {
+        const emptyResponse = AddOn.onSelectBudgetFilter({
+          parameters: budgetWidget.onChangeAction.parameters,
+          commonEventObject: {
+            formInputs: { budgetFilter: { stringInputs: { value: [emptyBudget] } } },
+          },
+        });
+        expect(emptyResponse.type).toBe('ActionResponse');
+        const emptyCard = emptyResponse.navigation.updateCard;
+        const emptySection = emptyCard.sections.find((s: any) =>
+          s.widgets.some((w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter')
+        );
+        expect(emptySection).toBeDefined();
+        const emptyNotice = emptySection.widgets.find(
+          (w: any) => w.type === 'DecoratedText' && String(w.text || '').includes('$79.95')
+        );
+        expect(emptyNotice).toBeDefined();
+        const resetBtnSet = emptySection.widgets.find(
+          (w: any) =>
+            w.type === 'ButtonSet' && w.buttons.some((b: any) => b.text === 'Show All Budgets')
+        );
+        expect(resetBtnSet).toBeDefined();
+        const resetBtn = resetBtnSet.buttons.find((b: any) => b.text === 'Show All Budgets');
+        expect(resetBtn.onClickAction.functionName).toBe('onSelectBudgetFilter');
+        expect(resetBtn.onClickAction.parameters.budgetFilter).toBe('all');
+
+        // Clicking Show All Budgets restores FloristOne bouquets even when card formInputs still hold the sub-$60 filter
+        const restoredResponse = AddOn.onSelectBudgetFilter({
+          parameters: resetBtn.onClickAction.parameters,
+          commonEventObject: {
+            formInputs: { budgetFilter: { stringInputs: { value: [emptyBudget] } } },
+          },
+        });
+        const restoredCard = restoredResponse.navigation.updateCard;
+        const restoredFlorist = restoredCard.sections.find(
+          (s: any) => s.header && s.header.includes('FloristOne')
+        );
+        expect(restoredFlorist).toBeDefined();
+      }
+
       // Invoking onRegenerateGreeting preserves the active Warm tone and rotates template variants
       const regenResponse = AddOn.onRegenerateGreeting({
         parameters: regenBtn.onClickAction.parameters,
@@ -847,9 +888,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(addrBtnSet.buttons.length).toBe(4);
       const filledButtons = addrBtnSet.buttons.filter((b: any) => b.style === 'FILLED');
       expect(filledButtons.length).toBe(1);
-      expect(addrBtnSet.buttons[1].openLink.url).toMatch(
-        /^https:\/\/www\.ongoody\.com\/send-gift\?/
-      );
+      expect(addrBtnSet.buttons[1].openLink.url).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
       expect(addrBtnSet.buttons[1].openLink.url).toContain('partner=verified_goody_gas_1');
     } finally {
       CoreEngine.resetPartnerCredentials();
@@ -943,9 +982,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       const addrBtnSet = addrSection.widgets.find((w: any) => w.type === 'ButtonSet');
       expect(addrBtnSet.buttons.length).toBe(4);
       expect(addrBtnSet.buttons[1].style).toBe('FILLED');
-      expect(addrBtnSet.buttons[1].openLink.url).toMatch(
-        /^https:\/\/www\.ongoody\.com\/send-gift\?/
-      );
+      expect(addrBtnSet.buttons[1].openLink.url).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
       expect(addrBtnSet.buttons[1].openLink.url).toContain('partner=script_prop_goody_42');
 
       // Blank GIFTCARDS_COM_AFFILIATE_ID stays hidden (fail closed)

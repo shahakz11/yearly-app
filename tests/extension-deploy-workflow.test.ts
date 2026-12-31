@@ -85,6 +85,58 @@ describe('.github/workflows/deploy.yml extension path filter & CWS review-lock g
       );
     });
 
+    it('gates deploy-gas and package-gas-bundle to schedule or workflow_dispatch while keeping verify-gas-bundle in deploy-pr-verification-gate', () => {
+      const verifyGasIdx = deployYml.indexOf('  verify-gas-bundle:');
+      const prGateIdx = deployYml.indexOf('  deploy-pr-verification-gate:');
+      const ciGateIdx = deployYml.indexOf('  ci-gate:');
+      const deployGasIdx = deployYml.indexOf('  deploy-gas:');
+      const pkgGasIdx = deployYml.indexOf('  package-gas-bundle:');
+
+      expect(verifyGasIdx).toBeGreaterThan(-1);
+      expect(prGateIdx).toBeGreaterThan(verifyGasIdx);
+      expect(ciGateIdx).toBeGreaterThan(prGateIdx);
+      expect(deployGasIdx).toBeGreaterThan(ciGateIdx);
+      expect(pkgGasIdx).toBeGreaterThan(deployGasIdx);
+
+      const verifyGasBlock = deployYml.slice(verifyGasIdx, prGateIdx);
+      expect(verifyGasBlock).toContain(
+        "fetch-depth: ${{ github.event_name == 'schedule' && 0 || 1 }}"
+      );
+      expect(verifyGasBlock).toContain("if: github.event_name == 'schedule'");
+      expect(verifyGasBlock).not.toContain(
+        "if: github.event_name == 'push' || github.event_name == 'schedule'"
+      );
+
+      const prGateBlock = deployYml.slice(prGateIdx, ciGateIdx);
+      expect(prGateBlock).toContain('- verify-gas-bundle');
+      expect(prGateBlock).toContain('RESULT_GAS: ${{ needs.verify-gas-bundle.result }}');
+
+      const deployGasBlock = deployYml.slice(deployGasIdx, pkgGasIdx);
+      expect(deployGasBlock).toContain(
+        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&"
+      );
+      expect(deployGasBlock).not.toContain("github.event_name != 'pull_request'");
+      expect(deployGasBlock).toContain("needs.ci-gate.result == 'success' &&");
+      expect(deployGasBlock).toContain("needs.lint-gate.result == 'success' &&");
+      expect(deployGasBlock).toContain("needs.deploy-pr-verification-gate.result == 'success' &&");
+      expect(deployGasBlock).toContain("needs.package-gas-bundle.result == 'success' &&");
+      expect(deployGasBlock).toContain(
+        "(github.event_name == 'workflow_dispatch' || needs.verify-gas-bundle.outputs.gas_changed == 'true')"
+      );
+
+      const pkgGasBlock = deployYml.slice(pkgGasIdx);
+      expect(pkgGasBlock).toContain(
+        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&"
+      );
+      expect(pkgGasBlock).not.toContain("github.event_name != 'pull_request'");
+      expect(pkgGasBlock).toContain("needs.ci-gate.result == 'success' &&");
+      expect(pkgGasBlock).toContain("needs.lint-gate.result == 'success' &&");
+      expect(pkgGasBlock).toContain("needs.deploy-pr-verification-gate.result == 'success' &&");
+      expect(pkgGasBlock).toContain(
+        "(github.event_name == 'workflow_dispatch' || needs.verify-gas-bundle.outputs.gas_changed == 'true')"
+      );
+    });
+
     it('does not add trigger-level paths/paths-ignore filters or suppress errors with continue-on-error / || true', () => {
       const triggerSection = deployYml.slice(0, deployYml.indexOf('\njobs:'));
       expect(triggerSection).not.toMatch(/^\s+paths(-ignore)?:/m);

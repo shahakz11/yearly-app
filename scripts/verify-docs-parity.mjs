@@ -375,6 +375,10 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   const pagesBlockingAnalytics = [];
   const pagesAnalyticsBeforeStylesheet = [];
   const pagesMissingGtmPreconnect = [];
+  const pagesMissingConsentBootstrap = [];
+  const pagesConsentBootstrapOrderViolations = [];
+  const consentBootstrapSnippets = new Map();
+  const pagesMissingDeferredCtaScripts = [];
 
   const addTagForPage = (id, page) => {
     if (!activeTagMap.has(id)) activeTagMap.set(id, []);
@@ -428,6 +432,73 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       )
     ) {
       pagesMissingGtmPreconnect.push(page);
+    }
+
+    // Inline Consent Mode v2 bootstrap must appear in <head> after stylesheets and immediately before async gtag.js
+    const staticGtagRe =
+      /<script\b[^>]*\basync\b[^>]*\bsrc\s*=\s*["']https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=G-2KK154DBE3["'][^>]*>\s*<\/script>/i;
+    const staticGtagMatch = headHtml.match(staticGtagRe);
+    const inlineHeadScripts = [
+      ...headHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
+    ].filter((m) => !/\bsrc\s*=/i.test(m[1]) && !/application\/ld\+json/i.test(m[1]));
+    const consentBootstrapMatch = inlineHeadScripts.find(
+      (m) =>
+        m[2].includes('__yearlyConsentBootstrapped') &&
+        m[2].includes('window.dataLayer') &&
+        m[2].includes("'consent', 'default'") &&
+        m[2].includes('url_passthrough') &&
+        m[2].includes('yearly_consent_choice')
+    );
+    if (!consentBootstrapMatch) {
+      pagesMissingConsentBootstrap.push(page);
+    } else {
+      consentBootstrapSnippets.set(page, consentBootstrapMatch[2].trim());
+      const bootstrapStart = consentBootstrapMatch.index ?? -1;
+      const bootstrapEnd = bootstrapStart + consentBootstrapMatch[0].length;
+      const stylesheetMatches = [
+        ...headHtml.matchAll(/<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*>/gi),
+      ];
+      const lastStylesheetEnd =
+        stylesheetMatches.length > 0
+          ? (stylesheetMatches[stylesheetMatches.length - 1].index ?? 0) +
+            stylesheetMatches[stylesheetMatches.length - 1][0].length
+          : -1;
+      const gtagStart = staticGtagMatch ? (staticGtagMatch.index ?? -1) : -1;
+      const betweenBootstrapAndGtag =
+        gtagStart >= bootstrapEnd ? headHtml.slice(bootstrapEnd, gtagStart) : null;
+      const hasOnlyWhitespaceOrCommentsBetween =
+        betweenBootstrapAndGtag !== null &&
+        betweenBootstrapAndGtag.replace(/<!--[\s\S]*?-->/g, '').trim() === '';
+      if (
+        bootstrapStart <= lastStylesheetEnd ||
+        gtagStart < 0 ||
+        bootstrapEnd > gtagStart ||
+        !hasOnlyWhitespaceOrCommentsBetween
+      ) {
+        pagesConsentBootstrapOrderViolations.push(page);
+      }
+    }
+
+    // CTA scripts (gwm-release-flag.js and install-cta.js) must load with defer in order after analytics.js
+    const gwmTagMatch = html.match(
+      /<script\b[^>]*\bsrc\s*=\s*(?:"[^"]*(?:^|\/)gwm-release-flag\.js(?:[?#][^"]*)?"|'[^']*(?:^|\/)gwm-release-flag\.js(?:[?#][^"]*)?')[^>]*>/i
+    );
+    const installCtaTagMatch = html.match(
+      /<script\b[^>]*\bsrc\s*=\s*(?:"[^"]*(?:^|\/)install-cta\.js(?:[?#][^"]*)?"|'[^']*(?:^|\/)install-cta\.js(?:[?#][^"]*)?')[^>]*>/i
+    );
+    const analyticsIdx = analyticsTagMatch ? (analyticsTagMatch.index ?? -1) : -1;
+    const gwmIdx = gwmTagMatch ? (gwmTagMatch.index ?? -1) : -1;
+    const installCtaIdx = installCtaTagMatch ? (installCtaTagMatch.index ?? -1) : -1;
+    if (
+      !gwmTagMatch ||
+      !installCtaTagMatch ||
+      !/\bdefer\b/i.test(gwmTagMatch[0]) ||
+      !/\bdefer\b/i.test(installCtaTagMatch[0]) ||
+      analyticsIdx < 0 ||
+      gwmIdx <= analyticsIdx ||
+      installCtaIdx <= gwmIdx
+    ) {
+      pagesMissingDeferredCtaScripts.push(page);
     }
 
     const pageDir = path.dirname(path.join(resolvedDocsDir, page));
@@ -501,6 +572,51 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
   } else {
     fail(
       `public HTML page(s) missing https://www.googletagmanager.com preconnect hint: ${pagesMissingGtmPreconnect.join(', ')}`
+    );
+  }
+
+  if (pagesMissingConsentBootstrap.length === 0) {
+    pass(
+      `all ${pageContents.size} public HTML pages include inline Consent Mode v2 bootstrap in <head>`
+    );
+  } else {
+    fail(
+      `public HTML page(s) missing inline Consent Mode v2 bootstrap in <head>: ${pagesMissingConsentBootstrap.join(', ')}`
+    );
+  }
+
+  if (pagesConsentBootstrapOrderViolations.length === 0) {
+    pass(
+      `all ${pageContents.size} public HTML pages place inline Consent Mode v2 bootstrap after stylesheets and immediately before async gtag.js`
+    );
+  } else {
+    fail(
+      `public HTML page(s) have invalid inline Consent Mode v2 bootstrap placement relative to stylesheets or async gtag.js: ${pagesConsentBootstrapOrderViolations.join(', ')}`
+    );
+  }
+
+  const uniqueBootstrapSnippets = new Set(consentBootstrapSnippets.values());
+  if (
+    pagesMissingConsentBootstrap.length === 0 &&
+    consentBootstrapSnippets.size === pageContents.size &&
+    uniqueBootstrapSnippets.size === 1
+  ) {
+    pass(
+      `all ${pageContents.size} public HTML pages share an identical inline Consent Mode v2 bootstrap snippet`
+    );
+  } else if (pagesMissingConsentBootstrap.length === 0) {
+    fail(
+      `inline Consent Mode v2 bootstrap snippet drifted across public HTML pages (${uniqueBootstrapSnippets.size} distinct variants found)`
+    );
+  }
+
+  if (pagesMissingDeferredCtaScripts.length === 0) {
+    pass(
+      `all ${pageContents.size} public HTML pages load gwm-release-flag.js and install-cta.js with defer after analytics.js`
+    );
+  } else {
+    fail(
+      `public HTML page(s) missing defer or valid ordering on gwm-release-flag.js / install-cta.js: ${pagesMissingDeferredCtaScripts.join(', ')}`
     );
   }
 

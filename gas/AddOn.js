@@ -4059,7 +4059,10 @@ function onQuickAddCelebration(e) {
       reminderPrefs && Array.isArray(reminderPrefs.reminders)
         ? reminderPrefs.reminders
         : getUserReminderSettings();
-    var affiliateId = getConfiguredFloristAffiliateId(null, userProps);
+    var quickAddCore = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+    var quickAddScriptProps = readScriptPropertiesBulk();
+    hydratePartnerCredentialsFromScriptProperties(quickAddCore, quickAddScriptProps);
+    var affiliateId = getConfiguredFloristAffiliateId(quickAddCore, userProps, quickAddScriptProps);
 
     var built = buildQuickAddEventResource(
       {
@@ -5137,6 +5140,61 @@ function buildCelebrationCard(
     addresslessSection.addWidget(addrBtnSet);
   }
 
+  var emptyGiftsSection = null;
+  if (bestsellers.length === 0 && unifiedGiftCards.length === 0) {
+    emptyGiftsSection = CardService.newCardSection().setHeader('🎁 Gift Recommendations');
+    if (!budgetDropdownAdded) {
+      var emptyBudgetWidget = buildBudgetFilterDropdownWidget();
+      if (emptyBudgetWidget) {
+        emptyGiftsSection.addWidget(emptyBudgetWidget);
+        budgetDropdownAdded = true;
+      }
+    }
+    var emptyBudgetLabels = {
+      under_30: 'Under $30',
+      under_60: 'Under $60',
+      '75_plus': '$75+',
+      '80_plus': '$80+',
+    };
+    var activeFilterLabel = emptyBudgetLabels[activeBudgetFilter] || 'this budget filter';
+    emptyGiftsSection.addWidget(
+      CardService.newDecoratedText()
+        .setTopLabel('No Matching Gifts')
+        .setText(
+          'No gifts match <b>' +
+            activeFilterLabel +
+            '</b>. FloristOne flower bouquets start at $79.95.'
+        )
+        .setBottomLabel('Reset your budget filter to view all available flower bouquets.')
+        .setWrapText(true)
+    );
+    emptyGiftsSection.addWidget(
+      CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Show All Budgets')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onSelectBudgetFilter')
+              .setParameters({
+                calendarId: String(targetCalId),
+                eventId: String(targetEvtId),
+                recipientName: String(recipientName),
+                celebrationType: String(celebrationType),
+                occasionCategory: String(occasionCategory),
+                milestoneNumber: milestoneNumber !== null ? String(milestoneNumber) : '',
+                milestoneLabel: String(milestoneLabel || ''),
+                isMilestone: isMilestone ? 'true' : 'false',
+                userLocale: String(userLocale || ''),
+                currentTone: String(selectedTone),
+                relationship: String(selectedRelationship),
+                budgetFilter: 'all',
+              })
+          )
+      )
+    );
+  }
+
   if (shouldPrioritizeDigital && giftCardSection) {
     card.addSection(giftCardSection);
     if (addresslessSection) {
@@ -5155,6 +5213,9 @@ function buildCelebrationCard(
     if (giftCardSection) {
       card.addSection(giftCardSection);
     }
+  }
+  if (emptyGiftsSection) {
+    card.addSection(emptyGiftsSection);
   }
 
   // --- SECTION 3: BROWSE ALL GIFTS & BOUQUETS ---
@@ -6171,6 +6232,7 @@ function onOverrideAsCelebration(e) {
       )
       .build();
   }
+  hydratePartnerCredentialsFromScriptProperties(core);
 
   var rawTitle = event.summary ? String(event.summary).trim() : '';
   var existingNotes = event.description || '';
@@ -6285,6 +6347,7 @@ function onTreatAsCelebration(e) {
         eventId: eventId,
       });
     }
+    hydratePartnerCredentialsFromScriptProperties(core);
 
     var resolvedCalId = event._calendarId || calendarId;
     var resolvedCal = event._calendar || null;
@@ -7192,13 +7255,14 @@ function onUndoMarkSent(e) {
  */
 function onSelectBudgetFilter(e) {
   var params = (e && e.parameters) || {};
-  var rawBudget = extractCardFormStringInput(e, 'budgetFilter') || params.budgetFilter || 'all';
-  var allowedBudgets = ['all', 'under_30', 'under_60', '80_plus'];
+  var rawBudget = params.budgetFilter || extractCardFormStringInput(e, 'budgetFilter') || 'all';
+  var allowedBudgets = ['all', 'under_30', 'under_60', '75_plus', '80_plus'];
   var selectedBudget = allowedBudgets.indexOf(rawBudget) !== -1 ? rawBudget : 'all';
   var budgetLabels = {
     all: 'All Budgets',
     under_30: 'Under $30',
     under_60: 'Under $60',
+    '75_plus': '$75+',
     '80_plus': '$80+',
   };
 
@@ -7653,6 +7717,8 @@ function onSyncAllCelebrations(e) {
   }
 
   try {
+    var syncScriptProps = readScriptPropertiesBulk();
+    hydratePartnerCredentialsFromScriptProperties(core, syncScriptProps);
     var params = (e && e.parameters) || {};
     var windowDays = parseSyncWindowDays(e);
     var isContinuation = String(params.isContinuation) === 'true';
@@ -7809,7 +7875,7 @@ function onSyncAllCelebrations(e) {
       : syncObs && typeof syncObs.getGiftHistory === 'function'
         ? syncObs.getGiftHistory()
         : [];
-    var syncAffiliateId = getConfiguredFloristAffiliateId(core, syncUserProps);
+    var syncAffiliateId = getConfiguredFloristAffiliateId(core, syncUserProps, syncScriptProps);
     var syncApplyPrefs = {
       reminders: userReminderPrefs.reminders,
       remindersMuted: userReminderPrefs.remindersMuted,
@@ -8510,6 +8576,8 @@ function autoSyncWeeklyTrigger() {
     var budgetExhausted = false;
 
     try {
+      var weeklyScriptProps = readScriptPropertiesBulk();
+      hydratePartnerCredentialsFromScriptProperties(core, weeklyScriptProps);
       // Self-heal obsolete/duplicate triggers on every background run without requiring manual sync
       pruneObsoleteTriggers(true);
 
@@ -8537,7 +8605,11 @@ function autoSyncWeeklyTrigger() {
         : obs && typeof obs.getGiftHistory === 'function'
           ? obs.getGiftHistory()
           : [];
-      var weeklyAffiliateId = getConfiguredFloristAffiliateId(core, weeklyUserProps);
+      var weeklyAffiliateId = getConfiguredFloristAffiliateId(
+        core,
+        weeklyUserProps,
+        weeklyScriptProps
+      );
       var weeklyApplyPrefs = {
         reminders: weeklyReminderPrefs.reminders,
         remindersMuted: weeklyReminderPrefs.remindersMuted,

@@ -11,8 +11,70 @@ const EXT_MANIFEST_PATH = path.join(ROOT_DIR, 'extension', 'manifest.json');
 const POPUP_HTML_PATH = path.join(ROOT_DIR, 'extension', 'popup', 'popup.html');
 const POPUP_CSS_PATH = path.join(ROOT_DIR, 'extension', 'popup', 'popup.css');
 const CONTENT_CSS_PATH = path.join(ROOT_DIR, 'extension', 'content', 'content.css');
+const CONTENT_JS_PATH = path.join(ROOT_DIR, 'extension', 'content', 'content.js');
+const CONTRAST_TOKENS_CSS_PATH = path.join(ROOT_DIR, 'extension', 'core', 'contrast-tokens.css');
 const SYNC_TOKENS_SCRIPT = path.join(ROOT_DIR, 'scripts', 'sync-design-tokens.mjs');
 const HYGIENE_SCRIPT = path.join(ROOT_DIR, 'scripts', 'verify-repo-hygiene.mjs');
+
+function extractDefinedCustomProps(cssText: string): Set<string> {
+  const defined = new Set<string>();
+  const defRe = /(--(?:yearly|popup|ag)-[a-z0-9-]+)\s*:/gi;
+  let match: RegExpExecArray | null;
+  while ((match = defRe.exec(cssText)) !== null) {
+    defined.add(match[1]);
+  }
+  return defined;
+}
+
+function extractReferencedCustomProps(cssText: string): Set<string> {
+  const referenced = new Set<string>();
+  const refRe = /var\(\s*(--(?:yearly|popup|ag)-[a-z0-9-]+)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = refRe.exec(cssText)) !== null) {
+    referenced.add(match[1]);
+  }
+  return referenced;
+}
+
+function findUndefinedCustomProps(cssText: string, globalDefs: Set<string>): string[] {
+  const localDefs = extractDefinedCustomProps(cssText);
+  const allDefs = new Set([...globalDefs, ...localDefs]);
+  const refs = extractReferencedCustomProps(cssText);
+  return [...refs].filter((name) => !allDefs.has(name)).sort();
+}
+
+function extractHexDeclarations(cssBlock: string): Record<string, string> {
+  const map: Record<string, string> = {};
+  const declRe = /(--(?:yearly|popup|ag)-[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\b/gi;
+  let match: RegExpExecArray | null;
+  while ((match = declRe.exec(cssBlock)) !== null) {
+    map[match[1]] = match[2].toUpperCase();
+  }
+  return map;
+}
+
+function extractModalShadowCssFromContentJs(contentJs: string): string {
+  const startMarker = 'function getModalShadowStyles() {';
+  const startIdx = contentJs.indexOf(startMarker);
+  if (startIdx === -1) {
+    throw new Error('Could not locate getModalShadowStyles() in extension/content/content.js');
+  }
+  const endMarker = "      ].join('\\n');";
+  const endIdx = contentJs.indexOf(endMarker, startIdx);
+  if (endIdx === -1) {
+    throw new Error(
+      'Could not locate end of getModalShadowStyles() in extension/content/content.js'
+    );
+  }
+  const block = contentJs.slice(startIdx, endIdx);
+  const lines: string[] = [];
+  const lineRe = /^\s*'((?:\\'|[^'])*)',\s*$/gm;
+  let match: RegExpExecArray | null;
+  while ((match = lineRe.exec(block)) !== null) {
+    lines.push(match[1].replace(/\\'/g, "'"));
+  }
+  return lines.join('\n');
+}
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace(/^#/, '');
@@ -293,5 +355,141 @@ describe('Shared Yearly Design Tokens & Automated Parity Checks', () => {
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
+  });
+
+  it('rejects any undefined --yearly-*, --popup-*, or --ag-* CSS custom properties in extension/popup/popup.css and extension/content/content.js', () => {
+    const tokensCss = fs.readFileSync(TOKENS_CSS_PATH, 'utf8');
+    const contrastCss = fs.readFileSync(CONTRAST_TOKENS_CSS_PATH, 'utf8');
+    const popupCss = fs.readFileSync(POPUP_CSS_PATH, 'utf8');
+    const contentCss = fs.readFileSync(CONTENT_CSS_PATH, 'utf8');
+    const contentJs = fs.readFileSync(CONTENT_JS_PATH, 'utf8');
+    const shadowCss = extractModalShadowCssFromContentJs(contentJs);
+
+    const globalDefs = new Set([
+      ...extractDefinedCustomProps(tokensCss),
+      ...extractDefinedCustomProps(contrastCss),
+    ]);
+
+    expect(findUndefinedCustomProps(popupCss, globalDefs)).toEqual([]);
+    expect(findUndefinedCustomProps(contentCss, globalDefs)).toEqual([]);
+    expect(findUndefinedCustomProps(shadowCss, globalDefs)).toEqual([]);
+
+    // Verify guard catches synthetic undefined token regressions
+    expect(
+      findUndefinedCustomProps(
+        '.broken { background: var(--yearly-rose-tint); color: var(--ag-text); }',
+        globalDefs
+      )
+    ).toEqual(['--ag-text', '--yearly-rose-tint']);
+  });
+
+  it('prevents hardcoded light overrides on .empty-filter-* rules below dark media blocks in extension/popup/popup.css', () => {
+    const popupCss = fs.readFileSync(POPUP_CSS_PATH, 'utf8');
+    const firstDarkIdx = popupCss.indexOf('@media (prefers-color-scheme: dark)');
+    expect(firstDarkIdx).toBeGreaterThan(-1);
+
+    const afterFirstDark = popupCss.slice(firstDarkIdx);
+    const emptyFilterRuleRe =
+      /(\.empty-filter-(?:icon|title|hint)|\.empty-filter-state\s+\.btn-clear-filters(?::hover)?)\s*\{([^}]*)\}/g;
+    const matchedSelectors: string[] = [];
+    let match: RegExpExecArray | null;
+    while ((match = emptyFilterRuleRe.exec(afterFirstDark)) !== null) {
+      const selector = match[1];
+      const declarations = match[2];
+      matchedSelectors.push(selector);
+      expect(declarations).not.toMatch(/(?:^|[;\s])(?:color|background|border-color)\s*:\s*#/i);
+    }
+    expect(matchedSelectors.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('keeps Shadow DOM :host([data-theme="dark"]) and @media (prefers-color-scheme: dark) tokens in sync and WCAG 2.2 AA (>= 4.5:1)', () => {
+    const contentJs = fs.readFileSync(CONTENT_JS_PATH, 'utf8');
+    const shadowCss = extractModalShadowCssFromContentJs(contentJs);
+
+    const explicitDarkMatch = shadowCss.match(
+      /:host\(\[data-theme="dark"\]\),\s*\.autogifter-modal-backdrop\[data-theme="dark"\]\s*\{([\s\S]*?)\}/
+    );
+    const mediaDarkMatch = shadowCss.match(
+      /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:host\(:not\(\[data-theme="light"\]\)\),\s*\.autogifter-modal-backdrop:not\(\[data-theme="light"\]\)\s*\{([\s\S]*?)\}\s*\}/
+    );
+    expect(explicitDarkMatch).not.toBeNull();
+    expect(mediaDarkMatch).not.toBeNull();
+
+    const explicitDarkTokens = extractHexDeclarations(explicitDarkMatch![1]);
+    const mediaDarkTokens = extractHexDeclarations(mediaDarkMatch![1]);
+
+    const requiredDarkTokens = [
+      '--ag-modal-bg',
+      '--ag-surface-bg',
+      '--ag-text-primary',
+      '--ag-milestone-bg',
+      '--ag-milestone-border',
+      '--ag-milestone-text',
+      '--ag-error-text',
+      '--ag-addressless-border',
+      '--ag-addressless-active-bg',
+      '--ag-addressless-active-border',
+      '--ag-addressless-active-text',
+    ];
+    for (const tokenName of requiredDarkTokens) {
+      expect(explicitDarkTokens[tokenName]).toBeDefined();
+      expect(mediaDarkTokens[tokenName]).toBe(explicitDarkTokens[tokenName]);
+    }
+
+    // Verify WCAG 2.2 AA (>= 4.5:1) contrast for dark mode Calendar modal token pairs
+    expect(
+      contrastRatio(explicitDarkTokens['--ag-text-primary'], explicitDarkTokens['--ag-surface-bg'])
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(
+        explicitDarkTokens['--ag-addressless-active-text'],
+        explicitDarkTokens['--ag-addressless-active-bg']
+      )
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(explicitDarkTokens['--ag-error-text'], explicitDarkTokens['--ag-modal-bg'])
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(explicitDarkTokens['--ag-error-text'], explicitDarkTokens['--ag-surface-bg'])
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(
+        explicitDarkTokens['--ag-milestone-text'],
+        explicitDarkTokens['--ag-milestone-bg']
+      )
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('maintains WCAG 2.2 AA (>= 4.5:1) contrast for dark mode semantic tokens in shared/tokens.json and popup.css', () => {
+    expect(tokens.colors.dark).toBeDefined();
+    expect(
+      contrastRatio(tokens.colors.dark.textPrimary, tokens.colors.dark.surface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.textMuted, tokens.colors.slate['900'])
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.roseActiveText, tokens.colors.dark.roseActiveBg)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.roseActiveText, tokens.colors.dark.roseSurface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.errorText, tokens.colors.dark.surface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.milestoneText, tokens.colors.dark.milestoneBg)
+    ).toBeGreaterThanOrEqual(4.5);
+
+    // Light mode semantic pairs remain WCAG AA (>= 4.5:1)
+    expect(
+      contrastRatio(tokens.colors.semantic.roseActiveText, tokens.colors.semantic.roseActiveBg)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.semantic.milestoneText, tokens.colors.semantic.milestoneBg)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.semantic.errorText, tokens.colors.slate.white)
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });
