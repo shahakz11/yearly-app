@@ -963,9 +963,21 @@ body {
   padding-right: 6px;
 }
 
+.card-accordion-heading {
+  margin: 0;
+  padding: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
 .card-accordion-trigger {
   appearance: none;
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
   min-height: 62px;
   padding: 10px 6px 10px 12px;
@@ -1002,7 +1014,8 @@ body {
   flex: 1 1 auto;
 }
 
-.card-recipient-info h3 {
+.card-recipient-info h3,
+.card-recipient-name {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--popup-text-primary, #0f172a);
@@ -1098,6 +1111,13 @@ body {
 }
 
 .card-subtab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popup-address-delivery-panel,
+.popup-gift-panels-wrap {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3326,7 +3346,8 @@ textarea:focus-visible,
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
   }
 
-  .card-recipient-info h3 {
+  .card-recipient-info h3,
+  .card-recipient-name {
     color: var(--popup-text-primary);
   }
 
@@ -5713,6 +5734,211 @@ textarea:focus-visible,
     color: #ffe4e6;
   }
 }
+
+/* Inline Destination ZIP & Collapsible Floral Facet Filters */
+.popup-zip-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.popup-zip-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.popup-zip-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.popup-zip-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 11.5px;
+}
+
+.popup-zip-save-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #e11d48;
+  background: #fff1f2;
+  color: #be123c;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.popup-zip-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.35;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+
+.popup-zip-status.is-supported {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.popup-zip-status.is-warning {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.popup-zip-fallback-btn {
+  border: 1px solid #d97706;
+  background: #ffffff;
+  color: #92400e;
+  border-radius: 9999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.popup-floral-facets {
+  margin-bottom: 8px;
+}
+
+.popup-floral-facets-toggle {
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.popup-floral-facets-body {
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popup-facet-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.popup-facet-group-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #64748b;
+}
+
+.popup-facet-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.popup-facet-pill {
+  padding: 3px 8px;
+  border-radius: 9999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.popup-facet-pill.active {
+  background: #e11d48;
+  border-color: #e11d48;
+  color: #ffffff;
+}
+
+.popup-facet-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.popup-facet-save-btn,
+.popup-facet-clear-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.popup-facet-save-btn {
+  border: 1px solid #e11d48;
+  background: #e11d48;
+  color: #ffffff;
+}
+
+.popup-facet-clear-btn {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+}
+
+.bouquet-attr-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.bouquet-attr-tag {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 9999px;
+  background: #fff1f2;
+  color: #be123c;
+  border: 1px solid #fecdd3;
+}
+
+.popup-floral-empty-state {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
 
 
 

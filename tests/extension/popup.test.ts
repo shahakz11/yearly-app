@@ -219,6 +219,11 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     core = require('../../extension/core/CoreEngine.js');
     (global as any).AutoGifterCore = core;
 
+    delete require.cache[require.resolve('../../extension/shared/greetingShareProfileUI.js')];
+    (
+      global as any
+    ).AutoGifterGreetingShareProfileUI = require('../../extension/shared/greetingShareProfileUI.js');
+
     delete require.cache[require.resolve('../../extension/storage.js')];
     storage = require('../../extension/storage.js');
     (global as any).AutoGifterStorage = storage;
@@ -5237,6 +5242,75 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         }
       }
     });
+
+    it('supports inline destination ZIP validation, digital gift card fallback, collapsible floral facets, clear-all reset, and saved profile auto-population', async () => {
+      await storage.saveSettings({ recipientRegion: 'US' });
+      const celebration = {
+        id: 'evt-popup-facets',
+        recipientName: 'Clara',
+        occasion: 'birthday',
+        celebrationType: 'birthday',
+        daysUntil: 5,
+        date: new Date(Date.now() + 5 * 86400000).toISOString(),
+      };
+      await storage.saveRecipientProfile('Clara', {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: 'Prefers roses',
+        tags: ['Flowers'],
+        deliveryZip: '10001',
+        floralPreferences: {
+          floralCategory: 'bouquet',
+          colors: ['pink'],
+          stemTypes: ['roses'],
+          vaseIncluded: true,
+          petSafe: false,
+        },
+      });
+
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue([celebration]));
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const card = listEl.querySelector('.celebration-card')!;
+      expect(card).toBeTruthy();
+      const trigger = card.querySelector('.card-accordion-trigger');
+      if (trigger) {
+        trigger.dispatchEvent(new MockEvent('click'));
+      }
+
+      // Saved recipient ZIP auto-populates and forwards zip=10001 into FloristOne order links
+      const zipInput = card.querySelector('.popup-zip-input') as any;
+      expect(zipInput).toBeTruthy();
+      expect(zipInput.value).toBe('10001');
+      const orderLinks = Array.from(card.querySelectorAll('.bouquet-card')) as any[];
+      expect(orderLinks.length).toBeGreaterThan(0);
+      expect(orderLinks[0].href).toContain('zip=10001');
+
+      // Entering an unsupported UK postal code shows warning + digital fallback without blocking manual browsing
+      zipInput.value = 'SW1A 1AA';
+      zipInput.dispatchEvent(new MockEvent('input'));
+      const zipStatus = card.querySelector('.popup-zip-status')!;
+      expect(zipStatus.textContent).toContain('US & Canada');
+      const fallbackBtn = card.querySelector('.popup-zip-fallback-btn');
+      expect(fallbackBtn).toBeTruthy();
+      expect(card.querySelectorAll('.bouquet-card').length).toBeGreaterThan(0);
+
+      // Selecting an impossible facet combination shows clear-all reset button
+      const facetsToggle = card.querySelector('.popup-floral-facets-toggle') as any;
+      expect(facetsToggle).toBeTruthy();
+      facetsToggle.dispatchEvent(new MockEvent('click'));
+      const balloonPill = Array.from(card.querySelectorAll('.popup-facet-pill')).find(
+        (p: any) => p.dataset && p.dataset.facetValue === 'balloon'
+      ) as any;
+      if (balloonPill) {
+        balloonPill.dispatchEvent(new MockEvent('click'));
+        const clearBtn = card.querySelector('.popup-clear-filters-btn') as any;
+        expect(clearBtn).toBeTruthy();
+        clearBtn.dispatchEvent(new MockEvent('click'));
+        expect(card.querySelectorAll('.bouquet-card').length).toBeGreaterThan(0);
+      }
+    });
   });
 
   describe('Overdue queue, per-celebration snooze, and per-recipient lead-time overrides', () => {
@@ -5693,6 +5767,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       });
 
       const getGiftSentSpy = jest.spyOn(storage, 'getGiftSentRecord');
+      const syncSpy = jest
+        .spyOn(storage, 'syncAllCelebrations')
+        .mockResolvedValue({ ok: false, skipped: true } as any);
       try {
         await popup.init();
         const listEl = env.document.getElementById('celebrationsList')!;
@@ -5746,6 +5823,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         dom.statusChips.upcoming.dispatchEvent(new MockEvent('click'));
         expect(dom.countSpan.textContent).toBe('19');
       } finally {
+        syncSpy.mockRestore();
         getGiftSentSpy.mockRestore();
       }
     });
