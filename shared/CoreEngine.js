@@ -65,8 +65,9 @@
         supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'EU', 'AU'],
         isGlobal: true,
         regionLabel: 'Global Digital Delivery',
+        unsupported: false,
         affiliateUrlTemplate:
-          'https://www.giftcards.com/us/en/catalog/product-listing/digital-gift-cards?amount={amount}&partnerId={affiliateId}&subId={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
+          'https://www.giftcards.com/?amount={amount}&partnerId={affiliateId}&subId={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
       },
       {
         id: 'amazon_egift',
@@ -90,6 +91,7 @@
         supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'DE', 'FR', 'JP', 'AU'],
         isGlobal: true,
         regionLabel: 'Global Digital Delivery',
+        unsupported: false,
         directUrlTemplate: 'https://www.amazon.com/dp/B07PCMWTSG?amount={amount}',
         affiliateUrlTemplate:
           'https://www.amazon.com/dp/B07PCMWTSG?amount={amount}&tag={affiliateId}&ascsubtag={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
@@ -116,6 +118,8 @@
         supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'EU'],
         isGlobal: true,
         regionLabel: 'Global Digital Delivery',
+        unsupported: true,
+        unsupportedReason: 'Pending verified affiliate network deep-link template',
         directUrlTemplate: 'https://www.starbucks.com/gift?amount={amount}',
         affiliateUrlTemplate: '',
       },
@@ -141,6 +145,8 @@
         supportedRegions: ['US', 'CA', 'AU'],
         isGlobal: false,
         regionLabel: 'US, CA & AU Digital',
+        unsupported: true,
+        unsupportedReason: 'Pending verified affiliate network deep-link template',
         directUrlTemplate: 'https://www.doordash.com/gift-cards/?amount={amount}',
         affiliateUrlTemplate: '',
       },
@@ -166,6 +172,8 @@
         supportedRegions: ['US'],
         isGlobal: false,
         regionLabel: 'US Only',
+        unsupported: true,
+        unsupportedReason: 'Pending verified affiliate network deep-link template',
         directUrlTemplate: 'https://www.target.com/c/gift-cards/-/N-5xsxu?amount={amount}',
         affiliateUrlTemplate: '',
       },
@@ -191,8 +199,9 @@
         supportedRegions: ['GLOBAL', 'US', 'CA'],
         isGlobal: true,
         regionLabel: 'No Address Needed',
+        unsupported: false,
         affiliateUrlTemplate:
-          'https://www.ongoody.com/send-gift?amount={amount}&occasion={occasion}&partner={affiliateId}&sub_id={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
+          'https://www.ongoody.com/?amount={amount}&occasion={occasion}&partner={affiliateId}&sub_id={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
       },
       {
         id: 'floristone',
@@ -216,6 +225,7 @@
         supportedRegions: ['US', 'CA'],
         isGlobal: false,
         regionLabel: 'US & Canada Delivery',
+        unsupported: false,
         affiliateUrlTemplate:
           'https://www.floristone.com/cart.cfm?dcode={code}&source_id=aff&affiliateid={affiliateId}&sub_id={subId}',
         browseUrlTemplate:
@@ -1256,6 +1266,9 @@
 
     function isPartnerEnabled(partner, overrides, explicitAffiliateId) {
       if (!partner) return false;
+      if (partner.unsupported === true) {
+        return false;
+      }
       if (
         !partner.affiliateUrlTemplate ||
         !/^https:\/\//i.test(String(partner.affiliateUrlTemplate).trim())

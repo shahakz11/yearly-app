@@ -4059,7 +4059,10 @@ function onQuickAddCelebration(e) {
       reminderPrefs && Array.isArray(reminderPrefs.reminders)
         ? reminderPrefs.reminders
         : getUserReminderSettings();
-    var affiliateId = getConfiguredFloristAffiliateId(null, userProps);
+    var quickAddCore = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+    var quickAddScriptProps = readScriptPropertiesBulk();
+    hydratePartnerCredentialsFromScriptProperties(quickAddCore, quickAddScriptProps);
+    var affiliateId = getConfiguredFloristAffiliateId(quickAddCore, userProps, quickAddScriptProps);
 
     var built = buildQuickAddEventResource(
       {
@@ -6171,6 +6174,7 @@ function onOverrideAsCelebration(e) {
       )
       .build();
   }
+  hydratePartnerCredentialsFromScriptProperties(core);
 
   var rawTitle = event.summary ? String(event.summary).trim() : '';
   var existingNotes = event.description || '';
@@ -6285,6 +6289,7 @@ function onTreatAsCelebration(e) {
         eventId: eventId,
       });
     }
+    hydratePartnerCredentialsFromScriptProperties(core);
 
     var resolvedCalId = event._calendarId || calendarId;
     var resolvedCal = event._calendar || null;
@@ -7653,6 +7658,8 @@ function onSyncAllCelebrations(e) {
   }
 
   try {
+    var syncScriptProps = readScriptPropertiesBulk();
+    hydratePartnerCredentialsFromScriptProperties(core, syncScriptProps);
     var params = (e && e.parameters) || {};
     var windowDays = parseSyncWindowDays(e);
     var isContinuation = String(params.isContinuation) === 'true';
@@ -7809,7 +7816,7 @@ function onSyncAllCelebrations(e) {
       : syncObs && typeof syncObs.getGiftHistory === 'function'
         ? syncObs.getGiftHistory()
         : [];
-    var syncAffiliateId = getConfiguredFloristAffiliateId(core, syncUserProps);
+    var syncAffiliateId = getConfiguredFloristAffiliateId(core, syncUserProps, syncScriptProps);
     var syncApplyPrefs = {
       reminders: userReminderPrefs.reminders,
       remindersMuted: userReminderPrefs.remindersMuted,
@@ -8510,6 +8517,8 @@ function autoSyncWeeklyTrigger() {
     var budgetExhausted = false;
 
     try {
+      var weeklyScriptProps = readScriptPropertiesBulk();
+      hydratePartnerCredentialsFromScriptProperties(core, weeklyScriptProps);
       // Self-heal obsolete/duplicate triggers on every background run without requiring manual sync
       pruneObsoleteTriggers(true);
 
@@ -8537,7 +8546,11 @@ function autoSyncWeeklyTrigger() {
         : obs && typeof obs.getGiftHistory === 'function'
           ? obs.getGiftHistory()
           : [];
-      var weeklyAffiliateId = getConfiguredFloristAffiliateId(core, weeklyUserProps);
+      var weeklyAffiliateId = getConfiguredFloristAffiliateId(
+        core,
+        weeklyUserProps,
+        weeklyScriptProps
+      );
       var weeklyApplyPrefs = {
         reminders: weeklyReminderPrefs.reminders,
         remindersMuted: weeklyReminderPrefs.remindersMuted,

@@ -12,6 +12,8 @@
  *   - Uses `--snapshot <path>` JSON file when provided, or
  *   - Queries the read-only Instagram Graph API when `IG_ACCESS_TOKEN` is set
  *   - Falls back to static validation without failing when `IG_ACCESS_TOKEN` is absent
+ *   - Pass `--require-live` (used by scheduled/manual CI) to fail fast when neither
+ *     `--snapshot` nor `IG_ACCESS_TOKEN` is provided
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +27,7 @@ export const CANONICAL_BIO_URL =
   'https://yearly.click/quiz/?utm_source=instagram&utm_medium=bio&utm_campaign=quiz_funnel';
 export const DEFAULT_MAX_DORMANCY_DAYS = 14;
 export const DEFAULT_BASELINE_DATE = '2026-12-28';
+export const DEFAULT_MAX_MEDIA_PAGES = 20;
 export const DEFAULT_REGISTRY_PATH = path.join(
   ROOT_DIR,
   'marketing-kit',
@@ -745,16 +748,18 @@ export function evaluateInstagramHygiene({
 }
 
 /**
- * Fetch a read-only live profile and recent media snapshot from Instagram Graph API.
+ * Fetch a read-only live profile and paginated media snapshot from Instagram Graph API.
  */
 export async function fetchLiveSnapshot({
   accessToken,
   accountId = 'me',
   fetchImpl = globalThis.fetch,
+  maxPages = DEFAULT_MAX_MEDIA_PAGES,
 }) {
   const encodedAccount = encodeURIComponent(accountId);
-  const profileUrl = `https://graph.instagram.com/v21.0/${encodedAccount}?fields=id,username,website,media_count&access_token=${encodeURIComponent(accessToken)}`;
-  const mediaUrl = `https://graph.instagram.com/v21.0/${encodedAccount}/media?fields=id,timestamp,media_product_type,permalink,caption,is_ai_generated&limit=25&access_token=${encodeURIComponent(accessToken)}`;
+  const encodedToken = encodeURIComponent(accessToken);
+  const profileUrl = `https://graph.instagram.com/v21.0/${encodedAccount}?fields=id,username,website,media_count&access_token=${encodedToken}`;
+  const baseMediaUrl = `https://graph.instagram.com/v21.0/${encodedAccount}/media?fields=id,timestamp,media_product_type,permalink,caption,is_ai_generated&limit=25&access_token=${encodedToken}`;
 
   const profileRes = await fetchImpl(profileUrl);
   if (!profileRes.ok) {
@@ -762,12 +767,60 @@ export async function fetchLiveSnapshot({
   }
   const profileData = await profileRes.json();
 
-  const mediaRes = await fetchImpl(mediaUrl);
-  if (!mediaRes.ok) {
-    throw new Error(`Instagram media API returned HTTP ${mediaRes.status}`);
+  const effectiveMaxPages =
+    Number.isInteger(maxPages) && maxPages > 0 ? maxPages : DEFAULT_MAX_MEDIA_PAGES;
+  const mediaList = [];
+  const seenMediaIds = new Set();
+  const seenUrls = new Set();
+  const seenCursors = new Set();
+
+  let nextUrl = baseMediaUrl;
+  let pagesFetched = 0;
+
+  while (nextUrl && pagesFetched < effectiveMaxPages) {
+    if (seenUrls.has(nextUrl)) {
+      break;
+    }
+    seenUrls.add(nextUrl);
+    pagesFetched += 1;
+
+    const mediaRes = await fetchImpl(nextUrl);
+    if (!mediaRes.ok) {
+      throw new Error(`Instagram media API returned HTTP ${mediaRes.status}`);
+    }
+    const mediaData = await mediaRes.json();
+    const pageItems = Array.isArray(mediaData?.data) ? mediaData.data : [];
+
+    for (const item of pageItems) {
+      if (!item || typeof item !== 'object') continue;
+      const rawId = item.id !== undefined && item.id !== null ? String(item.id).trim() : '';
+      if (rawId) {
+        if (seenMediaIds.has(rawId)) continue;
+        seenMediaIds.add(rawId);
+      }
+      mediaList.push(item);
+    }
+
+    const paging = mediaData?.paging;
+    const pagingNext = typeof paging?.next === 'string' ? paging.next.trim() : '';
+    const afterCursor =
+      typeof paging?.cursors?.after === 'string' ? paging.cursors.after.trim() : '';
+
+    if (pagingNext) {
+      if (seenUrls.has(pagingNext)) {
+        break;
+      }
+      nextUrl = pagingNext;
+    } else if (paging?.next !== null && afterCursor && pageItems.length > 0) {
+      if (seenCursors.has(afterCursor)) {
+        break;
+      }
+      seenCursors.add(afterCursor);
+      nextUrl = `${baseMediaUrl}&after=${encodeURIComponent(afterCursor)}`;
+    } else {
+      nextUrl = '';
+    }
   }
-  const mediaData = await mediaRes.json();
-  const mediaList = Array.isArray(mediaData?.data) ? mediaData.data : [];
 
   return {
     id: profileData.id,
@@ -789,6 +842,7 @@ function parseCliArgs(argv) {
     maxDormancyDays: DEFAULT_MAX_DORMANCY_DAYS,
     baselineDate: null,
     prGate: false,
+    requireLive: false,
     json: false,
   };
 
@@ -806,6 +860,8 @@ function parseCliArgs(argv) {
       args.baselineDate = argv[++i];
     } else if (arg === '--pr-gate') {
       args.prGate = true;
+    } else if (arg === '--require-live') {
+      args.requireLive = true;
     } else if (arg === '--json') {
       args.json = true;
     } else if (arg === '--help' || arg === '-h') {
@@ -821,7 +877,7 @@ export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
   const args = parseCliArgs(argv);
   if (args.help) {
     console.log(
-      'Usage: node scripts/check-instagram-hygiene.mjs [--registry <path>] [--snapshot <path>] [--now <iso-or-YYYY-MM-DD>] [--max-dormancy-days <n>] [--baseline-date <YYYY-MM-DD>] [--pr-gate] [--json]'
+      'Usage: node scripts/check-instagram-hygiene.mjs [--registry <path>] [--snapshot <path>] [--now <iso-or-YYYY-MM-DD>] [--max-dormancy-days <n>] [--baseline-date <YYYY-MM-DD>] [--pr-gate] [--require-live] [--json]'
     );
     return 0;
   }
@@ -832,6 +888,8 @@ export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
   }
 
   const registryMarkdown = fs.readFileSync(args.registry, 'utf8');
+  const accessToken = (process.env.IG_ACCESS_TOKEN || '').trim();
+  const accountId = (process.env.IG_ACCOUNT_ID || '').trim() || 'me';
   let liveSnapshot = null;
   let liveModeNote =
     'Live Instagram API check skipped (IG_ACCESS_TOKEN not set); static registry validation only.';
@@ -839,18 +897,42 @@ export async function runInstagramHygieneCheck(argv = process.argv.slice(2)) {
   if (args.snapshot) {
     liveSnapshot = JSON.parse(fs.readFileSync(args.snapshot, 'utf8'));
     liveModeNote = `Live snapshot loaded from ${args.snapshot}`;
-  } else if (process.env.IG_ACCESS_TOKEN) {
-    const accountId = process.env.IG_ACCOUNT_ID || 'me';
+  } else if (accessToken) {
     try {
       liveSnapshot = await fetchLiveSnapshot({
-        accessToken: process.env.IG_ACCESS_TOKEN,
+        accessToken,
         accountId,
       });
-      liveModeNote = `Live Instagram API snapshot fetched for account '${accountId}'`;
+      liveModeNote = `Live Instagram API snapshot fetched for account '${accountId}' (${liveSnapshot.media.length} media item(s))`;
     } catch (err) {
       console.error(`  ✗ Failed to fetch live Instagram API snapshot: ${err.message}`);
       return 1;
     }
+  } else if (args.requireLive) {
+    const setupMessage =
+      'Live Instagram API verification is required (--require-live), but neither --snapshot nor IG_ACCESS_TOKEN is configured. Configure GitHub Actions repository secrets IG_ACCESS_TOKEN (long-lived read-only Instagram Graph API token) and IG_ACCOUNT_ID (29356148547383983) — see marketing-kit/instagram-reels-caption-registry.md — or pass --snapshot <path> for offline snapshot validation.';
+    if (args.json) {
+      const check = { id: 'live_credentials', ok: false, message: setupMessage };
+      console.log(
+        JSON.stringify(
+          {
+            ok: false,
+            passedCount: 0,
+            failedCount: 1,
+            expectedMediaCount: 0,
+            checks: [check],
+            failures: [check],
+            notices: [],
+            liveModeNote: setupMessage,
+          },
+          null,
+          2
+        )
+      );
+    } else {
+      console.error(`  ✗ ${setupMessage}`);
+    }
+    return 1;
   }
 
   const result = evaluateInstagramHygiene({
