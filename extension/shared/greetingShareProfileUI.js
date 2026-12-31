@@ -1,0 +1,803 @@
+/**
+ * Shared greeting composer, 1-tap share bar, clipboard handler, and inline
+ * recipient profile (interest tags + debounced notes + external sync) UI
+ * factory for Chrome Extension MV3 content and popup surfaces.
+ */
+(function (root, factory) {
+  if (typeof exports === 'object' && typeof module !== 'undefined') {
+    module.exports = factory();
+  } else if (typeof define === 'function' && define.amd) {
+    define([], factory);
+  } else {
+    var uiModule = factory();
+    root.AutoGifterGreetingShareProfileUI = uiModule;
+    if (typeof globalThis !== 'undefined') {
+      globalThis.AutoGifterGreetingShareProfileUI = uiModule;
+    }
+  }
+})(
+  typeof globalThis !== 'undefined'
+    ? globalThis
+    : typeof self !== 'undefined'
+      ? self
+      : typeof window !== 'undefined'
+        ? window
+        : this,
+  function () {
+    'use strict';
+
+    var GREETING_TONES = ['warm', 'fun', 'formal'];
+    var TONE_LABELS = { warm: 'Warm', fun: 'Fun', formal: 'Formal' };
+    var RELATIONSHIP_OPTIONS = [
+      { value: 'friend', label: 'Friend' },
+      { value: 'family', label: 'Family' },
+      { value: 'partner', label: 'Partner' },
+      { value: 'colleague', label: 'Colleague' },
+      { value: 'client', label: 'Client' },
+    ];
+    var VALID_RELATIONSHIPS = RELATIONSHIP_OPTIONS.map(function (o) {
+      return o.value;
+    });
+
+    var DEFAULT_MAX_NOTE_LENGTH = 300;
+    var DEFAULT_MAX_PROFILE_TAGS = 10;
+    var DEFAULT_MAX_TAG_LENGTH = 40;
+    var DEFAULT_NOTES_DEBOUNCE_MS = 400;
+    var DEFAULT_COPY_RESET_MS = 1500;
+    var DEFAULT_SHARE_HINT =
+      'Copy, WhatsApp & Email share the greeting until you paste a gift link';
+    var COPY_ERROR_HINT = 'Could not copy — copy manually from the box above';
+
+    function buildEmailSubject(celebrationType, recipientName) {
+      return celebrationType === 'sympathy'
+        ? 'Thinking of you, ' + recipientName
+        : celebrationType === 'get_well'
+          ? 'Get Well Soon, ' + recipientName
+          : celebrationType === 'thank_you'
+            ? 'Thank You, ' + recipientName + '!'
+            : celebrationType === 'memorial_day'
+              ? 'Memorial Day Wishes, ' + recipientName
+              : 'Happy ' +
+                (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') +
+                ', ' +
+                recipientName +
+                '!';
+    }
+
+    function buildFallbackShareState(greeting, emailSubject) {
+      var trimmed = String(greeting || '').trim();
+      return {
+        state: 'empty',
+        checked: false,
+        disabled: true,
+        badgeText: 'Greeting only',
+        isGreetingOnly: true,
+        hintText: DEFAULT_SHARE_HINT,
+        isError: false,
+        giftContext: {
+          giftLink: '',
+          brandName: undefined,
+          amount: undefined,
+          source: 'none',
+        },
+        copyText: trimmed,
+        whatsappUrl: 'https://api.whatsapp.com/send?text=' + encodeURIComponent(trimmed),
+        emailUrl:
+          'mailto:?subject=' +
+          encodeURIComponent(emailSubject) +
+          '&body=' +
+          encodeURIComponent(trimmed),
+      };
+    }
+
+    function resolveDefaultA11yHelpers() {
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterA11yHelpers) {
+        return globalThis.AutoGifterA11yHelpers;
+      }
+      if (typeof window !== 'undefined' && window.AutoGifterA11yHelpers) {
+        return window.AutoGifterA11yHelpers;
+      }
+      return null;
+    }
+
+    function createGreetingShareProfileUI(options) {
+      var opts = options || {};
+      var core = opts.core || null;
+      var recipientName = opts.recipientName || 'Friend';
+      var recipientKey = opts.recipientKey || '';
+      var celebrationType = opts.celebrationType || 'birthday';
+      var milestoneNumber = opts.milestoneNumber;
+      var initialProfile = opts.initialProfile || null;
+      var classes = opts.classes || {};
+
+      var maxNoteLength =
+        typeof opts.maxNoteLength === 'number' ? opts.maxNoteLength : DEFAULT_MAX_NOTE_LENGTH;
+      var maxProfileTags =
+        typeof opts.maxProfileTags === 'number' ? opts.maxProfileTags : DEFAULT_MAX_PROFILE_TAGS;
+      var maxTagLength =
+        typeof opts.maxTagLength === 'number' ? opts.maxTagLength : DEFAULT_MAX_TAG_LENGTH;
+      var notesDebounceMs =
+        typeof opts.notesDebounceMs === 'number' ? opts.notesDebounceMs : DEFAULT_NOTES_DEBOUNCE_MS;
+      var copyResetMs =
+        typeof opts.copyResetMs === 'number' ? opts.copyResetMs : DEFAULT_COPY_RESET_MS;
+
+      var renderIconText = typeof opts.renderIconText === 'function' ? opts.renderIconText : null;
+      var buildShareStateParams =
+        typeof opts.buildShareStateParams === 'function' ? opts.buildShareStateParams : null;
+      var onPersistProfile =
+        typeof opts.onPersistProfile === 'function' ? opts.onPersistProfile : null;
+      var onCopyAnnounce = typeof opts.onCopyAnnounce === 'function' ? opts.onCopyAnnounce : null;
+      var getActiveElement =
+        typeof opts.getActiveElement === 'function'
+          ? opts.getActiveElement
+          : function () {
+              return typeof document !== 'undefined' ? document.activeElement : null;
+            };
+      var getA11yHelpers =
+        typeof opts.getA11yHelpers === 'function' ? opts.getA11yHelpers : resolveDefaultA11yHelpers;
+
+      function setLabel(el, icon, text) {
+        if (renderIconText) {
+          renderIconText(el, icon, text);
+        } else {
+          el.textContent = icon ? icon + ' ' + text : text;
+        }
+      }
+
+      var activeTone =
+        initialProfile && GREETING_TONES.indexOf(initialProfile.tone) !== -1
+          ? initialProfile.tone
+          : GREETING_TONES[0];
+      var toneIndex = GREETING_TONES.indexOf(activeTone);
+      if (toneIndex === -1) toneIndex = 0;
+
+      var activeRelationship =
+        initialProfile && VALID_RELATIONSHIPS.indexOf(initialProfile.relationship) !== -1
+          ? initialProfile.relationship
+          : 'friend';
+
+      var activeNotes =
+        initialProfile && typeof initialProfile.notes === 'string'
+          ? initialProfile.notes.slice(0, maxNoteLength)
+          : '';
+
+      var activeTags =
+        initialProfile && Array.isArray(initialProfile.tags)
+          ? initialProfile.tags.slice(0, maxProfileTags)
+          : [];
+
+      var includeGiftLink = true;
+      var pastedClaimUrl = '';
+      var hadValidClaimUrl = false;
+      var copyResetTimer = null;
+      var notesSaveTimer = null;
+
+      function generateCurrentGreeting() {
+        if (core && typeof core.generateGreeting === 'function') {
+          return core.generateGreeting({
+            recipientName: recipientName,
+            celebrationType: celebrationType,
+            tone: activeTone,
+            relationship: activeRelationship,
+            milestoneNumber: milestoneNumber,
+          });
+        }
+        return 'Happy ' + celebrationType + ', ' + recipientName + '! 🎉';
+      }
+
+      function getProfileState() {
+        return {
+          tone: activeTone,
+          relationship: activeRelationship,
+          notes: activeNotes,
+          tags: activeTags.slice(),
+        };
+      }
+
+      // --- TONE PILLS ---
+      var tonePillsGroup = document.createElement('div');
+      tonePillsGroup.className = classes.tonePillsGroup || 'autogifter-tone-pills';
+      tonePillsGroup.setAttribute('role', 'group');
+      tonePillsGroup.setAttribute('aria-label', 'Message tone');
+
+      var toneButtons = [];
+      GREETING_TONES.forEach(function (tone, idx) {
+        var tBtn = document.createElement('button');
+        tBtn.type = 'button';
+        tBtn.className =
+          (classes.tonePill || 'autogifter-tone-pill') + (tone === activeTone ? ' active' : '');
+        tBtn.dataset.tone = tone;
+        tBtn.setAttribute('aria-pressed', tone === activeTone ? 'true' : 'false');
+        tBtn.textContent = TONE_LABELS[tone];
+        tBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          toneIndex = idx;
+          activeTone = tone;
+          updateTonePills();
+          greetingTextarea.value = generateCurrentGreeting();
+          updateShareLinks();
+          persistProfileNow({ tone: activeTone });
+        });
+        toneButtons.push(tBtn);
+        tonePillsGroup.appendChild(tBtn);
+      });
+
+      function updateTonePills() {
+        for (var i = 0; i < toneButtons.length; i++) {
+          var isCurrent = toneButtons[i].dataset.tone === activeTone;
+          if (isCurrent) {
+            toneButtons[i].classList.add('active');
+            toneButtons[i].setAttribute('aria-pressed', 'true');
+          } else {
+            toneButtons[i].classList.remove('active');
+            toneButtons[i].setAttribute('aria-pressed', 'false');
+          }
+        }
+      }
+
+      // --- RELATIONSHIP SELECTOR ---
+      var relationshipSelect = document.createElement('select');
+      relationshipSelect.className = classes.relationshipSelect || 'autogifter-relationship-select';
+      relationshipSelect.setAttribute('aria-label', 'Relationship');
+      RELATIONSHIP_OPTIONS.forEach(function (opt) {
+        var optionEl = document.createElement('option');
+        optionEl.value = opt.value;
+        optionEl.textContent = opt.label;
+        if (opt.value === activeRelationship) {
+          optionEl.selected = true;
+        }
+        relationshipSelect.appendChild(optionEl);
+      });
+      relationshipSelect.value = activeRelationship;
+      relationshipSelect.addEventListener('change', function (e) {
+        e.stopPropagation();
+        activeRelationship = relationshipSelect.value || 'friend';
+        greetingTextarea.value = generateCurrentGreeting();
+        updateShareLinks();
+        persistProfileNow({ relationship: activeRelationship });
+      });
+
+      // --- REGENERATE BUTTON ---
+      var regenerateBtn = document.createElement('button');
+      regenerateBtn.type = 'button';
+      regenerateBtn.className = classes.regenerateBtn || 'autogifter-btn-regenerate';
+      setLabel(regenerateBtn, '🔄', 'Regenerate');
+      regenerateBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        toneIndex = (toneIndex + 1) % GREETING_TONES.length;
+        activeTone = GREETING_TONES[toneIndex];
+        updateTonePills();
+        greetingTextarea.value = generateCurrentGreeting();
+        updateShareLinks();
+        persistProfileNow({ tone: activeTone });
+      });
+
+      // --- GREETING TEXTAREA ---
+      var greetingTextarea = document.createElement('textarea');
+      greetingTextarea.className = classes.greetingTextarea || 'autogifter-greeting-input';
+      greetingTextarea.rows = typeof opts.greetingRows === 'number' ? opts.greetingRows : 4;
+      greetingTextarea.setAttribute(
+        'aria-label',
+        opts.greetingAriaLabel || 'Personalized greeting'
+      );
+      greetingTextarea.value = generateCurrentGreeting();
+      greetingTextarea.addEventListener('input', function () {
+        updateShareLinks();
+      });
+
+      // --- CLAIM LINK INPUT ---
+      var claimLinkWrap = document.createElement('div');
+      claimLinkWrap.className = classes.claimLinkWrap || 'autogifter-claim-link-wrap';
+
+      var claimLinkLabel = document.createElement('label');
+      claimLinkLabel.className = classes.claimLinkLabel || 'autogifter-claim-link-label';
+      claimLinkLabel.textContent = 'Paste claim link to share (optional)';
+
+      var claimLinkInput = document.createElement('input');
+      claimLinkInput.type = 'url';
+      claimLinkInput.className = classes.claimLinkInput || 'autogifter-claim-link-input';
+      claimLinkInput.placeholder = 'https://...';
+      claimLinkInput.setAttribute('aria-label', 'Attach gift link for ' + recipientName);
+      claimLinkInput.addEventListener('input', function () {
+        pastedClaimUrl = claimLinkInput.value || '';
+        var hasValidClaimNow = Boolean(
+          core &&
+          typeof core.sanitizeClaimUrl === 'function' &&
+          core.sanitizeClaimUrl(pastedClaimUrl)
+        );
+        if (!hadValidClaimUrl && hasValidClaimNow) {
+          includeGiftLink = true;
+        }
+        hadValidClaimUrl = hasValidClaimNow;
+        updateShareLinks();
+      });
+
+      claimLinkWrap.appendChild(claimLinkLabel);
+      claimLinkWrap.appendChild(claimLinkInput);
+
+      // --- INCLUDE GIFT LINK TOGGLE & STATUS BADGE ---
+      var shareToggleRow = document.createElement('div');
+      shareToggleRow.className = classes.shareToggleRow || 'autogifter-share-toggle-row';
+
+      var includeGiftLabel = document.createElement('label');
+      includeGiftLabel.className = classes.shareToggleLabel || 'autogifter-share-toggle-label';
+
+      var includeGiftCheckbox = document.createElement('input');
+      includeGiftCheckbox.type = 'checkbox';
+      includeGiftCheckbox.className =
+        classes.includeGiftCheckbox || 'autogifter-include-gift-checkbox';
+      includeGiftCheckbox.checked = false;
+      includeGiftCheckbox.disabled = true;
+      includeGiftCheckbox.setAttribute(
+        'aria-label',
+        opts.includeGiftAriaLabel || 'Include gift link in Copy, WhatsApp, and Email share'
+      );
+
+      var includeGiftText = document.createElement('span');
+      includeGiftText.textContent = 'Include gift link';
+
+      includeGiftLabel.appendChild(includeGiftCheckbox);
+      includeGiftLabel.appendChild(includeGiftText);
+
+      var shareStatusBadge = document.createElement('span');
+      shareStatusBadge.className = classes.shareStatusBadge || 'autogifter-share-status-badge';
+      shareStatusBadge.setAttribute('aria-live', 'polite');
+
+      shareToggleRow.appendChild(includeGiftLabel);
+      shareToggleRow.appendChild(shareStatusBadge);
+
+      var shareHint = document.createElement('p');
+      shareHint.className = classes.shareHint || 'autogifter-share-hint';
+      shareHint.setAttribute('aria-live', 'polite');
+      shareHint.textContent = DEFAULT_SHARE_HINT;
+
+      // --- 1-TAP SHARE ACTION BAR ---
+      var shareRow = document.createElement('div');
+      shareRow.className = classes.shareRow || 'autogifter-share-row';
+
+      var copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = classes.copyBtn || 'autogifter-btn-copy';
+      setLabel(copyBtn, '📋', 'Copy');
+
+      var whatsappLink = document.createElement('a');
+      whatsappLink.className = classes.whatsappLink || 'autogifter-btn-whatsapp';
+      whatsappLink.target = '_blank';
+      whatsappLink.rel = 'noopener noreferrer';
+      setLabel(whatsappLink, '💬', 'WhatsApp');
+      whatsappLink.addEventListener('click', function (e) {
+        e.stopPropagation();
+      });
+
+      var emailLink = document.createElement('a');
+      emailLink.className = classes.emailLink || 'autogifter-btn-email';
+      setLabel(emailLink, '✉️', 'Email');
+      emailLink.addEventListener('click', function (e) {
+        e.stopPropagation();
+      });
+
+      function getActiveShareState() {
+        var msg = greetingTextarea.value || '';
+        var emailSubject = buildEmailSubject(celebrationType, recipientName);
+        if (core && typeof core.resolveShareState === 'function') {
+          var params = buildShareStateParams
+            ? buildShareStateParams({
+                greeting: msg,
+                subject: emailSubject,
+                includeGiftLink: includeGiftLink,
+                claimUrl: pastedClaimUrl,
+              })
+            : {
+                greeting: msg,
+                subject: emailSubject,
+                includeGiftLink: includeGiftLink,
+                claimUrl: pastedClaimUrl,
+                occasion: celebrationType,
+                recipientName: recipientName,
+              };
+          return core.resolveShareState(params);
+        }
+        return buildFallbackShareState(msg, emailSubject);
+      }
+
+      function updateShareLinks() {
+        var shareState = getActiveShareState();
+        includeGiftCheckbox.checked = shareState.checked;
+        includeGiftCheckbox.disabled = shareState.disabled;
+        if (shareState.disabled) {
+          includeGiftLabel.classList.add('is-disabled');
+        } else {
+          includeGiftLabel.classList.remove('is-disabled');
+        }
+        shareStatusBadge.textContent = shareState.badgeText;
+        if (shareState.isGreetingOnly) {
+          shareStatusBadge.classList.add('greeting-only');
+        } else {
+          shareStatusBadge.classList.remove('greeting-only');
+        }
+        shareHint.textContent = shareState.hintText;
+        if (shareState.isError) {
+          shareHint.classList.add('error');
+        } else {
+          shareHint.classList.remove('error');
+        }
+        whatsappLink.href = shareState.whatsappUrl;
+        whatsappLink.setAttribute('href', shareState.whatsappUrl);
+        emailLink.href = shareState.emailUrl;
+        emailLink.setAttribute('href', shareState.emailUrl);
+      }
+
+      includeGiftCheckbox.addEventListener('change', function (e) {
+        e.stopPropagation();
+        includeGiftLink = Boolean(includeGiftCheckbox.checked);
+        updateShareLinks();
+      });
+
+      function showCopyError() {
+        if (copyResetTimer) {
+          clearTimeout(copyResetTimer);
+          copyResetTimer = null;
+        }
+        setLabel(copyBtn, '📋', 'Copy');
+        copyBtn.classList.remove('copied');
+        shareHint.textContent = COPY_ERROR_HINT;
+        shareHint.classList.add('error');
+      }
+
+      copyBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var shareState = getActiveShareState();
+        var textToCopy = shareState.copyText;
+        if (
+          typeof navigator === 'undefined' ||
+          !navigator.clipboard ||
+          typeof navigator.clipboard.writeText !== 'function'
+        ) {
+          showCopyError();
+          return;
+        }
+        try {
+          Promise.resolve(navigator.clipboard.writeText(textToCopy)).then(
+            function () {
+              shareHint.textContent = shareState.hintText;
+              if (shareState.isError) {
+                shareHint.classList.add('error');
+              } else {
+                shareHint.classList.remove('error');
+              }
+              if (copyResetTimer) {
+                clearTimeout(copyResetTimer);
+              }
+              setLabel(copyBtn, '✓', 'Copied!');
+              copyBtn.classList.add('copied');
+              if (onCopyAnnounce) {
+                onCopyAnnounce('Greeting copied to clipboard');
+              }
+              copyResetTimer = setTimeout(function () {
+                setLabel(copyBtn, '📋', 'Copy');
+                copyBtn.classList.remove('copied');
+                copyResetTimer = null;
+              }, copyResetMs);
+            },
+            function () {
+              showCopyError();
+            }
+          );
+        } catch (_) {
+          showCopyError();
+        }
+      });
+
+      shareRow.appendChild(copyBtn);
+      shareRow.appendChild(whatsappLink);
+      shareRow.appendChild(emailLink);
+      updateShareLinks();
+
+      // --- RECIPIENT NOTES & GIFT IDEAS (INLINE PROFILE) ---
+      var notesSection = document.createElement('div');
+      notesSection.className = classes.notesSection || 'autogifter-notes-section';
+      notesSection.dataset.recipientKey = recipientKey;
+
+      var notesHeader = document.createElement('div');
+      notesHeader.className = classes.notesHeader || 'autogifter-notes-header';
+
+      var notesTitle = document.createElement('span');
+      notesTitle.className = classes.notesTitle || 'autogifter-notes-title';
+      notesTitle.textContent = 'Recipient Notes & Gift Ideas';
+
+      var notesSavedBadge = document.createElement('span');
+      notesSavedBadge.className =
+        (classes.notesSaved || 'autogifter-notes-saved') + (initialProfile ? '' : ' hidden');
+      notesSavedBadge.setAttribute('aria-live', 'polite');
+      if (initialProfile) {
+        setLabel(notesSavedBadge, '✓', 'Saved');
+      } else {
+        notesSavedBadge.textContent = '';
+      }
+
+      notesHeader.appendChild(notesTitle);
+      notesHeader.appendChild(notesSavedBadge);
+
+      var tagsRow = document.createElement('div');
+      tagsRow.className = classes.tagsRow || 'autogifter-tags-row';
+
+      var addTagBtn = document.createElement('button');
+      addTagBtn.type = 'button';
+      addTagBtn.className = classes.addTagBtn || 'autogifter-add-tag-btn';
+      addTagBtn.setAttribute('aria-label', 'Add interest tag for ' + recipientName);
+      setLabel(addTagBtn, '+', 'Add tag');
+
+      var tagInput = document.createElement('input');
+      tagInput.type = 'text';
+      tagInput.className = (classes.tagInput || 'autogifter-tag-input') + ' hidden';
+      tagInput.maxLength = maxTagLength;
+      tagInput.placeholder = 'e.g. Peonies';
+      tagInput.setAttribute('aria-label', 'New interest tag for ' + recipientName);
+
+      var giftNotesInput = document.createElement('textarea');
+      giftNotesInput.className = classes.giftNotesInput || 'autogifter-gift-notes-input';
+      giftNotesInput.rows = 2;
+      giftNotesInput.maxLength = maxNoteLength;
+      giftNotesInput.placeholder = 'Add gift ideas, favorite flowers, or personal notes...';
+      giftNotesInput.setAttribute('aria-label', 'Gift notes for ' + recipientName);
+      giftNotesInput.value = activeNotes;
+
+      var tagRemoveClass = classes.tagRemove || 'autogifter-tag-remove';
+      var tagRemoveSelector = '.' + tagRemoveClass;
+      var tagChipClass = classes.tagChip || 'autogifter-tag-chip';
+      var tagChipAccentClass = classes.tagChipAccent || 'autogifter-tag-chip--accent';
+
+      function showSavedBadge() {
+        notesSavedBadge.classList.remove('hidden');
+        setLabel(notesSavedBadge, '✓', 'Saved');
+      }
+
+      function persistProfileNow(patch) {
+        if (!recipientKey || !onPersistProfile) return;
+        var payload = {
+          tone: activeTone,
+          relationship: activeRelationship,
+          notes: activeNotes,
+          tags: activeTags.slice(),
+        };
+        if (patch && typeof patch === 'object') {
+          if (patch.tone !== undefined) payload.tone = patch.tone;
+          if (patch.relationship !== undefined) payload.relationship = patch.relationship;
+          if (patch.notes !== undefined) payload.notes = patch.notes;
+          if (patch.tags !== undefined) payload.tags = patch.tags.slice();
+        }
+        onPersistProfile(payload, showSavedBadge);
+      }
+
+      function renderTagChips(focusOptions) {
+        tagsRow.innerHTML = '';
+        for (var ti = 0; ti < activeTags.length; ti++) {
+          (function (tagVal, tagIdx) {
+            var chip = document.createElement('span');
+            chip.className = tagChipClass + (tagIdx === 0 ? ' ' + tagChipAccentClass : '');
+            var labelSpan = document.createElement('span');
+            labelSpan.textContent = tagVal;
+            var removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = tagRemoveClass;
+            removeBtn.setAttribute('aria-label', 'Remove tag ' + tagVal);
+            removeBtn.textContent = '×';
+            removeBtn.addEventListener('click', function (e) {
+              e.stopPropagation();
+              activeTags = activeTags.filter(function (_, idx) {
+                return idx !== tagIdx;
+              });
+              renderTagChips({ action: 'remove', removedIndex: tagIdx });
+              persistProfileNow({ tags: activeTags });
+            });
+            chip.appendChild(labelSpan);
+            chip.appendChild(removeBtn);
+            tagsRow.appendChild(chip);
+          })(activeTags[ti], ti);
+        }
+        if (activeTags.length >= maxProfileTags) {
+          addTagBtn.classList.add('hidden');
+        } else {
+          addTagBtn.classList.remove('hidden');
+        }
+        tagsRow.appendChild(addTagBtn);
+        tagsRow.appendChild(tagInput);
+
+        if (focusOptions && focusOptions.action) {
+          var a11y = getA11yHelpers();
+          if (a11y && typeof a11y.restoreTagFocus === 'function') {
+            a11y.restoreTagFocus({
+              action: focusOptions.action,
+              container: tagsRow,
+              removeButtonSelector: tagRemoveSelector,
+              removedIndex: focusOptions.removedIndex,
+              addButton: addTagBtn,
+            });
+          }
+        }
+      }
+
+      function commitTagInput(commitOpts) {
+        var shouldRestoreFocus = Boolean(commitOpts && commitOpts.restoreFocus);
+        var raw = String(tagInput.value || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, maxTagLength)
+          .trim();
+        tagInput.value = '';
+        tagInput.classList.add('hidden');
+        var didAdd = false;
+        if (raw && activeTags.length < maxProfileTags) {
+          var lower = raw.toLowerCase();
+          var exists = activeTags.some(function (t) {
+            return String(t).toLowerCase() === lower;
+          });
+          if (!exists) {
+            activeTags = activeTags.concat([raw]);
+            renderTagChips();
+            persistProfileNow({ tags: activeTags });
+            didAdd = true;
+          }
+        }
+        if (shouldRestoreFocus) {
+          var a11y = getA11yHelpers();
+          if (a11y && typeof a11y.restoreTagFocus === 'function') {
+            a11y.restoreTagFocus({
+              action: 'dismiss',
+              container: tagsRow,
+              removeButtonSelector: tagRemoveSelector,
+              addButton: addTagBtn,
+            });
+          }
+        }
+        return didAdd;
+      }
+
+      addTagBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        tagInput.classList.remove('hidden');
+        if (typeof tagInput.focus === 'function') {
+          tagInput.focus();
+        }
+      });
+
+      tagInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          commitTagInput({ restoreFocus: true });
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          tagInput.value = '';
+          tagInput.classList.add('hidden');
+          var a11yEsc = getA11yHelpers();
+          if (a11yEsc && typeof a11yEsc.restoreTagFocus === 'function') {
+            a11yEsc.restoreTagFocus({
+              action: 'dismiss',
+              container: tagsRow,
+              removeButtonSelector: tagRemoveSelector,
+              addButton: addTagBtn,
+            });
+          }
+        }
+      });
+
+      tagInput.addEventListener('blur', function () {
+        if (!tagInput.classList.contains('hidden')) {
+          commitTagInput();
+        }
+      });
+
+      giftNotesInput.addEventListener('input', function () {
+        var nextNotes = String(giftNotesInput.value || '').slice(0, maxNoteLength);
+        if (giftNotesInput.value !== nextNotes) {
+          giftNotesInput.value = nextNotes;
+        }
+        activeNotes = nextNotes;
+        if (notesSaveTimer !== null) {
+          clearTimeout(notesSaveTimer);
+        }
+        notesSaveTimer = setTimeout(function () {
+          notesSaveTimer = null;
+          persistProfileNow({ notes: activeNotes });
+        }, notesDebounceMs);
+      });
+
+      function applyExternalProfile(profile) {
+        var nextTone =
+          profile && GREETING_TONES.indexOf(profile.tone) !== -1 ? profile.tone : GREETING_TONES[0];
+        var nextRel =
+          profile && VALID_RELATIONSHIPS.indexOf(profile.relationship) !== -1
+            ? profile.relationship
+            : 'friend';
+        var nextNotes =
+          profile && typeof profile.notes === 'string' ? profile.notes.slice(0, maxNoteLength) : '';
+        var nextTags =
+          profile && Array.isArray(profile.tags) ? profile.tags.slice(0, maxProfileTags) : [];
+        var greetingChanged = nextTone !== activeTone || nextRel !== activeRelationship;
+        activeTone = nextTone;
+        toneIndex = GREETING_TONES.indexOf(activeTone);
+        if (toneIndex === -1) toneIndex = 0;
+        activeRelationship = nextRel;
+        updateTonePills();
+        relationshipSelect.value = activeRelationship;
+        if (greetingChanged) {
+          greetingTextarea.value = generateCurrentGreeting();
+          updateShareLinks();
+        }
+        var currentActiveEl = getActiveElement();
+        var isFocused = currentActiveEl === giftNotesInput;
+        if (!isFocused && giftNotesInput.value !== nextNotes) {
+          activeNotes = nextNotes;
+          giftNotesInput.value = nextNotes;
+        }
+        var isTagInputOpen = !tagInput.classList.contains('hidden');
+        var tagsChanged =
+          nextTags.length !== activeTags.length ||
+          nextTags.some(function (t, idx) {
+            return t !== activeTags[idx];
+          });
+        if (!isTagInputOpen && tagsChanged) {
+          var wasAddTagFocused = currentActiveEl === addTagBtn;
+          activeTags = nextTags;
+          renderTagChips();
+          if (wasAddTagFocused && typeof addTagBtn.focus === 'function') {
+            addTagBtn.focus();
+          }
+        }
+        if (profile) {
+          showSavedBadge();
+        } else {
+          notesSavedBadge.classList.add('hidden');
+          notesSavedBadge.textContent = '';
+        }
+      }
+
+      renderTagChips();
+      notesSection.appendChild(notesHeader);
+      notesSection.appendChild(tagsRow);
+      notesSection.appendChild(giftNotesInput);
+
+      return {
+        elements: {
+          tonePillsGroup: tonePillsGroup,
+          relationshipSelect: relationshipSelect,
+          regenerateBtn: regenerateBtn,
+          greetingTextarea: greetingTextarea,
+          claimLinkWrap: claimLinkWrap,
+          claimLinkInput: claimLinkInput,
+          shareToggleRow: shareToggleRow,
+          includeGiftCheckbox: includeGiftCheckbox,
+          shareStatusBadge: shareStatusBadge,
+          shareHint: shareHint,
+          shareRow: shareRow,
+          copyBtn: copyBtn,
+          whatsappLink: whatsappLink,
+          emailLink: emailLink,
+          notesSection: notesSection,
+          notesHeader: notesHeader,
+          notesSavedBadge: notesSavedBadge,
+          tagsRow: tagsRow,
+          addTagBtn: addTagBtn,
+          tagInput: tagInput,
+          giftNotesInput: giftNotesInput,
+        },
+        updateShareLinks: updateShareLinks,
+        applyExternalProfile: applyExternalProfile,
+        getProfileState: getProfileState,
+        showSavedBadge: showSavedBadge,
+        getActiveShareState: getActiveShareState,
+      };
+    }
+
+    return {
+      GREETING_TONES: GREETING_TONES,
+      TONE_LABELS: TONE_LABELS,
+      RELATIONSHIP_OPTIONS: RELATIONSHIP_OPTIONS,
+      buildEmailSubject: buildEmailSubject,
+      buildFallbackShareState: buildFallbackShareState,
+      createGreetingShareProfileUI: createGreetingShareProfileUI,
+    };
+  }
+);
