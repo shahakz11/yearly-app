@@ -52,18 +52,34 @@
   box-shadow: 0 0 0 3px #ffffff;
 }
 
+.autogifter-badge[data-yearly-theme='dark'] {
+  background: rgba(30, 32, 37, 0.92);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 81, 106, 0.45);
+}
+
+.autogifter-badge[data-yearly-theme='dark']:hover {
+  background: rgba(40, 42, 47, 0.98);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 178, 183, 0.65);
+}
+
+.autogifter-badge[data-yearly-theme='dark']:focus-visible {
+  outline: 2px solid #ffb2b7;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px #111318;
+}
+
 @media (prefers-color-scheme: dark) {
-  .autogifter-badge {
+  .autogifter-badge:not([data-yearly-theme='light']) {
     background: rgba(30, 32, 37, 0.92);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 81, 106, 0.45);
   }
 
-  .autogifter-badge:hover {
+  .autogifter-badge:not([data-yearly-theme='light']):hover {
     background: rgba(40, 42, 47, 0.98);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 178, 183, 0.65);
   }
 
-  .autogifter-badge:focus-visible {
+  .autogifter-badge:not([data-yearly-theme='light']):focus-visible {
     outline: 2px solid #ffb2b7;
     outline-offset: 2px;
     box-shadow: 0 0 0 3px #111318;

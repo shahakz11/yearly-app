@@ -3333,6 +3333,15 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
         const expectedRing = scheme === 'light' ? 'rgb(190, 18, 60)' : 'rgb(255, 178, 183)';
         const expectedInner = scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(15, 23, 42)';
         await calPage.emulateMedia({ colorScheme: scheme });
+        // Mirror Google Calendar Light/Dark surface since detectCalendarTheme() is DOM-first
+        await calPage.evaluate((mode) => {
+          document.body.style.backgroundColor = mode === 'dark' ? '#131314' : '#f8fafc';
+          document.body.style.color = mode === 'dark' ? '#e3e3e3' : '#0f172a';
+          const grid = document.querySelector('[role="main"]') as HTMLElement | null;
+          if (grid) {
+            grid.style.backgroundColor = mode === 'dark' ? '#282a2f' : '#e2e8f0';
+          }
+        }, scheme);
         await badge.click();
 
         const host = calPage.locator('#autogifter-modal-host');
