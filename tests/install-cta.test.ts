@@ -673,7 +673,9 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
         event_label: 'workspace_addon_result_primary_mobile',
         cta_channel: 'workspace_marketplace',
         cta_location: 'result_primary',
+        install_slot: 'quiz_results',
         detected_platform: 'mobile',
+        device_type: 'mobile',
         quiz_tier: 'improviser',
         utm_source: 'whatsapp',
         utm_medium: 'social',
@@ -683,8 +685,36 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       expect(workspaceClicks).toHaveLength(1);
       expect(workspaceClicks[0][2]).toMatchObject({
         event_label: 'workspace_addon_result_primary_mobile',
+        install_slot: 'quiz_results',
         detected_platform: 'mobile',
+        device_type: 'mobile',
       });
+    });
+
+    it('registers zero click listeners and delegates all store click tracking to analytics.js', () => {
+      const installCtaCode = fs.readFileSync(INSTALL_CTA_PATH, 'utf8');
+      expect(installCtaCode).not.toContain('GOOGLE_ADS_CONVERSION_SEND_TO');
+      expect(installCtaCode).not.toMatch(/addEventListener\(\s*['"]click['"]/);
+
+      const quizResults = createInstallSlot('quiz_results');
+      const { dataLayer, dispatchClick, YearlyInstallCta } = runInstallCtaSandbox({
+        url: 'https://yearly.click/quiz/',
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+        slots: [quizResults.slot],
+        loadAnalytics: false,
+      });
+
+      expect(Object.keys(YearlyInstallCta).sort()).toEqual([
+        '_initialized',
+        'applyAdaptiveCtas',
+        'detectPlatform',
+        'getPlatform',
+        'urls',
+      ]);
+
+      dispatchClick(quizResults.primary);
+      expect(dataLayer).toHaveLength(0);
     });
 
     it('decorates dynamically rewritten Workspace Marketplace CTAs with stored UTM params (without gclid) before user click', () => {
