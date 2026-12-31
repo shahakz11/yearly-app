@@ -36,15 +36,31 @@
       /(?:\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)|\d{1,4})[\s.-]?\d{2,4}[\s.-]?\d{3,4}|\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\b\d{3}[\s.-]\d{3}[\s.-]\d{4}\b)/g;
     var URL_WITH_PARAMS_RE = /https?:\/\/[^\s"'<>]+[?#][^\s"'<>]*/gi;
 
-    // Celebration event title patterns in free-text strings
+    // Secret token patterns in free-text strings (deterministic, linear-time)
+    var TOKEN_KV_RE =
+      /\b(access_token|refresh_token|id_token)(["']?\s*[=:]\s*)(?:"([^"]*)"|'([^']*)'|(?!\[REDACTED_)([^\s&'",;)}\][]+))/gi;
+    var BEARER_TOKEN_RE =
+      /\b(Bearer)[ \t]+(?=[A-Za-z0-9._~+/=-]*[0-9._~+/=-]|[A-Za-z0-9._~+/=-]{16,})[A-Za-z0-9._~+/=-]{6,}/gi;
+    var GOOGLE_OAUTH_TOKEN_RE = /\bya29\.[A-Za-z0-9._~+/-]{5,}[A-Za-z0-9_~+/-]/g;
+    var JWT_RE = /\beyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}/g;
+
+    // Celebration event title patterns in free-text strings (Unicode-aware, linear-time)
     var POSSESSIVE_CELEBRATION_RE =
-      /\b[A-Z][a-zA-Z0-9.'-]*(?:\s+(?:&|and)\s+[A-Z][a-zA-Z0-9.'-]*|\s+[A-Z][a-zA-Z0-9.'-]*){0,3}['’]s\s+(?:\d+(?:st|nd|rd|th)\s+)?(?:birthday|bday|anniversary|wedding|graduation|baby\s+shower|retirement|milestone|celebration|party)\b/gi;
+      /(?<![\p{L}\p{M}0-9_])[\p{L}][\p{L}\p{M}0-9.'-]*(?:[ \t]+(?:&|and)[ \t]+[\p{L}][\p{L}\p{M}0-9.'-]*|[ \t]+[\p{L}][\p{L}\p{M}0-9.'-]*){0,3}['’]s[ \t]+(?:\d+(?:st|nd|rd|th)[ \t]+)?(?:birthday|b-?day|anniversary|wedding(?:[ \t]+anniversary)?|graduation|baby[ \t]+shower|retirement|milestone|celebration|party|memorial(?:[ \t]+service)?)(?![\p{L}\p{M}0-9_])/giu;
+    var GERMAN_POSSESSIVE_CELEBRATION_RE =
+      /(?<![\p{L}\p{M}0-9_])(?:[\p{L}][\p{L}\p{M}0-9.'-]*[ \t]+)?[\p{L}][\p{L}\p{M}0-9.'-]*(?:s|['’])[ \t]+(?:\d+\.[ \t]+)?(?:geburtstag|wiegenfest|hochzeitstag|ehejubiläum|jubiläum|jubilaeum|jahrestag|abschlussfeier|ruhestand|verlobung|babyparty|einweihungsfeier|einweihungsparty)(?![\p{L}\p{M}0-9_])/giu;
     var PREFIXED_CELEBRATION_RE =
-      /\b(?:happy\s+)?(?:birthday|bday|anniversary|celebration)\s*(?::|-|for|of)\s*[A-Z][a-zA-Z0-9.'-]*(?:\s+(?:&|and)\s+[A-Z][a-zA-Z0-9.'-]*|\s+[A-Z][a-zA-Z0-9.'-]*){0,3}/gi;
+      /(?<![\p{L}\p{M}0-9_])(?:happy[ \t]+)?(?:birthday|b-?day|anniversary|celebration|baby[ \t]+shower|graduation|retirement)[ \t]*(?::|-|(?:for|of)[ \t]+)[ \t]*[\p{L}][\p{L}\p{M}0-9.'-]*(?:[ \t]+(?:&|and)[ \t]+[\p{L}][\p{L}\p{M}0-9.'-]*|[ \t]+[\p{L}][\p{L}\p{M}0-9.'-]*){0,3}/giu;
+    var MULTILINGUAL_CELEBRATION_RE =
+      /(?<![\p{L}\p{M}0-9_])(?:(?:feliz|joyeux|bon|bonne|buon|buona|frohen|alles[ \t]+gute[ \t]+zum|herzlichen[ \t]+glückwunsch[ \t]+zum)[ \t]+)?(?:cumpleaños|cumpleanos|cumple|aniversario(?:[ \t]+de[ \t]+bodas)?|aniversário(?:[ \t]+de[ \t]+casamento)?|graduación|jubilación|anniversaire(?:[ \t]+de[ \t]+(?:mariage|rencontre))?|départ[ \t]+à[ \t]+la[ \t]+retraite|depart[ \t]+a[ \t]+la[ \t]+retraite|pot[ \t]+de[ \t]+départ|fiançailles|remise[ \t]+de[ \t]+diplôme|geburtstag|wiegenfest|hochzeitstag|ehejubiläum|jubiläum|jubilaeum|jahrestag|abschlussfeier|ruhestand|verlobung|babyparty|compleanno|anniversario(?:[ \t]+di[ \t]+matrimonio)?|festa[ \t]+di[ \t]+laurea|pensionamento|fidanzamento|casamento|formatura)(?:[ \t]+\d{1,3}\.?)?(?:[ \t]*(?::|-)[ \t]*|[ \t]+(?:de|del|da|do|dos|das|du|des|di|della|para|pour|per|von|für|fuer)[ \t]+|[ \t]+d['’])[\p{L}][\p{L}\p{M}0-9.'-]*(?:[ \t]+(?:&|et|und|y|e)[ \t]+[\p{L}][\p{L}\p{M}0-9.'-]*|[ \t]+[\p{L}][\p{L}\p{M}0-9.'-]*){0,2}/giu;
+    var MULTILINGUAL_GREETING_RE =
+      /(?<![\p{L}\p{M}0-9_])(?:feliz[ \t]+(?:cumpleaños|cumpleanos|cumple|aniversario|aniversário)|(?:joyeux|bon)[ \t]+anniversaire|buon[ \t]+(?:compleanno|anniversario))[ \t]+[\p{L}][\p{L}\p{M}0-9.'-]*(?:[ \t]+(?:&|et|y|e)[ \t]+[\p{L}][\p{L}\p{M}0-9.'-]*|[ \t]+[\p{L}][\p{L}\p{M}0-9.'-]*){0,2}/giu;
+    var HEBREW_CELEBRATION_RE =
+      /(?<![\p{L}\p{M}0-9_])(?:יום[\s-]הולדת|יומולדת|יום[ \t]+נישוא(?:ין|ים))(?:[ \t]+\d{1,3})?(?:[ \t]+(?:של[ \t]+|ל-?[ \t]*)|[ \t]*(?::|-)[ \t]*)[\p{L}][\p{L}\p{M}0-9.'"״׳-]*(?:[ \t]+[\p{L}][\p{L}\p{M}0-9.'"״׳-]*){0,2}/gu;
     var KV_NAME_RE =
-      /\b(celebrant|recipient|recipientName|celebrantName)\s*([=:])\s*(?:"([^"]*)"|'([^']*)'|([^\s,;}\]]+))/gi;
+      /\b(celebrant|recipient|recipientName|celebrantName)\s*([=:])\s*(?:"([^"]*)"|'([^']*)'|(?!\[REDACTED_)([^\s\r\n,;|}\])]+(?:[ \t]+[^\s\r\n,;|}\])]+)*))/gi;
     var KV_TITLE_RE =
-      /\b(eventTitle|rawTitle|title|summary)\s*([=:])\s*(?:"([^"]*)"|'([^']*)'|([^\n,;}\]]+))/gi;
+      /\b(eventTitle|rawTitle|title|summary)\s*([=:])\s*(?:"([^"]*)"|'([^']*)'|(?!\[REDACTED_)([^\s\r\n,;|}\]]+(?:[ \t]+[^\s\r\n,;|}\]]+)*))/gi;
 
     // Sensitive metadata keys (lowercased)
     var NAME_KEYS = {
@@ -102,6 +118,12 @@
     var SECRET_KEYS = {
       token: true,
       authtoken: true,
+      accesstoken: true,
+      access_token: true,
+      refreshtoken: true,
+      refresh_token: true,
+      idtoken: true,
+      id_token: true,
       telemetryauthtoken: true,
       secret: true,
       apikey: true,
@@ -177,13 +199,21 @@
       // 1. Scrub URLs with query strings or hash fragments
       str = str.replace(URL_WITH_PARAMS_RE, '[REDACTED_URL]');
 
-      // 2. Scrub email addresses
+      // 2. Scrub free-text OAuth tokens, Bearer headers, JWTs, and raw token parameters
+      str = str.replace(TOKEN_KV_RE, function (_m, key, sep) {
+        return key + sep + '[REDACTED_SECRET]';
+      });
+      str = str.replace(BEARER_TOKEN_RE, '$1 [REDACTED_SECRET]');
+      str = str.replace(GOOGLE_OAUTH_TOKEN_RE, '[REDACTED_SECRET]');
+      str = str.replace(JWT_RE, '[REDACTED_SECRET]');
+
+      // 3. Scrub email addresses
       str = str.replace(EMAIL_RE, '[REDACTED_EMAIL]');
 
-      // 3. Scrub phone numbers
+      // 4. Scrub phone numbers
       str = str.replace(PHONE_RE, '[REDACTED_PHONE]');
 
-      // 4. Scrub key=value celebrant/title patterns
+      // 5. Scrub key=value celebrant/title patterns
       str = str.replace(KV_NAME_RE, function (_m, key, sep) {
         return key + sep + '[REDACTED_NAME]';
       });
@@ -191,11 +221,15 @@
         return key + sep + '[REDACTED_TITLE]';
       });
 
-      // 5. Scrub possessive & prefixed celebration event titles
+      // 6. Scrub possessive, prefixed, and multilingual celebration event titles
       str = str.replace(POSSESSIVE_CELEBRATION_RE, '[REDACTED_EVENT_TITLE]');
+      str = str.replace(GERMAN_POSSESSIVE_CELEBRATION_RE, '[REDACTED_EVENT_TITLE]');
       str = str.replace(PREFIXED_CELEBRATION_RE, '[REDACTED_EVENT_TITLE]');
+      str = str.replace(MULTILINGUAL_CELEBRATION_RE, '[REDACTED_EVENT_TITLE]');
+      str = str.replace(MULTILINGUAL_GREETING_RE, '[REDACTED_EVENT_TITLE]');
+      str = str.replace(HEBREW_CELEBRATION_RE, '[REDACTED_EVENT_TITLE]');
 
-      // 6. Scrub any explicit known PII values (e.g. celebrant names / event titles from metadata)
+      // 7. Scrub any explicit known PII values (e.g. celebrant names / event titles from metadata)
       if (Array.isArray(extraValues) && extraValues.length > 0) {
         for (var i = 0; i < extraValues.length; i++) {
           var val = extraValues[i];
