@@ -5863,6 +5863,55 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     });
   });
 
+  describe('Shared reminder copy and header subtitle parity', () => {
+    it('uses aligned Calendar Gifting Assistant subtitle and avoids hardcoded 7d & 3d in popup.html', () => {
+      const fs = require('fs');
+      const path = require('path');
+      const html = fs.readFileSync(
+        path.resolve(__dirname, '../../extension/popup/popup.html'),
+        'utf8'
+      );
+      expect(html).toContain('Calendar Gifting Assistant');
+      expect(html).not.toContain('Google Calendar Assistant');
+      expect(html).not.toContain('Repeat yearly with 7d &amp; 3d reminders');
+    });
+
+    it('dynamically updates #quickAddRepeatLabel for custom lead days, single day, and muted states', async () => {
+      const repeatLabel = env.document.createElement('span');
+      repeatLabel.id = 'quickAddRepeatLabel';
+      repeatLabel.textContent = 'Repeat yearly with active reminders';
+      env.document.body.appendChild(repeatLabel);
+
+      const syncSpy = jest
+        .spyOn(storage, 'syncAllCelebrations')
+        .mockResolvedValue({ ok: false, skipped: true } as any);
+      try {
+        await storage.saveSettings({
+          reminders: [14, 3],
+          remindersMuted: false,
+        });
+        await popup.init();
+        expect(repeatLabel.textContent).toBe('Repeat yearly with 14d & 3d reminders');
+
+        await storage.saveSettings({
+          reminders: [14],
+          remindersMuted: false,
+        });
+        await popup.init();
+        expect(repeatLabel.textContent).toBe('Repeat yearly with 14d reminder');
+
+        await storage.saveSettings({
+          reminders: [],
+          remindersMuted: true,
+        });
+        await popup.init();
+        expect(repeatLabel.textContent).toBe('Repeat yearly (reminders off)');
+      } finally {
+        syncSpy.mockRestore();
+      }
+    });
+  });
+
   describe('Debounced popup search, lookup caching, and unchanged render skipping', () => {
     beforeEach(() => {
       if (popup && typeof popup.resetCelebrationFilters === 'function') {

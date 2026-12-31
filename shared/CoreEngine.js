@@ -2216,6 +2216,29 @@
       return names.slice(0, -1).join(', ') + ', and ' + names[names.length - 1];
     }
 
+    var AFFILIATE_DISCLOSURE_HEADING = 'Yearly is free & affiliate-supported';
+
+    function formatReminderSummary(days) {
+      if (!Array.isArray(days) || days.length === 0) return '';
+      var formatted = [];
+      var seen = {};
+      for (var i = 0; i < days.length; i++) {
+        var raw = days[i];
+        if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') continue;
+        var num = Number(raw);
+        if (!isFinite(num) || num < 0) continue;
+        var rounded = Math.round(num);
+        var key = String(rounded);
+        if (Object.prototype.hasOwnProperty.call(seen, key)) continue;
+        seen[key] = true;
+        formatted.push(rounded + 'd');
+      }
+      if (formatted.length === 0) return '';
+      if (formatted.length === 1) return formatted[0];
+      if (formatted.length === 2) return formatted[0] + ' & ' + formatted[1];
+      return formatted.join(', ');
+    }
+
     function buildAffiliateDisclosure(options) {
       var opts = options || {};
       var variant = opts.variant || 'modal';
@@ -3598,6 +3621,8 @@
       isNorthAmericaRegion: isNorthAmericaRegion,
       getPartnerById: getPartnerById,
       getActivePartners: getActivePartners,
+      AFFILIATE_DISCLOSURE_HEADING: AFFILIATE_DISCLOSURE_HEADING,
+      formatReminderSummary: formatReminderSummary,
       buildAffiliateDisclosure: buildAffiliateDisclosure,
       getPartnersForSurface: getPartnersForSurface,
       isValidCalendarDate: isValidCalendarDate,

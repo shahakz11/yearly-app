@@ -118,7 +118,10 @@
     var hasKnownDatedOAuthCache = false;
     var cachedAffiliateId = null;
     var cachedRecipientRegion = null;
+    var cachedReminderDays = null;
+    var cachedRemindersMuted = false;
     var activeModalRegionController = null;
+    var activeModalStatusRenderer = null;
     var MAX_PENDING_SCAN_ROOTS = 50;
     var chipClassificationCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
     var chipToBadgeMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
@@ -983,6 +986,122 @@
       }
     }
 
+    function normalizeModalReminderDays(raw) {
+      if (!Array.isArray(raw)) return null;
+      var out = [];
+      for (var i = 0; i < raw.length; i++) {
+        var n = Number(raw[i]);
+        if (isFinite(n) && n >= 0) out.push(Math.round(n));
+      }
+      return out;
+    }
+
+    function applyConfiguredReminderState(rawDays, rawMuted) {
+      var changed = false;
+      if (typeof rawMuted === 'boolean') {
+        if (cachedRemindersMuted !== rawMuted) changed = true;
+        cachedRemindersMuted = rawMuted;
+      }
+      if (Array.isArray(rawDays)) {
+        var normalized = normalizeModalReminderDays(rawDays);
+        cachedReminderDays = normalized;
+        if (normalized.length === 0 && typeof rawMuted !== 'boolean') {
+          cachedRemindersMuted = true;
+        } else if (normalized.length > 0 && typeof rawMuted !== 'boolean') {
+          cachedRemindersMuted = false;
+        }
+        changed = true;
+      }
+      if (changed && typeof activeModalStatusRenderer === 'function') {
+        try {
+          activeModalStatusRenderer();
+        } catch (_) {}
+      }
+    }
+
+    function loadConfiguredReminders() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem('autogifter_settings');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+              applyConfiguredReminderState(parsed.reminders, parsed.remindersMuted);
+            }
+          }
+        }
+      } catch (_) {}
+
+      if (typeof chrome !== 'undefined' && chrome.storage) {
+        if (chrome.storage.local && chrome.storage.local.get) {
+          try {
+            chrome.storage.local.get(['reminders', 'remindersMuted'], function (res) {
+              if (
+                res &&
+                (Array.isArray(res.reminders) || typeof res.remindersMuted === 'boolean')
+              ) {
+                applyConfiguredReminderState(res.reminders, res.remindersMuted);
+              }
+            });
+          } catch (_) {}
+        }
+        if (chrome.storage.sync && chrome.storage.sync.get) {
+          try {
+            chrome.storage.sync.get(['reminders', 'remindersMuted'], function (res) {
+              if (
+                res &&
+                (Array.isArray(res.reminders) || typeof res.remindersMuted === 'boolean')
+              ) {
+                applyConfiguredReminderState(res.reminders, res.remindersMuted);
+              }
+            });
+          } catch (_) {}
+        }
+      }
+    }
+
+    function getConfiguredReminderDays(params) {
+      if (params && params.remindersMuted === true) return [];
+      if (params && Array.isArray(params.reminders)) {
+        return normalizeModalReminderDays(params.reminders) || [];
+      }
+      if (cachedRemindersMuted) return [];
+      if (Array.isArray(cachedReminderDays)) return cachedReminderDays;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem('autogifter_settings');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+              if (parsed.remindersMuted === true) return [];
+              if (Array.isArray(parsed.reminders)) {
+                return normalizeModalReminderDays(parsed.reminders) || [];
+              }
+            }
+          }
+        }
+      } catch (_) {}
+      return [7, 3];
+    }
+
+    function formatModalPauseRemindersPrompt(core, days) {
+      var summary =
+        core && typeof core.formatReminderSummary === 'function'
+          ? core.formatReminderSummary(days)
+          : Array.isArray(days) && days.length > 0
+            ? days.length === 1
+              ? days[0] + 'd'
+              : days.length === 2
+                ? days[0] + 'd & ' + days[1] + 'd'
+                : days.join('d, ') + 'd'
+            : '';
+      if (!summary) {
+        return 'Already ordered a gift? Mark it as sent to track it.';
+      }
+      var noun = Array.isArray(days) && days.length === 1 ? 'reminder' : 'reminders';
+      return 'Already ordered a gift? Pause ' + summary + ' ' + noun + '.';
+    }
+
     if (
       typeof chrome !== 'undefined' &&
       chrome.storage &&
@@ -992,6 +1111,12 @@
       chrome.storage.onChanged.addListener(function (changes) {
         if (changes && changes.floristAffiliateId && changes.floristAffiliateId.newValue) {
           cachedAffiliateId = String(changes.floristAffiliateId.newValue).trim();
+        }
+        if (changes && (changes.reminders || changes.remindersMuted)) {
+          applyConfiguredReminderState(
+            changes.reminders ? changes.reminders.newValue : undefined,
+            changes.remindersMuted ? changes.remindersMuted.newValue : undefined
+          );
         }
         if (changes && changes.recipientRegion) {
           var nextRegion = normalizeModalRecipientRegion(changes.recipientRegion.newValue);
@@ -1049,6 +1174,7 @@
     }
     loadConfiguredAffiliateId();
     loadConfiguredRecipientRegion();
+    loadConfiguredReminders();
     loadIgnoredEvents();
     loadGiftHistoryCache();
     loadRecipientProfilesCache();
@@ -2788,6 +2914,7 @@
     function closeGiftModal() {
       activeModalProfileController = null;
       activeModalRegionController = null;
+      activeModalStatusRenderer = null;
       if (activeDialogController) {
         var controllerToClose = activeDialogController;
         activeDialogController = null;
@@ -3090,7 +3217,10 @@
           giftStatusBar.classList.remove('is-sent');
           var pendingText = document.createElement('span');
           pendingText.className = 'autogifter-gift-status-text';
-          pendingText.textContent = 'Already ordered a gift? Pause 7d & 3d reminders.';
+          pendingText.textContent = formatModalPauseRemindersPrompt(
+            core,
+            getConfiguredReminderDays(params)
+          );
 
           var markBtn = document.createElement('button');
           markBtn.type = 'button';
@@ -3119,6 +3249,7 @@
         }
       }
 
+      activeModalStatusRenderer = renderGiftStatusBar;
       renderGiftStatusBar();
 
       // Region Bar (auto-detected with 1-click toggle)
@@ -5001,6 +5132,9 @@
       updateTabVisibility();
       if (!explicitRegion) {
         loadConfiguredRecipientRegion();
+      }
+      if (!params || (params.reminders === undefined && params.remindersMuted === undefined)) {
+        loadConfiguredReminders();
       }
 
       var columnsContainer = document.createElement('div');

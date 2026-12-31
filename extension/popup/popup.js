@@ -764,13 +764,66 @@
       }
     }
 
+    function formatReminderSummarySafe(days) {
+      var core = getCoreEngine();
+      if (core && typeof core.formatReminderSummary === 'function') {
+        return core.formatReminderSummary(days);
+      }
+      if (!Array.isArray(days) || days.length === 0) return '';
+      var formatted = [];
+      for (var i = 0; i < days.length; i++) {
+        var n = Number(days[i]);
+        if (isFinite(n) && n >= 0) formatted.push(Math.round(n) + 'd');
+      }
+      if (formatted.length === 0) return '';
+      if (formatted.length === 1) return formatted[0];
+      if (formatted.length === 2) return formatted[0] + ' & ' + formatted[1];
+      return formatted.join(', ');
+    }
+
+    function updateQuickAddRepeatLabel(overrideDays, overrideMuted) {
+      if (typeof document === 'undefined') return;
+      var labelEl = document.getElementById('quickAddRepeatLabel');
+      if (!labelEl) return;
+      var isMuted =
+        typeof overrideMuted === 'boolean'
+          ? overrideMuted
+          : Boolean(currentSettings && currentSettings.remindersMuted === true);
+      var days = isMuted
+        ? []
+        : Array.isArray(overrideDays)
+          ? overrideDays
+          : currentSettings && Array.isArray(currentSettings.reminders)
+            ? currentSettings.reminders
+            : [7, 3];
+      var summary = formatReminderSummarySafe(days);
+      if (!summary) {
+        labelEl.textContent = 'Repeat yearly (reminders off)';
+        return;
+      }
+      var noun = days.length === 1 ? 'reminder' : 'reminders';
+      labelEl.textContent = 'Repeat yearly with ' + summary + ' ' + noun;
+    }
+
     function updateRemindersSummaryText() {
       if (typeof document === 'undefined') return;
+      var enableToggle = document.getElementById('enableRemindersToggle');
+      var hasReminderControls = Boolean(
+        enableToggle ||
+        (typeof document.querySelectorAll === 'function' &&
+          document.querySelectorAll('.reminder-checkbox').length > 0)
+      );
+      var days = hasReminderControls
+        ? getSelectedReminderDays()
+        : currentSettings && Array.isArray(currentSettings.reminders)
+          ? currentSettings.reminders
+          : [7, 3];
+      var isMuted = hasReminderControls
+        ? (enableToggle && !enableToggle.checked) || days.length === 0
+        : Boolean(currentSettings && currentSettings.remindersMuted === true) || days.length === 0;
+      updateQuickAddRepeatLabel(isMuted ? [] : days, isMuted);
       var summaryEl = document.getElementById('remindersSummaryText');
       if (!summaryEl) return;
-      var enableToggle = document.getElementById('enableRemindersToggle');
-      var days = getSelectedReminderDays();
-      var isMuted = (enableToggle && !enableToggle.checked) || days.length === 0;
       if (isMuted) {
         summaryEl.textContent = 'Celebration Reminders: Off';
         return;
@@ -1517,23 +1570,20 @@
     }
 
     function getPausedRemindersLabel() {
-      var reminders =
-        currentSettings && Array.isArray(currentSettings.reminders)
+      var isMuted = Boolean(currentSettings && currentSettings.remindersMuted === true);
+      var reminders = isMuted
+        ? []
+        : currentSettings && Array.isArray(currentSettings.reminders)
           ? currentSettings.reminders
           : [7, 3];
-      if (!reminders || reminders.length === 0) {
+      var summary = formatReminderSummarySafe(reminders);
+      if (!summary) {
         return 'Reminders paused';
       }
-      var formatted = reminders.map(function (d) {
-        return d + 'd';
-      });
-      if (formatted.length === 1) {
-        return formatted[0] + ' reminder paused';
+      if (reminders.length === 1) {
+        return summary + ' reminder paused';
       }
-      if (formatted.length === 2) {
-        return formatted[0] + ' & ' + formatted[1] + ' reminders paused';
-      }
-      return formatted.join(', ') + ' reminders paused';
+      return summary + ' reminders paused';
     }
 
     function resolveItemGiftSentRecord(item) {

@@ -4007,7 +4007,7 @@ function onCalendarHomepage(_e, renderOptions) {
     section.addWidget(windowSelect);
 
     var syncBtn = CardService.newTextButton()
-      .setText('⚡ Sync All Celebrations')
+      .setText('⚡ Scan Calendar')
       .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
       .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'));
 
@@ -4599,7 +4599,7 @@ function createReminderSettingsSection(currentReminders, options) {
     var buttonSet = CardService.newButtonSet().addButton(saveBtn);
     if (includeSyncButton) {
       var syncAllBtn = CardService.newTextButton()
-        .setText('Sync All Celebrations')
+        .setText('Scan Calendar')
         .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
         .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'));
       buttonSet.addButton(syncAllBtn);
@@ -4837,10 +4837,14 @@ function createAffiliateDisclosureSection(coreArg, options) {
       core && typeof core.buildAffiliateDisclosure === 'function'
         ? core.buildAffiliateDisclosure({ variant: 'gas' })
         : 'When you order bouquets through our curated FloristOne links, we may receive an affiliate commission at no additional cost to you.';
+    var disclosureHeading =
+      (core && typeof core.AFFILIATE_DISCLOSURE_HEADING === 'string'
+        ? core.AFFILIATE_DISCLOSURE_HEADING
+        : '') || 'Yearly is free & affiliate-supported';
     var sec = CardService.newCardSection().setHeader('ℹ️ Partner & Affiliate Disclosure');
     sec.addWidget(
       CardService.newDecoratedText()
-        .setText('<b>Yearly is free &amp; reader-supported</b>')
+        .setText('<b>' + escapeCardHtml(disclosureHeading) + '</b>')
         .setBottomLabel(disclosureText)
         .setWrapText(true)
     );
@@ -6136,6 +6140,19 @@ function buildCelebrationCard(
           ? fallbackSavedProfile.notes
           : '';
   selectedGiftNotes = String(selectedGiftNotes || '').slice(0, MAX_GAS_RECIPIENT_NOTE_LENGTH);
+  var selectedInterestTags = sanitizeGasRecipientTags(
+    greetingOptions && greetingOptions.tags !== undefined
+      ? greetingOptions.tags
+      : fallbackSavedProfile && fallbackSavedProfile.tags !== undefined
+        ? fallbackSavedProfile.tags
+        : []
+  );
+  var selectedClaimLink = sanitizeGasClaimLink(
+    greetingOptions && typeof greetingOptions.claimLink === 'string'
+      ? greetingOptions.claimLink
+      : '',
+    core
+  );
   var includeGiftLink = !(
     greetingOptions &&
     (greetingOptions.includeGiftLink === false || greetingOptions.includeGiftLink === 'false')
@@ -6305,12 +6322,30 @@ function buildCelebrationCard(
   }
 
   if (typeof CardService.newTextInput === 'function') {
+    var interestTagsInput = CardService.newTextInput()
+      .setFieldName('interestTags')
+      .setTitle('Interest Tags')
+      .setValue(selectedInterestTags.join(', '));
+    if (typeof interestTagsInput.setHint === 'function') {
+      interestTagsInput.setHint('Comma-separated (e.g., coffee, orchids, travel)');
+    }
+    greetingSection.addWidget(interestTagsInput);
+
     var giftNotesInput = CardService.newTextInput()
       .setFieldName('giftNotes')
       .setTitle('Gift Notes & Ideas')
       .setMultiline(true)
       .setValue(selectedGiftNotes);
     greetingSection.addWidget(giftNotesInput);
+
+    var claimLinkInput = CardService.newTextInput()
+      .setFieldName('claimLink')
+      .setTitle('Claim Link (optional)')
+      .setValue(selectedClaimLink);
+    if (typeof claimLinkInput.setHint === 'function') {
+      claimLinkInput.setHint('Attached when sharing your greeting');
+    }
+    greetingSection.addWidget(claimLinkInput);
   }
 
   var saveProfileBtnSet = CardService.newButtonSet().addButton(
@@ -8840,9 +8875,55 @@ function buildGreetingEmailSubject(celebrationType, recipientName) {
 
 var RECIPIENT_PROFILES_PROP_KEY = 'AUTOGIFTER_RECIPIENT_PROFILES';
 var MAX_GAS_RECIPIENT_NOTE_LENGTH = 300;
+var MAX_GAS_RECIPIENT_TAGS = 10;
+var MAX_GAS_RECIPIENT_TAG_LENGTH = 40;
 var MAX_GAS_RECIPIENT_PROFILES_BYTES = 7500;
 var GAS_PROFILE_TONES = ['warm', 'fun', 'formal'];
 var GAS_PROFILE_RELATIONSHIPS = ['friend', 'family', 'partner', 'colleague', 'client'];
+
+function sanitizeGasRecipientTags(rawTags) {
+  var list = [];
+  if (Array.isArray(rawTags)) {
+    list = rawTags;
+  } else if (typeof rawTags === 'string') {
+    list = rawTags.split(',');
+  } else {
+    return [];
+  }
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < list.length && out.length < MAX_GAS_RECIPIENT_TAGS; i++) {
+    var raw = list[i];
+    if (typeof raw !== 'string' && typeof raw !== 'number') continue;
+    var rawStr = String(raw);
+    var stripped = '';
+    for (var ci = 0; ci < rawStr.length; ci++) {
+      var code = rawStr.charCodeAt(ci);
+      stripped += code < 32 || code === 127 ? ' ' : rawStr.charAt(ci);
+    }
+    var cleaned = stripped
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_GAS_RECIPIENT_TAG_LENGTH)
+      .trim();
+    if (!cleaned) continue;
+    var key = cleaned.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(seen, key)) continue;
+    seen[key] = true;
+    out.push(cleaned);
+  }
+  return out;
+}
+
+function sanitizeGasClaimLink(rawUrl, coreArg) {
+  var s = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!s) return '';
+  var core = coreArg || _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (core && typeof core.sanitizeClaimUrl === 'function') {
+    return core.sanitizeClaimUrl(s);
+  }
+  return /^https:\/\/[^\s]+$/i.test(s) ? s : '';
+}
 
 function normalizeGasRecipientKey(recipientName) {
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
@@ -8897,6 +8978,7 @@ function sanitizeGasRecipientProfile(raw) {
   var relationship = GAS_PROFILE_RELATIONSHIPS.indexOf(rawRel) !== -1 ? rawRel : 'friend';
   var notes =
     typeof raw.notes === 'string' ? raw.notes.trim().slice(0, MAX_GAS_RECIPIENT_NOTE_LENGTH) : '';
+  var tags = sanitizeGasRecipientTags(raw.tags);
   var deliveryZip = sanitizeGasDeliveryZip(raw.deliveryZip);
   var floralPreferences = sanitizeGasFloralPreferences(raw.floralPreferences);
   var updatedAt =
@@ -8905,6 +8987,7 @@ function sanitizeGasRecipientProfile(raw) {
     tone: tone,
     relationship: relationship,
     notes: notes,
+    tags: tags,
     deliveryZip: deliveryZip,
     floralPreferences: floralPreferences,
     updatedAt: updatedAt,
@@ -8980,6 +9063,7 @@ function saveGasRecipientProfile(recipientName, patch, preloadedUserProps) {
           ? existing.relationship
           : 'friend',
     notes: input.notes !== undefined ? input.notes : existing ? existing.notes : '',
+    tags: input.tags !== undefined ? input.tags : existing ? existing.tags : [],
     deliveryZip:
       input.deliveryZip !== undefined ? input.deliveryZip : existing ? existing.deliveryZip : '',
     floralPreferences:
@@ -9168,14 +9252,24 @@ function buildUpdatedGreetingResponse(
       : params.includeGiftLink !== 'false';
   var parsedVariant = variantIndex !== undefined ? parseInt(variantIndex, 10) : 0;
   var safeVariantIndex = isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant;
+  var savedProfileForGreeting = getGasRecipientProfile(recipientName, userProps);
   var resolvedNotes =
     typeof giftNotesOverride === 'string'
       ? giftNotesOverride
-      : (function () {
-          var saved = getGasRecipientProfile(recipientName, userProps);
-          return saved && typeof saved.notes === 'string' ? saved.notes : '';
-        })();
+      : savedProfileForGreeting && typeof savedProfileForGreeting.notes === 'string'
+        ? savedProfileForGreeting.notes
+        : '';
+  var resolvedTags =
+    params && params.interestTags !== undefined
+      ? sanitizeGasRecipientTags(params.interestTags)
+      : savedProfileForGreeting && Array.isArray(savedProfileForGreeting.tags)
+        ? savedProfileForGreeting.tags
+        : [];
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  var resolvedClaimLink =
+    params && typeof params.claimLink === 'string'
+      ? sanitizeGasClaimLink(params.claimLink, core)
+      : '';
 
   var responseBuilder = CardService.newActionResponseBuilder().setNotification(
     CardService.newNotification().setText(notificationText)
@@ -9200,6 +9294,8 @@ function buildUpdatedGreetingResponse(
       tone: nextTone,
       relationship: relationship,
       notes: resolvedNotes,
+      tags: resolvedTags,
+      claimLink: resolvedClaimLink,
       greeting: greeting,
       budgetFilter: params.budgetFilter || 'all',
       recipientRegion: params.recipientRegion || undefined,
@@ -9434,6 +9530,16 @@ function onSaveRecipientProfile(e) {
   var selectedTone = resolveActiveGreetingTone(e, params);
   var selectedRelationship = resolveActiveRelationship(e, params);
   var giftNotes = resolveLiveGiftNotes(e, recipientName, userProps);
+  var rawInterestTags = extractCardFormStringInput(e, 'interestTags');
+  var hasInterestTagsField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'interestTags')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'interestTags')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'interestTags')))
+  );
+  var rawClaimLink = extractCardFormStringInput(e, 'claimLink');
   var rawZip = extractCardFormStringInput(e, 'deliveryZip');
   var hasZipField = Boolean(
     e &&
@@ -9478,6 +9584,11 @@ function onSaveRecipientProfile(e) {
       tone: selectedTone,
       relationship: selectedRelationship,
       notes: giftNotes,
+      tags: hasInterestTagsField
+        ? sanitizeGasRecipientTags(rawInterestTags)
+        : existingProfile && Array.isArray(existingProfile.tags)
+          ? existingProfile.tags
+          : [],
       deliveryZip: deliveryZip,
       floralPreferences: hasAnyFloralFormField
         ? floralPrefs
@@ -9497,6 +9608,10 @@ function onSaveRecipientProfile(e) {
     }
   }
   nextParams.deliveryZip = saved ? saved.deliveryZip : deliveryZip;
+  nextParams.interestTags = saved && Array.isArray(saved.tags) ? saved.tags.join(', ') : '';
+  if (rawClaimLink) {
+    nextParams.claimLink = sanitizeGasClaimLink(rawClaimLink, core);
+  }
 
   return buildUpdatedGreetingResponse(
     nextParams,
@@ -9555,12 +9670,24 @@ function onShareGreetingWhatsApp(e) {
   }
 
   var greeting = resolveLiveGreetingForShare(e, params, core);
-  var giftLink = params.giftLink || '';
+  var rawClaimLink = extractCardFormStringInput(e, 'claimLink').trim();
+  if (!rawClaimLink && params.claimLink) {
+    rawClaimLink = String(params.claimLink).trim();
+  }
+  var validClaimLink = sanitizeGasClaimLink(rawClaimLink, core);
+  if (rawClaimLink && !validClaimLink) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText('Claim link must be a valid https:// URL.')
+      )
+      .build();
+  }
+  var giftLink = validClaimLink || params.giftLink || '';
   var shareUrl = core.buildWhatsAppShareUrl({
     greeting: greeting,
     giftLink: giftLink,
-    brandName: params.giftBrandName || undefined,
-    amount: params.giftAmount ? Number(params.giftAmount) : undefined,
+    brandName: validClaimLink ? undefined : params.giftBrandName || undefined,
+    amount: validClaimLink ? undefined : params.giftAmount ? Number(params.giftAmount) : undefined,
   });
 
   return CardService.newActionResponseBuilder()
@@ -9583,14 +9710,26 @@ function onShareGreetingEmail(e) {
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
   var greeting = resolveLiveGreetingForShare(e, params, core);
-  var giftLink = params.giftLink || '';
+  var rawClaimLink = extractCardFormStringInput(e, 'claimLink').trim();
+  if (!rawClaimLink && params.claimLink) {
+    rawClaimLink = String(params.claimLink).trim();
+  }
+  var validClaimLink = sanitizeGasClaimLink(rawClaimLink, core);
+  if (rawClaimLink && !validClaimLink) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText('Claim link must be a valid https:// URL.')
+      )
+      .build();
+  }
+  var giftLink = validClaimLink || params.giftLink || '';
   var emailSubject =
     params.emailSubject || buildGreetingEmailSubject(celebrationType, recipientName);
   var shareUrl = core.buildGmailComposeUrl({
     greeting: greeting,
     giftLink: giftLink,
-    brandName: params.giftBrandName || undefined,
-    amount: params.giftAmount ? Number(params.giftAmount) : undefined,
+    brandName: validClaimLink ? undefined : params.giftBrandName || undefined,
+    amount: validClaimLink ? undefined : params.giftAmount ? Number(params.giftAmount) : undefined,
     subject: emailSubject,
   });
 
@@ -12290,6 +12429,10 @@ if (typeof module !== 'undefined' && module.exports) {
     onSaveRecipientProfile: onSaveRecipientProfile,
     RECIPIENT_PROFILES_PROP_KEY: RECIPIENT_PROFILES_PROP_KEY,
     MAX_GAS_RECIPIENT_PROFILES_BYTES: MAX_GAS_RECIPIENT_PROFILES_BYTES,
+    MAX_GAS_RECIPIENT_TAGS: MAX_GAS_RECIPIENT_TAGS,
+    MAX_GAS_RECIPIENT_TAG_LENGTH: MAX_GAS_RECIPIENT_TAG_LENGTH,
+    sanitizeGasRecipientTags: sanitizeGasRecipientTags,
+    sanitizeGasClaimLink: sanitizeGasClaimLink,
     normalizeGasRecipientKey: normalizeGasRecipientKey,
     getGasRecipientProfile: getGasRecipientProfile,
     saveGasRecipientProfile: saveGasRecipientProfile,
