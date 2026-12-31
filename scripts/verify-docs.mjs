@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syncDocsChrome } from './sync-docs-chrome.mjs';
+import { isValidIsoDate, parseSitemapEntries, syncSitemap } from './sync-sitemap.mjs';
 import { checkDocsParity, decodeHtmlEntities, extractJsonLdBlocks } from './verify-docs-parity.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -718,17 +719,48 @@ if (sendFlowersData) {
   }
 }
 
-// 5c. Verify sitemap.xml lists all 9 canonical URLs
+// 5c. Verify sitemap.xml lists all 9 canonical URLs, valid ISO <lastmod> dates, and freshness
 const sitemapPath = path.join(DOCS_DIR, 'sitemap.xml');
 if (fs.existsSync(sitemapPath)) {
   const sitemapXml = fs.readFileSync(sitemapPath, 'utf8');
-  const locs = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim());
+  const sitemapEntries = parseSitemapEntries(sitemapXml);
+  const locs = sitemapEntries.map((e) => e.loc).filter(Boolean);
   const missingUrls = REQUIRED_SITEMAP_URLS.filter((u) => !locs.includes(u));
   if (missingUrls.length === 0 && locs.length === REQUIRED_SITEMAP_URLS.length) {
     pass(`docs/sitemap.xml: all ${REQUIRED_SITEMAP_URLS.length} canonical URLs verified`);
   } else {
     fail(
       `docs/sitemap.xml: expected ${REQUIRED_SITEMAP_URLS.length} canonical URLs (found ${locs.length}, missing: ${missingUrls.join(', ') || 'none'})`
+    );
+  }
+
+  const invalidLastmods = sitemapEntries.filter((e) => !isValidIsoDate(e.lastmod));
+  if (invalidLastmods.length === 0 && sitemapEntries.length === REQUIRED_SITEMAP_URLS.length) {
+    pass(
+      `docs/sitemap.xml: all ${sitemapEntries.length} <lastmod> entries use valid YYYY-MM-DD ISO dates`
+    );
+  } else {
+    const details = invalidLastmods
+      .map((e) => `${e.loc || '(missing loc)'} -> "${e.lastmod || '(missing)'}"`)
+      .join('; ');
+    fail(`docs/sitemap.xml: invalid or missing <lastmod> ISO date(s): ${details}`);
+  }
+
+  const sitemapOutcome = syncSitemap({ repoRoot: ROOT_DIR, docsDir: DOCS_DIR, check: true });
+  if (sitemapOutcome.isShallow) {
+    pass(
+      'docs/sitemap.xml: shallow git clone detected — <lastmod> ISO dates verified (git-history drift check skipped)'
+    );
+  } else if (sitemapOutcome.drifted.length === 0) {
+    pass(
+      `docs/sitemap.xml: all ${sitemapOutcome.entries.length} <lastmod> dates match git history`
+    );
+  } else {
+    const driftDetails = sitemapOutcome.drifted
+      .map((d) => `${d.url} (sitemap: ${d.current}, expected: ${d.expected})`)
+      .join('; ');
+    fail(
+      `docs/sitemap.xml: <lastmod> drift detected in ${sitemapOutcome.drifted.length} URL(s): ${driftDetails} (run npm run sync:sitemap)`
     );
   }
 }
