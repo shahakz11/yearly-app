@@ -3201,7 +3201,7 @@ function buildReauthorizationCard(contextLabel, authUrl) {
   } else {
     primaryBtn
       .setText('Retry Connection')
-      .setOnClickAction(CardService.newAction().setFunctionName('onCalendarHomepage'));
+      .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'));
   }
 
   var helpBtn = CardService.newTextButton()
@@ -4025,9 +4025,12 @@ function createAffiliateDisclosureSection(coreArg, options) {
 }
 
 /**
- * Action callback to view system health diagnostics info in CardService.
+ * Universal action callback to view system health diagnostics info in CardService.
  * Reads bounded recent health logs from PropertiesService.getUserProperties()
  * and logs any storage errors explicitly to Google Cloud Logging via console.error.
+ *
+ * @param {Object} _e
+ * @return {CardService.UniversalActionResponse}
  */
 function onViewHealthLogsCard(_e) {
   var card = CardService.newCardBuilder().setHeader(
@@ -4104,7 +4107,7 @@ function onViewHealthLogsCard(_e) {
   section.addWidget(CardService.newButtonSet().addButton(backHomeBtn));
 
   card.addSection(section);
-  return card.build();
+  return CardService.newUniversalActionResponseBuilder().displayAddOnCards([card.build()]).build();
 }
 
 /**
@@ -4492,7 +4495,8 @@ function onQuickAddCelebration(e) {
       .build();
   } catch (err) {
     if (isAuthorizationError(err)) {
-      return handleAuthorizationError(err);
+      var reauthCard = handleAuthorizationError('Quick Add Celebration');
+      return buildUpdateCardActionResponse(reauthCard);
     }
     logAddOnError(
       'AddOn:onQuickAddCelebration',
@@ -6664,129 +6668,49 @@ function buildNonCelebrationCard(event, calendarIdOrOptions, eventId, core) {
 }
 
 /**
- * Action callback to manually treat an unmatched calendar event as a celebration,
- * enrich it if editable, and update the sidebar card to the full celebration view.
+ * Wraps a built CardService.Card in an ActionResponse that updates the active card,
+ * optionally displaying a notification toast.
+ *
+ * @param {CardService.Card} card
+ * @param {string} [notificationText]
+ * @return {CardService.ActionResponse}
+ */
+function buildUpdateCardActionResponse(card, notificationText) {
+  var responseBuilder = CardService.newActionResponseBuilder();
+  if (notificationText && typeof responseBuilder.setNotification === 'function') {
+    responseBuilder.setNotification(CardService.newNotification().setText(notificationText));
+  }
+  if (
+    card &&
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    var nav = CardService.newNavigation();
+    if (typeof nav.updateCard === 'function') {
+      nav.updateCard(card);
+    }
+    responseBuilder.setNavigation(nav);
+  }
+  return responseBuilder.build();
+}
+
+/**
+ * Legacy alias for onTreatAsCelebration kept for backwards compatibility.
  *
  * @param {Object} e CardService action event
  * @return {CardService.ActionResponse}
  */
 function onOverrideAsCelebration(e) {
-  var params = (e && e.parameters) || {};
-  var calendarId = params.calendarId || 'primary';
-  var eventId = params.eventId || '';
-  var userLocale =
-    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
-
-  if (!eventId) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('No calendar event selected.'))
-      .build();
-  }
-
-  var event = findCalendarEvent(calendarId, eventId);
-  if (!event) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(
-        CardService.newNotification().setText('Calendar event could not be found or loaded.')
-      )
-      .build();
-  }
-
-  var core = typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core;
-  if (!core) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(
-        CardService.newNotification().setText(
-          'Yearly could not finish loading. Please refresh Google Calendar and try again.'
-        )
-      )
-      .build();
-  }
-  hydratePartnerCredentialsFromScriptProperties(core);
-
-  var rawTitle = event.summary ? String(event.summary).trim() : '';
-  var existingNotes = event.description || '';
-  var detected =
-    typeof core.classifyEvent === 'function'
-      ? core.classifyEvent(
-          rawTitle,
-          existingNotes,
-          getEventStartDateForPolicy(event, resolveUserTimeZone())
-        )
-      : null;
-  var fallbackRecipient =
-    rawTitle.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').trim() || 'Friend';
-  var recipientName =
-    params.recipientName || (detected && detected.recipientName) || fallbackRecipient;
-  var celebrationType =
-    params.celebrationType || (detected && detected.celebrationType) || 'birthday';
-  var occasionCategory =
-    params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
-
-  var classification = {
-    isCelebration: true,
-    recipientName: recipientName,
-    celebrationType: celebrationType,
-    occasionCategory: occasionCategory,
-    milestoneNumber:
-      detected && typeof detected.milestoneNumber === 'number' ? detected.milestoneNumber : null,
-    milestoneLabel: (detected && detected.milestoneLabel) || null,
-    isMilestone: Boolean(detected && detected.isMilestone),
-    isManualOverride: true,
-  };
-
-  var resolvedCalId = event._calendarId || calendarId;
-  var resolvedCal = event._calendar || null;
-  var userReminders = getUserReminderSettings();
-  var enriched = enrichCalendarEvent(
-    event,
-    resolvedCal,
-    resolvedCalId,
-    event.id || eventId,
-    classification,
-    existingNotes,
-    core,
-    userReminders,
-    userLocale,
-    { allowReadOnlyBridge: false }
-  );
-
-  var alreadyEnriched = enriched || isAlreadyEnriched(event.description || existingNotes);
-  var notificationText = enriched
-    ? '✨ Treating as celebration & added gift links for ' + recipientName + '!'
-    : '✨ Treating as celebration for ' + recipientName + '!';
-
-  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
-    CardService.newNotification().setText(notificationText)
-  );
-
-  if (
-    typeof CardService.newNavigation === 'function' &&
-    typeof responseBuilder.setNavigation === 'function'
-  ) {
-    var updatedCard = buildCelebrationCard(
-      event,
-      classification,
-      core,
-      resolvedCalId,
-      event.id || eventId,
-      userLocale,
-      null,
-      alreadyEnriched,
-      userReminders
-    );
-    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
-  }
-
-  return responseBuilder.build();
+  return onTreatAsCelebration(e);
 }
 
 /**
  * Action handler allowing the user to manually treat a non-celebration event
- * as a celebration, enrich it with gift links & reminders, and view the celebration card.
+ * as a celebration, enrich it with gift links & reminders, and update the sidebar
+ * card to the full celebration view.
  *
  * @param {Object} e CardService event with parameters.calendarId and parameters.eventId
- * @return {CardService.Card}
+ * @return {CardService.ActionResponse}
  */
 function onTreatAsCelebration(e) {
   var params = (e && e.parameters) || {};
@@ -6797,24 +6721,27 @@ function onTreatAsCelebration(e) {
 
   try {
     if (!eventId) {
-      return buildEmptyCard('No calendar event selected.');
+      var missingIdMsg = 'No calendar event selected.';
+      return buildUpdateCardActionResponse(buildEmptyCard(missingIdMsg), missingIdMsg);
     }
 
     var event = findCalendarEvent(calendarId, eventId);
     if (!event) {
-      return buildEmptyCard(
-        "We couldn't find this calendar event. It may have been moved or deleted.",
-        { calendarId: calendarId, eventId: eventId }
+      var notFoundMsg = "We couldn't find this calendar event. It may have been moved or deleted.";
+      return buildUpdateCardActionResponse(
+        buildEmptyCard(notFoundMsg, { calendarId: calendarId, eventId: eventId }),
+        notFoundMsg
       );
     }
 
     var core = typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core;
     if (!core) {
       logAddOnError('AddOn:onTreatAsCelebration', 'CoreEngine is not loaded.');
-      return buildEmptyCard('Yearly is still starting up. Please try again in a moment.', {
-        calendarId: calendarId,
-        eventId: eventId,
-      });
+      var noCoreMsg = 'Yearly is still starting up. Please try again in a moment.';
+      return buildUpdateCardActionResponse(
+        buildEmptyCard(noCoreMsg, { calendarId: calendarId, eventId: eventId }),
+        noCoreMsg
+      );
     }
     hydratePartnerCredentialsFromScriptProperties(core);
 
@@ -6831,9 +6758,14 @@ function onTreatAsCelebration(e) {
           )
         : null;
 
-    var recipientName = (detected && detected.recipientName) || rawSummary || 'Friend';
-    var celebrationType = (detected && detected.celebrationType) || 'birthday';
-    var occasionCategory = (detected && detected.occasionCategory) || celebrationType;
+    var fallbackRecipient =
+      rawSummary.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').trim() || 'Friend';
+    var recipientName =
+      params.recipientName || (detected && detected.recipientName) || fallbackRecipient;
+    var celebrationType =
+      params.celebrationType || (detected && detected.celebrationType) || 'birthday';
+    var occasionCategory =
+      params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
 
     var classification = {
       isCelebration: true,
@@ -6844,6 +6776,7 @@ function onTreatAsCelebration(e) {
         detected && typeof detected.milestoneNumber === 'number' ? detected.milestoneNumber : null,
       milestoneLabel: (detected && detected.milestoneLabel) || null,
       isMilestone: Boolean(detected && detected.isMilestone),
+      isManualOverride: true,
       confidence: (detected && detected.confidence) || 1.0,
     };
 
@@ -6861,8 +6794,13 @@ function onTreatAsCelebration(e) {
       { allowReadOnlyBridge: false }
     );
 
-    var alreadyEnriched = Boolean(enriched) || isAlreadyEnriched(event.description || '');
-    return buildCelebrationCard(
+    var alreadyEnriched =
+      Boolean(enriched) || isAlreadyEnriched(event.description || existingNotes);
+    var notificationText = enriched
+      ? '✨ Treating as celebration & added gift links for ' + recipientName + '!'
+      : '✨ Treating as celebration for ' + recipientName + '!';
+
+    var updatedCard = buildCelebrationCard(
       event,
       classification,
       core,
@@ -6870,16 +6808,35 @@ function onTreatAsCelebration(e) {
       event.id || eventId,
       userLocale,
       null,
-      alreadyEnriched
+      alreadyEnriched,
+      userReminders
     );
+    return buildUpdateCardActionResponse(updatedCard, notificationText);
   } catch (err) {
     logAddOnError('AddOn:onTreatAsCelebration', (err && err.message) || String(err), {}, err);
     if (isAuthorizationError(err)) {
-      return handleAuthorizationError('Calendar Event');
+      var reauthCard = handleAuthorizationError('Calendar Event');
+      return buildUpdateCardActionResponse(reauthCard);
     }
     var retryContext = eventId ? { calendarId: calendarId, eventId: eventId } : null;
-    return buildEmptyCard(formatAddonErrorMessage(err), retryContext);
+    var friendlyErrMsg = formatAddonErrorMessage(err);
+    return buildUpdateCardActionResponse(
+      buildEmptyCard(friendlyErrMsg, retryContext),
+      friendlyErrMsg
+    );
   }
+}
+
+/**
+ * CardService action callback to retry loading a calendar event from a fallback card.
+ * Delegates to onCalendarEventOpen(e) and wraps the resulting Card in an ActionResponse.
+ *
+ * @param {Object} e CardService action event with parameters.calendarId and parameters.eventId
+ * @return {CardService.ActionResponse}
+ */
+function onRetryCalendarEventOpen(e) {
+  var card = onCalendarEventOpen(e);
+  return buildUpdateCardActionResponse(card);
 }
 
 /**
@@ -6918,7 +6875,7 @@ function buildEmptyCard(message, retryContext, eventId) {
         .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
         .setOnClickAction(
           CardService.newAction()
-            .setFunctionName('onCalendarEventOpen')
+            .setFunctionName('onRetryCalendarEventOpen')
             .setParameters({
               calendarId: String(resolvedCalendarId),
               eventId: String(resolvedEventId),
@@ -9499,6 +9456,7 @@ if (typeof module !== 'undefined' && module.exports) {
     formatAddonErrorMessage: formatAddonErrorMessage,
     formatGiftCardButtonLabel: formatGiftCardButtonLabel,
     onTreatAsCelebration: onTreatAsCelebration,
+    onRetryCalendarEventOpen: onRetryCalendarEventOpen,
     isAuthorizationError: isAuthorizationError,
     handleAuthorizationError: handleAuthorizationError,
     buildReauthorizationCard: buildReauthorizationCard,

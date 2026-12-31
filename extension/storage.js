@@ -40,6 +40,7 @@
     var TOKEN_EXPIRY_MARGIN_MS = 60 * 1000;
     var MAX_BACKOFF_RETRIES = 3;
     var BACKOFF_BASE_DELAY_MS = 200;
+    var FETCH_TIMEOUT_MS = 15000;
     var MAX_PAGES_PER_CALENDAR = 20;
     var MAX_FETCH_CONCURRENCY = 5;
     var MAX_PATCH_CONCURRENCY = 5;
@@ -2337,8 +2338,9 @@
 
     /**
      * Executes a Google Calendar API fetch with:
+     * - Per-request AbortController timeout (cleaned up in finally to prevent timer leaks)
      * - Single bounded auth retry on HTTP 401 (awaiting token removal before acquiring a fresh token)
-     * - Bounded exponential backoff with jitter on HTTP 429 and 5xx (at most 3 retries)
+     * - Bounded exponential backoff with jitter on HTTP 429, 5xx, and transient network/timeout errors (at most MAX_BACKOFF_RETRIES retries)
      */
     async function fetchWithAuthAndRetry(url, fetchOptions, authState) {
       var backoffAttempt = 0;
@@ -2349,8 +2351,79 @@
         var headers = Object.assign({}, (fetchOptions && fetchOptions.headers) || {}, {
           Authorization: 'Bearer ' + requestToken,
         });
+        var timeoutMs =
+          fetchOptions &&
+          typeof fetchOptions.timeoutMs === 'number' &&
+          isFinite(fetchOptions.timeoutMs) &&
+          fetchOptions.timeoutMs > 0
+            ? fetchOptions.timeoutMs
+            : FETCH_TIMEOUT_MS;
         var opts = Object.assign({}, fetchOptions || {}, { headers: headers });
-        var response = await fetch(url, opts);
+        delete opts.timeoutMs;
+
+        var controller = typeof AbortController === 'function' ? new AbortController() : null;
+        var externalSignal = fetchOptions && fetchOptions.signal ? fetchOptions.signal : null;
+        var onExternalAbort = null;
+        var timedOut = false;
+        var timeoutId = null;
+
+        if (controller) {
+          if (externalSignal) {
+            if (externalSignal.aborted) {
+              controller.abort();
+            } else if (typeof externalSignal.addEventListener === 'function') {
+              onExternalAbort = function () {
+                controller.abort();
+              };
+              externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+            }
+          }
+          opts.signal = controller.signal;
+          timeoutId = setTimeout(function () {
+            timedOut = true;
+            controller.abort();
+          }, timeoutMs);
+        }
+
+        var response = null;
+        var caughtFetchErr = null;
+        try {
+          response = await fetch(url, opts);
+        } catch (fetchErr) {
+          caughtFetchErr = fetchErr;
+        } finally {
+          if (timeoutId !== null) {
+            clearTimeout(timeoutId);
+            timeoutId = null;
+          }
+          if (
+            externalSignal &&
+            onExternalAbort &&
+            typeof externalSignal.removeEventListener === 'function'
+          ) {
+            externalSignal.removeEventListener('abort', onExternalAbort);
+          }
+        }
+
+        if (caughtFetchErr) {
+          if (externalSignal && externalSignal.aborted && !timedOut) {
+            throw caughtFetchErr;
+          }
+          if (backoffAttempt < MAX_BACKOFF_RETRIES) {
+            var netDelayMs = computeBackoffDelayMs(backoffAttempt, null);
+            backoffAttempt += 1;
+            await sleepMs(netDelayMs);
+            continue;
+          }
+          if (timedOut) {
+            var timeoutError = new Error(
+              'Google Calendar API request timed out after ' + timeoutMs + 'ms'
+            );
+            timeoutError.name = 'TimeoutError';
+            throw timeoutError;
+          }
+          throw caughtFetchErr;
+        }
 
         if (response && response.status === 401 && !hasRetriedAuth) {
           hasRetriedAuth = true;
@@ -2941,9 +3014,25 @@
           console.warn('[Yearly] calendarList fetch note:', listErr);
         }
 
+        var primaryCalendarId = 'primary';
+        for (var pIdx = 0; pIdx < discoveredCalendars.length; pIdx++) {
+          var pCal = discoveredCalendars[pIdx];
+          if (pCal && (pCal.primary === true || pCal.id === 'primary')) {
+            primaryCalendarId = pCal.id;
+            break;
+          }
+        }
+        var isPrimaryCalendar = function (calId) {
+          if (!calId) return false;
+          var normalized = String(calId).toLowerCase();
+          return normalized === 'primary' || normalized === String(primaryCalendarId).toLowerCase();
+        };
+
         var items = [];
         var primaryFailed = false;
+        var anyCalendarFailed = false;
         var lastApiErrorStatus = 0;
+        var lastApiErrorMessage = '';
         var calendarSlots = new Array(calendarIds.length);
         var nextCalIdx = 0;
         var fetchWorkerCount = Math.min(MAX_FETCH_CONCURRENCY, calendarIds.length);
@@ -2959,6 +3048,7 @@
               failed: false,
               primaryFailed: false,
               errorStatus: 0,
+              errorMessage: '',
             };
             calendarSlots[calIndex] = slot;
 
@@ -2995,7 +3085,7 @@
                   var status = response ? response.status : 0;
                   slot.failed = true;
                   slot.errorStatus = status;
-                  if (targetCalId === 'primary' || calendarIds.length === 1) {
+                  if (isPrimaryCalendar(targetCalId) || calendarIds.length === 1) {
                     slot.primaryFailed = true;
                   }
                   break;
@@ -3019,6 +3109,15 @@
                 pageCount += 1;
               } while (pageToken && pageCount < MAX_PAGES_PER_CALENDAR);
             } catch (fetchErr) {
+              slot.failed = true;
+              slot.errorStatus = 0;
+              slot.errorMessage =
+                fetchErr && fetchErr.message
+                  ? fetchErr.message
+                  : String(fetchErr || 'Network error');
+              if (isPrimaryCalendar(targetCalId) || calendarIds.length === 1) {
+                slot.primaryFailed = true;
+              }
               console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
             }
           }
@@ -3029,18 +3128,17 @@
         }
         await Promise.all(fetchWorkers);
 
-        if (calendarIds.length === 1 && calendarSlots[0] && calendarSlots[0].failed) {
-          return {
-            ok: false,
-            error: 'Google Calendar API error (HTTP ' + calendarSlots[0].errorStatus + ')',
-          };
-        }
-
         for (var slotIdx = 0; slotIdx < calendarSlots.length; slotIdx++) {
           var calSlot = calendarSlots[slotIdx];
           if (!calSlot) continue;
           if (calSlot.failed) {
-            lastApiErrorStatus = calSlot.errorStatus;
+            anyCalendarFailed = true;
+            if (calSlot.errorStatus) {
+              lastApiErrorStatus = calSlot.errorStatus;
+            }
+            if (calSlot.errorMessage) {
+              lastApiErrorMessage = calSlot.errorMessage;
+            }
           }
           if (calSlot.primaryFailed) {
             primaryFailed = true;
@@ -3050,12 +3148,14 @@
           }
         }
 
-        if (items.length === 0 && primaryFailed) {
+        if (anyCalendarFailed || primaryFailed) {
           return {
             ok: false,
             error: lastApiErrorStatus
               ? 'Google Calendar API error (HTTP ' + lastApiErrorStatus + ')'
-              : 'Google Calendar API error',
+              : lastApiErrorMessage
+                ? 'Google Calendar API error: ' + lastApiErrorMessage
+                : 'Google Calendar API error',
           };
         }
         var core = getCoreEngine();
@@ -5101,6 +5201,8 @@
 
     return {
       DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+      FETCH_TIMEOUT_MS: FETCH_TIMEOUT_MS,
+      MAX_BACKOFF_RETRIES: MAX_BACKOFF_RETRIES,
       IGNORED_EVENTS_KEY: IGNORED_EVENTS_KEY,
       normalizeEventTitle: normalizeEventTitle,
       getIgnoredEvents: getIgnoredEvents,

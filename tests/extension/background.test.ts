@@ -1383,3 +1383,196 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     }
   });
 });
+
+describe('Background sync failure cache preservation, cooldown bypass, and timeout settlement', () => {
+  let env: ReturnType<typeof setupMockEnvironment>;
+  let bg: any;
+  let mockStorage: any;
+
+  function loadBackground(storageOverride?: any) {
+    jest.resetModules();
+    delete (global as any).AutoGifterStorage;
+    (global as any).AutoGifterStorage =
+      storageOverride !== undefined ? storageOverride : mockStorage;
+    return require('../../extension/background.js');
+  }
+
+  beforeEach(() => {
+    env = setupMockEnvironment();
+    mockStorage = {
+      fetchCalendarEventsViaOAuth: jest.fn(),
+      saveSettings: jest.fn().mockResolvedValue({}),
+      getSettings: jest.fn().mockResolvedValue({ syncWindowDays: 365 }),
+      getCelebrationHistory: jest.fn().mockResolvedValue([]),
+      getIgnoredEvents: jest.fn().mockResolvedValue([]),
+      isEventIgnored: jest.fn().mockReturnValue(false),
+    };
+    bg = loadBackground();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    delete (global as any).fetch;
+    delete (global as any).AutoGifterStorage;
+    delete (global as any).AutoGifterCore;
+    jest.restoreAllMocks();
+  });
+
+  it('preserves existing toolbar badge and cached celebrations and skips autogifter_last_sync_at on failure', async () => {
+    const existingCached = [
+      { id: 'c1', recipientName: 'Sarah', celebrationType: 'birthday', daysUntil: 2 },
+      { id: 'c2', recipientName: 'Alex', celebrationType: 'anniversary', daysUntil: 5 },
+    ];
+    env.chrome.storage._localMap.autogifter_cached_celebrations = existingCached;
+    env.chrome.action._badgeText = '2';
+
+    mockStorage.fetchCalendarEventsViaOAuth.mockResolvedValueOnce({
+      ok: false,
+      error: 'Google Calendar API error (HTTP 500)',
+    });
+
+    const failedRes = await bg.performBackgroundSync({ interactive: false });
+
+    expect(failedRes).toEqual({
+      ok: false,
+      error: 'Google Calendar API error (HTTP 500)',
+    });
+    expect(env.chrome.action._badgeText).toBe('2');
+    expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toEqual(existingCached);
+    expect(env.chrome.storage._localMap[bg.LAST_SYNC_AT_KEY]).toBeUndefined();
+    expect(env.chrome.storage._localMap.yearly_sync_status).toEqual({
+      inProgress: false,
+      lastError: 'Google Calendar API error (HTTP 500)',
+    });
+  });
+
+  it('bypasses SYNC_COOLDOWN_MS immediately after a failed sync so non-forced retry runs fresh OAuth sync', async () => {
+    const existingCached = [
+      { id: 'c1', recipientName: 'Sarah', celebrationType: 'birthday', daysUntil: 2 },
+    ];
+    env.chrome.storage._localMap.autogifter_cached_celebrations = existingCached;
+    env.chrome.action._badgeText = '1';
+
+    mockStorage.fetchCalendarEventsViaOAuth
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'Google Calendar API error: Failed to fetch',
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          status: 'ok',
+          sync: {
+            scanned: 2,
+            enriched: 2,
+            events: [
+              { id: 'c1', recipientName: 'Sarah', celebrationType: 'birthday', daysUntil: 2 },
+              { id: 'c2', recipientName: 'Jordan', celebrationType: 'birthday', daysUntil: 4 },
+            ],
+          },
+        },
+      });
+
+    // 1. First non-forced sync fails -> does not write autogifter_last_sync_at
+    const firstRes = await bg.performBackgroundSync({ interactive: false });
+    expect(firstRes.ok).toBe(false);
+    expect(env.chrome.storage._localMap[bg.LAST_SYNC_AT_KEY]).toBeUndefined();
+    expect(env.chrome.action._badgeText).toBe('1');
+
+    // 2. Immediate non-forced retry must NOT return fromCache: true; it calls OAuth again
+    const secondRes = await bg.performBackgroundSync({ interactive: false });
+    expect(secondRes.ok).toBe(true);
+    expect(secondRes.fromCache).toBeUndefined();
+    expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledTimes(2);
+    expect(env.chrome.action._badgeText).toBe('2');
+    expect(typeof env.chrome.storage._localMap[bg.LAST_SYNC_AT_KEY]).toBe('number');
+  });
+
+  it('aborts a stalled Google Calendar fetch on timeout and settles inFlightSyncPromise cleanly', async () => {
+    jest.useFakeTimers();
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    env.chrome.identity._mockToken = 'timeout-bg-token';
+    const existingCached = [
+      { id: 'cached-bg-1', recipientName: 'Maya', celebrationType: 'birthday', daysUntil: 3 },
+    ];
+    env.chrome.storage._localMap.autogifter_cached_celebrations = existingCached;
+    env.chrome.action._badgeText = '1';
+
+    jest.resetModules();
+    (global as any).AutoGifterCore = require('../../extension/core/CoreEngine.js');
+    const realStorage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = realStorage;
+    const realBg = require('../../extension/background.js');
+
+    let stalledAttempts = 0;
+    (global as any).fetch = jest.fn((url: string, opts?: any) => {
+      if (url.includes('/users/me/calendarList')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            items: [
+              { id: 'alice@example.com', primary: true, selected: true, accessRole: 'owner' },
+            ],
+          }),
+        });
+      }
+      stalledAttempts += 1;
+      return new Promise((_resolve, reject) => {
+        if (opts && opts.signal) {
+          opts.signal.addEventListener('abort', () => {
+            const abortErr = new Error('The operation was aborted');
+            abortErr.name = 'AbortError';
+            reject(abortErr);
+          });
+        }
+      });
+    });
+
+    const firstSyncPromise = realBg.performBackgroundSync({ interactive: false });
+    await jest.runAllTimersAsync();
+    const firstRes = await firstSyncPromise;
+
+    expect(stalledAttempts).toBe(realStorage.MAX_BACKOFF_RETRIES + 1);
+    expect(firstRes.ok).toBe(false);
+    expect(firstRes.error).toContain('timed out');
+    expect(env.chrome.action._badgeText).toBe('1');
+    expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toEqual(existingCached);
+    expect(env.chrome.storage._localMap[realBg.LAST_SYNC_AT_KEY]).toBeUndefined();
+    expect(warnSpy).toHaveBeenCalled();
+
+    // Verify inFlightSyncPromise and sync lock were released so a subsequent non-forced sync runs
+    const futureDate = realStorage.formatLocalDateString(
+      new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
+    );
+    (global as any).fetch = jest.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () =>
+        url.includes('/users/me/calendarList')
+          ? {
+              items: [
+                { id: 'alice@example.com', primary: true, selected: true, accessRole: 'owner' },
+              ],
+            }
+          : {
+              items: [
+                {
+                  id: 'evt-after-timeout',
+                  summary: "Maya's Birthday",
+                  start: { date: futureDate },
+                },
+              ],
+            },
+    }));
+
+    const recoveryRes = await realBg.performBackgroundSync({ interactive: false });
+    expect(recoveryRes.ok).toBe(true);
+    expect(recoveryRes.fromCache).toBeUndefined();
+    expect(recoveryRes.data.sync.events).toHaveLength(1);
+    expect(recoveryRes.data.sync.events[0].id).toBe('evt-after-timeout');
+  });
+});

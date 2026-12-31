@@ -109,6 +109,10 @@ export class MockCardService {
     return new MockActionResponseBuilder();
   }
 
+  static newUniversalActionResponseBuilder() {
+    return new MockUniversalActionResponseBuilder();
+  }
+
   static newNotification() {
     return new MockNotification();
   }
@@ -675,6 +679,29 @@ export class MockActionResponseBuilder {
       openLink: this.openLink ? this.openLink.build() : null,
       navigation: this.navigation ? this.navigation.build() : null,
       stateChanged: this.stateChanged,
+    };
+  }
+}
+
+export class MockUniversalActionResponseBuilder {
+  private cards: any[] = [];
+  private openLink: MockOpenLink | null = null;
+
+  displayAddOnCards(cards: any[]) {
+    this.cards = Array.isArray(cards) ? cards.slice() : [];
+    return this;
+  }
+
+  setOpenLink(ol: MockOpenLink) {
+    this.openLink = ol;
+    return this;
+  }
+
+  build() {
+    return {
+      type: 'UniversalActionResponse',
+      cards: this.cards,
+      openLink: this.openLink ? this.openLink.build() : null,
     };
   }
 }

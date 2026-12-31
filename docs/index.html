@@ -87,9 +87,12 @@
         "downloadUrl": "https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn",
         "screenshot": "https://yearly.click/assets/og-card-default.png",
         "softwareHelp": "https://yearly.click/support.html",
-        "softwareVersion": "1.0.51",
+        "softwareVersion": "1.0.52",
         "applicationCategory": "ProductivityApplication",
+        "applicationSubCategory": "Calendar & Event Reminders",
         "operatingSystem": "Google Workspace™ / Google Chrome™",
+        "browserRequirements": "Requires Google Chrome™ (desktop) or any modern web browser with Google Calendar™",
+        "dateModified": "2026-12-31",
         "publisher": {
           "@id": "https://yearly.click/#organization"
         },
@@ -118,7 +121,9 @@
         "offers": {
           "@type": "Offer",
           "price": "0.00",
-          "priceCurrency": "USD"
+          "priceCurrency": "USD",
+          "availability": "https://schema.org/InStock",
+          "url": "https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn"
         },
         "description": "Google Calendar™ assistant available as a Google Chrome™ Extension and Google Workspace™ Marketplace Add-on that detects birthdays and anniversaries, providing one-click curated FloristOne bouquet gifting and automated notifications.",
         "image": "https://yearly.click/assets/icon-512.png",
@@ -136,7 +141,7 @@
             "name": "Is Yearly free?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes, Yearly is completely free to install and use as both a Google Chrome™ Extension and a Google Workspace™ Add-on. There are no subscriptions or hidden charges; you only pay standard merchant prices if you choose to send flowers via FloristOne."
+              "text": "Yes. Yearly is free to install and use in Chrome™ and Google Workspace™. There are no plans or hidden fees. You only pay normal store prices if you choose to send flowers through FloristOne."
             }
           },
           {
@@ -144,7 +149,7 @@
             "name": "How does Yearly know who to buy flowers for?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yearly automatically detects celebration events (birthdays, anniversaries, and milestones) directly from your Google Calendar™. It matches recipient names and occasions locally in your browser to suggest curated floral bouquets and timely reminders."
+              "text": "Yearly checks your Google Calendar™ for birthday and anniversary events. It reads names and dates right in your browser to suggest fresh bouquets and early alerts."
             }
           },
           {
@@ -152,7 +157,7 @@
             "name": "Can I customize flower bouquets and delivery dates?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. You can select from curated arrangements (roses, lilies, sunflowers, mixed bouquets), choose exact delivery dates and addresses, and personalize heartfelt greeting messages before completing your purchase through secure FloristOne checkout."
+              "text": "Yes. You can pick roses, lilies, sunflowers, or mixed bouquets. You can also set the date, address, and card note on FloristOne's safe checkout page."
             }
           },
           {
@@ -160,7 +165,7 @@
             "name": "Does Yearly access my private calendar details?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. Yearly operates on a local-first, zero-centralized-database architecture. Event matching scans strictly for celebration titles client-side. We never store, transmit, or sell your private calendar events or contacts."
+              "text": "No. Yearly runs locally with no central database. It only checks event titles for birthdays and anniversaries on your device. We never store, share, or sell your calendar data or contacts."
             }
           }
         ]
@@ -334,12 +339,12 @@
             <span>🎁</span> Google Calendar™ Assistant • Chrome Extension &amp; Workspace Add-on
           </div>
           <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-900 leading-[1.12]">
-            Never miss a milestone.<br>
+            Google Calendar™ Birthday Reminders.<br>
             <span class="text-transparent bg-clip-text bg-gradient-to-r from-rose-600 to-indigo-600">Thoughtful gifts in
               one click.</span>
           </h1>
           <p class="text-base sm:text-lg lg:text-xl text-slate-600 leading-relaxed max-w-2xl">
-            Yearly integrates directly into Google Calendar™ via our Google Chrome™ Extension and native Google Workspace™ Add-on. It intelligently detects birthdays and anniversaries from your schedule, presenting hand-crafted florist bouquet recommendations and personalized greetings.
+            Yearly works right inside Google Calendar™ as a free Chrome™ Extension and Google Workspace™ Add-on. It spots birthdays and anniversaries on your schedule, sends early alerts, and lets you send fresh flowers in one click.
           </p>
 
           <!-- Dual Install CTAs -->
@@ -502,7 +507,7 @@
           Gifting made as effortless as checking your schedule
         </h2>
         <p class="mt-4 text-base text-slate-600">
-          No external apps to download, no complicated setup. Yearly lives right where your daily plans happen.
+          No extra apps to learn. Yearly works right inside the calendar you check each day.
         </p>
       </div>
 
@@ -513,10 +518,9 @@
             class="w-12 h-12 rounded-2xl bg-rose-600 text-white font-extrabold text-xl flex items-center justify-center shadow-sm">
             1
           </div>
-          <h3 class="text-xl font-bold text-slate-900">Intelligent Calendar Detection</h3>
+          <h3 class="text-xl font-bold text-slate-900">Smart Calendar Detection</h3>
           <p class="text-sm text-slate-600 leading-relaxed">
-            When you open an event in Google Calendar™, Yearly automatically scans event titles for birthdays,
-            anniversaries, and milestones (<span class="font-mono">🎂, 💍</span>).
+            Open an event in Google Calendar™. Yearly scans titles for birthdays, anniversaries, and icons (<span class="font-mono">🎂, 💍</span>).
           </p>
         </div>
 
@@ -526,10 +530,9 @@
             class="w-12 h-12 rounded-2xl bg-indigo-600 text-white font-extrabold text-xl flex items-center justify-center shadow-sm">
             2
           </div>
-          <h3 class="text-xl font-bold text-slate-900">Handcrafted Florals &amp; Greetings</h3>
+          <h3 class="text-xl font-bold text-slate-900">Fresh Flowers &amp; Card Notes</h3>
           <p class="text-sm text-slate-600 leading-relaxed">
-            View curated, seasonal bouquet recommendations crafted by local florists through the FloristOne network,
-            matched to your milestone.
+            See fresh bouquets made by local florists through FloristOne. Each pick fits the event on your calendar.
           </p>
         </div>
 
@@ -539,10 +542,9 @@
             class="w-12 h-12 rounded-2xl bg-emerald-700 text-white font-extrabold text-xl flex items-center justify-center shadow-sm">
             3
           </div>
-          <h3 class="text-xl font-bold text-slate-900">Effortless Milestone Prep</h3>
+          <h3 class="text-xl font-bold text-slate-900">Fast Event Prep</h3>
           <p class="text-sm text-slate-600 leading-relaxed">
-            Preview floral arrangements and personalized greeting suggestions in seconds without leaving your calendar
-            workflow.
+            Pick a bouquet or copy a warm card note in seconds. You never have to leave your calendar.
           </p>
         </div>
       </div>
@@ -558,8 +560,7 @@
           Curated Bouquets Delivered by Local Florists
         </h2>
         <p class="mt-4 text-base text-slate-600">
-          Hand-arranged with peak freshness and delivered same-day or next-day across the United States and Canada
-          (service is limited to US &amp; Canada for now).
+          Local florists make each bouquet fresh for same-day or next-day delivery across the US and Canada.
         </p>
       </div>
 
@@ -722,7 +723,7 @@
           <span aria-hidden="true">&rarr;</span>
         </a>
         <p id="bouquets-affiliate-disclosure" class="text-xs text-slate-600 max-w-2xl mx-auto leading-relaxed">
-          Affiliate disclosure: Yearly may earn a commission on FloristOne purchases made through these links, at no extra cost to you.
+          Affiliate disclosure: Under FTC 16 CFR Part 255, Yearly may earn an affiliate commission or referral fee on optional FloristOne purchases at no extra cost to you.
           <a href="terms.html#affiliate-disclosure"
             class="underline text-slate-700 hover:text-rose-700 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded">Learn more</a>.
         </p>
@@ -747,65 +748,130 @@
     </div>
   </section>
 
+  <!-- Section: Guides & Comparisons (#guides) -->
+  <section id="guides" class="py-16 md:py-20 bg-white border-t border-slate-100">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-3xl mx-auto mb-12">
+        <p class="text-xs font-bold text-rose-700 yearly-text-rose-accent uppercase tracking-widest mb-3">Guides &amp; Comparisons</p>
+        <h2 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+          Birthday Reminder Guides &amp; Flower Delivery Playbooks
+        </h2>
+        <p class="mt-3 text-base text-slate-600">
+          Learn how to set up Google Calendar™ birthday reminders, send flowers in one click, and compare top tools.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <a href="google-calendar-birthday-reminders/"
+          class="group bg-slate-50 rounded-3xl border border-slate-200 hover:border-rose-300 p-6 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <span class="text-[11px] font-bold text-rose-700 yearly-text-rose-accent uppercase tracking-wider">Setup Guide</span>
+            <h3 class="font-bold text-slate-900 text-base group-hover:text-rose-700 transition">Google Calendar™ Birthday Reminders</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Set up 14d, 7d, 3d, and 1d popup alerts so you always have time to plan ahead.
+            </p>
+          </div>
+          <span class="text-xs font-semibold text-rose-700 yearly-text-rose-accent">Read birthday reminders guide &rarr;</span>
+        </a>
+
+        <a href="send-flowers-from-google-calendar/"
+          class="group bg-slate-50 rounded-3xl border border-slate-200 hover:border-rose-300 p-6 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <span class="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">Calendar Gifting</span>
+            <h3 class="font-bold text-slate-900 text-base group-hover:text-rose-700 transition">Send Flowers From Google Calendar™</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Open a ready-to-buy FloristOne bouquet cart in one click for US and Canada delivery.
+            </p>
+          </div>
+          <span class="text-xs font-semibold text-rose-700 yearly-text-rose-accent">Explore calendar flower delivery &rarr;</span>
+        </a>
+
+        <a href="how-to-never-forget-birthdays/"
+          class="group bg-slate-50 rounded-3xl border border-slate-200 hover:border-rose-300 p-6 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <span class="text-[11px] font-bold text-emerald-700 yearly-text-emerald uppercase tracking-wider">Playbook</span>
+            <h3 class="font-bold text-slate-900 text-base group-hover:text-rose-700 transition">How to Never Forget Birthdays</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Use a simple 5-step habit to swap last-minute stress for calm, early alerts.
+            </p>
+          </div>
+          <span class="text-xs font-semibold text-rose-700 yearly-text-rose-accent">Read birthday reminder playbook &rarr;</span>
+        </a>
+
+        <a href="yearly-vs-calendar-reminders-and-florists/"
+          class="group bg-slate-50 rounded-3xl border border-slate-200 hover:border-rose-300 p-6 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <span class="text-[11px] font-bold text-amber-700 yearly-text-amber uppercase tracking-wider">Comparison</span>
+            <h3 class="font-bold text-slate-900 text-base group-hover:text-rose-700 transition">Yearly vs Reminders &amp; Florists</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              See how Yearly compares to basic calendar alerts, Apple Reminders, Todoist, and flower sites.
+            </p>
+          </div>
+          <span class="text-xs font-semibold text-rose-700 yearly-text-rose-accent">Compare Yearly vs alternatives &rarr;</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
   <!-- Section: Integrations & Platforms (#integrations / #chrome-extension) -->
-  <section id="integrations" class="py-16 md:py-24 bg-white border-t border-slate-100">
+  <section id="integrations" class="py-16 md:py-24 bg-slate-50 border-t border-slate-200/70">
     <div id="chrome-extension" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="text-center max-w-3xl mx-auto mb-16">
         <p class="text-xs font-bold text-indigo-600 uppercase tracking-widest mb-3">Native Calendar Integration</p>
         <h2 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-          Supercharge Google Calendar™ with Thoughtful Automation
+          Upgrade Google Calendar™ With Smart Alerts
         </h2>
         <p class="mt-4 text-base text-slate-600">
-          Available as a lightweight <strong>Google Chrome™ Extension</strong> and a native <strong>Google Workspace™ Add-on</strong> right inside Google Calendar™.
+          Use Yearly as a fast <strong>Google Chrome™ Extension</strong> or a native <strong>Google Workspace™ Add-on</strong> right inside Google Calendar™.
         </p>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <!-- Feature 1 -->
-        <div class="bg-slate-50 border border-slate-200 rounded-3xl p-6 space-y-3">
+        <div class="bg-white border border-slate-200 rounded-3xl p-6 space-y-3">
           <div
             class="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center font-bold text-lg">
             📅
           </div>
           <h3 class="font-bold text-slate-900 text-base">Native Sidebar Card</h3>
           <p class="text-xs text-slate-600 leading-relaxed">
-            Renders right inside Google Calendar™ in your browser or Workspace sidebar. Zero extra tabs or external apps required.
+            Opens right inside Google Calendar™ in your browser or sidebar. No extra tabs or apps needed.
           </p>
         </div>
 
         <!-- Feature 2 -->
-        <div class="bg-slate-50 border border-slate-200 rounded-3xl p-6 space-y-3">
+        <div class="bg-white border border-slate-200 rounded-3xl p-6 space-y-3">
           <div
             class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-lg">
             ⚡
           </div>
-          <h3 class="font-bold text-slate-900 text-base">1-Click Event Enrichment</h3>
+          <h3 class="font-bold text-slate-900 text-base">1-Click Event Setup</h3>
           <p class="text-xs text-slate-600 leading-relaxed">
-            Enrich milestone events with FloristOne bouquet recommendations and customizable reminder notifications (14d, 7d, 3d, and 1d early; defaulting to 7d and 3d).
+            Add FloristOne bouquet picks and custom alerts (14d, 7d, 3d, and 1d early; defaulting to 7d and 3d) in one click.
           </p>
         </div>
 
         <!-- Feature 3 -->
-        <div class="bg-slate-50 border border-slate-200 rounded-3xl p-6 space-y-3">
+        <div class="bg-white border border-slate-200 rounded-3xl p-6 space-y-3">
           <div
             class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-lg">
             ✍️
           </div>
-          <h3 class="font-bold text-slate-900 text-base">Personalized Greetings</h3>
+          <h3 class="font-bold text-slate-900 text-base">Ready-Made Card Notes</h3>
           <p class="text-xs text-slate-600 leading-relaxed">
-            Generates warm, heartfelt greetings personalized with the celebrant's name, ready to copy or send in one click.
+            Get warm, personal notes filled in with the person's name. Copy or send them in one click.
           </p>
         </div>
 
         <!-- Feature 4 (#reminders) -->
-        <div id="reminders" class="scroll-mt-24 bg-slate-50 border border-slate-200 rounded-3xl p-6 space-y-3">
+        <div id="reminders" class="scroll-mt-24 bg-white border border-slate-200 rounded-3xl p-6 space-y-3">
           <div
             class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-lg">
             ⏰
           </div>
-          <h3 class="font-bold text-slate-900 text-base">Proactive Reminder Alerts</h3>
+          <h3 class="font-bold text-slate-900 text-base">Early Reminder Alerts</h3>
           <p class="text-xs text-slate-600 leading-relaxed">
-            Automatically schedules custom popup alarms (14d, 7d, 3d, or 1d before milestones; defaulting to 7d and 3d) and refreshes upcoming events via a weekly 30-day calendar sync.
+            Set popup alerts 14d, 7d, 3d, or 1d early (defaulting to 7d and 3d). A weekly 30-day sync keeps new dates up to date.
           </p>
         </div>
       </div>
@@ -820,7 +886,7 @@
             </div>
             <h3 class="text-xl font-bold text-slate-900">Yearly Chrome Extension</h3>
             <p class="text-sm text-slate-600 leading-relaxed">
-              Injects smart badges and interactive modals straight into the calendar web interface on Chrome. Fast, local-first, zero server latency.
+              Adds smart badges and quick gift popups right inside Google Calendar™ on Chrome. It runs locally with zero server lag.
             </p>
           </div>
           <div class="pt-2">
@@ -842,10 +908,10 @@
             </div>
             <h3 class="text-xl font-bold text-slate-900">Yearly Google Workspace™ Add-on</h3>
             <p data-gwm-prerelease class="text-sm text-slate-600 leading-relaxed">
-              Native Google Workspace™ Add-on currently under Marketplace review. Designed to dock in the right-hand companion sidebar across Google Calendar™ on any modern browser.
+              Native Google Workspace™ Add-on under Marketplace review. It sits in your right-hand Google Calendar™ sidebar on any browser.
             </p>
             <p data-gwm-approved class="hidden text-sm text-slate-600 leading-relaxed">
-              Native Google Workspace™ Add-on that docks in the right-hand companion sidebar across Google Calendar™ on any modern browser.
+              Native Google Workspace™ Add-on that sits in your right-hand Google Calendar™ sidebar on any browser or mobile app.
             </p>
           </div>
           <div class="pt-2">
@@ -939,8 +1005,7 @@
           Your calendar data never leaves your control
         </h2>
         <p class="text-slate-300 text-sm sm:text-base leading-relaxed">
-          Yearly is engineered with a Zero-Centralized-Database architecture. All calendar analysis runs locally in your
-          browser. We strictly adhere to the Chrome Web Store &amp; Google Limited Use User Data Policies.
+          Yearly uses no central database. All calendar checks run on your device. We follow Chrome Web Store and Google Limited Use data rules.
         </p>
         <div class="pt-2 flex flex-wrap items-center justify-center gap-4 text-xs">
           <a href="privacy.html#google-limited-use"
@@ -964,7 +1029,7 @@
           Frequently Asked Questions
         </h2>
         <p class="mt-4 text-base text-slate-600">
-          Everything you need to know about Yearly, our Google Calendar™ integration, and flower delivery.
+          Quick answers about Yearly, Google Calendar™ alerts, and local flower delivery.
         </p>
       </div>
 
@@ -976,7 +1041,7 @@
             <span class="text-rose-700 yearly-text-rose-accent group-open:rotate-180 transition-transform">▼</span>
           </summary>
           <p class="mt-3 text-sm text-slate-600 leading-relaxed">
-            Yes, Yearly is completely free to install and use as both a Google Chrome™ Extension and a Google Workspace™ Add-on. There are no subscriptions or hidden charges; you only pay standard merchant prices if you choose to send flowers via FloristOne.
+            Yes. Yearly is free to install and use in Chrome™ and Google Workspace™. There are no plans or hidden fees. You only pay normal store prices if you choose to send flowers through FloristOne.
           </p>
         </details>
 
@@ -987,7 +1052,7 @@
             <span class="text-rose-700 yearly-text-rose-accent group-open:rotate-180 transition-transform">▼</span>
           </summary>
           <p class="mt-3 text-sm text-slate-600 leading-relaxed">
-            Yearly automatically detects celebration events (birthdays, anniversaries, and milestones) directly from your Google Calendar™. It matches recipient names and occasions locally in your browser to suggest curated floral bouquets and timely reminders.
+            Yearly checks your Google Calendar™ for birthday and anniversary events. It reads names and dates right in your browser to suggest fresh bouquets and early alerts.
           </p>
         </details>
 
@@ -998,7 +1063,7 @@
             <span class="text-rose-700 yearly-text-rose-accent group-open:rotate-180 transition-transform">▼</span>
           </summary>
           <p class="mt-3 text-sm text-slate-600 leading-relaxed">
-            Yes. You can select from curated arrangements (roses, lilies, sunflowers, mixed bouquets), choose exact delivery dates and addresses, and personalize heartfelt greeting messages before completing your purchase through secure FloristOne checkout.
+            Yes. You can pick roses, lilies, sunflowers, or mixed bouquets. You can also set the date, address, and card note on FloristOne's safe checkout page.
           </p>
         </details>
 
@@ -1009,78 +1074,13 @@
             <span class="text-rose-700 yearly-text-rose-accent group-open:rotate-180 transition-transform">▼</span>
           </summary>
           <p class="mt-3 text-sm text-slate-600 leading-relaxed">
-            No. Yearly operates on a local-first, zero-centralized-database architecture. Event matching scans strictly for celebration titles client-side. We never store, transmit, or sell your private calendar events or contacts.
+            No. Yearly runs locally with no central database. It only checks event titles for birthdays and anniversaries on your device. We never store, share, or sell your calendar data or contacts.
           </p>
         </details>
       </div>
 
       <div class="mt-8 text-center text-xs text-slate-600 yearly-text-muted">
-        Have more questions? Visit our comprehensive <a href="support.html" class="text-rose-700 yearly-text-rose-accent font-medium hover:underline">Support &amp; FAQ Center</a>.
-      </div>
-    </div>
-  </section>
-
-  <!-- Section: Guides & Comparisons (#guides) -->
-  <section id="guides" class="py-16 md:py-20 bg-slate-50 border-t border-slate-200/70">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="text-center max-w-3xl mx-auto mb-12">
-        <p class="text-xs font-bold text-rose-700 yearly-text-rose-accent uppercase tracking-widest mb-3">Guides &amp; Comparisons</p>
-        <h2 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-          Milestone Reminder Playbooks &amp; Gifting Guides
-        </h2>
-        <p class="mt-3 text-base text-slate-600">
-          Explore step-by-step Google Calendar™ reminder setups, one-click local florist delivery guides, and workflow comparisons.
-        </p>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <a href="google-calendar-birthday-reminders/"
-          class="group bg-white rounded-3xl border border-slate-200 hover:border-rose-300 p-6 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-4">
-          <div class="space-y-2">
-            <span class="text-[11px] font-bold text-rose-700 yearly-text-rose-accent uppercase tracking-wider">Setup Guide</span>
-            <h3 class="font-bold text-slate-900 text-base group-hover:text-rose-700 transition">Google Calendar™ Birthday Reminders</h3>
-            <p class="text-xs text-slate-600 leading-relaxed">
-              Configure automatic 14d, 7d, 3d, and 1d milestone popup alerts with a weekly 30-day calendar sync.
-            </p>
-          </div>
-          <span class="text-xs font-semibold text-rose-700 yearly-text-rose-accent">Read guide &rarr;</span>
-        </a>
-
-        <a href="send-flowers-from-google-calendar/"
-          class="group bg-white rounded-3xl border border-slate-200 hover:border-rose-300 p-6 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-4">
-          <div class="space-y-2">
-            <span class="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">Calendar Gifting</span>
-            <h3 class="font-bold text-slate-900 text-base group-hover:text-rose-700 transition">Send Flowers From Google Calendar™</h3>
-            <p class="text-xs text-slate-600 leading-relaxed">
-              Launch a pre-loaded FloristOne bouquet cart in one click for local florist delivery across the US and Canada.
-            </p>
-          </div>
-          <span class="text-xs font-semibold text-rose-700 yearly-text-rose-accent">Explore bouquets &rarr;</span>
-        </a>
-
-        <a href="how-to-never-forget-birthdays/"
-          class="group bg-white rounded-3xl border border-slate-200 hover:border-rose-300 p-6 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-4">
-          <div class="space-y-2">
-            <span class="text-[11px] font-bold text-emerald-700 yearly-text-emerald uppercase tracking-wider">Playbook</span>
-            <h3 class="font-bold text-slate-900 text-base group-hover:text-rose-700 transition">How to Never Forget Birthdays</h3>
-            <p class="text-xs text-slate-600 leading-relaxed">
-              A 5-step system to replace day-of panic with advance calendar alerts and effortless follow-through.
-            </p>
-          </div>
-          <span class="text-xs font-semibold text-rose-700 yearly-text-rose-accent">Read playbook &rarr;</span>
-        </a>
-
-        <a href="yearly-vs-calendar-reminders-and-florists/"
-          class="group bg-white rounded-3xl border border-slate-200 hover:border-rose-300 p-6 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-4">
-          <div class="space-y-2">
-            <span class="text-[11px] font-bold text-amber-700 yearly-text-amber uppercase tracking-wider">Comparison</span>
-            <h3 class="font-bold text-slate-900 text-base group-hover:text-rose-700 transition">Yearly vs Reminders &amp; Florists</h3>
-            <p class="text-xs text-slate-600 leading-relaxed">
-              Compare Yearly against native calendar alerts, Apple Reminders, Todoist, and standalone online florists.
-            </p>
-          </div>
-          <span class="text-xs font-semibold text-rose-700 yearly-text-rose-accent">See comparison &rarr;</span>
-        </a>
+        Have more questions? Visit our <a href="support.html" class="text-rose-700 yearly-text-rose-accent font-medium hover:underline">Support &amp; FAQ Center</a>.
       </div>
     </div>
   </section>

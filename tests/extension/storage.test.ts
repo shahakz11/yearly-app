@@ -2654,7 +2654,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(taylor.description).toBe('semantic-from-primary');
     });
 
-    it('returns primaryFailed API error when primary fails with zero loaded items, and succeeds partially when only a secondary calendar fails', async () => {
+    it('returns API error and preserves cache when primary or secondary calendar fails', async () => {
       mockChrome.identity.getAuthToken.mockImplementation(
         (_opts: any, cb: (token: string | null) => void) => cb('error-semantics-token')
       );
@@ -2664,6 +2664,15 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
         { id: 'primary', primary: true, selected: true, accessRole: 'owner' },
         { id: 'secondary@group.calendar.google.com', selected: true, accessRole: 'owner' },
       ];
+      const existingCached = [
+        {
+          id: 'cached-1',
+          recipientName: 'Existing Friend',
+          celebrationType: 'birthday',
+          daysUntil: 3,
+        },
+      ];
+      await storage.saveCachedCelebrations(existingCached);
 
       // Case 1: primary fails (HTTP 403, non-retryable) and secondary returns zero items -> error
       (global as any).fetch = jest.fn(async (url: string) => {
@@ -2682,8 +2691,9 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       const primaryFailRes = await storage.fetchCalendarEventsViaOAuth(30, false);
       expect(primaryFailRes.ok).toBe(false);
       expect(primaryFailRes.error).toContain('Google Calendar API error (HTTP 403)');
+      expect(await storage.getCachedCelebrationsAsync()).toEqual(existingCached);
 
-      // Case 2: secondary fails (HTTP 403) while primary succeeds -> partial success
+      // Case 2: secondary fails (HTTP 403) while primary succeeds -> abort cache write & return error
       (global as any).fetch = jest.fn(async (url: string) => {
         if (url.includes('/users/me/calendarList')) {
           return makeResponse(200, { items: calendars });
@@ -2706,9 +2716,9 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       });
 
       const partialRes = await storage.fetchCalendarEventsViaOAuth(30, false);
-      expect(partialRes.ok).toBe(true);
-      expect(partialRes.data.sync.events).toHaveLength(1);
-      expect(partialRes.data.sync.events[0].id).toBe('evt-primary-ok');
+      expect(partialRes.ok).toBe(false);
+      expect(partialRes.error).toContain('Google Calendar API error (HTTP 403)');
+      expect(await storage.getCachedCelebrationsAsync()).toEqual(existingCached);
     });
   });
 
@@ -3609,6 +3619,276 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       await storage.saveSettings({ recipientRegion: 'invalid-region' });
       const afterInvalid = await storage.getSettings();
       expect(afterInvalid.recipientRegion).toBeNull();
+    });
+  });
+
+  describe('Cache preservation on sync failure, fetch timeouts, and network retries', () => {
+    const emailPrimaryCal = {
+      id: 'alice@example.com',
+      summary: 'Alice',
+      primary: true,
+      selected: true,
+      accessRole: 'owner',
+    };
+    const birthdaysCal = {
+      id: 'addressbook#contacts@group.v.calendar.google.com',
+      summary: 'Birthdays',
+      primary: false,
+      selected: true,
+      accessRole: 'reader',
+    };
+
+    it('preserves cached celebrations and skips autogifter_last_sync_at when email-keyed primary returns HTTP 500', async () => {
+      jest.useFakeTimers();
+      try {
+        mockChrome.identity.getAuthToken.mockImplementation(
+          (_opts: any, cb: (token: string | null) => void) => cb('multi-cal-500-token')
+        );
+        const existingCached = [
+          { id: 'keep-1', recipientName: 'Maya', celebrationType: 'birthday', daysUntil: 2 },
+        ];
+        await storage.saveCachedCelebrations(existingCached);
+
+        (global as any).fetch = jest.fn(async (url: string) => {
+          if (url.includes('/users/me/calendarList')) {
+            return makeResponse(200, { items: [emailPrimaryCal, birthdaysCal] });
+          }
+          if (url.includes(encodeURIComponent(emailPrimaryCal.id))) {
+            return makeResponse(500, { error: { code: 500 } });
+          }
+          return makeResponse(200, { items: [] });
+        });
+
+        const syncPromise = storage.fetchCalendarEventsViaOAuth(30, false);
+        await jest.runAllTimersAsync();
+        const res = await syncPromise;
+
+        expect(res.ok).toBe(false);
+        expect(res.error).toContain('HTTP 500');
+        expect(await storage.getCachedCelebrationsAsync()).toEqual(existingCached);
+        expect(localStore.autogifter_last_sync_at).toBeUndefined();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('records thrown network errors in runFetchWorker, retries up to MAX_BACKOFF_RETRIES, and preserves cache', async () => {
+      jest.useFakeTimers();
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        mockChrome.identity.getAuthToken.mockImplementation(
+          (_opts: any, cb: (token: string | null) => void) => cb('network-err-token')
+        );
+        const existingCached = [
+          { id: 'keep-net-1', recipientName: 'Noah', celebrationType: 'birthday', daysUntil: 4 },
+        ];
+        await storage.saveCachedCelebrations(existingCached);
+
+        let primaryAttempts = 0;
+        (global as any).fetch = jest.fn(async (url: string) => {
+          if (url.includes('/users/me/calendarList')) {
+            return makeResponse(200, { items: [emailPrimaryCal, birthdaysCal] });
+          }
+          if (url.includes(encodeURIComponent(emailPrimaryCal.id))) {
+            primaryAttempts += 1;
+            throw new TypeError('Failed to fetch');
+          }
+          return makeResponse(200, { items: [] });
+        });
+
+        const syncPromise = storage.fetchCalendarEventsViaOAuth(30, false);
+        await jest.runAllTimersAsync();
+        const res = await syncPromise;
+
+        expect(primaryAttempts).toBe(storage.MAX_BACKOFF_RETRIES + 1);
+        expect(res.ok).toBe(false);
+        expect(res.error).toContain('Failed to fetch');
+        expect(await storage.getCachedCelebrationsAsync()).toEqual(existingCached);
+        expect(localStore.autogifter_last_sync_at).toBeUndefined();
+        expect(warnSpy).toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('preserves cache and skips autogifter_last_sync_at on partial multi-calendar failure (Contacts calendar HTTP 500)', async () => {
+      jest.useFakeTimers();
+      try {
+        mockChrome.identity.getAuthToken.mockImplementation(
+          (_opts: any, cb: (token: string | null) => void) => cb('partial-fail-token')
+        );
+        const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .split('T')[0];
+        const existingCached = [
+          {
+            id: 'keep-partial-1',
+            recipientName: 'Liam',
+            celebrationType: 'birthday',
+            daysUntil: 1,
+          },
+          {
+            id: 'keep-partial-2',
+            recipientName: 'Zoe',
+            celebrationType: 'anniversary',
+            daysUntil: 6,
+          },
+        ];
+        await storage.saveCachedCelebrations(existingCached);
+
+        (global as any).fetch = jest.fn(async (url: string) => {
+          if (url.includes('/users/me/calendarList')) {
+            return makeResponse(200, { items: [emailPrimaryCal, birthdaysCal] });
+          }
+          if (url.includes(encodeURIComponent(emailPrimaryCal.id))) {
+            return makeResponse(200, {
+              items: [
+                {
+                  id: 'evt-primary-only',
+                  summary: "Liam's Birthday",
+                  start: { date: futureDate },
+                },
+              ],
+            });
+          }
+          return makeResponse(500, { error: { code: 500 } });
+        });
+
+        const syncPromise = storage.fetchCalendarEventsViaOAuth(30, false);
+        await jest.runAllTimersAsync();
+        const res = await syncPromise;
+
+        expect(res.ok).toBe(false);
+        expect(res.error).toContain('HTTP 500');
+        expect(await storage.getCachedCelebrationsAsync()).toEqual(existingCached);
+        expect(localStore.autogifter_last_sync_at).toBeUndefined();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('recovers when a transient network error succeeds on a subsequent retry within MAX_BACKOFF_RETRIES', async () => {
+      jest.useFakeTimers();
+      try {
+        mockChrome.identity.getAuthToken.mockImplementation(
+          (_opts: any, cb: (token: string | null) => void) => cb('transient-recover-token')
+        );
+        const futureDate = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .split('T')[0];
+        let eventsAttempts = 0;
+
+        (global as any).fetch = jest.fn(async (url: string) => {
+          if (url.includes('/users/me/calendarList')) {
+            return makeResponse(200, { items: [emailPrimaryCal] });
+          }
+          eventsAttempts += 1;
+          if (eventsAttempts <= 2) {
+            throw new TypeError('Network connection reset');
+          }
+          return makeResponse(200, {
+            items: [
+              {
+                id: 'evt-recovered',
+                summary: "Clara's Birthday",
+                start: { date: futureDate },
+              },
+            ],
+          });
+        });
+
+        const syncPromise = storage.fetchCalendarEventsViaOAuth(30, false);
+        await jest.runAllTimersAsync();
+        const res = await syncPromise;
+
+        expect(eventsAttempts).toBe(3);
+        expect(res.ok).toBe(true);
+        expect(res.data.sync.events).toHaveLength(1);
+        expect(res.data.sync.events[0].id).toBe('evt-recovered');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('aborts stalled fetch calls via AbortController timeout, retries up to MAX_BACKOFF_RETRIES, clears timers, and preserves cache', async () => {
+      jest.useFakeTimers();
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        mockChrome.identity.getAuthToken.mockImplementation(
+          (_opts: any, cb: (token: string | null) => void) => cb('timeout-token')
+        );
+        const existingCached = [
+          { id: 'keep-timeout-1', recipientName: 'Ava', celebrationType: 'birthday', daysUntil: 3 },
+        ];
+        await storage.saveCachedCelebrations(existingCached);
+
+        let stalledAttempts = 0;
+        let abortCount = 0;
+        (global as any).fetch = jest.fn((url: string, opts?: any) => {
+          if (url.includes('/users/me/calendarList')) {
+            return Promise.resolve(makeResponse(200, { items: [emailPrimaryCal] }));
+          }
+          stalledAttempts += 1;
+          return new Promise((_resolve, reject) => {
+            if (opts && opts.signal) {
+              opts.signal.addEventListener('abort', () => {
+                abortCount += 1;
+                const abortErr = new Error('The operation was aborted');
+                abortErr.name = 'AbortError';
+                reject(abortErr);
+              });
+            }
+          });
+        });
+
+        const syncPromise = storage.fetchCalendarEventsViaOAuth(30, false);
+        await jest.runAllTimersAsync();
+        const res = await syncPromise;
+
+        expect(stalledAttempts).toBe(storage.MAX_BACKOFF_RETRIES + 1);
+        expect(abortCount).toBe(storage.MAX_BACKOFF_RETRIES + 1);
+        expect(jest.getTimerCount()).toBe(0);
+        expect(res.ok).toBe(false);
+        expect(res.error).toContain('timed out');
+        expect(await storage.getCachedCelebrationsAsync()).toEqual(existingCached);
+        expect(localStore.autogifter_last_sync_at).toBeUndefined();
+        expect(warnSpy).toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('preserves syncAllCelebrations stale cache fallback when multi-calendar OAuth sync fails', async () => {
+      jest.useFakeTimers();
+      try {
+        mockChrome.identity.getAuthToken.mockImplementation(
+          (_opts: any, cb: (token: string | null) => void) => cb('fallback-token')
+        );
+        const existingCached = [
+          { id: 'fallback-1', recipientName: 'Sam', celebrationType: 'birthday', daysUntil: 2 },
+        ];
+        await storage.saveCachedCelebrations(existingCached);
+
+        (global as any).fetch = jest.fn(async (url: string) => {
+          if (url.includes('/users/me/calendarList')) {
+            return makeResponse(200, { items: [emailPrimaryCal, birthdaysCal] });
+          }
+          return makeResponse(500, { error: { code: 500 } });
+        });
+
+        const syncPromise = storage.syncAllCelebrations(30, false);
+        await jest.runAllTimersAsync();
+        const res = await syncPromise;
+
+        expect(res.ok).toBe(true);
+        expect(res.source).toBe('cache');
+        expect(res.fromCache).toBe(true);
+        expect(res.stale).toBe(true);
+        expect(res.error).toContain('HTTP 500');
+        expect(res.data.sync.events).toEqual(existingCached);
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 });
