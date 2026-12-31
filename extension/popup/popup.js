@@ -2557,6 +2557,7 @@
               if (popupTabsRow) popupTabsRow.classList.add('popup-panel-hidden');
               if (flowerSection) flowerSection.classList.add('popup-panel-hidden');
               if (giftCardSection) giftCardSection.classList.add('popup-panel-hidden');
+              if (emptyGiftsSection) emptyGiftsSection.classList.add('popup-panel-hidden');
             } else {
               deliverAddressBtn.classList.add('active');
               deliverAddressBtn.setAttribute('aria-selected', 'true');
@@ -2569,6 +2570,7 @@
               } else {
                 if (flowerSection) flowerSection.classList.remove('popup-panel-hidden');
                 if (giftCardSection) giftCardSection.classList.remove('popup-panel-hidden');
+                if (emptyGiftsSection) emptyGiftsSection.classList.remove('popup-panel-hidden');
               }
             }
           }
@@ -2588,6 +2590,7 @@
         // --- UNIFIED GIFT TAB SWITCHER (ALL / GIFT CARDS / FLOWERS) ---
         var giftCardSection = null;
         var flowerSection = null;
+        var emptyGiftsSection = null;
         var popupGcTab = null;
         var popupFlTab = null;
         var syncPopupGiftTabs = null;
@@ -2966,6 +2969,28 @@
           }
         }
 
+        // --- EMPTY STATE WHEN NO GIFTS MATCH ACTIVE BUDGET FILTER ---
+        if ((!bestsellers || bestsellers.length === 0) && unifiedGiftCards.length === 0) {
+          emptyGiftsSection = document.createElement('div');
+          emptyGiftsSection.className = 'popup-gift-empty-state';
+          emptyGiftsSection.setAttribute('role', 'status');
+
+          var emptyMsg = document.createElement('p');
+          emptyMsg.className = 'popup-gift-empty-text';
+          emptyMsg.textContent = 'No gifts match this budget filter (bouquets start at $79.95).';
+          emptyGiftsSection.appendChild(emptyMsg);
+
+          var emptyResetBtn = document.createElement('button');
+          emptyResetBtn.type = 'button';
+          emptyResetBtn.className = 'popup-empty-reset-btn';
+          emptyResetBtn.textContent = 'Show All Budgets';
+          emptyResetBtn.addEventListener('click', function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            setBudgetFilter('all');
+          });
+          emptyGiftsSection.appendChild(emptyResetBtn);
+        }
+
         // Append gift sections in sort order (flowers first by default so bouquets remain prominent)
         if (addresslessSection) giftsSubPanel.appendChild(addresslessSection);
         if (sortOrder === 'price_asc') {
@@ -2975,6 +3000,7 @@
           if (flowerSection) giftsSubPanel.appendChild(flowerSection);
           if (giftCardSection) giftsSubPanel.appendChild(giftCardSection);
         }
+        if (emptyGiftsSection) giftsSubPanel.appendChild(emptyGiftsSection);
 
         // --- EXPLICIT OPT-IN CALENDAR EVENT ACTIONS ---
         var calendarActionsSection = document.createElement('div');
