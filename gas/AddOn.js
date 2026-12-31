@@ -5498,29 +5498,88 @@ function buildCelebrationCard(
   var deliveryDateForUrls =
     deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
 
-  // Fetch unified catalog (flowers + budget-friendly gift cards) filtered by budget tier
+  // Fetch unified catalog (flowers + budget-friendly gift cards) filtered by budget tier & floral facets
+  var savedProfileForCatalog = getGasRecipientProfile(recipientName, userProps);
   var activeBudgetFilter =
     greetingOptions && greetingOptions.budgetFilter ? String(greetingOptions.budgetFilter) : 'all';
+  var activeDeliveryZip =
+    greetingOptions && greetingOptions.deliveryZip !== undefined
+      ? sanitizeGasDeliveryZip(greetingOptions.deliveryZip)
+      : savedProfileForCatalog && typeof savedProfileForCatalog.deliveryZip === 'string'
+        ? savedProfileForCatalog.deliveryZip
+        : '';
+  var activeFloralPrefs =
+    greetingOptions && greetingOptions.floralPreferences !== undefined
+      ? sanitizeGasFloralPreferences(greetingOptions.floralPreferences)
+      : sanitizeGasFloralPreferences(
+          savedProfileForCatalog && savedProfileForCatalog.floralPreferences
+        );
+  var activeFloralCount =
+    (activeFloralPrefs.floralCategory ? 1 : 0) +
+    activeFloralPrefs.colors.length +
+    activeFloralPrefs.stemTypes.length +
+    (activeFloralPrefs.vaseIncluded ? 1 : 0) +
+    (activeFloralPrefs.petSafe ? 1 : 0);
+  var zipValidation =
+    core && typeof core.validateDeliveryPostalCode === 'function'
+      ? core.validateDeliveryPostalCode(activeDeliveryZip)
+      : {
+          isValid: false,
+          isEmpty: !activeDeliveryZip,
+          isSupported: false,
+          normalized: activeDeliveryZip,
+          status: activeDeliveryZip ? 'unsupported' : 'empty',
+          message: activeDeliveryZip
+            ? 'FloristOne delivers to US & Canada postal codes only. Try a global digital gift card instead.'
+            : '',
+        };
+  var validDeliveryZip = zipValidation.isSupported ? zipValidation.normalized : undefined;
   var affiliateId = getConfiguredFloristAffiliateId(core, userProps, scriptProps);
+  var hasGasFloralOrBudgetFilter = activeBudgetFilter !== 'all' || activeFloralCount > 0;
   var bestsellers = isGlobalManualMode
     ? []
-    : activeBudgetFilter === 'all' && core.getBestsellers
-      ? core.getBestsellers(occasionCategory, 3)
-      : core && typeof core.queryUnifiedCatalog === 'function'
-        ? core.queryUnifiedCatalog({
-            occasion: occasionCategory,
-            category: 'flowers',
-            budget: activeBudgetFilter,
-            region: resolvedRegion,
-            locale: userLocale,
-            surface: 'gas_addon',
-            affiliateId: affiliateId,
-            deliveryDate: deliveryDateForUrls,
-            flowerLimit: 3,
-          })
-        : core.getBestsellers
-          ? core.getBestsellers(occasionCategory, 3)
+    : hasGasFloralOrBudgetFilter && core && typeof core.queryUnifiedCatalog === 'function'
+      ? core.queryUnifiedCatalog({
+          occasion: occasionCategory,
+          category: 'flowers',
+          budget: activeBudgetFilter,
+          region: resolvedRegion,
+          locale: userLocale,
+          surface: 'gas_addon',
+          affiliateId: affiliateId,
+          deliveryDate: deliveryDateForUrls,
+          deliveryZip: validDeliveryZip,
+          floralCategory: activeFloralPrefs.floralCategory,
+          colors: activeFloralPrefs.colors,
+          stemTypes: activeFloralPrefs.stemTypes,
+          vaseIncluded: activeFloralPrefs.vaseIncluded,
+          petSafe: activeFloralPrefs.petSafe,
+          flowerLimit: 3,
+        })
+      : core && typeof core.getBestsellers === 'function'
+        ? core.getBestsellers(occasionCategory, 3)
+        : core && typeof core.queryUnifiedCatalog === 'function'
+          ? core.queryUnifiedCatalog({
+              occasion: occasionCategory,
+              category: 'flowers',
+              budget: activeBudgetFilter,
+              region: resolvedRegion,
+              locale: userLocale,
+              surface: 'gas_addon',
+              affiliateId: affiliateId,
+              deliveryDate: deliveryDateForUrls,
+              deliveryZip: validDeliveryZip,
+              flowerLimit: 3,
+            })
           : [];
+  var floralFacetCounts =
+    bestsellers && bestsellers.facetCounts
+      ? bestsellers.facetCounts
+      : core && typeof core.getCatalogFacetCounts === 'function'
+        ? core.getCatalogFacetCounts(
+            core.getBestsellers ? core.getBestsellers(occasionCategory, 100) : []
+          )
+        : null;
   var unifiedGiftCards =
     core && typeof core.queryUnifiedCatalog === 'function'
       ? core.queryUnifiedCatalog({
@@ -5956,7 +6015,7 @@ function buildCelebrationCard(
 
   var saveProfileBtnSet = CardService.newButtonSet().addButton(
     CardService.newTextButton()
-      .setText('Save Gift Notes')
+      .setText('Save Recipient Profile')
       .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
       .setOnClickAction(
         CardService.newAction()
@@ -5968,6 +6027,26 @@ function buildCelebrationCard(
 
   configureCollapsibleSection(greetingSection, 2);
   card.addSection(greetingSection);
+
+  var filterActionParams = {
+    calendarId: String(targetCalId),
+    eventId: String(targetEvtId),
+    recipientName: String(recipientName),
+    celebrationType: String(celebrationType),
+    occasionCategory: String(occasionCategory),
+    milestoneNumber: milestoneNumber !== null ? String(milestoneNumber) : '',
+    milestoneLabel: String(milestoneLabel || ''),
+    isMilestone: isMilestone ? 'true' : 'false',
+    userLocale: String(userLocale || ''),
+    currentTone: String(selectedTone),
+    relationship: String(selectedRelationship),
+    deliveryZip: String(activeDeliveryZip || ''),
+    floralCategory: String(activeFloralPrefs.floralCategory || ''),
+    floralColors: activeFloralPrefs.colors.join(','),
+    floralStemTypes: activeFloralPrefs.stemTypes.join(','),
+    vaseIncluded: activeFloralPrefs.vaseIncluded ? 'true' : 'false',
+    petSafe: activeFloralPrefs.petSafe ? 'true' : 'false',
+  };
 
   // Helper to build the CardService budget filter dropdown widget
   function buildBudgetFilterDropdownWidget() {
@@ -5984,19 +6063,7 @@ function buildCelebrationCard(
       budgetDropdown.setOnChangeAction(
         CardService.newAction()
           .setFunctionName('onSelectBudgetFilter')
-          .setParameters({
-            calendarId: String(targetCalId),
-            eventId: String(targetEvtId),
-            recipientName: String(recipientName),
-            celebrationType: String(celebrationType),
-            occasionCategory: String(occasionCategory),
-            milestoneNumber: milestoneNumber !== null ? String(milestoneNumber) : '',
-            milestoneLabel: String(milestoneLabel || ''),
-            isMilestone: isMilestone ? 'true' : 'false',
-            userLocale: String(userLocale || ''),
-            currentTone: String(selectedTone),
-            relationship: String(selectedRelationship),
-          })
+          .setParameters(filterActionParams)
       );
     }
     return budgetDropdown;
@@ -6006,7 +6073,10 @@ function buildCelebrationCard(
 
   // --- SECTION 1: TOP FLORISTONE BOUQUETS ($79.95+, US & CANADA) ---
   var floristSection = null;
-  if (bestsellers.length > 0) {
+  var showFloristSection =
+    !isGlobalManualMode &&
+    (bestsellers.length > 0 || activeFloralCount > 0 || Boolean(activeDeliveryZip));
+  if (showFloristSection) {
     var floristHeader = surfaceInfo.isNorthAmerica
       ? '🌸 Top 3 FloristOne Flower Bouquets'
       : '🌸 FloristOne Flower Bouquets (US & Canada Only)';
@@ -6065,6 +6135,27 @@ function buildCelebrationCard(
       }
     }
 
+    if (bestsellers.length === 0) {
+      floristSection.addWidget(
+        CardService.newDecoratedText()
+          .setText('<b>No bouquets match your active filters.</b>')
+          .setBottomLabel('Reset floral or budget filters to see all curated bouquets.')
+          .setWrapText(true)
+      );
+      floristSection.addWidget(
+        CardService.newButtonSet().addButton(
+          CardService.newTextButton()
+            .setText('Clear all filters')
+            .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+            .setOnClickAction(
+              CardService.newAction()
+                .setFunctionName('onClearFloralFilters')
+                .setParameters(filterActionParams)
+            )
+        )
+      );
+    }
+
     bestsellers.slice(0, 3).forEach(function (item, index) {
       // 1. Bouquet Thumbnail Image
       if (typeof CardService.newImage === 'function' && (item.thumbnailImage || item.detailImage)) {
@@ -6077,18 +6168,22 @@ function buildCelebrationCard(
         } catch (_) {}
       }
 
-      // 2. Compact Title & Single Price Label
+      // 2. Compact Title, Single Price Label & Structured Attribute Tags
+      var attrLabels = [];
+      if (item.vaseIncluded) attrLabels.push('Vase Included');
+      if (item.petSafe) attrLabels.push('Pet-Safe');
+      var attrSuffix = attrLabels.length > 0 ? ' • ' + attrLabels.join(' • ') : '';
       var formattedPrice =
         typeof item.price === 'number' && isFinite(item.price)
-          ? '$' + item.price.toFixed(2) + ' • US & Canada'
-          : 'US & Canada';
+          ? '$' + item.price.toFixed(2) + ' • US & Canada' + attrSuffix
+          : 'US & Canada' + attrSuffix;
       var titleDecor = CardService.newDecoratedText()
         .setText('<b>' + (index + 1) + '. ' + (item.name || 'Bouquet') + '</b>')
         .setBottomLabel(formattedPrice)
         .setWrapText(true);
       floristSection.addWidget(titleDecor);
 
-      // 3. 1-Click Order Button (HTTPS + gas_addon surface attribution, no repeated price)
+      // 3. 1-Click Order Button (HTTPS + gas_addon surface attribution, validated ZIP forwarded)
       var slot = 'slot' + (index + 1);
       var httpsCartUrl =
         core && typeof core.getFloristOneCartUrl === 'function'
@@ -6098,6 +6193,7 @@ function buildCelebrationCard(
               occasion: occasionCategory,
               slot: slot,
               deliveryDate: deliveryDateForUrls,
+              deliveryZip: validDeliveryZip,
             })
           : core.buildGiftUrl(
               item.id,
@@ -6453,6 +6549,189 @@ function buildCelebrationCard(
   });
   if (disclosureSection) {
     card.addSection(disclosureSection);
+  }
+
+  // --- SECTION: DELIVERY ZIP & FLORAL FACET FILTERS (COLLAPSIBLE) ---
+  if (!isGlobalManualMode) {
+    var floralFilterSection = CardService.newCardSection().setHeader(
+      '📍 Delivery ZIP & Floral Filters' +
+        (activeFloralCount > 0 ? ' (' + activeFloralCount + ' active)' : '')
+    );
+
+    if (!zipValidation.isEmpty) {
+      if (zipValidation.isSupported) {
+        floralFilterSection.addWidget(
+          CardService.newDecoratedText()
+            .setTopLabel('📍 Delivery Destination')
+            .setText('<b>✓ ' + escapeCardHtml(zipValidation.normalized) + '</b>')
+            .setBottomLabel(zipValidation.message)
+            .setWrapText(true)
+        );
+      } else {
+        floralFilterSection.addWidget(
+          CardService.newDecoratedText()
+            .setTopLabel('⚠️ Unsupported Delivery Postal Code')
+            .setText('<b>' + escapeCardHtml(zipValidation.normalized) + '</b>')
+            .setBottomLabel(zipValidation.message)
+            .setWrapText(true)
+        );
+        var zipFallbackUrl = '';
+        if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
+          zipFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
+            amount: 25,
+            surface: 'gas_addon',
+            occasion: occasionCategory,
+            recipientName: recipientName,
+          });
+        }
+        if (!zipFallbackUrl && unifiedGiftCards.length > 0) {
+          zipFallbackUrl = buildGasGiftCardUrl(unifiedGiftCards[0], 25);
+        }
+        if (zipFallbackUrl) {
+          floralFilterSection.addWidget(
+            CardService.newButtonSet().addButton(
+              CardService.newTextButton()
+                .setText('🎁 Send a Global Digital Gift Card Instead')
+                .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+                .setOpenLink(
+                  CardService.newOpenLink()
+                    .setUrl(zipFallbackUrl)
+                    .setOpenAs(CardService.OpenAs.FULL_SIZE)
+                )
+            )
+          );
+        }
+      }
+    }
+
+    if (typeof CardService.newTextInput === 'function') {
+      floralFilterSection.addWidget(
+        CardService.newTextInput()
+          .setFieldName('deliveryZip')
+          .setTitle('Recipient ZIP / Postal Code (US & Canada)')
+          .setValue(activeDeliveryZip)
+      );
+    }
+
+    if (typeof CardService.newSelectionInput === 'function') {
+      var catCounts = (floralFacetCounts && floralFacetCounts.floralCategory) || {};
+      floralFilterSection.addWidget(
+        CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.DROPDOWN)
+          .setTitle('Floral Category')
+          .setFieldName('floralCategory')
+          .addItem('All Categories', '', !activeFloralPrefs.floralCategory)
+          .addItem(
+            'Bouquets' + (catCounts.bouquet ? ' (' + catCounts.bouquet + ')' : ''),
+            'bouquet',
+            activeFloralPrefs.floralCategory === 'bouquet'
+          )
+          .addItem(
+            'Plants' + (catCounts.plant ? ' (' + catCounts.plant + ')' : ''),
+            'plant',
+            activeFloralPrefs.floralCategory === 'plant'
+          )
+          .addItem(
+            'Balloons' + (catCounts.balloon ? ' (' + catCounts.balloon + ')' : ''),
+            'balloon',
+            activeFloralPrefs.floralCategory === 'balloon'
+          )
+          .addItem(
+            'Baskets' + (catCounts.basket ? ' (' + catCounts.basket + ')' : ''),
+            'basket',
+            activeFloralPrefs.floralCategory === 'basket'
+          )
+      );
+
+      var colorCounts = (floralFacetCounts && floralFacetCounts.colors) || {};
+      var selectedColor = activeFloralPrefs.colors[0] || '';
+      var colorDropdown = CardService.newSelectionInput()
+        .setType(CardService.SelectionInputType.DROPDOWN)
+        .setTitle('Color')
+        .setFieldName('floralColor')
+        .addItem('Any Color', '', !selectedColor);
+      ['pink', 'red', 'white', 'yellow', 'orange', 'purple', 'blue'].forEach(function (col) {
+        var label = col.charAt(0).toUpperCase() + col.slice(1);
+        colorDropdown.addItem(
+          colorCounts[col] ? label + ' (' + colorCounts[col] + ')' : label,
+          col,
+          selectedColor === col
+        );
+      });
+      floralFilterSection.addWidget(colorDropdown);
+
+      var stemCounts = (floralFacetCounts && floralFacetCounts.stemTypes) || {};
+      var selectedStem = activeFloralPrefs.stemTypes[0] || '';
+      var stemDropdown = CardService.newSelectionInput()
+        .setType(CardService.SelectionInputType.DROPDOWN)
+        .setTitle('Stem Type')
+        .setFieldName('floralStemType')
+        .addItem('Any Stem', '', !selectedStem);
+      ['roses', 'lilies', 'daisies', 'carnations', 'hydrangea', 'tulips', 'sunflowers'].forEach(
+        function (st) {
+          var label = st.charAt(0).toUpperCase() + st.slice(1);
+          stemDropdown.addItem(
+            stemCounts[st] ? label + ' (' + stemCounts[st] + ')' : label,
+            st,
+            selectedStem === st
+          );
+        }
+      );
+      floralFilterSection.addWidget(stemDropdown);
+
+      floralFilterSection.addWidget(
+        CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.CHECK_BOX)
+          .setTitle('Floral Attributes')
+          .setFieldName('floralAttributes')
+          .addItem(
+            'Vase Included' +
+              (floralFacetCounts && floralFacetCounts.vaseIncluded
+                ? ' (' + floralFacetCounts.vaseIncluded + ')'
+                : ''),
+            'vaseIncluded',
+            Boolean(activeFloralPrefs.vaseIncluded)
+          )
+          .addItem(
+            'Pet-Safe' +
+              (floralFacetCounts && floralFacetCounts.petSafe
+                ? ' (' + floralFacetCounts.petSafe + ')'
+                : ''),
+            'petSafe',
+            Boolean(activeFloralPrefs.petSafe)
+          )
+      );
+
+      var facetBtnSet = CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Apply Floral Filters')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onApplyFloralFilters')
+              .setParameters(filterActionParams)
+          )
+      );
+      if (activeFloralCount > 0 || activeBudgetFilter !== 'all') {
+        facetBtnSet.addButton(
+          CardService.newTextButton()
+            .setText('Clear all filters')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOnClickAction(
+              CardService.newAction()
+                .setFunctionName('onClearFloralFilters')
+                .setParameters(filterActionParams)
+            )
+        );
+      }
+      floralFilterSection.addWidget(facetBtnSet);
+    }
+
+    configureCollapsibleSection(
+      floralFilterSection,
+      !zipValidation.isEmpty && !zipValidation.isSupported ? 2 : 0
+    );
+    card.addSection(floralFilterSection);
   }
   return card.build();
 }
@@ -7615,6 +7894,33 @@ function normalizeGasRecipientKey(recipientName) {
     .toLowerCase();
 }
 
+function sanitizeGasDeliveryZip(rawZip) {
+  if (rawZip === null || rawZip === undefined) return '';
+  var trimmed = String(rawZip).trim().slice(0, 16);
+  if (!trimmed) return '';
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (core && typeof core.validateDeliveryPostalCode === 'function') {
+    var check = core.validateDeliveryPostalCode(trimmed);
+    return check.isSupported && check.normalized ? check.normalized : trimmed;
+  }
+  return trimmed;
+}
+
+function sanitizeGasFloralPreferences(rawPrefs) {
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (core && typeof core.sanitizeFloralPreferences === 'function') {
+    return core.sanitizeFloralPreferences(rawPrefs);
+  }
+  var src = rawPrefs && typeof rawPrefs === 'object' ? rawPrefs : {};
+  return {
+    floralCategory: typeof src.floralCategory === 'string' ? src.floralCategory.trim() : '',
+    colors: Array.isArray(src.colors) ? src.colors.slice() : [],
+    stemTypes: Array.isArray(src.stemTypes) ? src.stemTypes.slice() : [],
+    vaseIncluded: Boolean(src.vaseIncluded),
+    petSafe: Boolean(src.petSafe),
+  };
+}
+
 function sanitizeGasRecipientProfile(raw) {
   if (!raw || typeof raw !== 'object') return null;
   var rawTone = typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : '';
@@ -7623,12 +7929,16 @@ function sanitizeGasRecipientProfile(raw) {
   var relationship = GAS_PROFILE_RELATIONSHIPS.indexOf(rawRel) !== -1 ? rawRel : 'friend';
   var notes =
     typeof raw.notes === 'string' ? raw.notes.trim().slice(0, MAX_GAS_RECIPIENT_NOTE_LENGTH) : '';
+  var deliveryZip = sanitizeGasDeliveryZip(raw.deliveryZip);
+  var floralPreferences = sanitizeGasFloralPreferences(raw.floralPreferences);
   var updatedAt =
     typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
   return {
     tone: tone,
     relationship: relationship,
     notes: notes,
+    deliveryZip: deliveryZip,
+    floralPreferences: floralPreferences,
     updatedAt: updatedAt,
   };
 }
@@ -7702,6 +8012,14 @@ function saveGasRecipientProfile(recipientName, patch, preloadedUserProps) {
           ? existing.relationship
           : 'friend',
     notes: input.notes !== undefined ? input.notes : existing ? existing.notes : '',
+    deliveryZip:
+      input.deliveryZip !== undefined ? input.deliveryZip : existing ? existing.deliveryZip : '',
+    floralPreferences:
+      input.floralPreferences !== undefined
+        ? input.floralPreferences
+        : existing
+          ? existing.floralPreferences
+          : undefined,
     updatedAt: Date.now(),
   });
   map[key] = merged;
@@ -7910,6 +8228,34 @@ function buildUpdatedGreetingResponse(
       milestoneLabel: params.milestoneLabel || null,
       isMilestone: params.isMilestone === 'true',
     };
+    var greetingOptsPayload = {
+      tone: nextTone,
+      relationship: relationship,
+      notes: resolvedNotes,
+      greeting: greeting,
+      budgetFilter: params.budgetFilter || 'all',
+      recipientRegion: params.recipientRegion || undefined,
+      variantIndex: safeVariantIndex,
+      includeGiftLink: includeGiftLink,
+    };
+    if (params.deliveryZip !== undefined) {
+      greetingOptsPayload.deliveryZip = params.deliveryZip;
+    }
+    if (
+      params.floralCategory !== undefined ||
+      params.floralColors !== undefined ||
+      params.floralStemTypes !== undefined ||
+      params.vaseIncluded !== undefined ||
+      params.petSafe !== undefined
+    ) {
+      greetingOptsPayload.floralPreferences = sanitizeGasFloralPreferences({
+        floralCategory: params.floralCategory || '',
+        colors: params.floralColors ? String(params.floralColors).split(',') : [],
+        stemTypes: params.floralStemTypes ? String(params.floralStemTypes).split(',') : [],
+        vaseIncluded: params.vaseIncluded === 'true',
+        petSafe: params.petSafe === 'true',
+      });
+    }
     var updatedCard = buildCelebrationCard(
       event,
       classification,
@@ -7917,16 +8263,7 @@ function buildUpdatedGreetingResponse(
       calendarId,
       eventId || event.id,
       userLocale,
-      {
-        tone: nextTone,
-        relationship: relationship,
-        notes: resolvedNotes,
-        greeting: greeting,
-        budgetFilter: params.budgetFilter || 'all',
-        recipientRegion: params.recipientRegion || undefined,
-        variantIndex: safeVariantIndex,
-        includeGiftLink: includeGiftLink,
-      },
+      greetingOptsPayload,
       undefined,
       undefined,
       { userProps: userProps, scriptProps: scriptProps }
@@ -8035,8 +8372,92 @@ function onSelectRelationship(e) {
   );
 }
 
+function extractCardFormStringList(e, fieldName) {
+  if (!e || !fieldName) return [];
+  if (
+    e.commonEventObject &&
+    e.commonEventObject.formInputs &&
+    e.commonEventObject.formInputs[fieldName] &&
+    e.commonEventObject.formInputs[fieldName].stringInputs &&
+    Array.isArray(e.commonEventObject.formInputs[fieldName].stringInputs.value)
+  ) {
+    return e.commonEventObject.formInputs[fieldName].stringInputs.value.slice();
+  }
+  if (e.formInputs && Array.isArray(e.formInputs[fieldName])) {
+    return e.formInputs[fieldName].slice();
+  }
+  if (e.formInput && e.formInput[fieldName]) {
+    return Array.isArray(e.formInput[fieldName])
+      ? e.formInput[fieldName].slice()
+      : [String(e.formInput[fieldName])];
+  }
+  return [];
+}
+
+function extractFloralPrefsFromCardEvent(e, params) {
+  var p = params || {};
+  var rawCat = extractCardFormStringInput(e, 'floralCategory');
+  var hasCatField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralCategory')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'floralCategory')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'floralCategory')))
+  );
+  var rawColor = extractCardFormStringInput(e, 'floralColor');
+  var hasColorField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralColor')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'floralColor')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'floralColor')))
+  );
+  var rawStem = extractCardFormStringInput(e, 'floralStemType');
+  var hasStemField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralStemType')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'floralStemType')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'floralStemType')))
+  );
+  var attrList = extractCardFormStringList(e, 'floralAttributes');
+  var hasAttrField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralAttributes')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'floralAttributes')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'floralAttributes')))
+  );
+
+  return sanitizeGasFloralPreferences({
+    floralCategory: hasCatField ? rawCat : p.floralCategory || '',
+    colors: hasColorField
+      ? rawColor
+        ? [rawColor]
+        : []
+      : p.floralColors
+        ? String(p.floralColors).split(',')
+        : [],
+    stemTypes: hasStemField
+      ? rawStem
+        ? [rawStem]
+        : []
+      : p.floralStemTypes
+        ? String(p.floralStemTypes).split(',')
+        : [],
+    vaseIncluded: hasAttrField
+      ? attrList.indexOf('vaseIncluded') !== -1
+      : p.vaseIncluded === 'true',
+    petSafe: hasAttrField ? attrList.indexOf('petSafe') !== -1 : p.petSafe === 'true',
+  });
+}
+
 /**
- * CardService action callback to persist recipient profile & gift notes to UserProperties.
+ * CardService action callback to persist recipient profile, gift notes, delivery ZIP & floral preferences to UserProperties.
  */
 function onSaveRecipientProfile(e) {
   var params = (e && e.parameters) || {};
@@ -8045,22 +8466,72 @@ function onSaveRecipientProfile(e) {
   var selectedTone = resolveActiveGreetingTone(e, params);
   var selectedRelationship = resolveActiveRelationship(e, params);
   var giftNotes = resolveLiveGiftNotes(e, recipientName, userProps);
-
+  var rawZip = extractCardFormStringInput(e, 'deliveryZip');
+  var hasZipField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'deliveryZip')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'deliveryZip')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'deliveryZip')))
+  );
+  var existingProfile = getGasRecipientProfile(recipientName, userProps);
+  var deliveryZip = hasZipField
+    ? sanitizeGasDeliveryZip(rawZip)
+    : existingProfile && typeof existingProfile.deliveryZip === 'string'
+      ? existingProfile.deliveryZip
+      : '';
+  var floralPrefs = extractFloralPrefsFromCardEvent(e, params);
+  var hasAnyFloralFormField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      (Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralCategory') ||
+        Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralColor') ||
+        Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralStemType') ||
+        Object.prototype.hasOwnProperty.call(
+          e.commonEventObject.formInputs,
+          'floralAttributes'
+        ))) ||
+      (e.formInputs &&
+        (Object.prototype.hasOwnProperty.call(e.formInputs, 'floralCategory') ||
+          Object.prototype.hasOwnProperty.call(e.formInputs, 'floralColor') ||
+          Object.prototype.hasOwnProperty.call(e.formInputs, 'floralStemType') ||
+          Object.prototype.hasOwnProperty.call(e.formInputs, 'floralAttributes'))) ||
+      (e.formInput &&
+        (Object.prototype.hasOwnProperty.call(e.formInput, 'floralCategory') ||
+          Object.prototype.hasOwnProperty.call(e.formInput, 'floralColor') ||
+          Object.prototype.hasOwnProperty.call(e.formInput, 'floralStemType') ||
+          Object.prototype.hasOwnProperty.call(e.formInput, 'floralAttributes'))))
+  );
   var saved = saveGasRecipientProfile(
     recipientName,
     {
       tone: selectedTone,
       relationship: selectedRelationship,
       notes: giftNotes,
+      deliveryZip: deliveryZip,
+      floralPreferences: hasAnyFloralFormField
+        ? floralPrefs
+        : existingProfile
+          ? existingProfile.floralPreferences
+          : undefined,
     },
     userProps
   );
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var liveGreeting = resolveLiveGreetingForShare(e, params, core);
+  var nextParams = {};
+  for (var pk in params) {
+    if (Object.prototype.hasOwnProperty.call(params, pk)) {
+      nextParams[pk] = params[pk];
+    }
+  }
+  nextParams.deliveryZip = saved ? saved.deliveryZip : deliveryZip;
 
   return buildUpdatedGreetingResponse(
-    params,
+    nextParams,
     saved ? saved.tone : selectedTone,
     saved ? saved.relationship : selectedRelationship,
     liveGreeting,
@@ -8374,6 +8845,12 @@ function onSelectBudgetFilter(e) {
     isMilestone: params.isMilestone || 'false',
     userLocale: params.userLocale || '',
     budgetFilter: selectedBudget,
+    deliveryZip: params.deliveryZip !== undefined ? params.deliveryZip : undefined,
+    floralCategory: params.floralCategory !== undefined ? params.floralCategory : undefined,
+    floralColors: params.floralColors !== undefined ? params.floralColors : undefined,
+    floralStemTypes: params.floralStemTypes !== undefined ? params.floralStemTypes : undefined,
+    vaseIncluded: params.vaseIncluded !== undefined ? params.vaseIncluded : undefined,
+    petSafe: params.petSafe !== undefined ? params.petSafe : undefined,
     includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
   };
 
@@ -8383,6 +8860,81 @@ function onSelectBudgetFilter(e) {
     params.relationship || 'friend',
     undefined,
     'Filtered gifts: ' + (budgetLabels[selectedBudget] || 'All Budgets')
+  );
+}
+
+/**
+ * CardService action callback when the user applies floral facet filters & destination ZIP.
+ */
+function onApplyFloralFilters(e) {
+  var params = (e && e.parameters) || {};
+  var rawBudget = extractCardFormStringInput(e, 'budgetFilter') || params.budgetFilter || 'all';
+  var allowedBudgets = ['all', 'under_30', 'under_60', '75_plus', '80_plus'];
+  var selectedBudget = allowedBudgets.indexOf(rawBudget) !== -1 ? rawBudget : 'all';
+  var floralPrefs = extractFloralPrefsFromCardEvent(e, params);
+  var rawZip = extractCardFormStringInput(e, 'deliveryZip');
+  var deliveryZip = rawZip ? sanitizeGasDeliveryZip(rawZip) : params.deliveryZip || '';
+
+  var nextParams = {
+    calendarId: params.calendarId || 'primary',
+    eventId: params.eventId || '',
+    recipientName: params.recipientName || 'Friend',
+    celebrationType: params.celebrationType || 'birthday',
+    occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
+    milestoneNumber: params.milestoneNumber || '',
+    milestoneLabel: params.milestoneLabel || '',
+    isMilestone: params.isMilestone || 'false',
+    userLocale: params.userLocale || '',
+    budgetFilter: selectedBudget,
+    deliveryZip: deliveryZip,
+    floralCategory: floralPrefs.floralCategory,
+    floralColors: floralPrefs.colors.join(','),
+    floralStemTypes: floralPrefs.stemTypes.join(','),
+    vaseIncluded: floralPrefs.vaseIncluded ? 'true' : 'false',
+    petSafe: floralPrefs.petSafe ? 'true' : 'false',
+    includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
+  };
+
+  return buildUpdatedGreetingResponse(
+    nextParams,
+    params.currentTone || 'warm',
+    params.relationship || 'friend',
+    undefined,
+    'Applied floral filters'
+  );
+}
+
+/**
+ * CardService action callback to reset all active floral & budget filters.
+ */
+function onClearFloralFilters(e) {
+  var params = (e && e.parameters) || {};
+  var nextParams = {
+    calendarId: params.calendarId || 'primary',
+    eventId: params.eventId || '',
+    recipientName: params.recipientName || 'Friend',
+    celebrationType: params.celebrationType || 'birthday',
+    occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
+    milestoneNumber: params.milestoneNumber || '',
+    milestoneLabel: params.milestoneLabel || '',
+    isMilestone: params.isMilestone || 'false',
+    userLocale: params.userLocale || '',
+    budgetFilter: 'all',
+    deliveryZip: params.deliveryZip || '',
+    floralCategory: '',
+    floralColors: '',
+    floralStemTypes: '',
+    vaseIncluded: 'false',
+    petSafe: 'false',
+    includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
+  };
+
+  return buildUpdatedGreetingResponse(
+    nextParams,
+    params.currentTone || 'warm',
+    params.relationship || 'friend',
+    undefined,
+    'Cleared all floral & budget filters'
   );
 }
 
@@ -10204,6 +10756,8 @@ if (typeof module !== 'undefined' && module.exports) {
     isEventMarkedGiftSent: isEventMarkedGiftSent,
     getEventGiftSentRecord: getEventGiftSentRecord,
     onSelectBudgetFilter: onSelectBudgetFilter,
+    onApplyFloralFilters: onApplyFloralFilters,
+    onClearFloralFilters: onClearFloralFilters,
     onShareGreetingWhatsApp: onShareGreetingWhatsApp,
     onShareGreetingEmail: onShareGreetingEmail,
     testEnrichmentInEditor: testEnrichmentInEditor,

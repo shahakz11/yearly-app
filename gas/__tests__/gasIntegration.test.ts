@@ -624,7 +624,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           'evt_minimal_mock'
         );
         expect(compatCard.type).toBe('Card');
-        expect(compatCard.sections.length).toBe(6);
+        expect(compatCard.sections.length).toBe(7);
       } finally {
         (global as any).CardService.newCardSection = origNewCardSection;
       }
