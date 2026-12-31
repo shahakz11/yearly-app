@@ -1035,15 +1035,23 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       });
       const partnerUrl = AutoGifterCore.buildPartnerUrl('giftcards_com', {
         amount: 25,
-        surface: 'chrome_modal',
+        surface: 'ext_modal',
         occasion: 'birthday',
       });
       expect(partnerUrl.startsWith('https://')).toBe(true);
       expect(partnerUrl).toContain('amount=25');
       expect(partnerUrl).toContain('partnerId=prod_gc_123');
-      expect(partnerUrl).toContain('utm_campaign=chrome_modal');
-      expect(partnerUrl).toContain('subId=yearly_chrome_modal_birthday');
+      expect(partnerUrl).toContain('utm_campaign=ext_modal');
+      expect(partnerUrl).toContain('subId=ext_modal__birthday');
       expect(partnerUrl).not.toContain('autogifter-20');
+
+      const slottedPartnerUrl = AutoGifterCore.buildPartnerUrl('giftcards_com', {
+        amount: 50,
+        surface: 'ext_popup',
+        occasion: 'anniversary',
+        slot: 'slot2',
+      });
+      expect(slottedPartnerUrl).toContain('subId=ext_popup__anniversary__slot2');
 
       const gcUrl = AutoGifterCore.buildGiftUrl(
         'amazon',
@@ -1051,13 +1059,13 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         'cal_event_123',
         'Sarah Connor',
         'custom-tag-20',
-        'chrome_popup'
+        'ext_popup'
       );
       expect(gcUrl.startsWith('https://www.amazon.com/')).toBe(true);
       expect(gcUrl).toContain('amount=50');
       expect(gcUrl).toContain('tag=custom-tag-20');
       expect(gcUrl).toContain('ascsubtag=cal_event_123');
-      expect(gcUrl).toContain('utm_campaign=chrome_popup');
+      expect(gcUrl).toContain('utm_campaign=ext_popup');
 
       const floristUrl = AutoGifterCore.buildGiftUrl(
         'B07',
@@ -1073,10 +1081,50 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
       const normalizedCart = AutoGifterCore.buildFloristCartUrl(
         'http://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209',
-        { surface: 'chrome_popup', occasion: 'anniversary' }
+        { surface: 'ext_popup', occasion: 'anniversary' }
       );
       expect(normalizedCart.startsWith('https://www.floristone.com/cart.cfm?')).toBe(true);
-      expect(normalizedCart).toContain('sub_id=chrome_popup__anniversary');
+      expect(normalizedCart).toContain('sub_id=ext_popup__anniversary');
+
+      const overriddenCart = AutoGifterCore.buildFloristCartUrl(
+        'http://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=STALE_ID',
+        { affiliateId: '999888', surface: 'ext_modal', occasion: 'birthday', slot: 'slot1' }
+      );
+      expect(overriddenCart).toContain('affiliateid=999888');
+      expect(overriddenCart).not.toContain('STALE_ID');
+      expect(overriddenCart).toContain('sub_id=ext_modal__birthday__slot1');
+
+      const defaultOverriddenCart = AutoGifterCore.buildFloristCartUrl(
+        'https://www.floristone.com/cart.cfm?affiliateid=OLD_AFF&dcode=B08',
+        { surface: 'ext_popup', occasion: 'general' }
+      );
+      expect(defaultOverriddenCart).toContain(
+        `affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}`
+      );
+      expect(defaultOverriddenCart).not.toContain('OLD_AFF');
+
+      for (const code of ['T53-1A', 'E1-4821', 'FAA-101']) {
+        const partnerCartUrl = AutoGifterCore.buildPartnerUrl(code, {
+          surface: 'ext_modal',
+          occasion: 'birthday',
+          slot: 'slot1',
+        });
+        expect(partnerCartUrl).toBe(
+          `https://www.floristone.com/cart.cfm?dcode=${encodeURIComponent(code)}&source_id=aff&affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}&sub_id=ext_modal__birthday__slot1`
+        );
+
+        const giftCartUrl = AutoGifterCore.buildGiftUrl(
+          code,
+          undefined,
+          'ext_popup__birthday__slot2',
+          undefined,
+          undefined,
+          'ext_popup'
+        );
+        expect(giftCartUrl).toBe(
+          `https://www.floristone.com/cart.cfm?dcode=${encodeURIComponent(code)}&source_id=aff&affiliateid=${AutoGifterCore.FLORIST_ONE_AFFILIATE_ID}&sub_id=ext_popup__birthday__slot2`
+        );
+      }
 
       expect(AutoGifterCore.buildGiftUrl('fakebrand', 25)).toBe('');
       expect(AutoGifterCore.buildGiftUrl('target', 25)).toBe('');

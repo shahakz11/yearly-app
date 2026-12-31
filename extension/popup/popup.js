@@ -1689,7 +1689,7 @@
                 budget: budgetFilter,
                 sort: sortOrder,
                 region: region,
-                surface: 'chrome_popup',
+                surface: 'ext_popup',
                 recipientName: recipientName,
                 amount: selectedAmount,
               })
@@ -1728,7 +1728,7 @@
           if (gcItem.isVerifiedAffiliate && core && typeof core.buildPartnerUrl === 'function') {
             url = core.buildPartnerUrl(pId, {
               amount: amt,
-              surface: 'chrome_popup',
+              surface: 'ext_popup',
               occasion: occasionCategory || celebrationType,
               recipientName: recipientName,
             });
@@ -1737,7 +1737,7 @@
             url = core.buildGiftUrl(
               gcItem.id,
               amt,
-              'chrome_popup__' + (occasionCategory || celebrationType),
+              'ext_popup__' + (occasionCategory || celebrationType),
               recipientName
             );
           }
@@ -2067,7 +2067,7 @@
               selectedAmount: selectedAmount,
               selectedItem: bestsellers && bestsellers.length > 0 ? bestsellers[0] : null,
               surface: 'ext_popup',
-              partnerSurface: 'chrome_popup',
+              partnerSurface: 'ext_popup',
               occasion:
                 activeGiftTab === 'giftcards'
                   ? occasionCategory || celebrationType

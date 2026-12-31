@@ -121,7 +121,7 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
     expect(ftcIdx).toBeGreaterThan(browseIdx);
   });
 
-  it('includes a secondary attributed HTTPS FloristOne gifting CTA with sub_id and affiliate note in docs/quiz/index.html without displacing primary install CTAs', () => {
+  it('includes a secondary attributed HTTPS FloristOne gifting CTA with three bouquet cards, sub_id, and affiliate note in docs/quiz/index.html without displacing primary install CTAs', () => {
     const resultsMatch = quizHtml.match(
       /<section\b[^>]*\bid\s*=\s*["']screen-results["'][^>]*>([\s\S]*?)<\/section>/i
     );
@@ -144,8 +144,70 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
     expect(getAttr(giftingAnchor!, 'target')).toBe('_blank');
     expect(getAttr(giftingAnchor!, 'rel')).toBe('noopener noreferrer sponsored');
 
+    ['B07', 'B08', 'B11'].forEach((sku, idx) => {
+      const expectedHref = `https://www.floristone.com/cart.cfm?dcode=${sku}&source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_quiz__result__slot${idx + 1}`;
+      const match = anchors.find((tag) => getAttr(tag, 'href') === expectedHref);
+      expect(match).toBeDefined();
+      expect(getAttr(match!, 'target')).toBe('_blank');
+      expect(getAttr(match!, 'rel')).toBe('noopener noreferrer sponsored');
+      expect(getAttr(match!, 'aria-label')).toMatch(/Order .+ on FloristOne/i);
+    });
+
     expect(resultsSection).toMatch(/affiliate link/i);
+    expect(resultsSection).toMatch(/FTC 16 CFR Part 255/i);
     expect(resultsSection).toMatch(/commission/i);
+  });
+
+  it('links all four curated bouquet cards and browse-all CTA on the remaining three SEO intent hubs', () => {
+    const seoHubConfigs = [
+      {
+        relPath: 'google-calendar-birthday-reminders/index.html',
+        prefix: 'web_birthday_reminders',
+        browseId: 'birthday-reminders-bouquets-browse-all-cta',
+      },
+      {
+        relPath: 'how-to-never-forget-birthdays/index.html',
+        prefix: 'web_never_forget',
+        browseId: 'never-forget-bouquets-browse-all-cta',
+      },
+      {
+        relPath: 'yearly-vs-calendar-reminders-and-florists/index.html',
+        prefix: 'web_comparison',
+        browseId: 'comparison-bouquets-browse-all-cta',
+      },
+    ];
+
+    for (const cfg of seoHubConfigs) {
+      const html = fs.readFileSync(path.join(DOCS_DIR, cfg.relPath), 'utf8');
+      const bouquetsIdx = html.indexOf('id="curated-bouquets"');
+      const faqIdx = html.indexOf('id="faq"');
+      expect(bouquetsIdx).toBeGreaterThan(-1);
+      expect(faqIdx).toBeGreaterThan(bouquetsIdx);
+
+      const sectionMatch = html.match(
+        /<section\b[^>]*\bid\s*=\s*["']curated-bouquets["'][^>]*>([\s\S]*?)<\/section>/i
+      );
+      expect(sectionMatch).not.toBeNull();
+      const section = sectionMatch![1];
+      const anchors = extractAnchorTags(section);
+
+      CALENDAR_FLOWERS_EXPECTED_SKUS.forEach((sku, idx) => {
+        const expectedHref = `https://www.floristone.com/cart.cfm?dcode=${sku}&source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=${cfg.prefix}__featured__slot${idx + 1}`;
+        const match = anchors.find((tag) => getAttr(tag, 'href') === expectedHref);
+        expect(match).toBeDefined();
+        expect(getAttr(match!, 'target')).toBe('_blank');
+        expect(getAttr(match!, 'rel')).toBe('noopener noreferrer sponsored');
+        expect(getAttr(match!, 'aria-label')).toMatch(/Order .+ on FloristOne/i);
+      });
+
+      const browseHref = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=${cfg.prefix}__general__browse`;
+      const browseAnchor = anchors.find((tag) => getAttr(tag, 'id') === cfg.browseId);
+      expect(browseAnchor).toBeDefined();
+      expect(getAttr(browseAnchor!, 'href')).toBe(browseHref);
+      expect(getAttr(browseAnchor!, 'target')).toBe('_blank');
+      expect(getAttr(browseAnchor!, 'rel')).toBe('noopener noreferrer sponsored');
+      expect(section).toContain('FTC 16 CFR Part 255');
+    }
   });
 
   it('enforces HTTPS, affiliate attribution, non-empty sub_id, target="_blank", and sponsored rel on every floristone.com anchor across docs/', () => {
@@ -184,7 +246,7 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
       }
     }
 
-    expect(totalFloristAnchors).toBeGreaterThanOrEqual(11);
+    expect(totalFloristAnchors).toBeGreaterThanOrEqual(29);
   });
 
   it('has zero legacy subid= occurrences across docs/, CoreEngine bundles, and extension/popup/popup.html', () => {
@@ -202,7 +264,8 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
 
     const popupHtml = fs.readFileSync(POPUP_HTML_PATH, 'utf8');
     expect(popupHtml).not.toMatch(/\bsubid=/i);
-    expect(popupHtml).toContain('&sub_id=yearly_chrome_popup_browse');
+    expect(popupHtml).toContain('&sub_id=ext_popup__general__browse');
+    expect(popupHtml).not.toContain('yearly_chrome_popup_browse');
   });
 });
 
