@@ -1637,4 +1637,75 @@ describe('Shared Google Workspace Marketplace release flag (docs/assets/gwm-rele
       device_type: 'mobile',
     });
   });
+
+  it('instruments all 4 SEO intent hub quiz CTAs with hub-specific data-cta-location attributes', () => {
+    const hubExpectations: Array<{ file: string; expectedLocation: string }> = [
+      {
+        file: 'google-calendar-birthday-reminders/index.html',
+        expectedLocation: 'hub_birthday_reminders_quiz_callout',
+      },
+      {
+        file: 'send-flowers-from-google-calendar/index.html',
+        expectedLocation: 'hub_send_flowers_quiz_callout',
+      },
+      {
+        file: 'yearly-vs-calendar-reminders-and-florists/index.html',
+        expectedLocation: 'hub_comparison_quiz_callout',
+      },
+      {
+        file: 'how-to-never-forget-birthdays/index.html',
+        expectedLocation: 'hub_never_forget_hero_quiz',
+      },
+    ];
+
+    for (const hub of hubExpectations) {
+      const html = fs.readFileSync(path.join(DOCS_DIR, hub.file), 'utf8');
+      const pattern = new RegExp(
+        `<a\\b[^>]*href="\\.\\.\\/quiz\\/"[^>]*data-cta-location="${hub.expectedLocation}"[^>]*>`,
+        'i'
+      );
+      expect(html).toMatch(pattern);
+    }
+  });
+
+  it('emits hub_quiz_cta_click with beacon transport for internal /quiz/ anchors carrying data-cta-location and skips homepage hero/desktop CTAs and unlabeled links', () => {
+    const hubAnchor = createMockAnchor('../quiz/', {
+      'data-cta-location': 'hub_birthday_reminders_quiz_callout',
+    });
+    const navAnchor = createMockAnchor('../quiz/');
+    const homeMobileAnchor = createMockAnchor('quiz/', {
+      id: 'hero-mobile-quiz-cta',
+      'data-cta-location': 'hero_mobile_handoff',
+    });
+    const homeDesktopAnchor = createMockAnchor('quiz/', {
+      id: 'desktop-quiz-band-cta',
+      'data-cta-location': 'desktop_quiz_band',
+    });
+
+    const { dataLayer, dispatchClick } = runAnalyticsSandbox({
+      url: 'https://yearly.click/google-calendar-birthday-reminders/?utm_source=google&utm_medium=organic',
+      anchors: [hubAnchor, navAnchor, homeMobileAnchor, homeDesktopAnchor],
+    });
+
+    dispatchClick(hubAnchor);
+    dispatchClick(navAnchor);
+    dispatchClick(homeMobileAnchor);
+    dispatchClick(homeDesktopAnchor);
+
+    const events = dataLayer
+      .map((args) => Array.from(args))
+      .filter((entry) => entry[0] === 'event');
+    const hubClicks = events.filter((e) => e[1] === 'hub_quiz_cta_click');
+
+    expect(hubClicks).toHaveLength(1);
+    expect(hubClicks[0][2]).toMatchObject({
+      event_category: 'quiz_entry',
+      cta_location: 'hub_birthday_reminders_quiz_callout',
+      link_url: 'https://yearly.click/quiz/?utm_source=google&utm_medium=organic',
+      page_path: '/google-calendar-birthday-reminders/',
+      transport_type: 'beacon',
+      utm_source: 'google',
+      utm_medium: 'organic',
+    });
+  });
 });

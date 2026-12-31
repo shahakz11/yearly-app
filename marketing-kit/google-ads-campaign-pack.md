@@ -190,7 +190,7 @@ Targeting high-commercial-intent desktop users who want to browse curated flower
    `android`, `android app`, `apk`, `iphone`, `iphone app`, `ios`, `ios app`, `ipad`, `mobile app`, `play store`, `google play`, `app store`, `samsung`, `cell phone`, `phone download`, `apk download`, `smartphone`, `smartwatch`, `apple watch`
 2. **Free, DIY & Non-Commercial Intent:**  
    `free flowers`, `free bouquet`, `free flower delivery`, `free gifts`, `diy flowers`, `diy gifts`, `homemade gifts`, `homemade card`, `free printable`, `printable calendar`, `printable card`, `drawing`, `flower drawing`, `how to draw`, `coloring page`, `coloring sheets`, `clipart`, `flower clipart`, `vector`, `png`, `wallpaper`, `background`, `free download songs`, `lyrics`, `quotes for free`
-3. **Generic Wishes, WhatsApp & E-Cards (Yearly does NOT do WhatsApp or generic cards):**  
+3. **Generic Wishes, WhatsApp & E-Cards (Yearly supports 1-tap WhatsApp greeting links; these terms are blocked only to filter out non-calendar messaging spam and generic e-cards):**  
    `whatsapp`, `whatsapp status`, `whatsapp wishes`, `sms wishes`, `text messages`, `ecards`, `e-cards`, `free ecards`, `123greetings`, `blue mountain`, `greeting card messages`, `birthday poems`, `anniversary poems`, `funny memes`, `birthday meme`, `anniversary meme`, `gif`, `birthday gif`
 4. **Food & Baking:**  
    `cake recipe`, `birthday cake recipes`, `how to bake`, `cupcake recipe`, `party snacks`, `dinner recipes`, `cocktail recipes`
@@ -205,7 +205,7 @@ Targeting high-commercial-intent desktop users who want to browse curated flower
 9. **Non-Google Calendar Platforms & Spreadsheets:**  
    `outlook plugin`, `yahoo calendar`, `paper calendar`, `wall calendar`, `desk calendar`, `excel calendar template`, `printable pdf calendar`, `apple calendar`, `icloud`, `mac calendar`, `outlook`, `microsoft calendar`, `notion`, `samsung calendar`, `teams`
 10. **Unsupported Browsers & Mobile Terms:**  
-    `safari`, `firefox`, `edge`, `opera`, `brave`, `mobile`
+    `safari`, `firefox`, `mobile`
 11. **Non-US & Non-Canada Regions:**  
     `uk`, `london`, `australia`, `india`, `europe`, `germany`, `france`, `israel`
 12. **Competing Florists & Retailers:**  
@@ -352,9 +352,6 @@ samsung calendar
 teams
 safari
 firefox
-edge
-opera
-brave
 mobile
 uk
 london
@@ -444,7 +441,7 @@ All sitelinks strictly conform to:
 5. `Local US & CA Florists` (22 / 25 chars)
 6. `Zero Spam or Ads` (16 / 25 chars)
 7. `Free Workspace Add-On` (21 / 25 chars)
-8. `Weekly 30-Day Auto-Sync` (23 / 25 chars)
+8. `Daily 24h Calendar Sync` (23 / 25 chars)
 
 ---
 
@@ -565,7 +562,7 @@ Google's onboarding interface is designed to push advertisers into automated "Sm
 1. In the top toolbar, click **Tools & Settings** > **Shared Library** > **Negative keyword lists**.
 2. Click the blue **+** button.
 3. List Name: `Yearly Master Search Negatives`.
-4. Copy the entire 169-term negative keywords list from **Section 4** and paste it directly into the box.
+4. Copy the entire 166-term negative keywords list from **Section 4** and paste it directly into the box.
 5. Click **Save**.
 6. Select the checkbox next to `Yearly Master Search Negatives` > click **Apply to campaigns** > select `Yearly - Search - Desktop US CA` > click **Apply**.
 

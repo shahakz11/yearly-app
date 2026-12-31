@@ -1,7 +1,7 @@
 # Yearly 🎁
 
 > **Smart birthday, anniversary, and milestone reminders with one-click flower bouquet gifting for Google Calendar™.**
-> Current version: **1.0.70**
+> Current version: **1.0.72**
 
 - **Website:** https://yearly.click/
 - **Chrome Web Store:** https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn
@@ -46,7 +46,7 @@ Yearly helps you never forget a birthday, anniversary, or personal milestone by 
 
 ### Surfaces & Capabilities
 
-1. **Chrome Extension (`extension/`, Manifest V3 — v1.0.70)**:
+1. **Chrome Extension (`extension/`, Manifest V3 — v1.0.72)**:
    - Lightweight Manifest V3 extension active on `https://calendar.google.com/*`.
    - Content script injects visual 🎁 badges directly onto Google Calendar event chips via a debounced `MutationObserver` targeting stable ARIA and accessibility attributes (`div[data-eventchip]`, `div[role="button"]`).
    - Clicking a 🎁 badge opens an in-page gifting modal with curated FloristOne flower bouquets, personalized greeting templates, and 1-tap sharing.
@@ -87,7 +87,7 @@ yearly-app/
 │   ├── PiiRedactor.js            # GAS PII redaction helper
 │   ├── WebApp.js                 # doGet/doPost JSON dispatcher
 │   └── __tests__/                # Hermetic in-memory GAS integration tests
-├── extension/                    # Chrome Extension Manifest V3 (v1.0.70)
+├── extension/                    # Chrome Extension Manifest V3 (v1.0.72)
 │   ├── manifest.json             # Manifest V3 configuration
 │   ├── background.js             # MV3 service worker & calendar sync alarms
 │   ├── _locales/                 # Localized extension names and descriptions
@@ -200,7 +200,7 @@ You can install Yearly directly from the [Chrome Web Store](https://chromewebsto
 3. Toggle on **"Developer mode"** in the top-right corner.
 4. Click **"Load unpacked"** in the top-left toolbar.
 5. Select the `./extension` directory inside your local `yearly-app` clone.
-6. Confirm that **Yearly** appears in your extension list with version `1.0.70`.
+6. Confirm that **Yearly** appears in your extension list with version `1.0.72`.
 
 ### 2. Connect Google Calendar or Evaluate Offline
 - By default, Yearly can run in **Offline Demo Mode**, serving synthetic celebrations from `extension/fixtures/demoCelebrations.json`.
@@ -222,18 +222,18 @@ npm run extension:package
 This syncs `CoreEngine.js` and outputs `dist/yearly-extension-v<version>.zip` alongside `dist/yearly-extension-v<version>.zip.sha256` with `manifest.json` at the archive root.
 
 To publish a verifiable GitHub Release (automated by `.github/workflows/release-extension.yml`):
-1. Update `extension/manifest.json` to the new semantic version (for example, `1.0.70`) and merge to `main`.
+1. Update `extension/manifest.json` to the new semantic version (for example, `1.0.72`) and merge to `main`.
 2. Run `npm run extension:package` locally to test the archive (or trigger a manual `workflow_dispatch` dry run in GitHub Actions).
 3. Create and push a matching release tag:
    ```bash
-   git tag extension-v1.0.70
-   git push origin extension-v1.0.70
+   git tag extension-v1.0.72
+   git push origin extension-v1.0.72
    ```
 4. GitHub Actions validates that the tag matches `extension/manifest.json`, builds the deterministic zip and `.sha256` checksum, generates a build provenance attestation via `actions/attest-build-provenance`, and publishes both assets to the GitHub Release.
 5. Reviewers and users can verify any downloaded release archive:
    ```bash
-   sha256sum -c yearly-extension-v1.0.70.zip.sha256
-   gh attestation verify yearly-extension-v1.0.70.zip --repo shahakz11/yearly-app
+   sha256sum -c yearly-extension-v1.0.72.zip.sha256
+   gh attestation verify yearly-extension-v1.0.72.zip --repo shahakz11/yearly-app
    ```
 6. Upload the verified GitHub Release zip manually to the Chrome Web Store developer dashboard.
 

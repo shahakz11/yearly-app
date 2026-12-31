@@ -186,9 +186,11 @@ class MockDomElement {
 }
 
 interface QuizRuntimeOptions {
+  url?: string;
   attribution?: Record<string, string>;
   shareImpl?: ((data: Record<string, unknown>) => Promise<void>) | null;
   clipboardWriteText?: (text: string) => Promise<void>;
+  resultsExtrasImpl?: () => Promise<Record<string, unknown>>;
   headerHeight?: number;
   screenQuestionsTop?: number;
   initialScrollY?: number;
@@ -250,7 +252,7 @@ function loadQuizRuntime(options: QuizRuntimeOptions = {}) {
   }
 
   const mockWindow: Record<string, unknown> = {
-    location: new URL('https://yearly.click/quiz/'),
+    location: new URL(options.url || 'https://yearly.click/quiz/'),
     scrollY: options.initialScrollY ?? 0,
     scrollTo: (opts: { top: number; behavior: string }) => {
       scrollCalls.push(opts);
@@ -312,6 +314,7 @@ function loadQuizRuntime(options: QuizRuntimeOptions = {}) {
     },
     setInterval: () => nextTimerId++,
     clearInterval: () => {},
+    __mockImportResultsExtras: options.resultsExtrasImpl,
   });
 
   const flushTimers = () => {
@@ -320,19 +323,23 @@ function loadQuizRuntime(options: QuizRuntimeOptions = {}) {
     callbacks.forEach((cb) => cb());
   };
 
-  const quizSource = fs.readFileSync(QUIZ_JS_PATH, 'utf8');
+  let quizSource = fs.readFileSync(QUIZ_JS_PATH, 'utf8');
+  if (options.resultsExtrasImpl) {
+    quizSource = quizSource.replace('import(RESULTS_EXTRAS_URL)', '__mockImportResultsExtras()');
+  }
   vm.runInContext(quizSource, context, { filename: QUIZ_JS_PATH });
 
-  const completeAllQuestions = () => {
+  const completeAllQuestions = (optionIndex = 0) => {
     getOrCreateById('btn-start-quiz').click();
     const optionsContainer = getOrCreateById('options-container');
     const btnNext = getOrCreateById('btn-next-question');
 
     for (let i = 0; i < 6; i++) {
-      const firstRadio = optionsContainer.querySelector('input[type="radio"]');
-      expect(firstRadio).not.toBeNull();
-      firstRadio!.checked = true;
-      firstRadio!.dispatchEvent('change');
+      const radios = optionsContainer.querySelectorAll('input[type="radio"]');
+      const targetRadio = radios[optionIndex] || null;
+      expect(targetRadio).not.toBeNull();
+      targetRadio!.checked = true;
+      targetRadio!.dispatchEvent('change');
       btnNext.click();
       flushTimers();
     }
@@ -1057,6 +1064,349 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
         expect(runtime.scrollCalls[0].top).toBe(65);
       } finally {
         runtime.cleanup();
+      }
+    });
+  });
+
+  describe('quiz funnel telemetry, viral attribution, and challenge context', () => {
+    it('adds utm_campaign=quiz_challenge alongside utm_source, utm_medium, and utm_content on challenge share links', async () => {
+      const sharedPayloads: Array<Record<string, unknown>> = [];
+      const runtime = loadQuizRuntime({
+        shareImpl: async (data) => {
+          sharedPayloads.push(data);
+        },
+      });
+
+      try {
+        runtime.completeAllQuestions(0);
+
+        const clipboardUrl = new URL(runtime.getOrCreateById('share-copy-fallback-input').value);
+        expect(clipboardUrl.searchParams.get('utm_source')).toBe('quiz_share');
+        expect(clipboardUrl.searchParams.get('utm_medium')).toBe('referral');
+        expect(clipboardUrl.searchParams.get('utm_campaign')).toBe('quiz_challenge');
+        expect(clipboardUrl.searchParams.get('utm_content')).toBe('clipboard');
+
+        const smsHref = runtime.getOrCreateById('btn-share-sms').href;
+        const smsBody = decodeURIComponent(smsHref.split('body=')[1] || '');
+        const smsUrlMatch = smsBody.match(/https:\/\/yearly\.click\/quiz\/\?[^\s]+/);
+        expect(smsUrlMatch).not.toBeNull();
+        const smsUrl = new URL(smsUrlMatch![0]);
+        expect(smsUrl.searchParams.get('utm_campaign')).toBe('quiz_challenge');
+        expect(smsUrl.searchParams.get('utm_content')).toBe('sms');
+
+        const whatsappHref = runtime.getOrCreateById('btn-share-whatsapp').href;
+        const whatsappText = decodeURIComponent(whatsappHref.split('text=')[1] || '');
+        const whatsappUrlMatch = whatsappText.match(/https:\/\/yearly\.click\/quiz\/\?[^\s]+/);
+        expect(whatsappUrlMatch).not.toBeNull();
+        const whatsappUrl = new URL(whatsappUrlMatch![0]);
+        expect(whatsappUrl.searchParams.get('utm_campaign')).toBe('quiz_challenge');
+        expect(whatsappUrl.searchParams.get('utm_content')).toBe('whatsapp');
+
+        const twitterHref = runtime.getOrCreateById('btn-share-twitter').href;
+        const twitterUrlParam = new URL(twitterHref).searchParams.get('url') || '';
+        const twitterChallengeUrl = new URL(twitterUrlParam);
+        expect(twitterChallengeUrl.searchParams.get('utm_campaign')).toBe('quiz_challenge');
+        expect(twitterChallengeUrl.searchParams.get('utm_content')).toBe('twitter');
+
+        await (runtime.getOrCreateById('btn-native-share').onclick!() as Promise<void>);
+        expect(sharedPayloads).toHaveLength(1);
+        const nativeUrl = new URL(String(sharedPayloads[0].url));
+        expect(nativeUrl.searchParams.get('utm_campaign')).toBe('quiz_challenge');
+        expect(nativeUrl.searchParams.get('utm_content')).toBe('native_share');
+      } finally {
+        runtime.cleanup();
+      }
+    });
+
+    it('emits quiz_question_answer for all 6 steps with 1-based index, question_id, category, option_index, and device_type', () => {
+      const runtime = loadQuizRuntime();
+
+      try {
+        runtime.completeAllQuestions(1);
+
+        const stepEvents = runtime.trackedEvents.filter((e) => e.name === 'quiz_question_answer');
+        expect(stepEvents).toHaveLength(6);
+        expect(stepEvents.map((e) => e.params.question_index)).toEqual([1, 2, 3, 4, 5, 6]);
+        expect(stepEvents.map((e) => e.params.question_id)).toEqual([1, 2, 3, 4, 5, 6]);
+        expect(stepEvents.map((e) => e.params.question_category)).toEqual([
+          'Recall Timing',
+          'Date Precision',
+          'Advance Planning',
+          'Tracking Setup',
+          'Gift Preparedness',
+          'Biggest Reminder Challenge',
+        ]);
+        for (const ev of stepEvents) {
+          expect(ev.params.event_category).toBe('quiz');
+          expect(ev.params.option_index).toBe(1);
+          expect(ev.params.device_type).toBe('mobile');
+        }
+      } finally {
+        runtime.cleanup();
+      }
+    });
+
+    it('attaches challenge context to quiz_start and quiz_complete for unchallenged and beat/tied/lost challenged sessions', () => {
+      const unchallenged = loadQuizRuntime();
+      try {
+        unchallenged.completeAllQuestions(0);
+        const startEv = unchallenged.trackedEvents.find((e) => e.name === 'quiz_start');
+        const completeEv = unchallenged.trackedEvents.find((e) => e.name === 'quiz_complete');
+
+        expect(startEv?.params.is_challenged).toBe(false);
+        expect(startEv?.params).not.toHaveProperty('challenger_score');
+        expect(completeEv?.params.is_challenged).toBe(false);
+        expect(completeEv?.params.challenge_outcome).toBe('none');
+        expect(completeEv?.params).not.toHaveProperty('challenger_score');
+      } finally {
+        unchallenged.cleanup();
+      }
+
+      const outcomes: Array<{
+        optionIndex: number;
+        expectedScore: number;
+        expectedOutcome: string;
+      }> = [
+        { optionIndex: 0, expectedScore: 100, expectedOutcome: 'beat' },
+        { optionIndex: 1, expectedScore: 50, expectedOutcome: 'tied' },
+        { optionIndex: 3, expectedScore: 0, expectedOutcome: 'lost' },
+      ];
+
+      for (const tc of outcomes) {
+        const challenged = loadQuizRuntime({
+          url: 'https://yearly.click/quiz/?score=50&tier=improviser&utm_campaign=quiz_challenge',
+        });
+        try {
+          challenged.completeAllQuestions(tc.optionIndex);
+          const startEv = challenged.trackedEvents.find((e) => e.name === 'quiz_start');
+          const completeEv = challenged.trackedEvents.find((e) => e.name === 'quiz_complete');
+
+          expect(startEv?.params.is_challenged).toBe(true);
+          expect(startEv?.params.challenger_score).toBe(50);
+
+          expect(completeEv?.params.score).toBe(tc.expectedScore);
+          expect(completeEv?.params.is_challenged).toBe(true);
+          expect(completeEv?.params.challenger_score).toBe(50);
+          expect(completeEv?.params.challenge_outcome).toBe(tc.expectedOutcome);
+        } finally {
+          challenged.cleanup();
+        }
+      }
+    });
+  });
+
+  describe('story_card deferred telemetry and handleDownloadStoryCard return status', () => {
+    function loadExtrasHandleDownload(options: {
+      shareImpl?: (data: Record<string, unknown>) => Promise<void>;
+      canShareImpl?: (data: Record<string, unknown>) => boolean;
+      toBlobFail?: boolean;
+    }) {
+      const extrasSource = fs.readFileSync(QUIZ_EXTRAS_JS_PATH, 'utf8');
+      const mockGrad = { addColorStop: () => {} };
+      const mockCtx = {
+        font: '',
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 0,
+        lineCap: '',
+        textAlign: '',
+        textBaseline: '',
+        createLinearGradient: () => mockGrad,
+        createRadialGradient: () => mockGrad,
+        fillRect: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        arcTo: () => {},
+        arc: () => {},
+        closePath: () => {},
+        fill: () => {},
+        stroke: () => {},
+        measureText: (txt: string) => ({ width: String(txt).length * 14 }),
+        fillText: () => {},
+      };
+      const fakeBlob = { type: 'image/png', size: 1234 };
+      const mockCanvas = {
+        width: 0,
+        height: 0,
+        getContext: () => (options.toBlobFail ? null : mockCtx),
+        toBlob: (cb: (blob: unknown) => void) => cb(options.toBlobFail ? null : fakeBlob),
+        toDataURL: () => 'data:image/png;base64,bW9jay1zdG9yeS1jYXJk',
+      };
+
+      const elements = new Map<string, MockDomElement>();
+      const getById = (id: string) => {
+        if (!elements.has(id)) {
+          elements.set(id, new MockDomElement('div', { id }));
+        }
+        return elements.get(id)!;
+      };
+
+      class MockFile {
+        parts: unknown[];
+        name: string;
+        type: string;
+        constructor(parts: unknown[], name: string, opts: { type?: string } = {}) {
+          this.parts = parts;
+          this.name = name;
+          this.type = opts.type || '';
+        }
+      }
+
+      const transformedSource = `${extrasSource.replace(/^export\s+/gm, '')}
+        globalThis.__exports = { handleDownloadStoryCard };`;
+
+      const mockNavigator: Record<string, unknown> = {
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0',
+      };
+      if (options.canShareImpl) {
+        mockNavigator.canShare = options.canShareImpl;
+      }
+      if (options.shareImpl) {
+        mockNavigator.share = options.shareImpl;
+      }
+
+      const context = vm.createContext({
+        HTMLElement: MockDomElement,
+        document: {
+          fonts: { ready: Promise.resolve() },
+          activeElement: null,
+          body: new MockDomElement('body'),
+          createElement: (tag: string) => (tag === 'canvas' ? mockCanvas : new MockDomElement(tag)),
+          getElementById: getById,
+          addEventListener: () => {},
+        },
+        navigator: mockNavigator,
+        File: MockFile,
+        URL: {
+          createObjectURL: () => 'blob:mock-story-card',
+          revokeObjectURL: () => {},
+        },
+        setTimeout,
+        clearTimeout,
+        console,
+      });
+
+      vm.runInContext(transformedSource, context, { filename: QUIZ_EXTRAS_JS_PATH });
+      return (
+        context as unknown as {
+          __exports: {
+            handleDownloadStoryCard: (
+              score: number,
+              tier: Record<string, string>,
+              shareUrl: string,
+              opts?: Record<string, unknown>
+            ) => Promise<boolean>;
+          };
+        }
+      ).__exports.handleDownloadStoryCard;
+    }
+
+    it('returns true on native share or preview modal fallback, and false on AbortError or export failure', async () => {
+      const sampleTier = {
+        badge: 'Proactive Planner',
+        title: 'The Milestone Master',
+        summary: 'Strong habits.',
+        color: '#047857',
+      };
+      const sampleUrl =
+        'https://yearly.click/quiz/?score=100&tier=master&utm_campaign=quiz_challenge';
+
+      // 1. Native share resolves -> true
+      const nativeSuccess = loadExtrasHandleDownload({
+        canShareImpl: () => true,
+        shareImpl: async () => {},
+      });
+      await expect(nativeSuccess(100, sampleTier, sampleUrl)).resolves.toBe(true);
+
+      // 2. Native share rejects with AbortError -> false
+      const abortErr = Object.assign(new Error('Canceled'), { name: 'AbortError' });
+      const nativeAbort = loadExtrasHandleDownload({
+        canShareImpl: () => true,
+        shareImpl: async () => {
+          throw abortErr;
+        },
+      });
+      await expect(nativeAbort(100, sampleTier, sampleUrl)).resolves.toBe(false);
+
+      // 3. Preview modal fallback (no navigator.share) -> true
+      const previewFallback = loadExtrasHandleDownload({});
+      await expect(previewFallback(100, sampleTier, sampleUrl)).resolves.toBe(true);
+
+      // 4. Canvas export failure -> false
+      const exportFailure = loadExtrasHandleDownload({ toBlobFail: true });
+      await expect(exportFailure(100, sampleTier, sampleUrl)).resolves.toBe(false);
+    });
+
+    it('defers story_card quiz_share until handleDownloadStoryCard resolves true and emits 0 events on false or rejection', async () => {
+      let resolveExport!: (result: boolean) => void;
+      const exportPromise = new Promise<boolean>((resolve) => {
+        resolveExport = resolve;
+      });
+      let capturedStoryUrl = '';
+
+      const runtimeSuccess = loadQuizRuntime({
+        resultsExtrasImpl: async () => ({
+          initStoryPreviewModal: () => {},
+          triggerConfetti: () => {},
+          handleDownloadStoryCard: async (_score: number, _tier: unknown, shareUrl: string) => {
+            capturedStoryUrl = shareUrl;
+            return exportPromise;
+          },
+        }),
+      });
+
+      try {
+        runtimeSuccess.completeAllQuestions(0);
+        const btnDownloadStory = runtimeSuccess.getOrCreateById('btn-download-story');
+        const clickPromise = btnDownloadStory.onclick!() as Promise<void>;
+        await Promise.resolve();
+
+        // Must not fire before handleDownloadStoryCard resolves
+        expect(runtimeSuccess.trackedEvents.filter((e) => e.name === 'quiz_share')).toHaveLength(0);
+
+        resolveExport(true);
+        await clickPromise;
+
+        const shareEvents = runtimeSuccess.trackedEvents.filter((e) => e.name === 'quiz_share');
+        expect(shareEvents).toHaveLength(1);
+        expect(shareEvents[0].params.method).toBe('story_card');
+        expect(shareEvents[0].params.share_channel).toBe('story_card');
+        expect(new URL(capturedStoryUrl).searchParams.get('utm_campaign')).toBe('quiz_challenge');
+        expect(new URL(capturedStoryUrl).searchParams.get('utm_content')).toBe('story_card');
+      } finally {
+        runtimeSuccess.cleanup();
+      }
+
+      // AbortError / false return -> 0 share events
+      const runtimeAborted = loadQuizRuntime({
+        resultsExtrasImpl: async () => ({
+          initStoryPreviewModal: () => {},
+          triggerConfetti: () => {},
+          handleDownloadStoryCard: async () => false,
+        }),
+      });
+      try {
+        runtimeAborted.completeAllQuestions(0);
+        await (runtimeAborted.getOrCreateById('btn-download-story').onclick!() as Promise<void>);
+        expect(runtimeAborted.trackedEvents.filter((e) => e.name === 'quiz_share')).toHaveLength(0);
+      } finally {
+        runtimeAborted.cleanup();
+      }
+
+      // Module load / export rejection -> 0 share events
+      const runtimeRejected = loadQuizRuntime({
+        resultsExtrasImpl: async () => {
+          throw new Error('Chunk load failed');
+        },
+      });
+      try {
+        runtimeRejected.completeAllQuestions(0);
+        await (runtimeRejected.getOrCreateById('btn-download-story').onclick!() as Promise<void>);
+        expect(runtimeRejected.trackedEvents.filter((e) => e.name === 'quiz_share')).toHaveLength(
+          0
+        );
+      } finally {
+        runtimeRejected.cleanup();
       }
     });
   });

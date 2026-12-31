@@ -342,7 +342,7 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
     }
   });
 
-  it('enforces deduplicated positive keywords (32) and 169 conflict-free Campaign Negative Phrase keywords', () => {
+  it('enforces deduplicated positive keywords (32) and 166 conflict-free Campaign Negative Phrase keywords', () => {
     const positiveKeywords = rows.filter(
       (row) => row['Keyword'] !== '' && row['Criterion Type'] !== 'Campaign Negative Phrase'
     );
@@ -351,7 +351,7 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
     );
 
     expect(positiveKeywords).toHaveLength(32);
-    expect(negativeKeywords).toHaveLength(169);
+    expect(negativeKeywords).toHaveLength(166);
 
     const seenByAdGroup = new Map<string, Set<string>>();
     const prunedLeakQueries = new Set([
@@ -379,14 +379,14 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
     }
 
     const negativeTerms = negativeKeywords.map((neg) => neg['Keyword'].trim().toLowerCase());
-    expect(new Set(negativeTerms).size).toBe(169);
+    expect(new Set(negativeTerms).size).toBe(166);
 
     for (const neg of negativeKeywords) {
       expect(neg['Campaign']).toBe(CAMPAIGN_NAME);
       expect(neg['Ad Group']).toBe('');
     }
 
-    // Verify all 46 added leak-category negatives are present
+    // Verify all 43 added leak-category negatives are present
     const requiredNewNegatives = [
       // Non-Google calendars (8)
       'apple calendar',
@@ -397,12 +397,9 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       'notion',
       'samsung calendar',
       'teams',
-      // Unsupported browsers and mobile terms (6)
+      // Unsupported browsers and mobile terms (3)
       'safari',
       'firefox',
-      'edge',
-      'opera',
-      'brave',
       'mobile',
       // Non-US and non-Canada regions (8)
       'uk',
@@ -445,6 +442,11 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       expect(negativeSet.has(term)).toBe(true);
     }
 
+    // Desktop Chromium browsers are supported via the Chrome Web Store and must not be excluded
+    for (const chromiumBrowser of ['edge', 'opera', 'brave']) {
+      expect(negativeSet.has(chromiumBrowser)).toBe(false);
+    }
+
     // Ensure zero phrase-match conflicts between campaign negatives and active positive keywords
     for (const pos of positiveKeywords) {
       const posNormalized = ` ${pos['Keyword'].trim().toLowerCase()} `;
@@ -453,7 +455,7 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       }
     }
 
-    // Ensure the campaign pack copy-paste negative block matches all 169 CSV negatives
+    // Ensure the campaign pack copy-paste negative block matches all 166 CSV negatives
     const packNegativesMatch = packContent.match(
       /### Copy-Paste Negative Keywords Block[\s\S]*?```text\r?\n([\s\S]*?)\r?\n```/
     );
@@ -463,9 +465,10 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       .map((line) => line.trim().toLowerCase())
       .filter(Boolean);
     expect(packNegatives).toEqual(negativeTerms);
+    expect(packContent).toContain('166-term negative keywords list');
   });
 
-  it('contains zero unverified or stale claims (5-star ratings, 10-second/zero-form checkout, omitted 3-day alert, or Desktop & Laptop Only)', () => {
+  it('contains zero unverified or stale claims (5-star ratings, 10-second/zero-form checkout, omitted 3-day alert, Desktop & Laptop Only, Weekly 30-Day sync, or WhatsApp denial)', () => {
     const prohibitedPatterns: RegExp[] = [
       /\b5[\s-]*stars?\b/i,
       /\b10[\s-]*seconds?\b/i,
@@ -476,6 +479,8 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       /lengthy shipping forms/i,
       /14,\s*7\s*&\s*1-day/i,
       /desktop\s*&\s*laptop\s*only/i,
+      /weekly\s+30-day/i,
+      /does\s+not\s+do\s+whatsapp/i,
     ];
 
     for (const pattern of prohibitedPatterns) {
@@ -506,6 +511,8 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
       expect(callout['Callout text'].length).toBeGreaterThan(0);
       expect(callout['Callout text'].length).toBeLessThanOrEqual(25);
     }
+    expect(callouts.map((callout) => callout['Callout text'])).toContain('Daily 24h Calendar Sync');
+    expect(packContent).toContain('`Daily 24h Calendar Sync` (23 / 25 chars)');
 
     expect(snippets).toHaveLength(1);
     const snippet = snippets[0];

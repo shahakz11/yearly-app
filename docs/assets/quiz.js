@@ -465,22 +465,49 @@
       }
     }
 
+    function getChallengeTelemetry(userScore) {
+      if (!incomingChallenge) {
+        const result = { is_challenged: false };
+        if (typeof userScore === 'number') {
+          result.challenge_outcome = 'none';
+        }
+        return result;
+      }
+
+      const friendScore = incomingChallenge.score;
+      const result = {
+        is_challenged: true,
+        challenger_score: friendScore,
+      };
+      if (typeof userScore === 'number') {
+        if (userScore > friendScore) {
+          result.challenge_outcome = 'beat';
+        } else if (userScore === friendScore) {
+          result.challenge_outcome = 'tied';
+        } else {
+          result.challenge_outcome = 'lost';
+        }
+      }
+      return result;
+    }
+
     function renderResultChallengeVerdict(userScore) {
       if (!resultChallengeVerdict || !resultChallengeVerdictText) {
         return;
       }
-      if (!incomingChallenge) {
+      const challengeTelemetry = getChallengeTelemetry(userScore);
+      if (!challengeTelemetry.is_challenged) {
         resultChallengeVerdict.classList.add('hidden');
         resultChallengeVerdictText.textContent = '';
         return;
       }
 
-      const friendScore = incomingChallenge.score;
+      const friendScore = challengeTelemetry.challenger_score;
       let verdictCopy;
-      if (userScore > friendScore) {
+      if (challengeTelemetry.challenge_outcome === 'beat') {
         const diff = userScore - friendScore;
         verdictCopy = `Head-to-Head Challenge: You beat your friend's ${friendScore}% score by ${diff}%!`;
-      } else if (userScore === friendScore) {
+      } else if (challengeTelemetry.challenge_outcome === 'tied') {
         verdictCopy = `Head-to-Head Challenge: You tied your friend's ${friendScore}% score`;
       } else {
         verdictCopy = `Head-to-Head Challenge: Your friend's ${friendScore}% beat your ${userScore}% score`;
@@ -725,6 +752,7 @@
       trackQuizEvent('quiz_start', {
         event_category: 'quiz',
         device_type: deviceContext.platform,
+        ...getChallengeTelemetry(),
       });
       clearTransitionLock();
       resetResultVisuals();
@@ -749,6 +777,15 @@
     btnNext.addEventListener('click', () => {
       if (isTransitioning) return;
       if (!isValidAnswerForQuestion(currentQuestionIndex)) return;
+      const currentQuestion = questions[currentQuestionIndex];
+      trackQuizEvent('quiz_question_answer', {
+        event_category: 'quiz',
+        question_index: currentQuestionIndex + 1,
+        question_id: currentQuestion.id,
+        question_category: currentQuestion.category,
+        option_index: userAnswers[currentQuestionIndex],
+        device_type: deviceContext.platform,
+      });
       lockTransitionBriefly();
       if (currentQuestionIndex < questions.length - 1) {
         currentQuestionIndex++;
@@ -1084,7 +1121,7 @@
       renderResultChallengeVerdict(scorePercent);
       updateShareLinks(scorePercent, tier);
 
-      // Emit GA4 quiz_complete event with score and tier
+      // Emit GA4 quiz_complete event with score, tier, and challenge context
       trackQuizEvent('quiz_complete', {
         event_category: 'quiz',
         score: scorePercent,
@@ -1092,6 +1129,7 @@
         quiz_tier: tierKey,
         quiz_tier_title: tier.title,
         device_type: deviceContext.platform,
+        ...getChallengeTelemetry(scorePercent),
       });
 
       // Reveal results screen and transfer focus to the results heading
@@ -1132,6 +1170,7 @@
         tier: safeTier,
         utm_source: 'quiz_share',
         utm_medium: 'referral',
+        utm_campaign: 'quiz_challenge',
       });
       if (channel) {
         params.set('utm_content', String(channel));
@@ -1259,10 +1298,9 @@
       // Save 9:16 Story Card Button (lazy-loads quiz-results-extras.js on demand)
       if (btnDownloadStory) {
         btnDownloadStory.onclick = async () => {
-          trackShareEvent('story_card', score);
           try {
             const extras = await loadResultsExtras();
-            await extras.handleDownloadStoryCard(score, tier, storyCardShareUrl, {
+            const exported = await extras.handleDownloadStoryCard(score, tier, storyCardShareUrl, {
               incomingChallenge,
               isMobile: deviceContext.isMobile,
               showToast,
@@ -1271,6 +1309,9 @@
                 return copyShareLinkToClipboard(url, url, copyOptions);
               },
             });
+            if (exported) {
+              trackShareEvent('story_card', score);
+            }
           } catch (_err) {
             showToast('Could not generate Story card — try again');
           }
