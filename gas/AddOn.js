@@ -4991,6 +4991,36 @@ function validateQuickAddDate(month, day) {
 }
 
 /**
+ * Validates an optional four-digit origin year (birth or start year) for Workspace Add-on Quick Add.
+ * Blank values are valid and resolve to null; non-empty values must be a 4-digit integer in [1900, eventYear - 1].
+ *
+ * @param {string|number|null|undefined} rawYear
+ * @param {number} eventYear
+ * @return {{ok: boolean, originYear?: number|null, error?: string}}
+ */
+function validateQuickAddOriginYear(rawYear, eventYear) {
+  if (rawYear === undefined || rawYear === null || String(rawYear).trim() === '') {
+    return { ok: true, originYear: null };
+  }
+  var trimmed = String(rawYear).trim();
+  if (!/^\d{4}$/.test(trimmed)) {
+    return { ok: false, error: 'Please enter a valid 4-digit year (e.g., 1990).' };
+  }
+  var parsed = parseInt(trimmed, 10);
+  var maxYear =
+    typeof eventYear === 'number' && isFinite(eventYear)
+      ? Math.floor(eventYear) - 1
+      : new Date().getFullYear() - 1;
+  if (parsed < 1900 || parsed > maxYear) {
+    return {
+      ok: false,
+      error: 'Please enter a year between 1900 and ' + maxYear + '.',
+    };
+  }
+  return { ok: true, originYear: parsed };
+}
+
+/**
  * Builds a Google Calendar v3 all-day event payload for the Workspace Add-on Quick Add form.
  *
  * @param {Object} input
@@ -5056,6 +5086,13 @@ function buildQuickAddEventResource(
     nextUtc.getUTCDate()
   );
 
+  var rawOriginYear = data.originYear !== undefined ? data.originYear : data.year;
+  var yearCheck = validateQuickAddOriginYear(rawOriginYear, year);
+  if (!yearCheck.ok) {
+    return { ok: false, error: yearCheck.error };
+  }
+  var originYear = yearCheck.originYear;
+
   var occasionRaw = String(data.occasion || 'birthday')
     .trim()
     .toLowerCase();
@@ -5082,17 +5119,40 @@ function buildQuickAddEventResource(
   var summary = possessive + ' ' + suffix + ' ' + emoji;
 
   var resolvedCore = core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core);
+  var originNoteLine =
+    originYear !== null ? (celebrationType === 'birthday' ? 'Born: ' : 'Since: ') + originYear : '';
+  var milestoneMeta = null;
+  if (
+    originYear !== null &&
+    resolvedCore &&
+    typeof resolvedCore.extractMilestoneMetadata === 'function' &&
+    (celebrationType === 'birthday' || celebrationType === 'anniversary')
+  ) {
+    milestoneMeta = resolvedCore.extractMilestoneMetadata(
+      summary,
+      originNoteLine,
+      celebrationType,
+      startDate
+    );
+  }
+
   var description = '';
   if (resolvedCore && typeof resolvedCore.buildEnrichedEventDescription === 'function') {
-    description = resolvedCore.buildEnrichedEventDescription({
+    var descOptions = {
       recipientName: name,
       celebrationType: celebrationType,
       occasionCategory: occasionCategory,
-      existingNotes: '',
+      existingNotes: originNoteLine,
       reminders: reminderDays,
       affiliateId: affiliateId,
       surface: 'cal_desc',
-    });
+    };
+    if (milestoneMeta && milestoneMeta.milestoneNumber) {
+      descOptions.milestoneNumber = milestoneMeta.milestoneNumber;
+    }
+    description = resolvedCore.buildEnrichedEventDescription(descOptions);
+  } else if (originNoteLine) {
+    description = originNoteLine;
   }
 
   var resource = {
@@ -5200,6 +5260,13 @@ function createQuickAddCelebrationSection(options) {
   }
   quickAddSection.addWidget(dayInput);
 
+  quickAddSection.addWidget(
+    CardService.newTextInput()
+      .setFieldName('quickAddYear')
+      .setTitle('Year (optional)')
+      .setHint('e.g., 1990 (saved in calendar notes for turning-age badges)')
+  );
+
   var repeatInput = CardService.newSelectionInput().setFieldName('quickAddRepeatYearly');
   if (checkboxType && typeof repeatInput.setType === 'function') {
     repeatInput.setType(checkboxType);
@@ -5274,6 +5341,7 @@ function onQuickAddCelebration(e) {
     var occasion = readSingleFormInputValue(e, 'quickAddOccasion') || 'birthday';
     var month = readSingleFormInputValue(e, 'quickAddMonth');
     var day = readSingleFormInputValue(e, 'quickAddDay');
+    var originYear = readSingleFormInputValue(e, 'quickAddYear').trim();
     var repeatRaw = readSingleFormInputValue(e, 'quickAddRepeatYearly');
     var repeatYearly = repeatRaw === 'true' || repeatRaw === '1';
 
@@ -5296,6 +5364,7 @@ function onQuickAddCelebration(e) {
         occasion: occasion,
         month: month,
         day: day,
+        originYear: originYear,
         repeatYearly: repeatYearly,
       },
       null,
@@ -12521,5 +12590,6 @@ if (typeof module !== 'undefined' && module.exports) {
     CALENDAR_LIST_FIELDS: CALENDAR_LIST_FIELDS,
     hydratePartnerCredentialsFromScriptProperties: hydratePartnerCredentialsFromScriptProperties,
     formatContextualActionLabel: formatContextualActionLabel,
+    validateQuickAddOriginYear: validateQuickAddOriginYear,
   };
 }

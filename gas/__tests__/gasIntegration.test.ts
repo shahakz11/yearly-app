@@ -6660,6 +6660,110 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       );
       expect(helpBtn).toBeDefined();
       expect(helpBtn.style).toBe('OUTLINED');
+
+      const yearInput = quickSection.widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'quickAddYear'
+      );
+      expect(yearInput).toBeDefined();
+    });
+
+    it('supports optional originYear in buildQuickAddEventResource and onQuickAddCelebration with Born/Since notes and validation', () => {
+      const bdayBuilt = AddOn.buildQuickAddEventResource(
+        {
+          recipientName: 'Sarah Chen',
+          occasion: 'birthday',
+          month: '5',
+          day: '14',
+          originYear: '1990',
+          repeatYearly: true,
+        },
+        AutoGifterCore,
+        [7, 3],
+        { reminders: [7, 3], remindersMuted: false, alertHour: 11, reminderChannel: 'popup' },
+        '2026097209',
+        new Date(2026, 0, 10)
+      );
+      expect(bdayBuilt.ok).toBe(true);
+      expect(bdayBuilt.resource.summary).toBe("Sarah Chen's Birthday 🎂");
+      expect(bdayBuilt.resource.summary).not.toContain('1990');
+      const desc = String(bdayBuilt.resource.description || '');
+      expect(desc.indexOf('Born: 1990')).toBeGreaterThanOrEqual(0);
+      expect(desc.indexOf('Born: 1990')).toBeLessThan(desc.indexOf('<!-- autogifter:start -->'));
+      expect(desc).toContain('36th Birthday');
+
+      const annivBuilt = AddOn.buildQuickAddEventResource(
+        {
+          recipientName: 'Alex & Sam',
+          occasion: 'anniversary',
+          month: '8',
+          day: '22',
+          originYear: '2020',
+          repeatYearly: true,
+        },
+        AutoGifterCore,
+        [7, 3],
+        { reminders: [7, 3], remindersMuted: false, alertHour: 11, reminderChannel: 'popup' },
+        '2026097209',
+        new Date(2026, 0, 10)
+      );
+      expect(annivBuilt.ok).toBe(true);
+      expect(String(annivBuilt.resource.description || '')).toContain('Since: 2020');
+      expect(String(annivBuilt.resource.description || '')).toContain('6th Anniversary');
+
+      // Feb 29 with birth year remains valid across non-leap reference years
+      const leapBuilt = AddOn.buildQuickAddEventResource(
+        {
+          recipientName: 'Leap Friend',
+          occasion: 'birthday',
+          month: '2',
+          day: '29',
+          originYear: '1996',
+          repeatYearly: true,
+        },
+        AutoGifterCore,
+        [7, 3],
+        { reminders: [7, 3], remindersMuted: false, alertHour: 11, reminderChannel: 'popup' },
+        '2026097209',
+        new Date(2026, 0, 10)
+      );
+      expect(leapBuilt.ok).toBe(true);
+      expect(leapBuilt.resource.start).toEqual({ date: '2028-02-29' });
+      expect(String(leapBuilt.resource.description || '')).toContain('Born: 1996');
+      expect(String(leapBuilt.resource.description || '')).toContain('32nd Birthday');
+
+      const insertSpy = jest.spyOn((global as any).Calendar.Events, 'insert');
+      try {
+        const badYearRes = AddOn.onQuickAddCelebration({
+          formInputs: {
+            quickAddName: ['Sarah Chen'],
+            quickAddOccasion: ['birthday'],
+            quickAddMonth: ['5'],
+            quickAddDay: ['14'],
+            quickAddYear: ['1850'],
+            quickAddRepeatYearly: ['true'],
+          },
+        });
+        expect(badYearRes.notification.text).toContain('1900');
+        expect(insertSpy).not.toHaveBeenCalled();
+
+        const validYearRes = AddOn.onQuickAddCelebration({
+          formInputs: {
+            quickAddName: ['Sarah Chen'],
+            quickAddOccasion: ['birthday'],
+            quickAddMonth: ['5'],
+            quickAddDay: ['14'],
+            quickAddYear: ['1990'],
+            quickAddRepeatYearly: ['true'],
+          },
+        });
+        expect(insertSpy).toHaveBeenCalledTimes(1);
+        expect(String((insertSpy.mock.calls[0][0] as any).description || '')).toContain(
+          'Born: 1990'
+        );
+        expect(validYearRes.notification.text).toContain('Added "Sarah Chen\'s Birthday 🎂"');
+      } finally {
+        insertSpy.mockRestore();
+      }
     });
 
     it('validates dates including February 29 and builds recurring Calendar API v3 event resources', () => {

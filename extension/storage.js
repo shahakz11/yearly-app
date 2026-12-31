@@ -5442,6 +5442,33 @@
     }
 
     /**
+     * Validates an optional four-digit origin year (birth or start year).
+     * Blank/null/undefined values are valid and resolve to null.
+     * Non-empty values must be a four-digit integer in [1900, eventYear - 1].
+     */
+    function validateOriginYear(rawYear, eventYear) {
+      if (rawYear === undefined || rawYear === null || String(rawYear).trim() === '') {
+        return { ok: true, originYear: null };
+      }
+      var trimmed = String(rawYear).trim();
+      if (!/^\d{4}$/.test(trimmed)) {
+        return { ok: false, error: 'Please enter a valid 4-digit year (e.g., 1990).' };
+      }
+      var parsed = parseInt(trimmed, 10);
+      var maxYear =
+        typeof eventYear === 'number' && isFinite(eventYear)
+          ? Math.floor(eventYear) - 1
+          : new Date().getFullYear() - 1;
+      if (parsed < 1900 || parsed > maxYear) {
+        return {
+          ok: false,
+          error: 'Please enter a year between 1900 and ' + maxYear + '.',
+        };
+      }
+      return { ok: true, originYear: parsed };
+    }
+
+    /**
      * Computes the next upcoming YYYY-MM-DD start date (today or future) and +1 day end date.
      * Handles February 29 by selecting the next leap year on or after the reference date.
      */
@@ -5538,6 +5565,13 @@
         return { ok: false, error: resolvedDate.error };
       }
 
+      var rawOriginYear = data.originYear !== undefined ? data.originYear : data.year;
+      var originYearCheck = validateOriginYear(rawOriginYear, resolvedDate.year);
+      if (!originYearCheck.ok) {
+        return { ok: false, error: originYearCheck.error };
+      }
+      var originYear = originYearCheck.originYear;
+
       var meta = normalizeQuickAddOccasion(data.occasion);
       var lowerName = name.toLowerCase();
       var summary;
@@ -5557,18 +5591,47 @@
       var affiliateId =
         opts.floristAffiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
 
+      var rawNotes = typeof data.notes === 'string' ? data.notes : '';
+      var effectiveNotes = rawNotes;
+      var originNoteLine = '';
+      if (originYear !== null) {
+        originNoteLine =
+          meta.occasion === 'birthday' ? 'Born: ' + originYear : 'Since: ' + originYear;
+        var trimmedNotes = rawNotes.trim();
+        effectiveNotes = trimmedNotes ? originNoteLine + '\n' + trimmedNotes : originNoteLine;
+      }
+
+      var milestoneMeta = null;
+      if (
+        originYear !== null &&
+        core &&
+        typeof core.extractMilestoneMetadata === 'function' &&
+        (meta.celebrationType === 'birthday' || meta.celebrationType === 'anniversary')
+      ) {
+        milestoneMeta = core.extractMilestoneMetadata(
+          summary,
+          effectiveNotes,
+          meta.celebrationType,
+          resolvedDate.startDate
+        );
+      }
+
       var description = '';
       if (includeGiftLinks && core && typeof core.buildEnrichedEventDescription === 'function') {
-        description = core.buildEnrichedEventDescription({
+        var descOptions = {
           recipientName: name,
           celebrationType: meta.celebrationType,
           occasionCategory: meta.occasionCategory,
-          existingNotes: typeof data.notes === 'string' ? data.notes : '',
+          existingNotes: effectiveNotes,
           affiliateId: affiliateId,
           surface: 'cal_desc',
-        });
-      } else if (typeof data.notes === 'string' && data.notes.trim()) {
-        description = data.notes.trim();
+        };
+        if (milestoneMeta && milestoneMeta.milestoneNumber) {
+          descOptions.milestoneNumber = milestoneMeta.milestoneNumber;
+        }
+        description = core.buildEnrichedEventDescription(descOptions);
+      } else if (effectiveNotes && effectiveNotes.trim()) {
+        description = effectiveNotes.trim();
       }
 
       var insertBody = {
@@ -5614,6 +5677,10 @@
           endDate: resolvedDate.endDate,
           repeatYearly: repeatYearly,
           hasYearlyLinks: Boolean(includeGiftLinks && description),
+          originYear: originYear,
+          milestoneNumber: milestoneMeta ? milestoneMeta.milestoneNumber : null,
+          milestoneLabel: milestoneMeta ? milestoneMeta.milestoneLabel : null,
+          isMilestone: Boolean(milestoneMeta && milestoneMeta.isMilestone),
         },
       };
     }
@@ -5693,6 +5760,11 @@
           recipientName: built.meta.recipientName,
           celebrationType: built.meta.celebrationType,
           occasionCategory: built.meta.occasionCategory,
+          ordinalNumber: null,
+          originYear: built.meta.originYear || null,
+          milestoneNumber: built.meta.milestoneNumber || null,
+          milestoneLabel: built.meta.milestoneLabel || null,
+          isMilestone: Boolean(built.meta.isMilestone),
           date: startDate,
           daysUntil: daysUntil,
           isAllDay: true,
@@ -7206,6 +7278,7 @@
       removeYearlyLinksFromEvent: removeYearlyLinksFromEvent,
       createEditableReminderCopy: createEditableReminderCopy,
       validateCelebrationDate: validateCelebrationDate,
+      validateOriginYear: validateOriginYear,
       resolveNextCelebrationDate: resolveNextCelebrationDate,
       buildCelebrationEventPayload: buildCelebrationEventPayload,
       createCelebrationEvent: createCelebrationEvent,

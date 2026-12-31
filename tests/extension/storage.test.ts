@@ -4244,6 +4244,117 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(anniv.ok).toBe(true);
       expect(anniv.payload.summary).toBe("Marcus' Anniversary 💐");
       expect(anniv.payload.recurrence).toBeUndefined();
+      expect(anniv.payload.description).not.toContain('Born:');
+      expect(anniv.payload.description).not.toContain('Since:');
+    });
+
+    it('validates optional originYear and saves Born/Since notes above autogifter marker with ordinal greetings', () => {
+      const CoreEngine = require('../../shared/CoreEngine.js');
+
+      expect(storage.validateOriginYear('', 2026)).toEqual({ ok: true, originYear: null });
+      expect(storage.validateOriginYear(null, 2026)).toEqual({ ok: true, originYear: null });
+      expect(storage.validateOriginYear('1990', 2026)).toEqual({ ok: true, originYear: 1990 });
+      expect(storage.validateOriginYear('1900', 2026)).toEqual({ ok: true, originYear: 1900 });
+      expect(storage.validateOriginYear('2025', 2026)).toEqual({ ok: true, originYear: 2025 });
+      expect(storage.validateOriginYear('2026', 2026).ok).toBe(false);
+      expect(storage.validateOriginYear('1899', 2026).ok).toBe(false);
+      expect(storage.validateOriginYear('90', 2026).ok).toBe(false);
+      expect(storage.validateOriginYear('abcd', 2026).ok).toBe(false);
+
+      // Birthday with birth year: keeps title clean, saves Born: 1990 above marker, unlocks 36th Birthday
+      const bday = storage.buildCelebrationEventPayload(
+        {
+          recipientName: 'Sarah Chen',
+          occasion: 'birthday',
+          month: 5,
+          day: 14,
+          originYear: 1990,
+          repeatYearly: true,
+          includeGiftLinks: true,
+        },
+        { referenceDate: new Date(2026, 0, 10) }
+      );
+      expect(bday.ok).toBe(true);
+      expect(bday.payload.summary).toBe("Sarah Chen's Birthday 🎂");
+      expect(bday.payload.summary).not.toContain('1990');
+      const markerIdx = bday.payload.description.indexOf('<!-- autogifter:start -->');
+      const bornIdx = bday.payload.description.indexOf('Born: 1990');
+      expect(bornIdx).toBeGreaterThanOrEqual(0);
+      expect(bornIdx).toBeLessThan(markerIdx);
+      expect(bday.payload.description).toContain('36th Birthday');
+      expect(bday.meta).toMatchObject({
+        originYear: 1990,
+        milestoneNumber: 36,
+        milestoneLabel: '36th Birthday',
+      });
+
+      const extracted = CoreEngine.extractMilestoneMetadata(
+        bday.payload.summary,
+        bday.payload.description,
+        'birthday',
+        bday.payload.start.date
+      );
+      expect(extracted).toMatchObject({
+        originYear: 1990,
+        milestoneNumber: 36,
+        milestoneLabel: '36th Birthday',
+      });
+
+      // Anniversary with start year saves Since: 2020 above marker
+      const anniv = storage.buildCelebrationEventPayload(
+        {
+          recipientName: 'Alex & Sam',
+          occasion: 'anniversary',
+          month: 8,
+          day: 22,
+          originYear: '2020',
+          includeGiftLinks: true,
+        },
+        { referenceDate: new Date(2026, 0, 10) }
+      );
+      expect(anniv.ok).toBe(true);
+      expect(anniv.payload.summary).toBe("Alex & Sam's Anniversary 💐");
+      expect(anniv.payload.description.indexOf('Since: 2020')).toBeLessThan(
+        anniv.payload.description.indexOf('<!-- autogifter:start -->')
+      );
+      expect(anniv.payload.description).toContain('6th Anniversary');
+      expect(anniv.meta).toMatchObject({
+        originYear: 2020,
+        milestoneNumber: 6,
+        milestoneLabel: '6th Anniversary',
+      });
+
+      // Feb 29 remains valid with originYear across non-leap reference years
+      const leapBday = storage.buildCelebrationEventPayload(
+        {
+          recipientName: 'Leap Friend',
+          occasion: 'birthday',
+          month: 2,
+          day: 29,
+          originYear: 1996,
+        },
+        { referenceDate: new Date(2026, 0, 10) }
+      );
+      expect(leapBday.ok).toBe(true);
+      expect(leapBday.payload.start).toEqual({ date: '2028-02-29' });
+      expect(leapBday.meta).toMatchObject({
+        originYear: 1996,
+        milestoneNumber: 32,
+        milestoneLabel: '32nd Birthday',
+      });
+
+      // Invalid originYear rejected
+      const badYear = storage.buildCelebrationEventPayload(
+        {
+          recipientName: 'Future Person',
+          occasion: 'birthday',
+          month: 5,
+          day: 14,
+          originYear: 2030,
+        },
+        { referenceDate: new Date(2026, 0, 10) }
+      );
+      expect(badYear.ok).toBe(false);
     });
 
     it('inserts an event into calendars/primary/events via Calendar API v3 and updates local cache', async () => {

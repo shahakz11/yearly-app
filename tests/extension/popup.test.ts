@@ -4572,6 +4572,20 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       daySelect.id = 'quickAddDaySelect';
       daySelect.value = '14';
 
+      const yearInput = env.document.createElement('input');
+      yearInput.id = 'quickAddYearInput';
+      yearInput.value = '';
+
+      const yearPreview = env.document.createElement('div');
+      yearPreview.id = 'quickAddYearPreview';
+      yearPreview.className = 'creator-year-preview hidden';
+      const yearPreviewIcon = env.document.createElement('span');
+      yearPreviewIcon.id = 'quickAddYearPreviewIcon';
+      const yearPreviewText = env.document.createElement('span');
+      yearPreviewText.id = 'quickAddYearPreviewText';
+      yearPreview.appendChild(yearPreviewIcon);
+      yearPreview.appendChild(yearPreviewText);
+
       const repeatCheckbox = env.document.createElement('input');
       repeatCheckbox.id = 'quickAddRepeatCheckbox';
       repeatCheckbox.type = 'checkbox';
@@ -4589,6 +4603,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       quickPanel.appendChild(occasionGroup);
       quickPanel.appendChild(monthSelect);
       quickPanel.appendChild(daySelect);
+      quickPanel.appendChild(yearInput);
+      quickPanel.appendChild(yearPreview);
       quickPanel.appendChild(repeatCheckbox);
       quickPanel.appendChild(quickFeedback);
       quickPanel.appendChild(saveBtn);
@@ -4650,6 +4666,9 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         nameInput,
         monthSelect,
         daySelect,
+        yearInput,
+        yearPreview,
+        yearPreviewText,
         repeatCheckbox,
         quickFeedback,
         saveBtn,
@@ -4721,6 +4740,95 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(dom.activeSlot.classList.contains('hidden')).toBe(true);
 
       createSpy.mockRestore();
+    });
+
+    it('previews turning age for valid optional year, rejects invalid years inline, and passes originYear on submit and import', async () => {
+      const dom = mountCreatorDom();
+      (global as any).YearlyImportParser = require('../../extension/popup/importParser.js');
+      await popup.init();
+
+      const createSpy = jest.spyOn(storage, 'createCelebrationEvent');
+      let batchSpy: jest.SpyInstance | null = null;
+
+      try {
+        // Invalid year shows inline error and blocks API call
+        popup.setSelectedQuickAddOccasion('birthday');
+        dom.nameInput.value = 'Sarah Chen';
+        dom.monthSelect.value = '5';
+        dom.daySelect.value = '14';
+        dom.yearInput.value = '1850';
+
+        const badRes = await popup.handleQuickAddSubmit(new MockEvent('submit'));
+        expect(badRes.ok).toBe(false);
+        expect(createSpy).not.toHaveBeenCalled();
+        expect(dom.quickFeedback.textContent).toContain('1900');
+        expect(dom.yearInput.getAttribute('aria-invalid')).toBe('true');
+
+        // Valid year updates inline warm-amber preview and submits originYear
+        dom.yearInput.value = '1990';
+        dom.yearInput.dispatchEvent(new MockEvent('input'));
+        expect(dom.yearPreview.classList.contains('hidden')).toBe(false);
+        expect(dom.yearPreviewText.textContent).toContain('Born: 1990');
+        expect(dom.yearPreviewText.textContent).toContain('Birthday badge enabled');
+
+        createSpy.mockResolvedValue({
+          ok: true,
+          eventId: 'evt-quick-year-1',
+          celebration: {
+            id: 'evt-quick-year-1',
+            calendarId: 'primary',
+            rawTitle: "Sarah Chen's Birthday 🎂",
+            recipientName: 'Sarah Chen',
+            celebrationType: 'birthday',
+            occasionCategory: 'birthday',
+            originYear: 1990,
+            milestoneNumber: 36,
+            milestoneLabel: '36th Birthday',
+            date: '2026-05-14',
+            daysUntil: 12,
+            isAllDay: true,
+            hasYearlyLinks: true,
+          },
+        });
+
+        const okRes = await popup.handleQuickAddSubmit(new MockEvent('submit'));
+        expect(okRes.ok).toBe(true);
+        expect(createSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            recipientName: 'Sarah Chen',
+            occasion: 'birthday',
+            month: 5,
+            day: 14,
+            originYear: 1990,
+          }),
+          expect.objectContaining({ interactive: true })
+        );
+        expect(dom.yearInput.value).toBe('');
+        expect(dom.yearPreview.classList.contains('hidden')).toBe(true);
+
+        // Bulk import preview displays parsed year & turning age and passes originYear to batch/create
+        const csvText = 'Name,Occasion,Date\nElena Rostova,Birthday,1990-05-14\n';
+        const parsed = popup.handleImportFileContent('birthdays.csv', csvText);
+        expect(parsed.validCount).toBe(1);
+        expect(dom.importPreviewList.textContent).toContain('1990');
+        expect(dom.importPreviewList.textContent).toContain('Turning');
+
+        batchSpy = jest.spyOn(storage, 'createCelebrationEventsBatch').mockResolvedValue({
+          ok: true,
+          importedCount: 1,
+          failedCount: 0,
+          createdCelebrations: [],
+          results: [],
+        });
+        await popup.handleImportConfirm();
+        expect(batchSpy).toHaveBeenCalledWith(
+          [expect.objectContaining({ recipientName: 'Elena Rostova', originYear: 1990 })],
+          expect.any(Object)
+        );
+      } finally {
+        if (batchSpy) batchSpy.mockRestore();
+        createSpy.mockRestore();
+      }
     });
 
     it('switches to Import CSV / ICS tab, previews rows with duplicate warnings, and imports selected rows sequentially', async () => {
