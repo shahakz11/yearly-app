@@ -354,11 +354,41 @@
       var notes =
         typeof raw.notes === 'string' ? raw.notes.trim().slice(0, MAX_MODAL_NOTE_LENGTH) : '';
       var tags = sanitizeModalTags(raw.tags);
+      var core = getCoreEngine();
+      var rawZip = typeof raw.deliveryZip === 'string' ? raw.deliveryZip.trim().slice(0, 16) : '';
+      var deliveryZip = rawZip;
+      if (rawZip && core && typeof core.validateDeliveryPostalCode === 'function') {
+        var zipRes = core.validateDeliveryPostalCode(rawZip);
+        if (zipRes.isSupported && zipRes.normalized) {
+          deliveryZip = zipRes.normalized;
+        }
+      }
+      var floralPreferences =
+        core && typeof core.sanitizeFloralPreferences === 'function'
+          ? core.sanitizeFloralPreferences(raw.floralPreferences)
+          : {
+              floralCategory:
+                raw.floralPreferences && typeof raw.floralPreferences.floralCategory === 'string'
+                  ? raw.floralPreferences.floralCategory
+                  : '',
+              colors:
+                raw.floralPreferences && Array.isArray(raw.floralPreferences.colors)
+                  ? raw.floralPreferences.colors.slice()
+                  : [],
+              stemTypes:
+                raw.floralPreferences && Array.isArray(raw.floralPreferences.stemTypes)
+                  ? raw.floralPreferences.stemTypes.slice()
+                  : [],
+              vaseIncluded: Boolean(raw.floralPreferences && raw.floralPreferences.vaseIncluded),
+              petSafe: Boolean(raw.floralPreferences && raw.floralPreferences.petSafe),
+            };
       return {
         tone: tone,
         relationship: relationship,
         notes: notes,
         tags: tags,
+        deliveryZip: deliveryZip,
+        floralPreferences: floralPreferences,
         updatedAt:
           typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
       };
@@ -410,6 +440,14 @@
         relationship: 'friend',
         notes: '',
         tags: [],
+        deliveryZip: '',
+        floralPreferences: {
+          floralCategory: '',
+          colors: [],
+          stemTypes: [],
+          vaseIncluded: false,
+          petSafe: false,
+        },
       };
       var merged = sanitizeModalProfile({
         tone: patch && patch.tone !== undefined ? patch.tone : existing.tone,
@@ -417,6 +455,12 @@
           patch && patch.relationship !== undefined ? patch.relationship : existing.relationship,
         notes: patch && patch.notes !== undefined ? patch.notes : existing.notes,
         tags: patch && patch.tags !== undefined ? patch.tags : existing.tags,
+        deliveryZip:
+          patch && patch.deliveryZip !== undefined ? patch.deliveryZip : existing.deliveryZip,
+        floralPreferences:
+          patch && patch.floralPreferences !== undefined
+            ? patch.floralPreferences
+            : existing.floralPreferences,
         updatedAt: Date.now(),
       });
       cachedRecipientProfiles[key] = merged;
@@ -2426,6 +2470,27 @@
         '.autogifter-budget-chip { padding: 3px 10px; font-size: 11.5px; font-weight: 600; border-radius: 9999px; border: 1px solid var(--ag-border-strong); background: var(--ag-surface-bg); color: var(--ag-text-secondary); cursor: pointer; transition: all 0.15s ease; }',
         '.autogifter-budget-chip:hover { border-color: var(--ag-accent); color: var(--ag-text-primary); }',
         '.autogifter-budget-chip.active { background: var(--ag-accent); border-color: var(--ag-accent); color: var(--ag-cta-text); }',
+        '.autogifter-zip-strip { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; padding: 8px 10px; background: var(--ag-surface-low); border: 1px solid var(--ag-border); border-radius: 10px; }',
+        '.autogifter-zip-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }',
+        '.autogifter-zip-label { font-size: 11.5px; font-weight: 600; color: var(--ag-text-muted); }',
+        '.autogifter-zip-input { flex: 1 1 140px; min-width: 110px; max-width: 200px; padding: 4px 8px; font-size: 12px; font-family: inherit; border: 1px solid var(--ag-border-strong); border-radius: 7px; background: var(--ag-surface-bg); color: var(--ag-text-primary); }',
+        '.autogifter-zip-save-btn { padding: 4px 10px; font-size: 11.5px; font-weight: 600; border-radius: 7px; border: 1px solid var(--ag-accent); background: var(--ag-surface-bg); color: var(--ag-accent-text); cursor: pointer; }',
+        '.autogifter-zip-save-btn:hover { background: var(--ag-accent); color: var(--ag-cta-text); }',
+        '.autogifter-zip-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11.5px; line-height: 1.4; padding: 5px 9px; border-radius: 8px; }',
+        '.autogifter-zip-status.is-supported { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }',
+        '.autogifter-zip-status.is-warning { background: var(--ag-warning-bg); border: 1px solid var(--ag-warning-border); color: var(--ag-warning-text); }',
+        '.autogifter-zip-fallback-btn { padding: 3px 9px; border-radius: 9999px; border: 1px solid currentColor; background: transparent; color: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }',
+        '.autogifter-floral-facets { margin-bottom: 10px; }',
+        '.autogifter-floral-facets-toggle { width: 100%; text-align: left; padding: 6px 10px; border-radius: 9px; border: 1px solid var(--ag-border-strong); background: var(--ag-surface-bg); color: var(--ag-text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }',
+        '.autogifter-floral-facets-body { margin-top: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--ag-border); background: var(--ag-surface-low); display: flex; flex-direction: column; gap: 8px; }',
+        '.autogifter-facet-group { display: flex; flex-direction: column; gap: 4px; }',
+        '.autogifter-facet-group-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--ag-text-muted); }',
+        '.autogifter-facet-pills { display: flex; flex-wrap: wrap; gap: 5px; }',
+        '.autogifter-facet-pill { padding: 3px 9px; font-size: 11px; font-weight: 600; border-radius: 9999px; border: 1px solid var(--ag-border-strong); background: var(--ag-surface-bg); color: var(--ag-text-secondary); cursor: pointer; }',
+        '.autogifter-facet-pill.active { background: var(--ag-accent); border-color: var(--ag-accent); color: var(--ag-cta-text); }',
+        '.autogifter-facet-actions { display: flex; justify-content: flex-end; gap: 6px; padding-top: 4px; border-top: 1px solid var(--ag-border); }',
+        '.autogifter-bouquet-attr-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }',
+        '.autogifter-bouquet-attr-tag { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 9999px; background: var(--ag-surface-low); border: 1px solid var(--ag-border-strong); color: var(--ag-text-secondary); }',
         '.autogifter-empty-state { padding: 14px 12px; border-radius: 10px; background: var(--ag-surface-low); border: 1px dashed var(--ag-border-strong); color: var(--ag-text-muted); font-size: 12px; text-align: center; line-height: 1.5; }',
         '.autogifter-empty-reset-btn { margin-left: 6px; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--ag-accent); background: var(--ag-surface-bg); color: var(--ag-accent-text); font-size: 11.5px; font-weight: 700; cursor: pointer; }',
         '.autogifter-intl-empty-state { display: flex; flex-direction: column; gap: 8px; padding: 16px 14px; border-radius: 12px; background: var(--ag-surface-low); border: 1px solid var(--ag-border-strong); color: var(--ag-text-secondary); }',
@@ -3537,6 +3602,28 @@
         modalNotesSaved.textContent = '✓ Saved';
       }
 
+      var sanitizeModalFloralPrefs = function (rawPrefs) {
+        if (core && typeof core.sanitizeFloralPreferences === 'function') {
+          return core.sanitizeFloralPreferences(rawPrefs);
+        }
+        var src = rawPrefs && typeof rawPrefs === 'object' ? rawPrefs : {};
+        return {
+          floralCategory: typeof src.floralCategory === 'string' ? src.floralCategory : '',
+          colors: Array.isArray(src.colors) ? src.colors.slice() : [],
+          stemTypes: Array.isArray(src.stemTypes) ? src.stemTypes.slice() : [],
+          vaseIncluded: Boolean(src.vaseIncluded),
+          petSafe: Boolean(src.petSafe),
+        };
+      };
+      var activeDeliveryZip =
+        initialModalProfile && typeof initialModalProfile.deliveryZip === 'string'
+          ? initialModalProfile.deliveryZip
+          : '';
+      var activeFloralPrefs = sanitizeModalFloralPrefs(
+        initialModalProfile && initialModalProfile.floralPreferences
+      );
+      var syncModalFloralControls = null;
+
       function saveModalProfileNow(patch) {
         if (!modalRecipientKey) return;
         var payload = {
@@ -3544,12 +3631,22 @@
           relationship: activeRelationship,
           notes: activeNotes,
           tags: activeTags.slice(),
+          deliveryZip: activeDeliveryZip,
+          floralPreferences: sanitizeModalFloralPrefs(activeFloralPrefs),
         };
         if (patch && typeof patch === 'object') {
           if (patch.tone !== undefined) payload.tone = patch.tone;
           if (patch.relationship !== undefined) payload.relationship = patch.relationship;
           if (patch.notes !== undefined) payload.notes = patch.notes;
           if (patch.tags !== undefined) payload.tags = patch.tags.slice();
+          if (patch.deliveryZip !== undefined) {
+            payload.deliveryZip = String(patch.deliveryZip || '')
+              .trim()
+              .slice(0, 16);
+          }
+          if (patch.floralPreferences !== undefined) {
+            payload.floralPreferences = sanitizeModalFloralPrefs(patch.floralPreferences);
+          }
         }
         persistModalRecipientProfile(recipientName, payload, function () {
           showModalSavedBadge();
@@ -3687,6 +3784,12 @@
         }
         activeTags = nextTags;
         renderModalTagChips();
+        activeDeliveryZip =
+          profile && typeof profile.deliveryZip === 'string' ? profile.deliveryZip : '';
+        activeFloralPrefs = sanitizeModalFloralPrefs(profile && profile.floralPreferences);
+        if (typeof syncModalFloralControls === 'function') {
+          syncModalFloralControls();
+        }
         if (profile) {
           showModalSavedBadge();
         } else {
@@ -3941,6 +4044,364 @@
       budgetBar.appendChild(sortSelect);
       giftColumn.appendChild(budgetBar);
 
+      // Destination ZIP & Collapsible Floral Facet Controls
+      var countActiveModalFacets = function (prefs) {
+        var p = sanitizeModalFloralPrefs(prefs);
+        return (
+          (p.floralCategory ? 1 : 0) +
+          p.colors.length +
+          p.stemTypes.length +
+          (p.vaseIncluded ? 1 : 0) +
+          (p.petSafe ? 1 : 0)
+        );
+      };
+
+      var validateModalZip = function (zipValue) {
+        if (core && typeof core.validateDeliveryPostalCode === 'function') {
+          return core.validateDeliveryPostalCode(zipValue);
+        }
+        var trimmed = String(zipValue || '').trim();
+        if (!trimmed) {
+          return {
+            isValid: false,
+            isEmpty: true,
+            isSupported: false,
+            normalized: '',
+            status: 'empty',
+            message: '',
+          };
+        }
+        var usMatch = trimmed.match(/^(\d{5})(?:[-\s]?\d{4})?$/);
+        if (usMatch) {
+          return {
+            isValid: true,
+            isEmpty: false,
+            isSupported: true,
+            country: 'US',
+            normalized: usMatch[1],
+            status: 'supported',
+            message: 'US delivery ready (FloristOne US & Canada)',
+          };
+        }
+        return {
+          isValid: false,
+          isEmpty: false,
+          isSupported: false,
+          normalized: trimmed,
+          status: 'unsupported',
+          message:
+            'FloristOne delivers to US & Canada postal codes only. Try a global digital gift card instead.',
+        };
+      };
+
+      var zipStrip = document.createElement('div');
+      zipStrip.className = 'autogifter-zip-strip';
+
+      var zipRow = document.createElement('div');
+      zipRow.className = 'autogifter-zip-row';
+
+      var zipLabel = document.createElement('label');
+      zipLabel.className = 'autogifter-zip-label';
+      zipLabel.textContent = 'Sending to:';
+
+      var modalZipInput = document.createElement('input');
+      modalZipInput.id = 'autogifter-zip-input';
+      modalZipInput.type = 'text';
+      modalZipInput.className = 'autogifter-zip-input';
+      modalZipInput.maxLength = 16;
+      modalZipInput.placeholder = 'US ZIP or Canadian postal (e.g. 10001)';
+      modalZipInput.value = activeDeliveryZip;
+      modalZipInput.setAttribute(
+        'aria-label',
+        'Recipient delivery ZIP or postal code for ' + recipientName
+      );
+
+      var modalZipSaveBtn = document.createElement('button');
+      modalZipSaveBtn.type = 'button';
+      modalZipSaveBtn.className = 'autogifter-zip-save-btn';
+      modalZipSaveBtn.textContent = 'Save ZIP & Prefs';
+
+      zipRow.appendChild(zipLabel);
+      zipRow.appendChild(modalZipInput);
+      zipRow.appendChild(modalZipSaveBtn);
+      zipStrip.appendChild(zipRow);
+
+      var modalZipStatus = document.createElement('div');
+      modalZipStatus.className = 'autogifter-zip-status autogifter-panel-hidden';
+      modalZipStatus.setAttribute('role', 'status');
+      modalZipStatus.setAttribute('aria-live', 'polite');
+
+      var modalZipStatusText = document.createElement('span');
+      modalZipStatusText.className = 'autogifter-zip-status-text';
+      modalZipStatus.appendChild(modalZipStatusText);
+
+      var modalZipFallbackBtn = document.createElement('button');
+      modalZipFallbackBtn.type = 'button';
+      modalZipFallbackBtn.className = 'autogifter-zip-fallback-btn autogifter-panel-hidden';
+      modalZipFallbackBtn.textContent = 'Switch to digital gift cards';
+      modalZipFallbackBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        activateTabButton(giftCardsTabBtn, true);
+      });
+      modalZipStatus.appendChild(modalZipFallbackBtn);
+      zipStrip.appendChild(modalZipStatus);
+
+      var modalFacetsWrap = document.createElement('div');
+      modalFacetsWrap.className = 'autogifter-floral-facets';
+
+      var modalFacetsToggle = document.createElement('button');
+      modalFacetsToggle.type = 'button';
+      modalFacetsToggle.className = 'autogifter-floral-facets-toggle';
+      modalFacetsToggle.setAttribute('aria-expanded', 'false');
+      modalFacetsWrap.appendChild(modalFacetsToggle);
+
+      var modalFacetsBody = document.createElement('div');
+      modalFacetsBody.className = 'autogifter-floral-facets-body autogifter-panel-hidden';
+      modalFacetsWrap.appendChild(modalFacetsBody);
+
+      modalFacetsToggle.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var opening = modalFacetsBody.classList.contains('autogifter-panel-hidden');
+        if (opening) {
+          modalFacetsBody.classList.remove('autogifter-panel-hidden');
+          modalFacetsToggle.setAttribute('aria-expanded', 'true');
+        } else {
+          modalFacetsBody.classList.add('autogifter-panel-hidden');
+          modalFacetsToggle.setAttribute('aria-expanded', 'false');
+        }
+        updateModalFacetsToggleLabel();
+      });
+
+      function updateModalFacetsToggleLabel() {
+        var count = countActiveModalFacets(activeFloralPrefs);
+        var open = !modalFacetsBody.classList.contains('autogifter-panel-hidden');
+        modalFacetsToggle.textContent =
+          'Floral Filters' + (count > 0 ? ' (' + count + ')' : '') + (open ? ' ▴' : ' ▾');
+      }
+
+      function updateModalZipStatus() {
+        var check = validateModalZip(activeDeliveryZip);
+        modalZipStatus.classList.remove('is-supported', 'is-warning');
+        if (check.isEmpty) {
+          modalZipStatus.classList.add('autogifter-panel-hidden');
+          modalZipFallbackBtn.classList.add('autogifter-panel-hidden');
+          modalZipStatusText.textContent = '';
+          return check;
+        }
+        modalZipStatus.classList.remove('autogifter-panel-hidden');
+        if (check.isSupported) {
+          modalZipStatus.classList.add('is-supported');
+          modalZipStatusText.textContent = '✓ ' + check.message;
+          modalZipFallbackBtn.classList.add('autogifter-panel-hidden');
+        } else {
+          modalZipStatus.classList.add('is-warning');
+          modalZipStatusText.textContent = '⚠️ ' + check.message;
+          modalZipFallbackBtn.classList.remove('autogifter-panel-hidden');
+        }
+        return check;
+      }
+
+      function renderModalFacetControls(facetCounts) {
+        modalFacetsBody.innerHTML = '';
+        var counts = facetCounts || {
+          floralCategory: {},
+          colors: {},
+          stemTypes: {},
+          vaseIncluded: 0,
+          petSafe: 0,
+        };
+        var facetOptions = (core && core.FLORAL_FACET_OPTIONS) || {
+          categories: [
+            { value: 'bouquet', label: 'Bouquets' },
+            { value: 'plant', label: 'Plants' },
+            { value: 'balloon', label: 'Balloons' },
+            { value: 'basket', label: 'Baskets' },
+          ],
+          colors: [
+            { value: 'pink', label: 'Pink' },
+            { value: 'red', label: 'Red' },
+            { value: 'white', label: 'White' },
+            { value: 'yellow', label: 'Yellow' },
+            { value: 'orange', label: 'Orange' },
+            { value: 'purple', label: 'Purple' },
+            { value: 'blue', label: 'Blue' },
+          ],
+          stemTypes: [
+            { value: 'roses', label: 'Roses' },
+            { value: 'lilies', label: 'Lilies' },
+            { value: 'daisies', label: 'Daisies' },
+            { value: 'carnations', label: 'Carnations' },
+            { value: 'hydrangea', label: 'Hydrangea' },
+            { value: 'tulips', label: 'Tulips' },
+            { value: 'sunflowers', label: 'Sunflowers' },
+          ],
+        };
+
+        var buildGroup = function (label, list, isSelectedFn, onToggleFn, countMap) {
+          var group = document.createElement('div');
+          group.className = 'autogifter-facet-group';
+          var lbl = document.createElement('span');
+          lbl.className = 'autogifter-facet-group-label';
+          lbl.textContent = label;
+          group.appendChild(lbl);
+          var row = document.createElement('div');
+          row.className = 'autogifter-facet-pills';
+          list.forEach(function (opt) {
+            var active = isSelectedFn(opt.value);
+            var cnt = countMap ? countMap[opt.value] || 0 : 0;
+            var pill = document.createElement('button');
+            pill.type = 'button';
+            pill.className = 'autogifter-facet-pill' + (active ? ' active' : '');
+            pill.dataset.facetKey = label.toLowerCase();
+            pill.dataset.facetValue = opt.value;
+            pill.setAttribute('aria-pressed', active ? 'true' : 'false');
+            pill.textContent = cnt > 0 ? opt.label + ' (' + cnt + ')' : opt.label;
+            pill.addEventListener('click', function (e) {
+              e.stopPropagation();
+              onToggleFn(opt.value);
+              renderCatalog();
+            });
+            row.appendChild(pill);
+          });
+          group.appendChild(row);
+          modalFacetsBody.appendChild(group);
+        };
+
+        buildGroup(
+          'Category',
+          facetOptions.categories,
+          function (v) {
+            return activeFloralPrefs.floralCategory === v;
+          },
+          function (v) {
+            activeFloralPrefs.floralCategory = activeFloralPrefs.floralCategory === v ? '' : v;
+          },
+          counts.floralCategory
+        );
+
+        buildGroup(
+          'Color',
+          facetOptions.colors.slice(0, 7),
+          function (v) {
+            return activeFloralPrefs.colors.indexOf(v) !== -1;
+          },
+          function (v) {
+            var idx = activeFloralPrefs.colors.indexOf(v);
+            if (idx !== -1) activeFloralPrefs.colors.splice(idx, 1);
+            else activeFloralPrefs.colors.push(v);
+          },
+          counts.colors
+        );
+
+        buildGroup(
+          'Stem Type',
+          facetOptions.stemTypes.slice(0, 7),
+          function (v) {
+            return activeFloralPrefs.stemTypes.indexOf(v) !== -1;
+          },
+          function (v) {
+            var idx = activeFloralPrefs.stemTypes.indexOf(v);
+            if (idx !== -1) activeFloralPrefs.stemTypes.splice(idx, 1);
+            else activeFloralPrefs.stemTypes.push(v);
+          },
+          counts.stemTypes
+        );
+
+        var attrGroup = document.createElement('div');
+        attrGroup.className = 'autogifter-facet-group';
+        var attrLbl = document.createElement('span');
+        attrLbl.className = 'autogifter-facet-group-label';
+        attrLbl.textContent = 'Attributes';
+        attrGroup.appendChild(attrLbl);
+        var attrRow = document.createElement('div');
+        attrRow.className = 'autogifter-facet-pills';
+        [
+          {
+            key: 'vaseIncluded',
+            label: 'Vase Included',
+            count: counts.vaseIncluded || 0,
+            active: activeFloralPrefs.vaseIncluded,
+            toggle: function () {
+              activeFloralPrefs.vaseIncluded = !activeFloralPrefs.vaseIncluded;
+            },
+          },
+          {
+            key: 'petSafe',
+            label: 'Pet-Safe',
+            count: counts.petSafe || 0,
+            active: activeFloralPrefs.petSafe,
+            toggle: function () {
+              activeFloralPrefs.petSafe = !activeFloralPrefs.petSafe;
+            },
+          },
+        ].forEach(function (attr) {
+          var pill = document.createElement('button');
+          pill.type = 'button';
+          pill.className = 'autogifter-facet-pill' + (attr.active ? ' active' : '');
+          pill.dataset.facetKey = attr.key;
+          pill.dataset.facetValue = 'true';
+          pill.setAttribute('aria-pressed', attr.active ? 'true' : 'false');
+          pill.textContent = attr.count > 0 ? attr.label + ' (' + attr.count + ')' : attr.label;
+          pill.addEventListener('click', function (e) {
+            e.stopPropagation();
+            attr.toggle();
+            renderCatalog();
+          });
+          attrRow.appendChild(pill);
+        });
+        attrGroup.appendChild(attrRow);
+        modalFacetsBody.appendChild(attrGroup);
+
+        var actionsRow = document.createElement('div');
+        actionsRow.className = 'autogifter-facet-actions';
+        var clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'autogifter-empty-reset-btn';
+        clearBtn.textContent = 'Clear all filters';
+        clearBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          activeBudget = 'all';
+          activeFloralPrefs = sanitizeModalFloralPrefs(null);
+          renderCatalog();
+        });
+        actionsRow.appendChild(clearBtn);
+        modalFacetsBody.appendChild(actionsRow);
+      }
+
+      modalZipInput.addEventListener('input', function () {
+        activeDeliveryZip = String(modalZipInput.value || '')
+          .trim()
+          .slice(0, 16);
+        renderCatalog();
+      });
+
+      modalZipSaveBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var check = validateModalZip(modalZipInput.value);
+        activeDeliveryZip =
+          check.isSupported && check.normalized
+            ? check.normalized
+            : String(modalZipInput.value || '')
+                .trim()
+                .slice(0, 16);
+        modalZipInput.value = activeDeliveryZip;
+        saveModalProfileNow({
+          deliveryZip: activeDeliveryZip,
+          floralPreferences: activeFloralPrefs,
+        });
+        renderCatalog();
+      });
+
+      syncModalFloralControls = function () {
+        var zipFocused =
+          (shadowRoot && shadowRoot.activeElement === modalZipInput) ||
+          (typeof document !== 'undefined' && document.activeElement === modalZipInput);
+        if (!zipFocused) {
+          modalZipInput.value = activeDeliveryZip;
+        }
+        renderCatalog();
+      };
+
       // --- PANEL 1: DIGITAL GIFT CARDS ($15-$100) ---
       var giftCardsSection = document.createElement('div');
       giftCardsSection.id = 'autogifter-panel-giftcards';
@@ -4013,6 +4474,8 @@
 
       function buildBouquetOrderUrl(item, index) {
         var slot = 'slot' + (index + 1);
+        var zipCheck = validateModalZip(activeDeliveryZip);
+        var validZip = zipCheck.isSupported ? zipCheck.normalized : undefined;
         var rawOrderUrl =
           core && typeof core.getFloristOneCartUrl === 'function'
             ? core.getFloristOneCartUrl(item.id, {
@@ -4021,6 +4484,7 @@
                 occasion: celebrationType,
                 slot: slot,
                 deliveryDate: deliveryDateForUrls,
+                deliveryZip: validZip,
               })
             : core && typeof core.buildGiftUrl === 'function'
               ? core.buildGiftUrl(
@@ -4152,15 +4616,18 @@
           heroOrderLink.removeAttribute('href');
           var emptyDiv = document.createElement('div');
           emptyDiv.className = 'autogifter-empty-state';
-          emptyDiv.textContent =
-            'No flower bouquets match this budget filter (bouquets start at $79.95). ';
+          var hasFacets = countActiveModalFacets(activeFloralPrefs) > 0;
+          emptyDiv.textContent = hasFacets
+            ? 'No flower bouquets match your active filters. '
+            : 'No flower bouquets match this budget filter (bouquets start at $79.95). ';
           var resetBtn = document.createElement('button');
           resetBtn.type = 'button';
           resetBtn.className = 'autogifter-empty-reset-btn';
-          resetBtn.textContent = 'Show All Budgets';
+          resetBtn.textContent = hasFacets ? 'Clear all filters' : 'Show All Budgets';
           resetBtn.addEventListener('click', function (e) {
             e.stopPropagation();
             activeBudget = 'all';
+            activeFloralPrefs = sanitizeModalFloralPrefs(null);
             renderCatalog();
           });
           emptyDiv.appendChild(resetBtn);
@@ -4226,6 +4693,25 @@
 
           tileMeta.appendChild(nameSpan);
           tileMeta.appendChild(priceSpan);
+          var tileAttrs = [];
+          if (item.vaseIncluded) tileAttrs.push('Vase');
+          if (item.petSafe) tileAttrs.push('Pet-Safe');
+          if (item.floralCategory && item.floralCategory !== 'bouquet') {
+            tileAttrs.push(
+              item.floralCategory.charAt(0).toUpperCase() + item.floralCategory.slice(1)
+            );
+          }
+          if (tileAttrs.length > 0) {
+            var attrsWrap = document.createElement('div');
+            attrsWrap.className = 'autogifter-bouquet-attr-tags';
+            tileAttrs.forEach(function (tagTxt) {
+              var tagEl = document.createElement('span');
+              tagEl.className = 'autogifter-bouquet-attr-tag';
+              tagEl.textContent = tagTxt;
+              attrsWrap.appendChild(tagEl);
+            });
+            tileMeta.appendChild(attrsWrap);
+          }
           toggleBtn.appendChild(imgWrap);
           toggleBtn.appendChild(tileMeta);
 
@@ -4243,6 +4729,8 @@
         });
       }
 
+      bouquetSection.appendChild(zipStrip);
+      bouquetSection.appendChild(modalFacetsWrap);
       bouquetSection.appendChild(bouquetsContainer);
       giftColumn.appendChild(bouquetSection);
       giftColumn.appendChild(giftCardsSection);
@@ -4308,7 +4796,7 @@
           tierRow.classList.add('autogifter-panel-hidden');
         } else if (allSelected) {
           if (addresslessSection) addresslessSection.classList.add('autogifter-panel-hidden');
-          if (lastFlowerCount > 0) {
+          if (lastFlowerCount > 0 || countActiveModalFacets(activeFloralPrefs) > 0) {
             bouquetSection.classList.remove('autogifter-panel-hidden');
           } else {
             bouquetSection.classList.add('autogifter-panel-hidden');
@@ -4373,10 +4861,44 @@
 
         // Query unified catalog for flowers and gift cards
         var isNorthAmerica = Boolean(surfaceInfo && surfaceInfo.isNorthAmerica);
+        var zipCheck = updateModalZipStatus();
+        var validZip = zipCheck.isSupported ? zipCheck.normalized : undefined;
         var flowerItems = [];
         var giftCardItems = [];
         if (isNorthAmerica) {
-          if (activeBudget === 'all' && activeSort === 'recommended') {
+          var hasModalFloralOrBudgetFilter =
+            activeBudget !== 'all' ||
+            activeSort !== 'recommended' ||
+            Boolean(
+              activeFloralPrefs.floralCategory ||
+              activeFloralPrefs.colors.length > 0 ||
+              activeFloralPrefs.stemTypes.length > 0 ||
+              activeFloralPrefs.vaseIncluded ||
+              activeFloralPrefs.petSafe
+            );
+          if (
+            hasModalFloralOrBudgetFilter &&
+            core &&
+            typeof core.queryUnifiedCatalog === 'function'
+          ) {
+            flowerItems = core.queryUnifiedCatalog({
+              occasion: occasionCategory,
+              category: 'flowers',
+              budget: activeBudget,
+              sort: activeSort,
+              region: activeRegion,
+              surface: 'ext_modal',
+              affiliateId: affiliateId,
+              deliveryDate: deliveryDateForUrls,
+              deliveryZip: validZip,
+              floralCategory: activeFloralPrefs.floralCategory,
+              colors: activeFloralPrefs.colors,
+              stemTypes: activeFloralPrefs.stemTypes,
+              vaseIncluded: activeFloralPrefs.vaseIncluded,
+              petSafe: activeFloralPrefs.petSafe,
+              flowerLimit: 5,
+            });
+          } else if (bestsellers && bestsellers.length > 0) {
             flowerItems = bestsellers.slice();
           } else if (core && typeof core.queryUnifiedCatalog === 'function') {
             flowerItems = core.queryUnifiedCatalog({
@@ -4388,11 +4910,27 @@
               surface: 'ext_modal',
               affiliateId: affiliateId,
               deliveryDate: deliveryDateForUrls,
+              deliveryZip: validZip,
               flowerLimit: 5,
             });
           } else {
-            flowerItems = bestsellers.slice();
+            flowerItems = [];
           }
+          var modalFacetCounts =
+            flowerItems && flowerItems.facetCounts
+              ? flowerItems.facetCounts
+              : core && typeof core.getCatalogFacetCounts === 'function'
+                ? core.getCatalogFacetCounts(
+                    core.getBestsellers ? core.getBestsellers(occasionCategory, 100) : []
+                  )
+                : null;
+          zipStrip.classList.remove('autogifter-panel-hidden');
+          modalFacetsWrap.classList.remove('autogifter-panel-hidden');
+          updateModalFacetsToggleLabel();
+          renderModalFacetControls(modalFacetCounts);
+        } else {
+          zipStrip.classList.add('autogifter-panel-hidden');
+          modalFacetsWrap.classList.add('autogifter-panel-hidden');
         }
         if (core && typeof core.queryUnifiedCatalog === 'function') {
           giftCardItems = core.queryUnifiedCatalog({

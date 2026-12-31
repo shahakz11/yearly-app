@@ -1740,25 +1740,99 @@
         var affiliateId = getConfiguredAffiliateId(core);
         var budgetFilter = getActiveBudgetFilter();
         var sortOrder = getActiveSortOrder();
-        var bestsellers = !surfaceInfo.isNorthAmerica
-          ? []
-          : budgetFilter === 'all' && sortOrder === 'recommended' && core.getBestsellers
-            ? core.getBestsellers(occasionCategory, 3)
-            : core && typeof core.queryUnifiedCatalog === 'function'
-              ? core.queryUnifiedCatalog({
-                  occasion: occasionCategory,
-                  category: 'flowers',
-                  budget: budgetFilter,
-                  sort: sortOrder,
-                  region: region,
-                  surface: 'ext_popup',
-                  affiliateId: affiliateId,
-                  deliveryDate: deliveryDateForUrls,
-                  flowerLimit: 3,
-                })
-              : core.getBestsellers
-                ? core.getBestsellers(occasionCategory, 3)
-                : [];
+        var recipientProfileKey = normalizeProfileRecipientKey(recipientName);
+        var initialProfile = getLoadedRecipientProfile(recipientName);
+        var sanitizePopupFloralPrefs = function (rawPrefs) {
+          if (core && typeof core.sanitizeFloralPreferences === 'function') {
+            return core.sanitizeFloralPreferences(rawPrefs);
+          }
+          var src = rawPrefs && typeof rawPrefs === 'object' ? rawPrefs : {};
+          return {
+            floralCategory: typeof src.floralCategory === 'string' ? src.floralCategory : '',
+            colors: Array.isArray(src.colors) ? src.colors.slice() : [],
+            stemTypes: Array.isArray(src.stemTypes) ? src.stemTypes.slice() : [],
+            vaseIncluded: Boolean(src.vaseIncluded),
+            petSafe: Boolean(src.petSafe),
+          };
+        };
+        var activeDeliveryZip =
+          initialProfile && typeof initialProfile.deliveryZip === 'string'
+            ? initialProfile.deliveryZip
+            : '';
+        var activeFloralPrefs = sanitizePopupFloralPrefs(
+          initialProfile && initialProfile.floralPreferences
+        );
+        var countActiveFloralFacets = function (prefs) {
+          var p = sanitizePopupFloralPrefs(prefs);
+          return (
+            (p.floralCategory ? 1 : 0) +
+            p.colors.length +
+            p.stemTypes.length +
+            (p.vaseIncluded ? 1 : 0) +
+            (p.petSafe ? 1 : 0)
+          );
+        };
+        var validatePopupZip = function (zipValue) {
+          if (core && typeof core.validateDeliveryPostalCode === 'function') {
+            return core.validateDeliveryPostalCode(zipValue);
+          }
+          var trimmed = String(zipValue || '').trim();
+          if (!trimmed) {
+            return {
+              isValid: false,
+              isEmpty: true,
+              isSupported: false,
+              normalized: '',
+              status: 'empty',
+              message: '',
+            };
+          }
+          var usMatch = trimmed.match(/^(\d{5})(?:[-\s]?\d{4})?$/);
+          if (usMatch) {
+            return {
+              isValid: true,
+              isEmpty: false,
+              isSupported: true,
+              country: 'US',
+              normalized: usMatch[1],
+              status: 'supported',
+              message: 'US delivery ready (FloristOne US & Canada)',
+            };
+          }
+          return {
+            isValid: false,
+            isEmpty: false,
+            isSupported: false,
+            normalized: trimmed,
+            status: 'unsupported',
+            message:
+              'FloristOne delivers to US & Canada postal codes only. Try a global digital gift card instead.',
+          };
+        };
+        var queryCardFlowers = function () {
+          if (!surfaceInfo.isNorthAmerica) return [];
+          if (core && typeof core.queryUnifiedCatalog === 'function') {
+            return core.queryUnifiedCatalog({
+              occasion: occasionCategory,
+              category: 'flowers',
+              budget: budgetFilter,
+              sort: sortOrder,
+              region: region,
+              surface: 'ext_popup',
+              affiliateId: affiliateId,
+              deliveryDate: deliveryDateForUrls,
+              deliveryZip: activeDeliveryZip,
+              floralCategory: activeFloralPrefs.floralCategory,
+              colors: activeFloralPrefs.colors,
+              stemTypes: activeFloralPrefs.stemTypes,
+              vaseIncluded: activeFloralPrefs.vaseIncluded,
+              petSafe: activeFloralPrefs.petSafe,
+              flowerLimit: 3,
+            });
+          }
+          return core && core.getBestsellers ? core.getBestsellers(occasionCategory, 3) : [];
+        };
+        var bestsellers = queryCardFlowers();
         var unifiedGiftCards =
           core && typeof core.queryUnifiedCatalog === 'function'
             ? core.queryUnifiedCatalog({
@@ -1835,8 +1909,6 @@
         var validRelationshipValues = relationshipOptions.map(function (o) {
           return o.value;
         });
-        var recipientProfileKey = normalizeProfileRecipientKey(recipientName);
-        var initialProfile = getLoadedRecipientProfile(recipientName);
         var activeTone =
           initialProfile && greetingTones.indexOf(initialProfile.tone) !== -1
             ? initialProfile.tone
@@ -2272,6 +2344,8 @@
             relationship: activeRelationship,
             notes: activeNotes,
             tags: activeTags.slice(),
+            deliveryZip: activeDeliveryZip,
+            floralPreferences: sanitizePopupFloralPrefs(activeFloralPrefs),
             updatedAt: Date.now(),
           };
           if (patch && typeof patch === 'object') {
@@ -2279,6 +2353,14 @@
             if (patch.relationship !== undefined) nextProfile.relationship = patch.relationship;
             if (patch.notes !== undefined) nextProfile.notes = patch.notes;
             if (patch.tags !== undefined) nextProfile.tags = patch.tags.slice();
+            if (patch.deliveryZip !== undefined) {
+              nextProfile.deliveryZip = String(patch.deliveryZip || '')
+                .trim()
+                .slice(0, 16);
+            }
+            if (patch.floralPreferences !== undefined) {
+              nextProfile.floralPreferences = sanitizePopupFloralPrefs(patch.floralPreferences);
+            }
           }
           loadedRecipientProfiles[recipientProfileKey] = nextProfile;
           var storage = getStorage();
@@ -2393,6 +2475,8 @@
           }, NOTES_SAVE_DEBOUNCE_MS);
         });
 
+        var syncPopupFloralControls = null;
+
         function applyExternalProfile(profile) {
           var nextTone =
             profile && greetingTones.indexOf(profile.tone) !== -1 ? profile.tone : greetingTones[0];
@@ -2408,6 +2492,9 @@
             profile && Array.isArray(profile.tags)
               ? profile.tags.slice(0, MAX_POPUP_PROFILE_TAGS)
               : [];
+          var nextZip =
+            profile && typeof profile.deliveryZip === 'string' ? profile.deliveryZip : '';
+          var nextFloralPrefs = sanitizePopupFloralPrefs(profile && profile.floralPreferences);
           var greetingChanged = nextTone !== activeTone || nextRel !== activeRelationship;
           activeTone = nextTone;
           toneIndex = greetingTones.indexOf(activeTone);
@@ -2427,6 +2514,11 @@
           }
           activeTags = nextTags;
           renderTagChips();
+          activeDeliveryZip = nextZip;
+          activeFloralPrefs = nextFloralPrefs;
+          if (typeof syncPopupFloralControls === 'function') {
+            syncPopupFloralControls();
+          }
           if (profile) {
             showProfileSavedState();
           } else {
@@ -2876,7 +2968,12 @@
         }
 
         // --- SECTION 2: FLORISTONE FLOWERS ($79.95+, US & Canada) ---
-        if (bestsellers && bestsellers.length > 0) {
+        var hasFloralControls =
+          surfaceInfo.isNorthAmerica &&
+          ((bestsellers && bestsellers.length > 0) ||
+            countActiveFloralFacets(activeFloralPrefs) > 0 ||
+            Boolean(activeDeliveryZip));
+        if (hasFloralControls) {
           flowerSection = document.createElement('div');
           flowerSection.className =
             'flowers-section' +
@@ -2905,128 +3002,526 @@
           flowerSection.appendChild(flowerHeaderRow);
           flowerSection.appendChild(policyBanner);
 
-          var bouquetGrid = document.createElement('div');
-          bouquetGrid.className = 'bouquet-grid';
-          bestsellers.forEach(function (b, index) {
-            var slot = 'slot' + (index + 1);
-            var rawCartUrl =
-              core && typeof core.getFloristOneCartUrl === 'function'
-                ? core.getFloristOneCartUrl(b.id, {
-                    affiliateId: affiliateId,
-                    surface: 'ext_popup',
-                    occasion: celebrationType,
-                    slot: slot,
-                    deliveryDate: deliveryDateForUrls,
-                  })
-                : core && typeof core.buildGiftUrl === 'function'
-                  ? core.buildGiftUrl(
-                      b.id,
-                      undefined,
-                      'ext_popup__' + celebrationType + '__' + slot,
-                      undefined,
-                      affiliateId,
-                      undefined,
-                      deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
-                    )
-                  : b.cartUrl || '';
-            var cartUrl = normalizeHttpsUrl(rawCartUrl || b.cartUrl || '');
-            var thumbSrc = normalizeHttpsUrl(b.thumbnailImage || b.detailImage || '');
-            var hasPrice = typeof b.price === 'number' && isFinite(b.price);
-            var priceText = hasPrice ? '$' + b.price.toFixed(2) : '';
-            var bouquetName = b.name || 'Bouquet';
+          // Inline Destination ZIP & Floral Facet Controls
+          var zipBar = document.createElement('div');
+          zipBar.className = 'popup-zip-bar';
 
-            var bouquetCard = document.createElement('a');
-            bouquetCard.href = cartUrl;
-            bouquetCard.setAttribute('href', cartUrl);
-            bouquetCard.target = '_blank';
-            bouquetCard.rel = 'noopener noreferrer';
-            bouquetCard.className = 'bouquet-card';
-            bouquetCard.dataset.sku = b.id || '';
+          var zipInputRow = document.createElement('div');
+          zipInputRow.className = 'popup-zip-input-row';
 
-            var thumbWrap = document.createElement('div');
-            thumbWrap.className = 'bouquet-thumb-wrap';
+          var zipLabel = document.createElement('label');
+          zipLabel.className = 'popup-zip-label';
+          zipLabel.textContent = 'Sending to:';
 
-            var img = document.createElement('img');
-            img.className = 'bouquet-thumb';
-            img.src = thumbSrc;
-            img.setAttribute('src', thumbSrc);
-            img.alt = '';
-            img.setAttribute('alt', '');
-            img.loading = 'lazy';
-            img.setAttribute('loading', 'lazy');
-            img.decoding = 'async';
-            img.width = 96;
-            img.height = 96;
-            img.setAttribute('width', '96');
-            img.setAttribute('height', '96');
+          var zipInput = document.createElement('input');
+          zipInput.type = 'text';
+          zipInput.className = 'popup-zip-input';
+          zipInput.maxLength = 16;
+          zipInput.placeholder = 'ZIP / Postal (e.g. 10001)';
+          zipInput.value = activeDeliveryZip;
+          zipInput.setAttribute(
+            'aria-label',
+            'Recipient delivery ZIP or postal code for ' + recipientName
+          );
 
-            var fallbackEl = document.createElement('span');
-            fallbackEl.className = 'bouquet-thumb-fallback';
-            fallbackEl.setAttribute('aria-hidden', 'true');
-            fallbackEl.textContent = '💐';
+          var zipSaveBtn = document.createElement('button');
+          zipSaveBtn.type = 'button';
+          zipSaveBtn.className = 'popup-zip-save-btn';
+          zipSaveBtn.textContent = 'Save';
 
-            var activateFallback = function () {
-              img.onerror = null;
-              img.classList.add('hidden');
-              thumbWrap.classList.add('is-fallback');
-            };
-            img.onerror = activateFallback;
-            img.addEventListener('error', activateFallback);
-            if (!thumbSrc) {
-              activateFallback();
+          zipInputRow.appendChild(zipLabel);
+          zipInputRow.appendChild(zipInput);
+          zipInputRow.appendChild(zipSaveBtn);
+          zipBar.appendChild(zipInputRow);
+
+          var zipStatusRow = document.createElement('div');
+          zipStatusRow.className = 'popup-zip-status hidden';
+          zipStatusRow.setAttribute('role', 'status');
+          zipStatusRow.setAttribute('aria-live', 'polite');
+
+          var zipStatusText = document.createElement('span');
+          zipStatusText.className = 'popup-zip-status-text';
+          zipStatusRow.appendChild(zipStatusText);
+
+          var zipFallbackBtn = document.createElement('button');
+          zipFallbackBtn.type = 'button';
+          zipFallbackBtn.className = 'popup-zip-fallback-btn hidden';
+          zipFallbackBtn.textContent = 'Switch to digital gift cards';
+          zipFallbackBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            activeGiftTab = 'giftcards';
+            if (typeof syncPopupGiftTabs === 'function') {
+              syncPopupGiftTabs();
+            } else {
+              if (giftCardSection) giftCardSection.classList.remove('popup-panel-hidden');
+              if (flowerSection) flowerSection.classList.add('popup-panel-hidden');
             }
+          });
+          zipStatusRow.appendChild(zipFallbackBtn);
+          zipBar.appendChild(zipStatusRow);
+          flowerSection.appendChild(zipBar);
 
-            thumbWrap.appendChild(img);
-            thumbWrap.appendChild(fallbackEl);
+          var facetsWrap = document.createElement('div');
+          facetsWrap.className = 'popup-floral-facets';
 
-            var infoEl = document.createElement('div');
-            infoEl.className = 'bouquet-info';
+          var facetsToggleBtn = document.createElement('button');
+          facetsToggleBtn.type = 'button';
+          facetsToggleBtn.className = 'popup-floral-facets-toggle';
+          facetsToggleBtn.setAttribute('aria-expanded', 'false');
+          facetsWrap.appendChild(facetsToggleBtn);
 
-            var nameEl = document.createElement('span');
-            nameEl.className = 'bouquet-name';
-            nameEl.textContent = bouquetName;
+          var facetsBody = document.createElement('div');
+          facetsBody.className = 'popup-floral-facets-body hidden';
+          facetsWrap.appendChild(facetsBody);
+          flowerSection.appendChild(facetsWrap);
 
-            infoEl.appendChild(nameEl);
-            if (priceText) {
-              var priceEl = document.createElement('span');
-              priceEl.className = 'bouquet-price';
-              priceEl.textContent = priceText;
-              infoEl.appendChild(priceEl);
+          facetsToggleBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var opening = facetsBody.classList.contains('hidden');
+            if (opening) {
+              facetsBody.classList.remove('hidden');
+              facetsToggleBtn.setAttribute('aria-expanded', 'true');
+            } else {
+              facetsBody.classList.add('hidden');
+              facetsToggleBtn.setAttribute('aria-expanded', 'false');
             }
-
-            var ctaEl = document.createElement('span');
-            ctaEl.className = 'bouquet-cta';
-            var ctaLabelEl = document.createElement('span');
-            ctaLabelEl.textContent = 'Order ';
-            var ctaArrowEl = document.createElement('span');
-            ctaArrowEl.setAttribute('aria-hidden', 'true');
-            ctaArrowEl.textContent = '↗';
-            ctaEl.appendChild(ctaLabelEl);
-            ctaEl.appendChild(ctaArrowEl);
-            infoEl.appendChild(ctaEl);
-
-            bouquetCard.appendChild(thumbWrap);
-            bouquetCard.appendChild(infoEl);
-
-            bouquetCard.addEventListener('click', function (e) {
-              e.stopPropagation();
-              var telemetry = getTelemetry();
-              if (telemetry && typeof telemetry.logOutboundClick === 'function') {
-                try {
-                  telemetry.logOutboundClick({
-                    surface: 'ext_popup',
-                    occasion: celebrationType,
-                    slot: slot,
-                    actionType: 'order',
-                    sku: b.id,
-                  });
-                } catch (_) {}
-              }
-            });
-            bouquetGrid.appendChild(bouquetCard);
+            updateFacetsToggleLabel();
           });
 
+          var bouquetGrid = document.createElement('div');
+          bouquetGrid.className = 'bouquet-grid';
           flowerSection.appendChild(bouquetGrid);
+
+          var floralEmptyState = document.createElement('div');
+          floralEmptyState.className = 'popup-floral-empty-state hidden';
+          floralEmptyState.setAttribute('role', 'status');
+          var floralEmptyText = document.createElement('p');
+          floralEmptyText.className = 'popup-gift-empty-text';
+          floralEmptyText.textContent = 'No bouquets match your active floral filters.';
+          var floralClearBtn = document.createElement('button');
+          floralClearBtn.type = 'button';
+          floralClearBtn.className = 'popup-empty-reset-btn popup-clear-filters-btn';
+          floralClearBtn.textContent = 'Clear all filters';
+          floralClearBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            activeFloralPrefs = sanitizePopupFloralPrefs(null);
+            renderPopupFloralView();
+          });
+          floralEmptyState.appendChild(floralEmptyText);
+          floralEmptyState.appendChild(floralClearBtn);
+          flowerSection.appendChild(floralEmptyState);
+
+          function updateFacetsToggleLabel() {
+            var activeCount = countActiveFloralFacets(activeFloralPrefs);
+            var isOpen = !facetsBody.classList.contains('hidden');
+            facetsToggleBtn.textContent =
+              'Floral Filters' +
+              (activeCount > 0 ? ' (' + activeCount + ')' : '') +
+              (isOpen ? ' ▴' : ' ▾');
+          }
+
+          function updatePopupZipStatus() {
+            var check = validatePopupZip(activeDeliveryZip);
+            zipStatusRow.classList.remove('is-supported', 'is-warning');
+            if (check.isEmpty) {
+              zipStatusRow.classList.add('hidden');
+              zipFallbackBtn.classList.add('hidden');
+              zipStatusText.textContent = '';
+              return check;
+            }
+            zipStatusRow.classList.remove('hidden');
+            if (check.isSupported) {
+              zipStatusRow.classList.add('is-supported');
+              zipStatusText.textContent = '✓ ' + check.message;
+              zipFallbackBtn.classList.add('hidden');
+            } else {
+              zipStatusRow.classList.add('is-warning');
+              zipStatusText.textContent = '⚠️ ' + check.message;
+              if (unifiedGiftCards.length > 0) {
+                zipFallbackBtn.classList.remove('hidden');
+              } else {
+                zipFallbackBtn.classList.add('hidden');
+              }
+            }
+            return check;
+          }
+
+          function renderPopupFacetControls(facetCounts) {
+            facetsBody.innerHTML = '';
+            var counts = facetCounts || {
+              floralCategory: {},
+              colors: {},
+              stemTypes: {},
+              vaseIncluded: 0,
+              petSafe: 0,
+            };
+
+            var createFacetGroup = function (label, items, isSelectedFn, onToggleFn, countMap) {
+              var group = document.createElement('div');
+              group.className = 'popup-facet-group';
+              var lbl = document.createElement('span');
+              lbl.className = 'popup-facet-group-label';
+              lbl.textContent = label;
+              group.appendChild(lbl);
+              var row = document.createElement('div');
+              row.className = 'popup-facet-pills';
+              items.forEach(function (opt) {
+                var active = isSelectedFn(opt.value);
+                var cnt = countMap ? countMap[opt.value] || 0 : null;
+                var pill = document.createElement('button');
+                pill.type = 'button';
+                pill.className = 'popup-facet-pill' + (active ? ' active' : '');
+                pill.dataset.facetKey = label.toLowerCase();
+                pill.dataset.facetValue = opt.value;
+                pill.setAttribute('aria-pressed', active ? 'true' : 'false');
+                pill.textContent =
+                  cnt !== null && cnt > 0 ? opt.label + ' (' + cnt + ')' : opt.label;
+                pill.addEventListener('click', function (e) {
+                  e.stopPropagation();
+                  onToggleFn(opt.value);
+                  renderPopupFloralView();
+                });
+                row.appendChild(pill);
+              });
+              group.appendChild(row);
+              facetsBody.appendChild(group);
+            };
+
+            var facetOptions = (core && core.FLORAL_FACET_OPTIONS) || {
+              categories: [
+                { value: 'bouquet', label: 'Bouquets' },
+                { value: 'plant', label: 'Plants' },
+                { value: 'balloon', label: 'Balloons' },
+                { value: 'basket', label: 'Baskets' },
+              ],
+              colors: [
+                { value: 'pink', label: 'Pink' },
+                { value: 'red', label: 'Red' },
+                { value: 'white', label: 'White' },
+                { value: 'yellow', label: 'Yellow' },
+                { value: 'orange', label: 'Orange' },
+                { value: 'purple', label: 'Purple' },
+              ],
+              stemTypes: [
+                { value: 'roses', label: 'Roses' },
+                { value: 'lilies', label: 'Lilies' },
+                { value: 'daisies', label: 'Daisies' },
+                { value: 'carnations', label: 'Carnations' },
+                { value: 'tulips', label: 'Tulips' },
+                { value: 'sunflowers', label: 'Sunflowers' },
+              ],
+            };
+
+            createFacetGroup(
+              'Category',
+              facetOptions.categories,
+              function (val) {
+                return activeFloralPrefs.floralCategory === val;
+              },
+              function (val) {
+                activeFloralPrefs.floralCategory =
+                  activeFloralPrefs.floralCategory === val ? '' : val;
+              },
+              counts.floralCategory
+            );
+
+            createFacetGroup(
+              'Color',
+              facetOptions.colors.slice(0, 7),
+              function (val) {
+                return activeFloralPrefs.colors.indexOf(val) !== -1;
+              },
+              function (val) {
+                var idx = activeFloralPrefs.colors.indexOf(val);
+                if (idx !== -1) {
+                  activeFloralPrefs.colors.splice(idx, 1);
+                } else {
+                  activeFloralPrefs.colors.push(val);
+                }
+              },
+              counts.colors
+            );
+
+            createFacetGroup(
+              'Stem Type',
+              facetOptions.stemTypes.slice(0, 7),
+              function (val) {
+                return activeFloralPrefs.stemTypes.indexOf(val) !== -1;
+              },
+              function (val) {
+                var idx = activeFloralPrefs.stemTypes.indexOf(val);
+                if (idx !== -1) {
+                  activeFloralPrefs.stemTypes.splice(idx, 1);
+                } else {
+                  activeFloralPrefs.stemTypes.push(val);
+                }
+              },
+              counts.stemTypes
+            );
+
+            var attrGroup = document.createElement('div');
+            attrGroup.className = 'popup-facet-group';
+            var attrLbl = document.createElement('span');
+            attrLbl.className = 'popup-facet-group-label';
+            attrLbl.textContent = 'Attributes';
+            attrGroup.appendChild(attrLbl);
+            var attrRow = document.createElement('div');
+            attrRow.className = 'popup-facet-pills';
+
+            [
+              {
+                key: 'vaseIncluded',
+                label: 'Vase Included',
+                count: counts.vaseIncluded || 0,
+                active: activeFloralPrefs.vaseIncluded,
+                toggle: function () {
+                  activeFloralPrefs.vaseIncluded = !activeFloralPrefs.vaseIncluded;
+                },
+              },
+              {
+                key: 'petSafe',
+                label: 'Pet-Safe',
+                count: counts.petSafe || 0,
+                active: activeFloralPrefs.petSafe,
+                toggle: function () {
+                  activeFloralPrefs.petSafe = !activeFloralPrefs.petSafe;
+                },
+              },
+            ].forEach(function (attr) {
+              var pill = document.createElement('button');
+              pill.type = 'button';
+              pill.className = 'popup-facet-pill' + (attr.active ? ' active' : '');
+              pill.dataset.facetKey = attr.key;
+              pill.dataset.facetValue = 'true';
+              pill.setAttribute('aria-pressed', attr.active ? 'true' : 'false');
+              pill.textContent = attr.count > 0 ? attr.label + ' (' + attr.count + ')' : attr.label;
+              pill.addEventListener('click', function (e) {
+                e.stopPropagation();
+                attr.toggle();
+                renderPopupFloralView();
+              });
+              attrRow.appendChild(pill);
+            });
+            attrGroup.appendChild(attrRow);
+            facetsBody.appendChild(attrGroup);
+
+            var actionsRow = document.createElement('div');
+            actionsRow.className = 'popup-facet-actions';
+
+            var savePrefsBtn = document.createElement('button');
+            savePrefsBtn.type = 'button';
+            savePrefsBtn.className = 'popup-facet-save-btn';
+            savePrefsBtn.textContent = 'Save preferences';
+            savePrefsBtn.addEventListener('click', function (e) {
+              e.stopPropagation();
+              persistCardRecipientProfile({
+                deliveryZip: activeDeliveryZip,
+                floralPreferences: activeFloralPrefs,
+              });
+            });
+
+            var clearPrefsBtn = document.createElement('button');
+            clearPrefsBtn.type = 'button';
+            clearPrefsBtn.className = 'popup-facet-clear-btn';
+            clearPrefsBtn.textContent = 'Reset';
+            clearPrefsBtn.addEventListener('click', function (e) {
+              e.stopPropagation();
+              activeFloralPrefs = sanitizePopupFloralPrefs(null);
+              renderPopupFloralView();
+            });
+
+            actionsRow.appendChild(savePrefsBtn);
+            actionsRow.appendChild(clearPrefsBtn);
+            facetsBody.appendChild(actionsRow);
+          }
+
+          function renderPopupFloralView() {
+            var zipCheck = updatePopupZipStatus();
+            var validZip = zipCheck.isSupported ? zipCheck.normalized : '';
+            var items = queryCardFlowers();
+            bestsellers = items;
+            updateFacetsToggleLabel();
+            renderPopupFacetControls(items && items.facetCounts ? items.facetCounts : null);
+
+            bouquetGrid.innerHTML = '';
+            if (!items || items.length === 0) {
+              bouquetGrid.classList.add('hidden');
+              floralEmptyState.classList.remove('hidden');
+              return;
+            }
+            bouquetGrid.classList.remove('hidden');
+            floralEmptyState.classList.add('hidden');
+
+            items.forEach(function (b, index) {
+              var slot = 'slot' + (index + 1);
+              var rawCartUrl =
+                core && typeof core.getFloristOneCartUrl === 'function'
+                  ? core.getFloristOneCartUrl(b.id, {
+                      affiliateId: affiliateId,
+                      surface: 'ext_popup',
+                      occasion: celebrationType,
+                      slot: slot,
+                      deliveryDate: deliveryDateForUrls,
+                      deliveryZip: validZip || undefined,
+                    })
+                  : core && typeof core.buildGiftUrl === 'function'
+                    ? core.buildGiftUrl(
+                        b.id,
+                        undefined,
+                        'ext_popup__' + celebrationType + '__' + slot,
+                        undefined,
+                        affiliateId,
+                        undefined,
+                        deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
+                      )
+                    : b.cartUrl || '';
+              var cartUrl = normalizeHttpsUrl(rawCartUrl || b.cartUrl || '');
+              var thumbSrc = normalizeHttpsUrl(b.thumbnailImage || b.detailImage || '');
+              var hasPrice = typeof b.price === 'number' && isFinite(b.price);
+              var priceText = hasPrice ? '$' + b.price.toFixed(2) : '';
+              var bouquetName = b.name || 'Bouquet';
+
+              var bouquetCard = document.createElement('a');
+              bouquetCard.href = cartUrl;
+              bouquetCard.setAttribute('href', cartUrl);
+              bouquetCard.target = '_blank';
+              bouquetCard.rel = 'noopener noreferrer';
+              bouquetCard.className = 'bouquet-card';
+              bouquetCard.dataset.sku = b.id || '';
+
+              var thumbWrap = document.createElement('div');
+              thumbWrap.className = 'bouquet-thumb-wrap';
+
+              var img = document.createElement('img');
+              img.className = 'bouquet-thumb';
+              img.src = thumbSrc;
+              img.setAttribute('src', thumbSrc);
+              img.alt = '';
+              img.setAttribute('alt', '');
+              img.loading = 'lazy';
+              img.setAttribute('loading', 'lazy');
+              img.decoding = 'async';
+              img.width = 96;
+              img.height = 96;
+              img.setAttribute('width', '96');
+              img.setAttribute('height', '96');
+
+              var fallbackEl = document.createElement('span');
+              fallbackEl.className = 'bouquet-thumb-fallback';
+              fallbackEl.setAttribute('aria-hidden', 'true');
+              fallbackEl.textContent = '💐';
+
+              var activateFallback = function () {
+                img.onerror = null;
+                img.classList.add('hidden');
+                thumbWrap.classList.add('is-fallback');
+              };
+              img.onerror = activateFallback;
+              img.addEventListener('error', activateFallback);
+              if (!thumbSrc) {
+                activateFallback();
+              }
+
+              thumbWrap.appendChild(img);
+              thumbWrap.appendChild(fallbackEl);
+
+              var infoEl = document.createElement('div');
+              infoEl.className = 'bouquet-info';
+
+              var nameEl = document.createElement('span');
+              nameEl.className = 'bouquet-name';
+              nameEl.textContent = bouquetName;
+
+              infoEl.appendChild(nameEl);
+              if (priceText) {
+                var priceEl = document.createElement('span');
+                priceEl.className = 'bouquet-price';
+                priceEl.textContent = priceText;
+                infoEl.appendChild(priceEl);
+              }
+
+              var attrTags = [];
+              if (b.vaseIncluded) attrTags.push('Vase');
+              if (b.petSafe) attrTags.push('Pet-Safe');
+              if (attrTags.length > 0) {
+                var tagsWrap = document.createElement('div');
+                tagsWrap.className = 'bouquet-attr-tags';
+                attrTags.forEach(function (t) {
+                  var tagSpan = document.createElement('span');
+                  tagSpan.className = 'bouquet-attr-tag';
+                  tagSpan.textContent = t;
+                  tagsWrap.appendChild(tagSpan);
+                });
+                infoEl.appendChild(tagsWrap);
+              }
+
+              var ctaEl = document.createElement('span');
+              ctaEl.className = 'bouquet-cta';
+              var ctaLabelEl = document.createElement('span');
+              ctaLabelEl.textContent = 'Order ';
+              var ctaArrowEl = document.createElement('span');
+              ctaArrowEl.setAttribute('aria-hidden', 'true');
+              ctaArrowEl.textContent = '↗';
+              ctaEl.appendChild(ctaLabelEl);
+              ctaEl.appendChild(ctaArrowEl);
+              infoEl.appendChild(ctaEl);
+
+              bouquetCard.appendChild(thumbWrap);
+              bouquetCard.appendChild(infoEl);
+
+              bouquetCard.addEventListener('click', function (e) {
+                e.stopPropagation();
+                var telemetry = getTelemetry();
+                if (telemetry && typeof telemetry.logOutboundClick === 'function') {
+                  try {
+                    telemetry.logOutboundClick({
+                      surface: 'ext_popup',
+                      occasion: celebrationType,
+                      slot: slot,
+                      actionType: 'order',
+                      sku: b.id,
+                    });
+                  } catch (_) {}
+                }
+              });
+              bouquetGrid.appendChild(bouquetCard);
+            });
+          }
+
+          zipInput.addEventListener('click', function (e) {
+            e.stopPropagation();
+          });
+          zipInput.addEventListener('input', function () {
+            activeDeliveryZip = String(zipInput.value || '')
+              .trim()
+              .slice(0, 16);
+            renderPopupFloralView();
+          });
+          zipSaveBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var check = validatePopupZip(zipInput.value);
+            activeDeliveryZip =
+              check.isSupported && check.normalized
+                ? check.normalized
+                : String(zipInput.value || '')
+                    .trim()
+                    .slice(0, 16);
+            zipInput.value = activeDeliveryZip;
+            persistCardRecipientProfile({
+              deliveryZip: activeDeliveryZip,
+              floralPreferences: activeFloralPrefs,
+            });
+            renderPopupFloralView();
+          });
+
+          syncPopupFloralControls = function () {
+            if (typeof document === 'undefined' || document.activeElement !== zipInput) {
+              zipInput.value = activeDeliveryZip;
+            }
+            renderPopupFloralView();
+          };
+
+          renderPopupFloralView();
 
           if (unifiedGiftCards.length > 0) {
             var popupFallbackBtn = document.createElement('button');

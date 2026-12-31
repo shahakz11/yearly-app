@@ -273,4 +273,29 @@ describe('Curated Catalog, Tiered SKUs & Seasonal Rotation (shared/catalog.json 
       expect(romanticRoseValentineRe.test(`${item.name} ${item.description}`)).toBe(false);
     }
   });
+
+  it('enriches every SKU in CoreEngine CATALOG_PRODUCTS with structured floral facets', () => {
+    const validCategories = new Set(['bouquet', 'plant', 'balloon', 'basket']);
+    const fullCatalog: Record<
+      string,
+      Array<Record<string, unknown>>
+    > = AutoGifterCore.getFullCatalog();
+    const seen = new Set<string>();
+
+    for (const items of Object.values(fullCatalog)) {
+      for (const item of items) {
+        if (seen.has(String(item.id))) continue;
+        seen.add(String(item.id));
+        expect(validCategories.has(String(item.floralCategory))).toBe(true);
+        expect(Array.isArray(item.colors)).toBe(true);
+        expect((item.colors as string[]).length).toBeGreaterThan(0);
+        expect(Array.isArray(item.stemTypes)).toBe(true);
+        expect((item.stemTypes as string[]).length).toBeGreaterThan(0);
+        expect(typeof item.vaseIncluded).toBe('boolean');
+        expect(typeof item.petSafe).toBe('boolean');
+      }
+    }
+
+    expect(seen.size).toBeGreaterThanOrEqual(90);
+  });
 });

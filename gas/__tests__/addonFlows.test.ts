@@ -1208,4 +1208,96 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       homeAfter.sections.find((s: any) => String(s.header || '').includes('Dismissed Events'))
     ).toBeUndefined();
   });
+
+  it('persists deliveryZip and floralPreferences in GAS, forwards validated ZIP to FloristOne URLs, warns on unsupported ZIP with digital fallback, and filters floral facets', () => {
+    const evtId = 'evt_gas_floral_zip_1';
+    const calEvent = {
+      id: evtId,
+      summary: "Hannah's Birthday 🎂",
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' },
+    };
+    (global as any).Calendar.Events.insert(calEvent, 'primary');
+
+    // 1. Save recipient profile with US ZIP + floral preferences
+    const saveRes = AddOn.onSaveRecipientProfile({
+      parameters: {
+        calendarId: 'primary',
+        eventId: evtId,
+        recipientName: 'Hannah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        userLocale: 'en-US',
+      },
+      commonEventObject: {
+        formInputs: {
+          greetingTone: { stringInputs: { value: ['warm'] } },
+          relationship: { stringInputs: { value: ['friend'] } },
+          giftNotes: { stringInputs: { value: ['Loves roses'] } },
+          deliveryZip: { stringInputs: { value: ['10001'] } },
+          floralCategory: { stringInputs: { value: ['bouquet'] } },
+          floralStemType: { stringInputs: { value: ['roses'] } },
+          floralAttributes: { stringInputs: { value: ['vaseIncluded'] } },
+        },
+      },
+    });
+    expect(saveRes.type).toBe('ActionResponse');
+    const savedCard = saveRes.navigation.updateCard;
+    const floristSection = savedCard.sections.find(
+      (s: any) => s.header && s.header.includes('FloristOne')
+    );
+    expect(floristSection).toBeDefined();
+    const firstOrderBtn = floristSection.widgets.find((w: any) => w.type === 'ButtonSet')
+      .buttons[0];
+    expect(firstOrderBtn.openLink.url).toContain('zip=10001');
+
+    // 2. Apply unsupported UK postal code -> shows warning + digital gift card fallback
+    const ukRes = AddOn.onApplyFloralFilters({
+      parameters: {
+        calendarId: 'primary',
+        eventId: evtId,
+        recipientName: 'Hannah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        userLocale: 'en-US',
+      },
+      commonEventObject: {
+        formInputs: {
+          deliveryZip: { stringInputs: { value: ['SW1A 1AA'] } },
+          floralCategory: { stringInputs: { value: [''] } },
+        },
+      },
+    });
+    const ukCard = ukRes.navigation.updateCard;
+    const filterSection = ukCard.sections.find(
+      (s: any) => s.header && s.header.includes('Delivery ZIP & Floral Filters')
+    );
+    expect(filterSection).toBeDefined();
+    const warningWidget = filterSection.widgets.find(
+      (w: any) =>
+        w.type === 'DecoratedText' &&
+        String(w.topLabel || '').includes('Unsupported Delivery Postal Code')
+    );
+    expect(warningWidget).toBeDefined();
+    const ukFloristSection = ukCard.sections.find(
+      (s: any) => s.header && s.header.includes('FloristOne')
+    );
+    expect(ukFloristSection).toBeDefined();
+    const ukOrderBtn = ukFloristSection.widgets.find((w: any) => w.type === 'ButtonSet').buttons[0];
+    expect(ukOrderBtn.openLink.url).not.toContain('zip=');
+
+    // 3. Clear floral filters resets active facets
+    const clearRes = AddOn.onClearFloralFilters({
+      parameters: {
+        calendarId: 'primary',
+        eventId: evtId,
+        recipientName: 'Hannah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        userLocale: 'en-US',
+      },
+    });
+    expect(clearRes.type).toBe('ActionResponse');
+    expect(clearRes.notification.text).toContain('Cleared all floral & budget filters');
+  });
 });

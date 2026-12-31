@@ -1385,6 +1385,69 @@
       return cleaned;
     }
 
+    function sanitizeDeliveryZip(rawZip) {
+      if (rawZip === null || rawZip === undefined) return '';
+      var trimmed = String(rawZip).trim().slice(0, 16);
+      if (!trimmed) return '';
+      var core = getCoreEngine();
+      if (core && typeof core.validateDeliveryPostalCode === 'function') {
+        var check = core.validateDeliveryPostalCode(trimmed);
+        return check.isSupported && check.normalized ? check.normalized : trimmed;
+      }
+      var usMatch = trimmed.match(/^(\d{5})(?:[-\s]?\d{4})?$/);
+      if (usMatch) return usMatch[1];
+      var compact = trimmed.toUpperCase().replace(/\s+/g, '');
+      var caMatch = compact.match(
+        /^([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z])(\d[ABCEGHJ-NPRSTV-Z]\d)$/
+      );
+      if (caMatch) return caMatch[1] + ' ' + caMatch[2];
+      return trimmed;
+    }
+
+    function sanitizeProfileFloralPreferences(rawPrefs) {
+      var core = getCoreEngine();
+      if (core && typeof core.sanitizeFloralPreferences === 'function') {
+        return core.sanitizeFloralPreferences(rawPrefs);
+      }
+      var src = rawPrefs && typeof rawPrefs === 'object' ? rawPrefs : {};
+      var validCats = ['bouquet', 'plant', 'balloon', 'basket'];
+      var rawCat =
+        typeof src.floralCategory === 'string' ? src.floralCategory.trim().toLowerCase() : '';
+      var floralCategory = validCats.indexOf(rawCat) !== -1 ? rawCat : '';
+      var cleanList = function (list) {
+        if (!Array.isArray(list)) return [];
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < list.length && out.length < 12; i++) {
+          var v = String(list[i] || '')
+            .trim()
+            .toLowerCase();
+          if (!v || seen[v]) continue;
+          seen[v] = true;
+          out.push(v);
+        }
+        return out;
+      };
+      return {
+        floralCategory: floralCategory,
+        colors: cleanList(src.colors),
+        stemTypes: cleanList(src.stemTypes),
+        vaseIncluded: Boolean(src.vaseIncluded),
+        petSafe: Boolean(src.petSafe),
+      };
+    }
+
+    function cloneFloralPreferences(prefs) {
+      var clean = sanitizeProfileFloralPreferences(prefs);
+      return {
+        floralCategory: clean.floralCategory,
+        colors: clean.colors.slice(),
+        stemTypes: clean.stemTypes.slice(),
+        vaseIncluded: Boolean(clean.vaseIncluded),
+        petSafe: Boolean(clean.petSafe),
+      };
+    }
+
     function sanitizeRecipientProfile(raw) {
       if (!raw || typeof raw !== 'object') return null;
       var rawTone = typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : '';
@@ -1395,6 +1458,8 @@
       var notes =
         typeof raw.notes === 'string' ? raw.notes.trim().slice(0, MAX_RECIPIENT_NOTE_LENGTH) : '';
       var tags = sanitizeRecipientTags(raw.tags);
+      var deliveryZip = sanitizeDeliveryZip(raw.deliveryZip);
+      var floralPreferences = sanitizeProfileFloralPreferences(raw.floralPreferences);
       var updatedAt =
         typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
       return {
@@ -1402,6 +1467,8 @@
         relationship: relationship,
         notes: notes,
         tags: tags,
+        deliveryZip: deliveryZip,
+        floralPreferences: floralPreferences,
         updatedAt: updatedAt,
       };
     }
@@ -1413,6 +1480,8 @@
         relationship: profile.relationship,
         notes: profile.notes,
         tags: Array.isArray(profile.tags) ? profile.tags.slice() : [],
+        deliveryZip: typeof profile.deliveryZip === 'string' ? profile.deliveryZip : '',
+        floralPreferences: cloneFloralPreferences(profile.floralPreferences),
         updatedAt: profile.updatedAt,
       };
     }
@@ -1548,6 +1617,8 @@
         relationship: 'friend',
         notes: '',
         tags: [],
+        deliveryZip: '',
+        floralPreferences: sanitizeProfileFloralPreferences(null),
         updatedAt: Date.now(),
       };
       var input = patch && typeof patch === 'object' ? patch : {};
@@ -1556,6 +1627,11 @@
         relationship: input.relationship !== undefined ? input.relationship : existing.relationship,
         notes: input.notes !== undefined ? input.notes : existing.notes,
         tags: input.tags !== undefined ? input.tags : existing.tags,
+        deliveryZip: input.deliveryZip !== undefined ? input.deliveryZip : existing.deliveryZip,
+        floralPreferences:
+          input.floralPreferences !== undefined
+            ? input.floralPreferences
+            : existing.floralPreferences,
         updatedAt: Date.now(),
       });
       profiles[key] = merged;
