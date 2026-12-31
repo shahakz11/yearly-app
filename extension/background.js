@@ -1129,6 +1129,49 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         return true;
       }
 
+      if (
+        action === 'UPDATE_CELEBRATION_EVENT' ||
+        action === 'DELETE_CELEBRATION_EVENT' ||
+        action === 'RESTORE_DELETED_CELEBRATION' ||
+        action === 'UNDO_CELEBRATION_EDIT'
+      ) {
+        (async function () {
+          try {
+            var storage = typeof AutoGifterStorage !== 'undefined' ? AutoGifterStorage : null;
+            if (!storage) {
+              sendResponse({ ok: false, error: 'Storage service unavailable.' });
+              return;
+            }
+            var interactiveOpt = message.interactive !== false;
+            var res;
+            if (action === 'UPDATE_CELEBRATION_EVENT') {
+              res = await storage.updateCelebrationEvent(message.event, message.updates, {
+                interactive: interactiveOpt,
+              });
+            } else if (action === 'DELETE_CELEBRATION_EVENT') {
+              res = await storage.deleteCelebrationEvent(message.event, {
+                interactive: interactiveOpt,
+              });
+            } else if (action === 'RESTORE_DELETED_CELEBRATION') {
+              res = await storage.restoreDeletedCelebrationEvent(message.snapshot, {
+                interactive: interactiveOpt,
+              });
+            } else {
+              res = await storage.undoCelebrationEdit(message.snapshot, {
+                interactive: interactiveOpt,
+              });
+            }
+            if (res && res.ok) {
+              await recalculateToolbarBadge();
+            }
+            sendResponse(res);
+          } catch (err) {
+            sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        })();
+        return true;
+      }
+
       return false;
     });
   }

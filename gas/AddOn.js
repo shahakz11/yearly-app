@@ -5949,12 +5949,28 @@ function buildCelebrationCard(
               .setParameters(eventActionParams)
           )
       );
+      statusBtnSet.addButton(
+        CardService.newTextButton()
+          .setText('Edit Reminder Copy')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onOpenEditCelebration')
+              .setParameters(
+                Object.assign({}, eventActionParams, {
+                  calendarId: String(eventSnapshot.companionCalendarId || 'primary'),
+                  eventId: String(eventSnapshot.companionEventId),
+                  isCompanionCopy: 'true',
+                })
+              )
+          )
+      );
     } else {
       statusSection.addWidget(
         CardService.newDecoratedText()
           .setText('<b>Read-only calendar event</b>')
           .setBottomLabel(
-            'Yearly leaves your primary calendar untouched unless you create an editable reminder copy below.'
+            'Direct edits are disabled on read-only calendars. Create an editable reminder copy below or edit the source in Google Contacts.'
           )
           .setWrapText(true)
       );
@@ -5968,6 +5984,12 @@ function buildCelebrationCard(
               .setFunctionName('onCreateEditableReminderCopy')
               .setParameters(eventActionParams)
           )
+      );
+      statusBtnSet.addButton(
+        CardService.newTextButton()
+          .setText('Open Google Contacts')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOpenLink(CardService.newOpenLink().setUrl('https://contacts.google.com/'))
       );
     }
   } else if (alreadyEnriched) {
@@ -6022,6 +6044,34 @@ function buildCelebrationCard(
   }
 
   statusBtnSet.addButton(dismissCelebrationButton);
+
+  if (!eventIsReadOnly && targetEvtId) {
+    statusBtnSet.addButton(
+      CardService.newTextButton()
+        .setText('Edit Event')
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onOpenEditCelebration')
+            .setParameters(eventActionParams)
+        )
+    );
+    statusBtnSet.addButton(
+      CardService.newTextButton()
+        .setText('Delete Event')
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onDeleteCelebration')
+            .setParameters(
+              Object.assign({}, eventActionParams, {
+                confirmed: 'false',
+                title: String((event && event.summary) || recipientName || 'Event'),
+              })
+            )
+        )
+    );
+  }
 
   if (sentRecord) {
     statusSection.addWidget(statusBtnSet);
@@ -7722,6 +7772,664 @@ function onDismissCelebration(e) {
   }
 
   return responseBuilder.build();
+}
+
+var GAS_DELETE_UNDO_SNAPSHOT_KEY = 'AUTOGIFTER_DELETE_UNDO_SNAPSHOT';
+var GAS_DELETE_UNDO_TTL_MS = 10 * 60 * 1000;
+
+function resolveGasMasterEventId(event, fallbackEventId) {
+  if (event && event.recurringEventId && String(event.recurringEventId).trim()) {
+    return String(event.recurringEventId).trim();
+  }
+  if (event && event.id && String(event.id).trim()) {
+    return String(event.id).trim();
+  }
+  return String(fallbackEventId || '').trim();
+}
+
+function isGasRecurringEvent(event) {
+  if (!event || typeof event !== 'object') return false;
+  if (event.recurringEventId && String(event.recurringEventId).trim()) return true;
+  if (Array.isArray(event.recurrence) && event.recurrence.length > 0) return true;
+  return false;
+}
+
+function saveGasDeleteUndoSnapshot(snapshot) {
+  try {
+    var props = PropertiesService.getUserProperties();
+    if (props && typeof props.setProperty === 'function') {
+      var record = Object.assign({}, snapshot, {
+        createdAt: Date.now(),
+        expiresAt: Date.now() + GAS_DELETE_UNDO_TTL_MS,
+      });
+      props.setProperty(GAS_DELETE_UNDO_SNAPSHOT_KEY, JSON.stringify(record));
+      return record;
+    }
+  } catch (err) {
+    logAddOnWarn('AddOn:saveGasDeleteUndoSnapshot', 'Failed to store delete undo snapshot: ' + err);
+  }
+  return null;
+}
+
+function getGasDeleteUndoSnapshot() {
+  try {
+    var props = PropertiesService.getUserProperties();
+    if (props && typeof props.getProperty === 'function') {
+      var raw = props.getProperty(GAS_DELETE_UNDO_SNAPSHOT_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      if (typeof parsed.expiresAt === 'number' && parsed.expiresAt < Date.now()) {
+        clearGasDeleteUndoSnapshot();
+        return null;
+      }
+      return parsed;
+    }
+  } catch (err) {
+    logAddOnWarn('AddOn:getGasDeleteUndoSnapshot', 'Failed to read delete undo snapshot: ' + err);
+  }
+  return null;
+}
+
+function clearGasDeleteUndoSnapshot() {
+  try {
+    var props = PropertiesService.getUserProperties();
+    if (props && typeof props.deleteProperty === 'function') {
+      props.deleteProperty(GAS_DELETE_UNDO_SNAPSHOT_KEY);
+    }
+  } catch (_) {}
+}
+
+/**
+ * Opens an inline Edit Celebration card for a writable Google Calendar event.
+ */
+function onOpenEditCelebration(e) {
+  var params = (e && e.parameters) || {};
+  var calendarId = params.calendarId || 'primary';
+  var eventId = params.eventId || '';
+  var userLocale =
+    params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+
+  if (!eventId) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText('No calendar event selected.'))
+      .build();
+  }
+
+  var event = findCalendarEvent(calendarId, eventId);
+  var resolvedCalId = (event && event._calendarId) || calendarId;
+  var resolvedCal = (event && event._calendar) || null;
+  if (isCalendarReadOnly(resolvedCal, resolvedCalId)) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'This calendar event is read-only. Create an editable reminder copy or edit it in Google Contacts.'
+        )
+      )
+      .build();
+  }
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  var recipientName = params.recipientName || (event && event.summary) || 'Friend';
+  var celebrationType = params.celebrationType || 'birthday';
+  var selectedOccasion =
+    celebrationType === 'anniversary'
+      ? 'anniversary'
+      : celebrationType === 'birthday'
+        ? 'birthday'
+        : 'other';
+
+  var rawDate =
+    params.eventDate || (event && event.start && (event.start.date || event.start.dateTime)) || '';
+  var dateMatch = String(rawDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  var nowLocal = getLocalWallClockDate(new Date(), resolveUserTimeZone());
+  var defaultMonth = dateMatch ? parseInt(dateMatch[2], 10) : nowLocal.getMonth() + 1;
+  var defaultDay = dateMatch ? parseInt(dateMatch[3], 10) : nowLocal.getDate();
+
+  var existingNotes =
+    event && typeof event.description === 'string'
+      ? core && typeof core.cleanExistingNotes === 'function'
+        ? core.cleanExistingNotes(event.description)
+        : event.description.trim()
+      : '';
+  var isRecurring = isGasRecurringEvent(event);
+
+  var editCard = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Edit Celebration ✎', recipientName)
+  );
+  var section = CardService.newCardSection().setHeader('Celebration Details');
+
+  section.addWidget(
+    CardService.newTextInput()
+      .setFieldName('editRecipientName')
+      .setTitle('Recipient Name')
+      .setValue(String(recipientName))
+  );
+
+  var occasionInput = CardService.newSelectionInput()
+    .setType(CardService.SelectionInputType.DROPDOWN)
+    .setTitle('Occasion')
+    .setFieldName('editOccasion');
+  occasionInput.addItem('Birthday', 'birthday', selectedOccasion === 'birthday');
+  occasionInput.addItem('Anniversary', 'anniversary', selectedOccasion === 'anniversary');
+  occasionInput.addItem('Other', 'other', selectedOccasion === 'other');
+  section.addWidget(occasionInput);
+
+  var monthNames = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  var monthInput = CardService.newSelectionInput()
+    .setType(CardService.SelectionInputType.DROPDOWN)
+    .setTitle('Month')
+    .setFieldName('editMonth');
+  for (var m = 1; m <= 12; m++) {
+    monthInput.addItem(monthNames[m - 1], String(m), m === defaultMonth);
+  }
+  section.addWidget(monthInput);
+
+  var dayInput = CardService.newSelectionInput()
+    .setType(CardService.SelectionInputType.DROPDOWN)
+    .setTitle('Day')
+    .setFieldName('editDay');
+  for (var d = 1; d <= 31; d++) {
+    dayInput.addItem(String(d), String(d), d === defaultDay);
+  }
+  section.addWidget(dayInput);
+
+  var repeatInput = CardService.newSelectionInput()
+    .setType(CardService.SelectionInputType.CHECK_BOX)
+    .setFieldName('editRepeatYearly')
+    .addItem('Repeat yearly', 'true', isRecurring);
+  section.addWidget(repeatInput);
+
+  section.addWidget(
+    CardService.newTextInput()
+      .setFieldName('editNotes')
+      .setTitle('Personal Notes')
+      .setValue(existingNotes)
+      .setMultiline(true)
+  );
+
+  var saveParams = {
+    calendarId: String(resolvedCalId),
+    eventId: String((event && event.id) || eventId),
+    originalNotes: existingNotes,
+    userLocale: String(userLocale || ''),
+  };
+
+  var btnSet = CardService.newButtonSet()
+    .addButton(
+      CardService.newTextButton()
+        .setText('Save Changes')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(
+          CardService.newAction().setFunctionName('onSaveEditCelebration').setParameters(saveParams)
+        )
+    )
+    .addButton(
+      CardService.newTextButton()
+        .setText('Cancel')
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onRetryCalendarEventOpen')
+            .setParameters({
+              calendarId: String(resolvedCalId),
+              eventId: String((event && event.id) || eventId),
+              userLocale: String(userLocale || ''),
+            })
+        )
+    );
+  section.addWidget(btnSet);
+  editCard.addSection(section);
+
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().pushCard(editCard.build()))
+    .build();
+}
+
+/**
+ * Saves inline celebration edits via Calendar.Events.patch (resolving recurring events
+ * to their master event ID and preserving existing notes/gift links unless notes changed).
+ */
+function onSaveEditCelebration(e) {
+  try {
+    var params = (e && e.parameters) || {};
+    var calendarId = params.calendarId || 'primary';
+    var eventId = params.eventId || '';
+    var userLocale =
+      params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+
+    if (!eventId) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(CardService.newNotification().setText('Missing calendar event ID.'))
+        .build();
+    }
+
+    var event = findCalendarEvent(calendarId, eventId);
+    var resolvedCalId = (event && event._calendarId) || calendarId;
+    var resolvedCal = (event && event._calendar) || null;
+    if (isCalendarReadOnly(resolvedCal, resolvedCalId)) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText(
+            'Read-only calendar events cannot be edited directly.'
+          )
+        )
+        .build();
+    }
+
+    var recipientName = readSingleFormInputValue(e, 'editRecipientName').trim();
+    var occasion = readSingleFormInputValue(e, 'editOccasion') || 'birthday';
+    var month = readSingleFormInputValue(e, 'editMonth');
+    var day = readSingleFormInputValue(e, 'editDay');
+    var repeatRaw = readSingleFormInputValue(e, 'editRepeatYearly');
+    var repeatYearly = repeatRaw === 'true' || repeatRaw === '1';
+    var editedNotes = readSingleFormInputValue(e, 'editNotes').trim();
+    var originalNotes = String(params.originalNotes || '').trim();
+    var notesModified = editedNotes !== originalNotes;
+
+    if (!recipientName) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(CardService.newNotification().setText('Please enter a recipient name.'))
+        .build();
+    }
+
+    var dateCheck = validateQuickAddDate(month, day);
+    if (!dateCheck.ok) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(CardService.newNotification().setText(dateCheck.error))
+        .build();
+    }
+
+    if (
+      typeof Calendar === 'undefined' ||
+      !Calendar.Events ||
+      typeof Calendar.Events.patch !== 'function'
+    ) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText('Google Calendar API is unavailable right now.')
+        )
+        .build();
+    }
+
+    var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+    var userProps = readUserPropertiesBulk();
+    var scriptProps = readScriptPropertiesBulk();
+    hydratePartnerCredentialsFromScriptProperties(core, scriptProps);
+    var affiliateId = getConfiguredFloristAffiliateId(core, userProps, scriptProps);
+    var localNow = getLocalWallClockDate(new Date(), resolveUserTimeZone());
+    var built = buildQuickAddEventResource(
+      {
+        recipientName: recipientName,
+        occasion: occasion,
+        month: dateCheck.month,
+        day: dateCheck.day,
+        repeatYearly: repeatYearly,
+        notes: editedNotes,
+      },
+      core,
+      [],
+      null,
+      affiliateId,
+      localNow
+    );
+    if (!built.ok) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(CardService.newNotification().setText(built.error))
+        .build();
+    }
+
+    var patchBody = {
+      summary: built.resource.summary,
+      start: built.resource.start,
+      end: built.resource.end,
+      recurrence: repeatYearly ? ['RRULE:FREQ=YEARLY'] : [],
+    };
+
+    if (notesModified) {
+      var wasEnriched = isAlreadyEnriched((event && event.description) || '');
+      if (wasEnriched && core && typeof core.buildEnrichedEventDescription === 'function') {
+        var occasionRaw = String(occasion || 'birthday').toLowerCase();
+        patchBody.description = core.buildEnrichedEventDescription({
+          recipientName: recipientName,
+          celebrationType:
+            occasionRaw === 'anniversary'
+              ? 'anniversary'
+              : occasionRaw === 'other'
+                ? 'celebration'
+                : 'birthday',
+          occasionCategory:
+            occasionRaw === 'anniversary'
+              ? 'anniversary'
+              : occasionRaw === 'other'
+                ? 'everyday'
+                : 'birthday',
+          existingNotes: editedNotes,
+          affiliateId: affiliateId,
+          surface: 'cal_desc',
+        });
+      } else {
+        patchBody.description = editedNotes;
+      }
+    }
+
+    var targetMasterId = resolveGasMasterEventId(event, eventId);
+    var patched = Calendar.Events.patch(patchBody, resolvedCalId, targetMasterId);
+    var updatedEvent = Object.assign({}, event || {}, patched || {}, {
+      id: (patched && patched.id) || targetMasterId,
+      summary: (patched && patched.summary) || patchBody.summary,
+      start: (patched && patched.start) || patchBody.start,
+      end: (patched && patched.end) || patchBody.end,
+      recurrence: (patched && patched.recurrence) || patchBody.recurrence,
+      _calendarId: resolvedCalId,
+      _calendar: resolvedCal,
+    });
+    if (patchBody.description !== undefined) {
+      updatedEvent.description = (patched && patched.description) || patchBody.description;
+    }
+
+    return buildCalendarCardActionResponse({
+      e: e,
+      params: params,
+      notificationText: '✓ Updated "' + updatedEvent.summary + '".',
+      stateChanged: true,
+      event: updatedEvent,
+      core: core,
+      calendarId: resolvedCalId,
+      eventId: updatedEvent.id,
+      userLocale: userLocale,
+    });
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      return buildUpdateCardActionResponse(handleAuthorizationError('Edit Celebration'));
+    }
+    logAddOnError('AddOn:onSaveEditCelebration', '[Auto-Gifter] Edit error: ' + err, {}, err);
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not update celebration: ' + formatAddonErrorMessage(err)
+        )
+      )
+      .build();
+  }
+}
+
+/**
+ * Two-step delete handler for writable calendar celebrations.
+ * Step 1 (confirmed !== 'true'): pushes a confirmation card warning about permanent
+ * deletion (and recurring series removal when applicable).
+ * Step 2 (confirmed === 'true'): saves an undo snapshot, removes the event via
+ * Calendar.Events.remove, and renders a Deleted card with an Undo Delete button.
+ */
+function onDeleteCelebration(e) {
+  try {
+    var params = (e && e.parameters) || {};
+    var calendarId = params.calendarId || 'primary';
+    var eventId = params.eventId || '';
+    var confirmed = params.confirmed === 'true';
+    var userLocale =
+      params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+
+    if (!eventId) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(CardService.newNotification().setText('Missing calendar event ID.'))
+        .build();
+    }
+
+    var event = findCalendarEvent(calendarId, eventId);
+    var resolvedCalId = (event && event._calendarId) || calendarId;
+    var resolvedCal = (event && event._calendar) || null;
+    if (isCalendarReadOnly(resolvedCal, resolvedCalId)) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText(
+            'Read-only calendar events cannot be deleted directly. Manage the source in Google Contacts or remove your reminder copy.'
+          )
+        )
+        .build();
+    }
+
+    var eventTitle = (event && event.summary) || params.title || params.recipientName || 'Event';
+    var isRecurring = isGasRecurringEvent(event);
+    var targetMasterId = resolveGasMasterEventId(event, eventId);
+
+    if (!confirmed) {
+      var confirmCard = CardService.newCardBuilder().setHeader(
+        buildCardHeader('Confirm Delete', eventTitle)
+      );
+      var confirmSection = CardService.newCardSection().setHeader('Permanent Calendar Deletion');
+      confirmSection.addWidget(
+        CardService.newDecoratedText()
+          .setText('<b>Delete "' + escapeCardHtml(eventTitle) + '"?</b>')
+          .setBottomLabel(
+            isRecurring
+              ? 'This will permanently delete the entire recurring yearly series from Google Calendar. You can undo immediately after deleting.'
+              : 'This will permanently delete this event from Google Calendar. You can undo immediately after deleting.'
+          )
+          .setWrapText(true)
+      );
+      confirmSection.addWidget(
+        CardService.newButtonSet()
+          .addButton(
+            CardService.newTextButton()
+              .setText(isRecurring ? 'Delete Recurring Series' : 'Confirm Delete')
+              .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+              .setOnClickAction(
+                CardService.newAction()
+                  .setFunctionName('onDeleteCelebration')
+                  .setParameters({
+                    calendarId: String(resolvedCalId),
+                    eventId: String((event && event.id) || eventId),
+                    title: String(eventTitle),
+                    confirmed: 'true',
+                    userLocale: String(userLocale || ''),
+                  })
+              )
+          )
+          .addButton(
+            CardService.newTextButton()
+              .setText('Cancel')
+              .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+              .setOnClickAction(
+                CardService.newAction()
+                  .setFunctionName('onRetryCalendarEventOpen')
+                  .setParameters({
+                    calendarId: String(resolvedCalId),
+                    eventId: String((event && event.id) || eventId),
+                    userLocale: String(userLocale || ''),
+                  })
+              )
+          )
+      );
+      confirmCard.addSection(confirmSection);
+      return CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().pushCard(confirmCard.build()))
+        .build();
+    }
+
+    if (
+      typeof Calendar === 'undefined' ||
+      !Calendar.Events ||
+      typeof Calendar.Events.remove !== 'function'
+    ) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText('Google Calendar API is unavailable right now.')
+        )
+        .build();
+    }
+
+    var restoreResource = {
+      summary: eventTitle,
+      start: (event && event.start) || undefined,
+      end: (event && event.end) || undefined,
+    };
+    if (event && typeof event.description === 'string' && event.description) {
+      restoreResource.description = event.description;
+    }
+    if (event && Array.isArray(event.recurrence) && event.recurrence.length > 0) {
+      restoreResource.recurrence = event.recurrence.slice();
+    } else if (isRecurring) {
+      restoreResource.recurrence = ['RRULE:FREQ=YEARLY'];
+    }
+    if (event && event.reminders) {
+      restoreResource.reminders = event.reminders;
+    }
+
+    saveGasDeleteUndoSnapshot({
+      calendarId: resolvedCalId,
+      eventId: targetMasterId,
+      title: eventTitle,
+      isRecurring: isRecurring,
+      resource: restoreResource,
+    });
+
+    Calendar.Events.remove(resolvedCalId, targetMasterId);
+    removeEnrichmentSnapshot(resolvedCalId, (event && event.id) || targetMasterId);
+
+    var deletedCard = CardService.newCardBuilder().setHeader(
+      buildCardHeader('Event Deleted', eventTitle)
+    );
+    var deletedSection = CardService.newCardSection().setHeader('Celebration Removed');
+    deletedSection.addWidget(
+      CardService.newDecoratedText()
+        .setText('<b>Deleted "' + escapeCardHtml(eventTitle) + '"</b>')
+        .setBottomLabel(
+          isRecurring
+            ? 'The recurring yearly series was removed from Google Calendar.'
+            : 'The event was removed from Google Calendar.'
+        )
+        .setWrapText(true)
+    );
+    deletedSection.addWidget(
+      CardService.newButtonSet()
+        .addButton(
+          CardService.newTextButton()
+            .setText('Undo Delete')
+            .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+            .setOnClickAction(
+              CardService.newAction()
+                .setFunctionName('onUndoDeleteCelebration')
+                .setParameters({ userLocale: String(userLocale || '') })
+            )
+        )
+        .addButton(
+          CardService.newTextButton()
+            .setText('Back to Home')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'))
+        )
+    );
+    deletedCard.addSection(deletedSection);
+
+    return CardService.newActionResponseBuilder()
+      .setStateChanged(true)
+      .setNotification(
+        CardService.newNotification().setText(
+          'Deleted "' + eventTitle + '". Click Undo to restore.'
+        )
+      )
+      .setNavigation(CardService.newNavigation().updateCard(deletedCard.build()))
+      .build();
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      return buildUpdateCardActionResponse(handleAuthorizationError('Delete Celebration'));
+    }
+    logAddOnError('AddOn:onDeleteCelebration', '[Auto-Gifter] Delete error: ' + err, {}, err);
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not delete celebration: ' + formatAddonErrorMessage(err)
+        )
+      )
+      .build();
+  }
+}
+
+/**
+ * Restores a recently deleted celebration event from UserProperties via Calendar.Events.insert.
+ */
+function onUndoDeleteCelebration(e) {
+  try {
+    var params = (e && e.parameters) || {};
+    var userLocale =
+      params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
+    var snapshot = getGasDeleteUndoSnapshot();
+    if (!snapshot || !snapshot.resource) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText(
+            'No recently deleted celebration available to restore.'
+          )
+        )
+        .build();
+    }
+
+    if (
+      typeof Calendar === 'undefined' ||
+      !Calendar.Events ||
+      typeof Calendar.Events.insert !== 'function'
+    ) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText('Google Calendar API is unavailable right now.')
+        )
+        .build();
+    }
+
+    var targetCalId = snapshot.calendarId || 'primary';
+    var restored = Calendar.Events.insert(snapshot.resource, targetCalId);
+    clearGasDeleteUndoSnapshot();
+
+    var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+    var restoredEvent = Object.assign({}, snapshot.resource, restored || {}, {
+      id: (restored && restored.id) || snapshot.eventId || 'restored_evt',
+      _calendarId: targetCalId,
+    });
+
+    return buildCalendarCardActionResponse({
+      e: e,
+      params: params,
+      notificationText:
+        '✓ Restored "' + (restoredEvent.summary || snapshot.title || 'Event') + '".',
+      stateChanged: true,
+      event: restoredEvent,
+      core: core,
+      calendarId: targetCalId,
+      eventId: restoredEvent.id,
+      userLocale: userLocale,
+    });
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      return buildUpdateCardActionResponse(handleAuthorizationError('Undo Delete Celebration'));
+    }
+    logAddOnError(
+      'AddOn:onUndoDeleteCelebration',
+      '[Auto-Gifter] Undo delete error: ' + err,
+      {},
+      err
+    );
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not restore celebration: ' + formatAddonErrorMessage(err)
+        )
+      )
+      .build();
+  }
 }
 
 /**
@@ -11558,6 +12266,12 @@ if (typeof module !== 'undefined' && module.exports) {
     onUndoEnrichCalendarEvent: onUndoEnrichCalendarEvent,
     onDismissCelebration: onDismissCelebration,
     onRestoreCelebration: onRestoreCelebration,
+    resolveGasMasterEventId: resolveGasMasterEventId,
+    isGasRecurringEvent: isGasRecurringEvent,
+    onOpenEditCelebration: onOpenEditCelebration,
+    onSaveEditCelebration: onSaveEditCelebration,
+    onDeleteCelebration: onDeleteCelebration,
+    onUndoDeleteCelebration: onUndoDeleteCelebration,
     getIgnoredEvents: getIgnoredEvents,
     buildIgnoredEventsIndex: buildIgnoredEventsIndex,
     isEventIgnored: isEventIgnored,

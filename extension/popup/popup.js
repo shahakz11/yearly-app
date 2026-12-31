@@ -2549,7 +2549,7 @@
       dismissBtn.className = 'card-dismiss-btn';
       dismissBtn.dataset.action = 'dismiss';
       dismissBtn.textContent = '×';
-      dismissBtn.title = 'Not a celebration? Dismiss';
+      dismissBtn.title = 'Hide in Yearly (not a celebration)';
       dismissBtn.setAttribute('aria-label', 'Dismiss ' + dismissTitle);
       dismissBtn.addEventListener('click', function (e) {
         if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
@@ -2805,6 +2805,27 @@
         });
 
         accordionHeader.appendChild(snoozeBtn);
+      }
+
+      var openInlineEditFromHeader = null;
+      if (!item.isReadOnly) {
+        var headerEditBtn = document.createElement('button');
+        headerEditBtn.type = 'button';
+        headerEditBtn.className = 'card-edit-btn';
+        headerEditBtn.dataset.action = 'edit-event';
+        headerEditBtn.textContent = '✎';
+        headerEditBtn.title = 'Edit celebration';
+        headerEditBtn.setAttribute('aria-label', 'Edit ' + dismissTitle);
+        headerEditBtn.addEventListener('click', function (e) {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          if (!card.classList.contains('celebration-card--expanded')) {
+            toggleAccordion();
+          }
+          if (typeof openInlineEditFromHeader === 'function') {
+            openInlineEditFromHeader();
+          }
+        });
+        accordionHeader.appendChild(headerEditBtn);
       }
 
       accordionHeader.appendChild(dismissBtn);
@@ -4701,10 +4722,539 @@
           return '✨ Enrich Event (Add Gift Links)';
         }
 
+        var inlineEditHost = document.createElement('div');
+        inlineEditHost.className = 'inline-edit-host hidden';
+
+        function parseMonthDayFromCelebration(target) {
+          var rawDate =
+            (target &&
+              (target.date || (target.start && (target.start.date || target.start.dateTime)))) ||
+            '';
+          var match = String(rawDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+          if (match) {
+            return { month: parseInt(match[2], 10), day: parseInt(match[3], 10) };
+          }
+          var fallback = new Date();
+          return { month: fallback.getMonth() + 1, day: fallback.getDate() };
+        }
+
+        function mapCelebrationToEditOccasion(target) {
+          var cType = String((target && target.celebrationType) || '').toLowerCase();
+          var cat = String((target && target.occasionCategory) || '').toLowerCase();
+          if (cType === 'anniversary' || cat === 'anniversary') return 'anniversary';
+          if (cType === 'birthday' || cat === 'birthday') return 'birthday';
+          return 'other';
+        }
+
+        function isItemRecurring(target) {
+          var storage = getStorage();
+          if (storage && typeof storage.isRecurringCelebration === 'function') {
+            return storage.isRecurringCelebration(target);
+          }
+          return Boolean(
+            target &&
+            (target.recurringEventId ||
+              (Array.isArray(target.recurrence) && target.recurrence.length > 0))
+          );
+        }
+
+        function renderInlineEditPanel(editTarget, options) {
+          var editOpts = options || {};
+          var isCompanionEdit = Boolean(editOpts.isCompanionCopy);
+          var startInDeleteConfirm = Boolean(editOpts.openDeleteConfirm);
+          inlineEditHost.innerHTML = '';
+          inlineEditHost.classList.remove('hidden');
+
+          var form = document.createElement('form');
+          form.className = 'inline-edit-form';
+          form.setAttribute('novalidate', '');
+          form.setAttribute(
+            'aria-label',
+            isCompanionEdit ? 'Edit Yearly reminder copy' : 'Edit celebration details'
+          );
+
+          var initialDate = parseMonthDayFromCelebration(editTarget);
+          var selectedOccasion = mapCelebrationToEditOccasion(editTarget);
+          var initialNotes =
+            typeof editTarget.description === 'string'
+              ? core && typeof core.cleanExistingNotes === 'function'
+                ? core.cleanExistingNotes(editTarget.description)
+                : editTarget.description.trim()
+              : '';
+          var recurringFlag = isItemRecurring(editTarget);
+          var displayLabel = editTarget.rawTitle || editTarget.recipientName || recipientName;
+
+          // Recipient Name
+          var nameField = document.createElement('div');
+          nameField.className = 'inline-edit-field';
+          var nameId = panelId + '-edit-name';
+          var nameLabel = document.createElement('label');
+          nameLabel.className = 'inline-edit-label';
+          nameLabel.setAttribute('for', nameId);
+          nameLabel.textContent = 'Recipient Name';
+          var nameInput = document.createElement('input');
+          nameInput.type = 'text';
+          nameInput.id = nameId;
+          nameInput.className = 'inline-edit-input';
+          nameInput.maxLength = 120;
+          nameInput.value = editTarget.recipientName || recipientName || '';
+          nameField.appendChild(nameLabel);
+          nameField.appendChild(nameInput);
+          form.appendChild(nameField);
+
+          // Occasion segmented pills
+          var occField = document.createElement('div');
+          occField.className = 'inline-edit-field';
+          var occLabel = document.createElement('span');
+          occLabel.className = 'inline-edit-label';
+          occLabel.textContent = 'Occasion';
+          var occGroup = document.createElement('div');
+          occGroup.className = 'occasion-pills-grid inline-edit-occasion-grid';
+          occGroup.setAttribute('role', 'radiogroup');
+          occGroup.setAttribute('aria-label', 'Occasion');
+
+          var occChoices = [
+            { value: 'birthday', label: 'Birthday' },
+            { value: 'anniversary', label: 'Anniversary' },
+            { value: 'other', label: 'Other' },
+          ];
+          var occButtons = [];
+          function syncEditOccasionPills() {
+            occButtons.forEach(function (btn) {
+              var isActive = btn.dataset.occasion === selectedOccasion;
+              btn.classList.toggle('active', isActive);
+              btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+            });
+          }
+          occChoices.forEach(function (choice) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'occasion-pill-btn';
+            btn.dataset.occasion = choice.value;
+            btn.setAttribute('role', 'radio');
+            btn.textContent = choice.label;
+            btn.addEventListener('click', function (e) {
+              if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+              selectedOccasion = choice.value;
+              syncEditOccasionPills();
+            });
+            occButtons.push(btn);
+            occGroup.appendChild(btn);
+          });
+          syncEditOccasionPills();
+          occField.appendChild(occLabel);
+          occField.appendChild(occGroup);
+          form.appendChild(occField);
+
+          // Side-by-side Month & Day
+          var dateGrid = document.createElement('div');
+          dateGrid.className = 'creator-date-grid inline-edit-date-grid';
+
+          var monthField = document.createElement('div');
+          monthField.className = 'inline-edit-field';
+          var monthId = panelId + '-edit-month';
+          var monthLabel = document.createElement('label');
+          monthLabel.className = 'inline-edit-label';
+          monthLabel.setAttribute('for', monthId);
+          monthLabel.textContent = 'Month';
+          var monthSelect = document.createElement('select');
+          monthSelect.id = monthId;
+          monthSelect.className = 'creator-select inline-edit-select';
+          var monthNames = [
+            'January',
+            'February',
+            'March',
+            'April',
+            'May',
+            'June',
+            'July',
+            'August',
+            'September',
+            'October',
+            'November',
+            'December',
+          ];
+          for (var mi = 1; mi <= 12; mi++) {
+            var mOpt = document.createElement('option');
+            mOpt.value = String(mi);
+            mOpt.textContent = monthNames[mi - 1];
+            if (mi === initialDate.month) mOpt.selected = true;
+            monthSelect.appendChild(mOpt);
+          }
+          monthSelect.value = String(initialDate.month);
+          monthField.appendChild(monthLabel);
+          monthField.appendChild(monthSelect);
+
+          var dayField = document.createElement('div');
+          dayField.className = 'inline-edit-field';
+          var dayId = panelId + '-edit-day';
+          var dayLabel = document.createElement('label');
+          dayLabel.className = 'inline-edit-label';
+          dayLabel.setAttribute('for', dayId);
+          dayLabel.textContent = 'Day';
+          var daySelect = document.createElement('select');
+          daySelect.id = dayId;
+          daySelect.className = 'creator-select inline-edit-select';
+          for (var di = 1; di <= 31; di++) {
+            var dOpt = document.createElement('option');
+            dOpt.value = String(di);
+            dOpt.textContent = String(di);
+            if (di === initialDate.day) dOpt.selected = true;
+            daySelect.appendChild(dOpt);
+          }
+          daySelect.value = String(initialDate.day);
+          dayField.appendChild(dayLabel);
+          dayField.appendChild(daySelect);
+
+          dateGrid.appendChild(monthField);
+          dateGrid.appendChild(dayField);
+          form.appendChild(dateGrid);
+
+          // Repeat yearly toggle
+          var repeatRow = document.createElement('label');
+          repeatRow.className = 'inline-edit-checkbox-row';
+          var repeatCheckbox = document.createElement('input');
+          repeatCheckbox.type = 'checkbox';
+          repeatCheckbox.className = 'inline-edit-repeat-checkbox';
+          repeatCheckbox.checked = recurringFlag;
+          var repeatSpan = document.createElement('span');
+          repeatSpan.textContent = 'Repeat yearly';
+          repeatRow.appendChild(repeatCheckbox);
+          repeatRow.appendChild(repeatSpan);
+          form.appendChild(repeatRow);
+
+          // Personal Notes
+          var notesField = document.createElement('div');
+          notesField.className = 'inline-edit-field';
+          var notesId = panelId + '-edit-notes';
+          var notesLabel = document.createElement('label');
+          notesLabel.className = 'inline-edit-label';
+          notesLabel.setAttribute('for', notesId);
+          notesLabel.textContent = 'Personal Notes';
+          var notesInput = document.createElement('input');
+          notesInput.type = 'text';
+          notesInput.id = notesId;
+          notesInput.className = 'inline-edit-input';
+          notesInput.placeholder = 'Optional notes (gift links stay preserved)';
+          notesInput.value = initialNotes;
+          notesField.appendChild(notesLabel);
+          notesField.appendChild(notesInput);
+          form.appendChild(notesField);
+
+          var editFeedback = document.createElement('div');
+          editFeedback.className = 'inline-edit-feedback hidden';
+          editFeedback.setAttribute('role', 'alert');
+          form.appendChild(editFeedback);
+
+          // Action Row
+          var actionRow = document.createElement('div');
+          actionRow.className = 'inline-edit-actions';
+
+          var leftActions = document.createElement('div');
+          leftActions.className = 'inline-edit-actions-left';
+
+          var saveBtn = document.createElement('button');
+          saveBtn.type = 'submit';
+          saveBtn.className = 'btn-inline-save';
+          saveBtn.dataset.action = 'save-edit';
+          saveBtn.textContent = 'Save Changes';
+
+          var cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'btn-inline-cancel';
+          cancelBtn.dataset.action = 'cancel-edit';
+          cancelBtn.textContent = 'Cancel';
+          cancelBtn.addEventListener('click', function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            inlineEditHost.classList.add('hidden');
+            inlineEditHost.innerHTML = '';
+          });
+
+          leftActions.appendChild(saveBtn);
+          leftActions.appendChild(cancelBtn);
+          actionRow.appendChild(leftActions);
+
+          var deleteBtn = document.createElement('button');
+          deleteBtn.type = 'button';
+          deleteBtn.className = 'btn-inline-delete';
+          deleteBtn.dataset.action = 'delete-event';
+          deleteBtn.textContent = isCompanionEdit ? 'Delete Copy' : 'Delete Event';
+          deleteBtn.setAttribute(
+            'aria-label',
+            (isCompanionEdit ? 'Delete reminder copy for ' : 'Delete ') + displayLabel
+          );
+          actionRow.appendChild(deleteBtn);
+          form.appendChild(actionRow);
+
+          // Two-step inline delete confirmation panel
+          var deleteConfirmBox = document.createElement('div');
+          deleteConfirmBox.className =
+            'inline-delete-confirm' + (startInDeleteConfirm ? '' : ' hidden');
+          deleteConfirmBox.setAttribute('role', 'alertdialog');
+          deleteConfirmBox.setAttribute('aria-label', 'Confirm delete celebration');
+
+          var confirmText = document.createElement('p');
+          confirmText.className = 'inline-delete-confirm-text';
+          confirmText.textContent =
+            'Permanently delete "' +
+            displayLabel +
+            '" from Google Calendar?' +
+            (recurringFlag ? ' This will delete the entire recurring yearly series.' : '');
+
+          var confirmActions = document.createElement('div');
+          confirmActions.className = 'inline-delete-confirm-actions';
+
+          var confirmDeleteBtn = document.createElement('button');
+          confirmDeleteBtn.type = 'button';
+          confirmDeleteBtn.className = 'btn-confirm-delete';
+          confirmDeleteBtn.dataset.action = 'confirm-delete';
+          confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
+          confirmDeleteBtn.setAttribute('aria-label', 'Confirm delete ' + displayLabel);
+
+          var cancelDeleteBtn = document.createElement('button');
+          cancelDeleteBtn.type = 'button';
+          cancelDeleteBtn.className = 'btn-cancel-delete';
+          cancelDeleteBtn.dataset.action = 'cancel-delete';
+          cancelDeleteBtn.textContent = 'Keep Event';
+          cancelDeleteBtn.addEventListener('click', function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            deleteConfirmBox.classList.add('hidden');
+          });
+
+          confirmActions.appendChild(confirmDeleteBtn);
+          confirmActions.appendChild(cancelDeleteBtn);
+          deleteConfirmBox.appendChild(confirmText);
+          deleteConfirmBox.appendChild(confirmActions);
+          form.appendChild(deleteConfirmBox);
+
+          deleteBtn.addEventListener('click', function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            deleteConfirmBox.classList.remove('hidden');
+            if (typeof confirmDeleteBtn.focus === 'function') {
+              confirmDeleteBtn.focus();
+            }
+          });
+
+          confirmDeleteBtn.addEventListener('click', async function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            var storage = getStorage();
+            if (!storage || typeof storage.deleteCelebrationEvent !== 'function') {
+              editFeedback.textContent = 'Delete action unavailable.';
+              editFeedback.classList.remove('hidden');
+              return;
+            }
+            confirmDeleteBtn.disabled = true;
+            confirmDeleteBtn.textContent = 'Deleting...';
+            try {
+              var delRes = await storage.deleteCelebrationEvent(editTarget, { interactive: true });
+              if (delRes && delRes.ok) {
+                if (isCompanionEdit) {
+                  item.hasYearlyLinks = false;
+                  item.companionEventId = null;
+                  inlineEditHost.classList.add('hidden');
+                  inlineEditHost.innerHTML = '';
+                  renderCardCalendarActions();
+                  showCardFeedback('✓ Yearly reminder copy deleted.', false);
+                  return;
+                }
+
+                var deletedTargetId = delRes.targetEventId || editTarget.id;
+                if (Array.isArray(loadedCelebrations)) {
+                  loadedCelebrations = loadedCelebrations.filter(function (ev) {
+                    if (!ev) return false;
+                    if (ev.id === editTarget.id || ev.id === deletedTargetId) return false;
+                    if (
+                      delRes.isRecurring &&
+                      ev.recurringEventId &&
+                      ev.recurringEventId === deletedTargetId
+                    ) {
+                      return false;
+                    }
+                    return true;
+                  });
+                }
+                if (expandedCelebrationId === itemKey) {
+                  expandedCelebrationId = null;
+                }
+                syncToolbarBadge(currentSettings);
+                renderCelebrationsPage();
+
+                var undoSnap = delRes.undoSnapshot;
+                showUndoToast('Deleted ' + displayLabel, async function () {
+                  var undoStorage = getStorage();
+                  if (
+                    !undoStorage ||
+                    typeof undoStorage.restoreDeletedCelebrationEvent !== 'function'
+                  ) {
+                    return;
+                  }
+                  var restoreRes = await undoStorage.restoreDeletedCelebrationEvent(undoSnap, {
+                    interactive: true,
+                  });
+                  if (restoreRes && restoreRes.ok && restoreRes.celebration) {
+                    if (!Array.isArray(loadedCelebrations)) loadedCelebrations = [];
+                    loadedCelebrations.push(restoreRes.celebration);
+                    loadedCelebrations.sort(function (a, b) {
+                      return (a.daysUntil || 0) - (b.daysUntil || 0);
+                    });
+                    syncToolbarBadge(currentSettings);
+                    renderCelebrationsPage();
+                  }
+                });
+              } else {
+                editFeedback.textContent =
+                  (delRes && delRes.error) || 'Could not delete celebration.';
+                editFeedback.classList.remove('hidden');
+                confirmDeleteBtn.disabled = false;
+                confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
+              }
+            } catch (err) {
+              editFeedback.textContent = (err && err.message) || 'Could not delete celebration.';
+              editFeedback.classList.remove('hidden');
+              confirmDeleteBtn.disabled = false;
+              confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
+            }
+          });
+
+          form.addEventListener('submit', async function (e) {
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+
+            var storage = getStorage();
+            if (!storage || typeof storage.updateCelebrationEvent !== 'function') {
+              editFeedback.textContent = 'Edit action unavailable.';
+              editFeedback.classList.remove('hidden');
+              return;
+            }
+
+            var nextName = String(nameInput.value || '').trim();
+            if (!nextName) {
+              editFeedback.textContent = 'Recipient name is required.';
+              editFeedback.classList.remove('hidden');
+              return;
+            }
+            var monthVal = parseInt(monthSelect.value, 10);
+            var dayVal = parseInt(daySelect.value, 10);
+            if (typeof storage.validateCelebrationDate === 'function') {
+              var dateCheck = storage.validateCelebrationDate(monthVal, dayVal);
+              if (!dateCheck.ok) {
+                editFeedback.textContent = dateCheck.error;
+                editFeedback.classList.remove('hidden');
+                return;
+              }
+            }
+
+            var nextNotes = String(notesInput.value || '').trim();
+            var notesModified = nextNotes !== initialNotes.trim();
+            editFeedback.classList.add('hidden');
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Saving...';
+
+            try {
+              var updateRes = await storage.updateCelebrationEvent(
+                editTarget,
+                {
+                  recipientName: nextName,
+                  occasion: selectedOccasion,
+                  month: monthVal,
+                  day: dayVal,
+                  repeatYearly: Boolean(repeatCheckbox.checked),
+                  notes: nextNotes,
+                  notesModified: notesModified,
+                },
+                { interactive: true }
+              );
+
+              if (updateRes && updateRes.ok) {
+                if (isCompanionEdit) {
+                  inlineEditHost.classList.add('hidden');
+                  inlineEditHost.innerHTML = '';
+                  showCardFeedback('✓ Yearly reminder copy updated.', false);
+                  return;
+                }
+
+                var updatedItem = updateRes.celebration;
+                if (updatedItem && Array.isArray(loadedCelebrations)) {
+                  loadedCelebrations = loadedCelebrations.map(function (ev) {
+                    if (ev && (ev.id === editTarget.id || ev.id === updateRes.targetEventId)) {
+                      return Object.assign({}, ev, updatedItem, { id: ev.id });
+                    }
+                    return ev;
+                  });
+                  loadedCelebrations.sort(function (a, b) {
+                    return (a.daysUntil || 0) - (b.daysUntil || 0);
+                  });
+                }
+                inlineEditHost.classList.add('hidden');
+                inlineEditHost.innerHTML = '';
+                syncToolbarBadge(currentSettings);
+                renderCelebrationsPage();
+
+                var updatedTitle =
+                  (updatedItem && (updatedItem.rawTitle || updatedItem.recipientName)) || nextName;
+                var editUndoSnap = updateRes.undoSnapshot;
+                showUndoToast('Updated ' + updatedTitle, async function () {
+                  var undoStorage = getStorage();
+                  if (!undoStorage || typeof undoStorage.undoCelebrationEdit !== 'function') {
+                    return;
+                  }
+                  var revertRes = await undoStorage.undoCelebrationEdit(editUndoSnap, {
+                    interactive: true,
+                  });
+                  if (revertRes && revertRes.ok && revertRes.celebration) {
+                    if (Array.isArray(loadedCelebrations)) {
+                      loadedCelebrations = loadedCelebrations.map(function (ev) {
+                        if (
+                          ev &&
+                          (ev.id === revertRes.eventId || ev.id === revertRes.targetEventId)
+                        ) {
+                          return Object.assign({}, ev, revertRes.celebration);
+                        }
+                        return ev;
+                      });
+                      loadedCelebrations.sort(function (a, b) {
+                        return (a.daysUntil || 0) - (b.daysUntil || 0);
+                      });
+                    }
+                    syncToolbarBadge(currentSettings);
+                    renderCelebrationsPage();
+                  }
+                });
+              } else {
+                editFeedback.textContent =
+                  (updateRes && updateRes.error) || 'Could not update celebration.';
+                editFeedback.classList.remove('hidden');
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Save Changes';
+              }
+            } catch (err) {
+              editFeedback.textContent = (err && err.message) || 'Could not update celebration.';
+              editFeedback.classList.remove('hidden');
+              saveBtn.disabled = false;
+              saveBtn.textContent = 'Save Changes';
+            }
+          });
+
+          inlineEditHost.appendChild(form);
+          if (!startInDeleteConfirm && typeof nameInput.focus === 'function') {
+            nameInput.focus();
+          }
+        }
+
+        openInlineEditFromHeader = function () {
+          if (item.isReadOnly) return;
+          renderInlineEditPanel(item, { isCompanionCopy: false, openDeleteConfirm: false });
+        };
+
         function renderCardCalendarActions() {
           actionsRow.innerHTML = '';
 
           if (item.isReadOnly) {
+            var roBadge = document.createElement('span');
+            roBadge.className = 'card-readonly-badge';
+            roBadge.textContent = '🔒 Read-only calendar';
+            actionsRow.appendChild(roBadge);
+
             if (item.hasYearlyLinks || item.companionEventId) {
               var roBar = document.createElement('div');
               roBar.className = 'card-enriched-bar';
@@ -4756,6 +5306,44 @@
               roBar.appendChild(roStatus);
               roBar.appendChild(roUndoBtn);
               actionsRow.appendChild(roBar);
+
+              if (item.companionEventId) {
+                var roCopyActions = document.createElement('div');
+                roCopyActions.className = 'card-readonly-actions';
+
+                var editCopyBtn = document.createElement('button');
+                editCopyBtn.type = 'button';
+                editCopyBtn.className = 'btn-edit-copy';
+                editCopyBtn.dataset.action = 'edit-companion-copy';
+                editCopyBtn.textContent = '✎ Edit Reminder Copy';
+                editCopyBtn.setAttribute('aria-label', 'Edit reminder copy for ' + dismissTitle);
+                editCopyBtn.addEventListener('click', function (e) {
+                  e.stopPropagation();
+                  renderInlineEditPanel(
+                    Object.assign({}, item, {
+                      id: item.companionEventId,
+                      calendarId: 'primary',
+                      isReadOnly: false,
+                      recurringEventId: null,
+                    }),
+                    { isCompanionCopy: true, openDeleteConfirm: false }
+                  );
+                });
+                roCopyActions.appendChild(editCopyBtn);
+
+                var openCalLinkComp = document.createElement('a');
+                openCalLinkComp.className = 'btn-open-calendar-link';
+                openCalLinkComp.href = item.htmlLink || 'https://calendar.google.com/';
+                openCalLinkComp.target = '_blank';
+                openCalLinkComp.rel = 'noopener noreferrer';
+                openCalLinkComp.textContent = '↗ Open in Calendar';
+                openCalLinkComp.setAttribute(
+                  'aria-label',
+                  'Open ' + dismissTitle + ' in Google Calendar'
+                );
+                roCopyActions.appendChild(openCalLinkComp);
+                actionsRow.appendChild(roCopyActions);
+              }
             } else {
               var createCopyBtn = document.createElement('button');
               createCopyBtn.type = 'button';
@@ -4802,10 +5390,35 @@
               });
               actionsRow.appendChild(createCopyBtn);
 
+              var roLinksRow = document.createElement('div');
+              roLinksRow.className = 'card-readonly-actions';
+              var openCalLink = document.createElement('a');
+              openCalLink.className = 'btn-open-calendar-link';
+              openCalLink.href = item.htmlLink || 'https://calendar.google.com/';
+              openCalLink.target = '_blank';
+              openCalLink.rel = 'noopener noreferrer';
+              openCalLink.textContent = '↗ Open in Calendar';
+              openCalLink.setAttribute(
+                'aria-label',
+                'Open ' + dismissTitle + ' in Google Calendar'
+              );
+
+              var openContactsLink = document.createElement('a');
+              openContactsLink.className = 'btn-open-calendar-link';
+              openContactsLink.href = 'https://contacts.google.com/';
+              openContactsLink.target = '_blank';
+              openContactsLink.rel = 'noopener noreferrer';
+              openContactsLink.textContent = '↗ Google Contacts';
+              openContactsLink.setAttribute('aria-label', 'Open Google Contacts to edit source');
+
+              roLinksRow.appendChild(openCalLink);
+              roLinksRow.appendChild(openContactsLink);
+              actionsRow.appendChild(roLinksRow);
+
               var roCaption = document.createElement('span');
               roCaption.className = 'card-enrich-caption';
               roCaption.textContent =
-                'Read-only calendar · Creates an editable copy on your primary calendar.';
+                'Read-only calendar · Direct edits are disabled. Create an editable copy or update the source.';
               actionsRow.appendChild(roCaption);
             }
             return;
@@ -4916,6 +5529,35 @@
 
             actionsRow.appendChild(enrichBtn);
           }
+
+          var lifecycleRow = document.createElement('div');
+          lifecycleRow.className = 'card-lifecycle-actions';
+
+          var footerEditBtn = document.createElement('button');
+          footerEditBtn.type = 'button';
+          footerEditBtn.className = 'btn-edit-event-inline';
+          footerEditBtn.dataset.action = 'edit-event';
+          footerEditBtn.textContent = '✎ Edit';
+          footerEditBtn.setAttribute('aria-label', 'Edit ' + dismissTitle);
+          footerEditBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            renderInlineEditPanel(item, { isCompanionCopy: false, openDeleteConfirm: false });
+          });
+
+          var footerDeleteBtn = document.createElement('button');
+          footerDeleteBtn.type = 'button';
+          footerDeleteBtn.className = 'btn-delete-event-inline';
+          footerDeleteBtn.dataset.action = 'delete-event';
+          footerDeleteBtn.textContent = '🗑 Delete';
+          footerDeleteBtn.setAttribute('aria-label', 'Delete ' + dismissTitle);
+          footerDeleteBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            renderInlineEditPanel(item, { isCompanionCopy: false, openDeleteConfirm: true });
+          });
+
+          lifecycleRow.appendChild(footerEditBtn);
+          lifecycleRow.appendChild(footerDeleteBtn);
+          actionsRow.appendChild(lifecycleRow);
         }
 
         renderCardCalendarActions();
@@ -5019,6 +5661,7 @@
         footerActions.appendChild(footerRow);
         footerActions.appendChild(actionFeedback);
 
+        accordionPanel.appendChild(inlineEditHost);
         accordionPanel.appendChild(subtabsBar);
         accordionPanel.appendChild(greetingSubPanel);
         accordionPanel.appendChild(giftsSubPanel);
