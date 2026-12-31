@@ -419,7 +419,7 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       expect(deployYml).toContain('::warning::Skipping Chrome Web Store publish:');
     });
 
-    it('runs GAS deploy on push to main, schedule, and workflow_dispatch while preserving 48-hour CWS schedule', () => {
+    it('gates GAS packaging and deploy to schedule and workflow_dispatch while preserving 48-hour store schedule', () => {
       const deployYml = fs.readFileSync(deployYmlPath, 'utf8');
 
       expect(deployYml).toContain("- cron: '0 6 */2 * *'");
@@ -431,8 +431,16 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       const deployGasIdx = deployYml.indexOf('  deploy-gas:');
       const pkgGasIdx = deployYml.indexOf('  package-gas-bundle:');
       const deployGasBlock = deployYml.slice(deployGasIdx, pkgGasIdx);
-      expect(deployGasBlock).toContain("github.event_name != 'pull_request' &&");
+      const pkgGasBlock = deployYml.slice(pkgGasIdx);
+      expect(deployGasBlock).toContain(
+        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&"
+      );
+      expect(deployGasBlock).not.toContain("github.event_name != 'pull_request'");
       expect(deployGasBlock).toContain("needs.package-gas-bundle.result == 'success' &&");
+      expect(pkgGasBlock).toContain(
+        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&"
+      );
+      expect(pkgGasBlock).not.toContain("github.event_name != 'pull_request'");
     });
   });
 });
