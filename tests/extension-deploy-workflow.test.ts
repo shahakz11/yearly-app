@@ -91,6 +91,50 @@ describe('.github/workflows/deploy.yml extension path filter & CWS review-lock g
       expect(deployExtBlock).toContain('PUBLISH_OUTCOME: ${{ steps.cws-publish.outputs.outcome }}');
     });
 
+    it('declares attestation permissions, disambiguated run-attempt artifact names, if-no-files-found: error, and pinned provenance attestation in deploy-extension', () => {
+      const deployExtIdx = deployYml.indexOf('  deploy-extension:');
+      const deployGasIdx = deployYml.indexOf('  deploy-gas:');
+      expect(deployExtIdx).toBeGreaterThan(-1);
+      expect(deployGasIdx).toBeGreaterThan(deployExtIdx);
+
+      const deployExtBlock = deployYml.slice(deployExtIdx, deployGasIdx);
+      expect(deployExtBlock).toMatch(
+        /permissions:\s*\n\s+contents:\s*read\s*\n\s+id-token:\s*write\s*\n\s+attestations:\s*write/
+      );
+
+      const expectedArtifactName =
+        'yearly-extension-release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}';
+      expect(deployExtBlock).toContain(`name: ${expectedArtifactName}`);
+      expect(deployExtBlock).toContain('if-no-files-found: error');
+      expect(deployExtBlock).not.toMatch(
+        /yearly-extension-release-\$\{\{\s*github\.sha\s*\}\}\s*$/m
+      );
+
+      const artifactEnvMatches = deployExtBlock.match(
+        new RegExp(
+          `ARTIFACT_NAME: ${expectedArtifactName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`,
+          'g'
+        )
+      );
+      expect(artifactEnvMatches).toHaveLength(2);
+
+      const packageStepIdx = deployExtBlock.indexOf(
+        '- name: Package Chrome extension & SHA-256 checksum'
+      );
+      const attestStepIdx = deployExtBlock.indexOf('- name: Generate build provenance attestation');
+      const publishStepIdx = deployExtBlock.indexOf(
+        '- name: Publish to Chrome Web Store (optional)'
+      );
+      expect(packageStepIdx).toBeGreaterThan(-1);
+      expect(attestStepIdx).toBeGreaterThan(packageStepIdx);
+      expect(publishStepIdx).toBeGreaterThan(attestStepIdx);
+
+      expect(deployExtBlock).toContain(
+        'uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2'
+      );
+      expect(deployExtBlock).toContain('subject-path: dist/yearly-extension-v*.zip');
+    });
+
     it('gates deploy-gas and package-gas-bundle to schedule or workflow_dispatch while keeping verify-gas-bundle in deploy-pr-verification-gate', () => {
       const verifyGasIdx = deployYml.indexOf('  verify-gas-bundle:');
       const prGateIdx = deployYml.indexOf('  deploy-pr-verification-gate:');
