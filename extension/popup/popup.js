@@ -2078,6 +2078,33 @@
       return trimmed;
     }
 
+    var DEFAULT_GOOGLE_CALENDAR_URL = 'https://calendar.google.com/';
+
+    function sanitizePopupCalendarHtmlLink(url) {
+      var storage = getStorage();
+      if (storage && typeof storage.sanitizeCalendarHtmlLink === 'function') {
+        return storage.sanitizeCalendarHtmlLink(url) || DEFAULT_GOOGLE_CALENDAR_URL;
+      }
+      if (typeof url !== 'string') return DEFAULT_GOOGLE_CALENDAR_URL;
+      var trimmed = url.trim();
+      if (!trimmed) return DEFAULT_GOOGLE_CALENDAR_URL;
+      try {
+        var parsed = new URL(trimmed);
+        if (
+          parsed.protocol === 'https:' &&
+          parsed.hostname.toLowerCase() === 'calendar.google.com' &&
+          !parsed.port &&
+          !parsed.username &&
+          !parsed.password
+        ) {
+          return parsed.href;
+        }
+      } catch (_) {
+        // Fall through to default Google Calendar URL
+      }
+      return DEFAULT_GOOGLE_CALENDAR_URL;
+    }
+
     function getGiftHistoryEntryKey(entry, fallbackIdx) {
       if (!entry) return 'gift-' + String(fallbackIdx || 0);
       if (entry.id) return String(entry.id);
@@ -5899,7 +5926,7 @@
 
                 var openCalLinkComp = document.createElement('a');
                 openCalLinkComp.className = 'btn-open-calendar-link';
-                openCalLinkComp.href = item.htmlLink || 'https://calendar.google.com/';
+                openCalLinkComp.href = sanitizePopupCalendarHtmlLink(item.htmlLink);
                 openCalLinkComp.target = '_blank';
                 openCalLinkComp.rel = 'noopener noreferrer';
                 openCalLinkComp.textContent = '↗ Open in Calendar';
@@ -5960,7 +5987,7 @@
               roLinksRow.className = 'card-readonly-actions';
               var openCalLink = document.createElement('a');
               openCalLink.className = 'btn-open-calendar-link';
-              openCalLink.href = item.htmlLink || 'https://calendar.google.com/';
+              openCalLink.href = sanitizePopupCalendarHtmlLink(item.htmlLink);
               openCalLink.target = '_blank';
               openCalLink.rel = 'noopener noreferrer';
               openCalLink.textContent = '↗ Open in Calendar';

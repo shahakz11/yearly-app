@@ -2387,9 +2387,7 @@
       }
 
       var normalizedCelebrations = Array.isArray(data.celebrations)
-        ? data.celebrations.filter(function (c) {
-            return c && typeof c === 'object' && !Array.isArray(c);
-          })
+        ? data.celebrations.map(sanitizeCelebrationForBackup).filter(Boolean)
         : [];
       var normalizedProfiles = data.recipientProfiles
         ? normalizeRecipientProfilesMap(data.recipientProfiles)
@@ -2465,22 +2463,53 @@
       return merged.slice(0, MAX_GIFT_HISTORY_ENTRIES);
     }
 
+    function sanitizeCalendarHtmlLink(url) {
+      if (typeof url !== 'string') return '';
+      var trimmed = url.trim();
+      if (!trimmed) return '';
+      try {
+        var parsed = new URL(trimmed);
+        if (
+          parsed.protocol !== 'https:' ||
+          parsed.hostname.toLowerCase() !== 'calendar.google.com' ||
+          parsed.port ||
+          parsed.username ||
+          parsed.password
+        ) {
+          return '';
+        }
+        return parsed.href;
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function sanitizeCelebrationForBackup(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      var cloned = Object.assign({}, raw);
+      cloned.htmlLink = sanitizeCalendarHtmlLink(cloned.htmlLink) || null;
+      return cloned;
+    }
+
     function mergeCelebrationsLists(localList, importedList) {
       var out = [];
       var seen = {};
       var addItem = function (item) {
-        if (!item || typeof item !== 'object') return;
-        var key = item.id
-          ? 'id:' + String(item.id)
+        var sanitized = sanitizeCelebrationForBackup(item);
+        if (!sanitized) return;
+        var key = sanitized.id
+          ? 'id:' + String(sanitized.id)
           : 'n:' +
-            normalizeRecipientKey(item.recipientName || item.name || item.title || '') +
+            normalizeRecipientKey(
+              sanitized.recipientName || sanitized.name || sanitized.title || ''
+            ) +
             '|' +
-            String(item.date || item.eventDate || '') +
+            String(sanitized.date || sanitized.eventDate || '') +
             '|' +
-            String(item.celebrationType || item.type || '');
+            String(sanitized.celebrationType || sanitized.type || '');
         if (seen[key]) return;
         seen[key] = true;
-        out.push(item);
+        out.push(sanitized);
       };
       var localArr = Array.isArray(localList) ? localList : [];
       var importedArr = Array.isArray(importedList) ? importedList : [];
@@ -8139,6 +8168,7 @@
       updateGiftHistoryRecord: updateGiftHistoryRecord,
       normalizeGiftStatus: normalizeGiftStatus,
       sanitizeHttpsGiftUrl: sanitizeHttpsGiftUrl,
+      sanitizeCalendarHtmlLink: sanitizeCalendarHtmlLink,
       GIFT_TRACKER_STATUSES: GIFT_TRACKER_STATUSES,
       MAX_GIFT_THANK_YOU_NOTE_LENGTH: MAX_GIFT_THANK_YOU_NOTE_LENGTH,
       MAX_GIFT_URL_LENGTH: MAX_GIFT_URL_LENGTH,
