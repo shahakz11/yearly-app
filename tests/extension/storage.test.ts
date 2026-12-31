@@ -1728,6 +1728,340 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(await storage.getEnrichmentSnapshots()).toHaveLength(0);
     });
 
+    it('benchmarks undoAllRecentEdits with 20 snapshots, bounded concurrency (<=5), and single deferred storage flush', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+
+      const cachedEvents: any[] = [];
+      for (let i = 1; i <= 20; i++) {
+        const isCompanion = i % 5 === 0;
+        const calId = isCompanion ? 'ro-cal' : 'primary';
+        const eventId = `evt-bench-${i}`;
+        await storage.saveEnrichmentSnapshot(calId, eventId, {
+          originalDescription: isCompanion ? '' : `Original note ${i}`,
+          originalReminders: isCompanion
+            ? null
+            : { useDefault: false, overrides: [{ method: 'email', minutes: 1440 }] },
+          companionEventId: isCompanion ? `comp-${i}` : null,
+          companionCalendarId: isCompanion ? 'primary' : null,
+          isReadOnlySource: isCompanion,
+          enrichedAt: 3000 + i,
+        });
+        cachedEvents.push({
+          id: eventId,
+          calendarId: calId,
+          recipientName: `Person ${i}`,
+          hasYearlyLinks: true,
+          description: `Enriched note ${i}`,
+          reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 60 }] },
+          companionEventId: isCompanion ? `comp-${i}` : null,
+        });
+      }
+      // Seed cached celebrations directly in chrome.storage.local (cold start without localStorage)
+      const origLocalStorage = (global as any).localStorage;
+      delete (global as any).localStorage;
+      try {
+        await new Promise<void>((resolve) => {
+          mockChrome.storage.local.set({ autogifter_cached_celebrations: cachedEvents }, () =>
+            resolve()
+          );
+        });
+        jest.resetModules();
+        const freshStorage = require('../../extension/storage.js');
+        mockChrome.storage.local.get.mockClear();
+        mockChrome.storage.local.set.mockClear();
+
+        let inFlight = 0;
+        let peakInFlight = 0;
+        (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+          inFlight += 1;
+          if (inFlight > peakInFlight) peakInFlight = inFlight;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          inFlight -= 1;
+          if (opts && opts.method === 'DELETE') {
+            return makeResponse(204, {});
+          }
+          return makeResponse(200, { ok: true });
+        });
+
+        const startMs = Date.now();
+        const undoAllRes = await freshStorage.undoAllRecentEdits({ interactive: false });
+        const elapsedMs = Date.now() - startMs;
+
+        expect(undoAllRes).toEqual({
+          ok: true,
+          total: 20,
+          undoneCount: 20,
+          failedCount: 0,
+          failures: [],
+        });
+        // Peak concurrency must exceed 1 and stay capped at MAX_PATCH_CONCURRENCY (5)
+        expect(peakInFlight).toBeGreaterThan(1);
+        expect(peakInFlight).toBeLessThanOrEqual(5);
+        // 20 items at 50ms with concurrency 5 ~= 200ms (vs ~1000ms sequential)
+        expect(elapsedMs).toBeLessThan(650);
+
+        // Storage reads: 1 snapshot map read + 1 cached celebrations read
+        const snapshotGets = mockChrome.storage.local.get.mock.calls.filter(
+          (call: any[]) =>
+            Array.isArray(call[0]) && call[0].includes('autogifter_enrichment_snapshots')
+        );
+        const cachedGets = mockChrome.storage.local.get.mock.calls.filter(
+          (call: any[]) =>
+            Array.isArray(call[0]) && call[0].includes('autogifter_cached_celebrations')
+        );
+        expect(snapshotGets).toHaveLength(1);
+        expect(cachedGets).toHaveLength(1);
+
+        // Storage writes: 1 snapshot map write + 1 cached celebrations write (2 total, not 40)
+        const snapshotSets = mockChrome.storage.local.set.mock.calls.filter(
+          (call: any[]) =>
+            call[0] &&
+            Object.prototype.hasOwnProperty.call(call[0], 'autogifter_enrichment_snapshots')
+        );
+        const cachedSets = mockChrome.storage.local.set.mock.calls.filter(
+          (call: any[]) =>
+            call[0] &&
+            Object.prototype.hasOwnProperty.call(call[0], 'autogifter_cached_celebrations')
+        );
+        expect(snapshotSets).toHaveLength(1);
+        expect(cachedSets).toHaveLength(1);
+        expect(snapshotSets.length + cachedSets.length).toBe(2);
+
+        // Verify all snapshots removed and all cached celebrations patched
+        expect(await freshStorage.getEnrichmentSnapshots()).toHaveLength(0);
+        const updatedCached = await freshStorage.getCachedCelebrationsAsync();
+        expect(updatedCached).toHaveLength(20);
+        for (let i = 1; i <= 20; i++) {
+          const ev = updatedCached.find((item: any) => item.id === `evt-bench-${i}`);
+          expect(ev.hasYearlyLinks).toBe(false);
+          if (i % 5 === 0) {
+            expect(ev.companionEventId).toBeNull();
+          } else {
+            expect(ev.description).toBe(`Original note ${i}`);
+            expect(ev.reminders).toEqual({
+              useDefault: false,
+              overrides: [{ method: 'email', minutes: 1440 }],
+            });
+          }
+        }
+      } finally {
+        (global as any).localStorage = origLocalStorage;
+      }
+    });
+
+    it('retains failed snapshots and flushes succeeded ones in a single write on partial failure', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+
+      const cachedEvents: any[] = [];
+      for (let i = 1; i <= 20; i++) {
+        const isCompanion = i === 10;
+        const calId = isCompanion ? 'ro-cal' : 'primary';
+        const eventId = `evt-partial-${i}`;
+        await storage.saveEnrichmentSnapshot(calId, eventId, {
+          originalDescription: isCompanion ? '' : `Orig partial ${i}`,
+          originalReminders: isCompanion ? null : { useDefault: true },
+          companionEventId: isCompanion ? 'comp-gone-10' : null,
+          companionCalendarId: isCompanion ? 'primary' : null,
+          isReadOnlySource: isCompanion,
+          enrichedAt: 4000 + i,
+        });
+        cachedEvents.push({
+          id: eventId,
+          calendarId: calId,
+          recipientName: `Partial ${i}`,
+          hasYearlyLinks: true,
+          description: `Enriched partial ${i}`,
+          companionEventId: isCompanion ? 'comp-gone-10' : null,
+        });
+      }
+      await storage.saveCachedCelebrations(cachedEvents);
+
+      mockChrome.storage.local.set.mockClear();
+
+      (global as any).fetch = jest.fn(async (url: string, opts?: any) => {
+        if (url.includes('evt-partial-5') || url.includes('evt-partial-17')) {
+          return makeResponse(400, { error: 'Bad request' });
+        }
+        // Verify 404/410 tolerance on companion DELETE is preserved
+        if (opts && opts.method === 'DELETE' && url.includes('comp-gone-10')) {
+          return makeResponse(410, {});
+        }
+        return makeResponse(200, { ok: true });
+      });
+
+      const res = await storage.undoAllRecentEdits({ interactive: false });
+      expect(res.ok).toBe(false);
+      expect(res.total).toBe(20);
+      expect(res.undoneCount).toBe(18);
+      expect(res.failedCount).toBe(2);
+      expect(res.failures.map((f: any) => f.eventId).sort()).toEqual([
+        'evt-partial-17',
+        'evt-partial-5',
+      ]);
+
+      // Single flush for snapshots and single flush for cached celebrations
+      const snapshotSets = mockChrome.storage.local.set.mock.calls.filter(
+        (call: any[]) =>
+          call[0] &&
+          Object.prototype.hasOwnProperty.call(call[0], 'autogifter_enrichment_snapshots')
+      );
+      const cachedSets = mockChrome.storage.local.set.mock.calls.filter(
+        (call: any[]) =>
+          call[0] && Object.prototype.hasOwnProperty.call(call[0], 'autogifter_cached_celebrations')
+      );
+      expect(snapshotSets).toHaveLength(1);
+      expect(cachedSets).toHaveLength(1);
+
+      // Only the 2 failed snapshots remain stored for retry
+      const remaining = await storage.getEnrichmentSnapshots();
+      expect(remaining.map((s: any) => s.eventId).sort()).toEqual([
+        'evt-partial-17',
+        'evt-partial-5',
+      ]);
+
+      // Succeeded events are patched in cache, failed events stay unpatched
+      const updatedCached = await storage.getCachedCelebrationsAsync();
+      const failed5 = updatedCached.find((ev: any) => ev.id === 'evt-partial-5');
+      const failed17 = updatedCached.find((ev: any) => ev.id === 'evt-partial-17');
+      const succeeded1 = updatedCached.find((ev: any) => ev.id === 'evt-partial-1');
+      const companion10 = updatedCached.find((ev: any) => ev.id === 'evt-partial-10');
+      expect(failed5.hasYearlyLinks).toBe(true);
+      expect(failed17.hasYearlyLinks).toBe(true);
+      expect(succeeded1.hasYearlyLinks).toBe(false);
+      expect(succeeded1.description).toBe('Orig partial 1');
+      expect(companion10.hasYearlyLinks).toBe(false);
+      expect(companion10.companionEventId).toBeNull();
+    });
+
+    it('supports preloaded snapshot and deferStorageWrite in undoEventEnrichment while preserving default single-event behavior', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      (global as any).fetch = jest.fn(async (_url: string, opts?: any) => {
+        if (opts && opts.method === 'DELETE') {
+          return makeResponse(404, {});
+        }
+        return makeResponse(200, { ok: true });
+      });
+
+      const preloadedEditableSnap = {
+        key: 'primary::evt-defer-b',
+        calendarId: 'primary',
+        eventId: 'evt-defer-b',
+        originalDescription: 'Clean original',
+        originalReminders: { useDefault: true },
+        enrichedAt: 5001,
+      };
+      const preloadedCompanionSnap = {
+        key: 'ro-cal::evt-defer-a',
+        calendarId: 'ro-cal',
+        eventId: 'evt-defer-a',
+        originalDescription: '',
+        originalReminders: null,
+        companionEventId: 'comp-defer-a',
+        companionCalendarId: 'primary',
+        isReadOnlySource: true,
+        enrichedAt: 5002,
+      };
+
+      mockChrome.storage.local.get.mockClear();
+      mockChrome.storage.local.set.mockClear();
+
+      // Case A deferred
+      const resA = await storage.undoEventEnrichment(
+        {
+          id: 'evt-defer-a',
+          calendarId: 'ro-cal',
+          isReadOnly: true,
+          companionEventId: 'comp-defer-a',
+        },
+        { interactive: false, snapshot: preloadedCompanionSnap, deferStorageWrite: true }
+      );
+      expect(resA).toMatchObject({
+        ok: true,
+        mode: 'companion_deleted',
+        snapshotKey: 'ro-cal::evt-defer-a',
+        cachePatch: { hasYearlyLinks: false, companionEventId: null },
+      });
+
+      // Case B deferred
+      const resB = await storage.undoEventEnrichment(
+        { id: 'evt-defer-b', calendarId: 'primary' },
+        { interactive: false, snapshot: preloadedEditableSnap, deferStorageWrite: true }
+      );
+      expect(resB).toMatchObject({
+        ok: true,
+        mode: 'snapshot_restored',
+        snapshotKey: 'primary::evt-defer-b',
+        cachePatch: {
+          hasYearlyLinks: false,
+          description: 'Clean original',
+          reminders: { useDefault: true },
+        },
+      });
+
+      // Case C deferred (explicit null snapshot -> skips getEnrichmentSnapshot)
+      const resC = await storage.undoEventEnrichment(
+        {
+          id: 'evt-defer-c',
+          calendarId: 'primary',
+          description:
+            'Keep notes\n\n<!-- autogifter:start -->\n🌸 FloristOne\n<!-- autogifter:end -->',
+        },
+        { interactive: false, snapshot: null, deferStorageWrite: true }
+      );
+      expect(resC).toMatchObject({
+        ok: true,
+        mode: 'marker_stripped',
+        snapshotKey: 'primary::evt-defer-c',
+        cachePatch: { hasYearlyLinks: false, description: 'Keep notes' },
+      });
+
+      // Zero snapshot or celebration cache reads/writes performed while deferred with preloaded snapshots
+      const deferredSnapshotOrCacheGets = mockChrome.storage.local.get.mock.calls.filter(
+        (call: any[]) =>
+          Array.isArray(call[0]) &&
+          (call[0].includes('autogifter_enrichment_snapshots') ||
+            call[0].includes('autogifter_cached_celebrations'))
+      );
+      const deferredSnapshotOrCacheSets = mockChrome.storage.local.set.mock.calls.filter(
+        (call: any[]) =>
+          call[0] &&
+          (Object.prototype.hasOwnProperty.call(call[0], 'autogifter_enrichment_snapshots') ||
+            Object.prototype.hasOwnProperty.call(call[0], 'autogifter_cached_celebrations'))
+      );
+      expect(deferredSnapshotOrCacheGets).toHaveLength(0);
+      expect(deferredSnapshotOrCacheSets).toHaveLength(0);
+
+      // Default single-event undo (no deferStorageWrite) still writes immediately and preserves return shape
+      await storage.saveEnrichmentSnapshot('primary', 'evt-single-1', {
+        originalDescription: 'Single original',
+        originalReminders: { useDefault: true },
+        enrichedAt: 5003,
+      });
+      await storage.saveCachedCelebrations([
+        { id: 'evt-single-1', hasYearlyLinks: true, description: 'Single enriched' },
+      ]);
+      mockChrome.storage.local.set.mockClear();
+
+      const singleRes = await storage.undoEventEnrichment(
+        { id: 'evt-single-1', calendarId: 'primary' },
+        { interactive: false }
+      );
+      expect(singleRes.ok).toBe(true);
+      expect(singleRes.mode).toBe('snapshot_restored');
+      expect(singleRes.cachePatch).toBeUndefined();
+      expect(singleRes.snapshotKey).toBeUndefined();
+      expect(await storage.getEnrichmentSnapshot('primary', 'evt-single-1')).toBeNull();
+      const singleCached = await storage.getCachedCelebrationsAsync();
+      expect(singleCached[0].hasYearlyLinks).toBe(false);
+      expect(singleCached[0].description).toBe('Single original');
+    });
+
     it.each([25, 50])(
       'batches enrichment snapshots to <=1 get and <=1 set call during sync patch phase for P=%i events',
       async (eventCount) => {
@@ -4807,6 +5141,130 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       // Clearing override restores global defaults
       const cleared = await storage.saveRecipientProfile('Mom', { reminderDays: null });
       expect(cleared.reminderDays).toBeUndefined();
+    });
+  });
+
+  describe('Shared persistence helpers: lastError fallbacks and local.remove -> set fallback', () => {
+    it('falls back from chrome.storage.local.get lastError to chrome.storage.sync.get for ignored events and gift history', async () => {
+      syncStore.autogifter_ignored_events = [
+        { id: 'evt-sync-err-1', title: "Dana's Birthday", normalizedTitle: "dana's birthday" },
+      ];
+      syncStore.autogifter_gift_history = [
+        {
+          id: 'evt-hist-sync-1',
+          eventId: 'evt-hist-sync-1',
+          recipientName: 'Dana',
+          eventDate: '2026-08-20',
+          year: 2026,
+          status: 'ordered',
+          timestamp: '2026-08-18T12:00:00.000Z',
+        },
+      ];
+
+      mockChrome.storage.local.get = jest.fn((_keys: string[], cb: (res: any) => void) => {
+        mockChrome.runtime.lastError = { message: 'local storage read failed' };
+        cb({});
+        mockChrome.runtime.lastError = null;
+      });
+      mockChrome.storage.sync.get = jest.fn((keys: string[], cb: (res: any) => void) => {
+        mockChrome.runtime.lastError = null;
+        const out: Record<string, any> = {};
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(syncStore, k)) out[k] = syncStore[k];
+        }
+        cb(out);
+      });
+
+      const ignored = await storage.getIgnoredEvents();
+      expect(ignored).toHaveLength(1);
+      expect(ignored[0].id).toBe('evt-sync-err-1');
+
+      const history = await storage.getCelebrationHistory();
+      expect(history).toHaveLength(1);
+      expect(history[0].eventId).toBe('evt-hist-sync-1');
+    });
+
+    it('preserves exact fallback precedence when both local.get and sync.get set chrome.runtime.lastError', async () => {
+      // Seed in-memory caches first via normal writes
+      await storage.ignoreEvent({ id: 'evt-cached-ign', title: 'Cached Ignored' });
+      await storage.logGiftSent({
+        id: 'evt-cached-gift',
+        recipientName: 'Cached Recipient',
+        date: '2026-09-01',
+        giftName: 'Roses',
+      });
+
+      // Overwrite localStorage with distinct entries to verify precedence:
+      // - getIgnoredEvents prefers localStorage over cachedIgnoredEvents
+      // - getCelebrationHistory prefers cachedGiftHistoryData over localStorage
+      localStorageMap.autogifter_ignored_events = JSON.stringify([
+        {
+          id: 'evt-ls-ign',
+          title: 'LocalStorage Ignored',
+          normalizedTitle: 'localstorage ignored',
+        },
+      ]);
+      localStorageMap.autogifter_gift_history = JSON.stringify([
+        {
+          id: 'evt-ls-gift',
+          eventId: 'evt-ls-gift',
+          recipientName: 'LocalStorage Recipient',
+          eventDate: '2026-09-02',
+          year: 2026,
+          status: 'ordered',
+          timestamp: '2026-09-01T10:00:00.000Z',
+        },
+      ]);
+
+      mockChrome.storage.local.get = jest.fn((_keys: string[], cb: (res: any) => void) => {
+        mockChrome.runtime.lastError = { message: 'local error' };
+        cb({});
+        mockChrome.runtime.lastError = null;
+      });
+      mockChrome.storage.sync.get = jest.fn((_keys: string[], cb: (res: any) => void) => {
+        mockChrome.runtime.lastError = { message: 'sync error' };
+        cb({});
+        mockChrome.runtime.lastError = null;
+      });
+
+      const ignored = await storage.getIgnoredEvents();
+      expect(ignored).toHaveLength(1);
+      expect(ignored[0].id).toBe('evt-ls-ign');
+
+      const history = await storage.getCelebrationHistory();
+      expect(history).toHaveLength(1);
+      expect(history[0].eventId).toBe('evt-cached-gift');
+    });
+
+    it('falls back to chrome.storage.local.set when chrome.storage.local.remove is unavailable during disconnectGoogleAccount({ clearCache: true })', async () => {
+      localStorageMap.autogifter_cached_calendars = JSON.stringify([{ id: 'primary' }]);
+      localStorageMap.autogifter_cached_celebrations = JSON.stringify([{ id: 'c1' }]);
+      localStorageMap.autogifter_cache_updated_at = '1700000000000';
+      localStorageMap.autogifter_last_sync_at = '1700000000000';
+
+      localStore.autogifter_cached_calendars = [{ id: 'primary' }];
+      localStore.autogifter_cached_celebrations = [{ id: 'c1' }];
+      localStore.autogifter_cache_updated_at = 1700000000000;
+      localStore.autogifter_last_sync_at = 1700000000000;
+      localStore.yearly_sync_status = { ok: true };
+
+      const setBadgeText = jest.fn();
+      mockChrome.action = { setBadgeText };
+      delete mockChrome.storage.local.remove;
+
+      await storage.disconnectGoogleAccount({ clearCache: true });
+
+      expect(localStorageMap.autogifter_cached_calendars).toBeUndefined();
+      expect(localStorageMap.autogifter_cached_celebrations).toBeUndefined();
+      expect(localStorageMap.autogifter_cache_updated_at).toBeUndefined();
+      expect(localStorageMap.autogifter_last_sync_at).toBeUndefined();
+      expect(setBadgeText).toHaveBeenCalledWith({ text: '' });
+
+      expect(localStore.autogifter_cached_calendars).toEqual([]);
+      expect(localStore.autogifter_cached_celebrations).toEqual([]);
+      expect(localStore.autogifter_cache_updated_at).toBe(0);
+      expect(localStore.autogifter_last_sync_at).toBe(0);
+      expect(localStore.yearly_sync_status).toBeNull();
     });
   });
 });

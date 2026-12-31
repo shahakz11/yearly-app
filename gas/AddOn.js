@@ -120,6 +120,22 @@ function getObservability() {
   return null;
 }
 
+/**
+ * Computes UTF-8 byte length of a string by delegating to Observability.utf8ByteLength
+ * with a conservative UTF-16 fallback when Observability is unavailable.
+ *
+ * @param {string} str
+ * @return {number}
+ */
+function getUtf8ByteLength(str) {
+  if (!str) return 0;
+  var obs = getObservability();
+  if (obs && typeof obs.utf8ByteLength === 'function') {
+    return obs.utf8ByteLength(str);
+  }
+  return String(str).length * 2;
+}
+
 function logAddOnInfo(message, meta) {
   var obs = getObservability();
   if (obs && typeof obs.log === 'function') {
@@ -770,15 +786,9 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
  * @return {number}
  */
 function normalizeAlertHour(hour) {
-  if (hour === null || hour === undefined || hour === '') {
-    return 11;
-  }
-  var n = Number(hour);
-  if (isFinite(n)) {
-    var rounded = Math.round(n);
-    if (rounded >= 0 && rounded <= 23) {
-      return rounded;
-    }
+  var helper = getReminderHelper();
+  if (helper && typeof helper.normalizeAlertHour === 'function') {
+    return helper.normalizeAlertHour(hour);
   }
   return 11;
 }
@@ -1536,7 +1546,7 @@ function getEnrichmentSnapshot(calendarId, eventId, preloadedUserProps) {
 function truncateJsonStringToUtf8Bytes(str, maxJsonBytes) {
   if (!str || maxJsonBytes <= 2) return '';
   var text = String(str);
-  if (estimatePropertyUtf8Bytes(JSON.stringify(text)) <= maxJsonBytes) {
+  if (getUtf8ByteLength(JSON.stringify(text)) <= maxJsonBytes) {
     return text;
   }
   var lo = 0;
@@ -1544,7 +1554,7 @@ function truncateJsonStringToUtf8Bytes(str, maxJsonBytes) {
   while (lo < hi) {
     var mid = Math.ceil((lo + hi) / 2);
     var candidate = text.slice(0, mid);
-    if (estimatePropertyUtf8Bytes(JSON.stringify(candidate)) <= maxJsonBytes) {
+    if (getUtf8ByteLength(JSON.stringify(candidate)) <= maxJsonBytes) {
       lo = mid;
     } else {
       hi = mid - 1;
@@ -1569,7 +1579,7 @@ function truncateJsonStringToUtf8Bytes(str, maxJsonBytes) {
  */
 function boundSnapshotRecordToBytes(record, maxBytes) {
   var serialized = JSON.stringify(record);
-  if (estimatePropertyUtf8Bytes(serialized) <= maxBytes) {
+  if (getUtf8ByteLength(serialized) <= maxBytes) {
     return serialized;
   }
 
@@ -1583,13 +1593,12 @@ function boundSnapshotRecordToBytes(record, maxBytes) {
     originalDescription: '',
     masterOriginalDescription: record.masterOriginalDescription !== null ? '' : null,
   });
-  var baseBytes = estimatePropertyUtf8Bytes(JSON.stringify(shell));
+  var baseBytes = getUtf8ByteLength(JSON.stringify(shell));
   var remaining = Math.max(0, maxBytes - baseBytes);
 
   if (hasOrig && hasMaster) {
-    var origJsonExtra = estimatePropertyUtf8Bytes(JSON.stringify(record.originalDescription)) - 2;
-    var masterJsonExtra =
-      estimatePropertyUtf8Bytes(JSON.stringify(record.masterOriginalDescription)) - 2;
+    var origJsonExtra = getUtf8ByteLength(JSON.stringify(record.originalDescription)) - 2;
+    var masterJsonExtra = getUtf8ByteLength(JSON.stringify(record.masterOriginalDescription)) - 2;
     var half = Math.floor(remaining / 2);
     var origBudget;
     var masterBudget;
@@ -1624,7 +1633,7 @@ function boundSnapshotRecordToBytes(record, maxBytes) {
   }
 
   serialized = JSON.stringify(record);
-  if (estimatePropertyUtf8Bytes(serialized) > maxBytes) {
+  if (getUtf8ByteLength(serialized) > maxBytes) {
     record.originalDescription = '';
     if (record.masterOriginalDescription !== null) {
       record.masterOriginalDescription = '';
@@ -1809,9 +1818,7 @@ SnapshotBatchContext.prototype.stageSnapshot = function (
     var entryKey = this._index[idx];
     var propName = SNAPSHOT_PROP_PREFIX + entryKey;
     var rawVal = this._records[entryKey];
-    var bytes = rawVal
-      ? estimatePropertyUtf8Bytes(propName) + estimatePropertyUtf8Bytes(rawVal)
-      : 0;
+    var bytes = rawVal ? getUtf8ByteLength(propName) + getUtf8ByteLength(rawVal) : 0;
     entrySizes[entryKey] = bytes;
     totalSnapshotBytes += bytes;
   }
@@ -1980,15 +1987,12 @@ function saveEnrichmentSnapshot(
     // Enforce total snapshot storage cap (~450 KB) by evicting oldest snapshots first
     var entrySizes = {};
     var totalSnapshotBytes =
-      estimatePropertyUtf8Bytes(SNAPSHOT_PROP_PREFIX + key) +
-      estimatePropertyUtf8Bytes(serializedRecord);
+      getUtf8ByteLength(SNAPSHOT_PROP_PREFIX + key) + getUtf8ByteLength(serializedRecord);
     for (var idx = 0; idx < index.length - 1; idx++) {
       var existingKey = index[idx];
       var propName = SNAPSHOT_PROP_PREFIX + existingKey;
       var rawVal = hasBulkMap ? preloadedUserProps[propName] : userProps.getProperty(propName);
-      var bytes = rawVal
-        ? estimatePropertyUtf8Bytes(propName) + estimatePropertyUtf8Bytes(rawVal)
-        : 0;
+      var bytes = rawVal ? getUtf8ByteLength(propName) + getUtf8ByteLength(rawVal) : 0;
       entrySizes[existingKey] = bytes;
       totalSnapshotBytes += bytes;
     }
@@ -2100,29 +2104,6 @@ var IGNORED_EVENTS_PROP_KEY = 'autogifter_ignored_events';
 var MAX_IGNORED_EVENTS_PROP = 50;
 var MAX_IGNORED_PROPERTY_BYTES = 7500;
 
-function estimatePropertyUtf8Bytes(str) {
-  if (!str) return 0;
-  var text = String(str);
-  try {
-    if (typeof Utilities !== 'undefined' && Utilities && typeof Utilities.newBlob === 'function') {
-      return Utilities.newBlob(text).getBytes().length;
-    }
-    if (
-      typeof globalThis !== 'undefined' &&
-      globalThis.Buffer &&
-      typeof globalThis.Buffer.byteLength === 'function'
-    ) {
-      return globalThis.Buffer.byteLength(text, 'utf8');
-    }
-    if (typeof globalThis !== 'undefined' && typeof globalThis.TextEncoder === 'function') {
-      return new globalThis.TextEncoder().encode(text).length;
-    }
-  } catch (_) {
-    // Fall back to conservative UTF-16 estimate below
-  }
-  return text.length * 2;
-}
-
 function normalizeIgnoredTitle(title) {
   return String(title || '')
     .trim()
@@ -2171,10 +2152,7 @@ function saveIgnoredEvents(list) {
     }
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
       var serialized = JSON.stringify(entries);
-      while (
-        entries.length > 0 &&
-        estimatePropertyUtf8Bytes(serialized) > MAX_IGNORED_PROPERTY_BYTES
-      ) {
+      while (entries.length > 0 && getUtf8ByteLength(serialized) > MAX_IGNORED_PROPERTY_BYTES) {
         entries.shift();
         serialized = JSON.stringify(entries);
       }
@@ -2709,18 +2687,14 @@ function mergeEventReminders(existingReminders, desiredEntries, options) {
 }
 
 /**
- * Builds the Calendar API v3 reminders object for configured reminder preferences,
- * preserving any pre-existing email, SMS, or popup overrides on the event.
- * Returns `{ useDefault: false, overrides: [] }` when remindersMuted is true,
- * or null when reminders are empty and not explicitly muted.
+ * Pure parser for polymorphic `(prefs, timeZone)` arguments shared across
+ * reminder payload builders and appliers. Never reads UserProperties.
  *
- * @param {Object} event Calendar v3 Event resource
- * @param {number[]} [reminders]
- * @param {Object|string} [prefs] Optional `{ remindersMuted, alertHour, reminderChannel, timeZone }` or fallback IANA timezone
- * @param {string} [timeZone] Optional fallback IANA timezone (used only when event.start.timeZone is absent)
- * @return {Object|null}
+ * @param {Object|string} [prefs]
+ * @param {string} [timeZone]
+ * @return {{ _parsedReminderArgs: boolean, prefsObj: Object|undefined, fallbackTimeZone: string }}
  */
-function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
+function parseReminderPrefsArg(prefs, timeZone) {
   var fallbackTimeZone = typeof timeZone === 'string' ? timeZone : '';
   var prefsObj = prefs;
   if (typeof prefs === 'string') {
@@ -2734,12 +2708,34 @@ function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
   ) {
     fallbackTimeZone = prefs.timeZone;
   }
-  var resolvedPrefs =
-    prefsObj && typeof prefsObj === 'object'
-      ? prefsObj
-      : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
+  return {
+    _parsedReminderArgs: true,
+    prefsObj: prefsObj && typeof prefsObj === 'object' ? prefsObj : undefined,
+    fallbackTimeZone: fallbackTimeZone,
+  };
+}
+
+/**
+ * Resolves normalized reminder options from polymorphic `(reminders, prefs, timeZone)` arguments.
+ *
+ * @param {number[]} [reminders]
+ * @param {Object|string} [prefs]
+ * @param {string} [timeZone]
+ * @param {{ includeRecipientOverride?: boolean }} [options]
+ * @return {{ prefsObj: Object|undefined, resolvedPrefs: Object, list: number[], isMuted: boolean, alertHour: number, channel: string, fallbackTimeZone: string }}
+ */
+function resolveReminderOptions(reminders, prefs, timeZone, options) {
+  var parsed =
+    prefs && typeof prefs === 'object' && prefs._parsedReminderArgs === true
+      ? prefs
+      : parseReminderPrefsArg(prefs, timeZone);
+  var prefsObj = parsed.prefsObj;
+  var resolvedPrefs = prefsObj
+    ? prefsObj
+    : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
   var recipientOverride = null;
-  if (prefsObj && typeof prefsObj === 'object') {
+  var applyRecipientOverride = !(options && options.includeRecipientOverride === false);
+  if (applyRecipientOverride && prefsObj) {
     if (Array.isArray(prefsObj.recipientReminderDays)) {
       recipientOverride = sanitizeRecipientReminderDays(prefsObj.recipientReminderDays);
     } else if (typeof prefsObj.recipientName === 'string' && prefsObj.recipientName.trim()) {
@@ -2752,30 +2748,65 @@ function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
       : Array.isArray(reminders)
         ? reminders
         : resolvedPrefs.reminders;
-  if (resolvedPrefs.remindersMuted === true) {
-    return {
-      useDefault: false,
-      overrides: [],
-    };
-  }
-  if (!Array.isArray(list) || list.length === 0) {
-    return null;
-  }
-  var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
-  var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
-  var methods = channel === 'both' ? ['popup', 'email'] : [channel];
-  var effectiveTimeZone =
+  return {
+    prefsObj: prefsObj,
+    resolvedPrefs: resolvedPrefs,
+    list: list,
+    isMuted: resolvedPrefs.remindersMuted === true,
+    alertHour: normalizeAlertHour(resolvedPrefs.alertHour),
+    channel: normalizeReminderChannel(resolvedPrefs.reminderChannel),
+    fallbackTimeZone: parsed.fallbackTimeZone,
+  };
+}
+
+/**
+ * Resolves the effective IANA timezone for a Calendar v3 event with optional fallback.
+ *
+ * @param {Object} event
+ * @param {string} [fallbackTimeZone]
+ * @return {string|undefined}
+ */
+function resolveEventEffectiveTimeZone(event, fallbackTimeZone) {
+  return (
     (event &&
       event.start &&
       typeof event.start.timeZone === 'string' &&
       event.start.timeZone.trim()) ||
     (fallbackTimeZone && fallbackTimeZone.trim()) ||
-    undefined;
+    undefined
+  );
+}
+
+/**
+ * Builds the Calendar API v3 reminders object for configured reminder preferences,
+ * preserving any pre-existing email, SMS, or popup overrides on the event.
+ * Returns `{ useDefault: false, overrides: [] }` when remindersMuted is true,
+ * or null when reminders are empty and not explicitly muted.
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @param {number[]} [reminders]
+ * @param {Object|string} [prefs] Optional `{ remindersMuted, alertHour, reminderChannel, timeZone }` or fallback IANA timezone
+ * @param {string} [timeZone] Optional fallback IANA timezone (used only when event.start.timeZone is absent)
+ * @return {Object|null}
+ */
+function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
+  var opts = resolveReminderOptions(reminders, prefs, timeZone);
+  if (opts.isMuted) {
+    return {
+      useDefault: false,
+      overrides: [],
+    };
+  }
+  if (!Array.isArray(opts.list) || opts.list.length === 0) {
+    return null;
+  }
+  var methods = opts.channel === 'both' ? ['popup', 'email'] : [opts.channel];
+  var effectiveTimeZone = resolveEventEffectiveTimeZone(event, opts.fallbackTimeZone);
   var desiredOverrides = [];
-  for (var i = 0; i < list.length; i++) {
-    var days = Number(list[i]);
+  for (var i = 0; i < opts.list.length; i++) {
+    var days = Number(opts.list[i]);
     if (!isNaN(days) && days >= 0) {
-      var mins = getReminderMinutesForHour(event, days, alertHour, effectiveTimeZone);
+      var mins = getReminderMinutesForHour(event, days, opts.alertHour, effectiveTimeZone);
       for (var m = 0; m < methods.length && desiredOverrides.length < 5; m++) {
         desiredOverrides.push({ method: methods[m], minutes: mins });
       }
@@ -2795,50 +2826,14 @@ function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
  * @return {boolean}
  */
 function remindersAlreadyMatch(event, reminders, prefs, timeZone) {
-  var fallbackTimeZone = typeof timeZone === 'string' ? timeZone : '';
-  var prefsObj = prefs;
-  if (typeof prefs === 'string') {
-    fallbackTimeZone = prefs;
-    prefsObj = undefined;
-  } else if (
-    !fallbackTimeZone &&
-    prefs &&
-    typeof prefs === 'object' &&
-    typeof prefs.timeZone === 'string'
-  ) {
-    fallbackTimeZone = prefs.timeZone;
-  }
-  var resolvedPrefs =
-    prefsObj && typeof prefsObj === 'object'
-      ? prefsObj
-      : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
-  var recipientOverride = null;
-  if (prefsObj && typeof prefsObj === 'object') {
-    if (Array.isArray(prefsObj.recipientReminderDays)) {
-      recipientOverride = sanitizeRecipientReminderDays(prefsObj.recipientReminderDays);
-    } else if (typeof prefsObj.recipientName === 'string' && prefsObj.recipientName.trim()) {
-      recipientOverride = getRecipientReminderDays(prefsObj.recipientName, prefsObj.userPropsMap);
-    }
-  }
-  var list =
-    recipientOverride && recipientOverride.length > 0
-      ? recipientOverride
-      : Array.isArray(reminders)
-        ? reminders
-        : resolvedPrefs.reminders;
-  var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
-  var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
-  var isMuted = resolvedPrefs.remindersMuted === true;
+  var opts = resolveReminderOptions(reminders, prefs, timeZone);
   var calcFn = function (evt, d) {
-    var evtTz =
-      (evt && evt.start && typeof evt.start.timeZone === 'string' && evt.start.timeZone.trim()) ||
-      (fallbackTimeZone && fallbackTimeZone.trim()) ||
-      undefined;
-    return getReminderMinutesForHour(evt, d, alertHour, evtTz);
+    var evtTz = resolveEventEffectiveTimeZone(evt, opts.fallbackTimeZone);
+    return getReminderMinutesForHour(evt, d, opts.alertHour, evtTz);
   };
-  return getBatchSyncHelper().remindersAlreadyMatch(event, list, calcFn, {
-    remindersMuted: isMuted,
-    reminderChannel: channel,
+  return getBatchSyncHelper().remindersAlreadyMatch(event, opts.list, calcFn, {
+    remindersMuted: opts.isMuted,
+    reminderChannel: opts.channel,
   });
 }
 
@@ -3046,22 +3041,10 @@ function clearEventPopupReminders(event, calendarId) {
  */
 function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
   if (!event) return;
-  var fallbackTimeZone = typeof timeZone === 'string' ? timeZone : '';
-  var prefsObj = prefs;
-  if (typeof prefs === 'string') {
-    fallbackTimeZone = prefs;
-    prefsObj = undefined;
-  } else if (
-    !fallbackTimeZone &&
-    prefs &&
-    typeof prefs === 'object' &&
-    typeof prefs.timeZone === 'string'
-  ) {
-    fallbackTimeZone = prefs.timeZone;
-  }
+  var parsed = parseReminderPrefsArg(prefs, timeZone);
   var preloadedGiftHistory =
-    prefsObj && typeof prefsObj === 'object' && Array.isArray(prefsObj.giftHistory)
-      ? prefsObj.giftHistory
+    parsed.prefsObj && Array.isArray(parsed.prefsObj.giftHistory)
+      ? parsed.prefsObj.giftHistory
       : undefined;
   if (isEventMarkedGiftSent(event, undefined, preloadedGiftHistory)) {
     logAddOnInfo(
@@ -3069,21 +3052,16 @@ function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
     );
     return;
   }
-  var resolvedPrefs =
-    prefsObj && typeof prefsObj === 'object'
-      ? prefsObj
-      : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
-  var list = Array.isArray(reminders) ? reminders : resolvedPrefs.reminders;
-  var isMuted = resolvedPrefs.remindersMuted === true;
-  var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
-  var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
-  var effectiveTimeZone =
-    (event &&
-      event.start &&
-      typeof event.start.timeZone === 'string' &&
-      event.start.timeZone.trim()) ||
-    (fallbackTimeZone && fallbackTimeZone.trim()) ||
-    undefined;
+  var opts = resolveReminderOptions(reminders, parsed, undefined, {
+    includeRecipientOverride: false,
+  });
+  var resolvedPrefs = opts.resolvedPrefs;
+  var list = opts.list;
+  var isMuted = opts.isMuted;
+  var alertHour = opts.alertHour;
+  var channel = opts.channel;
+  var fallbackTimeZone = opts.fallbackTimeZone;
+  var effectiveTimeZone = resolveEventEffectiveTimeZone(event, fallbackTimeZone);
 
   // Support legacy event objects exposing CalendarEvent-style reminder methods
   if (typeof event.removeAllReminders === 'function') {
@@ -3974,8 +3952,10 @@ function parseSyncWindowDays(e) {
  * @param {Object} e
  * @return {CardService.Card}
  */
-function onCalendarHomepage(_e) {
+function onCalendarHomepage(_e, renderOptions) {
   try {
+    var renderOpts = renderOptions && typeof renderOptions === 'object' ? renderOptions : {};
+    var expandReminderSettings = renderOpts.expandReminderSettings === true;
     var homeCore = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
     var homeScriptProps = readScriptPropertiesBulk();
     hydratePartnerCredentialsFromScriptProperties(homeCore, homeScriptProps);
@@ -4206,8 +4186,10 @@ function onCalendarHomepage(_e) {
         includeSyncButton: false,
         syncWindowDays: defaultWindowDays,
         recipientRegion: homeEffectiveRegion,
-        collapsible: true,
+        sourceCard: 'homepage',
+        collapsible: !expandReminderSettings,
         numUncollapsibleWidgets: 0,
+        reminderSaveState: renderOpts.reminderSaveState || null,
       };
       var homeReminders;
       if (homeUserProps) {
@@ -4315,10 +4297,46 @@ function configureCollapsibleSection(section, numUncollapsibleWidgets) {
 }
 
 /**
- * Creates a reusable CardSection for reminder notification & weekly sync preferences in the sidebar.
+ * Formats reminder lead days for inline status copy (e.g. "14 and 7 days", "Same Day").
+ *
+ * @param {number[]} daysList
+ * @return {string}
+ */
+function formatReminderLeadDaysSummary(daysList) {
+  if (!Array.isArray(daysList) || daysList.length === 0) {
+    return '';
+  }
+  var numericDays = daysList
+    .map(function (d) {
+      return Number(d);
+    })
+    .filter(function (d) {
+      return !isNaN(d) && d >= 0;
+    });
+  if (numericDays.length === 0) {
+    return '';
+  }
+  if (numericDays.length === 2 && numericDays[0] > 0 && numericDays[1] > 0) {
+    return numericDays[0] + ' and ' + numericDays[1] + ' days';
+  }
+  var labels = numericDays.map(function (d) {
+    if (d === 0) return 'Same Day';
+    return d === 1 ? '1 day' : d + ' days';
+  });
+  if (labels.length === 1) {
+    return labels[0];
+  }
+  if (labels.length === 2) {
+    return labels[0] + ' and ' + labels[1];
+  }
+  return labels.slice(0, -1).join(', ') + ', and ' + labels[labels.length - 1];
+}
+
+/**
+ * Helper to create the Reminder & Sync Settings section.
  *
  * @param {number[]} [currentReminders]
- * @param {{ includeSyncWindow?: boolean, includeSyncButton?: boolean, collapsible?: boolean, numUncollapsibleWidgets?: number }} [options]
+ * @param {{ includeSyncWindow?: boolean, includeSyncButton?: boolean, collapsible?: boolean, numUncollapsibleWidgets?: number, sourceCard?: string, calendarId?: string, eventId?: string, reminderSaveState?: Object }} [options]
  */
 function createReminderSettingsSection(currentReminders, options) {
   try {
@@ -4495,6 +4513,32 @@ function createReminderSettingsSection(currentReminders, options) {
       )
     );
 
+    var saveState =
+      opts.reminderSaveState && typeof opts.reminderSaveState === 'object'
+        ? opts.reminderSaveState
+        : null;
+    var inlineStatusText = '';
+    if (isMuted) {
+      inlineStatusText =
+        '<b>Status:</b> Reminders are muted. Enable Reminders or select at least one lead day and save to resume alerts.';
+    } else if (reminderChannel === 'both') {
+      var daysSummary = formatReminderLeadDaysSummary(reminders);
+      if (saveState && saveState.wasCappedForBoth) {
+        inlineStatusText =
+          '<b>Note:</b> Capped to 2 lead days' +
+          (daysSummary ? ' (' + daysSummary + ')' : '') +
+          ' for Both channels. Google Calendar allows up to 5 reminders per event.';
+      } else {
+        inlineStatusText =
+          '<b>Note:</b> Both channels (Popup + Email) are limited to 2 lead days' +
+          (daysSummary ? ' (currently ' + daysSummary + ')' : '') +
+          '. Google Calendar allows up to 5 reminders per event.';
+      }
+    }
+    if (inlineStatusText) {
+      settingsSection.addWidget(CardService.newTextParagraph().setText(inlineStatusText));
+    }
+
     var weeklySwitch = CardService.newSelectionInput().setFieldName('weeklyAutoSync');
     if (switchType && typeof weeklySwitch.setType === 'function') {
       weeklySwitch.setType(switchType);
@@ -4529,10 +4573,28 @@ function createReminderSettingsSection(currentReminders, options) {
     );
     settingsSection.addWidget(autoEnrichSwitch);
 
+    var saveAction = CardService.newAction().setFunctionName('onSaveAddonSettings');
+    var saveActionParams = {};
+    if (opts.sourceCard) {
+      saveActionParams.sourceCard = String(opts.sourceCard);
+    }
+    if (opts.calendarId) {
+      saveActionParams.calendarId = String(opts.calendarId);
+    }
+    if (opts.eventId) {
+      saveActionParams.eventId = String(opts.eventId);
+    }
+    if (
+      Object.keys(saveActionParams).length > 0 &&
+      typeof saveAction.setParameters === 'function'
+    ) {
+      saveAction.setParameters(saveActionParams);
+    }
+
     var saveBtn = CardService.newTextButton()
       .setText('Save Reminder Settings')
       .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-      .setOnClickAction(CardService.newAction().setFunctionName('onSaveAddonSettings'));
+      .setOnClickAction(saveAction);
 
     var buttonSet = CardService.newButtonSet().addButton(saveBtn);
     if (includeSyncButton) {
@@ -5418,9 +5480,114 @@ function onSaveAddonSettings(e) {
       '). Existing enriched events update when you re-sync.';
   }
 
-  return CardService.newActionResponseBuilder()
-    .setNotification(CardService.newNotification().setText(notificationText))
-    .build();
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText(notificationText)
+  );
+  if (typeof responseBuilder.setStateChanged === 'function') {
+    responseBuilder.setStateChanged(true);
+  }
+
+  if (
+    typeof CardService !== 'undefined' &&
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    try {
+      var params = (e && e.parameters) || {};
+      var sourceCard = params.sourceCard ? String(params.sourceCard) : '';
+      var calendarId =
+        (params.calendarId ? String(params.calendarId) : '') ||
+        (e && e.calendar && e.calendar.calendarId ? String(e.calendar.calendarId) : '');
+      var eventId =
+        (params.eventId ? String(params.eventId) : '') ||
+        (e && e.calendar && (e.calendar.id || e.calendar.eventId)
+          ? String(e.calendar.id || e.calendar.eventId)
+          : '');
+      var reminderSaveState = {
+        wasCappedForBoth: wasCappedForBoth,
+        remindersMuted: remindersMuted,
+        reminders: finalReminders,
+        reminderChannel: reminderChannel,
+      };
+      var refreshedCard = null;
+
+      if (sourceCard === 'celebration' && eventId) {
+        var targetCalId = calendarId || 'primary';
+        var celebrationEvent = findCalendarEvent(targetCalId, eventId);
+        var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+        if (celebrationEvent && core) {
+          var freshScriptProps = readScriptPropertiesBulk();
+          hydratePartnerCredentialsFromScriptProperties(core, freshScriptProps);
+          var freshUserProps = readUserPropertiesBulk();
+          var classification = core.classifyEvent(
+            celebrationEvent.summary || '',
+            celebrationEvent.description || '',
+            getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
+          );
+          if (classification && classification.isCelebration) {
+            var resolvedCalId = celebrationEvent._calendarId || targetCalId;
+            var resolvedEvtId = celebrationEvent.id || eventId;
+            var userLocale =
+              (e && e.commonEventObject && e.commonEventObject.userLocale) ||
+              params.userLocale ||
+              params.locale ||
+              '';
+            var hydratedProfile = classification.recipientName
+              ? getGasRecipientProfile(classification.recipientName, freshUserProps)
+              : null;
+            var initialGreetingOptions = hydratedProfile
+              ? {
+                  tone: hydratedProfile.tone,
+                  relationship: hydratedProfile.relationship,
+                  notes: hydratedProfile.notes,
+                }
+              : null;
+            refreshedCard = buildCelebrationCard(
+              celebrationEvent,
+              classification,
+              core,
+              resolvedCalId,
+              resolvedEvtId,
+              userLocale,
+              initialGreetingOptions,
+              isAlreadyEnriched(celebrationEvent.description || ''),
+              finalReminders,
+              {
+                userProps: freshUserProps,
+                scriptProps: freshScriptProps,
+                expandReminderSettings: true,
+                reminderSaveState: reminderSaveState,
+              }
+            );
+          }
+        }
+      }
+
+      if (!refreshedCard) {
+        refreshedCard = onCalendarHomepage(e, {
+          expandReminderSettings: true,
+          reminderSaveState: reminderSaveState,
+        });
+      }
+
+      if (refreshedCard) {
+        var nav = CardService.newNavigation();
+        if (nav && typeof nav.updateCard === 'function') {
+          nav.updateCard(refreshedCard);
+          responseBuilder.setNavigation(nav);
+        }
+      }
+    } catch (rebuildErr) {
+      logAddOnWarn(
+        'AddOn:onSaveAddonSettings',
+        '[Auto-Gifter] Note rebuilding card after saving settings: ' + rebuildErr,
+        {},
+        rebuildErr
+      );
+    }
+  }
+
+  return responseBuilder.build();
 }
 
 /**
@@ -6666,12 +6833,17 @@ function buildCelebrationCard(
     card.addSection(historySection);
   }
 
+  var expandReminderSettings = propCtx.expandReminderSettings === true;
   var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders, {
-    collapsible: true,
+    collapsible: !expandReminderSettings,
     numUncollapsibleWidgets: 0,
     recipientRegion: resolvedRegion,
     regionActionParams: eventActionParams,
+    sourceCard: 'celebration',
+    calendarId: String(targetCalId || ''),
+    eventId: String(targetEvtId || ''),
     userProps: userProps,
+    reminderSaveState: propCtx.reminderSaveState || null,
   });
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
@@ -8045,15 +8217,6 @@ function sanitizeGasClaimLink(rawUrl, coreArg) {
   return /^https:\/\/[^\s]+$/i.test(s) ? s : '';
 }
 
-function measureUtf8Bytes(str) {
-  if (!str) return 0;
-  try {
-    return encodeURIComponent(String(str)).replace(/%[A-F\d]{2}/gi, 'U').length;
-  } catch (_) {
-    return String(str).length * 2;
-  }
-}
-
 function normalizeGasRecipientKey(recipientName) {
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   if (core && typeof core.normalizeRecipientKey === 'function') {
@@ -8207,7 +8370,7 @@ function saveGasRecipientProfile(recipientName, patch, preloadedUserProps) {
 
   // Enforce bounded JSON byte cap safely below 9 KB
   var serialized = JSON.stringify(map);
-  while (measureUtf8Bytes(serialized) > MAX_GAS_RECIPIENT_PROFILES_BYTES) {
+  while (getUtf8ByteLength(serialized) > MAX_GAS_RECIPIENT_PROFILES_BYTES) {
     var keys = Object.keys(map);
     if (keys.length <= 1) {
       break;
