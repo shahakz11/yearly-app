@@ -3592,6 +3592,36 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     });
   });
 
+  describe('recipientRegion setting persistence', () => {
+    it('defaults recipientRegion to null in DEFAULT_SETTINGS', async () => {
+      expect(storage.DEFAULT_SETTINGS.recipientRegion).toBeNull();
+      const settings = await storage.getSettings();
+      expect(settings.recipientRegion).toBeNull();
+    });
+
+    it('persists normalized recipientRegion to chrome.storage.sync and reads it back', async () => {
+      await storage.saveSettings({ recipientRegion: 'global' });
+      const afterGlobal = await storage.getSettings();
+      expect(afterGlobal.recipientRegion).toBe('GLOBAL');
+      expect(mockChrome.storage.sync.set).toHaveBeenCalledWith(
+        expect.objectContaining({ recipientRegion: 'GLOBAL' }),
+        expect.any(Function)
+      );
+
+      await storage.saveSettings({ recipientRegion: 'us' });
+      const afterUs = await storage.getSettings();
+      expect(afterUs.recipientRegion).toBe('US');
+      expect(mockChrome.storage.sync.set).toHaveBeenCalledWith(
+        expect.objectContaining({ recipientRegion: 'US' }),
+        expect.any(Function)
+      );
+
+      await storage.saveSettings({ recipientRegion: 'invalid-region' });
+      const afterInvalid = await storage.getSettings();
+      expect(afterInvalid.recipientRegion).toBeNull();
+    });
+  });
+
   describe('Cache preservation on sync failure, fetch timeouts, and network retries', () => {
     const emailPrimaryCal = {
       id: 'alice@example.com',

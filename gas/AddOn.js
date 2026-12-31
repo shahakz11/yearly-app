@@ -975,6 +975,93 @@ function saveUserReminderPreferences(prefs) {
   } catch (_) {}
 }
 
+var RECIPIENT_REGION_PROP_KEY = 'autogifter_recipient_region';
+
+/**
+ * Normalizes a persisted or form-submitted recipient region value to 'US', 'GLOBAL', or ''.
+ *
+ * @param {*} value
+ * @return {string}
+ */
+function normalizeGasRecipientRegion(value) {
+  if (typeof value !== 'string') return '';
+  var upper = value.trim().toUpperCase();
+  if (upper === 'US' || upper === 'CA') return 'US';
+  if (upper === 'GLOBAL' || upper === 'INTL' || upper === 'INTERNATIONAL') return 'GLOBAL';
+  return '';
+}
+
+/**
+ * Parses persisted recipient region from a bulk UserProperties map without extra RPCs.
+ *
+ * @param {Object|null} userPropsMap
+ * @return {string}
+ */
+function parseUserRecipientRegionFromMap(userPropsMap) {
+  if (!userPropsMap || typeof userPropsMap !== 'object') return '';
+  return normalizeGasRecipientRegion(userPropsMap[RECIPIENT_REGION_PROP_KEY]);
+}
+
+/**
+ * Reads the user's persisted recipient region preference from UserProperties.
+ *
+ * @param {Object|null} [userPropsMap]
+ * @return {string} 'US', 'GLOBAL', or '' when unset
+ */
+function getUserRecipientRegion(userPropsMap) {
+  if (userPropsMap && typeof userPropsMap === 'object') {
+    return parseUserRecipientRegionFromMap(userPropsMap);
+  }
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      var raw = PropertiesService.getUserProperties().getProperty(RECIPIENT_REGION_PROP_KEY);
+      return normalizeGasRecipientRegion(raw);
+    }
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      throw err;
+    }
+  }
+  return '';
+}
+
+/**
+ * Persists the user's recipient region preference ('US' or 'GLOBAL') to UserProperties.
+ *
+ * @param {string} region
+ * @return {string}
+ */
+function saveUserRecipientRegion(region) {
+  var normalized = normalizeGasRecipientRegion(region) || 'US';
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      PropertiesService.getUserProperties().setProperty(RECIPIENT_REGION_PROP_KEY, normalized);
+    }
+  } catch (_) {}
+  return normalized;
+}
+
+/**
+ * Resolves the effective gifting region for Workspace Add-on cards:
+ * explicit override -> persisted UserProperties preference -> locale detection.
+ *
+ * @param {Object|null} core
+ * @param {string} [userLocale]
+ * @param {string} [explicitRegion]
+ * @param {Object|null} [userPropsMap]
+ * @return {string}
+ */
+function resolveEffectiveGasRegion(core, userLocale, explicitRegion, userPropsMap) {
+  var explicit = normalizeGasRecipientRegion(explicitRegion);
+  if (explicit) return explicit;
+  var saved = getUserRecipientRegion(userPropsMap);
+  if (saved) return saved;
+  if (core && typeof core.detectUserRegion === 'function') {
+    return core.detectUserRegion(userLocale);
+  }
+  return 'US';
+}
+
 /**
  * Default sync window in days for the Workspace Add-on (full year).
  */
@@ -3208,6 +3295,9 @@ function onCalendarHomepage(_e) {
       ? parseUserSyncWindowDaysFromMap(homeUserProps)
       : getUserSyncWindowDays();
     var homeAffiliateId = getConfiguredFloristAffiliateId(null, homeUserProps, homeScriptProps);
+    var homeLocale = (_e && _e.commonEventObject && _e.commonEventObject.userLocale) || '';
+    var homeEffectiveRegion = resolveEffectiveGasRegion(homeCore, homeLocale, null, homeUserProps);
+    var isHomeGlobalMode = homeEffectiveRegion === 'GLOBAL';
     var card = CardService.newCardBuilder().setHeader(
       buildCardHeader('Yearly 🌸', 'Calendar Gifting Assistant')
     );
@@ -3252,22 +3342,26 @@ function onCalendarHomepage(_e) {
       .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
       .setOnClickAction(CardService.newAction().setFunctionName('onSyncAllCelebrations'));
 
-    var browseFlowersBtn = CardService.newTextButton()
-      .setText('💐 Browse Flowers')
-      .setOpenLink(
-        CardService.newOpenLink()
-          .setUrl(
-            getBrowseFlowersUrl(null, {
-              surface: 'gas_addon',
-              occasion: 'general',
-              slot: 'browse',
-              affiliateId: homeAffiliateId,
-            })
-          )
-          .setOpenAs(CardService.OpenAs.FULL_SIZE)
-      );
+    var homeActionBtns = CardService.newButtonSet().addButton(syncBtn);
+    if (!isHomeGlobalMode) {
+      var browseFlowersBtn = CardService.newTextButton()
+        .setText('💐 Browse Flowers')
+        .setOpenLink(
+          CardService.newOpenLink()
+            .setUrl(
+              getBrowseFlowersUrl(null, {
+                surface: 'gas_addon',
+                occasion: 'general',
+                slot: 'browse',
+                affiliateId: homeAffiliateId,
+              })
+            )
+            .setOpenAs(CardService.OpenAs.FULL_SIZE)
+        );
+      homeActionBtns.addButton(browseFlowersBtn);
+    }
 
-    section.addWidget(CardService.newButtonSet().addButton(syncBtn).addButton(browseFlowersBtn));
+    section.addWidget(homeActionBtns);
 
     card.addSection(section);
     card.addSection(
@@ -3399,6 +3493,7 @@ function onCalendarHomepage(_e) {
         includeSyncWindow: false,
         includeSyncButton: false,
         syncWindowDays: defaultWindowDays,
+        recipientRegion: homeEffectiveRegion,
         collapsible: true,
         numUncollapsibleWidgets: 0,
       };
@@ -3450,7 +3545,9 @@ function onCalendarHomepage(_e) {
     }
 
     try {
-      var disclosureSec = createAffiliateDisclosureSection();
+      var disclosureSec = createAffiliateDisclosureSection(homeCore, {
+        isGlobalMode: isHomeGlobalMode,
+      });
       if (disclosureSec) {
         card.addSection(disclosureSec);
       }
@@ -3569,6 +3666,28 @@ function createReminderSettingsSection(currentReminders, options) {
       );
       settingsSection.addWidget(windowInput);
     }
+
+    var resolvedSettingsRegion =
+      normalizeGasRecipientRegion(opts.recipientRegion) ||
+      (opts.recipientRegion ? '' : getUserRecipientRegion()) ||
+      'US';
+    var regionInput = CardService.newSelectionInput().setFieldName('recipientRegion');
+    if (dropdownType && typeof regionInput.setType === 'function') {
+      regionInput.setType(dropdownType);
+    }
+    if (typeof regionInput.setTitle === 'function') {
+      regionInput.setTitle('Recipient Region');
+    }
+    regionInput.addItem('US & Canada', 'US', resolvedSettingsRegion !== 'GLOBAL');
+    regionInput.addItem('International', 'GLOBAL', resolvedSettingsRegion === 'GLOBAL');
+    if (typeof regionInput.setOnChangeAction === 'function') {
+      var regionChangeAction = CardService.newAction().setFunctionName('onSelectRecipientRegion');
+      if (opts.regionActionParams && typeof regionChangeAction.setParameters === 'function') {
+        regionChangeAction.setParameters(opts.regionActionParams);
+      }
+      regionInput.setOnChangeAction(regionChangeAction);
+    }
+    settingsSection.addWidget(regionInput);
 
     var enableSwitch = CardService.newSelectionInput().setFieldName('enableReminders');
     if (switchType && typeof enableSwitch.setType === 'function') {
@@ -3875,8 +3994,12 @@ function onForceReauthorization(e) {
 /**
  * Creates a compliant affiliate & partner disclosure section for add-on cards.
  */
-function createAffiliateDisclosureSection(coreArg) {
+function createAffiliateDisclosureSection(coreArg, options) {
   try {
+    var opts = options && typeof options === 'object' ? options : {};
+    if (opts.isGlobalMode) {
+      return null;
+    }
     var core = coreArg || _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
     var disclosureText =
       core && typeof core.buildAffiliateDisclosure === 'function'
@@ -4467,6 +4590,14 @@ function onSaveAddonSettings(e) {
     saveUserSyncWindowDays(rawSyncWindow);
   }
 
+  var rawRegion = formInputs.recipientRegion;
+  if (Array.isArray(rawRegion)) {
+    rawRegion = rawRegion[0];
+  }
+  if (rawRegion !== undefined && rawRegion !== null && rawRegion !== '') {
+    saveUserRecipientRegion(rawRegion);
+  }
+
   var rawWeekly = formInputs.weeklyAutoSync;
   var weeklyEnabled = false;
   if (Array.isArray(rawWeekly)) {
@@ -4623,15 +4754,22 @@ function buildCelebrationCard(
     ? userReminders
     : getUserReminderSettings();
 
+  var resolvedRegion = resolveEffectiveGasRegion(
+    core,
+    userLocale,
+    greetingOptions && greetingOptions.recipientRegion
+  );
+  var isGlobalManualMode = resolvedRegion === 'GLOBAL';
+
   var surfaceInfo =
     core && typeof core.getPartnersForSurface === 'function'
-      ? core.getPartnersForSurface({ locale: userLocale })
+      ? core.getPartnersForSurface({ region: resolvedRegion, locale: userLocale })
       : {
-          region: 'US',
-          isNorthAmerica: true,
-          prioritizeDigitalGiftCards: false,
+          region: resolvedRegion || 'US',
+          isNorthAmerica: !isGlobalManualMode,
+          prioritizeDigitalGiftCards: isGlobalManualMode,
           digitalGiftCards: [],
-          floralAvailableInRegion: true,
+          floralAvailableInRegion: !isGlobalManualMode,
           floralNotice: 'Hand-delivered across the US & Canada • Starting at $79.95',
         };
 
@@ -4639,6 +4777,7 @@ function buildCelebrationCard(
     core && typeof core.evaluateDeliveryPolicy === 'function'
       ? core.evaluateDeliveryPolicy({
           eventDate: eventStartDate,
+          region: resolvedRegion,
           locale: userLocale,
           now: localNow,
         })
@@ -4654,6 +4793,7 @@ function buildCelebrationCard(
           digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
         };
   var shouldPrioritizeDigital = Boolean(
+    isGlobalManualMode ||
     (surfaceInfo && surfaceInfo.prioritizeDigitalGiftCards) ||
     (deliveryPolicy && deliveryPolicy.recommendDigitalGiftCard)
   );
@@ -4664,14 +4804,16 @@ function buildCelebrationCard(
   var activeBudgetFilter =
     greetingOptions && greetingOptions.budgetFilter ? String(greetingOptions.budgetFilter) : 'all';
   var affiliateId = getConfiguredFloristAffiliateId(core);
-  var bestsellers =
-    activeBudgetFilter === 'all' && core.getBestsellers
+  var bestsellers = isGlobalManualMode
+    ? []
+    : activeBudgetFilter === 'all' && core.getBestsellers
       ? core.getBestsellers(occasionCategory, 3)
       : core && typeof core.queryUnifiedCatalog === 'function'
         ? core.queryUnifiedCatalog({
             occasion: occasionCategory,
             category: 'flowers',
             budget: activeBudgetFilter,
+            region: resolvedRegion,
             locale: userLocale,
             surface: 'gas_addon',
             affiliateId: affiliateId,
@@ -4687,6 +4829,7 @@ function buildCelebrationCard(
           occasion: occasionCategory,
           category: 'gift_card',
           budget: activeBudgetFilter,
+          region: resolvedRegion,
           locale: userLocale,
           surface: 'gas_addon',
           recipientName: recipientName,
@@ -5409,7 +5552,7 @@ function buildCelebrationCard(
   }
 
   var emptyGiftsSection = null;
-  if (bestsellers.length === 0 && unifiedGiftCards.length === 0) {
+  if (!isGlobalManualMode && bestsellers.length === 0 && unifiedGiftCards.length === 0) {
     emptyGiftsSection = CardService.newCardSection().setHeader('🎁 Gift Recommendations');
     if (!budgetDropdownAdded) {
       var emptyBudgetWidget = buildBudgetFilterDropdownWidget();
@@ -5463,7 +5606,31 @@ function buildCelebrationCard(
     );
   }
 
-  if (shouldPrioritizeDigital && giftCardSection) {
+  if (isGlobalManualMode && !giftCardSection && !addresslessSection) {
+    var intlEmptySection = CardService.newCardSection().setHeader('🌍 Global Digital Gifts');
+    intlEmptySection.addWidget(
+      CardService.newDecoratedText()
+        .setText('<b>International mode active</b>')
+        .setBottomLabel(
+          'US & Canada floral delivery is hidden. Switch to US & Canada if your recipient is in North America.'
+        )
+        .setWrapText(true)
+    );
+    var switchToUsParams = Object.assign({}, eventActionParams, { recipientRegion: 'US' });
+    intlEmptySection.addWidget(
+      CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Switch to US & Canada')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onSelectRecipientRegion')
+              .setParameters(switchToUsParams)
+          )
+      )
+    );
+    card.addSection(intlEmptySection);
+  } else if (shouldPrioritizeDigital && giftCardSection) {
     card.addSection(giftCardSection);
     if (addresslessSection) {
       card.addSection(addresslessSection);
@@ -5567,11 +5734,15 @@ function buildCelebrationCard(
   var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders, {
     collapsible: true,
     numUncollapsibleWidgets: 0,
+    recipientRegion: resolvedRegion,
+    regionActionParams: eventActionParams,
   });
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
   }
-  var disclosureSection = createAffiliateDisclosureSection(core);
+  var disclosureSection = createAffiliateDisclosureSection(core, {
+    isGlobalMode: isGlobalManualMode,
+  });
   if (disclosureSection) {
     card.addSection(disclosureSection);
   }
@@ -7063,6 +7234,7 @@ function buildUpdatedGreetingResponse(
         notes: resolvedNotes,
         greeting: greeting,
         budgetFilter: params.budgetFilter || 'all',
+        recipientRegion: params.recipientRegion || undefined,
         variantIndex: safeVariantIndex,
         includeGiftLink: includeGiftLink,
       }
@@ -7542,6 +7714,48 @@ function onSelectBudgetFilter(e) {
     undefined,
     'Filtered gifts: ' + (budgetLabels[selectedBudget] || 'All Budgets')
   );
+}
+
+/**
+ * CardService action callback when the user switches Recipient Region ('US' or 'GLOBAL'),
+ * persisting the preference in UserProperties and re-rendering the active card.
+ */
+function onSelectRecipientRegion(e) {
+  var params = (e && e.parameters) || {};
+  var rawRegion =
+    extractCardFormStringInput(e, 'recipientRegion') || params.recipientRegion || 'US';
+  var selectedRegion = saveUserRecipientRegion(rawRegion);
+  var regionLabel = selectedRegion === 'GLOBAL' ? 'International' : 'US & Canada';
+
+  if (params.eventId) {
+    var nextParams = {
+      calendarId: params.calendarId || 'primary',
+      eventId: params.eventId || '',
+      recipientName: params.recipientName || 'Friend',
+      celebrationType: params.celebrationType || 'birthday',
+      occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
+      milestoneNumber: params.milestoneNumber || '',
+      milestoneLabel: params.milestoneLabel || '',
+      isMilestone: params.isMilestone || 'false',
+      userLocale: params.userLocale || '',
+      recipientRegion: selectedRegion,
+      includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
+    };
+    return buildUpdatedGreetingResponse(
+      nextParams,
+      params.currentTone || 'warm',
+      params.relationship || 'friend',
+      undefined,
+      'Recipient region set to ' + regionLabel
+    );
+  }
+
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().updateCard(onCalendarHomepage(e)))
+    .setNotification(
+      CardService.newNotification().setText('Recipient region set to ' + regionLabel)
+    )
+    .build();
 }
 
 /**
@@ -9256,6 +9470,10 @@ if (typeof module !== 'undefined' && module.exports) {
     saveUserReminderSettings: saveUserReminderSettings,
     getUserReminderPreferences: getUserReminderPreferences,
     saveUserReminderPreferences: saveUserReminderPreferences,
+    RECIPIENT_REGION_PROP_KEY: RECIPIENT_REGION_PROP_KEY,
+    getUserRecipientRegion: getUserRecipientRegion,
+    saveUserRecipientRegion: saveUserRecipientRegion,
+    onSelectRecipientRegion: onSelectRecipientRegion,
     getUserSyncWindowDays: getUserSyncWindowDays,
     saveUserSyncWindowDays: saveUserSyncWindowDays,
     getWeeklyAutoSyncEnabled: getWeeklyAutoSyncEnabled,

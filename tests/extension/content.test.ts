@@ -3903,4 +3903,146 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       }
     });
   });
+
+  describe('Recipient region persistence, cross-surface sync, and zero-FloristOne International mode', () => {
+    it('persists recipientRegion to chrome.storage.sync, syncs live on storage.onChanged, and blocks all FloristOne leaks in International mode', () => {
+      const syncStore: Record<string, any> = { recipientRegion: 'GLOBAL' };
+      const changeListeners: Array<(changes: any, areaName: string) => void> = [];
+      const origCore = (global as any).AutoGifterCore;
+      const origGetPartners = origCore?.getPartnersForSurface;
+
+      (global as any).chrome.storage = {
+        sync: {
+          get: jest.fn((keys: any, cb?: (res: any) => void) => {
+            const out: Record<string, any> = {};
+            const list = Array.isArray(keys) ? keys : [keys];
+            list.forEach((k: string) => {
+              if (k in syncStore) out[k] = syncStore[k];
+            });
+            if (cb) cb(out);
+            return Promise.resolve(out);
+          }),
+          set: jest.fn((obj: Record<string, any>, cb?: () => void) => {
+            Object.assign(syncStore, obj);
+            if (cb) cb();
+            return Promise.resolve();
+          }),
+        },
+        local: {
+          get: jest.fn((_keys: any, cb?: (res: any) => void) => {
+            if (cb) cb({});
+            return Promise.resolve({});
+          }),
+          set: jest.fn((_obj: any, cb?: () => void) => {
+            if (cb) cb();
+            return Promise.resolve();
+          }),
+        },
+        onChanged: {
+          addListener: jest.fn((fn: any) => changeListeners.push(fn)),
+        },
+      };
+
+      if (origCore) {
+        origCore.getPartnersForSurface = jest.fn((opts?: any) => {
+          const r = typeof opts === 'string' ? opts : opts?.region || 'US';
+          return {
+            partners: [],
+            digitalGiftCards: [],
+            isNorthAmerica: r === 'US' || r === 'CA',
+            region: r,
+            floralNotice: 'US & Canada delivery',
+          };
+        });
+      }
+
+      try {
+        jest.resetModules();
+        const freshContent = require('../../extension/content/content.js');
+        freshContent.openGiftModal({
+          recipientName: 'Aarav Patel',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Aarav Patel's Birthday",
+        });
+
+        const host = env.document.getElementById('autogifter-modal-host') as any;
+        expect(host).toBeTruthy();
+        const root = host.shadowRoot;
+
+        // Unified region labels
+        const regionLabel = root.querySelector('.autogifter-region-label');
+        expect(regionLabel?.textContent).toContain('Recipient Region');
+        const regionBtns = root.querySelectorAll('.autogifter-region-pill') as any[];
+        const usBtn = regionBtns.find(
+          (b: any) =>
+            (b.getAttribute && b.getAttribute('data-region') === 'US') ||
+            (b.dataset && b.dataset.region === 'US') ||
+            String(b.textContent || '').includes('US & Canada')
+        );
+        const globalBtn = regionBtns.find(
+          (b: any) =>
+            (b.getAttribute && b.getAttribute('data-region') === 'GLOBAL') ||
+            (b.dataset && b.dataset.region === 'GLOBAL') ||
+            String(b.textContent || '').includes('International')
+        );
+        expect(usBtn?.textContent).toContain('US & Canada');
+        expect(globalBtn?.textContent).toContain('International');
+        expect(globalBtn.classList.contains('active')).toBe(true);
+
+        // Zero floristone.com links anywhere in modal shadow DOM
+        const anchors = root.querySelectorAll('a');
+        const floristAnchors = anchors.filter((a: any) =>
+          String(a.href || a.getAttribute('href') || '')
+            .toLowerCase()
+            .includes('floristone.com')
+        );
+        expect(floristAnchors).toHaveLength(0);
+
+        // Affiliate disclosure and Flowers tab hidden; Gift Cards tab NOT disabled
+        const disclosure = root.querySelector('.autogifter-modal-disclosure') as any;
+        const tabs = root.querySelectorAll('.autogifter-tab-btn') as any[];
+        const flowersTab = tabs.find(
+          (b: any) =>
+            (b.getAttribute && b.getAttribute('data-tab') === 'flowers') ||
+            (b.dataset && b.dataset.tab === 'flowers') ||
+            String(b.textContent || '').includes('Flowers')
+        );
+        const giftCardsTab = tabs.find(
+          (b: any) =>
+            (b.getAttribute && b.getAttribute('data-tab') === 'giftcards') ||
+            (b.dataset && b.dataset.tab === 'giftcards') ||
+            String(b.textContent || '').includes('Gift Cards')
+        );
+        expect(disclosure.classList.contains('autogifter-panel-hidden')).toBe(true);
+        expect(flowersTab.classList.contains('autogifter-panel-hidden')).toBe(true);
+        expect(giftCardsTab.disabled).toBe(false);
+
+        // Clean international empty state with one-click Switch to US & Canada
+        const emptyState = root.querySelector('.autogifter-intl-empty-state');
+        expect(emptyState).toBeTruthy();
+        const switchBtn = root.querySelector('.autogifter-intl-switch-btn') as any;
+        expect(switchBtn).toBeTruthy();
+        expect(switchBtn.textContent).toContain('Switch to US & Canada');
+
+        // Clicking Switch to US & Canada updates region and persists 'US' to chrome.storage.sync
+        switchBtn.dispatchEvent({ type: 'click', stopPropagation: jest.fn() });
+        expect(syncStore.recipientRegion).toBe('US');
+        expect(usBtn.classList.contains('active')).toBe(true);
+        expect(disclosure.classList.contains('autogifter-panel-hidden')).toBe(false);
+        expect(flowersTab.classList.contains('autogifter-panel-hidden')).toBe(false);
+
+        // Live sync back to GLOBAL via chrome.storage.onChanged
+        changeListeners.forEach((fn) =>
+          fn({ recipientRegion: { oldValue: 'US', newValue: 'GLOBAL' } }, 'sync')
+        );
+        expect(globalBtn.classList.contains('active')).toBe(true);
+        expect(disclosure.classList.contains('autogifter-panel-hidden')).toBe(true);
+      } finally {
+        if (origCore && origGetPartners) {
+          origCore.getPartnersForSurface = origGetPartners;
+        }
+      }
+    });
+  });
 });

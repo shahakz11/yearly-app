@@ -122,6 +122,7 @@
       floristAffiliateId: '2026097209',
       syncWindowDays: 365,
       selectedCalendarIds: null,
+      recipientRegion: null,
     };
 
     var CACHE_UPDATED_AT_KEY = 'autogifter_cache_updated_at';
@@ -595,6 +596,14 @@
       return value !== false;
     }
 
+    function normalizeRecipientRegion(value) {
+      if (typeof value !== 'string') return null;
+      var upper = value.trim().toUpperCase();
+      if (upper === 'US' || upper === 'CA') return 'US';
+      if (upper === 'GLOBAL' || upper === 'INTL' || upper === 'INTERNATIONAL') return 'GLOBAL';
+      return null;
+    }
+
     function normalizeSettingsObject(obj) {
       if (!Array.isArray(obj.reminders)) {
         obj.reminders = [7, 3];
@@ -608,6 +617,7 @@
       obj.autoEnrichBackground = resolvedAutoEnrich;
       obj.syncWindowDays = normalizeSyncWindowDays(obj.syncWindowDays);
       obj.selectedCalendarIds = normalizeSelectedCalendarIds(obj.selectedCalendarIds);
+      obj.recipientRegion = normalizeRecipientRegion(obj.recipientRegion);
       return obj;
     }
 
@@ -1186,6 +1196,7 @@
           'gchatWebhookUrl',
           'syncWindowDays',
           'selectedCalendarIds',
+          'recipientRegion',
         ];
 
         if (chrome.storage.local) {

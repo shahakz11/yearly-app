@@ -979,7 +979,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       popup.setRegion('GLOBAL');
       const intlCard = celebrationsList?.querySelectorAll('.celebration-card')[0];
       expect(intlCard?.textContent).toContain('Global Digital Gift Cards');
-      expect(intlCard?.textContent).toContain('US & Canada only');
+      expect(intlCard?.textContent).not.toContain('FloristOne');
+      expect(intlCard?.querySelectorAll('.bouquet-card') || []).toHaveLength(0);
     } finally {
       core.resetPartnerCredentials();
       delete (global as any).AutoGifterTelemetry;
@@ -5051,6 +5052,166 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
       expect(emptyHint.innerHTML).toContain('Scan Calendar (Read-Only)');
       expect(emptyHint.innerHTML).not.toContain('Sync Calendar Celebrations');
+    });
+  });
+
+  describe('Recipient region persistence, cross-surface sync, and strict zero-FloristOne International mode', () => {
+    it('uses unified Recipient Region, US & Canada, and International labels in popup.html', () => {
+      const fs = require('fs');
+      const path = require('path');
+      const html = fs.readFileSync(
+        path.resolve(__dirname, '../../extension/popup/popup.html'),
+        'utf8'
+      );
+      expect(html).toContain('Recipient Region');
+      expect(html).toContain('US &amp; Canada');
+      expect(html).toContain('International');
+      expect(html).not.toContain('>🇺🇸 US/CA<');
+      expect(html).not.toContain('>🌍 Global<');
+    });
+
+    it('persists recipientRegion across init(), syncs via chrome.storage.onChanged, and eliminates FloristOne leaks in International mode', async () => {
+      const storageChangeListeners: Array<(changes: any, areaName: string) => void> = [];
+      (global as any).chrome.storage.onChanged = {
+        addListener: jest.fn((fn: any) => storageChangeListeners.push(fn)),
+      };
+      jest.resetModules();
+      const freshPopup = require('../../extension/popup/popup.js');
+
+      const usBtn = env.document.createElement('button');
+      usBtn.id = 'regionUSBtn';
+      const globalBtn = env.document.createElement('button');
+      globalBtn.id = 'regionGlobalBtn';
+      env.document.body.appendChild(usBtn);
+      env.document.body.appendChild(globalBtn);
+
+      const footerDisclosure = env.document.createElement('p');
+      footerDisclosure.className = 'footer-disclosure';
+      footerDisclosure.textContent = 'May include affiliate links (FloristOne / gift partners).';
+      env.document.body.appendChild(footerDisclosure);
+
+      const browseBtn = env.document.getElementById('browseAllFlowersBtn') as any;
+      browseBtn.href = 'https://www.floristone.com/catalog';
+
+      await storage.saveSettings({
+        hasConnectedCalendar: true,
+        selectedCalendarIds: ['primary'],
+        recipientRegion: 'GLOBAL',
+      });
+
+      await freshPopup.init();
+      await freshPopup.refreshCelebrations(
+        jest.fn().mockResolvedValue([
+          {
+            id: 'evt-intl-1',
+            recipientName: 'Priya',
+            occasion: 'birthday',
+            celebrationType: 'birthday',
+            daysUntil: 2,
+            date: new Date(Date.now() + 2 * 86400000).toISOString(),
+          },
+        ])
+      );
+
+      expect(globalBtn.classList.contains('active')).toBe(true);
+      expect(usBtn.classList.contains('active')).toBe(false);
+      expect(footerDisclosure.classList.contains('hidden')).toBe(true);
+      expect(browseBtn.classList.contains('hidden')).toBe(true);
+      expect(browseBtn.getAttribute('href')).toBeNull();
+
+      // Verify zero floristone.com links anywhere in the celebrations list
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const allAnchors = listEl.querySelectorAll('a');
+      const floristAnchors = Array.from(allAnchors).filter((a: any) =>
+        String(a.href || a.getAttribute('href') || '')
+          .toLowerCase()
+          .includes('floristone.com')
+      );
+      expect(floristAnchors).toHaveLength(0);
+
+      // Click US button -> persists 'US' to settings and restores disclosure/browse button
+      usBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 25));
+      const savedUs = await storage.getSettings();
+      expect(savedUs.recipientRegion).toBe('US');
+      expect(usBtn.classList.contains('active')).toBe(true);
+      expect(footerDisclosure.classList.contains('hidden')).toBe(false);
+
+      // Simulate cross-surface change from Calendar modal via chrome.storage.onChanged
+      expect(storageChangeListeners.length).toBeGreaterThan(0);
+      storageChangeListeners.forEach((fn) =>
+        fn({ recipientRegion: { oldValue: 'US', newValue: 'GLOBAL' } }, 'sync')
+      );
+      expect(globalBtn.classList.contains('active')).toBe(true);
+      expect(footerDisclosure.classList.contains('hidden')).toBe(true);
+    });
+
+    it('renders clean international empty state with one-click Switch to US & Canada when no digital gift partners exist', async () => {
+      const targetCore = (env.window as any).AutoGifterCore || (global as any).AutoGifterCore;
+      const origGetPartners = targetCore?.getPartnersForSurface;
+      const origQueryUnified = targetCore?.queryUnifiedCatalog;
+      if (targetCore) {
+        targetCore.getPartnersForSurface = jest.fn(() => []);
+        targetCore.queryUnifiedCatalog = jest.fn(() => []);
+      }
+
+      const usBtn = env.document.createElement('button');
+      usBtn.id = 'regionUSBtn';
+      const globalBtn = env.document.createElement('button');
+      globalBtn.id = 'regionGlobalBtn';
+      env.document.body.appendChild(usBtn);
+      env.document.body.appendChild(globalBtn);
+
+      try {
+        await storage.saveSettings({
+          hasConnectedCalendar: true,
+          selectedCalendarIds: ['primary'],
+          recipientRegion: 'GLOBAL',
+        });
+
+        await popup.init();
+        await popup.refreshCelebrations(
+          jest.fn().mockResolvedValue([
+            {
+              id: 'evt-intl-empty-1',
+              recipientName: 'Mei',
+              occasion: 'birthday',
+              celebrationType: 'birthday',
+              daysUntil: 3,
+              date: new Date(Date.now() + 3 * 86400000).toISOString(),
+            },
+          ])
+        );
+
+        const listEl = env.document.getElementById('celebrationsList')!;
+        const card = listEl.querySelector('.celebration-card')!;
+        expect(card).toBeTruthy();
+        const trigger = card.querySelector('.card-accordion-trigger');
+        if (trigger) {
+          trigger.dispatchEvent(new MockEvent('click'));
+        }
+        const emptyState = listEl.querySelector('.popup-intl-empty-state');
+        expect(emptyState).toBeTruthy();
+        expect(emptyState!.textContent).not.toContain('FloristOne');
+
+        const switchBtn = listEl.querySelector('.popup-intl-switch-btn');
+        expect(switchBtn).toBeTruthy();
+        expect(switchBtn!.textContent).toContain('Switch to US & Canada');
+
+        switchBtn!.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+
+        const savedAfterSwitch = await storage.getSettings();
+        expect(savedAfterSwitch.recipientRegion).toBe('US');
+        expect(usBtn.classList.contains('active')).toBe(true);
+      } finally {
+        if (targetCore && origGetPartners) {
+          targetCore.getPartnersForSurface = origGetPartners;
+        }
+        if (targetCore && origQueryUnified) {
+          targetCore.queryUnifiedCatalog = origQueryUnified;
+        }
+      }
     });
   });
 });

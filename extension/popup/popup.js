@@ -555,20 +555,63 @@
       return ids;
     }
 
+    function normalizePopupRegion(region, core) {
+      if (typeof region === 'string') {
+        var upper = region.trim().toUpperCase();
+        if (upper === 'US' || upper === 'CA') return 'US';
+        if (upper === 'GLOBAL' || upper === 'INTL' || upper === 'INTERNATIONAL') return 'GLOBAL';
+      }
+      var detected =
+        core && typeof core.detectUserRegion === 'function'
+          ? core.detectUserRegion(region)
+          : region || 'US';
+      if (core && typeof core.isNorthAmericaRegion === 'function') {
+        return core.isNorthAmericaRegion(detected) ? 'US' : 'GLOBAL';
+      }
+      return detected === 'US' || detected === 'CA' ? 'US' : 'GLOBAL';
+    }
+
     function getActiveRegion() {
       if (activeRegion) return activeRegion;
       var core = getCoreEngine();
+      if (currentSettings && currentSettings.recipientRegion) {
+        activeRegion = normalizePopupRegion(currentSettings.recipientRegion, core);
+        return activeRegion;
+      }
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var rawSettings = localStorage.getItem('autogifter_settings');
+          if (rawSettings) {
+            var parsedSettings = JSON.parse(rawSettings);
+            if (parsedSettings && parsedSettings.recipientRegion) {
+              activeRegion = normalizePopupRegion(parsedSettings.recipientRegion, core);
+              return activeRegion;
+            }
+          }
+        }
+      } catch (_) {}
       activeRegion =
         core && typeof core.detectUserRegion === 'function' ? core.detectUserRegion() : 'US';
       return activeRegion;
     }
 
-    function setRegion(region) {
+    function setRegion(region, options) {
+      var opts = options || {};
       var core = getCoreEngine();
-      activeRegion =
-        core && typeof core.detectUserRegion === 'function'
-          ? core.detectUserRegion(region)
-          : region || 'US';
+      activeRegion = normalizePopupRegion(region, core);
+      if (currentSettings && typeof currentSettings === 'object') {
+        currentSettings.recipientRegion = activeRegion;
+      }
+      if (opts.persist !== false) {
+        try {
+          var storage = getStorage();
+          if (storage && typeof storage.saveSettings === 'function') {
+            Promise.resolve(storage.saveSettings({ recipientRegion: activeRegion })).catch(
+              function () {}
+            );
+          }
+        } catch (_) {}
+      }
       updateRegionToggleButtons();
       renderCelebrationsPage();
     }
@@ -638,11 +681,45 @@
       var browseAllFlowersBtn = document.getElementById('browseAllFlowersBtn');
       if (browseAllFlowersBtn) {
         if (isNA) {
+          var restoreBrowseUrl =
+            (browseAllFlowersBtn.dataset && browseAllFlowersBtn.dataset.browseUrl) ||
+            (core && typeof core.getFloristOneBrowseUrl === 'function'
+              ? normalizeHttpsUrl(
+                  core.getFloristOneBrowseUrl({
+                    surface: 'ext_popup',
+                    occasion: 'all',
+                    slot: 'browse',
+                    affiliateId: getConfiguredAffiliateId(core),
+                  })
+                )
+              : '');
+          if (restoreBrowseUrl) {
+            browseAllFlowersBtn.href = restoreBrowseUrl;
+            browseAllFlowersBtn.setAttribute('href', restoreBrowseUrl);
+          }
           browseAllFlowersBtn.classList.remove('hidden');
           browseAllFlowersBtn.hidden = false;
         } else {
+          if (
+            browseAllFlowersBtn.getAttribute('href') &&
+            browseAllFlowersBtn.dataset &&
+            !browseAllFlowersBtn.dataset.browseUrl
+          ) {
+            browseAllFlowersBtn.dataset.browseUrl = browseAllFlowersBtn.getAttribute('href');
+          }
+          browseAllFlowersBtn.removeAttribute('href');
           browseAllFlowersBtn.classList.add('hidden');
           browseAllFlowersBtn.hidden = true;
+        }
+      }
+      var footerDisclosure = document.querySelector('.footer-disclosure');
+      if (footerDisclosure) {
+        if (isNA) {
+          footerDisclosure.classList.remove('hidden');
+          footerDisclosure.hidden = false;
+        } else {
+          footerDisclosure.classList.add('hidden');
+          footerDisclosure.hidden = true;
         }
       }
       updateActiveFilterBadge();
@@ -1663,8 +1740,9 @@
         var affiliateId = getConfiguredAffiliateId(core);
         var budgetFilter = getActiveBudgetFilter();
         var sortOrder = getActiveSortOrder();
-        var bestsellers =
-          budgetFilter === 'all' && sortOrder === 'recommended' && core.getBestsellers
+        var bestsellers = !surfaceInfo.isNorthAmerica
+          ? []
+          : budgetFilter === 'all' && sortOrder === 'recommended' && core.getBestsellers
             ? core.getBestsellers(occasionCategory, 3)
             : core && typeof core.queryUnifiedCatalog === 'function'
               ? core.queryUnifiedCatalog({
@@ -1778,14 +1856,13 @@
             ? initialProfile.tags.slice(0, MAX_POPUP_PROFILE_TAGS)
             : [];
         var notesSaveTimer = null;
-        var activeGiftTab =
-          unifiedGiftCards.length > 0 && !surfaceInfo.isNorthAmerica
-            ? 'giftcards'
-            : bestsellers.length > 0 && unifiedGiftCards.length > 0
-              ? 'all'
-              : bestsellers.length > 0
-                ? 'flowers'
-                : 'giftcards';
+        var activeGiftTab = !surfaceInfo.isNorthAmerica
+          ? 'giftcards'
+          : bestsellers.length > 0 && unifiedGiftCards.length > 0
+            ? 'all'
+            : bestsellers.length > 0
+              ? 'flowers'
+              : 'giftcards';
 
         function buildCurrentPopupGreeting() {
           if (core && typeof core.generateGreeting === 'function') {
@@ -2423,6 +2500,7 @@
         var addresslessSection = null;
         var addressModeToggle = null;
         var activeDeliveryMode = 'address';
+        var syncDeliveryMode = null;
         var popupTabsRow = null;
 
         if (addresslessPartner) {
@@ -2546,7 +2624,7 @@
           addresslessSection.appendChild(addrBudgetRow);
           addresslessSection.appendChild(addrCtaLink);
 
-          function syncDeliveryMode() {
+          syncDeliveryMode = function () {
             var isNoAddr = activeDeliveryMode === 'no_address';
             if (isNoAddr) {
               noAddressBtn.classList.add('active');
@@ -2573,7 +2651,7 @@
                 if (emptyGiftsSection) emptyGiftsSection.classList.remove('popup-panel-hidden');
               }
             }
-          }
+          };
 
           deliverAddressBtn.addEventListener('click', function (e) {
             e.stopPropagation();
@@ -3001,6 +3079,40 @@
           if (giftCardSection) giftsSubPanel.appendChild(giftCardSection);
         }
         if (emptyGiftsSection) giftsSubPanel.appendChild(emptyGiftsSection);
+
+        if (!surfaceInfo.isNorthAmerica && unifiedGiftCards.length === 0) {
+          if (addresslessSection && typeof syncDeliveryMode === 'function') {
+            activeDeliveryMode = 'no_address';
+            syncDeliveryMode();
+          } else {
+            var intlEmptyState = document.createElement('div');
+            intlEmptyState.className = 'popup-intl-empty-state';
+            intlEmptyState.setAttribute('role', 'status');
+
+            var intlEmptyTitle = document.createElement('p');
+            intlEmptyTitle.className = 'popup-intl-empty-title';
+            setIconText(intlEmptyTitle, '🌍', 'Global Digital Gifts');
+
+            var intlEmptyDesc = document.createElement('p');
+            intlEmptyDesc.className = 'popup-intl-empty-desc';
+            intlEmptyDesc.textContent =
+              'Available worldwide · US & Canada floral delivery is hidden in International mode.';
+
+            var switchUsBtn = document.createElement('button');
+            switchUsBtn.type = 'button';
+            switchUsBtn.className = 'popup-intl-switch-btn';
+            switchUsBtn.textContent = 'Sending to US or Canada? Switch to US & Canada';
+            switchUsBtn.addEventListener('click', function (e) {
+              e.stopPropagation();
+              setRegion('US');
+            });
+
+            intlEmptyState.appendChild(intlEmptyTitle);
+            intlEmptyState.appendChild(intlEmptyDesc);
+            intlEmptyState.appendChild(switchUsBtn);
+            giftsSubPanel.appendChild(intlEmptyState);
+          }
+        }
 
         // --- EXPLICIT OPT-IN CALENDAR EVENT ACTIONS ---
         var calendarActionsSection = document.createElement('div');
@@ -5645,6 +5757,11 @@
       currentSettings = settings;
 
       var coreForDisclosure = getCoreEngine();
+      if (settings && settings.recipientRegion) {
+        activeRegion = normalizePopupRegion(settings.recipientRegion, coreForDisclosure);
+      } else {
+        activeRegion = null;
+      }
       var disclosureEl = document.querySelector('.disclosure-text');
       if (
         disclosureEl &&
@@ -5665,6 +5782,7 @@
             affiliateId: getConfiguredAffiliateId(core),
           })
         );
+        browseAllFlowersBtn.dataset.browseUrl = headerBrowseUrl;
         browseAllFlowersBtn.href = headerBrowseUrl;
         browseAllFlowersBtn.setAttribute('href', headerBrowseUrl);
         if (!browseAllFlowersBtn.dataset.telemetryBound) {
@@ -5685,6 +5803,10 @@
             }
           });
         }
+      }
+      updateRegionToggleButtons();
+      if (settings && settings.recipientRegion && loadedCelebrations.length > 0) {
+        renderCelebrationsPage();
       }
 
       // Populate reminder preferences, badge toggle, & auto-enrich toggle
@@ -6461,20 +6583,40 @@
           if (changes.autogifter_recipient_profiles) {
             syncRenderedRecipientProfiles(changes.autogifter_recipient_profiles.newValue || {});
           }
-        } else if (areaName === 'sync' && changes.autogifter_ignored_events) {
-          var updatedIgnored = changes.autogifter_ignored_events.newValue;
-          ignoredEventsList = Array.isArray(updatedIgnored) ? updatedIgnored : [];
-          renderDismissedEventsList();
-          try {
-            var storage = getStorage();
-            if (storage && typeof storage.filterIgnoredCelebrations === 'function') {
-              loadedCelebrations = storage.filterIgnoredCelebrations(
-                loadedCelebrations,
-                ignoredEventsList
-              );
+          if (changes.recipientRegion && changes.recipientRegion.newValue) {
+            var nextLocalRegion = normalizePopupRegion(
+              changes.recipientRegion.newValue,
+              getCoreEngine()
+            );
+            if (nextLocalRegion !== activeRegion) {
+              setRegion(nextLocalRegion, { persist: false });
             }
-          } catch (_) {}
-          renderCelebrationsPage();
+          }
+        } else if (areaName === 'sync') {
+          if (changes.recipientRegion && changes.recipientRegion.newValue) {
+            var nextSyncRegion = normalizePopupRegion(
+              changes.recipientRegion.newValue,
+              getCoreEngine()
+            );
+            if (nextSyncRegion !== activeRegion) {
+              setRegion(nextSyncRegion, { persist: false });
+            }
+          }
+          if (changes.autogifter_ignored_events) {
+            var updatedIgnored = changes.autogifter_ignored_events.newValue;
+            ignoredEventsList = Array.isArray(updatedIgnored) ? updatedIgnored : [];
+            renderDismissedEventsList();
+            try {
+              var storage = getStorage();
+              if (storage && typeof storage.filterIgnoredCelebrations === 'function') {
+                loadedCelebrations = storage.filterIgnoredCelebrations(
+                  loadedCelebrations,
+                  ignoredEventsList
+                );
+              }
+            } catch (_) {}
+            renderCelebrationsPage();
+          }
         }
       });
     }
