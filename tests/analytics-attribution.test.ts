@@ -274,6 +274,9 @@ function runAnalyticsSandbox(options: {
     };
   }
 
+  let nextTimerId = 1;
+  const scheduledTimers = new Map<number, { fn: () => void; ms: number }>();
+
   const windowMock: Record<string, unknown> = {
     location: {
       href: urlObj.toString(),
@@ -285,6 +288,14 @@ function runAnalyticsSandbox(options: {
     },
     sessionStorage,
     localStorage,
+    setTimeout: (fn: () => void, ms: number) => {
+      const id = nextTimerId++;
+      scheduledTimers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout: (id: number) => {
+      scheduledTimers.delete(id);
+    },
     addEventListener: (type: string, cb: (ev: unknown) => void) => {
       if (!listeners[`window:${type}`]) listeners[`window:${type}`] = [];
       listeners[`window:${type}`].push(cb);
@@ -319,6 +330,7 @@ function runAnalyticsSandbox(options: {
     getConsent: () => string | null;
     setConsent: (choice: 'granted' | 'denied') => string | null;
     openConsentBanner: () => void;
+    isEeaUkChTimezone: () => boolean;
   };
 
   return {
@@ -333,6 +345,14 @@ function runAnalyticsSandbox(options: {
     dataLayer,
     YearlyAnalytics,
     createdElements,
+    scheduledTimers,
+    flushTimers: () => {
+      const entries = Array.from(scheduledTimers.entries());
+      scheduledTimers.clear();
+      for (const [, timer] of entries) {
+        timer.fn();
+      }
+    },
     getElementById: findById,
     dispatchClick: (anchor: MockAnchor) => {
       (listeners.click || []).forEach((cb) => cb({ target: anchor }));
@@ -416,7 +436,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       {
         ad_storage: 'granted',
         ad_user_data: 'granted',
-        ad_personalization: 'granted',
+        ad_personalization: 'denied',
         analytics_storage: 'granted',
       },
     ]);
@@ -438,7 +458,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       {
         ad_storage: 'granted',
         ad_user_data: 'granted',
-        ad_personalization: 'granted',
+        ad_personalization: 'denied',
         analytics_storage: 'granted',
       },
     ]);
@@ -671,7 +691,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     });
     const usBanner = usVisit.getElementById('yearly-consent-banner');
     const usToggle = usVisit.getElementById('yearly-consent-toggle');
-    const usDecline = usVisit.getElementById('yearly-consent-decline');
+    const usToast = usVisit.getElementById('yearly-consent-toast');
 
     expect(usBanner?.style.display).toBe('none');
     expect(usToggle?.style.display).toBe('inline-flex');
@@ -680,22 +700,20 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(usToggle?.getAttribute('data-consent-state')).toBe('default');
     expect(usToggle?.getAttribute('aria-label')).toContain('analytics and ad measurement');
 
-    // Non-EEA visitor opens preference banner via toggle and opts out
+    // Non-EEA visitor opts out in a single click on the toggle and sees a transient confirmation toast
     usToggle?.click();
-    expect(usBanner?.style.display).toBe('block');
-    expect(usBanner?.textContent).toContain('optional site analytics');
-    expect(usBanner?.textContent).toContain('Google Calendar data is never tracked');
-    expect(usBanner?.textContent).not.toContain('Google Consent Mode v2');
-    expect(usBanner?.textContent).not.toContain('outside Europe');
-    expect(usToggle?.style.display).toBe('none');
-
-    usDecline?.click();
     expect(usVisit.localMap.get('yearly_consent_choice')).toBe('denied');
     expect(usBanner?.style.display).toBe('none');
     expect(usToggle?.style.display).toBe('inline-flex');
     expect(usToggle?.textContent).toBe('Analytics & Ads: Off');
     expect(usToggle?.getAttribute('aria-pressed')).toBe('false');
     expect(usToggle?.getAttribute('data-consent-state')).toBe('denied');
+    expect(usToast?.getAttribute('role')).toBe('status');
+    expect(usToast?.getAttribute('aria-live')).toBe('polite');
+    expect(usToast?.style.cssText).toContain('z-index:400');
+    expect(usToast?.style.cssText).toContain('pointer-events:none');
+    expect(usToast?.style.display).toBe('block');
+    expect(usToast?.textContent).toContain('off');
     expect(usVisit.dataLayer.map((args) => Array.from(args)).pop()).toEqual([
       'consent',
       'update',
@@ -704,6 +722,28 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
         ad_user_data: 'denied',
         ad_personalization: 'denied',
         analytics_storage: 'denied',
+      },
+    ]);
+
+    // Auto-dismiss hides the toast after the timer elapses
+    usVisit.flushTimers();
+    expect(usToast?.style.display).toBe('none');
+
+    // Second click re-enables analytics & ad measurement while keeping ad_personalization denied
+    usToggle?.click();
+    expect(usVisit.localMap.get('yearly_consent_choice')).toBe('granted');
+    expect(usToggle?.textContent).toBe('Analytics & Ads: On');
+    expect(usToggle?.getAttribute('aria-pressed')).toBe('true');
+    expect(usToggle?.getAttribute('data-consent-state')).toBe('granted');
+    expect(usToast?.style.display).toBe('block');
+    expect(usVisit.dataLayer.map((args) => Array.from(args)).pop()).toEqual([
+      'consent',
+      'update',
+      {
+        ad_storage: 'granted',
+        ad_user_data: 'granted',
+        ad_personalization: 'denied',
+        analytics_storage: 'granted',
       },
     ]);
 
@@ -731,11 +771,12 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     const banner = visit.getElementById('yearly-consent-banner');
     const toggleSlot = visit.getElementById('yearly-consent-footer-slot');
     const toggle = visit.getElementById('yearly-consent-toggle');
+    const toast = visit.getElementById('yearly-consent-toast');
     const acceptBtn = visit.getElementById('yearly-consent-accept');
-    const declineBtn = visit.getElementById('yearly-consent-decline');
 
     expect(banner?.style.cssText).toContain('z-index:200');
     expect(banner?.style.cssText).not.toContain('z-index:9999');
+    expect(toast?.style.cssText).toContain('z-index:400');
     expect(banner?.style.display).toBe('block');
     expect(toggleSlot?.style.display).toBe('none');
     expect(toggle?.style.display).toBe('none');
@@ -743,31 +784,39 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     // Toggle slot is mounted inside the footer container rather than floating fixed in body
     expect(visit.footerContainerEl?.children).toContain(toggleSlot);
     expect(visit.bodyChildren).toContain(banner);
+    expect(visit.bodyChildren).toContain(toast);
     expect(visit.bodyChildren).not.toContain(toggleSlot);
     expect(visit.bodyChildren).not.toContain(toggle);
     expect(toggle?.style.cssText).toContain('position:static');
     expect(toggle?.style.cssText).not.toContain('position:fixed');
     expect(toggle?.style.cssText).toContain('color:#e2e8f0');
 
-    // Accepting consent hides banner and shows footer toggle
+    // Accepting consent hides banner, keeps ad_personalization denied, and shows footer toggle
     acceptBtn?.click();
     expect(visit.localMap.get('yearly_consent_choice')).toBe('granted');
     expect(banner?.style.display).toBe('none');
     expect(toggleSlot?.style.display).toBe('flex');
     expect(toggle?.style.display).toBe('inline-flex');
     expect(toggle?.textContent).toBe('Analytics & Ads: On');
+    expect(visit.dataLayer.map((args) => Array.from(args)).pop()).toEqual([
+      'consent',
+      'update',
+      {
+        ad_storage: 'granted',
+        ad_user_data: 'granted',
+        ad_personalization: 'denied',
+        analytics_storage: 'granted',
+      },
+    ]);
 
-    // Clicking the footer toggle reopens the banner and lets the visitor switch to denied
+    // Clicking the footer toggle immediately opts out in one click and displays the status toast
     toggle?.click();
-    expect(banner?.style.display).toBe('block');
-    expect(toggleSlot?.style.display).toBe('none');
-    expect(toggle?.style.display).toBe('none');
-
-    declineBtn?.click();
     expect(visit.localMap.get('yearly_consent_choice')).toBe('denied');
     expect(banner?.style.display).toBe('none');
+    expect(toggleSlot?.style.display).toBe('flex');
     expect(toggle?.style.display).toBe('inline-flex');
     expect(toggle?.textContent).toBe('Analytics & Ads: Off');
+    expect(toast?.style.display).toBe('block');
   });
 
   it('uses a non-occluding inline fallback in document.body when no <footer> is present', () => {
@@ -828,9 +877,9 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(banner.style.display).toBe('none');
     expect(visit.documentMock.activeElement).toBeNull();
 
-    // Activating footer toggle reopens banner and moves keyboard focus into #yearly-consent-banner
+    // Programmatically reopening the consent banner moves keyboard focus into #yearly-consent-banner
     toggle.focus();
-    toggle.click();
+    visit.YearlyAnalytics.openConsentBanner();
     expect(banner.style.display).toBe('block');
     expect(banner.contains(visit.documentMock.activeElement)).toBe(true);
     expect(visit.documentMock.activeElement).toBe(declineBtn);
@@ -842,13 +891,183 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(visit.localMap.get('yearly_consent_choice')).toBe('denied');
     expect(visit.documentMock.activeElement).toBe(toggle);
 
-    // Reopening from footer and completing a choice restores focus to #yearly-consent-toggle
-    toggle.click();
+    // Reopening banner and completing a choice restores focus to #yearly-consent-toggle
+    visit.YearlyAnalytics.openConsentBanner();
     expect(banner.contains(visit.documentMock.activeElement)).toBe(true);
     acceptBtn.click();
     expect(banner.style.display).toBe('none');
     expect(visit.localMap.get('yearly_consent_choice')).toBe('granted');
     expect(visit.documentMock.activeElement).toBe(toggle);
+  });
+
+  it('replays ad_personalization as denied in inline <head> bootstrap when yearly_consent_choice is granted', () => {
+    const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
+    const headHtml = indexHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)![1];
+    const bootstrapCode = [...headHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].find(
+      (m) =>
+        !/\bsrc\s*=/i.test(m[1]) &&
+        !/application\/ld\+json/i.test(m[1]) &&
+        m[2].includes('__yearlyConsentBootstrapped')
+    )![2];
+
+    const localMap = new Map<string, string>([['yearly_consent_choice', 'granted']]);
+    const windowObj: Record<string, unknown> = {
+      localStorage: {
+        getItem: (k: string) => (localMap.has(k) ? localMap.get(k)! : null),
+      },
+    };
+    windowObj.window = windowObj;
+
+    const ctx = vm.createContext({ window: windowObj });
+    vm.runInContext(bootstrapCode, ctx, { filename: 'inline-consent-bootstrap-granted.js' });
+
+    const entries = ((windowObj.dataLayer as unknown[]) || []).map((args) =>
+      Array.from(args as ArrayLike<unknown>)
+    );
+    expect(entries[3]).toEqual([
+      'consent',
+      'update',
+      {
+        ad_storage: 'granted',
+        ad_user_data: 'granted',
+        ad_personalization: 'denied',
+        analytics_storage: 'granted',
+      },
+    ]);
+  });
+
+  it('uses an explicit EEA/UK/CH IANA timezone allowlist covering Cyprus and EU overseas territories while excluding non-EEA European zones', () => {
+    const eeaTimezones = [
+      'Asia/Nicosia',
+      'Europe/Berlin',
+      'Europe/London',
+      'Europe/Zurich',
+      'Atlantic/Canary',
+      'America/Guadeloupe',
+      'America/Martinique',
+      'America/Cayenne',
+      'Indian/Reunion',
+      'Indian/Mayotte',
+    ];
+    for (const tz of eeaTimezones) {
+      const visit = runAnalyticsSandbox({
+        url: 'https://yearly.click/',
+        timeZone: tz,
+        mountUi: true,
+      });
+      expect(visit.YearlyAnalytics.isEeaUkChTimezone()).toBe(true);
+      expect(visit.getElementById('yearly-consent-banner')?.style.display).toBe('block');
+      expect(visit.getElementById('yearly-consent-toggle')?.style.display).toBe('none');
+    }
+
+    const nonEeaTimezones = ['Europe/Moscow', 'Europe/Istanbul', 'Europe/Kyiv', 'America/New_York'];
+    for (const tz of nonEeaTimezones) {
+      const visit = runAnalyticsSandbox({
+        url: 'https://yearly.click/',
+        timeZone: tz,
+        mountUi: true,
+      });
+      expect(visit.YearlyAnalytics.isEeaUkChTimezone()).toBe(false);
+      expect(visit.getElementById('yearly-consent-banner')?.style.display).toBe('none');
+      expect(visit.getElementById('yearly-consent-toggle')?.style.display).toBe('inline-flex');
+    }
+  });
+
+  it('persists wbraid and gbraid click IDs in sessionStorage, forwards them on internal links, and omits them from outbound store links', () => {
+    const internalQuizLink = createMockAnchor('quiz/');
+    const internalGuideLink = createMockAnchor(
+      'https://yearly.click/how-to-never-forget-birthdays/'
+    );
+    const cwsLink = createMockAnchor(
+      'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn'
+    );
+    const workspaceLink = createMockAnchor(
+      'https://workspace.google.com/marketplace/app/yearly/729862306327'
+    );
+
+    const { sessionMap, YearlyAnalytics } = runAnalyticsSandbox({
+      url: 'https://yearly.click/?wbraid=wb_ios_123&gbraid=gb_app_456&utm_source=google&utm_medium=cpc&utm_campaign=ios_search',
+      anchors: [internalQuizLink, internalGuideLink, cwsLink, workspaceLink],
+    });
+
+    const stored = JSON.parse(sessionMap.get('yearly_attribution_params') || '{}');
+    expect(stored).toEqual({
+      wbraid: 'wb_ios_123',
+      gbraid: 'gb_app_456',
+      utm_source: 'google',
+      utm_medium: 'cpc',
+      utm_campaign: 'ios_search',
+    });
+    expect(YearlyAnalytics.getAttributionParams()).toEqual(stored);
+
+    const decoratedQuiz = new URL(internalQuizLink.getAttribute('href')!, 'https://yearly.click/');
+    expect(decoratedQuiz.searchParams.get('wbraid')).toBe('wb_ios_123');
+    expect(decoratedQuiz.searchParams.get('gbraid')).toBe('gb_app_456');
+    expect(decoratedQuiz.searchParams.get('utm_source')).toBe('google');
+
+    const decoratedGuide = new URL(internalGuideLink.getAttribute('href')!);
+    expect(decoratedGuide.searchParams.get('wbraid')).toBe('wb_ios_123');
+    expect(decoratedGuide.searchParams.get('gbraid')).toBe('gb_app_456');
+    expect(decoratedGuide.searchParams.get('utm_campaign')).toBe('ios_search');
+
+    // Outbound store links must receive UTMs only and omit wbraid/gbraid/gclid
+    const decoratedCws = new URL(cwsLink.getAttribute('href')!);
+    expect(decoratedCws.searchParams.get('utm_source')).toBe('google');
+    expect(decoratedCws.searchParams.get('utm_medium')).toBe('cpc');
+    expect(decoratedCws.searchParams.has('wbraid')).toBe(false);
+    expect(decoratedCws.searchParams.has('gbraid')).toBe(false);
+
+    const decoratedWorkspace = new URL(workspaceLink.getAttribute('href')!);
+    expect(decoratedWorkspace.searchParams.get('utm_source')).toBe('google');
+    expect(decoratedWorkspace.searchParams.get('utm_campaign')).toBe('ios_search');
+    expect(decoratedWorkspace.searchParams.has('wbraid')).toBe(false);
+    expect(decoratedWorkspace.searchParams.has('gbraid')).toBe(false);
+  });
+
+  it('fires Google Ads conversion beacons with distinct surface values, USD currency, and cta_channel for Chrome Web Store vs Workspace Marketplace clicks', () => {
+    const cwsAnchor = createMockAnchor(
+      'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn',
+      { 'data-cta-location': 'hero' }
+    );
+    const workspaceAnchor = createMockAnchor(
+      'https://workspace.google.com/marketplace/app/yearly/729862306327',
+      { 'data-cta-location': 'hero' }
+    );
+
+    const { dataLayer, dispatchClick } = runAnalyticsSandbox({
+      url: 'https://yearly.click/?utm_source=google&utm_medium=cpc',
+      anchors: [cwsAnchor, workspaceAnchor],
+    });
+
+    dispatchClick(cwsAnchor);
+    dispatchClick(workspaceAnchor);
+
+    const events = dataLayer
+      .map((args) => Array.from(args))
+      .filter((entry) => entry[0] === 'event');
+
+    const conversions = events.filter((e) => e[1] === 'conversion');
+    expect(conversions).toHaveLength(2);
+
+    const cwsConversion = conversions[0][2] as Record<string, unknown>;
+    const workspaceConversion = conversions[1][2] as Record<string, unknown>;
+
+    expect(cwsConversion).toMatchObject({
+      send_to: 'AW-18531225974/JaYtCLP6lKYdEPaisIRF',
+      cta_channel: 'chrome_web_store',
+      currency: 'USD',
+      value: 2,
+    });
+    expect(workspaceConversion).toMatchObject({
+      send_to: 'AW-18531225974/JaYtCLP6lKYdEPaisIRF',
+      cta_channel: 'workspace_marketplace',
+      currency: 'USD',
+      value: 1,
+    });
+    expect(cwsConversion.value).not.toBe(workspaceConversion.value);
+
+    expect(events.filter((e) => e[1] === 'chrome_web_store_click')).toHaveLength(1);
+    expect(events.filter((e) => e[1] === 'workspace_addon_click')).toHaveLength(1);
   });
 
   it('captures UTM parameters into sessionStorage without setting cookies', () => {
