@@ -1669,6 +1669,7 @@
             profiles && typeof profiles === 'object' && !Array.isArray(profiles) ? profiles : {};
         }
       } catch (_) {}
+      refreshDataBackupSection();
       return loadedRecipientProfiles;
     }
 
@@ -1685,6 +1686,7 @@
           ctrl.applyExternalProfile(nextProfile);
         } catch (_) {}
       }
+      refreshDataBackupSection();
     }
 
     var GIFT_TRACKER_STATUS_ORDER = ['ordered', 'shipped', 'delivered', 'thanked'];
@@ -7159,6 +7161,277 @@
       }
     }
 
+    var pendingRestoreBackupRaw = null;
+
+    function triggerLocalFileDownload(content, filename, mimeType) {
+      var blob = new Blob([content], { type: mimeType });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function setDataBackupFeedback(type, message) {
+      var feedbackEl = document.getElementById('dataBackupFeedback');
+      if (!feedbackEl) return;
+      if (!message) {
+        feedbackEl.textContent = '';
+        feedbackEl.classList.add('hidden');
+        feedbackEl.classList.remove('is-success', 'is-error');
+        return;
+      }
+      setLiveRegionRole(feedbackEl, type === 'error');
+      feedbackEl.textContent = message;
+      feedbackEl.classList.remove('hidden', 'is-success', 'is-error');
+      feedbackEl.classList.add(type === 'error' ? 'is-error' : 'is-success');
+    }
+
+    function refreshDataBackupSection() {
+      var badge = document.getElementById('chromeSyncStatusBadge');
+      var badgeText = document.getElementById('chromeSyncStatusText');
+      var summaryEl = document.getElementById('dataBackupSummary');
+      var quotaNotice = document.getElementById('syncQuotaNotice');
+      if (!badge && !summaryEl && !quotaNotice) return;
+
+      var profileCount =
+        loadedRecipientProfiles && typeof loadedRecipientProfiles === 'object'
+          ? Object.keys(loadedRecipientProfiles).length
+          : 0;
+      var syncStatus = null;
+      try {
+        var storage = getStorage();
+        if (storage && typeof storage.getRecipientProfilesSyncStatus === 'function') {
+          syncStatus = storage.getRecipientProfilesSyncStatus();
+        }
+      } catch (_) {}
+
+      var syncAvailable = syncStatus ? Boolean(syncStatus.syncAvailable) : false;
+      var quotaExceeded = syncStatus ? Boolean(syncStatus.quotaExceeded) : false;
+      var syncedCount =
+        syncStatus && typeof syncStatus.syncedCount === 'number'
+          ? syncStatus.syncedCount
+          : profileCount;
+      var displayTotal =
+        syncStatus &&
+        typeof syncStatus.totalCount === 'number' &&
+        syncStatus.totalCount > profileCount
+          ? syncStatus.totalCount
+          : profileCount;
+
+      if (badge) {
+        badge.classList.remove('sync-status-on', 'sync-status-warn', 'sync-status-local');
+        if (quotaExceeded) {
+          badge.classList.add('sync-status-warn');
+          if (badgeText) badgeText.textContent = 'Sync Quota Limit';
+        } else if (syncAvailable) {
+          badge.classList.add('sync-status-on');
+          if (badgeText) badgeText.textContent = 'Chrome Sync On';
+        } else {
+          badge.classList.add('sync-status-local');
+          if (badgeText) badgeText.textContent = 'Local Only';
+        }
+      }
+
+      if (summaryEl) {
+        var noun = displayTotal === 1 ? 'recipient profile' : 'recipient profiles';
+        if (quotaExceeded) {
+          summaryEl.textContent =
+            syncedCount +
+            ' of ' +
+            displayTotal +
+            ' ' +
+            noun +
+            ' synced across Chrome. Export a full backup anytime.';
+        } else if (syncAvailable) {
+          summaryEl.textContent =
+            displayTotal + ' ' + noun + ' synced across Chrome. Export a full backup anytime.';
+        } else {
+          summaryEl.textContent =
+            displayTotal + ' ' + noun + ' saved locally. Export a full backup anytime.';
+        }
+      }
+
+      if (quotaNotice) {
+        if (quotaExceeded) {
+          quotaNotice.textContent =
+            (syncStatus && syncStatus.lastSyncError) ||
+            'Chrome sync storage limit reached. All profiles remain saved locally—export a JSON backup to keep a full copy.';
+          quotaNotice.classList.remove('hidden');
+        } else {
+          quotaNotice.classList.add('hidden');
+        }
+      }
+    }
+
+    async function handleExportBackupJson() {
+      var btn = document.getElementById('exportBackupJsonBtn');
+      if (btn) btn.disabled = true;
+      setDataBackupFeedback('', '');
+      try {
+        var storage = getStorage();
+        if (!storage || typeof storage.exportFullBackupJson !== 'function') {
+          setDataBackupFeedback('error', 'Backup export is unavailable.');
+          return;
+        }
+        var backupObj = await storage.exportFullBackupJson({
+          celebrations: loadedCelebrations,
+        });
+        var jsonStr = JSON.stringify(backupObj, null, 2);
+        var filename = 'yearly-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+        triggerLocalFileDownload(jsonStr, filename, 'application/json');
+        setDataBackupFeedback('success', '✓ Full backup exported to ' + filename + '.');
+      } catch (err) {
+        console.warn('JSON backup export error:', err);
+        setDataBackupFeedback(
+          'error',
+          'Failed to export JSON backup: ' + ((err && err.message) || String(err))
+        );
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function handleExportBackupCsv() {
+      var btn = document.getElementById('exportBackupCsvBtn');
+      if (btn) btn.disabled = true;
+      setDataBackupFeedback('', '');
+      try {
+        var storage = getStorage();
+        if (!storage || typeof storage.exportCelebrationsCsv !== 'function') {
+          setDataBackupFeedback('error', 'CSV export is unavailable.');
+          return;
+        }
+        var csvStr = await storage.exportCelebrationsCsv({
+          celebrations: loadedCelebrations,
+        });
+        var filename = 'yearly-celebrations-' + new Date().toISOString().slice(0, 10) + '.csv';
+        triggerLocalFileDownload(csvStr, filename, 'text/csv;charset=utf-8');
+        setDataBackupFeedback('success', '✓ Celebrations sheet exported to ' + filename + '.');
+      } catch (err) {
+        console.warn('CSV backup export error:', err);
+        setDataBackupFeedback(
+          'error',
+          'Failed to export CSV: ' + ((err && err.message) || String(err))
+        );
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function handleCancelRestoreBackup() {
+      pendingRestoreBackupRaw = null;
+      var previewEl = document.getElementById('restoreBackupPreview');
+      if (previewEl) previewEl.classList.add('hidden');
+      var fileInput = document.getElementById('restoreBackupFileInput');
+      if (fileInput) fileInput.value = '';
+    }
+
+    function handleRestoreBackupFileContent(rawText, fileName) {
+      setDataBackupFeedback('', '');
+      var storage = getStorage();
+      if (!storage || typeof storage.parseAndValidateBackupJson !== 'function') {
+        setDataBackupFeedback('error', 'Backup restore is unavailable.');
+        return { ok: false, error: 'Backup restore is unavailable.' };
+      }
+
+      var result = storage.parseAndValidateBackupJson(rawText);
+      if (!result || !result.ok) {
+        handleCancelRestoreBackup();
+        var errMsg = (result && result.error) || 'Invalid backup file.';
+        setDataBackupFeedback('error', errMsg);
+        return { ok: false, error: errMsg };
+      }
+
+      pendingRestoreBackupRaw = rawText;
+      var preview = result.preview;
+      var previewEl = document.getElementById('restoreBackupPreview');
+      var titleEl = document.getElementById('restoreBackupPreviewTitle');
+      var countsEl = document.getElementById('restoreBackupPreviewCounts');
+
+      if (titleEl) {
+        titleEl.textContent = fileName ? 'Preview: ' + fileName : 'Ready to restore backup';
+      }
+      if (countsEl) {
+        countsEl.innerHTML = '';
+        var items = [
+          preview.celebrationsCount + ' celebrations',
+          preview.profilesCount + ' profiles',
+          preview.giftHistoryCount + ' sent gifts',
+        ];
+        if (preview.ignoredEventsCount > 0) {
+          items.push(preview.ignoredEventsCount + ' dismissed');
+        }
+        for (var i = 0; i < items.length; i++) {
+          var pill = document.createElement('span');
+          pill.className = 'restore-count-pill';
+          pill.textContent = items[i];
+          countsEl.appendChild(pill);
+        }
+      }
+      if (previewEl) {
+        previewEl.classList.remove('hidden');
+      }
+      return { ok: true, preview: preview };
+    }
+
+    async function handleConfirmRestoreBackup() {
+      if (!pendingRestoreBackupRaw) return { ok: false, error: 'No backup selected.' };
+      var confirmBtn = document.getElementById('confirmRestoreBackupBtn');
+      if (confirmBtn) confirmBtn.disabled = true;
+      try {
+        var storage = getStorage();
+        if (!storage || typeof storage.restoreBackupData !== 'function') {
+          setDataBackupFeedback('error', 'Backup restore is unavailable.');
+          return { ok: false, error: 'Backup restore is unavailable.' };
+        }
+        var res = await storage.restoreBackupData(pendingRestoreBackupRaw);
+        if (!res || !res.ok) {
+          setDataBackupFeedback('error', (res && res.error) || 'Failed to restore backup.');
+          return res || { ok: false, error: 'Failed to restore backup.' };
+        }
+
+        handleCancelRestoreBackup();
+
+        // Reload popup state from restored storage
+        await refreshRecipientProfiles();
+        await refreshGiftHistory();
+        await loadDismissedEvents();
+        if (typeof storage.getCachedCelebrationsAsync === 'function') {
+          var cached = await storage.getCachedCelebrationsAsync();
+          if (Array.isArray(cached) && cached.length > 0) {
+            loadedCelebrations =
+              typeof storage.filterIgnoredCelebrations === 'function'
+                ? storage.filterIgnoredCelebrations(cached, ignoredEventsList)
+                : cached;
+            renderCelebrationsPage();
+          }
+        }
+        refreshDataBackupSection();
+
+        var summaryMsg =
+          '✓ Backup merged: ' +
+          res.counts.celebrations +
+          ' celebrations, ' +
+          res.counts.profiles +
+          ' profiles, ' +
+          res.counts.giftHistory +
+          ' sent gifts.';
+        setDataBackupFeedback('success', summaryMsg);
+        return res;
+      } catch (err) {
+        console.warn('Restore backup error:', err);
+        var msg = 'Restore failed: ' + ((err && err.message) || String(err));
+        setDataBackupFeedback('error', msg);
+        return { ok: false, error: msg };
+      } finally {
+        if (confirmBtn) confirmBtn.disabled = false;
+      }
+    }
+
     var boundKeydownDocument = null;
 
     function setDrawerOpen(isOpen, options) {
@@ -7173,6 +7446,7 @@
       if (isOpen) {
         settingsDrawer.classList.remove('hidden');
         updateUndoAllButtonCount();
+        refreshDataBackupSection();
         if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
           window.scrollTo(0, 0);
         }
@@ -7435,6 +7709,79 @@
         exportDiagnosticsBtn.dataset.diagnosticsBound = 'true';
         exportDiagnosticsBtn.addEventListener('click', function () {
           handleExportDiagnostics();
+        });
+      }
+
+      var exportBackupJsonBtn = document.getElementById('exportBackupJsonBtn');
+      if (exportBackupJsonBtn && !exportBackupJsonBtn.dataset.backupJsonBound) {
+        exportBackupJsonBtn.dataset.backupJsonBound = 'true';
+        exportBackupJsonBtn.addEventListener('click', function () {
+          handleExportBackupJson();
+        });
+      }
+
+      var exportBackupCsvBtn = document.getElementById('exportBackupCsvBtn');
+      if (exportBackupCsvBtn && !exportBackupCsvBtn.dataset.backupCsvBound) {
+        exportBackupCsvBtn.dataset.backupCsvBound = 'true';
+        exportBackupCsvBtn.addEventListener('click', function () {
+          handleExportBackupCsv();
+        });
+      }
+
+      var restoreBackupBtn = document.getElementById('restoreBackupBtn');
+      var restoreBackupFileInput = document.getElementById('restoreBackupFileInput');
+      if (restoreBackupBtn && !restoreBackupBtn.dataset.restoreBackupBound) {
+        restoreBackupBtn.dataset.restoreBackupBound = 'true';
+        restoreBackupBtn.addEventListener('click', function () {
+          if (restoreBackupFileInput && typeof restoreBackupFileInput.click === 'function') {
+            restoreBackupFileInput.click();
+          }
+        });
+      }
+
+      if (restoreBackupFileInput && !restoreBackupFileInput.dataset.restoreInputBound) {
+        restoreBackupFileInput.dataset.restoreInputBound = 'true';
+        restoreBackupFileInput.addEventListener('change', function (e) {
+          var files =
+            e && e.target && e.target.files ? e.target.files : restoreBackupFileInput.files;
+          var file = files && files[0];
+          if (!file) return;
+          if (typeof file.text === 'function') {
+            file
+              .text()
+              .then(function (text) {
+                handleRestoreBackupFileContent(text, file.name || '');
+              })
+              .catch(function () {
+                setDataBackupFeedback('error', 'Failed to read selected backup file.');
+              });
+          } else if (typeof FileReader !== 'undefined') {
+            var reader = new FileReader();
+            reader.onload = function () {
+              handleRestoreBackupFileContent(String(reader.result || ''), file.name || '');
+            };
+            reader.onerror = function () {
+              setDataBackupFeedback('error', 'Failed to read selected backup file.');
+            };
+            reader.readAsText(file);
+          }
+        });
+      }
+
+      var confirmRestoreBackupBtn = document.getElementById('confirmRestoreBackupBtn');
+      if (confirmRestoreBackupBtn && !confirmRestoreBackupBtn.dataset.confirmRestoreBound) {
+        confirmRestoreBackupBtn.dataset.confirmRestoreBound = 'true';
+        confirmRestoreBackupBtn.addEventListener('click', function () {
+          handleConfirmRestoreBackup();
+        });
+      }
+
+      var cancelRestoreBackupBtn = document.getElementById('cancelRestoreBackupBtn');
+      if (cancelRestoreBackupBtn && !cancelRestoreBackupBtn.dataset.cancelRestoreBound) {
+        cancelRestoreBackupBtn.dataset.cancelRestoreBound = 'true';
+        cancelRestoreBackupBtn.addEventListener('click', function () {
+          handleCancelRestoreBackup();
+          setDataBackupFeedback('', '');
         });
       }
 
@@ -9366,6 +9713,18 @@
             } catch (_) {}
             renderCelebrationsPage();
           }
+          var syncChangeKeys = Object.keys(changes);
+          var hasProfileSyncChange = syncChangeKeys.some(function (k) {
+            return (
+              k === 'autogifter_recipient_profiles' ||
+              k.indexOf('autogifter_recipient_profiles_sync_') === 0
+            );
+          });
+          if (hasProfileSyncChange) {
+            refreshRecipientProfiles().then(function (updatedProfiles) {
+              syncRenderedRecipientProfiles(updatedProfiles);
+            });
+          }
         }
       });
     }
@@ -9398,6 +9757,12 @@
       renderCalendarsList: renderCalendarsList,
       formatSyncSummaryText: formatSyncSummaryText,
       handleExportDiagnostics: handleExportDiagnostics,
+      refreshDataBackupSection: refreshDataBackupSection,
+      handleExportBackupJson: handleExportBackupJson,
+      handleExportBackupCsv: handleExportBackupCsv,
+      handleRestoreBackupFileContent: handleRestoreBackupFileContent,
+      handleConfirmRestoreBackup: handleConfirmRestoreBackup,
+      handleCancelRestoreBackup: handleCancelRestoreBackup,
       updateUndoAllButtonCount: updateUndoAllButtonCount,
       handleUndoAllRecentEdits: handleUndoAllRecentEdits,
       renderCelebrationCard: renderCelebrationCard,

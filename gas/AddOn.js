@@ -14702,6 +14702,7 @@ if (typeof module !== 'undefined' && module.exports) {
     MAX_GAS_RECIPIENT_TAGS: MAX_GAS_RECIPIENT_TAGS,
     MAX_GAS_RECIPIENT_TAG_LENGTH: MAX_GAS_RECIPIENT_TAG_LENGTH,
     sanitizeGasRecipientTags: sanitizeGasRecipientTags,
+    sanitizeGasRecipientProfile: sanitizeGasRecipientProfile,
     sanitizeGasClaimLink: sanitizeGasClaimLink,
     normalizeGasRecipientKey: normalizeGasRecipientKey,
     getGasRecipientProfile: getGasRecipientProfile,

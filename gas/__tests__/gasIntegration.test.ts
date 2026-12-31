@@ -8237,6 +8237,65 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         utf8Spy.mockRestore();
       }
     });
+
+    it('preserves sanitized tags (max 10 tags, max 40 chars each) in sanitizeGasRecipientProfile and saveGasRecipientProfile while enforcing MAX_GAS_RECIPIENT_PROFILES_BYTES', () => {
+      const longTag = 'T'.repeat(65);
+      const rawTags = [
+        'Peonies',
+        'peonies',
+        '  Pour-over   coffee ',
+        longTag,
+        'Tag 4',
+        'Tag 5',
+        'Tag 6',
+        'Tag 7',
+        'Tag 8',
+        'Tag 9',
+        'Tag 10',
+        'Tag 11 Overflow',
+      ];
+      const sanitized = AddOn.sanitizeGasRecipientProfile({
+        tone: 'fun',
+        relationship: 'family',
+        notes: 'Loves spring flowers',
+        tags: rawTags,
+      });
+      expect(sanitized.tags).toHaveLength(AddOn.MAX_GAS_RECIPIENT_TAGS);
+      expect(sanitized.tags[0]).toBe('Peonies');
+      expect(sanitized.tags[1]).toBe('Pour-over coffee');
+      expect(sanitized.tags[2]).toHaveLength(AddOn.MAX_GAS_RECIPIENT_TAG_LENGTH);
+      expect(sanitized.tags).not.toContain('Tag 11 Overflow');
+
+      // Partial update must retain existing tags instead of dropping them
+      AddOn.saveGasRecipientProfile('Clara Bennett', {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: 'Initial note',
+        tags: ['Peonies', 'Oat latte'],
+      });
+      const updated = AddOn.saveGasRecipientProfile('Clara Bennett', {
+        notes: 'Updated note only',
+      });
+      expect(updated.notes).toBe('Updated note only');
+      expect(updated.tags).toEqual(['Peonies', 'Oat latte']);
+
+      // Inserting many tagged profiles stays within MAX_GAS_RECIPIENT_PROFILES_BYTES
+      for (let i = 0; i < 35; i++) {
+        AddOn.saveGasRecipientProfile(`Tagged Recipient ${i}`, {
+          tone: 'formal',
+          relationship: 'colleague',
+          notes: `Notes ${i} ` + 'z'.repeat(200),
+          tags: Array.from({ length: 10 }, (_, idx) => `Interest-${i}-${idx}`),
+        });
+      }
+      const rawStored = MockPropertiesService.getUserProperties().getProperty(
+        AddOn.RECIPIENT_PROFILES_PROP_KEY
+      );
+      expect(rawStored).toBeTruthy();
+      expect(Buffer.byteLength(rawStored as string, 'utf8')).toBeLessThanOrEqual(
+        AddOn.MAX_GAS_RECIPIENT_PROFILES_BYTES
+      );
+    });
   });
 
   describe('Calendar API retry, bounded pagination, snapshot guards, and trigger lock feedback', () => {

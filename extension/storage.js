@@ -193,6 +193,23 @@
     var MAX_GIFT_CODE_LENGTH = 32;
     var CONNECTED_ACCOUNT_EMAIL_KEY = 'autogifter_connected_account_email';
     var RECIPIENT_PROFILES_KEY = 'autogifter_recipient_profiles';
+    var RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX = 'autogifter_recipient_profiles_sync_';
+    var MAX_SYNC_RECIPIENT_PROFILE_BUCKETS = 8;
+    var MAX_SYNC_RECIPIENT_PROFILE_BUCKET_BYTES = 7200;
+    var BACKUP_SCHEMA_VERSION = 1;
+    var NON_SECRET_BACKUP_SETTINGS_KEYS = [
+      'defaultTone',
+      'reminders',
+      'autoEnrichOnSync',
+      'remindersMuted',
+      'alertHour',
+      'reminderChannel',
+      'showBadge',
+      'autoEnrichBackground',
+      'syncWindowDays',
+      'selectedCalendarIds',
+      'recipientRegion',
+    ];
     var MAX_RECIPIENT_NOTE_LENGTH = 300;
     var MAX_RECIPIENT_TAGS = 10;
     var MAX_RECIPIENT_TAG_LENGTH = 40;
@@ -200,6 +217,15 @@
     var VALID_PROFILE_TONES = ['warm', 'fun', 'formal'];
     var VALID_PROFILE_RELATIONSHIPS = ['friend', 'family', 'partner', 'colleague', 'client'];
     var cachedRecipientProfiles = null;
+    var lastRecipientProfilesSyncStatus = {
+      syncAvailable: false,
+      syncedCount: 0,
+      totalCount: 0,
+      bucketCount: 0,
+      quotaExceeded: false,
+      lastSyncError: null,
+      updatedAt: 0,
+    };
     var OVERDUE_LOOKBACK_DAYS = 7;
     var SNOOZED_EVENTS_KEY = 'autogifter_snoozed_events';
     var SNOOZE_ALARM_PREFIX = 'yearly_snooze_wake_';
@@ -1461,6 +1487,15 @@
         cachedGiftHistoryData = null;
         cachedAccountEmail = null;
         cachedRecipientProfiles = null;
+        lastRecipientProfilesSyncStatus = {
+          syncAvailable: false,
+          syncedCount: 0,
+          totalCount: 0,
+          bucketCount: 0,
+          quotaExceeded: false,
+          lastSyncError: null,
+          updatedAt: 0,
+        };
         hasGrantedConsentInMemory = false;
         memoryStorage = {};
         clearSessionAuthToken();
@@ -1755,6 +1790,117 @@
       return copy;
     }
 
+    function getSyncRecipientProfileBucketKeys() {
+      var keys = [];
+      for (var i = 0; i < MAX_SYNC_RECIPIENT_PROFILE_BUCKETS; i++) {
+        keys.push(RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + i);
+      }
+      return keys;
+    }
+
+    function mergeRecipientProfilesMaps(localMap, syncMap) {
+      var merged = {};
+      var normalizedLocal = normalizeRecipientProfilesMap(localMap);
+      var normalizedSync = normalizeRecipientProfilesMap(syncMap);
+
+      var localKeys = Object.keys(normalizedLocal);
+      for (var i = 0; i < localKeys.length; i++) {
+        merged[localKeys[i]] = cloneRecipientProfile(normalizedLocal[localKeys[i]]);
+      }
+
+      var syncKeys = Object.keys(normalizedSync);
+      for (var j = 0; j < syncKeys.length; j++) {
+        var key = syncKeys[j];
+        var syncProfile = normalizedSync[key];
+        var existingLocal = merged[key];
+        if (!existingLocal || (syncProfile.updatedAt || 0) > (existingLocal.updatedAt || 0)) {
+          merged[key] = cloneRecipientProfile(syncProfile);
+        }
+      }
+
+      return normalizeRecipientProfilesMap(merged);
+    }
+
+    function buildSyncRecipientProfileBuckets(profilesMap) {
+      var normalized = normalizeRecipientProfilesMap(profilesMap);
+      var sortedKeys = Object.keys(normalized).sort(function (a, b) {
+        return (normalized[b].updatedAt || 0) - (normalized[a].updatedAt || 0);
+      });
+
+      var buckets = [];
+      var currentBucket = {};
+      var currentBucketIndex = 0;
+      var syncedCount = 0;
+      var truncated = false;
+
+      for (var i = 0; i < sortedKeys.length; i++) {
+        if (currentBucketIndex >= MAX_SYNC_RECIPIENT_PROFILE_BUCKETS) {
+          truncated = true;
+          break;
+        }
+        var key = sortedKeys[i];
+        var profile = normalized[key];
+        var bucketKey = RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + currentBucketIndex;
+        var candidate = Object.assign({}, currentBucket);
+        candidate[key] = profile;
+        var candidateBytes = utf8ByteLength(bucketKey) + utf8ByteLength(JSON.stringify(candidate));
+
+        if (candidateBytes <= MAX_SYNC_RECIPIENT_PROFILE_BUCKET_BYTES) {
+          currentBucket = candidate;
+          syncedCount += 1;
+          continue;
+        }
+
+        if (Object.keys(currentBucket).length > 0) {
+          buckets.push(currentBucket);
+          currentBucketIndex += 1;
+          currentBucket = {};
+          if (currentBucketIndex >= MAX_SYNC_RECIPIENT_PROFILE_BUCKETS) {
+            truncated = true;
+            break;
+          }
+          var nextBucketKey = RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + currentBucketIndex;
+          var singleBucket = {};
+          singleBucket[key] = profile;
+          var singleBytes =
+            utf8ByteLength(nextBucketKey) + utf8ByteLength(JSON.stringify(singleBucket));
+          if (singleBytes <= MAX_SYNC_RECIPIENT_PROFILE_BUCKET_BYTES) {
+            currentBucket = singleBucket;
+            syncedCount += 1;
+          } else {
+            truncated = true;
+          }
+        } else {
+          // Single profile alone exceeds bucket budget; skip from sync
+          truncated = true;
+        }
+      }
+
+      if (Object.keys(currentBucket).length > 0) {
+        buckets.push(currentBucket);
+      }
+
+      return {
+        buckets: buckets,
+        syncedCount: syncedCount,
+        totalCount: sortedKeys.length,
+        truncated: truncated || syncedCount < sortedKeys.length,
+      };
+    }
+
+    function getRecipientProfilesSyncStatus() {
+      var syncAvailable = Boolean(
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.sync &&
+        typeof chrome.storage.sync.get === 'function' &&
+        typeof chrome.storage.sync.set === 'function'
+      );
+      return Object.assign({}, lastRecipientProfilesSyncStatus, {
+        syncAvailable: syncAvailable,
+      });
+    }
+
     function persistRecipientProfilesMap(map) {
       var normalized = normalizeRecipientProfilesMap(map);
       cachedRecipientProfiles = normalized;
@@ -1764,61 +1910,631 @@
         }
       } catch (_) {}
 
-      if (
+      var hasLocal = Boolean(
         typeof chrome !== 'undefined' &&
         chrome.storage &&
         chrome.storage.local &&
         typeof chrome.storage.local.set === 'function'
-      ) {
-        return new Promise(function (resolve) {
+      );
+      var hasSync = Boolean(
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.sync &&
+        typeof chrome.storage.sync.set === 'function'
+      );
+
+      var bucketPlan = buildSyncRecipientProfileBuckets(normalized);
+      lastRecipientProfilesSyncStatus = {
+        syncAvailable: hasSync,
+        syncedCount: hasSync ? bucketPlan.syncedCount : 0,
+        totalCount: bucketPlan.totalCount,
+        bucketCount: hasSync ? bucketPlan.buckets.length : 0,
+        quotaExceeded: hasSync ? bucketPlan.truncated : false,
+        lastSyncError:
+          hasSync && bucketPlan.truncated
+            ? 'Chrome sync storage limit reached; older profiles remain saved locally.'
+            : null,
+        updatedAt: Date.now(),
+      };
+
+      if (!hasLocal && !hasSync) {
+        return Promise.resolve(cloneRecipientProfilesMap(normalized));
+      }
+
+      return new Promise(function (resolve) {
+        var localPending = hasLocal;
+        var syncPending = hasSync;
+        var settled = false;
+
+        function checkComplete() {
+          if (!settled && !localPending && !syncPending) {
+            settled = true;
+            resolve(cloneRecipientProfilesMap(normalized));
+          }
+        }
+
+        if (hasLocal) {
           var payload = {};
           payload[RECIPIENT_PROFILES_KEY] = normalized;
           try {
             chrome.storage.local.set(payload, function () {
-              resolve(cloneRecipientProfilesMap(normalized));
+              localPending = false;
+              checkComplete();
             });
           } catch (_) {
-            resolve(cloneRecipientProfilesMap(normalized));
+            localPending = false;
+            checkComplete();
           }
-        });
-      }
-      return Promise.resolve(cloneRecipientProfilesMap(normalized));
+        }
+
+        if (hasSync) {
+          try {
+            var syncPayload = {};
+            for (var i = 0; i < bucketPlan.buckets.length; i++) {
+              syncPayload[RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + i] = bucketPlan.buckets[i];
+            }
+            var keysToRemove = [RECIPIENT_PROFILES_KEY];
+            for (var j = bucketPlan.buckets.length; j < MAX_SYNC_RECIPIENT_PROFILE_BUCKETS; j++) {
+              keysToRemove.push(RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + j);
+            }
+            var hasRemove = typeof chrome.storage.sync.remove === 'function';
+            if (!hasRemove) {
+              for (var r = 0; r < keysToRemove.length; r++) {
+                syncPayload[keysToRemove[r]] = null;
+              }
+            }
+
+            var finishSync = function () {
+              syncPending = false;
+              checkComplete();
+            };
+
+            var cleanupUnused = function () {
+              if (hasRemove && keysToRemove.length > 0) {
+                try {
+                  chrome.storage.sync.remove(keysToRemove, function () {
+                    finishSync();
+                  });
+                  return;
+                } catch (_) {}
+              }
+              finishSync();
+            };
+
+            if (Object.keys(syncPayload).length === 0) {
+              cleanupUnused();
+            } else {
+              chrome.storage.sync.set(syncPayload, function () {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  var errMsg = chrome.runtime.lastError.message || 'Chrome sync quota exceeded';
+                  lastRecipientProfilesSyncStatus = {
+                    syncAvailable: true,
+                    syncedCount: 0,
+                    totalCount: bucketPlan.totalCount,
+                    bucketCount: 0,
+                    quotaExceeded: true,
+                    lastSyncError: errMsg,
+                    updatedAt: Date.now(),
+                  };
+                  finishSync();
+                  return;
+                }
+                cleanupUnused();
+              });
+            }
+          } catch (err) {
+            lastRecipientProfilesSyncStatus = {
+              syncAvailable: true,
+              syncedCount: 0,
+              totalCount: bucketPlan.totalCount,
+              bucketCount: 0,
+              quotaExceeded: true,
+              lastSyncError: (err && err.message) || String(err),
+              updatedAt: Date.now(),
+            };
+            syncPending = false;
+            checkComplete();
+          }
+        }
+      });
     }
 
     function listRecipientProfiles() {
+      var hasLocal = Boolean(
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.get === 'function'
+      );
+      var hasSync = Boolean(
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.sync &&
+        typeof chrome.storage.sync.get === 'function'
+      );
+
+      if (!hasLocal && !hasSync) {
+        var fallbackMap = cachedRecipientProfiles || readLocalRecipientProfilesSync() || {};
+        cachedRecipientProfiles = fallbackMap;
+        return Promise.resolve(cloneRecipientProfilesMap(fallbackMap));
+      }
+
       return new Promise(function (resolve) {
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.get === 'function'
-        ) {
+        var localPending = hasLocal;
+        var syncPending = hasSync;
+        var localOk = false;
+        var localStoredMap = null;
+        var syncOk = false;
+        var syncStoredMap = null;
+        var settled = false;
+
+        function checkComplete() {
+          if (settled || localPending || syncPending) return;
+          settled = true;
+
+          if (!localOk && !syncOk) {
+            var errFallback = cachedRecipientProfiles || readLocalRecipientProfilesSync() || {};
+            cachedRecipientProfiles = errFallback;
+            resolve(cloneRecipientProfilesMap(errFallback));
+            return;
+          }
+
+          var localMap = localStoredMap || readLocalRecipientProfilesSync() || {};
+          var syncMap = syncStoredMap || {};
+          var merged = mergeRecipientProfilesMaps(localMap, syncMap);
+          cachedRecipientProfiles = merged;
+
+          var totalCount = Object.keys(merged).length;
+          var syncedCount = Object.keys(syncMap).length;
+          if (hasSync && !lastRecipientProfilesSyncStatus.quotaExceeded) {
+            lastRecipientProfilesSyncStatus = Object.assign({}, lastRecipientProfilesSyncStatus, {
+              syncAvailable: true,
+              totalCount: totalCount,
+              syncedCount:
+                syncedCount > 0
+                  ? Math.min(syncedCount, totalCount)
+                  : Math.min(lastRecipientProfilesSyncStatus.syncedCount || totalCount, totalCount),
+            });
+          } else {
+            lastRecipientProfilesSyncStatus = Object.assign({}, lastRecipientProfilesSyncStatus, {
+              syncAvailable: hasSync,
+              totalCount: totalCount,
+            });
+          }
+
+          // Hydrate local storage if sync provided newer or missing profiles
+          if (syncStoredMap && Object.keys(syncStoredMap).length > 0) {
+            var localChanged = false;
+            var mergedKeys = Object.keys(merged);
+            for (var k = 0; k < mergedKeys.length; k++) {
+              var mk = mergedKeys[k];
+              if (!localMap[mk] || (merged[mk].updatedAt || 0) > (localMap[mk].updatedAt || 0)) {
+                localChanged = true;
+                break;
+              }
+            }
+            if (localChanged) {
+              try {
+                if (typeof localStorage !== 'undefined') {
+                  localStorage.setItem(RECIPIENT_PROFILES_KEY, JSON.stringify(merged));
+                }
+              } catch (_) {}
+              if (hasLocal && typeof chrome.storage.local.set === 'function') {
+                try {
+                  var hydratePayload = {};
+                  hydratePayload[RECIPIENT_PROFILES_KEY] = merged;
+                  chrome.storage.local.set(hydratePayload, function () {});
+                } catch (_) {}
+              }
+            }
+          }
+
+          resolve(cloneRecipientProfilesMap(merged));
+        }
+
+        if (hasLocal) {
           try {
             chrome.storage.local.get([RECIPIENT_PROFILES_KEY], function (res) {
-              if (chrome.runtime && chrome.runtime.lastError) {
-                var errFallback = cachedRecipientProfiles || readLocalRecipientProfilesSync() || {};
-                cachedRecipientProfiles = errFallback;
-                resolve(cloneRecipientProfilesMap(errFallback));
-                return;
+              if (!chrome.runtime || !chrome.runtime.lastError) {
+                localOk = true;
+                var stored = res && res[RECIPIENT_PROFILES_KEY];
+                if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+                  localStoredMap = normalizeRecipientProfilesMap(stored);
+                }
               }
-              var stored = res && res[RECIPIENT_PROFILES_KEY];
-              if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
-                var normalized = normalizeRecipientProfilesMap(stored);
-                cachedRecipientProfiles = normalized;
-                resolve(cloneRecipientProfilesMap(normalized));
-                return;
-              }
-              var fallback = cachedRecipientProfiles || readLocalRecipientProfilesSync() || {};
-              cachedRecipientProfiles = fallback;
-              resolve(cloneRecipientProfilesMap(fallback));
+              localPending = false;
+              checkComplete();
             });
-            return;
-          } catch (_) {}
+          } catch (_) {
+            localPending = false;
+            checkComplete();
+          }
         }
-        var localMap = cachedRecipientProfiles || readLocalRecipientProfilesSync() || {};
-        cachedRecipientProfiles = localMap;
-        resolve(cloneRecipientProfilesMap(localMap));
+
+        if (hasSync) {
+          var syncKeys = [RECIPIENT_PROFILES_KEY].concat(getSyncRecipientProfileBucketKeys());
+          try {
+            chrome.storage.sync.get(syncKeys, function (res) {
+              if (!chrome.runtime || !chrome.runtime.lastError) {
+                syncOk = true;
+                var combinedSync = {};
+                var foundAny = false;
+                if (res && typeof res === 'object') {
+                  for (var i = 0; i < syncKeys.length; i++) {
+                    var chunk = res[syncKeys[i]];
+                    if (chunk && typeof chunk === 'object' && !Array.isArray(chunk)) {
+                      var chunkKeys = Object.keys(chunk);
+                      if (chunkKeys.length > 0) {
+                        foundAny = true;
+                        combinedSync = mergeRecipientProfilesMaps(combinedSync, chunk);
+                      }
+                    }
+                  }
+                }
+                if (foundAny) {
+                  syncStoredMap = combinedSync;
+                }
+              }
+              syncPending = false;
+              checkComplete();
+            });
+          } catch (_) {
+            syncPending = false;
+            checkComplete();
+          }
+        }
       });
+    }
+
+    function pickNonSecretSettingsForBackup(rawSettings) {
+      var out = {};
+      if (!rawSettings || typeof rawSettings !== 'object' || Array.isArray(rawSettings)) {
+        return out;
+      }
+      for (var i = 0; i < NON_SECRET_BACKUP_SETTINGS_KEYS.length; i++) {
+        var key = NON_SECRET_BACKUP_SETTINGS_KEYS[i];
+        if (
+          Object.prototype.hasOwnProperty.call(rawSettings, key) &&
+          rawSettings[key] !== undefined
+        ) {
+          var val = rawSettings[key];
+          if (Array.isArray(val)) {
+            out[key] = val.slice();
+          } else {
+            out[key] = val;
+          }
+        }
+      }
+      return out;
+    }
+
+    async function exportFullBackupJson(options) {
+      var opts = options && typeof options === 'object' ? options : {};
+      var celebrations = Array.isArray(opts.celebrations)
+        ? opts.celebrations.slice()
+        : await getCachedCelebrationsAsync();
+      var recipientProfiles = await listRecipientProfiles();
+      var giftHistory = await getCelebrationHistory();
+      var ignoredEvents = await getIgnoredEvents();
+      var allSettings = await getSettings();
+      var nonSecretSettings = pickNonSecretSettingsForBackup(allSettings);
+
+      return {
+        schemaVersion: BACKUP_SCHEMA_VERSION,
+        exportedAt: new Date().toISOString(),
+        app: 'yearly-extension',
+        data: {
+          celebrations: Array.isArray(celebrations) ? celebrations : [],
+          recipientProfiles: recipientProfiles || {},
+          giftHistory: Array.isArray(giftHistory) ? giftHistory : [],
+          ignoredEvents: Array.isArray(ignoredEvents) ? ignoredEvents : [],
+          settings: nonSecretSettings,
+        },
+      };
+    }
+
+    function escapeCsvCell(value) {
+      var str = value === null || value === undefined ? '' : String(value);
+      if (/^[\t\r\n]*[=+\-@]/.test(str) || /^[\t\r]/.test(str)) {
+        str = "'" + str;
+      }
+      if (/[",\r\n]/.test(str)) {
+        return '"' + str.replace(/"/g, '""') + '"';
+      }
+      return str;
+    }
+
+    function formatLastGiftSentForCsv(record) {
+      if (!record || typeof record !== 'object') return '';
+      var label = String(record.giftName || record.brand || 'Gift sent').trim();
+      var datePart = '';
+      if (record.eventDate) {
+        datePart = String(record.eventDate).trim();
+      } else if (record.timestamp) {
+        datePart = String(record.timestamp).slice(0, 10);
+      } else if (record.year) {
+        datePart = String(record.year);
+      }
+      return datePart ? label + ' (' + datePart + ')' : label;
+    }
+
+    async function exportCelebrationsCsv(options) {
+      var opts = options && typeof options === 'object' ? options : {};
+      var celebrations = Array.isArray(opts.celebrations)
+        ? opts.celebrations.slice()
+        : await getCachedCelebrationsAsync();
+      var profiles = await listRecipientProfiles();
+      var giftHistory = await getCelebrationHistory();
+
+      var headers = [
+        'Recipient Name',
+        'Occasion',
+        'Date',
+        'Relationship',
+        'Tone',
+        'Tags',
+        'Notes',
+        'Last Gift Sent',
+      ];
+      var lines = [headers.map(escapeCsvCell).join(',')];
+
+      var list = Array.isArray(celebrations) ? celebrations : [];
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i] || {};
+        var recipientName = String(c.recipientName || c.name || c.title || '').trim();
+        var occasion = String(c.celebrationType || c.type || c.occasion || 'birthday').trim();
+        var dateStr = String(c.date || c.eventDate || '').trim();
+        var normKey = normalizeRecipientKey(recipientName);
+        var profile = normKey && profiles[normKey] ? profiles[normKey] : null;
+
+        var lastGift = null;
+        if (Array.isArray(giftHistory)) {
+          for (var g = 0; g < giftHistory.length; g++) {
+            var rec = giftHistory[g];
+            if (!rec || rec.status === 'undone') continue;
+            if (
+              (c.id && rec.eventId && String(rec.eventId) === String(c.id)) ||
+              (normKey && normalizeRecipientKey(rec.recipientName) === normKey)
+            ) {
+              lastGift = rec;
+              break;
+            }
+          }
+        }
+
+        var row = [
+          recipientName,
+          occasion,
+          dateStr,
+          profile ? profile.relationship : '',
+          profile ? profile.tone : '',
+          profile && Array.isArray(profile.tags) ? profile.tags.join('; ') : '',
+          profile ? profile.notes : '',
+          formatLastGiftSentForCsv(lastGift),
+        ];
+        lines.push(row.map(escapeCsvCell).join(','));
+      }
+
+      return lines.join('\r\n');
+    }
+
+    function parseAndValidateBackupJson(rawInput) {
+      var parsed = rawInput;
+      if (typeof rawInput === 'string') {
+        var trimmed = rawInput.trim();
+        if (!trimmed) {
+          return { ok: false, error: 'Backup file is empty.' };
+        }
+        try {
+          parsed = JSON.parse(trimmed);
+        } catch (_err) {
+          return { ok: false, error: 'Invalid JSON file. Please select a Yearly backup (.json).' };
+        }
+      }
+
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ok: false, error: 'Backup file must be a JSON object.' };
+      }
+
+      var schemaVersion =
+        typeof parsed.schemaVersion === 'number' && isFinite(parsed.schemaVersion)
+          ? parsed.schemaVersion
+          : null;
+      if (schemaVersion === null || schemaVersion < 1 || schemaVersion > BACKUP_SCHEMA_VERSION) {
+        return {
+          ok: false,
+          error: 'Unsupported or missing backup schemaVersion.',
+        };
+      }
+
+      var data = parsed.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        return { ok: false, error: 'Backup file is missing a valid "data" section.' };
+      }
+
+      if (data.celebrations !== undefined && !Array.isArray(data.celebrations)) {
+        return { ok: false, error: 'Backup "celebrations" must be an array.' };
+      }
+      if (
+        data.recipientProfiles !== undefined &&
+        (!data.recipientProfiles ||
+          typeof data.recipientProfiles !== 'object' ||
+          Array.isArray(data.recipientProfiles))
+      ) {
+        return { ok: false, error: 'Backup "recipientProfiles" must be an object.' };
+      }
+      if (data.giftHistory !== undefined && !Array.isArray(data.giftHistory)) {
+        return { ok: false, error: 'Backup "giftHistory" must be an array.' };
+      }
+      if (data.ignoredEvents !== undefined && !Array.isArray(data.ignoredEvents)) {
+        return { ok: false, error: 'Backup "ignoredEvents" must be an array.' };
+      }
+      if (
+        data.settings !== undefined &&
+        (!data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings))
+      ) {
+        return { ok: false, error: 'Backup "settings" must be an object.' };
+      }
+
+      var hasAnySection =
+        data.celebrations !== undefined ||
+        data.recipientProfiles !== undefined ||
+        data.giftHistory !== undefined ||
+        data.ignoredEvents !== undefined ||
+        data.settings !== undefined;
+      if (!hasAnySection) {
+        return { ok: false, error: 'Backup file does not contain any recognizable Yearly data.' };
+      }
+
+      var normalizedCelebrations = Array.isArray(data.celebrations)
+        ? data.celebrations.filter(function (c) {
+            return c && typeof c === 'object' && !Array.isArray(c);
+          })
+        : [];
+      var normalizedProfiles = data.recipientProfiles
+        ? normalizeRecipientProfilesMap(data.recipientProfiles)
+        : {};
+      var normalizedGiftHistory = Array.isArray(data.giftHistory)
+        ? data.giftHistory.map(normalizeGiftHistoryRecord).filter(Boolean)
+        : [];
+      var normalizedIgnoredEvents = Array.isArray(data.ignoredEvents)
+        ? normalizeIgnoredList(data.ignoredEvents)
+        : [];
+      var normalizedSettings = data.settings ? pickNonSecretSettingsForBackup(data.settings) : null;
+
+      return {
+        ok: true,
+        preview: {
+          schemaVersion: schemaVersion,
+          exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : null,
+          celebrationsCount: normalizedCelebrations.length,
+          profilesCount: Object.keys(normalizedProfiles).length,
+          giftHistoryCount: normalizedGiftHistory.length,
+          ignoredEventsCount: normalizedIgnoredEvents.length,
+          hasSettings: Boolean(normalizedSettings && Object.keys(normalizedSettings).length > 0),
+        },
+        normalizedData: {
+          celebrations: normalizedCelebrations,
+          recipientProfiles: normalizedProfiles,
+          giftHistory: normalizedGiftHistory,
+          ignoredEvents: normalizedIgnoredEvents,
+          settings: normalizedSettings,
+        },
+      };
+    }
+
+    function mergeGiftHistoryLists(localList, importedList) {
+      var byKey = {};
+      var combined = (Array.isArray(localList) ? localList : []).concat(
+        Array.isArray(importedList) ? importedList : []
+      );
+      for (var i = 0; i < combined.length; i++) {
+        var norm = normalizeGiftHistoryRecord(combined[i]);
+        if (!norm) continue;
+        var eventIdStr = String(norm.eventId || '').trim();
+        var dedupKey = eventIdStr
+          ? 'evt:' +
+            eventIdStr +
+            '|' +
+            String(resolveCelebrationYear(norm)) +
+            '|' +
+            normalizeRecipientKey(norm.recipientName)
+          : norm.id
+            ? 'id:' + String(norm.id)
+            : 'rec:' +
+              String(resolveCelebrationYear(norm)) +
+              '|' +
+              normalizeRecipientKey(norm.recipientName) +
+              '|' +
+              String(norm.giftName || '');
+        var existing = byKey[dedupKey];
+        var nextTs = norm.timestamp ? Date.parse(norm.timestamp) || 0 : 0;
+        var prevTs = existing && existing.timestamp ? Date.parse(existing.timestamp) || 0 : 0;
+        if (!existing || nextTs > prevTs) {
+          byKey[dedupKey] = norm;
+        }
+      }
+      var merged = Object.keys(byKey).map(function (k) {
+        return byKey[k];
+      });
+      merged.sort(function (a, b) {
+        var ta = a && a.timestamp ? Date.parse(a.timestamp) || 0 : 0;
+        var tb = b && b.timestamp ? Date.parse(b.timestamp) || 0 : 0;
+        return tb - ta;
+      });
+      return merged.slice(0, MAX_GIFT_HISTORY_ENTRIES);
+    }
+
+    function mergeCelebrationsLists(localList, importedList) {
+      var out = [];
+      var seen = {};
+      var addItem = function (item) {
+        if (!item || typeof item !== 'object') return;
+        var key = item.id
+          ? 'id:' + String(item.id)
+          : 'n:' +
+            normalizeRecipientKey(item.recipientName || item.name || item.title || '') +
+            '|' +
+            String(item.date || item.eventDate || '') +
+            '|' +
+            String(item.celebrationType || item.type || '');
+        if (seen[key]) return;
+        seen[key] = true;
+        out.push(item);
+      };
+      var localArr = Array.isArray(localList) ? localList : [];
+      var importedArr = Array.isArray(importedList) ? importedList : [];
+      for (var i = 0; i < localArr.length; i++) addItem(localArr[i]);
+      for (var j = 0; j < importedArr.length; j++) addItem(importedArr[j]);
+      return out;
+    }
+
+    async function restoreBackupData(rawInput) {
+      var validation = parseAndValidateBackupJson(rawInput);
+      if (!validation.ok) {
+        return { ok: false, error: validation.error };
+      }
+
+      var data = validation.normalizedData;
+
+      // 1. Merge recipient profiles by newest updatedAt
+      var existingProfiles = await listRecipientProfiles();
+      var mergedProfiles = mergeRecipientProfilesMaps(existingProfiles, data.recipientProfiles);
+      await persistRecipientProfilesMap(mergedProfiles);
+
+      // 2. Merge sent-gift history by newest timestamp
+      var existingHistory = await getCelebrationHistory();
+      var mergedHistory = mergeGiftHistoryLists(existingHistory, data.giftHistory);
+      await saveGiftHistoryList(mergedHistory);
+
+      // 3. Merge ignored events
+      var existingIgnored = await getIgnoredEvents();
+      var mergedIgnored = normalizeIgnoredList(existingIgnored.concat(data.ignoredEvents));
+      await persistIgnoredEvents(mergedIgnored);
+
+      // 4. Merge cached celebrations without deleting existing local items
+      var existingCelebrations = await getCachedCelebrationsAsync();
+      var mergedCelebrations = mergeCelebrationsLists(existingCelebrations, data.celebrations);
+      if (mergedCelebrations.length > 0) {
+        await saveCachedCelebrations(mergedCelebrations);
+      }
+
+      // 5. Merge allowlisted non-secret settings if present
+      if (data.settings && Object.keys(data.settings).length > 0) {
+        await saveSettings(data.settings);
+      }
+
+      return {
+        ok: true,
+        preview: validation.preview,
+        counts: {
+          celebrations: mergedCelebrations.length,
+          profiles: Object.keys(mergedProfiles).length,
+          giftHistory: mergedHistory.length,
+          ignoredEvents: mergedIgnored.length,
+        },
+        syncStatus: getRecipientProfilesSyncStatus(),
+      };
     }
 
     async function getRecipientProfile(recipientName) {
@@ -7290,6 +8006,10 @@
       MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
       GIFT_HISTORY_KEY: GIFT_HISTORY_KEY,
       RECIPIENT_PROFILES_KEY: RECIPIENT_PROFILES_KEY,
+      RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX: RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX,
+      MAX_SYNC_RECIPIENT_PROFILE_BUCKETS: MAX_SYNC_RECIPIENT_PROFILE_BUCKETS,
+      MAX_SYNC_RECIPIENT_PROFILE_BUCKET_BYTES: MAX_SYNC_RECIPIENT_PROFILE_BUCKET_BYTES,
+      BACKUP_SCHEMA_VERSION: BACKUP_SCHEMA_VERSION,
       MAX_RECIPIENT_NOTE_LENGTH: MAX_RECIPIENT_NOTE_LENGTH,
       MAX_RECIPIENT_TAGS: MAX_RECIPIENT_TAGS,
       OVERDUE_LOOKBACK_DAYS: OVERDUE_LOOKBACK_DAYS,
@@ -7298,10 +8018,18 @@
       normalizeRecipientKey: normalizeRecipientKey,
       sanitizeReminderDaysOverride: sanitizeReminderDaysOverride,
       resolveEffectiveReminderDays: resolveEffectiveReminderDays,
+      mergeRecipientProfilesMaps: mergeRecipientProfilesMaps,
+      buildSyncRecipientProfileBuckets: buildSyncRecipientProfileBuckets,
+      getRecipientProfilesSyncStatus: getRecipientProfilesSyncStatus,
       listRecipientProfiles: listRecipientProfiles,
       getRecipientProfile: getRecipientProfile,
       saveRecipientProfile: saveRecipientProfile,
       deleteRecipientProfile: deleteRecipientProfile,
+      exportFullBackupJson: exportFullBackupJson,
+      escapeCsvCell: escapeCsvCell,
+      exportCelebrationsCsv: exportCelebrationsCsv,
+      parseAndValidateBackupJson: parseAndValidateBackupJson,
+      restoreBackupData: restoreBackupData,
       getSnoozeEventKey: getSnoozeEventKey,
       getSnoozeAlarmName: getSnoozeAlarmName,
       computeSnoozeWakeTime: computeSnoozeWakeTime,

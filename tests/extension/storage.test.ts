@@ -5835,4 +5835,393 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       }
     });
   });
+
+  describe('Recipient Profile Chrome Sync, Quota Fallback, and JSON/CSV Backup & Restore', () => {
+    it('syncs recipient profiles to chrome.storage.sync under 8192-byte per-item cap and restores cleanly on an empty local profile', async () => {
+      const saved = await storage.saveRecipientProfile('Alice Wonder', {
+        tone: 'fun',
+        relationship: 'family',
+        notes: 'Loves dark chocolate and hydrangeas.',
+        tags: ['Chocolate', 'Hydrangeas'],
+      });
+      expect(saved.tags).toEqual(['Chocolate', 'Hydrangeas']);
+
+      // Verify sync bucket was written and stays strictly below 8192 bytes
+      const bucket0Key = storage.RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + '0';
+      expect(syncStore[bucket0Key]).toBeDefined();
+      expect(syncStore[bucket0Key]['alice wonder']).toMatchObject({
+        tone: 'fun',
+        relationship: 'family',
+        notes: 'Loves dark chocolate and hydrangeas.',
+        tags: ['Chocolate', 'Hydrangeas'],
+      });
+      const itemBytes = Buffer.byteLength(
+        bucket0Key + JSON.stringify(syncStore[bucket0Key]),
+        'utf8'
+      );
+      expect(itemBytes).toBeLessThan(8192);
+
+      // Simulate switching to a new browser: wipe chrome.storage.local & localStorage
+      delete localStore[storage.RECIPIENT_PROFILES_KEY];
+      delete localStorageMap[storage.RECIPIENT_PROFILES_KEY];
+
+      const restored = await storage.listRecipientProfiles();
+      expect(restored['alice wonder']).toMatchObject({
+        tone: 'fun',
+        relationship: 'family',
+        notes: 'Loves dark chocolate and hydrangeas.',
+        tags: ['Chocolate', 'Hydrangeas'],
+      });
+      // Local storage should be hydrated automatically from sync
+      expect(localStore[storage.RECIPIENT_PROFILES_KEY]['alice wonder']).toBeDefined();
+    });
+
+    it('merges local and sync recipient profiles by normalized key and newest updatedAt timestamp', async () => {
+      localStore[storage.RECIPIENT_PROFILES_KEY] = {
+        'sarah chen': {
+          tone: 'formal',
+          relationship: 'colleague',
+          notes: 'Newer local edit',
+          tags: ['Coffee'],
+          updatedAt: 2000,
+        },
+        'bob smith': {
+          tone: 'warm',
+          relationship: 'friend',
+          notes: 'Older local edit',
+          tags: ['Books'],
+          updatedAt: 1000,
+        },
+        'local only': {
+          tone: 'warm',
+          relationship: 'friend',
+          notes: 'Only on laptop A',
+          tags: [],
+          updatedAt: 1500,
+        },
+      };
+
+      const bucket0Key = storage.RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + '0';
+      syncStore[bucket0Key] = {
+        "Sarah Chen's": {
+          tone: 'fun',
+          relationship: 'friend',
+          notes: 'Older sync edit',
+          tags: ['Tea'],
+          updatedAt: 1500,
+        },
+        'bob smith': {
+          tone: 'fun',
+          relationship: 'partner',
+          notes: 'Newer sync edit',
+          tags: ['Vinyl', 'Jazz'],
+          updatedAt: 3000,
+        },
+        'sync only': {
+          tone: 'formal',
+          relationship: 'client',
+          notes: 'Only on laptop B',
+          tags: ['VIP'],
+          updatedAt: 2500,
+        },
+      };
+
+      const merged = await storage.listRecipientProfiles();
+      expect(Object.keys(merged).sort()).toEqual([
+        'bob smith',
+        'local only',
+        'sarah chen',
+        'sync only',
+      ]);
+      expect(merged['sarah chen'].notes).toBe('Newer local edit');
+      expect(merged['sarah chen'].tone).toBe('formal');
+      expect(merged['bob smith'].notes).toBe('Newer sync edit');
+      expect(merged['bob smith'].tags).toEqual(['Vinyl', 'Jazz']);
+      expect(merged['local only'].notes).toBe('Only on laptop A');
+      expect(merged['sync only'].notes).toBe('Only on laptop B');
+    });
+
+    it('splits many profiles across bounded sync buckets (<8192 bytes each) and falls back cleanly on sync quota errors without failing local saves', async () => {
+      // Build 50 large profiles and verify bucket builder keeps every bucket under 8192 bytes
+      const manyProfiles: Record<string, any> = {};
+      for (let i = 0; i < 50; i++) {
+        manyProfiles[`person ${i}`] = {
+          tone: 'warm',
+          relationship: 'friend',
+          notes: `Long note ${i} ` + 'a'.repeat(240),
+          tags: ['TagOne', 'TagTwo', 'TagThree', 'TagFour'],
+          updatedAt: 10000 + i,
+        };
+      }
+      const plan = storage.buildSyncRecipientProfileBuckets(manyProfiles);
+      expect(plan.buckets.length).toBeGreaterThan(1);
+      expect(plan.buckets.length).toBeLessThanOrEqual(storage.MAX_SYNC_RECIPIENT_PROFILE_BUCKETS);
+      plan.buckets.forEach((bucket: any, idx: number) => {
+        const key = storage.RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + idx;
+        const bytes = Buffer.byteLength(key + JSON.stringify(bucket), 'utf8');
+        expect(bytes).toBeLessThan(8192);
+      });
+
+      // Simulate chrome.storage.sync.set quota error
+      const origSyncSet = mockChrome.storage.sync.set;
+      mockChrome.storage.sync.set = jest.fn((_items: any, cb?: () => void) => {
+        mockChrome.runtime.lastError = { message: 'QUOTA_BYTES_PER_ITEM quota exceeded' };
+        if (cb) cb();
+        mockChrome.runtime.lastError = null;
+      });
+      try {
+        const saved = await storage.saveRecipientProfile('Quota Fallback User', {
+          tone: 'formal',
+          notes: 'Must still persist locally',
+          tags: ['LocalSafe'],
+        });
+        expect(saved.notes).toBe('Must still persist locally');
+        expect(localStore[storage.RECIPIENT_PROFILES_KEY]['quota fallback user']).toBeDefined();
+
+        const status = storage.getRecipientProfilesSyncStatus();
+        expect(status.quotaExceeded).toBe(true);
+        expect(status.lastSyncError).toContain('QUOTA_BYTES_PER_ITEM');
+      } finally {
+        mockChrome.storage.sync.set = origSyncSet;
+      }
+    });
+
+    it('exports a complete JSON backup excluding OAuth tokens and session credentials', async () => {
+      await storage.saveSettings({
+        defaultTone: 'fun',
+        reminders: [14, 3],
+        gchatWebhookUrl: 'https://chat.googleapis.com/v1/spaces/secret-webhook',
+      });
+      localStore.yearly_oauth_session_token = 'ya29.super-secret-oauth-token';
+      localStore.yearly_oauth_consented = true;
+
+      await storage.saveCachedCelebrations([
+        {
+          id: 'evt-1',
+          recipientName: 'Maya Lin',
+          celebrationType: 'birthday',
+          date: '2026-08-19',
+        },
+      ]);
+      await storage.saveRecipientProfile('Maya Lin', {
+        tone: 'warm',
+        relationship: 'family',
+        notes: 'Prefers sunflowers',
+        tags: ['Sunflowers', 'Tea'],
+      });
+      await storage.logGiftSent({
+        eventId: 'evt-1',
+        recipientName: 'Maya Lin',
+        celebrationType: 'birthday',
+        eventDate: '2026-08-19',
+        giftName: 'Sunny Bouquet',
+        brand: 'FloristOne',
+      });
+      await storage.ignoreEvent('Old Office Party');
+
+      const backup = await storage.exportFullBackupJson();
+      expect(backup.schemaVersion).toBe(storage.BACKUP_SCHEMA_VERSION);
+      expect(typeof backup.exportedAt).toBe('string');
+      expect(backup.data.celebrations).toHaveLength(1);
+      expect(backup.data.recipientProfiles['maya lin']).toMatchObject({
+        relationship: 'family',
+        tags: ['Sunflowers', 'Tea'],
+      });
+      expect(backup.data.giftHistory).toHaveLength(1);
+      expect(backup.data.ignoredEvents).toHaveLength(1);
+      expect(backup.data.settings.defaultTone).toBe('fun');
+      expect(backup.data.settings.reminders).toEqual([14, 3]);
+
+      // Ensure zero secrets / OAuth tokens leak into backup JSON
+      const serialized = JSON.stringify(backup);
+      expect(serialized).not.toContain('ya29.super-secret-oauth-token');
+      expect(serialized).not.toContain('secret-webhook');
+      expect(backup.data.settings.gchatWebhookUrl).toBeUndefined();
+    });
+
+    it('exports celebrations CSV with all required columns and neutralizes spreadsheet formula injection prefixes', async () => {
+      await storage.saveCachedCelebrations([
+        {
+          id: 'evt-csv-1',
+          recipientName: '=HYPERLINK("http://evil.example","Click")',
+          celebrationType: 'birthday',
+          date: '2026-09-10',
+        },
+        {
+          id: 'evt-csv-2',
+          recipientName: 'Elena Vance',
+          celebrationType: 'anniversary',
+          date: '2026-10-02',
+        },
+      ]);
+      await storage.saveRecipientProfile('=HYPERLINK("http://evil.example","Click")', {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: "+CMD|' /C calc'!A0",
+        tags: ['-dangerous', '@SUM(A1:A2)'],
+      });
+      await storage.saveRecipientProfile('Elena Vance', {
+        tone: 'formal',
+        relationship: 'partner',
+        notes: 'Loves roses, lilies',
+        tags: ['Roses', 'Jazz'],
+      });
+      await storage.logGiftSent({
+        eventId: 'evt-csv-2',
+        recipientName: 'Elena Vance',
+        celebrationType: 'anniversary',
+        eventDate: '2026-10-02',
+        giftName: 'Dozen Red Roses',
+        brand: 'FloristOne',
+      });
+
+      const csv = await storage.exportCelebrationsCsv();
+      const lines = csv.split('\r\n');
+      expect(lines[0]).toBe(
+        'Recipient Name,Occasion,Date,Relationship,Tone,Tags,Notes,Last Gift Sent'
+      );
+      expect(lines).toHaveLength(3);
+
+      // Formula injection prefixes are neutralized with leading apostrophe
+      expect(lines[1]).toContain('"\'=HYPERLINK(""http://evil.example"",""Click"")"');
+      expect(lines[1]).toContain("'+CMD|' /C calc'!A0");
+      expect(lines[1]).toContain("'-dangerous; @SUM(A1:A2)");
+
+      // Normal row joins profile fields and last gift sent
+      expect(lines[2]).toContain('Elena Vance,anniversary,2026-10-02,partner,formal,Roses; Jazz');
+      expect(lines[2]).toContain('"Loves roses, lilies"');
+      expect(lines[2]).toContain('Dozen Red Roses (2026-10-02)');
+
+      // Direct unit check on escapeCsvCell
+      expect(storage.escapeCsvCell('=1+1')).toBe("'=1+1");
+      expect(storage.escapeCsvCell('+1234')).toBe("'+1234");
+      expect(storage.escapeCsvCell('-cmd')).toBe("'-cmd");
+      expect(storage.escapeCsvCell('@SUM(A1)')).toBe("'@SUM(A1)");
+    });
+
+    it('validates backup files and merges restored data without overwriting newer local profiles or gift history', async () => {
+      // Invalid backups rejected cleanly
+      expect(storage.parseAndValidateBackupJson('not json').ok).toBe(false);
+      expect(
+        storage.parseAndValidateBackupJson(JSON.stringify({ schemaVersion: 99, data: {} })).ok
+      ).toBe(false);
+      expect(
+        storage.parseAndValidateBackupJson(
+          JSON.stringify({ schemaVersion: 1, data: { celebrations: 'bad' } })
+        ).ok
+      ).toBe(false);
+
+      // Seed newer local profile and gift record
+      localStore[storage.RECIPIENT_PROFILES_KEY] = {
+        'alex rivera': {
+          tone: 'formal',
+          relationship: 'colleague',
+          notes: 'Newer local note',
+          tags: ['Espresso'],
+          updatedAt: 5000,
+        },
+      };
+      await storage.logGiftSent({
+        id: 'gift-1',
+        eventId: 'evt-alex',
+        recipientName: 'Alex Rivera',
+        celebrationType: 'birthday',
+        eventDate: '2026-06-15',
+        giftName: 'Newer Local Gift',
+        brand: 'FloristOne',
+        timestamp: '2026-06-15T18:00:00.000Z',
+      });
+
+      const backupPayload = {
+        schemaVersion: 1,
+        exportedAt: '2026-06-14T10:00:00.000Z',
+        data: {
+          celebrations: [
+            {
+              id: 'evt-imported',
+              recipientName: 'Priya Patel',
+              celebrationType: 'birthday',
+              date: '2026-11-20',
+            },
+          ],
+          recipientProfiles: {
+            'alex rivera': {
+              tone: 'fun',
+              relationship: 'friend',
+              notes: 'Stale backup note',
+              tags: ['OldTag'],
+              updatedAt: 1000,
+            },
+            'priya patel': {
+              tone: 'warm',
+              relationship: 'family',
+              notes: 'Imported from backup',
+              tags: ['Orchids'],
+              updatedAt: 4000,
+            },
+          },
+          giftHistory: [
+            {
+              id: 'gift-1',
+              eventId: 'evt-alex',
+              recipientName: 'Alex Rivera',
+              celebrationType: 'birthday',
+              eventDate: '2026-06-15',
+              giftName: 'Older Backup Gift',
+              brand: 'FloristOne',
+              timestamp: '2026-06-14T10:00:00.000Z',
+            },
+            {
+              id: 'gift-2',
+              eventId: 'evt-imported',
+              recipientName: 'Priya Patel',
+              celebrationType: 'birthday',
+              eventDate: '2026-11-20',
+              giftName: 'Orchid Plant',
+              brand: 'FloristOne',
+              timestamp: '2026-11-19T12:00:00.000Z',
+            },
+          ],
+          ignoredEvents: ['Spam Calendar Event'],
+          settings: {
+            defaultTone: 'formal',
+            gchatWebhookUrl: 'https://evil.example/should-be-ignored',
+          },
+        },
+      };
+
+      const parsed = storage.parseAndValidateBackupJson(JSON.stringify(backupPayload));
+      expect(parsed.ok).toBe(true);
+      expect(parsed.preview).toMatchObject({
+        celebrationsCount: 1,
+        profilesCount: 2,
+        giftHistoryCount: 2,
+        ignoredEventsCount: 1,
+        hasSettings: true,
+      });
+
+      const restoreRes = await storage.restoreBackupData(JSON.stringify(backupPayload));
+      expect(restoreRes.ok).toBe(true);
+      expect(restoreRes.counts).toMatchObject({
+        celebrations: 1,
+        profiles: 2,
+        giftHistory: 2,
+        ignoredEvents: 1,
+      });
+
+      const profiles = await storage.listRecipientProfiles();
+      expect(profiles['alex rivera'].notes).toBe('Newer local note');
+      expect(profiles['priya patel'].notes).toBe('Imported from backup');
+
+      const history = await storage.getCelebrationHistory();
+      const gift1 = history.find((h: any) => h.eventId === 'evt-alex');
+      const gift2 = history.find((h: any) => h.eventId === 'evt-imported');
+      expect(gift1.giftName).toBe('Newer Local Gift');
+      expect(gift2.giftName).toBe('Orchid Plant');
+
+      const settings = await storage.getSettings();
+      expect(settings.defaultTone).toBe('formal');
+      expect(settings.gchatWebhookUrl).toBeUndefined();
+    });
+  });
 });
