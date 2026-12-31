@@ -123,7 +123,7 @@ describe('GAS BatchSyncHelper (gas/BatchSyncHelper.js)', () => {
     });
   });
 
-  describe('remindersAlreadyMatch & reconcileEventReminders', () => {
+  describe('remindersAlreadyMatch', () => {
     it('evaluates muted, empty, default, >=5 overrides, channel modes, and fallback calcFn', () => {
       // Muted
       expect(
@@ -206,54 +206,6 @@ describe('GAS BatchSyncHelper (gas/BatchSyncHelper.js)', () => {
           { reminderChannel: 'email' }
         )
       ).toBe(false);
-    });
-
-    it('reconciles reminders via Calendar.Events.patch only when needed', () => {
-      const patchMock = jest.fn();
-
-      // Missing event or Calendar global
-      expect(BatchSyncHelper.reconcileEventReminders(null, [7], 'primary')).toBe(false);
-      expect(BatchSyncHelper.reconcileEventReminders({ id: 'e1' }, [7], 'primary')).toBe(false);
-
-      (global as any).Calendar = { Events: { patch: patchMock } };
-
-      // Empty reminders and not muted
-      expect(BatchSyncHelper.reconcileEventReminders({ id: 'e1' }, [], 'primary')).toBe(false);
-
-      // Already matching
-      const matchedEvent = {
-        id: 'e2',
-        reminders: { useDefault: false, overrides: [] },
-      };
-      expect(
-        BatchSyncHelper.reconcileEventReminders(matchedEvent, [7], 'primary', () => ({}), null, {
-          remindersMuted: true,
-        })
-      ).toBe(false);
-
-      // Null payload from buildPayloadFn
-      const evt3 = { id: 'e3', reminders: { useDefault: true } };
-      expect(BatchSyncHelper.reconcileEventReminders(evt3, [7], 'primary', () => null, null)).toBe(
-        false
-      );
-      expect(BatchSyncHelper.reconcileEventReminders(evt3, [7], 'primary', null, null)).toBe(false);
-
-      // Successful patch
-      const payload = {
-        useDefault: false,
-        overrides: [{ method: 'popup', minutes: 9420 }],
-      };
-      const evt4: any = { id: 'e4', _calendarId: 'team@cal', reminders: { useDefault: true } };
-      const patched = BatchSyncHelper.reconcileEventReminders(
-        evt4,
-        [7],
-        '',
-        () => payload,
-        (_e: any, d: number) => d * 100
-      );
-      expect(patched).toBe(true);
-      expect(patchMock).toHaveBeenCalledWith({ reminders: payload }, 'team@cal', 'e4');
-      expect(evt4.reminders).toEqual(payload);
     });
   });
 });

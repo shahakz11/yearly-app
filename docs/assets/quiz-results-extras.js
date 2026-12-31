@@ -91,7 +91,7 @@ export async function generateStoryCardBlob(score, tier, incomingChallenge = nul
     }
 
     const fontStack =
-      '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
     // Background gradient (pure Canvas primitives, zero cross-origin tainting)
     const bgGrad = ctx.createLinearGradient(0, 0, width, height);

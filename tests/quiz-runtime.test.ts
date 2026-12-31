@@ -1,0 +1,718 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const ROOT_DIR = path.resolve(__dirname, '..');
+const QUIZ_HTML_PATH = path.join(ROOT_DIR, 'docs', 'quiz', 'index.html');
+const QUIZ_JS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'quiz.js');
+const QUIZ_EXTRAS_JS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'quiz-results-extras.js');
+const INSTALL_CTA_JS_PATH = path.join(ROOT_DIR, 'docs', 'assets', 'install-cta.js');
+
+const CHROME_STORE_URL =
+  'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn';
+const WORKSPACE_URL = 'https://workspace.google.com/marketplace/app/yearly/729862306327';
+
+type EventHandler = (event?: Record<string, unknown>) => unknown;
+
+class MockDomElement {
+  tagName: string;
+  id: string;
+  attrs: Record<string, string> = {};
+  children: MockDomElement[] = [];
+  parent: MockDomElement | null = null;
+  textContent = '';
+  private _innerHTML = '';
+  value = '';
+  href = '';
+  type = '';
+  name = '';
+  checked = false;
+  disabled = false;
+  style: Record<string, string> = {};
+  dataset: Record<string, string> = {};
+  onclick: EventHandler | null = null;
+  private listeners: Record<string, EventHandler[]> = {};
+  private classSet: Set<string>;
+
+  constructor(
+    tagName: string,
+    attrs: Record<string, string> = {},
+    classes: string[] = [],
+    textContent = ''
+  ) {
+    this.tagName = tagName.toUpperCase();
+    this.id = attrs.id || '';
+    this.attrs = { ...attrs };
+    if (attrs.href) this.href = attrs.href;
+    const classFromAttr = attrs.class ? attrs.class.split(/\s+/).filter(Boolean) : [];
+    this.classSet = new Set([...classFromAttr, ...classes]);
+    this.textContent = textContent;
+  }
+
+  get innerHTML(): string {
+    return this._innerHTML;
+  }
+
+  set innerHTML(val: string) {
+    this._innerHTML = String(val || '');
+    if (this._innerHTML === '') {
+      this.children = [];
+    }
+  }
+
+  get className(): string {
+    return Array.from(this.classSet).join(' ');
+  }
+
+  set className(val: string) {
+    this.classSet = new Set(
+      String(val || '')
+        .split(/\s+/)
+        .filter(Boolean)
+    );
+  }
+
+  classList = {
+    add: (...cls: string[]) => {
+      cls.forEach((c) => {
+        if (c) this.classSet.add(c);
+      });
+    },
+    remove: (...cls: string[]) => {
+      cls.forEach((c) => this.classSet.delete(c));
+    },
+    toggle: (c: string, force?: boolean) => {
+      const shouldAdd = typeof force === 'boolean' ? force : !this.classSet.has(c);
+      if (shouldAdd) this.classSet.add(c);
+      else this.classSet.delete(c);
+    },
+    contains: (c: string) => this.classSet.has(c),
+  };
+
+  appendChild(child: MockDomElement): MockDomElement {
+    child.parent = this;
+    this.children.push(child);
+    return child;
+  }
+
+  append(child: MockDomElement): MockDomElement {
+    return this.appendChild(child);
+  }
+
+  getAttribute(name: string): string | null {
+    if (name === 'href' && this.href) return this.href;
+    return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+  }
+
+  setAttribute(name: string, value: string): void {
+    const strVal = String(value);
+    this.attrs[name] = strVal;
+    if (name === 'href') this.href = strVal;
+    if (name === 'id') this.id = strVal;
+  }
+
+  removeAttribute(name: string): void {
+    delete this.attrs[name];
+    if (name === 'href') this.href = '';
+  }
+
+  addEventListener(type: string, handler: EventHandler): void {
+    if (!this.listeners[type]) this.listeners[type] = [];
+    this.listeners[type].push(handler);
+  }
+
+  dispatchEvent(type: string, event: Record<string, unknown> = {}): void {
+    const handlers = this.listeners[type] || [];
+    for (const handler of handlers) {
+      handler(event);
+    }
+  }
+
+  click(): void {
+    if (typeof this.onclick === 'function') {
+      this.onclick({ preventDefault() {} });
+    }
+    this.dispatchEvent('click', { preventDefault() {} });
+  }
+
+  focus(): void {}
+
+  select(): void {}
+
+  matches(selector: string): boolean {
+    if (selector === 'label') return this.tagName === 'LABEL';
+    if (selector === 'input[type="radio"]') {
+      return this.tagName === 'INPUT' && this.type === 'radio';
+    }
+    if (selector === 'a[href]') {
+      return this.tagName === 'A' && this.getAttribute('href') !== null;
+    }
+    const attrEq = selector.match(/^\[([^=\]]+)="([^"]*)"\]$/);
+    if (attrEq) {
+      return this.getAttribute(attrEq[1]) === attrEq[2];
+    }
+    const attrExists = selector.match(/^\[([^=\]]+)\]$/);
+    if (attrExists) {
+      return this.getAttribute(attrExists[1]) !== null;
+    }
+    return false;
+  }
+
+  closest(selector: string): MockDomElement | null {
+    if (this.matches(selector)) return this;
+    let cur: MockDomElement | null = this.parent;
+    while (cur) {
+      if (cur.matches(selector)) return cur;
+      cur = cur.parent;
+    }
+    return null;
+  }
+
+  querySelectorAll(selector: string): MockDomElement[] {
+    const out: MockDomElement[] = [];
+    const visit = (node: MockDomElement) => {
+      for (const child of node.children) {
+        if (child.matches(selector)) out.push(child);
+        visit(child);
+      }
+    };
+    visit(this);
+    return out;
+  }
+
+  querySelector(selector: string): MockDomElement | null {
+    return this.querySelectorAll(selector)[0] || null;
+  }
+}
+
+interface QuizRuntimeOptions {
+  attribution?: Record<string, string>;
+  shareImpl?: ((data: Record<string, unknown>) => Promise<void>) | null;
+  clipboardWriteText?: (text: string) => Promise<void>;
+}
+
+function loadQuizRuntime(options: QuizRuntimeOptions = {}) {
+  const elements = new Map<string, MockDomElement>();
+  const getOrCreateById = (id: string): MockDomElement => {
+    if (!elements.has(id)) {
+      const el = new MockDomElement('div', { id });
+      elements.set(id, el);
+    }
+    return elements.get(id)!;
+  };
+
+  const trackedEvents: Array<{ name: string; params: Record<string, unknown> }> = [];
+  const clipboardWrites: string[] = [];
+
+  const mockDocument = {
+    readyState: 'complete',
+    currentScript: null,
+    documentElement: new MockDomElement('html'),
+    body: new MockDomElement('body'),
+    getElementById: (id: string) => getOrCreateById(id),
+    createElement: (tag: string) => new MockDomElement(tag),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+  };
+
+  const mockNavigator: Record<string, unknown> = {
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+    clipboard: {
+      writeText:
+        options.clipboardWriteText ??
+        (async (text: string) => {
+          clipboardWrites.push(text);
+        }),
+    },
+  };
+  if (options.shareImpl !== null && options.shareImpl !== undefined) {
+    mockNavigator.share = options.shareImpl;
+  }
+
+  const mockWindow: Record<string, unknown> = {
+    location: new URL('https://yearly.click/quiz/'),
+    scrollTo: () => {},
+    matchMedia: (query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      addEventListener: () => {},
+      addListener: () => {},
+    }),
+    YearlyAnalytics: {
+      getAttributionParams: () => ({ ...(options.attribution || {}) }),
+      setContext: () => {},
+      decorateLinks: () => {},
+      trackEvent: (name: string, params: Record<string, unknown> = {}) => {
+        trackedEvents.push({ name, params });
+      },
+    },
+    YearlyInstallCta: {
+      detectPlatform: () => ({
+        platform: 'mobile',
+        browserName: 'Safari',
+        isMobile: true,
+        isDesktopChrome: false,
+        isDesktopEdge: false,
+        isDesktopChromium: false,
+        isNonChromium: true,
+      }),
+      applyAdaptiveCtas: () => ({
+        platform: 'mobile',
+        browserName: 'Safari',
+        isMobile: true,
+        isDesktopChrome: false,
+        isDesktopEdge: false,
+        isDesktopChromium: false,
+        isNonChromium: true,
+      }),
+    },
+  };
+  mockWindow.window = mockWindow;
+  mockWindow.document = mockDocument;
+  mockWindow.navigator = mockNavigator;
+
+  const queuedTimers = new Map<number, () => void>();
+  let nextTimerId = 1;
+  const context = vm.createContext({
+    window: mockWindow,
+    document: mockDocument,
+    navigator: mockNavigator,
+    URL,
+    URLSearchParams,
+    console,
+    setTimeout: (fn: () => void) => {
+      const id = nextTimerId++;
+      queuedTimers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id: number) => {
+      queuedTimers.delete(id);
+    },
+    setInterval: () => nextTimerId++,
+    clearInterval: () => {},
+  });
+
+  const flushTimers = () => {
+    const callbacks = Array.from(queuedTimers.values());
+    queuedTimers.clear();
+    callbacks.forEach((cb) => cb());
+  };
+
+  const quizSource = fs.readFileSync(QUIZ_JS_PATH, 'utf8');
+  vm.runInContext(quizSource, context, { filename: QUIZ_JS_PATH });
+
+  const completeAllQuestions = () => {
+    getOrCreateById('btn-start-quiz').click();
+    const optionsContainer = getOrCreateById('options-container');
+    const btnNext = getOrCreateById('btn-next-question');
+
+    for (let i = 0; i < 6; i++) {
+      const firstRadio = optionsContainer.querySelector('input[type="radio"]');
+      expect(firstRadio).not.toBeNull();
+      firstRadio!.checked = true;
+      firstRadio!.dispatchEvent('change');
+      btnNext.click();
+      flushTimers();
+    }
+  };
+
+  const cleanup = () => {
+    queuedTimers.clear();
+  };
+
+  return {
+    elements,
+    getOrCreateById,
+    trackedEvents,
+    clipboardWrites,
+    completeAllQuestions,
+    cleanup,
+  };
+}
+
+function parseTagAttributes(tagHtml: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  for (const match of tagHtml.matchAll(/([a-zA-Z0-9_-]+)="([^"]*)"/g)) {
+    attrs[match[1]] = match[2];
+  }
+  return attrs;
+}
+
+describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
+  describe('buildHandoffStoreUrl attribution hygiene', () => {
+    it('strips gclid, preserves inbound utm_source/utm_medium/utm_campaign/utm_term, and sets utm_content per handoff action', async () => {
+      const runtime = loadQuizRuntime({
+        attribution: {
+          gclid: 'EAIaIQobChMI-secret-click-id',
+          utm_source: 'google_ads',
+          utm_medium: 'cpc',
+          utm_campaign: 'spring_birthdays',
+          utm_term: 'birthday_reminder',
+          utm_content: 'inbound_ad_variant',
+        },
+      });
+
+      try {
+        runtime.completeAllQuestions();
+
+        // Calendar handoff
+        const calendarHref = runtime.getOrCreateById('btn-handoff-ics').href;
+        const calendarParams = new URL(calendarHref).searchParams;
+        const calendarDetails = calendarParams.get('details') || '';
+        const calendarUrls = calendarDetails.match(/https:\/\/[^\s]+/g) || [];
+        expect(calendarUrls).toHaveLength(2);
+        for (const rawUrl of calendarUrls) {
+          const parsed = new URL(rawUrl);
+          expect(parsed.searchParams.has('gclid')).toBe(false);
+          expect(parsed.searchParams.get('utm_source')).toBe('google_ads');
+          expect(parsed.searchParams.get('utm_medium')).toBe('cpc');
+          expect(parsed.searchParams.get('utm_campaign')).toBe('spring_birthdays');
+          expect(parsed.searchParams.get('utm_term')).toBe('birthday_reminder');
+          expect(parsed.searchParams.get('utm_content')).toBe('calendar');
+        }
+
+        // Email handoff
+        const emailHref = runtime.getOrCreateById('btn-handoff-email').href;
+        const emailBody = decodeURIComponent(emailHref.split('&body=')[1] || '');
+        const emailUrls = emailBody.match(/https:\/\/[^\s]+/g) || [];
+        expect(emailUrls).toHaveLength(2);
+        for (const rawUrl of emailUrls) {
+          const parsed = new URL(rawUrl);
+          expect(parsed.searchParams.has('gclid')).toBe(false);
+          expect(parsed.searchParams.get('utm_source')).toBe('google_ads');
+          expect(parsed.searchParams.get('utm_medium')).toBe('cpc');
+          expect(parsed.searchParams.get('utm_campaign')).toBe('spring_birthdays');
+          expect(parsed.searchParams.get('utm_term')).toBe('birthday_reminder');
+          expect(parsed.searchParams.get('utm_content')).toBe('email');
+        }
+
+        // SMS handoff
+        const smsHref = runtime.getOrCreateById('btn-handoff-sms').href;
+        const smsBody = decodeURIComponent(smsHref.split('body=')[1] || '');
+        const smsUrls = smsBody.match(/https:\/\/[^\s]+/g) || [];
+        expect(smsUrls).toHaveLength(1);
+        const smsParsed = new URL(smsUrls[0]!);
+        expect(smsParsed.searchParams.has('gclid')).toBe(false);
+        expect(smsParsed.searchParams.get('utm_source')).toBe('google_ads');
+        expect(smsParsed.searchParams.get('utm_medium')).toBe('cpc');
+        expect(smsParsed.searchParams.get('utm_content')).toBe('sms');
+
+        // Copy handoff
+        runtime.getOrCreateById('btn-handoff-copy').click();
+        await Promise.resolve();
+        expect(runtime.clipboardWrites).toHaveLength(1);
+        const copyParsed = new URL(runtime.clipboardWrites[0]);
+        expect(copyParsed.searchParams.has('gclid')).toBe(false);
+        expect(copyParsed.searchParams.get('utm_source')).toBe('google_ads');
+        expect(copyParsed.searchParams.get('utm_medium')).toBe('cpc');
+        expect(copyParsed.searchParams.get('utm_content')).toBe('copy');
+      } finally {
+        runtime.cleanup();
+      }
+    });
+
+    it('falls back to utm_source=quiz_handoff and utm_medium=mobile_handoff when inbound UTMs are absent', async () => {
+      const runtime = loadQuizRuntime({
+        attribution: {
+          gclid: 'gclid-only-should-be-stripped',
+        },
+      });
+
+      try {
+        runtime.completeAllQuestions();
+
+        const smsHref = runtime.getOrCreateById('btn-handoff-sms').href;
+        const smsBody = decodeURIComponent(smsHref.split('body=')[1] || '');
+        const smsUrls = smsBody.match(/https:\/\/[^\s]+/g) || [];
+        expect(smsUrls).toHaveLength(1);
+        const smsUrl = new URL(smsUrls[0]!);
+        expect(smsUrl.searchParams.has('gclid')).toBe(false);
+        expect(smsUrl.searchParams.get('utm_source')).toBe('quiz_handoff');
+        expect(smsUrl.searchParams.get('utm_medium')).toBe('mobile_handoff');
+        expect(smsUrl.searchParams.get('utm_content')).toBe('sms');
+
+        runtime.getOrCreateById('btn-handoff-copy').click();
+        await Promise.resolve();
+        const copyUrl = new URL(runtime.clipboardWrites[0]);
+        expect(copyUrl.searchParams.has('gclid')).toBe(false);
+        expect(copyUrl.searchParams.get('utm_source')).toBe('quiz_handoff');
+        expect(copyUrl.searchParams.get('utm_medium')).toBe('mobile_handoff');
+        expect(copyUrl.searchParams.get('utm_content')).toBe('copy');
+      } finally {
+        runtime.cleanup();
+      }
+    });
+  });
+
+  describe('btnNativeShare.onclick telemetry accuracy', () => {
+    it('fires quiz_share with share_method=native_share only after navigator.share resolves', async () => {
+      let resolveShare!: () => void;
+      const sharePromise = new Promise<void>((resolve) => {
+        resolveShare = resolve;
+      });
+      const runtime = loadQuizRuntime({
+        shareImpl: () => sharePromise,
+      });
+
+      try {
+        runtime.completeAllQuestions();
+        const btnNativeShare = runtime.getOrCreateById('btn-native-share');
+        expect(typeof btnNativeShare.onclick).toBe('function');
+
+        const clickPromise = btnNativeShare.onclick!() as Promise<void>;
+        await Promise.resolve();
+
+        // Must not fire before navigator.share resolves
+        expect(runtime.trackedEvents.filter((e) => e.name === 'quiz_share')).toHaveLength(0);
+
+        resolveShare();
+        await clickPromise;
+
+        const shareEvents = runtime.trackedEvents.filter((e) => e.name === 'quiz_share');
+        expect(shareEvents).toHaveLength(1);
+        expect(shareEvents[0].params.method).toBe('native_share');
+        expect(shareEvents[0].params.share_channel).toBe('native_share');
+        expect(shareEvents[0].params.score).toBe(100);
+      } finally {
+        runtime.cleanup();
+      }
+    });
+
+    it('fires zero quiz_share events when navigator.share rejects with AbortError', async () => {
+      const abortErr = Object.assign(new Error('Share canceled'), { name: 'AbortError' });
+      const runtime = loadQuizRuntime({
+        shareImpl: () => Promise.reject(abortErr),
+      });
+
+      try {
+        runtime.completeAllQuestions();
+        const btnNativeShare = runtime.getOrCreateById('btn-native-share');
+        await (btnNativeShare.onclick!() as Promise<void>);
+
+        expect(runtime.trackedEvents.filter((e) => e.name === 'quiz_share')).toHaveLength(0);
+        expect(runtime.clipboardWrites).toHaveLength(0);
+      } finally {
+        runtime.cleanup();
+      }
+    });
+
+    it('fires native_share_fallback and copies link when navigator.share rejects with a non-abort error', async () => {
+      const runtime = loadQuizRuntime({
+        shareImpl: () => Promise.reject(new Error('NotAllowedError')),
+      });
+
+      try {
+        runtime.completeAllQuestions();
+        const btnNativeShare = runtime.getOrCreateById('btn-native-share');
+        await (btnNativeShare.onclick!() as Promise<void>);
+
+        const shareEvents = runtime.trackedEvents.filter((e) => e.name === 'quiz_share');
+        expect(shareEvents).toHaveLength(1);
+        expect(shareEvents[0].params.method).toBe('native_share_fallback');
+        expect(shareEvents[0].params.share_channel).toBe('native_share_fallback');
+        expect(runtime.clipboardWrites).toHaveLength(1);
+      } finally {
+        runtime.cleanup();
+      }
+    });
+
+    it('fires native_share_fallback and copies link when navigator.share is unavailable', async () => {
+      const runtime = loadQuizRuntime({
+        shareImpl: null,
+      });
+
+      try {
+        runtime.completeAllQuestions();
+        const btnNativeShare = runtime.getOrCreateById('btn-native-share');
+        await (btnNativeShare.onclick!() as Promise<void>);
+
+        const shareEvents = runtime.trackedEvents.filter((e) => e.name === 'quiz_share');
+        expect(shareEvents).toHaveLength(1);
+        expect(shareEvents[0].params.method).toBe('native_share_fallback');
+        expect(shareEvents[0].params.share_channel).toBe('native_share_fallback');
+        expect(runtime.clipboardWrites).toHaveLength(1);
+      } finally {
+        runtime.cleanup();
+      }
+    });
+  });
+
+  describe('generateStoryCardBlob system font stack', () => {
+    it('renders the 9:16 story card using loaded system UI fonts with zero Plus Jakarta Sans references', async () => {
+      const extrasSource = fs.readFileSync(QUIZ_EXTRAS_JS_PATH, 'utf8');
+      expect(extrasSource).not.toContain('Plus Jakarta Sans');
+
+      const recordedFonts: string[] = [];
+      const mockGrad = { addColorStop: () => {} };
+      const mockCtx = {
+        _font: '',
+        get font() {
+          return this._font;
+        },
+        set font(val: string) {
+          this._font = val;
+          recordedFonts.push(val);
+        },
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 0,
+        lineCap: '',
+        textAlign: '',
+        textBaseline: '',
+        createLinearGradient: () => mockGrad,
+        createRadialGradient: () => mockGrad,
+        fillRect: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        arcTo: () => {},
+        arc: () => {},
+        closePath: () => {},
+        fill: () => {},
+        stroke: () => {},
+        measureText: (txt: string) => ({ width: String(txt).length * 14 }),
+        fillText: () => {},
+      };
+
+      const fakeBlob = { type: 'image/png', size: 1234 };
+      const mockCanvas = {
+        width: 0,
+        height: 0,
+        getContext: () => mockCtx,
+        toBlob: (cb: (blob: unknown) => void) => cb(fakeBlob),
+      };
+
+      const transformedSource = `${extrasSource.replace(/^export\s+/gm, '')}
+        globalThis.__exports = { generateStoryCardBlob };`;
+
+      const context = vm.createContext({
+        document: {
+          fonts: { ready: Promise.resolve() },
+          createElement: (tag: string) => (tag === 'canvas' ? mockCanvas : new MockDomElement(tag)),
+          getElementById: () => null,
+        },
+        navigator: { userAgent: 'Mozilla/5.0' },
+        URL,
+        setTimeout,
+        clearTimeout,
+        console,
+      });
+
+      vm.runInContext(transformedSource, context, { filename: QUIZ_EXTRAS_JS_PATH });
+      const { generateStoryCardBlob } = (
+        context as unknown as {
+          __exports: {
+            generateStoryCardBlob: (
+              score: number,
+              tier: Record<string, string>,
+              incomingChallenge?: Record<string, unknown> | null
+            ) => Promise<unknown>;
+          };
+        }
+      ).__exports;
+
+      const blob = await generateStoryCardBlob(
+        92,
+        {
+          badge: 'Proactive Planner',
+          title: 'The Milestone Master',
+          summary: 'You already have strong habits.',
+          color: '#10b981',
+        },
+        { score: 75 }
+      );
+
+      expect(blob).toBe(fakeBlob);
+      expect(recordedFonts.length).toBeGreaterThan(0);
+      for (const fontDecl of recordedFonts) {
+        expect(fontDecl).not.toContain('Plus Jakarta Sans');
+        expect(fontDecl).toContain(
+          'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+        );
+      }
+    });
+  });
+
+  describe('#result-secondary-cta quiet mode and #story-preview-image WebView save CSS', () => {
+    it('applies data-install-quiet-class to #result-secondary-cta under desktop_non_chromium', () => {
+      const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
+      const secondaryMatch = quizHtml.match(/<a\b[^>]*\bid="result-secondary-cta"[^>]*>/i);
+      expect(secondaryMatch).not.toBeNull();
+      const secondaryAttrs = parseTagAttributes(secondaryMatch![0]);
+
+      expect(secondaryAttrs['data-gwm-cta']).toBe('result_secondary');
+      expect(secondaryAttrs['data-install-quiet-class']).toBeTruthy();
+
+      const slot = new MockDomElement('div', { 'data-install-slot': 'quiz_results' });
+      const primary = slot.append(
+        new MockDomElement('a', {
+          id: 'result-primary-cta',
+          href: CHROME_STORE_URL,
+          'data-install-role': 'primary',
+          'data-cta-location': 'result_primary',
+          'data-cta-target': 'chrome_web_store',
+        })
+      );
+      primary.append(new MockDomElement('span', { 'data-install-label': '' }, [], 'Add to Chrome'));
+
+      const secondary = slot.append(new MockDomElement('a', secondaryAttrs));
+      secondary.append(
+        new MockDomElement('span', { 'data-install-label': '' }, [], 'Google Workspace Add-on')
+      );
+
+      const mockDoc = {
+        readyState: 'complete',
+        querySelectorAll: (selector: string) => {
+          if (selector === '[data-install-slot]') return [slot];
+          return [];
+        },
+        addEventListener: () => {},
+      };
+
+      const mockWindow: Record<string, unknown> = {
+        YEARLY_GWM_MARKETPLACE_APPROVED: true,
+        document: mockDoc,
+      };
+      mockWindow.window = mockWindow;
+
+      const context = vm.createContext({
+        window: mockWindow,
+        document: mockDoc,
+        navigator: {
+          userAgent:
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:134.0) Gecko/20100101 Firefox/134.0',
+          maxTouchPoints: 0,
+        },
+        console,
+      });
+
+      const installCtaSource = fs.readFileSync(INSTALL_CTA_JS_PATH, 'utf8');
+      vm.runInContext(installCtaSource, context, { filename: INSTALL_CTA_JS_PATH });
+
+      const api = mockWindow.YearlyInstallCta as {
+        applyAdaptiveCtas: (override?: string) => { platform: string };
+      };
+      api.applyAdaptiveCtas('desktop_non_chromium');
+
+      expect(primary.getAttribute('href')).toBe(WORKSPACE_URL);
+      expect(secondary.getAttribute('href')).toBe(CHROME_STORE_URL);
+      expect(secondary.getAttribute('data-cta-target')).toBe('chrome_web_store');
+      expect(secondary.className).toBe(secondaryAttrs['data-install-quiet-class']);
+      expect(secondary.classList.contains('bg-slate-800')).toBe(false);
+      expect(secondary.classList.contains('border-slate-700')).toBe(false);
+    });
+
+    it('removes select-none from #story-preview-image and enables -webkit-touch-callout: default', () => {
+      const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
+      const imgMatch = quizHtml.match(/<img\b[^>]*\bid="story-preview-image"[^>]*>/i);
+      expect(imgMatch).not.toBeNull();
+      const imgAttrs = parseTagAttributes(imgMatch![0]);
+      const classes = (imgAttrs.class || '').split(/\s+/).filter(Boolean);
+
+      expect(classes).not.toContain('select-none');
+      expect(quizHtml).toMatch(
+        /<style>[\s\S]*?#story-preview-image\s*\{[^}]*-webkit-touch-callout\s*:\s*default\s*;?[^}]*\}[\s\S]*?<\/style>/i
+      );
+    });
+  });
+});

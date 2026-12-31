@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from './concurrency.mjs';
 import {
   getCwsAccessToken,
   getCwsConfig,
@@ -13,6 +14,7 @@ import {
 
 const GA4_SCOPE = ['https://www.googleapis.com/auth/analytics.readonly'];
 const GSC_SCOPE = ['https://www.googleapis.com/auth/webmasters.readonly'];
+const AUDIT_YEARLY_SITE_CONCURRENCY = 4;
 
 async function getGscBearerToken() {
   if (getCwsConfig().configured) {
@@ -371,51 +373,54 @@ export async function auditYearlySite(
   const { siteBaseUrl, ga4MeasurementId, googleAdsId, cwsExtensionId, gcpProjectNumber } =
     getYearlyConstants();
   const allowedHosts = getAllowedSiteHosts(siteBaseUrl);
-  const results = [];
-  for (const rawPath of paths) {
-    const start = Date.now();
-    let targetUrl = typeof rawPath === 'string' ? rawPath : String(rawPath);
-    try {
-      targetUrl = resolveSiteAuditUrl(rawPath, siteBaseUrl).toString();
-      const { response: resp, finalUrl } = await safeFetch(targetUrl, {
-        allowedHosts,
-        headers: { 'User-Agent': 'YearlyOpsMCP/1.0' },
-        ...fetchOptions,
-      });
-      const html = await resp.text();
-      const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-      const descMatch = html.match(
-        /<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i,
-      );
-      const canonicalMatch = html.match(
-        /<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']*)["']/i,
-      );
-      const gwmFlagMatch = html.match(/YEARLY_GWM_MARKETPLACE_APPROVED\s*=\s*(true|false)/i);
-      results.push({
-        url: targetUrl,
-        finalUrl,
-        status: resp.status,
-        ok: resp.ok,
-        latencyMs: Date.now() - start,
-        title: titleMatch ? titleMatch[1].trim() : null,
-        metaDescriptionLength: descMatch ? descMatch[1].trim().length : 0,
-        canonical: canonicalMatch ? canonicalMatch[1].trim() : null,
-        hasGa4Tag: html.includes(ga4MeasurementId),
-        hasGoogleAdsTag: html.includes(googleAdsId),
-        hasCwsLink: html.includes(cwsExtensionId),
-        hasGwmLink: html.includes(`workspace.google.com/marketplace/app/yearly/${gcpProjectNumber}`),
-        gwmMarketplaceApprovedFlag: gwmFlagMatch ? gwmFlagMatch[1].toLowerCase() === 'true' : null,
-      });
-    } catch (err) {
-      const blocked = err instanceof UrlValidationError;
-      results.push({
-        url: targetUrl,
-        ok: false,
-        blocked,
-        latencyMs: Date.now() - start,
-        error: err?.message || 'Outbound site audit request failed.',
-      });
-    }
-  }
+  const results = await mapWithConcurrency(
+    paths,
+    AUDIT_YEARLY_SITE_CONCURRENCY,
+    async (rawPath) => {
+      const start = Date.now();
+      let targetUrl = typeof rawPath === 'string' ? rawPath : String(rawPath);
+      try {
+        targetUrl = resolveSiteAuditUrl(rawPath, siteBaseUrl).toString();
+        const { response: resp, finalUrl } = await safeFetch(targetUrl, {
+          allowedHosts,
+          headers: { 'User-Agent': 'YearlyOpsMCP/1.0' },
+          ...fetchOptions,
+        });
+        const html = await resp.text();
+        const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const descMatch = html.match(
+          /<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i,
+        );
+        const canonicalMatch = html.match(
+          /<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']*)["']/i,
+        );
+        const gwmFlagMatch = html.match(/YEARLY_GWM_MARKETPLACE_APPROVED\s*=\s*(true|false)/i);
+        return {
+          url: targetUrl,
+          finalUrl,
+          status: resp.status,
+          ok: resp.ok,
+          latencyMs: Date.now() - start,
+          title: titleMatch ? titleMatch[1].trim() : null,
+          metaDescriptionLength: descMatch ? descMatch[1].trim().length : 0,
+          canonical: canonicalMatch ? canonicalMatch[1].trim() : null,
+          hasGa4Tag: html.includes(ga4MeasurementId),
+          hasGoogleAdsTag: html.includes(googleAdsId),
+          hasCwsLink: html.includes(cwsExtensionId),
+          hasGwmLink: html.includes(`workspace.google.com/marketplace/app/yearly/${gcpProjectNumber}`),
+          gwmMarketplaceApprovedFlag: gwmFlagMatch ? gwmFlagMatch[1].toLowerCase() === 'true' : null,
+        };
+      } catch (err) {
+        const blocked = err instanceof UrlValidationError;
+        return {
+          url: targetUrl,
+          ok: false,
+          blocked,
+          latencyMs: Date.now() - start,
+          error: err?.message || 'Outbound site audit request failed.',
+        };
+      }
+    },
+  );
   return { siteBaseUrl, auditedAtUtc: new Date().toISOString(), pages: results };
 }

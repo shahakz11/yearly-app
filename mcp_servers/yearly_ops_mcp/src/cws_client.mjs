@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { mapWithConcurrency } from './concurrency.mjs';
 import {
   githubDownloadArtifactZip,
   githubGetWorkflowRun,
@@ -12,6 +13,7 @@ const DEFAULT_MAX_ZIP_ENTRIES = 64;
 const DEFAULT_MAX_ZIP_DECOMPRESSED_BYTES = 50 * 1024 * 1024;
 const ALLOWED_RELEASE_BRANCH = 'main';
 const ALLOWED_RELEASE_EVENTS = new Set(['push', 'workflow_dispatch']);
+const ARTIFACT_SCAN_CONCURRENCY = 4;
 
 function isVerifiedMainReleaseRun(run) {
   return Boolean(
@@ -268,14 +270,23 @@ export async function cwsUploadFromGitHubArtifact({
       );
     }
 
-    for (const candidate of candidateRuns) {
-      const artifacts = await githubListArtifactsForRun(candidate.id);
-      const releaseArtifact = artifacts.find(
-        (a) => !a.expired && a.name.startsWith('yearly-extension-release-')
+    for (let i = 0; i < candidateRuns.length; i += ARTIFACT_SCAN_CONCURRENCY) {
+      const windowRuns = candidateRuns.slice(i, i + ARTIFACT_SCAN_CONCURRENCY);
+      const windowMatches = await mapWithConcurrency(
+        windowRuns,
+        ARTIFACT_SCAN_CONCURRENCY,
+        async (candidate) => {
+          const artifacts = await githubListArtifactsForRun(candidate.id);
+          const releaseArtifact = artifacts.find(
+            (a) => !a.expired && a.name.startsWith('yearly-extension-release-')
+          );
+          return releaseArtifact ? { candidate, releaseArtifact } : null;
+        }
       );
-      if (releaseArtifact) {
-        resolvedRun = candidate;
-        extArtifact = releaseArtifact;
+      const firstMatch = windowMatches.find(Boolean);
+      if (firstMatch) {
+        resolvedRun = firstMatch.candidate;
+        extArtifact = firstMatch.releaseArtifact;
         break;
       }
     }
