@@ -27,7 +27,9 @@ Operating Google Ads on a hyper-lean budget of **$2.15/day** ($15.00/week) requi
 | **Languages** | **English** | Prevents non-English traffic misclicks |
 | **Devices** | **Desktop / Computers Only** | Mobile phones: **-100%**, Tablets: **-100%**, Computers: **+0%** (Chrome Extension target) |
 | **Ad Rotation** | **Optimize: Prefer best performing ads** | Allows Google machine learning to test headline/description RSA combinations |
-| **Initial Status / Start** | **Paused on import** (Enable after QA) | Import paused so you can verify device exclusions (-100% mobile/tablet), networks, and negatives before spending |
+| **Final URL suffix** | `utm_source=google&utm_medium=cpc&utm_campaign=yearly_search_desktop_us_ca&utm_content={adgroupid}&utm_term={keyword}` | Preserves GA4 UTM attribution and ValueTrack parameters across all ads and sitelinks (matches `marketing-kit/google-ads-import.csv`) |
+| **Conversion Tracking** | `AW-18531225974/JaYtCLP6lKYdEPaisIRF` | Verified Google Ads conversion action fired by `docs/assets/analytics.js` on outbound Chrome Web Store & Workspace Marketplace CTA clicks |
+| **Initial Status / Start** | **Paused on import** (Enable after QA) | Import paused so you can verify device exclusions (-100% mobile/tablet), networks, negatives, UTM suffix, and conversion tracking before spending |
 | **Ad Schedule** | **All days, 24 hours** (or 6:00 AM – 11:00 PM EST) | Keeps pacing steady across 7 days |
 
 ---
@@ -526,7 +528,7 @@ Google's onboarding interface is designed to push advertisers into automated "Sm
 3. Enter: **$2.15**.
 4. Note that Google will warn: *"Your budget is lower than recommended"*. This is normal for a targeted niche test. Proceed.
 5. Click **Next** to review.
-6. Click **Publish Campaign**, then immediately **Pause** the campaign (or import `marketing-kit/google-ads-import.csv`, which sets `Campaign Status` to `Paused`) until Steps 9–11 are verified.
+6. Click **Publish Campaign**, then immediately **Pause** the campaign (or import `marketing-kit/google-ads-import.csv`, which sets `Campaign Status` to `Paused`) until Steps 9–13 are verified.
 
 ---
 
@@ -566,6 +568,27 @@ Google's onboarding interface is designed to push advertisers into automated "Sm
 4. Copy the entire 169-term negative keywords list from **Section 4** and paste it directly into the box.
 5. Click **Save**.
 6. Select the checkbox next to `Yearly Master Search Negatives` > click **Apply to campaigns** > select `Yearly - Search - Desktop US CA` > click **Apply**.
+
+---
+
+### Step 12: Configure Campaign Final URL Suffix (GA4 UTM Attribution)
+*Do not leave Final URLs bare during manual setup—configure the campaign-level suffix so GA4 and `docs/assets/analytics.js` capture every ad click's attribution.*
+
+1. In the left navigation menu, click **Campaigns** > select `Yearly - Search - Desktop US CA` > click **Settings**.
+2. Expand **Additional settings** > **Campaign URL options**.
+3. In the **Final URL suffix** field, paste the exact value from `marketing-kit/google-ads-import.csv`:
+   `utm_source=google&utm_medium=cpc&utm_campaign=yearly_search_desktop_us_ca&utm_content={adgroupid}&utm_term={keyword}`
+4. Click **Test** to verify landing pages resolve cleanly with the UTM query parameters appended, then click **Save**.
+
+---
+
+### Step 13: Verify Google Ads Conversion Tracking Before Enabling Spend
+*Confirm live conversion attribution end-to-end before turning on spend.*
+
+1. In Google Ads, navigate to **Goals** > **Conversions** > **Summary** and verify that the conversion action `AW-18531225974/JaYtCLP6lKYdEPaisIRF` is active and included in the campaign's conversion goals.
+2. Open a campaign landing page (for example, `https://yearly.click/google-calendar-birthday-reminders/?utm_source=google&utm_medium=cpc&utm_campaign=yearly_search_desktop_us_ca&utm_content=test&utm_term=test`) with Google Tag Assistant or Chrome DevTools Network tab open.
+3. Click an outbound **Add to Chrome** or **Google Workspace Marketplace** CTA and verify that `docs/assets/analytics.js` fires a test conversion beacon to `AW-18531225974/JaYtCLP6lKYdEPaisIRF` with the inbound UTM parameters preserved.
+4. Once Steps 9–13 are all verified, change the campaign status from **Paused** to **Enabled**.
 
 ---
 
