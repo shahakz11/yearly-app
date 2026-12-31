@@ -714,6 +714,11 @@
       return explicit.trim();
     }
     if (anchor.closest) {
+      var slot = anchor.closest('[data-install-slot]');
+      if (slot) {
+        var slotName = slot.getAttribute('data-install-slot');
+        if (slotName && slotName.trim()) return slotName.trim();
+      }
       if (anchor.closest('#mobile-menu')) return 'mobile_menu';
       if (anchor.closest('header') || anchor.closest('nav')) return 'header';
       if (anchor.closest('footer')) return 'footer';
@@ -721,6 +726,48 @@
       if (section && section.id) return section.id;
     }
     return 'page_body';
+  }
+
+  function getDetectedPlatform() {
+    var installCta = window.YearlyInstallCta;
+    if (installCta) {
+      if (typeof installCta.getPlatform === 'function') {
+        var current = installCta.getPlatform();
+        if (current && typeof current === 'object' && current.platform) {
+          return String(current.platform).trim();
+        }
+        if (typeof current === 'string' && current.trim()) {
+          return current.trim();
+        }
+      }
+      if (typeof installCta.detectPlatform === 'function') {
+        var detected = installCta.detectPlatform();
+        if (detected && typeof detected === 'object' && detected.platform) {
+          return String(detected.platform).trim();
+        }
+        if (typeof detected === 'string' && detected.trim()) {
+          return detected.trim();
+        }
+      }
+    }
+    if (
+      pageContext &&
+      typeof pageContext.detected_platform === 'string' &&
+      pageContext.detected_platform.trim()
+    ) {
+      return pageContext.detected_platform.trim();
+    }
+    if (
+      document &&
+      document.documentElement &&
+      typeof document.documentElement.getAttribute === 'function'
+    ) {
+      var attr = document.documentElement.getAttribute('data-yearly-platform');
+      if (attr && attr.trim()) {
+        return attr.trim();
+      }
+    }
+    return '';
   }
 
   function mergeParams(base, extra) {
@@ -833,38 +880,56 @@
       return;
     }
 
-    // Defer store CTA conversion beacons to install-cta.js when loaded so each
-    // click fires once with platform-tagged event_label metadata.
-    if (window.YearlyInstallCta && window.YearlyInstallCta._handlesStoreClickTracking) {
-      return;
-    }
-
     var isCws = isChromeWebStoreUrl(urlObj);
     var isWorkspace = isWorkspaceMarketplaceUrl(urlObj);
     if (!isCws && !isWorkspace) {
       return;
     }
 
+    if (typeof window.gtag !== 'function') {
+      return;
+    }
+
     var channel = isWorkspace ? 'workspace_marketplace' : 'chrome_web_store';
     var ctaLocation = inferCtaLocation(anchor);
-    var eventLabel = (isWorkspace ? 'workspace_addon_' : 'add_to_chrome_') + ctaLocation;
-    var sharedParams = mergeParams(mergeParams(getUtmEventParams(), pageContext), {
+    var platform = getDetectedPlatform();
+    var eventLabel =
+      (isWorkspace ? 'workspace_addon_' : 'add_to_chrome_') +
+      ctaLocation +
+      (platform ? '_' + platform : '');
+    var storePayload = {
       event_category: 'engagement',
       event_label: eventLabel,
       cta_channel: channel,
       cta_location: ctaLocation,
       link_url: urlObj.toString(),
-      page_path: window.location.pathname || '/',
+      page_path: (window.location && window.location.pathname) || '/',
       transport_type: 'beacon',
-    });
+    };
+    if (platform) {
+      var slotEl = anchor.closest ? anchor.closest('[data-install-slot]') : null;
+      var slotAttr = slotEl ? slotEl.getAttribute('data-install-slot') : null;
+      storePayload.install_slot = (slotAttr && slotAttr.trim()) || ctaLocation;
+      storePayload.detected_platform = platform;
+      storePayload.device_type = platform;
+    }
+    var sharedParams = mergeParams(mergeParams(getUtmEventParams(), pageContext), storePayload);
 
     // Fire Google Ads conversion beacon without blocking navigation
-    window.gtag('event', 'conversion', mergeParams(sharedParams, {
-      send_to: GOOGLE_ADS_CONVERSION_SEND_TO,
-    }));
+    window.gtag(
+      'event',
+      'conversion',
+      mergeParams(sharedParams, {
+        send_to: GOOGLE_ADS_CONVERSION_SEND_TO,
+      })
+    );
 
     // Fire differentiated GA4 outbound store CTA event
-    window.gtag('event', isWorkspace ? 'workspace_addon_click' : 'chrome_web_store_click', sharedParams);
+    window.gtag(
+      'event',
+      isWorkspace ? 'workspace_addon_click' : 'chrome_web_store_click',
+      sharedParams
+    );
   }
 
   // ---------------------------------------------------------------------------
