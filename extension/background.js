@@ -45,7 +45,10 @@ function reportBackgroundIssue(severity, message, meta, error) {
 
 var ALARM_NAME = 'yearly_periodic_sync';
 var SYNC_LOCK_KEY = 'yearly_sync_lock';
-var SYNC_LOCK_STALE_MS = 2 * 60 * 1000;
+var SYNC_STATUS_KEY = 'yearly_sync_status';
+var OAUTH_CONSENTED_KEY = 'yearly_oauth_consented';
+var SYNC_LOCK_STALE_MS = 30 * 1000;
+var SYNC_LOCK_HEARTBEAT_INTERVAL_MS = 5 * 1000;
 var LAST_SYNC_AT_KEY = 'autogifter_last_sync_at';
 var CACHED_CELEBRATIONS_KEY = 'autogifter_cached_celebrations';
 var GIFT_HISTORY_KEY = 'autogifter_gift_history';
@@ -57,12 +60,15 @@ var SETTINGS_KEY = 'autogifter_settings';
 var SYNC_COOLDOWN_MS = 15 * 60 * 1000;
 var SYNC_PROGRESS_BROADCAST_INTERVAL_MS = 100;
 var localSyncLockHeld = false;
+var activeSyncLockId = null;
+var lastSyncLockHeartbeatAt = 0;
 var inFlightSyncPromise = null;
 var inFlightSyncInteractive = false;
 var lastBroadcastStage = null;
 var lastBroadcastSentAt = 0;
 var pendingProgressBroadcast = null;
 var pendingProgressTimer = null;
+var startupRecoveryPromise = null;
 
 function getLastSyncAt() {
   if (
@@ -380,6 +386,8 @@ function acquireSyncLock() {
     !chrome.storage.session.get ||
     !chrome.storage.session.set
   ) {
+    activeSyncLockId = lockId;
+    lastSyncLockHeartbeatAt = Date.now();
     return Promise.resolve(lockId);
   }
 
@@ -396,18 +404,24 @@ function acquireSyncLock() {
             'Failed to read sync lock: ' + chrome.runtime.lastError.message,
             { phase: 'acquireSyncLock', operation: 'get' }
           );
+          activeSyncLockId = lockId;
+          lastSyncLockHeartbeatAt = Date.now();
           resolve(lockId);
           return;
         }
 
         var existing = res && res[SYNC_LOCK_KEY];
         var now = Date.now();
-        if (
-          existing &&
-          typeof existing.lockedAt === 'number' &&
-          now - existing.lockedAt < SYNC_LOCK_STALE_MS
-        ) {
+        var lockTs =
+          existing && typeof existing.heartbeatAt === 'number' && isFinite(existing.heartbeatAt)
+            ? existing.heartbeatAt
+            : existing && typeof existing.lockedAt === 'number' && isFinite(existing.lockedAt)
+              ? existing.lockedAt
+              : null;
+        if (existing && typeof lockTs === 'number' && now - lockTs < SYNC_LOCK_STALE_MS) {
           localSyncLockHeld = false;
+          activeSyncLockId = null;
+          lastSyncLockHeartbeatAt = 0;
           resolve(null);
           return;
         }
@@ -415,6 +429,7 @@ function acquireSyncLock() {
         var payload = {};
         payload[SYNC_LOCK_KEY] = {
           lockedAt: now,
+          heartbeatAt: now,
           lockId: lockId,
         };
 
@@ -430,19 +445,55 @@ function acquireSyncLock() {
               { phase: 'acquireSyncLock', operation: 'set' }
             );
           }
+          activeSyncLockId = lockId;
+          lastSyncLockHeartbeatAt = now;
           resolve(lockId);
         });
       });
     } catch (err) {
       console.warn('[Yearly Background] Sync lock acquire error:', err);
       reportBackgroundIssue('ERROR', 'Sync lock acquire error', { phase: 'acquireSyncLock' }, err);
+      activeSyncLockId = lockId;
+      lastSyncLockHeartbeatAt = Date.now();
       resolve(lockId);
     }
   });
 }
 
+function refreshSyncLockHeartbeat(forceRefresh) {
+  if (!localSyncLockHeld || !activeSyncLockId) {
+    return;
+  }
+  if (
+    typeof chrome === 'undefined' ||
+    !chrome.storage ||
+    !chrome.storage.session ||
+    typeof chrome.storage.session.set !== 'function'
+  ) {
+    return;
+  }
+  var now = Date.now();
+  if (!forceRefresh && now - lastSyncLockHeartbeatAt < SYNC_LOCK_HEARTBEAT_INTERVAL_MS) {
+    return;
+  }
+  lastSyncLockHeartbeatAt = now;
+  var payload = {};
+  payload[SYNC_LOCK_KEY] = {
+    lockedAt: now,
+    heartbeatAt: now,
+    lockId: activeSyncLockId,
+  };
+  try {
+    chrome.storage.session.set(payload, function () {
+      void (chrome.runtime && chrome.runtime.lastError);
+    });
+  } catch (_) {}
+}
+
 function releaseSyncLock() {
   localSyncLockHeld = false;
+  activeSyncLockId = null;
+  lastSyncLockHeartbeatAt = 0;
 
   if (
     typeof chrome === 'undefined' ||
@@ -475,6 +526,111 @@ function releaseSyncLock() {
       resolve();
     }
   });
+}
+
+function reconcileStaleSyncStatus(options) {
+  var opts = options || {};
+  var allowBeforeLock = opts.allowBeforeLock === true;
+  if (localSyncLockHeld || (!allowBeforeLock && inFlightSyncPromise)) {
+    return Promise.resolve(false);
+  }
+  if (
+    typeof chrome === 'undefined' ||
+    !chrome.storage ||
+    !chrome.storage.local ||
+    typeof chrome.storage.local.get !== 'function' ||
+    typeof chrome.storage.local.set !== 'function'
+  ) {
+    return Promise.resolve(false);
+  }
+
+  return new Promise(function (resolve) {
+    try {
+      chrome.storage.local.get([SYNC_STATUS_KEY], function (res) {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          resolve(false);
+          return;
+        }
+        if (localSyncLockHeld || (!allowBeforeLock && inFlightSyncPromise)) {
+          resolve(false);
+          return;
+        }
+        var status = res && res[SYNC_STATUS_KEY];
+        if (!status || status.inProgress !== true) {
+          resolve(false);
+          return;
+        }
+        var recoveredStatus = {
+          inProgress: false,
+          stage: 'interrupted',
+          lastError: 'Previous sync was interrupted before completion.',
+          interruptedAt: Date.now(),
+        };
+        if (typeof status.startTime === 'number' && isFinite(status.startTime)) {
+          recoveredStatus.startTime = status.startTime;
+        }
+        var payload = {};
+        payload[SYNC_STATUS_KEY] = recoveredStatus;
+        chrome.storage.local.set(payload, function () {
+          void (chrome.runtime && chrome.runtime.lastError);
+          resolve(true);
+        });
+      });
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+function clearOrphanedSyncLockOnStartup() {
+  if (inFlightSyncPromise || localSyncLockHeld) {
+    return Promise.resolve(false);
+  }
+  if (
+    typeof chrome === 'undefined' ||
+    !chrome.storage ||
+    !chrome.storage.session ||
+    typeof chrome.storage.session.get !== 'function' ||
+    typeof chrome.storage.session.remove !== 'function'
+  ) {
+    return Promise.resolve(false);
+  }
+
+  return new Promise(function (resolve) {
+    try {
+      chrome.storage.session.get([SYNC_LOCK_KEY], function (res) {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          resolve(false);
+          return;
+        }
+        if (inFlightSyncPromise || localSyncLockHeld) {
+          resolve(false);
+          return;
+        }
+        if (!res || !res[SYNC_LOCK_KEY]) {
+          resolve(false);
+          return;
+        }
+        chrome.storage.session.remove([SYNC_LOCK_KEY], function () {
+          void (chrome.runtime && chrome.runtime.lastError);
+          resolve(true);
+        });
+      });
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+function recoverStaleSyncStateOnStartup() {
+  return Promise.all([clearOrphanedSyncLockOnStartup(), reconcileStaleSyncStatus()]).then(
+    function (results) {
+      return {
+        clearedLock: Boolean(results[0]),
+        reconciledStatus: Boolean(results[1]),
+      };
+    }
+  );
 }
 
 /**
@@ -604,6 +760,8 @@ function broadcastSyncProgress(progress, startTime) {
       });
     }
   }
+
+  refreshSyncLockHeartbeat(isStageChange);
 
   var now = Date.now();
   var elapsed = now - lastBroadcastSentAt;
@@ -750,6 +908,11 @@ function performBackgroundSync(options) {
           };
         }
       }
+
+      if (startupRecoveryPromise) {
+        await startupRecoveryPromise;
+      }
+      await reconcileStaleSyncStatus({ allowBeforeLock: true });
 
       lockId = await acquireSyncLock();
       if (!lockId) {
@@ -904,6 +1067,30 @@ function performBackgroundSync(options) {
   return runPromise;
 }
 
+function hasLegacyOAuthConsentInLocalStorage() {
+  if (
+    typeof chrome === 'undefined' ||
+    !chrome.storage ||
+    !chrome.storage.local ||
+    typeof chrome.storage.local.get !== 'function'
+  ) {
+    return Promise.resolve(false);
+  }
+  return new Promise(function (resolve) {
+    try {
+      chrome.storage.local.get([OAUTH_CONSENTED_KEY], function (res) {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          resolve(false);
+          return;
+        }
+        resolve(Boolean(res && res[OAUTH_CONSENTED_KEY] === true));
+      });
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
 async function shouldRunSilentBackgroundSync() {
   var storage = typeof AutoGifterStorage !== 'undefined' ? AutoGifterStorage : null;
   if (!storage && typeof require !== 'undefined') {
@@ -922,7 +1109,11 @@ async function shouldRunSilentBackgroundSync() {
       }
     } catch (_) {}
   }
-  return true;
+  return hasLegacyOAuthConsentInLocalStorage();
+}
+
+if (typeof chrome !== 'undefined' && chrome.storage) {
+  startupRecoveryPromise = recoverStaleSyncStateOnStartup();
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime) {
@@ -1005,7 +1196,13 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           }
         });
       }
-      performBackgroundSync();
+      recoverStaleSyncStateOnStartup().then(function () {
+        shouldRunSilentBackgroundSync().then(function (canSync) {
+          if (canSync) {
+            performBackgroundSync();
+          }
+        });
+      });
     });
   }
 
@@ -1021,7 +1218,11 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         return;
       }
       if (alarm && alarm.name === ALARM_NAME) {
-        performBackgroundSync();
+        shouldRunSilentBackgroundSync().then(function (canSync) {
+          if (canSync) {
+            performBackgroundSync();
+          }
+        });
       } else if (alarm && alarm.name && alarm.name.indexOf(SNOOZE_ALARM_PREFIX) === 0) {
         handleSnoozeWakeAlarm(alarm.name);
       }
@@ -1180,6 +1381,10 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     performBackgroundSync: performBackgroundSync,
+    shouldRunSilentBackgroundSync: shouldRunSilentBackgroundSync,
+    reconcileStaleSyncStatus: reconcileStaleSyncStatus,
+    clearOrphanedSyncLockOnStartup: clearOrphanedSyncLockOnStartup,
+    recoverStaleSyncStateOnStartup: recoverStaleSyncStateOnStartup,
     openOrFocusGoogleCalendar: openOrFocusGoogleCalendar,
     updateToolbarBadge: updateToolbarBadge,
     recalculateToolbarBadge: recalculateToolbarBadge,
@@ -1188,7 +1393,10 @@ if (typeof module !== 'undefined' && module.exports) {
     SNOOZE_ALARM_PREFIX: SNOOZE_ALARM_PREFIX,
     SNOOZED_EVENTS_KEY: SNOOZED_EVENTS_KEY,
     SYNC_LOCK_KEY: SYNC_LOCK_KEY,
+    SYNC_STATUS_KEY: SYNC_STATUS_KEY,
+    OAUTH_CONSENTED_KEY: OAUTH_CONSENTED_KEY,
     SYNC_LOCK_STALE_MS: SYNC_LOCK_STALE_MS,
+    SYNC_LOCK_HEARTBEAT_INTERVAL_MS: SYNC_LOCK_HEARTBEAT_INTERVAL_MS,
     LAST_SYNC_AT_KEY: LAST_SYNC_AT_KEY,
     SYNC_COOLDOWN_MS: SYNC_COOLDOWN_MS,
   };

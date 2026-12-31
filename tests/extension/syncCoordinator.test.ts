@@ -277,6 +277,7 @@ describe('Centralized Background OAuth Sync Coordinator (extension/background.js
 
   it('deduplicates same-context onStartup + onAlarm overlap and skips a 3rd automatic sync 50ms later due to 15-minute cooldown', async () => {
     localStore.autoEnrichBackground = true;
+    syncStore.hasConnectedCalendar = true;
     const { background } = loadBackgroundAndPopupStorage();
     const items = buildTenCelebrations();
 

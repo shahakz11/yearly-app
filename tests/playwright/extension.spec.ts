@@ -1467,6 +1467,9 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
             () => resolve()
           )
         );
+        await new Promise<void>((resolve) =>
+          g.chrome.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+        );
         // Clear badge text before triggering alarm
         if (g.chrome.action && g.chrome.action.setBadgeText) {
           await new Promise<void>((resolve) =>
