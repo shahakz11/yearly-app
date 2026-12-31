@@ -159,4 +159,28 @@ describe('verifyWorkflowSupplyChainHygiene', () => {
     expect(jobPermissions).toMatch(/^\s+contents:\s*write\s*$/m);
     expect(jobPermissions).toMatch(/^\s+pull-requests:\s*write\s*$/m);
   });
+
+  it('verifies .github/workflows/auto-merge-prs.yml mints a scoped Governance App token with GITHUB_TOKEN fallback', () => {
+    const autoMergeYml = fs.readFileSync(
+      path.join(REPO_ROOT, '.github', 'workflows', 'auto-merge-prs.yml'),
+      'utf8'
+    );
+
+    expect(autoMergeYml).toContain("HAS_APP_ID: ${{ vars.GOVERNANCE_APP_ID != '' }}");
+    expect(autoMergeYml).toContain(
+      "HAS_APP_PRIVATE_KEY: ${{ secrets.GOVERNANCE_APP_PRIVATE_KEY != '' }}"
+    );
+    expect(autoMergeYml).toContain(
+      'uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0'
+    );
+    expect(autoMergeYml).toContain('permission-contents: write');
+    expect(autoMergeYml).toContain('permission-pull-requests: write');
+    expect(autoMergeYml).not.toContain('permission-administration');
+    expect(autoMergeYml).toContain(
+      'github-token: ${{ steps.app-token.outputs.token || github.token }}'
+    );
+    expect(autoMergeYml).toContain('npm run bootstrap:governance');
+    expect(autoMergeYml).toContain('GITHUB_STEP_SUMMARY');
+    expect(autoMergeYml).not.toContain('continue-on-error: true');
+  });
 });
