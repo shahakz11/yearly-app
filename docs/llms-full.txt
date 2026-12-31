@@ -1,6 +1,6 @@
 # Yearly for Google Calendar — Complete Product Documentation
 
-> Yearly is a free birthday reminder and flower gifting assistant built directly for Google Calendar. Available as a Google Chrome Extension (v1.0.49) and a native Google Workspace Add-on (live on Google Workspace Marketplace), Yearly detects birthdays, anniversaries, and milestones in your calendar, schedules proactive advance reminders, suggests personalized greetings locally, and links directly to curated FloristOne flower bouquets delivered by local florists across the United States and Canada.
+> Yearly is a free birthday reminder and flower gifting assistant built directly for Google Calendar. Available as a Google Chrome Extension (v1.0.50) and a native Google Workspace Add-on (live on Google Workspace Marketplace), Yearly detects birthdays, anniversaries, and milestones in your calendar, schedules proactive advance reminders, suggests personalized greetings locally, and links directly to curated FloristOne flower bouquets delivered by local florists across the United States and Canada.
 
 ## Canonical Identity & Links
 
@@ -11,7 +11,7 @@
 - **Google Workspace Marketplace**: https://workspace.google.com/marketplace/app/yearly/729862306327 (Live, Free)
 - **GitHub Repository**: https://github.com/shahakz11/yearly-app
 - **Support Email**: support@yearly.click
-- **Current Chrome Extension Version**: 1.0.49 (Manifest V3)
+- **Current Chrome Extension Version**: 1.0.50 (Manifest V3)
 - **Pricing**: $0.00 — completely free to install and use with no subscriptions or hidden fees. Users only pay standard FloristOne retail prices if they choose to order flowers. Under FTC 16 CFR Part 255, Yearly may earn an affiliate commission or referral fee at no extra cost to the user.
 
 ## Public URLs
@@ -42,7 +42,7 @@
 | --- | --- | --- |
 | **Browser & Platform Support** | Desktop Google Chrome (`calendar.google.com`) | Any modern desktop browser plus Google Calendar mobile apps (Android & iOS) via CardService |
 | **UI Placement** | Smart badges, interactive modals, and toolbar popup directly inside Google Calendar web UI | Native right-hand Google Workspace companion sidebar |
-| **Installation Source** | Chrome Web Store (Live, v1.0.49) | Google Workspace Marketplace (Live, Free) |
+| **Installation Source** | Chrome Web Store (Live, v1.0.50) | Google Workspace Marketplace (Live, Free) |
 | **Permissions / Scopes** | `calendar.events`, `calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`) | `calendar.events`, `calendar.calendarlist.readonly`, `calendar.addons.execute`, `calendar.addons.current.event.read`, `calendar.addons.current.event.write`, `script.scriptapp` |
 | **Privacy & Storage Model** | Local-first in browser (`localStorage` and `chrome.storage.sync`); zero centralized database | User-scoped Google Apps Script Properties; zero centralized database |
 | **Pricing** | Free | Free |
@@ -62,7 +62,7 @@
 - **Zero-Centralized-Database Architecture**: Yearly does not maintain an external user database. Calendar detection runs locally in the user's browser or within the user's own Google Workspace session, and preferences are stored in browser storage (`localStorage` / `chrome.storage.sync`) or user-scoped Google Apps Script Properties.
 - **Google API Services User Data Policy (Limited Use)**: Yearly strictly adheres to Google's Limited Use requirements (`https://developers.google.com/terms/api-services-user-data-policy`). Calendar data is never sold, rented, traded, used for advertising, or used to train, retrain, or fine-tune AI/ML models.
 - **GDPR & CCPA/CPRA**: Users have full rights to access, export, and delete their data. Users can revoke Google Calendar permissions at any time from Google Account Security settings, uninstall the extension/add-on, clear browser storage, or email `support@yearly.click` for verified Data Subject Requests.
-- **Website Analytics & Zero-Tracking Extension/Add-on Commitment**: The public `yearly.click` web pages load a shared analytics script (`assets/analytics.js`) with Google Consent Mode v2 defaults (`denied` on load) and an opt-in consent banner for Google Ads (`AW-18531225974`) and Google Analytics 4 (`G-2KK154DBE3`) via `gtag.js` solely on the public website as disclosed in `docs/privacy.html`. The Chrome Extension and Google Workspace Add-on load zero third-party tracking scripts or remote telemetry calls; extension diagnostics stay strictly local in `chrome.storage.local` for manual JSON export, and Workspace Add-on diagnostics are recorded only in Google Cloud Logging with zero external webhook or email alert dispatches.
+- **Website Analytics & Zero-Tracking Extension/Add-on Commitment**: The public `yearly.click` web pages load a shared analytics script (`assets/analytics.js`) with region-scoped Google Consent Mode v2 defaults (all four signals `denied` with an opt-in consent banner in the EEA, UK, and Switzerland; `analytics_storage`, `ad_storage`, and `ad_user_data` granted by default with `ad_personalization` `denied` and a one-click opt-out toggle elsewhere) for Google Ads (`AW-18531225974`) and Google Analytics 4 (`G-2KK154DBE3`) via `gtag.js` solely on the public website as disclosed in `docs/privacy.html`. The Chrome Extension and Google Workspace Add-on load zero third-party tracking scripts or remote telemetry calls; extension diagnostics stay strictly local in `chrome.storage.local` for manual JSON export, and Workspace Add-on diagnostics are recorded only in Google Cloud Logging with zero external webhook or email alert dispatches.
 
 ## Frequently Asked Questions
 

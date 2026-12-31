@@ -26,11 +26,39 @@
   --yearly-slate-neutral: #1E293B;
   --yearly-slate-white: #FFFFFF;
 
-  /* Semantic Partner / Action Tokens */
+  /* Semantic Partner / Action & Surface Tokens */
   --yearly-whatsapp: #25D366;
   --yearly-whatsapp-hover: #20BA5A;
   --yearly-whatsapp-dark: #006E2F;
   --yearly-whatsapp-text: #15803D;
+  --yearly-rose-surface: #FFF1F2;
+  --yearly-rose-surface-hover: #FFE4E6;
+  --yearly-rose-active-bg: #FFE4E6;
+  --yearly-rose-active-border: #E11D48;
+  --yearly-rose-active-text: #9F1239;
+  --yearly-error-text: #9F1239;
+  --yearly-milestone-bg: #FEF3C7;
+  --yearly-milestone-border: #FDE68A;
+  --yearly-milestone-text: #92400E;
+
+  /* Dark Mode Palette Tokens */
+  --yearly-dark-surface: #1E293B;
+  --yearly-dark-surface-subtle: #162032;
+  --yearly-dark-surface-muted: #334155;
+  --yearly-dark-border: #334155;
+  --yearly-dark-border-strong: #475569;
+  --yearly-dark-text-primary: #F8FAFC;
+  --yearly-dark-text-secondary: #E2E8F0;
+  --yearly-dark-text-muted: #CBD5E1;
+  --yearly-dark-rose-surface: #3B1322;
+  --yearly-dark-rose-surface-hover: #4C182C;
+  --yearly-dark-rose-active-bg: #4C1629;
+  --yearly-dark-rose-active-border: #FB7185;
+  --yearly-dark-rose-active-text: #FFE4E6;
+  --yearly-dark-error-text: #FDA4AF;
+  --yearly-dark-milestone-bg: #452A08;
+  --yearly-dark-milestone-border: #B45309;
+  --yearly-dark-milestone-text: #FDE68A;
 
   /* High-Level Semantic Aliases */
   --yearly-brand-primary: var(--yearly-rose-primary);
@@ -40,4 +68,18 @@
   --yearly-brand-primary-subtle: var(--yearly-rose-subtle);
   --yearly-brand-secondary: var(--yearly-slate-neutral);
   --yearly-focus-ring: var(--yearly-rose-hover);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --yearly-rose-surface: var(--yearly-dark-rose-surface);
+    --yearly-rose-surface-hover: var(--yearly-dark-rose-surface-hover);
+    --yearly-rose-active-bg: var(--yearly-dark-rose-active-bg);
+    --yearly-rose-active-border: var(--yearly-dark-rose-active-border);
+    --yearly-rose-active-text: var(--yearly-dark-rose-active-text);
+    --yearly-error-text: var(--yearly-dark-error-text);
+    --yearly-milestone-bg: var(--yearly-dark-milestone-bg);
+    --yearly-milestone-border: var(--yearly-dark-milestone-border);
+    --yearly-milestone-text: var(--yearly-dark-milestone-text);
+  }
 }
