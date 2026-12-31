@@ -759,6 +759,106 @@ function validateCatalog(catalog, jsonText) {
   };
 }
 
+const FLORAL_COLOR_RULES = [
+  { key: 'pink', re: /\b(pink|blush|fuchsia|magenta|coral|rose[- ]pink|salmon)\b/i },
+  { key: 'red', re: /\b(red|crimson|ruby|scarlet|burgundy|cabernet|wine)\b/i },
+  { key: 'white', re: /\b(white|cream|ivory|snow|pearl|winter white)\b/i },
+  { key: 'yellow', re: /\b(yellow|gold|golden|lemon|sunny|sunlit|butterscotch|butter)\b/i },
+  { key: 'orange', re: /\b(orange|peach|tangerine|rust|autumn|copper|bronze|apricot)\b/i },
+  { key: 'purple', re: /\b(purple|lavender|violet|lilac|plum)\b/i },
+  { key: 'blue', re: /\b(blue|sapphire|cobalt|delphinium)\b/i },
+  { key: 'green', re: /\b(green|emerald|foliage|fern|palm|plant|leafy)\b/i },
+];
+
+const FLORAL_STEM_RULES = [
+  { key: 'roses', re: /\b(roses?|spray roses?)\b/i },
+  { key: 'lilies', re: /\b(lilies|lily|stargazer|alstroemeria|peruvian lil)/i },
+  { key: 'daisies', re: /\b(daisies|daisy|gerbera)\b/i },
+  { key: 'carnations', re: /\b(carnations?|mini carnations?|dianthus)\b/i },
+  { key: 'hydrangea', re: /\b(hydrangeas?)\b/i },
+  { key: 'tulips', re: /\b(tulips?)\b/i },
+  { key: 'sunflowers', re: /\b(sunflowers?)\b/i },
+  { key: 'orchids', re: /\b(orchids?)\b/i },
+  { key: 'iris', re: /\b(iris(?:es)?)\b/i },
+  { key: 'chrysanthemums', re: /\b(chrysanthemums?|mums?|poms?|pompons?)\b/i },
+  { key: 'snapdragons', re: /\b(snapdragons?)\b/i },
+];
+
+const PET_TOXIC_RE =
+  /\b(lilies|lily|stargazer|asiatic|oriental|tulips?|hydrangeas?|carnations?|dianthus|iris(?:es)?|chrysanthemums?|mums?|poms?|pompons?|poinsettias?|eucalyptus|holly|ivy|schefflera|umbrella tree|larkspur|delphinium|baby'?s breath|hypericum|gladiolus|freesia|alstroemeria|peruvian lil|daffodil|azalea|peace lily|dieffenbachia|philodendron)\b/i;
+
+const VASE_INCLUDED_RE =
+  /\b(vase|bubble bowl|glass cube|cube vase|cylinder|glass jar|pitcher|hurricane)\b/i;
+
+const BASKET_CATEGORY_RE = /\b(basket|cornucopia|hamper|fruit basket)\b/i;
+
+function deriveFloralFacets(item) {
+  const category = String(item.category || '').trim();
+  const text = `${item.name || ''} ${item.description || ''}`;
+  const lowerCategory = category.toLowerCase();
+
+  let floralCategory = 'bouquet';
+  if (
+    lowerCategory === 'plants' ||
+    /\b(dish garden|potted plant|poinsettia|schefflera|orchid plant)\b/i.test(text)
+  ) {
+    floralCategory = 'plant';
+  } else if (lowerCategory === 'balloons' || /\bballoon bouquet\b/i.test(text)) {
+    floralCategory = 'balloon';
+  } else if (
+    lowerCategory === 'fruit baskets' ||
+    BASKET_CATEGORY_RE.test(item.name || '') ||
+    (/\bbasket\b/i.test(text) && !VASE_INCLUDED_RE.test(text))
+  ) {
+    floralCategory = 'basket';
+  }
+
+  const colors = [];
+  for (const rule of FLORAL_COLOR_RULES) {
+    if (rule.re.test(text)) {
+      colors.push(rule.key);
+    }
+  }
+  if (colors.length === 0) {
+    colors.push(floralCategory === 'plant' ? 'green' : 'mixed');
+  }
+
+  const stemTypes = [];
+  if (floralCategory === 'plant') {
+    stemTypes.push('plants');
+  } else if (floralCategory === 'balloon') {
+    stemTypes.push('balloons');
+  }
+  for (const rule of FLORAL_STEM_RULES) {
+    if (rule.re.test(text) && !stemTypes.includes(rule.key)) {
+      stemTypes.push(rule.key);
+    }
+  }
+  if (stemTypes.length === 0) {
+    stemTypes.push('mixed');
+  }
+
+  const vaseIncluded =
+    floralCategory !== 'balloon' &&
+    floralCategory !== 'basket' &&
+    (lowerCategory === 'vase arrangements' || VASE_INCLUDED_RE.test(text));
+
+  const petSafe =
+    floralCategory === 'balloon'
+      ? true
+      : floralCategory === 'plant'
+        ? !PET_TOXIC_RE.test(text) && !/\b(variety of plants|dish garden)\b/i.test(text)
+        : !PET_TOXIC_RE.test(text);
+
+  return {
+    floralCategory,
+    colors,
+    stemTypes,
+    vaseIncluded,
+    petSafe,
+  };
+}
+
 function normalizeCatalogForCoreEngine(catalog) {
   const products = {};
   const occasions = {};
@@ -767,6 +867,7 @@ function normalizeCatalogForCoreEngine(catalog) {
     occasions[occasion] = items.map((item) => item.id);
     for (const item of items) {
       if (!Object.prototype.hasOwnProperty.call(products, item.id)) {
+        const facets = deriveFloralFacets(item);
         products[item.id] = {
           id: item.id,
           name: item.name,
@@ -775,6 +876,11 @@ function normalizeCatalogForCoreEngine(catalog) {
           thumbnailImage: item.thumbnailImage,
           detailImage: item.detailImage,
           category: item.category,
+          floralCategory: facets.floralCategory,
+          colors: facets.colors,
+          stemTypes: facets.stemTypes,
+          vaseIncluded: facets.vaseIncluded,
+          petSafe: facets.petSafe,
         };
       }
     }

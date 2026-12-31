@@ -3,33 +3,17 @@ import {
   getCwsAccessToken,
   getCwsConfig,
   getYearlyConstants,
+  googleAuthedJsonFetch,
 } from './google_auth.mjs';
 
-async function googleAuthedFetch(url, options = {}, { useGoogleOpsToken = false } = {}) {
-  const token =
-    useGoogleOpsToken && getCwsConfig().configured
-      ? await getCwsAccessToken()
-      : await getClaspAccessToken();
-  const resp = await fetch(url, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
+function googleAuthedFetch(url, options = {}, { useGoogleOpsToken = false } = {}) {
+  return googleAuthedJsonFetch(url, options, {
+    getToken: () =>
+      useGoogleOpsToken && getCwsConfig().configured
+        ? getCwsAccessToken()
+        : getClaspAccessToken(),
+    errorPrefix: 'Google API error',
   });
-  const text = await resp.text();
-  let json;
-  try {
-    json = text ? JSON.parse(text) : {};
-  } catch {
-    json = { raw: text };
-  }
-  if (!resp.ok) {
-    const msg = json?.error?.message || text.slice(0, 400);
-    throw new Error(`Google API error (HTTP ${resp.status}): ${msg}`);
-  }
-  return json;
 }
 
 export async function gasGetProjectInfo(scriptId) {
