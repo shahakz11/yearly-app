@@ -150,6 +150,50 @@ describe('verify-docs-parity.mjs', () => {
     );
   });
 
+  it('exits non-zero when a public page places async gtag.js before the inline consent bootstrap', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const termsPath = path.join(tmpDir, 'terms.html');
+    const html = fs.readFileSync(termsPath, 'utf8');
+    const gtagTag =
+      '<script async src="https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3"></script>';
+    const mutated = html
+      .replace(gtagTag, '')
+      .replace(
+        '<script src="assets/analytics.js" defer></script>',
+        `${gtagTag}\n  <script src="assets/analytics.js" defer></script>`
+      );
+    expect(mutated).not.toBe(html);
+    fs.writeFileSync(termsPath, mutated, 'utf8');
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'public HTML page(s) have invalid inline Consent Mode v2 bootstrap placement relative to stylesheets or async gtag.js: terms.html'
+    );
+  });
+
+  it('exits non-zero when gwm-release-flag.js or install-cta.js omits defer on a public page', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const termsPath = path.join(tmpDir, 'terms.html');
+    const html = fs.readFileSync(termsPath, 'utf8');
+    const mutated = html.replace(
+      '<script src="assets/install-cta.js" defer></script>',
+      '<script src="assets/install-cta.js"></script>'
+    );
+    expect(mutated).not.toBe(html);
+    fs.writeFileSync(termsPath, mutated, 'utf8');
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'public HTML page(s) missing defer or valid ordering on gwm-release-flag.js / install-cta.js: terms.html'
+    );
+  });
+
   it('exits non-zero when FAQPage JSON-LD diverges from visible <details> text', () => {
     const tmpDir = createTempDocsCopy();
     tempDirs.push(tmpDir);

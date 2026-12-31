@@ -711,7 +711,7 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
       const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
 
-      expect(indexHtml).toContain('<script src="assets/install-cta.js"></script>');
+      expect(indexHtml).toContain('<script src="assets/install-cta.js" defer></script>');
       expect(indexHtml).toContain('data-install-slot="header"');
       expect(indexHtml).toContain('data-install-slot="mobile_menu"');
       expect(indexHtml).toContain('data-install-slot="hero"');
@@ -721,7 +721,7 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       expect(indexHtml).toContain('Yearly Chrome Extension');
       expect(indexHtml).toContain('Yearly Google Workspace™ Add-on');
 
-      expect(quizHtml).toContain('<script src="../assets/install-cta.js"></script>');
+      expect(quizHtml).toContain('<script src="../assets/install-cta.js" defer></script>');
       expect(quizHtml).toContain('data-install-slot="quiz_header"');
       expect(quizHtml).toContain('data-install-slot="quiz_results"');
       // Raw HTML progressive enhancement links
@@ -762,9 +762,11 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       ({ relPath, expectedSlots }) => {
         const html = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
 
-        // Requirement 1: load ../assets/install-cta.js after ../assets/gwm-release-flag.js
-        const gwmIdx = html.indexOf('<script src="../assets/gwm-release-flag.js"></script>');
-        const installCtaIdx = html.indexOf('<script src="../assets/install-cta.js"></script>');
+        // Requirement 1: load ../assets/install-cta.js with defer after ../assets/gwm-release-flag.js
+        const gwmIdx = html.indexOf('<script src="../assets/gwm-release-flag.js" defer></script>');
+        const installCtaIdx = html.indexOf(
+          '<script src="../assets/install-cta.js" defer></script>'
+        );
         expect(gwmIdx).toBeGreaterThan(-1);
         expect(installCtaIdx).toBeGreaterThan(gwmIdx);
 
@@ -835,16 +837,28 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
     ];
 
     it.each(ALL_NINE_PAGES)(
-      'loads only install-cta.js (after gwm-release-flag.js) with unified attributes and zero device-cta.js references on docs/$relPath',
+      'loads only install-cta.js with defer (after analytics.js and gwm-release-flag.js) with unified attributes and zero device-cta.js references on docs/$relPath',
       ({ relPath, assetPrefix }) => {
         const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', relPath), 'utf8');
-        const gwmScript = `<script src="${assetPrefix}gwm-release-flag.js"></script>`;
-        const installCtaScript = `<script src="${assetPrefix}install-cta.js"></script>`;
+        const analyticsScript = `<script src="${assetPrefix}analytics.js" defer></script>`;
+        const gwmScript = `<script src="${assetPrefix}gwm-release-flag.js" defer></script>`;
+        const installCtaScript = `<script src="${assetPrefix}install-cta.js" defer></script>`;
+        const a11yNavScript = `<script src="${assetPrefix}a11y-nav.js" defer></script>`;
 
+        const analyticsIdx = html.indexOf(analyticsScript);
         const gwmIdx = html.indexOf(gwmScript);
         const installCtaIdx = html.indexOf(installCtaScript);
-        expect(gwmIdx).toBeGreaterThan(-1);
+        const a11yNavIdx = html.indexOf(a11yNavScript);
+        expect(analyticsIdx).toBeGreaterThan(-1);
+        expect(gwmIdx).toBeGreaterThan(analyticsIdx);
         expect(installCtaIdx).toBeGreaterThan(gwmIdx);
+        expect(a11yNavIdx).toBeGreaterThan(installCtaIdx);
+
+        if (relPath === 'quiz/index.html') {
+          const quizIdx = html.indexOf(`<script src="${assetPrefix}quiz.js" defer></script>`);
+          expect(quizIdx).toBeGreaterThan(installCtaIdx);
+          expect(a11yNavIdx).toBeGreaterThan(quizIdx);
+        }
 
         expect(html).not.toContain('device-cta.js');
         expect(html).not.toContain('data-install-cta=');
@@ -862,8 +876,8 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       for (const page of ['support.html', 'privacy.html', 'terms.html']) {
         const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', page), 'utf8');
         expect(html).toContain('href="/#install"');
-        expect(html).toContain('<script src="assets/gwm-release-flag.js"></script>');
-        expect(html).toContain('<script src="assets/install-cta.js"></script>');
+        expect(html).toContain('<script src="assets/gwm-release-flag.js" defer></script>');
+        expect(html).toContain('<script src="assets/install-cta.js" defer></script>');
         expect(html).not.toContain('device-cta.js');
       }
     });
