@@ -315,7 +315,7 @@ function runAnalyticsSandbox(options: {
 }
 
 describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
-  it('initializes region-scoped EEA/GB/CH denied defaults followed by global analytics_storage granted default before js/config', () => {
+  it('initializes region-scoped EEA/GB/CH denied defaults followed by global analytics and ad measurement granted defaults (with ad_personalization denied) before js/config', () => {
     const { dataLayer, appendedScripts, YearlyAnalytics } = runAnalyticsSandbox({
       url: 'https://yearly.click/',
     });
@@ -338,8 +338,8 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       'consent',
       'default',
       {
-        ad_storage: 'denied',
-        ad_user_data: 'denied',
+        ad_storage: 'granted',
+        ad_user_data: 'granted',
         ad_personalization: 'denied',
         analytics_storage: 'granted',
       },
@@ -421,7 +421,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       },
     ]);
 
-    // Simulate reload with persisted denied opt-out choice overriding global analytics_storage: 'granted'
+    // Simulate reload with persisted denied opt-out choice overriding global ad_storage/ad_user_data/analytics_storage defaults
     const optedOutReload = runAnalyticsSandbox({
       url: 'https://yearly.click/',
       initialLocalStorage: { yearly_consent_choice: 'denied' },
@@ -438,7 +438,15 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       },
     ]);
     const jsIdx = optedOutEntries.findIndex((e) => e[0] === 'js');
+    const adsConfigIdx = optedOutEntries.findIndex(
+      (e) => e[0] === 'config' && e[1] === 'AW-18531225974'
+    );
+    const ga4ConfigIdx = optedOutEntries.findIndex(
+      (e) => e[0] === 'config' && e[1] === 'G-2KK154DBE3'
+    );
     expect(jsIdx).toBeGreaterThan(3);
+    expect(adsConfigIdx).toBeGreaterThan(jsIdx);
+    expect(ga4ConfigIdx).toBeGreaterThan(jsIdx);
   });
 
   it('includes static gtag.js markup for G-2KK154DBE3 after analytics.js in <head> across all 9 docs/ HTML pages', () => {
@@ -470,22 +478,35 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
 
     expect(usBanner?.style.display).toBe('none');
     expect(usToggle?.style.display).toBe('inline-flex');
-    expect(usToggle?.textContent).toBe('Analytics: On');
+    expect(usToggle?.textContent).toBe('Analytics & Ads: On');
     expect(usToggle?.getAttribute('aria-pressed')).toBe('true');
     expect(usToggle?.getAttribute('data-consent-state')).toBe('default');
+    expect(usToggle?.getAttribute('aria-label')).toContain('analytics and ad measurement');
 
     // Non-EEA visitor opens preference banner via toggle and opts out
     usToggle?.click();
     expect(usBanner?.style.display).toBe('block');
+    expect(usBanner?.textContent).toContain('ad conversion measurement');
+    expect(usBanner?.textContent).toContain('ad personalization stays off by default');
     expect(usToggle?.style.display).toBe('none');
 
     usDecline?.click();
     expect(usVisit.localMap.get('yearly_consent_choice')).toBe('denied');
     expect(usBanner?.style.display).toBe('none');
     expect(usToggle?.style.display).toBe('inline-flex');
-    expect(usToggle?.textContent).toBe('Analytics: Off');
+    expect(usToggle?.textContent).toBe('Analytics & Ads: Off');
     expect(usToggle?.getAttribute('aria-pressed')).toBe('false');
     expect(usToggle?.getAttribute('data-consent-state')).toBe('denied');
+    expect(usVisit.dataLayer.map((args) => Array.from(args)).pop()).toEqual([
+      'consent',
+      'update',
+      {
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: 'denied',
+      },
+    ]);
 
     // EEA/UK/CH visitor with no stored choice sees the opt-in banner automatically
     const eeaVisit = runAnalyticsSandbox({
@@ -535,7 +556,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(banner?.style.display).toBe('none');
     expect(toggleSlot?.style.display).toBe('flex');
     expect(toggle?.style.display).toBe('inline-flex');
-    expect(toggle?.textContent).toBe('Analytics: On');
+    expect(toggle?.textContent).toBe('Analytics & Ads: On');
 
     // Clicking the footer toggle reopens the banner and lets the visitor switch to denied
     toggle?.click();
@@ -547,7 +568,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(visit.localMap.get('yearly_consent_choice')).toBe('denied');
     expect(banner?.style.display).toBe('none');
     expect(toggle?.style.display).toBe('inline-flex');
-    expect(toggle?.textContent).toBe('Analytics: Off');
+    expect(toggle?.textContent).toBe('Analytics & Ads: Off');
   });
 
   it('uses a non-occluding inline fallback in document.body when no <footer> is present', () => {
