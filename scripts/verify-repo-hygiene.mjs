@@ -324,6 +324,151 @@ export function verifyWorkflowSupplyChainHygiene(rootDir = DEFAULT_ROOT_DIR) {
   return { passed: localPasses, failures: localFailures };
 }
 
+const MIN_WORKFLOW_JOB_TIMEOUT_MINUTES = 1;
+const MAX_WORKFLOW_JOB_TIMEOUT_MINUTES = 60;
+const POSITIVE_INT_RE = /^\d+$/;
+
+function parseWorkflowJobs(lines) {
+  const jobs = [];
+  let inJobsBlock = false;
+  let jobIndent = null;
+  let currentJob = null;
+  let propIndent = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    const indent = rawLine.length - rawLine.trimStart().length;
+
+    if (!inJobsBlock) {
+      if (indent === 0 && /^jobs:\s*(?:#.*)?$/.test(trimmed)) {
+        inJobsBlock = true;
+      }
+      continue;
+    }
+
+    if (indent === 0) {
+      inJobsBlock = false;
+      currentJob = null;
+      propIndent = null;
+      continue;
+    }
+
+    if (jobIndent === null) {
+      jobIndent = indent;
+    }
+
+    if (indent === jobIndent) {
+      const jobMatch = /^([a-zA-Z0-9_-]+):\s*(?:#.*)?$/.exec(trimmed);
+      if (jobMatch) {
+        currentJob = {
+          id: jobMatch[1],
+          line: i + 1,
+          hasRunsOn: false,
+          hasUses: false,
+          hasTimeoutMinutes: false,
+          rawTimeout: '',
+          timeoutLine: null,
+        };
+        jobs.push(currentJob);
+        propIndent = null;
+      } else {
+        currentJob = null;
+        propIndent = null;
+      }
+      continue;
+    }
+
+    if (!currentJob || indent < jobIndent) continue;
+
+    if (propIndent === null) {
+      propIndent = indent;
+    }
+
+    if (indent !== propIndent) continue;
+
+    if (/^runs-on:\s*(?:#.*|.+)?$/.test(trimmed)) {
+      currentJob.hasRunsOn = true;
+    } else if (/^uses:\s*.+$/.test(trimmed)) {
+      currentJob.hasUses = true;
+    } else if (/^timeout-minutes:/.test(trimmed)) {
+      currentJob.hasTimeoutMinutes = true;
+      currentJob.timeoutLine = i + 1;
+      const afterColon = trimmed.slice('timeout-minutes:'.length);
+      currentJob.rawTimeout = afterColon.replace(/\s+#.*$/, '').trim();
+    }
+  }
+
+  return jobs;
+}
+
+export function verifyWorkflowJobTimeouts(rootDir = DEFAULT_ROOT_DIR) {
+  const localFailures = [];
+  const localPasses = [];
+  const recordPass = (msg) => localPasses.push(msg);
+  const recordFail = (msg) => localFailures.push(msg);
+
+  const workflowsDir = path.join(rootDir, '.github', 'workflows');
+  if (!fs.existsSync(workflowsDir)) {
+    return { passed: localPasses, failures: localFailures };
+  }
+
+  const workflowFiles = fs
+    .readdirSync(workflowsDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.(?:ya?ml)$/i.test(entry.name))
+    .map((entry) => path.join(workflowsDir, entry.name))
+    .sort();
+
+  let checkedJobsCount = 0;
+  let reusableCallerCount = 0;
+
+  for (const file of workflowFiles) {
+    const rel = path.relative(rootDir, file).split(path.sep).join('/');
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+    const jobs = parseWorkflowJobs(lines);
+
+    for (const job of jobs) {
+      if (job.hasUses && !job.hasRunsOn) {
+        reusableCallerCount += 1;
+        continue;
+      }
+
+      if (!job.hasRunsOn) continue;
+
+      checkedJobsCount += 1;
+      if (!job.hasTimeoutMinutes) {
+        recordFail(
+          `${rel}:${job.line} job '${job.id}' is missing explicit timeout-minutes (expected integer ${MIN_WORKFLOW_JOB_TIMEOUT_MINUTES}-${MAX_WORKFLOW_JOB_TIMEOUT_MINUTES})`
+        );
+        continue;
+      }
+
+      const parsed = POSITIVE_INT_RE.test(job.rawTimeout)
+        ? Number.parseInt(job.rawTimeout, 10)
+        : NaN;
+      if (
+        !Number.isInteger(parsed) ||
+        parsed < MIN_WORKFLOW_JOB_TIMEOUT_MINUTES ||
+        parsed > MAX_WORKFLOW_JOB_TIMEOUT_MINUTES
+      ) {
+        recordFail(
+          `${rel}:${job.timeoutLine} job '${job.id}' has invalid timeout-minutes '${job.rawTimeout}' (expected integer ${MIN_WORKFLOW_JOB_TIMEOUT_MINUTES}-${MAX_WORKFLOW_JOB_TIMEOUT_MINUTES})`
+        );
+      }
+    }
+  }
+
+  if (localFailures.length === 0) {
+    recordPass(
+      `All ${checkedJobsCount} standard workflow jobs across ${workflowFiles.length} workflow files define explicit timeout-minutes (${MIN_WORKFLOW_JOB_TIMEOUT_MINUTES}-${MAX_WORKFLOW_JOB_TIMEOUT_MINUTES} min; ${reusableCallerCount} reusable workflow caller jobs skipped)`
+    );
+  }
+
+  return { passed: localPasses, failures: localFailures };
+}
+
 const README_EXTENSION_TAG_RE = /\b(?:yearly-)?extension-v(\d+\.\d+\.\d+)\b/g;
 
 export function verifyReadmeVersionParity(rootDir = DEFAULT_ROOT_DIR) {
@@ -855,6 +1000,15 @@ function runCli() {
     pass(msg);
   }
   for (const msg of workflowCheck.failures) {
+    fail(msg);
+  }
+
+  // 8b. GitHub Actions workflow job timeouts (explicit 1-60 min on every runs-on job)
+  const workflowTimeoutCheck = verifyWorkflowJobTimeouts(ROOT_DIR);
+  for (const msg of workflowTimeoutCheck.passed) {
+    pass(msg);
+  }
+  for (const msg of workflowTimeoutCheck.failures) {
     fail(msg);
   }
 

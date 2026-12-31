@@ -72,7 +72,7 @@ If any `CWS_*` secret is missing:
    - `dist/yearly-extension-v<version>.zip.sha256`
    Running `npm run package:extension` twice in a row must produce the exact same SHA-256 digest.
 4. **Automatic publish on `push` to `main`:**
-   - When a commit pushed to `main` changes extension paths (`extension/`, `shared/CoreEngine.js`, `shared/piiRedactor.js`, `shared/tokens.css`, `shared/tokens.json`, extension build scripts, or `.github/workflows/deploy.yml`), `deploy-extension` packages the archive, uploads it as a workflow artifact (`yearly-extension-release-<sha>`), and runs `Publish to Chrome Web Store (optional)`.
+   - When a commit pushed to `main` changes extension paths (`extension/`, `shared/CoreEngine.js`, `shared/piiRedactor.js`, `shared/tokens.css`, `shared/tokens.json`, extension build scripts, or `.github/workflows/deploy.yml`), `deploy-extension` packages the archive, generates a SLSA build provenance attestation, uploads it as a workflow artifact (`yearly-extension-release-<sha>-<run_id>-<run_attempt>`), and runs `Publish to Chrome Web Store (optional)`.
    - **Version-equality skip guard:** On both `push` and `schedule` runs, if the store `DRAFT` `crxVersion` already matches `extension/manifest.json`, the upload is skipped cleanly without error.
    - **Review-lock deferral:** If the Chrome Web Store reports `uploadState=IN_PROGRESS` or returns `ITEM_NOT_UPDATABLE` (active review lock), the workflow preserves the packaged artifact, emits a `::warning::` annotation and summary notice, and exits `0` so unrelated `main` deployments are not blocked. The 48-hour scheduled run automatically retries once the review completes.
    - Pull requests (`pull_request` events) never publish to the Chrome Web Store.
@@ -85,7 +85,7 @@ If any `CWS_*` secret is missing:
      - `default` — upload and publish to all Chrome Web Store users
      - `trustedTesters` — upload and publish to trusted testers only
      - `draft_only` — upload to the Chrome Web Store as a draft without publishing
-   - If manual dashboard upload is ever required as a fallback, upload ONLY `dist/yearly-extension-v<version>.zip` built from Git via `npm run package:extension` (or downloaded from the `yearly-extension-release-<sha>` workflow artifact).
+   - If manual dashboard upload is ever required as a fallback, upload ONLY `dist/yearly-extension-v<version>.zip` built from Git via `npm run package:extension` (or downloaded from the `yearly-extension-release-<sha>-<run_id>-<run_attempt>` workflow artifact).
 
 ---
 

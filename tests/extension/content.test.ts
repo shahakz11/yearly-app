@@ -4649,4 +4649,62 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       activeLastError = null;
     });
   });
+
+  describe('Telemetry error instrumentation for messaging and DOM catch blocks', () => {
+    it('captures PII-redacted telemetry entries when background messaging or ResizeObserver initialization fails', async () => {
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const Telemetry = require('../../extension/core/telemetry.js');
+      (global as any).AutoGifterTelemetry = Telemetry;
+      await Telemetry.clearStoredLogs();
+
+      const origSendMessage = env.chrome.runtime.sendMessage;
+      const origResizeObserver = (global as any).ResizeObserver;
+
+      try {
+        // 1. Trigger messaging error via chrome.runtime.sendMessage throwing when marking gift sent
+        env.chrome.runtime.sendMessage = jest.fn(() => {
+          throw new Error('Messaging failed for john.doe@example.com');
+        });
+
+        content.openGiftModal({
+          eventId: 'evt-telemetry-1',
+          recipientName: 'John Doe',
+          celebrationType: 'birthday',
+          eventDate: '2026-10-16',
+          region: 'US',
+        });
+        const modal = getModalFromShadow();
+        const markSentBtn = modal?.querySelector('.autogifter-btn-mark-sent') as any;
+        expect(markSentBtn).toBeTruthy();
+        markSentBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 20));
+
+        // 2. Trigger DOM observer catch block (ResizeObserver.observe throws)
+        (global as any).ResizeObserver = jest.fn(() => ({
+          observe: () => {
+            throw new Error("ResizeObserver failed on John Doe's Birthday");
+          },
+          disconnect: jest.fn(),
+        }));
+        content.initCalendarObserver(env.document.body);
+
+        await Telemetry.flush();
+        const logs = await Telemetry.getStoredLogs();
+        const contentErrors = logs.filter((e: any) => e.component === 'ContentScript');
+        const actions = contentErrors.map((e: any) => e.meta && e.meta.action);
+
+        expect(actions).toContain('notifyBackgroundReminderUpdate');
+        expect(actions).toContain('resizeObserverInit');
+
+        const serialized = JSON.stringify(contentErrors);
+        expect(serialized).not.toContain('john.doe@example.com');
+        expect(serialized).not.toContain("John Doe's Birthday");
+      } finally {
+        env.chrome.runtime.sendMessage = origSendMessage;
+        (global as any).ResizeObserver = origResizeObserver;
+        delete (global as any).AutoGifterTelemetry;
+        errSpy.mockRestore();
+      }
+    });
+  });
 });

@@ -24,6 +24,7 @@ jobs:
   update-open-prs:
     name: Update Open Auto-Merge / Auto-Update PRs
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Validate governance App credentials
         env:

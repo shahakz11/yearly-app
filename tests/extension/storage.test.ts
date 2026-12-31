@@ -5826,6 +5826,127 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     });
   });
 
+  describe('Telemetry instrumentation for OAuth, Calendar API, enrichment, and storage writes', () => {
+    let Telemetry: any;
+
+    beforeEach(async () => {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      Telemetry = require('../../extension/core/telemetry.js');
+      (global as any).AutoGifterTelemetry = Telemetry;
+      await Telemetry.clearStoredLogs();
+    });
+
+    afterEach(() => {
+      delete (global as any).AutoGifterTelemetry;
+      jest.restoreAllMocks();
+    });
+
+    it('captures PII-redacted telemetry entries on getAuthToken and launchWebAuthFlow failures', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => {
+          mockChrome.runtime.lastError = {
+            message: 'OAuth failed for user alice@example.com with ya29.secret_token_12345',
+          };
+          cb(null);
+          mockChrome.runtime.lastError = null;
+        }
+      );
+      mockChrome.identity.launchWebAuthFlow = jest.fn(
+        (_opts: any, cb: (url: string | undefined) => void) => {
+          mockChrome.runtime.lastError = { message: 'User cancelled web auth flow' };
+          cb(undefined);
+          mockChrome.runtime.lastError = null;
+        }
+      );
+
+      const res = await storage.getGoogleAuthToken(true);
+      expect(res.ok).toBe(false);
+
+      await Telemetry.flush();
+      const logs = await Telemetry.getStoredLogs();
+      const oauthLogs = logs.filter((e: any) => e.component === 'OAuth');
+      expect(oauthLogs.length).toBeGreaterThanOrEqual(2);
+      expect(oauthLogs.some((e: any) => e.meta && e.meta.method === 'getAuthToken')).toBe(true);
+      expect(oauthLogs.some((e: any) => e.meta && e.meta.method === 'launchWebAuthFlow')).toBe(
+        true
+      );
+      const serialized = JSON.stringify(oauthLogs);
+      expect(serialized).not.toContain('alice@example.com');
+      expect(serialized).not.toContain('ya29.secret_token_12345');
+    });
+
+    it('captures telemetry entries on Calendar API HTTP 403/500 failures and enrichment errors', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('mock-token')
+      );
+
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return {
+            ok: false,
+            status: 403,
+            headers: { get: () => null },
+            json: async () => ({ error: { code: 403 } }),
+          };
+        }
+        return {
+          ok: false,
+          status: 500,
+          headers: { get: () => null },
+          json: async () => ({ error: { code: 500 } }),
+        };
+      });
+
+      const enrichRes = await storage.enrichCalendarEvent(
+        {
+          id: 'evt-err-1',
+          calendarId: 'primary',
+          recipientName: 'Marcus Vance',
+          celebrationType: 'birthday',
+          isReadOnly: false,
+        },
+        { interactive: false }
+      );
+      expect(enrichRes.ok).toBe(false);
+
+      await Telemetry.flush();
+      const logs = await Telemetry.getStoredLogs();
+      expect(logs.some((e: any) => e.component === 'CalendarAPI' && e.meta.status === 500)).toBe(
+        true
+      );
+      expect(
+        logs.some((e: any) => e.component === 'CalendarEnrich' && e.meta.phase === 'singleEnrich')
+      ).toBe(true);
+      expect(JSON.stringify(logs)).not.toContain('Marcus Vance');
+    });
+
+    it('captures telemetry entries on storage write failures in saveSettings', async () => {
+      const origSet = mockChrome.storage.sync.set;
+      mockChrome.storage.sync.set = jest.fn((_items: any, cb?: () => void) => {
+        mockChrome.runtime.lastError = { message: 'QUOTA_BYTES_PER_ITEM quota exceeded' };
+        if (cb) cb();
+        mockChrome.runtime.lastError = null;
+      });
+
+      try {
+        await storage.saveSettings({ showBadge: true });
+        await Telemetry.flush();
+        const logs = await Telemetry.getStoredLogs();
+        expect(
+          logs.some(
+            (e: any) =>
+              e.component === 'StorageWrite' &&
+              e.meta.area === 'sync' &&
+              e.meta.key === 'autogifter_settings'
+          )
+        ).toBe(true);
+      } finally {
+        mockChrome.storage.sync.set = origSet;
+      }
+    });
+  });
+
   describe('Recipient Profile Chrome Sync, Quota Fallback, and JSON/CSV Backup & Restore', () => {
     it('syncs recipient profiles to chrome.storage.sync under 8192-byte per-item cap and restores cleanly on an empty local profile', async () => {
       const saved = await storage.saveRecipientProfile('Alice Wonder', {

@@ -43,6 +43,7 @@ jobs:
   verify-pages-bundle:
     name: Verify GitHub Pages Bundle (docs/)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -120,6 +121,7 @@ jobs:
   verify-extension-package:
     name: Verify Chrome Extension Package
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -192,6 +194,7 @@ jobs:
   verify-gas-bundle:
     name: Verify Google Apps Script Bundle (gas/)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -231,19 +234,16 @@ jobs:
           set -euo pipefail
           ZERO_SHA="0000000000000000000000000000000000000000"
           if [[ "${EVENT_NAME:-}" == "schedule" ]]; then
-            if RESOLVED_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20" \
-              | jq -r --arg run_id "${CURRENT_RUN_ID:-}" '[(.workflow_runs // [])[] | select((.id | tostring) != $run_id and (.event == "schedule" or .event == "workflow_dispatch"))] | .[0].head_sha // empty')"; then
+            if SCHEDULE_RUNS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&event=schedule&per_page=5")" \
+              && DISPATCH_RUNS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&event=workflow_dispatch&per_page=5")" \
+              && RESOLVED_SHA="$(jq -n -r \
+                --arg run_id "${CURRENT_RUN_ID:-}" \
+                --argjson sched "${SCHEDULE_RUNS}" \
+                --argjson disp "${DISPATCH_RUNS}" \
+                '[((($sched.workflow_runs // []) + ($disp.workflow_runs // []))[]) | select((.id | tostring) != $run_id)] | sort_by([.created_at // "", .id // 0]) | last | .head_sha // empty')"; then
               BEFORE_SHA="${RESOLVED_SHA}"
             else
               echo "Failed to query GitHub Actions API for previous successful scheduled/dispatched GAS deploy run; defaulting to deploy GAS."
-              BEFORE_SHA=""
-            fi
-          elif [[ "${EVENT_NAME:-}" == "push" ]]; then
-            if RESOLVED_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20" \
-              | jq -r --arg run_id "${CURRENT_RUN_ID:-}" '[(.workflow_runs // [])[] | select((.id | tostring) != $run_id and (.event == "push" or .event == "schedule" or .event == "workflow_dispatch"))] | .[0].head_sha // empty')"; then
-              BEFORE_SHA="${RESOLVED_SHA}"
-            else
-              echo "Failed to query GitHub Actions API for previous successful GAS deploy run; defaulting to deploy GAS."
               BEFORE_SHA=""
             fi
           fi
@@ -271,6 +271,7 @@ jobs:
   deploy-pr-verification-gate:
     name: Deploy PR Verification Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: always()
     needs:
       - verify-pages-bundle
@@ -317,6 +318,7 @@ jobs:
   deploy-pages:
     name: Deploy GitHub Pages (yearly.click)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs:
       - ci-gate
       - lint-gate
@@ -421,6 +423,7 @@ jobs:
   deploy-extension:
     name: Package & Publish Chrome Extension
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs:
       - ci-gate
       - lint-gate
@@ -432,6 +435,10 @@ jobs:
       needs.lint-gate.result == 'success' &&
       needs.deploy-pr-verification-gate.result == 'success' &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || needs.verify-extension-package.outputs.extension_changed == 'true')
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -444,11 +451,17 @@ jobs:
       - name: Package Chrome extension & SHA-256 checksum
         run: npm run package:extension
 
+      - name: Generate build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/yearly-extension-v*.zip
+
       - name: Upload production extension artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: yearly-extension-release-${{ github.sha }}
+          name: yearly-extension-release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist/yearly-extension-v*.zip*
+          if-no-files-found: error
           retention-days: 30
 
       - name: Publish to Chrome Web Store (optional)
@@ -460,7 +473,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           CWS_PUBLISH_TARGET: ${{ inputs.cws_publish_target || 'default' }}
-          ARTIFACT_NAME: yearly-extension-release-${{ github.sha }}
+          ARTIFACT_NAME: yearly-extension-release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
@@ -630,7 +643,7 @@ jobs:
         if: github.event_name == 'schedule'
         env:
           PUBLISH_OUTCOME: ${{ steps.cws-publish.outputs.outcome }}
-          ARTIFACT_NAME: yearly-extension-release-${{ github.sha }}
+          ARTIFACT_NAME: yearly-extension-release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
@@ -730,6 +743,7 @@ jobs:
   deploy-gas:
     name: Deploy Google Apps Script (clasp)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs:
       - ci-gate
       - lint-gate
@@ -843,6 +857,7 @@ jobs:
   package-gas-bundle:
     name: Package & Attest GAS Bundle
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs:
       - ci-gate
       - lint-gate

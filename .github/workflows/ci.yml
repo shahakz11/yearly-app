@@ -18,6 +18,7 @@ jobs:
   test-jest:
     name: Jest Test Suite & Coverage Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +38,7 @@ jobs:
   verify-extension:
     name: Chrome Extension Version & Package Check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,6 +62,7 @@ jobs:
   test-playwright:
     name: Playwright Chrome Extension E2E
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,8 +76,31 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Install Playwright Chromium browser
+      - name: Read pinned Playwright version
+        id: playwright-version
+        run: |
+          set -euo pipefail
+          PW_VERSION="$(node -p "require('./package-lock.json').packages?.['node_modules/@playwright/test']?.version || ''" | tr -d '[:space:]')"
+          if [[ -z "${PW_VERSION}" ]]; then
+            echo "::error::Could not extract pinned @playwright/test version from package-lock.json"
+            exit 1
+          fi
+          echo "version=${PW_VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-node-chromium-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
 
       - name: Run unpacked Chrome extension E2E suite
         run: xvfb-run -a npm run test:playwright
@@ -82,6 +108,7 @@ jobs:
   verify-docs:
     name: Docs Website Validation
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,6 +131,7 @@ jobs:
   ci-gate:
     name: CI Gate (All Tests & Builds)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: always()
     needs:
       - test-jest
