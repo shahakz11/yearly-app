@@ -1,0 +1,203 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import {
+  setupGasGlobals,
+  resetGasGlobals,
+  MockCalendarAdvancedService,
+  MockPropertiesService,
+} from './mocks/GasMocks';
+
+setupGasGlobals();
+
+const AutoGifterCore = require('../CoreEngine');
+const AddOn = require('../AddOn');
+
+const GAS_ADDON_PATH = path.resolve(__dirname, '../AddOn.js');
+
+describe('GAS Partner Credential Hydration Parity (all 9 entry points)', () => {
+  beforeEach(() => {
+    resetGasGlobals();
+    AutoGifterCore.resetPartnerCredentials();
+    (global as any).AutoGifterCore = AutoGifterCore;
+  });
+
+  afterEach(() => {
+    AutoGifterCore.resetPartnerCredentials();
+  });
+
+  function seedScriptProperties() {
+    const scriptProps = MockPropertiesService.getScriptProperties();
+    scriptProps.setProperty('GIFTCARDS_COM_AFFILIATE_ID', 'gas_gc_parity_1');
+    scriptProps.setProperty('AMAZON_ASSOCIATES_TAG', 'gasamz-20');
+    scriptProps.setProperty('GOODY_PARTNER_ID', 'gas_goody_parity_1');
+  }
+
+  function expectHydratedNonFloralPartners() {
+    const gcUrl = AutoGifterCore.buildPartnerUrl('giftcards_com', {
+      amount: 25,
+      surface: 'gas_addon',
+      occasion: 'birthday',
+    });
+    const amzUrl = AutoGifterCore.buildPartnerUrl('amazon_egift', {
+      amount: 25,
+      surface: 'gas_addon',
+      occasion: 'birthday',
+    });
+    const goodyUrl = AutoGifterCore.buildPartnerUrl('goody', {
+      amount: 50,
+      surface: 'gas_addon',
+      occasion: 'birthday',
+    });
+    expect(gcUrl).toContain('partnerId=gas_gc_parity_1');
+    expect(amzUrl).toContain('tag=gasamz-20');
+    expect(goodyUrl).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
+    expect(goodyUrl).toContain('partner=gas_goody_parity_1');
+  }
+
+  it('calls hydratePartnerCredentialsFromScriptProperties in all nine GAS entry points in gas/AddOn.js', () => {
+    const src = fs.readFileSync(GAS_ADDON_PATH, 'utf8');
+    const entryPoints = [
+      'onCalendarEventOpen',
+      'onCalendarHomepage',
+      'buildCelebrationCard',
+      'resolveCalendarActionContext',
+      'onQuickAddCelebration',
+      'onOverrideAsCelebration',
+      'onTreatAsCelebration',
+      'onSyncAllCelebrations',
+      'autoSyncWeeklyTrigger',
+    ];
+
+    for (const fnName of entryPoints) {
+      const fnIdx = src.indexOf(`function ${fnName}(`);
+      expect(fnIdx).toBeGreaterThan(-1);
+      const nextFnIdx = src.indexOf('\nfunction ', fnIdx + 1);
+      const fnBody = nextFnIdx === -1 ? src.slice(fnIdx) : src.slice(fnIdx, nextFnIdx);
+      if (fnName === 'onOverrideAsCelebration') {
+        expect(
+          fnBody.includes('hydratePartnerCredentialsFromScriptProperties(') ||
+            fnBody.includes('return onTreatAsCelebration(')
+        ).toBe(true);
+      } else {
+        expect(fnBody).toContain('hydratePartnerCredentialsFromScriptProperties(');
+      }
+    }
+  });
+
+  it('hydrates ScriptProperties in onQuickAddCelebration before building the event description', () => {
+    seedScriptProperties();
+
+    AddOn.onQuickAddCelebration({
+      commonEventObject: {
+        formInputs: {
+          quickAddName: { stringInputs: { value: ['Maya Lin'] } },
+          quickAddOccasion: { stringInputs: { value: ['birthday'] } },
+          quickAddMonth: { stringInputs: { value: ['10'] } },
+          quickAddDay: { stringInputs: { value: ['20'] } },
+          quickAddRepeatYearly: { stringInputs: { value: ['true'] } },
+        },
+      },
+    });
+
+    expectHydratedNonFloralPartners();
+    const events = MockCalendarAdvancedService.Events.list('primary').items || [];
+    expect(events.length).toBeGreaterThan(0);
+    const created = events[events.length - 1];
+    expect(created.description).toContain('https://www.giftcards.com/?');
+    expect(created.description).toContain('partnerId=gas_gc_parity_1');
+    expect(created.description).toContain('https://www.amazon.com/dp/B07PCMWTSG?');
+    expect(created.description).toContain('tag=gasamz-20');
+  });
+
+  it('hydrates ScriptProperties in onOverrideAsCelebration before enriching the event', () => {
+    seedScriptProperties();
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt-override-hydrate',
+      summary: 'Dinner with Sam',
+      description: '',
+      start: { date: '2026-11-12' },
+      end: { date: '2026-11-13' },
+    });
+
+    AddOn.onOverrideAsCelebration({
+      parameters: {
+        calendarId: 'primary',
+        eventId: 'evt-override-hydrate',
+        userLocale: 'en-US',
+      },
+    });
+
+    expectHydratedNonFloralPartners();
+    const updated = MockCalendarAdvancedService.Events.get('primary', 'evt-override-hydrate');
+    expect(updated.description).toContain('partnerId=gas_gc_parity_1');
+    expect(updated.description).toContain('tag=gasamz-20');
+  });
+
+  it('hydrates ScriptProperties in onTreatAsCelebration before enriching the event', () => {
+    seedScriptProperties();
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt-treat-hydrate',
+      summary: 'Coffee with Jordan',
+      description: '',
+      start: { date: '2026-11-18' },
+      end: { date: '2026-11-19' },
+    });
+
+    AddOn.onTreatAsCelebration({
+      parameters: {
+        calendarId: 'primary',
+        eventId: 'evt-treat-hydrate',
+        userLocale: 'en-US',
+      },
+    });
+
+    expectHydratedNonFloralPartners();
+    const updated = MockCalendarAdvancedService.Events.get('primary', 'evt-treat-hydrate');
+    expect(updated.description).toContain('partnerId=gas_gc_parity_1');
+    expect(updated.description).toContain('tag=gasamz-20');
+  });
+
+  it('hydrates ScriptProperties in onSyncAllCelebrations before enriching events', () => {
+    seedScriptProperties();
+    MockPropertiesService.getUserProperties().setProperty('autogifter_auto_enrich_on_sync', 'true');
+    const futureDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+    const nextDate = new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 10);
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt-sync-all-hydrate',
+      summary: "Taylor's Birthday",
+      description: '',
+      start: { date: futureDate },
+      end: { date: nextDate },
+    });
+
+    AddOn.onSyncAllCelebrations({
+      parameters: { windowDays: '30' },
+    });
+
+    expectHydratedNonFloralPartners();
+    const updated = MockCalendarAdvancedService.Events.get('primary', 'evt-sync-all-hydrate');
+    expect(updated.description).toContain('partnerId=gas_gc_parity_1');
+    expect(updated.description).toContain('tag=gasamz-20');
+  });
+
+  it('hydrates ScriptProperties in autoSyncWeeklyTrigger before enriching events', () => {
+    seedScriptProperties();
+    MockPropertiesService.getUserProperties().setProperty('autogifter_auto_enrich_on_sync', 'true');
+    const futureDate = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
+    const nextDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt-weekly-hydrate',
+      summary: "Morgan's Birthday",
+      description: '',
+      start: { date: futureDate },
+      end: { date: nextDate },
+    });
+
+    AddOn.autoSyncWeeklyTrigger();
+
+    expectHydratedNonFloralPartners();
+    const updated = MockCalendarAdvancedService.Events.get('primary', 'evt-weekly-hydrate');
+    expect(updated.description).toContain('partnerId=gas_gc_parity_1');
+    expect(updated.description).toContain('tag=gasamz-20');
+  });
+});

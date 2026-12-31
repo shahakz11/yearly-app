@@ -87,7 +87,7 @@
         "downloadUrl": "https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn",
         "screenshot": "https://yearly.click/assets/og-card-default.png",
         "softwareHelp": "https://yearly.click/support.html",
-        "softwareVersion": "1.0.48",
+        "softwareVersion": "1.0.49",
         "applicationCategory": "ProductivityApplication",
         "operatingSystem": "Google Workspace™ / Google Chrome™",
         "publisher": {
@@ -178,6 +178,44 @@
 
   <!-- Shared Analytics, Consent Mode v2, GA4 & Attribution -->
   <script src="assets/analytics.js" defer></script>
+  <script>
+    (function () {
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        window.dataLayer.push(arguments);
+      }
+      if (typeof window.gtag !== 'function') {
+        window.gtag = gtag;
+      }
+      window.gtag('consent', 'default', {
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: 'denied',
+        region: ['AT', 'BE', 'BG', 'CH', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GB', 'GR', 'HR', 'HU', 'IE', 'IS', 'IT', 'LI', 'LT', 'LU', 'LV', 'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK'],
+        wait_for_update: 500
+      });
+      window.gtag('consent', 'default', {
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: 'granted'
+      });
+      window.gtag('set', 'url_passthrough', true);
+      try {
+        var c = window.localStorage && window.localStorage.getItem('yearly_consent_choice');
+        if (c === 'granted' || c === 'denied') {
+          window.gtag('consent', 'update', {
+            ad_storage: c,
+            ad_user_data: c,
+            ad_personalization: c,
+            analytics_storage: c
+          });
+        }
+      } catch (_err) {}
+      window.__yearlyConsentBootstrapped = true;
+    })();
+  </script>
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3"></script>
 </head>
 
@@ -1182,10 +1220,10 @@
   <!-- SYNC:FOOTER:END -->
 
   <!-- Shared Marketplace Release Flag Script -->
-  <script src="assets/gwm-release-flag.js"></script>
+  <script src="assets/gwm-release-flag.js" defer></script>
 
   <!-- Shared Browser Detection, Adaptive Install CTAs & Store Click Tracking -->
-  <script src="assets/install-cta.js"></script>
+  <script src="assets/install-cta.js" defer></script>
 
   <!-- Shared Accessible Navigation Script -->
   <script src="assets/a11y-nav.js" defer></script>

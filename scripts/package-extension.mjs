@@ -15,6 +15,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  readPartnerCredentialsFromEnv,
+  renderPartnerConfigScript,
+} from './partner-config-generator.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -179,15 +183,27 @@ if (fs.existsSync(telemetryPath)) {
 }
 
 // 4. Stage files with normalized timestamps & deterministic ordering
+const PARTNER_CONFIG_REL = 'core/partnerConfig.js';
 const sortedRelFiles = collectFilesSorted(EXT_DIR);
+if (!sortedRelFiles.includes(PARTNER_CONFIG_REL)) {
+  sortedRelFiles.push(PARTNER_CONFIG_REL);
+  sortedRelFiles.sort((a, b) => a.localeCompare(b, 'en'));
+}
 const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-ext-stage-'));
 
 try {
+  const buildPartnerCredentials = readPartnerCredentialsFromEnv(process.env);
+  const renderedPartnerConfig = renderPartnerConfigScript(buildPartnerCredentials);
+
   for (const rel of sortedRelFiles) {
     const src = path.join(EXT_DIR, rel);
     const dst = path.join(stageDir, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.copyFileSync(src, dst);
+    if (rel === PARTNER_CONFIG_REL) {
+      fs.writeFileSync(dst, renderedPartnerConfig, 'utf8');
+    } else {
+      fs.copyFileSync(src, dst);
+    }
     fs.chmodSync(dst, 0o644);
     fs.utimesSync(dst, FIXED_MTIME, FIXED_MTIME);
   }
@@ -223,6 +239,7 @@ try {
     '_locales/en/messages.json',
     'background.js',
     'core/CoreEngine.js',
+    'core/partnerConfig.js',
     'core/piiRedactor.js',
     'core/telemetry.js',
     'content/content.js',
