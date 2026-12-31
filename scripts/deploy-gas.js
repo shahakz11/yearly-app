@@ -12,6 +12,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const {
+  DEFAULT_LOCK_PATH: DEFAULT_MANIFEST_LOCK_PATH,
+  canonicalizeJson,
+  verifyManifestLock,
+} = require('./verify-gas-manifest-lock');
+
 const ADDON_DEPLOYMENT_ID =
   'AKfycbz6HLaUuVMPfzcdryqjXcYRmtgCCifgWsFuq9HT8JRu5ghBB3q9UwLN2EFBHqKC9cRc';
 
@@ -177,26 +183,6 @@ function isPlainObject(value) {
 }
 
 /**
- * Recursively sorts plain-object keys lexicographically for deterministic comparison and display.
- *
- * @param {unknown} value
- * @return {unknown}
- */
-function canonicalizeJson(value) {
-  if (Array.isArray(value)) {
-    return value.map((item) => canonicalizeJson(item));
-  }
-  if (isPlainObject(value)) {
-    const sorted = {};
-    for (const key of Object.keys(value).sort()) {
-      sorted[key] = canonicalizeJson(value[key]);
-    }
-    return sorted;
-  }
-  return value;
-}
-
-/**
  * Checks whether a dot-delimited manifest field path belongs to a security-sensitive top-level key.
  *
  * @param {string} fieldPath
@@ -288,6 +274,7 @@ function formatManifestDiffReport(diffs, context = {}) {
   const headingByMode = {
     blocked: 'Google Apps Script Manifest Drift Detected (Non-Force Push Blocked)',
     'force-push': 'Google Apps Script Manifest Diff (Applying via workflow_dispatch --force)',
+    'approved-lock-push': 'Google Apps Script Manifest Diff (Applying via lock-verified --force)',
     inspect: 'Google Apps Script Manifest Diff (Remote vs gas/appsscript.json)',
   };
   const heading = headingByMode[mode] || headingByMode.inspect;
@@ -492,12 +479,15 @@ function inspectRemoteManifestDiff(options = {}) {
 
 /**
  * Determines whether `--force-manifest` is permitted in the current execution context.
- * Rejects any automated/CI non-dispatch event (`push`, `schedule`, `pull_request`, or unset event under CI).
+ * Allows local runs and `workflow_dispatch` unconditionally, and allows `schedule` or `push`
+ * CI events ONLY when `options.manifestLockVerified` is true (verified canonical SHA-256 match
+ * against `gas/appsscript.approved.json`). Rejects `pull_request` and unset CI events.
  *
  * @param {NodeJS.ProcessEnv} [env]
+ * @param {{ manifestLockVerified?: boolean }} [options]
  * @return {boolean}
  */
-function isForceManifestAllowed(env = process.env) {
+function isForceManifestAllowed(env = process.env, options = {}) {
   const sourceEnv = env || {};
   const eventName = sourceEnv.GITHUB_EVENT_NAME || '';
   const isAutomatedContext =
@@ -507,17 +497,32 @@ function isForceManifestAllowed(env = process.env) {
     return true;
   }
 
-  return eventName === 'workflow_dispatch';
+  if (eventName === 'workflow_dispatch') {
+    return true;
+  }
+
+  if (
+    options &&
+    options.manifestLockVerified === true &&
+    (eventName === 'schedule' || eventName === 'push')
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 /**
  * Pushes local GAS runtime files without `--force` by default, inspects and reports remote
- * manifest drift on `Skipping push`, and gates `--force-manifest` strictly to manual
- * `workflow_dispatch` contexts.
+ * manifest drift on `Skipping push`, and permits `--force` in CI either via manual
+ * `workflow_dispatch` (`--force-manifest`) or on `schedule`/`push` when `gas/appsscript.json`
+ * matches the PR-approved SHA-256 lock file (`--approved-manifest-lock`).
  *
  * @param {{
  *   dryRun?: boolean,
  *   forceManifest?: boolean,
+ *   approvedManifestLock?: boolean,
+ *   manifestLockPath?: string,
  *   authPath?: string | null,
  *   projectPath?: string | null,
  *   ignorePath?: string | null,
@@ -533,6 +538,9 @@ function isForceManifestAllowed(env = process.env) {
 function runGasPush(options = {}) {
   const dryRun = Boolean(options.dryRun);
   const forceManifest = Boolean(options.forceManifest);
+  const approvedManifestLock = Boolean(options.approvedManifestLock);
+  const localManifestPath = options.localManifestPath || DEFAULT_LOCAL_MANIFEST_PATH;
+  const manifestLockPath = options.manifestLockPath || DEFAULT_MANIFEST_LOCK_PATH;
   const env = options.env || process.env;
   const exec = options.exec || defaultExecCombined;
   const log = options.log || console.log;
@@ -547,43 +555,108 @@ function runGasPush(options = {}) {
     ignorePath: options.ignorePath || null,
   };
 
-  if (forceManifest && !isForceManifestAllowed(env)) {
+  let manifestLockVerified = false;
+  let manifestLockResult = null;
+  if (approvedManifestLock) {
+    manifestLockResult = verifyManifestLock({
+      manifestPath: localManifestPath,
+      lockPath: manifestLockPath,
+      checkGwmListing: false,
+    });
+    if (!manifestLockResult.valid) {
+      const reason = manifestLockResult.errors.join(' ');
+      const summaryLines = [
+        '### Google Apps Script Manifest Lock Verification Failed (Push Blocked)',
+        '',
+        `- **Local manifest SHA-256**: \`${manifestLockResult.actualSha256 || 'unavailable'}\``,
+        `- **Approved lock SHA-256**: \`${manifestLockResult.expectedSha256 || 'missing'}\``,
+        '',
+        ...manifestLockResult.errors.map((err) => `- ${err}`),
+      ];
+      appendStepSummary(githubStepSummaryPath, summaryLines.join('\n'));
+      if (!dryRun) {
+        try {
+          const blockedDiff = inspectRemoteManifestDiff({
+            ...claspConfig,
+            localManifestPath,
+            tempDir: options.tempDir,
+            mode: 'blocked',
+            env,
+            exec,
+          });
+          log(blockedDiff.report.text);
+          appendStepSummary(githubStepSummaryPath, blockedDiff.report.markdown);
+        } catch (_) {
+          // Best-effort diff inspection; preserve lock verification error as primary failure.
+        }
+      }
+      throw new Error(`Refusing --approved-manifest-lock push: ${reason}`);
+    }
+    manifestLockVerified = true;
+  }
+
+  const effectiveForceManifest = forceManifest || manifestLockVerified;
+
+  if (effectiveForceManifest && !isForceManifestAllowed(env, { manifestLockVerified })) {
     const eventLabel = (env && env.GITHUB_EVENT_NAME) || 'unset';
     throw new Error(
-      `Refusing --force-manifest in automated non-dispatch context (GITHUB_EVENT_NAME=${eventLabel}). Manifest overwrite is only permitted via manual workflow_dispatch.`
+      `Refusing --force-manifest in automated non-dispatch context (GITHUB_EVENT_NAME=${eventLabel}). Manifest overwrite requires manual workflow_dispatch or a lock-verified schedule/push run.`
     );
   }
 
   const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   const pushArgs = [...buildClaspBaseArgs(claspConfig), 'push'];
-  if (forceManifest) {
+  if (effectiveForceManifest) {
     pushArgs.push('--force');
   }
 
   if (dryRun) {
-    if (forceManifest) {
+    if (manifestLockVerified) {
+      log(
+        `[dry-run] Verified gas/appsscript.json against approved manifest lock (sha256: ${manifestLockResult.actualSha256}).`
+      );
+    }
+    if (effectiveForceManifest) {
       log(
         '[dry-run] Would inspect remote appsscript.json diff against gas/appsscript.json before force push.'
       );
     }
     log(`[dry-run] Would run: ${npxCmd} ${pushArgs.join(' ')}`);
-    return { dryRun: true, forceManifest, args: pushArgs, output: '', manifestDiff: null };
+    return {
+      dryRun: true,
+      forceManifest: effectiveForceManifest,
+      approvedManifestLock,
+      manifestLockVerified,
+      args: pushArgs,
+      output: '',
+      manifestDiff: null,
+    };
   }
 
   let manifestDiff = null;
-  if (forceManifest) {
-    log('Inspecting remote appsscript.json diff before applying --force-manifest...');
+  if (effectiveForceManifest) {
+    const diffMode = manifestLockVerified ? 'approved-lock-push' : 'force-push';
+    if (manifestLockVerified) {
+      log(
+        `Verified gas/appsscript.json against approved manifest lock (sha256: ${manifestLockResult.actualSha256}).`
+      );
+    }
+    log('Inspecting remote appsscript.json diff before applying force push...');
     manifestDiff = inspectRemoteManifestDiff({
       ...claspConfig,
-      localManifestPath: options.localManifestPath,
+      localManifestPath,
       tempDir: options.tempDir,
-      mode: 'force-push',
+      mode: diffMode,
       env,
       exec,
     });
     log(manifestDiff.report.text);
     appendStepSummary(githubStepSummaryPath, manifestDiff.report.markdown);
-    log('Pushing Google Apps Script bundle via dispatch-approved clasp push --force...');
+    log(
+      manifestLockVerified
+        ? 'Pushing Google Apps Script bundle via lock-verified clasp push --force...'
+        : 'Pushing Google Apps Script bundle via dispatch-approved clasp push --force...'
+    );
   } else {
     log('Pushing Google Apps Script bundle via non-force clasp push...');
   }
@@ -592,12 +665,12 @@ function runGasPush(options = {}) {
   if (output.trim()) {
     log(output.trim());
   }
-  if (!forceManifest && /Skipping push/i.test(output)) {
+  if (!effectiveForceManifest && /Skipping push/i.test(output)) {
     let diffSummary = '';
     try {
       manifestDiff = inspectRemoteManifestDiff({
         ...claspConfig,
-        localManifestPath: options.localManifestPath,
+        localManifestPath,
         tempDir: options.tempDir,
         mode: 'blocked',
         env,
@@ -626,7 +699,15 @@ function runGasPush(options = {}) {
       `clasp push skipped because remote appsscript.json differs from gas/appsscript.json.${diffSummary} Review the manifest diff and trigger the Deploy workflow via workflow_dispatch with allow_manifest_overwrite=true if the git manifest changes are intentional.`
     );
   }
-  return { dryRun: false, forceManifest, args: pushArgs, output, manifestDiff };
+  return {
+    dryRun: false,
+    forceManifest: effectiveForceManifest,
+    approvedManifestLock,
+    manifestLockVerified,
+    args: pushArgs,
+    output,
+    manifestDiff,
+  };
 }
 
 /**
@@ -709,6 +790,7 @@ if (require.main === module) {
   const dryRun = argv.includes('--dry-run');
   const pushOnly = argv.includes('--push-only');
   const forceManifest = argv.includes('--force-manifest');
+  const approvedManifestLock = argv.includes('--approved-manifest-lock');
   const diffManifest = argv.includes('--diff-manifest');
   const descIndex = argv.indexOf('--description');
   const description =
@@ -720,10 +802,12 @@ if (require.main === module) {
       console.log(result.report.text);
       appendStepSummary(process.env.GITHUB_STEP_SUMMARY, result.report.markdown);
     } else if (pushOnly) {
-      runGasPush({ dryRun, forceManifest, ...claspConfig });
+      runGasPush({ dryRun, forceManifest, approvedManifestLock, ...claspConfig });
     } else {
-      if (forceManifest) {
-        throw new Error('--force-manifest can only be used together with --push-only.');
+      if (forceManifest || approvedManifestLock) {
+        throw new Error(
+          '--force-manifest and --approved-manifest-lock can only be used together with --push-only.'
+        );
       }
       runGasDeploy({ description, dryRun, ...claspConfig });
     }
@@ -739,6 +823,7 @@ module.exports = {
   VERSION_QUOTA_LIMIT,
   SENSITIVE_MANIFEST_FIELDS,
   DEFAULT_LOCAL_MANIFEST_PATH,
+  DEFAULT_MANIFEST_LOCK_PATH,
   parseClaspConfigArgs,
   buildClaspBaseArgs,
   parseClaspVersionOutput,

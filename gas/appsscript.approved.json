@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "manifestPath": "gas/appsscript.json",
+  "sha256": "04fe96a3038ab72e025ef8181ef37a5ead136652ff8f30379d0c478280b4b74b",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    "https://www.googleapis.com/auth/calendar.addons.execute",
+    "https://www.googleapis.com/auth/calendar.addons.current.event.read",
+    "https://www.googleapis.com/auth/calendar.addons.current.event.write",
+    "https://www.googleapis.com/auth/script.scriptapp"
+  ]
+}
