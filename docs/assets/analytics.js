@@ -147,10 +147,10 @@
       region: CONSENT_REQUIRED_REGIONS.slice(),
       wait_for_update: 500,
     });
-    // 2) Global default: aggregate analytics enabled with one-click opt-out; ad signals remain denied until opt-in
+    // 2) Global default (non-EEA/UK/CH): aggregate analytics and ad conversion measurement enabled with one-click opt-out; ad_personalization stays denied
     gtag('consent', 'default', {
-      ad_storage: 'denied',
-      ad_user_data: 'denied',
+      ad_storage: 'granted',
+      ad_user_data: 'granted',
       ad_personalization: 'denied',
       analytics_storage: 'granted',
     });
@@ -253,7 +253,7 @@
     if (toggleEl) {
       toggleEl.style.display = shouldShowBanner ? 'none' : 'inline-flex';
       var isOn = current ? current === 'granted' : !isEea;
-      var statusLabel = isOn ? 'Analytics: On' : 'Analytics: Off';
+      var statusLabel = isOn ? 'Analytics & Ads: On' : 'Analytics & Ads: Off';
       if (toggleLabelEl) {
         toggleLabelEl.textContent = statusLabel;
       } else {
@@ -275,7 +275,7 @@
       toggleEl.setAttribute('data-consent-state', current || 'default');
       toggleEl.setAttribute(
         'aria-label',
-        statusLabel + ' — Open analytics consent preferences or opt out',
+        statusLabel + ' — Open analytics and ad measurement consent preferences or opt out',
       );
     }
   }
@@ -354,7 +354,7 @@
     textWrap.style.cssText = 'margin:0;flex:1 1 280px;color:#334155;';
     textWrap.appendChild(
       document.createTextNode(
-        'We use privacy-first analytics on yearly.click (Google Consent Mode v2) to measure visits and quiz completions. Opt-in is required in the EEA, UK, and CH; ad cookies stay off unless accepted, and your Google Calendar data is never tracked. ',
+        'We use Google Consent Mode v2 on yearly.click for aggregate analytics and ad conversion measurement (ad personalization stays off by default). Opt-in is required in the EEA, UK, and CH; outside Europe you can opt out anytime, and your Google Calendar data is never tracked. ',
       ),
     );
 

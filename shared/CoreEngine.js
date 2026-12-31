@@ -2411,13 +2411,11 @@
       if (!existingNotes) return '';
       var notes = String(existingNotes);
 
-      // 1. Check if structured HTML comment delimiters are present
       if (notes.indexOf('<!--') !== -1 && TAG_BLOCK_DETECT_RE.test(notes)) {
         notes = notes.replace(TAG_BLOCK_STRIP_RE, '');
         return notes.replace(/\n{3,}/g, '\n\n').trim();
       }
 
-      // 2. Legacy stripping only when Yearly/FloristOne markers are present
       var lowerNotes = notes.toLowerCase();
       var earliestMarkerIdx = -1;
       for (var i = 0; i < LEGACY_NOTE_PATTERNS_LOWER.length; i++) {
@@ -2440,7 +2438,6 @@
       return notes.replace(/[-_━─\s]+$/, '').trim();
     }
 
-    // Restores originalDescription from snapshot or strips Yearly blocks.
     function revertEnrichedEventDescription(description, snapshot) {
       if (snapshot && typeof snapshot.originalDescription === 'string') {
         return snapshot.originalDescription;
