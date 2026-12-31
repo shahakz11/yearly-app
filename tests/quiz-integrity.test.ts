@@ -43,9 +43,14 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
   });
 
   test('decorates mobile handoff and share channel URLs with distinct utm_content parameters', () => {
+    expect(quizJs).toContain(
+      "const HANDOFF_UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];"
+    );
     expect(quizJs).toContain('function buildHandoffStoreUrl(baseUrl, action)');
-    expect(quizJs).toContain("urlObj.searchParams.set('utm_source', 'quiz_handoff')");
-    expect(quizJs).toContain("urlObj.searchParams.set('utm_medium', 'mobile_handoff')");
+    expect(quizJs).toContain("if (!urlObj.searchParams.has('utm_source')) {");
+    expect(quizJs).toContain("urlObj.searchParams.set('utm_source', 'quiz_handoff');");
+    expect(quizJs).toContain("if (!urlObj.searchParams.has('utm_medium')) {");
+    expect(quizJs).toContain("urlObj.searchParams.set('utm_medium', 'mobile_handoff');");
     expect(quizJs).toContain("urlObj.searchParams.set('utm_content', action)");
     expect(quizJs).toContain("buildHandoffStoreUrl(CHROME_STORE_URL, 'calendar')");
     expect(quizJs).toContain("buildHandoffStoreUrl(WORKSPACE_ADDON_URL, 'calendar')");
