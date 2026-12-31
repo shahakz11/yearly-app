@@ -71,6 +71,8 @@
     var lastCachedCelebrationsSignature = null;
     var hasKnownDatedOAuthCache = false;
     var cachedAffiliateId = null;
+    var cachedRecipientRegion = null;
+    var activeModalRegionController = null;
     var MAX_PENDING_SCAN_ROOTS = 50;
     var chipClassificationCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
     var chipToBadgeMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
@@ -768,6 +770,95 @@
       return (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
     }
 
+    function normalizeModalRecipientRegion(value) {
+      if (typeof value !== 'string') return null;
+      var upper = value.trim().toUpperCase();
+      if (upper === 'US' || upper === 'CA') return 'US';
+      if (upper === 'GLOBAL' || upper === 'INTL' || upper === 'INTERNATIONAL') return 'GLOBAL';
+      return null;
+    }
+
+    function loadConfiguredRecipientRegion() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem('autogifter_settings');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            var fromLocal = normalizeModalRecipientRegion(parsed && parsed.recipientRegion);
+            if (fromLocal) {
+              cachedRecipientRegion = fromLocal;
+            }
+          }
+        }
+      } catch (_) {}
+
+      if (typeof chrome !== 'undefined' && chrome.storage) {
+        if (chrome.storage.local && chrome.storage.local.get) {
+          try {
+            chrome.storage.local.get(['recipientRegion'], function (res) {
+              var localRegion = normalizeModalRecipientRegion(res && res.recipientRegion);
+              if (localRegion) {
+                cachedRecipientRegion = localRegion;
+                if (
+                  activeModalRegionController &&
+                  typeof activeModalRegionController.applyExternalRegion === 'function'
+                ) {
+                  try {
+                    activeModalRegionController.applyExternalRegion(localRegion);
+                  } catch (_) {}
+                }
+              }
+            });
+          } catch (_) {}
+        }
+        if (chrome.storage.sync && chrome.storage.sync.get) {
+          try {
+            chrome.storage.sync.get(['recipientRegion'], function (res) {
+              var syncRegion = normalizeModalRecipientRegion(res && res.recipientRegion);
+              if (syncRegion) {
+                cachedRecipientRegion = syncRegion;
+                if (
+                  activeModalRegionController &&
+                  typeof activeModalRegionController.applyExternalRegion === 'function'
+                ) {
+                  try {
+                    activeModalRegionController.applyExternalRegion(syncRegion);
+                  } catch (_) {}
+                }
+              }
+            });
+          } catch (_) {}
+        }
+      }
+    }
+
+    function persistRecipientRegion(region) {
+      var normalized = normalizeModalRecipientRegion(region);
+      if (!normalized) return;
+      cachedRecipientRegion = normalized;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem('autogifter_settings');
+          var parsed = raw ? JSON.parse(raw) : {};
+          if (!parsed || typeof parsed !== 'object') parsed = {};
+          parsed.recipientRegion = normalized;
+          localStorage.setItem('autogifter_settings', JSON.stringify(parsed));
+        }
+      } catch (_) {}
+      if (typeof chrome !== 'undefined' && chrome.storage) {
+        if (chrome.storage.local && chrome.storage.local.set) {
+          try {
+            chrome.storage.local.set({ recipientRegion: normalized }, function () {});
+          } catch (_) {}
+        }
+        if (chrome.storage.sync && chrome.storage.sync.set) {
+          try {
+            chrome.storage.sync.set({ recipientRegion: normalized }, function () {});
+          } catch (_) {}
+        }
+      }
+    }
+
     if (
       typeof chrome !== 'undefined' &&
       chrome.storage &&
@@ -777,6 +868,20 @@
       chrome.storage.onChanged.addListener(function (changes) {
         if (changes && changes.floristAffiliateId && changes.floristAffiliateId.newValue) {
           cachedAffiliateId = String(changes.floristAffiliateId.newValue).trim();
+        }
+        if (changes && changes.recipientRegion) {
+          var nextRegion = normalizeModalRecipientRegion(changes.recipientRegion.newValue);
+          if (nextRegion) {
+            cachedRecipientRegion = nextRegion;
+            if (
+              activeModalRegionController &&
+              typeof activeModalRegionController.applyExternalRegion === 'function'
+            ) {
+              try {
+                activeModalRegionController.applyExternalRegion(nextRegion);
+              } catch (_) {}
+            }
+          }
         }
         if (changes && changes[IGNORED_EVENTS_KEY]) {
           ignoredEventsLoadedFromSync = true;
@@ -819,6 +924,7 @@
       });
     }
     loadConfiguredAffiliateId();
+    loadConfiguredRecipientRegion();
     loadIgnoredEvents();
     loadGiftHistoryCache();
     loadRecipientProfilesCache();
@@ -2298,6 +2404,11 @@
         '.autogifter-budget-chip.active { background: var(--ag-accent); border-color: var(--ag-accent); color: var(--ag-cta-text); }',
         '.autogifter-empty-state { padding: 14px 12px; border-radius: 10px; background: var(--ag-surface-low); border: 1px dashed var(--ag-border-strong); color: var(--ag-text-muted); font-size: 12px; text-align: center; line-height: 1.5; }',
         '.autogifter-empty-reset-btn { margin-left: 6px; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--ag-accent); background: var(--ag-surface-bg); color: var(--ag-accent-text); font-size: 11.5px; font-weight: 700; cursor: pointer; }',
+        '.autogifter-intl-empty-state { display: flex; flex-direction: column; gap: 8px; padding: 16px 14px; border-radius: 12px; background: var(--ag-surface-low); border: 1px solid var(--ag-border-strong); color: var(--ag-text-secondary); }',
+        '.autogifter-intl-empty-title { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--ag-text-primary); }',
+        '.autogifter-intl-empty-desc { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ag-text-muted); }',
+        '.autogifter-intl-switch-btn { align-self: flex-start; margin-top: 2px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--ag-accent); background: var(--ag-surface-bg); color: var(--ag-accent-text); font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }',
+        '.autogifter-intl-switch-btn:hover { background: var(--ag-accent); color: var(--ag-cta-text); }',
         '.autogifter-panel-hidden { display: none !important; }',
         '.autogifter-gift-column.autogifter-sort-price-asc { display: flex; flex-direction: column; }',
         '.autogifter-gift-column.autogifter-sort-price-asc .autogifter-budget-bar { order: 0; }',
@@ -2474,6 +2585,7 @@
 
     function closeGiftModal() {
       activeModalProfileController = null;
+      activeModalRegionController = null;
       if (activeDialogController) {
         var controllerToClose = activeDialogController;
         activeDialogController = null;
@@ -2520,10 +2632,14 @@
         (core.resolveOccasionCategory
           ? core.resolveOccasionCategory(celebrationType, params.rawTitle)
           : celebrationType);
+      var explicitRegion = normalizeModalRecipientRegion(params.region);
       var activeRegion =
-        core && typeof core.detectUserRegion === 'function'
+        explicitRegion ||
+        cachedRecipientRegion ||
+        (core && typeof core.detectUserRegion === 'function'
           ? core.detectUserRegion(params.region || params.locale)
-          : 'US';
+          : 'US');
+      var disclosureNote = null;
       var selectedAmount = params.suggestedAmount || (core && core.DEFAULT_GIFT_CARD_AMOUNT) || 25;
       var standardAmounts =
         core && Array.isArray(core.STANDARD_AMOUNTS) ? core.STANDARD_AMOUNTS : [15, 25, 50, 100];
@@ -4009,6 +4125,7 @@
         bouquetsContainer.innerHTML = '';
         if (currentFlowerItems.length === 0) {
           heroCard.classList.add('autogifter-panel-hidden');
+          heroOrderLink.removeAttribute('href');
           var emptyDiv = document.createElement('div');
           emptyDiv.className = 'autogifter-empty-state';
           emptyDiv.textContent =
@@ -4231,24 +4348,27 @@
         deliveryPolicyBanner.dataset.cutoffStatus = deliveryPolicy.cutoffStatus || 'unknown';
 
         // Query unified catalog for flowers and gift cards
+        var isNorthAmerica = Boolean(surfaceInfo && surfaceInfo.isNorthAmerica);
         var flowerItems = [];
         var giftCardItems = [];
-        if (activeBudget === 'all' && activeSort === 'recommended') {
-          flowerItems = bestsellers.slice();
-        } else if (core && typeof core.queryUnifiedCatalog === 'function') {
-          flowerItems = core.queryUnifiedCatalog({
-            occasion: occasionCategory,
-            category: 'flowers',
-            budget: activeBudget,
-            sort: activeSort,
-            region: activeRegion,
-            surface: 'ext_modal',
-            affiliateId: affiliateId,
-            deliveryDate: deliveryDateForUrls,
-            flowerLimit: 5,
-          });
-        } else {
-          flowerItems = bestsellers.slice();
+        if (isNorthAmerica) {
+          if (activeBudget === 'all' && activeSort === 'recommended') {
+            flowerItems = bestsellers.slice();
+          } else if (core && typeof core.queryUnifiedCatalog === 'function') {
+            flowerItems = core.queryUnifiedCatalog({
+              occasion: occasionCategory,
+              category: 'flowers',
+              budget: activeBudget,
+              sort: activeSort,
+              region: activeRegion,
+              surface: 'ext_modal',
+              affiliateId: affiliateId,
+              deliveryDate: deliveryDateForUrls,
+              flowerLimit: 5,
+            });
+          } else {
+            flowerItems = bestsellers.slice();
+          }
         }
         if (core && typeof core.queryUnifiedCatalog === 'function') {
           giftCardItems = core.queryUnifiedCatalog({
@@ -4306,12 +4426,33 @@
           usRegionBtn.setAttribute('aria-pressed', 'false');
         }
         if (browseLink) {
-          if (surfaceInfo.isNorthAmerica) {
+          if (isNorthAmerica) {
+            browseLink.href = browseUrl;
+            browseLink.setAttribute('href', browseUrl);
             browseLink.classList.remove('autogifter-panel-hidden');
             browseLink.hidden = false;
           } else {
+            browseLink.removeAttribute('href');
             browseLink.classList.add('autogifter-panel-hidden');
             browseLink.hidden = true;
+          }
+        }
+        if (disclosureNote) {
+          if (isNorthAmerica) {
+            disclosureNote.classList.remove('autogifter-panel-hidden');
+            disclosureNote.hidden = false;
+          } else {
+            disclosureNote.classList.add('autogifter-panel-hidden');
+            disclosureNote.hidden = true;
+          }
+        }
+        if (flowersTabBtn) {
+          if (isNorthAmerica) {
+            flowersTabBtn.classList.remove('autogifter-panel-hidden');
+            flowersTabBtn.disabled = false;
+          } else {
+            flowersTabBtn.classList.add('autogifter-panel-hidden');
+            flowersTabBtn.disabled = true;
           }
         }
 
@@ -4347,9 +4488,46 @@
         // Render gift cards with inline denomination pills
         partnersList.innerHTML = '';
         giftCardsTabBtn.classList.remove('autogifter-panel-hidden');
-        giftCardsTabBtn.disabled = giftCardItems.length === 0;
-        if (giftCardItems.length === 0 && activeTab === 'giftcards') {
-          activeTab = 'all';
+        if (!isNorthAmerica) {
+          giftCardsTabBtn.disabled = false;
+          if (activeTab === 'flowers' || activeTab === 'all') {
+            activeTab =
+              giftCardItems.length === 0 && addresslessSection ? 'addressless' : 'giftcards';
+          }
+        } else {
+          giftCardsTabBtn.disabled = giftCardItems.length === 0;
+          if (giftCardItems.length === 0 && activeTab === 'giftcards') {
+            activeTab = 'all';
+          }
+        }
+
+        if (!isNorthAmerica && giftCardItems.length === 0) {
+          var intlEmptyBox = document.createElement('div');
+          intlEmptyBox.className = 'autogifter-intl-empty-state';
+          intlEmptyBox.setAttribute('role', 'status');
+
+          var intlEmptyTitle = document.createElement('p');
+          intlEmptyTitle.className = 'autogifter-intl-empty-title';
+          intlEmptyTitle.textContent = '🌍 Global Digital Gifts';
+
+          var intlEmptyDesc = document.createElement('p');
+          intlEmptyDesc.className = 'autogifter-intl-empty-desc';
+          intlEmptyDesc.textContent =
+            'Available worldwide · US & Canada floral delivery is hidden in International mode.';
+
+          var intlSwitchBtn = document.createElement('button');
+          intlSwitchBtn.type = 'button';
+          intlSwitchBtn.className = 'autogifter-intl-switch-btn';
+          intlSwitchBtn.textContent = 'Sending to US or Canada? Switch to US & Canada';
+          intlSwitchBtn.addEventListener('click', function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            applyModalRegionChange('US', true);
+          });
+
+          intlEmptyBox.appendChild(intlEmptyTitle);
+          intlEmptyBox.appendChild(intlEmptyDesc);
+          intlEmptyBox.appendChild(intlSwitchBtn);
+          partnersList.appendChild(intlEmptyBox);
         }
 
         giftCardItems.forEach(function (gcItem, partnerIdx) {
@@ -4572,32 +4750,53 @@
         });
       }
 
-      usRegionBtn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        activeRegion = 'US';
-        if (!selectedItem && bestsellers.length > 0) {
-          selectedItem = bestsellers[0];
-          selectedItemId = selectedItem.id;
+      function applyModalRegionChange(nextRegion, shouldPersist) {
+        var normalized = normalizeModalRecipientRegion(nextRegion) || 'US';
+        activeRegion = normalized;
+        if (shouldPersist) {
+          persistRecipientRegion(normalized);
         }
-        if (!selectedPartner && activeTab === 'giftcards') {
-          activeTab = 'all';
+        if (normalized === 'US') {
+          if (!selectedItem && bestsellers.length > 0) {
+            selectedItem = bestsellers[0];
+            selectedItemId = selectedItem.id;
+          }
+          if (!selectedPartner && activeTab === 'giftcards') {
+            activeTab = 'all';
+          }
+        } else {
+          selectedItem = null;
+          selectedItemId = '';
+          activeTab = 'giftcards';
         }
         renderCatalog();
+        updateTabVisibility();
         updateShareLinks();
+      }
+
+      activeModalRegionController = {
+        applyExternalRegion: function (nextRegion) {
+          var normalized = normalizeModalRecipientRegion(nextRegion);
+          if (!normalized || normalized === activeRegion) return;
+          applyModalRegionChange(normalized, false);
+        },
+      };
+
+      usRegionBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        applyModalRegionChange('US', true);
       });
 
       intlRegionBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        activeRegion = 'GLOBAL';
-        selectedItem = null;
-        selectedItemId = '';
-        activeTab = 'giftcards';
-        renderCatalog();
-        updateShareLinks();
+        applyModalRegionChange('GLOBAL', true);
       });
 
       renderCatalog();
       updateTabVisibility();
+      if (!explicitRegion) {
+        loadConfiguredRecipientRegion();
+      }
 
       var columnsContainer = document.createElement('div');
       columnsContainer.className = 'autogifter-modal-columns';
@@ -4620,8 +4819,6 @@
       var browseFooter = document.createElement('div');
       browseFooter.className = 'autogifter-modal-footer';
       browseLink = document.createElement('a');
-      browseLink.href = browseUrl;
-      browseLink.setAttribute('href', browseUrl);
       browseLink.target = '_blank';
       browseLink.rel = 'noopener noreferrer';
       browseLink.className = 'autogifter-browse-all-link';
@@ -4630,7 +4827,11 @@
         core && typeof core.isNorthAmericaRegion === 'function'
           ? core.isNorthAmericaRegion(activeRegion)
           : activeRegion === 'US' || activeRegion === 'CA';
-      if (!isInitialNorthAmerica) {
+      if (isInitialNorthAmerica) {
+        browseLink.href = browseUrl;
+        browseLink.setAttribute('href', browseUrl);
+      } else {
+        browseLink.removeAttribute('href');
         browseLink.classList.add('autogifter-panel-hidden');
         browseLink.hidden = true;
       }
@@ -4683,8 +4884,12 @@
       browseFooter.appendChild(dismissActionWrap);
       browseFooter.appendChild(browseLink);
 
-      var disclosureNote = document.createElement('div');
+      disclosureNote = document.createElement('div');
       disclosureNote.className = 'autogifter-modal-disclosure';
+      if (!isInitialNorthAmerica) {
+        disclosureNote.classList.add('autogifter-panel-hidden');
+        disclosureNote.hidden = true;
+      }
       var modalDisclosureText =
         core && typeof core.buildAffiliateDisclosure === 'function'
           ? core.buildAffiliateDisclosure({ variant: 'modal' })

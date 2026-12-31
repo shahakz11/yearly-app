@@ -6670,5 +6670,78 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         }
       }
     });
+
+    it('persists manual Recipient Region in UserProperties and suppresses all FloristOne links and disclosures in International mode', () => {
+      // Seed a celebration event
+      const tomorrow = new Date(Date.now() + 86400000);
+      const isoDate = tomorrow.toISOString().split('T')[0];
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_region_test_1',
+        summary: "Priya's Birthday",
+        description: '',
+        start: { date: isoDate },
+        end: { date: isoDate },
+      });
+
+      // 1. Default US celebration card shows FloristOne bouquets and Recipient Region selector
+      const usCard = AddOn.onCalendarEventOpen({
+        calendar: { id: 'evt_region_test_1', calendarId: 'primary' },
+        commonEventObject: { userLocale: 'en-US' },
+      });
+      const usJson = JSON.stringify(usCard);
+      expect(usJson).toContain('Recipient Region');
+      expect(usJson).toContain('US & Canada');
+      expect(usJson).toContain('International');
+      expect(usJson).toContain('floristone.com');
+
+      // 2. Select International via onSelectRecipientRegion -> persists GLOBAL in UserProperties
+      const intlResp = AddOn.onSelectRecipientRegion({
+        commonEventObject: {
+          userLocale: 'en-US',
+          formInputs: { recipientRegion: { stringInputs: { value: ['GLOBAL'] } } },
+        },
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_region_test_1',
+          recipientName: 'Priya',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          userLocale: 'en-US',
+        },
+      });
+      expect(AddOn.getUserRecipientRegion()).toBe('GLOBAL');
+
+      // Verify zero floristone.com URLs and zero FloristOne disclosure on celebration card
+      const intlCard = intlResp.navigation.updateCard;
+      const intlJson = JSON.stringify(intlCard);
+      expect(intlJson.toLowerCase()).not.toContain('floristone.com');
+      expect(intlJson).not.toContain('affiliate links');
+      expect(intlJson).toContain('Global Digital Gifts');
+      expect(intlJson).toContain('Switch to US & Canada');
+
+      // 3. Homepage card also respects persisted GLOBAL region with zero FloristOne leaks
+      const homeCard = AddOn.onCalendarHomepage({
+        commonEventObject: { userLocale: 'en-US' },
+      });
+      const homeJson = JSON.stringify(homeCard);
+      expect(homeJson.toLowerCase()).not.toContain('floristone.com');
+      expect(homeJson).not.toContain('affiliate links');
+
+      // 4. Switching back to US via onSelectRecipientRegion restores FloristOne bouquets
+      const backToUsResp = AddOn.onSelectRecipientRegion({
+        commonEventObject: { userLocale: 'en-US' },
+        parameters: {
+          recipientRegion: 'US',
+          calendarId: 'primary',
+          eventId: 'evt_region_test_1',
+          recipientName: 'Priya',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          userLocale: 'en-US',
+        },
+      });
+      expect(AddOn.getUserRecipientRegion()).toBe('US');
+      expect(JSON.stringify(backToUsResp.navigation.updateCard)).toContain('floristone.com');
+    });
   });
 });

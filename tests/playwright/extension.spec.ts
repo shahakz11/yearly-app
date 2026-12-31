@@ -2095,4 +2095,119 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
 
     await calPage.close();
   });
+
+  test('Recipient Region persists across popup reload, syncs live with Calendar modal, and blocks all FloristOne links in International mode', async () => {
+    const popupPage = await context.newPage();
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'load',
+    });
+
+    // Seed cached celebration so the main dashboard & filter drawer are active
+    const soonDate = new Date(Date.now() + 2 * 86400000).toISOString().split('T')[0];
+    await popupPage.evaluate(async (dateStr) => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      const events = [
+        {
+          id: 'evt-region-sarah',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Sarah's Birthday 🎂",
+          date: dateStr,
+          daysUntil: 2,
+        },
+      ];
+      localStorage.setItem('autogifter_cached_celebrations', JSON.stringify(events));
+      localStorage.setItem('autogifter_cache_updated_at', String(Date.now()));
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set(
+          { autogifter_cached_celebrations: events, autogifter_cache_updated_at: Date.now() },
+          () => resolve()
+        )
+      );
+    }, soonDate);
+    await popupPage.reload({ waitUntil: 'load' });
+
+    // Ensure filter drawer is open so region controls are visible
+    const filterToggle = popupPage.locator('#filterDrawerToggleBtn');
+    await expect(filterToggle).toBeVisible({ timeout: 5000 });
+    if ((await filterToggle.getAttribute('aria-expanded')) !== 'true') {
+      await filterToggle.click();
+    }
+
+    // Unified region labels in popup
+    await expect(
+      popupPage.locator('.filter-drawer-label', { hasText: 'Recipient Region' })
+    ).toBeVisible();
+    await expect(popupPage.locator('#regionUSBtn')).toContainText('US & Canada');
+    await expect(popupPage.locator('#regionGlobalBtn')).toContainText('International');
+
+    // Switch to International and verify zero FloristOne links / hidden disclosure
+    await popupPage.locator('#regionGlobalBtn').click();
+    await expect(popupPage.locator('#regionGlobalBtn')).toHaveClass(/active/);
+    await expect(popupPage.locator('.footer-disclosure')).toBeHidden();
+    await expect(popupPage.locator('#browseAllFlowersBtn')).toBeHidden();
+
+    const popupFloristCount = await popupPage.evaluate(() => {
+      return Array.from(document.querySelectorAll('a')).filter((a) =>
+        String(a.getAttribute('href') || a.href || '')
+          .toLowerCase()
+          .includes('floristone.com')
+      ).length;
+    });
+    expect(popupFloristCount).toBe(0);
+
+    // Reload popup and verify International mode persisted via chrome.storage.sync
+    await popupPage.reload({ waitUntil: 'load' });
+    await expect(popupPage.locator('#regionGlobalBtn')).toHaveClass(/active/);
+    await expect(popupPage.locator('.footer-disclosure')).toBeHidden();
+
+    // Open Google Calendar modal and verify it starts in International mode with zero FloristOne leaks
+    const calPage = await context.newPage();
+    await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+      waitUntil: 'domcontentloaded',
+    });
+    const sarahBadge = calPage.locator(
+      '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+    );
+    await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+    await sarahBadge.click();
+
+    const modal = calPage.locator('#autogifter-modal');
+    await expect(modal).toBeVisible({ timeout: 5000 });
+    await expect(modal.locator('.autogifter-region-label')).toContainText('Recipient Region');
+    await expect(modal.locator('.autogifter-region-pill[data-region="US"]')).toContainText(
+      'US & Canada'
+    );
+    await expect(modal.locator('.autogifter-region-pill[data-region="GLOBAL"]')).toContainText(
+      'International'
+    );
+    await expect(modal.locator('.autogifter-region-pill[data-region="GLOBAL"]')).toHaveClass(
+      /active/
+    );
+    await expect(modal.locator('.autogifter-modal-disclosure')).toBeHidden();
+    await expect(modal.locator('.autogifter-tab-btn[data-tab="flowers"]')).toBeHidden();
+    await expect(modal.locator('.autogifter-tab-btn[data-tab="giftcards"]')).toBeEnabled();
+
+    const modalFloristCount = await calPage.evaluate(() => {
+      const host = document.getElementById('autogifter-modal-host');
+      const root = host && host.shadowRoot;
+      if (!root) return -1;
+      return Array.from(root.querySelectorAll('a')).filter((a) =>
+        String(a.getAttribute('href') || a.href || '')
+          .toLowerCase()
+          .includes('floristone.com')
+      ).length;
+    });
+    expect(modalFloristCount).toBe(0);
+
+    // Switch back to US & Canada from the modal -> live syncs to open popup via chrome.storage.onChanged
+    await modal.locator('.autogifter-region-pill[data-region="US"]').click();
+    await expect(modal.locator('.autogifter-region-pill[data-region="US"]')).toHaveClass(/active/);
+    await expect(popupPage.locator('#regionUSBtn')).toHaveClass(/active/, { timeout: 5000 });
+    await expect(popupPage.locator('.footer-disclosure')).toBeVisible();
+
+    await calPage.close();
+    await popupPage.close();
+  });
 });
