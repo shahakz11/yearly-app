@@ -797,6 +797,7 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
         'core/piiRedactor.js',
         'core/telemetry.js',
         'core/CoreEngine.js',
+        'core/partnerConfig.js',
         'storage.js'
       );
     } finally {

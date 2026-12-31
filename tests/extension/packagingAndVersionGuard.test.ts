@@ -173,11 +173,65 @@ describe('scripts/package-extension.mjs', () => {
       const entries = listRes.stdout.split(/\r?\n/).filter(Boolean);
 
       expect(entries).toContain('manifest.json');
+      expect(entries).toContain('core/partnerConfig.js');
       expect(entries).not.toContain('.DS_Store');
       expect(entries).not.toContain('Thumbs.db');
       expect(entries).not.toContain('._background.js');
       expect(entries.some((e) => e.includes('__tests__'))).toBe(false);
       expect(entries.some((e) => e.startsWith('tests/'))).toBe(false);
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('injects build-time partner credentials into packaged core/partnerConfig.js deterministically without mutating source', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8'));
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-pkg-partner-'));
+    const distDir = path.join(tempRoot, 'dist');
+    const sourcePartnerConfigBefore = fs.readFileSync(
+      path.join(EXT_DIR, 'core', 'partnerConfig.js'),
+      'utf8'
+    );
+    const buildEnv = {
+      ...process.env,
+      GIFTCARDS_COM_AFFILIATE_ID: 'ci_gc_partner_1',
+      AMAZON_ASSOCIATES_TAG: 'ciamz-20',
+      GOODY_PARTNER_ID: 'ci_goody_partner_1',
+    };
+    try {
+      const run1 = spawnSync(
+        process.execPath,
+        [PACKAGE_SCRIPT, '--ext-dir', EXT_DIR, '--dist-dir', distDir],
+        { cwd: ROOT_DIR, encoding: 'utf8', env: buildEnv }
+      );
+      expect(run1.status).toBe(0);
+      const zipPath = path.join(distDir, `yearly-extension-v${manifest.version}.zip`);
+      const sha1 = fs.readFileSync(`${zipPath}.sha256`, 'utf8').trim();
+
+      const packagedCfg = spawnSync('unzip', ['-p', zipPath, 'core/partnerConfig.js'], {
+        encoding: 'utf8',
+      });
+      expect(packagedCfg.status).toBe(0);
+      expect(packagedCfg.stdout).toContain('"ci_gc_partner_1"');
+      expect(packagedCfg.stdout).toContain('"ciamz-20"');
+      expect(packagedCfg.stdout).toContain('"ci_goody_partner_1"');
+
+      const run2 = spawnSync(
+        process.execPath,
+        [PACKAGE_SCRIPT, '--ext-dir', EXT_DIR, '--dist-dir', distDir],
+        { cwd: ROOT_DIR, encoding: 'utf8', env: buildEnv }
+      );
+      expect(run2.status).toBe(0);
+      const sha2 = fs.readFileSync(`${zipPath}.sha256`, 'utf8').trim();
+      expect(sha2).toBe(sha1);
+
+      // Source extension/core/partnerConfig.js remains untouched with empty defaults
+      const sourcePartnerConfigAfter = fs.readFileSync(
+        path.join(EXT_DIR, 'core', 'partnerConfig.js'),
+        'utf8'
+      );
+      expect(sourcePartnerConfigAfter).toBe(sourcePartnerConfigBefore);
+      expect(sourcePartnerConfigAfter).not.toContain('ci_goody_partner_1');
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
