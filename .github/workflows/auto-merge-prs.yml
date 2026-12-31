@@ -28,6 +28,7 @@ jobs:
   enable-auto-merge:
     name: Enable Auto-Merge on Qualifying PRs
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.draft == false &&

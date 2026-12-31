@@ -184,3 +184,130 @@ describe('verifyWorkflowSupplyChainHygiene', () => {
     expect(autoMergeYml).not.toContain('continue-on-error: true');
   });
 });
+
+function runWorkflowJobTimeouts(rootDir: string): HygieneResult {
+  const script = `
+    import { verifyWorkflowJobTimeouts } from ${JSON.stringify(HYGIENE_SCRIPT_URL)};
+    const result = verifyWorkflowJobTimeouts(${JSON.stringify(rootDir)});
+    process.stdout.write(JSON.stringify(result));
+  `;
+  const res = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  });
+  if (res.status !== 0) {
+    throw new Error(`verifyWorkflowJobTimeouts runner failed: ${res.stderr || res.stdout}`);
+  }
+  return JSON.parse(res.stdout) as HygieneResult;
+}
+
+describe('verifyWorkflowJobTimeouts', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-workflow-timeouts-'));
+    fs.mkdirSync(path.join(tmpDir, '.github', 'workflows'), { recursive: true });
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('passes on the real repository workflows', () => {
+    const result = runWorkflowJobTimeouts(REPO_ROOT);
+    expect(result.failures).toEqual([]);
+    expect(result.passed).toHaveLength(1);
+    expect(result.passed[0]).toContain('29 standard workflow jobs');
+    expect(result.passed[0]).toContain('3 reusable workflow caller jobs skipped');
+  });
+
+  it('allows valid integer timeout-minutes on runs-on jobs and skips reusable workflow caller jobs', () => {
+    fs.writeFileSync(
+      path.join(tmpDir, '.github', 'workflows', 'valid.yml'),
+      [
+        'name: Valid',
+        'on: push',
+        'jobs:',
+        '  reusable-gate:',
+        '    name: Reusable Gate',
+        '    uses: ./.github/workflows/ci.yml',
+        '  fast-check:',
+        '    runs-on: ubuntu-latest',
+        '    timeout-minutes: 10 # inline comment',
+        '    steps:',
+        '      - run: echo ok',
+        '  browser-check:',
+        '    timeout-minutes: 20',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: echo ok',
+      ].join('\n')
+    );
+
+    const result = runWorkflowJobTimeouts(tmpDir);
+    expect(result.failures).toEqual([]);
+    expect(result.passed[0]).toContain('2 standard workflow jobs');
+    expect(result.passed[0]).toContain('1 reusable workflow caller jobs skipped');
+  });
+
+  it('fails when a runs-on job omits timeout-minutes even if a step defines timeout-minutes', () => {
+    fs.writeFileSync(
+      path.join(tmpDir, '.github', 'workflows', 'missing.yml'),
+      [
+        'name: Missing',
+        'on: push',
+        'jobs:',
+        '  build:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - name: Run build',
+        '        timeout-minutes: 5',
+        '        run: echo ok',
+      ].join('\n')
+    );
+
+    const result = runWorkflowJobTimeouts(tmpDir);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]).toContain('.github/workflows/missing.yml:4');
+    expect(result.failures[0]).toContain("job 'build'");
+    expect(result.failures[0]).toContain('missing explicit timeout-minutes');
+  });
+
+  it('fails when timeout-minutes is non-positive, non-integer, or exceeds 60 minutes', () => {
+    fs.writeFileSync(
+      path.join(tmpDir, '.github', 'workflows', 'invalid.yml'),
+      [
+        'name: Invalid',
+        'on: push',
+        'jobs:',
+        '  zero-timeout:',
+        '    runs-on: ubuntu-latest',
+        '    timeout-minutes: 0',
+        '    steps:',
+        '      - run: echo ok',
+        '  negative-timeout:',
+        '    runs-on: ubuntu-latest',
+        '    timeout-minutes: -5',
+        '    steps:',
+        '      - run: echo ok',
+        '  oversized-timeout:',
+        '    runs-on: ubuntu-latest',
+        '    timeout-minutes: 61',
+        '    steps:',
+        '      - run: echo ok',
+        '  float-timeout:',
+        '    runs-on: ubuntu-latest',
+        '    timeout-minutes: 10.5',
+        '    steps:',
+        '      - run: echo ok',
+      ].join('\n')
+    );
+
+    const result = runWorkflowJobTimeouts(tmpDir);
+    expect(result.failures).toHaveLength(4);
+    expect(result.failures[0]).toContain("job 'zero-timeout'");
+    expect(result.failures[1]).toContain("job 'negative-timeout'");
+    expect(result.failures[2]).toContain("job 'oversized-timeout'");
+    expect(result.failures[3]).toContain("job 'float-timeout'");
+  });
+});
