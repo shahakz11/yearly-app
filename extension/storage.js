@@ -135,6 +135,12 @@
     var enrichmentSnapshotsMemory = null;
     var GIFT_HISTORY_KEY = 'autogifter_gift_history';
     var MAX_GIFT_HISTORY_ENTRIES = 100;
+    var MAX_SYNC_GIFT_HISTORY_ENTRIES = 25;
+    var MAX_SYNC_GIFT_HISTORY_BYTES = 7600;
+    var GIFT_TRACKER_STATUSES = ['ordered', 'shipped', 'delivered', 'thanked'];
+    var MAX_GIFT_THANK_YOU_NOTE_LENGTH = 140;
+    var MAX_GIFT_URL_LENGTH = 200;
+    var MAX_GIFT_CODE_LENGTH = 32;
     var CONNECTED_ACCOUNT_EMAIL_KEY = 'autogifter_connected_account_email';
     var RECIPIENT_PROFILES_KEY = 'autogifter_recipient_profiles';
     var MAX_RECIPIENT_NOTE_LENGTH = 300;
@@ -2167,8 +2173,143 @@
       return null;
     }
 
+    function normalizeGiftStatus(status) {
+      var raw = String(status || '')
+        .trim()
+        .toLowerCase();
+      if (raw === 'undone') return 'undone';
+      if (raw === 'sent' || !raw) return 'ordered';
+      if (GIFT_TRACKER_STATUSES.indexOf(raw) !== -1) {
+        return raw;
+      }
+      return 'ordered';
+    }
+
+    function sanitizeHttpsGiftUrl(url, maxLen) {
+      if (url === null || url === undefined) return '';
+      var trimmed = String(url).trim();
+      if (!trimmed) return '';
+      var limit = typeof maxLen === 'number' && maxLen > 0 ? maxLen : MAX_GIFT_URL_LENGTH;
+      if (trimmed.length > limit) {
+        trimmed = trimmed.slice(0, limit);
+      }
+      if (!/^https:\/\//i.test(trimmed)) return '';
+      try {
+        var parsed = new URL(trimmed);
+        if (
+          parsed.protocol !== 'https:' ||
+          !parsed.hostname ||
+          parsed.hostname.indexOf('.') === -1
+        ) {
+          return '';
+        }
+        return trimmed;
+      } catch (_) {
+        // Fallback validation for environments without URL constructor
+        if (/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?:[/?#][^\s]*)?$/i.test(trimmed)) {
+          return trimmed;
+        }
+        return '';
+      }
+    }
+
+    function sanitizeGiftThankYouNote(note) {
+      if (note === null || note === undefined) return '';
+      return String(note)
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, MAX_GIFT_THANK_YOU_NOTE_LENGTH);
+    }
+
+    function sanitizeGiftCode(code) {
+      if (code === null || code === undefined) return '';
+      return String(code)
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, MAX_GIFT_CODE_LENGTH);
+    }
+
+    function normalizeGiftHistoryRecord(record) {
+      if (!record || typeof record !== 'object') return null;
+      var normalized = Object.assign({}, record);
+      normalized.status = normalizeGiftStatus(record.status);
+      var cleanTracking = sanitizeHttpsGiftUrl(record.trackingUrl, MAX_GIFT_URL_LENGTH);
+      if (cleanTracking) {
+        normalized.trackingUrl = cleanTracking;
+      } else {
+        delete normalized.trackingUrl;
+      }
+      var cleanNote = sanitizeGiftThankYouNote(record.thankYouNote);
+      if (cleanNote) {
+        normalized.thankYouNote = cleanNote;
+      } else {
+        delete normalized.thankYouNote;
+      }
+      var cleanCode = sanitizeGiftCode(record.giftCode);
+      if (cleanCode) {
+        normalized.giftCode = cleanCode;
+      } else {
+        delete normalized.giftCode;
+      }
+      var cleanReorder = sanitizeHttpsGiftUrl(record.reorderUrl, MAX_GIFT_URL_LENGTH);
+      if (cleanReorder) {
+        normalized.reorderUrl = cleanReorder;
+      } else {
+        delete normalized.reorderUrl;
+      }
+      return normalized;
+    }
+
+    function utf8ByteLength(str) {
+      var s = String(str || '');
+      if (typeof TextEncoder !== 'undefined') {
+        try {
+          return new TextEncoder().encode(s).length;
+        } catch (_) {}
+      }
+      return unescape(encodeURIComponent(s)).length;
+    }
+
+    function buildCompactSyncGiftHistory(list) {
+      var recent = Array.isArray(list) ? list.slice(0, MAX_SYNC_GIFT_HISTORY_ENTRIES) : [];
+      var compact = recent
+        .map(function (rec) {
+          var norm = normalizeGiftHistoryRecord(rec);
+          if (!norm) return null;
+          var out = {
+            id: String(norm.id || '').slice(0, 64),
+            eventId: String(norm.eventId || '').slice(0, 64),
+            calendarId: String(norm.calendarId || 'primary').slice(0, 64),
+            recipientName: String(norm.recipientName || 'Friend').slice(0, 60),
+            celebrationType: String(norm.celebrationType || 'birthday').slice(0, 32),
+            eventDate: String(norm.eventDate || '').slice(0, 16),
+            year: norm.year,
+            giftName: String(norm.giftName || '').slice(0, 60),
+            brand: String(norm.brand || 'FloristOne').slice(0, 40),
+            timestamp: String(norm.timestamp || '').slice(0, 32),
+            status: norm.status,
+          };
+          if (norm.trackingUrl) out.trackingUrl = norm.trackingUrl;
+          if (norm.thankYouNote) out.thankYouNote = norm.thankYouNote;
+          if (norm.giftCode) out.giftCode = norm.giftCode;
+          if (norm.reorderUrl) out.reorderUrl = norm.reorderUrl;
+          return out;
+        })
+        .filter(Boolean);
+
+      while (
+        compact.length > 1 &&
+        utf8ByteLength(JSON.stringify(compact)) > MAX_SYNC_GIFT_HISTORY_BYTES
+      ) {
+        compact.pop();
+      }
+      return compact;
+    }
+
     function saveGiftHistoryList(list) {
-      var sanitized = Array.isArray(list) ? list.slice(0, MAX_GIFT_HISTORY_ENTRIES) : [];
+      var sanitized = Array.isArray(list)
+        ? list.slice(0, MAX_GIFT_HISTORY_ENTRIES).map(normalizeGiftHistoryRecord).filter(Boolean)
+        : [];
       cachedGiftHistoryData = sanitized;
       try {
         if (typeof localStorage !== 'undefined') {
@@ -2209,7 +2350,7 @@
           new Promise(function (resolve) {
             try {
               var syncPayload = {};
-              syncPayload[GIFT_HISTORY_KEY] = sanitized.slice(0, 25);
+              syncPayload[GIFT_HISTORY_KEY] = buildCompactSyncGiftHistory(sanitized);
               chrome.storage.sync.set(syncPayload, function () {
                 resolve();
               });
@@ -2231,7 +2372,9 @@
     function getCelebrationHistory(filter) {
       return new Promise(function (resolve) {
         function finalize(list) {
-          var items = Array.isArray(list) ? list.slice() : [];
+          var items = Array.isArray(list)
+            ? list.map(normalizeGiftHistoryRecord).filter(Boolean)
+            : [];
           items.sort(function (a, b) {
             var ta = a && a.timestamp ? Date.parse(a.timestamp) || 0 : 0;
             var tb = b && b.timestamp ? Date.parse(b.timestamp) || 0 : 0;
@@ -2240,6 +2383,12 @@
           if (filter && typeof filter === 'object') {
             items = items.filter(function (rec) {
               if (typeof filter.year === 'number' && resolveCelebrationYear(rec) !== filter.year) {
+                return false;
+              }
+              if (
+                filter.status &&
+                normalizeGiftStatus(rec.status) !== normalizeGiftStatus(filter.status)
+              ) {
                 return false;
               }
               if (filter.eventId || filter.recipientName || filter.eventDate || filter.date) {
@@ -2319,7 +2468,7 @@
         : cachedGiftHistoryData || readLocalGiftHistory() || [];
       for (var i = 0; i < list.length; i++) {
         if (matchesGiftHistoryRecord(list[i], eventOrQuery)) {
-          return list[i];
+          return normalizeGiftHistoryRecord(list[i]);
         }
       }
       return null;
@@ -2333,7 +2482,7 @@
         eventDate: normalizedDate,
         timestamp: input.timestamp,
       });
-      var entry = {
+      var entry = normalizeGiftHistoryRecord({
         id:
           String(input.eventId || input.id || '').trim() ||
           'gift-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
@@ -2346,8 +2495,12 @@
         giftName: String(input.giftName || input.bouquetName || '').trim(),
         brand: String(input.brand || 'FloristOne').trim(),
         timestamp: input.timestamp ? String(input.timestamp) : new Date().toISOString(),
-        status: 'sent',
-      };
+        status: normalizeGiftStatus(input.status),
+        trackingUrl: input.trackingUrl,
+        thankYouNote: input.thankYouNote,
+        giftCode: input.giftCode,
+        reorderUrl: input.reorderUrl,
+      });
 
       var existing = await getCelebrationHistory();
       var filtered = existing.filter(function (rec) {
@@ -2356,6 +2509,101 @@
       filtered.unshift(entry);
       await saveGiftHistoryList(filtered);
       return entry;
+    }
+
+    async function updateGiftHistoryRecord(recordKeyOrQuery, updates) {
+      if (!recordKeyOrQuery || !updates || typeof updates !== 'object') {
+        return { ok: false, error: 'Missing record key or updates.' };
+      }
+      if (updates.trackingUrl !== undefined && updates.trackingUrl !== null) {
+        var rawTracking = String(updates.trackingUrl).trim();
+        if (rawTracking && !sanitizeHttpsGiftUrl(rawTracking, MAX_GIFT_URL_LENGTH)) {
+          return { ok: false, error: 'Tracking link must be a valid https:// URL.' };
+        }
+      }
+      if (updates.reorderUrl !== undefined && updates.reorderUrl !== null) {
+        var rawReorder = String(updates.reorderUrl).trim();
+        if (rawReorder && !sanitizeHttpsGiftUrl(rawReorder, MAX_GIFT_URL_LENGTH)) {
+          return { ok: false, error: 'Reorder link must be a valid https:// URL.' };
+        }
+      }
+
+      var existing = await getCelebrationHistory();
+      var keyStr = typeof recordKeyOrQuery === 'string' ? recordKeyOrQuery.trim() : '';
+      var queryObj = typeof recordKeyOrQuery === 'object' ? recordKeyOrQuery : null;
+      var targetIdx = -1;
+
+      for (var i = 0; i < existing.length; i++) {
+        var rec = existing[i];
+        if (!rec) continue;
+        if (keyStr) {
+          if (
+            (rec.id && String(rec.id) === keyStr) ||
+            (rec.eventId && String(rec.eventId) === keyStr) ||
+            (rec.timestamp && String(rec.timestamp) === keyStr)
+          ) {
+            targetIdx = i;
+            break;
+          }
+        } else if (queryObj) {
+          if (
+            (queryObj.id && rec.id && String(rec.id) === String(queryObj.id)) ||
+            (queryObj.timestamp &&
+              rec.timestamp &&
+              String(rec.timestamp) === String(queryObj.timestamp)) ||
+            matchesGiftHistoryRecord(rec, queryObj)
+          ) {
+            targetIdx = i;
+            break;
+          }
+        }
+      }
+
+      if (targetIdx === -1) {
+        return { ok: false, error: 'Gift history record not found.' };
+      }
+
+      var nextRecord = Object.assign({}, existing[targetIdx]);
+      if (updates.status !== undefined) {
+        nextRecord.status = normalizeGiftStatus(updates.status);
+      }
+      if (updates.trackingUrl !== undefined) {
+        var cleanTracking = sanitizeHttpsGiftUrl(updates.trackingUrl, MAX_GIFT_URL_LENGTH);
+        if (cleanTracking) {
+          nextRecord.trackingUrl = cleanTracking;
+        } else {
+          delete nextRecord.trackingUrl;
+        }
+      }
+      if (updates.thankYouNote !== undefined) {
+        var cleanNote = sanitizeGiftThankYouNote(updates.thankYouNote);
+        if (cleanNote) {
+          nextRecord.thankYouNote = cleanNote;
+        } else {
+          delete nextRecord.thankYouNote;
+        }
+      }
+      if (updates.giftCode !== undefined) {
+        var cleanCode = sanitizeGiftCode(updates.giftCode);
+        if (cleanCode) {
+          nextRecord.giftCode = cleanCode;
+        } else {
+          delete nextRecord.giftCode;
+        }
+      }
+      if (updates.reorderUrl !== undefined) {
+        var cleanReorder = sanitizeHttpsGiftUrl(updates.reorderUrl, MAX_GIFT_URL_LENGTH);
+        if (cleanReorder) {
+          nextRecord.reorderUrl = cleanReorder;
+        } else {
+          delete nextRecord.reorderUrl;
+        }
+      }
+
+      var normalizedNext = normalizeGiftHistoryRecord(nextRecord);
+      existing[targetIdx] = normalizedNext;
+      await saveGiftHistoryList(existing);
+      return { ok: true, record: normalizedNext };
     }
 
     async function undoGiftSent(eventOrQuery) {
@@ -5737,6 +5985,11 @@
         year: opts.year,
         giftName: opts.giftName || '',
         brand: opts.brand || 'FloristOne',
+        status: opts.status || 'ordered',
+        trackingUrl: opts.trackingUrl,
+        thankYouNote: opts.thankYouNote,
+        giftCode: opts.giftCode,
+        reorderUrl: opts.reorderUrl,
       });
       var suppressRes = await suppressEventReminders(eventItem, {
         interactive: opts.interactive === true,
@@ -5810,6 +6063,12 @@
       getGiftSentRecord: getGiftSentRecord,
       matchesGiftHistoryRecord: matchesGiftHistoryRecord,
       logGiftSent: logGiftSent,
+      updateGiftHistoryRecord: updateGiftHistoryRecord,
+      normalizeGiftStatus: normalizeGiftStatus,
+      sanitizeHttpsGiftUrl: sanitizeHttpsGiftUrl,
+      GIFT_TRACKER_STATUSES: GIFT_TRACKER_STATUSES,
+      MAX_GIFT_THANK_YOU_NOTE_LENGTH: MAX_GIFT_THANK_YOU_NOTE_LENGTH,
+      MAX_GIFT_URL_LENGTH: MAX_GIFT_URL_LENGTH,
       undoGiftSent: undoGiftSent,
       suppressEventReminders: suppressEventReminders,
       restoreEventReminders: restoreEventReminders,
