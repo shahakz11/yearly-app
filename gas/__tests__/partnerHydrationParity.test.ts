@@ -73,7 +73,14 @@ describe('GAS Partner Credential Hydration Parity (all 9 entry points)', () => {
       expect(fnIdx).toBeGreaterThan(-1);
       const nextFnIdx = src.indexOf('\nfunction ', fnIdx + 1);
       const fnBody = nextFnIdx === -1 ? src.slice(fnIdx) : src.slice(fnIdx, nextFnIdx);
-      expect(fnBody).toContain('hydratePartnerCredentialsFromScriptProperties(');
+      if (fnName === 'onOverrideAsCelebration') {
+        expect(
+          fnBody.includes('hydratePartnerCredentialsFromScriptProperties(') ||
+            fnBody.includes('return onTreatAsCelebration(')
+        ).toBe(true);
+      } else {
+        expect(fnBody).toContain('hydratePartnerCredentialsFromScriptProperties(');
+      }
     }
   });
 

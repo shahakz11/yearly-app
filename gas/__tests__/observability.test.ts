@@ -79,9 +79,13 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(typeof AddOn.onViewHealthLogsCard).toBe('function');
     });
 
-    it('onViewHealthLogsCard renders Cloud Logging diagnostics card without external webhooks', () => {
-      const card = AddOn.onViewHealthLogsCard({});
-      expect(card).toBeDefined();
+    it('onViewHealthLogsCard renders Cloud Logging diagnostics UniversalActionResponse without external webhooks', () => {
+      const response = AddOn.onViewHealthLogsCard({});
+      expect(response).toBeDefined();
+      expect(response.type).toBe('UniversalActionResponse');
+      expect(Array.isArray(response.cards)).toBe(true);
+      expect(response.cards).toHaveLength(1);
+      const card = response.cards[0];
       expect(card.type).toBe('Card');
       expect(card.sections[0].header).toContain('Cloud Logging');
     });
@@ -253,7 +257,10 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(Observability.getHealthLogs()).toEqual([]);
       expect(Observability.getHealthLogs(5)).toEqual([]);
 
-      const emptyCard = AddOn.onViewHealthLogsCard({});
+      const emptyResp = AddOn.onViewHealthLogsCard({});
+      expect(emptyResp.type).toBe('UniversalActionResponse');
+      expect(emptyResp.cards).toHaveLength(1);
+      const emptyCard = emptyResp.cards[0];
       expect(JSON.stringify(emptyCard)).toContain('No recent diagnostic entries recorded yet.');
       const emptyBtnSet = emptyCard.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
       expect(emptyBtnSet).toBeDefined();
@@ -401,7 +408,10 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         expect(logs.map((l: any) => l.severity)).toEqual(['INFO', 'CRITICAL', 'ERROR', 'WARN']);
         expect(logs[0].message).toBe('Sync milestone complete');
 
-        const card = AddOn.onViewHealthLogsCard({});
+        const resp = AddOn.onViewHealthLogsCard({});
+        expect(resp.type).toBe('UniversalActionResponse');
+        expect(resp.cards).toHaveLength(1);
+        const card = resp.cards[0];
         const serializedCard = JSON.stringify(card);
         expect(serializedCard).toContain('Slow card render (1800ms)');
         expect(serializedCard).toContain('Calendar API timeout');
