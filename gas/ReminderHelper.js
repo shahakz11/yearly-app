@@ -13,6 +13,7 @@ var ReminderHelper = (function () {
   var PRIMARY_CALENDAR_META_CACHE_TTL_SECONDS = 3600;
   var _cachedUserTimeZone = null;
   var _cachedPrimaryCalendarMeta = null;
+  var _hourMinuteFormatterCache = Object.create(null);
 
   function isValidEmailIdentity(value) {
     return typeof value === 'string' && value.indexOf('@') !== -1 && Boolean(value.trim());
@@ -230,6 +231,7 @@ var ReminderHelper = (function () {
   function resetCache(options) {
     _cachedUserTimeZone = null;
     _cachedPrimaryCalendarMeta = null;
+    _hourMinuteFormatterCache = Object.create(null);
     if (!options || options.preserveUserCache !== true) {
       clearPrimaryCalendarMetaFromUserCache();
     }
@@ -297,12 +299,16 @@ var ReminderHelper = (function () {
     var tz = typeof timeZone === 'string' && timeZone.trim() ? timeZone.trim() : 'Etc/UTC';
     try {
       if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-        var formatter = new Intl.DateTimeFormat('en-US', {
-          timeZone: tz,
-          hour: '2-digit',
-          minute: '2-digit',
-          hourCycle: 'h23',
-        });
+        var formatter = _hourMinuteFormatterCache[tz];
+        if (!formatter) {
+          formatter = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+          });
+          _hourMinuteFormatterCache[tz] = formatter;
+        }
         var parts = formatter.formatToParts(date);
         var hour = NaN;
         var minute = NaN;
