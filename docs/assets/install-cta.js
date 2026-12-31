@@ -1,6 +1,5 @@
 /**
- * Shared browser detection, adaptive install CTA swapping, and consolidated
- * Google Ads (AW-18531225974) + GA4 store click tracking for yearly.click.
+ * Shared browser detection and adaptive install CTA swapping for yearly.click.
  *
  * Zero external runtime dependencies. Preserves progressive enhancement when
  * JavaScript is disabled.
@@ -12,7 +11,6 @@
     'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn';
   var WORKSPACE_MARKETPLACE_URL =
     'https://workspace.google.com/marketplace/app/yearly/729862306327';
-  var GOOGLE_ADS_CONVERSION_SEND_TO = 'AW-18531225974/JaYtCLP6lKYdEPaisIRF';
 
   var VALID_PLATFORMS = {
     desktop_chrome: true,
@@ -488,151 +486,6 @@
     return currentContext;
   }
 
-  // ---------------------------------------------------------------------------
-  // Consolidated Google Ads (AW-18531225974) & GA4 Store Click Tracking
-  // ---------------------------------------------------------------------------
-  function isChromeWebStoreUrl(urlObj) {
-    return Boolean(urlObj && (urlObj.hostname || '').toLowerCase() === 'chromewebstore.google.com');
-  }
-
-  function isWorkspaceMarketplaceUrl(urlObj) {
-    if (!urlObj) return false;
-    var host = (urlObj.hostname || '').toLowerCase();
-    var pathname = (urlObj.pathname || '').toLowerCase();
-    return host === 'workspace.google.com' && pathname.indexOf('/marketplace') === 0;
-  }
-
-  function inferCtaLocation(anchor) {
-    var explicit =
-      anchor.getAttribute('data-cta-location') || anchor.getAttribute('data-gwm-cta');
-    if (explicit) {
-      return explicit.trim();
-    }
-    if (anchor.closest) {
-      var slot = anchor.closest('[data-install-slot]');
-      if (slot) {
-        var slotName = slot.getAttribute('data-install-slot');
-        if (slotName) return slotName.trim();
-      }
-      if (anchor.closest('#mobile-menu')) return 'mobile_menu';
-      if (anchor.closest('header') || anchor.closest('nav')) return 'header';
-      if (anchor.closest('footer')) return 'footer';
-      var section = anchor.closest('section[id]');
-      if (section && section.id) return section.id;
-    }
-    return 'page_body';
-  }
-
-  function mergeParams(base, extra) {
-    var out = {};
-    var k;
-    if (base) {
-      for (k in base) {
-        if (
-          Object.prototype.hasOwnProperty.call(base, k) &&
-          base[k] !== undefined &&
-          base[k] !== null
-        ) {
-          out[k] = base[k];
-        }
-      }
-    }
-    if (extra) {
-      for (k in extra) {
-        if (
-          Object.prototype.hasOwnProperty.call(extra, k) &&
-          extra[k] !== undefined &&
-          extra[k] !== null
-        ) {
-          out[k] = extra[k];
-        }
-      }
-    }
-    return out;
-  }
-
-  function getAttributionUtms() {
-    var utms = {};
-    if (!window.YearlyAnalytics || typeof window.YearlyAnalytics.getAttributionParams !== 'function') {
-      return utms;
-    }
-    var stored = window.YearlyAnalytics.getAttributionParams() || {};
-    var keys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i];
-      if (stored[key]) {
-        utms[key] = stored[key];
-      }
-    }
-    return utms;
-  }
-
-  function getAnalyticsPageContext() {
-    if (window.YearlyAnalytics && typeof window.YearlyAnalytics.getContext === 'function') {
-      return window.YearlyAnalytics.getContext() || {};
-    }
-    return {};
-  }
-
-  function handleStoreClick(event) {
-    var target = event && event.target;
-    var anchor = target && target.closest ? target.closest('a[href]') : null;
-    if (!anchor) return;
-
-    var rawHref = anchor.getAttribute('href');
-    if (!rawHref) return;
-
-    var urlObj;
-    try {
-      urlObj = new URL(rawHref, window.location.href);
-    } catch (_err) {
-      return;
-    }
-
-    var isCws = isChromeWebStoreUrl(urlObj);
-    var isWorkspace = isWorkspaceMarketplaceUrl(urlObj);
-    if (!isCws && !isWorkspace) return;
-
-    if (typeof window.gtag !== 'function') return;
-
-    var platform = currentContext.platform || detectPlatform().platform;
-    var channel = isWorkspace ? 'workspace_marketplace' : 'chrome_web_store';
-    var ctaLocation = inferCtaLocation(anchor);
-    var slotEl = anchor.closest ? anchor.closest('[data-install-slot]') : null;
-    var installSlot = slotEl ? slotEl.getAttribute('data-install-slot') || ctaLocation : ctaLocation;
-    var eventLabel =
-      (isWorkspace ? 'workspace_addon_' : 'add_to_chrome_') + ctaLocation + '_' + platform;
-
-    var sharedParams = mergeParams(mergeParams(getAttributionUtms(), getAnalyticsPageContext()), {
-      event_category: 'engagement',
-      event_label: eventLabel,
-      cta_channel: channel,
-      cta_location: ctaLocation,
-      install_slot: installSlot,
-      detected_platform: platform,
-      device_type: platform,
-      link_url: urlObj.toString(),
-      page_path: (window.location && window.location.pathname) || '/',
-      transport_type: 'beacon',
-    });
-
-    window.gtag(
-      'event',
-      'conversion',
-      mergeParams(sharedParams, {
-        send_to: GOOGLE_ADS_CONVERSION_SEND_TO,
-      })
-    );
-
-    window.gtag(
-      'event',
-      isWorkspace ? 'workspace_addon_click' : 'chrome_web_store_click',
-      sharedParams
-    );
-  }
-
-  document.addEventListener('click', handleStoreClick, true);
-
   function init() {
     applyAdaptiveCtas();
     if (window.YearlyAnalytics && typeof window.YearlyAnalytics.decorateLinks === 'function') {
@@ -648,7 +501,6 @@
 
   window.YearlyInstallCta = {
     _initialized: true,
-    _handlesStoreClickTracking: true,
     urls: {
       chromeWebStore: CHROME_STORE_URL,
       workspaceMarketplace: WORKSPACE_MARKETPLACE_URL,

@@ -285,6 +285,9 @@
     var cachedGiftHistoryData = null;
     var cachedAccountEmail = null;
 
+    var ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
+    var ZERO_WIDTH_TEST_RE = /[\u200B-\u200D\uFEFF]/;
+
     function normalizeEventTitle(title) {
       if (!title) return '';
       return String(title).trim().toLowerCase().replace(/\s+/g, ' ');
@@ -353,18 +356,16 @@
       return null;
     }
 
-    function persistIgnoredEvents(list) {
-      var normalized = normalizeIgnoredList(list);
-      cachedIgnoredEvents = normalized;
+    function persistDualStorageJson(key, value, syncValueOrBuilder) {
       try {
         if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(IGNORED_EVENTS_KEY, JSON.stringify(normalized));
+          localStorage.setItem(key, JSON.stringify(value));
         }
       } catch (_) {}
 
       var writes = [];
       var payload = {};
-      payload[IGNORED_EVENTS_KEY] = normalized;
+      payload[key] = value;
 
       if (
         typeof chrome !== 'undefined' &&
@@ -394,7 +395,15 @@
         writes.push(
           new Promise(function (resolve) {
             try {
-              chrome.storage.sync.set(payload, function () {
+              var syncPayload = payload;
+              if (syncValueOrBuilder !== undefined) {
+                syncPayload = {};
+                syncPayload[key] =
+                  typeof syncValueOrBuilder === 'function'
+                    ? syncValueOrBuilder(value)
+                    : syncValueOrBuilder;
+              }
+              chrome.storage.sync.set(syncPayload, function () {
                 resolve();
               });
             } catch (_) {
@@ -406,15 +415,20 @@
 
       if (writes.length > 0) {
         return Promise.all(writes).then(function () {
-          return normalized;
+          return value;
         });
       }
-      return Promise.resolve(normalized);
+      return Promise.resolve(value);
     }
 
-    function getIgnoredEvents() {
+    function readDualStorageArray(key, getFallback) {
       return new Promise(function (resolve) {
-        var localFallback = readLocalIgnoredEvents();
+        function resolveFallback() {
+          resolve({
+            value: typeof getFallback === 'function' ? getFallback() : [],
+            fromStorage: false,
+          });
+        }
 
         function readFromSyncFallback() {
           if (
@@ -424,30 +438,22 @@
             typeof chrome.storage.sync.get === 'function'
           ) {
             try {
-              chrome.storage.sync.get([IGNORED_EVENTS_KEY], function (res) {
+              chrome.storage.sync.get([key], function (res) {
                 if (chrome.runtime && chrome.runtime.lastError) {
-                  var errFallback = localFallback || cachedIgnoredEvents || [];
-                  cachedIgnoredEvents = errFallback;
-                  resolve(errFallback.slice());
+                  resolveFallback();
                   return;
                 }
-                var syncVal = res && res[IGNORED_EVENTS_KEY];
+                var syncVal = res && res[key];
                 if (Array.isArray(syncVal)) {
-                  var normalized = normalizeIgnoredList(syncVal);
-                  cachedIgnoredEvents = normalized;
-                  resolve(normalized.slice());
+                  resolve({ value: syncVal, fromStorage: true });
                   return;
                 }
-                var fallback = localFallback || cachedIgnoredEvents || [];
-                cachedIgnoredEvents = fallback;
-                resolve(fallback.slice());
+                resolveFallback();
               });
               return;
             } catch (_) {}
           }
-          var finalList = localFallback || cachedIgnoredEvents || [];
-          cachedIgnoredEvents = finalList;
-          resolve(finalList.slice());
+          resolveFallback();
         }
 
         if (
@@ -457,16 +463,14 @@
           typeof chrome.storage.local.get === 'function'
         ) {
           try {
-            chrome.storage.local.get([IGNORED_EVENTS_KEY], function (res) {
+            chrome.storage.local.get([key], function (res) {
               if (chrome.runtime && chrome.runtime.lastError) {
                 readFromSyncFallback();
                 return;
               }
-              var localVal = res && res[IGNORED_EVENTS_KEY];
+              var localVal = res && res[key];
               if (Array.isArray(localVal)) {
-                var normalized = normalizeIgnoredList(localVal);
-                cachedIgnoredEvents = normalized;
-                resolve(normalized.slice());
+                resolve({ value: localVal, fromStorage: true });
                 return;
               }
               readFromSyncFallback();
@@ -476,6 +480,54 @@
         }
 
         readFromSyncFallback();
+      });
+    }
+
+    function clearLocalCacheKeys(localStorageKeys, chromeLocalKeys, fallbackPayload) {
+      try {
+        if (typeof localStorage !== 'undefined' && Array.isArray(localStorageKeys)) {
+          for (var i = 0; i < localStorageKeys.length; i++) {
+            localStorage.removeItem(localStorageKeys[i]);
+          }
+        }
+      } catch (_) {}
+
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        return new Promise(function (resolve) {
+          try {
+            if (typeof chrome.storage.local.remove === 'function') {
+              chrome.storage.local.remove(chromeLocalKeys, function () {
+                resolve();
+              });
+              return;
+            }
+            if (fallbackPayload && typeof chrome.storage.local.set === 'function') {
+              chrome.storage.local.set(fallbackPayload, function () {
+                resolve();
+              });
+              return;
+            }
+          } catch (_) {}
+          resolve();
+        });
+      }
+      return Promise.resolve();
+    }
+
+    function persistIgnoredEvents(list) {
+      var normalized = normalizeIgnoredList(list);
+      cachedIgnoredEvents = normalized;
+      return persistDualStorageJson(IGNORED_EVENTS_KEY, normalized);
+    }
+
+    function getIgnoredEvents() {
+      var localFallback = readLocalIgnoredEvents();
+      return readDualStorageArray(IGNORED_EVENTS_KEY, function () {
+        return localFallback || cachedIgnoredEvents || [];
+      }).then(function (result) {
+        var list = result.fromStorage ? normalizeIgnoredList(result.value) : result.value;
+        cachedIgnoredEvents = list;
+        return list.slice();
       });
     }
 
@@ -507,6 +559,76 @@
         }
         if (normTitle && entry.normalizedTitle && entry.normalizedTitle === normTitle) {
           return true;
+        }
+      }
+      return false;
+    }
+
+    function buildIgnoredEventsIndex(ignoredList) {
+      var ids = new Set();
+      var titles = new Set();
+      if (!Array.isArray(ignoredList) || ignoredList.length === 0) {
+        return {
+          ids: ids,
+          titles: titles,
+          isEmpty: true,
+        };
+      }
+      for (var i = 0; i < ignoredList.length; i++) {
+        var entry = ignoredList[i];
+        if (!entry) continue;
+        if (typeof entry === 'string') {
+          var s = entry.trim();
+          if (!s) continue;
+          ids.add(s);
+          var strNorm = normalizeEventTitle(s);
+          if (strNorm) titles.add(strNorm);
+        } else if (typeof entry === 'object') {
+          var eid = entry.id !== null && entry.id !== undefined ? String(entry.id).trim() : '';
+          if (eid) ids.add(eid);
+          if (entry.normalizedTitle) {
+            var rawNorm = String(entry.normalizedTitle);
+            if (rawNorm) titles.add(rawNorm);
+            var cleanNorm = normalizeEventTitle(rawNorm);
+            if (cleanNorm) titles.add(cleanNorm);
+          } else if (entry.title) {
+            var cleanTitle = normalizeEventTitle(entry.title);
+            if (cleanTitle) titles.add(cleanTitle);
+          }
+        }
+      }
+      return {
+        ids: ids,
+        titles: titles,
+        isEmpty: ids.size === 0 && titles.size === 0,
+      };
+    }
+
+    function isEventIgnoredInIndex(index, eventId, eventTitle) {
+      if (!index || index.isEmpty) return false;
+      var evId = eventId !== null && eventId !== undefined ? String(eventId).trim() : '';
+      if (evId && index.ids.size > 0) {
+        if (index.ids.has(evId)) {
+          return true;
+        }
+        var uIdx = evId.indexOf('_');
+        while (uIdx !== -1) {
+          if (uIdx > 0 && index.ids.has(evId.slice(0, uIdx))) {
+            return true;
+          }
+          uIdx = evId.indexOf('_', uIdx + 1);
+        }
+      }
+      if (index.titles.size > 0 && typeof eventTitle === 'string' && eventTitle) {
+        var normTitle = normalizeEventTitle(eventTitle);
+        if (normTitle && index.titles.has(normTitle)) {
+          return true;
+        }
+        if (ZERO_WIDTH_TEST_RE.test(eventTitle)) {
+          var safeNormTitle = normalizeEventTitle(eventTitle.replace(ZERO_WIDTH_RE, ''));
+          if (safeNormTitle && index.titles.has(safeNormTitle)) {
+            return true;
+          }
         }
       }
       return false;
@@ -891,85 +1013,36 @@
 
     function clearCachedCalendars() {
       cachedCalendarsData = null;
-      try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.removeItem(CACHED_CALENDARS_KEY);
-        }
-      } catch (_) {}
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        return new Promise(function (resolve) {
-          try {
-            if (typeof chrome.storage.local.remove === 'function') {
-              chrome.storage.local.remove([CACHED_CALENDARS_KEY], function () {
-                resolve();
-              });
-              return;
-            }
-            if (typeof chrome.storage.local.set === 'function') {
-              var payload = {};
-              payload[CACHED_CALENDARS_KEY] = [];
-              chrome.storage.local.set(payload, function () {
-                resolve();
-              });
-              return;
-            }
-          } catch (_) {}
-          resolve();
-        });
-      }
-      return Promise.resolve();
+      var fallbackPayload = {};
+      fallbackPayload[CACHED_CALENDARS_KEY] = [];
+      return clearLocalCacheKeys([CACHED_CALENDARS_KEY], [CACHED_CALENDARS_KEY], fallbackPayload);
     }
 
     function clearCachedCelebrations() {
       cancelDeferredLocalCacheWrite();
       cachedCelebrationsData = [];
       cachedCelebrationsUpdatedAt = 0;
-      try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.removeItem('autogifter_cached_celebrations');
-          localStorage.removeItem(CACHE_UPDATED_AT_KEY);
-          localStorage.removeItem(LAST_SYNC_AT_KEY);
-        }
-      } catch (_) {}
       if (typeof chrome !== 'undefined' && chrome.action && chrome.action.setBadgeText) {
         try {
           chrome.action.setBadgeText({ text: '' });
         } catch (_) {}
       }
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        return new Promise(function (resolve) {
-          try {
-            if (typeof chrome.storage.local.remove === 'function') {
-              chrome.storage.local.remove(
-                [
-                  'autogifter_cached_celebrations',
-                  CACHE_UPDATED_AT_KEY,
-                  LAST_SYNC_AT_KEY,
-                  'yearly_sync_status',
-                ],
-                function () {
-                  resolve();
-                }
-              );
-              return;
-            }
-            if (typeof chrome.storage.local.set === 'function') {
-              var payload = {
-                autogifter_cached_celebrations: [],
-                yearly_sync_status: null,
-              };
-              payload[CACHE_UPDATED_AT_KEY] = 0;
-              payload[LAST_SYNC_AT_KEY] = 0;
-              chrome.storage.local.set(payload, function () {
-                resolve();
-              });
-              return;
-            }
-          } catch (_) {}
-          resolve();
-        });
-      }
-      return Promise.resolve();
+      var fallbackPayload = {
+        autogifter_cached_celebrations: [],
+        yearly_sync_status: null,
+      };
+      fallbackPayload[CACHE_UPDATED_AT_KEY] = 0;
+      fallbackPayload[LAST_SYNC_AT_KEY] = 0;
+      return clearLocalCacheKeys(
+        ['autogifter_cached_celebrations', CACHE_UPDATED_AT_KEY, LAST_SYNC_AT_KEY],
+        [
+          'autogifter_cached_celebrations',
+          CACHE_UPDATED_AT_KEY,
+          LAST_SYNC_AT_KEY,
+          'yearly_sync_status',
+        ],
+        fallbackPayload
+      );
     }
 
     function readLocalCelebrationsCache() {
@@ -2312,153 +2385,40 @@
         ? list.slice(0, MAX_GIFT_HISTORY_ENTRIES).map(normalizeGiftHistoryRecord).filter(Boolean)
         : [];
       cachedGiftHistoryData = sanitized;
-      try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(GIFT_HISTORY_KEY, JSON.stringify(sanitized));
-        }
-      } catch (_) {}
-
-      var writes = [];
-      var payload = {};
-      payload[GIFT_HISTORY_KEY] = sanitized;
-
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.local &&
-        typeof chrome.storage.local.set === 'function'
-      ) {
-        writes.push(
-          new Promise(function (resolve) {
-            try {
-              chrome.storage.local.set(payload, function () {
-                resolve();
-              });
-            } catch (_) {
-              resolve();
-            }
-          })
-        );
-      }
-
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.sync &&
-        typeof chrome.storage.sync.set === 'function'
-      ) {
-        writes.push(
-          new Promise(function (resolve) {
-            try {
-              var syncPayload = {};
-              syncPayload[GIFT_HISTORY_KEY] = buildCompactSyncGiftHistory(sanitized);
-              chrome.storage.sync.set(syncPayload, function () {
-                resolve();
-              });
-            } catch (_) {
-              resolve();
-            }
-          })
-        );
-      }
-
-      if (writes.length > 0) {
-        return Promise.all(writes).then(function () {
-          return sanitized;
-        });
-      }
-      return Promise.resolve(sanitized);
+      return persistDualStorageJson(GIFT_HISTORY_KEY, sanitized, buildCompactSyncGiftHistory);
     }
 
     function getCelebrationHistory(filter) {
-      return new Promise(function (resolve) {
-        function finalize(list) {
-          var items = Array.isArray(list)
-            ? list.map(normalizeGiftHistoryRecord).filter(Boolean)
-            : [];
-          items.sort(function (a, b) {
-            var ta = a && a.timestamp ? Date.parse(a.timestamp) || 0 : 0;
-            var tb = b && b.timestamp ? Date.parse(b.timestamp) || 0 : 0;
-            return tb - ta;
+      return readDualStorageArray(GIFT_HISTORY_KEY, function () {
+        return cachedGiftHistoryData || readLocalGiftHistory() || [];
+      }).then(function (result) {
+        cachedGiftHistoryData = result.value;
+        var items = Array.isArray(result.value)
+          ? result.value.map(normalizeGiftHistoryRecord).filter(Boolean)
+          : [];
+        items.sort(function (a, b) {
+          var ta = a && a.timestamp ? Date.parse(a.timestamp) || 0 : 0;
+          var tb = b && b.timestamp ? Date.parse(b.timestamp) || 0 : 0;
+          return tb - ta;
+        });
+        if (filter && typeof filter === 'object') {
+          items = items.filter(function (rec) {
+            if (typeof filter.year === 'number' && resolveCelebrationYear(rec) !== filter.year) {
+              return false;
+            }
+            if (
+              filter.status &&
+              normalizeGiftStatus(rec.status) !== normalizeGiftStatus(filter.status)
+            ) {
+              return false;
+            }
+            if (filter.eventId || filter.recipientName || filter.eventDate || filter.date) {
+              return matchesGiftHistoryRecord(rec, filter);
+            }
+            return true;
           });
-          if (filter && typeof filter === 'object') {
-            items = items.filter(function (rec) {
-              if (typeof filter.year === 'number' && resolveCelebrationYear(rec) !== filter.year) {
-                return false;
-              }
-              if (
-                filter.status &&
-                normalizeGiftStatus(rec.status) !== normalizeGiftStatus(filter.status)
-              ) {
-                return false;
-              }
-              if (filter.eventId || filter.recipientName || filter.eventDate || filter.date) {
-                return matchesGiftHistoryRecord(rec, filter);
-              }
-              return true;
-            });
-          }
-          resolve(items);
         }
-
-        function readFromSyncFallback() {
-          if (
-            typeof chrome !== 'undefined' &&
-            chrome.storage &&
-            chrome.storage.sync &&
-            typeof chrome.storage.sync.get === 'function'
-          ) {
-            try {
-              chrome.storage.sync.get([GIFT_HISTORY_KEY], function (res) {
-                if (chrome.runtime && chrome.runtime.lastError) {
-                  var errFallback = cachedGiftHistoryData || readLocalGiftHistory() || [];
-                  cachedGiftHistoryData = errFallback;
-                  finalize(errFallback);
-                  return;
-                }
-                var syncStored = res && res[GIFT_HISTORY_KEY];
-                if (Array.isArray(syncStored)) {
-                  cachedGiftHistoryData = syncStored;
-                  finalize(syncStored);
-                  return;
-                }
-                var localFallback = cachedGiftHistoryData || readLocalGiftHistory() || [];
-                cachedGiftHistoryData = localFallback;
-                finalize(localFallback);
-              });
-              return;
-            } catch (_) {}
-          }
-          var fallback = cachedGiftHistoryData || readLocalGiftHistory() || [];
-          cachedGiftHistoryData = fallback;
-          finalize(fallback);
-        }
-
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.get === 'function'
-        ) {
-          try {
-            chrome.storage.local.get([GIFT_HISTORY_KEY], function (res) {
-              if (chrome.runtime && chrome.runtime.lastError) {
-                readFromSyncFallback();
-                return;
-              }
-              var stored = res && res[GIFT_HISTORY_KEY];
-              if (Array.isArray(stored)) {
-                cachedGiftHistoryData = stored;
-                finalize(stored);
-              } else {
-                readFromSyncFallback();
-              }
-            });
-            return;
-          } catch (_) {}
-        }
-
-        readFromSyncFallback();
+        return items;
       });
     }
 
@@ -2473,6 +2433,107 @@
         }
       }
       return null;
+    }
+
+    function buildGiftHistoryIndex(historyList) {
+      var byYearEventId = new Map();
+      var byYearNameDate = new Map();
+      var byYearNameBlankDate = new Map();
+      var byYearNameAnyDate = new Map();
+
+      if (!Array.isArray(historyList) || historyList.length === 0) {
+        return {
+          byYearEventId: byYearEventId,
+          byYearNameDate: byYearNameDate,
+          byYearNameBlankDate: byYearNameBlankDate,
+          byYearNameAnyDate: byYearNameAnyDate,
+          isEmpty: true,
+        };
+      }
+
+      for (var i = 0; i < historyList.length; i++) {
+        var record = historyList[i];
+        if (!record || record.status === 'undone') continue;
+
+        var recordYear = resolveCelebrationYear(record);
+        var entry = { record: record, index: i };
+
+        var recEventId = String(record.eventId || '').trim();
+        if (recEventId) {
+          var eventKey = recordYear + '\x00' + recEventId;
+          if (!byYearEventId.has(eventKey)) {
+            byYearEventId.set(eventKey, entry);
+          }
+        }
+
+        var recName = normalizeRecipientKey(record.recipientName);
+        if (recName) {
+          var yearNameKey = recordYear + '\x00' + recName;
+          if (!byYearNameAnyDate.has(yearNameKey)) {
+            byYearNameAnyDate.set(yearNameKey, entry);
+          }
+          var recDate = normalizeDateKey(record.eventDate || record.date);
+          if (recDate) {
+            var yearNameDateKey = yearNameKey + '\x00' + recDate;
+            if (!byYearNameDate.has(yearNameDateKey)) {
+              byYearNameDate.set(yearNameDateKey, entry);
+            }
+          } else if (!byYearNameBlankDate.has(yearNameKey)) {
+            byYearNameBlankDate.set(yearNameKey, entry);
+          }
+        }
+      }
+
+      return {
+        byYearEventId: byYearEventId,
+        byYearNameDate: byYearNameDate,
+        byYearNameBlankDate: byYearNameBlankDate,
+        byYearNameAnyDate: byYearNameAnyDate,
+        isEmpty: byYearEventId.size === 0 && byYearNameAnyDate.size === 0,
+      };
+    }
+
+    function lookupGiftSentRecordInIndex(index, eventOrQuery) {
+      if (!index || index.isEmpty || !eventOrQuery) return null;
+
+      var targetYear = resolveCelebrationYear(eventOrQuery);
+      var best = null;
+
+      var targetEventId = String(eventOrQuery.eventId || eventOrQuery.id || '').trim();
+      if (targetEventId && index.byYearEventId.size > 0) {
+        var eventMatch = index.byYearEventId.get(targetYear + '\x00' + targetEventId);
+        if (eventMatch) {
+          best = eventMatch;
+          if (best.index === 0 || index.byYearNameAnyDate.size === 0) {
+            return normalizeGiftHistoryRecord(best.record);
+          }
+        }
+      }
+
+      if (index.byYearNameAnyDate.size > 0) {
+        var targetName = normalizeRecipientKey(eventOrQuery.recipientName);
+        if (targetName) {
+          var yearNameKey = targetYear + '\x00' + targetName;
+          var targetDate = normalizeDateKey(eventOrQuery.eventDate || eventOrQuery.date);
+          if (targetDate) {
+            var exactDateMatch = index.byYearNameDate.get(yearNameKey + '\x00' + targetDate);
+            if (exactDateMatch && (!best || exactDateMatch.index < best.index)) {
+              best = exactDateMatch;
+            }
+            var blankDateMatch = index.byYearNameBlankDate.get(yearNameKey);
+            if (blankDateMatch && (!best || blankDateMatch.index < best.index)) {
+              best = blankDateMatch;
+            }
+          } else {
+            var anyDateMatch = index.byYearNameAnyDate.get(yearNameKey);
+            if (anyDateMatch && (!best || anyDateMatch.index < best.index)) {
+              best = anyDateMatch;
+            }
+          }
+        }
+      }
+
+      return best ? normalizeGiftHistoryRecord(best.record) : null;
     }
 
     async function logGiftSent(record) {
@@ -4063,13 +4124,20 @@
 
         var enrichCandidates = [];
         var ignoredEvents = await getIgnoredEvents();
+        var ignoredEventsIndex = buildIgnoredEventsIndex(ignoredEvents);
+        var giftHistoryIndex = buildGiftHistoryIndex(giftHistory);
+        var activeCards =
+          core && typeof core.getActivePartners === 'function'
+            ? core.getActivePartners({ category: 'digital_gift_card' })
+            : [];
+        var suggestedBrand = activeCards.length > 0 ? activeCards[0].id : 'giftcards_com';
 
         for (var i = 0; i < items.length; i++) {
           var item = items[i];
           var title = (item.summary || '').trim();
           var description = (item.description || '').trim();
           if (!title) continue;
-          if (isEventIgnored(item.id, title, ignoredEvents)) continue;
+          if (isEventIgnoredInIndex(ignoredEventsIndex, item.id, title)) continue;
 
           var startDate = null;
           var isAllDay = true;
@@ -4088,7 +4156,6 @@
 
           var result = core
             ? core.classifyEvent(title, description, {
-                ignoreList: ignoredEvents,
                 eventId: item.id,
                 eventDate: startDate,
               })
@@ -4136,20 +4203,12 @@
               continue;
             }
 
-            var activeCards =
-              core && typeof core.getActivePartners === 'function'
-                ? core.getActivePartners({ category: 'digital_gift_card' })
-                : [];
-            var suggestedBrand = activeCards.length > 0 ? activeCards[0].id : 'giftcards_com';
             var hasYearlyLinks = description.indexOf('autogifter:start') !== -1;
-            var sentRecord = getGiftSentRecord(
-              {
-                eventId: item.id || '',
-                recipientName: rName || 'Friend',
-                eventDate: startDate || '',
-              },
-              giftHistory
-            );
+            var sentRecord = lookupGiftSentRecordInIndex(giftHistoryIndex, {
+              eventId: item.id || '',
+              recipientName: rName || 'Friend',
+              eventDate: startDate || '',
+            });
 
             var overdueDays = daysUntil !== null && daysUntil < 0 ? Math.abs(daysUntil) : 0;
             var isOverdue = Boolean(
@@ -6320,6 +6379,8 @@
       ignoreEvent: ignoreEvent,
       restoreIgnoredEvent: restoreIgnoredEvent,
       isEventIgnored: isEventIgnored,
+      buildIgnoredEventsIndex: buildIgnoredEventsIndex,
+      isEventIgnoredInIndex: isEventIgnoredInIndex,
       filterIgnoredCelebrations: filterIgnoredCelebrations,
       MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
       GIFT_HISTORY_KEY: GIFT_HISTORY_KEY,
@@ -6354,6 +6415,8 @@
       clearSettings: clearSettings,
       getCelebrationHistory: getCelebrationHistory,
       getGiftSentRecord: getGiftSentRecord,
+      buildGiftHistoryIndex: buildGiftHistoryIndex,
+      lookupGiftSentRecordInIndex: lookupGiftSentRecordInIndex,
       matchesGiftHistoryRecord: matchesGiftHistoryRecord,
       logGiftSent: logGiftSent,
       updateGiftHistoryRecord: updateGiftHistoryRecord,
