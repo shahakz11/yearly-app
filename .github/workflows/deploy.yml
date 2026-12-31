@@ -229,19 +229,16 @@ jobs:
           set -euo pipefail
           ZERO_SHA="0000000000000000000000000000000000000000"
           if [[ "${EVENT_NAME:-}" == "schedule" ]]; then
-            if RESOLVED_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20" \
-              | jq -r --arg run_id "${CURRENT_RUN_ID:-}" '[(.workflow_runs // [])[] | select((.id | tostring) != $run_id and (.event == "schedule" or .event == "workflow_dispatch"))] | .[0].head_sha // empty')"; then
+            if SCHEDULE_RUNS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&event=schedule&per_page=5")" \
+              && DISPATCH_RUNS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&event=workflow_dispatch&per_page=5")" \
+              && RESOLVED_SHA="$(jq -n -r \
+                --arg run_id "${CURRENT_RUN_ID:-}" \
+                --argjson sched "${SCHEDULE_RUNS}" \
+                --argjson disp "${DISPATCH_RUNS}" \
+                '[((($sched.workflow_runs // []) + ($disp.workflow_runs // []))[]) | select((.id | tostring) != $run_id)] | sort_by([.created_at // "", .id // 0]) | last | .head_sha // empty')"; then
               BEFORE_SHA="${RESOLVED_SHA}"
             else
               echo "Failed to query GitHub Actions API for previous successful scheduled/dispatched GAS deploy run; defaulting to deploy GAS."
-              BEFORE_SHA=""
-            fi
-          elif [[ "${EVENT_NAME:-}" == "push" ]]; then
-            if RESOLVED_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20" \
-              | jq -r --arg run_id "${CURRENT_RUN_ID:-}" '[(.workflow_runs // [])[] | select((.id | tostring) != $run_id and (.event == "push" or .event == "schedule" or .event == "workflow_dispatch"))] | .[0].head_sha // empty')"; then
-              BEFORE_SHA="${RESOLVED_SHA}"
-            else
-              echo "Failed to query GitHub Actions API for previous successful GAS deploy run; defaulting to deploy GAS."
               BEFORE_SHA=""
             fi
           fi
