@@ -33,19 +33,24 @@
         "strict_required_status_checks_policy": true,
         "required_status_checks": [
           {
-            "context": "CI Gate (All Tests & Builds)"
+            "context": "CI Gate (All Tests & Builds)",
+            "integration_id": 15368
           },
           {
-            "context": "Lint Gate (All Checks)"
+            "context": "Lint Gate (All Checks)",
+            "integration_id": 15368
           },
           {
-            "context": "Deploy PR Verification Gate"
+            "context": "Deploy PR Verification Gate",
+            "integration_id": 15368
           },
           {
-            "context": "Verify Static Website (yearly.click)"
+            "context": "Verify Static Website (yearly.click)",
+            "integration_id": 15368
           },
           {
-            "context": "Check Git Ignore Hygiene"
+            "context": "Check Git Ignore Hygiene",
+            "integration_id": 15368
           }
         ]
       }

@@ -26,9 +26,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Validate governance App credentials
+        id: config
         env:
           HAS_APP_ID: ${{ vars.GOVERNANCE_APP_ID != '' }}
           HAS_APP_PRIVATE_KEY: ${{ secrets.GOVERNANCE_APP_PRIVATE_KEY != '' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           missing=()
@@ -42,8 +44,29 @@ jobs:
           if (( ${#missing[@]} > 0 )); then
             missing_list="$(printf ', %s' "${missing[@]}")"
             missing_list="${missing_list#, }"
-            echo "::error::Missing required GitHub App governance credentials: ${missing_list}."
-            cat <<'EOF' >> "${GITHUB_STEP_SUMMARY}"
+            echo "has_app_credentials=false" >> "${GITHUB_OUTPUT}"
+
+            if [[ "${EVENT_NAME}" == "push" ]]; then
+              echo "::warning::Missing GitHub App governance credentials (${missing_list}); skipping PR branch auto-updates on push."
+              cat <<'EOF' >> "${GITHUB_STEP_SUMMARY}"
+          ## Missing Governance GitHub App Credentials (Skipped on Push)
+
+          Required GitHub App credentials are not configured, so PR branch auto-updates were skipped for this `push` event:
+
+          - Repository variable: `GOVERNANCE_APP_ID`
+          - Repository secret: `GOVERNANCE_APP_PRIVATE_KEY`
+
+          ### Setup Instructions
+          1. Create and install a GitHub App on this repository with **Repository permissions**:
+             - **Contents**: Read and write
+             - **Pull requests**: Read and write
+             - **Workflows**: Read and write *(optional — only needed to auto-update PRs that modify `.github/workflows/*`)*
+          2. Run `npm run bootstrap:governance -- --app-id <APP_ID> --private-key-file <PATH_TO_PEM>` (or configure `GOVERNANCE_APP_ID` under **Settings → Secrets and variables → Actions → Variables** and `GOVERNANCE_APP_PRIVATE_KEY` under **Settings → Secrets and variables → Actions → Secrets**).
+          3. Re-run this workflow via `workflow_dispatch` with `dry_run=true` to verify credentials.
+          EOF
+            else
+              echo "::error::Missing required GitHub App governance credentials: ${missing_list}."
+              cat <<'EOF' >> "${GITHUB_STEP_SUMMARY}"
           ## Missing Governance GitHub App Credentials
 
           This workflow failed fast because required GitHub App credentials are not configured:
@@ -56,15 +79,18 @@ jobs:
              - **Contents**: Read and write
              - **Pull requests**: Read and write
              - **Workflows**: Read and write *(optional — only needed to auto-update PRs that modify `.github/workflows/*`)*
-          2. In **Settings → Secrets and variables → Actions → Variables**, add `GOVERNANCE_APP_ID` with the GitHub App ID.
-          3. In **Settings → Secrets and variables → Actions → Secrets**, add `GOVERNANCE_APP_PRIVATE_KEY` with the App's PEM private key.
-          4. Re-run this workflow (e.g., via `workflow_dispatch` with `dry_run=true`).
+          2. Run `npm run bootstrap:governance -- --app-id <APP_ID> --private-key-file <PATH_TO_PEM>` (or configure `GOVERNANCE_APP_ID` under **Settings → Secrets and variables → Actions → Variables** and `GOVERNANCE_APP_PRIVATE_KEY` under **Settings → Secrets and variables → Actions → Secrets**).
+          3. Re-run this workflow (e.g., via `workflow_dispatch` with `dry_run=true`).
           EOF
-            exit 1
+              exit 1
+            fi
+          else
+            echo "has_app_credentials=true" >> "${GITHUB_OUTPUT}"
           fi
 
       - name: Mint scoped GitHub App token
         id: app-token
+        if: steps.config.outputs.has_app_credentials == 'true'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ vars.GOVERNANCE_APP_ID }}
@@ -73,6 +99,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Update qualifying PR branches against main
+        if: steps.config.outputs.has_app_credentials == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ steps.app-token.outputs.token }}
