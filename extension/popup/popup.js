@@ -5141,6 +5141,35 @@
         var inlineEditHost = document.createElement('div');
         inlineEditHost.className = 'inline-edit-host hidden';
 
+        var footerDeleteConfirmHost = document.createElement('div');
+        footerDeleteConfirmHost.className = 'footer-delete-confirm-host hidden';
+        var activeFooterDeleteTrigger = null;
+
+        function scrollElementIntoViewNearest(el) {
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
+        }
+
+        function closeInlineEditHost() {
+          inlineEditHost.classList.add('hidden');
+          inlineEditHost.innerHTML = '';
+        }
+
+        function closeFooterDeleteConfirm(options) {
+          var opts = options || {};
+          var trigger = activeFooterDeleteTrigger;
+          footerDeleteConfirmHost.classList.add('hidden');
+          footerDeleteConfirmHost.innerHTML = '';
+          activeFooterDeleteTrigger = null;
+          if (trigger && typeof trigger.setAttribute === 'function') {
+            trigger.setAttribute('aria-expanded', 'false');
+          }
+          if (opts.restoreFocus && trigger && typeof trigger.focus === 'function') {
+            trigger.focus();
+          }
+        }
+
         function parseMonthDayFromCelebration(target) {
           var rawDate =
             (target &&
@@ -5174,10 +5203,189 @@
           );
         }
 
+        function createInlineDeleteConfirmBox(opts) {
+          var target = opts.target;
+          var isCompanion = Boolean(opts.isCompanion);
+          var recurringFlag = isItemRecurring(target);
+          var displayLabel = target.rawTitle || target.recipientName || recipientName;
+
+          var deleteConfirmBox = document.createElement('div');
+          deleteConfirmBox.className =
+            'inline-delete-confirm' + (opts.initiallyHidden ? ' hidden' : '');
+          deleteConfirmBox.setAttribute('role', 'alertdialog');
+          deleteConfirmBox.setAttribute('aria-label', 'Confirm delete celebration');
+
+          var confirmText = document.createElement('p');
+          confirmText.className = 'inline-delete-confirm-text';
+          confirmText.textContent =
+            'Permanently delete "' +
+            displayLabel +
+            '" from Google Calendar?' +
+            (recurringFlag ? ' This will delete the entire recurring yearly series.' : '');
+
+          var confirmActions = document.createElement('div');
+          confirmActions.className = 'inline-delete-confirm-actions';
+
+          var confirmDeleteBtn = document.createElement('button');
+          confirmDeleteBtn.type = 'button';
+          confirmDeleteBtn.className = 'btn-confirm-delete';
+          confirmDeleteBtn.dataset.action = 'confirm-delete';
+          confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
+          confirmDeleteBtn.setAttribute('aria-label', 'Confirm delete ' + displayLabel);
+
+          var cancelDeleteBtn = document.createElement('button');
+          cancelDeleteBtn.type = 'button';
+          cancelDeleteBtn.className = 'btn-cancel-delete';
+          cancelDeleteBtn.dataset.action = 'cancel-delete';
+          cancelDeleteBtn.textContent = 'Keep Event';
+
+          function dismissConfirm() {
+            if (typeof opts.onDismiss === 'function') {
+              opts.onDismiss();
+            }
+          }
+
+          cancelDeleteBtn.addEventListener('click', function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            dismissConfirm();
+          });
+
+          deleteConfirmBox.addEventListener('keydown', function (e) {
+            if (e && e.key === 'Escape') {
+              if (typeof e.preventDefault === 'function') e.preventDefault();
+              if (typeof e.stopPropagation === 'function') e.stopPropagation();
+              dismissConfirm();
+            }
+          });
+
+          confirmDeleteBtn.addEventListener('click', async function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            var storage = getStorage();
+            if (!storage || typeof storage.deleteCelebrationEvent !== 'function') {
+              if (typeof opts.onError === 'function') {
+                opts.onError('Delete action unavailable.');
+              }
+              return;
+            }
+            confirmDeleteBtn.disabled = true;
+            confirmDeleteBtn.textContent = 'Deleting...';
+            try {
+              var delRes = await storage.deleteCelebrationEvent(target, { interactive: true });
+              if (delRes && delRes.ok) {
+                if (isCompanion) {
+                  item.hasYearlyLinks = false;
+                  item.companionEventId = null;
+                  closeInlineEditHost();
+                  closeFooterDeleteConfirm();
+                  renderCardCalendarActions();
+                  showCardFeedback('✓ Yearly reminder copy deleted.', false);
+                  return;
+                }
+
+                var deletedTargetId = delRes.targetEventId || target.id;
+                if (Array.isArray(loadedCelebrations)) {
+                  loadedCelebrations = loadedCelebrations.filter(function (ev) {
+                    if (!ev) return false;
+                    if (ev.id === target.id || ev.id === deletedTargetId) return false;
+                    if (
+                      delRes.isRecurring &&
+                      ev.recurringEventId &&
+                      ev.recurringEventId === deletedTargetId
+                    ) {
+                      return false;
+                    }
+                    return true;
+                  });
+                }
+                if (expandedCelebrationId === itemKey) {
+                  expandedCelebrationId = null;
+                }
+                closeInlineEditHost();
+                closeFooterDeleteConfirm();
+                syncToolbarBadge(currentSettings);
+                renderCelebrationsPage();
+
+                var undoSnap = delRes.undoSnapshot;
+                showUndoToast('Deleted ' + displayLabel, async function () {
+                  var undoStorage = getStorage();
+                  if (
+                    !undoStorage ||
+                    typeof undoStorage.restoreDeletedCelebrationEvent !== 'function'
+                  ) {
+                    return;
+                  }
+                  var restoreRes = await undoStorage.restoreDeletedCelebrationEvent(undoSnap, {
+                    interactive: true,
+                  });
+                  if (restoreRes && restoreRes.ok && restoreRes.celebration) {
+                    if (!Array.isArray(loadedCelebrations)) loadedCelebrations = [];
+                    loadedCelebrations.push(restoreRes.celebration);
+                    loadedCelebrations.sort(function (a, b) {
+                      return (a.daysUntil || 0) - (b.daysUntil || 0);
+                    });
+                    syncToolbarBadge(currentSettings);
+                    renderCelebrationsPage();
+                  }
+                });
+              } else {
+                if (typeof opts.onError === 'function') {
+                  opts.onError((delRes && delRes.error) || 'Could not delete celebration.');
+                }
+                confirmDeleteBtn.disabled = false;
+                confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
+              }
+            } catch (err) {
+              if (typeof opts.onError === 'function') {
+                opts.onError((err && err.message) || 'Could not delete celebration.');
+              }
+              confirmDeleteBtn.disabled = false;
+              confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
+            }
+          });
+
+          confirmActions.appendChild(confirmDeleteBtn);
+          confirmActions.appendChild(cancelDeleteBtn);
+          deleteConfirmBox.appendChild(confirmText);
+          deleteConfirmBox.appendChild(confirmActions);
+
+          return {
+            box: deleteConfirmBox,
+            confirmDeleteBtn: confirmDeleteBtn,
+            cancelDeleteBtn: cancelDeleteBtn,
+          };
+        }
+
+        function renderFooterDeleteConfirm(deleteTarget, triggerBtn) {
+          closeInlineEditHost();
+          closeFooterDeleteConfirm();
+          activeFooterDeleteTrigger = triggerBtn || null;
+          if (triggerBtn && typeof triggerBtn.setAttribute === 'function') {
+            triggerBtn.setAttribute('aria-expanded', 'true');
+          }
+          var confirmDialog = createInlineDeleteConfirmBox({
+            target: deleteTarget,
+            isCompanion: false,
+            initiallyHidden: false,
+            onDismiss: function () {
+              closeFooterDeleteConfirm({ restoreFocus: true });
+            },
+            onError: function (message) {
+              showCardFeedback(message, true);
+            },
+          });
+          footerDeleteConfirmHost.appendChild(confirmDialog.box);
+          footerDeleteConfirmHost.classList.remove('hidden');
+          scrollElementIntoViewNearest(confirmDialog.box);
+          if (typeof confirmDialog.confirmDeleteBtn.focus === 'function') {
+            confirmDialog.confirmDeleteBtn.focus();
+          }
+        }
+
         function renderInlineEditPanel(editTarget, options) {
           var editOpts = options || {};
           var isCompanionEdit = Boolean(editOpts.isCompanionCopy);
           var startInDeleteConfirm = Boolean(editOpts.openDeleteConfirm);
+          closeFooterDeleteConfirm();
           inlineEditHost.innerHTML = '';
           inlineEditHost.classList.remove('hidden');
 
@@ -5403,132 +5611,31 @@
           form.appendChild(actionRow);
 
           // Two-step inline delete confirmation panel
-          var deleteConfirmBox = document.createElement('div');
-          deleteConfirmBox.className =
-            'inline-delete-confirm' + (startInDeleteConfirm ? '' : ' hidden');
-          deleteConfirmBox.setAttribute('role', 'alertdialog');
-          deleteConfirmBox.setAttribute('aria-label', 'Confirm delete celebration');
-
-          var confirmText = document.createElement('p');
-          confirmText.className = 'inline-delete-confirm-text';
-          confirmText.textContent =
-            'Permanently delete "' +
-            displayLabel +
-            '" from Google Calendar?' +
-            (recurringFlag ? ' This will delete the entire recurring yearly series.' : '');
-
-          var confirmActions = document.createElement('div');
-          confirmActions.className = 'inline-delete-confirm-actions';
-
-          var confirmDeleteBtn = document.createElement('button');
-          confirmDeleteBtn.type = 'button';
-          confirmDeleteBtn.className = 'btn-confirm-delete';
-          confirmDeleteBtn.dataset.action = 'confirm-delete';
-          confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
-          confirmDeleteBtn.setAttribute('aria-label', 'Confirm delete ' + displayLabel);
-
-          var cancelDeleteBtn = document.createElement('button');
-          cancelDeleteBtn.type = 'button';
-          cancelDeleteBtn.className = 'btn-cancel-delete';
-          cancelDeleteBtn.dataset.action = 'cancel-delete';
-          cancelDeleteBtn.textContent = 'Keep Event';
-          cancelDeleteBtn.addEventListener('click', function (e) {
-            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            deleteConfirmBox.classList.add('hidden');
+          var editDeleteConfirm = createInlineDeleteConfirmBox({
+            target: editTarget,
+            isCompanion: isCompanionEdit,
+            initiallyHidden: !startInDeleteConfirm,
+            onDismiss: function () {
+              editDeleteConfirm.box.classList.add('hidden');
+              if (typeof deleteBtn.focus === 'function') {
+                deleteBtn.focus();
+              }
+            },
+            onError: function (message) {
+              editFeedback.textContent = message;
+              editFeedback.classList.remove('hidden');
+            },
           });
-
-          confirmActions.appendChild(confirmDeleteBtn);
-          confirmActions.appendChild(cancelDeleteBtn);
-          deleteConfirmBox.appendChild(confirmText);
-          deleteConfirmBox.appendChild(confirmActions);
+          var deleteConfirmBox = editDeleteConfirm.box;
+          var confirmDeleteBtn = editDeleteConfirm.confirmDeleteBtn;
           form.appendChild(deleteConfirmBox);
 
           deleteBtn.addEventListener('click', function (e) {
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
             deleteConfirmBox.classList.remove('hidden');
+            scrollElementIntoViewNearest(deleteConfirmBox);
             if (typeof confirmDeleteBtn.focus === 'function') {
               confirmDeleteBtn.focus();
-            }
-          });
-
-          confirmDeleteBtn.addEventListener('click', async function (e) {
-            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            var storage = getStorage();
-            if (!storage || typeof storage.deleteCelebrationEvent !== 'function') {
-              editFeedback.textContent = 'Delete action unavailable.';
-              editFeedback.classList.remove('hidden');
-              return;
-            }
-            confirmDeleteBtn.disabled = true;
-            confirmDeleteBtn.textContent = 'Deleting...';
-            try {
-              var delRes = await storage.deleteCelebrationEvent(editTarget, { interactive: true });
-              if (delRes && delRes.ok) {
-                if (isCompanionEdit) {
-                  item.hasYearlyLinks = false;
-                  item.companionEventId = null;
-                  inlineEditHost.classList.add('hidden');
-                  inlineEditHost.innerHTML = '';
-                  renderCardCalendarActions();
-                  showCardFeedback('✓ Yearly reminder copy deleted.', false);
-                  return;
-                }
-
-                var deletedTargetId = delRes.targetEventId || editTarget.id;
-                if (Array.isArray(loadedCelebrations)) {
-                  loadedCelebrations = loadedCelebrations.filter(function (ev) {
-                    if (!ev) return false;
-                    if (ev.id === editTarget.id || ev.id === deletedTargetId) return false;
-                    if (
-                      delRes.isRecurring &&
-                      ev.recurringEventId &&
-                      ev.recurringEventId === deletedTargetId
-                    ) {
-                      return false;
-                    }
-                    return true;
-                  });
-                }
-                if (expandedCelebrationId === itemKey) {
-                  expandedCelebrationId = null;
-                }
-                syncToolbarBadge(currentSettings);
-                renderCelebrationsPage();
-
-                var undoSnap = delRes.undoSnapshot;
-                showUndoToast('Deleted ' + displayLabel, async function () {
-                  var undoStorage = getStorage();
-                  if (
-                    !undoStorage ||
-                    typeof undoStorage.restoreDeletedCelebrationEvent !== 'function'
-                  ) {
-                    return;
-                  }
-                  var restoreRes = await undoStorage.restoreDeletedCelebrationEvent(undoSnap, {
-                    interactive: true,
-                  });
-                  if (restoreRes && restoreRes.ok && restoreRes.celebration) {
-                    if (!Array.isArray(loadedCelebrations)) loadedCelebrations = [];
-                    loadedCelebrations.push(restoreRes.celebration);
-                    loadedCelebrations.sort(function (a, b) {
-                      return (a.daysUntil || 0) - (b.daysUntil || 0);
-                    });
-                    syncToolbarBadge(currentSettings);
-                    renderCelebrationsPage();
-                  }
-                });
-              } else {
-                editFeedback.textContent =
-                  (delRes && delRes.error) || 'Could not delete celebration.';
-                editFeedback.classList.remove('hidden');
-                confirmDeleteBtn.disabled = false;
-                confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
-              }
-            } catch (err) {
-              editFeedback.textContent = (err && err.message) || 'Could not delete celebration.';
-              editFeedback.classList.remove('hidden');
-              confirmDeleteBtn.disabled = false;
-              confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
             }
           });
 
@@ -5652,8 +5759,16 @@
           });
 
           inlineEditHost.appendChild(form);
-          if (!startInDeleteConfirm && typeof nameInput.focus === 'function') {
-            nameInput.focus();
+          if (startInDeleteConfirm) {
+            scrollElementIntoViewNearest(deleteConfirmBox);
+            if (typeof confirmDeleteBtn.focus === 'function') {
+              confirmDeleteBtn.focus();
+            }
+          } else {
+            scrollElementIntoViewNearest(inlineEditHost);
+            if (typeof nameInput.focus === 'function') {
+              nameInput.focus();
+            }
           }
         }
 
@@ -5663,6 +5778,7 @@
         };
 
         function renderCardCalendarActions() {
+          closeFooterDeleteConfirm();
           actionsRow.innerHTML = '';
 
           if (item.isReadOnly) {
@@ -5967,9 +6083,10 @@
           footerDeleteBtn.dataset.action = 'delete-event';
           footerDeleteBtn.textContent = '🗑 Delete';
           footerDeleteBtn.setAttribute('aria-label', 'Delete ' + dismissTitle);
+          footerDeleteBtn.setAttribute('aria-expanded', 'false');
           footerDeleteBtn.addEventListener('click', function (e) {
             e.stopPropagation();
-            renderInlineEditPanel(item, { isCompanionCopy: false, openDeleteConfirm: true });
+            renderFooterDeleteConfirm(item, footerDeleteBtn);
           });
 
           lifecycleRow.appendChild(footerEditBtn);
@@ -6076,6 +6193,7 @@
         footerRow.appendChild(calendarActionsSection);
         footerRow.appendChild(markSentBtn);
         footerActions.appendChild(footerRow);
+        footerActions.appendChild(footerDeleteConfirmHost);
         footerActions.appendChild(actionFeedback);
 
         accordionPanel.appendChild(inlineEditHost);

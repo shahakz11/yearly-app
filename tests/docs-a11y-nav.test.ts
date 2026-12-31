@@ -63,6 +63,10 @@ describe('Shared accessibility navigation, focus, landmarks, headings, tables, a
     expect(css).toContain(':focus-visible');
     expect(css).toContain('@supports not selector(:focus-visible)');
     expect(css).toContain('.mobile-menu-esc-hint');
+    expect(css).toContain('.keyboard-only-hint');
+    expect(css).toMatch(
+      /@media\s*\(\s*hover\s*:\s*hover\s*\)\s*and\s*\(\s*pointer\s*:\s*fine\s*\)/
+    );
 
     // contrast-tokens.css (WCAG 2.2 AA semantic color tokens)
     expect(css).toContain('--yearly-text-muted');
@@ -112,7 +116,7 @@ describe('Shared accessibility navigation, focus, landmarks, headings, tables, a
 
       expect(html).toMatch(/<nav\b[^>]*aria-label="Primary"[^>]*>/i);
       expect(html).toMatch(
-        /<div\b[^>]*id="mobile-menu"[^>]*>[\s\S]*?<nav\b[^>]*aria-label="Mobile navigation"[^>]*>[\s\S]*?<p\b[^>]*class="[^"]*\bmobile-menu-esc-hint\b[^"]*"[^>]*>/i
+        /<div\b[^>]*id="mobile-menu"[^>]*>[\s\S]*?<nav\b[^>]*aria-label="Mobile navigation"[^>]*>[\s\S]*?<p\b[^>]*class="[^"]*\bmobile-menu-esc-hint\b[^"]*\bkeyboard-only-hint\b[^"]*"[^>]*>/i
       );
       expect(html).toMatch(/\baria-current="page"/i);
       expect(html).not.toContain("menu.classList.toggle('hidden')");
@@ -238,6 +242,20 @@ describe('Shared accessibility navigation, focus, landmarks, headings, tables, a
     }
     expect(resultsHeadings).not.toContain(1);
     expect(resultsHeadings).not.toContain(4);
+
+    // #keyboard-hint uses shared .keyboard-only-hint class for touch-device gating
+    expect(html).toMatch(
+      /<p\b[^>]*id="keyboard-hint"[^>]*class="[^"]*\bkeyboard-only-hint\b[^"]*"[^>]*>/i
+    );
+
+    // #btn-toggle-motion has 44x44px mobile touch target (w-11 h-11) and quiz header includes Workspace CTA
+    const motionBtnMatch = html.match(/<button\b[^>]*id="btn-toggle-motion"[^>]*>/i);
+    expect(motionBtnMatch).not.toBeNull();
+    expect(motionBtnMatch![0]).toMatch(/\bw-11\b/);
+    expect(motionBtnMatch![0]).toMatch(/\bh-11\b/);
+    expect(html).toMatch(
+      /data-install-slot="quiz_header"[\s\S]*?data-install-role="secondary"[\s\S]*?Google Workspace™ Add-on/i
+    );
   });
 
   test('all decorative SVGs have aria-hidden="true" and focusable="false", and all brand logos across docs/ have alt=""', () => {

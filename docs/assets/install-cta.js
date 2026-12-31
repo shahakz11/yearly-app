@@ -174,7 +174,20 @@
     return '';
   }
 
+  function isBouquetCardSlot(slotName) {
+    return typeof slotName === 'string' && slotName.indexOf('bouquet_card_') === 0;
+  }
+
   function getPrimaryLabel(slotName, platform) {
+    if (isBouquetCardSlot(slotName)) {
+      if (platform === 'mobile' || platform === 'desktop_non_chromium') {
+        return 'via Google Workspace Add-on';
+      }
+      if (platform === 'desktop_edge') {
+        return 'on Edge via Chrome Web Store';
+      }
+      return 'via Chrome Web Store';
+    }
     if (platform === 'mobile' || platform === 'desktop_non_chromium') {
       return 'Install Workspace Add-on';
     }
@@ -193,7 +206,7 @@
 
   function getSecondaryLabel(slotName, platform) {
     if (platform === 'desktop_non_chromium') {
-      if (slotName === 'header') {
+      if (slotName === 'header' || slotName === 'quiz_header') {
         return 'Chrome Extension';
       }
       if (slotName === 'quiz_results') {
@@ -303,6 +316,21 @@
     }
   }
 
+  function setPrimaryLabel(primaryEl, slotName, text) {
+    if (!primaryEl) return;
+    if (isBouquetCardSlot(slotName)) {
+      var labelEl =
+        typeof primaryEl.querySelector === 'function'
+          ? primaryEl.querySelector('[data-install-label]')
+          : null;
+      if (labelEl) {
+        labelEl.textContent = text;
+      }
+      return;
+    }
+    setLabel(primaryEl, text);
+  }
+
   function updatePrimaryLink(primaryEl, slotName, context, approved) {
     if (!primaryEl) return;
     snapshotElementDefaults(primaryEl);
@@ -316,7 +344,7 @@
       primaryEl.setAttribute('target', '_blank');
       primaryEl.setAttribute('rel', 'noopener noreferrer');
       primaryEl.setAttribute('data-cta-target', 'workspace_marketplace');
-      setLabel(primaryEl, getPrimaryLabel(slotName, platform));
+      setPrimaryLabel(primaryEl, slotName, getPrimaryLabel(slotName, platform));
       toggleIcons(primaryEl, 'workspace');
       return;
     }
@@ -326,7 +354,7 @@
       primaryEl.setAttribute('target', '_blank');
       primaryEl.setAttribute('rel', 'noopener noreferrer');
       primaryEl.setAttribute('data-cta-target', 'chrome_web_store');
-      setLabel(primaryEl, getPrimaryLabel(slotName, platform));
+      setPrimaryLabel(primaryEl, slotName, getPrimaryLabel(slotName, platform));
       toggleIcons(primaryEl, 'chrome');
       return;
     }
@@ -336,7 +364,7 @@
     restoreLinkAttrs(primaryEl, CHROME_STORE_URL);
     var defaultLabel = primaryEl.getAttribute('data-install-default-label');
     if (defaultLabel) {
-      setLabel(primaryEl, defaultLabel);
+      setPrimaryLabel(primaryEl, slotName, defaultLabel);
     }
     toggleIcons(primaryEl, 'chrome');
   }
