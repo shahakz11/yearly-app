@@ -2456,7 +2456,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         .flatMap((s: any) => s.widgets)
         .filter((w: any) => w.type === 'ButtonSet')
         .flatMap((bs: any) => bs.buttons);
-      expect(emptyButtons.some((b: any) => b.text === 'Retry Connection')).toBe(true);
+      const retryConnBtn = emptyButtons.find((b: any) => b.text === 'Retry Connection');
+      expect(retryConnBtn).toBeDefined();
+      expect(retryConnBtn.onClickAction.functionName).toBe('onBackToHome');
+      const retryConnResp = AddOn.onBackToHome({});
+      expect(retryConnResp.type).toBe('ActionResponse');
+      expect(retryConnResp.navigation.popToRoot).toBe(true);
+      expect(retryConnResp.navigation.updateCard.type).toBe('Card');
       expect(
         emptyButtons.some(
           (b: any) => b.openLink && b.openLink.url === 'https://yearly.click/support.html'
@@ -2896,7 +2902,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         ])
       );
 
-      const healthCard = AddOn.onViewHealthLogsCard({});
+      const healthResp = AddOn.onViewHealthLogsCard({});
+      expect(healthResp.type).toBe('UniversalActionResponse');
+      expect(healthResp.cards).toHaveLength(1);
+      const healthCard = healthResp.cards[0];
+      expect(healthCard.type).toBe('Card');
       const fields = collectDecoratedTextFields(healthCard);
       const joined = fields.join('\n');
 
@@ -3026,7 +3036,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(btnSet.buttons.some((b: any) => b.text.includes('Sync Calendar'))).toBe(true);
     });
 
-    it('onTreatAsCelebration resolves the event, enriches it, and returns a celebration card', () => {
+    it('onTreatAsCelebration resolves the event, enriches it, and returns an ActionResponse updating to a celebration card', () => {
       const evt = MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_manual_celeb',
         summary: 'Dinner with Jordan',
@@ -3035,10 +3045,14 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         end: { date: '2026-10-16' },
       });
 
-      const card = AddOn.onTreatAsCelebration({
+      const response = AddOn.onTreatAsCelebration({
         parameters: { calendarId: 'primary', eventId: 'evt_manual_celeb' },
       });
 
+      expect(response.type).toBe('ActionResponse');
+      expect(response.notification.text).toContain('Dinner with Jordan');
+      expect(response.navigation).toBeDefined();
+      const card = response.navigation.updateCard;
       expect(card.type).toBe('Card');
       expect(card.header.subtitle).toContain("Dinner with Jordan's Celebration");
       expect(evt.description).toContain('At the Italian bistro');
@@ -3051,9 +3065,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(floristSection).toBeDefined();
     });
 
-    it('onTreatAsCelebration returns friendly empty card when eventId is missing, event is not found, or AutoGifterCore is unavailable', () => {
-      // Missing eventId -> no Retry button, Back to Home present
-      const missingIdCard = AddOn.onTreatAsCelebration({ parameters: {} });
+    it('onTreatAsCelebration returns ActionResponse with friendly empty card when eventId is missing, event is not found, or AutoGifterCore is unavailable, and wraps auth/error fallbacks', () => {
+      // Missing eventId -> ActionResponse with no Retry button, Back to Home present
+      const missingIdRes = AddOn.onTreatAsCelebration({ parameters: {} });
+      expect(missingIdRes.type).toBe('ActionResponse');
+      expect(missingIdRes.notification.text).toContain('No calendar event selected');
+      const missingIdCard = missingIdRes.navigation.updateCard;
+      expect(missingIdCard.type).toBe('Card');
       expect(missingIdCard.sections[0].header).toBe('Event Status');
       expect(missingIdCard.sections[0].widgets[0].text).toContain('No calendar event selected');
       const missingBtnSet = missingIdCard.sections[0].widgets.find(
@@ -3062,18 +3080,24 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(missingBtnSet.buttons.some((b: any) => b.text.includes('Retry'))).toBe(false);
       expect(missingBtnSet.buttons.some((b: any) => b.text.includes('Back to Home'))).toBe(true);
 
-      // Unresolvable event -> friendly notice + Retry + Back to Home
-      const notFoundCard = AddOn.onTreatAsCelebration({
+      // Unresolvable event -> ActionResponse with friendly notice + Retry (onRetryCalendarEventOpen) + Back to Home
+      const notFoundRes = AddOn.onTreatAsCelebration({
         parameters: { calendarId: 'primary', eventId: 'evt_missing_404' },
       });
+      expect(notFoundRes.type).toBe('ActionResponse');
+      expect(notFoundRes.notification.text).toContain("couldn't find");
+      const notFoundCard = notFoundRes.navigation.updateCard;
+      expect(notFoundCard.type).toBe('Card');
       expect(notFoundCard.sections[0].widgets[0].text).toContain('couldn&#39;t find');
       const notFoundBtnSet = notFoundCard.sections[0].widgets.find(
         (w: any) => w.type === 'ButtonSet'
       );
-      expect(notFoundBtnSet.buttons.some((b: any) => b.text.includes('Retry'))).toBe(true);
+      const notFoundRetryBtn = notFoundBtnSet.buttons.find((b: any) => b.text.includes('Retry'));
+      expect(notFoundRetryBtn).toBeDefined();
+      expect(notFoundRetryBtn.onClickAction.functionName).toBe('onRetryCalendarEventOpen');
       expect(notFoundBtnSet.buttons.some((b: any) => b.text.includes('Back to Home'))).toBe(true);
 
-      // Unavailable AutoGifterCore -> friendly notice
+      // Unavailable AutoGifterCore -> ActionResponse with friendly notice
       MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_no_core',
         summary: 'Coffee Chat',
@@ -3083,13 +3107,44 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const prevCore = (global as any).AutoGifterCore;
       (global as any).AutoGifterCore = null;
       try {
-        const noCoreCard = AddOn.onTreatAsCelebration({
+        const noCoreRes = AddOn.onTreatAsCelebration({
           parameters: { calendarId: 'primary', eventId: 'evt_no_core' },
         });
+        expect(noCoreRes.type).toBe('ActionResponse');
+        expect(noCoreRes.notification.text).toContain('starting up');
+        const noCoreCard = noCoreRes.navigation.updateCard;
+        expect(noCoreCard.type).toBe('Card');
         expect(noCoreCard.sections[0].header).toBe('Event Status');
         expect(noCoreCard.sections[0].widgets[0].text).toContain('starting up');
       } finally {
         (global as any).AutoGifterCore = prevCore;
+      }
+
+      // Authorization error with empty auth URL -> ActionResponse wrapping reauthorization card
+      const getSpy = jest.spyOn((global as any).Calendar.Events, 'get').mockImplementation(() => {
+        throw new Error('Authorization is required to perform that action.');
+      });
+      MockScriptApp.setAuthorizationUrl('');
+      try {
+        const authFallbackRes = AddOn.onTreatAsCelebration({
+          parameters: { calendarId: 'primary', eventId: 'evt_no_core' },
+        });
+        expect(authFallbackRes.type).toBe('ActionResponse');
+        expect(authFallbackRes.navigation.updateCard.type).toBe('Card');
+        expect(authFallbackRes.navigation.updateCard.header.subtitle).toBe(
+          'Authorization Required'
+        );
+        expect(JSON.stringify(authFallbackRes.navigation.updateCard)).toContain('Calendar Event');
+
+        // Authorization error with valid auth URL -> throws AuthorizationException
+        MockScriptApp.setAuthorizationUrl('https://accounts.google.com/o/oauth2/auth?client=treat');
+        expect(() =>
+          AddOn.onTreatAsCelebration({
+            parameters: { calendarId: 'primary', eventId: 'evt_no_core' },
+          })
+        ).toThrow(MockAuthorizationException);
+      } finally {
+        getSpy.mockRestore();
       }
     });
 
@@ -3148,7 +3203,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(btnSet).toBeDefined();
         const retryBtn = btnSet.buttons.find((b: any) => b.text.includes('Retry'));
         expect(retryBtn).toBeDefined();
-        expect(retryBtn.onClickAction.functionName).toBe('onCalendarEventOpen');
+        expect(retryBtn.onClickAction.functionName).toBe('onRetryCalendarEventOpen');
         expect(retryBtn.onClickAction.parameters).toEqual({
           calendarId: 'primary',
           eventId: 'evt_err_case',
@@ -3172,11 +3227,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         obsSpy.mockRestore();
       }
 
-      // Clicking Retry invokes onCalendarEventOpen with parameters and recovers cleanly
-      const recovered = AddOn.onCalendarEventOpen({
+      // Clicking Retry invokes onRetryCalendarEventOpen and returns an ActionResponse updating the card
+      const recoveredResp = AddOn.onRetryCalendarEventOpen({
         parameters: { calendarId: 'primary', eventId: 'evt_err_case' },
       });
-      expect(recovered.header.subtitle).toBe('No Celebration Detected');
+      expect(recoveredResp.type).toBe('ActionResponse');
+      expect(recoveredResp.navigation.updateCard.type).toBe('Card');
+      expect(recoveredResp.navigation.updateCard.header.subtitle).toBe('No Celebration Detected');
     });
 
     it('buildEmptyCard omits Retry when eventId is absent and always renders Back to Home', () => {
@@ -4781,14 +4838,14 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         (w: any) => w.type === 'ButtonSet'
       );
       const retryBtn = emptyBtnSet.buttons.find((b: any) => b.text.includes('Retry'));
-      expect(retryBtn.onClickAction.functionName).toBe('onCalendarEventOpen');
+      expect(retryBtn.onClickAction.functionName).toBe('onRetryCalendarEventOpen');
       expect(retryBtn.onClickAction.parameters).toEqual({
         calendarId: 'work_cal',
         eventId: 'evt_missing_123',
       });
     });
 
-    it('onOverrideAsCelebration enriches an editable unmatched event and updates card to buildCelebrationCard', () => {
+    it('onOverrideAsCelebration delegates to onTreatAsCelebration, enriches an editable unmatched event, and updates card to buildCelebrationCard', () => {
       const event = MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_mom_big_60',
         summary: "Mom's Big 60",
@@ -4813,16 +4870,18 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(event.description).toContain('Yearly');
     });
 
-    it('onOverrideAsCelebration shows notification and keeps card stable when event or AutoGifterCore is unavailable', () => {
+    it('onOverrideAsCelebration returns ActionResponse with notification and friendly recovery card when event or AutoGifterCore is unavailable', () => {
       const noIdRes = AddOn.onOverrideAsCelebration({ parameters: {} });
+      expect(noIdRes.type).toBe('ActionResponse');
       expect(noIdRes.notification.text).toContain('No calendar event selected');
-      expect(noIdRes.navigation).toBeNull();
+      expect(noIdRes.navigation.updateCard.type).toBe('Card');
 
       const missingEvtRes = AddOn.onOverrideAsCelebration({
         parameters: { calendarId: 'primary', eventId: 'evt_does_not_exist' },
       });
-      expect(missingEvtRes.notification.text).toContain('could not be found');
-      expect(missingEvtRes.navigation).toBeNull();
+      expect(missingEvtRes.type).toBe('ActionResponse');
+      expect(missingEvtRes.notification.text).toContain("couldn't find");
+      expect(missingEvtRes.navigation.updateCard.type).toBe('Card');
 
       MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_no_core',
@@ -4836,8 +4895,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         const noCoreRes = AddOn.onOverrideAsCelebration({
           parameters: { calendarId: 'primary', eventId: 'evt_no_core' },
         });
-        expect(noCoreRes.notification.text).toContain('could not finish loading');
-        expect(noCoreRes.navigation).toBeNull();
+        expect(noCoreRes.type).toBe('ActionResponse');
+        expect(noCoreRes.notification.text).toContain('starting up');
+        expect(noCoreRes.navigation.updateCard.type).toBe('Card');
       } finally {
         (global as any).AutoGifterCore = origCore;
       }
@@ -4849,7 +4909,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         .filter((w: any) => w.type === 'ButtonSet')
         .flatMap((w: any) => w.buttons);
       const retryWithEvent = withEventButtons.find((b: any) => b.text.includes('Retry'));
-      expect(retryWithEvent.onClickAction.functionName).toBe('onCalendarEventOpen');
+      expect(retryWithEvent.onClickAction.functionName).toBe('onRetryCalendarEventOpen');
       expect(retryWithEvent.onClickAction.parameters).toEqual({
         calendarId: 'primary',
         eventId: 'evt_retry_1',
@@ -6398,6 +6458,44 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         if ((global as any).ReminderHelper && (global as any).ReminderHelper.resetCache) {
           (global as any).ReminderHelper.resetCache();
         }
+      }
+    });
+
+    it('onQuickAddCelebration wraps authorization fallback card in ActionResponse with Quick Add Celebration context and throws AuthorizationException when consent URL exists', () => {
+      const insertSpy = jest
+        .spyOn((global as any).Calendar.Events, 'insert')
+        .mockImplementation(() => {
+          throw new Error('Authorization is required to perform that action.');
+        });
+      const formEvent = {
+        formInputs: {
+          quickAddName: ['Jordan'],
+          quickAddOccasion: ['birthday'],
+          quickAddMonth: ['6'],
+          quickAddDay: ['14'],
+          quickAddRepeatYearly: ['true'],
+        },
+      };
+
+      try {
+        // Fallback path when no authorization URL is available -> ActionResponse with updateCard
+        MockScriptApp.setAuthorizationUrl('');
+        const fallbackRes = AddOn.onQuickAddCelebration(formEvent);
+        expect(fallbackRes.type).toBe('ActionResponse');
+        expect(fallbackRes.navigation).toBeDefined();
+        expect(fallbackRes.navigation.updateCard.type).toBe('Card');
+        expect(fallbackRes.navigation.updateCard.header.subtitle).toBe('Authorization Required');
+        const serialized = JSON.stringify(fallbackRes.navigation.updateCard);
+        expect(serialized).toContain('Quick Add Celebration');
+        expect(serialized).not.toContain('[object Object]');
+
+        // OAuth consent path when authorization URL is available -> throws AuthorizationException
+        MockScriptApp.setAuthorizationUrl(
+          'https://accounts.google.com/o/oauth2/auth?client=quickadd'
+        );
+        expect(() => AddOn.onQuickAddCelebration(formEvent)).toThrow(MockAuthorizationException);
+      } finally {
+        insertSpy.mockRestore();
       }
     });
   });
