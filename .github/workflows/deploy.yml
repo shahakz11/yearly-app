@@ -43,6 +43,7 @@ jobs:
   verify-pages-bundle:
     name: Verify GitHub Pages Bundle (docs/)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -120,6 +121,7 @@ jobs:
   verify-extension-package:
     name: Verify Chrome Extension Package
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -192,6 +194,7 @@ jobs:
   verify-gas-bundle:
     name: Verify Google Apps Script Bundle (gas/)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -269,6 +272,7 @@ jobs:
   deploy-pr-verification-gate:
     name: Deploy PR Verification Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: always()
     needs:
       - verify-pages-bundle
@@ -315,6 +319,7 @@ jobs:
   deploy-pages:
     name: Deploy GitHub Pages (yearly.click)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs:
       - ci-gate
       - lint-gate
@@ -419,6 +424,7 @@ jobs:
   deploy-extension:
     name: Package & Publish Chrome Extension
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs:
       - ci-gate
       - lint-gate
@@ -728,6 +734,7 @@ jobs:
   deploy-gas:
     name: Deploy Google Apps Script (clasp)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs:
       - ci-gate
       - lint-gate
@@ -840,6 +847,7 @@ jobs:
   package-gas-bundle:
     name: Package & Attest GAS Bundle
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs:
       - ci-gate
       - lint-gate
