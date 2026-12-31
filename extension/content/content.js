@@ -710,12 +710,18 @@
       ) {
         try {
           chrome.runtime.sendMessage({ type: actionType, event: eventPayload }, function () {
-            // Swallow runtime.lastError if background worker is unavailable
             if (chrome.runtime && chrome.runtime.lastError) {
+              captureContentError(
+                'notifyBackgroundReminderUpdate',
+                chrome.runtime.lastError.message || 'Background reminder update failed',
+                { actionType: actionType }
+              );
               return;
             }
           });
-        } catch (_) {}
+        } catch (err) {
+          captureContentError('notifyBackgroundReminderUpdate', err, { actionType: actionType });
+        }
       }
     }
 
@@ -733,11 +739,14 @@
         try {
           chrome.runtime.sendMessage(message, function (response) {
             if (chrome.runtime && chrome.runtime.lastError) {
+              var runtimeErrMsg =
+                chrome.runtime.lastError.message || 'Could not reach extension background service.';
+              captureContentError('sendBackgroundCelebrationMessage', runtimeErrMsg, {
+                actionType: actionType,
+              });
               resolve({
                 ok: false,
-                error:
-                  chrome.runtime.lastError.message ||
-                  'Could not reach extension background service.',
+                error: runtimeErrMsg,
               });
               return;
             }
@@ -748,6 +757,7 @@
             resolve(response);
           });
         } catch (err) {
+          captureContentError('sendBackgroundCelebrationMessage', err, { actionType: actionType });
           resolve({ ok: false, error: err && err.message ? err.message : String(err) });
         }
       });
@@ -2156,6 +2166,19 @@
       } catch (_e) {
         return null;
       }
+    }
+
+    function captureContentError(action, errOrMessage, meta) {
+      var telemetry = getTelemetry();
+      if (!telemetry || typeof telemetry.captureError !== 'function') return;
+      try {
+        var err =
+          errOrMessage instanceof Error
+            ? errOrMessage
+            : new Error(String(errOrMessage || 'Content script error'));
+        var details = Object.assign({ action: action }, meta || {});
+        telemetry.captureError('ContentScript', err, details, 'extension_content');
+      } catch (_) {}
     }
 
     function getChipRawSignature(chip) {
@@ -6390,7 +6413,8 @@
             scheduleRepositionTrackedBadges();
           });
           mainResizeObserver.observe(resizeTarget);
-        } catch (_) {
+        } catch (err) {
+          captureContentError('resizeObserverInit', err);
           mainResizeObserver = null;
         }
       }
@@ -6417,7 +6441,9 @@
               refreshTrackedBadgeThemes();
             });
           }
-        } catch (_) {}
+        } catch (err) {
+          captureContentError('colorSchemeListenerInit', err);
+        }
       }
 
       return currentObserver;

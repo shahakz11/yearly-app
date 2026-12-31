@@ -6633,6 +6633,127 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     });
   });
 
+  describe('Telemetry error instrumentation and deferred diagnostics blob revocation', () => {
+    it('emits PII-redacted captureError entries on switch account, disconnect, refresh calendars, undo, and diagnostics export failures', async () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const Telemetry = require('../../extension/core/telemetry.js');
+      (global as any).AutoGifterTelemetry = Telemetry;
+      await Telemetry.clearStoredLogs();
+
+      const realStorage = require('../../extension/storage.js');
+      const mockStorage = Object.assign({}, realStorage, {
+        getSettings: jest.fn().mockResolvedValue({}),
+        getCachedCelebrations: jest.fn().mockReturnValue([]),
+        getCachedCelebrationsAsync: jest.fn().mockResolvedValue([]),
+        getCelebrationHistory: jest.fn().mockResolvedValue([]),
+        listEnrichmentSnapshots: jest.fn().mockResolvedValue([]),
+        loadCelebrations: jest.fn().mockResolvedValue({ celebrations: [] }),
+        switchGoogleAccount: jest
+          .fn()
+          .mockRejectedValue(new Error('Switch failed for bob@example.com')),
+        disconnectGoogleAccount: jest
+          .fn()
+          .mockRejectedValue(new Error('Disconnect failed with ya29.secret_tok')),
+        fetchCalendarList: jest
+          .fn()
+          .mockRejectedValue(new Error("Refresh failed for Sarah's Birthday")),
+        undoAllRecentEdits: jest.fn().mockRejectedValue(new Error('Undo failed')),
+      });
+      (global as any).AutoGifterStorage = mockStorage;
+
+      try {
+        await popup.init();
+        await popup.handleSwitchAccount();
+        await popup.handleDisconnectAccount();
+        await popup.handleRefreshCalendars();
+
+        const undoBtn = env.document.getElementById('undoAllRecentEditsBtn');
+        if (undoBtn) {
+          undoBtn.dispatchEvent(new MockEvent('click'));
+          await new Promise((r) => setTimeout(r, 15));
+        }
+
+        // Trigger diagnostics export failure
+        const origExport = Telemetry.exportDiagnosticsJson;
+        Telemetry.exportDiagnosticsJson = jest
+          .fn()
+          .mockRejectedValueOnce(new Error('Export failure'));
+        const exportBtn = env.document.getElementById('exportDiagnosticsBtn')!;
+        exportBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 15));
+        Telemetry.exportDiagnosticsJson = origExport;
+
+        await Telemetry.flush();
+        const logs = await Telemetry.getStoredLogs();
+        const popupErrors = logs.filter((e: any) => e.component === 'Popup');
+        const actions = popupErrors.map((e: any) => e.meta && e.meta.action);
+
+        expect(actions).toContain('switchAccount');
+        expect(actions).toContain('disconnectAccount');
+        expect(actions).toContain('refreshCalendars');
+        expect(actions).toContain('exportDiagnostics');
+
+        const serialized = JSON.stringify(popupErrors);
+        expect(serialized).not.toContain('bob@example.com');
+        expect(serialized).not.toContain('ya29.secret_tok');
+        expect(serialized).not.toContain("Sarah's Birthday");
+      } finally {
+        delete (global as any).AutoGifterTelemetry;
+        delete (global as any).AutoGifterStorage;
+        warnSpy.mockRestore();
+        errSpy.mockRestore();
+      }
+    });
+
+    it('defers URL.revokeObjectURL(url) asynchronously after a.click() in handleExportDiagnostics()', async () => {
+      const mockTelemetry = {
+        exportDiagnosticsJson: jest.fn().mockResolvedValue('{"logCount":0,"logs":[]}'),
+      };
+      (global as any).AutoGifterTelemetry = mockTelemetry;
+
+      const createObjectURLSpy = jest.fn().mockReturnValue('blob:deferred-diag-url');
+      const revokeObjectURLSpy = jest.fn();
+      const prevCreateObjectURL = (URL as any).createObjectURL;
+      const prevRevokeObjectURL = (URL as any).revokeObjectURL;
+      (URL as any).createObjectURL = createObjectURLSpy;
+      (URL as any).revokeObjectURL = revokeObjectURLSpy;
+
+      let revokedDuringClick = false;
+      const origCreateElement = env.document.createElement.bind(env.document);
+      jest.spyOn(env.document, 'createElement').mockImplementation((tag: string) => {
+        const el: any = origCreateElement(tag);
+        if (tag.toLowerCase() === 'a') {
+          el.click = jest.fn(() => {
+            revokedDuringClick = revokeObjectURLSpy.mock.calls.length > 0;
+          });
+        }
+        return el;
+      });
+
+      try {
+        await popup.init();
+        const exportBtn = env.document.getElementById('exportDiagnosticsBtn')!;
+        exportBtn.dispatchEvent(new MockEvent('click'));
+
+        // Immediately after microtasks settle, a.click() has run but revokeObjectURL must NOT have fired synchronously
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(revokedDuringClick).toBe(false);
+        expect(revokeObjectURLSpy).not.toHaveBeenCalled();
+
+        // After the short timer elapses, URL.revokeObjectURL is invoked
+        await new Promise((r) => setTimeout(r, 20));
+        expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:deferred-diag-url');
+      } finally {
+        delete (global as any).AutoGifterTelemetry;
+        (URL as any).createObjectURL = prevCreateObjectURL;
+        (URL as any).revokeObjectURL = prevRevokeObjectURL;
+        jest.restoreAllMocks();
+      }
+    });
+  });
+
   describe('Data & Backup Controls in Settings Drawer', () => {
     it('exports JSON and CSV backup files, previews and merges restored backups, and surfaces Chrome sync quota notices', async () => {
       await storage.saveRecipientProfile('Jordan Lee', {

@@ -772,4 +772,154 @@ describe('Chrome Extension Telemetry Suite (extension/core/telemetry.js)', () =>
       expect(stored.map((e: any) => e.message)).toEqual(['batch-1', 'batch-2']);
     });
   });
+
+  describe('Service worker message routing, fallback, and enriched diagnostics export', () => {
+    afterEach(() => {
+      if (Telemetry && typeof Telemetry.setStorageWriter === 'function') {
+        Telemetry.setStorageWriter(null);
+      }
+      delete (global as any).window;
+      delete (global as any).self;
+    });
+
+    it('routes flush() and clearStoredLogs() through chrome.runtime.sendMessage in non-background contexts', async () => {
+      (global as any).window = {
+        location: { href: 'chrome-extension://test-ext/popup/popup.html' },
+      };
+      (global as any).chrome.storage.local.set.mockClear();
+
+      const sentMessages: any[] = [];
+      (global as any).chrome.runtime = {
+        sendMessage: jest.fn((msg: any, cb: (res: any) => void) => {
+          sentMessages.push(msg);
+          if (msg.action === 'TELEMETRY_APPEND_LOGS') {
+            const existing = mockStorageStore[Telemetry.LOGS_STORAGE_KEY] || [];
+            mockStorageStore[Telemetry.LOGS_STORAGE_KEY] = existing.concat(msg.entries).slice(-200);
+            cb({ ok: true, count: mockStorageStore[Telemetry.LOGS_STORAGE_KEY].length });
+            return;
+          }
+          if (msg.action === 'TELEMETRY_CLEAR_LOGS') {
+            mockStorageStore[Telemetry.LOGS_STORAGE_KEY] = [];
+            cb({ ok: true });
+            return;
+          }
+          cb({ ok: false });
+        }),
+      };
+
+      Telemetry.log('INFO', 'Popup', 'Routed popup event');
+      await Telemetry.flush();
+
+      expect(sentMessages.some((m) => m.action === 'TELEMETRY_APPEND_LOGS')).toBe(true);
+      expect((global as any).chrome.storage.local.set).not.toHaveBeenCalled();
+      expect(mockStorageStore[Telemetry.LOGS_STORAGE_KEY]).toHaveLength(1);
+      expect(mockStorageStore[Telemetry.LOGS_STORAGE_KEY][0].message).toBe('Routed popup event');
+
+      await Telemetry.clearStoredLogs();
+      expect(sentMessages.some((m) => m.action === 'TELEMETRY_CLEAR_LOGS')).toBe(true);
+      expect(mockStorageStore[Telemetry.LOGS_STORAGE_KEY]).toEqual([]);
+    });
+
+    it('falls back safely to direct chrome.storage.local writes when sendMessage returns runtime.lastError or throws', async () => {
+      (global as any).window = {
+        location: { href: 'https://calendar.google.com/calendar/u/0/r' },
+      };
+
+      // Case 1: runtime.lastError
+      (global as any).chrome.runtime = {
+        lastError: null as any,
+        sendMessage: jest.fn((_msg: any, cb: (res: any) => void) => {
+          (global as any).chrome.runtime.lastError = {
+            message: 'Could not establish connection. Receiving end does not exist.',
+          };
+          cb(undefined);
+          (global as any).chrome.runtime.lastError = null;
+        }),
+      };
+
+      Telemetry.log('INFO', 'ContentScript', 'Fallback on runtime error');
+      await Telemetry.flush();
+
+      let stored = await Telemetry.getStoredLogs();
+      expect(stored.map((e: any) => e.message)).toContain('Fallback on runtime error');
+
+      // Case 2: sendMessage throws synchronously
+      (global as any).chrome.runtime.sendMessage = jest.fn(() => {
+        throw new Error('Extension context invalidated');
+      });
+
+      Telemetry.log('INFO', 'ContentScript', 'Fallback on sendMessage throw');
+      await Telemetry.flush();
+
+      stored = await Telemetry.getStoredLogs();
+      expect(stored.map((e: any) => e.message)).toContain('Fallback on sendMessage throw');
+
+      // clearStoredLogs also falls back safely when sendMessage throws
+      await Telemetry.clearStoredLogs();
+      stored = await Telemetry.getStoredLogs();
+      expect(stored).toEqual([]);
+    });
+
+    it('enriches exportDiagnosticsJson() with extensionVersion, PII-redacted syncStatus, and alarmState', async () => {
+      mockStorageStore.yearly_sync_status = {
+        inProgress: false,
+        lastSyncTime: 1735600000000,
+        celebrationCount: 4,
+        lastError:
+          "Failed syncing Clara Oswald's Birthday for clara@example.com with ya29.a0AfH6SMB_secret_token",
+      };
+
+      (global as any).chrome.runtime = {
+        getManifest: jest.fn(() => ({ version: '1.0.67' })),
+      };
+      (global as any).chrome.alarms = {
+        get: jest.fn((name: string, cb: (alarm: any) => void) => {
+          if (name === 'yearly_periodic_sync') {
+            cb({
+              name: 'yearly_periodic_sync',
+              scheduledTime: 1735686400000,
+              periodInMinutes: 1440,
+            });
+          } else {
+            cb(null);
+          }
+        }),
+      };
+
+      Telemetry.log('ERROR', 'CalendarSync', 'Sync failed');
+      await Telemetry.flush();
+
+      const jsonStr = await Telemetry.exportDiagnosticsJson();
+      const parsed = JSON.parse(jsonStr);
+
+      expect(parsed.exportedAt).toBeDefined();
+      expect(parsed.extensionVersion).toBe('1.0.67');
+      expect(parsed.environment).toBeDefined();
+      expect(parsed.logCount).toBe(1);
+      expect(parsed.outboundClicks).toBeDefined();
+      expect(Array.isArray(parsed.logs)).toBe(true);
+      expect(parsed.alarmState).toEqual({
+        name: 'yearly_periodic_sync',
+        scheduledTime: 1735686400000,
+        periodInMinutes: 1440,
+      });
+      expect(parsed.syncStatus).toBeDefined();
+      expect(parsed.syncStatus.celebrationCount).toBe(4);
+      expect(jsonStr).not.toContain('clara@example.com');
+      expect(jsonStr).not.toContain('Clara Oswald');
+      expect(jsonStr).not.toContain('ya29.a0AfH6SMB_secret_token');
+    });
+
+    it('gracefully handles missing chrome.runtime.getManifest and chrome.alarms in Node environments', async () => {
+      delete (global as any).chrome.runtime;
+      delete (global as any).chrome.alarms;
+
+      const jsonStr = await Telemetry.exportDiagnosticsJson();
+      const parsed = JSON.parse(jsonStr);
+
+      expect(parsed.extensionVersion).toBe('unknown');
+      expect(parsed.syncStatus).toBeNull();
+      expect(parsed.alarmState).toBeNull();
+    });
+  });
 });

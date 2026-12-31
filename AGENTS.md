@@ -94,18 +94,19 @@ npm run test:e2e
 
 ## Governance GitHub App Credentials
 
-Repository governance workflows (`.github/workflows/sync_branch_protection.yml`, `.github/workflows/sync-repo-metadata.yml`, and `.github/workflows/auto-update-prs.yml`) authenticate using short-lived GitHub App installation tokens minted via `actions/create-github-app-token` rather than long-lived PATs:
+Repository governance workflows (`.github/workflows/sync_branch_protection.yml`, `.github/workflows/sync-repo-metadata.yml`, `.github/workflows/auto-update-prs.yml`, and `.github/workflows/auto-merge-prs.yml`) authenticate using short-lived GitHub App installation tokens minted via `actions/create-github-app-token` rather than long-lived PATs:
 
 - **Repository variable**: `GOVERNANCE_APP_ID` (GitHub App ID)
 - **Repository secret**: `GOVERNANCE_APP_PRIVATE_KEY` (GitHub App PEM private key)
 - **Required GitHub App repository permissions**:
   - **Administration**: Read and write (`.github/workflows/sync_branch_protection.yml` and `.github/workflows/sync-repo-metadata.yml` request `permission-administration: read` for `mode=audit` and `permission-administration: write` for `mode=apply`)
-  - **Contents**: Read and write (`.github/workflows/auto-update-prs.yml` requests `permission-contents: write` so branch updates trigger `pull_request` CI checks)
-  - **Pull requests**: Read and write (`.github/workflows/auto-update-prs.yml` requests `permission-pull-requests: write`)
-  - **Workflows**: Read and write *(optional — required only if `.github/workflows/auto-update-prs.yml` should update PRs that modify `.github/workflows/*`; otherwise HTTP 403 is logged and skipped)*
+  - **Contents**: Read and write (`.github/workflows/auto-update-prs.yml` and `.github/workflows/auto-merge-prs.yml` request `permission-contents: write` so branch updates trigger `pull_request` CI checks and bot merges trigger downstream `on: push` workflows on `main`)
+  - **Pull requests**: Read and write (`.github/workflows/auto-update-prs.yml` and `.github/workflows/auto-merge-prs.yml` request `permission-pull-requests: write`)
+  - **Workflows**: Read and write *(optional — required only if `.github/workflows/auto-update-prs.yml` or `.github/workflows/auto-merge-prs.yml` should update or merge PRs that modify `.github/workflows/*`; otherwise HTTP 403 is logged and skipped)*
 - **Missing-credential fallback & fail-fast behavior**:
   - `.github/workflows/sync_branch_protection.yml` and `.github/workflows/sync-repo-metadata.yml` validate `vars.GOVERNANCE_APP_ID` and `secrets.GOVERNANCE_APP_PRIVATE_KEY` up front. When either credential is absent, scheduled runs and read-only audits skip `actions/create-github-app-token`, emit a warning with setup instructions in `$GITHUB_STEP_SUMMARY`, and fall back to a read-only drift audit using `github.token`. In `.github/workflows/sync_branch_protection.yml`, requesting `mode=apply` via `workflow_dispatch` without App credentials still fails fast (`exit 1`).
   - `.github/workflows/auto-update-prs.yml` skips token minting and branch updates on `push` events when App credentials are absent, emitting a single `::warning::` annotation and setup instructions in `$GITHUB_STEP_SUMMARY`; manual `workflow_dispatch` runs still fail fast (`exit 1`) when credentials are missing.
+  - `.github/workflows/auto-merge-prs.yml` emits a warning annotation, appends setup guidance to `$GITHUB_STEP_SUMMARY`, and falls back to `GITHUB_TOKEN` when credentials are absent so PR auto-merge still succeeds.
 - **One-command local bootstrap**: After creating and installing the GitHub App on the repository (one-time manual GitHub UI step), run `npm run bootstrap:governance -- --dry-run` to validate `.github/rulesets/main-branch-protection.json` (including pinned `integration_id` values) and `.github/repository-metadata.json` and preview all actions, then run `npm run bootstrap:governance -- --app-id <APP_ID> --private-key-file <PATH_TO_PEM>` using an authenticated `gh` CLI session with admin access to apply the ruleset, warn if overlapping classic branch protection is active on `main`, apply `.github/repository-metadata.json` (`homepage` and `topics`), store `GOVERNANCE_APP_ID` and `GOVERNANCE_APP_PRIVATE_KEY`, and dispatch dry-run checks for all three governance workflows.
 
 ## Guardrails & Notes

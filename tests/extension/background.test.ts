@@ -1889,4 +1889,166 @@ describe('Startup/alarm sync gating and stale sync state recovery (extension/bac
     expect(observedLocks[2].heartbeatAt).toBeGreaterThan(observedLocks[1].heartbeatAt);
     expect(sessionStore[bg.SYNC_LOCK_KEY]).toBeUndefined();
   });
+
+  describe('Serialized telemetry write queue (TELEMETRY_APPEND_LOGS / TELEMETRY_CLEAR_LOGS)', () => {
+    it('serializes concurrent flushes from popup, content, and background contexts without losing entries', async () => {
+      const env = setupMockEnvironment();
+      const localStore: Record<string, any> = {};
+
+      // Introduce asynchronous jitter to expose any unserialized read-modify-write races
+      env.chrome.storage.local.get = jest.fn((keys: any, cb: (res: any) => void) => {
+        const delay = Math.floor(Math.random() * 8) + 1;
+        setTimeout(() => {
+          const out: Record<string, any> = {};
+          const keyList = Array.isArray(keys) ? keys : [keys];
+          keyList.forEach((k: string) => {
+            if (localStore[k] !== undefined) {
+              out[k] = Array.isArray(localStore[k]) ? localStore[k].slice() : localStore[k];
+            }
+          });
+          cb(out);
+        }, delay);
+      });
+      env.chrome.storage.local.set = jest.fn((items: Record<string, any>, cb?: () => void) => {
+        const delay = Math.floor(Math.random() * 8) + 1;
+        setTimeout(() => {
+          Object.assign(localStore, items);
+          if (cb) cb();
+        }, delay);
+      });
+
+      jest.resetModules();
+      const piiRedactor = require('../../extension/core/piiRedactor.js');
+      (global as any).AutoGifterPiiRedactor = piiRedactor;
+      const bgTelemetry = require('../../extension/core/telemetry.js');
+      (global as any).AutoGifterTelemetry = bgTelemetry;
+      const bg = require('../../extension/background.js');
+
+      const onMessageListener = env.chrome.runtime.onMessage._listeners[0];
+      expect(typeof onMessageListener).toBe('function');
+
+      function sendToBg(message: any): Promise<any> {
+        return new Promise((resolve) => {
+          const keepOpen = onMessageListener(message, {}, (res: any) => resolve(res));
+          expect(keepOpen).toBe(true);
+        });
+      }
+
+      try {
+        // Fire 15 concurrent writes across popup, content, and background contexts
+        const ops: Array<Promise<any>> = [];
+        for (let i = 0; i < 5; i++) {
+          ops.push(
+            sendToBg({
+              action: 'TELEMETRY_APPEND_LOGS',
+              entries: [
+                {
+                  surface: 'extension_popup',
+                  severity: 'ERROR',
+                  component: 'Popup',
+                  message: `popup-${i} for alice@example.com`,
+                  meta: { recipientName: 'Alice Smith' },
+                },
+              ],
+            })
+          );
+          ops.push(
+            sendToBg({
+              type: 'TELEMETRY_APPEND_LOGS',
+              entries: [
+                {
+                  surface: 'extension_content',
+                  severity: 'ERROR',
+                  component: 'ContentScript',
+                  message: `content-${i}`,
+                  meta: {},
+                },
+              ],
+            })
+          );
+          ops.push(
+            bg.appendTelemetryLogs([
+              {
+                surface: 'extension_background',
+                severity: 'ERROR',
+                component: 'BackgroundWorker',
+                message: `bg-${i}`,
+                meta: {},
+              },
+            ])
+          );
+        }
+
+        const results = await Promise.all(ops);
+        results.forEach((r) => expect(r.ok).toBe(true));
+
+        const stored = localStore.autogifter_telemetry_logs || [];
+        expect(stored).toHaveLength(15);
+
+        const serialized = JSON.stringify(stored);
+        expect(serialized).not.toContain('alice@example.com');
+        expect(serialized).not.toContain('Alice Smith');
+        for (let i = 0; i < 5; i++) {
+          expect(stored.some((e: any) => e.message.startsWith(`popup-${i}`))).toBe(true);
+          expect(stored.some((e: any) => e.message === `content-${i}`)).toBe(true);
+          expect(stored.some((e: any) => e.message === `bg-${i}`)).toBe(true);
+        }
+
+        // Verify TELEMETRY_CLEAR_LOGS clears stored logs cleanly
+        const clearRes = await sendToBg({ action: 'TELEMETRY_CLEAR_LOGS' });
+        expect(clearRes.ok).toBe(true);
+        expect(localStore.autogifter_telemetry_logs).toEqual([]);
+      } finally {
+        bgTelemetry.setStorageWriter(null);
+        delete (global as any).AutoGifterTelemetry;
+        delete (global as any).AutoGifterPiiRedactor;
+      }
+    });
+
+    it('enforces the 200-entry cap and recovers from storage errors without stalling the queue', async () => {
+      const env = setupMockEnvironment();
+      const localStore: Record<string, any> = {};
+      let failOnce = true;
+
+      env.chrome.storage.local.get = jest.fn((keys: any, cb: (res: any) => void) => {
+        const keyList = Array.isArray(keys) ? keys : [keys];
+        if (failOnce && keyList.includes('autogifter_telemetry_logs')) {
+          failOnce = false;
+          env.chrome.runtime.lastError = { message: 'Transient read error' };
+          cb({});
+          env.chrome.runtime.lastError = null;
+          return;
+        }
+        const out: Record<string, any> = {};
+        keyList.forEach((k: string) => {
+          if (localStore[k] !== undefined) out[k] = localStore[k];
+        });
+        cb(out);
+      });
+      env.chrome.storage.local.set = jest.fn((items: Record<string, any>, cb?: () => void) => {
+        Object.assign(localStore, items);
+        if (cb) cb();
+      });
+
+      jest.resetModules();
+      const bg = require('../../extension/background.js');
+
+      const failedRes = await bg.appendTelemetryLogs([{ message: 'will-fail' }]);
+      expect(failedRes.ok).toBe(false);
+
+      // Subsequent write succeeds and caps at 200 entries
+      const batch = Array.from({ length: 210 }, (_, idx) => ({
+        severity: 'INFO',
+        component: 'CapTest',
+        message: `entry-${idx}`,
+        meta: {},
+      }));
+      const okRes = await bg.appendTelemetryLogs(batch);
+      expect(okRes.ok).toBe(true);
+      expect(okRes.count).toBe(200);
+      expect(localStore.autogifter_telemetry_logs).toHaveLength(200);
+      expect(localStore.autogifter_telemetry_logs[0].message).toBe('entry-10');
+      expect(localStore.autogifter_telemetry_logs[199].message).toBe('entry-209');
+    });
+  });
 });
