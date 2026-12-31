@@ -493,10 +493,10 @@ export async function handleDownloadStoryCard(score, tier, shareUrl, options = {
           if (typeof showToast === 'function') {
             showToast('9:16 Story card shared! 📸');
           }
-          return;
+          return true;
         } catch (shareErr) {
           if (shareErr && shareErr.name === 'AbortError') {
-            return;
+            return false;
           }
           // Fall through to inline preview modal on non-abort share error
         }
@@ -504,10 +504,12 @@ export async function handleDownloadStoryCard(score, tier, shareUrl, options = {
     }
 
     openStoryPreviewModal(blob, filename);
+    return true;
   } catch (_err) {
     if (typeof showToast === 'function') {
       showToast('Could not generate Story card — try again');
     }
+    return false;
   }
 }
 

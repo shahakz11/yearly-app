@@ -718,6 +718,14 @@
     return urlObj.origin === window.location.origin;
   }
 
+  function isInternalQuizUrl(urlObj) {
+    if (!isInternalYearlyUrl(urlObj)) {
+      return false;
+    }
+    var pathname = (urlObj.pathname || '').toLowerCase();
+    return pathname === '/quiz' || pathname === '/quiz/' || pathname === '/quiz/index.html';
+  }
+
   function isChromeWebStoreUrl(urlObj) {
     return Boolean(urlObj && (urlObj.hostname || '').toLowerCase() === 'chromewebstore.google.com');
   }
@@ -982,6 +990,26 @@
           floristParams.dcode = floristDcode;
         }
         window.gtag('event', 'floristone_outbound_click', floristParams);
+      }
+      return;
+    }
+
+    if (isInternalQuizUrl(urlObj)) {
+      var explicitQuizCtaLocation = anchor.getAttribute('data-cta-location');
+      var anchorId = anchor.getAttribute('id') || anchor.id || '';
+      if (
+        explicitQuizCtaLocation &&
+        explicitQuizCtaLocation.trim() &&
+        anchorId !== 'hero-mobile-quiz-cta' &&
+        anchorId !== 'desktop-quiz-band-cta'
+      ) {
+        trackEvent('hub_quiz_cta_click', {
+          event_category: 'quiz_entry',
+          cta_location: explicitQuizCtaLocation.trim(),
+          link_url: urlObj.toString(),
+          page_path: (window.location && window.location.pathname) || '/',
+          transport_type: 'beacon',
+        });
       }
       return;
     }
