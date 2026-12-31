@@ -5713,7 +5713,13 @@
       }
 
       var calendarId = eventItem.calendarId || 'primary';
-      var snapshot = await getEnrichmentSnapshot(calendarId, eventItem.id);
+      var hasPreloadedSnapshot =
+        Object.prototype.hasOwnProperty.call(opts, 'snapshot') && opts.snapshot !== undefined;
+      var snapshot = hasPreloadedSnapshot
+        ? opts.snapshot
+        : await getEnrichmentSnapshot(calendarId, eventItem.id);
+      var deferStorageWrite = Boolean(opts.deferStorageWrite);
+      var snapshotKey = (snapshot && snapshot.key) || buildSnapshotKey(calendarId, eventItem.id);
       var companionEventId =
         (snapshot && snapshot.companionEventId) || eventItem.companionEventId || null;
       var companionCalendarId = (snapshot && snapshot.companionCalendarId) || 'primary';
@@ -5747,19 +5753,27 @@
             return { ok: false, error: delRes.error };
           }
 
-          await removeEnrichmentSnapshot(calendarId, eventItem.id);
-          await updateCachedCelebration(eventItem.id, {
+          var companionCachePatch = {
             hasYearlyLinks: false,
             companionEventId: null,
-          });
+          };
+          if (!deferStorageWrite) {
+            await removeEnrichmentSnapshot(calendarId, eventItem.id);
+            await updateCachedCelebration(eventItem.id, companionCachePatch);
+          }
 
-          return {
+          var companionResult = {
             ok: true,
             mode: 'companion_deleted',
             eventId: eventItem.id,
             calendarId: calendarId,
             companionEventId: companionEventId,
           };
+          if (deferStorageWrite) {
+            companionResult.snapshotKey = snapshotKey;
+            companionResult.cachePatch = companionCachePatch;
+          }
+          return companionResult;
         }
 
         // Case B: Editable event with pre-enrichment snapshot -> restore exact description & reminders
@@ -5790,14 +5804,17 @@
             return { ok: false, error: restoreRes.error };
           }
 
-          await removeEnrichmentSnapshot(calendarId, eventItem.id);
-          await updateCachedCelebration(eventItem.id, {
+          var restoredCachePatch = {
             hasYearlyLinks: false,
             description: restoredDesc,
             reminders: restoredReminders,
-          });
+          };
+          if (!deferStorageWrite) {
+            await removeEnrichmentSnapshot(calendarId, eventItem.id);
+            await updateCachedCelebration(eventItem.id, restoredCachePatch);
+          }
 
-          return {
+          var restoredResult = {
             ok: true,
             mode: 'snapshot_restored',
             eventId: eventItem.id,
@@ -5805,6 +5822,11 @@
             description: restoredDesc,
             reminders: restoredReminders,
           };
+          if (deferStorageWrite) {
+            restoredResult.snapshotKey = snapshotKey;
+            restoredResult.cachePatch = restoredCachePatch;
+          }
+          return restoredResult;
         }
 
         // Case C: No snapshot available -> fall back to stripping Yearly's marker block cleanly
@@ -5831,18 +5853,26 @@
           return { ok: false, error: fallbackRes.error };
         }
 
-        await updateCachedCelebration(eventItem.id, {
+        var fallbackCachePatch = {
           hasYearlyLinks: false,
           description: revertedDesc,
-        });
+        };
+        if (!deferStorageWrite) {
+          await updateCachedCelebration(eventItem.id, fallbackCachePatch);
+        }
 
-        return {
+        var fallbackResult = {
           ok: true,
           mode: 'marker_stripped',
           eventId: eventItem.id,
           calendarId: calendarId,
           description: revertedDesc,
         };
+        if (deferStorageWrite) {
+          fallbackResult.snapshotKey = snapshotKey;
+          fallbackResult.cachePatch = fallbackCachePatch;
+        }
+        return fallbackResult;
       } catch (err) {
         return { ok: false, error: err && err.message ? err.message : String(err) };
       }
@@ -5853,8 +5883,19 @@
      */
     async function undoAllRecentEdits(options) {
       var opts = options || {};
-      var snapshots = await getEnrichmentSnapshots();
-      if (!snapshots || snapshots.length === 0) {
+      var snapshotMap = await readEnrichmentSnapshotsMap();
+      var snapshotEntries = Object.keys(snapshotMap)
+        .map(function (k) {
+          return { key: k, snapshot: snapshotMap[k] };
+        })
+        .filter(function (entry) {
+          return Boolean(entry.snapshot && entry.snapshot.eventId);
+        })
+        .sort(function (a, b) {
+          return (b.snapshot.enrichedAt || 0) - (a.snapshot.enrichedAt || 0);
+        });
+
+      if (snapshotEntries.length === 0) {
         return {
           ok: true,
           total: 0,
@@ -5868,9 +5909,9 @@
       if (!auth.ok) {
         return {
           ok: false,
-          total: snapshots.length,
+          total: snapshotEntries.length,
           undoneCount: 0,
-          failedCount: snapshots.length,
+          failedCount: snapshotEntries.length,
           error: auth.error,
           failures: [],
         };
@@ -5879,35 +5920,89 @@
 
       var undoneCount = 0;
       var failures = [];
+      var succeededKeys = [];
+      var cachePatchesByEventId = {};
+      var hasCachePatches = false;
 
-      for (var i = 0; i < snapshots.length; i++) {
-        var snap = snapshots[i];
-        var res = await undoEventEnrichment(
-          {
-            id: snap.eventId,
-            calendarId: snap.calendarId || 'primary',
-            isReadOnly: Boolean(snap.isReadOnlySource),
-            companionEventId: snap.companionEventId || null,
-          },
-          {
-            interactive: opts.interactive !== false,
-            authState: authState,
+      try {
+        var nextIdx = 0;
+        var workerCount = Math.min(MAX_PATCH_CONCURRENCY, snapshotEntries.length);
+        var workers = [];
+
+        var runUndoWorker = async function () {
+          while (nextIdx < snapshotEntries.length) {
+            var currentIdx = nextIdx;
+            nextIdx += 1;
+            var entry = snapshotEntries[currentIdx];
+            var snap = entry.snapshot;
+            var snapCalendarId = snap.calendarId || 'primary';
+            var res = await undoEventEnrichment(
+              {
+                id: snap.eventId,
+                calendarId: snapCalendarId,
+                isReadOnly: Boolean(snap.isReadOnlySource),
+                companionEventId: snap.companionEventId || null,
+              },
+              {
+                interactive: opts.interactive !== false,
+                authState: authState,
+                snapshot: snap,
+                deferStorageWrite: true,
+              }
+            );
+            if (res && res.ok) {
+              undoneCount += 1;
+              succeededKeys.push(entry.key);
+              if (res.snapshotKey && res.snapshotKey !== entry.key) {
+                succeededKeys.push(res.snapshotKey);
+              }
+              if (res.cachePatch && typeof res.cachePatch === 'object') {
+                cachePatchesByEventId[snap.eventId] = Object.assign(
+                  {},
+                  cachePatchesByEventId[snap.eventId] || {},
+                  res.cachePatch
+                );
+                hasCachePatches = true;
+              }
+            } else {
+              failures.push({
+                eventId: snap.eventId,
+                calendarId: snapCalendarId,
+                error: (res && res.error) || 'Undo failed',
+              });
+            }
           }
-        );
-        if (res && res.ok) {
-          undoneCount += 1;
-        } else {
-          failures.push({
-            eventId: snap.eventId,
-            calendarId: snap.calendarId || 'primary',
-            error: (res && res.error) || 'Undo failed',
-          });
+        };
+
+        for (var w = 0; w < workerCount; w++) {
+          workers.push(runUndoWorker());
+        }
+        await Promise.all(workers);
+      } finally {
+        if (succeededKeys.length > 0) {
+          for (var k = 0; k < succeededKeys.length; k++) {
+            delete snapshotMap[succeededKeys[k]];
+          }
+          await writeEnrichmentSnapshotsMap(snapshotMap);
+
+          if (hasCachePatches) {
+            var cached = await getCachedCelebrationsAsync();
+            if (Array.isArray(cached) && cached.length > 0) {
+              var updatedCached = cached.map(function (ev) {
+                if (ev && Object.prototype.hasOwnProperty.call(cachePatchesByEventId, ev.id)) {
+                  return Object.assign({}, ev, cachePatchesByEventId[ev.id]);
+                }
+                return ev;
+              });
+              await saveCachedCelebrations(updatedCached);
+            }
+          }
         }
       }
 
       return {
         ok: failures.length === 0,
-        total: snapshots.length,
+        total: snapshotEntries.length,
         undoneCount: undoneCount,
         failedCount: failures.length,
         failures: failures,
