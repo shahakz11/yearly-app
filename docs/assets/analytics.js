@@ -14,6 +14,11 @@
 
   var GOOGLE_ADS_ID = 'AW-18531225974';
   var GOOGLE_ADS_CONVERSION_SEND_TO = 'AW-18531225974/JaYtCLP6lKYdEPaisIRF';
+  var GOOGLE_ADS_CONVERSION_CURRENCY = 'USD';
+  var GOOGLE_ADS_CONVERSION_VALUES = {
+    chrome_web_store: 2.0,
+    workspace_marketplace: 1.0,
+  };
   var GA4_MEASUREMENT_ID = 'G-2KK154DBE3';
 
   var CONSENT_STORAGE_KEY = 'yearly_consent_choice';
@@ -55,6 +60,8 @@
   var ATTRIBUTION_STORAGE_KEY = 'yearly_attribution_params';
   var ATTRIBUTION_KEYS = [
     'gclid',
+    'wbraid',
+    'gbraid',
     'utm_source',
     'utm_medium',
     'utm_campaign',
@@ -120,7 +127,7 @@
     return {
       ad_storage: val,
       ad_user_data: val,
-      ad_personalization: val,
+      ad_personalization: 'denied',
       analytics_storage: val,
     };
   }
@@ -199,9 +206,73 @@
   var toggleEl = null;
   var toggleDotEl = null;
   var toggleLabelEl = null;
+  var toastEl = null;
+  var toastTimer = null;
   var toggleInFooter = false;
   var bannerOpenedByUser = false;
   var consentKeydownBound = false;
+
+  // Explicit IANA timezone allowlist for EEA (27 EU + IS, LI, NO), UK (GB), and Switzerland (CH),
+  // including Cyprus (Asia/Nicosia) and EU outermost/overseas territories, while excluding non-EEA
+  // European zones such as Europe/Moscow, Europe/Istanbul, and Europe/Kyiv.
+  var EEA_UK_CH_TIMEZONES = {
+    'Africa/Ceuta': true,
+    'America/Cayenne': true,
+    'America/Guadeloupe': true,
+    'America/Marigot': true,
+    'America/Martinique': true,
+    'Arctic/Longyearbyen': true,
+    'Asia/Nicosia': true,
+    'Atlantic/Azores': true,
+    'Atlantic/Canary': true,
+    'Atlantic/Faeroe': true,
+    'Atlantic/Faroe': true,
+    'Atlantic/Jan_Mayen': true,
+    'Atlantic/Madeira': true,
+    'Atlantic/Reykjavik': true,
+    'Europe/Amsterdam': true,
+    'Europe/Athens': true,
+    'Europe/Belfast': true,
+    'Europe/Berlin': true,
+    'Europe/Bratislava': true,
+    'Europe/Brussels': true,
+    'Europe/Bucharest': true,
+    'Europe/Budapest': true,
+    'Europe/Busingen': true,
+    'Europe/Copenhagen': true,
+    'Europe/Dublin': true,
+    'Europe/Gibraltar': true,
+    'Europe/Guernsey': true,
+    'Europe/Helsinki': true,
+    'Europe/Isle_of_Man': true,
+    'Europe/Jersey': true,
+    'Europe/Lisbon': true,
+    'Europe/Ljubljana': true,
+    'Europe/London': true,
+    'Europe/Luxembourg': true,
+    'Europe/Madrid': true,
+    'Europe/Malta': true,
+    'Europe/Mariehamn': true,
+    'Europe/Nicosia': true,
+    'Europe/Oslo': true,
+    'Europe/Paris': true,
+    'Europe/Prague': true,
+    'Europe/Riga': true,
+    'Europe/Rome': true,
+    'Europe/San_Marino': true,
+    'Europe/Sofia': true,
+    'Europe/Stockholm': true,
+    'Europe/Tallinn': true,
+    'Europe/Vaduz': true,
+    'Europe/Vatican': true,
+    'Europe/Vienna': true,
+    'Europe/Vilnius': true,
+    'Europe/Warsaw': true,
+    'Europe/Zagreb': true,
+    'Europe/Zurich': true,
+    'Indian/Mayotte': true,
+    'Indian/Reunion': true,
+  };
 
   function getPrivacyHref() {
     try {
@@ -223,24 +294,49 @@
       ) {
         var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
         if (typeof tz === 'string' && tz) {
-          if (tz.indexOf('Europe/') === 0) {
-            return true;
-          }
-          if (
-            tz === 'Atlantic/Reykjavik' ||
-            tz === 'Atlantic/Canary' ||
-            tz === 'Atlantic/Madeira' ||
-            tz === 'Atlantic/Azores' ||
-            tz === 'Atlantic/Faroe'
-          ) {
-            return true;
-          }
+          return Object.prototype.hasOwnProperty.call(EEA_UK_CH_TIMEZONES, tz);
         }
       }
     } catch (_err) {
       // Fall back to non-EEA when Intl is unavailable.
     }
     return false;
+  }
+
+  function isConsentCurrentlyActive() {
+    var current = readStoredConsent();
+    if (current) {
+      return current === 'granted';
+    }
+    return !isEeaUkChTimezone();
+  }
+
+  function showConsentToast(choice) {
+    if (!toastEl) {
+      if (document && document.getElementById) {
+        toastEl = document.getElementById('yearly-consent-toast');
+      }
+    }
+    if (!toastEl) {
+      return;
+    }
+    toastEl.textContent =
+      choice === 'granted'
+        ? 'Analytics & Ads enabled (ad personalization stays off).'
+        : 'Analytics & Ads turned off.';
+    toastEl.style.display = 'block';
+    if (toastTimer !== null && typeof window.clearTimeout === 'function') {
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    if (typeof window.setTimeout === 'function') {
+      toastTimer = window.setTimeout(function () {
+        if (toastEl) {
+          toastEl.style.display = 'none';
+        }
+        toastTimer = null;
+      }, 3500);
+    }
   }
 
   function updateConsentUi() {
@@ -278,7 +374,10 @@
       toggleEl.setAttribute('data-consent-state', current || 'default');
       toggleEl.setAttribute(
         'aria-label',
-        statusLabel + ' — Open analytics and ad measurement consent preferences or opt out',
+        statusLabel +
+          (isOn
+            ? ' — Click to turn off analytics and ad measurement'
+            : ' — Click to turn on analytics and ad measurement')
       );
     }
   }
@@ -366,6 +465,7 @@
       declineBtnEl = document.getElementById('yearly-consent-decline');
       toggleWrapEl = document.getElementById('yearly-consent-footer-slot');
       toggleEl = document.getElementById('yearly-consent-toggle');
+      toastEl = document.getElementById('yearly-consent-toast');
       updateConsentUi();
       return;
     }
@@ -580,8 +680,38 @@
     toggle.appendChild(toggleLabel);
 
     toggle.addEventListener('click', function () {
-      openConsentBanner();
+      var nextChoice = isConsentCurrentlyActive() ? 'denied' : 'granted';
+      setConsent(nextChoice);
+      showConsentToast(nextChoice);
     });
+
+    var toast = document.createElement('div');
+    toast.id = 'yearly-consent-toast';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    toast.setAttribute('aria-atomic', 'true');
+    toast.style.cssText = [
+      'position:fixed',
+      'left:50%',
+      'bottom:calc(16px + env(safe-area-inset-bottom, 0px))',
+      'transform:translateX(-50%)',
+      'z-index:400',
+      'display:none',
+      'pointer-events:none',
+      'box-sizing:border-box',
+      'max-width:calc(100vw - 32px)',
+      'padding:10px 16px',
+      'border-radius:9999px',
+      'background:#0f172a',
+      'color:#f8fafc',
+      'border:1px solid #334155',
+      'box-shadow:0 8px 24px rgba(15,23,42,0.22)',
+      'font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif',
+      'font-size:13px',
+      'font-weight:600',
+      'line-height:1.35',
+      'text-align:center',
+    ].join(';');
 
     if (!consentKeydownBound && typeof document.addEventListener === 'function') {
       document.addEventListener('keydown', handleConsentKeydown);
@@ -591,6 +721,7 @@
     toggleWrap.appendChild(toggleStyle);
     toggleWrap.appendChild(toggle);
     document.body.appendChild(banner);
+    document.body.appendChild(toast);
     if (hasFooter) {
       var footerContainer =
         footerEl.firstElementChild && typeof footerEl.firstElementChild.appendChild === 'function'
@@ -606,12 +737,13 @@
     toggleEl = toggle;
     toggleDotEl = toggleDot;
     toggleLabelEl = toggleLabel;
+    toastEl = toast;
     toggleInFooter = hasFooter;
     updateConsentUi();
   }
 
   // ---------------------------------------------------------------------------
-  // 2. Attribution capture (gclid + UTM params in sessionStorage)
+  // 2. Attribution capture (gclid/wbraid/gbraid + UTM params in sessionStorage)
   // ---------------------------------------------------------------------------
   function sanitizeParamValue(value) {
     if (typeof value !== 'string') {
@@ -1049,12 +1181,22 @@
     }
     var sharedParams = mergeParams(mergeParams(getUtmEventParams(), pageContext), storePayload);
 
+    var conversionValue = Object.prototype.hasOwnProperty.call(
+      GOOGLE_ADS_CONVERSION_VALUES,
+      channel
+    )
+      ? GOOGLE_ADS_CONVERSION_VALUES[channel]
+      : 1.0;
+
     // Fire Google Ads conversion beacon without blocking navigation
     window.gtag(
       'event',
       'conversion',
       mergeParams(sharedParams, {
         send_to: GOOGLE_ADS_CONVERSION_SEND_TO,
+        value: conversionValue,
+        currency: GOOGLE_ADS_CONVERSION_CURRENCY,
+        cta_channel: channel,
       })
     );
 
@@ -1101,5 +1243,6 @@
     getConsent: readStoredConsent,
     setConsent: setConsent,
     openConsentBanner: openConsentBanner,
+    isEeaUkChTimezone: isEeaUkChTimezone,
   };
 })(window, document);
