@@ -2994,7 +2994,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
       const cta = cardWithPartner.querySelector('.btn-popup-addressless-cta');
       expect(cta).toBeTruthy();
-      expect(cta.getAttribute('href')).toMatch(/^https:\/\/www\.ongoody\.com\/send-gift\?/);
+      expect(cta.getAttribute('href')).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
       expect(cta.getAttribute('href')).toContain('amount=50');
       expect(cta.getAttribute('href')).toContain('partner=verified_goody_popup_1');
 
@@ -4693,7 +4693,25 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(
         rerenderedCard0.querySelector('[data-subtab="gifts"]')?.getAttribute('aria-selected')
       ).toBe('true');
-      popup.setBudgetFilter('all');
+      expect(rerenderedCard0.querySelectorAll('.bouquet-card')).toHaveLength(3);
+
+      // Selecting <$30 or <$60 with zero matching items shows an empty state with a Show All Budgets reset button
+      for (const emptyBudget of ['under_30', 'under_60']) {
+        popup.setBudgetFilter(emptyBudget);
+        const emptyCard = listEl.querySelectorAll('.celebration-card')[0];
+        expect(emptyCard.querySelectorAll('.bouquet-card')).toHaveLength(0);
+        const emptyStateEl = emptyCard.querySelector('.popup-gift-empty-state');
+        expect(emptyStateEl).not.toBeNull();
+        expect(emptyStateEl?.textContent).toContain('$79.95');
+        const resetBtn = emptyStateEl?.querySelector('.popup-empty-reset-btn');
+        expect(resetBtn).not.toBeNull();
+        expect(resetBtn?.textContent).toBe('Show All Budgets');
+
+        resetBtn!.dispatchEvent(new MockEvent('click', { bubbles: true }));
+        const restoredCard = listEl.querySelectorAll('.celebration-card')[0];
+        expect(restoredCard.querySelector('.popup-gift-empty-state')).toBeNull();
+        expect(restoredCard.querySelectorAll('.bouquet-card')).toHaveLength(3);
+      }
 
       // Expanding second card collapses first card
       const freshCards = listEl.querySelectorAll('.celebration-card');

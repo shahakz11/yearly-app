@@ -2449,7 +2449,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       addrTabBtn.click();
       expect(addrPanel.classList.contains('autogifter-panel-hidden')).toBe(false);
       const addrCta = dialogAddr.querySelector('.autogifter-btn-addressless-cta');
-      expect(addrCta.getAttribute('href')).toMatch(/^https:\/\/www\.ongoody\.com\/send-gift\?/);
+      expect(addrCta.getAttribute('href')).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
       expect(addrCta.getAttribute('href')).toContain('partner=verified_goody_modal_1');
       expect(decodeURIComponent(gcWaLink.getAttribute('href') || '')).toContain('https://');
     } finally {

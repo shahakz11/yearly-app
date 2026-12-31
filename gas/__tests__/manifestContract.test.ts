@@ -543,7 +543,7 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
           const verifiedOpenLinkUrls = collectOpenLinkUrls(verifiedCard);
           expect(verifiedOpenLinkUrls.length).toBeGreaterThanOrEqual(8);
           expect(
-            verifiedOpenLinkUrls.some((url) => url.startsWith('https://www.ongoody.com/send-gift'))
+            verifiedOpenLinkUrls.some((url) => url.startsWith('https://www.ongoody.com/?'))
           ).toBe(true);
           const verifiedUnallowlisted = verifiedOpenLinkUrls.filter(
             (url) => !allowedPrefixes.some((prefix) => url.startsWith(prefix))
