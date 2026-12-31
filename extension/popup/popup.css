@@ -6358,6 +6358,12 @@ textarea:focus-visible,
     color: #fecaca;
   }
 
+  .btn-delete-event-inline[aria-expanded='true'] {
+    background: rgba(185, 28, 28, 0.22);
+    border-color: rgba(248, 113, 113, 0.55);
+    color: #fecaca;
+  }
+
   .btn-inline-cancel,
   .btn-cancel-delete,
   .btn-edit-event-inline,
@@ -6636,6 +6642,20 @@ textarea:focus-visible,
 
 .btn-delete-event-inline:hover {
   background: #fef2f2;
+}
+
+.btn-delete-event-inline[aria-expanded='true'] {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.footer-delete-confirm-host {
+  width: 100%;
+}
+
+.footer-delete-confirm-host .inline-delete-confirm {
+  margin-top: 2px;
 }
 
 .card-readonly-badge {
