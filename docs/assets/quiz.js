@@ -1150,7 +1150,9 @@
       });
     }
 
-    async function copyShareLinkToClipboard(textToCopy, fallbackUrl) {
+    async function copyShareLinkToClipboard(textToCopy, fallbackUrl, options = {}) {
+      const targetFallback = options.fallbackContainer || shareCopyFallback;
+      const targetFallbackInput = options.fallbackInput || shareCopyFallbackInput;
       let copied = false;
       try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -1180,8 +1182,8 @@
       }
 
       if (copied) {
-        if (shareCopyFallback) shareCopyFallback.classList.add('hidden');
-        if (btnCopyScore) {
+        if (targetFallback) targetFallback.classList.add('hidden');
+        if (!options.fallbackContainer && btnCopyScore) {
           btnCopyScore.classList.add('border-emerald-500', 'text-emerald-700', 'yearly-text-emerald');
           setTimeout(() => {
             btnCopyScore.classList.remove(
@@ -1196,11 +1198,11 @@
       }
 
       // Restricted WebView fallback: reveal read-only selectable input with challenge URL
-      if (shareCopyFallback) shareCopyFallback.classList.remove('hidden');
-      if (shareCopyFallbackInput) {
-        shareCopyFallbackInput.value = fallbackUrl;
-        shareCopyFallbackInput.focus();
-        shareCopyFallbackInput.select();
+      if (targetFallback) targetFallback.classList.remove('hidden');
+      if (targetFallbackInput) {
+        targetFallbackInput.value = fallbackUrl;
+        targetFallbackInput.focus();
+        targetFallbackInput.select();
       }
       showToast('Copy blocked — select and copy the link below');
       return false;
@@ -1264,6 +1266,10 @@
               incomingChallenge,
               isMobile: deviceContext.isMobile,
               showToast,
+              copyShareLink: (url, copyOptions) => {
+                trackShareEvent('clipboard', score);
+                return copyShareLinkToClipboard(url, url, copyOptions);
+              },
             });
           } catch (_err) {
             showToast('Could not generate Story card — try again');
