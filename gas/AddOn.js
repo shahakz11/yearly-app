@@ -265,6 +265,17 @@ function resolveUserTimeZone() {
   return 'Etc/UTC';
 }
 
+var _wallClockFormatterCache = Object.create(null);
+var _v3EventDateFormatterCache = Object.create(null);
+
+/**
+ * Clears module-level Intl.DateTimeFormat caches (intended for test isolation).
+ */
+function resetFormatterCaches() {
+  _wallClockFormatterCache = Object.create(null);
+  _v3EventDateFormatterCache = Object.create(null);
+}
+
 /**
  * Converts a Date instant into a wall-clock Date whose local getters
  * (.getFullYear(), .getMonth(), .getDate(), .getHours(), .getMinutes())
@@ -283,16 +294,20 @@ function getLocalWallClockDate(date, timeZone) {
 
   try {
     if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-      var formatter = new Intl.DateTimeFormat('en-US', {
-        timeZone: tz,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hourCycle: 'h23',
-      });
+      var formatter = _wallClockFormatterCache[tz];
+      if (!formatter) {
+        formatter = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hourCycle: 'h23',
+        });
+        _wallClockFormatterCache[tz] = formatter;
+      }
       var parts = formatter.formatToParts(baseDate);
       var year = NaN;
       var month = NaN;
@@ -440,12 +455,17 @@ function getV3EventDateString(event, timeZone) {
   } catch (_) {}
   try {
     if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-      var parts = new Intl.DateTimeFormat('en-US', {
-        timeZone: tz,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).formatToParts(d);
+      var formatter = _v3EventDateFormatterCache[tz];
+      if (!formatter) {
+        formatter = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        });
+        _v3EventDateFormatterCache[tz] = formatter;
+      }
+      var parts = formatter.formatToParts(d);
       var y = '';
       var m = '';
       var day = '';
@@ -1778,16 +1798,65 @@ function saveIgnoredEvents(list) {
 }
 
 /**
+ * Builds an O(1) lookup index for dismissed (ignored) events keyed by exact ID
+ * and whitespace/case-normalized title.
+ *
+ * @param {Array<Object>|Object} list Raw ignored-events array or an already-built index
+ * @return {{isIgnoredIndex: boolean, isEmpty: boolean, ids: Object<string, boolean>, normalizedTitles: Object<string, boolean>}}
+ */
+function buildIgnoredEventsIndex(list) {
+  if (list && typeof list === 'object' && list.isIgnoredIndex === true) {
+    return list;
+  }
+  var ids = Object.create(null);
+  var normalizedTitles = Object.create(null);
+  var isEmpty = true;
+  if (Array.isArray(list)) {
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      if (!entry) continue;
+      var entryId = entry.id ? String(entry.id).trim() : '';
+      if (entryId) {
+        ids[entryId] = true;
+        isEmpty = false;
+      }
+      var entryNorm = entry.normalizedTitle || normalizeIgnoredTitle(entry.title);
+      if (entryNorm) {
+        normalizedTitles[entryNorm] = true;
+        isEmpty = false;
+      }
+    }
+  }
+  return {
+    isIgnoredIndex: true,
+    isEmpty: isEmpty,
+    ids: ids,
+    normalizedTitles: normalizedTitles,
+  };
+}
+
+/**
  * Checks whether an event ID or title is in the user's dismissed ignore list.
  *
  * @param {string|Object} eventOrId
  * @param {string} [title]
- * @param {Array<Object>} [preloadedList] Optional pre-read ignored events list to avoid repeated property RPCs
+ * @param {Array<Object>|Object} [preloadedList] Optional pre-read ignored events list or prebuilt index to avoid repeated property RPCs and linear scans
  * @return {boolean}
  */
 function isEventIgnored(eventOrId, title, preloadedList) {
-  var list = Array.isArray(preloadedList) ? preloadedList : getIgnoredEvents();
-  if (!list || list.length === 0) return false;
+  var isPrebuiltIndex = Boolean(
+    preloadedList && typeof preloadedList === 'object' && preloadedList.isIgnoredIndex === true
+  );
+  if (isPrebuiltIndex && preloadedList.isEmpty) {
+    return false;
+  }
+  var list = isPrebuiltIndex
+    ? null
+    : Array.isArray(preloadedList)
+      ? preloadedList
+      : getIgnoredEvents();
+  if (!isPrebuiltIndex && (!list || list.length === 0)) return false;
+
   var eventId = '';
   var eventTitle = title || '';
   if (eventOrId && typeof eventOrId === 'object') {
@@ -1797,6 +1866,18 @@ function isEventIgnored(eventOrId, title, preloadedList) {
     eventId = String(eventOrId).trim();
   }
   var baseId = eventId && eventId.indexOf('_') !== -1 ? eventId.split('_')[0] : '';
+
+  if (isPrebuiltIndex) {
+    if (eventId && (preloadedList.ids[eventId] || (baseId && preloadedList.ids[baseId]))) {
+      return true;
+    }
+    var indexedNormTitle = normalizeIgnoredTitle(eventTitle);
+    if (indexedNormTitle && preloadedList.normalizedTitles[indexedNormTitle]) {
+      return true;
+    }
+    return false;
+  }
+
   var normTitle = normalizeIgnoredTitle(eventTitle);
 
   for (var i = 0; i < list.length; i++) {
@@ -8756,7 +8837,12 @@ function scanCelebrationsInWindow(core, options) {
   if (!Array.isArray(cals)) {
     cals = [];
   }
-  var ignoredEvents = Array.isArray(opts.ignoredEvents) ? opts.ignoredEvents : getIgnoredEvents();
+  var ignoredEvents =
+    opts.ignoredEvents &&
+    (Array.isArray(opts.ignoredEvents) || opts.ignoredEvents.isIgnoredIndex === true)
+      ? opts.ignoredEvents
+      : getIgnoredEvents();
+  var ignoredEventsIndex = buildIgnoredEventsIndex(ignoredEvents);
 
   var now = new Date();
   var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
@@ -8826,7 +8912,7 @@ function scanCelebrationsInWindow(core, options) {
       var title = event.summary || '';
       var notes = event.description || '';
 
-      if (isEventIgnored(eventId, title, ignoredEvents)) continue;
+      if (isEventIgnored(eventId, title, ignoredEventsIndex)) continue;
 
       var classification = core.classifyEvent(
         title,
@@ -10158,6 +10244,7 @@ if (typeof module !== 'undefined' && module.exports) {
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
     getReminderMinutesForHour: getReminderMinutesForHour,
     resolveUserTimeZone: resolveUserTimeZone,
+    resetFormatterCaches: resetFormatterCaches,
     getLocalWallClockDate: getLocalWallClockDate,
     getEventStartDateForPolicy: getEventStartDateForPolicy,
     mergeEventReminders: mergeEventReminders,
@@ -10223,6 +10310,7 @@ if (typeof module !== 'undefined' && module.exports) {
     onDismissCelebration: onDismissCelebration,
     onRestoreCelebration: onRestoreCelebration,
     getIgnoredEvents: getIgnoredEvents,
+    buildIgnoredEventsIndex: buildIgnoredEventsIndex,
     isEventIgnored: isEventIgnored,
     ignoreEvent: ignoreEvent,
     restoreIgnoredEvent: restoreIgnoredEvent,

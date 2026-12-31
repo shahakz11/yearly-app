@@ -1808,4 +1808,334 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       }
     });
   });
+
+  describe('Intl formatter caching & ignored-events indexing performance', () => {
+    const ReminderHelper = require('../ReminderHelper');
+
+    beforeEach(() => {
+      AddOn.resetFormatterCaches();
+      ReminderHelper.resetCache();
+    });
+
+    it('preserves identical wall-clock date parsing, V3 date formatting, and reminder hour extraction while falling back cleanly on invalid timezones without caching failures', () => {
+      const sampleUtc = new Date('2026-07-15T23:30:00Z');
+
+      // Wall-clock date parsing across distinct timezones
+      const nyWall = AddOn.getLocalWallClockDate(sampleUtc, 'America/New_York');
+      expect(nyWall.getFullYear()).toBe(2026);
+      expect(nyWall.getMonth()).toBe(6); // July (0-indexed)
+      expect(nyWall.getDate()).toBe(15);
+      expect(nyWall.getHours()).toBe(19);
+      expect(nyWall.getMinutes()).toBe(30);
+
+      const tokyoWall = AddOn.getLocalWallClockDate(sampleUtc, 'Asia/Tokyo');
+      expect(tokyoWall.getFullYear()).toBe(2026);
+      expect(tokyoWall.getMonth()).toBe(6);
+      expect(tokyoWall.getDate()).toBe(16);
+      expect(tokyoWall.getHours()).toBe(8);
+      expect(tokyoWall.getMinutes()).toBe(30);
+
+      // ReminderHelper.getLocalHourMinute matches expected wall-clock hours
+      expect(ReminderHelper.getLocalHourMinute(sampleUtc, 'America/New_York')).toEqual({
+        hour: 19,
+        minute: 30,
+      });
+      expect(ReminderHelper.getLocalHourMinute(sampleUtc, 'Asia/Tokyo')).toEqual({
+        hour: 8,
+        minute: 30,
+      });
+
+      // getV3EventDateString Intl fallback (when Utilities.formatDate is absent)
+      const origUtilities = (global as any).Utilities;
+      (global as any).Utilities = undefined;
+      try {
+        const timedEvt = { start: { dateTime: '2026-07-15T23:30:00Z' } };
+        expect(AddOn.getV3EventDateString(timedEvt, 'America/New_York')).toBe('2026-07-15');
+        expect(AddOn.getV3EventDateString(timedEvt, 'Asia/Tokyo')).toBe('2026-07-16');
+
+        // Invalid timezone falls back to UTC without caching failed constructors
+        const intlSpy = jest.spyOn(Intl, 'DateTimeFormat');
+        try {
+          const invalidWall1 = AddOn.getLocalWallClockDate(sampleUtc, 'Invalid/Not_A_Zone');
+          const invalidWall2 = AddOn.getLocalWallClockDate(sampleUtc, 'Invalid/Not_A_Zone');
+          expect(invalidWall1.getFullYear()).toBe(2026);
+          expect(invalidWall1.getMonth()).toBe(6);
+          expect(invalidWall1.getDate()).toBe(15);
+          expect(invalidWall1.getHours()).toBe(23);
+          expect(invalidWall1.getMinutes()).toBe(30);
+          expect(invalidWall2.getTime()).toBe(invalidWall1.getTime());
+
+          const invalidHm1 = ReminderHelper.getLocalHourMinute(sampleUtc, 'Invalid/Not_A_Zone');
+          const invalidHm2 = ReminderHelper.getLocalHourMinute(sampleUtc, 'Invalid/Not_A_Zone');
+          expect(invalidHm1).toEqual({ hour: 23, minute: 30 });
+          expect(invalidHm2).toEqual({ hour: 23, minute: 30 });
+
+          const invalidDateStr1 = AddOn.getV3EventDateString(timedEvt, 'Invalid/Not_A_Zone');
+          const invalidDateStr2 = AddOn.getV3EventDateString(timedEvt, 'Invalid/Not_A_Zone');
+          expect(invalidDateStr1).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+          expect(invalidDateStr2).toBe(invalidDateStr1);
+
+          // All 6 invalid-timezone calls attempted construction (none were cached)
+          expect(intlSpy).toHaveBeenCalledTimes(6);
+        } finally {
+          intlSpy.mockRestore();
+        }
+      } finally {
+        (global as any).Utilities = origUtilities;
+      }
+    });
+
+    it('matches exact IDs, recurring base IDs, and whitespace-normalized titles identically between raw Array and buildIgnoredEventsIndex', () => {
+      const rawIgnored = [
+        null,
+        { id: 'evt_exact_1', title: '' },
+        { id: 'evtrecurringbase', title: '' },
+        { id: 'evtinstanceonly_20260501', title: '' },
+        { id: 'evt_title_only', title: "  Sarah's   Birthday \t " },
+        { id: '', title: 'Team  Offsite', normalizedTitle: 'team offsite' },
+      ];
+      const index = AddOn.buildIgnoredEventsIndex(rawIgnored);
+      expect(index.isIgnoredIndex).toBe(true);
+      expect(index.isEmpty).toBe(false);
+      // Idempotent pass-through when already indexed
+      expect(AddOn.buildIgnoredEventsIndex(index)).toBe(index);
+
+      const emptyIndex = AddOn.buildIgnoredEventsIndex([]);
+      expect(emptyIndex.isEmpty).toBe(true);
+      expect(AddOn.isEventIgnored('evt_exact_1', "Sarah's Birthday", emptyIndex)).toBe(false);
+
+      const testCases: Array<[any, string | undefined, boolean]> = [
+        ['evt_exact_1', 'Unrelated Title', true],
+        ['evtrecurringbase_20261015T000000Z', 'Unrelated Title', true],
+        ['evtinstanceonly_20260501', 'Unrelated Title', true],
+        ['evtinstanceonly_20260502', 'Unrelated Title', false],
+        ['evt_other_1', "SARAH'S   birthday", true],
+        ['evt_other_2', '  team\n\toffsite  ', true],
+        [{ id: 'evtrecurringbase_20261101', summary: 'Anything' }, undefined, true],
+        [{ id: 'evt_unmatched', summary: "  Sarah's Birthday  " }, undefined, true],
+        ['toString', 'constructor', false],
+        ['__proto__', 'valueOf', false],
+        ['evt_fresh', "Alex's Birthday", false],
+      ];
+
+      for (const [eventOrId, title, expected] of testCases) {
+        const arrayResult = AddOn.isEventIgnored(eventOrId, title, rawIgnored);
+        const indexResult = AddOn.isEventIgnored(eventOrId, title, index);
+        expect(arrayResult).toBe(expected);
+        expect(indexResult).toBe(expected);
+      }
+    });
+
+    it('constructs Intl.DateTimeFormat only once per distinct timezone during multi-event scan and ReminderHelper calls', () => {
+      const futureBase = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+      const calNy = {
+        id: 'primary',
+        summary: 'Primary NY',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'America/New_York',
+      };
+      const calLondon = {
+        id: 'london@group.v.calendar.google.com',
+        summary: 'London Team',
+        primary: false,
+        accessRole: 'owner' as const,
+        timeZone: 'Europe/London',
+      };
+      MockCalendarAdvancedService.addCalendar(calLondon);
+
+      for (let i = 0; i < 20; i++) {
+        const dt = new Date(futureBase.getTime() + i * 3600 * 1000).toISOString();
+        const dtEnd = new Date(futureBase.getTime() + (i + 1) * 3600 * 1000).toISOString();
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_ny_${i}`,
+          summary: i % 5 === 0 ? `Maya${i}'s Birthday` : `Standup ${i}`,
+          start: { dateTime: dt },
+          end: { dateTime: dtEnd },
+        });
+        MockCalendarAdvancedService.addEvent(calLondon.id, {
+          id: `evt_ldn_${i}`,
+          summary: i % 5 === 0 ? `Liam${i}'s Birthday` : `Sync ${i}`,
+          start: { dateTime: dt },
+          end: { dateTime: dtEnd },
+        });
+      }
+
+      const intlSpy = jest.spyOn(Intl, 'DateTimeFormat');
+      try {
+        // 40 timed events across 2 distinct timezones -> exactly 2 wall-clock formatter constructions
+        const scanResult = AddOn.scanCelebrationsInWindow(AutoGifterCore, {
+          calendars: [calNy, calLondon],
+          windowDays: 365,
+          ignoredEvents: [],
+        });
+        expect(scanResult.scannedCount).toBe(40);
+        expect(scanResult.matchedItems.length).toBe(8);
+        expect(intlSpy).toHaveBeenCalledTimes(2);
+
+        // Second scan reuses cached formatters -> 0 additional constructions
+        AddOn.scanCelebrationsInWindow(AutoGifterCore, {
+          calendars: [calNy, calLondon],
+          windowDays: 365,
+          ignoredEvents: [],
+        });
+        expect(intlSpy).toHaveBeenCalledTimes(2);
+
+        // ReminderHelper.getLocalHourMinute across 20 calls in 2 timezones -> 2 constructions
+        intlSpy.mockClear();
+        for (let i = 0; i < 10; i++) {
+          const d = new Date(futureBase.getTime() + i * 3600 * 1000);
+          ReminderHelper.getLocalHourMinute(d, 'America/New_York');
+          ReminderHelper.getLocalHourMinute(d, 'Europe/London');
+        }
+        expect(intlSpy).toHaveBeenCalledTimes(2);
+
+        // Resetting ReminderHelper cache clears its formatter cache cleanly
+        ReminderHelper.resetCache();
+        ReminderHelper.getLocalHourMinute(futureBase, 'America/New_York');
+        expect(intlSpy).toHaveBeenCalledTimes(3);
+
+        // getV3EventDateString Intl fallback caches 1 formatter per timezone when Utilities.formatDate is absent
+        const origUtilities = (global as any).Utilities;
+        (global as any).Utilities = undefined;
+        try {
+          intlSpy.mockClear();
+          const metaScan = AddOn.scanCelebrationsInWindow(AutoGifterCore, {
+            calendars: [calNy, calLondon],
+            windowDays: 365,
+            ignoredEvents: [],
+            includeDateMeta: true,
+          });
+          expect(metaScan.matchedItems.length).toBe(8);
+          // 2 new date-string formatters (1 per timezone); wall-clock formatters already cached
+          expect(intlSpy).toHaveBeenCalledTimes(2);
+        } finally {
+          (global as any).Utilities = origUtilities;
+        }
+      } finally {
+        intlSpy.mockRestore();
+      }
+    });
+
+    it('benchmarks 2,000 events with 50 ignored entries and confirms faster execution and identical matches vs baseline', () => {
+      const EVENT_COUNT = 2000;
+      const IGNORED_COUNT = 50;
+      const futureBase = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+
+      const calA = {
+        id: 'primary',
+        summary: 'Primary Bench',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'America/New_York',
+      };
+      const calB = {
+        id: 'bench_west@group.v.calendar.google.com',
+        summary: 'West Bench',
+        primary: false,
+        accessRole: 'owner' as const,
+        timeZone: 'America/Los_Angeles',
+      };
+      MockCalendarAdvancedService.addCalendar(calB);
+
+      const ignoredEntries: Array<{ id: string; title: string; normalizedTitle?: string }> = [];
+      for (let m = 0; m < IGNORED_COUNT; m++) {
+        if (m < 20) {
+          ignoredEntries.push({ id: `bench_evt_${m * 20}`, title: '' });
+        } else if (m < 35) {
+          ignoredEntries.push({ id: `benchrec${m}`, title: '' });
+        } else {
+          ignoredEntries.push({
+            id: `unrelated_ign_${m}`,
+            title: `Ignored  Celebration   ${m}'s Birthday`,
+          });
+        }
+      }
+
+      const allEvents: Array<{ cal: typeof calA; event: any }> = [];
+      for (let i = 0; i < EVENT_COUNT; i++) {
+        const cal = i < EVENT_COUNT / 2 ? calA : calB;
+        const startIso = new Date(futureBase.getTime() + (i % 200) * 3600 * 1000).toISOString();
+        const endIso = new Date(futureBase.getTime() + ((i % 200) + 1) * 3600 * 1000).toISOString();
+        let id = `bench_evt_${i}`;
+        let summary = `Weekly Sync Meeting ${i}`;
+        if (i >= 400 && i < 415) {
+          id = `benchrec${20 + (i - 400)}_20260715T000000Z`;
+          summary = `Recurring${i}'s Birthday`;
+        } else if (i >= 500 && i < 515) {
+          summary = `ignored celebration ${35 + (i - 500)}'s birthday`;
+        } else if (i % 40 === 0) {
+          summary = `Friend${i}'s Birthday`;
+        }
+        const evt = {
+          id,
+          summary,
+          description: '',
+          start: { dateTime: startIso },
+          end: { dateTime: endIso },
+        };
+        MockCalendarAdvancedService.addEvent(cal.id, evt);
+        allEvents.push({ cal, event: evt });
+      }
+
+      // Baseline: uncached Intl.DateTimeFormat per timed event + linear O(M) isEventIgnored array scan
+      const baselineMatchedIds: string[] = [];
+      let baselineFormatterConstructions = 0;
+      const baselineStart = process.hrtime.bigint();
+      for (let i = 0; i < allEvents.length; i++) {
+        const { cal, event } = allEvents[i];
+        if (AddOn.isEventIgnored(event.id, event.summary, ignoredEntries)) continue;
+        const parsedTimed = new Date(event.start.dateTime);
+        baselineFormatterConstructions++;
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: cal.timeZone,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hourCycle: 'h23',
+        }).formatToParts(parsedTimed);
+        let y = 0;
+        let mo = 0;
+        let da = 0;
+        for (let p = 0; p < parts.length; p++) {
+          if (parts[p].type === 'year') y = parseInt(parts[p].value, 10);
+          else if (parts[p].type === 'month') mo = parseInt(parts[p].value, 10);
+          else if (parts[p].type === 'day') da = parseInt(parts[p].value, 10);
+        }
+        const policyDate = new Date(y, mo - 1, da, 12, 0, 0);
+        const cls = AutoGifterCore.classifyEvent(event.summary, event.description, policyDate);
+        if (cls && cls.isCelebration) {
+          baselineMatchedIds.push(event.id);
+        }
+      }
+      const baselineMs = Number(process.hrtime.bigint() - baselineStart) / 1e6;
+
+      // Optimized: scanCelebrationsInWindow with cached Intl.DateTimeFormat + O(1) ignored index
+      AddOn.resetFormatterCaches();
+      const intlSpy = jest.spyOn(Intl, 'DateTimeFormat');
+      let optimizedResult: any;
+      let optimizedMs = 0;
+      try {
+        const optStart = process.hrtime.bigint();
+        optimizedResult = AddOn.scanCelebrationsInWindow(AutoGifterCore, {
+          calendars: [calA, calB],
+          windowDays: 365,
+          ignoredEvents: ignoredEntries,
+        });
+        optimizedMs = Number(process.hrtime.bigint() - optStart) / 1e6;
+        expect(intlSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        intlSpy.mockRestore();
+      }
+
+      const optimizedMatchedIds = optimizedResult.matchedItems.map((m: any) => m.eventId);
+      expect(optimizedResult.scannedCount).toBe(EVENT_COUNT);
+      expect(optimizedMatchedIds).toEqual(baselineMatchedIds);
+      expect(baselineFormatterConstructions).toBeGreaterThan(1900);
+      expect(optimizedMs).toBeLessThan(baselineMs);
+    });
+  });
 });
