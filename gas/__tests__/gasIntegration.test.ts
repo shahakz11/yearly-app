@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import vm from 'vm';
 import {
   setupGasGlobals,
   resetGasGlobals,
@@ -6766,6 +6767,552 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         if ((global as any).ReminderHelper && (global as any).ReminderHelper.resetCache) {
           (global as any).ReminderHelper.resetCache();
         }
+      }
+    });
+  });
+
+  // =========================================================================
+  // 26. Lazy Observability Routing, Snapshot Byte Guards & Ring-Buffer Locks
+  // =========================================================================
+  describe('26. Lazy Observability Routing, Snapshot Byte Guards & Ring-Buffer Locks', () => {
+    it('emits structured WARN/ERROR logs and persists all 7 explicit sites to AUTOGIFTER_HEALTH_LOGS when gas/AddOn.js loads before gas/Observability.js (GAS V8 alphabetical order)', () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      try {
+        const gasDir = path.resolve(__dirname, '..');
+        const sandbox: Record<string, any> = {
+          console,
+          Date,
+          Math,
+          JSON,
+          Object,
+          Array,
+          String,
+          Number,
+          Boolean,
+          RegExp,
+          Error,
+          TypeError,
+          RangeError,
+          parseInt,
+          parseFloat,
+          isNaN,
+          isFinite,
+          encodeURIComponent,
+          decodeURIComponent,
+          CardService: MockCardService,
+          Calendar: MockCalendarAdvancedService,
+          PropertiesService: MockPropertiesService,
+          ScriptApp: MockScriptApp,
+          LockService: MockLockService,
+          Session: MockSession,
+          Utilities: (global as any).Utilities,
+          // Explicitly omit require/module/exports to mirror GAS V8 global evaluation
+        };
+        const ctx = vm.createContext(sandbox);
+
+        // Evaluate in exact GAS V8 alphabetical order: AddOn.js BEFORE Observability.js
+        const filesInAlphabeticalOrder = [
+          'AddOn.js',
+          'BatchSyncHelper.js',
+          'CoreEngine.js',
+          'Observability.js',
+          'PiiRedactor.js',
+          'ReminderHelper.js',
+        ];
+        for (const fileName of filesInAlphabeticalOrder) {
+          const code = fs.readFileSync(path.join(gasDir, fileName), 'utf8');
+          vm.runInContext(code, ctx, { filename: fileName });
+        }
+
+        // Seed an event for onCalendarEventOpen tests
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: 'evt_v8_order',
+          summary: "Alex's Birthday",
+          description: '',
+          start: { date: '2026-06-15' },
+          end: { date: '2026-06-16' },
+        });
+
+        // Site 1: onCalendarEventOpen when AutoGifterCore is missing
+        const savedCore = ctx.AutoGifterCore;
+        ctx.AutoGifterCore = undefined;
+        ctx._core = null;
+        ctx.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt_v8_order' },
+        });
+
+        // Site 5: onTreatAsCelebration when AutoGifterCore is missing
+        ctx.onTreatAsCelebration({
+          parameters: { calendarId: 'primary', eventId: 'evt_v8_order' },
+        });
+
+        // Restore CoreEngine
+        ctx.AutoGifterCore = savedCore;
+        ctx._core = savedCore;
+
+        // Site 2: onCalendarEventOpen slow card render (> 1500ms)
+        let tick = 10000;
+        const OrigDate = ctx.Date;
+        class SteppingDate extends OrigDate {
+          getTime() {
+            const val = tick;
+            tick += 2000;
+            return val;
+          }
+        }
+        ctx.Date = SteppingDate;
+        try {
+          ctx.onCalendarEventOpen({
+            calendar: { calendarId: 'primary', id: 'evt_v8_order' },
+          });
+        } finally {
+          ctx.Date = OrigDate;
+        }
+
+        // Site 3: onCalendarEventOpen catch block
+        const getEvtSpy = jest
+          .spyOn(MockCalendarAdvancedService.Events, 'get')
+          .mockImplementationOnce(() => {
+            throw new Error('Authorization is required for event open');
+          });
+        try {
+          expect(() =>
+            ctx.onCalendarEventOpen({
+              calendar: { calendarId: 'primary', id: 'evt_v8_order' },
+            })
+          ).toThrow(MockAuthorizationException);
+        } finally {
+          getEvtSpy.mockRestore();
+        }
+
+        // Site 4: onCalendarHomepage catch block
+        const newCardSpy = jest
+          .spyOn(MockCardService, 'newCardBuilder')
+          .mockImplementationOnce(() => {
+            throw new Error('Simulated homepage card build crash');
+          });
+        try {
+          ctx.onCalendarHomepage({});
+        } finally {
+          newCardSpy.mockRestore();
+        }
+
+        // Site 6: onTreatAsCelebration catch block
+        const treatSpy = jest
+          .spyOn(MockCalendarAdvancedService.Events, 'get')
+          .mockImplementationOnce(() => {
+            throw new Error('Authorization is required for treat');
+          });
+        try {
+          expect(() =>
+            ctx.onTreatAsCelebration({
+              parameters: { calendarId: 'primary', eventId: 'evt_v8_order' },
+            })
+          ).toThrow(MockAuthorizationException);
+        } finally {
+          treatSpy.mockRestore();
+        }
+
+        // Site 7: onSyncAllCelebrations authorization error catch block
+        const calEventsSpy = jest
+          .spyOn(MockCalendarAdvancedService.Events, 'list')
+          .mockImplementationOnce(() => {
+            throw new Error('Authorization is required to perform that action');
+          });
+        try {
+          expect(() => ctx.onSyncAllCelebrations({})).toThrow(MockAuthorizationException);
+        } finally {
+          calEventsSpy.mockRestore();
+        }
+
+        const healthLogs = ctx.Observability.getHealthLogs(50);
+        const matchLog = (component: string, severity: string, msgSubstr: string) =>
+          healthLogs.some(
+            (entry: any) =>
+              entry.component === component &&
+              entry.severity === severity &&
+              String(entry.message || '').includes(msgSubstr)
+          );
+
+        expect(matchLog('AddOn:onCalendarEventOpen', 'ERROR', 'CoreEngine is not loaded.')).toBe(
+          true
+        );
+        expect(matchLog('AddOn:onCalendarEventOpen', 'WARN', 'Slow card render')).toBe(true);
+        expect(
+          matchLog('AddOn:onCalendarEventOpen', 'ERROR', 'Authorization is required for event open')
+        ).toBe(true);
+        expect(
+          matchLog('AddOn:onCalendarHomepage', 'ERROR', 'Simulated homepage card build crash')
+        ).toBe(true);
+        expect(matchLog('AddOn:onTreatAsCelebration', 'ERROR', 'CoreEngine is not loaded.')).toBe(
+          true
+        );
+        expect(
+          matchLog('AddOn:onTreatAsCelebration', 'ERROR', 'Authorization is required for treat')
+        ).toBe(true);
+        expect(
+          matchLog(
+            'AddOn:onSyncAllCelebrations',
+            'ERROR',
+            'Authorization is required to perform that action'
+          )
+        ).toBe(true);
+      } finally {
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+    });
+
+    it('routes catch-block failures in onCalendarEventOpen, onCalendarHomepage, onTreatAsCelebration, saveEnrichmentSnapshot, and dailyCelebrationScan to WARN/ERROR with error details attached', () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      try {
+        // 1. onCalendarEventOpen catch
+        const evtSpy = jest
+          .spyOn(MockCalendarAdvancedService.Events, 'get')
+          .mockImplementationOnce(() => {
+            throw new Error('Authorization is required in event open catch');
+          });
+        try {
+          expect(() =>
+            AddOn.onCalendarEventOpen({
+              calendar: { calendarId: 'primary', id: 'evt_catch_open' },
+            })
+          ).toThrow(MockAuthorizationException);
+        } finally {
+          evtSpy.mockRestore();
+        }
+
+        // 2. onCalendarHomepage catch
+        const homeSpy = jest.spyOn(MockCardService, 'newCardBuilder').mockImplementationOnce(() => {
+          throw new Error('Homepage builder boom');
+        });
+        try {
+          AddOn.onCalendarHomepage({});
+        } finally {
+          homeSpy.mockRestore();
+        }
+
+        // 3. onTreatAsCelebration catch
+        const treatSpy = jest
+          .spyOn(MockCalendarAdvancedService.Events, 'get')
+          .mockImplementationOnce(() => {
+            throw new Error('Authorization is required in treat catch');
+          });
+        try {
+          expect(() =>
+            AddOn.onTreatAsCelebration({
+              parameters: { calendarId: 'primary', eventId: 'evt_catch_treat' },
+            })
+          ).toThrow(MockAuthorizationException);
+        } finally {
+          treatSpy.mockRestore();
+        }
+
+        // 4. saveEnrichmentSnapshot catch
+        const userPropsForSnap = MockPropertiesService.getUserProperties();
+        const origSnapSetProp = userPropsForSnap.setProperty.bind(userPropsForSnap);
+        const setPropSpy = jest
+          .spyOn(userPropsForSnap, 'setProperty')
+          .mockImplementation((key: string, value: string) => {
+            if (key.startsWith('autogifter_snap_')) {
+              throw new Error('Snapshot storage write failure');
+            }
+            return origSnapSetProp(key, value);
+          });
+        try {
+          const snap = AddOn.saveEnrichmentSnapshot('primary', 'evt_catch_snap', {
+            originalDescription: 'hello',
+          });
+          expect(snap).toBeNull();
+        } finally {
+          setPropSpy.mockRestore();
+        }
+
+        // 5. dailyCelebrationScan catch (must log ERROR and never throw, even if logging fails)
+        const trigSpy = jest.spyOn(MockScriptApp, 'getProjectTriggers').mockImplementation(() => {
+          throw new Error('Trigger service outage');
+        });
+        try {
+          expect(() => AddOn.dailyCelebrationScan()).not.toThrow();
+        } finally {
+          trigSpy.mockRestore();
+        }
+
+        const parsedErrors = errorSpy.mock.calls
+          .map((call) => {
+            try {
+              return JSON.parse(String(call[0]));
+            } catch (_) {
+              return null;
+            }
+          })
+          .filter(Boolean);
+
+        const assertLoggedError = (component: string, errMsg: string) => {
+          const found = parsedErrors.find(
+            (e: any) =>
+              e.component === component &&
+              (e.severity === 'ERROR' || e.severity === 'WARN') &&
+              e.error &&
+              String(e.error.message || '').includes(errMsg)
+          );
+          expect(found).toBeDefined();
+        };
+
+        assertLoggedError(
+          'AddOn:onCalendarEventOpen',
+          'Authorization is required in event open catch'
+        );
+        assertLoggedError('AddOn:onCalendarHomepage', 'Homepage builder boom');
+        assertLoggedError('AddOn:onTreatAsCelebration', 'Authorization is required in treat catch');
+        assertLoggedError('AddOn:saveEnrichmentSnapshot', 'Snapshot storage write failure');
+
+        // dailyCelebrationScan logs through pruneObsoleteTriggers (WARN) or tombstone (ERROR)
+        const parsedWarns = warnSpy.mock.calls
+          .map((call) => {
+            try {
+              return JSON.parse(String(call[0]));
+            } catch (_) {
+              return null;
+            }
+          })
+          .filter(Boolean);
+        const trigLogged = [...parsedErrors, ...parsedWarns].find(
+          (e: any) =>
+            (e.component === 'AddOn:dailyCelebrationScan' ||
+              e.component === 'AddOn:pruneObsoleteTriggers') &&
+            (e.severity === 'ERROR' || e.severity === 'WARN') &&
+            e.error &&
+            String(e.error.message || '').includes('Trigger service outage')
+        );
+        expect(trigLogged).toBeDefined();
+
+        // Also verify dailyCelebrationScan never throws even when Observability.log throws
+        const obsLogSpy = jest.spyOn(Observability, 'log').mockImplementation(() => {
+          throw new Error('Observability logger crashed');
+        });
+        const trigSpy2 = jest
+          .spyOn(MockScriptApp, 'getProjectTriggers')
+          .mockImplementationOnce(() => {
+            throw new Error('Trigger crash during logger failure');
+          });
+        try {
+          expect(() => AddOn.dailyCelebrationScan()).not.toThrow();
+        } finally {
+          obsLogSpy.mockRestore();
+          trigSpy2.mockRestore();
+        }
+      } finally {
+        errorSpy.mockRestore();
+        warnSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+    });
+
+    it('logs no raw calName string when a calendar fetch fails in onSyncAllCelebrations', () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const secretCalName = 'Sarah Connor Private Family Calendar';
+      MockCalendarAdvancedService.addCalendar({
+        id: 'cal_secret_family@group.calendar.google.com',
+        summary: secretCalName,
+        primary: false,
+        accessRole: 'owner',
+      });
+
+      const listEventsSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation((calId: string) => {
+          if (calId === 'cal_secret_family@group.calendar.google.com') {
+            throw new Error('Calendar backend temporarily unavailable');
+          }
+          return { items: [] };
+        });
+
+      try {
+        AddOn.onSyncAllCelebrations({});
+
+        const allWarnText = warnSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+        const allLogText = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+        const healthLogs = Observability.getHealthLogs(25);
+        const healthText = JSON.stringify(healthLogs);
+
+        expect(allWarnText).toContain('calendar #');
+        expect(allWarnText).not.toContain(secretCalName);
+        expect(allLogText).not.toContain(secretCalName);
+        expect(healthText).not.toContain(secretCalName);
+        expect(
+          healthLogs.some(
+            (e: any) =>
+              e.severity === 'WARN' &&
+              e.component === 'AddOn:onSyncAllCelebrations' &&
+              String(e.message || '').includes('calendar #')
+          )
+        ).toBe(true);
+      } finally {
+        listEventsSpy.mockRestore();
+        warnSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+    });
+
+    it('bounds saveEnrichmentSnapshot under 7,500 UTF-8 bytes for 15 KB descriptions and evicts oldest snapshots on quota errors or 450 KB cap', () => {
+      const largeOrig = 'Birthday party notes 🎂🎉 — Café résumé\n'.repeat(400); // > 15 KB UTF-8
+      const largeMaster = 'Recurring family celebration notes 誕生日\n'.repeat(400); // > 15 KB UTF-8
+      expect(Buffer.byteLength(largeOrig, 'utf8')).toBeGreaterThan(15000);
+      expect(Buffer.byteLength(largeMaster, 'utf8')).toBeGreaterThan(15000);
+
+      const saved = AddOn.saveEnrichmentSnapshot('primary', 'evt_huge_15kb', {
+        originalDescription: largeOrig,
+        masterOriginalDescription: largeMaster,
+        recurringEventId: 'evt_huge_master',
+        originalReminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 10 }] },
+      });
+      expect(saved).not.toBeNull();
+
+      const userProps = MockPropertiesService.getUserProperties();
+      const indexRaw = userProps.getProperty('autogifter_snapshot_index');
+      expect(indexRaw).toBeTruthy();
+      const index = JSON.parse(indexRaw!);
+      expect(index).toHaveLength(1);
+
+      const storedRaw = userProps.getProperty('autogifter_snap_' + index[0]);
+      expect(storedRaw).toBeTruthy();
+      expect(Buffer.byteLength(storedRaw!, 'utf8')).toBeLessThanOrEqual(7500);
+      expect(Buffer.byteLength(storedRaw!, 'utf8')).toBeLessThan(9216);
+
+      // Seed two additional snapshots, then simulate quota errors on the first 2 setProperty writes
+      AddOn.saveEnrichmentSnapshot('primary', 'evt_quota_old_1', {
+        originalDescription: 'Old snapshot 1',
+      });
+      AddOn.saveEnrichmentSnapshot('primary', 'evt_quota_old_2', {
+        originalDescription: 'Old snapshot 2',
+      });
+
+      const origSetProp = userProps.setProperty.bind(userProps);
+      let quotaFailures = 0;
+      const setPropSpy = jest
+        .spyOn(userProps, 'setProperty')
+        .mockImplementation((key: string, value: string) => {
+          if (key.startsWith('autogifter_snap_') && quotaFailures < 2) {
+            quotaFailures++;
+            throw new Error('Exceeded maximum property storage');
+          }
+          return origSetProp(key, value);
+        });
+
+      try {
+        const quotaSaved = AddOn.saveEnrichmentSnapshot('primary', 'evt_quota_new', {
+          originalDescription: 'Fresh snapshot after eviction',
+        });
+        expect(quotaSaved).not.toBeNull();
+        expect(quotaFailures).toBe(2);
+
+        const postIndex = JSON.parse(userProps.getProperty('autogifter_snapshot_index') || '[]');
+        // 2 oldest snapshots evicted (evt_huge_15kb and evt_quota_old_1), leaving evt_quota_old_2 and evt_quota_new
+        expect(postIndex).toHaveLength(2);
+        expect(AddOn.getEnrichmentSnapshot('primary', 'evt_huge_15kb')).toBeNull();
+        expect(AddOn.getEnrichmentSnapshot('primary', 'evt_quota_old_1')).toBeNull();
+        expect(AddOn.getEnrichmentSnapshot('primary', 'evt_quota_new')).not.toBeNull();
+      } finally {
+        setPropSpy.mockRestore();
+      }
+    });
+
+    it('exports Observability.writeBoundedUserRingBuffer, uses it in saveIgnoredEvents, and acquires/releases LockService.getUserLock() in finally blocks', () => {
+      expect(typeof Observability.writeBoundedUserRingBuffer).toBe('function');
+
+      const writeSpy = jest.spyOn(Observability, 'writeBoundedUserRingBuffer');
+      const userLock = MockLockService.getUserLock();
+
+      try {
+        // 1. saveIgnoredEvents via AddOn.ignoreEvent invokes Observability.writeBoundedUserRingBuffer under user lock
+        userLock.reset();
+        AddOn.ignoreEvent('evt_ign_lock_1', "Alex's Standup");
+        expect(writeSpy).toHaveBeenCalledTimes(1);
+        expect(userLock.tryLockCalls).toBeGreaterThanOrEqual(1);
+        expect(userLock.releaseLockCalls).toBe(userLock.tryLockCalls);
+        expect(userLock.hasLock()).toBe(false);
+
+        // 2. recordHealthLog (appendBoundedUserRingBuffer) acquires & releases user lock
+        userLock.reset();
+        Observability.recordHealthLog({
+          severity: 'WARN',
+          component: 'LockTest',
+          message: 'Testing append lock',
+        });
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+
+        // 3. recordGiftHistory & removeGiftHistory acquire & release user lock cleanly without nested deadlock
+        userLock.reset();
+        const recorded = Observability.recordGiftHistory({
+          eventId: 'evt_gift_lock_1',
+          recipientName: 'Jamie',
+          celebrationType: 'birthday',
+          eventDate: '2026-08-10',
+          status: 'sent',
+        });
+        expect(recorded).toBe(true);
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+
+        userLock.reset();
+        const removed = Observability.removeGiftHistory({
+          eventId: 'evt_gift_lock_1',
+          eventDate: '2026-08-10',
+        });
+        expect(removed).toBe(true);
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+
+        // 4. Lock is released in finally even when UserProperties.setProperty throws
+        userLock.reset();
+        const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const setPropSpy = jest
+          .spyOn(MockPropertiesService.getUserProperties(), 'setProperty')
+          .mockImplementationOnce(() => {
+            throw new Error('Simulated write error inside lock');
+          });
+        try {
+          const ok = Observability.writeBoundedUserRingBuffer(
+            'AUTOGIFTER_LOCK_ERR_TEST',
+            [{ a: 1 }],
+            10
+          );
+          expect(ok).toBe(false);
+          expect(userLock.tryLockCalls).toBe(1);
+          expect(userLock.releaseLockCalls).toBe(1);
+          expect(userLock.hasLock()).toBe(false);
+        } finally {
+          setPropSpy.mockRestore();
+          errSpy.mockRestore();
+        }
+
+        // 5. Fails open without releasing outer lock when caller already holds LockService.getUserLock()
+        userLock.reset();
+        expect(userLock.tryLock(1000)).toBe(true);
+        const okWhileHeld = Observability.writeBoundedUserRingBuffer(
+          'AUTOGIFTER_HELD_TEST',
+          [{ b: 2 }],
+          10
+        );
+        expect(okWhileHeld).toBe(true);
+        expect(userLock.hasLock()).toBe(true);
+        userLock.releaseLock();
+      } finally {
+        writeSpy.mockRestore();
       }
     });
   });

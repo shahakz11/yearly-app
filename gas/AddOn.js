@@ -22,6 +22,8 @@ var EVENTS_LIST_FIELDS =
 var CALENDAR_LIST_MAX_RESULTS = 250;
 var CALENDAR_LIST_FIELDS = 'nextPageToken,items(id,summary,primary,accessRole,timeZone)';
 var MAX_ENRICHMENT_SNAPSHOTS = 50;
+var MAX_SNAPSHOT_PROPERTY_BYTES = 7500;
+var MAX_SNAPSHOT_TOTAL_BYTES = 450 * 1024;
 var SNAPSHOT_INDEX_PROP = 'autogifter_snapshot_index';
 var SNAPSHOT_PROP_PREFIX = 'autogifter_snap_';
 var SYNC_CURSOR_PROP_KEY = 'autogifter_sync_cursor';
@@ -55,7 +57,14 @@ function getObservability() {
   if (typeof Observability !== 'undefined' && Observability) {
     return Observability;
   }
-  return _obs || null;
+  if (typeof require !== 'undefined') {
+    try {
+      return require('./Observability');
+    } catch (_) {
+      return null;
+    }
+  }
+  return null;
 }
 
 function logAddOnInfo(message, meta) {
@@ -64,6 +73,24 @@ function logAddOnInfo(message, meta) {
     obs.log('INFO', 'AddOn', message, meta);
   } else {
     console.warn(message);
+  }
+}
+
+function logAddOnWarn(component, message, meta, error, surface) {
+  var obs = getObservability();
+  if (obs && typeof obs.log === 'function') {
+    obs.log('WARN', component || 'AddOn', message, meta || {}, error || null, surface);
+  } else {
+    console.warn('[' + (component || 'AddOn') + '] ' + message);
+  }
+}
+
+function logAddOnError(component, message, meta, error, surface) {
+  var obs = getObservability();
+  if (obs && typeof obs.log === 'function') {
+    obs.log('ERROR', component || 'AddOn', message, meta || {}, error || null, surface);
+  } else {
+    console.error('[' + (component || 'AddOn') + '] ' + message);
   }
 }
 
@@ -95,7 +122,7 @@ function acquireUserLock(waitMs) {
     }
     return lock;
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] LockService note: ' + err);
+    logAddOnWarn('AddOn:acquireUserLock', '[Auto-Gifter] LockService note: ' + err, {}, err);
     return null;
   }
 }
@@ -129,19 +156,6 @@ var _core =
     ? AutoGifterCore
     : typeof require !== 'undefined'
       ? require('./CoreEngine')
-      : null;
-
-var _obs =
-  typeof Observability !== 'undefined'
-    ? Observability
-    : typeof require !== 'undefined'
-      ? (function () {
-          try {
-            return require('./Observability');
-          } catch (_) {
-            return null;
-          }
-        })()
       : null;
 
 var _reminderHelper =
@@ -464,7 +478,12 @@ function listAllCalendarListEntries() {
       pageToken = resp && resp.nextPageToken ? resp.nextPageToken : null;
     } while (pageToken);
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note listing CalendarList entries: ' + err);
+    logAddOnWarn(
+      'AddOn:listAllCalendarListEntries',
+      '[Auto-Gifter] Note listing CalendarList entries: ' + err,
+      {},
+      err
+    );
   }
   return entries;
 }
@@ -578,8 +597,11 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
         if (isAuthorizationError(err)) {
           throw err;
         }
-        logAddOnInfo(
-          '[Auto-Gifter] Calendar.Events.get note (' + calId + '/' + candidateId + '): ' + err
+        logAddOnWarn(
+          'AddOn:findCalendarEvent',
+          '[Auto-Gifter] Calendar.Events.get note (' + calId + '/' + candidateId + '): ' + err,
+          {},
+          err
         );
       }
     }
@@ -1089,8 +1111,119 @@ function getEnrichmentSnapshot(calendarId, eventId) {
 }
 
 /**
+ * Truncates a string so its JSON.stringify() representation fits within maxJsonBytes UTF-8 bytes,
+ * preserving valid UTF-16 surrogate pairs.
+ *
+ * @param {string} str
+ * @param {number} maxJsonBytes
+ * @return {string}
+ */
+function truncateJsonStringToUtf8Bytes(str, maxJsonBytes) {
+  if (!str || maxJsonBytes <= 2) return '';
+  var text = String(str);
+  if (estimatePropertyUtf8Bytes(JSON.stringify(text)) <= maxJsonBytes) {
+    return text;
+  }
+  var lo = 0;
+  var hi = text.length;
+  while (lo < hi) {
+    var mid = Math.ceil((lo + hi) / 2);
+    var candidate = text.slice(0, mid);
+    if (estimatePropertyUtf8Bytes(JSON.stringify(candidate)) <= maxJsonBytes) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (lo > 0 && lo < text.length) {
+    var code = text.charCodeAt(lo - 1);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      lo--;
+    }
+  }
+  return text.slice(0, lo);
+}
+
+/**
+ * Bounds a snapshot record so JSON.stringify(record) stays under maxBytes UTF-8 bytes
+ * by truncating originalDescription and masterOriginalDescription as needed.
+ *
+ * @param {Object} record
+ * @param {number} maxBytes
+ * @return {string} Serialized JSON string bounded under maxBytes
+ */
+function boundSnapshotRecordToBytes(record, maxBytes) {
+  var serialized = JSON.stringify(record);
+  if (estimatePropertyUtf8Bytes(serialized) <= maxBytes) {
+    return serialized;
+  }
+
+  var hasOrig =
+    typeof record.originalDescription === 'string' && record.originalDescription.length > 0;
+  var hasMaster =
+    typeof record.masterOriginalDescription === 'string' &&
+    record.masterOriginalDescription.length > 0;
+
+  var shell = Object.assign({}, record, {
+    originalDescription: '',
+    masterOriginalDescription: record.masterOriginalDescription !== null ? '' : null,
+  });
+  var baseBytes = estimatePropertyUtf8Bytes(JSON.stringify(shell));
+  var remaining = Math.max(0, maxBytes - baseBytes);
+
+  if (hasOrig && hasMaster) {
+    var origJsonExtra = estimatePropertyUtf8Bytes(JSON.stringify(record.originalDescription)) - 2;
+    var masterJsonExtra =
+      estimatePropertyUtf8Bytes(JSON.stringify(record.masterOriginalDescription)) - 2;
+    var half = Math.floor(remaining / 2);
+    var origBudget;
+    var masterBudget;
+    if (origJsonExtra <= half) {
+      origBudget = origJsonExtra;
+      masterBudget = Math.max(0, remaining - origBudget);
+    } else if (masterJsonExtra <= half) {
+      masterBudget = masterJsonExtra;
+      origBudget = Math.max(0, remaining - masterBudget);
+    } else {
+      origBudget = half;
+      masterBudget = Math.max(0, remaining - half);
+    }
+    record.originalDescription = truncateJsonStringToUtf8Bytes(
+      record.originalDescription,
+      origBudget + 2
+    );
+    record.masterOriginalDescription = truncateJsonStringToUtf8Bytes(
+      record.masterOriginalDescription,
+      masterBudget + 2
+    );
+  } else if (hasOrig) {
+    record.originalDescription = truncateJsonStringToUtf8Bytes(
+      record.originalDescription,
+      remaining + 2
+    );
+  } else if (hasMaster) {
+    record.masterOriginalDescription = truncateJsonStringToUtf8Bytes(
+      record.masterOriginalDescription,
+      remaining + 2
+    );
+  }
+
+  serialized = JSON.stringify(record);
+  if (estimatePropertyUtf8Bytes(serialized) > maxBytes) {
+    record.originalDescription = '';
+    if (record.masterOriginalDescription !== null) {
+      record.masterOriginalDescription = '';
+    }
+    serialized = JSON.stringify(record);
+  }
+  return serialized;
+}
+
+/**
  * Persists a pre-enrichment snapshot in PropertiesService.getUserProperties()
- * with LRU eviction capped at MAX_ENRICHMENT_SNAPSHOTS (50) entries.
+ * with LRU eviction capped at MAX_ENRICHMENT_SNAPSHOTS (50) entries, per-property
+ * UTF-8 byte capping under MAX_SNAPSHOT_PROPERTY_BYTES (7,500 bytes), and total
+ * snapshot store eviction under MAX_SNAPSHOT_TOTAL_BYTES (450 KB) or on quota errors.
  * Never overwrites the original pre-enrichment description/reminders if a snapshot already exists.
  *
  * @param {string} calendarId
@@ -1160,6 +1293,8 @@ function saveEnrichmentSnapshot(calendarId, eventId, snapshotData) {
           updatedAt: Date.now(),
         };
 
+    var serializedRecord = boundSnapshotRecordToBytes(record, MAX_SNAPSHOT_PROPERTY_BYTES);
+
     var index = readSnapshotIndex(userProps).filter(function (k) {
       return k !== key;
     });
@@ -1174,11 +1309,61 @@ function saveEnrichmentSnapshot(calendarId, eventId, snapshotData) {
       }
     }
 
-    userProps.setProperty(SNAPSHOT_PROP_PREFIX + key, JSON.stringify(record));
-    userProps.setProperty(SNAPSHOT_INDEX_PROP, JSON.stringify(index));
+    // Enforce total snapshot storage cap (~450 KB) by evicting oldest snapshots first
+    var entrySizes = {};
+    var totalSnapshotBytes =
+      estimatePropertyUtf8Bytes(SNAPSHOT_PROP_PREFIX + key) +
+      estimatePropertyUtf8Bytes(serializedRecord);
+    for (var idx = 0; idx < index.length - 1; idx++) {
+      var existingKey = index[idx];
+      var propName = SNAPSHOT_PROP_PREFIX + existingKey;
+      var rawVal = userProps.getProperty(propName);
+      var bytes = rawVal
+        ? estimatePropertyUtf8Bytes(propName) + estimatePropertyUtf8Bytes(rawVal)
+        : 0;
+      entrySizes[existingKey] = bytes;
+      totalSnapshotBytes += bytes;
+    }
+
+    while (index.length > 1 && totalSnapshotBytes > MAX_SNAPSHOT_TOTAL_BYTES) {
+      var quotaEvictedKey = index.shift();
+      totalSnapshotBytes -= entrySizes[quotaEvictedKey] || 0;
+      if (quotaEvictedKey && typeof userProps.deleteProperty === 'function') {
+        try {
+          userProps.deleteProperty(SNAPSHOT_PROP_PREFIX + quotaEvictedKey);
+        } catch (_) {}
+      }
+    }
+
+    // Persist snapshot and index, evicting oldest snapshots if PropertiesService throws a quota error
+    var persisted = false;
+    while (!persisted) {
+      try {
+        userProps.setProperty(SNAPSHOT_PROP_PREFIX + key, serializedRecord);
+        userProps.setProperty(SNAPSHOT_INDEX_PROP, JSON.stringify(index));
+        persisted = true;
+      } catch (writeErr) {
+        if (index.length > 1) {
+          var oldestKey = index.shift();
+          if (oldestKey && typeof userProps.deleteProperty === 'function') {
+            try {
+              userProps.deleteProperty(SNAPSHOT_PROP_PREFIX + oldestKey);
+            } catch (_) {}
+          }
+        } else {
+          throw writeErr;
+        }
+      }
+    }
+
     return record;
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note saving enrichment snapshot: ' + err);
+    logAddOnError(
+      'AddOn:saveEnrichmentSnapshot',
+      '[Auto-Gifter] Note saving enrichment snapshot: ' + err,
+      {},
+      err
+    );
     return null;
   }
 }
@@ -2089,7 +2274,12 @@ function clearEventPopupReminders(event, calendarId) {
       event.removeAllReminders();
       return true;
     } catch (remErr) {
-      logAddOnInfo('[Auto-Gifter] Note clearing event reminders: ' + remErr);
+      logAddOnWarn(
+        'AddOn:clearEventPopupReminders',
+        '[Auto-Gifter] Note clearing event reminders: ' + remErr,
+        {},
+        remErr
+      );
     }
   }
   if (
@@ -2108,7 +2298,12 @@ function clearEventPopupReminders(event, calendarId) {
     logAddOnInfo('[Auto-Gifter] Cleared popup reminders for sent celebration ' + event.id);
     return true;
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note clearing popup reminders: ' + err);
+    logAddOnWarn(
+      'AddOn:clearEventPopupReminders',
+      '[Auto-Gifter] Note clearing popup reminders: ' + err,
+      {},
+      err
+    );
     return false;
   }
 }
@@ -2220,7 +2415,12 @@ function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
         event.id
     );
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note applying reminders: ' + err);
+    logAddOnWarn(
+      'AddOn:applyPopupReminders',
+      '[Auto-Gifter] Note applying reminders: ' + err,
+      {},
+      err
+    );
   }
 }
 
@@ -2366,7 +2566,12 @@ function enrichCalendarEvent(
         if (!hadPriorSnapshot) {
           removeEnrichmentSnapshot(targetCalId, targetEventId);
         }
-        logAddOnInfo('[Auto-Gifter] Note updating event directly: ' + err);
+        logAddOnWarn(
+          'AddOn:enrichCalendarEvent',
+          '[Auto-Gifter] Note updating event directly: ' + err,
+          {},
+          err
+        );
       }
 
       // 4. Update recurring master event if applicable
@@ -2376,7 +2581,12 @@ function enrichCalendarEvent(
           logAddOnInfo('[Auto-Gifter] Recurring series description updated.');
           success = true;
         } catch (err) {
-          logAddOnInfo('[Auto-Gifter] Recurring series note: ' + err);
+          logAddOnWarn(
+            'AddOn:enrichCalendarEvent',
+            '[Auto-Gifter] Recurring series note: ' + err,
+            {},
+            err
+          );
         }
       }
     }
@@ -2557,7 +2767,12 @@ function enrichCalendarEvent(
         }
       }
     } catch (bridgeErr) {
-      logAddOnInfo('[Auto-Gifter] Primary calendar bridge note: ' + bridgeErr);
+      logAddOnWarn(
+        'AddOn:enrichCalendarEvent',
+        '[Auto-Gifter] Primary calendar bridge note: ' + bridgeErr,
+        {},
+        bridgeErr
+      );
     }
   }
 
@@ -2620,8 +2835,7 @@ function onCalendarEventOpen(e) {
 
     var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
     if (!core) {
-      logAddOnInfo('[Auto-Gifter] Error: CoreEngine is not loaded.');
-      if (_obs) _obs.log('ERROR', 'AddOn:onCalendarEventOpen', 'CoreEngine is not loaded.');
+      logAddOnError('AddOn:onCalendarEventOpen', 'CoreEngine is not loaded.');
       return buildEmptyCard(
         'Yearly could not finish loading. Please refresh Google Calendar and try again.',
         {
@@ -2688,24 +2902,20 @@ function onCalendarEventOpen(e) {
     }
 
     var duration = new Date().getTime() - start;
-    if (duration > 1500 && _obs) {
-      _obs.log('WARN', 'AddOn:onCalendarEventOpen', 'Slow card render (' + duration + 'ms)', {
+    if (duration > 1500) {
+      logAddOnWarn('AddOn:onCalendarEventOpen', 'Slow card render (' + duration + 'ms)', {
         durationMs: duration,
       });
     }
 
     return card;
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Exception in onCalendarEventOpen: ' + err);
-    if (_obs) {
-      _obs.log(
-        'ERROR',
-        'AddOn:onCalendarEventOpen',
-        (err && err.message) || String(err),
-        { durationMs: new Date().getTime() - start },
-        err
-      );
-    }
+    logAddOnError(
+      'AddOn:onCalendarEventOpen',
+      (err && err.message) || String(err),
+      { durationMs: new Date().getTime() - start },
+      err
+    );
     if (isAuthorizationError(err)) {
       return handleAuthorizationError('Calendar Event');
     }
@@ -2788,7 +2998,12 @@ function resolveAuthorizationUrl() {
       }
     }
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Unable to resolve OAuth authorization URL: ' + err);
+    logAddOnWarn(
+      'AddOn:getOAuthAuthorizationUrl',
+      '[Auto-Gifter] Unable to resolve OAuth authorization URL: ' + err,
+      {},
+      err
+    );
   }
   return '';
 }
@@ -3088,8 +3303,10 @@ function onCalendarHomepage(_e) {
           if (entry.timestamp) subParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
           homeSentSection.addWidget(
             CardService.newDecoratedText()
-              .setText('<b>✅ ' + recipientLabel + '</b> · ' + giftDetail)
-              .setBottomLabel(subParts.join(' • ') || 'Gift Sent')
+              .setText(
+                '<b>✅ ' + escapeCardHtml(recipientLabel) + '</b> · ' + escapeCardHtml(giftDetail)
+              )
+              .setBottomLabel(escapeCardHtml(subParts.join(' • ') || 'Gift Sent'))
               .setWrapText(true)
           );
           if (entry.eventId) {
@@ -3120,7 +3337,12 @@ function onCalendarHomepage(_e) {
       if (isAuthorizationError(hSentErr)) {
         throw hSentErr;
       }
-      logAddOnInfo('[Auto-Gifter] Note adding homepage sent gifts section: ' + hSentErr);
+      logAddOnWarn(
+        'AddOn:onCalendarHomepage',
+        '[Auto-Gifter] Note adding homepage sent gifts section: ' + hSentErr,
+        {},
+        hSentErr
+      );
     }
 
     try {
@@ -3136,7 +3358,7 @@ function onCalendarHomepage(_e) {
           var dismissedLabel = entry.title || entry.id || 'Dismissed event';
           homeDismissedSection.addWidget(
             CardService.newDecoratedText()
-              .setText('<b>' + dismissedLabel + '</b>')
+              .setText('<b>' + escapeCardHtml(dismissedLabel) + '</b>')
               .setBottomLabel('Dismissed from celebration reminders')
               .setWrapText(true)
           );
@@ -3164,7 +3386,12 @@ function onCalendarHomepage(_e) {
       if (isAuthorizationError(hIgnErr)) {
         throw hIgnErr;
       }
-      logAddOnInfo('[Auto-Gifter] Note adding homepage dismissed events section: ' + hIgnErr);
+      logAddOnWarn(
+        'AddOn:onCalendarHomepage',
+        '[Auto-Gifter] Note adding homepage dismissed events section: ' + hIgnErr,
+        {},
+        hIgnErr
+      );
     }
 
     try {
@@ -3194,7 +3421,12 @@ function onCalendarHomepage(_e) {
       if (isAuthorizationError(sErr)) {
         throw sErr;
       }
-      logAddOnInfo('[Auto-Gifter] Note adding settings section: ' + sErr);
+      logAddOnWarn(
+        'AddOn:onCalendarHomepage',
+        '[Auto-Gifter] Note adding settings section: ' + sErr,
+        {},
+        sErr
+      );
     }
 
     try {
@@ -3209,7 +3441,12 @@ function onCalendarHomepage(_e) {
       if (isAuthorizationError(aErr)) {
         throw aErr;
       }
-      logAddOnInfo('[Auto-Gifter] Note adding account authorization section: ' + aErr);
+      logAddOnWarn(
+        'AddOn:onCalendarHomepage',
+        '[Auto-Gifter] Note adding account authorization section: ' + aErr,
+        {},
+        aErr
+      );
     }
 
     try {
@@ -3221,15 +3458,17 @@ function onCalendarHomepage(_e) {
       if (isAuthorizationError(dErr)) {
         throw dErr;
       }
-      logAddOnInfo('[Auto-Gifter] Note adding disclosure section: ' + dErr);
+      logAddOnWarn(
+        'AddOn:onCalendarHomepage',
+        '[Auto-Gifter] Note adding disclosure section: ' + dErr,
+        {},
+        dErr
+      );
     }
 
     return card.build();
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Error in onCalendarHomepage: ' + err);
-    if (_obs) {
-      _obs.log('ERROR', 'AddOn:onCalendarHomepage', (err && err.message) || String(err), {}, err);
-    }
+    logAddOnError('AddOn:onCalendarHomepage', (err && err.message) || String(err), {}, err);
     if (isAuthorizationError(err)) {
       return handleAuthorizationError('Calendar Homepage');
     }
@@ -3469,7 +3708,12 @@ function createReminderSettingsSection(currentReminders, options) {
     if (isAuthorizationError(err)) {
       throw err;
     }
-    logAddOnInfo('[Auto-Gifter] Error building reminder section: ' + err);
+    logAddOnWarn(
+      'AddOn:createReminderSettingsSection',
+      '[Auto-Gifter] Error building reminder section: ' + err,
+      {},
+      err
+    );
     return null;
   }
 }
@@ -3575,7 +3819,12 @@ function createAccountAuthorizationSection(options) {
     if (isAuthorizationError(err)) {
       throw err;
     }
-    logAddOnInfo('[Auto-Gifter] Error building account authorization section: ' + err);
+    logAddOnWarn(
+      'AddOn:createAccountAuthorizationSection',
+      '[Auto-Gifter] Error building account authorization section: ' + err,
+      {},
+      err
+    );
     return null;
   }
 }
@@ -3601,7 +3850,12 @@ function onForceReauthorization(e) {
       .setNavigation(nav)
       .build();
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Error in onForceReauthorization: ' + err);
+    logAddOnError(
+      'AddOn:onForceReauthorization',
+      '[Auto-Gifter] Error in onForceReauthorization: ' + err,
+      {},
+      err
+    );
     if (isAuthorizationError(err)) {
       var authCard = buildReauthorizationCard('Calendar Re-authorization');
       return CardService.newActionResponseBuilder()
@@ -3637,7 +3891,12 @@ function createAffiliateDisclosureSection(coreArg) {
     );
     return sec;
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note building disclosure section: ' + err);
+    logAddOnWarn(
+      'AddOn:createAffiliateDisclosureSection',
+      '[Auto-Gifter] Note building disclosure section: ' + err,
+      {},
+      err
+    );
     return null;
   }
 }
@@ -4116,7 +4375,12 @@ function onQuickAddCelebration(e) {
       var reauthCard = handleAuthorizationError('Quick Add Celebration');
       return buildUpdateCardActionResponse(reauthCard);
     }
-    logAddOnInfo('[Auto-Gifter] Quick Add celebration error: ' + err);
+    logAddOnError(
+      'AddOn:onQuickAddCelebration',
+      '[Auto-Gifter] Quick Add celebration error: ' + err,
+      {},
+      err
+    );
     return CardService.newActionResponseBuilder()
       .setNotification(
         CardService.newNotification().setText(
@@ -4612,7 +4876,7 @@ function buildCelebrationCard(
     statusSection.addWidget(
       CardService.newDecoratedText()
         .setText('<b>✅ Gift Sent</b>')
-        .setBottomLabel(sentBottomLabel)
+        .setBottomLabel(escapeCardHtml(sentBottomLabel))
         .setWrapText(true)
     );
     statusSection.addWidget(
@@ -5144,6 +5408,61 @@ function buildCelebrationCard(
     addresslessSection.addWidget(addrBtnSet);
   }
 
+  var emptyGiftsSection = null;
+  if (bestsellers.length === 0 && unifiedGiftCards.length === 0) {
+    emptyGiftsSection = CardService.newCardSection().setHeader('🎁 Gift Recommendations');
+    if (!budgetDropdownAdded) {
+      var emptyBudgetWidget = buildBudgetFilterDropdownWidget();
+      if (emptyBudgetWidget) {
+        emptyGiftsSection.addWidget(emptyBudgetWidget);
+        budgetDropdownAdded = true;
+      }
+    }
+    var emptyBudgetLabels = {
+      under_30: 'Under $30',
+      under_60: 'Under $60',
+      '75_plus': '$75+',
+      '80_plus': '$80+',
+    };
+    var activeFilterLabel = emptyBudgetLabels[activeBudgetFilter] || 'this budget filter';
+    emptyGiftsSection.addWidget(
+      CardService.newDecoratedText()
+        .setTopLabel('No Matching Gifts')
+        .setText(
+          'No gifts match <b>' +
+            activeFilterLabel +
+            '</b>. FloristOne flower bouquets start at $79.95.'
+        )
+        .setBottomLabel('Reset your budget filter to view all available flower bouquets.')
+        .setWrapText(true)
+    );
+    emptyGiftsSection.addWidget(
+      CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Show All Budgets')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onSelectBudgetFilter')
+              .setParameters({
+                calendarId: String(targetCalId),
+                eventId: String(targetEvtId),
+                recipientName: String(recipientName),
+                celebrationType: String(celebrationType),
+                occasionCategory: String(occasionCategory),
+                milestoneNumber: milestoneNumber !== null ? String(milestoneNumber) : '',
+                milestoneLabel: String(milestoneLabel || ''),
+                isMilestone: isMilestone ? 'true' : 'false',
+                userLocale: String(userLocale || ''),
+                currentTone: String(selectedTone),
+                relationship: String(selectedRelationship),
+                budgetFilter: 'all',
+              })
+          )
+      )
+    );
+  }
+
   if (shouldPrioritizeDigital && giftCardSection) {
     card.addSection(giftCardSection);
     if (addresslessSection) {
@@ -5162,6 +5481,9 @@ function buildCelebrationCard(
     if (giftCardSection) {
       card.addSection(giftCardSection);
     }
+  }
+  if (emptyGiftsSection) {
+    card.addSection(emptyGiftsSection);
   }
 
   // --- SECTION 3: BROWSE ALL GIFTS & BOUQUETS ---
@@ -5229,8 +5551,13 @@ function buildCelebrationCard(
       if (entry.timestamp) histSubParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
       historySection.addWidget(
         CardService.newDecoratedText()
-          .setText('<b>' + (entry.recipientName || 'Friend') + '</b> · ' + histLabel)
-          .setBottomLabel(histSubParts.join(' • ') || 'Gift Sent')
+          .setText(
+            '<b>' +
+              escapeCardHtml(entry.recipientName || 'Friend') +
+              '</b> · ' +
+              escapeCardHtml(histLabel)
+          )
+          .setBottomLabel(escapeCardHtml(histSubParts.join(' • ') || 'Gift Sent'))
           .setWrapText(true)
       );
     });
@@ -5519,7 +5846,12 @@ function onUndoEnrichCalendarEvent(e) {
       notificationText =
         '✓ Undid enrichment: removed Yearly reminder copy for ' + recipientName + '.';
     } catch (compErr) {
-      logAddOnInfo('[Auto-Gifter] Note removing companion event: ' + compErr);
+      logAddOnError(
+        'AddOn:onUndoEnrichCalendarEvent',
+        '[Auto-Gifter] Note removing companion event: ' + compErr,
+        {},
+        compErr
+      );
       return CardService.newActionResponseBuilder()
         .setNotification(
           CardService.newNotification().setText('Could not remove companion reminder copy.')
@@ -5592,7 +5924,12 @@ function onUndoEnrichCalendarEvent(e) {
           }
           Calendar.Events.patch(masterPatch, resolvedCalId, masterId);
         } catch (masterErr) {
-          logAddOnInfo('[Auto-Gifter] Recurring series undo note: ' + masterErr);
+          logAddOnWarn(
+            'AddOn:onUndoEnrichCalendarEvent',
+            '[Auto-Gifter] Recurring series undo note: ' + masterErr,
+            {},
+            masterErr
+          );
         }
       }
 
@@ -5608,7 +5945,12 @@ function onUndoEnrichCalendarEvent(e) {
           recipientName +
           "'s event (your notes were preserved).";
     } catch (err) {
-      logAddOnInfo('[Auto-Gifter] Note undoing enrichment: ' + err);
+      logAddOnError(
+        'AddOn:onUndoEnrichCalendarEvent',
+        '[Auto-Gifter] Note undoing enrichment: ' + err,
+        {},
+        err
+      );
       return CardService.newActionResponseBuilder()
         .setNotification(
           CardService.newNotification().setText('Could not undo enrichment on this event.')
@@ -5722,11 +6064,21 @@ function onRemoveYearlyLinks(e) {
           event.recurringEventId
         );
       } catch (masterErr) {
-        logAddOnInfo('[Auto-Gifter] Recurring series remove links note: ' + masterErr);
+        logAddOnWarn(
+          'AddOn:onRemoveYearlyLinks',
+          '[Auto-Gifter] Recurring series remove links note: ' + masterErr,
+          {},
+          masterErr
+        );
       }
     }
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note removing Yearly links: ' + err);
+    logAddOnError(
+      'AddOn:onRemoveYearlyLinks',
+      '[Auto-Gifter] Note removing Yearly links: ' + err,
+      {},
+      err
+    );
     return CardService.newActionResponseBuilder()
       .setNotification(
         CardService.newNotification().setText('Could not remove gift links from this event.')
@@ -5922,7 +6274,12 @@ function onDismissCelebration(e) {
           event.reminders = patchPayload.reminders;
         }
       } catch (err) {
-        logAddOnInfo('[Auto-Gifter] Note clearing Yearly data on dismiss: ' + err);
+        logAddOnWarn(
+          'AddOn:onDismissCelebration',
+          '[Auto-Gifter] Note clearing Yearly data on dismiss: ' + err,
+          {},
+          err
+        );
       }
     }
   }
@@ -6208,8 +6565,7 @@ function onTreatAsCelebration(e) {
 
     var core = typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core;
     if (!core) {
-      logAddOnInfo('[Auto-Gifter] Error: CoreEngine is not loaded in onTreatAsCelebration.');
-      if (_obs) _obs.log('ERROR', 'AddOn:onTreatAsCelebration', 'CoreEngine is not loaded.');
+      logAddOnError('AddOn:onTreatAsCelebration', 'CoreEngine is not loaded.');
       var noCoreMsg = 'Yearly is still starting up. Please try again in a moment.';
       return buildUpdateCardActionResponse(
         buildEmptyCard(noCoreMsg, { calendarId: calendarId, eventId: eventId }),
@@ -6286,10 +6642,7 @@ function onTreatAsCelebration(e) {
     );
     return buildUpdateCardActionResponse(updatedCard, notificationText);
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Exception in onTreatAsCelebration: ' + err);
-    if (_obs) {
-      _obs.log('ERROR', 'AddOn:onTreatAsCelebration', (err && err.message) || String(err), {}, err);
-    }
+    logAddOnError('AddOn:onTreatAsCelebration', (err && err.message) || String(err), {}, err);
     if (isAuthorizationError(err)) {
       var reauthCard = handleAuthorizationError('Calendar Event');
       return buildUpdateCardActionResponse(reauthCard);
@@ -6539,8 +6892,11 @@ function saveGasRecipientProfile(recipientName, patch) {
       PropertiesService.getUserProperties().setProperty(RECIPIENT_PROFILES_PROP_KEY, serialized);
     }
   } catch (err) {
-    logAddOnInfo(
-      '[Auto-Gifter] Note saving recipient profile: ' + (err && err.message ? err.message : err)
+    logAddOnWarn(
+      'AddOn:saveGasRecipientProfile',
+      '[Auto-Gifter] Note saving recipient profile: ' + (err && err.message ? err.message : err),
+      {},
+      err
     );
   }
   return merged;
@@ -7154,13 +7510,14 @@ function onUndoMarkSent(e) {
  */
 function onSelectBudgetFilter(e) {
   var params = (e && e.parameters) || {};
-  var rawBudget = extractCardFormStringInput(e, 'budgetFilter') || params.budgetFilter || 'all';
-  var allowedBudgets = ['all', 'under_30', 'under_60', '80_plus'];
+  var rawBudget = params.budgetFilter || extractCardFormStringInput(e, 'budgetFilter') || 'all';
+  var allowedBudgets = ['all', 'under_30', 'under_60', '75_plus', '80_plus'];
   var selectedBudget = allowedBudgets.indexOf(rawBudget) !== -1 ? rawBudget : 'all';
   var budgetLabels = {
     all: 'All Budgets',
     under_30: 'Under $30',
     under_60: 'Under $60',
+    '75_plus': '$75+',
     '80_plus': '$80+',
   };
 
@@ -7351,7 +7708,12 @@ function readSavedSyncCursor() {
       }
     }
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note reading saved sync cursor: ' + err);
+    logAddOnWarn(
+      'AddOn:syncCursor',
+      '[Auto-Gifter] Note reading saved sync cursor: ' + err,
+      {},
+      err
+    );
   }
   return null;
 }
@@ -7370,7 +7732,7 @@ function saveSyncCursor(cursor) {
       );
     }
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note saving sync cursor: ' + err);
+    logAddOnWarn('AddOn:syncCursor', '[Auto-Gifter] Note saving sync cursor: ' + err, {}, err);
   }
 }
 
@@ -7388,7 +7750,12 @@ function clearSavedSyncCursor() {
       }
     }
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note clearing saved sync cursor: ' + err);
+    logAddOnWarn(
+      'AddOn:syncCursor',
+      '[Auto-Gifter] Note clearing saved sync cursor: ' + err,
+      {},
+      err
+    );
   }
 }
 
@@ -7714,11 +8081,16 @@ function onSyncAllCelebrations(e) {
       includeDateMeta: true,
       startCalendarIndex: startCalIndex,
       startEventOffset: startEventOffset,
-      onFetchError: function (_cal, err, _calIndex, calName) {
+      onFetchError: function (_cal, err, calIndex) {
         if (isAuthorizationError(err)) {
           throw err;
         }
-        logAddOnInfo('[Auto-Gifter] Error fetching events from ' + calName + ': ' + err);
+        logAddOnWarn(
+          'AddOn:onSyncAllCelebrations',
+          '[Auto-Gifter] Error fetching events from calendar #' + calIndex + ': ' + err,
+          { calendarIndex: calIndex },
+          err
+        );
       },
     });
     var startDate = scanResult.startDate;
@@ -7827,7 +8199,12 @@ function onSyncAllCelebrations(e) {
               listEventsInRange('primary', startDate, future)
             );
           } catch (primErr) {
-            logAddOnInfo('[Auto-Gifter] Note indexing primary companions: ' + primErr);
+            logAddOnWarn(
+              'AddOn:onSyncAllCelebrations',
+              '[Auto-Gifter] Note indexing primary companions: ' + primErr,
+              {},
+              primErr
+            );
           }
         }
         var companion =
@@ -7880,7 +8257,12 @@ function onSyncAllCelebrations(e) {
         } catch (err) {
           failedCount++;
           itemStatus = 'Failed';
-          logAddOnInfo('[Auto-Gifter] Sync enrich note: ' + err);
+          logAddOnWarn(
+            'AddOn:onSyncAllCelebrations',
+            '[Auto-Gifter] Sync enrich note: ' + err,
+            {},
+            err
+          );
         }
       } else {
         pendingCount++;
@@ -8185,16 +8567,7 @@ function onSyncAllCelebrations(e) {
     return actionRespBuilder.build();
   } catch (err) {
     if (isAuthorizationError(err)) {
-      logAddOnInfo('[Auto-Gifter] Authorization error in onSyncAllCelebrations: ' + err);
-      if (_obs) {
-        _obs.log(
-          'ERROR',
-          'AddOn:onSyncAllCelebrations',
-          (err && err.message) || String(err),
-          {},
-          err
-        );
-      }
+      logAddOnError('AddOn:onSyncAllCelebrations', (err && err.message) || String(err), {}, err);
       var reauthCard = handleAuthorizationError('Sync Celebrations');
       var authNav = CardService.newNavigation();
       if (typeof authNav.updateCard === 'function') {
@@ -8253,8 +8626,11 @@ function pruneObsoleteTriggers(alreadyLocked) {
             ScriptApp.deleteTrigger(trigger);
             result.prunedObsolete++;
           } catch (delErr) {
-            logAddOnInfo(
-              '[Auto-Gifter] Note deleting obsolete trigger (' + handler + '): ' + delErr
+            logAddOnWarn(
+              'AddOn:pruneObsoleteTriggers',
+              '[Auto-Gifter] Note deleting obsolete trigger (' + handler + '): ' + delErr,
+              { handler: handler },
+              delErr
             );
           }
         }
@@ -8265,7 +8641,12 @@ function pruneObsoleteTriggers(alreadyLocked) {
               ScriptApp.deleteTrigger(trigger);
               result.prunedDuplicates++;
             } catch (dupErr) {
-              logAddOnInfo('[Auto-Gifter] Note deleting duplicate weekly trigger: ' + dupErr);
+              logAddOnWarn(
+                'AddOn:pruneObsoleteTriggers',
+                '[Auto-Gifter] Note deleting duplicate weekly trigger: ' + dupErr,
+                {},
+                dupErr
+              );
             }
           }
         } else {
@@ -8296,7 +8677,12 @@ function pruneObsoleteTriggers(alreadyLocked) {
       }
     }
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note pruning triggers: ' + err);
+    logAddOnWarn(
+      'AddOn:pruneObsoleteTriggers',
+      '[Auto-Gifter] Note pruning triggers: ' + err,
+      {},
+      err
+    );
   } finally {
     releaseUserLock(lock);
   }
@@ -8329,7 +8715,13 @@ function dailyCelebrationScan() {
     return result;
   } catch (err) {
     try {
-      logAddOnInfo('[Auto-Gifter] Note in dailyCelebrationScan tombstone: ' + err);
+      logAddOnError(
+        'AddOn:dailyCelebrationScan',
+        '[Auto-Gifter] Note in dailyCelebrationScan tombstone: ' + err,
+        {},
+        err,
+        'gas_trigger'
+      );
     } catch (_logErr) {
       // Swallow logging errors so the tombstone never throws
     }
@@ -8378,7 +8770,12 @@ function removeWeeklyTrigger(alreadyLocked) {
       logAddOnInfo('[Auto-Gifter] Removed ' + deleted + ' weekly/obsolete time-driven trigger(s).');
     }
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note removing weekly trigger: ' + err);
+    logAddOnWarn(
+      'AddOn:removeWeeklyTrigger',
+      '[Auto-Gifter] Note removing weekly trigger: ' + err,
+      {},
+      err
+    );
   } finally {
     releaseUserLock(lock);
   }
@@ -8423,7 +8820,12 @@ function ensureWeeklyTriggerInstalled(alreadyLocked) {
       );
     }
   } catch (err) {
-    logAddOnInfo('[Auto-Gifter] Note installing weekly trigger: ' + err);
+    logAddOnError(
+      'AddOn:ensureWeeklyTriggerInstalled',
+      '[Auto-Gifter] Note installing weekly trigger: ' + err,
+      {},
+      err
+    );
   } finally {
     releaseUserLock(lock);
   }
@@ -8623,19 +9025,15 @@ function autoSyncWeeklyTrigger() {
             if (ok) newlyEnriched++;
           } catch (err) {
             eventErrors++;
-            logAddOnInfo('[Auto-Gifter Background] Enrich note: ' + err);
-            if (obs && typeof obs.log === 'function') {
-              obs.log(
-                'WARN',
-                'AddOn:autoSyncWeeklyTrigger',
-                'Event enrichment failed during weekly sync',
-                {
-                  celebrationType: match.classification.celebrationType || 'unknown',
-                },
-                err,
-                'gas_trigger'
-              );
-            }
+            logAddOnWarn(
+              'AddOn:autoSyncWeeklyTrigger',
+              'Event enrichment failed during weekly sync',
+              {
+                celebrationType: match.classification.celebrationType || 'unknown',
+              },
+              err,
+              'gas_trigger'
+            );
           }
         },
       });

@@ -211,6 +211,27 @@ describe('Curated Catalog, Tiered SKUs & Seasonal Rotation (shared/catalog.json 
     expect(loveRomanceItems.map((i) => i.id)).toEqual(loveItems.map((i) => i.id));
   });
 
+  it('places zero balloons in slot 1 across all 21 occasions and showcases a $110+ premium bouquet in top 3 whenever available', () => {
+    const occasionEntries = Object.entries(catalog);
+    expect(occasionEntries).toHaveLength(21);
+
+    let occasionsWithPremium = 0;
+    for (const [, items] of occasionEntries) {
+      expect(items[0].category).not.toBe('Balloons');
+      const hasPremium = items.some((item) => item.price >= 110);
+      if (hasPremium) {
+        occasionsWithPremium += 1;
+        expect(items.slice(0, 3).some((item) => item.price >= 110)).toBe(true);
+      }
+    }
+
+    expect(occasionsWithPremium).toBe(16);
+    // new_baby retains pinned balloon SKUs without placing them in slot 1
+    expect(catalog.new_baby.some((item) => item.id === 'F1-116')).toBe(true);
+    expect(catalog.new_baby.some((item) => item.id === 'F1-117')).toBe(true);
+    expect(catalog.new_baby[0].category).not.toBe('Balloons');
+  });
+
   it('enforces pool hygiene for hanukkah, new_year, and everyday', () => {
     // Hanukkah: B19-5143 pinned at slot 1, B25-4126 and spring-themed SKUs excluded
     expect(catalog.hanukkah[0].id).toBe('B19-5143');
