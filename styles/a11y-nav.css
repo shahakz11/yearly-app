@@ -86,6 +86,19 @@ textarea:focus-visible,
     0 0 0 4px #e11d48;
 }
 
+/* Hide desktop keyboard hints on touch / coarse-pointer devices */
+.keyboard-only-hint,
+.mobile-menu-esc-hint {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .keyboard-only-hint,
+  .mobile-menu-esc-hint {
+    display: block;
+  }
+}
+
 /* Quiet keyboard helper caption inside mobile drawer */
 .mobile-menu-esc-hint {
   margin-top: 0.5rem;
