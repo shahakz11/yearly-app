@@ -92,6 +92,7 @@ export default [
         importScripts: 'readonly',
         define: 'readonly',
         AutoGifterCore: 'readonly',
+        AutoGifterPartnerConfig: 'readonly',
         AutoGifterStorage: 'readonly',
         AutoGifterTelemetry: 'readonly',
         AutoGifterDialogController: 'readonly',
