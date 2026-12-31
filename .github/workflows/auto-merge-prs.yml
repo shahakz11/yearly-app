@@ -8,11 +8,12 @@ on:
       - opened
       - reopened
       - ready_for_review
+      - labeled
       - unlabeled
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Preview qualifying PRs without enabling auto-merge"
+        description: "Preview qualifying PRs without enabling or disabling auto-merge"
         type: boolean
         required: false
         default: false
@@ -117,6 +118,21 @@ jobs:
               }
             `;
 
+            const disableMutation = `
+              mutation($pullRequestId: ID!) {
+                disablePullRequestAutoMerge(input: {
+                  pullRequestId: $pullRequestId
+                }) {
+                  pullRequest {
+                    number
+                    autoMergeRequest {
+                      enabledAt
+                    }
+                  }
+                }
+              }
+            `;
+
             async function collectTargetPRs() {
               if (context.eventName === 'pull_request') {
                 const prNumber = context.payload.pull_request.number;
@@ -206,6 +222,29 @@ jobs:
               }
               const labels = (pr.labels?.nodes || []).map((l) => l.name.toLowerCase());
               if (labels.some((l) => OPT_OUT_LABELS.has(l))) {
+                if (pr.autoMergeRequest) {
+                  if (dryRun) {
+                    core.info(`[dry-run] Would disable auto-merge on PR #${pr.number} due to opt-out label.`);
+                    summaryRows.push(`| #${pr.number} | Dry-run (would disable auto-merge due to opt-out label) |`);
+                    continue;
+                  }
+                  try {
+                    await github.graphql(disableMutation, {
+                      pullRequestId: pr.id,
+                    });
+                    core.info(`Disabled auto-merge on PR #${pr.number} due to opt-out label.`);
+                    summaryRows.push(`| #${pr.number} | Auto-merge disabled (opt-out label) |`);
+                  } catch (err) {
+                    const message = err.message || String(err);
+                    if (/not enabled|already merged|closed|not allowed/i.test(message)) {
+                      core.warning(`Could not disable auto-merge on PR #${pr.number}: ${message}`);
+                      summaryRows.push(`| #${pr.number} | Disable skipped (${message.split('\n')[0]}) |`);
+                    } else {
+                      throw err;
+                    }
+                  }
+                  continue;
+                }
                 core.info(`Skipping PR #${pr.number} due to opt-out label.`);
                 summaryRows.push(`| #${pr.number} | Skipped (opt-out label) |`);
                 continue;
