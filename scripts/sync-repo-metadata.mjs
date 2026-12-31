@@ -154,6 +154,7 @@ export function parseArgs(argv) {
     repo: process.env.GITHUB_REPOSITORY || DEFAULT_REPO,
     apiBase: process.env.GITHUB_API_URL || DEFAULT_API_BASE,
     warnOnPermissionError: false,
+    warnOnDrift: false,
     json: false,
     summaryFile: process.env.GITHUB_STEP_SUMMARY || '',
   };
@@ -186,6 +187,8 @@ export function parseArgs(argv) {
       options.apiBase = arg.slice('--api-base='.length);
     } else if (arg === '--warn-on-permission-error') {
       options.warnOnPermissionError = true;
+    } else if (arg === '--warn-on-drift') {
+      options.warnOnDrift = true;
     } else if (arg === '--json') {
       options.json = true;
     } else if (arg === '--summary-file' && argv[i + 1]) {
@@ -457,7 +460,22 @@ export async function syncRepoMetadata({
   };
 }
 
-function writeStepSummary(summaryFile, result) {
+/**
+ * Format the concrete `gh repo edit` fallback command from declarative metadata.
+ */
+export function formatGhRepoEditCommand(repo, desired) {
+  if (!repo || !desired?.homepage) {
+    return '';
+  }
+  const topics = normalizeTopics(desired.topics);
+  const parts = [`gh repo edit ${repo}`, `  --homepage ${desired.homepage}`];
+  for (const topic of topics) {
+    parts.push(`  --add-topic ${topic}`);
+  }
+  return parts.join(' \\\n');
+}
+
+export function writeStepSummary(summaryFile, result, configPath = DEFAULT_CONFIG_PATH) {
   if (!summaryFile) return;
   const lines = ['## GitHub Repository Metadata Sync', ''];
   lines.push(`- **Repository:** \`${result.repo}\``);
@@ -489,6 +507,31 @@ function writeStepSummary(summaryFile, result) {
       `| \`topics\` | \`${result.drift.live.topics.join(', ') || '(none)'}\` | \`${result.drift.desired.topics.join(', ')}\` | ${result.drift.topicsChanged ? 'Yes' : 'No'} |`
     );
   }
+
+  if (result.permissionError || (result.hasDrift && !result.applied)) {
+    let desired = result.drift?.desired || null;
+    if (!desired && configPath && fs.existsSync(configPath)) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+        const validated = validateMetadata(raw);
+        if (validated.valid) {
+          desired = validated.normalized;
+        }
+      } catch {
+        // Ignore config read errors here; already reported in result.errors.
+      }
+    }
+    const ghCommand = formatGhRepoEditCommand(result.repo, desired);
+    if (ghCommand) {
+      lines.push('');
+      lines.push('### Manual CLI Fallback');
+      lines.push('');
+      lines.push('```bash');
+      lines.push(ghCommand);
+      lines.push('```');
+    }
+  }
+
   lines.push('');
   fs.appendFileSync(summaryFile, `${lines.join('\n')}\n`, 'utf8');
 }
@@ -504,12 +547,21 @@ if (isMain) {
   }
 
   const result = await syncRepoMetadata(options);
-  writeStepSummary(options.summaryFile, result);
+  writeStepSummary(options.summaryFile, result, options.configPath);
+
+  const isNonBlockingDriftWarning =
+    options.warnOnDrift &&
+    options.mode === 'audit' &&
+    result.hasDrift &&
+    !result.permissionError &&
+    !(result.errors && result.errors.length > 0);
 
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));
   } else if (result.permissionError && options.warnOnPermissionError) {
     console.log(`::warning::${result.errors[0]}`);
+  } else if (isNonBlockingDriftWarning) {
+    console.log(`::warning::${result.message}`);
   } else if (!result.ok) {
     const details = result.errors?.length ? result.errors.join('\n') : result.message;
     console.error(`✗ ${details}`);
@@ -517,7 +569,7 @@ if (isMain) {
     console.log(`✓ ${result.message}`);
   }
 
-  if (result.permissionError && options.warnOnPermissionError) {
+  if ((result.permissionError && options.warnOnPermissionError) || isNonBlockingDriftWarning) {
     process.exit(0);
   }
   process.exit(result.ok ? 0 : 1);

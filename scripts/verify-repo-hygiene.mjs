@@ -324,6 +324,94 @@ export function verifyWorkflowSupplyChainHygiene(rootDir = DEFAULT_ROOT_DIR) {
   return { passed: localPasses, failures: localFailures };
 }
 
+const README_EXTENSION_TAG_RE = /\b(?:yearly-)?extension-v(\d+\.\d+\.\d+)\b/g;
+
+export function verifyReadmeVersionParity(rootDir = DEFAULT_ROOT_DIR) {
+  const localFailures = [];
+  const localPasses = [];
+  const recordPass = (msg) => localPasses.push(msg);
+  const recordFail = (msg) => localFailures.push(msg);
+
+  const extManifestPath = path.join(rootDir, 'extension', 'manifest.json');
+  const readmePath = path.join(rootDir, 'README.md');
+
+  if (!fs.existsSync(extManifestPath)) {
+    recordFail('Missing extension/manifest.json for README version parity check');
+    return { passed: localPasses, failures: localFailures };
+  }
+  if (!fs.existsSync(readmePath)) {
+    recordFail('Missing README.md for README version parity check');
+    return { passed: localPasses, failures: localFailures };
+  }
+
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
+  } catch (err) {
+    recordFail(`Invalid JSON in extension/manifest.json: ${err.message}`);
+    return { passed: localPasses, failures: localFailures };
+  }
+
+  const expectedVersion = typeof manifest.version === 'string' ? manifest.version.trim() : '';
+  const versionParts = /^(\d+)\.(\d+)\.(\d+)$/.exec(expectedVersion);
+  if (!versionParts) {
+    recordFail(
+      `extension/manifest.json version '${manifest.version}' must be X.Y.Z semver for README version parity check`
+    );
+    return { passed: localPasses, failures: localFailures };
+  }
+
+  const manifestMajor = versionParts[1];
+  const majorPattern = manifestMajor === '1' ? '1' : `(?:1|${manifestMajor})`;
+  const extensionSemverRe = new RegExp(
+    `(?<![\\w.-])v?(${majorPattern}\\.\\d+\\.\\d+)(?!(?:\\.\\d|[0-9a-zA-Z_-]))`,
+    'g'
+  );
+
+  const lines = fs.readFileSync(readmePath, 'utf8').split(/\r?\n/);
+  let checkedCount = 0;
+  let mismatchCount = 0;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const lineNum = i + 1;
+
+    for (const match of line.matchAll(README_EXTENSION_TAG_RE)) {
+      checkedCount += 1;
+      const found = match[1];
+      if (found !== expectedVersion) {
+        mismatchCount += 1;
+        recordFail(
+          `README.md:${lineNum} references '${match[0]}' (version ${found}), expected ${expectedVersion} to match extension/manifest.json`
+        );
+      }
+    }
+
+    for (const match of line.matchAll(extensionSemverRe)) {
+      checkedCount += 1;
+      const found = match[1];
+      if (found !== expectedVersion) {
+        mismatchCount += 1;
+        recordFail(
+          `README.md:${lineNum} references extension version '${match[0]}' (${found}), expected ${expectedVersion} to match extension/manifest.json`
+        );
+      }
+    }
+  }
+
+  if (checkedCount === 0) {
+    recordFail(
+      `README.md contains no extension version references matching extension/manifest.json (${expectedVersion})`
+    );
+  } else if (mismatchCount === 0) {
+    recordPass(
+      `README.md: all ${checkedCount} extension version reference(s) match extension/manifest.json (${expectedVersion})`
+    );
+  }
+
+  return { passed: localPasses, failures: localFailures };
+}
+
 function runCli() {
   console.log('=== Running Repository Hygiene Checks ===');
 
@@ -579,6 +667,15 @@ function runCli() {
     pass(msg);
   }
   for (const msg of workflowCheck.failures) {
+    fail(msg);
+  }
+
+  // 9. README.md extension version parity against extension/manifest.json
+  const readmeVersionCheck = verifyReadmeVersionParity(ROOT_DIR);
+  for (const msg of readmeVersionCheck.passed) {
+    pass(msg);
+  }
+  for (const msg of readmeVersionCheck.failures) {
     fail(msg);
   }
 
