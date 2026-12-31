@@ -5562,8 +5562,15 @@
       var core = getCoreEngine();
       var settings = opts.settings || (await getSettings());
       var mutationSettings = extractCalendarMutationSettings(settings, core);
-      var recipientProfile =
-        input && input.recipientName ? await getRecipientProfile(input.recipientName) : null;
+      var recipientProfile = null;
+      if (opts.recipientReminderDays === undefined && input && input.recipientName) {
+        if (opts.recipientProfiles && typeof opts.recipientProfiles === 'object') {
+          var profileKey = normalizeRecipientKey(input.recipientName);
+          recipientProfile = profileKey ? opts.recipientProfiles[profileKey] || null : null;
+        } else {
+          recipientProfile = await getRecipientProfile(input.recipientName);
+        }
+      }
       var built = buildCelebrationEventPayload(input, {
         referenceDate: opts.referenceDate,
         core: core,
@@ -5658,6 +5665,152 @@
       } catch (err) {
         return { ok: false, error: err && err.message ? err.message : String(err) };
       }
+    }
+
+    /**
+     * Inserts multiple celebration events into Google Calendar using preloaded settings,
+     * a single upfront OAuth acquisition, and a bounded concurrency worker pool capped
+     * at MAX_PATCH_CONCURRENCY (5).
+     */
+    async function createCelebrationEventsBatch(inputs, options) {
+      var rows = Array.isArray(inputs) ? inputs : [];
+      var opts = options || {};
+
+      if (rows.length === 0) {
+        return {
+          ok: false,
+          importedCount: 0,
+          failedCount: 0,
+          createdCelebrations: [],
+          results: [],
+        };
+      }
+
+      var settings = opts.settings || (await api.getSettings());
+      var recipientProfiles =
+        opts.recipientProfiles !== undefined
+          ? opts.recipientProfiles
+          : await api.listRecipientProfiles();
+
+      var auth = await resolveCalendarAuthState({
+        interactive: opts.interactive !== false,
+        authState: opts.authState,
+      });
+      if (!auth.ok) {
+        return {
+          ok: false,
+          authFailed: true,
+          error: auth.error || 'Google authorization was not completed.',
+          importedCount: 0,
+          failedCount: rows.length,
+          createdCelebrations: [],
+          results: [],
+        };
+      }
+      var sharedAuthState = auth.authState;
+
+      var requestedConcurrency =
+        typeof opts.concurrency === 'number' && isFinite(opts.concurrency) && opts.concurrency >= 1
+          ? Math.floor(opts.concurrency)
+          : MAX_PATCH_CONCURRENCY;
+      var concurrency = Math.min(MAX_PATCH_CONCURRENCY, Math.max(1, requestedConcurrency));
+      var workerCount = Math.min(concurrency, rows.length);
+
+      var results = new Array(rows.length);
+      var nextIdx = 0;
+      var completedCount = 0;
+      var importedCount = 0;
+      var failedCount = 0;
+      var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+
+      var runImportWorker = async function () {
+        while (nextIdx < rows.length) {
+          var rowIdx = nextIdx;
+          nextIdx += 1;
+          var rowInput = rows[rowIdx];
+          var rowRes;
+          try {
+            rowRes = await api.createCelebrationEvent(rowInput, {
+              interactive: false,
+              authState: sharedAuthState,
+              settings: settings,
+              recipientProfiles: recipientProfiles,
+              referenceDate: opts.referenceDate,
+              skipCacheUpdate: true,
+            });
+          } catch (err) {
+            rowRes = {
+              ok: false,
+              error: err && err.message ? err.message : String(err),
+            };
+          }
+
+          results[rowIdx] = rowRes;
+          if (rowRes && rowRes.ok) {
+            if (rowRes.celebration) {
+              importedCount += 1;
+            }
+          } else {
+            failedCount += 1;
+          }
+
+          completedCount += 1;
+          if (onProgress) {
+            try {
+              onProgress({
+                completed: completedCount,
+                total: rows.length,
+                importedCount: importedCount,
+                failedCount: failedCount,
+                index: rowIdx,
+              });
+            } catch (_) {}
+          }
+        }
+      };
+
+      var workers = [];
+      for (var w = 0; w < workerCount; w++) {
+        workers.push(runImportWorker());
+      }
+      await Promise.all(workers);
+
+      var createdCelebrations = [];
+      for (var r = 0; r < results.length; r++) {
+        if (results[r] && results[r].ok && results[r].celebration) {
+          createdCelebrations.push(results[r].celebration);
+        }
+      }
+
+      if (opts.skipCacheUpdate !== true && createdCelebrations.length > 0) {
+        var existing = await getCachedCelebrationsAsync();
+        var list = Array.isArray(existing) ? existing.slice() : [];
+        var createdIds = {};
+        for (var cIdx = 0; cIdx < createdCelebrations.length; cIdx++) {
+          if (createdCelebrations[cIdx] && createdCelebrations[cIdx].id) {
+            createdIds[createdCelebrations[cIdx].id] = true;
+          }
+        }
+        list = list.filter(function (item) {
+          return item && !createdIds[item.id];
+        });
+        for (var aIdx = 0; aIdx < createdCelebrations.length; aIdx++) {
+          list.push(createdCelebrations[aIdx]);
+        }
+        list.sort(function (a, b) {
+          return (a.daysUntil || 0) - (b.daysUntil || 0);
+        });
+        await api.saveCachedCelebrations(list);
+      }
+
+      return {
+        ok: createdCelebrations.length > 0,
+        importedCount: createdCelebrations.length,
+        failedCount: failedCount,
+        createdCelebrations: createdCelebrations,
+        results: results,
+        authState: sharedAuthState,
+      };
     }
 
     /**
@@ -6061,10 +6214,11 @@
       };
     }
 
-    return {
+    var api = {
       DEFAULT_SETTINGS: DEFAULT_SETTINGS,
       FETCH_TIMEOUT_MS: FETCH_TIMEOUT_MS,
       MAX_BACKOFF_RETRIES: MAX_BACKOFF_RETRIES,
+      MAX_PATCH_CONCURRENCY: MAX_PATCH_CONCURRENCY,
       IGNORED_EVENTS_KEY: IGNORED_EVENTS_KEY,
       normalizeEventTitle: normalizeEventTitle,
       getIgnoredEvents: getIgnoredEvents,
@@ -6147,9 +6301,12 @@
       resolveNextCelebrationDate: resolveNextCelebrationDate,
       buildCelebrationEventPayload: buildCelebrationEventPayload,
       createCelebrationEvent: createCelebrationEvent,
+      createCelebrationEventsBatch: createCelebrationEventsBatch,
       undoEventEnrichment: undoEventEnrichment,
       undoAllRecentEdits: undoAllRecentEdits,
       syncAllCelebrations: syncAllCelebrations,
     };
+
+    return api;
   }
 );

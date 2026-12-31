@@ -8048,34 +8048,64 @@
 
       var createdCelebrations = [];
       var failedCount = 0;
-      var sharedAuthState = null;
 
       try {
-        for (var i = 0; i < selectedRows.length; i++) {
-          var row = selectedRows[i];
-          if (progressEl) {
-            progressEl.textContent = 'Importing ' + (i + 1) + ' of ' + selectedRows.length + '...';
-          }
-          var res = await storage.createCelebrationEvent(
-            {
-              recipientName: row.recipientName,
-              occasion: row.occasion,
-              month: row.month,
-              day: row.day,
-              repeatYearly: row.repeatYearly,
-              includeGiftLinks: true,
+        if (progressEl) {
+          progressEl.textContent = 'Importing 0 of ' + selectedRows.length + '...';
+        }
+
+        var rowInputs = selectedRows.map(function (row) {
+          return {
+            recipientName: row.recipientName,
+            occasion: row.occasion,
+            month: row.month,
+            day: row.day,
+            repeatYearly: row.repeatYearly,
+            includeGiftLinks: true,
+          };
+        });
+
+        if (typeof storage.createCelebrationEventsBatch === 'function') {
+          var batchRes = await storage.createCelebrationEventsBatch(rowInputs, {
+            interactive: true,
+            recipientProfiles: loadedRecipientProfiles,
+            skipCacheUpdate: true,
+            onProgress: function (progress) {
+              if (progressEl && progress) {
+                progressEl.textContent =
+                  'Importing ' + progress.completed + ' of ' + progress.total + '...';
+              }
             },
-            {
+          });
+          createdCelebrations =
+            batchRes && Array.isArray(batchRes.createdCelebrations)
+              ? batchRes.createdCelebrations
+              : [];
+          failedCount =
+            batchRes && typeof batchRes.failedCount === 'number'
+              ? batchRes.failedCount
+              : selectedRows.length - createdCelebrations.length;
+        } else {
+          var sharedAuthState = null;
+          var preloadedSettings =
+            typeof storage.getSettings === 'function' ? await storage.getSettings() : undefined;
+          for (var i = 0; i < rowInputs.length; i++) {
+            var res = await storage.createCelebrationEvent(rowInputs[i], {
               interactive: i === 0,
               authState: sharedAuthState,
+              settings: preloadedSettings,
+              recipientProfiles: loadedRecipientProfiles,
               skipCacheUpdate: true,
+            });
+            if (res && res.ok) {
+              if (res.authState) sharedAuthState = res.authState;
+              if (res.celebration) createdCelebrations.push(res.celebration);
+            } else {
+              failedCount += 1;
             }
-          );
-          if (res && res.ok) {
-            if (res.authState) sharedAuthState = res.authState;
-            if (res.celebration) createdCelebrations.push(res.celebration);
-          } else {
-            failedCount += 1;
+            if (progressEl) {
+              progressEl.textContent = 'Importing ' + (i + 1) + ' of ' + rowInputs.length + '...';
+            }
           }
         }
 
