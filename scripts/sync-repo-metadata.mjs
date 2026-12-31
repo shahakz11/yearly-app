@@ -262,7 +262,7 @@ export async function syncRepoMetadata({
   configPath = DEFAULT_CONFIG_PATH,
   repo = DEFAULT_REPO,
   apiBase = DEFAULT_API_BASE,
-  token = process.env.GITHUB_TOKEN || process.env.ADMIN_RULESET_TOKEN || '',
+  token = process.env.GITHUB_TOKEN || '',
   fetchImpl = fetch,
 } = {}) {
   const { owner, repo: repoName } = parseRepoSlug(repo);
@@ -322,7 +322,7 @@ export async function syncRepoMetadata({
       status: err.status || null,
       errors: [
         isPermissionError
-          ? `${err.message}. Ensure ADMIN_RULESET_TOKEN has Repository Administration (Read and write) permission. ${RUNBOOK_FALLBACK_HINT}`
+          ? `${err.message}. Ensure GITHUB_TOKEN (minted by the Governance GitHub App) has Repository Administration (Read and write) permission. ${RUNBOOK_FALLBACK_HINT}`
           : err.message,
       ],
       requests: [],
@@ -404,7 +404,7 @@ export async function syncRepoMetadata({
       drift,
       requests: plannedRequests,
       errors: [
-        `Missing GitHub token (GITHUB_TOKEN / ADMIN_RULESET_TOKEN) required for --mode apply. ${RUNBOOK_FALLBACK_HINT}`,
+        `Missing GitHub token (GITHUB_TOKEN, minted by the Governance GitHub App) required for --mode apply. ${RUNBOOK_FALLBACK_HINT}`,
       ],
     };
   }

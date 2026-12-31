@@ -148,7 +148,6 @@ function runSyncCli(
       env: {
         ...process.env,
         GITHUB_TOKEN: '',
-        ADMIN_RULESET_TOKEN: '',
         GITHUB_STEP_SUMMARY: '',
         ...envOverrides,
       },
@@ -488,5 +487,78 @@ describe('scripts/sync-repo-metadata.mjs', () => {
     } finally {
       await mock.close();
     }
+  });
+
+  it('references GITHUB_TOKEN and Governance GitHub App (not ADMIN_RULESET_TOKEN) on missing token or 403 GET error', async () => {
+    const missingTokenMock = await startMockGitHubServer({
+      liveHomepage: null,
+      liveTopics: [],
+    });
+
+    try {
+      const missingRes = await runSyncCli([
+        '--config',
+        REPO_METADATA_PATH,
+        '--mode',
+        'apply',
+        '--api-base',
+        missingTokenMock.baseUrl,
+        '--json',
+      ]);
+      expect(missingRes.status).toBe(1);
+      expect(missingRes.json?.permissionError).toBe(true);
+      expect(missingRes.json?.errors?.[0]).toContain('GITHUB_TOKEN');
+      expect(missingRes.json?.errors?.[0]).toContain('Governance GitHub App');
+      expect(missingRes.json?.errors?.[0]).not.toContain('ADMIN_RULESET_TOKEN');
+    } finally {
+      await missingTokenMock.close();
+    }
+
+    const forbiddenGetMock = await startMockGitHubServer({
+      liveHomepage: null,
+      liveTopics: [],
+      getStatus: 403,
+    });
+
+    try {
+      const forbiddenRes = await runSyncCli(
+        [
+          '--config',
+          REPO_METADATA_PATH,
+          '--mode',
+          'audit',
+          '--api-base',
+          forbiddenGetMock.baseUrl,
+          '--json',
+        ],
+        { GITHUB_TOKEN: 'invalid-app-token' }
+      );
+      expect(forbiddenRes.status).toBe(1);
+      expect(forbiddenRes.json?.permissionError).toBe(true);
+      expect(forbiddenRes.json?.errors?.[0]).toContain('GITHUB_TOKEN');
+      expect(forbiddenRes.json?.errors?.[0]).toContain('Governance GitHub App');
+      expect(forbiddenRes.json?.errors?.[0]).not.toContain('ADMIN_RULESET_TOKEN');
+    } finally {
+      await forbiddenGetMock.close();
+    }
+  });
+
+  it('enforces Governance GitHub App auth, least-privilege permissions, and fail-fast checks in sync-repo-metadata.yml', () => {
+    const workflowPath = path.join(ROOT_DIR, '.github', 'workflows', 'sync-repo-metadata.yml');
+    const workflowSrc = fs.readFileSync(workflowPath, 'utf8');
+
+    expect(workflowSrc).toContain('vars.GOVERNANCE_APP_ID');
+    expect(workflowSrc).toContain('secrets.GOVERNANCE_APP_PRIVATE_KEY');
+    expect(workflowSrc).toContain(
+      'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e'
+    );
+    expect(workflowSrc).toContain(
+      'permission-administration: ${{ steps.config.outputs.administration_permission }}'
+    );
+    expect(workflowSrc).toContain('administration_permission="write"');
+    expect(workflowSrc).toContain('administration_permission="read"');
+    expect(workflowSrc).toContain('GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}');
+    expect(workflowSrc).not.toContain('ADMIN_RULESET_TOKEN');
+    expect(workflowSrc).not.toContain('--warn-on-permission-error');
   });
 });
