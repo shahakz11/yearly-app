@@ -475,3 +475,37 @@ Log every new Reel here immediately after passing the 6-point checklist in [`mar
 - **Homepage link (shows mobile quiz handoff banner on viewports `< 640px`):** `https://yearly.click/?utm_source=instagram&utm_medium=reel&utm_campaign=<hook_slug>`
 - [ ] Every new Reel caption, Story link sticker, or DM auto-reply uses `https://` and includes `utm_source=instagram&utm_medium=reel&utm_campaign=<hook_slug>`.
 
+---
+
+## 7. Daily CI Live Verification & GitHub Secrets Provisioning
+
+Scheduled (`0 14 * * *` UTC) and manually dispatched (`workflow_dispatch`) runs of `.github/workflows/instagram-hygiene.yml` invoke `npm run verify:instagram -- --require-live` to fetch **100% of public `@yearly.click` Reels** via Instagram Graph API cursor pagination and enforce all 8 live guardrails (`live_website`, `live_media_count`, `live_dormancy`, `live_unique_caption`, `live_ai_generated`, `live_share_save_cta`, `live_quiz_utm`, and `live_registry_logged`). Pull request runs remain static-only via `--pr-gate` so branch and fork PRs never require secrets.
+
+### Required GitHub Actions Repository Secrets
+
+Configure both secrets in **GitHub → `shahakz11/yearly-app` → Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret Name | Value / Scope | Rotation & Notes |
+|---|---|---|
+| `IG_ACCESS_TOKEN` | Long-lived **read-only** Instagram Graph API access token scoped to `@yearly.click` (`instagram_basic`, `instagram_manage_insights`) | Valid for **60 days**; refresh and update the secret before expiration so daily CI does not fail with HTTP 401/190. |
+| `IG_ACCOUNT_ID` | `29356148547383983` | Static Instagram Business Account ID for `@yearly.click`. |
+
+### Step-by-Step Provisioning Procedure
+
+1. **Generate a short-lived read-only token** in the Meta Developers App linked to `@yearly.click` (Graph API Explorer or Instagram Business Login) with read-only permissions (`instagram_basic`, `instagram_manage_insights`). Do **not** grant publishing/write scopes.
+2. **Exchange for a 60-day long-lived token** via Meta's token exchange endpoint (`GET https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=<APP_SECRET>&access_token=<SHORT_LIVED_TOKEN>` or Facebook Graph `oauth/access_token` with `grant_type=fb_exchange_token`).
+3. **Store both repository secrets** in GitHub Actions:
+   - `IG_ACCESS_TOKEN` = `<long-lived token>`
+   - `IG_ACCOUNT_ID` = `29356148547383983`
+4. **Verify locally (without committing or printing the token):**
+   ```bash
+   IG_ACCESS_TOKEN="<token>" IG_ACCOUNT_ID="29356148547383983" npm run verify:instagram -- --require-live
+   ```
+5. **Verify in GitHub Actions:** Trigger **Actions → Instagram Hygiene Check → Run workflow** (`workflow_dispatch`) and confirm the step summary reports all 8 live Graph API checks executing across all public Reels.
+
+### Security Guardrails
+- **Never commit** `IG_ACCESS_TOKEN` to git, `.env`, or workflow files.
+- **Never echo or log** `IG_ACCESS_TOKEN` values in GitHub Actions stdout, stderr, or `$GITHUB_STEP_SUMMARY`.
+- **Keep PR gates secret-free:** `.github/workflows/instagram-hygiene.yml` passes empty `IG_*` env vars and runs `--pr-gate` on `pull_request` events.
+
+
