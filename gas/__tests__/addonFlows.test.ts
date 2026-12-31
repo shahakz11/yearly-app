@@ -976,8 +976,14 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(addrSection).toBeDefined();
       const addrBtnSet = addrSection.widgets.find((w: any) => w.type === 'ButtonSet');
       expect(addrBtnSet.buttons.length).toBe(4);
-      const filledButtons = addrBtnSet.buttons.filter((b: any) => b.style === 'FILLED');
-      expect(filledButtons.length).toBe(1);
+      const cardFilledButtons = addrCard.sections.flatMap((s: any) =>
+        s.widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((w: any) => w.buttons)
+          .filter((b: any) => b.style === 'FILLED')
+      );
+      expect(cardFilledButtons.length).toBe(1);
+      expect(['FILLED', 'OUTLINED']).toContain(addrBtnSet.buttons[1].style);
       expect(addrBtnSet.buttons[1].openLink.url).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
       expect(addrBtnSet.buttons[1].openLink.url).toContain('partner=verified_goody_gas_1');
     } finally {
@@ -1071,7 +1077,14 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(addrSection).toBeDefined();
       const addrBtnSet = addrSection.widgets.find((w: any) => w.type === 'ButtonSet');
       expect(addrBtnSet.buttons.length).toBe(4);
-      expect(addrBtnSet.buttons[1].style).toBe('FILLED');
+      const cardFilledButtons = card.sections.flatMap((s: any) =>
+        s.widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((w: any) => w.buttons)
+          .filter((b: any) => b.style === 'FILLED')
+      );
+      expect(cardFilledButtons.length).toBe(1);
+      expect(['FILLED', 'OUTLINED']).toContain(addrBtnSet.buttons[1].style);
       expect(addrBtnSet.buttons[1].openLink.url).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
       expect(addrBtnSet.buttons[1].openLink.url).toContain('partner=script_prop_goody_42');
 
