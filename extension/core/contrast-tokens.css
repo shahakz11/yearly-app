@@ -40,6 +40,15 @@
   --yearly-gauge-tier-improviser: #b45309; /* 5.02:1 on #ffffff */
   --yearly-gauge-tier-scrambler: #c2410c; /* 5.18:1 on #ffffff */
   --yearly-gauge-tier-amnesiac: #be123c; /* 6.01:1 on #ffffff */
+
+  /* Focus Indicators (WCAG 2.2 SC 2.4.7 / 1.4.11, Techniques C40, C45, G195) */
+  --yearly-focus-ring: #be123c; /* 6.01:1 on #ffffff */
+  --yearly-focus-ring-inner: #ffffff;
+  --yearly-focus-ring-dark: #fb7185; /* 6.66:1 on #0f172a, 5.45:1 on #1e293b */
+  --yearly-focus-ring-inner-dark: #0f172a;
+
+  /* Minimum Pointer Target Size (WCAG 2.2 SC 2.5.8, Technique C42) */
+  --yearly-target-min: 24px;
 }
 
 /* Semantic utility classes for static docs/ pages (forced-colors safe: no !important) */

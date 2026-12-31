@@ -299,6 +299,18 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
       bg: '--yearly-surface-light',
       minRatio: 3.0,
     },
+    {
+      label: 'light mode focus ring on #ffffff',
+      fg: '--yearly-focus-ring',
+      bg: '--yearly-surface-light',
+      minRatio: 3.0,
+    },
+    {
+      label: 'dark mode focus ring on #0f172a',
+      fg: '--yearly-focus-ring-dark',
+      bg: '--yearly-surface-dark',
+      minRatio: 3.0,
+    },
   ];
 
   test.each(nonTextAndLargePairs)(
