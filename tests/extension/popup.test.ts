@@ -121,6 +121,56 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     const exportDiagnosticsBtn = env.document.createElement('button');
     exportDiagnosticsBtn.id = 'exportDiagnosticsBtn';
 
+    const dataBackupSection = env.document.createElement('div');
+    dataBackupSection.id = 'dataBackupSection';
+    const chromeSyncStatusBadge = env.document.createElement('span');
+    chromeSyncStatusBadge.id = 'chromeSyncStatusBadge';
+    const chromeSyncStatusText = env.document.createElement('span');
+    chromeSyncStatusText.id = 'chromeSyncStatusText';
+    chromeSyncStatusBadge.appendChild(chromeSyncStatusText);
+    const dataBackupSummary = env.document.createElement('p');
+    dataBackupSummary.id = 'dataBackupSummary';
+    const syncQuotaNotice = env.document.createElement('div');
+    syncQuotaNotice.id = 'syncQuotaNotice';
+    syncQuotaNotice.classList.add('hidden');
+    const exportBackupJsonBtn = env.document.createElement('button');
+    exportBackupJsonBtn.id = 'exportBackupJsonBtn';
+    const exportBackupCsvBtn = env.document.createElement('button');
+    exportBackupCsvBtn.id = 'exportBackupCsvBtn';
+    const restoreBackupFileInput = env.document.createElement('input');
+    restoreBackupFileInput.id = 'restoreBackupFileInput';
+    restoreBackupFileInput.type = 'file';
+    const restoreBackupBtn = env.document.createElement('button');
+    restoreBackupBtn.id = 'restoreBackupBtn';
+    const restoreBackupPreview = env.document.createElement('div');
+    restoreBackupPreview.id = 'restoreBackupPreview';
+    restoreBackupPreview.classList.add('hidden');
+    const restoreBackupPreviewTitle = env.document.createElement('div');
+    restoreBackupPreviewTitle.id = 'restoreBackupPreviewTitle';
+    const restoreBackupPreviewCounts = env.document.createElement('div');
+    restoreBackupPreviewCounts.id = 'restoreBackupPreviewCounts';
+    const confirmRestoreBackupBtn = env.document.createElement('button');
+    confirmRestoreBackupBtn.id = 'confirmRestoreBackupBtn';
+    const cancelRestoreBackupBtn = env.document.createElement('button');
+    cancelRestoreBackupBtn.id = 'cancelRestoreBackupBtn';
+    restoreBackupPreview.appendChild(restoreBackupPreviewTitle);
+    restoreBackupPreview.appendChild(restoreBackupPreviewCounts);
+    restoreBackupPreview.appendChild(confirmRestoreBackupBtn);
+    restoreBackupPreview.appendChild(cancelRestoreBackupBtn);
+    const dataBackupFeedback = env.document.createElement('div');
+    dataBackupFeedback.id = 'dataBackupFeedback';
+    dataBackupFeedback.classList.add('hidden');
+
+    dataBackupSection.appendChild(chromeSyncStatusBadge);
+    dataBackupSection.appendChild(dataBackupSummary);
+    dataBackupSection.appendChild(syncQuotaNotice);
+    dataBackupSection.appendChild(exportBackupJsonBtn);
+    dataBackupSection.appendChild(exportBackupCsvBtn);
+    dataBackupSection.appendChild(restoreBackupFileInput);
+    dataBackupSection.appendChild(restoreBackupBtn);
+    dataBackupSection.appendChild(restoreBackupPreview);
+    dataBackupSection.appendChild(dataBackupFeedback);
+
     const connectionFeedback = env.document.createElement('div');
     connectionFeedback.id = 'connectionFeedback';
 
@@ -138,6 +188,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     settingsDrawer.appendChild(reminderLimitWarning);
     settingsDrawer.appendChild(showBadgeToggle);
     settingsDrawer.appendChild(autoEnrichToggle);
+    settingsDrawer.appendChild(dataBackupSection);
     settingsDrawer.appendChild(saveSettingsBtn);
     settingsDrawer.appendChild(exportDiagnosticsBtn);
     settingsDrawer.appendChild(connectionFeedback);
@@ -6324,6 +6375,176 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         }
       } finally {
         getGiftSentSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('Data & Backup Controls in Settings Drawer', () => {
+    it('exports JSON and CSV backup files, previews and merges restored backups, and surfaces Chrome sync quota notices', async () => {
+      await storage.saveRecipientProfile('Jordan Lee', {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: 'Enjoys tulips',
+        tags: ['Tulips'],
+      });
+      await storage.saveCachedCelebrations([
+        {
+          id: 'evt-backup-1',
+          recipientName: 'Jordan Lee',
+          celebrationType: 'birthday',
+          date: '2026-09-12',
+        },
+      ]);
+
+      const createdBlobs: Array<{ parts: any[]; type: string }> = [];
+      const prevBlob = (global as any).Blob;
+      const prevCreateObjectURL = (URL as any).createObjectURL;
+      const prevRevokeObjectURL = (URL as any).revokeObjectURL;
+      (global as any).Blob = class MockBlob {
+        parts: any[];
+        type: string;
+        constructor(parts: any[], opts?: { type?: string }) {
+          this.parts = parts;
+          this.type = (opts && opts.type) || '';
+          createdBlobs.push({ parts, type: this.type });
+        }
+      };
+      (URL as any).createObjectURL = jest.fn().mockReturnValue('blob:mock-backup-url');
+      (URL as any).revokeObjectURL = jest.fn();
+
+      const downloads: Array<{ href: string; download: string }> = [];
+      const origCreateElement = env.document.createElement.bind(env.document);
+      jest.spyOn(env.document, 'createElement').mockImplementation((tag: string) => {
+        const el: any = origCreateElement(tag);
+        if (tag.toLowerCase() === 'a') {
+          el.click = jest.fn(() => {
+            downloads.push({ href: el.href, download: el.download });
+          });
+        }
+        return el;
+      });
+
+      try {
+        await popup.init();
+        popup.setDrawerOpen(true);
+
+        // Verify sync status badge & summary count
+        expect(env.document.getElementById('chromeSyncStatusText')!.textContent).toBe(
+          'Chrome Sync On'
+        );
+        expect(env.document.getElementById('dataBackupSummary')!.textContent).toContain(
+          '1 recipient profile synced across Chrome'
+        );
+        expect(env.document.getElementById('syncQuotaNotice')!.classList.contains('hidden')).toBe(
+          true
+        );
+
+        // 1. Export JSON
+        env.document.getElementById('exportBackupJsonBtn')!.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 20));
+        expect(downloads).toHaveLength(1);
+        expect(downloads[0].download).toMatch(/^yearly-backup-\d{4}-\d{2}-\d{2}\.json$/);
+        const exportedJson = JSON.parse(createdBlobs[0].parts[0]);
+        expect(exportedJson.schemaVersion).toBe(1);
+        expect(exportedJson.data.recipientProfiles['jordan lee'].tags).toEqual(['Tulips']);
+
+        // 2. Export CSV
+        env.document.getElementById('exportBackupCsvBtn')!.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 20));
+        expect(downloads).toHaveLength(2);
+        expect(downloads[1].download).toMatch(/^yearly-celebrations-\d{4}-\d{2}-\d{2}\.csv$/);
+        expect(createdBlobs[1].parts[0]).toContain(
+          'Recipient Name,Occasion,Date,Relationship,Tone,Tags,Notes,Last Gift Sent'
+        );
+        expect(createdBlobs[1].parts[0]).toContain('Jordan Lee,birthday,2026-09-12');
+
+        // 3. Invalid backup file shows inline error and keeps preview hidden
+        const invalidRes = popup.handleRestoreBackupFileContent('{bad-json', 'broken.json');
+        expect(invalidRes.ok).toBe(false);
+        expect(
+          env.document.getElementById('restoreBackupPreview')!.classList.contains('hidden')
+        ).toBe(true);
+        expect(env.document.getElementById('dataBackupFeedback')!.textContent).toContain(
+          'Invalid JSON'
+        );
+
+        // 4. Valid backup file renders count preview and merges on confirm
+        const restorePayload = JSON.stringify({
+          schemaVersion: 1,
+          exportedAt: '2026-08-01T12:00:00.000Z',
+          data: {
+            celebrations: [
+              {
+                id: 'evt-restored-2',
+                recipientName: 'Nadia Kim',
+                celebrationType: 'anniversary',
+                date: '2026-11-05',
+              },
+            ],
+            recipientProfiles: {
+              'nadia kim': {
+                tone: 'fun',
+                relationship: 'partner',
+                notes: 'Restored note',
+                tags: ['Peonies'],
+                updatedAt: Date.now() + 1000,
+              },
+            },
+            giftHistory: [],
+            ignoredEvents: [],
+          },
+        });
+        const previewRes = popup.handleRestoreBackupFileContent(
+          restorePayload,
+          'yearly-backup-2026-08-01.json'
+        );
+        expect(previewRes.ok).toBe(true);
+        expect(
+          env.document.getElementById('restoreBackupPreview')!.classList.contains('hidden')
+        ).toBe(false);
+        expect(env.document.getElementById('restoreBackupPreviewCounts')!.textContent).toContain(
+          '1 celebrations'
+        );
+        expect(env.document.getElementById('restoreBackupPreviewCounts')!.textContent).toContain(
+          '1 profiles'
+        );
+
+        const confirmRes = await popup.handleConfirmRestoreBackup();
+        expect(confirmRes.ok).toBe(true);
+        expect(
+          env.document.getElementById('restoreBackupPreview')!.classList.contains('hidden')
+        ).toBe(true);
+        expect(env.document.getElementById('dataBackupFeedback')!.textContent).toContain(
+          'Backup merged'
+        );
+        const mergedProfiles = await storage.listRecipientProfiles();
+        expect(mergedProfiles['jordan lee']).toBeDefined();
+        expect(mergedProfiles['nadia kim'].tags).toEqual(['Peonies']);
+
+        // 5. Quota notice surfaces inline when sync quota is exceeded
+        const origSyncSet = env.chrome.storage.sync.set;
+        env.chrome.storage.sync.set = jest.fn((_items: any, cb?: () => void) => {
+          env.chrome.runtime.lastError = { message: 'QUOTA_BYTES quota exceeded' };
+          if (cb) cb();
+          env.chrome.runtime.lastError = null;
+        });
+        try {
+          await storage.saveRecipientProfile('Quota Notice Check', { notes: 'Local ok' });
+          popup.refreshDataBackupSection();
+          expect(env.document.getElementById('chromeSyncStatusText')!.textContent).toBe(
+            'Sync Quota Limit'
+          );
+          expect(env.document.getElementById('syncQuotaNotice')!.classList.contains('hidden')).toBe(
+            false
+          );
+        } finally {
+          env.chrome.storage.sync.set = origSyncSet;
+        }
+      } finally {
+        (global as any).Blob = prevBlob;
+        (URL as any).createObjectURL = prevCreateObjectURL;
+        (URL as any).revokeObjectURL = prevRevokeObjectURL;
+        jest.restoreAllMocks();
       }
     });
   });

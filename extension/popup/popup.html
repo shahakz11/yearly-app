@@ -218,6 +218,50 @@
             </div>
           </div>
         </div>
+
+        <!-- Data & Backup Section -->
+        <div id="dataBackupSection" class="settings-group data-backup-section">
+          <div class="data-backup-header">
+            <span class="settings-group-label">Data &amp; Backup</span>
+            <span id="chromeSyncStatusBadge" class="sync-status-badge sync-status-on">
+              <span class="sync-status-dot" aria-hidden="true"></span>
+              <span id="chromeSyncStatusText">Chrome Sync On</span>
+            </span>
+          </div>
+          <p id="dataBackupSummary" class="data-backup-summary">
+            0 recipient profiles synced across Chrome. Export a full backup anytime.
+          </p>
+          <div id="syncQuotaNotice" class="sync-quota-notice hidden" role="alert">
+            Chrome sync storage limit reached. All profiles remain saved locally—export a JSON backup to keep a full copy.
+          </div>
+          <div class="data-backup-export-grid">
+            <button id="exportBackupJsonBtn" type="button" class="btn btn-backup-outline">
+              <svg class="backup-btn-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>Export JSON</span>
+            </button>
+            <button id="exportBackupCsvBtn" type="button" class="btn btn-backup-outline">
+              <svg class="backup-btn-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>Export CSV</span>
+            </button>
+          </div>
+          <div class="data-backup-restore-wrap">
+            <input id="restoreBackupFileInput" type="file" accept=".json,application/json" class="hidden" aria-label="Select Yearly JSON backup file" />
+            <button id="restoreBackupBtn" type="button" class="btn btn-backup-restore">
+              <svg class="backup-btn-icon backup-btn-icon-primary" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+              <span>Restore Backup (.json)</span>
+            </button>
+            <p class="data-backup-caption">Merges celebrations, profiles, and gift history safely.</p>
+          </div>
+          <div id="restoreBackupPreview" class="restore-backup-preview hidden" role="region" aria-label="Backup restore preview">
+            <div id="restoreBackupPreviewTitle" class="restore-backup-preview-title">Ready to restore backup</div>
+            <div id="restoreBackupPreviewCounts" class="restore-backup-preview-counts"></div>
+            <div class="restore-backup-preview-actions">
+              <button id="confirmRestoreBackupBtn" type="button" class="btn btn-backup-confirm">Merge &amp; Restore</button>
+              <button id="cancelRestoreBackupBtn" type="button" class="btn btn-backup-cancel">Cancel</button>
+            </div>
+          </div>
+          <div id="dataBackupFeedback" class="data-backup-feedback hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+        </div>
       </div>
 
       <div class="drawer-footer">
