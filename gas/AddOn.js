@@ -6249,7 +6249,7 @@ function buildCelebrationCard(
       CardService.newTextButton()
         .setText('💬 WhatsApp')
         .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
-        .setOnClickAction(
+        .setOnClickOpenLinkAction(
           CardService.newAction()
             .setFunctionName('onShareGreetingWhatsApp')
             .setParameters(greetingActionParams)
@@ -6259,7 +6259,7 @@ function buildCelebrationCard(
       CardService.newTextButton()
         .setText('✉️ Email')
         .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
-        .setOnClickAction(
+        .setOnClickOpenLinkAction(
           CardService.newAction()
             .setFunctionName('onShareGreetingEmail')
             .setParameters(greetingActionParams)
@@ -9463,6 +9463,9 @@ function onSelectRelationship(e) {
     userProps
   );
 
+  var parsedMilestone = params.milestoneNumber ? parseInt(params.milestoneNumber, 10) : NaN;
+  var milestoneNumber = !isNaN(parsedMilestone) ? parsedMilestone : undefined;
+
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var greeting = core
     ? core.generateGreeting({
@@ -9471,6 +9474,7 @@ function onSelectRelationship(e) {
         tone: selectedTone,
         relationship: selectedRelationship,
         variantIndex: 0,
+        milestoneNumber: milestoneNumber,
       })
     : 'Happy Celebration!';
 

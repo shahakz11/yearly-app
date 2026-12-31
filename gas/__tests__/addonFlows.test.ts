@@ -273,9 +273,11 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       const emailBtn = btnSet.buttons.find((b: any) => b.text.includes('Email'));
 
       expect(regenBtn.onClickAction.functionName).toBe('onRegenerateGreeting');
-      expect(waBtn.onClickAction.functionName).toBe('onShareGreetingWhatsApp');
+      expect(waBtn.onClickOpenLinkAction.functionName).toBe('onShareGreetingWhatsApp');
+      expect(waBtn.onClickAction).toBeNull();
       expect(waBtn.openLink).toBeNull();
-      expect(emailBtn.onClickAction.functionName).toBe('onShareGreetingEmail');
+      expect(emailBtn.onClickOpenLinkAction.functionName).toBe('onShareGreetingEmail');
+      expect(emailBtn.onClickAction).toBeNull();
       expect(emailBtn.openLink).toBeNull();
 
       // Section 2: FloristOne Bouquets render at index 2; unmonetized gift cards are omitted by default
@@ -600,7 +602,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     // Clicking WhatsApp or Email immediately after editing reads live greetingText from formInput
     const customText = 'Warmest birthday wishes, Alex! Enjoy your special day 🎉';
     const waShareResp = AddOn.onShareGreetingWhatsApp({
-      parameters: formalWaBtn.onClickAction.parameters,
+      parameters: formalWaBtn.onClickOpenLinkAction.parameters,
       formInput: { greetingText: customText },
     });
     expect(waShareResp.type).toBe('ActionResponse');
@@ -608,7 +610,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(decodeURIComponent(waShareResp.openLink.url)).toContain(customText);
 
     const emailShareResp = AddOn.onShareGreetingEmail({
-      parameters: formalEmailBtn.onClickAction.parameters,
+      parameters: formalEmailBtn.onClickOpenLinkAction.parameters,
       commonEventObject: {
         formInputs: {
           greetingText: { stringInputs: { value: [customText] } },
@@ -622,18 +624,101 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
 
     // Clearing greetingText falls back to the default generated greeting so share links are never empty
     const emptyWaResp = AddOn.onShareGreetingWhatsApp({
-      parameters: formalWaBtn.onClickAction.parameters,
+      parameters: formalWaBtn.onClickOpenLinkAction.parameters,
       formInput: { greetingText: '   ' },
     });
     expect(emptyWaResp.openLink.url).toContain('https://api.whatsapp.com/send?text=');
     expect(decodeURIComponent(emptyWaResp.openLink.url)).toContain('Alex');
 
     const emptyEmailResp = AddOn.onShareGreetingEmail({
-      parameters: formalEmailBtn.onClickAction.parameters,
+      parameters: formalEmailBtn.onClickOpenLinkAction.parameters,
       formInput: { greetingText: '' },
     });
     expect(emptyEmailResp.openLink.url).toContain('https://mail.google.com/mail/?view=cm&fs=1&su=');
     expect(decodeURIComponent(emptyEmailResp.openLink.url)).toContain('Alex');
+  });
+
+  it('onSelectRelationship preserves milestone ordinals when milestoneNumber is provided and handles empty or invalid milestoneNumber safely', () => {
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_milestone_sarah_30',
+      summary: "Sarah's 30th Birthday",
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' },
+    });
+
+    const initialCard = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_milestone_sarah_30' },
+    });
+    const greetingSection = initialCard.sections[1];
+    const relSelector = greetingSection.widgets.find(
+      (w: any) => w.type === 'SelectionInput' && w.fieldName === 'recipientRelationship'
+    );
+    expect(relSelector).toBeDefined();
+    expect(relSelector.onChangeAction.functionName).toBe('onSelectRelationship');
+    expect(relSelector.onChangeAction.parameters.milestoneNumber).toBe('30');
+
+    // Selecting Family preserves the 30th milestone ordinal in Edit Greeting
+    const familyResp = AddOn.onSelectRelationship({
+      parameters: relSelector.onChangeAction.parameters,
+      commonEventObject: {
+        formInputs: {
+          recipientRelationship: { stringInputs: { value: ['family'] } },
+        },
+      },
+    });
+    expect(familyResp.type).toBe('ActionResponse');
+    const familyCard = familyResp.navigation.updateCard;
+    const familyGreetingInput = familyCard.sections[1].widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+    expect(familyGreetingInput.value).toContain('30th');
+    expect(familyGreetingInput.value).toContain('Sarah');
+
+    const familyBtnSet = familyCard.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
+    const familyWaBtn = familyBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
+    const familyEmailBtn = familyBtnSet.buttons.find((b: any) => b.text.includes('Email'));
+    expect(familyWaBtn.onClickOpenLinkAction.functionName).toBe('onShareGreetingWhatsApp');
+    expect(familyWaBtn.onClickAction).toBeNull();
+    expect(familyEmailBtn.onClickOpenLinkAction.functionName).toBe('onShareGreetingEmail');
+    expect(familyEmailBtn.onClickAction).toBeNull();
+
+    // Empty milestoneNumber generates a valid non-milestone greeting without NaN
+    const emptyMilestoneResp = AddOn.onSelectRelationship({
+      parameters: {
+        ...relSelector.onChangeAction.parameters,
+        milestoneNumber: '',
+      },
+      commonEventObject: {
+        formInputs: {
+          recipientRelationship: { stringInputs: { value: ['colleague'] } },
+        },
+      },
+    });
+    const emptyMilestoneInput = emptyMilestoneResp.navigation.updateCard.sections[1].widgets.find(
+      (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+    );
+    expect(emptyMilestoneInput.value).toContain('Sarah');
+    expect(emptyMilestoneInput.value).not.toContain('NaN');
+    expect(emptyMilestoneInput.value).not.toContain('30th');
+
+    // Non-numeric milestoneNumber falls back cleanly without NaN
+    const invalidMilestoneResp = AddOn.onSelectRelationship({
+      parameters: {
+        ...relSelector.onChangeAction.parameters,
+        milestoneNumber: 'not-a-number',
+      },
+      commonEventObject: {
+        formInputs: {
+          recipientRelationship: { stringInputs: { value: ['partner'] } },
+        },
+      },
+    });
+    const invalidMilestoneInput =
+      invalidMilestoneResp.navigation.updateCard.sections[1].widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'greetingText'
+      );
+    expect(invalidMilestoneInput.value).toContain('Sarah');
+    expect(invalidMilestoneInput.value).not.toContain('NaN');
   });
 
   it('onCalendarHomepage renders Account & Authorization section with active identity and Re-authorize Calendar Access button wired to onForceReauthorization', () => {
@@ -786,12 +871,12 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     const ukWaBtn = ukBtnSet.buttons.find((b: any) => b.text.includes('WhatsApp'));
     const ukEmailBtn = ukBtnSet.buttons.find((b: any) => b.text.includes('Email'));
 
-    expect(ukWaBtn.onClickAction.parameters.giftLink).toBe('');
+    expect(ukWaBtn.onClickOpenLinkAction.parameters.giftLink).toBe('');
     const ukWaResp = AddOn.onShareGreetingWhatsApp({
-      parameters: ukWaBtn.onClickAction.parameters,
+      parameters: ukWaBtn.onClickOpenLinkAction.parameters,
     });
     const ukEmailResp = AddOn.onShareGreetingEmail({
-      parameters: ukEmailBtn.onClickAction.parameters,
+      parameters: ukEmailBtn.onClickOpenLinkAction.parameters,
     });
     expect(decodeURIComponent(ukWaResp.openLink.url)).not.toContain('floristone.com');
     expect(decodeURIComponent(ukEmailResp.openLink.url)).not.toContain('floristone.com');
@@ -817,7 +902,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(toggleWidget.onChangeAction.functionName).toBe('onToggleShareGiftLink');
     expect(toggleWidget.title).toContain('Greeting only');
     const usWaResp = AddOn.onShareGreetingWhatsApp({
-      parameters: usWaBtn.onClickAction.parameters,
+      parameters: usWaBtn.onClickOpenLinkAction.parameters,
     });
     expect(decodeURIComponent(usWaResp.openLink.url)).not.toContain('floristone.com');
     expect(decodeURIComponent(usWaResp.openLink.url)).toContain('Sarah');
@@ -845,7 +930,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     const offEmailBtn = offBtnSet.buttons.find((b: any) => b.text.includes('Email'));
 
     const offWaShare = AddOn.onShareGreetingWhatsApp({
-      parameters: offWaBtn.onClickAction.parameters,
+      parameters: offWaBtn.onClickOpenLinkAction.parameters,
       commonEventObject: {
         formInputs: {
           greetingText: {
@@ -855,7 +940,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       },
     });
     const offEmailShare = AddOn.onShareGreetingEmail({
-      parameters: offEmailBtn.onClickAction.parameters,
+      parameters: offEmailBtn.onClickOpenLinkAction.parameters,
       commonEventObject: {
         formInputs: {
           greetingText: {
