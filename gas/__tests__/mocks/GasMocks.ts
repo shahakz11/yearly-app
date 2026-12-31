@@ -619,6 +619,7 @@ export class MockNotification {
 export class MockNavigation {
   private updatedCard: any = null;
   private pushedCard: any = null;
+  private poppedCard = false;
   private poppedToRoot = false;
 
   updateCard(card: any) {
@@ -628,6 +629,11 @@ export class MockNavigation {
 
   pushCard(card: any) {
     this.pushedCard = card;
+    return this;
+  }
+
+  popCard() {
+    this.poppedCard = true;
     return this;
   }
 
@@ -641,6 +647,7 @@ export class MockNavigation {
       type: 'Navigation',
       updateCard: this.updatedCard,
       pushCard: this.pushedCard,
+      popCard: this.poppedCard,
       popToRoot: this.poppedToRoot,
     };
   }
@@ -936,6 +943,9 @@ export interface MockV3Event {
   start: { date?: string; dateTime?: string; timeZone?: string };
   end: { date?: string; dateTime?: string; timeZone?: string };
   recurringEventId?: string;
+  recurrence?: string[];
+  location?: string;
+  timeZone?: string;
   reminders?: {
     useDefault: boolean;
     overrides?: Array<{ method: string; minutes: number }>;
@@ -1080,6 +1090,9 @@ export class MockCalendarAdvancedService {
       if (resource.description !== undefined) target.description = resource.description;
       if (resource.start !== undefined) target.start = resource.start;
       if (resource.end !== undefined) target.end = resource.end;
+      if (resource.recurrence !== undefined) target.recurrence = resource.recurrence;
+      if (resource.location !== undefined) target.location = resource.location;
+      if (resource.timeZone !== undefined) target.timeZone = resource.timeZone;
       if (resource.reminders !== undefined) target.reminders = resource.reminders;
       return target;
     },
@@ -1097,6 +1110,9 @@ export class MockCalendarAdvancedService {
         description: resource.description || '',
         start: resource.start || { date: new Date().toISOString().split('T')[0] },
         end: resource.end || { date: new Date().toISOString().split('T')[0] },
+        recurrence: resource.recurrence,
+        location: resource.location,
+        timeZone: resource.timeZone,
         reminders: resource.reminders,
       };
       MockCalendarAdvancedService.addEvent(calendarId, created);
