@@ -1,0 +1,300 @@
+import { setupMockEnvironment, MockEvent } from './helpers/domMock';
+
+describe('Shared Greeting, Share & Profile UI (extension/shared/greetingShareProfileUI.js)', () => {
+  let env: ReturnType<typeof setupMockEnvironment>;
+  let core: any;
+  let sharedUi: any;
+
+  beforeEach(() => {
+    jest.resetModules();
+    env = setupMockEnvironment();
+    core = require('../../extension/core/CoreEngine.js');
+    delete require.cache[require.resolve('../../extension/shared/greetingShareProfileUI.js')];
+    sharedUi = require('../../extension/shared/greetingShareProfileUI.js');
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    delete (global as any).navigator;
+  });
+
+  it('builds occasion-specific email subjects identically for both surfaces', () => {
+    expect(sharedUi.buildEmailSubject('sympathy', 'Sarah')).toBe('Thinking of you, Sarah');
+    expect(sharedUi.buildEmailSubject('get_well', 'Sarah')).toBe('Get Well Soon, Sarah');
+    expect(sharedUi.buildEmailSubject('thank_you', 'Sarah')).toBe('Thank You, Sarah!');
+    expect(sharedUi.buildEmailSubject('memorial_day', 'Sarah')).toBe('Memorial Day Wishes, Sarah');
+    expect(sharedUi.buildEmailSubject('anniversary', 'Sarah')).toBe('Happy Anniversary, Sarah!');
+    expect(sharedUi.buildEmailSubject('birthday', 'Sarah')).toBe('Happy Celebration, Sarah!');
+  });
+
+  it('supports tone selection, relationship change, and regenerate cycling with profile persistence', () => {
+    const persisted: any[] = [];
+    const ui = sharedUi.createGreetingShareProfileUI({
+      core,
+      recipientName: 'Sarah',
+      recipientKey: 'sarah',
+      celebrationType: 'birthday',
+      onPersistProfile: (payload: any, onSaved: () => void) => {
+        persisted.push(payload);
+        onSaved();
+      },
+    });
+
+    const toneButtons = ui.elements.tonePillsGroup.querySelectorAll('button');
+    expect(toneButtons.length).toBe(3);
+    expect(toneButtons[0].getAttribute('aria-pressed')).toBe('true');
+
+    // Select 'fun' tone
+    toneButtons[1].dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(toneButtons[1].classList.contains('active')).toBe(true);
+    expect(toneButtons[1].getAttribute('aria-pressed')).toBe('true');
+    expect(toneButtons[0].getAttribute('aria-pressed')).toBe('false');
+    expect(persisted[persisted.length - 1].tone).toBe('fun');
+    expect(ui.elements.notesSavedBadge.classList.contains('hidden')).toBe(false);
+
+    // Regenerate cycles fun -> formal -> warm
+    ui.elements.regenerateBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(ui.getProfileState().tone).toBe('formal');
+    expect(toneButtons[2].getAttribute('aria-pressed')).toBe('true');
+
+    ui.elements.regenerateBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(ui.getProfileState().tone).toBe('warm');
+    expect(toneButtons[0].getAttribute('aria-pressed')).toBe('true');
+
+    // Change relationship
+    ui.elements.relationshipSelect.value = 'colleague';
+    ui.elements.relationshipSelect.dispatchEvent(new MockEvent('change', { bubbles: true }));
+    expect(ui.getProfileState().relationship).toBe('colleague');
+    expect(persisted[persisted.length - 1].relationship).toBe('colleague');
+  });
+
+  it('sanitizes claim links, toggles include-gift-link, and falls back gracefully without core.resolveShareState', () => {
+    const ui = sharedUi.createGreetingShareProfileUI({
+      core,
+      recipientName: 'Sarah',
+      recipientKey: 'sarah',
+      celebrationType: 'birthday',
+      buildShareStateParams: (ctx: any) => ({
+        greeting: ctx.greeting,
+        subject: ctx.subject,
+        region: 'US',
+        activeTab: 'all',
+        includeGiftLink: ctx.includeGiftLink,
+        claimUrl: ctx.claimUrl,
+        surface: 'ext_modal',
+        partnerSurface: 'ext_modal',
+        occasion: 'birthday',
+        recipientName: 'Sarah',
+      }),
+    });
+
+    // Initially greeting-only (no claim link pasted)
+    expect(ui.elements.includeGiftCheckbox.disabled).toBe(true);
+    expect(ui.elements.shareStatusBadge.classList.contains('greeting-only')).toBe(true);
+
+    // Invalid claim link shows error state
+    ui.elements.claimLinkInput.value = 'javascript:alert(1)';
+    ui.elements.claimLinkInput.dispatchEvent(new MockEvent('input'));
+    expect(ui.elements.shareHint.classList.contains('error')).toBe(true);
+    expect(ui.elements.includeGiftCheckbox.disabled).toBe(true);
+
+    // Valid HTTPS claim link enables checkbox and includes link
+    ui.elements.claimLinkInput.value = 'https://gifts.example.com/claim/abc123';
+    ui.elements.claimLinkInput.dispatchEvent(new MockEvent('input'));
+    expect(ui.elements.shareHint.classList.contains('error')).toBe(false);
+    expect(ui.elements.includeGiftCheckbox.disabled).toBe(false);
+    expect(ui.elements.includeGiftCheckbox.checked).toBe(true);
+    expect(decodeURIComponent(ui.elements.whatsappLink.getAttribute('href') || '')).toContain(
+      'https://gifts.example.com/claim/abc123'
+    );
+
+    // Uncheck includeGiftCheckbox -> switches back to greeting-only
+    ui.elements.includeGiftCheckbox.checked = false;
+    ui.elements.includeGiftCheckbox.dispatchEvent(new MockEvent('change'));
+    expect(decodeURIComponent(ui.elements.whatsappLink.getAttribute('href') || '')).not.toContain(
+      'https://gifts.example.com/claim/abc123'
+    );
+
+    // Fallback when core is null
+    const fallbackUi = sharedUi.createGreetingShareProfileUI({
+      core: null,
+      recipientName: 'Alex',
+      recipientKey: 'alex',
+      celebrationType: 'anniversary',
+    });
+    expect(fallbackUi.elements.shareStatusBadge.textContent).toBe('Greeting only');
+    expect(fallbackUi.elements.emailLink.getAttribute('href')).toContain(
+      encodeURIComponent('Happy Anniversary, Alex!')
+    );
+  });
+
+  it('handles clipboard copy success with 1500 ms reset timer, custom icon renderer, and copy failures', async () => {
+    jest.useFakeTimers();
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    (global as any).navigator = { clipboard: { writeText } };
+    const announcements: string[] = [];
+
+    const renderIconText = (el: any, icon: string, label: string) => {
+      el.textContent = `[${icon}] ${label}`;
+    };
+
+    const ui = sharedUi.createGreetingShareProfileUI({
+      core,
+      recipientName: 'Sarah',
+      recipientKey: 'sarah',
+      celebrationType: 'birthday',
+      renderIconText,
+      onCopyAnnounce: (msg: string) => announcements.push(msg),
+    });
+
+    expect(ui.elements.copyBtn.textContent).toBe('[📋] Copy');
+
+    ui.elements.copyBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(ui.elements.copyBtn.textContent).toBe('[✓] Copied!');
+    expect(ui.elements.copyBtn.classList.contains('copied')).toBe(true);
+    expect(announcements).toEqual(['Greeting copied to clipboard']);
+
+    jest.advanceTimersByTime(1499);
+    expect(ui.elements.copyBtn.classList.contains('copied')).toBe(true);
+
+    jest.advanceTimersByTime(1);
+    expect(ui.elements.copyBtn.textContent).toBe('[📋] Copy');
+    expect(ui.elements.copyBtn.classList.contains('copied')).toBe(false);
+
+    // Rejected clipboard write shows error hint
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    ui.elements.copyBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ui.elements.shareHint.textContent).toBe(
+      'Could not copy — copy manually from the box above'
+    );
+    expect(ui.elements.shareHint.classList.contains('error')).toBe(true);
+
+    // Missing navigator.clipboard shows error hint
+    (global as any).navigator = {};
+    ui.elements.copyBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(ui.elements.shareHint.classList.contains('error')).toBe(true);
+  });
+
+  it('normalizes tags, rejects case-insensitive duplicates, enforces max limit, and restores focus on removal', () => {
+    const persisted: any[] = [];
+    const focusCalls: any[] = [];
+    const ui = sharedUi.createGreetingShareProfileUI({
+      core,
+      recipientName: 'Sarah',
+      recipientKey: 'sarah',
+      celebrationType: 'birthday',
+      maxProfileTags: 2,
+      onPersistProfile: (payload: any, onSaved: () => void) => {
+        persisted.push(payload);
+        onSaved();
+      },
+      getA11yHelpers: () => ({
+        restoreTagFocus: (args: any) => focusCalls.push(args),
+      }),
+    });
+
+    // Open input and commit tag with extra whitespace
+    ui.elements.addTagBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(ui.elements.tagInput.classList.contains('hidden')).toBe(false);
+    ui.elements.tagInput.value = '  Red   Roses  ';
+    ui.elements.tagInput.dispatchEvent(new MockEvent('keydown', { key: 'Enter' }));
+    expect(ui.getProfileState().tags).toEqual(['Red Roses']);
+    expect(ui.elements.tagInput.classList.contains('hidden')).toBe(true);
+
+    // Case-insensitive duplicate is rejected
+    ui.elements.addTagBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    ui.elements.tagInput.value = 'red roses';
+    ui.elements.tagInput.dispatchEvent(new MockEvent('blur'));
+    expect(ui.getProfileState().tags).toEqual(['Red Roses']);
+    expect(persisted.length).toBe(1);
+
+    // Adding second tag hits maxProfileTags (2) and hides + Add tag button
+    ui.elements.addTagBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    ui.elements.tagInput.value = 'Peonies';
+    ui.elements.tagInput.dispatchEvent(new MockEvent('keydown', { key: 'Enter' }));
+    expect(ui.getProfileState().tags).toEqual(['Red Roses', 'Peonies']);
+    expect(ui.elements.addTagBtn.classList.contains('hidden')).toBe(true);
+
+    // Removing first tag updates tags, shows + Add tag button, and calls restoreTagFocus
+    const removeBtns = ui.elements.tagsRow.querySelectorAll('.autogifter-tag-remove');
+    expect(removeBtns.length).toBe(2);
+    removeBtns[0].dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(ui.getProfileState().tags).toEqual(['Peonies']);
+    expect(ui.elements.addTagBtn.classList.contains('hidden')).toBe(false);
+    expect(focusCalls[focusCalls.length - 1].action).toBe('remove');
+
+    // Escape dismisses input without adding tag
+    ui.elements.addTagBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    ui.elements.tagInput.value = 'Tulips';
+    ui.elements.tagInput.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
+    expect(ui.getProfileState().tags).toEqual(['Peonies']);
+    expect(ui.elements.tagInput.value).toBe('');
+    expect(ui.elements.tagInput.classList.contains('hidden')).toBe(true);
+  });
+
+  it('debounces notes saves and protects focused notes textarea during external profile sync', () => {
+    jest.useFakeTimers();
+    const persisted: any[] = [];
+    let activeEl: any = null;
+
+    const ui = sharedUi.createGreetingShareProfileUI({
+      core,
+      recipientName: 'Sarah',
+      recipientKey: 'sarah',
+      celebrationType: 'birthday',
+      notesDebounceMs: 400,
+      maxNoteLength: 50,
+      onPersistProfile: (payload: any, onSaved: () => void) => {
+        persisted.push(payload);
+        onSaved();
+      },
+      getActiveElement: () => activeEl,
+    });
+
+    // Rapid typing debounces to a single save after 400 ms
+    ui.elements.giftNotesInput.value = 'Loves';
+    ui.elements.giftNotesInput.dispatchEvent(new MockEvent('input'));
+    jest.advanceTimersByTime(200);
+    ui.elements.giftNotesInput.value = 'Loves tulips';
+    ui.elements.giftNotesInput.dispatchEvent(new MockEvent('input'));
+    jest.advanceTimersByTime(399);
+    expect(persisted.length).toBe(0);
+
+    jest.advanceTimersByTime(1);
+    expect(persisted.length).toBe(1);
+    expect(persisted[0].notes).toBe('Loves tulips');
+
+    // While notes textarea is focused (e.g., via shadowRoot.activeElement), external sync must NOT overwrite it
+    activeEl = ui.elements.giftNotesInput;
+    ui.applyExternalProfile({
+      tone: 'formal',
+      relationship: 'partner',
+      notes: 'External overwrite attempt',
+      tags: ['Orchids'],
+    });
+    expect(ui.elements.giftNotesInput.value).toBe('Loves tulips');
+    expect(ui.getProfileState().tone).toBe('formal');
+    expect(ui.getProfileState().relationship).toBe('partner');
+    expect(ui.getProfileState().tags).toEqual(['Orchids']);
+
+    // Once unfocused, external sync updates notes
+    activeEl = env.document.body;
+    ui.applyExternalProfile({
+      tone: 'formal',
+      relationship: 'partner',
+      notes: 'Synced external note',
+      tags: ['Orchids'],
+    });
+    expect(ui.elements.giftNotesInput.value).toBe('Synced external note');
+
+    // Null profile hides saved badge
+    ui.applyExternalProfile(null);
+    expect(ui.elements.notesSavedBadge.classList.contains('hidden')).toBe(true);
+  });
+});
