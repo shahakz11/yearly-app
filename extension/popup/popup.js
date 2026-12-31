@@ -242,6 +242,76 @@
     var loadedRecipientProfiles = {};
     var renderedProfileControllers = [];
     var NOTES_SAVE_DEBOUNCE_MS = 400;
+    var SEARCH_DEBOUNCE_MS = 120;
+    var searchDebounceTimer = null;
+    var celebrationSentCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    var celebrationHaystackCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    var dismissedHaystackCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    var cachedCelebrationsRef = null;
+    var cachedGiftHistoryRef = loadedGiftHistory;
+    var cachedIgnoredEventsRef = null;
+
+    function clearSearchDebounceTimer() {
+      if (searchDebounceTimer) {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = null;
+      }
+    }
+
+    function invalidateCelebrationLookupCache() {
+      celebrationSentCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+      celebrationHaystackCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+      dismissedHaystackCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+      cachedCelebrationsRef = loadedCelebrations;
+      cachedGiftHistoryRef = loadedGiftHistory;
+      cachedIgnoredEventsRef = ignoredEventsList;
+    }
+
+    function ensureCelebrationCacheFresh() {
+      if (
+        cachedCelebrationsRef !== loadedCelebrations ||
+        cachedGiftHistoryRef !== loadedGiftHistory ||
+        cachedIgnoredEventsRef !== ignoredEventsList
+      ) {
+        invalidateCelebrationLookupCache();
+      }
+    }
+
+    function getCelebrationSearchHaystack(item) {
+      if (!item || typeof item !== 'object') return '';
+      ensureCelebrationCacheFresh();
+      if (celebrationHaystackCache && celebrationHaystackCache.has(item)) {
+        return celebrationHaystackCache.get(item);
+      }
+      var haystack = [
+        item.recipientName || '',
+        item.rawTitle || '',
+        item.title || '',
+        item.celebrationType || '',
+        item.calendarName || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (celebrationHaystackCache) {
+        celebrationHaystackCache.set(item, haystack);
+      }
+      return haystack;
+    }
+
+    function getDismissedSearchHaystack(entry) {
+      if (!entry || typeof entry !== 'object') return '';
+      ensureCelebrationCacheFresh();
+      if (dismissedHaystackCache && dismissedHaystackCache.has(entry)) {
+        return dismissedHaystackCache.get(entry);
+      }
+      var haystack = [entry.title || '', entry.recipientName || '', entry.id || '']
+        .join(' ')
+        .toLowerCase();
+      if (dismissedHaystackCache) {
+        dismissedHaystackCache.set(entry, haystack);
+      }
+      return haystack;
+    }
     var MAX_POPUP_PROFILE_TAGS = 10;
     var MAX_POPUP_NOTE_LENGTH = 300;
     var selectedReminderChannel = 'popup';
@@ -440,14 +510,7 @@
     function isCelebrationSent(item) {
       if (!item) return false;
       if (item.giftSent === true) return true;
-      var storage = null;
-      try {
-        storage = getStorage();
-      } catch (_) {}
-      if (storage && typeof storage.getGiftSentRecord === 'function') {
-        return Boolean(storage.getGiftSentRecord(item, loadedGiftHistory));
-      }
-      return false;
+      return Boolean(resolveItemGiftSentRecord(item));
     }
 
     function isCelebrationDismissed(item) {
@@ -1528,13 +1591,21 @@
       if (item.giftSentRecord && item.giftSentRecord.status !== 'undone') {
         return item.giftSentRecord;
       }
+      ensureCelebrationCacheFresh();
+      if (celebrationSentCache && typeof item === 'object' && celebrationSentCache.has(item)) {
+        return celebrationSentCache.get(item);
+      }
+      var record = null;
       try {
         var storage = getStorage();
         if (storage && typeof storage.getGiftSentRecord === 'function') {
-          return storage.getGiftSentRecord(item, loadedGiftHistory);
+          record = storage.getGiftSentRecord(item, loadedGiftHistory) || null;
         }
       } catch (_) {}
-      return null;
+      if (celebrationSentCache && typeof item === 'object') {
+        celebrationSentCache.set(item, record);
+      }
+      return record;
     }
 
     async function refreshGiftHistory() {
@@ -1543,9 +1614,13 @@
         if (storage && typeof storage.getCelebrationHistory === 'function') {
           var history = await storage.getCelebrationHistory();
           loadedGiftHistory = Array.isArray(history) ? history : [];
+          invalidateCelebrationLookupCache();
         }
       } catch (_) {}
       renderSentGiftsHistory(loadedGiftHistory);
+      if (loadedGiftHistory.length > 0 && loadedCelebrations.length > 0) {
+        renderCelebrationsPageIfChanged();
+      }
       return loadedGiftHistory;
     }
 
@@ -2570,6 +2645,7 @@
             }
             item.giftSent = false;
             item.giftSentRecord = null;
+            invalidateCelebrationLookupCache();
             await refreshGiftHistory();
             syncToolbarBadge(currentSettings);
             renderCelebrationsPage();
@@ -4952,6 +5028,7 @@
               brand: 'FloristOne',
               status: 'sent',
             };
+            invalidateCelebrationLookupCache();
             var sentSnoozeKey = getSnoozeKeyForCelebration(item);
             if (sentSnoozeKey && snoozedEventsMap[sentSnoozeKey]) {
               delete snoozedEventsMap[sentSnoozeKey];
@@ -4971,6 +5048,7 @@
               }
               item.giftSent = false;
               item.giftSentRecord = null;
+              invalidateCelebrationLookupCache();
               await refreshGiftHistory();
               syncToolbarBadge(currentSettings);
               renderCelebrationsPage();
@@ -5067,6 +5145,7 @@
     var renderedCount = 0;
     var renderedCelebrationsRef = null;
     var lastRenderedSignature = null;
+    var lastRenderedListEl = null;
     var isSyncInFlight = false;
     var isGoogleAuthorized = false;
     var activeStatusFilter = 'upcoming';
@@ -5131,10 +5210,7 @@
         if (!query) return dismissedEntries.slice();
         return dismissedEntries.filter(function (entry) {
           if (!entry) return false;
-          var haystack = [entry.title || '', entry.recipientName || '', entry.id || '']
-            .join(' ')
-            .toLowerCase();
-          return haystack.indexOf(query) !== -1;
+          return getDismissedSearchHaystack(entry).indexOf(query) !== -1;
         });
       }
 
@@ -5237,16 +5313,7 @@
           return false;
         }
         if (query) {
-          var haystack = [
-            item.recipientName || '',
-            item.rawTitle || '',
-            item.title || '',
-            item.celebrationType || '',
-            item.calendarName || '',
-          ]
-            .join(' ')
-            .toLowerCase();
-          if (haystack.indexOf(query) === -1) {
+          if (getCelebrationSearchHaystack(item).indexOf(query) === -1) {
             return false;
           }
         }
@@ -5354,6 +5421,7 @@
     }
 
     function resetCelebrationFilters(shouldAnnounce) {
+      clearSearchDebounceTimer();
       activeStatusFilter = 'upcoming';
       activeOccasionFilter = 'all';
       searchQuery = '';
@@ -5534,6 +5602,7 @@
         }
         if (removedIndex !== -1) {
           loadedCelebrations.splice(removedIndex, 1);
+          invalidateCelebrationLookupCache();
         }
       }
 
@@ -5593,6 +5662,7 @@
       if (!exists) {
         var insertAt = Math.min(Math.max(0, rec.index || 0), loadedCelebrations.length);
         loadedCelebrations.splice(insertAt, 0, rec.item);
+        invalidateCelebrationLookupCache();
         if (storage && typeof storage.saveCachedCelebrations === 'function') {
           try {
             storage.saveCachedCelebrations(loadedCelebrations);
@@ -5664,6 +5734,7 @@
             0,
             restoredItem
           );
+          invalidateCelebrationLookupCache();
           if (storage && typeof storage.saveCachedCelebrations === 'function') {
             try {
               storage.saveCachedCelebrations(loadedCelebrations);
@@ -5702,12 +5773,13 @@
     ) {
       var list = Array.isArray(filteredCelebrations) ? filteredCelebrations : [];
       var visible = list.slice(0, currentLimit);
+      var hasSearchQueryFlag = list.length === 0 && Boolean(String(searchQuery || '').trim());
       var parts = [
         isGoogleAuthorized ? '1' : '0',
         String(currentLimit),
         String(activeStatusFilter || ''),
         String(activeOccasionFilter || ''),
-        String(searchQuery || ''),
+        hasSearchQueryFlag ? '1' : '0',
         String(activeBudgetFilter || ''),
         String(activeSortOrder || ''),
         String(getActiveRegion() || ''),
@@ -5727,7 +5799,7 @@
             item.date || '',
             item.daysUntil !== undefined && item.daysUntil !== null ? String(item.daysUntil) : '',
             item.hasYearlyLinks ? '1' : '0',
-            item.giftSent ? '1' : '0',
+            isCelebrationSent(item) ? '1' : '0',
             item.companionEventId || '',
             item.isReadOnlyCalendar ? '1' : '0',
             snoozeRec ? String(snoozeRec.wakeAt) : '',
@@ -5737,34 +5809,16 @@
       return parts.join('\u001e');
     }
 
-    function shouldSkipCelebrationsRender() {
-      if (lastRenderedSignature === null) return false;
-      var celebrationsList = document.getElementById('celebrationsList');
-      if (!celebrationsList) return false;
-      var domCardCount =
-        typeof celebrationsList.querySelectorAll === 'function'
-          ? celebrationsList.querySelectorAll('.celebration-card').length
-          : celebrationsList.children
-            ? celebrationsList.children.length
-            : 0;
-      if (domCardCount !== renderedCount) return false;
-      var filteredCelebrations = getFilteredCelebrations(loadedCelebrations);
-      var hasAnyItemsAcrossViews = computeHasAnyItemsAcrossViews(loadedCelebrations);
-      var hasZeroCalendarsConfigured = computeZeroCalendarsConfigured();
-      var nextSignature = buildCelebrationsRenderSignature(
-        filteredCelebrations,
-        hasAnyItemsAcrossViews,
-        hasZeroCalendarsConfigured
-      );
-      return nextSignature === lastRenderedSignature;
+    function getRenderedDomCardCount(celebrationsList) {
+      if (!celebrationsList) return 0;
+      if (typeof celebrationsList.querySelectorAll === 'function') {
+        return celebrationsList.querySelectorAll('.celebration-card').length;
+      }
+      return celebrationsList.children ? celebrationsList.children.length : 0;
     }
 
-    function renderCelebrationsPageIfChanged() {
-      if (shouldSkipCelebrationsRender()) {
-        return false;
-      }
-      renderCelebrationsPage();
-      return true;
+    function renderCelebrationsPageIfChanged(announcementMode) {
+      return renderCelebrationsPage(false, announcementMode);
     }
 
     var EMPTY_FILTER_ICONS = {
@@ -5887,6 +5941,17 @@
         hasZeroCalendarsConfigured
       );
 
+      if (
+        !appendOnly &&
+        lastRenderedSignature !== null &&
+        nextSignature === lastRenderedSignature &&
+        celebrationsList &&
+        lastRenderedListEl === celebrationsList &&
+        getRenderedDomCardCount(celebrationsList) === renderedCount
+      ) {
+        return false;
+      }
+
       if (celebrationCount) {
         celebrationCount.textContent = String(filteredCelebrations.length);
       }
@@ -5900,6 +5965,7 @@
         renderedCount = 0;
         renderedCelebrationsRef = loadedCelebrations || [];
         lastRenderedSignature = nextSignature;
+        lastRenderedListEl = celebrationsList;
         if (toggleQuickAddBtn) toggleQuickAddBtn.classList.add('hidden');
         if (!isGoogleAuthorized) {
           if (welcomeCard) welcomeCard.classList.remove('hidden');
@@ -5950,7 +6016,7 @@
           if (syncAllEventsBtn) syncAllEventsBtn.classList.remove('hidden');
         }
         if (loadMoreContainer) loadMoreContainer.classList.add('hidden');
-        return;
+        return true;
       }
 
       if (toggleQuickAddBtn) {
@@ -5975,6 +6041,7 @@
         renderedCount = 0;
         renderedCelebrationsRef = loadedCelebrations;
         lastRenderedSignature = nextSignature;
+        lastRenderedListEl = celebrationsList;
         var hasSearchQuery = Boolean(String(searchQuery || '').trim());
         var hasOccasionFilter =
           !isDismissedView && String(activeOccasionFilter || 'all').toLowerCase() !== 'all';
@@ -5989,7 +6056,7 @@
         if (syncAllEventsBtn) syncAllEventsBtn.classList.remove('hidden');
         if (loadMoreContainer) loadMoreContainer.classList.add('hidden');
         dispatchFilterAnnouncement(announcementMode, buildFilterStatusAnnouncement(0, emptyConfig));
-        return;
+        return true;
       }
 
       if (emptyFilterState) emptyFilterState.classList.add('hidden');
@@ -6083,6 +6150,7 @@
       renderedCount = startIndex + toDisplay.length;
       renderedCelebrationsRef = loadedCelebrations;
       lastRenderedSignature = nextSignature;
+      lastRenderedListEl = celebrationsList;
 
       if (loadMoreContainer && loadMoreBtn) {
         if (filteredCelebrations.length > currentLimit) {
@@ -6098,6 +6166,7 @@
           loadMoreContainer.classList.add('hidden');
         }
       }
+      return true;
     }
 
     async function refreshCelebrations(customFetcher, forceRefresh) {
@@ -6139,6 +6208,10 @@
         celebrationsList.children &&
         celebrationsList.children.length === renderedCount
       );
+
+      if (forceRefresh) {
+        lastRenderedSignature = null;
+      }
 
       if (!hasRenderedSameList) {
         renderCelebrationsPage();
@@ -6748,9 +6821,17 @@
       if (searchInput && !searchInput.dataset.searchBound) {
         searchInput.dataset.searchBound = 'true';
         searchInput.addEventListener('input', function () {
+          clearSearchDebounceTimer();
           searchQuery = String(searchInput.value || '');
           currentLimit = PAGE_SIZE;
-          renderCelebrationsPage(false, 'debounced');
+          if (searchQuery === '') {
+            renderCelebrationsPageIfChanged('debounced');
+          } else {
+            searchDebounceTimer = setTimeout(function () {
+              searchDebounceTimer = null;
+              renderCelebrationsPageIfChanged('debounced');
+            }, SEARCH_DEBOUNCE_MS);
+          }
         });
       }
 
@@ -7339,6 +7420,8 @@
     }
 
     async function init() {
+      lastRenderedSignature = null;
+      lastRenderedListEl = null;
       setupStickyHeaderOffsetObserver();
       var storage = getStorage();
 
@@ -8387,6 +8470,7 @@
           if (changeEntry && Array.isArray(changeEntry.newValue)) {
             if (!isSyncInFlight) {
               loadedCelebrations = changeEntry.newValue;
+              invalidateCelebrationLookupCache();
               renderCelebrationsPageIfChanged();
             }
           }
@@ -8395,6 +8479,7 @@
             Array.isArray(changes.autogifter_gift_history.newValue)
           ) {
             loadedGiftHistory = changes.autogifter_gift_history.newValue;
+            invalidateCelebrationLookupCache();
             renderSentGiftsHistory(loadedGiftHistory);
             renderCelebrationsPage();
           }
