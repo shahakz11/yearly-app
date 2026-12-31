@@ -248,6 +248,351 @@
     var selectedCalendarIdSet = null;
     var loadedGiftHistory = [];
     var giftTrackerSearchQuery = '';
+    var isActionPopupMode = false;
+    var isFullTabMode = false;
+    var activeFullTabView = null;
+
+    function parsePopupViewParam(searchStr) {
+      var raw =
+        typeof searchStr === 'string'
+          ? searchStr
+          : typeof window !== 'undefined' &&
+              window.location &&
+              typeof window.location.search === 'string'
+            ? window.location.search
+            : '';
+      if (!raw) return null;
+      var view = '';
+      if (typeof URLSearchParams === 'function') {
+        try {
+          view = String(new URLSearchParams(raw).get('view') || '')
+            .trim()
+            .toLowerCase();
+        } catch (_) {
+          view = '';
+        }
+      } else {
+        var match = raw.match(/[?&]view=([^&]+)/i);
+        view = match ? decodeURIComponent(match[1]).trim().toLowerCase() : '';
+      }
+      if (view === 'restore-backup' || view === 'import-csv') {
+        return view;
+      }
+      return null;
+    }
+
+    function isFullTabModeQuery(searchStr) {
+      var raw =
+        typeof searchStr === 'string'
+          ? searchStr
+          : typeof window !== 'undefined' &&
+              window.location &&
+              typeof window.location.search === 'string'
+            ? window.location.search
+            : '';
+      if (parsePopupViewParam(raw)) return true;
+      return /[?&]mode=tab(?:&|$)/i.test(raw);
+    }
+
+    function applyPopupViewModeUI() {
+      if (typeof document === 'undefined') return;
+      if (document.body && document.body.classList) {
+        if (isFullTabMode) {
+          document.body.classList.add('full-tab-mode');
+        } else {
+          document.body.classList.remove('full-tab-mode');
+        }
+      }
+      var noticeBar = document.getElementById('fullTabNoticeBar');
+      if (noticeBar && noticeBar.classList) {
+        if (isFullTabMode) {
+          noticeBar.classList.remove('hidden');
+        } else {
+          noticeBar.classList.add('hidden');
+        }
+      }
+      var restoreHint = document.getElementById('restoreBackupTabHint');
+      if (restoreHint && restoreHint.classList) {
+        if (isActionPopupMode) {
+          restoreHint.classList.remove('hidden');
+        } else {
+          restoreHint.classList.add('hidden');
+        }
+      }
+      var importHint = document.getElementById('importTabHandoffHint');
+      if (importHint && importHint.classList) {
+        if (isActionPopupMode) {
+          importHint.classList.remove('hidden');
+        } else {
+          importHint.classList.add('hidden');
+        }
+      }
+      var dropZoneSub = document.getElementById('importDropZoneSub');
+      if (dropZoneSub) {
+        dropZoneSub.textContent = isActionPopupMode
+          ? 'Opens in a new tab to browse or drop files'
+          : 'or click to browse from your computer';
+      }
+    }
+
+    function detectPopupViewMode() {
+      var search =
+        typeof window !== 'undefined' &&
+        window.location &&
+        typeof window.location.search === 'string'
+          ? window.location.search
+          : '';
+      activeFullTabView = parsePopupViewParam(search);
+      isFullTabMode = isFullTabModeQuery(search);
+
+      if (isFullTabMode) {
+        isActionPopupMode = false;
+        applyPopupViewModeUI();
+        return Promise.resolve({
+          isActionPopup: false,
+          isFullTab: true,
+          view: activeFullTabView,
+        });
+      }
+
+      // Synchronous Chrome extension popup check when available
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.extension &&
+        typeof chrome.extension.getViews === 'function' &&
+        typeof window !== 'undefined'
+      ) {
+        try {
+          var popupViews = chrome.extension.getViews({ type: 'popup' });
+          if (Array.isArray(popupViews) && popupViews.indexOf(window) !== -1) {
+            isActionPopupMode = true;
+            applyPopupViewModeUI();
+          }
+        } catch (_) {}
+      }
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.tabs &&
+        typeof chrome.tabs.getCurrent === 'function'
+      ) {
+        return new Promise(function (resolve) {
+          var settled = false;
+          function finish(tab) {
+            if (settled) return;
+            settled = true;
+            var inBrowserTab = Boolean(tab && typeof tab.id === 'number');
+            isActionPopupMode = !inBrowserTab;
+            applyPopupViewModeUI();
+            resolve({
+              isActionPopup: isActionPopupMode,
+              isFullTab: isFullTabMode,
+              view: activeFullTabView,
+            });
+          }
+          try {
+            var maybePromise = chrome.tabs.getCurrent(function (tab) {
+              finish(tab);
+            });
+            if (maybePromise && typeof maybePromise.then === 'function') {
+              maybePromise.then(finish, function () {
+                finish(null);
+              });
+            }
+          } catch (_) {
+            finish(null);
+          }
+        });
+      }
+
+      isActionPopupMode = false;
+      applyPopupViewModeUI();
+      return Promise.resolve({
+        isActionPopup: false,
+        isFullTab: isFullTabMode,
+        view: activeFullTabView,
+      });
+    }
+
+    function isActionPopupContext() {
+      return isActionPopupMode;
+    }
+
+    function isFullTabUploadMode() {
+      return isFullTabMode;
+    }
+
+    function getExtensionPopupUrl(relativePath) {
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.runtime &&
+        typeof chrome.runtime.getURL === 'function'
+      ) {
+        return chrome.runtime.getURL(relativePath);
+      }
+      return relativePath;
+    }
+
+    function openUploadTab(viewName) {
+      var normalizedView = viewName === 'restore-backup' ? 'restore-backup' : 'import-csv';
+      var popupBaseUrl = getExtensionPopupUrl('popup/popup.html');
+      var targetUrl = getExtensionPopupUrl(
+        'popup/popup.html?view=' + encodeURIComponent(normalizedView)
+      );
+
+      if (typeof chrome === 'undefined' || !chrome.tabs) {
+        return Promise.resolve({ ok: false, url: targetUrl });
+      }
+
+      function createNewUploadTab() {
+        return new Promise(function (resolve) {
+          if (typeof chrome.tabs.create !== 'function') {
+            resolve({ ok: false, url: targetUrl });
+            return;
+          }
+          var settled = false;
+          function done(tab) {
+            if (settled) return;
+            settled = true;
+            resolve({
+              ok: true,
+              reused: false,
+              url: targetUrl,
+              tabId: tab && typeof tab.id === 'number' ? tab.id : undefined,
+            });
+          }
+          try {
+            var res = chrome.tabs.create({ url: targetUrl, active: true }, done);
+            if (res && typeof res.then === 'function') {
+              res.then(done, function () {
+                done(null);
+              });
+            }
+          } catch (_) {
+            done(null);
+          }
+        });
+      }
+
+      function focusExistingUploadTab(existingTab) {
+        return new Promise(function (resolve) {
+          var updateProps = { active: true };
+          if (existingTab.url !== targetUrl) {
+            updateProps.url = targetUrl;
+          }
+          var settled = false;
+          function done() {
+            if (settled) return;
+            settled = true;
+            if (
+              existingTab.windowId != null &&
+              chrome.windows &&
+              typeof chrome.windows.update === 'function'
+            ) {
+              try {
+                chrome.windows.update(existingTab.windowId, { focused: true });
+              } catch (_) {}
+            }
+            resolve({
+              ok: true,
+              reused: true,
+              url: targetUrl,
+              tabId: existingTab.id,
+            });
+          }
+          if (typeof chrome.tabs.update !== 'function') {
+            done();
+            return;
+          }
+          try {
+            var res = chrome.tabs.update(existingTab.id, updateProps, done);
+            if (res && typeof res.then === 'function') {
+              res.then(done, done);
+            }
+          } catch (_) {
+            done();
+          }
+        });
+      }
+
+      if (typeof chrome.tabs.query !== 'function') {
+        return createNewUploadTab();
+      }
+
+      return new Promise(function (resolve) {
+        var settled = false;
+        function handleTabs(tabs) {
+          if (settled) return;
+          settled = true;
+          var list = Array.isArray(tabs) ? tabs : [];
+          var existingUploadTab = null;
+          for (var i = 0; i < list.length; i++) {
+            var candidate = list[i];
+            if (
+              candidate &&
+              typeof candidate.id === 'number' &&
+              typeof candidate.url === 'string' &&
+              candidate.url.indexOf(popupBaseUrl) === 0 &&
+              /[?&]view=(restore-backup|import-csv)(?:&|$)/i.test(candidate.url)
+            ) {
+              existingUploadTab = candidate;
+              break;
+            }
+          }
+          if (existingUploadTab) {
+            focusExistingUploadTab(existingUploadTab).then(resolve);
+          } else {
+            createNewUploadTab().then(resolve);
+          }
+        }
+        try {
+          var res = chrome.tabs.query({ url: popupBaseUrl + '*' }, handleTabs);
+          if (res && typeof res.then === 'function') {
+            res.then(handleTabs, function () {
+              handleTabs([]);
+            });
+          }
+        } catch (_) {
+          handleTabs([]);
+        }
+      });
+    }
+
+    function applyInitialViewRoute(viewName) {
+      var targetView = viewName || activeFullTabView;
+      if (targetView === 'restore-backup') {
+        setDrawerOpen(true, { restoreFocus: false });
+        var dataBackupSection = document.getElementById('dataBackupSection');
+        if (dataBackupSection && typeof dataBackupSection.scrollIntoView === 'function') {
+          try {
+            dataBackupSection.scrollIntoView({ behavior: 'auto', block: 'center' });
+          } catch (_) {}
+        }
+        var restoreBtn = document.getElementById('restoreBackupBtn');
+        if (restoreBtn && typeof restoreBtn.focus === 'function') {
+          restoreBtn.focus();
+        }
+        announcePopupStatus('Opened Data and Backup in full-tab upload mode.');
+        return 'restore-backup';
+      }
+      if (targetView === 'import-csv') {
+        setDrawerOpen(false, { restoreFocus: false });
+        setActiveCreatorTab('import');
+        var emptyStateEl = document.getElementById('emptyState');
+        var creatorCardEl = document.getElementById('celebrationCreatorCard');
+        var isCardAlreadyVisible =
+          emptyStateEl &&
+          !emptyStateEl.classList.contains('hidden') &&
+          creatorCardEl &&
+          !creatorCardEl.classList.contains('hidden');
+        if (!isCardAlreadyVisible) {
+          setQuickAddPanelOpen(true);
+        }
+        announcePopupStatus('Opened Import CSV and ICS in full-tab upload mode.');
+        return 'import-csv';
+      }
+      return null;
+    }
     var giftTrackerStatusFilter = 'all';
     var giftTrackerEditingNoteKey = null;
     var giftTrackerEditingTrackingKey = null;
@@ -7897,9 +8242,35 @@
       if (restoreBackupBtn && !restoreBackupBtn.dataset.restoreBackupBound) {
         restoreBackupBtn.dataset.restoreBackupBound = 'true';
         restoreBackupBtn.addEventListener('click', function () {
+          if (isActionPopupMode) {
+            openUploadTab('restore-backup');
+            return;
+          }
           if (restoreBackupFileInput && typeof restoreBackupFileInput.click === 'function') {
             restoreBackupFileInput.click();
           }
+        });
+      }
+
+      var fullTabBackBtn = document.getElementById('fullTabBackBtn');
+      if (fullTabBackBtn && !fullTabBackBtn.dataset.fullTabBackBound) {
+        fullTabBackBtn.dataset.fullTabBackBound = 'true';
+        fullTabBackBtn.addEventListener('click', function () {
+          setDrawerOpen(false, { restoreFocus: false });
+          setQuickAddPanelOpen(false);
+          activeFullTabView = null;
+          if (
+            typeof window !== 'undefined' &&
+            window.history &&
+            typeof window.history.replaceState === 'function' &&
+            window.location &&
+            window.location.pathname
+          ) {
+            try {
+              window.history.replaceState(null, '', window.location.pathname);
+            } catch (_) {}
+          }
+          announcePopupStatus('Returned to celebrations list.');
         });
       }
 
@@ -8606,6 +8977,7 @@
       lastRenderedSignature = null;
       lastRenderedListEl = null;
       setupStickyHeaderOffsetObserver();
+      var viewModePromise = detectPopupViewMode();
       var storage = getStorage();
 
       // 1. Instant 0ms synchronous render from cache (or empty state when unsynced)
@@ -8784,6 +9156,7 @@
         lastSyncAtPromise,
         recipientProfilesPromise,
         snoozedEventsPromise,
+        viewModePromise,
       ]);
       var authCheck = asyncStartupResults[0];
       if (storage && typeof storage.getLastSyncAtAsync === 'function') {
@@ -8823,6 +9196,9 @@
       await refreshCelebrations();
       if (tokenAvailable && (!loadedCelebrations || loadedCelebrations.length === 0)) {
         setStatusPill('connected');
+      }
+      if (activeFullTabView) {
+        applyInitialViewRoute(activeFullTabView);
       }
 
       // If authorized and empty, auto-sync silently without requiring another click
@@ -9926,6 +10302,10 @@
       if (selectFileBtn && fileInput && !selectFileBtn.dataset.importBound) {
         selectFileBtn.dataset.importBound = 'true';
         selectFileBtn.addEventListener('click', function () {
+          if (isActionPopupMode) {
+            openUploadTab('import-csv');
+            return;
+          }
           if (typeof fileInput.click === 'function') fileInput.click();
         });
       }
@@ -9943,11 +10323,19 @@
       if (dropZone && fileInput && !dropZone.dataset.importBound) {
         dropZone.dataset.importBound = 'true';
         dropZone.addEventListener('click', function () {
+          if (isActionPopupMode) {
+            openUploadTab('import-csv');
+            return;
+          }
           if (typeof fileInput.click === 'function') fileInput.click();
         });
         dropZone.addEventListener('keydown', function (e) {
           if (e && (e.key === 'Enter' || e.key === ' ')) {
             if (typeof e.preventDefault === 'function') e.preventDefault();
+            if (isActionPopupMode) {
+              openUploadTab('import-csv');
+              return;
+            }
             if (typeof fileInput.click === 'function') fileInput.click();
           }
         });
@@ -10135,6 +10523,12 @@
       clearImportPreview: clearImportPreview,
       updateSyncProgress: updateSyncProgress,
       createIconText: createIconText,
+      parsePopupViewParam: parsePopupViewParam,
+      detectPopupViewMode: detectPopupViewMode,
+      isActionPopupContext: isActionPopupContext,
+      isFullTabUploadMode: isFullTabUploadMode,
+      openUploadTab: openUploadTab,
+      applyInitialViewRoute: applyInitialViewRoute,
     };
   }
 );

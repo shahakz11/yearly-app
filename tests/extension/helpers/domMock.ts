@@ -514,6 +514,19 @@ export function setupMockEnvironment(): {
 
   const mockWindow: any = {
     document: doc,
+    location: {
+      search: '',
+      pathname: '/popup/popup.html',
+      href: 'chrome-extension://lhifmijfheppabhbjphipdeafeklnpnn/popup/popup.html',
+    },
+    history: {
+      replaceState: (_state: unknown, _title: string, url?: string) => {
+        if (typeof url === 'string') {
+          mockWindow.location.pathname = url.split('?')[0];
+          mockWindow.location.search = url.includes('?') ? '?' + url.split('?')[1] : '';
+        }
+      },
+    },
     open: (url: string) => {
       openedUrls.push(url);
       return {};
@@ -662,6 +675,16 @@ export function setupMockEnvironment(): {
         if (cb) cb(tabs);
         return Promise.resolve(tabs);
       },
+      getCurrent: (cb?: (...args: any[]) => any) => {
+        const currentTab = mockChrome.tabs._currentTab;
+        if (cb) cb(currentTab);
+        return Promise.resolve(currentTab);
+      },
+      _currentTab: {
+        id: 1,
+        windowId: 10,
+        url: 'chrome-extension://lhifmijfheppabhbjphipdeafeklnpnn/popup/popup.html',
+      } as any,
       sendMessage: (tabId: number, message: any, cb?: (...args: any[]) => any) => {
         if (mockChrome.tabs._messageHandler) {
           const res = mockChrome.tabs._messageHandler(tabId, message);
@@ -711,6 +734,9 @@ export function setupMockEnvironment(): {
     runtime: {
       id: 'lhifmijfheppabhbjphipdeafeklnpnn',
       lastError: null as any,
+      getURL: (relativePath: string) =>
+        'chrome-extension://lhifmijfheppabhbjphipdeafeklnpnn/' +
+        String(relativePath || '').replace(/^\/+/, ''),
       sendMessage: (message: any, cb?: (...args: any[]) => any) => {
         if (mockChrome.runtime._sendMessageHandler) {
           mockChrome.runtime._sendMessageHandler(message, cb);

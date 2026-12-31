@@ -7019,4 +7019,212 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       }
     });
   });
+
+  describe('Popup-to-Tab Handoff & Full-Tab Upload Mode', () => {
+    function mountUploadHandoffDom() {
+      const noticeBar = env.document.createElement('div');
+      noticeBar.id = 'fullTabNoticeBar';
+      noticeBar.className = 'full-tab-notice-bar hidden';
+      const backBtn = env.document.createElement('button');
+      backBtn.id = 'fullTabBackBtn';
+      noticeBar.appendChild(backBtn);
+      env.document.body.appendChild(noticeBar);
+
+      const restoreTabHint = env.document.createElement('p');
+      restoreTabHint.id = 'restoreBackupTabHint';
+      restoreTabHint.className = 'upload-tab-hint hidden';
+      const dataBackupSection = env.document.getElementById('dataBackupSection');
+      if (dataBackupSection) {
+        dataBackupSection.appendChild(restoreTabHint);
+      }
+
+      const activeSlot = env.document.createElement('div');
+      activeSlot.id = 'quickAddActiveSlot';
+      activeSlot.className = 'quick-add-active-slot hidden';
+      env.document.body.appendChild(activeSlot);
+
+      const creatorCard = env.document.createElement('section');
+      creatorCard.id = 'celebrationCreatorCard';
+      creatorCard.className = 'creator-card';
+
+      const tabQuick = env.document.createElement('button');
+      tabQuick.id = 'creatorTabQuickAdd';
+      tabQuick.className = 'creator-tab-btn active';
+      tabQuick.dataset.tab = 'quick-add';
+      const tabImport = env.document.createElement('button');
+      tabImport.id = 'creatorTabImport';
+      tabImport.className = 'creator-tab-btn';
+      tabImport.dataset.tab = 'import';
+
+      const quickPanel = env.document.createElement('form');
+      quickPanel.id = 'quickAddTabPanel';
+      quickPanel.className = 'creator-panel';
+
+      const importPanel = env.document.createElement('div');
+      importPanel.id = 'importTabPanel';
+      importPanel.className = 'creator-panel hidden';
+
+      const importFileInput = env.document.createElement('input');
+      importFileInput.id = 'importFileInput';
+      importFileInput.type = 'file';
+      const importDropZone = env.document.createElement('div');
+      importDropZone.id = 'importDropZone';
+      const importDropZoneSub = env.document.createElement('span');
+      importDropZoneSub.id = 'importDropZoneSub';
+      importDropZoneSub.textContent = 'or click to browse from your computer';
+      importDropZone.appendChild(importDropZoneSub);
+      const importSelectFileBtn = env.document.createElement('button');
+      importSelectFileBtn.id = 'importSelectFileBtn';
+      const importTabHandoffHint = env.document.createElement('p');
+      importTabHandoffHint.id = 'importTabHandoffHint';
+      importTabHandoffHint.className = 'upload-tab-hint hidden';
+
+      importPanel.appendChild(importFileInput);
+      importPanel.appendChild(importDropZone);
+      importPanel.appendChild(importSelectFileBtn);
+      importPanel.appendChild(importTabHandoffHint);
+
+      creatorCard.appendChild(tabQuick);
+      creatorCard.appendChild(tabImport);
+      creatorCard.appendChild(quickPanel);
+      creatorCard.appendChild(importPanel);
+      env.document.getElementById('emptyState')!.appendChild(creatorCard);
+
+      return {
+        noticeBar,
+        backBtn,
+        restoreTabHint,
+        importFileInput,
+        importDropZone,
+        importDropZoneSub,
+        importSelectFileBtn,
+        importTabHandoffHint,
+        importPanel,
+        activeSlot,
+      };
+    }
+
+    it('detects action-popup mode when chrome.tabs.getCurrent returns undefined and routes upload triggers to a new browser tab', async () => {
+      const dom = mountUploadHandoffDom();
+      env.chrome.tabs._currentTab = undefined;
+      env.window.location.search = '';
+
+      const restoreInput = env.document.getElementById('restoreBackupFileInput') as any;
+      const restoreClickSpy = jest.fn();
+      restoreInput.click = restoreClickSpy;
+      const importClickSpy = jest.fn();
+      (dom.importFileInput as any).click = importClickSpy;
+
+      await popup.init();
+
+      expect(popup.isActionPopupContext()).toBe(true);
+      expect(popup.isFullTabUploadMode()).toBe(false);
+      expect(dom.noticeBar.classList.contains('hidden')).toBe(true);
+      expect(dom.restoreTabHint.classList.contains('hidden')).toBe(false);
+      expect(dom.importTabHandoffHint.classList.contains('hidden')).toBe(false);
+      expect(dom.importDropZoneSub.textContent).toContain('Opens in a new tab');
+
+      // 1. Clicking Restore Backup (.json) opens ?view=restore-backup instead of native picker
+      env.document.getElementById('restoreBackupBtn')!.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 15));
+      expect(restoreClickSpy).not.toHaveBeenCalled();
+      expect(env.openedUrls).toContain(
+        'chrome-extension://lhifmijfheppabhbjphipdeafeklnpnn/popup/popup.html?view=restore-backup'
+      );
+
+      // 2. Clicking Select File, clicking drop zone, and pressing Enter/Space open ?view=import-csv
+      dom.importSelectFileBtn.dispatchEvent(new MockEvent('click'));
+      dom.importDropZone.dispatchEvent(new MockEvent('click'));
+      dom.importDropZone.dispatchEvent(new MockEvent('keydown', { key: 'Enter' }));
+      dom.importDropZone.dispatchEvent(new MockEvent('keydown', { key: ' ' }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(importClickSpy).not.toHaveBeenCalled();
+      const importTabUrls = env.openedUrls.filter((u) =>
+        u.endsWith('/popup/popup.html?view=import-csv')
+      );
+      expect(importTabUrls).toHaveLength(4);
+    });
+
+    it('focuses an existing Yearly upload tab instead of creating duplicate tabs', async () => {
+      mountUploadHandoffDom();
+      env.chrome.tabs._currentTab = undefined;
+      env.chrome.tabs._mockTabs = [
+        {
+          id: 77,
+          windowId: 12,
+          url: 'chrome-extension://lhifmijfheppabhbjphipdeafeklnpnn/popup/popup.html?view=import-csv',
+        },
+      ];
+      const updateSpy = jest.spyOn(env.chrome.tabs, 'update');
+      const createSpy = jest.spyOn(env.chrome.tabs, 'create');
+
+      await popup.init();
+      const result = await popup.openUploadTab('restore-backup');
+
+      expect(result.ok).toBe(true);
+      expect(result.reused).toBe(true);
+      expect(result.tabId).toBe(77);
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(updateSpy).toHaveBeenCalledWith(
+        77,
+        {
+          active: true,
+          url: 'chrome-extension://lhifmijfheppabhbjphipdeafeklnpnn/popup/popup.html?view=restore-backup',
+        },
+        expect.any(Function)
+      );
+      expect(env.chrome.windows._focusedWindowId).toBe(12);
+    });
+
+    it('routes ?view=restore-backup into full-tab mode with Settings open and direct file input activation', async () => {
+      const dom = mountUploadHandoffDom();
+      env.window.location.search = '?view=restore-backup';
+      const restoreInput = env.document.getElementById('restoreBackupFileInput') as any;
+      const restoreClickSpy = jest.fn();
+      restoreInput.click = restoreClickSpy;
+
+      await popup.init();
+
+      expect(popup.isActionPopupContext()).toBe(false);
+      expect(popup.isFullTabUploadMode()).toBe(true);
+      expect(env.document.body.classList.contains('full-tab-mode')).toBe(true);
+      expect(dom.noticeBar.classList.contains('hidden')).toBe(false);
+      expect(dom.restoreTabHint.classList.contains('hidden')).toBe(true);
+      expect(env.document.getElementById('settingsDrawer')!.classList.contains('hidden')).toBe(
+        false
+      );
+
+      // Clicking Restore Backup directly triggers hidden file input
+      env.document.getElementById('restoreBackupBtn')!.dispatchEvent(new MockEvent('click'));
+      expect(restoreClickSpy).toHaveBeenCalledTimes(1);
+
+      // Clicking Back to Celebrations closes the drawer
+      dom.backBtn.dispatchEvent(new MockEvent('click'));
+      expect(env.document.getElementById('settingsDrawer')!.classList.contains('hidden')).toBe(
+        true
+      );
+    });
+
+    it('routes ?view=import-csv into full-tab mode with Import CSV / ICS active and direct file selection', async () => {
+      const dom = mountUploadHandoffDom();
+      env.window.location.search = '?view=import-csv';
+      const importClickSpy = jest.fn();
+      (dom.importFileInput as any).click = importClickSpy;
+
+      await popup.init();
+
+      expect(popup.isFullTabUploadMode()).toBe(true);
+      expect(env.document.body.classList.contains('full-tab-mode')).toBe(true);
+      expect(dom.noticeBar.classList.contains('hidden')).toBe(false);
+      expect(dom.importPanel.classList.contains('hidden')).toBe(false);
+      expect(dom.importTabHandoffHint.classList.contains('hidden')).toBe(true);
+      expect(dom.importDropZoneSub.textContent).toBe('or click to browse from your computer');
+
+      dom.importSelectFileBtn.dispatchEvent(new MockEvent('click'));
+      dom.importDropZone.dispatchEvent(new MockEvent('click'));
+      expect(importClickSpy).toHaveBeenCalledTimes(2);
+      expect(env.openedUrls).toHaveLength(0);
+    });
+  });
 });

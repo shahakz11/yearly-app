@@ -3719,4 +3719,240 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       await calPage.close();
     }
   });
+
+  test('Full-tab upload mode: popup handoff URLs, ?view=restore-backup JSON restore, and ?view=import-csv CSV import at 1280x800', async () => {
+    const popupPage = await context.newPage();
+    try {
+      // 1. Verify popup-mode handoff detection & URLs when chrome.tabs.getCurrent returns undefined
+      await popupPage.setViewportSize({ width: 380, height: 600 });
+      await popupPage.addInitScript(() => {
+        const w = globalThis as any;
+        if (w.chrome && w.chrome.identity) {
+          Object.defineProperty(w.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: unknown, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('fake-upload-token');
+              return Promise.resolve({ token: 'fake-upload-token' });
+            },
+          });
+        }
+        if (w.chrome && w.chrome.tabs) {
+          w.__capturedTabCreateUrls = [];
+          Object.defineProperty(w.chrome.tabs, 'getCurrent', {
+            configurable: true,
+            writable: true,
+            value: (cb?: (tab: undefined) => void) => {
+              if (typeof cb === 'function') cb(undefined);
+              return Promise.resolve(undefined);
+            },
+          });
+          Object.defineProperty(w.chrome.tabs, 'query', {
+            configurable: true,
+            writable: true,
+            value: (_q: unknown, cb?: (tabs: unknown[]) => void) => {
+              if (typeof cb === 'function') cb([]);
+              return Promise.resolve([]);
+            },
+          });
+          Object.defineProperty(w.chrome.tabs, 'create', {
+            configurable: true,
+            writable: true,
+            value: (opts: { url?: string }, cb?: (tab: unknown) => void) => {
+              if (opts && opts.url) w.__capturedTabCreateUrls.push(opts.url);
+              const tab = { id: 900, url: opts && opts.url, active: true };
+              if (typeof cb === 'function') cb(tab);
+              return Promise.resolve(tab);
+            },
+          });
+        }
+      });
+
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await popupPage.evaluate(async () => {
+        const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+        );
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set({ autogifter_cached_celebrations: [] }, () => resolve())
+        );
+      });
+      await popupPage.reload({ waitUntil: 'networkidle' });
+
+      await expect(popupPage.locator('#fullTabNoticeBar')).toBeHidden();
+      await popupPage.locator('#creatorTabImport').click();
+      await expect(popupPage.locator('#importTabHandoffHint')).toBeVisible();
+      await popupPage.locator('#importSelectFileBtn').click();
+      await popupPage.locator('#importDropZone').click();
+
+      await popupPage.locator('#settingsToggleBtn').click();
+      await expect(popupPage.locator('#restoreBackupTabHint')).toBeVisible();
+      await popupPage.locator('#restoreBackupBtn').click();
+
+      const handoffUrls: string[] = await popupPage.evaluate(
+        () => (window as any).__capturedTabCreateUrls || []
+      );
+      expect(handoffUrls).toContain(
+        `chrome-extension://${extensionId}/popup/popup.html?view=import-csv`
+      );
+      expect(handoffUrls).toContain(
+        `chrome-extension://${extensionId}/popup/popup.html?view=restore-backup`
+      );
+    } finally {
+      await popupPage.close();
+    }
+
+    // 2. Full-tab ?view=restore-backup at 1280x800 (light & dark): layout + end-to-end JSON restore
+    const restorePage = await context.newPage();
+    try {
+      await restorePage.setViewportSize({ width: 1280, height: 800 });
+      await restorePage.addInitScript(() => {
+        const w = globalThis as any;
+        if (w.chrome && w.chrome.identity) {
+          Object.defineProperty(w.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: unknown, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('fake-upload-token');
+              return Promise.resolve({ token: 'fake-upload-token' });
+            },
+          });
+        }
+      });
+
+      await restorePage.goto(
+        `chrome-extension://${extensionId}/popup/popup.html?view=restore-backup`,
+        { waitUntil: 'networkidle' }
+      );
+
+      await expect(restorePage.locator('body')).toHaveClass(/full-tab-mode/);
+      await expect(restorePage.locator('#fullTabNoticeBar')).toBeVisible();
+      await expect(restorePage.locator('#settingsDrawer')).toBeVisible();
+      await expect(restorePage.locator('#dataBackupSection')).toBeVisible();
+      await expect(restorePage.locator('#restoreBackupTabHint')).toBeHidden();
+
+      const layoutMetrics = await restorePage.evaluate(() => {
+        const bodyStyle = window.getComputedStyle(document.body);
+        const wrapperRect = document.querySelector('.popup-wrapper')!.getBoundingClientRect();
+        return {
+          bodyMaxHeight: bodyStyle.maxHeight,
+          wrapperWidth: Math.round(wrapperRect.width),
+          wrapperLeft: Math.round(wrapperRect.left),
+          viewportWidth: window.innerWidth,
+        };
+      });
+      expect(layoutMetrics.bodyMaxHeight).toBe('none');
+      expect(layoutMetrics.wrapperWidth).toBeGreaterThanOrEqual(480);
+      expect(layoutMetrics.wrapperWidth).toBeLessThanOrEqual(524);
+      expect(layoutMetrics.wrapperLeft).toBeGreaterThan(300);
+
+      // Select a JSON backup file directly in full-tab mode and complete preview + Merge & Restore
+      const backupJson = JSON.stringify({
+        schemaVersion: 1,
+        exportedAt: '2026-08-01T12:00:00.000Z',
+        data: {
+          celebrations: [
+            {
+              id: 'evt-fulltab-restore-1',
+              recipientName: 'Elena Brooks',
+              celebrationType: 'birthday',
+              date: '2026-10-18',
+            },
+          ],
+          recipientProfiles: {
+            'elena brooks': {
+              tone: 'warm',
+              relationship: 'friend',
+              notes: 'Loves sunflowers',
+              tags: ['Sunflowers'],
+              updatedAt: Date.now(),
+            },
+          },
+          giftHistory: [],
+          ignoredEvents: [],
+        },
+      });
+      await restorePage.locator('#restoreBackupFileInput').setInputFiles({
+        name: 'yearly-backup-2026.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(backupJson, 'utf8'),
+      });
+      await expect(restorePage.locator('#restoreBackupPreview')).toBeVisible();
+      await expect(restorePage.locator('#restoreBackupPreviewCounts')).toContainText(
+        '1 celebrations'
+      );
+      await restorePage.locator('#confirmRestoreBackupBtn').click();
+      await expect(restorePage.locator('#dataBackupFeedback')).toContainText('Backup merged');
+    } finally {
+      await restorePage.close();
+    }
+
+    // 3. Full-tab ?view=import-csv at 1280x800 (dark mode): layout + end-to-end CSV import
+    const importPage = await context.newPage();
+    const createdEvents: string[] = [];
+    calendarApiMock = (url, _headers, method, postData) => {
+      if (method === 'POST' && url.includes('/calendars/primary/events')) {
+        const parsed = postData ? JSON.parse(postData) : {};
+        createdEvents.push(parsed.summary || '');
+        return {
+          status: 200,
+          body: {
+            id: `evt-import-${createdEvents.length}`,
+            summary: parsed.summary,
+            start: parsed.start,
+            end: parsed.end,
+          },
+        };
+      }
+      return null;
+    };
+    try {
+      await importPage.setViewportSize({ width: 1280, height: 800 });
+      await importPage.emulateMedia({ colorScheme: 'dark' });
+      await importPage.addInitScript(() => {
+        const w = globalThis as any;
+        if (w.chrome && w.chrome.identity) {
+          Object.defineProperty(w.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: unknown, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('fake-upload-token');
+              return Promise.resolve({ token: 'fake-upload-token' });
+            },
+          });
+        }
+      });
+
+      await importPage.goto(`chrome-extension://${extensionId}/popup/popup.html?view=import-csv`, {
+        waitUntil: 'networkidle',
+      });
+
+      await expect(importPage.locator('body')).toHaveClass(/full-tab-mode/);
+      await expect(importPage.locator('#fullTabNoticeBar')).toBeVisible();
+      await expect(importPage.locator('#importTabPanel')).toBeVisible();
+      await expect(importPage.locator('#importTabHandoffHint')).toBeHidden();
+
+      const csvContent =
+        'Name,Occasion,Date\n' +
+        'Sarah Chen,Birthday,1996-01-03\n' +
+        'David Morales,Anniversary,2020-02-14\n';
+      await importPage.locator('#importFileInput').setInputFiles({
+        name: 'birthdays-2026.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(csvContent, 'utf8'),
+      });
+      await expect(importPage.locator('#importPreviewPanel')).toBeVisible();
+      await expect(importPage.locator('#importConfirmBtn')).toContainText('Import Selected (2)');
+
+      await importPage.locator('#importConfirmBtn').click();
+      await expect(importPage.locator('#syncFeedback')).toContainText('Imported 2 celebrations');
+      expect(createdEvents).toHaveLength(2);
+    } finally {
+      calendarApiMock = null;
+      await importPage.close();
+    }
+  });
 });
