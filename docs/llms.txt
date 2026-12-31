@@ -7,7 +7,7 @@
 - **Canonical Name**: Yearly for Google Calendar
 - **Website**: https://yearly.click/
 - **Pricing**: Free to install and use (no subscriptions or hidden fees; optional flower purchases are billed at standard FloristOne retail prices)
-- **Chrome Extension Version**: 1.0.61 (Manifest V3)
+- **Chrome Extension Version**: 1.0.62 (Manifest V3)
 - **Chrome Web Store**: https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn
 - **Google Workspace Marketplace**: https://workspace.google.com/marketplace/app/yearly/729862306327 (Live, Free)
 - **Source Repository**: https://github.com/shahakz11/yearly-app
