@@ -409,6 +409,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'SelectionInput',
         'SelectionInput',
         'TextInput',
+        'TextInput',
+        'TextInput',
         'ButtonSet',
       ]);
       const greetingBtns = greetingSection.widgets[1].buttons;
@@ -440,9 +442,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(
         reminderBtnSet.buttons.find((b: any) => b.text === 'Save Reminder Settings').style
       ).toBe('FILLED');
-      expect(
-        reminderBtnSet.buttons.find((b: any) => b.text === 'Sync All Celebrations').style
-      ).toBe('OUTLINED');
+      expect(reminderBtnSet.buttons.find((b: any) => b.text === 'Scan Calendar').style).toBe(
+        'OUTLINED'
+      );
 
       const disclosureSection = naCard.sections[5];
       expect(disclosureSection.header).toContain('Disclosure');
@@ -1636,7 +1638,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(
         btnSet.buttons.some(
           (b: any) =>
-            b.text.includes('Sync All Celebrations') &&
+            b.text.includes('Scan Calendar') &&
             b.onClickAction.functionName === 'onSyncAllCelebrations'
         )
       ).toBe(true);
@@ -3235,7 +3237,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const btnSet = primarySection.widgets.find((w: any) => w.type === 'ButtonSet');
       expect(btnSet).toBeDefined();
 
-      const syncBtn = btnSet.buttons.find((b: any) => b.text.includes('Sync All Celebrations'));
+      const syncBtn = btnSet.buttons.find((b: any) => b.text.includes('Scan Calendar'));
       expect(syncBtn).toBeDefined();
       expect(syncBtn.onClickAction.functionName).toBe('onSyncAllCelebrations');
 
@@ -7499,6 +7501,163 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const diffDays = (Date.now() - timeMinMs) / (24 * 60 * 60 * 1000);
       expect(diffDays).toBeGreaterThanOrEqual(6.5);
       expect(diffDays).toBeLessThanOrEqual(8.5);
+    });
+  });
+
+  describe('Shared copy helpers, affiliate disclosure parity, Interest Tags, and Claim Link', () => {
+    it('renders canonical AFFILIATE_DISCLOSURE_HEADING instead of reader-supported', () => {
+      const card = AddOn.buildCelebrationCard(
+        { id: 'evt_disc_1', summary: "Maya's Birthday 🎂" },
+        { recipientName: 'Maya', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_disc_1',
+        'en-US'
+      );
+      const disclosureSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('Disclosure')
+      );
+      expect(disclosureSection).toBeDefined();
+      expect(disclosureSection.widgets[0].text).toContain(
+        'Yearly is free &amp; affiliate-supported'
+      );
+      expect(disclosureSection.widgets[0].text).not.toContain('reader-supported');
+    });
+
+    it('sanitizes Interest Tags with count, length, deduplication, and control-char bounds', () => {
+      expect(AddOn.sanitizeGasRecipientTags('coffee, orchids, Coffee, travel\n\t')).toEqual([
+        'coffee',
+        'orchids',
+        'travel',
+      ]);
+      const longTag = 'a'.repeat(80);
+      const manyTags = Array.from({ length: 20 }, (_, i) => `tag-${i}`);
+      expect(AddOn.sanitizeGasRecipientTags([longTag])[0]).toHaveLength(
+        AddOn.MAX_GAS_RECIPIENT_TAG_LENGTH
+      );
+      expect(AddOn.sanitizeGasRecipientTags(manyTags)).toHaveLength(AddOn.MAX_GAS_RECIPIENT_TAGS);
+      expect(AddOn.sanitizeGasRecipientTags(null)).toEqual([]);
+    });
+
+    it('validates HTTPS Claim Links and rejects non-HTTPS or FloristOne cart URLs', () => {
+      expect(
+        AddOn.sanitizeGasClaimLink('https://ongoody.com/claim/maya-bday', AutoGifterCore)
+      ).toBe('https://ongoody.com/claim/maya-bday');
+      expect(AddOn.sanitizeGasClaimLink('http://ongoody.com/claim/maya', AutoGifterCore)).toBe('');
+      expect(AddOn.sanitizeGasClaimLink('javascript:alert(1)', AutoGifterCore)).toBe('');
+      expect(
+        AddOn.sanitizeGasClaimLink(
+          AutoGifterCore.getFloristOneCartUrl('T12-3', { surface: 'gas_addon' }),
+          AutoGifterCore
+        )
+      ).toBe('');
+    });
+
+    it('persists Interest Tags in UserProperties and hydrates them across celebration card reloads', () => {
+      const saveResp = AddOn.onSaveRecipientProfile({
+        parameters: {
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          calendarId: 'primary',
+          eventId: 'evt_maya_tags',
+          currentTone: 'warm',
+          relationship: 'friend',
+        },
+        commonEventObject: {
+          formInputs: {
+            greetingTone: { stringInputs: { value: ['warm'] } },
+            recipientRelationship: { stringInputs: { value: ['friend'] } },
+            interestTags: { stringInputs: { value: ['coffee, orchids, travel'] } },
+            giftNotes: { stringInputs: { value: ['Loves white orchids'] } },
+            claimLink: { stringInputs: { value: ['https://ongoody.com/claim/maya-bday'] } },
+          },
+        },
+      });
+      expect(saveResp.notification.text).toContain('Maya');
+
+      const savedProfile = AddOn.getGasRecipientProfile('Maya');
+      expect(savedProfile).toBeDefined();
+      expect(savedProfile.tags).toEqual(['coffee', 'orchids', 'travel']);
+
+      const reloadedCard = AddOn.buildCelebrationCard(
+        { id: 'evt_maya_tags', summary: "Maya's Birthday 🎂" },
+        { recipientName: 'Maya', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_maya_tags',
+        'en-US'
+      );
+      const greetingSection = reloadedCard.sections.find(
+        (s: any) => s.header && s.header.includes('Suggested Greeting')
+      );
+      const tagsWidget = greetingSection.widgets.find((w: any) => w.fieldName === 'interestTags');
+      const claimWidget = greetingSection.widgets.find((w: any) => w.fieldName === 'claimLink');
+      expect(tagsWidget).toBeDefined();
+      expect(tagsWidget.value).toBe('coffee, orchids, travel');
+      expect(claimWidget).toBeDefined();
+      expect(claimWidget.title).toBe('Claim Link (optional)');
+    });
+
+    it('includes valid HTTPS claim links in WhatsApp and Gmail shares and rejects non-HTTPS claim links', () => {
+      const waResp = AddOn.onShareGreetingWhatsApp({
+        parameters: {
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          giftLink: 'https://www.floristone.com/index.cfm?affiliateid=2026097209',
+        },
+        commonEventObject: {
+          formInputs: {
+            greetingText: { stringInputs: { value: ['Happy Birthday Maya!'] } },
+            claimLink: { stringInputs: { value: ['https://ongoody.com/claim/maya-bday'] } },
+          },
+        },
+      });
+      expect(waResp.openLink).toBeDefined();
+      expect(decodeURIComponent(waResp.openLink.url)).toContain(
+        'https://ongoody.com/claim/maya-bday'
+      );
+
+      const emailResp = AddOn.onShareGreetingEmail({
+        parameters: {
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+        },
+        commonEventObject: {
+          formInputs: {
+            greetingText: { stringInputs: { value: ['Happy Birthday Maya!'] } },
+            claimLink: { stringInputs: { value: ['https://ongoody.com/claim/maya-bday'] } },
+          },
+        },
+      });
+      expect(emailResp.openLink).toBeDefined();
+      expect(decodeURIComponent(emailResp.openLink.url)).toContain(
+        'https://ongoody.com/claim/maya-bday'
+      );
+
+      const invalidWaResp = AddOn.onShareGreetingWhatsApp({
+        parameters: { recipientName: 'Maya', celebrationType: 'birthday' },
+        commonEventObject: {
+          formInputs: {
+            greetingText: { stringInputs: { value: ['Happy Birthday Maya!'] } },
+            claimLink: { stringInputs: { value: ['http://insecure.example.com/claim'] } },
+          },
+        },
+      });
+      expect(invalidWaResp.openLink).toBeFalsy();
+      expect(invalidWaResp.notification.text).toContain('https://');
+
+      const invalidEmailResp = AddOn.onShareGreetingEmail({
+        parameters: { recipientName: 'Maya', celebrationType: 'birthday' },
+        commonEventObject: {
+          formInputs: {
+            greetingText: { stringInputs: { value: ['Happy Birthday Maya!'] } },
+            claimLink: { stringInputs: { value: ['javascript:alert(1)'] } },
+          },
+        },
+      });
+      expect(invalidEmailResp.openLink).toBeFalsy();
+      expect(invalidEmailResp.notification.text).toContain('https://');
     });
   });
 });

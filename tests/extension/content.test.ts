@@ -4145,4 +4145,44 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(modal.querySelectorAll('.autogifter-bouquet-card').length).toBeGreaterThan(0);
     });
   });
+
+  describe('Dynamic reminder pause prompt in Google Calendar modal', () => {
+    it('formats pause prompt from saved reminder preferences and shows neutral prompt when muted', () => {
+      content.openGiftModal({
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        region: 'US',
+        reminders: [14, 3],
+        remindersMuted: false,
+      });
+      let host = env.document.getElementById('autogifter-modal-host') as any;
+      let statusText = host.shadowRoot.querySelector('.autogifter-gift-status-text') as any;
+      expect(statusText.textContent).toBe('Already ordered a gift? Pause 14d & 3d reminders.');
+
+      content.openGiftModal({
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        region: 'US',
+        reminders: [14],
+        remindersMuted: false,
+      });
+      host = env.document.getElementById('autogifter-modal-host') as any;
+      statusText = host.shadowRoot.querySelector('.autogifter-gift-status-text') as any;
+      expect(statusText.textContent).toBe('Already ordered a gift? Pause 14d reminder.');
+
+      content.openGiftModal({
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        region: 'US',
+        reminders: [],
+        remindersMuted: true,
+      });
+      host = env.document.getElementById('autogifter-modal-host') as any;
+      statusText = host.shadowRoot.querySelector('.autogifter-gift-status-text') as any;
+      expect(statusText.textContent).toBe('Already ordered a gift? Mark it as sent to track it.');
+    });
+  });
 });
