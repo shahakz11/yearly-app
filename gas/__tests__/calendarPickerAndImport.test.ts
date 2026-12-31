@@ -433,4 +433,349 @@ describe('GAS Calendar Picker & Paste CSV / ICS Bulk Importer', () => {
       ).toBeNull();
     });
   });
+
+  describe('4. Bulk Import retry backoff, summary card, failed-row retry, and expiry recovery', () => {
+    it('configures 6-hour preview cache TTL (21600s) and 22-second execution loop budget', () => {
+      expect(AddOn.BULK_IMPORT_PREVIEW_TTL_SECONDS).toBe(21600);
+      expect(AddOn.BULK_IMPORT_EXECUTION_BUDGET_MS).toBe(22000);
+      expect(AddOn.BULK_IMPORT_RESULT_MAX_FAILED_ITEMS).toBe(10);
+    });
+
+    it('retries transient HTTP 429 and 5xx insert errors via callCalendarApiWithRetry and succeeds when a later attempt passes', () => {
+      seedMixedCalendars();
+
+      const csvText = [
+        'Sarah Chen, 05-14, Birthday',
+        'Mom & Dad, 09-22, Anniversary',
+        'David Park, 11-03, Birthday',
+      ].join('\n');
+
+      const previewResp = AddOn.onPreviewBulkImport({
+        formInputs: {
+          bulkImportCalendarId: ['primary'],
+          bulkImportText: [csvText],
+        },
+      });
+      const previewCard = previewResp.navigation.updateCard;
+      const confirmBtn = previewCard.sections[0].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons || [])
+        .find(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onConfirmBulkImport'
+        );
+
+      const originalInsert = MockCalendarAdvancedService.Events.insert.bind(
+        MockCalendarAdvancedService.Events
+      );
+      const attemptsBySummary: Record<string, number> = {};
+      const insertSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'insert')
+        .mockImplementation((resource: any, calId: string) => {
+          const key = String(resource.summary || '');
+          attemptsBySummary[key] = (attemptsBySummary[key] || 0) + 1;
+          if (key.includes('Sarah Chen') && attemptsBySummary[key] === 1) {
+            const err: any = new Error('HTTP 429 Too Many Requests: rateLimitExceeded');
+            err.code = 429;
+            throw err;
+          }
+          if (key.includes('Mom & Dad') && attemptsBySummary[key] <= 2) {
+            const err: any = new Error('HTTP 503 Service Unavailable: backend error');
+            err.code = 503;
+            throw err;
+          }
+          return originalInsert(resource, calId);
+        });
+
+      const sleepSpy = jest.spyOn((global as any).Utilities, 'sleep');
+
+      const confirmResp = AddOn.onConfirmBulkImport({
+        parameters: confirmBtn.onClickAction.parameters,
+      });
+
+      // 2 attempts for Sarah (429 -> ok) + 3 attempts for Mom & Dad (503 -> 503 -> ok) + 1 for David = 6
+      expect(insertSpy).toHaveBeenCalledTimes(6);
+      expect(sleepSpy).toHaveBeenCalledTimes(3);
+      expect(confirmResp.notification.text).toContain(
+        'Imported 3 celebrations into Primary Calendar.'
+      );
+      expect(confirmResp.navigation.popToRoot).toBe(true);
+      expect(
+        MockCacheService.getUserCache().get(
+          'autogifter_bulk_import_preview_' + confirmBtn.onClickAction.parameters.previewToken
+        )
+      ).toBeNull();
+    });
+
+    it('rethrows authorization errors immediately without retrying so OAuth recovery works unchanged', () => {
+      seedMixedCalendars();
+
+      const previewResp = AddOn.onPreviewBulkImport({
+        formInputs: {
+          bulkImportCalendarId: ['primary'],
+          bulkImportText: ['Sarah Chen, 05-14, Birthday'],
+        },
+      });
+      const confirmBtn = previewResp.navigation.updateCard.sections[0].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons || [])
+        .find(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onConfirmBulkImport'
+        );
+
+      const insertSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'insert')
+        .mockImplementation(() => {
+          throw new Error('Authorization is required to perform that action.');
+        });
+
+      expect(() =>
+        AddOn.onConfirmBulkImport({
+          parameters: confirmBtn.onClickAction.parameters,
+        })
+      ).toThrow(/AuthorizationException/i);
+
+      expect(insertSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('stores a failed-only retry payload in UserCache, renders buildBulkImportResultCard without popToRoot, and succeeds on Retry Failed', () => {
+      seedMixedCalendars();
+
+      const csvText = [
+        'Sarah Chen, 05-14, Birthday',
+        'Mom & Dad, 09-22, Anniversary',
+        'David Park, 11-03, Birthday',
+        'Alex Rivera, 07-19, Birthday',
+        'Alex Rivera, 07-19, Birthday',
+        'Invalid Row, 02-30, Birthday',
+      ].join('\n');
+
+      const previewResp = AddOn.onPreviewBulkImport({
+        formInputs: {
+          bulkImportCalendarId: ['family-shared@group.calendar.google.com'],
+          bulkImportText: [csvText],
+        },
+      });
+      const confirmBtn = previewResp.navigation.updateCard.sections[0].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons || [])
+        .find(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onConfirmBulkImport'
+        );
+
+      const originalInsert = MockCalendarAdvancedService.Events.insert.bind(
+        MockCalendarAdvancedService.Events
+      );
+      let failPersistentRows = true;
+      const insertSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'insert')
+        .mockImplementation((resource: any, calId: string) => {
+          const summary = String(resource.summary || '');
+          if (failPersistentRows && summary.includes('Sarah Chen')) {
+            const err: any = new Error('HTTP 429 rateLimitExceeded');
+            err.code = 429;
+            throw err;
+          }
+          if (failPersistentRows && summary.includes('Mom & Dad')) {
+            const err: any = new Error('HTTP 503 backend error');
+            err.code = 503;
+            throw err;
+          }
+          return originalInsert(resource, calId);
+        });
+
+      const partialResp = AddOn.onConfirmBulkImport({
+        parameters: confirmBtn.onClickAction.parameters,
+        formInputs: { bulkImportRowIndices: ['0', '1', '2', '3'] },
+      });
+
+      // Must NOT popToRoot on partial failure
+      expect(partialResp.navigation.popToRoot).toBeFalsy();
+      const resultCard = partialResp.navigation.updateCard;
+      expect(resultCard).toBeDefined();
+      expect(resultCard.header.title).toBe('Bulk Import Summary');
+      expect(resultCard.header.subtitle).toBe('Family Shared');
+
+      // Separate Imported (2), Failed (2), and Skipped (2: 1 duplicate + 1 invalid) counts
+      const summaryWidget = resultCard.sections[0].widgets[0];
+      expect(summaryWidget.topLabel).toBe('Import Result');
+      expect(summaryWidget.text).toContain('2 imported · 2 failed · 2 skipped');
+
+      // Failed celebrations list with concise error reasons
+      const failedSection = resultCard.sections[1];
+      expect(failedSection.header).toBe('Failed Celebrations (2)');
+      expect(failedSection.widgets).toHaveLength(2);
+      expect(failedSection.widgets[0].text).toContain('Sarah Chen');
+      expect(failedSection.widgets[0].bottomLabel).toBe('Rate limit exceeded — please retry');
+      expect(failedSection.widgets[1].text).toContain('Mom &amp; Dad');
+      expect(failedSection.widgets[1].bottomLabel).toBe('Temporary Calendar API error');
+
+      // Action buttons: Retry Failed (2), Edit Input, Back to Home
+      const actionButtons = resultCard.sections[2].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons || []);
+      const retryBtn = actionButtons.find((b: any) => b.text === 'Retry Failed (2)');
+      const editBtn = actionButtons.find((b: any) => b.text === 'Edit Input');
+      const homeBtn = actionButtons.find((b: any) => b.text === 'Back to Home');
+      expect(retryBtn).toBeDefined();
+      expect(retryBtn.style).toBe('FILLED');
+      expect(editBtn).toBeDefined();
+      expect(editBtn.style).toBe('OUTLINED');
+      expect(homeBtn).toBeDefined();
+      expect(homeBtn.style).toBe('OUTLINED');
+
+      // Verify retry payload in UserCache contains ONLY the 2 failed rows + metadata
+      const retryToken = retryBtn.onClickAction.parameters.previewToken;
+      expect(retryToken).toBeTruthy();
+      const rawRetryPayload = MockCacheService.getUserCache().get(
+        'autogifter_bulk_import_preview_' + retryToken
+      );
+      expect(rawRetryPayload).toBeTruthy();
+      const retryPayload = JSON.parse(rawRetryPayload as string);
+      expect(retryPayload.targetCalendarId).toBe('family-shared@group.calendar.google.com');
+      expect(retryPayload.targetCalendarSummary).toBe('Family Shared');
+      expect(retryPayload.rawText).toContain('Sarah Chen');
+      expect(retryPayload.batchRows).toHaveLength(2);
+      expect(retryPayload.batchRows.map((r: any) => r.recipientName)).toEqual([
+        'Sarah Chen',
+        'Mom & Dad',
+      ]);
+
+      // Clicking Retry Failed imports ONLY the 2 failed rows and pops to Home on success
+      insertSpy.mockClear();
+      failPersistentRows = false;
+      const retryResp = AddOn.onConfirmBulkImport({
+        parameters: retryBtn.onClickAction.parameters,
+      });
+
+      expect(insertSpy).toHaveBeenCalledTimes(2);
+      expect(insertSpy.mock.calls[0][0].summary).toContain('Sarah Chen');
+      expect(insertSpy.mock.calls[1][0].summary).toContain('Mom & Dad');
+      expect(retryResp.navigation.popToRoot).toBe(true);
+      expect(retryResp.navigation.updateCard).toBeDefined();
+      expect(retryResp.notification.text).toContain('Imported 2 celebrations into Family Shared.');
+      expect(
+        MockCacheService.getUserCache().get('autogifter_bulk_import_preview_' + retryToken)
+      ).toBeNull();
+    });
+
+    it('caps visible failed rows on buildBulkImportResultCard to 10 with a remaining count summary', () => {
+      const failedRows = [];
+      for (let i = 1; i <= 13; i++) {
+        failedRows.push({
+          row: {
+            recipientName: `Person ${i}`,
+            occasion: 'birthday',
+            month: 5,
+            day: i,
+            dateLabel: `May ${i}`,
+          },
+          error: 'Rate limit exceeded — please retry',
+        });
+      }
+
+      const card = AddOn.buildBulkImportResultCard({
+        targetCalendarId: 'primary',
+        targetCalendarSummary: 'Primary Calendar',
+        createdCount: 7,
+        skippedCount: 1,
+        failedRows,
+        retryToken: 'retry_tok_123',
+      });
+
+      const failedSection = card.sections[1];
+      expect(failedSection.header).toBe('Failed Celebrations (13)');
+      const decoratedItems = failedSection.widgets.filter((w: any) => w.type === 'DecoratedText');
+      const overflowParagraph = failedSection.widgets.find((w: any) => w.type === 'TextParagraph');
+      expect(decoratedItems).toHaveLength(10);
+      expect(overflowParagraph).toBeDefined();
+      expect(overflowParagraph.text).toContain('3 more failed celebrations');
+    });
+
+    it('stops inserting after the 22-second execution safety budget and marks remaining rows as retryable failures', () => {
+      seedMixedCalendars();
+
+      const csvText = [
+        'Sarah Chen, 05-14, Birthday',
+        'Mom & Dad, 09-22, Anniversary',
+        'David Park, 11-03, Birthday',
+      ].join('\n');
+
+      const previewResp = AddOn.onPreviewBulkImport({
+        formInputs: {
+          bulkImportCalendarId: ['primary'],
+          bulkImportText: [csvText],
+        },
+      });
+      const confirmBtn = previewResp.navigation.updateCard.sections[0].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons || [])
+        .find(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onConfirmBulkImport'
+        );
+
+      const baseNow = 1700000000000;
+      let nowCallCount = 0;
+      jest.spyOn(Date, 'now').mockImplementation(() => {
+        nowCallCount += 1;
+        // Call 1: loopStartMs, Call 2: row 0 check (within budget), Call 3+: row 1 check (>= 22000ms)
+        if (nowCallCount <= 2) return baseNow;
+        return baseNow + 22500;
+      });
+
+      const insertSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'insert');
+      const confirmResp = AddOn.onConfirmBulkImport({
+        parameters: confirmBtn.onClickAction.parameters,
+      });
+
+      expect(insertSpy).toHaveBeenCalledTimes(1);
+      expect(confirmResp.navigation.popToRoot).toBeFalsy();
+      const resultCard = confirmResp.navigation.updateCard;
+      expect(resultCard.sections[0].widgets[0].text).toContain('1 imported · 2 failed · 0 skipped');
+      expect(resultCard.sections[1].widgets[0].bottomLabel).toContain('Execution time budget');
+    });
+
+    it('navigates expired preview tokens in onConfirmBulkImport and onEditBulkImportInput back to buildBulkImportCard with preserved calendar and inline expiry notice', () => {
+      seedMixedCalendars();
+
+      const confirmExpiredResp = AddOn.onConfirmBulkImport({
+        parameters: {
+          previewToken: 'expired_token_xyz',
+          targetCalendarId: 'family-shared@group.calendar.google.com',
+        },
+      });
+      const confirmCard = confirmExpiredResp.navigation.updateCard;
+      expect(confirmCard).toBeDefined();
+      expect(confirmCard.header.title).toBe('Bulk Import (CSV / ICS)');
+      const confirmNotice = confirmCard.sections[0].widgets.find(
+        (w: any) => w.type === 'DecoratedText' && w.topLabel === 'Preview Expired'
+      );
+      expect(confirmNotice).toBeDefined();
+      expect(confirmNotice.text).toMatch(/preview expired/i);
+      const confirmCalSelect = confirmCard.sections[0].widgets.find(
+        (w: any) => w.fieldName === 'bulkImportCalendarId'
+      );
+      const confirmSelected = confirmCalSelect.items.find((it: any) => it.selected);
+      expect(confirmSelected.value).toBe('family-shared@group.calendar.google.com');
+
+      const editExpiredResp = AddOn.onEditBulkImportInput({
+        parameters: {
+          previewToken: 'expired_token_xyz',
+          targetCalendarId: 'family-shared@group.calendar.google.com',
+        },
+      });
+      const editCard = editExpiredResp.navigation.updateCard;
+      expect(editCard).toBeDefined();
+      expect(editCard.header.title).toBe('Bulk Import (CSV / ICS)');
+      const editNotice = editCard.sections[0].widgets.find(
+        (w: any) => w.type === 'DecoratedText' && w.topLabel === 'Preview Expired'
+      );
+      expect(editNotice).toBeDefined();
+      expect(editNotice.text).toMatch(/preview expired/i);
+      const editCalSelect = editCard.sections[0].widgets.find(
+        (w: any) => w.fieldName === 'bulkImportCalendarId'
+      );
+      const editSelected = editCalSelect.items.find((it: any) => it.selected);
+      expect(editSelected.value).toBe('family-shared@group.calendar.google.com');
+    });
+  });
 });
