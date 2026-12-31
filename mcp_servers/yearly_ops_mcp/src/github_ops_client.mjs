@@ -1,5 +1,8 @@
+import { mapWithConcurrency } from './concurrency.mjs';
 import { getGitHubToken, getYearlyConstants } from './google_auth.mjs';
 import { safeFetch, UrlValidationError } from './url_guard.mjs';
+
+const CHECK_EXTERNAL_URLS_CONCURRENCY = 5;
 
 function requireGitHubHeaders() {
   const token = getGitHubToken();
@@ -218,33 +221,36 @@ export async function githubListArtifactsForRun(runId) {
 }
 
 export async function checkExternalUrls(urls, fetchOptions = {}) {
-  const results = [];
-  for (const url of urls.slice(0, 20)) {
-    const start = Date.now();
-    try {
-      const { response: resp, finalUrl } = await safeFetch(url, {
-        method: 'GET',
-        headers: { 'User-Agent': 'YearlyOpsMCP/1.0' },
-        ...fetchOptions,
-      });
-      await resp.body?.cancel?.().catch(() => {});
-      results.push({
-        url,
-        finalUrl,
-        status: resp.status,
-        ok: resp.ok,
-        latencyMs: Date.now() - start,
-      });
-    } catch (err) {
-      const blocked = err instanceof UrlValidationError;
-      results.push({
-        url,
-        ok: false,
-        blocked,
-        latencyMs: Date.now() - start,
-        error: err?.message || 'Outbound URL check failed.',
-      });
-    }
-  }
+  const results = await mapWithConcurrency(
+    urls.slice(0, 20),
+    CHECK_EXTERNAL_URLS_CONCURRENCY,
+    async (url) => {
+      const start = Date.now();
+      try {
+        const { response: resp, finalUrl } = await safeFetch(url, {
+          method: 'GET',
+          headers: { 'User-Agent': 'YearlyOpsMCP/1.0' },
+          ...fetchOptions,
+        });
+        await resp.body?.cancel?.().catch(() => {});
+        return {
+          url,
+          finalUrl,
+          status: resp.status,
+          ok: resp.ok,
+          latencyMs: Date.now() - start,
+        };
+      } catch (err) {
+        const blocked = err instanceof UrlValidationError;
+        return {
+          url,
+          ok: false,
+          blocked,
+          latencyMs: Date.now() - start,
+          error: err?.message || 'Outbound URL check failed.',
+        };
+      }
+    },
+  );
   return { checkedAtUtc: new Date().toISOString(), results };
 }

@@ -666,8 +666,8 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(history[0].eventId).toBe('evt-legacy-1');
       expect(history[0].calendarId).toBeUndefined();
       expect(history[0].brand).toBeUndefined();
-      expect(Observability.isCelebrationGiftSent({ eventId: 'evt-legacy-1', year: 2026 })).toBe(
-        true
+      expect(Observability.findGiftHistoryRecord({ eventId: 'evt-legacy-1', year: 2026 })).toEqual(
+        legacyEntries[0]
       );
     });
 
@@ -722,12 +722,6 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         );
         expect(foundFromArray?.giftName).toBe('Orchids');
 
-        expect(
-          Observability.isCelebrationGiftSent(
-            { eventId: 'evt-preloaded-1', year: 2026 },
-            preloadedUserProps
-          )
-        ).toBe(true);
         expect(getPropSpy).not.toHaveBeenCalled();
         expect(getPropsSpy).not.toHaveBeenCalled();
       } finally {

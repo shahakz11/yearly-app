@@ -530,16 +530,6 @@ function findGiftHistoryRecord(query, preloadedUserProps) {
 }
 
 /**
- * Returns true if the event/celebration is marked as Gift Sent for its occurrence year.
- *
- * @param {Object} query
- * @param {Object<string, string>|Array<Object>|null} [preloadedUserProps]
- * @return {boolean}
- */
-function isCelebrationGiftSent(query, preloadedUserProps) {
-  return Boolean(findGiftHistoryRecord(query, preloadedUserProps));
-}
-/**
  * Generates an 8-character trace identifier.
  *
  * @return {string}
@@ -675,7 +665,6 @@ var Observability = {
   getGiftHistory: getGiftHistory,
   getCelebrationHistory: getCelebrationHistory,
   findGiftHistoryRecord: findGiftHistoryRecord,
-  isCelebrationGiftSent: isCelebrationGiftSent,
   matchesGiftHistoryEntry: matchesGiftHistoryEntry,
 };
 

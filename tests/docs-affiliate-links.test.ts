@@ -295,8 +295,15 @@ describe('SEO intent hub affiliate disclosures and static Marketplace CTA links'
     }
   });
 
-  it('populates static Google Workspace Marketplace href, target, and rel on all [data-gwm-cta] anchors', () => {
-    const pages = ['index.html', ...INTENT_HUBS];
+  it('populates static Google Workspace Marketplace href, target, and rel on all [data-gwm-cta] anchors and unhides static footer containers across all 9 docs/ pages', () => {
+    const pages = [
+      'index.html',
+      'privacy.html',
+      'terms.html',
+      'support.html',
+      'quiz/index.html',
+      ...INTENT_HUBS,
+    ];
     let totalGwmAnchors = 0;
 
     for (const relPath of pages) {
@@ -312,8 +319,17 @@ describe('SEO intent hub affiliate disclosures and static Marketplace CTA links'
         expect(getAttr(anchor, 'target')).toBe('_blank');
         expect(getAttr(anchor, 'rel')).toBe('noopener noreferrer');
       }
+
+      const footerContainers = [...html.matchAll(/<[a-z0-9-]+\b[^>]*>/gi)]
+        .map((m) => m[0])
+        .filter((tag) => getAttr(tag, 'data-gwm-cta-container') === 'footer');
+      expect(footerContainers.length).toBeGreaterThan(0);
+      for (const container of footerContainers) {
+        const classTokens = (getAttr(container, 'class') ?? '').split(/\s+/).filter(Boolean);
+        expect(classTokens).not.toContain('hidden');
+      }
     }
 
-    expect(totalGwmAnchors).toBeGreaterThanOrEqual(20);
+    expect(totalGwmAnchors).toBeGreaterThanOrEqual(35);
   });
 });

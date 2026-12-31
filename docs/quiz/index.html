@@ -66,6 +66,9 @@ transition: stroke-dashoffset 1.2s cubic-bezier(0.16, 1, 0.3, 1);
 .story-thumb-gradient {
 background: linear-gradient(160deg, #fb7185 0%, #e11d48 55%, #881337 100%);
 }
+#story-preview-image {
+-webkit-touch-callout: default;
+}
 /* Reduced motion support (OS preference & manual toggle) */
 @media (prefers-reduced-motion: reduce) {
 html {
@@ -580,7 +583,8 @@ class="inline-flex items-center justify-center gap-2.5 bg-rose-600 hover:bg-rose
 </a>
 
 <a id="result-secondary-cta" href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
-data-install-role="secondary" data-cta-location="result_secondary" data-cta-target="workspace_marketplace"
+data-gwm-cta="result_secondary" data-install-role="secondary" data-cta-location="result_secondary" data-cta-target="workspace_marketplace"
+data-install-quiet-class="inline-flex items-center justify-center text-sm font-medium text-slate-300 hover:text-white hover:underline underline-offset-4 px-2 py-2 transition-colors text-center"
 class="inline-flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-semibold px-5 py-3.5 rounded-2xl transition text-center">
 <span id="result-secondary-cta-label" data-install-label>Google Workspace Add-on</span>
 </a>
@@ -971,7 +975,7 @@ class="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 hover
 
 <div class="flex-1 min-h-0 flex items-center justify-center bg-slate-950/60 rounded-2xl p-2 border border-slate-800 overflow-hidden">
 <img id="story-preview-image" width="1080" height="1920" alt="Generated 9:16 Milestone Memory Quiz Story card"
-class="max-h-[58vh] w-auto max-w-full rounded-xl shadow-lg object-contain select-none" />
+class="max-h-[58vh] w-auto max-w-full rounded-xl shadow-lg object-contain" />
 </div>
 
 <div class="flex flex-col gap-2 pt-1">
@@ -1028,7 +1032,7 @@ Done
             <li><a href="/#reminders" class="hover:text-white transition">Milestone Alerts</a></li>
             <li><a href="../quiz/" class="hover:text-white transition">Memory Quiz</a></li>
             <li><a href="/#integrations" class="hover:text-white transition">Chrome Extension</a></li>
-            <li data-gwm-cta-container="footer" class="hidden"><a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer" data-gwm-cta="footer" class="hover:text-white transition">Google Workspace™ Add-on</a></li>
+            <li data-gwm-cta-container="footer"><a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer" data-gwm-cta="footer" class="hover:text-white transition">Google Workspace™ Add-on</a></li>
             <li><a href="/#install" class="hover:text-white transition">Installation</a></li>
           </ul>
         </div>
