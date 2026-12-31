@@ -35,6 +35,7 @@ export function renderTokensCss(tokens) {
   const rose = tokens?.colors?.rose || {};
   const slate = tokens?.colors?.slate || {};
   const semantic = tokens?.colors?.semantic || {};
+  const dark = tokens?.colors?.dark || {};
 
   const lines = [
     '/* AUTO-GENERATED FILE — DO NOT EDIT DIRECTLY. */',
@@ -55,9 +56,17 @@ export function renderTokensCss(tokens) {
   }
 
   lines.push('');
-  lines.push('  /* Semantic Partner / Action Tokens */');
+  lines.push('  /* Semantic Partner / Action & Surface Tokens */');
   for (const [key, value] of Object.entries(semantic)) {
     lines.push(`  --yearly-${toKebabCase(key)}: ${value};`);
+  }
+
+  if (Object.keys(dark).length > 0) {
+    lines.push('');
+    lines.push('  /* Dark Mode Palette Tokens */');
+    for (const [key, value] of Object.entries(dark)) {
+      lines.push(`  --yearly-dark-${toKebabCase(key)}: ${value};`);
+    }
   }
 
   lines.push('');
@@ -70,6 +79,22 @@ export function renderTokensCss(tokens) {
   lines.push('  --yearly-brand-secondary: var(--yearly-slate-neutral);');
   lines.push('  --yearly-focus-ring: var(--yearly-rose-hover);');
   lines.push('}');
+
+  const darkSemanticOverrides = Object.keys(dark).filter((key) =>
+    Object.prototype.hasOwnProperty.call(semantic, key)
+  );
+  if (darkSemanticOverrides.length > 0) {
+    lines.push('');
+    lines.push('@media (prefers-color-scheme: dark) {');
+    lines.push('  :root {');
+    for (const key of darkSemanticOverrides) {
+      const kebab = toKebabCase(key);
+      lines.push(`    --yearly-${kebab}: var(--yearly-dark-${kebab});`);
+    }
+    lines.push('  }');
+    lines.push('}');
+  }
+
   lines.push('');
 
   return lines.join('\n');
