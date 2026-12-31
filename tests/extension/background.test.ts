@@ -100,6 +100,7 @@ describe('Background Service Worker (extension/background.js)', () => {
     });
 
     it('onStartup recreates periodic alarm when missing and runs background sync', async () => {
+      mockStorage.getSettings = jest.fn().mockResolvedValue({ hasConnectedCalendar: true });
       expect(env.chrome.alarms._alarms[bg.ALARM_NAME]).toBeUndefined();
       env.chrome.runtime.onStartup._trigger();
 
@@ -124,6 +125,7 @@ describe('Background Service Worker (extension/background.js)', () => {
     });
 
     it('onAlarm triggers background sync only for yearly_periodic_sync alarm', async () => {
+      mockStorage.getSettings = jest.fn().mockResolvedValue({ hasConnectedCalendar: true });
       env.chrome.alarms.onAlarm._trigger({ name: 'other_alarm' });
       await new Promise((r) => setTimeout(r, 10));
       expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
@@ -678,6 +680,7 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
   });
 
   it('prevents overlapping syncs when onInstalled, onStartup, and onAlarm fire close together', async () => {
+    mockStorage.getSettings = jest.fn().mockResolvedValue({ hasConnectedCalendar: true });
     let resolveSync!: (value: any) => void;
     mockStorage.fetchCalendarEventsViaOAuth.mockImplementation(
       () =>
@@ -1652,5 +1655,238 @@ describe('Overdue badge counts and snooze wake alarms (extension/background.js)'
 
     expect(mockStorage.clearExpiredSnoozes).toHaveBeenCalled();
     expect(env.chrome.action._badgeText).toBe('1');
+  });
+});
+
+describe('Startup/alarm sync gating and stale sync state recovery (extension/background.js)', () => {
+  let env: ReturnType<typeof setupMockEnvironment>;
+  let sessionStore: Record<string, any>;
+  let mockStorage: any;
+  let telemetryLogSpy: jest.Mock;
+  let telemetryCaptureErrorSpy: jest.Mock;
+
+  function loadBackground(storageOverride?: any) {
+    jest.resetModules();
+    delete (global as any).AutoGifterStorage;
+    (global as any).AutoGifterStorage =
+      storageOverride !== undefined ? storageOverride : mockStorage;
+    return require('../../extension/background.js');
+  }
+
+  beforeEach(() => {
+    env = setupMockEnvironment();
+    sessionStore = {};
+    env.chrome.storage.session = {
+      get: jest.fn((keys: string[], cb: (res: Record<string, any>) => void) => {
+        const out: Record<string, any> = {};
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(sessionStore, k)) out[k] = sessionStore[k];
+        }
+        cb(out);
+      }),
+      set: jest.fn((items: Record<string, any>, cb?: () => void) => {
+        Object.assign(sessionStore, items);
+        if (cb) cb();
+      }),
+      remove: jest.fn((keys: string[], cb?: () => void) => {
+        for (const k of keys) delete sessionStore[k];
+        if (cb) cb();
+      }),
+    };
+    telemetryLogSpy = jest.fn();
+    telemetryCaptureErrorSpy = jest.fn();
+    (global as any).AutoGifterTelemetry = {
+      log: telemetryLogSpy,
+      captureError: telemetryCaptureErrorSpy,
+    };
+    mockStorage = {
+      getSettings: jest.fn().mockResolvedValue({}),
+      fetchCalendarEventsViaOAuth: jest.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          status: 'ok',
+          sync: {
+            scanned: 1,
+            enriched: 1,
+            events: [
+              { id: 'ev-1', recipientName: 'Taylor', celebrationType: 'birthday', daysUntil: 3 },
+            ],
+          },
+        },
+      }),
+      saveSettings: jest.fn().mockResolvedValue({}),
+    };
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    delete (global as any).AutoGifterStorage;
+    delete (global as any).AutoGifterTelemetry;
+    jest.restoreAllMocks();
+  });
+
+  it('skips silent background sync and emits zero ERROR telemetry on fresh installs during onStartup and onAlarm', async () => {
+    mockStorage.getSettings = jest.fn().mockResolvedValue({});
+    const bg = loadBackground();
+
+    expect(await bg.shouldRunSilentBackgroundSync()).toBe(false);
+
+    env.chrome.runtime.onStartup._trigger();
+    env.chrome.alarms.onAlarm._trigger({ name: bg.ALARM_NAME });
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
+    expect(telemetryCaptureErrorSpy).not.toHaveBeenCalled();
+    expect(telemetryLogSpy.mock.calls.filter((call) => call[0] === 'ERROR')).toHaveLength(0);
+  });
+
+  it('skips silent background sync and emits zero ERROR telemetry for disconnected profiles even if legacy consent key lingers', async () => {
+    mockStorage.getSettings = jest.fn().mockResolvedValue({ hasConnectedCalendar: false });
+    env.chrome.storage._localMap.yearly_oauth_consented = true;
+    const bg = loadBackground();
+
+    expect(await bg.shouldRunSilentBackgroundSync()).toBe(false);
+
+    env.chrome.runtime.onStartup._trigger();
+    env.chrome.alarms.onAlarm._trigger({ name: bg.ALARM_NAME });
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(mockStorage.fetchCalendarEventsViaOAuth).not.toHaveBeenCalled();
+    expect(telemetryCaptureErrorSpy).not.toHaveBeenCalled();
+    expect(telemetryLogSpy.mock.calls.filter((call) => call[0] === 'ERROR')).toHaveLength(0);
+  });
+
+  it('runs silent background sync for legacy connected profiles with OAUTH_CONSENTED_KEY when hasConnectedCalendar is undefined', async () => {
+    mockStorage.getSettings = jest.fn().mockResolvedValue({});
+    env.chrome.storage._localMap.yearly_oauth_consented = true;
+    const bg = loadBackground();
+
+    expect(await bg.shouldRunSilentBackgroundSync()).toBe(true);
+
+    env.chrome.runtime.onStartup._trigger();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledTimes(1);
+
+    // Clear cooldown so onAlarm also triggers a fresh sync
+    delete env.chrome.storage._localMap[bg.LAST_SYNC_AT_KEY];
+    env.chrome.alarms.onAlarm._trigger({ name: bg.ALARM_NAME });
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers stuck yearly_sync_status and orphaned SYNC_LOCK_KEY on worker boot after simulated mid-sync termination and allows immediate manual sync', async () => {
+    const crashedStartTime = Date.now() - 4000;
+    env.chrome.storage._localMap.yearly_sync_status = {
+      inProgress: true,
+      startTime: crashedStartTime,
+      stage: 'enriching',
+      lastError: null,
+    };
+    sessionStore.yearly_sync_lock = {
+      lockedAt: Date.now() - 1000,
+      heartbeatAt: Date.now() - 1000,
+      lockId: 'terminated-worker-lock',
+    };
+
+    // Simulate MV3 service worker cold boot after Chrome terminated the previous worker
+    const bg = loadBackground();
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(env.chrome.storage._localMap.yearly_sync_status).toMatchObject({
+      inProgress: false,
+      stage: 'interrupted',
+      startTime: crashedStartTime,
+    });
+    expect(typeof env.chrome.storage._localMap.yearly_sync_status.lastError).toBe('string');
+    expect(sessionStore[bg.SYNC_LOCK_KEY]).toBeUndefined();
+
+    // Immediate manual interactive sync from popup succeeds without waiting for lock timeout
+    const sendResponse = jest.fn();
+    env.chrome.runtime.onMessage._trigger(
+      { action: 'sync_calendar_events', interactive: true, force: true },
+      {},
+      sendResponse
+    );
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+    expect(mockStorage.fetchCalendarEventsViaOAuth).toHaveBeenCalledTimes(1);
+    expect(env.chrome.storage._localMap.yearly_sync_status).toMatchObject({
+      inProgress: false,
+      celebrationCount: 1,
+      lastError: null,
+    });
+  });
+
+  it('reconciles stale yearly_sync_status before lock acquisition in performBackgroundSync', async () => {
+    const bg = loadBackground();
+
+    // Simulate a stuck status persisted before lock acquisition
+    env.chrome.storage._localMap.yearly_sync_status = {
+      inProgress: true,
+      startTime: Date.now() - 2000,
+      stage: 'fetching',
+      lastError: null,
+    };
+
+    const observedBeforeAcquire: any[] = [];
+    const origSessionGet = env.chrome.storage.session.get;
+    env.chrome.storage.session.get = jest.fn((keys: any, cb?: any) => {
+      observedBeforeAcquire.push({ ...env.chrome.storage._localMap.yearly_sync_status });
+      return origSessionGet(keys, cb);
+    });
+
+    const res = await bg.performBackgroundSync({ interactive: true, force: true });
+    expect(res.ok).toBe(true);
+    expect(observedBeforeAcquire[0]).toMatchObject({
+      inProgress: false,
+      stage: 'interrupted',
+    });
+  });
+
+  it('refreshes SYNC_LOCK_KEY heartbeat during broadcastSyncProgress and uses reduced 30s stale lock threshold', async () => {
+    jest.useFakeTimers();
+    const bg = loadBackground();
+    expect(bg.SYNC_LOCK_STALE_MS).toBe(30 * 1000);
+
+    const observedLocks: Array<{ lockedAt: number; heartbeatAt: number; lockId: string }> = [];
+
+    mockStorage.fetchCalendarEventsViaOAuth.mockImplementationOnce(
+      async (_days: number, _interactive: boolean, opts: any) => {
+        observedLocks.push({ ...sessionStore[bg.SYNC_LOCK_KEY] });
+
+        // Advance past heartbeat interval and trigger stage progress
+        jest.advanceTimersByTime(bg.SYNC_LOCK_HEARTBEAT_INTERVAL_MS + 1000);
+        opts.onProgress({ stage: 'fetching', label: 'Fetching...', indeterminate: true });
+        observedLocks.push({ ...sessionStore[bg.SYNC_LOCK_KEY] });
+
+        // Advance again within same stage past heartbeat interval
+        jest.advanceTimersByTime(bg.SYNC_LOCK_HEARTBEAT_INTERVAL_MS + 1000);
+        opts.onProgress({
+          stage: 'fetching',
+          label: 'Still fetching...',
+          current: 5,
+          total: 10,
+          percent: 50,
+          indeterminate: false,
+        });
+        observedLocks.push({ ...sessionStore[bg.SYNC_LOCK_KEY] });
+
+        return {
+          ok: true,
+          data: { status: 'ok', sync: { scanned: 10, enriched: 10, events: [] } },
+        };
+      }
+    );
+
+    const res = await bg.performBackgroundSync({ interactive: true, force: true });
+    expect(res.ok).toBe(true);
+    expect(observedLocks).toHaveLength(3);
+    expect(observedLocks[1].lockId).toBe(observedLocks[0].lockId);
+    expect(observedLocks[1].heartbeatAt).toBeGreaterThan(observedLocks[0].heartbeatAt);
+    expect(observedLocks[2].heartbeatAt).toBeGreaterThan(observedLocks[1].heartbeatAt);
+    expect(sessionStore[bg.SYNC_LOCK_KEY]).toBeUndefined();
   });
 });
