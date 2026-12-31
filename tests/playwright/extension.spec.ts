@@ -2711,4 +2711,342 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       await calPage.close();
     }
   });
+
+  test('Accessibility E2E (Popup Live Region): debounced search/filter announcements and Copy Greeting status', async () => {
+    const popupPage = await context.newPage();
+    try {
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'load',
+      });
+
+      const futureDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+      await popupPage.evaluate(async (dateStr) => {
+        const chromeApi = (window as unknown as ChromeExtensionGlobal).chrome;
+        const events = [
+          {
+            id: 'evt-sarah-bday',
+            title: "Sarah's Birthday",
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            occasionCategory: 'birthday',
+            rawTitle: "Sarah's Birthday 🎂",
+            date: dateStr,
+            daysUntil: 5,
+          },
+          {
+            id: 'evt-alex-anniv',
+            title: 'Alex Anniversary',
+            recipientName: 'Alex',
+            celebrationType: 'anniversary',
+            occasionCategory: 'anniversary',
+            rawTitle: 'Alex Anniversary',
+            date: dateStr,
+            daysUntil: 5,
+          },
+        ];
+        localStorage.setItem('autogifter_cached_celebrations', JSON.stringify(events));
+        localStorage.setItem('autogifter_cache_updated_at', String(Date.now()));
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set(
+            {
+              autogifter_cached_celebrations: events,
+              autogifter_cache_updated_at: Date.now(),
+            },
+            () => resolve()
+          )
+        );
+      }, futureDate);
+
+      await popupPage.reload({ waitUntil: 'load' });
+      const firstCard = popupPage.locator('.celebration-card').first();
+      await expect(firstCard).toBeVisible({ timeout: 8000 });
+
+      // 1. No unsolicited live-region announcement on initial popup load
+      await expect(popupPage.locator('#autogifter-a11y-live-region')).toHaveCount(0);
+
+      // 2. Debounced search announcements + empty filter state without losing focus
+      const searchInput = popupPage.locator('#celebrationSearchInput');
+      await searchInput.focus();
+      await searchInput.fill('Sarah');
+      await expect(searchInput).toBeFocused();
+      const liveRegion = popupPage.locator('#autogifter-a11y-live-region');
+      await expect(liveRegion).toHaveAttribute('role', 'status');
+      await expect(liveRegion).toHaveAttribute('aria-live', 'polite');
+      await expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
+      await expect(liveRegion).toHaveText('Showing 1 matching celebration', { timeout: 2000 });
+      await expect(searchInput).toBeFocused();
+
+      // Empty filter state announcement
+      await searchInput.fill('ZzzNoMatch');
+      await expect(popupPage.locator('#emptyFilterState')).toBeVisible();
+      await expect(liveRegion).toContainText('No matching celebrations', { timeout: 2000 });
+      await expect(searchInput).toBeFocused();
+
+      // Clear filters button announces restored count
+      await popupPage.locator('#clearFiltersBtn').click();
+      await expect(liveRegion).toHaveText('Showing 2 matching celebrations', { timeout: 2000 });
+
+      // Toggling occasion filter chip announces updated count without moving focus
+      await popupPage.locator('#filterDrawerToggleBtn').click();
+      const birthdayChip = popupPage.locator('.occasion-filter-chip[data-occasion="birthday"]');
+      await birthdayChip.click();
+      await expect(liveRegion).toHaveText('Showing 1 matching celebration', { timeout: 2000 });
+      await expect(birthdayChip).toBeFocused();
+      await popupPage.locator('.occasion-filter-chip[data-occasion="all"]').click();
+      await expect(liveRegion).toHaveText('Showing 2 matching celebrations', { timeout: 2000 });
+      await popupPage.locator('#filterDrawerToggleBtn').click();
+
+      // 3. Popup Copy Greeting polite live-region announcement on first and repeated clicks
+      await popupPage.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: async () => undefined },
+        });
+      });
+      await firstCard.locator('.card-accordion-trigger').click();
+      const copyBtn = firstCard.locator('.btn-popup-copy');
+      await copyBtn.focus();
+      await copyBtn.click();
+      await expect(copyBtn).toContainText('Copied!');
+      await expect(liveRegion).toHaveText('Greeting copied to clipboard', { timeout: 2000 });
+      await expect(copyBtn).toBeFocused();
+
+      // Repeated click re-triggers polite announcement while keeping focus on Copy button
+      await copyBtn.click();
+      await expect(liveRegion).toHaveText('Greeting copied to clipboard', { timeout: 2000 });
+      await expect(copyBtn).toBeFocused();
+    } finally {
+      await popupPage.close();
+    }
+  });
+
+  test('Accessibility E2E (Popup Tags): focus restoration on tag removal, Escape/Enter dismissal, and max tag limit', async () => {
+    const popupPage = await context.newPage();
+    try {
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'load',
+      });
+
+      const futureDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+      await popupPage.evaluate(async (dateStr) => {
+        const chromeApi = (window as unknown as ChromeExtensionGlobal).chrome;
+        const events = [
+          {
+            id: 'evt-sarah-bday',
+            title: "Sarah's Birthday",
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            occasionCategory: 'birthday',
+            rawTitle: "Sarah's Birthday 🎂",
+            date: dateStr,
+            daysUntil: 5,
+          },
+          {
+            id: 'evt-alex-anniv',
+            title: 'Alex Anniversary',
+            recipientName: 'Alex',
+            celebrationType: 'anniversary',
+            occasionCategory: 'anniversary',
+            rawTitle: 'Alex Anniversary',
+            date: dateStr,
+            daysUntil: 5,
+          },
+        ];
+        localStorage.setItem('autogifter_cached_celebrations', JSON.stringify(events));
+        localStorage.setItem('autogifter_cache_updated_at', String(Date.now()));
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set(
+            {
+              autogifter_cached_celebrations: events,
+              autogifter_cache_updated_at: Date.now(),
+              autogifter_recipient_profiles: {
+                sarah: {
+                  tone: 'warm',
+                  relationship: 'friend',
+                  notes: 'Loves peonies',
+                  tags: ['Peonies', 'Coffee', 'Jazz'],
+                  updatedAt: Date.now(),
+                },
+                alex: {
+                  tone: 'warm',
+                  relationship: 'partner',
+                  notes: 'Nine tags seeded',
+                  tags: ['Tag1', 'Tag2', 'Tag3', 'Tag4', 'Tag5', 'Tag6', 'Tag7', 'Tag8', 'Tag9'],
+                  updatedAt: Date.now(),
+                },
+              },
+            },
+            () => resolve()
+          )
+        );
+      }, futureDate);
+
+      await popupPage.reload({ waitUntil: 'load' });
+      const firstCard = popupPage.locator('.celebration-card').first();
+      await expect(firstCard).toBeVisible({ timeout: 8000 });
+      await firstCard.locator('.card-accordion-trigger').click();
+
+      const addTagBtn = firstCard.locator('.popup-add-tag-btn');
+      const tagInput = firstCard.locator('.popup-tag-input');
+
+      // Remove middle tag -> focus moves to next tag ("Jazz")
+      await firstCard.locator('.popup-tag-remove[aria-label="Remove tag Coffee"]').focus();
+      await popupPage.keyboard.press('Enter');
+      await expect(
+        firstCard.locator('.popup-tag-remove[aria-label="Remove tag Jazz"]')
+      ).toBeFocused();
+
+      // Remove last tag -> focus moves to previous tag ("Peonies")
+      await popupPage.keyboard.press('Enter');
+      await expect(
+        firstCard.locator('.popup-tag-remove[aria-label="Remove tag Peonies"]')
+      ).toBeFocused();
+
+      // Remove final tag -> focus moves to Add Tag button
+      await popupPage.keyboard.press('Enter');
+      await expect(addTagBtn).toBeFocused();
+
+      // Press Escape in tagInput -> focus returns to Add Tag button
+      await popupPage.keyboard.press('Enter');
+      await expect(tagInput).toBeFocused();
+      await tagInput.fill('Temp');
+      await popupPage.keyboard.press('Escape');
+      await expect(tagInput).toBeHidden();
+      await expect(addTagBtn).toBeFocused();
+
+      // Press Enter in tagInput -> adds tag and returns focus to Add Tag button
+      await popupPage.keyboard.press('Enter');
+      await expect(tagInput).toBeFocused();
+      await tagInput.fill('Tulips');
+      await popupPage.keyboard.press('Enter');
+      await expect(addTagBtn).toBeFocused();
+
+      // Max tags (10) hides Add Tag -> Enter focuses last tag remove button on Alex's card
+      const secondCard = popupPage.locator('.celebration-card').nth(1);
+      await secondCard.locator('.card-accordion-trigger').click();
+      const alexAddTagBtn = secondCard.locator('.popup-add-tag-btn');
+      const alexTagInput = secondCard.locator('.popup-tag-input');
+      await alexAddTagBtn.focus();
+      await popupPage.keyboard.press('Enter');
+      await expect(alexTagInput).toBeFocused();
+      await alexTagInput.fill('Tag10');
+      await popupPage.keyboard.press('Enter');
+      await expect(alexAddTagBtn).toBeHidden();
+      await expect(
+        secondCard.locator('.popup-tag-remove[aria-label="Remove tag Tag10"]')
+      ).toBeFocused();
+    } finally {
+      await popupPage.close();
+    }
+  });
+
+  test('Accessibility E2E (Calendar Modal): tag focus restoration and Copy Greeting polite live-region announcements', async () => {
+    const popupPage = await context.newPage();
+    try {
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'load',
+      });
+      await popupPage.evaluate(async () => {
+        const chromeApi = (window as unknown as ChromeExtensionGlobal).chrome;
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set(
+            {
+              autogifter_recipient_profiles: {
+                sarah: {
+                  tone: 'warm',
+                  relationship: 'friend',
+                  notes: 'Loves orchids',
+                  tags: [
+                    'Tag1',
+                    'Tag2',
+                    'Tag3',
+                    'Tag4',
+                    'Tag5',
+                    'Tag6',
+                    'Tag7',
+                    'Tag8',
+                    'Tag9',
+                    'Tag10',
+                  ],
+                  updatedAt: Date.now(),
+                },
+              },
+            },
+            () => resolve()
+          )
+        );
+      });
+    } finally {
+      await popupPage.close();
+    }
+
+    const calPage = await context.newPage();
+    try {
+      await calPage.setViewportSize({ width: 1280, height: 800 });
+      await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'domcontentloaded',
+      });
+      await calPage.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: async () => undefined },
+        });
+      });
+
+      const sarahBadge = calPage.locator(
+        'button.autogifter-badge[data-autogifter-for="evt-sarah-bday"]'
+      );
+      await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+      await sarahBadge.click();
+
+      const modal = calPage.locator('#autogifter-modal');
+      await expect(modal).toBeVisible({ timeout: 5000 });
+
+      // Modal Copy Greeting polite live region (inside Shadow DOM dialog) on first and repeated clicks
+      const modalCopyBtn = calPage.locator('.autogifter-btn-copy');
+      await modalCopyBtn.focus();
+      await modalCopyBtn.click();
+      await expect(modalCopyBtn).toContainText('Copied!');
+      const modalLiveRegion = calPage.locator('#autogifter-modal-a11y-live-region');
+      await expect(modalLiveRegion).toHaveAttribute('role', 'status');
+      await expect(modalLiveRegion).toHaveAttribute('aria-live', 'polite');
+      await expect(modalLiveRegion).toHaveAttribute('aria-atomic', 'true');
+      await expect(modalLiveRegion).toHaveText('Greeting copied to clipboard', { timeout: 2000 });
+      await expect(modalCopyBtn).toBeFocused();
+
+      // Repeated click re-announces and keeps focus on Copy button
+      await modalCopyBtn.click();
+      await expect(modalLiveRegion).toHaveText('Greeting copied to clipboard', { timeout: 2000 });
+      await expect(modalCopyBtn).toBeFocused();
+
+      // Modal tag focus restoration: remove Tag10 -> focuses Tag9; Escape dismisses input without closing modal; adding 10th tag focuses Orchids
+      const removeTag10 = calPage.locator('.autogifter-tag-remove[aria-label="Remove tag Tag10"]');
+      await removeTag10.focus();
+      await calPage.keyboard.press('Enter');
+      await expect(
+        calPage.locator('.autogifter-tag-remove[aria-label="Remove tag Tag9"]')
+      ).toBeFocused();
+
+      const modalAddTagBtn = calPage.locator('.autogifter-add-tag-btn');
+      const modalTagInput = calPage.locator('.autogifter-tag-input');
+      await expect(modalAddTagBtn).toBeVisible();
+      await modalAddTagBtn.click();
+      await expect(modalTagInput).toBeFocused();
+      await calPage.keyboard.press('Escape');
+      await expect(modal).toBeVisible();
+      await expect(modalTagInput).toBeHidden();
+      await expect(modalAddTagBtn).toBeFocused();
+
+      // Adding 10th tag hides Add Tag button and focuses the last tag remove button
+      await modalAddTagBtn.click();
+      await modalTagInput.fill('Orchids');
+      await calPage.keyboard.press('Enter');
+      await expect(modalAddTagBtn).toBeHidden();
+      await expect(
+        calPage.locator('.autogifter-tag-remove[aria-label="Remove tag Orchids"]')
+      ).toBeFocused();
+    } finally {
+      await calPage.close();
+    }
+  });
 });
