@@ -128,10 +128,76 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(toastTag).not.toContain('bottom-6');
   });
 
-  test('keeps #quiz-overview visible in static HTML on initial load and toggles hidden in transitionToScreen()', () => {
-    const overviewTag = quizHtml.match(/<section\b[^>]*id="quiz-overview"[^>]*>/i)?.[0] || '';
-    expect(overviewTag).toBeTruthy();
-    expect(overviewTag).not.toMatch(/\bhidden\b/);
+  test('keeps #quiz-overview visible in static HTML with all 6 questions and choices and toggles hidden in transitionToScreen()', () => {
+    const normalizeText = (value: string): string =>
+      value
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&amp;/gi, '&')
+        .replace(/&rsquo;|&#39;|&apos;/gi, "'")
+        .replace(/&ldquo;|&rdquo;|&quot;/gi, '"')
+        .replace(/&mdash;/gi, '—')
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const overviewMatch = quizHtml.match(
+      /<section\b([^>]*\bid="quiz-overview"[^>]*)>([\s\S]*?)<\/section>/i
+    );
+    expect(overviewMatch).toBeTruthy();
+    const overviewAttrs = overviewMatch?.[1] || '';
+    const overviewText = normalizeText(overviewMatch?.[2] || '');
+    expect(overviewAttrs).not.toMatch(/\b(?:hidden|sr-only)\b/i);
+
+    const questionsArrayMatch = quizJs.match(/const questions = (\[[\s\S]*?\n {2}\]);/);
+    expect(questionsArrayMatch).toBeTruthy();
+    const canonicalQuestions = Function(
+      `"use strict"; return (${questionsArrayMatch?.[1]});`
+    )() as Array<{
+      id: number;
+      category: string;
+      title: string;
+      options: Array<{ text: string; score: number }>;
+    }>;
+    expect(canonicalQuestions).toHaveLength(6);
+
+    for (const q of canonicalQuestions) {
+      expect(overviewText).toContain(normalizeText(q.title));
+      for (const option of q.options) {
+        expect(overviewText).toContain(normalizeText(option.text));
+      }
+    }
+
+    const jsonLdMatch = quizHtml.match(
+      /<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/i
+    );
+    expect(jsonLdMatch).toBeTruthy();
+    const parsedGraph = JSON.parse(jsonLdMatch?.[1] || '{}') as {
+      '@graph'?: Array<{
+        '@type'?: string;
+        hasPart?: Array<{
+          '@type'?: string;
+          name?: string;
+          text?: string;
+          acceptedAnswer?: { text?: string };
+          suggestedAnswer?: Array<{ text?: string }>;
+        }>;
+      }>;
+    };
+    const quizNode = parsedGraph['@graph']?.find((node) => node['@type'] === 'Quiz');
+    expect(quizNode?.hasPart).toHaveLength(6);
+
+    canonicalQuestions.forEach((q, idx) => {
+      const schemaQuestion = quizNode?.hasPart?.[idx];
+      expect(schemaQuestion?.['@type']).toBe('Question');
+      expect(schemaQuestion?.name).toBe(q.title);
+      expect(schemaQuestion?.text).toBe(q.title);
+      const schemaAnswers = [
+        schemaQuestion?.acceptedAnswer?.text,
+        ...(schemaQuestion?.suggestedAnswer?.map((a) => a.text) || []),
+      ];
+      expect(schemaAnswers).toEqual(q.options.map((o) => o.text));
+    });
 
     expect(quizJs).toContain("const quizOverview = document.getElementById('quiz-overview');");
     expect(quizJs).toMatch(
