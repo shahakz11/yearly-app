@@ -1211,4 +1211,333 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       homeAfter.sections.find((s: any) => String(s.header || '').includes('Dismissed Events'))
     ).toBeUndefined();
   });
+
+  describe('Shared Card Refresh & Classification Helpers', () => {
+    it('routes homepage restores and undo-mark-sent to onCalendarHomepage and omits setStateChanged', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_home_restore',
+        summary: "Elena's Birthday",
+        start: { date: '2026-11-12' },
+        end: { date: '2026-11-13' },
+      });
+
+      AddOn.ignoreEvent('evt_home_restore', "Elena's Birthday");
+      const restoreResp = AddOn.onRestoreCelebration({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_home_restore',
+          title: "Elena's Birthday",
+          source: 'homepage',
+        },
+      });
+      expect(restoreResp.type).toBe('ActionResponse');
+      expect(restoreResp.stateChanged).toBe(false);
+      expect(restoreResp.notification.text).toBe(
+        '✓ Restored "Elena\'s Birthday" as a celebration.'
+      );
+      expect(restoreResp.navigation.updateCard).toBeDefined();
+      expect(restoreResp.navigation.updateCard.sections[0].header).toBe('Ready to Celebrate');
+
+      // Missing event still routes to homepage when source === 'homepage'
+      const undoResp = AddOn.onUndoMarkSent({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_missing_home_undo',
+          recipientName: 'Elena',
+          source: 'homepage',
+        },
+      });
+      expect(undoResp.type).toBe('ActionResponse');
+      expect(undoResp.stateChanged).toBe(false);
+      expect(undoResp.notification.text).toBe('Restored pending status for Elena.');
+      expect(undoResp.navigation.updateCard).toBeDefined();
+      expect(undoResp.navigation.updateCard.sections[0].header).toBe('Ready to Celebrate');
+    });
+
+    it('handles non-celebration fallback in onRestoreCelebration and preferDetected fallback in onManualMarkSent / onUndoMarkSent without setStateChanged', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_non_celeb_helper',
+        summary: 'Quarterly Planning Sync',
+        description: 'Agenda notes',
+        start: { date: '2026-11-14' },
+        end: { date: '2026-11-15' },
+      });
+
+      const restoreResp = AddOn.onRestoreCelebration({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_non_celeb_helper',
+          title: 'Quarterly Planning Sync',
+        },
+      });
+      expect(restoreResp.stateChanged).toBe(false);
+      expect(restoreResp.navigation.updateCard).toBeDefined();
+      expect(restoreResp.navigation.updateCard.header.title).toContain('Yearly');
+      expect(
+        restoreResp.navigation.updateCard.sections.some(
+          (s: any) =>
+            Array.isArray(s.widgets) &&
+            s.widgets.some(
+              (w: any) =>
+                w.type === 'ButtonSet' &&
+                w.buttons.some(
+                  (b: any) =>
+                    b.onClickAction && b.onClickAction.functionName === 'onTreatAsCelebration'
+                )
+            )
+        )
+      ).toBe(true);
+
+      const markResp = AddOn.onManualMarkSent({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_non_celeb_helper',
+          recipientName: 'Dana',
+          celebrationType: 'anniversary',
+          occasionCategory: 'anniversary',
+          eventDate: '2026-11-14',
+        },
+      });
+      expect(markResp.stateChanged).toBe(false);
+      expect(markResp.notification.text).toBe('Marked gift for Dana as sent! Reminders paused.');
+      expect(markResp.navigation.updateCard.header.subtitle).toContain("Dana's");
+
+      const undoResp = AddOn.onUndoMarkSent({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_non_celeb_helper',
+          recipientName: 'Dana',
+          celebrationType: 'anniversary',
+          occasionCategory: 'anniversary',
+          eventDate: '2026-11-14',
+        },
+      });
+      expect(undoResp.stateChanged).toBe(false);
+      expect(undoResp.notification.text).toBe('Restored pending status for Dana.');
+      expect(undoResp.navigation.updateCard.header.subtitle).toContain("Dana's");
+    });
+
+    it('supports pushCard preference, updateCard fallback, dismissed card, and non-celebration card in onOpenCelebrationFromSync with no notification', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_sync_bday',
+        summary: "Nora's Birthday",
+        start: { date: '2026-11-20' },
+        end: { date: '2026-11-21' },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_sync_ignored',
+        summary: "Liam's Birthday",
+        start: { date: '2026-11-22' },
+        end: { date: '2026-11-23' },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_sync_plain',
+        summary: 'Dentist Appointment',
+        start: { date: '2026-11-24' },
+        end: { date: '2026-11-25' },
+      });
+
+      // Default pushCard mode with no notification and stateChanged omitted
+      const pushResp = AddOn.onOpenCelebrationFromSync({
+        parameters: { calendarId: 'primary', eventId: 'evt_sync_bday' },
+      });
+      expect(pushResp.notification).toBeNull();
+      expect(pushResp.stateChanged).toBe(false);
+      expect(pushResp.navigation.pushCard).toBeDefined();
+      expect(pushResp.navigation.pushCard.header.subtitle).toContain("Nora's Celebration");
+
+      // Dismissed event returns dismissed card
+      AddOn.ignoreEvent('evt_sync_ignored', "Liam's Birthday");
+      const dismissedResp = AddOn.onOpenCelebrationFromSync({
+        parameters: { calendarId: 'primary', eventId: 'evt_sync_ignored' },
+      });
+      expect(dismissedResp.notification).toBeNull();
+      expect(dismissedResp.navigation.pushCard).toBeDefined();
+      expect(
+        dismissedResp.navigation.pushCard.sections.some(
+          (s: any) =>
+            Array.isArray(s.widgets) &&
+            s.widgets.some(
+              (w: any) =>
+                w.type === 'ButtonSet' &&
+                w.buttons.some(
+                  (b: any) =>
+                    b.onClickAction && b.onClickAction.functionName === 'onRestoreCelebration'
+                )
+            )
+        )
+      ).toBe(true);
+
+      // Non-celebration event returns non-celebration card
+      const plainResp = AddOn.onOpenCelebrationFromSync({
+        parameters: { calendarId: 'primary', eventId: 'evt_sync_plain' },
+      });
+      expect(plainResp.notification).toBeNull();
+      expect(plainResp.navigation.pushCard).toBeDefined();
+      expect(
+        plainResp.navigation.pushCard.sections.some(
+          (s: any) =>
+            Array.isArray(s.widgets) &&
+            s.widgets.some(
+              (w: any) =>
+                w.type === 'ButtonSet' &&
+                w.buttons.some(
+                  (b: any) =>
+                    b.onClickAction && b.onClickAction.functionName === 'onTreatAsCelebration'
+                )
+            )
+        )
+      ).toBe(true);
+
+      // Fallback to updateCard when nav.pushCard is unavailable
+      const origNewNavigation = (global as any).CardService.newNavigation;
+      (global as any).CardService.newNavigation = () => {
+        let updated: any = null;
+        return {
+          updateCard(c: any) {
+            updated = c;
+            return this;
+          },
+          build() {
+            return { type: 'Navigation', updateCard: updated, pushCard: null };
+          },
+        };
+      };
+      try {
+        const fallbackResp = AddOn.onOpenCelebrationFromSync({
+          parameters: { calendarId: 'primary', eventId: 'evt_sync_bday' },
+        });
+        expect(fallbackResp.notification).toBeNull();
+        expect(fallbackResp.navigation.pushCard).toBeNull();
+        expect(fallbackResp.navigation.updateCard).toBeDefined();
+        expect(fallbackResp.navigation.updateCard.header.subtitle).toContain("Nora's Celebration");
+      } finally {
+        (global as any).CardService.newNavigation = origNewNavigation;
+      }
+    });
+
+    it('guards missing CardService.newNavigation across mark-sent, undo-mark-sent, restore, and open-from-sync handlers', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_minimal_nav',
+        summary: "Maya's Birthday",
+        start: { date: '2026-11-26' },
+        end: { date: '2026-11-27' },
+      });
+
+      const origNewNavigation = (global as any).CardService.newNavigation;
+      (global as any).CardService.newNavigation = undefined;
+      try {
+        const markResp = AddOn.onManualMarkSent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_minimal_nav',
+            recipientName: 'Maya',
+          },
+        });
+        expect(markResp.notification.text).toContain('Marked gift for Maya as sent!');
+        expect(markResp.navigation).toBeNull();
+        expect(markResp.stateChanged).toBe(false);
+
+        const undoResp = AddOn.onUndoMarkSent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_minimal_nav',
+            recipientName: 'Maya',
+          },
+        });
+        expect(undoResp.notification.text).toBe('Restored pending status for Maya.');
+        expect(undoResp.navigation).toBeNull();
+
+        const restoreResp = AddOn.onRestoreCelebration({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_minimal_nav',
+            title: "Maya's Birthday",
+          },
+        });
+        expect(restoreResp.notification.text).toContain('Restored "Maya\'s Birthday"');
+        expect(restoreResp.navigation).toBeNull();
+
+        const openResp = AddOn.onOpenCelebrationFromSync({
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_minimal_nav',
+          },
+        });
+        expect(openResp.notification).toBeNull();
+        expect(openResp.navigation).toBeNull();
+      } finally {
+        (global as any).CardService.newNavigation = origNewNavigation;
+      }
+    });
+
+    it('preserves setStateChanged(true) on enrich/undo-enrich/editable-copy, recipientName precedence on undo-enrich, and emoji fallback on treat-as-celebration', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_state_changed',
+        summary: "Oliver's Birthday",
+        description: 'Existing note',
+        start: { date: '2026-11-28' },
+        end: { date: '2026-11-29' },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_emoji_treat',
+        summary: '🎉 Team Celebration Dinner',
+        description: '',
+        start: { date: '2026-11-29' },
+        end: { date: '2026-11-30' },
+      });
+
+      const enrichResp = AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_state_changed' },
+      });
+      expect(enrichResp.stateChanged).toBe(true);
+      expect(enrichResp.navigation.updateCard).toBeDefined();
+
+      // Omit params.recipientName -> onUndoEnrichCalendarEvent must keep 'Friend' precedence over detected recipientName
+      const undoResp = AddOn.onUndoEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_state_changed' },
+      });
+      expect(undoResp.stateChanged).toBe(true);
+      expect(undoResp.notification.text).toContain('Friend');
+      expect(undoResp.navigation.updateCard.header.subtitle).toContain("Friend's Celebration");
+
+      // onTreatAsCelebration strips leading emoji for fallback recipient and omits setStateChanged
+      const treatResp = AddOn.onTreatAsCelebration({
+        parameters: { calendarId: 'primary', eventId: 'evt_emoji_treat' },
+      });
+      expect(treatResp.stateChanged).toBe(false);
+      expect(treatResp.notification.text).toContain('Team Celebration Dinner');
+      expect(treatResp.navigation.updateCard.header.subtitle).toContain('Team Celebration Dinner');
+
+      // onCreateEditableReminderCopy when insert fails -> omits setStateChanged and navigation
+      const origInsert = (global as any).Calendar.Events.insert;
+      (global as any).Calendar.Events.insert = () => {
+        throw new Error('Quota exceeded');
+      };
+      MockCalendarAdvancedService.addCalendar({
+        id: 'ro_fail_copy@group.v.calendar.google.com',
+        summary: 'Read-Only Copy Test',
+        accessRole: 'reader',
+      });
+      MockCalendarAdvancedService.addEvent('ro_fail_copy@group.v.calendar.google.com', {
+        id: 'evt_ro_fail_copy',
+        summary: "Chloe's Birthday",
+        start: { date: '2026-11-30' },
+        end: { date: '2026-12-01' },
+      });
+      try {
+        const failedCopyResp = AddOn.onCreateEditableReminderCopy({
+          parameters: {
+            calendarId: 'ro_fail_copy@group.v.calendar.google.com',
+            eventId: 'evt_ro_fail_copy',
+          },
+        });
+        expect(failedCopyResp.stateChanged).toBe(false);
+        expect(failedCopyResp.navigation).toBeNull();
+        expect(failedCopyResp.notification.text).toBe('Could not create editable reminder copy.');
+      } finally {
+        (global as any).Calendar.Events.insert = origInsert;
+      }
+    });
+  });
 });
