@@ -11,6 +11,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     // Load CoreEngine and dialogController into mock global scope
     core = require('../../extension/core/CoreEngine.js');
     (global as any).AutoGifterCore = core;
+    delete require.cache[require.resolve('../../extension/shared/greetingShareProfileUI.js')];
+    (
+      global as any
+    ).AutoGifterGreetingShareProfileUI = require('../../extension/shared/greetingShareProfileUI.js');
     delete require.cache[require.resolve('../../extension/content/dialogController.js')];
     (
       global as any
