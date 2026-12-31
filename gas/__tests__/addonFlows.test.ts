@@ -847,9 +847,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(addrBtnSet.buttons.length).toBe(4);
       const filledButtons = addrBtnSet.buttons.filter((b: any) => b.style === 'FILLED');
       expect(filledButtons.length).toBe(1);
-      expect(addrBtnSet.buttons[1].openLink.url).toMatch(
-        /^https:\/\/www\.ongoody\.com\/send-gift\?/
-      );
+      expect(addrBtnSet.buttons[1].openLink.url).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
       expect(addrBtnSet.buttons[1].openLink.url).toContain('partner=verified_goody_gas_1');
     } finally {
       CoreEngine.resetPartnerCredentials();
@@ -943,9 +941,7 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       const addrBtnSet = addrSection.widgets.find((w: any) => w.type === 'ButtonSet');
       expect(addrBtnSet.buttons.length).toBe(4);
       expect(addrBtnSet.buttons[1].style).toBe('FILLED');
-      expect(addrBtnSet.buttons[1].openLink.url).toMatch(
-        /^https:\/\/www\.ongoody\.com\/send-gift\?/
-      );
+      expect(addrBtnSet.buttons[1].openLink.url).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
       expect(addrBtnSet.buttons[1].openLink.url).toContain('partner=script_prop_goody_42');
 
       // Blank GIFTCARDS_COM_AFFILIATE_ID stays hidden (fail closed)

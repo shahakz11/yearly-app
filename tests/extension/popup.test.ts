@@ -2993,7 +2993,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
       const cta = cardWithPartner.querySelector('.btn-popup-addressless-cta');
       expect(cta).toBeTruthy();
-      expect(cta.getAttribute('href')).toMatch(/^https:\/\/www\.ongoody\.com\/send-gift\?/);
+      expect(cta.getAttribute('href')).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
       expect(cta.getAttribute('href')).toContain('amount=50');
       expect(cta.getAttribute('href')).toContain('partner=verified_goody_popup_1');
 

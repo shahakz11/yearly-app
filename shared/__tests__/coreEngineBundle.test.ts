@@ -1477,7 +1477,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
           occasion: 'birthday',
           subId: 'custom_sub_1',
         });
-        expect(giftUrl).toMatch(/^https:\/\/www\.ongoody\.com\/send-gift\?/);
+        expect(giftUrl).toMatch(/^https:\/\/www\.ongoody\.com\/\?/);
         expect(giftUrl).toContain('amount=75');
         expect(giftUrl).toContain('occasion=birthday');
         expect(giftUrl).toContain('partner=verified_goody_99');

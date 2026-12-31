@@ -695,4 +695,288 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
       )
     ).toBe(true);
   });
+
+  it('fetchLiveSnapshot paginates across multiple pages via paging.next (>25 items) and deduplicates media IDs', () => {
+    const script = `
+      import { pathToFileURL } from 'node:url';
+      const mod = await import(pathToFileURL(${JSON.stringify(SCRIPT_PATH)}).href);
+      const requestedUrls = [];
+      const page1Items = Array.from({ length: 25 }, (_, i) => ({
+        id: String(1000 + i),
+        timestamp: '2026-12-20T12:00:00+0000',
+        media_product_type: 'REELS',
+        permalink: 'https://www.instagram.com/reel/Page1Item' + i + '/',
+        caption: 'Page 1 caption ' + i,
+        is_ai_generated: false,
+      }));
+      const page2Items = [
+        // Overlapping duplicate from page 1 should be deduplicated
+        {
+          id: '1024',
+          timestamp: '2026-12-20T12:00:00+0000',
+          media_product_type: 'REELS',
+          permalink: 'https://www.instagram.com/reel/Page1Item24/',
+          caption: 'Page 1 caption 24',
+          is_ai_generated: false,
+        },
+        ...Array.from({ length: 12 }, (_, i) => ({
+          id: String(2000 + i),
+          timestamp: '2026-11-15T12:00:00+0000',
+          media_product_type: 'REELS',
+          permalink: 'https://www.instagram.com/reel/Page2Item' + i + '/',
+          caption: 'Page 2 caption ' + i,
+          is_ai_generated: false,
+        })),
+      ];
+      const page2Url = 'https://graph.instagram.com/v21.0/29356148547383983/media?limit=25&after=cursor_page_2';
+      const mockFetch = async (url) => {
+        requestedUrls.push(url);
+        if (url === page2Url) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: page2Items,
+              paging: { cursors: { before: 'b2', after: 'cursor_end' } },
+            }),
+          };
+        }
+        if (url.includes('after=cursor_end')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ data: [] }),
+          };
+        }
+        if (url.includes('/media?')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: page1Items,
+              paging: {
+                cursors: { before: 'b1', after: 'cursor_page_2' },
+                next: page2Url,
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: '29356148547383983',
+            username: 'yearly.click',
+            website: ${JSON.stringify(CANONICAL_BIO_URL)},
+            media_count: 37,
+          }),
+        };
+      };
+      const snapshot = await mod.fetchLiveSnapshot({
+        accessToken: 'test-token',
+        accountId: '29356148547383983',
+        fetchImpl: mockFetch,
+      });
+      console.log(JSON.stringify({ requestedUrls, mediaCount: snapshot.media.length, ids: snapshot.media.map((m) => m.id) }));
+    `;
+    const proc = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8',
+    });
+    expect(proc.status).toBe(0);
+    const { requestedUrls, mediaCount, ids } = JSON.parse(proc.stdout) as {
+      requestedUrls: string[];
+      mediaCount: number;
+      ids: string[];
+    };
+
+    expect(mediaCount).toBe(37);
+    expect(new Set(ids).size).toBe(37);
+    expect(ids).toContain('1000');
+    expect(ids).toContain('2011');
+    expect(requestedUrls.some((u) => u.includes('after=cursor_page_2'))).toBe(true);
+  });
+
+  it('fetchLiveSnapshot paginates via paging.cursors.after and guards against cyclic URLs and maxPages cap', () => {
+    const script = `
+      import { pathToFileURL } from 'node:url';
+      const mod = await import(pathToFileURL(${JSON.stringify(SCRIPT_PATH)}).href);
+
+      // 1. Cursor-only pagination (no paging.next)
+      const cursorUrls = [];
+      const cursorFetch = async (url) => {
+        cursorUrls.push(url);
+        if (url.includes('after=c2')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: [{ id: 'm3', timestamp: '2026-12-20T00:00:00Z' }],
+            }),
+          };
+        }
+        if (url.includes('/media?')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: [
+                { id: 'm1', timestamp: '2026-12-22T00:00:00Z' },
+                { id: 'm2', timestamp: '2026-12-21T00:00:00Z' },
+              ],
+              paging: { cursors: { after: 'c2' } },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: '1', username: 'yearly.click', website: '', media_count: 3 }),
+        };
+      };
+      const cursorSnap = await mod.fetchLiveSnapshot({
+        accessToken: 'tok',
+        accountId: '1',
+        fetchImpl: cursorFetch,
+      });
+
+      // 2. Cyclic paging.next stops immediately without looping
+      let cyclicCalls = 0;
+      const cyclicUrl = 'https://graph.instagram.com/v21.0/1/media?after=loop';
+      const cyclicFetch = async (url) => {
+        if (url.includes('/media')) {
+          cyclicCalls += 1;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: [{ id: 'loop-' + cyclicCalls }],
+              paging: { next: cyclicUrl },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: '1', username: 'yearly.click', website: '', media_count: 2 }),
+        };
+      };
+      const cyclicSnap = await mod.fetchLiveSnapshot({
+        accessToken: 'tok',
+        accountId: '1',
+        fetchImpl: cyclicFetch,
+      });
+
+      // 3. maxPages cap stops unbounded unique paging.next chains
+      let boundedCalls = 0;
+      const boundedFetch = async (url) => {
+        if (url.includes('/media')) {
+          boundedCalls += 1;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: [{ id: 'page-' + boundedCalls }],
+              paging: { next: 'https://graph.instagram.com/v21.0/1/media?page=' + (boundedCalls + 1) },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: '1', username: 'yearly.click', website: '', media_count: 100 }),
+        };
+      };
+      const boundedSnap = await mod.fetchLiveSnapshot({
+        accessToken: 'tok',
+        accountId: '1',
+        fetchImpl: boundedFetch,
+        maxPages: 3,
+      });
+
+      console.log(JSON.stringify({
+        cursorIds: cursorSnap.media.map((m) => m.id),
+        cursorUrls,
+        cyclicCalls,
+        cyclicCount: cyclicSnap.media.length,
+        boundedCalls,
+        boundedCount: boundedSnap.media.length,
+      }));
+    `;
+    const proc = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8',
+    });
+    expect(proc.status).toBe(0);
+    const out = JSON.parse(proc.stdout) as {
+      cursorIds: string[];
+      cursorUrls: string[];
+      cyclicCalls: number;
+      cyclicCount: number;
+      boundedCalls: number;
+      boundedCount: number;
+    };
+
+    expect(out.cursorIds).toEqual(['m1', 'm2', 'm3']);
+    expect(out.cursorUrls.some((u) => u.includes('&after=c2'))).toBe(true);
+    expect(out.cyclicCalls).toBe(2); // initial page + cyclicUrl once, then stopped
+    expect(out.cyclicCount).toBe(2);
+    expect(out.boundedCalls).toBe(3);
+    expect(out.boundedCount).toBe(3);
+  });
+
+  it('fails with exit code 1 and setup instructions under --require-live when IG_ACCESS_TOKEN is empty', () => {
+    const registryPath = writeTempFile('clean-require-live.md', buildRegistryFixture());
+
+    // Plain-text CLI mode
+    const textProc = spawnSync(
+      process.execPath,
+      [SCRIPT_PATH, '--registry', registryPath, '--now', '2026-12-28', '--require-live'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          IG_ACCESS_TOKEN: '',
+          IG_ACCOUNT_ID: '',
+        },
+      }
+    );
+    expect(textProc.status).toBe(1);
+    const combinedText = `${textProc.stdout}\n${textProc.stderr}`;
+    expect(combinedText).toContain('IG_ACCESS_TOKEN');
+    expect(combinedText).toContain('IG_ACCOUNT_ID');
+    expect(combinedText).toContain('29356148547383983');
+
+    // JSON CLI mode
+    const jsonRes = runCheck(['--registry', registryPath, '--now', '2026-12-28', '--require-live']);
+    expect(jsonRes.status).toBe(1);
+    expect(jsonRes.json.ok).toBe(false);
+    expect(
+      jsonRes.json.failures.some(
+        (f) =>
+          f.id === 'live_credentials' &&
+          f.message.includes('IG_ACCESS_TOKEN') &&
+          f.message.includes('IG_ACCOUNT_ID')
+      )
+    ).toBe(true);
+
+    // Passing --snapshot satisfies --require-live even without IG_ACCESS_TOKEN
+    const snapshotPath = writeTempFile(
+      'snapshot-require-live.json',
+      JSON.stringify({
+        website: CANONICAL_BIO_URL,
+        media_count: 3,
+        latest_post_timestamp: '2026-12-20T18:00:00Z',
+      })
+    );
+    const snapRes = runCheck([
+      '--registry',
+      registryPath,
+      '--snapshot',
+      snapshotPath,
+      '--now',
+      '2026-12-28',
+      '--require-live',
+    ]);
+    expect(snapRes.status).toBe(0);
+    expect(snapRes.json.ok).toBe(true);
+  });
 });
