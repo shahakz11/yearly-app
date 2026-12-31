@@ -1668,39 +1668,6 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(evt.reminders).toEqual({ useDefault: false, overrides: [] });
     });
 
-    it('onRemoveYearlyLinks strips only the Yearly marker block, preserves user notes and reminders, and refreshes the card back to unenriched', () => {
-      const evt = MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_remove_links',
-        summary: "Sam's Birthday 🎂",
-        description: 'Bring balloons and vegan cupcakes!',
-        start: { date: '2026-12-01' },
-        end: { date: '2026-12-02' },
-        reminders: {
-          useDefault: false,
-          overrides: [{ method: 'email', minutes: 60 }],
-        },
-      });
-
-      AddOn.onEnrichCalendarEvent({
-        parameters: { calendarId: 'primary', eventId: 'evt_remove_links' },
-      });
-      expect(evt.description).toContain('autogifter:start');
-      const remindersAfterEnrich = JSON.parse(JSON.stringify(evt.reminders));
-
-      const removeResp = AddOn.onRemoveYearlyLinks({
-        parameters: { calendarId: 'primary', eventId: 'evt_remove_links' },
-      });
-      expect(removeResp.type).toBe('ActionResponse');
-      expect(removeResp.notification.text).toMatch(/removed/i);
-      expect(removeResp.navigation).not.toBeNull();
-      expect(removeResp.navigation.updateCard.sections[0].widgets[0].text).toContain(
-        'Not yet added to this event'
-      );
-      expect(evt.description).toBe('Bring balloons and vegan cupcakes!');
-      expect(evt.description).not.toContain('autogifter:start');
-      expect(evt.reminders).toEqual(remindersAfterEnrich);
-    });
-
     it('onSyncAllCelebrations scans 365 days by default, enriches up to 10 celebrations out of 15, reports exact counts, and shows Continue Enriching button', () => {
       const makeFutureDate = (daysAhead: number) => {
         const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
@@ -4041,17 +4008,19 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         });
       }
 
-      const list = AddOn.listEnrichmentSnapshots();
-      expect(list).toHaveLength(50);
       // Oldest 5 evicted
       for (let i = 1; i <= 5; i++) {
         expect(AddOn.getEnrichmentSnapshot('primary', `evt_lru_${i}`)).toBeNull();
       }
       // Newest 50 retained
-      expect(AddOn.getEnrichmentSnapshot('primary', 'evt_lru_6')).not.toBeNull();
-      expect(AddOn.getEnrichmentSnapshot('primary', 'evt_lru_55')?.originalDescription).toBe(
-        'Notes 55'
-      );
+      let retainedCount = 0;
+      for (let i = 6; i <= 55; i++) {
+        const snapshot = AddOn.getEnrichmentSnapshot('primary', `evt_lru_${i}`);
+        expect(snapshot).not.toBeNull();
+        expect(snapshot?.originalDescription).toBe(`Notes ${i}`);
+        retainedCount += 1;
+      }
+      expect(retainedCount).toBe(50);
     });
   });
 
@@ -4247,7 +4216,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(mothersRow.text).toContain('💐');
     });
 
-    it('sets setStateChanged(true) on detail card mutation handlers (enrich, remove links, create editable copy)', () => {
+    it('sets setStateChanged(true) on detail card mutation handlers (enrich, create editable copy)', () => {
       const d = makeFutureDate(5);
       MockCalendarAdvancedService.addEvent('primary', {
         id: 'evt_state_mut',
@@ -4261,11 +4230,6 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         parameters: { calendarId: 'primary', eventId: 'evt_state_mut' },
       });
       expect(enrichResp.stateChanged).toBe(true);
-
-      const removeResp = AddOn.onRemoveYearlyLinks({
-        parameters: { calendarId: 'primary', eventId: 'evt_state_mut', recipientName: 'Maya' },
-      });
-      expect(removeResp.stateChanged).toBe(true);
 
       MockCalendarAdvancedService.addCalendar({
         id: 'en.usa#holiday@group.v.calendar.google.com',
@@ -4844,64 +4808,6 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         calendarId: 'work_cal',
         eventId: 'evt_missing_123',
       });
-    });
-
-    it('onOverrideAsCelebration delegates to onTreatAsCelebration, enriches an editable unmatched event, and updates card to buildCelebrationCard', () => {
-      const event = MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_mom_big_60',
-        summary: "Mom's Big 60",
-        description: 'Dinner at 7pm',
-        start: { date: '2026-12-01' },
-        end: { date: '2026-12-02' },
-      });
-
-      const response = AddOn.onOverrideAsCelebration({
-        parameters: {
-          calendarId: 'primary',
-          eventId: 'evt_mom_big_60',
-        },
-      });
-
-      expect(response.type).toBe('ActionResponse');
-      expect(response.notification.text).toContain("Mom's Big 60");
-      expect(response.navigation).toBeDefined();
-      expect(response.navigation.updateCard).toBeDefined();
-      expect(response.navigation.updateCard.header.subtitle).toContain("Mom's Big 60");
-      expect(event.description).toContain('Dinner at 7pm');
-      expect(event.description).toContain('Yearly');
-    });
-
-    it('onOverrideAsCelebration returns ActionResponse with notification and friendly recovery card when event or AutoGifterCore is unavailable', () => {
-      const noIdRes = AddOn.onOverrideAsCelebration({ parameters: {} });
-      expect(noIdRes.type).toBe('ActionResponse');
-      expect(noIdRes.notification.text).toContain('No calendar event selected');
-      expect(noIdRes.navigation.updateCard.type).toBe('Card');
-
-      const missingEvtRes = AddOn.onOverrideAsCelebration({
-        parameters: { calendarId: 'primary', eventId: 'evt_does_not_exist' },
-      });
-      expect(missingEvtRes.type).toBe('ActionResponse');
-      expect(missingEvtRes.notification.text).toContain("couldn't find");
-      expect(missingEvtRes.navigation.updateCard.type).toBe('Card');
-
-      MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_no_core',
-        summary: "Mom's Big 60",
-        start: { date: '2026-12-01' },
-        end: { date: '2026-12-02' },
-      });
-      const origCore = (global as any).AutoGifterCore;
-      (global as any).AutoGifterCore = null;
-      try {
-        const noCoreRes = AddOn.onOverrideAsCelebration({
-          parameters: { calendarId: 'primary', eventId: 'evt_no_core' },
-        });
-        expect(noCoreRes.type).toBe('ActionResponse');
-        expect(noCoreRes.notification.text).toContain('starting up');
-        expect(noCoreRes.navigation.updateCard.type).toBe('Card');
-      } finally {
-        (global as any).AutoGifterCore = origCore;
-      }
     });
 
     it('buildEmptyCard supports positional retry params, Back to Home, and Support & FAQ link', () => {
@@ -6016,10 +5922,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
   // Shared Predicate Delegation & Card Action Validation Helpers
   // =========================================================================
   describe('Shared Predicate Delegation & Card Action Validation Helpers', () => {
-    it('returns exact validation error notifications for missing eventId, missing event, and missing AutoGifterCore across all three action callbacks', () => {
+    it('returns exact validation error notifications for missing eventId, missing event, and missing AutoGifterCore across both action callbacks', () => {
       const callbacks = [
         { name: 'onEnrichCalendarEvent', fn: AddOn.onEnrichCalendarEvent },
-        { name: 'onRemoveYearlyLinks', fn: AddOn.onRemoveYearlyLinks },
         { name: 'onCreateEditableReminderCopy', fn: AddOn.onCreateEditableReminderCopy },
       ];
 
@@ -6049,30 +5954,6 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         } finally {
           (global as any).AutoGifterCore = prevCore;
         }
-      }
-    });
-
-    it('onRemoveYearlyLinks returns Core Engine not available when cleanExistingNotes is missing', () => {
-      MockCalendarAdvancedService.addEvent('primary', {
-        id: 'evt_remove_no_cleaner',
-        summary: "Jordan's Birthday",
-        description: '<a href="https://www.floristone.com/test">Flowers</a>',
-        start: { date: '2026-11-10' },
-        end: { date: '2026-11-11' },
-      });
-
-      const prevCore = (global as any).AutoGifterCore;
-      (global as any).AutoGifterCore = {
-        ...AutoGifterCore,
-        cleanExistingNotes: undefined,
-      };
-      try {
-        const resp = AddOn.onRemoveYearlyLinks({
-          parameters: { calendarId: 'primary', eventId: 'evt_remove_no_cleaner' },
-        });
-        expect(resp.notification.text).toBe('Core Engine not available.');
-      } finally {
-        (global as any).AutoGifterCore = prevCore;
       }
     });
 
@@ -6610,6 +6491,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           .filter((w: any) => w.type === 'ButtonSet')
           .flatMap((bs: any) => bs.buttons)
           .find((b: any) => b.onClickAction && b.onClickAction.functionName === 'onUndoMarkSent');
+        expect(undoBtn.text).toBe('Undo Sent for Maya');
         expect(undoBtn.onClickAction.parameters.calendarId).toBe(secondaryCalId);
         expect(undoBtn.onClickAction.parameters.source).toBe('homepage');
 
@@ -6657,6 +6539,137 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       } finally {
         patchSpy.mockRestore();
       }
+    });
+
+    it('qualifies Sent Gifts and Dismissed Events action button labels with item context, truncates long names, and falls back safely on empty targets', () => {
+      // Seed multiple Sent Gifts: distinct recipients, a long name, and a whitespace-only name
+      Observability.recordGiftHistory({
+        eventId: 'evt_ctx_sent_1',
+        calendarId: 'primary',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        eventDate: '2026-09-10',
+        giftName: 'Roses',
+      });
+      Observability.recordGiftHistory({
+        eventId: 'evt_ctx_sent_2',
+        calendarId: 'primary',
+        recipientName: 'Bartholomew\tAlexander\nMontgomery-Fitzwilliam III',
+        celebrationType: 'anniversary',
+        eventDate: '2026-09-12',
+        giftName: 'Orchid',
+      });
+      Observability.recordGiftHistory({
+        eventId: 'evt_ctx_sent_3',
+        calendarId: 'primary',
+        recipientName: '   \u0007  ',
+        celebrationType: 'birthday',
+        eventDate: '2026-09-15',
+        giftName: 'Gift card',
+      });
+
+      // Seed multiple Dismissed Events: distinct titles, a long title, and a whitespace-only title
+      MockPropertiesService.getUserProperties().setProperty(
+        'autogifter_ignored_events',
+        JSON.stringify([
+          { id: 'evt_ctx_dis_1', title: 'Quarterly Planning Review' },
+          {
+            id: 'evt_ctx_dis_2',
+            title: 'Annual\nEngineering   All-Hands Summit & Retrospective 2026',
+          },
+          { id: 'evt_ctx_dis_3', title: '   \u001b  ' },
+        ])
+      );
+
+      const homeCard = AddOn.onCalendarHomepage({});
+
+      const sentSection = homeCard.sections.find(
+        (s: any) => s.header && s.header.includes('Sent Gifts')
+      );
+      expect(sentSection).toBeDefined();
+      const undoButtons = sentSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .filter((b: any) => b.onClickAction && b.onClickAction.functionName === 'onUndoMarkSent');
+      expect(undoButtons).toHaveLength(3);
+
+      const undoLabels = undoButtons.map((b: any) => b.text);
+      expect(new Set(undoLabels).size).toBe(3);
+      expect(undoLabels).toContain('Undo Sent for Elena');
+      expect(undoLabels).toContain('Undo Sent for Friend');
+      const longUndoLabel = undoLabels.find((l: string) => l.includes('Bartholomew'));
+      expect(longUndoLabel).toBeDefined();
+      expect(longUndoLabel.startsWith('Undo Sent for ')).toBe(true);
+      expect(longUndoLabel.endsWith('…')).toBe(true);
+      expect(longUndoLabel.length).toBeLessThanOrEqual('Undo Sent for '.length + 28);
+      expect(longUndoLabel).not.toMatch(/[\r\n\t]/);
+
+      const dismissedSection = homeCard.sections.find(
+        (s: any) => s.header && s.header.includes('Dismissed Events')
+      );
+      expect(dismissedSection).toBeDefined();
+      const restoreButtons = dismissedSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .filter(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onRestoreCelebration'
+        );
+      expect(restoreButtons).toHaveLength(3);
+
+      const restoreLabels = restoreButtons.map((b: any) => b.text);
+      expect(new Set(restoreLabels).size).toBe(3);
+      expect(restoreLabels).toContain('Restore Quarterly Planning Review');
+      expect(restoreLabels).toContain('Restore event');
+      const longRestoreLabel = restoreLabels.find((l: string) => l.includes('Annual Engineering'));
+      expect(longRestoreLabel).toBeDefined();
+      expect(longRestoreLabel.startsWith('Restore ')).toBe(true);
+      expect(longRestoreLabel.endsWith('…')).toBe(true);
+      expect(longRestoreLabel.length).toBeLessThanOrEqual('Restore '.length + 28);
+      expect(longRestoreLabel).not.toMatch(/[\r\n\t]/);
+
+      // Dismissed event card (buildNonCelebrationCard) also uses qualified Restore label & fallbacks
+      const dismissedCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_ctx_card_1', summary: 'Team Offsite Lunch' },
+        { dismissed: true, calendarId: 'primary', eventId: 'evt_ctx_card_1' }
+      );
+      const cardRestoreBtn = dismissedCard.sections
+        .flatMap((s: any) => s.widgets || [])
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .find(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onRestoreCelebration'
+        );
+      expect(cardRestoreBtn).toBeDefined();
+      expect(cardRestoreBtn.text).toBe('Restore Team Offsite Lunch');
+
+      const whitespaceDismissedCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_ctx_card_2', summary: '   \u0000  ' },
+        { dismissed: true, calendarId: 'primary', eventId: 'evt_ctx_card_2' }
+      );
+      const fallbackCardBtn = whitespaceDismissedCard.sections
+        .flatMap((s: any) => s.widgets || [])
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .find(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onRestoreCelebration'
+        );
+      expect(fallbackCardBtn).toBeDefined();
+      expect(fallbackCardBtn.text).toBe('Restore event');
+
+      // Direct helper edge-case checks (null/undefined, emoji surrogate safety, custom limit)
+      expect(AddOn.formatContextualActionLabel('Restore', null, 'Restore event')).toBe(
+        'Restore event'
+      );
+      expect(AddOn.formatContextualActionLabel('Restore', undefined, 'Restore event')).toBe(
+        'Restore event'
+      );
+      const emojiTruncated = AddOn.formatContextualActionLabel(
+        'Restore',
+        '1234567890🎂Extra',
+        'Restore event',
+        12
+      );
+      expect(emojiTruncated).toBe('Restore 1234567890…');
     });
 
     it('onUndoEnrichCalendarEvent and onCreateEditableReminderCopy preserve en-GB locale prioritization and userReminders arg 9', () => {

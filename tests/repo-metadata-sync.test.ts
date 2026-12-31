@@ -543,7 +543,7 @@ describe('scripts/sync-repo-metadata.mjs', () => {
     }
   });
 
-  it('enforces Governance GitHub App auth, least-privilege permissions, and fail-fast checks in sync-repo-metadata.yml', () => {
+  it('enforces Governance GitHub App auth, least-privilege permissions, and read-only github.token fallback in sync-repo-metadata.yml', () => {
     const workflowPath = path.join(ROOT_DIR, '.github', 'workflows', 'sync-repo-metadata.yml');
     const workflowSrc = fs.readFileSync(workflowPath, 'utf8');
 
@@ -558,7 +558,174 @@ describe('scripts/sync-repo-metadata.mjs', () => {
     expect(workflowSrc).toContain('administration_permission="write"');
     expect(workflowSrc).toContain('administration_permission="read"');
     expect(workflowSrc).toContain('GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}');
+    expect(workflowSrc).toContain('GITHUB_TOKEN: ${{ github.token }}');
+    expect(workflowSrc).toContain('args=(--mode audit)');
+    expect(workflowSrc).toContain('args+=(--warn-on-drift)');
     expect(workflowSrc).not.toContain('ADMIN_RULESET_TOKEN');
     expect(workflowSrc).not.toContain('--warn-on-permission-error');
+  });
+
+  it('writes the exact gh repo edit command to GITHUB_STEP_SUMMARY on drift and supports --warn-on-drift', async () => {
+    const mock = await startMockGitHubServer({
+      liveHomepage: null,
+      liveTopics: [],
+    });
+
+    const auditSummaryFile = path.join(tmpDir, 'audit-summary.md');
+    const warnSummaryFile = path.join(tmpDir, 'warn-summary.md');
+
+    try {
+      const auditRes = await runSyncCli(
+        [
+          '--config',
+          REPO_METADATA_PATH,
+          '--mode',
+          'audit',
+          '--api-base',
+          mock.baseUrl,
+          '--summary-file',
+          auditSummaryFile,
+        ],
+        {}
+      );
+      expect(auditRes.status).toBe(1);
+
+      const auditSummary = fs.readFileSync(auditSummaryFile, 'utf8');
+      expect(auditSummary).toContain('### Manual CLI Fallback');
+      expect(auditSummary).toContain('gh repo edit shahakz11/yearly-app \\');
+      expect(auditSummary).toContain('--homepage https://yearly.click');
+      for (const topic of [
+        'apps-script',
+        'birthday-reminders',
+        'chrome-extension',
+        'floristone',
+        'gifting',
+        'google-calendar',
+        'google-workspace-addon',
+      ]) {
+        expect(auditSummary).toContain(`--add-topic ${topic}`);
+      }
+
+      const warnRes = await runSyncCli(
+        [
+          '--config',
+          REPO_METADATA_PATH,
+          '--mode',
+          'audit',
+          '--warn-on-drift',
+          '--api-base',
+          mock.baseUrl,
+          '--summary-file',
+          warnSummaryFile,
+        ],
+        {}
+      );
+      expect(warnRes.status).toBe(0);
+      expect(warnRes.stdout).toContain('::warning::Metadata drift detected');
+      const warnSummary = fs.readFileSync(warnSummaryFile, 'utf8');
+      expect(warnSummary).toContain('gh repo edit shahakz11/yearly-app \\');
+      expect(warnSummary).toContain('--homepage https://yearly.click');
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it('writes the exact gh repo edit command to GITHUB_STEP_SUMMARY on PATCH and GET permission errors', async () => {
+    const patchMock = await startMockGitHubServer({
+      liveHomepage: null,
+      liveTopics: [],
+      patchStatus: 403,
+    });
+    const patchSummaryFile = path.join(tmpDir, 'patch-403-summary.md');
+
+    try {
+      const patchRes = await runSyncCli(
+        [
+          '--config',
+          REPO_METADATA_PATH,
+          '--mode',
+          'apply',
+          '--api-base',
+          patchMock.baseUrl,
+          '--summary-file',
+          patchSummaryFile,
+        ],
+        { GITHUB_TOKEN: 'readonly-token' }
+      );
+      expect(patchRes.status).toBe(1);
+      const patchSummary = fs.readFileSync(patchSummaryFile, 'utf8');
+      expect(patchSummary).toContain('### Manual CLI Fallback');
+      expect(patchSummary).toContain('gh repo edit shahakz11/yearly-app \\');
+      expect(patchSummary).toContain('--homepage https://yearly.click');
+      expect(patchSummary).toContain('--add-topic google-calendar');
+    } finally {
+      await patchMock.close();
+    }
+
+    const getMock = await startMockGitHubServer({
+      liveHomepage: null,
+      liveTopics: [],
+      getStatus: 403,
+    });
+    const getSummaryFile = path.join(tmpDir, 'get-403-summary.md');
+
+    try {
+      const getRes = await runSyncCli(
+        [
+          '--config',
+          REPO_METADATA_PATH,
+          '--mode',
+          'audit',
+          '--api-base',
+          getMock.baseUrl,
+          '--summary-file',
+          getSummaryFile,
+        ],
+        { GITHUB_TOKEN: 'invalid-token' }
+      );
+      expect(getRes.status).toBe(1);
+      const getSummary = fs.readFileSync(getSummaryFile, 'utf8');
+      expect(getSummary).toContain('### Manual CLI Fallback');
+      expect(getSummary).toContain('gh repo edit shahakz11/yearly-app \\');
+      expect(getSummary).toContain('--homepage https://yearly.click');
+      expect(getSummary).toContain('--add-topic gifting');
+    } finally {
+      await getMock.close();
+    }
+  });
+
+  it('omits the Manual CLI Fallback block from GITHUB_STEP_SUMMARY when metadata is already in sync', async () => {
+    const mock = await startMockGitHubServer({
+      liveHomepage: 'https://yearly.click',
+      liveTopics: [
+        'google-calendar',
+        'chrome-extension',
+        'google-workspace-addon',
+        'birthday-reminders',
+        'apps-script',
+        'floristone',
+        'gifting',
+      ],
+    });
+    const summaryFile = path.join(tmpDir, 'in-sync-summary.md');
+
+    try {
+      const res = await runSyncCli([
+        '--config',
+        REPO_METADATA_PATH,
+        '--mode',
+        'audit',
+        '--api-base',
+        mock.baseUrl,
+        '--summary-file',
+        summaryFile,
+      ]);
+      expect(res.status).toBe(0);
+      const summary = fs.readFileSync(summaryFile, 'utf8');
+      expect(summary).toContain('In sync');
+      expect(summary).not.toContain('gh repo edit');
+    } finally {
+      await mock.close();
+    }
   });
 });

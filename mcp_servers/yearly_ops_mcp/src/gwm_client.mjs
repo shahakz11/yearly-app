@@ -3,31 +3,39 @@ import { gasCreateVersionAndDeploy, gasGetProjectInfo, gasListDeployments, gasLi
 import { githubReadRepoFile } from './github_ops_client.mjs';
 import { getYearlyConstants } from './google_auth.mjs';
 
-export async function gwmCheckLiveListing() {
+export async function gwmCheckLiveListing({ homepageAudit, fetchOptions = {} } = {}) {
   const { gcpProjectNumber, gcpProjectId, siteBaseUrl } = getYearlyConstants();
   const marketplaceUrl = `https://workspace.google.com/marketplace/app/yearly/${gcpProjectNumber}`;
 
-  let listingResp;
-  try {
-    const resp = await fetch(marketplaceUrl, {
-      redirect: 'follow',
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; YearlyOpsMCP/1.0)' },
-    });
-    const html = await resp.text();
-    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    listingResp = {
-      url: marketplaceUrl,
-      finalUrl: resp.url,
-      httpStatus: resp.status,
-      isPubliclyLive: resp.ok && !html.includes('App not found') && !html.includes('404'),
-      title: titleMatch ? titleMatch[1].trim() : null,
-    };
-  } catch (err) {
-    listingResp = { url: marketplaceUrl, isPubliclyLive: false, error: err.message };
-  }
+  const fetchListing = async () => {
+    try {
+      const resp = await fetch(marketplaceUrl, {
+        redirect: 'follow',
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; YearlyOpsMCP/1.0)' },
+      });
+      const html = await resp.text();
+      const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      return {
+        url: marketplaceUrl,
+        finalUrl: resp.url,
+        httpStatus: resp.status,
+        isPubliclyLive: resp.ok && !html.includes('App not found') && !html.includes('404'),
+        title: titleMatch ? titleMatch[1].trim() : null,
+      };
+    } catch (err) {
+      return { url: marketplaceUrl, isPubliclyLive: false, error: err.message };
+    }
+  };
 
-  const siteAudit = await auditYearlySite(['/']);
-  const homepage = siteAudit.pages[0] || {};
+  const resolveHomepage = async () => {
+    if (homepageAudit !== undefined) {
+      return (await homepageAudit) || {};
+    }
+    const siteAudit = await auditYearlySite(['/'], fetchOptions);
+    return siteAudit.pages[0] || {};
+  };
+
+  const [listingResp, homepage] = await Promise.all([fetchListing(), resolveHomepage()]);
 
   return {
     gcpProjectId,
@@ -47,14 +55,21 @@ export async function gwmCheckLiveListing() {
   };
 }
 
-export async function gwmAuditListingReadiness() {
+export async function gwmAuditListingReadiness({ fetchOptions = {} } = {}) {
   const { gcpProjectId, gcpProjectNumber, gasAddonDeploymentId } = getYearlyConstants();
+  const siteAuditPromise = auditYearlySite(
+    ['/', '/privacy.html', '/terms.html', '/support.html'],
+    fetchOptions,
+  );
   const [liveStatus, gasProject, deployments, versions, siteAudit, listingDoc] = await Promise.all([
-    gwmCheckLiveListing(),
+    gwmCheckLiveListing({
+      homepageAudit: siteAuditPromise.then((audit) => audit.pages[0] || {}),
+      fetchOptions,
+    }),
     gasGetProjectInfo().catch((err) => ({ error: err.message })),
     gasListDeployments().catch((err) => ({ error: err.message })),
     gasListVersions(undefined, 5).catch((err) => ({ error: err.message })),
-    auditYearlySite(['/', '/privacy.html', '/terms.html', '/support.html']),
+    siteAuditPromise,
     githubReadRepoFile('marketing-kit/gwm-store-listing.md').catch((err) => ({
       error: err.message,
     })),

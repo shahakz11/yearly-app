@@ -987,6 +987,68 @@ if (totalGwmCtas === 24) {
   fail(`expected 24 total data-gwm-cta elements across 5 landing pages, found ${totalGwmCtas}`);
 }
 
+function getTagAttr(tag, attrName) {
+  const re = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i');
+  const match = re.exec(tag);
+  if (!match) return null;
+  return decodeHtmlEntities((match[1] ?? match[2] ?? '').trim());
+}
+
+for (const page of HTML_PAGES) {
+  const data = pageCache.get(page);
+  if (!data) continue;
+
+  const gwmAnchors = [...data.html.matchAll(/<a\b[^>]*>/gi)]
+    .map((m) => m[0])
+    .filter((tag) => /\bdata-gwm-cta\s*=/i.test(tag));
+
+  if (gwmAnchors.length === 0) {
+    fail(`docs/${page}: expected at least one [data-gwm-cta] anchor, found 0`);
+  } else {
+    const invalidAnchors = [];
+    for (const tag of gwmAnchors) {
+      const ctaId = getTagAttr(tag, 'data-gwm-cta') || 'unknown';
+      const href = getTagAttr(tag, 'href');
+      const target = getTagAttr(tag, 'target');
+      const rel = getTagAttr(tag, 'rel');
+      if (href !== GWM_LISTING_URL || target !== '_blank' || rel !== 'noopener noreferrer') {
+        invalidAnchors.push(
+          `${ctaId} (href=${href || 'missing'}, target=${target || 'missing'}, rel=${rel || 'missing'})`
+        );
+      }
+    }
+    if (invalidAnchors.length === 0) {
+      pass(
+        `docs/${page}: all ${gwmAnchors.length} [data-gwm-cta] anchor(s) declare static Marketplace href, target="_blank", and rel="noopener noreferrer"`
+      );
+    } else {
+      fail(
+        `docs/${page}: [data-gwm-cta] anchor(s) missing static Marketplace attributes: ${invalidAnchors.join('; ')}`
+      );
+    }
+  }
+
+  const footerContainers = [...data.html.matchAll(/<[a-z0-9-]+\b[^>]*>/gi)]
+    .map((m) => m[0])
+    .filter((tag) => getTagAttr(tag, 'data-gwm-cta-container') === 'footer');
+
+  if (footerContainers.length === 0) {
+    fail(`docs/${page}: missing [data-gwm-cta-container="footer"] element`);
+  } else {
+    const hiddenContainers = footerContainers.filter((tag) => {
+      const classAttr = getTagAttr(tag, 'class') || '';
+      return classAttr.split(/\s+/).includes('hidden');
+    });
+    if (hiddenContainers.length === 0) {
+      pass(`docs/${page}: static [data-gwm-cta-container="footer"] is not hidden`);
+    } else {
+      fail(
+        `docs/${page}: static [data-gwm-cta-container="footer"] must not include class="hidden"`
+      );
+    }
+  }
+}
+
 for (const llmsFile of ['llms.txt', 'llms-full.txt']) {
   const llmsFullPath = path.join(DOCS_DIR, llmsFile);
   if (fs.existsSync(llmsFullPath)) {
