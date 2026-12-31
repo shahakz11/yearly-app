@@ -6,8 +6,6 @@
  * reconciliation across GAS batch sync paths (gas/AddOn.js).
  */
 
-/* global Calendar */
-
 var BatchSyncHelper = (function () {
   /**
    * Returns true when an event description already contains the current
@@ -266,49 +264,6 @@ var BatchSyncHelper = (function () {
     return true;
   }
 
-  /**
-   * Single-pass reminder reconciliation for an editable event.
-   * Checks remindersAlreadyMatch at most once and patches via Calendar.Events.patch
-   * only when required.
-   *
-   * @param {Object} event
-   * @param {number[]} reminders
-   * @param {string} calendarId
-   * @param {function(Object, number[], Object=): (Object|null)} buildPayloadFn
-   * @param {function(Object, number): number} getReminderMinutesFn
-   * @param {Object} [options] Optional `{ remindersMuted, reminderChannel }`
-   * @return {boolean} true if Calendar.Events.patch was applied, false otherwise
-   */
-  function reconcileEventReminders(
-    event,
-    reminders,
-    calendarId,
-    buildPayloadFn,
-    getReminderMinutesFn,
-    options
-  ) {
-    if (!event || !event.id) return false;
-    if (
-      typeof Calendar === 'undefined' ||
-      !Calendar.Events ||
-      typeof Calendar.Events.patch !== 'function'
-    ) {
-      return false;
-    }
-    var opts = options || {};
-    var list = Array.isArray(reminders) ? reminders : [];
-    if (opts.remindersMuted !== true && list.length === 0) return false;
-    if (remindersAlreadyMatch(event, list, getReminderMinutesFn, opts)) return false;
-
-    var payload = typeof buildPayloadFn === 'function' ? buildPayloadFn(event, list, opts) : null;
-    if (!payload) return false;
-
-    var targetCalId = calendarId || event._calendarId || 'primary';
-    Calendar.Events.patch({ reminders: payload }, targetCalId, event.id);
-    event.reminders = payload;
-    return true;
-  }
-
   return {
     isDescriptionEnriched: isDescriptionEnriched,
     isReadOnlyCalendar: isReadOnlyCalendar,
@@ -319,7 +274,6 @@ var BatchSyncHelper = (function () {
     findCompanionEventInList: findCompanionEventInList,
     findCompanionEventInIndex: findCompanionEventInIndex,
     remindersAlreadyMatch: remindersAlreadyMatch,
-    reconcileEventReminders: reconcileEventReminders,
   };
 })();
 

@@ -1533,31 +1533,6 @@ function removeEnrichmentSnapshot(calendarId, eventId) {
 }
 
 /**
- * Lists all stored enrichment snapshots ordered from most recent to oldest.
- *
- * @return {Array<Object>}
- */
-function listEnrichmentSnapshots() {
-  var results = [];
-  try {
-    if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
-      return results;
-    }
-    var userProps = PropertiesService.getUserProperties();
-    var index = readSnapshotIndex(userProps);
-    for (var i = index.length - 1; i >= 0; i--) {
-      var raw = userProps.getProperty(SNAPSHOT_PROP_PREFIX + index[i]);
-      if (raw) {
-        try {
-          results.push(JSON.parse(raw));
-        } catch (_) {}
-      }
-    }
-  } catch (_) {}
-  return results;
-}
-
-/**
  * Helper to check whether the user explicitly opted into weekly automatic background sync.
  * Defaults to false (opt-in only).
  *
@@ -5813,11 +5788,9 @@ function buildCelebrationCard(
  * event and Core Engine availability.
  *
  * @param {Object} e Apps Script action event
- * @param {Object} [options] Optional `{ requireCleanExistingNotes?: boolean }`
  * @return {Object} Either `{ errorResponse }` or `{ params, calendarId, eventId, userLocale, event, core }`
  */
-function resolveCalendarActionContext(e, options) {
-  var opts = options || {};
+function resolveCalendarActionContext(e) {
   var params = (e && e.parameters) || {};
   var calendarId = params.calendarId || 'primary';
   var eventId = params.eventId;
@@ -5842,7 +5815,7 @@ function resolveCalendarActionContext(e, options) {
   }
 
   var core = typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core;
-  if (!core || (opts.requireCleanExistingNotes && typeof core.cleanExistingNotes !== 'function')) {
+  if (!core) {
     return {
       errorResponse: CardService.newActionResponseBuilder()
         .setNotification(CardService.newNotification().setText('Core Engine not available.'))
@@ -6241,134 +6214,6 @@ function onUndoEnrichCalendarEvent(e) {
 }
 
 /**
- * Action callback to strip only the Yearly marker block from an editable calendar event,
- * preserving all user notes and reminders.
- */
-function onRemoveYearlyLinks(e) {
-  var ctx = resolveCalendarActionContext(e, { requireCleanExistingNotes: true });
-  if (ctx.errorResponse) {
-    return ctx.errorResponse;
-  }
-
-  var params = ctx.params;
-  var calendarId = ctx.calendarId;
-  var eventId = ctx.eventId;
-  var userLocale = ctx.userLocale;
-  var event = ctx.event;
-  var core = ctx.core;
-  var recipientName = params.recipientName || 'Friend';
-
-  var resolvedCalId = event._calendarId || calendarId;
-  var resolvedCal = event._calendar || null;
-  if (
-    isCalendarReadOnly(resolvedCal, resolvedCalId) ||
-    typeof Calendar === 'undefined' ||
-    !Calendar.Events ||
-    typeof Calendar.Events.patch !== 'function'
-  ) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(
-        CardService.newNotification().setText('Cannot remove links from a read-only event.')
-      )
-      .build();
-  }
-
-  var targetEventId = event.id || eventId;
-  var cleanedDescription = core.cleanExistingNotes(event.description || '');
-  try {
-    Calendar.Events.patch({ description: cleanedDescription }, resolvedCalId, targetEventId);
-    event.description = cleanedDescription;
-
-    if (event.recurringEventId && event.recurringEventId !== targetEventId) {
-      try {
-        var masterEvent =
-          typeof Calendar.Events.get === 'function'
-            ? Calendar.Events.get(resolvedCalId, event.recurringEventId)
-            : null;
-        var masterCleaned = masterEvent
-          ? core.cleanExistingNotes(masterEvent.description || '')
-          : cleanedDescription;
-        Calendar.Events.patch(
-          { description: masterCleaned },
-          resolvedCalId,
-          event.recurringEventId
-        );
-      } catch (masterErr) {
-        logAddOnWarn(
-          'AddOn:onRemoveYearlyLinks',
-          '[Auto-Gifter] Recurring series remove links note: ' + masterErr,
-          {},
-          masterErr
-        );
-      }
-    }
-  } catch (err) {
-    logAddOnError(
-      'AddOn:onRemoveYearlyLinks',
-      '[Auto-Gifter] Note removing Yearly links: ' + err,
-      {},
-      err
-    );
-    return CardService.newActionResponseBuilder()
-      .setNotification(
-        CardService.newNotification().setText('Could not remove gift links from this event.')
-      )
-      .build();
-  }
-
-  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
-    CardService.newNotification().setText(
-      '✓ Removed Yearly gift links from ' + recipientName + "'s event (your notes were preserved)."
-    )
-  );
-  if (typeof responseBuilder.setStateChanged === 'function') {
-    responseBuilder.setStateChanged(true);
-  }
-
-  if (
-    typeof CardService.newNavigation === 'function' &&
-    typeof responseBuilder.setNavigation === 'function'
-  ) {
-    var detected =
-      typeof core.classifyEvent === 'function'
-        ? core.classifyEvent(
-            event.summary || '',
-            cleanedDescription,
-            getEventStartDateForPolicy(event, resolveUserTimeZone())
-          )
-        : null;
-    var celebrationType =
-      params.celebrationType || (detected && detected.celebrationType) || 'birthday';
-    var occasionCategory =
-      params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
-    var updatedCard = buildCelebrationCard(
-      event,
-      {
-        isCelebration: true,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        occasionCategory: occasionCategory,
-        milestoneNumber:
-          detected && typeof detected.milestoneNumber === 'number'
-            ? detected.milestoneNumber
-            : null,
-        milestoneLabel: (detected && detected.milestoneLabel) || null,
-        isMilestone: Boolean(detected && detected.isMilestone),
-      },
-      core,
-      resolvedCalId,
-      targetEventId,
-      userLocale,
-      null,
-      false
-    );
-    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
-  }
-
-  return responseBuilder.build();
-}
-
-/**
  * Action callback to explicitly create (or update) an editable companion reminder copy
  * on the user's primary calendar for a read-only celebration event.
  */
@@ -6751,16 +6596,6 @@ function buildUpdateCardActionResponse(card, notificationText) {
     responseBuilder.setNavigation(nav);
   }
   return responseBuilder.build();
-}
-
-/**
- * Legacy alias for onTreatAsCelebration kept for backwards compatibility.
- *
- * @param {Object} e CardService action event
- * @return {CardService.ActionResponse}
- */
-function onOverrideAsCelebration(e) {
-  return onTreatAsCelebration(e);
 }
 
 /**
@@ -9509,7 +9344,6 @@ if (typeof module !== 'undefined' && module.exports) {
     onQuickAddCelebration: onQuickAddCelebration,
     buildCelebrationCard: buildCelebrationCard,
     buildNonCelebrationCard: buildNonCelebrationCard,
-    onOverrideAsCelebration: onOverrideAsCelebration,
     buildEmptyCard: buildEmptyCard,
     getBrowseFlowersUrl: getBrowseFlowersUrl,
     formatAddonErrorMessage: formatAddonErrorMessage,
@@ -9542,7 +9376,6 @@ if (typeof module !== 'undefined' && module.exports) {
     getEnrichmentSnapshot: getEnrichmentSnapshot,
     saveEnrichmentSnapshot: saveEnrichmentSnapshot,
     removeEnrichmentSnapshot: removeEnrichmentSnapshot,
-    listEnrichmentSnapshots: listEnrichmentSnapshots,
     MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
     pruneObsoleteTriggers: pruneObsoleteTriggers,
     dailyCelebrationScan: dailyCelebrationScan,
@@ -9552,7 +9385,6 @@ if (typeof module !== 'undefined' && module.exports) {
     runWeeklyTriggerNow: runWeeklyTriggerNow,
     onEnrichCalendarEvent: onEnrichCalendarEvent,
     onUndoEnrichCalendarEvent: onUndoEnrichCalendarEvent,
-    onRemoveYearlyLinks: onRemoveYearlyLinks,
     onDismissCelebration: onDismissCelebration,
     onRestoreCelebration: onRestoreCelebration,
     getIgnoredEvents: getIgnoredEvents,
