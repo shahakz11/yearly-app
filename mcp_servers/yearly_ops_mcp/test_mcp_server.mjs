@@ -7,8 +7,13 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
-import { extractZipEntries } from './src/cws_client.mjs';
+import { auditYearlySite } from './src/analytics_client.mjs';
+import { mapWithConcurrency } from './src/concurrency.mjs';
+import { cwsUploadFromGitHubArtifact, extractZipEntries } from './src/cws_client.mjs';
+import { gasCreateVersionAndDeploy } from './src/gas_client.mjs';
+import { checkExternalUrls } from './src/github_ops_client.mjs';
 import { clearTokenCache } from './src/google_auth.mjs';
+import { gwmAuditListingReadiness, gwmCheckLiveListing } from './src/gwm_client.mjs';
 import { createAppServer, isAuthorizedRequest } from './src/server.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -1107,4 +1112,354 @@ test('extractZipEntries enforces decompression size bounds, entry count caps, an
     () => extractZipEntries(badCdZip),
     /central directory bounds exceed archive size/i,
   );
+});
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('mapWithConcurrency caps peak concurrency and preserves exact input order', async () => {
+  assert.deepEqual(await mapWithConcurrency([], 4, async (x) => x), []);
+
+  let inFlight = 0;
+  let peak = 0;
+  const items = [40, 10, 30, 5, 25, 15, 20];
+  const output = await mapWithConcurrency(items, 3, async (ms, idx) => {
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    await delay(ms);
+    inFlight -= 1;
+    return `${idx}:${ms}`;
+  });
+
+  assert.equal(peak, 3);
+  assert.deepEqual(output, ['0:40', '1:10', '2:30', '3:5', '4:25', '5:15', '6:20']);
+});
+
+test('checkExternalUrls runs 20 mocked 100ms URLs in <600ms with peak concurrency <= 5 and exact input order', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  let inFlight = 0;
+  let peak = 0;
+
+  const mockFetch = async (url) => {
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    try {
+      await delay(100);
+      return new Response('ok', { status: 200 });
+    } finally {
+      inFlight -= 1;
+    }
+  };
+
+  const urls = Array.from({ length: 20 }, (_, i) => `https://example.com/link-${i}`);
+  const start = performance.now();
+  const res = await checkExternalUrls(urls, { dnsLookup: publicDns, fetchImpl: mockFetch });
+  const elapsedMs = performance.now() - start;
+
+  assert.equal(res.results.length, 20);
+  assert.ok(elapsedMs < 600, `Expected <600ms for 20x100ms URLs at concurrency 5, got ${elapsedMs.toFixed(1)}ms`);
+  assert.ok(peak > 1 && peak <= 5, `Expected peak concurrency in (1..5], got ${peak}`);
+  assert.deepEqual(
+    res.results.map((r) => r.url),
+    urls,
+  );
+  assert.ok(res.results.every((r) => r.ok === true && r.status === 200));
+});
+
+test('auditYearlySite fetches 4 mocked 100ms pages in <250ms and preserves order and error entries', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  let inFlight = 0;
+  let peak = 0;
+
+  const mockFetch = async (url) => {
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    try {
+      await delay(100);
+      if (url.endsWith('/privacy.html')) {
+        throw new Error('simulated origin timeout');
+      }
+      const pathname = new URL(url).pathname;
+      return new Response(
+        `<html><head><title>Title ${pathname}</title></head><body>ok</body></html>`,
+        { status: 200 },
+      );
+    } finally {
+      inFlight -= 1;
+    }
+  };
+
+  const paths = ['/', '/quiz/', '/privacy.html', '/terms.html'];
+  const start = performance.now();
+  const res = await auditYearlySite(paths, { dnsLookup: publicDns, fetchImpl: mockFetch });
+  const elapsedMs = performance.now() - start;
+
+  assert.equal(res.pages.length, 4);
+  assert.ok(elapsedMs < 250, `Expected <250ms for 4x100ms pages at concurrency 4, got ${elapsedMs.toFixed(1)}ms`);
+  assert.ok(peak > 1 && peak <= 4, `Expected peak concurrency in (1..4], got ${peak}`);
+  assert.deepEqual(
+    res.pages.map((p) => p.url),
+    [
+      'https://yearly.click/',
+      'https://yearly.click/quiz/',
+      'https://yearly.click/privacy.html',
+      'https://yearly.click/terms.html',
+    ],
+  );
+  assert.equal(res.pages[0].ok, true);
+  assert.equal(res.pages[0].title, 'Title /');
+  assert.equal(res.pages[1].ok, true);
+  assert.equal(res.pages[1].title, 'Title /quiz/');
+  assert.equal(res.pages[2].ok, false);
+  assert.equal(res.pages[2].blocked, false);
+  assert.match(res.pages[2].error, /simulated origin timeout/);
+  assert.equal(res.pages[3].ok, true);
+  assert.equal(res.pages[3].title, 'Title /terms.html');
+});
+
+test('gwmAuditListingReadiness fetches yearly.click/ once and populates siteReleaseFlag.YEARLY_GWM_MARKETPLACE_APPROVED', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  const siteFetchCounts = new Map();
+
+  const mockSiteFetch = async (url) => {
+    siteFetchCounts.set(url, (siteFetchCounts.get(url) || 0) + 1);
+    if (url === 'https://yearly.click/') {
+      return new Response(
+        '<html><head><title>Yearly</title></head><body><script>const YEARLY_GWM_MARKETPLACE_APPROVED = true;</script></body></html>',
+        { status: 200 },
+      );
+    }
+    return new Response('<html><head><title>Page</title></head><body>ok</body></html>', {
+      status: 200,
+    });
+  };
+
+  await withMockedExternalFetch(
+    async (url) => {
+      if (url.startsWith('https://workspace.google.com/marketplace/app/yearly/')) {
+        return new Response('<html><head><title>Yearly - Google Workspace Marketplace</title></head><body>Live</body></html>', {
+          status: 200,
+        });
+      }
+      if (url.includes('/contents/marketing-kit/gwm-store-listing.md')) {
+        return new Response(
+          JSON.stringify({
+            path: 'marketing-kit/gwm-store-listing.md',
+            sha: 'abc123',
+            size: 20,
+            content: Buffer.from('# Yearly GWM Listing').toString('base64'),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected external fetch URL: ${url}`);
+    },
+    async () => {
+      const readiness = await gwmAuditListingReadiness({
+        fetchOptions: { dnsLookup: publicDns, fetchImpl: mockSiteFetch },
+      });
+
+      assert.equal(
+        siteFetchCounts.get('https://yearly.click/'),
+        1,
+        `Expected https://yearly.click/ to be fetched exactly once, got ${siteFetchCounts.get('https://yearly.click/')}`,
+      );
+      assert.equal(siteFetchCounts.get('https://yearly.click/privacy.html'), 1);
+      assert.equal(siteFetchCounts.get('https://yearly.click/terms.html'), 1);
+      assert.equal(siteFetchCounts.get('https://yearly.click/support.html'), 1);
+      assert.equal(readiness.siteReleaseFlag.YEARLY_GWM_MARKETPLACE_APPROVED, true);
+      assert.equal(readiness.liveListing.isPubliclyLive, true);
+    },
+  );
+});
+
+test('gwmCheckLiveListing standalone fetches Marketplace and homepage concurrently', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  const mockSiteFetch = async () => {
+    await delay(100);
+    return new Response(
+      '<html><head><title>Yearly</title></head><body><script>const YEARLY_GWM_MARKETPLACE_APPROVED = false;</script></body></html>',
+      { status: 200 },
+    );
+  };
+
+  await withMockedExternalFetch(
+    async (url) => {
+      if (url.startsWith('https://workspace.google.com/marketplace/app/yearly/')) {
+        await delay(100);
+        return new Response('<html><head><title>Yearly Listing</title></head><body>ok</body></html>', {
+          status: 200,
+        });
+      }
+      throw new Error(`Unexpected external fetch URL: ${url}`);
+    },
+    async () => {
+      const start = performance.now();
+      const result = await gwmCheckLiveListing({
+        fetchOptions: { dnsLookup: publicDns, fetchImpl: mockSiteFetch },
+      });
+      const elapsedMs = performance.now() - start;
+
+      assert.ok(elapsedMs < 180, `Expected concurrent Marketplace + homepage fetch (<180ms), got ${elapsedMs.toFixed(1)}ms`);
+      assert.equal(result.siteReleaseFlag.YEARLY_GWM_MARKETPLACE_APPROVED, false);
+      assert.equal(result.marketplaceListing.isPubliclyLive, true);
+    },
+  );
+});
+
+test('cwsUploadFromGitHubArtifact selects newest matching run in bounded parallel window even when older run resolves faster', async () => {
+  let inFlight = 0;
+  let peak = 0;
+  const inspectedRunIds = [];
+
+  await withMockedExternalFetch(
+    async (url) => {
+      if (url.includes('/actions/workflows/deploy.yml/runs')) {
+        return new Response(
+          JSON.stringify({
+            workflow_runs: [
+              // Window 1 (4 runs): 9505 expired, 9504 valid (slower), 9503 valid (faster), 9502 valid
+              { id: 9505, name: 'Deploy', event: 'push', head_branch: 'main', head_sha: 'aaaa5555', status: 'completed', conclusion: 'success' },
+              { id: 9504, name: 'Deploy', event: 'push', head_branch: 'main', head_sha: 'aaaa4444', status: 'completed', conclusion: 'success' },
+              { id: 9503, name: 'Deploy', event: 'push', head_branch: 'main', head_sha: 'aaaa3333', status: 'completed', conclusion: 'success' },
+              { id: 9502, name: 'Deploy', event: 'push', head_branch: 'main', head_sha: 'aaaa2222', status: 'completed', conclusion: 'success' },
+              // Window 2: should never be fetched since Window 1 already matched
+              { id: 9501, name: 'Deploy', event: 'push', head_branch: 'main', head_sha: 'aaaa1111', status: 'completed', conclusion: 'success' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      const match = url.match(/\/actions\/runs\/(\d+)\/artifacts$/);
+      if (match) {
+        const runId = Number(match[1]);
+        inspectedRunIds.push(runId);
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        try {
+          if (runId === 9505) {
+            await delay(10);
+            return new Response(
+              JSON.stringify({
+                artifacts: [{ id: 7505, name: 'yearly-extension-release-aaaa5555', expired: true }],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (runId === 9504) {
+            // Intentionally slower than 9503 and 9502 to verify newest-first selection
+            await delay(80);
+            return new Response(
+              JSON.stringify({
+                artifacts: [{ id: 7504, name: 'yearly-extension-release-aaaa4444', expired: false, size_in_bytes: 123, created_at: '2026-12-30T10:00:00Z' }],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          await delay(10);
+          return new Response(
+            JSON.stringify({
+              artifacts: [{ id: 7000 + (runId % 1000), name: `yearly-extension-release-${runId}`, expired: false, size_in_bytes: 123, created_at: '2026-12-30T09:00:00Z' }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        } finally {
+          inFlight -= 1;
+        }
+      }
+      throw new Error(`Unexpected external fetch URL: ${url}`);
+    },
+    async () => {
+      const result = await cwsUploadFromGitHubArtifact({ dryRun: true, confirm: false });
+      assert.equal(result.runId, 9504);
+      assert.equal(result.artifact.id, 7504);
+      assert.ok(peak > 1 && peak <= 4, `Expected peak concurrency in (1..4], got ${peak}`);
+      assert.equal(inspectedRunIds.includes(9501), false, 'Second window should not be fetched after match in first window');
+    },
+  );
+});
+
+test('gasCreateVersionAndDeploy updates addon and webapp deployments concurrently while preserving order', async () => {
+  const prevClasp = process.env.CLASPRC_JSON;
+  process.env.CLASPRC_JSON = JSON.stringify({
+    tokens: {
+      default: {
+        client_id: 'test-clasp-client',
+        client_secret: 'test-clasp-secret',
+        refresh_token: 'test-clasp-refresh',
+      },
+    },
+  });
+
+  let putInFlight = 0;
+  let putPeak = 0;
+
+  try {
+    await withMockedExternalFetch(
+      async (url, init) => {
+        if (url === 'https://oauth2.googleapis.com/token') {
+          return new Response(JSON.stringify({ access_token: 'mock-clasp-token', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/deployments') && (!init?.method || init.method === 'GET')) {
+          return new Response(JSON.stringify({ deployments: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/versions') && (!init?.method || init.method === 'GET')) {
+          return new Response(JSON.stringify({ versions: [{ versionNumber: 42 }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/deployments/') && init?.method === 'PUT') {
+          const body = JSON.parse(init.body);
+          const isAddon = body.deploymentConfig.description.includes('(addon)');
+          putInFlight += 1;
+          putPeak = Math.max(putPeak, putInFlight);
+          try {
+            // Make addon slower than webapp to verify output order still stays [addon, webapp]
+            await delay(isAddon ? 100 : 40);
+            return new Response(
+              JSON.stringify({
+                deploymentId: url.split('/deployments/')[1],
+                deploymentConfig: body.deploymentConfig,
+                updateTime: '2026-12-31T10:00:00Z',
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          } finally {
+            putInFlight -= 1;
+          }
+        }
+        throw new Error(`Unexpected external fetch URL: ${url}`);
+      },
+      async () => {
+        const start = performance.now();
+        const res = await gasCreateVersionAndDeploy({
+          target: 'both',
+          versionNumber: 42,
+          description: 'Parallel deploy test',
+          dryRun: false,
+          confirm: true,
+        });
+        const elapsedMs = performance.now() - start;
+
+        assert.equal(res.executed, true);
+        assert.equal(res.versionNumber, 42);
+        assert.equal(putPeak, 2, `Expected both deployment PUTs to run concurrently, got peak=${putPeak}`);
+        assert.ok(elapsedMs < 170, `Expected concurrent PUTs (<170ms), got ${elapsedMs.toFixed(1)}ms`);
+        assert.deepEqual(
+          res.updatedDeployments.map((d) => d.role),
+          ['addon', 'webapp'],
+        );
+      },
+    );
+  } finally {
+    if (prevClasp === undefined) delete process.env.CLASPRC_JSON;
+    else process.env.CLASPRC_JSON = prevClasp;
+    clearTokenCache();
+  }
 });
