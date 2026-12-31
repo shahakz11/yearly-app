@@ -5312,9 +5312,22 @@
           }
         }
 
+        function resolveLiveCelebrationItem() {
+          if (item && item.id && Array.isArray(loadedCelebrations)) {
+            for (var li = 0; li < loadedCelebrations.length; li++) {
+              var candidate = loadedCelebrations[li];
+              if (candidate && candidate.id === item.id) {
+                return candidate;
+              }
+            }
+          }
+          return item;
+        }
+
         openInlineEditFromHeader = function () {
-          if (item.isReadOnly) return;
-          renderInlineEditPanel(item, { isCompanionCopy: false, openDeleteConfirm: false });
+          var liveItem = resolveLiveCelebrationItem();
+          if (!liveItem || liveItem.isReadOnly) return;
+          renderInlineEditPanel(liveItem, { isCompanionCopy: false, openDeleteConfirm: false });
         };
 
         function renderCardCalendarActions() {
@@ -6455,18 +6468,31 @@
       for (var i = 0; i < visible.length; i++) {
         var item = visible[i] || {};
         var snoozeRec = getCelebrationSnoozeRecord(item);
+        var normalizedRecurrence = Array.isArray(item.recurrence)
+          ? item.recurrence
+              .map(function (rule) {
+                return String(rule || '').trim();
+              })
+              .filter(Boolean)
+              .join('\u001d')
+          : '';
         parts.push(
           [
             item.id || '',
             item.calendarId || '',
             item.recipientName || item.title || '',
+            item.rawTitle || '',
             item.celebrationType || '',
+            item.occasionCategory || '',
             item.date || '',
             item.daysUntil !== undefined && item.daysUntil !== null ? String(item.daysUntil) : '',
             item.hasYearlyLinks ? '1' : '0',
             isCelebrationSent(item) ? '1' : '0',
             item.companionEventId || '',
-            item.isReadOnlyCalendar ? '1' : '0',
+            item.isReadOnly ? '1' : '0',
+            typeof item.description === 'string' ? item.description : '',
+            normalizedRecurrence,
+            item.recurringEventId || '',
             snoozeRec ? String(snoozeRec.wakeAt) : '',
           ].join('\u001f')
         );
@@ -9935,6 +9961,7 @@
       updateUndoAllButtonCount: updateUndoAllButtonCount,
       handleUndoAllRecentEdits: handleUndoAllRecentEdits,
       renderCelebrationCard: renderCelebrationCard,
+      buildCelebrationsRenderSignature: buildCelebrationsRenderSignature,
       renderCelebrationsPage: renderCelebrationsPage,
       renderSentGiftsHistory: renderSentGiftsHistory,
       refreshGiftHistory: refreshGiftHistory,
