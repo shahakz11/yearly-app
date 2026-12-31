@@ -350,7 +350,7 @@
                   <tr>
                     <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.events</td>
                     <td class="p-3 sm:p-4 font-medium text-slate-900">Events Access</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used during celebration scanning and the scheduled weekly background sync to inspect upcoming celebrations across the next 30 calendar days, enrich event descriptions with curated FloristOne bouquet links when requested, and apply your configured reminder notifications (14d, 7d, 3d, or 1d before each celebration; defaulting to 7d and 3d).</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Used during celebration scanning and the opt-in weekly background sync to inspect upcoming celebrations across a 365-day Workspace scan window, enrich event descriptions with curated FloristOne bouquet links when requested, and apply your configured reminder notifications (14d, 7d, 3d, or 1d before each celebration; defaulting to 7d and 3d).</td>
                   </tr>
                   <tr>
                     <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/calendar.calendarlist.readonly</td>
@@ -375,7 +375,7 @@
                   <tr>
                     <td class="p-3 sm:p-4 font-mono text-xs text-rose-700 break-all">https://www.googleapis.com/auth/script.scriptapp</td>
                     <td class="p-3 sm:p-4 font-medium text-slate-900">Execution</td>
-                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Required to manage the automated weekly background sync (30-day lookahead) that refreshes celebration reminders (14d, 7d, 3d, and 1d options; defaulting to 7d and 3d).</td>
+                    <td class="p-3 sm:p-4 text-xs sm:text-sm">Required to manage the opt-in weekly background sync across the 365-day Workspace scan window that refreshes celebration reminders (14d, 7d, 3d, and 1d options; defaulting to 7d and 3d).</td>
                   </tr>
                 </tbody>
               </table>
@@ -438,7 +438,7 @@
           </div>
 
           <p class="text-xs text-slate-600 leading-relaxed">
-            <strong>Chrome™ Extension vs. Google Workspace™ Add-on Architecture:</strong> The Google Workspace™ Add-on runs inside Google Apps Script™ using only the 6 OAuth scopes listed in Section 3.1 (limited strictly to Calendar and Apps Script execution scopes — with no identity, external network request, spreadsheet, or external generative AI API access) to render Calendar sidebar cards, discover secondary birthday and family calendars, enrich events, and run the weekly 30-day background sync. By contrast, the Chrome™ Extension runs locally in your Chrome browser on <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com</code> using the Manifest V3 permissions listed in Section 3.2 (<code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">storage</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">identity</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">alarms</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.events</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.calendarlist.readonly</code>, and host permissions for <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com/*</code> and <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">www.googleapis.com/calendar/v3/*</code>) to inject celebration badges, popup reminders (14d, 7d, 3d, 1d; defaulting to 7d and 3d), and 1-click FloristOne bouquet recommendations.
+            <strong>Chrome™ Extension vs. Google Workspace™ Add-on Architecture:</strong> The Google Workspace™ Add-on runs inside Google Apps Script™ using only the 6 OAuth scopes listed in Section 3.1 (limited strictly to Calendar and Apps Script execution scopes — with no identity, external network request, spreadsheet, or external generative AI API access) to render Calendar sidebar cards, discover secondary birthday and family calendars, enrich events, and run the opt-in weekly background sync across the 365-day Workspace scan window. By contrast, the Chrome™ Extension runs locally in your Chrome browser on <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com</code> using the Manifest V3 permissions listed in Section 3.2 (<code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">storage</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">identity</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">alarms</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.events</code>, <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.calendarlist.readonly</code>, and host permissions for <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">calendar.google.com/*</code> and <code class="bg-slate-100 text-slate-800 px-1 py-0.5 rounded">www.googleapis.com/calendar/v3/*</code>) to run a daily 24-hour background sync, inject celebration badges, popup reminders (14d, 7d, 3d, 1d; defaulting to 7d and 3d), and 1-click FloristOne bouquet recommendations.
           </p>
         </section>
 
@@ -476,7 +476,7 @@
           <ol class="space-y-2 text-sm list-decimal pl-5">
             <li>Detect celebration milestones (birthdays, anniversaries) in your schedule and display curated FloristOne flower bouquet recommendations.</li>
             <li>Construct 1-tap WhatsApp deep links (<code class="bg-slate-100 px-1 py-0.5 rounded text-xs">https://api.whatsapp.com/send?text=...</code>) with warm, locally generated template greetings for you to review and send.</li>
-            <li>Set customizable calendar reminder notifications (14d, 7d, 3d, and 1d before celebrations; defaulting to 7d and 3d), refreshed via a weekly 30-day calendar sync, and enrich celebration descriptions with FloristOne flower delivery options.</li>
+            <li>Set customizable calendar reminder notifications (14d, 7d, 3d, and 1d before celebrations; defaulting to 7d and 3d), refreshed via a daily 24-hour Chrome sync and a 365-day Workspace scan window with opt-in weekly sync, and enrich celebration descriptions with FloristOne flower delivery options.</li>
             <li>Format personalized greeting suggestions locally using built-in templates populated with the celebrant&rsquo;s name and milestone category, without sending calendar data to external generative AI APIs.</li>
           </ol>
         </section>

@@ -3,8 +3,8 @@
  * Verifies public documentation parity across docs/ (yearly.click):
  *  1. Verbatim FAQPage JSON-LD parity against visible <details> panels
  *  2. Google Ads gtag.js & gtag_report_conversion disclosure alignment in docs/privacy.html
- *  3. Rejection of banned obsolete terms (CelebrationLog, Google Sheets, Gemini, legacy gift card brands, 15,000 florists, stale daily triggers)
- *  4. Cross-page reminder cadence alignment (14d, 7d, 3d, 1d defaulting to 7d and 3d; weekly 30-day sync)
+ *  3. Rejection of banned obsolete terms (CelebrationLog, Google Sheets, Gemini, legacy gift card brands, 15,000 florists, stale daily triggers, Free forever tier)
+ *  4. Cross-page reminder cadence alignment (14d, 7d, 3d, 1d defaulting to 7d and 3d; daily 24-hour Chrome sync & 365-day Workspace scan window with opt-in weekly sync) across all 9 public HTML pages, docs/assets/quiz.js, docs/llms.txt, and docs/llms-full.txt
  *  5. Sitemap-to-llms.txt and llms-full.txt canonical URL parity
  *  6. Manifest-to-docs permission & OAuth scope parity (extension/manifest.json & gas/appsscript.json)
  *  7. Cross-page #app JSON-LD entity integrity & Quiz @graph structure
@@ -59,6 +59,14 @@ export const BANNED_TERMS = [
     pattern: /\b(?:scheduled\s+)?daily\s+(?:background\s+)?trigger\b/i,
   },
   { name: 'Stale 14-30 day range', pattern: /\b14[–-]30\b/ },
+  { name: 'Free forever tier pricing claim', pattern: /\bfree\s+forever\s+tier\b/i },
+];
+
+export const STALE_SYNC_PATTERNS = [
+  { name: 'weekly 30-day', pattern: /\bweekly\s+30-day\b/i },
+  { name: 'next 30 days', pattern: /\bnext\s+30\s+days\b/i },
+  { name: '30 calendar days', pattern: /\b30\s+calendar\s+days\b/i },
+  { name: '30-day lookahead', pattern: /\b30-day\s+lookahead\b/i },
 ];
 
 export function decodeHtmlEntities(text) {
@@ -687,53 +695,51 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     }
   }
 
-  // 4. Cross-page reminder cadence consistency (14d, 7d, 3d, 1d; defaulting to 7d and 3d; accurate sync copy on homepage & intent hubs)
-  const ACCURATE_SYNC_PAGES = new Set([
-    'index.html',
-    'google-calendar-birthday-reminders/index.html',
-    'send-flowers-from-google-calendar/index.html',
-    'how-to-never-forget-birthdays/index.html',
-    'yearly-vs-calendar-reminders-and-florists/index.html',
-  ]);
-  for (const [page, html] of pageContents.entries()) {
-    const text = normalizeHtmlText(html);
+  // 4. Cross-page reminder cadence & sync consistency across all 9 public HTML pages, docs/assets/quiz.js, docs/llms.txt, and docs/llms-full.txt
+  const checkSyncText = (label, visibleText, combinedText = visibleText) => {
     const hasOptions =
-      /\b14d\b/i.test(text) && /\b7d\b/i.test(text) && /\b3d\b/i.test(text) && /\b1d\b/i.test(text);
-    const hasDefaults = /defaulting\s+to\s+7d\s+and\s+3d/i.test(text);
+      /\b14d\b/i.test(visibleText) &&
+      /\b7d\b/i.test(visibleText) &&
+      /\b3d\b/i.test(visibleText) &&
+      /\b1d\b/i.test(visibleText);
+    const hasDefaults = /defaulting\s+to\s+7d\s+and\s+3d/i.test(visibleText);
+    const hasAccurateSync =
+      /daily\s+24-hour/i.test(visibleText) &&
+      /\b365-day\b/i.test(visibleText) &&
+      /weekly/i.test(visibleText);
+    const staleHits = STALE_SYNC_PATTERNS.filter(({ pattern }) => pattern.test(combinedText)).map(
+      ({ name }) => name
+    );
 
-    if (ACCURATE_SYNC_PAGES.has(page)) {
-      const hasAccurateSync =
-        /daily\s+24-hour/i.test(text) && /\b365-day\b/i.test(text) && /weekly/i.test(text);
-      const hasStaleWeekly30 = /weekly\s+30-day/i.test(text);
-      if (hasOptions && hasDefaults && hasAccurateSync && !hasStaleWeekly30) {
-        pass(
-          `docs/${page}: reminder cadence aligned (14d/7d/3d/1d, defaulting to 7d and 3d, daily 24-hour Chrome sync & 365-day Workspace window)`
-        );
-      } else {
-        const missing = [];
-        if (!hasOptions) missing.push('14d/7d/3d/1d options');
-        if (!hasDefaults) missing.push('defaulting to 7d and 3d');
-        if (!hasAccurateSync) missing.push('daily 24-hour Chrome sync & 365-day Workspace window');
-        if (hasStaleWeekly30) missing.push('contains stale weekly 30-day claim');
-        fail(`docs/${page}: missing standardized reminder cadence details (${missing.join(', ')})`);
-      }
-      continue;
-    }
-
-    const hasWeekly30 =
-      /weekly/i.test(text) && /\b30(?:-day|\s+calendar\s+days|\s+days)\b/i.test(text);
-
-    if (hasOptions && hasDefaults && hasWeekly30) {
+    if (hasOptions && hasDefaults && hasAccurateSync && staleHits.length === 0) {
       pass(
-        `docs/${page}: reminder cadence aligned (14d/7d/3d/1d, defaulting to 7d and 3d, weekly 30-day sync)`
+        `${label}: reminder cadence aligned (14d/7d/3d/1d, defaulting to 7d and 3d, daily 24-hour Chrome sync & 365-day Workspace window)`
       );
     } else {
       const missing = [];
       if (!hasOptions) missing.push('14d/7d/3d/1d options');
       if (!hasDefaults) missing.push('defaulting to 7d and 3d');
-      if (!hasWeekly30) missing.push('weekly 30-day sync');
-      fail(`docs/${page}: missing standardized reminder cadence details (${missing.join(', ')})`);
+      if (!hasAccurateSync) missing.push('daily 24-hour Chrome sync & 365-day Workspace window');
+      if (staleHits.length > 0)
+        missing.push(`contains stale sync claim(s): ${staleHits.join(', ')}`);
+      fail(`${label}: reminder cadence / sync mismatch (${missing.join(', ')})`);
     }
+  };
+
+  for (const [page, html] of pageContents.entries()) {
+    const visibleText = normalizeHtmlText(html);
+    const jsonLdText = extractJsonLdBlocks(html).join(' ');
+    checkSyncText(`docs/${page}`, visibleText, `${visibleText}\n${jsonLdText}`);
+  }
+
+  for (const relFile of ['assets/quiz.js', 'llms.txt', 'llms-full.txt']) {
+    const fullPath = path.join(docsDir, relFile);
+    if (!fs.existsSync(fullPath)) {
+      fail(`Missing docs/${relFile} for sync cadence parity check`);
+      continue;
+    }
+    const content = fs.readFileSync(fullPath, 'utf8');
+    checkSyncText(`docs/${relFile}`, content, content);
   }
 
   // 5. Sitemap-to-llms.txt and llms-full.txt canonical URL parity
@@ -1298,6 +1304,65 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       fail(
         `docs/${page}: [data-gwm-cta] anchor(s) missing static Marketplace attributes: ${invalid.join('; ')}`
       );
+    }
+  }
+
+  // 11. Reject false Workspace Add-on identity scope claims in docs/support.html and docs/llms-full.txt
+  const falseWorkspaceIdentityRe =
+    /(?:Calendar,\s*identity,\s*and\s+Apps\s+Script|Google\s+Workspace(?:™|\u2122)?\s+Add-on[^.\n]*requests[^.\n]*\bidentity\b)/i;
+
+  const supportHtml = pageContents.get('support.html') || '';
+  if (supportHtml) {
+    const supportCombined = `${normalizeHtmlText(supportHtml)}\n${extractJsonLdBlocks(supportHtml).join(' ')}`;
+    if (falseWorkspaceIdentityRe.test(supportCombined)) {
+      fail('docs/support.html: contains false Google Workspace Add-on identity scope claim');
+    } else {
+      pass('docs/support.html: contains no false Google Workspace Add-on identity scope claim');
+    }
+  }
+
+  if (fs.existsSync(llmsFullPath)) {
+    const llmsFullContent = fs.readFileSync(llmsFullPath, 'utf8');
+    if (falseWorkspaceIdentityRe.test(llmsFullContent)) {
+      fail('docs/llms-full.txt: contains false Google Workspace Add-on identity scope claim');
+    } else {
+      pass('docs/llms-full.txt: contains no false Google Workspace Add-on identity scope claim');
+    }
+  }
+
+  // 12. Reject raw browser/GAS storage API jargon in docs/index.html comparison table
+  const indexHtml = pageContents.get('index.html') || '';
+  if (indexHtml) {
+    const comparisonTableMatch =
+      /aria-label\s*=\s*["']Chrome Extension vs\. Google Workspace Add-on comparison["'][^>]*>[\s\S]*?<\/table>/i.exec(
+        indexHtml
+      );
+    if (!comparisonTableMatch) {
+      fail(
+        'docs/index.html: missing Chrome Extension vs. Google Workspace Add-on comparison table'
+      );
+    } else {
+      const tableText = normalizeHtmlText(comparisonTableMatch[0]);
+      const rawStorageApis = [
+        { name: 'localStorage', pattern: /\blocalStorage\b/ },
+        { name: 'chrome.storage.sync', pattern: /\bchrome\.storage\.sync\b/ },
+        {
+          name: 'Google Apps Script Properties',
+          pattern: /\bGoogle\s+Apps\s+Script\s+Properties\b/i,
+        },
+      ];
+      const apiHits = rawStorageApis
+        .filter(({ pattern }) => pattern.test(tableText))
+        .map(({ name }) => name);
+      if (apiHits.length === 0) {
+        pass(
+          'docs/index.html: comparison table uses plain consumer storage language without raw storage API names'
+        );
+      } else {
+        fail(
+          `docs/index.html: comparison table exposes raw storage API name(s): ${apiHits.join(', ')}`
+        );
+      }
     }
   }
 
