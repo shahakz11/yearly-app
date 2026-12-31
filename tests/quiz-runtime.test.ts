@@ -189,6 +189,9 @@ interface QuizRuntimeOptions {
   attribution?: Record<string, string>;
   shareImpl?: ((data: Record<string, unknown>) => Promise<void>) | null;
   clipboardWriteText?: (text: string) => Promise<void>;
+  headerHeight?: number;
+  screenQuestionsTop?: number;
+  initialScrollY?: number;
 }
 
 function loadQuizRuntime(options: QuizRuntimeOptions = {}) {
@@ -203,6 +206,21 @@ function loadQuizRuntime(options: QuizRuntimeOptions = {}) {
 
   const trackedEvents: Array<{ name: string; params: Record<string, unknown> }> = [];
   const clipboardWrites: string[] = [];
+  const scrollCalls: Array<{ top: number; behavior: string }> = [];
+
+  const mockHeader =
+    typeof options.headerHeight === 'number'
+      ? Object.assign(new MockDomElement('header'), {
+          getBoundingClientRect: () => ({ height: options.headerHeight! }),
+        })
+      : null;
+
+  if (typeof options.screenQuestionsTop === 'number') {
+    const screenQuestionsEl = getOrCreateById('screen-questions');
+    Object.assign(screenQuestionsEl, {
+      getBoundingClientRect: () => ({ top: options.screenQuestionsTop! }),
+    });
+  }
 
   const mockDocument = {
     readyState: 'complete',
@@ -211,7 +229,7 @@ function loadQuizRuntime(options: QuizRuntimeOptions = {}) {
     body: new MockDomElement('body'),
     getElementById: (id: string) => getOrCreateById(id),
     createElement: (tag: string) => new MockDomElement(tag),
-    querySelector: () => null,
+    querySelector: (selector: string) => (selector === 'header' ? mockHeader : null),
     querySelectorAll: () => [],
     addEventListener: () => {},
   };
@@ -233,7 +251,10 @@ function loadQuizRuntime(options: QuizRuntimeOptions = {}) {
 
   const mockWindow: Record<string, unknown> = {
     location: new URL('https://yearly.click/quiz/'),
-    scrollTo: () => {},
+    scrollY: options.initialScrollY ?? 0,
+    scrollTo: (opts: { top: number; behavior: string }) => {
+      scrollCalls.push(opts);
+    },
     matchMedia: (query: string) => ({
       matches: query.includes('prefers-reduced-motion'),
       addEventListener: () => {},
@@ -326,6 +347,7 @@ function loadQuizRuntime(options: QuizRuntimeOptions = {}) {
     getOrCreateById,
     trackedEvents,
     clipboardWrites,
+    scrollCalls,
     completeAllQuestions,
     cleanup,
   };
@@ -713,6 +735,25 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
       expect(quizHtml).toMatch(
         /<style>[\s\S]*?#story-preview-image\s*\{[^}]*-webkit-touch-callout\s*:\s*default\s*;?[^}]*\}[\s\S]*?<\/style>/i
       );
+    });
+  });
+
+  describe('transitionToScreen dynamic sticky header scroll offset', () => {
+    it('measures live sticky header height so starting the quiz clears the announcement bar cleanly', () => {
+      const runtime = loadQuizRuntime({
+        headerHeight: 65,
+        screenQuestionsTop: 146,
+        initialScrollY: 0,
+      });
+
+      try {
+        runtime.getOrCreateById('btn-start-quiz').click();
+        expect(runtime.scrollCalls).toHaveLength(1);
+        // 146 (targetTop) - 65 (headerHeight) - 16 (scrollGap) = 65 (>= 49px announcement bar)
+        expect(runtime.scrollCalls[0].top).toBe(65);
+      } finally {
+        runtime.cleanup();
+      }
     });
   });
 });
