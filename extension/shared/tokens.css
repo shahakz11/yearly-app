@@ -40,6 +40,30 @@
   --yearly-milestone-bg: #FEF3C7;
   --yearly-milestone-border: #FDE68A;
   --yearly-milestone-text: #92400E;
+  --yearly-inline-surface: #FAF8FF;
+  --yearly-inline-surface-hover: #EFF4FF;
+  --yearly-inline-border: #E5BDBE;
+  --yearly-inline-input-bg: #FFFFFF;
+  --yearly-inline-input-text: #0F172A;
+  --yearly-inline-label-text: #5C3F40;
+  --yearly-inline-icon-hover: #BE123C;
+  --yearly-inline-secondary-bg: #FFFFFF;
+  --yearly-inline-secondary-text: #0F172A;
+  --yearly-inline-readonly-bg: #EFF4FF;
+  --yearly-inline-readonly-text: #5C3F40;
+  --yearly-action-primary-bg: #E11D48;
+  --yearly-action-primary-hover: #BE123C;
+  --yearly-action-primary-text: #FFFFFF;
+  --yearly-danger-surface: #FEF2F2;
+  --yearly-danger-border: #FECACA;
+  --yearly-danger-text: #B91C1C;
+  --yearly-danger-text-strong: #7F1D1D;
+  --yearly-danger-button-bg: #FFFFFF;
+  --yearly-danger-button-hover: #FEF2F2;
+  --yearly-danger-button-border: rgba(185, 28, 28, 0.35);
+  --yearly-danger-confirm-bg: #B91C1C;
+  --yearly-danger-confirm-hover: #991B1B;
+  --yearly-danger-confirm-text: #FFFFFF;
 
   /* Dark Mode Palette Tokens */
   --yearly-dark-surface: #1E293B;
@@ -59,6 +83,30 @@
   --yearly-dark-milestone-bg: #452A08;
   --yearly-dark-milestone-border: #B45309;
   --yearly-dark-milestone-text: #FDE68A;
+  --yearly-dark-inline-surface: #162032;
+  --yearly-dark-inline-surface-hover: #334155;
+  --yearly-dark-inline-border: #64748B;
+  --yearly-dark-inline-input-bg: #0F172A;
+  --yearly-dark-inline-input-text: #F8FAFC;
+  --yearly-dark-inline-label-text: #CBD5E1;
+  --yearly-dark-inline-icon-hover: #F8FAFC;
+  --yearly-dark-inline-secondary-bg: #1E293B;
+  --yearly-dark-inline-secondary-text: #F8FAFC;
+  --yearly-dark-inline-readonly-bg: #334155;
+  --yearly-dark-inline-readonly-text: #E2E8F0;
+  --yearly-dark-action-primary-bg: #E11D48;
+  --yearly-dark-action-primary-hover: #BE123C;
+  --yearly-dark-action-primary-text: #FFFFFF;
+  --yearly-dark-danger-surface: #3B131C;
+  --yearly-dark-danger-border: #F87171;
+  --yearly-dark-danger-text: #FDA4AF;
+  --yearly-dark-danger-text-strong: #FECACA;
+  --yearly-dark-danger-button-bg: #1E293B;
+  --yearly-dark-danger-button-hover: #4C1629;
+  --yearly-dark-danger-button-border: #FB7185;
+  --yearly-dark-danger-confirm-bg: #B91C1C;
+  --yearly-dark-danger-confirm-hover: #DC2626;
+  --yearly-dark-danger-confirm-text: #FFFFFF;
 
   /* High-Level Semantic Aliases */
   --yearly-brand-primary: var(--yearly-rose-primary);
@@ -81,5 +129,29 @@
     --yearly-milestone-bg: var(--yearly-dark-milestone-bg);
     --yearly-milestone-border: var(--yearly-dark-milestone-border);
     --yearly-milestone-text: var(--yearly-dark-milestone-text);
+    --yearly-inline-surface: var(--yearly-dark-inline-surface);
+    --yearly-inline-surface-hover: var(--yearly-dark-inline-surface-hover);
+    --yearly-inline-border: var(--yearly-dark-inline-border);
+    --yearly-inline-input-bg: var(--yearly-dark-inline-input-bg);
+    --yearly-inline-input-text: var(--yearly-dark-inline-input-text);
+    --yearly-inline-label-text: var(--yearly-dark-inline-label-text);
+    --yearly-inline-icon-hover: var(--yearly-dark-inline-icon-hover);
+    --yearly-inline-secondary-bg: var(--yearly-dark-inline-secondary-bg);
+    --yearly-inline-secondary-text: var(--yearly-dark-inline-secondary-text);
+    --yearly-inline-readonly-bg: var(--yearly-dark-inline-readonly-bg);
+    --yearly-inline-readonly-text: var(--yearly-dark-inline-readonly-text);
+    --yearly-action-primary-bg: var(--yearly-dark-action-primary-bg);
+    --yearly-action-primary-hover: var(--yearly-dark-action-primary-hover);
+    --yearly-action-primary-text: var(--yearly-dark-action-primary-text);
+    --yearly-danger-surface: var(--yearly-dark-danger-surface);
+    --yearly-danger-border: var(--yearly-dark-danger-border);
+    --yearly-danger-text: var(--yearly-dark-danger-text);
+    --yearly-danger-text-strong: var(--yearly-dark-danger-text-strong);
+    --yearly-danger-button-bg: var(--yearly-dark-danger-button-bg);
+    --yearly-danger-button-hover: var(--yearly-dark-danger-button-hover);
+    --yearly-danger-button-border: var(--yearly-dark-danger-button-border);
+    --yearly-danger-confirm-bg: var(--yearly-dark-danger-confirm-bg);
+    --yearly-danger-confirm-hover: var(--yearly-dark-danger-confirm-hover);
+    --yearly-danger-confirm-text: var(--yearly-dark-danger-confirm-text);
   }
 }
