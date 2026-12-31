@@ -1,8 +1,10 @@
 import {
   setupGasGlobals,
   resetGasGlobals,
+  MockCacheService,
   MockCalendarAdvancedService,
   MockPropertiesService,
+  MockSession,
 } from './mocks/GasMocks';
 
 setupGasGlobals();
@@ -1713,6 +1715,255 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         expect(failedCopyResp.notification.text).toBe('Could not create editable reminder copy.');
       } finally {
         (global as any).Calendar.Events.insert = origInsert;
+      }
+    });
+  });
+
+  describe('Primary calendar metadata UserCache, field masks, and RPC budget regressions', () => {
+    const ReminderHelper = require('../ReminderHelper');
+
+    it('benchmarks Calendar API RPC counts across cold homepage (<=1), warm homepage (0), onBackToHome (0), and cold-after-warm onCalendarEventOpen (1)', () => {
+      const origCalListGet = MockCalendarAdvancedService.CalendarList.get;
+      MockCalendarAdvancedService.CalendarList.get = jest.fn(
+        (_calendarId: string, _optionalArgs?: { fields?: string }) => ({
+          id: 'maya.patel@gmail.com',
+          summary: 'Maya Primary',
+          primary: true,
+          accessRole: 'owner' as const,
+          timeZone: 'America/Los_Angeles',
+        })
+      );
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_bench_1',
+        summary: "Liam's Birthday 🎂",
+        description: 'Dinner party',
+        start: { dateTime: '2026-10-15T18:00:00Z' },
+        end: { dateTime: '2026-10-15T20:00:00Z' },
+      });
+
+      const calListGetSpy = MockCalendarAdvancedService.CalendarList.get as jest.Mock;
+      const calListListSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'list');
+      const eventsGetSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'get');
+      const userCachePutSpy = jest.spyOn(MockCacheService.getUserCache(), 'put');
+      const scriptCachePutSpy = jest.spyOn(MockCacheService.getScriptCache(), 'put');
+
+      try {
+        // 1. Cold onCalendarHomepage: at most 1 masked CalendarList.get('primary', { fields: 'id,timeZone' }) RPC
+        const coldHomeCard = AddOn.onCalendarHomepage({});
+        expect(coldHomeCard.type).toBe('Card');
+        const accountSec = coldHomeCard.sections.find(
+          (s: any) => s.header && s.header.includes('Account & Authorization')
+        );
+        expect(accountSec).toBeDefined();
+        expect(accountSec.widgets[0].text).toContain('maya.patel@gmail.com');
+
+        const coldHomepageRpcCount =
+          calListGetSpy.mock.calls.length + calListListSpy.mock.calls.length;
+        expect(coldHomepageRpcCount).toBe(1);
+        expect(calListGetSpy).toHaveBeenCalledWith('primary', { fields: 'id,timeZone' });
+        expect(calListListSpy).not.toHaveBeenCalled();
+
+        // Stored in UserCache with 1-hour TTL (3600s) and never in ScriptCache
+        expect(userCachePutSpy).toHaveBeenCalledWith(
+          ReminderHelper.PRIMARY_CALENDAR_META_CACHE_KEY,
+          expect.stringContaining('maya.patel@gmail.com'),
+          3600
+        );
+        expect(scriptCachePutSpy).not.toHaveBeenCalled();
+
+        // 2. Simulated cold GAS execution for second onCalendarHomepage (module memory cleared, UserCache warm): 0 RPCs
+        calListGetSpy.mockClear();
+        calListListSpy.mockClear();
+        ReminderHelper.resetCache({ preserveUserCache: true });
+
+        const warmHomeCard = AddOn.onCalendarHomepage({});
+        expect(warmHomeCard.type).toBe('Card');
+        const warmAccountSec = warmHomeCard.sections.find(
+          (s: any) => s.header && s.header.includes('Account & Authorization')
+        );
+        expect(warmAccountSec.widgets[0].text).toContain('maya.patel@gmail.com');
+        expect(calListGetSpy).not.toHaveBeenCalled();
+        expect(calListListSpy).not.toHaveBeenCalled();
+
+        // 3. onBackToHome with warm UserCache (after resetting module memory): 0 RPCs
+        ReminderHelper.resetCache({ preserveUserCache: true });
+        const backResp = AddOn.onBackToHome({});
+        expect(backResp.type).toBe('ActionResponse');
+        expect(calListGetSpy).not.toHaveBeenCalled();
+        expect(calListListSpy).not.toHaveBeenCalled();
+
+        // 4. Cold-after-warm onCalendarEventOpen (module memory cleared, UserCache warm):
+        //    1 Calendar.Events.get RPC and 0 Calendar.CalendarList.get RPCs
+        eventsGetSpy.mockClear();
+        ReminderHelper.resetCache({ preserveUserCache: true });
+        const eventCard = AddOn.onCalendarEventOpen({
+          calendar: { calendarId: 'primary', id: 'evt_bench_1' },
+        });
+        expect(eventCard.type).toBe('Card');
+        expect(eventsGetSpy).toHaveBeenCalledTimes(1);
+        expect(calListGetSpy).not.toHaveBeenCalled();
+        expect(calListListSpy).not.toHaveBeenCalled();
+      } finally {
+        MockCalendarAdvancedService.CalendarList.get = origCalListGet;
+        calListListSpy.mockRestore();
+        eventsGetSpy.mockRestore();
+        userCachePutSpy.mockRestore();
+        scriptCachePutSpy.mockRestore();
+      }
+    });
+
+    it('ReminderHelper.resolveUserTimeZone passes { fields: "timeZone" } on miss and reuses UserCache on cold executions', () => {
+      MockCalendarAdvancedService.addCalendar({
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'Asia/Tokyo',
+      });
+      const calGetSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'get');
+      const userCachePutSpy = jest.spyOn(MockCacheService.getUserCache(), 'put');
+
+      try {
+        expect(ReminderHelper.resolveUserTimeZone()).toBe('Asia/Tokyo');
+        expect(calGetSpy).toHaveBeenCalledTimes(1);
+        expect(calGetSpy).toHaveBeenCalledWith('primary', { fields: 'timeZone' });
+        expect(userCachePutSpy).toHaveBeenCalledWith(
+          ReminderHelper.PRIMARY_CALENDAR_META_CACHE_KEY,
+          expect.stringContaining('Asia/Tokyo'),
+          3600
+        );
+
+        // Simulate fresh GAS execution with warm UserCache
+        ReminderHelper.resetCache({ preserveUserCache: true });
+        expect(ReminderHelper.resolveUserTimeZone()).toBe('Asia/Tokyo');
+        expect(calGetSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        calGetSpy.mockRestore();
+        userCachePutSpy.mockRestore();
+      }
+    });
+
+    it('getActiveCalendarIdentity checks UserCache and Session before any Calendar API RPC', () => {
+      const calGetSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'get');
+      const calListSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'list');
+      MockSession.setActiveUserEmail('session.active@company.com');
+
+      try {
+        // Session hit -> 0 Calendar API RPCs
+        expect(AddOn.getActiveCalendarIdentity()).toBe('session.active@company.com');
+        expect(calGetSpy).not.toHaveBeenCalled();
+        expect(calListSpy).not.toHaveBeenCalled();
+
+        // Subsequent cold execution with empty Session still hits UserCache -> 0 Calendar API RPCs
+        MockSession.setActiveUserEmail('');
+        ReminderHelper.resetCache({ preserveUserCache: true });
+        expect(AddOn.getActiveCalendarIdentity()).toBe('session.active@company.com');
+        expect(calGetSpy).not.toHaveBeenCalled();
+        expect(calListSpy).not.toHaveBeenCalled();
+      } finally {
+        calGetSpy.mockRestore();
+        calListSpy.mockRestore();
+      }
+    });
+
+    it('applies { fields: "id" } to Calendar.Calendars.get and CALENDAR_LIST_FIELDS/MAX_RESULTS to Calendar.CalendarList.list fallbacks', () => {
+      const origCalListGet = MockCalendarAdvancedService.CalendarList.get;
+      const origCalendars = (global as any).Calendar.Calendars;
+      const calendarsGetMock = jest.fn(() => {
+        throw new Error('Calendars.get unavailable');
+      });
+      const calListSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'list');
+
+      MockCalendarAdvancedService.CalendarList.get = jest.fn(() => {
+        throw new Error('CalendarList.get unavailable');
+      });
+      (global as any).Calendar.Calendars = { get: calendarsGetMock };
+      MockCalendarAdvancedService.addCalendar({
+        id: 'fallback.user@example.com',
+        summary: 'Primary Fallback',
+        primary: true,
+        accessRole: 'owner',
+        timeZone: 'Europe/London',
+      });
+
+      try {
+        expect(AddOn.getActiveCalendarIdentity()).toBe('fallback.user@example.com');
+        expect(calendarsGetMock).toHaveBeenCalledWith('primary', { fields: 'id' });
+        expect(calListSpy).toHaveBeenCalledWith({
+          maxResults: AddOn.CALENDAR_LIST_MAX_RESULTS,
+          fields: AddOn.CALENDAR_LIST_FIELDS,
+        });
+      } finally {
+        MockCalendarAdvancedService.CalendarList.get = origCalListGet;
+        if (origCalendars === undefined) {
+          delete (global as any).Calendar.Calendars;
+        } else {
+          (global as any).Calendar.Calendars = origCalendars;
+        }
+        calListSpy.mockRestore();
+      }
+    });
+
+    it('onForceReauthorization invalidates cached primary calendar metadata so refreshed homepage loads updated account info', () => {
+      const origCalListGet = MockCalendarAdvancedService.CalendarList.get;
+      let activeEmail = 'old.account@company.com';
+      let activeTz = 'America/New_York';
+      MockCalendarAdvancedService.CalendarList.get = jest.fn(() => ({
+        id: activeEmail,
+        summary: 'Primary',
+        primary: true,
+        accessRole: 'owner' as const,
+        timeZone: activeTz,
+      }));
+      const userCacheRemoveSpy = jest.spyOn(MockCacheService.getUserCache(), 'remove');
+
+      try {
+        const initialCard = AddOn.onCalendarHomepage({});
+        const initialAccountSec = initialCard.sections.find(
+          (s: any) => s.header && s.header.includes('Account & Authorization')
+        );
+        expect(initialAccountSec.widgets[0].text).toContain('old.account@company.com');
+        expect(AddOn.resolveUserTimeZone()).toBe('America/New_York');
+
+        // Account/timezone changes on Google side; before reauth, warm cache serves cached value
+        activeEmail = 'new.account@company.com';
+        activeTz = 'Europe/Berlin';
+
+        const reauthResp = AddOn.onForceReauthorization({});
+        expect(userCacheRemoveSpy).toHaveBeenCalledWith(
+          ReminderHelper.PRIMARY_CALENDAR_META_CACHE_KEY
+        );
+        const refreshedCard = reauthResp.navigation.updateCard;
+        const refreshedAccountSec = refreshedCard.sections.find(
+          (s: any) => s.header && s.header.includes('Account & Authorization')
+        );
+        expect(refreshedAccountSec.widgets[0].text).toContain('new.account@company.com');
+        expect(AddOn.resolveUserTimeZone()).toBe('Europe/Berlin');
+      } finally {
+        MockCalendarAdvancedService.CalendarList.get = origCalListGet;
+        userCacheRemoveSpy.mockRestore();
+      }
+    });
+
+    it('degrades gracefully without throwing when CacheService.getUserCache() is unavailable or throws', () => {
+      const origCacheService = (global as any).CacheService;
+      (global as any).CacheService = {
+        getUserCache: () => {
+          throw new Error('CacheService temporarily unavailable');
+        },
+        getScriptCache: () => {
+          throw new Error('ScriptCache should never be called');
+        },
+      };
+
+      try {
+        const card = AddOn.onCalendarHomepage({});
+        expect(card.type).toBe('Card');
+        expect(AddOn.resolveUserTimeZone()).toBe('America/New_York');
+        expect(AddOn.getActiveCalendarIdentity()).toBe('Primary Google Calendar');
+        expect(() => AddOn.onForceReauthorization({})).not.toThrow();
+      } finally {
+        (global as any).CacheService = origCacheService;
       }
     });
   });
