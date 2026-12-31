@@ -214,7 +214,7 @@ GitHub repository discovery metadata (`homepage` and `topics`) is declared in `.
   # Apply ruleset, store Governance GitHub App credentials, and dispatch dry-run verification workflows
   npm run bootstrap:governance -- --app-id <GITHUB_APP_ID> --private-key-file <PATH_TO_PEM>
   ```
-- **Automated metadata sync:** `.github/workflows/sync-repo-metadata.yml` applies changes on merges to `main` touching `.github/repository-metadata.json`, runs a daily read-only drift `audit`, and supports manual `workflow_dispatch` (`mode=audit|apply`, `dry_run=true|false`).
+- **Automated metadata sync:** `.github/workflows/sync-repo-metadata.yml` applies changes on merges to `main` touching `.github/repository-metadata.json`, runs a daily read-only drift `audit`, and supports manual `workflow_dispatch` (`mode=audit|apply`, `dry_run=true|false`). If Governance GitHub App credentials are not yet configured, the workflow falls back to read-only audit mode with `github.token` (non-blocking warning on `push` to `main`) and prints the exact `gh repo edit` command in `$GITHUB_STEP_SUMMARY`.
 - **Local audit / dry-run:**
   ```bash
   npm run sync:repo-metadata -- --mode audit
@@ -231,5 +231,9 @@ GitHub repository discovery metadata (`homepage` and `topics`) is declared in `.
     --add-topic apps-script \
     --add-topic floristone \
     --add-topic gifting
+  ```
+- **Post-apply verification** (confirm `https://yearly.click` and all 7 topics match live GitHub settings with zero drift):
+  ```bash
+  npm run sync:repo-metadata -- --mode audit
   ```
 
