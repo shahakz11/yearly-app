@@ -9,7 +9,7 @@
 
 ## 1. Setup Instructions (Prerequisites)
 
-1. **Use the Staging Deployment (`gas-staging`)**: Do **not** push directly to production. Wait for the `Deploy Google Apps Script` workflow (`.github/workflows/deploy-gas.yml`) to deploy your merged `main` commit to the `gas-staging` environment (or trigger it via `workflow_dispatch` with `environment=gas-staging`), and confirm the post-deploy `?action=ping` health check passed in the job summary.
+1. **Use the Staging Deployment (`gas-staging`)**: Do **not** push directly to production. Wait for the `Deploy Google Apps Script (clasp)` job (`deploy-gas`) in `.github/workflows/deploy.yml` to deploy your merged `main` commit (or trigger `.github/workflows/deploy.yml` via `workflow_dispatch`), and confirm the post-deploy verification checks passed in the job summary.
    - If you need to push a local branch to your personal staging script for ad-hoc QA, copy `.clasp.example.json` to `.clasp.staging.json` with your staging `scriptId` and run `npm run gas:staging:push` (which runs `npm run gas:verify` first and pushes without `-f`).
 2. **Install Staging Test Deployment**: In the Google Cloud Console / Apps Script editor for the **staging** project, inspect the `gas-staging` deployment URL and install the test deployment from `gas/appsscript.json` via **Deploy > Test deployments** (or Google Workspace Marketplace SDK test deployment).
 3. **Open Google Calendar Companion Bar**: Open Google Calendar (`https://calendar.google.com/`) in Google Chrome. Locate the **Yearly** icon in the right-side companion bar.
@@ -32,7 +32,7 @@
   *Verification:* FloristOne bouquet arrangement cards render with product photo, title, price, and CTA.
 
 - [ ] **A4: Affiliate Link Destination Verification**  
-  *Scenario:* Click "Send Bouquet" on a featured floral arrangement.  
+  *Scenario:* Click `"🛒 Order on FloristOne"` on a featured floral arrangement.  
   *Verification:* Destination browser tab opens FloristOne checkout with affiliate ID parameter `affiliateid=2026097209`.
 
 - [ ] **A5: Algorithmic Greeting Customization**  
@@ -40,8 +40,8 @@
   *Verification:* Greeting refreshes with an alternate personalized message including celebrant name.
 
 - [ ] **A6: 1-Tap WhatsApp Share Link**  
-  *Scenario:* Click "Send via WhatsApp".  
-  *Verification:* WhatsApp opens with pre-populated greeting text and bouquet link.
+  *Scenario:* Click "Send via WhatsApp" (both without a claim link and after pasting an optional HTTPS claim link).  
+  *Verification:* WhatsApp opens `https://api.whatsapp.com/send?text=...` with pre-populated URL-encoded greeting text, omits raw `floristone.com/cart.cfm` FloristOne cart URLs, and includes only an optional HTTPS claim link when provided.
 
 - [ ] **A7: Calendar Event Note & 11:00 AM Reminder Enrichment**  
   *Scenario:* Click "Enrich Calendar Event" in sidebar.  
@@ -51,7 +51,7 @@
 
 ## 3. Visual Checks
 
-- [ ] **CardService Design Compliance**: Brand colors `#FF3008` (primary) and `#006241` (secondary) match specification.
+- [ ] **CardService Design Compliance**: Brand colors `#E11D48` (primary) and `#9F1239` (secondary) match `gas/appsscript.json`.
 - [ ] **Layout Responsiveness**: Cards render cleanly on standard desktop sidebar width (300px) without clipped text or overflowing buttons.
 - [ ] **Loading Spinners & Feedback**: State transitions show native CardService progress indicators and notification callouts upon action completion.
 
