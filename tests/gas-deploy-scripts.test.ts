@@ -193,10 +193,299 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
           authPath: '/tmp/clasp-auth.json',
           projectPath: '/tmp/clasp-project.json',
           log: () => {},
+          warn: () => {},
           exec: () =>
             '? Manifest file has been updated. Do you want to push and overwrite? No\nSkipping push.',
         })
       ).toThrow(/Skipping push|appsscript\.json/i);
+    });
+
+    it('computes sorted structural JSON diffs and highlights sensitive manifest fields', () => {
+      const remoteManifest = {
+        timeZone: 'Etc/UTC',
+        webapp: { access: 'ANYONE', executeAs: 'USER_DEPLOYING' },
+        oauthScopes: ['https://www.googleapis.com/auth/calendar.events'],
+        urlFetchWhitelist: ['https://legacy.example.com/'],
+        dependencies: {
+          enabledAdvancedServices: [
+            { version: 'v3', userSymbol: 'Calendar', serviceId: 'calendar' },
+          ],
+        },
+        addOns: {
+          common: {
+            layoutProperties: { secondaryColor: '#000000', primaryColor: '#111111' },
+            openLinkUrlPrefixes: ['https://yearly.click/'],
+          },
+        },
+      };
+
+      const localManifest = {
+        timeZone: 'Etc/UTC',
+        oauthScopes: [
+          'https://www.googleapis.com/auth/calendar.events',
+          'https://www.googleapis.com/auth/script.scriptapp',
+        ],
+        dependencies: {
+          enabledAdvancedServices: [
+            { serviceId: 'calendar', userSymbol: 'Calendar', version: 'v3' },
+            { serviceId: 'peopleapi', userSymbol: 'People', version: 'v1' },
+          ],
+        },
+        addOns: {
+          common: {
+            layoutProperties: { primaryColor: '#E11D48', secondaryColor: '#000000' },
+            openLinkUrlPrefixes: ['https://yearly.click/', 'https://www.floristone.com/'],
+          },
+        },
+      };
+
+      const diffs = deployGas.diffManifestObjects(remoteManifest, localManifest);
+      expect(diffs.map((d: any) => d.path)).toEqual([
+        'addOns.common.layoutProperties.primaryColor',
+        'addOns.common.openLinkUrlPrefixes',
+        'dependencies.enabledAdvancedServices',
+        'oauthScopes',
+        'urlFetchWhitelist',
+        'webapp',
+      ]);
+
+      const byPath = Object.fromEntries(diffs.map((d: any) => [d.path, d]));
+      expect(byPath['addOns.common.layoutProperties.primaryColor'].sensitive).toBe(false);
+      expect(byPath['addOns.common.openLinkUrlPrefixes'].sensitive).toBe(false);
+      expect(byPath['dependencies.enabledAdvancedServices'].sensitive).toBe(true);
+      expect(byPath.oauthScopes.sensitive).toBe(true);
+      expect(byPath.urlFetchWhitelist).toMatchObject({ changeType: 'removed', sensitive: true });
+      expect(byPath.webapp).toMatchObject({ changeType: 'removed', sensitive: true });
+
+      const report = deployGas.formatManifestDiffReport(diffs, { mode: 'blocked' });
+      expect(report.sensitivePaths).toEqual([
+        'dependencies.enabledAdvancedServices',
+        'oauthScopes',
+        'urlFetchWhitelist',
+        'webapp',
+      ]);
+      expect(report.text).toContain('[SENSITIVE] oauthScopes (changed)');
+      expect(report.text).toContain('[SENSITIVE] webapp (removed)');
+      expect(report.text).toContain('[SENSITIVE] urlFetchWhitelist (removed)');
+      expect(report.text).toContain('[SENSITIVE] dependencies.enabledAdvancedServices (changed)');
+      expect(report.text).toContain('allow_manifest_overwrite=true');
+      expect(report.markdown).toContain('Sensitive manifest fields changed');
+      expect(report.markdown).toContain('| `oauthScopes` | `changed` | **YES** |');
+      expect(report.markdown).toContain('| `addOns.common.openLinkUrlPrefixes` | `changed` | no |');
+    });
+
+    it('inspects live remote appsscript.json in an ephemeral temp directory and reports diff on Skipping push', () => {
+      const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-gas-push-test-'));
+      const projectFile = path.join(tmpRoot, 'clasp-project.json');
+      const localManifestFile = path.join(tmpRoot, 'local-appsscript.json');
+      const summaryFile = path.join(tmpRoot, 'step-summary.md');
+
+      try {
+        fs.writeFileSync(
+          projectFile,
+          JSON.stringify({
+            scriptId: '1npdnwVfvZjFN144mZbavVA5PkoMPh6hs8oK8lE8iqYfojG2rwjRB26NA',
+            rootDir: tmpRoot,
+          }),
+          'utf8'
+        );
+        fs.writeFileSync(
+          localManifestFile,
+          JSON.stringify({
+            timeZone: 'Etc/UTC',
+            oauthScopes: [
+              'https://www.googleapis.com/auth/calendar.events',
+              'https://www.googleapis.com/auth/script.scriptapp',
+            ],
+          }),
+          'utf8'
+        );
+
+        const logs: string[] = [];
+        const calls: string[][] = [];
+        let inspectedPullDir = '';
+
+        expect(() =>
+          deployGas.runGasPush({
+            authPath: '/tmp/clasp-auth.json',
+            projectPath: projectFile,
+            ignorePath: '/workspace/.claspignore',
+            localManifestPath: localManifestFile,
+            tempDir: tmpRoot,
+            githubStepSummaryPath: summaryFile,
+            env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push' },
+            log: (msg: string) => logs.push(msg),
+            exec: (_cmd: string, args: string[]) => {
+              calls.push(args);
+              if (args.includes('push')) {
+                return '? Manifest file has been updated. Do you want to push and overwrite? No\nSkipping push.';
+              }
+              if (args.includes('pull')) {
+                const projIdx = args.indexOf('--project');
+                const pullProject = JSON.parse(fs.readFileSync(args[projIdx + 1], 'utf8'));
+                expect(pullProject.scriptId).toBe(
+                  '1npdnwVfvZjFN144mZbavVA5PkoMPh6hs8oK8lE8iqYfojG2rwjRB26NA'
+                );
+                expect(pullProject.rootDir).toContain('gas-remote-manifest-');
+                inspectedPullDir = path.dirname(pullProject.rootDir);
+                fs.writeFileSync(
+                  path.join(pullProject.rootDir, 'appsscript.json'),
+                  JSON.stringify({
+                    timeZone: 'Etc/UTC',
+                    oauthScopes: ['https://www.googleapis.com/auth/calendar.events'],
+                  }),
+                  'utf8'
+                );
+                return 'Cloned 1 file.';
+              }
+              throw new Error(`Unexpected clasp command: ${args.join(' ')}`);
+            },
+          })
+        ).toThrow(
+          /clasp push skipped.*oauthScopes.*workflow_dispatch.*allow_manifest_overwrite=true/i
+        );
+
+        // Non-force push first, then ephemeral clasp pull
+        expect(calls).toHaveLength(2);
+        expect(calls[0]).toContain('push');
+        expect(calls[0]).not.toContain('--force');
+        expect(calls[0]).not.toContain('-f');
+        expect(calls[1]).toContain('pull');
+
+        // Ephemeral pull directory was cleaned up
+        expect(inspectedPullDir).toBeTruthy();
+        expect(fs.existsSync(inspectedPullDir)).toBe(false);
+
+        // Diff was logged to stdout and $GITHUB_STEP_SUMMARY
+        expect(logs.join('\n')).toContain('[SENSITIVE] oauthScopes (changed)');
+        const summary = fs.readFileSync(summaryFile, 'utf8');
+        expect(summary).toContain('Google Apps Script Manifest Drift Detected');
+        expect(summary).toContain('`oauthScopes`');
+        expect(summary).toContain('allow_manifest_overwrite');
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+
+    it('rejects --force-manifest in automated non-dispatch contexts and never invokes clasp push --force', () => {
+      expect(deployGas.isForceManifestAllowed({ GITHUB_EVENT_NAME: 'push' })).toBe(false);
+      expect(deployGas.isForceManifestAllowed({ GITHUB_EVENT_NAME: 'schedule' })).toBe(false);
+      expect(deployGas.isForceManifestAllowed({ GITHUB_EVENT_NAME: 'pull_request' })).toBe(false);
+      expect(deployGas.isForceManifestAllowed({ GITHUB_ACTIONS: 'true' })).toBe(false);
+      expect(deployGas.isForceManifestAllowed({ CI: 'true' })).toBe(false);
+      expect(
+        deployGas.isForceManifestAllowed({
+          GITHUB_ACTIONS: 'true',
+          GITHUB_EVENT_NAME: 'workflow_dispatch',
+        })
+      ).toBe(true);
+      expect(deployGas.isForceManifestAllowed({})).toBe(true);
+
+      for (const blockedEnv of [
+        { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push' },
+        { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'schedule' },
+        { CI: 'true' },
+      ]) {
+        const calls: string[][] = [];
+        expect(() =>
+          deployGas.runGasPush({
+            forceManifest: true,
+            env: blockedEnv,
+            log: () => {},
+            exec: (_cmd: string, args: string[]) => {
+              calls.push(args);
+              return 'should never run';
+            },
+          })
+        ).toThrow(/Refusing --force-manifest/i);
+        expect(calls).toHaveLength(0);
+      }
+    });
+
+    it('allows --force-manifest on workflow_dispatch, logs diff before clasp push --force, and supports dry-run', () => {
+      const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-gas-force-test-'));
+      const projectFile = path.join(tmpRoot, 'clasp-project.json');
+      const localManifestFile = path.join(tmpRoot, 'local-appsscript.json');
+      const summaryFile = path.join(tmpRoot, 'step-summary.md');
+
+      try {
+        fs.writeFileSync(
+          projectFile,
+          JSON.stringify({ scriptId: 'script-123', rootDir: tmpRoot }),
+          'utf8'
+        );
+        fs.writeFileSync(
+          localManifestFile,
+          JSON.stringify({
+            timeZone: 'Etc/UTC',
+            addOns: { common: { layoutProperties: { primaryColor: '#E11D48' } } },
+          }),
+          'utf8'
+        );
+
+        const dryRes = deployGas.runGasPush({
+          dryRun: true,
+          forceManifest: true,
+          authPath: '/tmp/clasp-auth.json',
+          projectPath: projectFile,
+          env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch' },
+          log: () => {},
+        });
+        expect(dryRes.dryRun).toBe(true);
+        expect(dryRes.forceManifest).toBe(true);
+        expect(dryRes.args).toContain('push');
+        expect(dryRes.args).toContain('--force');
+
+        const events: string[] = [];
+        const logs: string[] = [];
+        const result = deployGas.runGasPush({
+          forceManifest: true,
+          authPath: '/tmp/clasp-auth.json',
+          projectPath: projectFile,
+          ignorePath: '/workspace/.claspignore',
+          localManifestPath: localManifestFile,
+          tempDir: tmpRoot,
+          githubStepSummaryPath: summaryFile,
+          env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch' },
+          log: (msg: string) => logs.push(msg),
+          exec: (_cmd: string, args: string[]) => {
+            if (args.includes('pull')) {
+              events.push('pull');
+              const projIdx = args.indexOf('--project');
+              const pullProject = JSON.parse(fs.readFileSync(args[projIdx + 1], 'utf8'));
+              fs.writeFileSync(
+                path.join(pullProject.rootDir, 'appsscript.json'),
+                JSON.stringify({
+                  timeZone: 'Etc/UTC',
+                  addOns: { common: { layoutProperties: { primaryColor: '#000000' } } },
+                }),
+                'utf8'
+              );
+              return 'Pulled.';
+            }
+            if (args.includes('push')) {
+              events.push('push');
+              expect(args).toContain('--force');
+              // Summary must already contain the diff BEFORE force push runs
+              expect(fs.readFileSync(summaryFile, 'utf8')).toContain(
+                'addOns.common.layoutProperties.primaryColor'
+              );
+              return 'Pushed 6 files.';
+            }
+            throw new Error(`Unexpected clasp call: ${args.join(' ')}`);
+          },
+        });
+
+        expect(result.dryRun).toBe(false);
+        expect(result.forceManifest).toBe(true);
+        expect(events).toEqual(['pull', 'push']);
+        expect(logs.join('\n')).toContain('addOns.common.layoutProperties.primaryColor');
+        expect(fs.readFileSync(summaryFile, 'utf8')).toContain(
+          'Applying via workflow_dispatch --force'
+        );
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
     });
   });
 
@@ -374,6 +663,15 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       expect(deployYml).toContain('--project "${PROJECT_FILE}"');
       expect(deployYml).toContain('--ignore "${IGNORE_FILE}"');
       expect(deployYml).toContain('archive_stale_gas_deployments:');
+      expect(deployYml).toContain('allow_manifest_overwrite:');
+      expect(deployYml).toContain(
+        'ALLOW_MANIFEST_OVERWRITE: ${{ inputs.allow_manifest_overwrite }}'
+      );
+      expect(deployYml).toContain('EVENT_NAME: ${{ github.event_name }}');
+      expect(deployYml).toContain(
+        'if [[ "${EVENT_NAME}" == "workflow_dispatch" && "${ALLOW_MANIFEST_OVERWRITE}" == "true" ]]; then'
+      );
+      expect(deployYml).toContain('--force-manifest');
       expect(deployYml).toContain('npm run gas:archive:stale --');
     });
 

@@ -26,6 +26,11 @@ on:
         required: false
         default: false
         type: boolean
+      allow_manifest_overwrite:
+        description: 'Allow clasp push --force to overwrite live appsscript.json after reviewing manifest diff (workflow_dispatch only)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -545,6 +550,8 @@ jobs:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
           GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID || secrets.GAS_SCRIPT_ID }}
           ARCHIVE_STALE_GAS_DEPLOYMENTS: ${{ inputs.archive_stale_gas_deployments }}
+          ALLOW_MANIFEST_OVERWRITE: ${{ inputs.allow_manifest_overwrite }}
+          EVENT_NAME: ${{ github.event_name }}
           GIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -566,7 +573,7 @@ jobs:
 
           cleanup() {
             rm -f "${AUTH_FILE}" "${PROJECT_FILE}"
-            rm -rf "${STAGE_DIR}"
+            rm -rf "${STAGE_DIR}" "${RUNNER_TEMP}"/gas-remote-manifest-*
           }
           trap cleanup EXIT
 
@@ -591,10 +598,18 @@ jobs:
             '{scriptId: $scriptId, rootDir: $rootDir}' > "${PROJECT_FILE}"
           chmod 600 "${PROJECT_FILE}"
 
-          npm run gas:push -- \
-            --auth "${AUTH_FILE}" \
-            --project "${PROJECT_FILE}" \
-            --ignore "${IGNORE_FILE}"
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" && "${ALLOW_MANIFEST_OVERWRITE}" == "true" ]]; then
+            npm run gas:push -- \
+              --auth "${AUTH_FILE}" \
+              --project "${PROJECT_FILE}" \
+              --ignore "${IGNORE_FILE}" \
+              --force-manifest
+          else
+            npm run gas:push -- \
+              --auth "${AUTH_FILE}" \
+              --project "${PROJECT_FILE}" \
+              --ignore "${IGNORE_FILE}"
+          fi
 
           npm run gas:deploy:all -- \
             --auth "${AUTH_FILE}" \
@@ -613,7 +628,7 @@ jobs:
         if: always()
         run: |
           rm -f "${RUNNER_TEMP}/clasp-auth.json" "${RUNNER_TEMP}/clasp-project.json"
-          rm -rf "${RUNNER_TEMP}/gas-stage"
+          rm -rf "${RUNNER_TEMP}/gas-stage" "${RUNNER_TEMP}"/gas-remote-manifest-*
 
   package-gas-bundle:
     name: Package & Attest GAS Bundle
