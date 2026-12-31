@@ -670,5 +670,70 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         true
       );
     });
+
+    it('reads gift history from preloaded userProps map with zero PropertiesService RPCs', () => {
+      const preloadedUserProps = {
+        [Observability.GIFT_HISTORY_PROP_KEY]: JSON.stringify([
+          {
+            timestamp: '2026-06-01T10:00:00.000Z',
+            eventId: 'evt-preloaded-1',
+            recipientName: 'Jordan',
+            celebrationType: 'birthday',
+            eventDate: '2026-06-02',
+            year: 2026,
+            giftName: 'Sunflowers',
+            status: 'sent',
+          },
+          {
+            timestamp: '2026-07-01T10:00:00.000Z',
+            eventId: 'evt-preloaded-2',
+            recipientName: 'Taylor',
+            celebrationType: 'anniversary',
+            eventDate: '2026-07-02',
+            year: 2026,
+            giftName: 'Orchids',
+            status: 'sent',
+          },
+        ]),
+      };
+
+      const userProps = MockPropertiesService.getUserProperties();
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const getPropsSpy = jest.spyOn(userProps, 'getProperties');
+
+      try {
+        const allHistory = Observability.getGiftHistory(undefined, preloadedUserProps);
+        expect(allHistory).toHaveLength(2);
+        expect(allHistory[0].eventId).toBe('evt-preloaded-2');
+
+        const limited = Observability.getCelebrationHistory(1, preloadedUserProps);
+        expect(limited).toHaveLength(1);
+        expect(limited[0].recipientName).toBe('Taylor');
+
+        const foundFromMap = Observability.findGiftHistoryRecord(
+          { eventId: 'evt-preloaded-1', year: 2026 },
+          preloadedUserProps
+        );
+        expect(foundFromMap?.giftName).toBe('Sunflowers');
+
+        const foundFromArray = Observability.findGiftHistoryRecord(
+          { eventId: 'evt-preloaded-2', year: 2026 },
+          allHistory
+        );
+        expect(foundFromArray?.giftName).toBe('Orchids');
+
+        expect(
+          Observability.isCelebrationGiftSent(
+            { eventId: 'evt-preloaded-1', year: 2026 },
+            preloadedUserProps
+          )
+        ).toBe(true);
+        expect(getPropSpy).not.toHaveBeenCalled();
+        expect(getPropsSpy).not.toHaveBeenCalled();
+      } finally {
+        getPropSpy.mockRestore();
+        getPropsSpy.mockRestore();
+      }
+    });
   });
 });
