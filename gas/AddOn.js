@@ -10,7 +10,7 @@
  * - Renders personalized greeting with 1-tap WhatsApp and Email deep-links
  */
 
-/* global CardService, Calendar, PropertiesService, ScriptApp, LockService, Observability, Utilities */
+/* global CardService, Calendar, CacheService, PropertiesService, ScriptApp, LockService, Observability, Session, Utilities */
 
 var MANUAL_SYNC_BUDGET_MS = 3500;
 var MANUAL_SYNC_MAX_ENRICH = 10;
@@ -252,13 +252,65 @@ function getBatchSyncHelper() {
   return helper;
 }
 
+var PRIMARY_CALENDAR_META_CACHE_KEY = 'autogifter_primary_calendar_meta_v1';
+
+/**
+ * Resolves the ReminderHelper module in both Node.js and Google Apps Script.
+ *
+ * @return {Object|null}
+ */
+function getReminderHelper() {
+  return _reminderHelper || (typeof ReminderHelper !== 'undefined' ? ReminderHelper : null);
+}
+
+/**
+ * Shared primary calendar metadata lookup helper.
+ * Checks module memory first, then CacheService.getUserCache() (1-hour TTL),
+ * before fetching only `id` and `timeZone` via a single masked
+ * Calendar.CalendarList.get('primary', { fields: 'id,timeZone' }) RPC.
+ *
+ * @param {{ requireId?: boolean }} [options]
+ * @return {{ id?: string, timeZone?: string, idChecked?: boolean }|null}
+ */
+function getPrimaryCalendarMetadata(options) {
+  var helper = getReminderHelper();
+  if (helper && typeof helper.getPrimaryCalendarMetadata === 'function') {
+    return helper.getPrimaryCalendarMetadata(options);
+  }
+  return null;
+}
+
+/**
+ * Clears cached primary calendar identity and timezone from module memory and UserCache.
+ */
+function clearPrimaryCalendarMetadataCache() {
+  var helper = getReminderHelper();
+  if (helper && typeof helper.resetCache === 'function') {
+    helper.resetCache();
+  }
+  try {
+    if (
+      typeof CacheService !== 'undefined' &&
+      CacheService &&
+      typeof CacheService.getUserCache === 'function'
+    ) {
+      var userCache = CacheService.getUserCache();
+      if (userCache && typeof userCache.remove === 'function') {
+        var cacheKey =
+          (helper && helper.PRIMARY_CALENDAR_META_CACHE_KEY) || PRIMARY_CALENDAR_META_CACHE_KEY;
+        userCache.remove(cacheKey);
+      }
+    }
+  } catch (_) {}
+}
+
 /**
  * Resolves the user's primary Google Calendar timezone with fallback to Session.getScriptTimeZone().
  *
  * @return {string}
  */
 function resolveUserTimeZone() {
-  var helper = _reminderHelper || (typeof ReminderHelper !== 'undefined' ? ReminderHelper : null);
+  var helper = getReminderHelper();
   if (helper && typeof helper.resolveUserTimeZone === 'function') {
     return helper.resolveUserTimeZone();
   }
@@ -3628,6 +3680,9 @@ function onCalendarHomepage(_e) {
     section.addWidget(homeActionBtns);
 
     card.addSection(section);
+    // Warm shared primary calendar metadata (id + timeZone) once so Quick Add and
+    // Account & Authorization reuse module/UserCache without issuing duplicate RPCs.
+    getPrimaryCalendarMetadata();
     card.addSection(
       createQuickAddCelebrationSection({
         collapsible: true,
@@ -4124,30 +4179,34 @@ function createReminderSettingsSection(currentReminders, options) {
 
 /**
  * Resolves the active Google Calendar identity (email address) for display in the Add-on sidebar.
+ * Checks module memory / UserCache and Session user email before issuing any Calendar API RPC,
+ * then uses the shared masked primary calendar metadata lookup before falling back to masked
+ * Calendar.Calendars.get / Calendar.CalendarList.list calls.
  *
  * @return {string}
  */
 function getActiveCalendarIdentity() {
-  try {
-    if (
-      typeof Calendar !== 'undefined' &&
-      Calendar.Calendars &&
-      typeof Calendar.Calendars.get === 'function'
-    ) {
-      var primaryCal = Calendar.Calendars.get('primary');
-      if (primaryCal && typeof primaryCal.id === 'string' && primaryCal.id.indexOf('@') !== -1) {
-        return primaryCal.id.trim();
-      }
-    }
-  } catch (_) {}
+  var helper = getReminderHelper();
+  var cachedMeta =
+    helper && typeof helper.getCachedPrimaryCalendarMetadata === 'function'
+      ? helper.getCachedPrimaryCalendarMetadata()
+      : null;
+
+  if (cachedMeta && typeof cachedMeta.id === 'string' && cachedMeta.id.indexOf('@') !== -1) {
+    return cachedMeta.id.trim();
+  }
 
   try {
-    if (typeof Session !== 'undefined') {
+    if (typeof Session !== 'undefined' && Session) {
       var activeUser = typeof Session.getActiveUser === 'function' ? Session.getActiveUser() : null;
       var activeEmail =
         activeUser && typeof activeUser.getEmail === 'function' ? activeUser.getEmail() : '';
       if (activeEmail && String(activeEmail).indexOf('@') !== -1) {
-        return String(activeEmail).trim();
+        var trimmedActive = String(activeEmail).trim();
+        if (helper && typeof helper.cachePrimaryCalendarMetadata === 'function') {
+          helper.cachePrimaryCalendarMetadata({ id: trimmedActive, idChecked: true });
+        }
+        return trimmedActive;
       }
       var effectiveUser =
         typeof Session.getEffectiveUser === 'function' ? Session.getEffectiveUser() : null;
@@ -4156,7 +4215,37 @@ function getActiveCalendarIdentity() {
           ? effectiveUser.getEmail()
           : '';
       if (effectiveEmail && String(effectiveEmail).indexOf('@') !== -1) {
-        return String(effectiveEmail).trim();
+        var trimmedEffective = String(effectiveEmail).trim();
+        if (helper && typeof helper.cachePrimaryCalendarMetadata === 'function') {
+          helper.cachePrimaryCalendarMetadata({ id: trimmedEffective, idChecked: true });
+        }
+        return trimmedEffective;
+      }
+    }
+  } catch (_) {}
+
+  var primaryMeta = getPrimaryCalendarMetadata({ requireId: true });
+  if (primaryMeta && typeof primaryMeta.id === 'string' && primaryMeta.id.indexOf('@') !== -1) {
+    return primaryMeta.id.trim();
+  }
+  if (primaryMeta && primaryMeta.idChecked === true) {
+    return 'Primary Google Calendar';
+  }
+
+  try {
+    if (
+      typeof Calendar !== 'undefined' &&
+      Calendar &&
+      Calendar.Calendars &&
+      typeof Calendar.Calendars.get === 'function'
+    ) {
+      var primaryCal = Calendar.Calendars.get('primary', { fields: 'id' });
+      if (primaryCal && typeof primaryCal.id === 'string' && primaryCal.id.indexOf('@') !== -1) {
+        var trimmedCalId = primaryCal.id.trim();
+        if (helper && typeof helper.cachePrimaryCalendarMetadata === 'function') {
+          helper.cachePrimaryCalendarMetadata({ id: trimmedCalId, idChecked: true });
+        }
+        return trimmedCalId;
       }
     }
   } catch (_) {}
@@ -4164,10 +4253,14 @@ function getActiveCalendarIdentity() {
   try {
     if (
       typeof Calendar !== 'undefined' &&
+      Calendar &&
       Calendar.CalendarList &&
       typeof Calendar.CalendarList.list === 'function'
     ) {
-      var calList = Calendar.CalendarList.list();
+      var calList = Calendar.CalendarList.list({
+        maxResults: CALENDAR_LIST_MAX_RESULTS,
+        fields: CALENDAR_LIST_FIELDS,
+      });
       var items = calList && Array.isArray(calList.items) ? calList.items : [];
       for (var i = 0; i < items.length; i++) {
         if (
@@ -4176,7 +4269,11 @@ function getActiveCalendarIdentity() {
           typeof items[i].id === 'string' &&
           items[i].id.indexOf('@') !== -1
         ) {
-          return items[i].id.trim();
+          var trimmedListId = items[i].id.trim();
+          if (helper && typeof helper.cachePrimaryCalendarMetadata === 'function') {
+            helper.cachePrimaryCalendarMetadata({ id: trimmedListId, idChecked: true });
+          }
+          return trimmedListId;
         }
       }
     }
@@ -4242,6 +4339,7 @@ function createAccountAuthorizationSection(options) {
  */
 function onForceReauthorization(e) {
   try {
+    clearPrimaryCalendarMetadataCache();
     forceReauthorization();
     var refreshedCard = onCalendarHomepage(e);
     var nav = CardService.newNavigation().updateCard(refreshedCard);
@@ -9692,6 +9790,8 @@ if (typeof module !== 'undefined' && module.exports) {
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
     getReminderMinutesForHour: getReminderMinutesForHour,
     resolveUserTimeZone: resolveUserTimeZone,
+    getPrimaryCalendarMetadata: getPrimaryCalendarMetadata,
+    clearPrimaryCalendarMetadataCache: clearPrimaryCalendarMetadataCache,
     resetFormatterCaches: resetFormatterCaches,
     getLocalWallClockDate: getLocalWallClockDate,
     getEventStartDateForPolicy: getEventStartDateForPolicy,
