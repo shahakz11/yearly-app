@@ -135,10 +135,160 @@ describe('Shared PII Redaction Pipeline (shared/piiRedactor.js)', () => {
     expect(serialized).not.toContain('Prefers experiences over mugs');
   });
 
+  it('scrubs Google OAuth2 ya29.* tokens, Bearer headers, JWTs, and raw access_token/refresh_token bodies', () => {
+    const oauthToken = 'ya29.a0AfH6SMBx9K8mN2pQ5rT7vW1xY3zA4bC6dE8fG0hI';
+    const jwt =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiZW1haWwiOiJ1c2VyQGV4YW1wbGUuY29tIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
+    const refreshToken = '1//0gXYZ9876543210abcdef';
+
+    const oauthLog = PiiRedactor.redactString(`OAuth failure with token ${oauthToken}.`);
+    expect(oauthLog).toBe('OAuth failure with token [REDACTED_SECRET].');
+    expect(oauthLog).not.toContain('ya29.');
+
+    const bearerJwtLog = PiiRedactor.redactString(`Authorization: Bearer ${jwt}`);
+    expect(bearerJwtLog).toBe('Authorization: Bearer [REDACTED_SECRET]');
+    expect(bearerJwtLog).not.toContain('eyJhbGci');
+
+    const bearerOpaqueLog = PiiRedactor.redactString('Header Bearer tok_live_9876543210abcdef');
+    expect(bearerOpaqueLog).toBe('Header Bearer [REDACTED_SECRET]');
+    expect(bearerOpaqueLog).not.toContain('tok_live_9876543210abcdef');
+
+    const bareJwtLog = PiiRedactor.redactString(`Decoded payload from ${jwt} failed`);
+    expect(bareJwtLog).toBe('Decoded payload from [REDACTED_SECRET] failed');
+    expect(bareJwtLog).not.toContain('eyJhbGci');
+
+    const formBodyLog = PiiRedactor.redactString(
+      `POST /token body: access_token=${oauthToken}&refresh_token=${refreshToken}&token_type=Bearer`
+    );
+    expect(formBodyLog).toBe(
+      'POST /token body: access_token=[REDACTED_SECRET]&refresh_token=[REDACTED_SECRET]&token_type=Bearer'
+    );
+    expect(formBodyLog).not.toContain(oauthToken);
+    expect(formBodyLog).not.toContain(refreshToken);
+
+    const jsonBodyLog = PiiRedactor.redactString(
+      `{"access_token": "${oauthToken}", "refresh_token": "${refreshToken}", "expires_in": 3600}`
+    );
+    expect(jsonBodyLog).not.toContain(oauthToken);
+    expect(jsonBodyLog).not.toContain(refreshToken);
+    expect(jsonBodyLog).toContain('[REDACTED_SECRET]');
+    expect(jsonBodyLog).toContain('"expires_in": 3600');
+
+    // Structured object keys for access_token / refresh_token
+    const objRedacted = PiiRedactor.redactObject({
+      access_token: 'short-tok',
+      refresh_token: 'short-ref',
+      status: 200,
+    });
+    expect(objRedacted.access_token).toBe('[REDACTED_SECRET]');
+    expect(objRedacted.refresh_token).toBe('[REDACTED_SECRET]');
+    expect(objRedacted.status).toBe(200);
+  });
+
+  it('captures multi-word unquoted names in KV_NAME_RE up to delimiters without leaking surnames', () => {
+    expect(PiiRedactor.redactString('recipient: Sarah Connor, celebrant=Juan Carlos Mendez')).toBe(
+      'recipient:[REDACTED_NAME], celebrant=[REDACTED_NAME]'
+    );
+
+    expect(PiiRedactor.redactString('recipient: Sarah Connor | traceId=abc123')).toBe(
+      'recipient:[REDACTED_NAME] | traceId=abc123'
+    );
+
+    expect(PiiRedactor.redactString('{recipientName: Elena Maria Rostova}')).toBe(
+      '{recipientName:[REDACTED_NAME]}'
+    );
+
+    expect(PiiRedactor.redactString('[celebrantName=Jean Luc Picard]')).toBe(
+      '[celebrantName=[REDACTED_NAME]]'
+    );
+
+    expect(PiiRedactor.redactString('(recipient: Maria Garcia); status=ok')).toBe(
+      '(recipient:[REDACTED_NAME]); status=ok'
+    );
+
+    expect(PiiRedactor.redactString('recipient: Sarah Connor\nstatus=200')).toBe(
+      'recipient:[REDACTED_NAME]\nstatus=200'
+    );
+
+    // Idempotent on already-redacted output
+    const once = PiiRedactor.redactString('recipient: Sarah Connor, celebrant=Juan Carlos Mendez');
+    expect(PiiRedactor.redactString(once)).toBe(once);
+  });
+
+  it('scrubs multilingual celebration titles across es, fr, de, it, pt, and he locales', () => {
+    const cases: Array<{ input: string; leaked: string[] }> = [
+      // Spanish
+      { input: 'Failed syncing Cumpleaños de Valentina', leaked: ['Valentina'] },
+      { input: 'Event Cumple de Carlos Mendez, status=500', leaked: ['Carlos', 'Mendez'] },
+      { input: 'Aniversario de bodas de Ana y Luis', leaked: ['Ana', 'Luis'] },
+      // French
+      { input: 'Sync error on Anniversaire de Camille', leaked: ['Camille'] },
+      { input: "Sync error on Anniversaire d'Antoine", leaked: ['Antoine'] },
+      { input: 'Anniversaire de mariage de Claire et Paul', leaked: ['Claire', 'Paul'] },
+      { input: 'Joyeux anniversaire Léa', leaked: ['Léa'] },
+      { input: 'Départ à la retraite de Marc', leaked: ['Marc'] },
+      // German
+      { input: 'Error on Geburtstag von Max Müller', leaked: ['Max', 'Müller'] },
+      { input: 'Annas Geburtstag', leaked: ['Annas'] },
+      { input: 'Annas 30. Geburtstag', leaked: ['Annas'] },
+      { input: 'Hochzeitstag von Anna und Tom', leaked: ['Anna', 'Tom'] },
+      // Italian
+      { input: 'Compleanno di Giulia Rossi', leaked: ['Giulia', 'Rossi'] },
+      { input: 'Buon compleanno Matteo!', leaked: ['Matteo'] },
+      { input: 'Anniversario di Marco e Sara', leaked: ['Marco', 'Sara'] },
+      // Portuguese
+      { input: 'Aniversário de João Silva', leaked: ['João', 'Silva'] },
+      { input: 'Aniversário da Maria Oliveira', leaked: ['Maria', 'Oliveira'] },
+      // Hebrew
+      { input: 'יום הולדת 40 לנועה', leaked: ['נועה'] },
+      { input: 'יום הולדת לשי בוש', leaked: ['שי', 'בוש'] },
+      { input: 'יומולדת של דנה', leaked: ['דנה'] },
+      { input: 'יום נישואין של דני ומיכל', leaked: ['דני', 'מיכל'] },
+    ];
+
+    for (const tc of cases) {
+      const redacted = PiiRedactor.redactString(tc.input);
+      expect(redacted).toContain('[REDACTED_EVENT_TITLE]');
+      for (const fragment of tc.leaked) {
+        expect(redacted).not.toContain(fragment);
+      }
+    }
+  });
+
+  it('preserves non-PII log messages, safe telemetry fields, and runs in linear time on long strings', () => {
+    const safeMessages = [
+      'Calendar sync completed in 142ms (count=12, locale=fr)',
+      'Missing Bearer Token in request headers',
+      'Invalid bearer header format detected',
+      'Meeting with engineering team on Monday at 10:00',
+      'Fetched 5 events from primary calendar',
+    ];
+    for (const msg of safeMessages) {
+      expect(PiiRedactor.redactString(msg)).toBe(msg);
+    }
+
+    const longInput = 'status=ok '.repeat(5000) + 'ya29.a0AfH6SMBx9K8mN2pQ5rT7vW1xY3zA4bC6dE8fG0hI';
+    const start = Date.now();
+    const redacted = PiiRedactor.redactString(longInput);
+    const elapsedMs = Date.now() - start;
+    expect(redacted).not.toContain('ya29.');
+    expect(redacted).toContain('[REDACTED_SECRET]');
+    expect(elapsedMs).toBeLessThan(1000);
+  });
+
   describe.each([
     ['extension/core/piiRedactor.js', require('../../extension/core/piiRedactor.js')],
     ['gas/PiiRedactor.js', require('../../gas/PiiRedactor.js')],
   ])('Synced runtime target parity & branch coverage (%s)', (_label, Redactor) => {
+    it('scrubs tokens, unquoted multi-word names, and multilingual titles identically on synced bundles', () => {
+      expect(
+        Redactor.redactString(
+          'Authorization: Bearer ya29.a0AfH6SMBx1234567890, recipient: Sarah Connor, Cumpleaños de Valentina, יום הולדת לשי בוש'
+        )
+      ).toBe(
+        'Authorization: Bearer [REDACTED_SECRET], recipient:[REDACTED_NAME], [REDACTED_EVENT_TITLE], [REDACTED_EVENT_TITLE]'
+      );
+    });
     it('sanitizes edge-case URLs including non-http protocols, invalid strings, and empty values', () => {
       expect(Redactor.sanitizeUrl(null)).toBe('unknown');
       expect(Redactor.sanitizeUrl('   ')).toBe('unknown');
