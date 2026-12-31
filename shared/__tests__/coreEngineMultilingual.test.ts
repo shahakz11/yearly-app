@@ -237,4 +237,180 @@ describe('CoreEngine Multilingual Locale Rule Table & Ordered Anniversary Preced
       }
     });
   });
+
+  describe('Standalone Weddings, Corporate/Emoji/Boilerplate Guards & Two-Pass Holiday Precedence', () => {
+    it('classifies standalone French, Italian, and Hebrew weddings as anniversary with exact recipient names', () => {
+      const weddings: Array<[string, string]> = [
+        ['Mariage de Claire et Thomas', 'Claire et Thomas'],
+        ['Matrimonio di Matteo e Chiara', 'Matteo e Chiara'],
+        ['חתונה של עומר ותמר', 'עומר ותמר'],
+      ];
+
+      for (const [title, expectedName] of weddings) {
+        const res = sharedCore.classifyEvent(title);
+        expect(res.isCelebration).toBe(true);
+        expect(res.celebrationType).toBe('anniversary');
+        expect(res.occasionCategory).toBe('anniversary');
+        expect(res.recipientName).toBe(expectedName);
+        expect(gasCore.classifyEvent(title)).toEqual(res);
+        expect(extCore.classifyEvent(title)).toEqual(res);
+      }
+    });
+
+    it('rejects corporate events, ambiguous meal/drink emojis, non-birth born titles, and booking-note thank-yous', () => {
+      const negatives: Array<[string, string?]> = [
+        ['Q4 Anniversary Roadmap Review'],
+        ['Q3 Product Milestone'],
+        ['Sales Promotion Strategy'],
+        ['Dinner with Alex 🍽️'],
+        ['Coffee & Donuts 🍩'],
+        ['Drinks with friends 🍾'],
+        ['Business lunch 👔'],
+        ['Haircut', 'Thank you for booking with us! Confirmation #12345'],
+        ['Table at Bistro', 'Thank you for your reservation. Booking ID 9876.'],
+        ['Born to Run Book Club'],
+        ['A Star Is Born Screening'],
+      ];
+
+      for (const [title, notes] of negatives) {
+        const res = sharedCore.classifyEvent(title, notes);
+        expect(res.isCelebration).toBe(false);
+        expect(res.celebrationType).toBeNull();
+        expect(res.recipientName).toBeNull();
+        expect(gasCore.classifyEvent(title, notes)).toEqual(res);
+        expect(extCore.classifyEvent(title, notes)).toEqual(res);
+      }
+    });
+
+    it('evaluates holiday keywords before holiday emojis so Boss Day beats Father Day necktie emoji', () => {
+      const bossDay = sharedCore.classifyEvent("Happy Boss's Day 👔");
+      expect(bossDay.isCelebration).toBe(true);
+      expect(bossDay.celebrationType).toBe('boss_day');
+      expect(gasCore.classifyEvent("Happy Boss's Day 👔")).toEqual(bossDay);
+      expect(extCore.classifyEvent("Happy Boss's Day 👔")).toEqual(bossDay);
+    });
+
+    it('extracts accented, s-apostrophe, German non-possessive -s, holiday-prep, Hebrew greeting, and Unicode names', () => {
+      const cases: Array<[string, string]> = [
+        ['Name: José García', 'José García'],
+        ["Lucas' Birthday", 'Lucas'],
+        ['Lukas Geburtstag', 'Lukas'],
+        ["Mother's Day Brunch for Mom", 'Mom'],
+        ['Hochzeitstag Jonas & Mia', 'Jonas & Mia'],
+        ['Vatertag mit Papa', 'Papa'],
+        ['יום הולדת שמח דני', 'דני'],
+        ['Anna & Toms Hochzeitstag', 'Anna & Tom'],
+        ['Maya B-Day', 'Maya'],
+        ['Tom Retirement', 'Tom'],
+        ['Jessica Baby Shower', 'Jessica'],
+        ['Max Geburtstag', 'Max'],
+        ['Иван Петров', 'Иван Петров'],
+        ['أحمد علي', 'أحمد علي'],
+        ['田中太郎', '田中太郎'],
+        ['Name: 田中太郎', '田中太郎'],
+      ];
+
+      for (const [input, expectedName] of cases) {
+        expect(sharedCore.extractRecipientName(input)).toBe(expectedName);
+        expect(gasCore.extractRecipientName(input)).toBe(expectedName);
+        expect(extCore.extractRecipientName(input)).toBe(expectedName);
+      }
+    });
+
+    it('scores >=95% F1, 0 corporate/boilerplate FPs, and >=23/25 exact recipient names on a 50-case multilingual & adversarial benchmark', () => {
+      const positives: Array<{ title: string; notes?: string; type: string; name: string }> = [
+        { title: 'Mariage de Claire et Thomas', type: 'anniversary', name: 'Claire et Thomas' },
+        { title: 'Matrimonio di Matteo e Chiara', type: 'anniversary', name: 'Matteo e Chiara' },
+        { title: 'חתונה של עומר ותמר', type: 'anniversary', name: 'עומר ותמר' },
+        { title: "Lucas' Birthday", type: 'birthday', name: 'Lucas' },
+        { title: 'Lukas Geburtstag', type: 'birthday', name: 'Lukas' },
+        { title: "Mother's Day Brunch for Mom", type: 'mothers_day', name: 'Mom' },
+        { title: 'Hochzeitstag Jonas & Mia', type: 'anniversary', name: 'Jonas & Mia' },
+        { title: 'Vatertag mit Papa', type: 'fathers_day', name: 'Papa' },
+        { title: 'Birthday', notes: 'Name: José García', type: 'birthday', name: 'José García' },
+        { title: 'יום הולדת שמח דני', type: 'birthday', name: 'דני' },
+        { title: 'Cumpleaños de Sofía 🎂', type: 'birthday', name: 'Sofía' },
+        { title: 'Joyeux anniversaire Chloé', type: 'birthday', name: 'Chloé' },
+        { title: 'Buon compleanno Luca!', type: 'birthday', name: 'Luca' },
+        { title: 'Annas 30. Geburtstag', type: 'birthday', name: 'Anna' },
+        { title: 'Anna & Toms Hochzeitstag', type: 'anniversary', name: 'Anna & Tom' },
+        { title: 'Départ à la retraite de Marc', type: 'milestone', name: 'Marc' },
+        { title: 'Thank you dinner for Alex', type: 'thank_you', name: 'Alex' },
+        { title: 'Maya B-Day', type: 'birthday', name: 'Maya' },
+        { title: 'Tom Retirement', type: 'milestone', name: 'Tom' },
+        { title: 'Jessica Baby Shower', type: 'milestone', name: 'Jessica' },
+        { title: 'Birthday', notes: 'Иван Петров', type: 'birthday', name: 'Иван Петров' },
+        { title: 'Birthday', notes: 'أحمد علي', type: 'birthday', name: 'أحمد علي' },
+        { title: 'Birthday', notes: '田中太郎', type: 'birthday', name: '田中太郎' },
+        {
+          title: "Sarah & David's Wedding Anniversary 💍",
+          type: 'anniversary',
+          name: 'Sarah & David',
+        },
+        { title: 'יום הולדת 40 לנועה', type: 'birthday', name: 'נועה' },
+      ];
+
+      const negatives: Array<{ title: string; notes?: string }> = [
+        { title: 'Q4 Anniversary Roadmap Review' },
+        { title: 'Q3 Product Milestone' },
+        { title: 'Sales Promotion Strategy' },
+        { title: 'Dinner with Alex 🍽️' },
+        { title: 'Coffee & Donuts 🍩' },
+        { title: 'Drinks with friends 🍾' },
+        { title: 'Business lunch 👔' },
+        { title: 'Haircut', notes: 'Thank you for booking with SuperCuts!' },
+        { title: 'Dental Checkup', notes: 'Thank you for scheduling your appointment.' },
+        { title: 'Hotel Stay', notes: 'Thank you for your reservation. Confirmation #4421' },
+        { title: 'Order Pickup', notes: 'Thank you for your order! Receipt attached.' },
+        { title: 'Born to Run Book Club' },
+        { title: 'A Star Is Born Screening' },
+        { title: 'Q1 Sales Strategy Kickoff' },
+        { title: 'Q2 Product Roadmap Milestone' },
+        { title: 'Marketing Campaign Promotion' },
+        { title: 'Enterprise Pipeline Review' },
+        { title: 'Corporate OKR Planning' },
+        { title: 'Revenue Forecast Sync' },
+        { title: 'Quarterly KPI Review' },
+        { title: 'Breakfast & Eggs 🥚' },
+        { title: 'Spring Park Walk 🌸' },
+        { title: 'Autumn Hike 🍂' },
+        { title: 'Open House Tour 🏡' },
+        { title: 'Pediatrician Checkup 👶' },
+      ];
+
+      expect(positives).toHaveLength(25);
+      expect(negatives).toHaveLength(25);
+
+      let tp = 0;
+      let fn = 0;
+      let exactNames = 0;
+      for (const tc of positives) {
+        const res = sharedCore.classifyEvent(tc.title, tc.notes);
+        if (res.isCelebration && res.celebrationType === tc.type) {
+          tp += 1;
+        } else {
+          fn += 1;
+        }
+        if (res.recipientName === tc.name) {
+          exactNames += 1;
+        }
+      }
+
+      let fp = 0;
+      for (const tc of negatives) {
+        const res = sharedCore.classifyEvent(tc.title, tc.notes);
+        if (res.isCelebration) {
+          fp += 1;
+        }
+      }
+
+      const precision = tp / (tp + fp);
+      const recall = tp / (tp + fn);
+      const f1 = (2 * precision * recall) / (precision + recall);
+
+      expect(fp).toBe(0);
+      expect(f1).toBeGreaterThanOrEqual(0.95);
+      expect(exactNames).toBeGreaterThanOrEqual(23);
+    });
+  });
 });
