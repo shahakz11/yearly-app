@@ -963,9 +963,21 @@ body {
   padding-right: 6px;
 }
 
+.card-accordion-heading {
+  margin: 0;
+  padding: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
 .card-accordion-trigger {
   appearance: none;
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
   min-height: 62px;
   padding: 10px 6px 10px 12px;
@@ -1002,7 +1014,8 @@ body {
   flex: 1 1 auto;
 }
 
-.card-recipient-info h3 {
+.card-recipient-info h3,
+.card-recipient-name {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--popup-text-primary, #0f172a);
@@ -1098,6 +1111,13 @@ body {
 }
 
 .card-subtab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popup-address-delivery-panel,
+.popup-gift-panels-wrap {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2266,9 +2286,13 @@ body {
 
 .toggle-switch input {
   opacity: 0;
-  width: 0;
-  height: 0;
   position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  z-index: 1;
 }
 
 .toggle-slider {
@@ -2276,6 +2300,7 @@ body {
   inset: 0;
   background-color: #cbd5e1;
   border-radius: 9999px;
+  pointer-events: none;
   transition: background-color 0.2s ease;
 }
 
@@ -3326,7 +3351,8 @@ textarea:focus-visible,
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
   }
 
-  .card-recipient-info h3 {
+  .card-recipient-info h3,
+  .card-recipient-name {
     color: var(--popup-text-primary);
   }
 
@@ -4374,15 +4400,392 @@ textarea:focus-visible,
 }
 
 .sent-history-list {
-  padding: 4px 12px 10px;
+  padding: 10px 12px 12px;
   border-top: 1px solid var(--popup-border, #e2e8f0);
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  background: var(--popup-surface-subtle, #faf8ff);
+}
+
+.gift-tracker-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gift-tracker-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.gift-tracker-search-icon {
+  position: absolute;
+  left: 10px;
+  width: 15px;
+  height: 15px;
+  color: var(--popup-text-muted, #64748b);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gift-tracker-search-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.gift-tracker-search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px 0 32px;
+  border-radius: 8px;
+  border: 1px solid var(--popup-border-strong, #e5bdbe);
+  background: var(--popup-surface, #ffffff);
+  color: var(--popup-text-primary, #131b2e);
+  font-size: 12px;
+  line-height: 16px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.gift-tracker-search-input:focus {
+  outline: none;
+  border-color: var(--yearly-rose-primary, #e11d48);
+  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.16);
+}
+
+.gift-tracker-filter-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.gift-tracker-filter-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.gift-tracker-filter-chip {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--popup-border-strong, #e5bdbe);
+  background: var(--popup-surface, #ffffff);
+  color: var(--popup-text-secondary, #5c3f40);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.gift-tracker-filter-chip:hover {
+  background: var(--popup-surface-subtle, #f2f3ff);
+}
+
+.gift-tracker-filter-chip.active {
+  background: var(--yearly-rose-primary, #e11d48);
+  border-color: var(--yearly-rose-primary, #e11d48);
+  color: #ffffff;
+}
+
+.gift-tracker-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gift-tracker-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--popup-text-muted, #64748b);
+}
+
+.sent-history-item.gift-tracker-card {
+  background: var(--popup-surface, #ffffff);
+  border: 1px solid var(--popup-border-strong, #e5bdbe);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s ease;
+}
+
+.sent-history-item.gift-tracker-card:hover {
+  border-color: var(--popup-border-strong, #906f70);
+}
+
+.gift-tracker-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gift-tracker-card-title-col {
+  min-width: 0;
+  flex: 1;
+}
+
+.gift-tracker-recipient {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--popup-text-primary, #131b2e);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gift-tracker-subtitle {
+  margin: 1px 0 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--popup-text-secondary, #5c3f40);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gift-tracker-meta {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--popup-text-muted, #5c3f40);
+}
+
+.gift-tracker-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gift-tracker-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.1s ease;
+}
+
+.gift-tracker-status-pill:hover {
+  opacity: 0.9;
+}
+
+.gift-tracker-status-pill:active {
+  transform: scale(0.97);
+}
+
+.gift-tracker-status-pill--ordered {
+  background: #f2f3ff;
+  color: #5c3f40;
+}
+
+.gift-tracker-status-pill--shipped {
+  background: rgba(255, 218, 218, 0.7);
+  color: #b80035;
+}
+
+.gift-tracker-status-pill--delivered {
+  background: rgba(130, 245, 193, 0.4);
+  color: #00714e;
+}
+
+.gift-tracker-status-pill--thanked {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.gift-tracker-tracking-actions {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
 }
 
-.sent-history-item {
-  padding: 4px 0;
+.gift-tracker-track-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--popup-text-secondary, #5c3f40);
+  text-decoration: none;
+}
+
+.gift-tracker-track-link:hover {
+  color: var(--yearly-rose-hover, #b80035);
+  text-decoration: underline;
+}
+
+.gift-tracker-inline-link {
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--popup-text-secondary, #5c3f40);
+  cursor: pointer;
+}
+
+.gift-tracker-inline-link:hover {
+  color: var(--yearly-rose-hover, #b80035);
+  text-decoration: underline;
+}
+
+.gift-tracker-note-box {
+  background: rgba(255, 218, 218, 0.3);
+  border: 1px solid #ffdada;
+  border-radius: 8px;
+  padding: 7px 10px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gift-tracker-note-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  font-style: italic;
+  color: var(--popup-text-primary, #131b2e);
+  word-break: break-word;
+}
+
+.gift-tracker-edit-note-btn {
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--yearly-rose-hover, #b80035);
+  cursor: pointer;
+}
+
+.gift-tracker-edit-note-btn:hover {
+  text-decoration: underline;
+}
+
+.gift-tracker-inline-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--popup-surface-subtle, #f8fafc);
+  border: 1px solid var(--popup-border, #e2e8f0);
+}
+
+.gift-tracker-inline-input {
+  width: 100%;
+  height: 30px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--popup-border-strong, #cbd5e1);
+  background: var(--popup-surface, #ffffff);
+  color: var(--popup-text-primary, #131b2e);
+  font-size: 12px;
+}
+
+.gift-tracker-inline-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.gift-tracker-save-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: none;
+  background: var(--yearly-rose-primary, #e11d48);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gift-tracker-cancel-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--popup-border-strong, #cbd5e1);
+  background: transparent;
+  color: var(--popup-text-secondary, #475569);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gift-tracker-feedback {
+  font-size: 11px;
+  font-weight: 600;
+  color: #00714e;
+}
+
+.gift-tracker-feedback--error {
+  color: #ba1a1a;
+}
+
+.gift-tracker-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.gift-tracker-footer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gift-tracker-send-again-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--yearly-rose-primary, #e11d48);
+  color: var(--yearly-rose-hover, #b80035);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+.gift-tracker-send-again-btn:hover {
+  background: rgba(255, 218, 218, 0.35);
+}
+
+.gift-tracker-undo-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--popup-text-muted, #5c3f40);
+  cursor: pointer;
+}
+
+.gift-tracker-undo-btn:hover {
+  color: var(--popup-text-primary, #131b2e);
+  text-decoration: underline;
 }
 
 .sent-history-item-text {
