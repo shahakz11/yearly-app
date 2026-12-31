@@ -2163,25 +2163,25 @@
 
       if (cat === 'all' || cat === 'flowers') {
         var bs = getBestsellers(occ, Infinity, o.referenceDate);
-        var fl = [];
+        var floralCandidates = [];
         for (var f = 0; f < bs.length; f++) {
           var cand = bs[f];
           var cp = typeof cand.price === 'number' ? cand.price : 0;
           if ((maxP !== null && cp > maxP) || (minP !== null && cp < minP)) continue;
-          fl.push({ i: cand, p: cp, k: f });
+          floralCandidates.push({ item: cand, price: cp, _origIdx: f });
         }
         if (sort === 'price_asc' || sort === 'price_desc') {
-          fl.sort(function (a, b) {
-            var d = sort === 'price_asc' ? a.p - b.p : b.p - a.p;
-            return d !== 0 ? d : a.k - b.k;
+          floralCandidates.sort(function (a, b) {
+            var d = sort === 'price_asc' ? a.price - b.price : b.price - a.price;
+            return d !== 0 ? d : a._origIdx - b._origIdx;
           });
         }
-        if (fl.length > flLimit) {
-          fl = fl.slice(0, flLimit);
+        if (floralCandidates.length > flLimit) {
+          floralCandidates = floralCandidates.slice(0, flLimit);
         }
-        for (var fi = 0; fi < fl.length; fi++) {
-          var b = fl[fi].i;
-          var bp = fl[fi].p;
+        for (var fi = 0; fi < floralCandidates.length; fi++) {
+          var b = floralCandidates[fi].item;
+          var bp = floralCandidates[fi].price;
           var cartUrl = getFloristOneCartUrl(b.id, {
             affiliateId: o.affiliateId,
             surface: surface,

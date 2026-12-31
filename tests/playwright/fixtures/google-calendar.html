@@ -16,6 +16,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 16px;
       padding: 14px 24px;
       background: #ffffff;
       border-bottom: 1px solid #e2e8f0;
@@ -26,6 +27,28 @@
       gap: 10px;
       font-size: 18px;
       font-weight: 700;
+    }
+    .cal-view-switcher {
+      display: inline-flex;
+      gap: 6px;
+      background: #f1f5f9;
+      padding: 4px;
+      border-radius: 8px;
+    }
+    .cal-view-btn {
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .cal-view-btn.active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
     }
     .cal-month {
       font-size: 15px;
@@ -42,6 +65,17 @@
       border-radius: 10px;
       overflow: hidden;
     }
+    .cal-grid.cal-view-week {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .cal-grid.cal-view-day,
+    .cal-grid.cal-view-schedule {
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      padding: 16px;
+      gap: 12px;
+    }
     .cal-cell {
       background: #ffffff;
       min-height: 165px;
@@ -56,22 +90,52 @@
       color: #64748b;
       margin-bottom: 4px;
     }
-    div[data-eventid] {
+    .clipped-slot {
+      position: relative;
+      overflow: hidden;
+      border: 1px dashed #cbd5e1;
+      border-radius: 8px;
+      padding: 6px;
+      max-width: 260px;
+    }
+    .schedule-row {
       display: flex;
       align-items: center;
+      gap: 14px;
+      padding: 10px 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+    }
+    .schedule-date {
+      min-width: 90px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #475569;
+    }
+    div[data-eventid],
+    button[data-eventid],
+    button[data-eventchip] {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      border: none;
+      text-align: left;
       padding: 5px 8px;
       border-radius: 6px;
+      font-family: inherit;
       font-size: 13px;
       font-weight: 500;
       cursor: pointer;
       background: #e0f2fe;
       color: #0c4a6e;
     }
-    div[data-eventid].work-event {
+    div[data-eventid].work-event,
+    button[data-eventid].work-event {
       background: #f1f5f9;
       color: #334155;
     }
-    div[data-eventid].anniv-event {
+    div[data-eventid].anniv-event,
+    button[data-eventid].anniv-event {
       background: #fce7f3;
       color: #831843;
     }
@@ -80,15 +144,61 @@
       align-items: center;
       gap: 4px;
     }
+    .event-popover {
+      position: fixed;
+      top: 84px;
+      right: 28px;
+      width: 300px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+      padding: 16px;
+      z-index: 900;
+    }
+    .event-popover[hidden] {
+      display: none;
+    }
+    .event-popover-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .event-popover-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .event-popover-close {
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      border-radius: 6px;
+      width: 28px;
+      height: 28px;
+      cursor: pointer;
+    }
+    .event-popover-meta {
+      margin: 0;
+      font-size: 13px;
+      color: #475569;
+    }
   </style>
 </head>
 <body>
   <header class="cal-header">
     <div class="cal-brand">📅 Google Calendar</div>
-    <div class="cal-month">October 2026</div>
+    <nav class="cal-view-switcher" aria-label="Calendar view switcher">
+      <button type="button" class="cal-view-btn active" data-cal-view="month" aria-pressed="true">Month</button>
+      <button type="button" class="cal-view-btn" data-cal-view="week" aria-pressed="false">Week</button>
+      <button type="button" class="cal-view-btn" data-cal-view="day" aria-pressed="false">Day</button>
+      <button type="button" class="cal-view-btn" data-cal-view="schedule" aria-pressed="false">Schedule</button>
+    </nav>
+    <div class="cal-month" id="calActivePeriod">October 2026</div>
   </header>
 
-  <main role="main" class="cal-grid" id="calendarGrid">
+  <main role="main" class="cal-grid" id="calendarGrid" data-active-view="month">
     <div class="cal-cell">
       <div class="cal-day-label">Mon 12</div>
       <div
@@ -160,5 +270,191 @@
       </div>
     </div>
   </main>
+
+  <template id="tpl-view-week">
+    <div class="cal-cell">
+      <div class="cal-day-label">Mon 12 · Week</div>
+      <button
+        type="button"
+        data-eventid="evt-week-aria-btn"
+        aria-label="Hannah's Birthday 🎂, 9:00am to 10:00am, Monday, October 12, 2026"
+      >
+        <span class="event-title">Hannah's Birthday 🎂</span>
+      </button>
+      <button
+        type="button"
+        class="work-event"
+        data-eventid="evt-week-standup"
+        aria-label="Weekly Engineering Sync, 11:00am to 11:30am, Monday, October 12, 2026"
+      >
+        <span class="event-title">Weekly Engineering Sync</span>
+      </button>
+    </div>
+    <div class="cal-cell">
+      <div class="cal-day-label">Tue 13 · Clipped Slot</div>
+      <div class="clipped-slot" data-testid="clipped-event-wrapper">
+        <button
+          type="button"
+          class="anniv-event"
+          data-eventid="evt-week-clipped"
+          aria-label="Olivia's Anniversary 💍, All day, Tuesday, October 13, 2026"
+        >
+          <span>Olivia's Anniversary 💍</span>
+        </button>
+      </div>
+    </div>
+    <div class="cal-cell">
+      <div class="cal-day-label">Wed 14 · Week</div>
+      <button
+        type="button"
+        class="work-event"
+        data-eventid="evt-week-design"
+        aria-label="Design Critique, 2:00pm to 3:00pm, Wednesday, October 14, 2026"
+      >
+        <span class="event-title">Design Critique</span>
+      </button>
+    </div>
+  </template>
+
+  <template id="tpl-view-day">
+    <div class="cal-day-label">Monday, October 12, 2026 — Day Timeline</div>
+    <button
+      type="button"
+      role="button"
+      data-eventchip="true"
+      data-eventid="evt-day-marcus"
+      aria-label="Marcus's 30th Birthday 🎂, 6:00pm to 9:00pm, Monday, October 12, 2026"
+    >
+      <span>6:00pm</span>
+      <span>Marcus's 30th Birthday 🎂</span>
+    </button>
+    <button
+      type="button"
+      role="button"
+      class="work-event"
+      data-eventchip="true"
+      data-eventid="evt-day-1on1"
+      aria-label="1:1 Check-in, 3:00pm to 3:30pm, Monday, October 12, 2026"
+    >
+      <span>3:00pm</span>
+      <span>1:1 Check-in</span>
+    </button>
+  </template>
+
+  <template id="tpl-view-schedule">
+    <div class="cal-day-label">Upcoming Schedule</div>
+    <div class="schedule-row">
+      <span class="schedule-date">Oct 12, Mon</span>
+      <button
+        type="button"
+        data-eventid="evt-schedule-priya"
+        aria-label="Priya's Birthday 🎂, All day, Monday, October 12, 2026"
+      >
+        <span class="event-title">Priya's Birthday 🎂</span>
+      </button>
+    </div>
+    <div class="schedule-row">
+      <span class="schedule-date">Oct 13, Tue</span>
+      <button
+        type="button"
+        class="work-event"
+        data-eventid="evt-schedule-ops"
+        aria-label="Operations Review, 1:00pm to 2:00pm, Tuesday, October 13, 2026"
+      >
+        <span class="event-title">Operations Review</span>
+      </button>
+    </div>
+  </template>
+
+  <aside
+    id="eventDetailPopover"
+    class="event-popover"
+    role="dialog"
+    aria-labelledby="eventPopoverTitle"
+    hidden
+  >
+    <div class="event-popover-header">
+      <h3 id="eventPopoverTitle" class="event-popover-title">Event Details</h3>
+      <button type="button" id="closePopoverBtn" class="event-popover-close" aria-label="Close event details">&times;</button>
+    </div>
+    <p id="eventPopoverMeta" class="event-popover-meta"></p>
+  </aside>
+
+  <script>
+    (function () {
+      var grid = document.getElementById('calendarGrid');
+      var periodLabel = document.getElementById('calActivePeriod');
+      var popover = document.getElementById('eventDetailPopover');
+      var popoverTitle = document.getElementById('eventPopoverTitle');
+      var popoverMeta = document.getElementById('eventPopoverMeta');
+      var closePopoverBtn = document.getElementById('closePopoverBtn');
+      var initialMonthHtml = grid ? grid.innerHTML : '';
+
+      var periodLabels = {
+        month: 'October 2026',
+        week: 'Oct 12 – 16, 2026 (Week)',
+        day: 'Mon, Oct 12, 2026 (Day)',
+        schedule: 'October 2026 (Schedule)',
+      };
+
+      function switchView(view) {
+        if (!grid) return;
+        if (popover) popover.hidden = true;
+        grid.setAttribute('data-active-view', view);
+        grid.className = 'cal-grid' + (view === 'month' ? '' : ' cal-view-' + view);
+        if (view === 'month') {
+          grid.innerHTML = initialMonthHtml;
+        } else {
+          var tpl = document.getElementById('tpl-view-' + view);
+          grid.innerHTML = tpl ? tpl.innerHTML : initialMonthHtml;
+        }
+        if (periodLabel) {
+          periodLabel.textContent = periodLabels[view] || 'October 2026';
+        }
+        var btns = document.querySelectorAll('.cal-view-btn');
+        for (var i = 0; i < btns.length; i++) {
+          var isActive = btns[i].getAttribute('data-cal-view') === view;
+          btns[i].classList.toggle('active', isActive);
+          btns[i].setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        }
+      }
+
+      document.querySelectorAll('.cal-view-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          switchView(btn.getAttribute('data-cal-view') || 'month');
+        });
+      });
+
+      if (grid) {
+        grid.addEventListener('click', function (e) {
+          var target = e.target;
+          if (!target || typeof target.closest !== 'function') return;
+          if (target.closest('.autogifter-badge')) return;
+          var chip = target.closest('[data-eventid], [data-eventchip]');
+          if (!chip || !popover) return;
+          var label = chip.getAttribute('aria-label') || chip.textContent || 'Calendar Event';
+          if (popoverTitle) {
+            popoverTitle.textContent = label.split(',')[0].trim();
+          }
+          if (popoverMeta) {
+            popoverMeta.textContent = label;
+          }
+          popover.hidden = false;
+        });
+      }
+
+      if (closePopoverBtn && popover) {
+        closePopoverBtn.addEventListener('click', function () {
+          popover.hidden = true;
+        });
+      }
+
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && popover && !popover.hidden) {
+          popover.hidden = true;
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

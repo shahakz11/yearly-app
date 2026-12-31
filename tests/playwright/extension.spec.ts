@@ -66,7 +66,9 @@ interface MockCalendarResponse {
 
 type CalendarApiMockHandler = (
   url: string,
-  headers: Record<string, string>
+  headers: Record<string, string>,
+  method?: string,
+  postData?: string | null
 ) => MockCalendarResponse | null;
 
 test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1–F8)', () => {
@@ -118,7 +120,12 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
         });
       }
       if (url.startsWith('https://www.googleapis.com/calendar/v3/') && calendarApiMock) {
-        const mocked = calendarApiMock(url, route.request().headers());
+        const mocked = calendarApiMock(
+          url,
+          route.request().headers(),
+          route.request().method(),
+          route.request().postData()
+        );
         if (mocked) {
           return route.fulfill({
             status: mocked.status,
@@ -2094,5 +2101,499 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(modalHint).toHaveClass(/error/);
 
     await calPage.close();
+  });
+
+  test('Quick-Add & CSV/ICS Import E2E: form validation, creation persistence, malformed file errors, and bulk CSV/ICS import', async () => {
+    const postPayloads: Array<{ url: string; body: Record<string, any> }> = [];
+    let createdSeq = 0;
+
+    calendarApiMock = (url, _headers, method, postData) => {
+      if (url.includes('/calendars/primary/events') && method === 'POST') {
+        createdSeq += 1;
+        const parsed = postData ? JSON.parse(postData) : {};
+        postPayloads.push({ url, body: parsed });
+        return {
+          status: 200,
+          body: {
+            id: `created-evt-${createdSeq}`,
+            summary: parsed.summary,
+            description: parsed.description || '',
+            start: parsed.start,
+            end: parsed.end,
+            reminders: parsed.reminders,
+            recurrence: parsed.recurrence,
+            htmlLink: `https://calendar.google.com/event?eid=created-${createdSeq}`,
+          },
+        };
+      }
+      if (url.includes('/users/me/calendarList')) {
+        return {
+          status: 200,
+          body: {
+            items: [
+              { id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner' },
+            ],
+          },
+        };
+      }
+      if (url.includes('/events')) {
+        return { status: 200, body: { items: [] } };
+      }
+      return null;
+    };
+
+    const popupPage = await context.newPage();
+    try {
+      await popupPage.setViewportSize({ width: 400, height: 680 });
+      await popupPage.addInitScript(() => {
+        const g = globalThis as any;
+        if (g.chrome && g.chrome.identity) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: any, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('mock-quickadd-oauth-token');
+              return Promise.resolve({ token: 'mock-quickadd-oauth-token' });
+            },
+          });
+        }
+      });
+
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+
+      await popupPage.evaluate(async () => {
+        const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+        localStorage.clear();
+        await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+        );
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set({ autogifter_cached_celebrations: [] }, () => resolve())
+        );
+      });
+      await popupPage.reload({ waitUntil: 'domcontentloaded' });
+
+      // 1. Quick-Add validation on empty name
+      await expect(popupPage.locator('#celebrationCreatorCard')).toBeVisible();
+      await popupPage.locator('#quickAddSaveBtn').click();
+      await expect(popupPage.locator('#quickAddFeedback')).toBeVisible();
+      await expect(popupPage.locator('#quickAddFeedback')).toContainText('recipient name');
+
+      // 2. Quick-Add valid celebration submission & persistence
+      const targetDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+      await popupPage.locator('#quickAddNameInput').fill('Liam Mercer');
+      await popupPage
+        .locator('#quickAddOccasionGroup .occasion-pill-btn[data-occasion="anniversary"]')
+        .click();
+      await popupPage
+        .locator('#quickAddMonthSelect')
+        .selectOption(String(targetDate.getMonth() + 1));
+      await popupPage.locator('#quickAddDaySelect').selectOption(String(targetDate.getDate()));
+      await popupPage.locator('#quickAddSaveBtn').click();
+
+      await expect(popupPage.locator('.celebration-card', { hasText: 'Liam Mercer' })).toHaveCount(
+        1,
+        { timeout: 5000 }
+      );
+      await expect(popupPage.locator('#syncFeedback')).toContainText('Liam Mercer');
+      expect(postPayloads.length).toBe(1);
+      expect(postPayloads[0].body.summary).toContain('Liam Mercer');
+
+      const storedAfterQuickAdd = await popupPage.evaluate(async () => {
+        const g = globalThis as any;
+        return new Promise<any[]>((resolve) =>
+          g.chrome.storage.local.get(['autogifter_cached_celebrations'], (res: any) =>
+            resolve(res.autogifter_cached_celebrations || [])
+          )
+        );
+      });
+      expect(storedAfterQuickAdd.some((c) => c.recipientName === 'Liam Mercer')).toBe(true);
+
+      // 3. Open Import tab & verify malformed CSV error feedback
+      await popupPage.locator('#toggleQuickAddBtn').click();
+      await popupPage.locator('#creatorTabImport').click();
+      await expect(popupPage.locator('#importDropZone')).toBeVisible();
+
+      await popupPage.locator('#importFileInput').setInputFiles({
+        name: 'empty-malformed.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('Name,Date,Occasion\n', 'utf8'),
+      });
+      await expect(popupPage.locator('#importFeedback')).toBeVisible();
+      await expect(popupPage.locator('#importFeedback')).toContainText('No celebration rows found');
+
+      // 4. Upload valid CSV with valid + duplicate + invalid rows, verify preview counts & import
+      const nextMonth = String(((targetDate.getMonth() + 1) % 12) + 1).padStart(2, '0');
+      const dupDateStr = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, '0')}-${String(targetDate.getDate()).padStart(2, '0')}`;
+      const csvContent = [
+        'Name,Date,Occasion',
+        `Nadia Patel,2026-${nextMonth}-14,Birthday`,
+        `Liam Mercer,${dupDateStr},Anniversary`,
+        'Broken Entry,not-a-date,Birthday',
+      ].join('\n');
+
+      await popupPage.locator('#importFileInput').setInputFiles({
+        name: 'celebrations.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(csvContent, 'utf8'),
+      });
+      await expect(popupPage.locator('#importPreviewPanel')).toBeVisible();
+      await expect(popupPage.locator('#importPreviewSummary')).toContainText('1 ready');
+      await expect(popupPage.locator('#importPreviewSummary')).toContainText('1 duplicate');
+      await expect(popupPage.locator('#importPreviewSummary')).toContainText('1 invalid');
+      await expect(popupPage.locator('#importConfirmBtn')).toContainText('Import Selected (1)');
+      await popupPage.screenshot({ path: '/tmp/playwright-quickadd-import.png' });
+
+      await popupPage.locator('#importConfirmBtn').click();
+      await expect(popupPage.locator('.celebration-card', { hasText: 'Nadia Patel' })).toHaveCount(
+        1,
+        { timeout: 5000 }
+      );
+      expect(postPayloads.length).toBe(2);
+
+      // 5. Upload malformed ICS followed by valid ICS and import
+      await popupPage.locator('#toggleQuickAddBtn').click();
+      await popupPage.locator('#creatorTabImport').click();
+
+      await popupPage.locator('#importFileInput').setInputFiles({
+        name: 'broken.ics',
+        mimeType: 'text/calendar',
+        buffer: Buffer.from('BEGIN:VCALENDAR\nNOT_A_VALID_EVENT\nEND:VCALENDAR', 'utf8'),
+      });
+      await expect(popupPage.locator('#importFeedback')).toBeVisible();
+      await expect(popupPage.locator('#importFeedback')).toContainText('No celebration rows found');
+
+      const icsContent = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        `DTSTART;VALUE=DATE:2026${nextMonth}22`,
+        "SUMMARY:Mateo Silva's Birthday",
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n');
+      await popupPage.locator('#importFileInput').setInputFiles({
+        name: 'birthdays.ics',
+        mimeType: 'text/calendar',
+        buffer: Buffer.from(icsContent, 'utf8'),
+      });
+      await expect(popupPage.locator('#importPreviewPanel')).toBeVisible();
+      await expect(popupPage.locator('#importPreviewSummary')).toContainText('1 ready');
+      await expect(popupPage.locator('#importConfirmBtn')).toContainText('Import Selected (1)');
+      await popupPage.locator('#importConfirmBtn').click();
+
+      await expect(popupPage.locator('.celebration-card', { hasText: 'Mateo Silva' })).toHaveCount(
+        1,
+        { timeout: 5000 }
+      );
+      expect(postPayloads.length).toBe(3);
+
+      const storedAfterImport = await popupPage.evaluate(async () => {
+        const g = globalThis as any;
+        return new Promise<any[]>((resolve) =>
+          g.chrome.storage.local.get(['autogifter_cached_celebrations'], (res: any) =>
+            resolve(res.autogifter_cached_celebrations || [])
+          )
+        );
+      });
+      const names = storedAfterImport.map((c) => c.recipientName);
+      expect(names).toEqual(expect.arrayContaining(['Liam Mercer', 'Nadia Patel', 'Mateo Silva']));
+    } finally {
+      calendarApiMock = null;
+      await popupPage.close();
+    }
+  });
+
+  test('Per-event Enrichment & Undo All Recent Edits E2E: patches event, increments undo count, and rolls back on click', async () => {
+    const patchCalls: Array<{ url: string; body: Record<string, any> }> = [];
+
+    calendarApiMock = (url, _headers, method, postData) => {
+      if (url.includes('/calendars/primary/events/evt-enrich-e2e') && method === 'PATCH') {
+        const parsed = postData ? JSON.parse(postData) : {};
+        patchCalls.push({ url, body: parsed });
+        return {
+          status: 200,
+          body: {
+            id: 'evt-enrich-e2e',
+            summary: "Chloe Bennett's Birthday",
+            description: parsed.description ?? '',
+            reminders: parsed.reminders ?? { useDefault: true },
+          },
+        };
+      }
+      return null;
+    };
+
+    const popupPage = await context.newPage();
+    try {
+      await popupPage.setViewportSize({ width: 400, height: 680 });
+      await popupPage.addInitScript(() => {
+        const g = globalThis as any;
+        if (g.chrome && g.chrome.identity) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: any, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('mock-enrich-oauth-token');
+              return Promise.resolve({ token: 'mock-enrich-oauth-token' });
+            },
+          });
+        }
+      });
+
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+
+      const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      await popupPage.evaluate(async (dateStr) => {
+        const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+        localStorage.clear();
+        await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+        );
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set(
+            {
+              autogifter_cached_celebrations: [
+                {
+                  id: 'evt-enrich-e2e',
+                  calendarId: 'primary',
+                  rawTitle: "Chloe Bennett's Birthday",
+                  recipientName: 'Chloe Bennett',
+                  celebrationType: 'birthday',
+                  date: dateStr,
+                  daysUntil: 5,
+                  isAllDay: true,
+                  isReadOnly: false,
+                  hasYearlyLinks: false,
+                  description: 'Bring pistachio cupcakes',
+                  reminders: { useDefault: true },
+                },
+              ],
+            },
+            () => resolve()
+          )
+        );
+      }, futureDate);
+      await popupPage.reload({ waitUntil: 'domcontentloaded' });
+
+      // Open settings first to confirm Undo All Recent Edits starts at (0) disabled
+      await popupPage.locator('#settingsToggleBtn').click();
+      await expect(popupPage.locator('#undoAllRecentEditsBtn')).toContainText(
+        'Undo All Recent Edits (0)'
+      );
+      await expect(popupPage.locator('#undoAllRecentEditsBtn')).toBeDisabled();
+      await popupPage.locator('#closeSettingsBtn').click();
+
+      // Expand Chloe's card and click .btn-enrich-event
+      const chloeCard = popupPage.locator('.celebration-card', { hasText: 'Chloe Bennett' });
+      await expect(chloeCard).toHaveCount(1);
+      await chloeCard.locator('.card-accordion-trigger').click();
+      await chloeCard.locator('[data-subtab="gifts"]').click();
+      const enrichBtn = chloeCard.locator('.btn-enrich-event');
+      await expect(enrichBtn).toBeVisible();
+      await enrichBtn.click();
+
+      await expect(chloeCard.locator('.btn-undo-enrichment')).toBeVisible({ timeout: 5000 });
+      expect(patchCalls.length).toBe(1);
+      expect(patchCalls[0].body.description).toContain('Bring pistachio cupcakes');
+      expect(patchCalls[0].body.description).toContain('floristone.com');
+
+      // Open settings drawer and assert #undoAllRecentEditsBtn updated to (1) enabled
+      await popupPage.locator('#settingsToggleBtn').click();
+      const undoAllBtn = popupPage.locator('#undoAllRecentEditsBtn');
+      await expect(undoAllBtn).toContainText('Undo All Recent Edits (1)');
+      await expect(undoAllBtn).toBeEnabled();
+
+      // Click Undo All Recent Edits and verify rollback PATCH restores original description
+      await undoAllBtn.click();
+      await expect(popupPage.locator('#connectionFeedback')).toContainText('Restored 1', {
+        timeout: 5000,
+      });
+      await expect(undoAllBtn).toContainText('Undo All Recent Edits (0)');
+      await expect(undoAllBtn).toBeDisabled();
+
+      expect(patchCalls.length).toBe(2);
+      expect(patchCalls[1].body.description).toBe('Bring pistachio cupcakes');
+      expect(patchCalls[1].body.reminders).toEqual({ useDefault: true });
+    } finally {
+      calendarApiMock = null;
+      await popupPage.close();
+    }
+  });
+
+  test('Diagnostics Export E2E: downloads valid JSON bundle with schema fields and PII redaction', async () => {
+    const popupPage = await context.newPage();
+    try {
+      await popupPage.setViewportSize({ width: 400, height: 680 });
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+
+      // Seed telemetry logs containing raw PII into chrome.storage.local
+      await popupPage.evaluate(async () => {
+        const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set(
+            {
+              autogifter_telemetry_logs: [
+                {
+                  traceId: 'diag-trace-001',
+                  timestamp: '2026-10-15T12:00:00.000Z',
+                  surface: 'extension_popup',
+                  severity: 'INFO',
+                  component: 'Popup',
+                  message:
+                    "Enriched Elena Rostova's Birthday for elena.rostova@example.com (555-867-5309) at https://calendar.google.com/calendar/r?eid=secret123#frag",
+                  meta: {
+                    recipientName: 'Elena Rostova',
+                    email: 'elena.rostova@example.com',
+                    token: 'super-secret-oauth-token',
+                    outboundClick: true,
+                    partner: 'floristone',
+                  },
+                },
+              ],
+            },
+            () => resolve()
+          )
+        );
+      });
+      await popupPage.reload({ waitUntil: 'domcontentloaded' });
+
+      await popupPage.locator('#settingsToggleBtn').click();
+      await expect(popupPage.locator('#exportDiagnosticsBtn')).toBeVisible();
+
+      const downloadPromise = popupPage.waitForEvent('download');
+      await popupPage.locator('#exportDiagnosticsBtn').click();
+      const download = await downloadPromise;
+
+      expect(download.suggestedFilename()).toMatch(/^yearly-diagnostics-\d{4}-\d{2}-\d{2}\.json$/);
+      const downloadPath = await download.path();
+      expect(downloadPath).toBeTruthy();
+
+      const rawJson = fs.readFileSync(downloadPath!, 'utf8');
+      const bundle = JSON.parse(rawJson);
+
+      expect(typeof bundle.exportedAt).toBe('string');
+      expect(bundle.environment).toEqual(
+        expect.objectContaining({
+          userAgent: expect.any(String),
+          url: expect.any(String),
+        })
+      );
+      expect(typeof bundle.logCount).toBe('number');
+      expect(bundle.logCount).toBeGreaterThanOrEqual(1);
+      expect(bundle.outboundClicks).toBeDefined();
+      expect(Array.isArray(bundle.logs)).toBe(true);
+
+      // Verify PII is fully redacted across the exported JSON payload
+      expect(rawJson).not.toContain('Elena Rostova');
+      expect(rawJson).not.toContain('elena.rostova@example.com');
+      expect(rawJson).not.toContain('555-867-5309');
+      expect(rawJson).not.toContain('super-secret-oauth-token');
+      expect(rawJson).not.toContain('eid=secret123');
+      expect(rawJson).toContain('[REDACTED_EMAIL]');
+      expect(rawJson).toContain('[REDACTED_PHONE]');
+      expect(rawJson).toContain('[REDACTED_NAME]');
+      expect(rawJson).toContain('[REDACTED_SECRET]');
+
+      await expect(popupPage.locator('#connectionFeedback')).toContainText('Diagnostics exported');
+    } finally {
+      await popupPage.close();
+    }
+  });
+
+  test('Multi-View Google Calendar Fixture E2E: Month, Week, Day, and Schedule views with button chips, clipped wrapper, and event popover', async () => {
+    const calPage = await context.newPage();
+    try {
+      await calPage.setViewportSize({ width: 1280, height: 800 });
+      await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'domcontentloaded',
+      });
+
+      // 1. Month view: default div chips get badges and clicking chip opens event detail popover without blocking badge clicks
+      const sarahBadge = calPage.locator(
+        'button.autogifter-badge[data-autogifter-for="evt-sarah-bday"]'
+      );
+      await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+
+      await calPage.locator('[data-eventid="evt-sarah-bday"]').click();
+      await expect(calPage.locator('#eventDetailPopover')).toBeVisible();
+      await expect(calPage.locator('#eventPopoverTitle')).toContainText("Sarah's Birthday");
+      await calPage.locator('#closePopoverBtn').click();
+      await expect(calPage.locator('#eventDetailPopover')).toBeHidden();
+
+      // 2. Week view: <button data-eventid> chips and overflow:hidden clipped slot receive visible badges
+      await calPage.locator('.cal-view-btn[data-cal-view="week"]').click();
+      await expect(calPage.locator('#calendarGrid')).toHaveAttribute('data-active-view', 'week');
+
+      const hannahBadge = calPage.locator(
+        'button[data-eventid="evt-week-aria-btn"] + button.autogifter-badge[data-autogifter-for="evt-week-aria-btn"]'
+      );
+      await expect(hannahBadge).toBeVisible({ timeout: 5000 });
+      await expect(hannahBadge).toHaveAttribute('data-recipient-name', 'Hannah');
+
+      const oliviaBadge = calPage.locator(
+        'button[data-eventid="evt-week-clipped"] + button.autogifter-badge[data-autogifter-for="evt-week-clipped"]'
+      );
+      await expect(oliviaBadge).toBeVisible({ timeout: 5000 });
+      await expect(oliviaBadge).toHaveAttribute('data-recipient-name', 'Olivia');
+      const oliviaBox = await oliviaBadge.boundingBox();
+      expect(oliviaBox).not.toBeNull();
+      expect(oliviaBox!.width).toBeGreaterThanOrEqual(24);
+      expect(oliviaBox!.height).toBeGreaterThanOrEqual(24);
+
+      // Non-celebration <button> chips in Week view receive NO badge
+      await expect(
+        calPage.locator('button.autogifter-badge[data-autogifter-for="evt-week-standup"]')
+      ).toHaveCount(0);
+      await expect(
+        calPage.locator('button.autogifter-badge[data-autogifter-for="evt-week-design"]')
+      ).toHaveCount(0);
+
+      await calPage.screenshot({ path: '/tmp/playwright-multiview-calendar.png' });
+
+      // Clicking badge inside clipped wrapper opens Yearly modal (and does not open the Calendar popover)
+      await oliviaBadge.click();
+      await expect(calPage.locator('#autogifter-modal')).toBeVisible({ timeout: 5000 });
+      await expect(calPage.locator('#eventDetailPopover')).toBeHidden();
+      await calPage.keyboard.press('Escape');
+      await expect(calPage.locator('#autogifter-modal')).toBeHidden();
+
+      // 3. Day view: <button role="button" data-eventchip="true" data-eventid> chip receives badge
+      await calPage.locator('.cal-view-btn[data-cal-view="day"]').click();
+      await expect(calPage.locator('#calendarGrid')).toHaveAttribute('data-active-view', 'day');
+      const marcusBadge = calPage.locator(
+        'button[data-eventid="evt-day-marcus"] + button.autogifter-badge[data-autogifter-for="evt-day-marcus"]'
+      );
+      await expect(marcusBadge).toBeVisible({ timeout: 5000 });
+      await expect(marcusBadge).toHaveAttribute('data-recipient-name', 'Marcus');
+      await expect(
+        calPage.locator('button.autogifter-badge[data-autogifter-for="evt-day-1on1"]')
+      ).toHaveCount(0);
+
+      // 4. Schedule view: agenda <button data-eventid> chip receives badge
+      await calPage.locator('.cal-view-btn[data-cal-view="schedule"]').click();
+      await expect(calPage.locator('#calendarGrid')).toHaveAttribute(
+        'data-active-view',
+        'schedule'
+      );
+      const priyaBadge = calPage.locator(
+        'button[data-eventid="evt-schedule-priya"] + button.autogifter-badge[data-autogifter-for="evt-schedule-priya"]'
+      );
+      await expect(priyaBadge).toBeVisible({ timeout: 5000 });
+      await expect(priyaBadge).toHaveAttribute('data-recipient-name', 'Priya');
+      await expect(
+        calPage.locator('button.autogifter-badge[data-autogifter-for="evt-schedule-ops"]')
+      ).toHaveCount(0);
+    } finally {
+      await calPage.close();
+    }
   });
 });
