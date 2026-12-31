@@ -52,6 +52,52 @@
     var CALENDAR_LIST_FIELDS =
       'nextPageToken,items(id,summary,summaryOverride,primary,accessRole,selected,deleted,hidden)';
 
+    function getTelemetry() {
+      if (typeof AutoGifterTelemetry !== 'undefined') return AutoGifterTelemetry;
+      if (root && root.AutoGifterTelemetry) return root.AutoGifterTelemetry;
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterTelemetry) {
+        return globalThis.AutoGifterTelemetry;
+      }
+      if (typeof require === 'function') {
+        try {
+          return require('./core/telemetry.js');
+        } catch (_) {}
+      }
+      return null;
+    }
+
+    function reportStorageError(component, errorOrMessage, meta) {
+      var telemetry = getTelemetry();
+      if (!telemetry) return;
+      try {
+        var err =
+          errorOrMessage instanceof Error
+            ? errorOrMessage
+            : new Error(String(errorOrMessage || 'Storage operation failed'));
+        if (typeof telemetry.captureError === 'function') {
+          telemetry.captureError(component || 'Storage', err, meta || {});
+        } else if (typeof telemetry.log === 'function') {
+          telemetry.log('ERROR', component || 'Storage', err.message, meta || {}, err);
+        }
+      } catch (_) {}
+    }
+
+    function reportStorageWarning(component, message, meta) {
+      var telemetry = getTelemetry();
+      if (!telemetry || typeof telemetry.log !== 'function') return;
+      try {
+        telemetry.log('WARN', component || 'Storage', String(message || ''), meta || {});
+      } catch (_) {}
+    }
+
+    function sanitizeCalendarApiEndpoint(rawUrl) {
+      if (!rawUrl || typeof rawUrl !== 'string') return 'unknown';
+      var base = rawUrl.split('#')[0].split('?')[0];
+      return base
+        .replace(/\/calendars\/[^/]+/gi, '/calendars/[REDACTED_CALENDAR]')
+        .replace(/\/events\/[^/]+/gi, '/events/[REDACTED_EVENT]');
+    }
+
     var OAUTH_CLIENT_MAP = {
       bgdgkpagkiklhpphioaoncmiajeglfeg:
         '729862306327-jfbak715o5bep9nhsd19uiqt3135raqf.apps.googleusercontent.com',
@@ -390,7 +436,9 @@
         if (typeof localStorage !== 'undefined') {
           localStorage.setItem(key, JSON.stringify(value));
         }
-      } catch (_) {}
+      } catch (localErr) {
+        reportStorageError('StorageWrite', localErr, { area: 'localStorage', key: key });
+      }
 
       var writes = [];
       var payload = {};
@@ -406,9 +454,17 @@
           new Promise(function (resolve) {
             try {
               chrome.storage.local.set(payload, function () {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  reportStorageError(
+                    'StorageWrite',
+                    chrome.runtime.lastError.message || 'chrome.storage.local.set failed',
+                    { area: 'local', key: key }
+                  );
+                }
                 resolve();
               });
-            } catch (_) {
+            } catch (err) {
+              reportStorageError('StorageWrite', err, { area: 'local', key: key });
               resolve();
             }
           })
@@ -433,9 +489,17 @@
                     : syncValueOrBuilder;
               }
               chrome.storage.sync.set(syncPayload, function () {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  reportStorageError(
+                    'StorageWrite',
+                    chrome.runtime.lastError.message || 'chrome.storage.sync.set failed',
+                    { area: 'sync', key: key }
+                  );
+                }
                 resolve();
               });
-            } catch (_) {
+            } catch (err) {
+              reportStorageError('StorageWrite', err, { area: 'sync', key: key });
               resolve();
             }
           })
@@ -1374,14 +1438,34 @@
             if (typeof localStorage !== 'undefined') {
               localStorage.setItem('autogifter_settings', JSON.stringify(toSave));
             }
-          } catch (_) {}
+          } catch (localErr) {
+            reportStorageError('StorageWrite', localErr, {
+              area: 'localStorage',
+              key: 'autogifter_settings',
+            });
+          }
 
           if (typeof chrome !== 'undefined' && chrome.storage) {
             if (chrome.storage.local) {
-              chrome.storage.local.set(toSave, function () {});
+              chrome.storage.local.set(toSave, function () {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  reportStorageError(
+                    'StorageWrite',
+                    chrome.runtime.lastError.message || 'chrome.storage.local.set failed',
+                    { area: 'local', key: 'autogifter_settings' }
+                  );
+                }
+              });
             }
             if (chrome.storage.sync) {
               chrome.storage.sync.set(toSave, function () {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  reportStorageError(
+                    'StorageWrite',
+                    chrome.runtime.lastError.message || 'chrome.storage.sync.set failed',
+                    { area: 'sync', key: 'autogifter_settings' }
+                  );
+                }
                 resolve(toSave);
               });
               return;
@@ -3823,6 +3907,14 @@
             if (chrome.runtime && chrome.runtime.lastError) {
               lastErrorMessage = chrome.runtime.lastError.message || '';
               console.warn('[Yearly] getAuthToken notice:', lastErrorMessage);
+              var isBenignSilentAuthProbe =
+                !isInteractive && /not signed in|oauth2 not granted/i.test(lastErrorMessage);
+              if (!isBenignSilentAuthProbe) {
+                reportStorageError('OAuth', lastErrorMessage || 'getAuthToken failed', {
+                  method: 'getAuthToken',
+                  interactive: isInteractive,
+                });
+              }
               resolve(null);
             } else {
               resolve(authToken);
@@ -3870,6 +3962,11 @@
                 if (chrome.runtime && chrome.runtime.lastError) {
                   lastErrorMessage = chrome.runtime.lastError.message || lastErrorMessage;
                   console.warn('[Yearly] launchWebAuthFlow notice:', lastErrorMessage);
+                  reportStorageError('OAuth', lastErrorMessage || 'launchWebAuthFlow failed', {
+                    method: 'launchWebAuthFlow',
+                    interactive: isInteractive,
+                    selectAccount: selectAccount,
+                  });
                   resolve(null);
                 } else {
                   resolve(resUrl);
@@ -3895,6 +3992,11 @@
           }
         } catch (err) {
           console.warn('[Yearly] launchWebAuthFlow exception:', err);
+          reportStorageError('OAuth', err, {
+            method: 'launchWebAuthFlow',
+            interactive: isInteractive,
+            selectAccount: selectAccount,
+          });
         }
       }
 
@@ -3990,8 +4092,20 @@
               'Google Calendar API request timed out after ' + timeoutMs + 'ms'
             );
             timeoutError.name = 'TimeoutError';
+            reportStorageError('CalendarAPI', timeoutError, {
+              status: 0,
+              timedOut: true,
+              retries: backoffAttempt,
+              endpoint: sanitizeCalendarApiEndpoint(url),
+            });
             throw timeoutError;
           }
+          reportStorageError('CalendarAPI', caughtFetchErr, {
+            status: 0,
+            timedOut: false,
+            retries: backoffAttempt,
+            endpoint: sanitizeCalendarApiEndpoint(url),
+          });
           throw caughtFetchErr;
         }
 
@@ -4033,6 +4147,11 @@
             }
           }
 
+          reportStorageError('CalendarAPI', 'Google Calendar API HTTP 401 after token refresh', {
+            status: 401,
+            authRetried: true,
+            endpoint: sanitizeCalendarApiEndpoint(url),
+          });
           return response;
         }
 
@@ -4049,6 +4168,20 @@
           backoffAttempt += 1;
           await sleepMs(delayMs);
           continue;
+        }
+
+        if (
+          response &&
+          (response.status === 401 ||
+            response.status === 403 ||
+            response.status === 429 ||
+            response.status >= 500)
+        ) {
+          reportStorageError('CalendarAPI', 'Google Calendar API HTTP ' + response.status, {
+            status: response.status,
+            retries: backoffAttempt,
+            endpoint: sanitizeCalendarApiEndpoint(url),
+          });
         }
 
         return response;
@@ -4171,6 +4304,11 @@
         if (!calListResp || !calListResp.ok) {
           if (calListResp && calListResp.status === 403) {
             console.warn('[Yearly] calendarList HTTP 403; falling back to primary calendar.');
+            reportStorageWarning(
+              'CalendarAPI',
+              'calendarList HTTP 403; falling back to primary calendar',
+              { status: 403 }
+            );
           }
           fallbackToPrimary = true;
           break;
@@ -4675,6 +4813,7 @@
           }
         } catch (listErr) {
           console.warn('[Yearly] calendarList fetch note:', listErr);
+          reportStorageError('CalendarSync', listErr, { phase: 'calendarList' });
         }
 
         var primaryCalendarId = 'primary';
@@ -4782,6 +4921,10 @@
                 slot.primaryFailed = true;
               }
               console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
+              reportStorageError('CalendarSync', fetchErr, {
+                phase: 'fetchEvents',
+                isPrimary: isPrimaryCalendar(targetCalId),
+              });
             }
           }
         };
@@ -5109,6 +5252,7 @@
                 error: prepErr && prepErr.message ? prepErr.message : String(prepErr),
               });
               console.warn('[Yearly] Event enrich notice:', cand.item.id, prepErr);
+              reportStorageError('CalendarEnrich', prepErr, { phase: 'prepare' });
               completedEnrichSteps += 1;
             }
           }
@@ -5182,6 +5326,11 @@
                       'HTTP',
                       patchStatus
                     );
+                    reportStorageError(
+                      'CalendarEnrich',
+                      'Event enrich PATCH failed (HTTP ' + patchStatus + ')',
+                      { phase: 'patch', status: patchStatus }
+                    );
                   } else {
                     if (stagedNewSnap) {
                       batchSnapshotsDirty = true;
@@ -5207,6 +5356,7 @@
                     error: patchErr && patchErr.message ? patchErr.message : String(patchErr),
                   });
                   console.warn('[Yearly] Event enrich notice:', taskCand.item.id, patchErr);
+                  reportStorageError('CalendarEnrich', patchErr, { phase: 'patch' });
                 }
 
                 completedEnrichSteps += 1;
@@ -5906,6 +6056,10 @@
           if (!hadPriorSnapshot) {
             await removeEnrichmentSnapshot(calendarId, eventItem.id);
           }
+          reportStorageError('CalendarEnrich', patchRes.error || 'Calendar enrich failed', {
+            phase: 'singleEnrich',
+            status: patchRes.status,
+          });
           return { ok: false, error: patchRes.error };
         }
 
@@ -5926,6 +6080,7 @@
           reminders: mergedReminders,
         };
       } catch (err) {
+        reportStorageError('CalendarEnrich', err, { phase: 'singleEnrich' });
         return { ok: false, error: err && err.message ? err.message : String(err) };
       }
     }

@@ -11,11 +11,14 @@
 
 (function (global) {
   var LOGS_STORAGE_KEY = 'autogifter_telemetry_logs';
+  var SYNC_STATUS_STORAGE_KEY = 'yearly_sync_status';
+  var PERIODIC_SYNC_ALARM_NAME = 'yearly_periodic_sync';
   var MAX_STORED_LOGS = 200;
   var FLUSH_BATCH_SIZE = 5;
   var inMemoryBuffer = [];
   var isFlushing = false;
   var pendingFlushCallbacks = [];
+  var localStorageWriter = null;
 
   function getPiiRedactor() {
     if (global && global.AutoGifterPiiRedactor) return global.AutoGifterPiiRedactor;
@@ -319,17 +322,91 @@
     });
   }
 
-  function clearStoredLogs() {
-    inMemoryBuffer = [];
+  function setStorageWriter(writer) {
+    localStorageWriter = writer && typeof writer === 'object' ? writer : null;
+  }
+
+  function isBackgroundContext() {
+    return detectDefaultSurface() === 'extension_background';
+  }
+
+  function canUseRuntimeMessaging() {
+    return (
+      !isBackgroundContext() &&
+      typeof chrome !== 'undefined' &&
+      Boolean(chrome.runtime && typeof chrome.runtime.sendMessage === 'function')
+    );
+  }
+
+  function sendTelemetryRuntimeMessage(payload) {
+    return new Promise(function (resolve) {
+      if (!canUseRuntimeMessaging()) {
+        resolve({ ok: false });
+        return;
+      }
+      var settled = false;
+      function done(result) {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      }
+      try {
+        chrome.runtime.sendMessage(payload, function (response) {
+          if (hasChromeRuntimeError() || !response || response.ok !== true) {
+            done({ ok: false });
+            return;
+          }
+          done({ ok: true, response: response });
+        });
+      } catch (_) {
+        done({ ok: false });
+      }
+    });
+  }
+
+  function clearStoredLogsDirect() {
     var storage = getChromeStorage();
     if (storage) {
       return new Promise(function (resolve) {
         var update = {};
         update[LOGS_STORAGE_KEY] = [];
-        storage.set(update, resolve);
+        try {
+          storage.set(update, function () {
+            resolve();
+          });
+        } catch (_) {
+          resolve();
+        }
       });
     }
     return Promise.resolve();
+  }
+
+  function clearStoredLogs() {
+    inMemoryBuffer = [];
+    if (localStorageWriter && typeof localStorageWriter.clearLogs === 'function') {
+      return Promise.resolve()
+        .then(function () {
+          return localStorageWriter.clearLogs();
+        })
+        .then(function (res) {
+          if (res && res.ok === true) return;
+          return clearStoredLogsDirect();
+        })
+        .catch(function () {
+          return clearStoredLogsDirect();
+        });
+    }
+    if (canUseRuntimeMessaging()) {
+      return sendTelemetryRuntimeMessage({
+        type: 'TELEMETRY_CLEAR_LOGS',
+        action: 'TELEMETRY_CLEAR_LOGS',
+      }).then(function (res) {
+        if (res && res.ok === true) return;
+        return clearStoredLogsDirect();
+      });
+    }
+    return clearStoredLogsDirect();
   }
 
   function hasChromeRuntimeError() {
@@ -352,6 +429,67 @@
     }
   }
 
+  function writeBatchDirect(redactedBatch, onSuccess, onFailure) {
+    var storage = getChromeStorage();
+    if (!storage) {
+      onFailure();
+      return;
+    }
+
+    var settled = false;
+    function failDirect() {
+      if (settled) return;
+      settled = true;
+      onFailure();
+    }
+
+    var getThrew = false;
+    try {
+      storage.get([LOGS_STORAGE_KEY], function (res) {
+        if (settled) return;
+        if (hasChromeRuntimeError()) {
+          failDirect();
+          return;
+        }
+
+        var update = {};
+        try {
+          var existing = (res && res[LOGS_STORAGE_KEY]) || [];
+          var combined = existing.concat(redactedBatch).slice(-MAX_STORED_LOGS);
+          update[LOGS_STORAGE_KEY] = combined;
+        } catch (_) {
+          failDirect();
+          return;
+        }
+
+        var setThrew = false;
+        try {
+          storage.set(update, function () {
+            if (settled) return;
+            if (hasChromeRuntimeError()) {
+              failDirect();
+              return;
+            }
+            settled = true;
+            onSuccess();
+          });
+        } catch (_) {
+          setThrew = true;
+        } finally {
+          if (setThrew) {
+            failDirect();
+          }
+        }
+      });
+    } catch (_) {
+      getThrew = true;
+    } finally {
+      if (getThrew) {
+        failDirect();
+      }
+    }
+  }
+
   function flush() {
     if (isFlushing) {
       return new Promise(function (resolve) {
@@ -363,8 +501,12 @@
       return Promise.resolve();
     }
 
+    var hasWriter = Boolean(
+      localStorageWriter && typeof localStorageWriter.appendLogs === 'function'
+    );
+    var useMessaging = !hasWriter && canUseRuntimeMessaging();
     var storage = getChromeStorage();
-    if (!storage) {
+    if (!hasWriter && !useMessaging && !storage) {
       finishFlush();
       return Promise.resolve();
     }
@@ -384,61 +526,62 @@
         finishFlush();
       }
 
-      var getThrew = false;
-      try {
-        storage.get([LOGS_STORAGE_KEY], function (res) {
-          if (settled) return;
-          if (hasChromeRuntimeError()) {
-            failFlush();
-            return;
-          }
-
-          var update = {};
-          try {
-            var existing = (res && res[LOGS_STORAGE_KEY]) || [];
-            var redactedBatch = batch.map(redactEntrySafe);
-            var combined = existing.concat(redactedBatch).slice(-MAX_STORED_LOGS);
-            update[LOGS_STORAGE_KEY] = combined;
-          } catch (_) {
-            failFlush();
-            return;
-          }
-
-          var setThrew = false;
-          try {
-            storage.set(update, function () {
-              if (settled) return;
-              if (hasChromeRuntimeError()) {
-                failFlush();
-                return;
-              }
-
-              settled = true;
-              // Diagnostic logs remain strictly local in chrome.storage.local and are never
-              // automatically transmitted to external servers. Users may manually export
-              // diagnostics via exportDiagnosticsJson() if needed for support.
-              isFlushing = false;
-              if (inMemoryBuffer.length > 0) {
-                flush();
-              } else {
-                finishFlush();
-              }
-            });
-          } catch (_) {
-            setThrew = true;
-          } finally {
-            if (setThrew) {
-              failFlush();
-            }
-          }
-        });
-      } catch (_) {
-        getThrew = true;
-      } finally {
-        if (getThrew) {
-          failFlush();
+      function succeedFlush() {
+        if (settled) return;
+        settled = true;
+        // Diagnostic logs remain strictly local in chrome.storage.local and are never
+        // automatically transmitted to external servers. Users may manually export
+        // diagnostics via exportDiagnosticsJson() if needed for support.
+        isFlushing = false;
+        if (inMemoryBuffer.length > 0) {
+          flush();
+        } else {
+          finishFlush();
         }
       }
+
+      var redactedBatch;
+      try {
+        redactedBatch = batch.map(redactEntrySafe);
+      } catch (_) {
+        failFlush();
+        return;
+      }
+
+      if (hasWriter) {
+        Promise.resolve()
+          .then(function () {
+            return localStorageWriter.appendLogs(redactedBatch);
+          })
+          .then(function (res) {
+            if (res && res.ok === true) {
+              succeedFlush();
+              return;
+            }
+            writeBatchDirect(redactedBatch, succeedFlush, failFlush);
+          })
+          .catch(function () {
+            writeBatchDirect(redactedBatch, succeedFlush, failFlush);
+          });
+        return;
+      }
+
+      if (useMessaging) {
+        sendTelemetryRuntimeMessage({
+          type: 'TELEMETRY_APPEND_LOGS',
+          action: 'TELEMETRY_APPEND_LOGS',
+          entries: redactedBatch,
+        }).then(function (res) {
+          if (res && res.ok === true) {
+            succeedFlush();
+            return;
+          }
+          writeBatchDirect(redactedBatch, succeedFlush, failFlush);
+        });
+        return;
+      }
+
+      writeBatchDirect(redactedBatch, succeedFlush, failFlush);
     });
   }
 
@@ -454,21 +597,101 @@
     return payload;
   }
 
+  function getExtensionVersion() {
+    try {
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.runtime &&
+        typeof chrome.runtime.getManifest === 'function'
+      ) {
+        var manifest = chrome.runtime.getManifest();
+        if (manifest && typeof manifest.version === 'string' && manifest.version.trim()) {
+          return manifest.version.trim();
+        }
+      }
+    } catch (_) {}
+    return 'unknown';
+  }
+
+  function getRedactedSyncStatus() {
+    var storage = getChromeStorage();
+    if (!storage) {
+      return Promise.resolve(null);
+    }
+    return new Promise(function (resolve) {
+      try {
+        storage.get([SYNC_STATUS_STORAGE_KEY], function (result) {
+          if (hasChromeRuntimeError()) {
+            resolve(null);
+            return;
+          }
+          var rawStatus = result && result[SYNC_STATUS_STORAGE_KEY];
+          if (!rawStatus || typeof rawStatus !== 'object') {
+            resolve(null);
+            return;
+          }
+          resolve(redactEntrySafe(rawStatus));
+        });
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  function getPeriodicSyncAlarmState() {
+    if (
+      typeof chrome === 'undefined' ||
+      !chrome.alarms ||
+      typeof chrome.alarms.get !== 'function'
+    ) {
+      return Promise.resolve(null);
+    }
+    return new Promise(function (resolve) {
+      try {
+        chrome.alarms.get(PERIODIC_SYNC_ALARM_NAME, function (alarm) {
+          if (hasChromeRuntimeError() || !alarm) {
+            resolve(null);
+            return;
+          }
+          resolve({
+            name: alarm.name || PERIODIC_SYNC_ALARM_NAME,
+            scheduledTime:
+              typeof alarm.scheduledTime === 'number' && isFinite(alarm.scheduledTime)
+                ? alarm.scheduledTime
+                : null,
+            periodInMinutes:
+              typeof alarm.periodInMinutes === 'number' && isFinite(alarm.periodInMinutes)
+                ? alarm.periodInMinutes
+                : null,
+          });
+        });
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
   function exportDiagnosticsJson() {
     return flush()
       .then(function () {
-        return getStoredLogs();
+        return Promise.all([getStoredLogs(), getRedactedSyncStatus(), getPeriodicSyncAlarmState()]);
       })
-      .then(function (logs) {
+      .then(function (results) {
+        var logs = results[0];
+        var syncStatus = results[1];
+        var alarmState = results[2];
         var rawHref =
           (typeof window !== 'undefined' && window.location && window.location.href) || '';
         var redactedLogs = Array.isArray(logs) ? logs.map(redactEntrySafe) : [];
         var dump = {
           exportedAt: new Date().toISOString(),
+          extensionVersion: getExtensionVersion(),
           environment: {
             userAgent: (typeof navigator !== 'undefined' && navigator.userAgent) || 'unknown',
             url: rawHref ? sanitizePageUrl(rawHref) : 'unknown',
           },
+          syncStatus: syncStatus,
+          alarmState: alarmState,
           logCount: redactedLogs.length,
           outboundClicks: summarizeOutboundClicks(redactedLogs),
           logs: redactedLogs,
@@ -595,6 +818,7 @@
     flush: flush,
     getStoredLogs: getStoredLogs,
     clearStoredLogs: clearStoredLogs,
+    setStorageWriter: setStorageWriter,
     exportDiagnosticsJson: exportDiagnosticsJson,
     buildAuthenticatedTelemetryPayload: buildAuthenticatedTelemetryPayload,
     sanitizePageUrl: sanitizePageUrl,

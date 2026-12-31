@@ -44,6 +44,134 @@ function reportBackgroundIssue(severity, message, meta, error) {
 }
 
 var ALARM_NAME = 'yearly_periodic_sync';
+var TELEMETRY_LOGS_STORAGE_KEY = 'autogifter_telemetry_logs';
+var TELEMETRY_MAX_STORED_LOGS = 200;
+var telemetryWriteQueue = Promise.resolve();
+
+function redactTelemetryEntry(entry) {
+  var redactor =
+    typeof AutoGifterPiiRedactor !== 'undefined'
+      ? AutoGifterPiiRedactor
+      : typeof globalThis !== 'undefined' && globalThis.AutoGifterPiiRedactor
+        ? globalThis.AutoGifterPiiRedactor
+        : null;
+  if (!redactor && typeof require !== 'undefined') {
+    try {
+      redactor = require('./core/piiRedactor.js');
+    } catch (_) {}
+  }
+  if (redactor && typeof redactor.redactEntry === 'function') {
+    return redactor.redactEntry(entry);
+  }
+  return entry;
+}
+
+function enqueueTelemetryWrite(operation) {
+  var next = telemetryWriteQueue.then(operation, operation);
+  telemetryWriteQueue = next.catch(function () {});
+  return next;
+}
+
+function appendTelemetryLogs(entries) {
+  var batch = Array.isArray(entries) ? entries.filter(Boolean) : [];
+  if (batch.length === 0) {
+    return Promise.resolve({ ok: true, count: 0 });
+  }
+  return enqueueTelemetryWrite(function () {
+    if (
+      typeof chrome === 'undefined' ||
+      !chrome.storage ||
+      !chrome.storage.local ||
+      typeof chrome.storage.local.get !== 'function' ||
+      typeof chrome.storage.local.set !== 'function'
+    ) {
+      return Promise.resolve({ ok: false, error: 'Storage unavailable' });
+    }
+    return new Promise(function (resolve) {
+      try {
+        chrome.storage.local.get([TELEMETRY_LOGS_STORAGE_KEY], function (res) {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            resolve({ ok: false, error: chrome.runtime.lastError.message || 'Storage read error' });
+            return;
+          }
+          var existing =
+            res && Array.isArray(res[TELEMETRY_LOGS_STORAGE_KEY])
+              ? res[TELEMETRY_LOGS_STORAGE_KEY]
+              : [];
+          var redactedBatch = batch.map(redactTelemetryEntry);
+          var combined = existing.concat(redactedBatch).slice(-TELEMETRY_MAX_STORED_LOGS);
+          var update = {};
+          update[TELEMETRY_LOGS_STORAGE_KEY] = combined;
+          try {
+            chrome.storage.local.set(update, function () {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                resolve({
+                  ok: false,
+                  error: chrome.runtime.lastError.message || 'Storage write error',
+                });
+                return;
+              }
+              resolve({ ok: true, count: combined.length });
+            });
+          } catch (setErr) {
+            resolve({
+              ok: false,
+              error: setErr && setErr.message ? setErr.message : String(setErr),
+            });
+          }
+        });
+      } catch (getErr) {
+        resolve({ ok: false, error: getErr && getErr.message ? getErr.message : String(getErr) });
+      }
+    });
+  });
+}
+
+function clearTelemetryLogs() {
+  return enqueueTelemetryWrite(function () {
+    if (
+      typeof chrome === 'undefined' ||
+      !chrome.storage ||
+      !chrome.storage.local ||
+      typeof chrome.storage.local.set !== 'function'
+    ) {
+      return Promise.resolve({ ok: false, error: 'Storage unavailable' });
+    }
+    return new Promise(function (resolve) {
+      var update = {};
+      update[TELEMETRY_LOGS_STORAGE_KEY] = [];
+      try {
+        chrome.storage.local.set(update, function () {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            resolve({
+              ok: false,
+              error: chrome.runtime.lastError.message || 'Storage clear error',
+            });
+            return;
+          }
+          resolve({ ok: true });
+        });
+      } catch (setErr) {
+        resolve({ ok: false, error: setErr && setErr.message ? setErr.message : String(setErr) });
+      }
+    });
+  });
+}
+
+(function registerBackgroundTelemetryWriter() {
+  var telemetry =
+    typeof AutoGifterTelemetry !== 'undefined'
+      ? AutoGifterTelemetry
+      : typeof globalThis !== 'undefined' && globalThis.AutoGifterTelemetry
+        ? globalThis.AutoGifterTelemetry
+        : null;
+  if (telemetry && typeof telemetry.setStorageWriter === 'function') {
+    telemetry.setStorageWriter({
+      appendLogs: appendTelemetryLogs,
+      clearLogs: clearTelemetryLogs,
+    });
+  }
+})();
 var SYNC_LOCK_KEY = 'yearly_sync_lock';
 var SYNC_STATUS_KEY = 'yearly_sync_status';
 var OAUTH_CONSENTED_KEY = 'yearly_oauth_consented';
@@ -1255,6 +1383,20 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       if (!message || typeof message !== 'object') return false;
 
       var action = message.action || message.type;
+      if (action === 'TELEMETRY_APPEND_LOGS') {
+        appendTelemetryLogs(message.entries).then(function (res) {
+          sendResponse(res);
+        });
+        return true;
+      }
+
+      if (action === 'TELEMETRY_CLEAR_LOGS') {
+        clearTelemetryLogs().then(function (res) {
+          sendResponse(res);
+        });
+        return true;
+      }
+
       if (action === 'sync_calendar_events' || action === 'trigger_sync') {
         var interactive = message.interactive !== false;
         var force = message.force !== undefined ? message.force === true : interactive;
@@ -1389,6 +1531,8 @@ if (typeof module !== 'undefined' && module.exports) {
     updateToolbarBadge: updateToolbarBadge,
     recalculateToolbarBadge: recalculateToolbarBadge,
     handleSnoozeWakeAlarm: handleSnoozeWakeAlarm,
+    appendTelemetryLogs: appendTelemetryLogs,
+    clearTelemetryLogs: clearTelemetryLogs,
     ALARM_NAME: ALARM_NAME,
     SNOOZE_ALARM_PREFIX: SNOOZE_ALARM_PREFIX,
     SNOOZED_EVENTS_KEY: SNOOZED_EVENTS_KEY,
