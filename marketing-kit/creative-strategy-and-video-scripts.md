@@ -214,7 +214,7 @@ Bottom Sticky CTA: "📤 Send to your partner / 💾 Save for later → yearly.c
 
 ## 6. Pre-Publish Reels Guardrails Checklist (Mandatory Gate)
 
-Every Reel published to `@yearly.click` **must pass all 6 checks below** before tapping **Share**. Maintain the companion registry in [`marketing-kit/instagram-reels-caption-registry.md`](./instagram-reels-caption-registry.md) so historical captions and series state stay accurate.
+Every Reel published to `@yearly.click` **must pass all 6 checks below** (run `npm run validate:instagram:draft -- --duration <18-26> --visual-source "<source>" --caption "<caption text>"` locally first) before tapping **Share**. Maintain the companion registry in [`marketing-kit/instagram-reels-caption-registry.md`](./instagram-reels-caption-registry.md) so historical captions and series state stay accurate.
 
 - [ ] **1. Unique Caption Verified (Zero Verbatim Reuse):** Search [`marketing-kit/instagram-reels-caption-registry.md`](./instagram-reels-caption-registry.md) for the draft's opening line and body. Confirm the caption is **100% unique** (never reuse any of the 36 historical captions verbatim, and vary both the opening hook and hashtag block).
 - [ ] **2. Non-AI Visual Sourcing (No `is_ai_generated` Trigger):** Confirm primary visuals come from native iOS screen capture or a local studio export (adhering to [`marketing-kit/imessage-format-spec.md`](./imessage-format-spec.md) `L7–L22`) and are paired only with real stock B-roll from **Pexels** or **Mixkit** (or real camera footage). Do **not** include AI-generated video segments unless a deliberate creative test is logged in the registry. Confirm Instagram's "AI info" / `is_ai_generated` flag is **not** triggered.

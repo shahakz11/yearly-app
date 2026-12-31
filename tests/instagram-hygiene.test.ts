@@ -5,6 +5,7 @@ import path from 'node:path';
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const SCRIPT_PATH = path.join(ROOT_DIR, 'scripts', 'check-instagram-hygiene.mjs');
+const DRAFT_VALIDATOR_PATH = path.join(ROOT_DIR, 'scripts', 'validate-instagram-draft.mjs');
 const CANONICAL_BIO_URL =
   'https://yearly.click/quiz/?utm_source=instagram&utm_medium=bio&utm_campaign=quiz_funnel';
 
@@ -298,8 +299,8 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
     const bioCheck = json.checks.find((c) => c.id === 'bio_url');
     expect(bioCheck?.message).toContain(CANONICAL_BIO_URL);
 
-    // Reel DhjGnRExVQy is logged in Section 5, bringing expected active media count to 21 (20 KEEP + 1 logged)
-    expect(json.expectedMediaCount).toBe(21);
+    // Reels DhjGnRExVQy and DhoECsDROTh are logged in Section 5, bringing expected active media count to 22 (20 KEEP + 2 logged)
+    expect(json.expectedMediaCount).toBe(22);
   });
 
   it('fetchLiveSnapshot requests caption and is_ai_generated with limit=25', () => {
@@ -978,5 +979,314 @@ describe('scripts/check-instagram-hygiene.mjs', () => {
     ]);
     expect(snapRes.status).toBe(0);
     expect(snapRes.json.ok).toBe(true);
+  });
+});
+
+interface DraftValidationResult {
+  ok: boolean;
+  passedCount: number;
+  failedCount: number;
+  checks: HygieneCheckItem[];
+  failures: HygieneCheckItem[];
+}
+
+function runDraftValidator(args: string[]): {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  json: DraftValidationResult;
+} {
+  const proc = spawnSync(process.execPath, [DRAFT_VALIDATOR_PATH, ...args, '--json'], {
+    encoding: 'utf8',
+  });
+  const parsed = JSON.parse(proc.stdout) as DraftValidationResult;
+  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr, json: parsed };
+}
+
+describe('scripts/validate-instagram-draft.mjs', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-ig-draft-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function writeTempFile(name: string, content: string): string {
+    const filePath = path.join(tmpDir, name);
+    fs.writeFileSync(filePath, content, 'utf8');
+    return filePath;
+  }
+
+  const COMPLIANT_CAPTION =
+    'When she asks what day Tuesday is and Google Calendar saves your life.\n\nSave this before your next anniversary or send it to a friend who always forgets: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=tuesday_rescue';
+
+  it('passes for a compliant standalone non-AI draft via CLI flags and via --draft JSON file', () => {
+    const registryPath = writeTempFile('registry.md', buildRegistryFixture());
+
+    const cliRes = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '21s',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--caption',
+      COMPLIANT_CAPTION,
+    ]);
+    expect(cliRes.status).toBe(0);
+    expect(cliRes.json.ok).toBe(true);
+    expect(cliRes.json.failedCount).toBe(0);
+    expect(cliRes.json.passedCount).toBe(6);
+
+    const draftJsonPath = writeTempFile(
+      'draft.json',
+      JSON.stringify({
+        caption: COMPLIANT_CAPTION,
+        duration_seconds: 18,
+        visual_source: 'Local studio export + Mixkit B-roll',
+        is_ai_generated: false,
+      })
+    );
+    const fileRes = runDraftValidator(['--registry', registryPath, '--draft', draftJsonPath]);
+    expect(fileRes.status).toBe(0);
+    expect(fileRes.json.ok).toBe(true);
+    expect(fileRes.json.failedCount).toBe(0);
+  });
+
+  it('fails when draft caption duplicates a historical verbatim caption or logged Reel opening line', () => {
+    const registryPath = writeTempFile('registry.md', buildRegistryFixture());
+
+    // Exact verbatim match against Section 4 caption
+    const verbatimDup = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '22',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--caption',
+      'Zero forms. Zero stress. 100% of the emotional credit.',
+    ]);
+    expect(verbatimDup.status).toBe(1);
+    expect(verbatimDup.json.failures.some((f) => f.id === 'unique_caption')).toBe(true);
+
+    // Opening-line match against Section 5 published Reel
+    const publishedOpeningDup = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '22',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--caption',
+      'Wait why did flowers just arrive on Tuesday?\n\nSave this: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=dup_hook',
+    ]);
+    expect(publishedOpeningDup.status).toBe(1);
+    expect(
+      publishedOpeningDup.json.failures.some(
+        (f) => f.id === 'unique_caption' && f.message.includes('Section 5')
+      )
+    ).toBe(true);
+
+    // Opening-line match against live repo registry's logged DhoECsDROTh Reel
+    const repoRegistryPath = path.join(
+      ROOT_DIR,
+      'marketing-kit',
+      'instagram-reels-caption-registry.md'
+    );
+    const dhoDup = runDraftValidator([
+      '--registry',
+      repoRegistryPath,
+      '--duration',
+      '22',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--caption',
+      '14 Zoom calls deep and Ava still got her roses and peruvian lilies on time. 🌹\n\nSave this: https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=zoom_dup',
+    ]);
+    expect(dhoDup.status).toBe(1);
+    expect(
+      dhoDup.json.failures.some(
+        (f) => f.id === 'unique_caption' && f.message.includes('DhoECsDROTh')
+      )
+    ).toBe(true);
+  });
+
+  it('fails when Share/Save CTA is missing', () => {
+    const registryPath = writeTempFile('registry.md', buildRegistryFixture());
+
+    const res = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '22',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--caption',
+      'Never forget an anniversary again with Google Calendar alerts. https://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=no_cta',
+    ]);
+    expect(res.status).toBe(1);
+    expect(res.json.failures.map((f) => f.id)).toEqual(['share_save_cta']);
+  });
+
+  it('fails on cleartext HTTP links and missing UTM parameters with exact diagnostics', () => {
+    const registryPath = writeTempFile('registry.md', buildRegistryFixture());
+
+    // Cleartext http:// link
+    const httpRes = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '22',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--caption',
+      'Send this to your partner! http://yearly.click/quiz/?utm_source=instagram&utm_medium=reel&utm_campaign=http_fail',
+    ]);
+    expect(httpRes.status).toBe(1);
+    expect(
+      httpRes.json.failures.some(
+        (f) => f.id === 'https_quiz_utm' && f.message.includes('Cleartext HTTP')
+      )
+    ).toBe(true);
+
+    // Missing utm_medium and utm_campaign
+    const missingUtmRes = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '22',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--caption',
+      'Save this before your next anniversary: https://yearly.click/quiz/?utm_source=instagram',
+    ]);
+    expect(missingUtmRes.status).toBe(1);
+    expect(
+      missingUtmRes.json.failures.some(
+        (f) =>
+          f.id === 'https_quiz_utm' &&
+          f.message.includes('utm_medium') &&
+          f.message.includes('utm_campaign')
+      )
+    ).toBe(true);
+  });
+
+  it('fails on unapproved AI flags or AI video generators unless --creative-test is explicitly set', () => {
+    const registryPath = writeTempFile('registry.md', buildRegistryFixture());
+
+    // Unapproved is_ai_generated=true
+    const aiFlagRes = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '22',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--is-ai-generated',
+      '--caption',
+      COMPLIANT_CAPTION,
+    ]);
+    expect(aiFlagRes.status).toBe(1);
+    expect(aiFlagRes.json.failures.map((f) => f.id)).toEqual(['non_ai_visual_source']);
+
+    // Disallowed AI visual generator in --visual-source
+    const klingRes = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '22',
+      '--visual-source',
+      'Kling AI video + CapCut captions',
+      '--caption',
+      COMPLIANT_CAPTION,
+    ]);
+    expect(klingRes.status).toBe(1);
+    expect(
+      klingRes.json.failures.some(
+        (f) => f.id === 'non_ai_visual_source' && f.message.includes('Kling AI')
+      )
+    ).toBe(true);
+
+    // Explicit --creative-test exemption passes
+    const creativeTestRes = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '22',
+      '--visual-source',
+      'Kling AI video (logged A/B test)',
+      '--is-ai-generated',
+      '--creative-test',
+      '--caption',
+      COMPLIANT_CAPTION,
+    ]);
+    expect(creativeTestRes.status).toBe(0);
+    expect(creativeTestRes.json.ok).toBe(true);
+  });
+
+  it('enforces 18-26s runtime and standalone story format unless --all-parts-ready is passed', () => {
+    const registryPath = writeTempFile('registry.md', buildRegistryFixture());
+
+    // Too short (< 18s)
+    const shortRes = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '12',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--caption',
+      COMPLIANT_CAPTION,
+    ]);
+    expect(shortRes.status).toBe(1);
+    expect(shortRes.json.failures.map((f) => f.id)).toEqual(['duration_range']);
+
+    // Too long (> 26s)
+    const longRes = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '32',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--caption',
+      COMPLIANT_CAPTION,
+    ]);
+    expect(longRes.status).toBe(1);
+    expect(longRes.json.failures.map((f) => f.id)).toEqual(['duration_range']);
+
+    // Multi-part cliffhanger [Part 1/4] rejected by default
+    const cliffhangerCaption = `[Part 1/4] "The Surprise"\n\n${COMPLIANT_CAPTION}`;
+    const cliffRes = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '26',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--caption',
+      cliffhangerCaption,
+    ]);
+    expect(cliffRes.status).toBe(1);
+    expect(cliffRes.json.failures.map((f) => f.id)).toEqual(['standalone_story']);
+
+    // Multi-part allowed when --all-parts-ready is confirmed
+    const allPartsRes = runDraftValidator([
+      '--registry',
+      registryPath,
+      '--duration',
+      '26',
+      '--visual-source',
+      'Native iOS capture + Pexels B-roll',
+      '--all-parts-ready',
+      '--caption',
+      cliffhangerCaption,
+    ]);
+    expect(allPartsRes.status).toBe(0);
+    expect(allPartsRes.json.ok).toBe(true);
   });
 });

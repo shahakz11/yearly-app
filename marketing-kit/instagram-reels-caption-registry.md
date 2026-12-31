@@ -446,17 +446,18 @@ When the family chat blows up about a milestone, I just tap Yearly and the flowe
 
 ## 5. New Reels Publishing Log (Next 6+ Guardrail-Compliant Reels)
 
-Log every new Reel here immediately after passing the 6-point checklist in [`marketing-kit/creative-strategy-and-video-scripts.md`](./creative-strategy-and-video-scripts.md). Target for the next 6–12 Reels: **unique caption**, **standalone 18–26s**, **no `is_ai_generated` flag**, **< 55% 3-second skip rate**, and **> 108.3 mean views**.
+Log every new Reel here immediately after passing `npm run validate:instagram:draft` and the 6-point checklist in [`marketing-kit/creative-strategy-and-video-scripts.md`](./creative-strategy-and-video-scripts.md). Target for the next 6–12 Reels: **unique caption**, **standalone 18–26s**, **no `is_ai_generated` flag**, **< 55% 3-second skip rate**, and **> 108.3 mean views**.
 
 | # | Publish Date | Permalink | Format (`POV iMessage` / `Dramatic Twist`) | Duration (18–26s) | Visual Source (Native iOS capture / local studio export + Pexels/Mixkit) | `is_ai_generated` | Unique Caption Verified | Share/Save CTA | Opening Line (Verbatim) | 3s Skip Rate | Views | Shares | Saves |
 |---:|---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
 | 1 | 2026-12-29 | https://www.instagram.com/reel/DhjGnRExVQy/ | AI Reel (`18064843673799503`, Guardrail Audit: 4/6 Failed) | — | AI-generated (unapproved) | Yes | [x] Yes | Missing (no Share/Save CTA; no HTTPS `/quiz/` UTM) | Letting the sibling group chat fight over a gift card is honestly my favorite sport. | 55.9% | 75 | 0 | 1 |
-| 2 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+| 2 | 2026-12-31 | https://www.instagram.com/reel/DhoECsDROTh/ | AI Reel (`18493914244113816`, Guardrail Audit: 4/6 Failed) | — | AI-generated (unapproved) | Yes | [x] Yes | Missing (no Share/Save CTA; no HTTPS `/quiz/` UTM) | 14 Zoom calls deep and Ava still got her roses and peruvian lilies on time. 🌹 | 68.2% | 23 | 0 | 0 |
 | 3 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 | 4 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 | 5 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 | 6 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 | 7 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
+| 8 | _YYYY-MM-DD_ | _pending_ | _POV iMessage / Dramatic Twist_ | _18–26s_ | _Native iOS capture / local studio export + Pexels/Mixkit_ | _No_ | _[ ] Yes_ | _Share / Save + yearly.click_ | _TBD_ | _—_ | _—_ | _—_ | _—_ |
 
 ---
 
