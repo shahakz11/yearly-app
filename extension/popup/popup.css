@@ -16,6 +16,9 @@
   --popup-count-bg: var(--yearly-rose-light, #ffe4e6);
   --popup-count-text: var(--yearly-rose-dark, #9f1239);
   --popup-count-border: transparent;
+  --popup-chip-active-bg: var(--yearly-rose-active-bg, #ffe4e6);
+  --popup-chip-active-border: var(--yearly-rose-active-border, #e11d48);
+  --popup-chip-active-text: var(--yearly-rose-active-text, #9f1239);
   --focus-ring: var(--yearly-focus-ring, #be123c);
   --focus-ring-inner: var(--yearly-slate-white, #ffffff);
   --sticky-header-offset: 60px;
@@ -1457,7 +1460,7 @@ body {
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
-  background: var(--yearly-rose-tint);
+  background: var(--yearly-rose-surface);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1478,8 +1481,8 @@ body {
   width: 100%;
   height: 100%;
   font-size: 26px;
-  background: linear-gradient(135deg, var(--yearly-rose-tint) 0%, var(--yearly-rose-tint-hover) 100%);
-  color: var(--yearly-rose-hover);
+  background: linear-gradient(135deg, var(--yearly-rose-surface) 0%, var(--yearly-rose-surface-hover) 100%);
+  color: var(--yearly-rose-active-text);
 }
 
 .bouquet-thumb-wrap.is-fallback .bouquet-thumb {
@@ -1899,7 +1902,7 @@ body {
   width: 14px;
   height: 14px;
   margin: 0;
-  accent-color: var(--yearly-rose, #e11d48);
+  accent-color: var(--yearly-rose-primary, #e11d48);
   cursor: pointer;
 }
 
@@ -1908,7 +1911,7 @@ body {
 }
 
 .popup-include-gift-checkbox:focus-visible {
-  outline: 2px solid var(--ag-focus-ring, #e11d48);
+  outline: 2px solid var(--focus-ring, #be123c);
   outline-offset: 2px;
 }
 
@@ -2903,6 +2906,9 @@ textarea:focus-visible,
     --popup-count-bg: #1e293b;
     --popup-count-text: #e2e8f0;
     --popup-count-border: #334155;
+    --popup-chip-active-bg: var(--yearly-dark-rose-active-bg, #4c1629);
+    --popup-chip-active-border: var(--yearly-dark-rose-active-border, #fb7185);
+    --popup-chip-active-text: var(--yearly-dark-rose-active-text, #ffe4e6);
     --focus-ring: var(--yearly-rose-soft, #fb7185);
     --focus-ring-inner: var(--yearly-slate-900, #0f172a);
   }
@@ -3985,8 +3991,9 @@ textarea:focus-visible,
   width: 48px;
   height: 48px;
   border-radius: 9999px;
-  background: #f1f5f9;
-  color: #94a3b8;
+  background: var(--popup-surface-muted);
+  border: 1px solid var(--popup-border-strong);
+  color: var(--popup-text-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4003,14 +4010,14 @@ textarea:focus-visible,
   margin: 0 0 6px;
   font-size: 16px;
   font-weight: 600;
-  color: #334155;
+  color: var(--popup-text-primary);
   line-height: 1.3;
 }
 
 .empty-filter-hint {
   margin: 0 0 20px;
   font-size: 13px;
-  color: #64748b;
+  color: var(--popup-text-muted);
   line-height: 1.5;
   max-width: 290px;
 }
@@ -4020,17 +4027,17 @@ textarea:focus-visible,
   width: 100%;
   padding: 10px 16px;
   border-radius: 8px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  color: #1e293b;
+  background: var(--popup-surface);
+  border: 1px solid var(--popup-border-strong);
+  color: var(--popup-text-primary);
   font-size: 13px;
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .empty-filter-state .btn-clear-filters:hover {
-  background: #f8fafc;
-  border-color: #cbd5e1;
+  background: var(--popup-surface-muted);
+  border-color: var(--popup-border-strong);
 }
 
 /* Inline Undo Toast */
@@ -4915,9 +4922,9 @@ textarea:focus-visible,
 }
 
 .popup-addressless-chip.active {
-  border-color: var(--yearly-rose-primary, #e11d48);
-  background: var(--yearly-rose-light, #ffe4e6);
-  color: var(--yearly-rose-dark, #9f1239);
+  border-color: var(--popup-chip-active-border);
+  background: var(--popup-chip-active-bg);
+  color: var(--popup-chip-active-text);
 }
 
 .btn-popup-addressless-cta {
@@ -4981,7 +4988,7 @@ textarea:focus-visible,
 }
 
 .popup-share-hint.error {
-  color: var(--yearly-rose-dark, #9f1239);
+  color: var(--yearly-error-text, #9f1239);
 }
 
 .popup-gift-empty-state {
@@ -5157,7 +5164,7 @@ textarea:focus-visible,
   }
 
   .popup-share-hint.error {
-    color: #fda4af;
+    color: var(--yearly-dark-error-text, #fda4af);
   }
 
   /* Dark mode overrides for compact accordion, unified toolbar & filter drawer */
