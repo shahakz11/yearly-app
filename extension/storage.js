@@ -133,6 +133,7 @@
     var ENRICHMENT_SNAPSHOTS_KEY = 'autogifter_enrichment_snapshots';
     var MAX_ENRICHMENT_SNAPSHOTS = 50;
     var enrichmentSnapshotsMemory = null;
+    var enrichmentSnapshotsWriteQueue = Promise.resolve();
     var GIFT_HISTORY_KEY = 'autogifter_gift_history';
     var MAX_GIFT_HISTORY_ENTRIES = 100;
     var CONNECTED_ACCOUNT_EMAIL_KEY = 'autogifter_connected_account_email';
@@ -4012,6 +4013,9 @@
           }
 
           if (patchQueue.length > 0) {
+            await enrichmentSnapshotsWriteQueue;
+            var batchSnapshotsMap = await readEnrichmentSnapshotsMap();
+            var batchSnapshotsDirty = false;
             var nextPatchIdx = 0;
             var workerCount = Math.min(MAX_PATCH_CONCURRENCY, patchQueue.length);
             var patchWorkers = [];
@@ -4021,20 +4025,28 @@
                 nextPatchIdx += 1;
                 var task = patchQueue[queueIdx];
                 var taskCand = task.cand;
+                var snapKey = buildSnapshotKey(taskCand.eventCalId, taskCand.item.id);
+                var stagedNewSnap = false;
                 try {
-                  var hadPriorSnap = Boolean(
-                    await getEnrichmentSnapshot(taskCand.eventCalId, taskCand.item.id)
-                  );
+                  var hadPriorSnap =
+                    Object.prototype.hasOwnProperty.call(batchSnapshotsMap, snapKey) &&
+                    Boolean(batchSnapshotsMap[snapKey]);
                   if (!hadPriorSnap) {
-                    await saveEnrichmentSnapshot(taskCand.eventCalId, taskCand.item.id, {
-                      calendarId: taskCand.eventCalId,
-                      eventId: taskCand.item.id,
-                      originalDescription:
-                        typeof taskCand.item.description === 'string'
-                          ? taskCand.item.description
-                          : '',
-                      originalReminders: cloneRemindersForSnapshot(taskCand.item.reminders),
-                    });
+                    batchSnapshotsMap[snapKey] = buildEnrichmentSnapshotRecord(
+                      taskCand.eventCalId,
+                      taskCand.item.id,
+                      {
+                        calendarId: taskCand.eventCalId,
+                        eventId: taskCand.item.id,
+                        originalDescription:
+                          typeof taskCand.item.description === 'string'
+                            ? taskCand.item.description
+                            : '',
+                        originalReminders: cloneRemindersForSnapshot(taskCand.item.reminders),
+                      },
+                      null
+                    );
+                    stagedNewSnap = true;
                   }
 
                   var patchRes = await fetchWithAuthAndRetry(
@@ -4050,8 +4062,8 @@
                   );
 
                   if (!patchRes || !patchRes.ok) {
-                    if (!hadPriorSnap) {
-                      await removeEnrichmentSnapshot(taskCand.eventCalId, taskCand.item.id);
+                    if (stagedNewSnap) {
+                      delete batchSnapshotsMap[snapKey];
                     }
                     var patchStatus = patchRes ? patchRes.status : 0;
                     patchFailures.push({
@@ -4066,6 +4078,9 @@
                       patchStatus
                     );
                   } else {
+                    if (stagedNewSnap) {
+                      batchSnapshotsDirty = true;
+                    }
                     patchedCount += 1;
                     taskCand.celebrationEntry.hasYearlyLinks = true;
                     taskCand.celebrationEntry.description = cleanCachedDescription(
@@ -4077,6 +4092,9 @@
                     }
                   }
                 } catch (patchErr) {
+                  if (stagedNewSnap) {
+                    delete batchSnapshotsMap[snapKey];
+                  }
                   patchFailures.push({
                     eventId: taskCand.item.id,
                     calendarId: taskCand.eventCalId,
@@ -4091,10 +4109,19 @@
               }
             };
 
-            for (var wIdx = 0; wIdx < workerCount; wIdx++) {
-              patchWorkers.push(runPatchWorker());
+            try {
+              for (var wIdx = 0; wIdx < workerCount; wIdx++) {
+                patchWorkers.push(runPatchWorker());
+              }
+              await Promise.all(patchWorkers);
+            } finally {
+              if (batchSnapshotsDirty) {
+                pruneEnrichmentSnapshotsMap(batchSnapshotsMap);
+                await enqueueEnrichmentSnapshotMutation(function () {
+                  return writeEnrichmentSnapshotsMap(batchSnapshotsMap);
+                });
+              }
             }
-            await Promise.all(patchWorkers);
           }
         }
 
@@ -4580,13 +4607,15 @@
       return map[key] || null;
     }
 
-    async function saveEnrichmentSnapshot(calendarId, eventId, snapshot) {
-      if (!eventId || !snapshot || typeof snapshot !== 'object') return null;
-      var map = await readEnrichmentSnapshotsMap();
-      var key = buildSnapshotKey(calendarId, eventId);
-      var existing = map[key];
+    function enqueueEnrichmentSnapshotMutation(taskFn) {
+      var next = enrichmentSnapshotsWriteQueue.then(taskFn, taskFn);
+      enrichmentSnapshotsWriteQueue = next.catch(function () {});
+      return next;
+    }
 
-      var record = {
+    function buildEnrichmentSnapshotRecord(calendarId, eventId, snapshot, existing) {
+      var key = buildSnapshotKey(calendarId, eventId);
+      return {
         key: key,
         calendarId: calendarId || 'primary',
         eventId: String(eventId),
@@ -4614,10 +4643,9 @@
             ? snapshot.enrichedAt
             : Date.now(),
       };
+    }
 
-      map[key] = record;
-
-      // Enforce LRU cap at MAX_ENRICHMENT_SNAPSHOTS (50)
+    function pruneEnrichmentSnapshotsMap(map) {
       var keys = Object.keys(map);
       if (keys.length > MAX_ENRICHMENT_SNAPSHOTS) {
         keys.sort(function (a, b) {
@@ -4630,19 +4658,35 @@
           delete map[keys[i]];
         }
       }
+      return map;
+    }
 
-      await writeEnrichmentSnapshotsMap(map);
-      return record;
+    async function saveEnrichmentSnapshot(calendarId, eventId, snapshot) {
+      if (!eventId || !snapshot || typeof snapshot !== 'object') return null;
+      return enqueueEnrichmentSnapshotMutation(async function () {
+        var map = await readEnrichmentSnapshotsMap();
+        var key = buildSnapshotKey(calendarId, eventId);
+        var existing = map[key];
+        var record = buildEnrichmentSnapshotRecord(calendarId, eventId, snapshot, existing);
+
+        map[key] = record;
+        pruneEnrichmentSnapshotsMap(map);
+
+        await writeEnrichmentSnapshotsMap(map);
+        return record;
+      });
     }
 
     async function removeEnrichmentSnapshot(calendarId, eventId) {
       if (!eventId) return;
-      var map = await readEnrichmentSnapshotsMap();
-      var key = buildSnapshotKey(calendarId, eventId);
-      if (Object.prototype.hasOwnProperty.call(map, key)) {
-        delete map[key];
-        await writeEnrichmentSnapshotsMap(map);
-      }
+      return enqueueEnrichmentSnapshotMutation(async function () {
+        var map = await readEnrichmentSnapshotsMap();
+        var key = buildSnapshotKey(calendarId, eventId);
+        if (Object.prototype.hasOwnProperty.call(map, key)) {
+          delete map[key];
+          await writeEnrichmentSnapshotsMap(map);
+        }
+      });
     }
 
     async function updateCachedCelebration(eventId, patchFields) {
