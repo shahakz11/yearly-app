@@ -541,21 +541,28 @@
       return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
     }
 
+    const HANDOFF_UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
+
     function buildHandoffStoreUrl(baseUrl, action) {
       try {
         const urlObj = new URL(baseUrl);
+        urlObj.searchParams.delete('gclid');
         const inbound =
           window.YearlyAnalytics &&
           typeof window.YearlyAnalytics.getAttributionParams === 'function'
             ? window.YearlyAnalytics.getAttributionParams()
             : {};
-        Object.keys(inbound).forEach((key) => {
+        HANDOFF_UTM_KEYS.forEach((key) => {
           if (inbound[key] && !urlObj.searchParams.has(key)) {
             urlObj.searchParams.set(key, inbound[key]);
           }
         });
-        urlObj.searchParams.set('utm_source', 'quiz_handoff');
-        urlObj.searchParams.set('utm_medium', 'mobile_handoff');
+        if (!urlObj.searchParams.has('utm_source')) {
+          urlObj.searchParams.set('utm_source', 'quiz_handoff');
+        }
+        if (!urlObj.searchParams.has('utm_medium')) {
+          urlObj.searchParams.set('utm_medium', 'mobile_handoff');
+        }
         if (action) {
           urlObj.searchParams.set('utm_content', action);
         }
@@ -1214,19 +1221,20 @@
       if (btnNativeShare) {
         btnNativeShare.onclick = async () => {
           if (typeof navigator.share === 'function') {
-            trackShareEvent('native_share', score);
             try {
               await navigator.share({
                 title: `Milestone Memory Quiz — ${score}% Score`,
                 text: shareMessage,
                 url: nativeShareUrl,
               });
+              trackShareEvent('native_share', score);
               return;
             } catch (err) {
               if (err && err.name === 'AbortError') {
                 return;
               }
               // Non-abort error: fall back cleanly to clipboard copy
+              trackShareEvent('native_share_fallback', score);
             }
           } else {
             trackShareEvent('native_share_fallback', score);

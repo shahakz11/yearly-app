@@ -49,6 +49,59 @@ function escapeCardHtml(value) {
 }
 
 /**
+ * Formats a plain-text CardService action button label with item context
+ * (WCAG 2.2 SC 2.4.6 / Technique G131), normalizing whitespace, stripping
+ * control characters, truncating long target names cleanly with an ellipsis,
+ * and falling back when target text is empty.
+ *
+ * @param {string} actionPrefix
+ * @param {*} targetText
+ * @param {string} fallbackLabel
+ * @param {number} [maxTargetLength=28]
+ * @return {string}
+ */
+function formatContextualActionLabel(actionPrefix, targetText, fallbackLabel, maxTargetLength) {
+  var prefix = typeof actionPrefix === 'string' ? actionPrefix.trim() : '';
+  var fallback =
+    typeof fallbackLabel === 'string' && fallbackLabel.trim() ? fallbackLabel.trim() : prefix;
+  var limit =
+    typeof maxTargetLength === 'number' && maxTargetLength > 0 ? Math.floor(maxTargetLength) : 28;
+
+  if (targetText === null || targetText === undefined) {
+    return fallback;
+  }
+
+  var normalized = String(targetText).replace(/\s+/g, ' ');
+  var sanitized = '';
+  for (var i = 0; i < normalized.length; i++) {
+    var code = normalized.charCodeAt(i);
+    if (code >= 32 && code !== 127) {
+      sanitized += normalized.charAt(i);
+    }
+  }
+  sanitized = sanitized.replace(/\s+/g, ' ').trim();
+
+  if (!sanitized) {
+    return fallback;
+  }
+
+  if (sanitized.length > limit) {
+    if (limit <= 1) {
+      sanitized = '…';
+    } else {
+      var sliceEnd = limit - 1;
+      var lastCode = sanitized.charCodeAt(sliceEnd - 1);
+      if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+        sliceEnd -= 1;
+      }
+      sanitized = sanitized.slice(0, sliceEnd).replace(/\s+$/, '') + '…';
+    }
+  }
+
+  return prefix ? prefix + ' ' + sanitized : sanitized;
+}
+
+/**
  * Resolves the Observability module in both GAS and Node.js test runtimes.
  *
  * @return {Object|null}
@@ -1581,31 +1634,6 @@ function removeEnrichmentSnapshot(calendarId, eventId) {
     });
     userProps.setProperty(SNAPSHOT_INDEX_PROP, JSON.stringify(index));
   } catch (_) {}
-}
-
-/**
- * Lists all stored enrichment snapshots ordered from most recent to oldest.
- *
- * @return {Array<Object>}
- */
-function listEnrichmentSnapshots() {
-  var results = [];
-  try {
-    if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
-      return results;
-    }
-    var userProps = PropertiesService.getUserProperties();
-    var index = readSnapshotIndex(userProps);
-    for (var i = index.length - 1; i >= 0; i--) {
-      var raw = userProps.getProperty(SNAPSHOT_PROP_PREFIX + index[i]);
-      if (raw) {
-        try {
-          results.push(JSON.parse(raw));
-        } catch (_) {}
-      }
-    }
-  } catch (_) {}
-  return results;
 }
 
 /**
@@ -3539,7 +3567,13 @@ function onCalendarHomepage(_e) {
             homeSentSection.addWidget(
               CardService.newButtonSet().addButton(
                 CardService.newTextButton()
-                  .setText('Undo Sent')
+                  .setText(
+                    formatContextualActionLabel(
+                      'Undo Sent for',
+                      recipientLabel,
+                      'Undo Sent for Friend'
+                    )
+                  )
                   .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
                   .setOnClickAction(
                     CardService.newAction()
@@ -3591,7 +3625,7 @@ function onCalendarHomepage(_e) {
           homeDismissedSection.addWidget(
             CardService.newButtonSet().addButton(
               CardService.newTextButton()
-                .setText('Restore')
+                .setText(formatContextualActionLabel('Restore', dismissedLabel, 'Restore event'))
                 .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
                 .setOnClickAction(
                   CardService.newAction()
@@ -5886,11 +5920,9 @@ function buildCelebrationCard(
  * event and Core Engine availability.
  *
  * @param {Object} e Apps Script action event
- * @param {Object} [options] Optional `{ requireCleanExistingNotes?: boolean }`
  * @return {Object} Either `{ errorResponse }` or `{ params, calendarId, eventId, userLocale, event, core }`
  */
-function resolveCalendarActionContext(e, options) {
-  var opts = options || {};
+function resolveCalendarActionContext(e) {
   var params = (e && e.parameters) || {};
   var calendarId = params.calendarId || 'primary';
   var eventId = params.eventId;
@@ -5915,7 +5947,7 @@ function resolveCalendarActionContext(e, options) {
   }
 
   var core = typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : _core;
-  if (!core || (opts.requireCleanExistingNotes && typeof core.cleanExistingNotes !== 'function')) {
+  if (!core) {
     return {
       errorResponse: CardService.newActionResponseBuilder()
         .setNotification(CardService.newNotification().setText('Core Engine not available.'))
@@ -5940,43 +5972,77 @@ function resolveCalendarActionContext(e, options) {
  * @param {Object} params Action event parameters
  * @param {Object} event Calendar API v3 event
  * @param {Object} core AutoGifterCore engine instance
- * @param {Object} [options] Optional `{ fallbackToEventSummary?: boolean }`
- * @return {{ isCelebration: boolean, recipientName: string, celebrationType: string, occasionCategory: string }}
+ * @param {Object} [options] Optional classification options:
+ *   `{ fallbackToEventSummary?, trimSummary?, allowNonCelebration?, preferDetected?,
+ *      recipientNameOverride?, fallbackRecipient?, fallbackCelebrationType?,
+ *      useParamMilestones?, isManualOverride?, defaultConfidence? }`
+ * @return {Object|null} Normalized classification object (or raw detected result when `allowNonCelebration` is true)
  */
 function resolveActionCelebrationClassification(params, event, core, options) {
+  var safeParams = params || {};
   var opts = options || {};
+  var summary = opts.trimSummary ? (event.summary || '').trim() : event.summary || '';
   var detected =
     core && typeof core.classifyEvent === 'function'
       ? core.classifyEvent(
-          event.summary || '',
+          summary,
           event.description || '',
           getEventStartDateForPolicy(event, resolveUserTimeZone())
         )
       : null;
+
+  if (opts.allowNonCelebration) {
+    return detected;
+  }
+
+  if (opts.preferDetected) {
+    if (detected && detected.isCelebration) {
+      return detected;
+    }
+    var preferFallbackType =
+      opts.fallbackCelebrationType || safeParams.celebrationType || 'birthday';
+    return {
+      isCelebration: true,
+      recipientName: opts.fallbackRecipient || safeParams.recipientName || 'Friend',
+      celebrationType: preferFallbackType,
+      occasionCategory: safeParams.occasionCategory || preferFallbackType,
+    };
+  }
+
+  var fallbackRecipient =
+    opts.fallbackRecipient !== undefined
+      ? opts.fallbackRecipient
+      : (opts.fallbackToEventSummary ? event.summary : '') || 'Friend';
   var recipientName =
-    params.recipientName ||
-    (detected && detected.recipientName) ||
-    (opts.fallbackToEventSummary ? event.summary : '') ||
-    'Friend';
+    opts.recipientNameOverride !== undefined
+      ? opts.recipientNameOverride
+      : safeParams.recipientName || (detected && detected.recipientName) || fallbackRecipient;
   var celebrationType =
-    params.celebrationType || (detected && detected.celebrationType) || 'birthday';
+    safeParams.celebrationType || (detected && detected.celebrationType) || 'birthday';
   var occasionCategory =
-    params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
-  var parsedMilestoneNum = params.milestoneNumber ? parseInt(params.milestoneNumber, 10) : NaN;
+    safeParams.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
+  var useParamMilestones = opts.useParamMilestones !== false;
+  var parsedMilestoneNum =
+    useParamMilestones && safeParams.milestoneNumber
+      ? parseInt(safeParams.milestoneNumber, 10)
+      : NaN;
   var milestoneNumber = !isNaN(parsedMilestoneNum)
     ? parsedMilestoneNum
     : detected && typeof detected.milestoneNumber === 'number'
       ? detected.milestoneNumber
       : null;
-  var milestoneLabel = params.milestoneLabel || (detected && detected.milestoneLabel) || null;
+  var milestoneLabel =
+    (useParamMilestones && safeParams.milestoneLabel) ||
+    (detected && detected.milestoneLabel) ||
+    null;
   var isMilestone =
-    params.isMilestone === 'true'
+    useParamMilestones && safeParams.isMilestone === 'true'
       ? true
-      : params.isMilestone === 'false'
+      : useParamMilestones && safeParams.isMilestone === 'false'
         ? false
         : Boolean(detected && detected.isMilestone);
 
-  return {
+  var result = {
     isCelebration: true,
     recipientName: recipientName,
     celebrationType: celebrationType,
@@ -5985,6 +6051,95 @@ function resolveActionCelebrationClassification(params, event, core, options) {
     milestoneLabel: milestoneLabel,
     isMilestone: isMilestone,
   };
+  if (opts.isManualOverride) {
+    result.isManualOverride = true;
+  }
+  if (opts.defaultConfidence !== undefined) {
+    result.confidence = (detected && detected.confidence) || opts.defaultConfidence;
+  }
+  return result;
+}
+
+/**
+ * Builds a CardService ActionResponse with optional notification, optional stateChanged flag,
+ * guarded CardService.newNavigation / setNavigation, and celebration, non-celebration,
+ * dismissed, or homepage card navigation (`updateCard` or `pushCard` with `updateCard` fallback).
+ *
+ * @param {Object} options Response assembly configuration
+ * @return {CardService.ActionResponse}
+ */
+function buildCalendarCardActionResponse(options) {
+  var opts = options || {};
+  var responseBuilder = CardService.newActionResponseBuilder();
+
+  if (opts.notificationText && typeof responseBuilder.setNotification === 'function') {
+    responseBuilder.setNotification(CardService.newNotification().setText(opts.notificationText));
+  }
+  if (opts.stateChanged === true && typeof responseBuilder.setStateChanged === 'function') {
+    responseBuilder.setStateChanged(true);
+  }
+
+  if (
+    opts.shouldNavigate !== false &&
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    var nextCard = null;
+    if (opts.allowHomepageRouting && opts.params && opts.params.source === 'homepage') {
+      nextCard = onCalendarHomepage(opts.e);
+    } else if (opts.event && opts.core) {
+      var resolvedCalId = opts.calendarId || opts.event._calendarId || 'primary';
+      var resolvedEventId = opts.eventId || opts.event.id || '';
+      if (opts.checkIgnored && isEventIgnored(resolvedEventId, opts.event.summary || '')) {
+        nextCard = buildNonCelebrationCard(opts.event, {
+          dismissed: true,
+          calendarId: resolvedCalId,
+          eventId: resolvedEventId,
+          userLocale: opts.userLocale,
+        });
+      } else {
+        var classification =
+          opts.classification ||
+          resolveActionCelebrationClassification(
+            opts.params,
+            opts.event,
+            opts.core,
+            opts.classificationOptions
+          );
+        if (opts.allowNonCelebrationCard && (!classification || !classification.isCelebration)) {
+          nextCard = buildNonCelebrationCard(opts.event, resolvedCalId, resolvedEventId, opts.core);
+        } else {
+          var resolvedReminders =
+            typeof opts.getUserReminders === 'function'
+              ? opts.getUserReminders()
+              : opts.userReminders;
+          nextCard = buildCelebrationCard(
+            opts.event,
+            classification,
+            opts.core,
+            resolvedCalId,
+            resolvedEventId,
+            opts.userLocale,
+            null,
+            opts.isEnriched,
+            resolvedReminders
+          );
+        }
+      }
+    }
+
+    if (nextCard) {
+      var nav = CardService.newNavigation();
+      if (opts.navigationMode === 'pushCard' && typeof nav.pushCard === 'function') {
+        nav.pushCard(nextCard);
+      } else if (typeof nav.updateCard === 'function') {
+        nav.updateCard(nextCard);
+      }
+      responseBuilder.setNavigation(nav);
+    }
+  }
+
+  return responseBuilder.build();
 }
 
 /**
@@ -6052,34 +6207,18 @@ function onEnrichCalendarEvent(e) {
       ? ' & ' + userReminders.join('d/') + 'd reminders'
       : ' (reminders off)';
 
-  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
-    CardService.newNotification().setText(
-      '✨ Added gift links' + remLabel + ' to ' + recipientName + "'s event!"
-    )
-  );
-  if (typeof responseBuilder.setStateChanged === 'function') {
-    responseBuilder.setStateChanged(true);
-  }
-
-  if (
-    typeof CardService.newNavigation === 'function' &&
-    typeof responseBuilder.setNavigation === 'function'
-  ) {
-    var updatedCard = buildCelebrationCard(
-      event,
-      classification,
-      core,
-      resolvedCalId,
-      event.id || eventId,
-      userLocale,
-      null,
-      true,
-      userReminders
-    );
-    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
-  }
-
-  return responseBuilder.build();
+  return buildCalendarCardActionResponse({
+    notificationText: '✨ Added gift links' + remLabel + ' to ' + recipientName + "'s event!",
+    stateChanged: true,
+    event: event,
+    classification: classification,
+    core: core,
+    calendarId: resolvedCalId,
+    eventId: event.id || eventId,
+    userLocale: userLocale,
+    isEnriched: true,
+    userReminders: userReminders,
+  });
 }
 
 /**
@@ -6262,183 +6401,22 @@ function onUndoEnrichCalendarEvent(e) {
     }
   }
 
-  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
-    CardService.newNotification().setText(notificationText)
-  );
-  if (typeof responseBuilder.setStateChanged === 'function') {
-    responseBuilder.setStateChanged(true);
-  }
-
-  if (
-    typeof CardService.newNavigation === 'function' &&
-    typeof responseBuilder.setNavigation === 'function'
-  ) {
-    var detected =
-      typeof core.classifyEvent === 'function'
-        ? core.classifyEvent(
-            event.summary || '',
-            event.description || '',
-            getEventStartDateForPolicy(event, resolveUserTimeZone())
-          )
-        : null;
-    var celebrationType =
-      params.celebrationType || (detected && detected.celebrationType) || 'birthday';
-    var occasionCategory =
-      params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
-    var updatedCard = buildCelebrationCard(
-      event,
-      {
-        isCelebration: true,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        occasionCategory: occasionCategory,
-        milestoneNumber:
-          detected && typeof detected.milestoneNumber === 'number'
-            ? detected.milestoneNumber
-            : null,
-        milestoneLabel: (detected && detected.milestoneLabel) || null,
-        isMilestone: Boolean(detected && detected.isMilestone),
-      },
-      core,
-      resolvedCalId,
-      targetEventId,
-      userLocale,
-      null,
-      false,
-      getUserReminderSettings()
-    );
-    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
-  }
-
-  return responseBuilder.build();
-}
-
-/**
- * Action callback to strip only the Yearly marker block from an editable calendar event,
- * preserving all user notes and reminders.
- */
-function onRemoveYearlyLinks(e) {
-  var ctx = resolveCalendarActionContext(e, { requireCleanExistingNotes: true });
-  if (ctx.errorResponse) {
-    return ctx.errorResponse;
-  }
-
-  var params = ctx.params;
-  var calendarId = ctx.calendarId;
-  var eventId = ctx.eventId;
-  var userLocale = ctx.userLocale;
-  var event = ctx.event;
-  var core = ctx.core;
-  var recipientName = params.recipientName || 'Friend';
-
-  var resolvedCalId = event._calendarId || calendarId;
-  var resolvedCal = event._calendar || null;
-  if (
-    isCalendarReadOnly(resolvedCal, resolvedCalId) ||
-    typeof Calendar === 'undefined' ||
-    !Calendar.Events ||
-    typeof Calendar.Events.patch !== 'function'
-  ) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(
-        CardService.newNotification().setText('Cannot remove links from a read-only event.')
-      )
-      .build();
-  }
-
-  var targetEventId = event.id || eventId;
-  var cleanedDescription = core.cleanExistingNotes(event.description || '');
-  try {
-    Calendar.Events.patch({ description: cleanedDescription }, resolvedCalId, targetEventId);
-    event.description = cleanedDescription;
-
-    if (event.recurringEventId && event.recurringEventId !== targetEventId) {
-      try {
-        var masterEvent =
-          typeof Calendar.Events.get === 'function'
-            ? Calendar.Events.get(resolvedCalId, event.recurringEventId)
-            : null;
-        var masterCleaned = masterEvent
-          ? core.cleanExistingNotes(masterEvent.description || '')
-          : cleanedDescription;
-        Calendar.Events.patch(
-          { description: masterCleaned },
-          resolvedCalId,
-          event.recurringEventId
-        );
-      } catch (masterErr) {
-        logAddOnWarn(
-          'AddOn:onRemoveYearlyLinks',
-          '[Auto-Gifter] Recurring series remove links note: ' + masterErr,
-          {},
-          masterErr
-        );
-      }
-    }
-  } catch (err) {
-    logAddOnError(
-      'AddOn:onRemoveYearlyLinks',
-      '[Auto-Gifter] Note removing Yearly links: ' + err,
-      {},
-      err
-    );
-    return CardService.newActionResponseBuilder()
-      .setNotification(
-        CardService.newNotification().setText('Could not remove gift links from this event.')
-      )
-      .build();
-  }
-
-  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
-    CardService.newNotification().setText(
-      '✓ Removed Yearly gift links from ' + recipientName + "'s event (your notes were preserved)."
-    )
-  );
-  if (typeof responseBuilder.setStateChanged === 'function') {
-    responseBuilder.setStateChanged(true);
-  }
-
-  if (
-    typeof CardService.newNavigation === 'function' &&
-    typeof responseBuilder.setNavigation === 'function'
-  ) {
-    var detected =
-      typeof core.classifyEvent === 'function'
-        ? core.classifyEvent(
-            event.summary || '',
-            cleanedDescription,
-            getEventStartDateForPolicy(event, resolveUserTimeZone())
-          )
-        : null;
-    var celebrationType =
-      params.celebrationType || (detected && detected.celebrationType) || 'birthday';
-    var occasionCategory =
-      params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
-    var updatedCard = buildCelebrationCard(
-      event,
-      {
-        isCelebration: true,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        occasionCategory: occasionCategory,
-        milestoneNumber:
-          detected && typeof detected.milestoneNumber === 'number'
-            ? detected.milestoneNumber
-            : null,
-        milestoneLabel: (detected && detected.milestoneLabel) || null,
-        isMilestone: Boolean(detected && detected.isMilestone),
-      },
-      core,
-      resolvedCalId,
-      targetEventId,
-      userLocale,
-      null,
-      false
-    );
-    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
-  }
-
-  return responseBuilder.build();
+  return buildCalendarCardActionResponse({
+    notificationText: notificationText,
+    stateChanged: true,
+    params: params,
+    event: event,
+    core: core,
+    calendarId: resolvedCalId,
+    eventId: targetEventId,
+    userLocale: userLocale,
+    classificationOptions: {
+      recipientNameOverride: recipientName,
+      useParamMilestones: false,
+    },
+    isEnriched: false,
+    getUserReminders: getUserReminderSettings,
+  });
 }
 
 /**
@@ -6479,37 +6457,21 @@ function onCreateEditableReminderCopy(e) {
     { allowReadOnlyBridge: true }
   );
 
-  var copyResponseBuilder = CardService.newActionResponseBuilder().setNotification(
-    CardService.newNotification().setText(
-      ok
-        ? '✨ Created editable reminder copy for ' + recipientName + ' on your primary calendar!'
-        : 'Could not create editable reminder copy.'
-    )
-  );
-  if (ok && typeof copyResponseBuilder.setStateChanged === 'function') {
-    copyResponseBuilder.setStateChanged(true);
-  }
-
-  if (
-    ok &&
-    typeof CardService.newNavigation === 'function' &&
-    typeof copyResponseBuilder.setNavigation === 'function'
-  ) {
-    var refreshedCard = buildCelebrationCard(
-      event,
-      classification,
-      core,
-      resolvedCalId,
-      event.id || eventId,
-      userLocale,
-      null,
-      false,
-      userReminders
-    );
-    copyResponseBuilder.setNavigation(CardService.newNavigation().updateCard(refreshedCard));
-  }
-
-  return copyResponseBuilder.build();
+  return buildCalendarCardActionResponse({
+    notificationText: ok
+      ? '✨ Created editable reminder copy for ' + recipientName + ' on your primary calendar!'
+      : 'Could not create editable reminder copy.',
+    stateChanged: Boolean(ok),
+    shouldNavigate: Boolean(ok),
+    event: event,
+    classification: classification,
+    core: core,
+    calendarId: resolvedCalId,
+    eventId: event.id || eventId,
+    userLocale: userLocale,
+    isEnriched: false,
+    userReminders: userReminders,
+  });
 }
 
 /**
@@ -6630,44 +6592,19 @@ function onRestoreCelebration(e) {
   var eventTitle = (event && event.summary) || title;
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
 
-  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
-    CardService.newNotification().setText('✓ Restored "' + eventTitle + '" as a celebration.')
-  );
-
-  if (
-    params.source === 'homepage' &&
-    typeof CardService.newNavigation === 'function' &&
-    typeof responseBuilder.setNavigation === 'function'
-  ) {
-    responseBuilder.setNavigation(CardService.newNavigation().updateCard(onCalendarHomepage(e)));
-  } else if (
-    event &&
-    core &&
-    typeof CardService.newNavigation === 'function' &&
-    typeof responseBuilder.setNavigation === 'function'
-  ) {
-    var classification = core.classifyEvent(
-      event.summary || '',
-      event.description || '',
-      getEventStartDateForPolicy(event, resolveUserTimeZone())
-    );
-    var nextCard =
-      classification && classification.isCelebration
-        ? buildCelebrationCard(
-            event,
-            classification,
-            core,
-            resolvedCalId,
-            targetEventId,
-            userLocale,
-            null,
-            isAlreadyEnriched(event.description || '')
-          )
-        : buildNonCelebrationCard(event, resolvedCalId, targetEventId, core);
-    responseBuilder.setNavigation(CardService.newNavigation().updateCard(nextCard));
-  }
-
-  return responseBuilder.build();
+  return buildCalendarCardActionResponse({
+    e: e,
+    params: params,
+    notificationText: '✓ Restored "' + eventTitle + '" as a celebration.',
+    allowHomepageRouting: true,
+    event: event,
+    core: core,
+    calendarId: resolvedCalId,
+    eventId: targetEventId,
+    userLocale: userLocale,
+    classificationOptions: { allowNonCelebration: true },
+    allowNonCelebrationCard: true,
+  });
 }
 
 /**
@@ -6726,7 +6663,7 @@ function buildNonCelebrationCard(event, calendarIdOrOptions, eventId, core) {
     section.addWidget(
       CardService.newButtonSet().addButton(
         CardService.newTextButton()
-          .setText('Restore')
+          .setText(formatContextualActionLabel('Restore', title, 'Restore event'))
           .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
           .setOnClickAction(
             CardService.newAction()
@@ -6827,16 +6764,6 @@ function buildUpdateCardActionResponse(card, notificationText) {
 }
 
 /**
- * Legacy alias for onTreatAsCelebration kept for backwards compatibility.
- *
- * @param {Object} e CardService action event
- * @return {CardService.ActionResponse}
- */
-function onOverrideAsCelebration(e) {
-  return onTreatAsCelebration(e);
-}
-
-/**
  * Action handler allowing the user to manually treat a non-celebration event
  * as a celebration, enrich it with gift links & reminders, and update the sidebar
  * card to the full celebration view.
@@ -6881,36 +6808,16 @@ function onTreatAsCelebration(e) {
     var resolvedCal = event._calendar || null;
     var rawSummary = (event.summary || '').trim();
     var existingNotes = event.description || '';
-    var detected =
-      typeof core.classifyEvent === 'function'
-        ? core.classifyEvent(
-            rawSummary,
-            existingNotes,
-            getEventStartDateForPolicy(event, resolveUserTimeZone())
-          )
-        : null;
-
     var fallbackRecipient =
       rawSummary.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').trim() || 'Friend';
-    var recipientName =
-      params.recipientName || (detected && detected.recipientName) || fallbackRecipient;
-    var celebrationType =
-      params.celebrationType || (detected && detected.celebrationType) || 'birthday';
-    var occasionCategory =
-      params.occasionCategory || (detected && detected.occasionCategory) || celebrationType;
-
-    var classification = {
-      isCelebration: true,
-      recipientName: recipientName,
-      celebrationType: celebrationType,
-      occasionCategory: occasionCategory,
-      milestoneNumber:
-        detected && typeof detected.milestoneNumber === 'number' ? detected.milestoneNumber : null,
-      milestoneLabel: (detected && detected.milestoneLabel) || null,
-      isMilestone: Boolean(detected && detected.isMilestone),
+    var classification = resolveActionCelebrationClassification(params, event, core, {
+      trimSummary: true,
+      fallbackRecipient: fallbackRecipient,
+      useParamMilestones: false,
       isManualOverride: true,
-      confidence: (detected && detected.confidence) || 1.0,
-    };
+      defaultConfidence: 1.0,
+    });
+    var recipientName = classification.recipientName;
 
     var userReminders = getUserReminderSettings();
     var enriched = enrichCalendarEvent(
@@ -6932,18 +6839,17 @@ function onTreatAsCelebration(e) {
       ? '✨ Treating as celebration & added gift links for ' + recipientName + '!'
       : '✨ Treating as celebration for ' + recipientName + '!';
 
-    var updatedCard = buildCelebrationCard(
-      event,
-      classification,
-      core,
-      resolvedCalId,
-      event.id || eventId,
-      userLocale,
-      null,
-      alreadyEnriched,
-      userReminders
-    );
-    return buildUpdateCardActionResponse(updatedCard, notificationText);
+    return buildCalendarCardActionResponse({
+      notificationText: notificationText,
+      event: event,
+      classification: classification,
+      core: core,
+      calendarId: resolvedCalId,
+      eventId: event.id || eventId,
+      userLocale: userLocale,
+      isEnriched: alreadyEnriched,
+      userReminders: userReminders,
+    });
   } catch (err) {
     logAddOnError('AddOn:onTreatAsCelebration', (err && err.message) || String(err), {}, err);
     if (isAuthorizationError(err)) {
@@ -7674,39 +7580,21 @@ function onManualMarkSent(e) {
     clearEventPopupReminders(event, resolvedCalId);
   }
 
-  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
-    CardService.newNotification().setText(
-      'Marked gift for ' + recipientName + ' as sent! Reminders paused.'
-    )
-  );
-
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  if (event && core) {
-    var classification = core.classifyEvent(
-      event.summary || '',
-      event.description || '',
-      getEventStartDateForPolicy(event, resolveUserTimeZone())
-    );
-    if (!classification || !classification.isCelebration) {
-      classification = {
-        isCelebration: true,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        occasionCategory: params.occasionCategory || celebrationType,
-      };
-    }
-    var updatedCard = buildCelebrationCard(
-      event,
-      classification,
-      core,
-      resolvedCalId,
-      event.id || eventId,
-      userLocale
-    );
-    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
-  }
-
-  return responseBuilder.build();
+  return buildCalendarCardActionResponse({
+    params: params,
+    notificationText: 'Marked gift for ' + recipientName + ' as sent! Reminders paused.',
+    event: event,
+    core: core,
+    calendarId: resolvedCalId,
+    eventId: (event && event.id) || eventId,
+    userLocale: userLocale,
+    classificationOptions: {
+      preferDetected: true,
+      fallbackRecipient: recipientName,
+      fallbackCelebrationType: celebrationType,
+    },
+  });
 }
 
 /**
@@ -7764,48 +7652,23 @@ function onUndoMarkSent(e) {
     applyPopupReminders(event, getUserReminderSettings(), resolvedCalId);
   }
 
-  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
-    CardService.newNotification().setText('Restored pending status for ' + recipientName + '.')
-  );
-
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  if (
-    params.source === 'homepage' &&
-    typeof CardService.newNavigation === 'function' &&
-    typeof responseBuilder.setNavigation === 'function'
-  ) {
-    responseBuilder.setNavigation(CardService.newNavigation().updateCard(onCalendarHomepage(e)));
-  } else if (
-    event &&
-    core &&
-    typeof CardService.newNavigation === 'function' &&
-    typeof responseBuilder.setNavigation === 'function'
-  ) {
-    var classification = core.classifyEvent(
-      event.summary || '',
-      event.description || '',
-      getEventStartDateForPolicy(event, resolveUserTimeZone())
-    );
-    if (!classification || !classification.isCelebration) {
-      classification = {
-        isCelebration: true,
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        occasionCategory: params.occasionCategory || celebrationType,
-      };
-    }
-    var updatedCard = buildCelebrationCard(
-      event,
-      classification,
-      core,
-      resolvedCalId,
-      event.id || eventId,
-      userLocale
-    );
-    responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
-  }
-
-  return responseBuilder.build();
+  return buildCalendarCardActionResponse({
+    e: e,
+    params: params,
+    notificationText: 'Restored pending status for ' + recipientName + '.',
+    allowHomepageRouting: true,
+    event: event,
+    core: core,
+    calendarId: resolvedCalId,
+    eventId: (event && event.id) || eventId,
+    userLocale: userLocale,
+    classificationOptions: {
+      preferDetected: true,
+      fallbackRecipient: recipientName,
+      fallbackCelebrationType: celebrationType,
+    },
+  });
 }
 
 /**
@@ -7986,36 +7849,18 @@ function onOpenCelebrationFromSync(e) {
 
   var resolvedCalId = event._calendarId || calendarId;
   var resolvedEventId = event.id || eventId;
-  var classification = core.classifyEvent(
-    event.summary || '',
-    event.description || '',
-    getEventStartDateForPolicy(event, resolveUserTimeZone())
-  );
-  var detailCard = isEventIgnored(resolvedEventId, event.summary || '')
-    ? buildNonCelebrationCard(event, {
-        dismissed: true,
-        calendarId: resolvedCalId,
-        eventId: resolvedEventId,
-        userLocale: userLocale,
-      })
-    : classification && classification.isCelebration
-      ? buildCelebrationCard(
-          event,
-          classification,
-          core,
-          resolvedCalId,
-          resolvedEventId,
-          userLocale
-        )
-      : buildNonCelebrationCard(event, resolvedCalId, event.id || eventId, core);
-
-  var nav = CardService.newNavigation();
-  if (typeof nav.pushCard === 'function') {
-    nav.pushCard(detailCard);
-  } else {
-    nav.updateCard(detailCard);
-  }
-  return CardService.newActionResponseBuilder().setNavigation(nav).build();
+  return buildCalendarCardActionResponse({
+    params: params,
+    event: event,
+    core: core,
+    calendarId: resolvedCalId,
+    eventId: resolvedEventId,
+    userLocale: userLocale,
+    classificationOptions: { allowNonCelebration: true },
+    checkIgnored: true,
+    allowNonCelebrationCard: true,
+    navigationMode: 'pushCard',
+  });
 }
 
 /**
@@ -9582,7 +9427,6 @@ if (typeof module !== 'undefined' && module.exports) {
     onQuickAddCelebration: onQuickAddCelebration,
     buildCelebrationCard: buildCelebrationCard,
     buildNonCelebrationCard: buildNonCelebrationCard,
-    onOverrideAsCelebration: onOverrideAsCelebration,
     buildEmptyCard: buildEmptyCard,
     getBrowseFlowersUrl: getBrowseFlowersUrl,
     formatAddonErrorMessage: formatAddonErrorMessage,
@@ -9621,7 +9465,6 @@ if (typeof module !== 'undefined' && module.exports) {
     getEnrichmentSnapshot: getEnrichmentSnapshot,
     saveEnrichmentSnapshot: saveEnrichmentSnapshot,
     removeEnrichmentSnapshot: removeEnrichmentSnapshot,
-    listEnrichmentSnapshots: listEnrichmentSnapshots,
     MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
     pruneObsoleteTriggers: pruneObsoleteTriggers,
     dailyCelebrationScan: dailyCelebrationScan,
@@ -9631,7 +9474,6 @@ if (typeof module !== 'undefined' && module.exports) {
     runWeeklyTriggerNow: runWeeklyTriggerNow,
     onEnrichCalendarEvent: onEnrichCalendarEvent,
     onUndoEnrichCalendarEvent: onUndoEnrichCalendarEvent,
-    onRemoveYearlyLinks: onRemoveYearlyLinks,
     onDismissCelebration: onDismissCelebration,
     onRestoreCelebration: onRestoreCelebration,
     getIgnoredEvents: getIgnoredEvents,
@@ -9673,5 +9515,6 @@ if (typeof module !== 'undefined' && module.exports) {
     CALENDAR_LIST_MAX_RESULTS: CALENDAR_LIST_MAX_RESULTS,
     CALENDAR_LIST_FIELDS: CALENDAR_LIST_FIELDS,
     hydratePartnerCredentialsFromScriptProperties: hydratePartnerCredentialsFromScriptProperties,
+    formatContextualActionLabel: formatContextualActionLabel,
   };
 }

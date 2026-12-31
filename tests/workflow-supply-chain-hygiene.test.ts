@@ -129,4 +129,34 @@ describe('verifyWorkflowSupplyChainHygiene', () => {
     expect(lintYml).toContain('sha256sum -c -');
     expect(lintYml).not.toContain('download-actionlint.bash');
   });
+
+  it('verifies .github/workflows/auto-merge-prs.yml sets read-only top-level permissions and scopes write permissions to enable-auto-merge', () => {
+    const autoMergeYml = fs.readFileSync(
+      path.join(REPO_ROOT, '.github', 'workflows', 'auto-merge-prs.yml'),
+      'utf8'
+    );
+
+    const topLevelPermissionsMatch = /^permissions:\r?\n((?:[ \t]+[^\r\n]+\r?\n?)+)/m.exec(
+      autoMergeYml
+    );
+    expect(topLevelPermissionsMatch).not.toBeNull();
+    const topLevelPermissions = topLevelPermissionsMatch?.[1] ?? '';
+    expect(topLevelPermissions).toMatch(/^\s+contents:\s*read\s*$/m);
+    expect(topLevelPermissions).not.toMatch(/:\s*write\b/);
+
+    const enableAutoMergeJobMatch =
+      /^ {2}enable-auto-merge:\r?\n([\s\S]*?)(?=^ {2}[a-zA-Z0-9_-]+:|(?![\s\S]))/m.exec(
+        autoMergeYml
+      );
+    expect(enableAutoMergeJobMatch).not.toBeNull();
+    const enableAutoMergeJob = enableAutoMergeJobMatch?.[1] ?? '';
+
+    const jobPermissionsMatch = /^ {4}permissions:\r?\n((?: {6}[^\r\n]+\r?\n?)+)/m.exec(
+      enableAutoMergeJob
+    );
+    expect(jobPermissionsMatch).not.toBeNull();
+    const jobPermissions = jobPermissionsMatch?.[1] ?? '';
+    expect(jobPermissions).toMatch(/^\s+contents:\s*write\s*$/m);
+    expect(jobPermissions).toMatch(/^\s+pull-requests:\s*write\s*$/m);
+  });
 });

@@ -192,8 +192,9 @@ function renderDesktopCtas(page) {
   if (page.ctaVariant === 'trust') {
     return `        <!-- CTA & Mobile Toggle -->
         <div class="flex items-center gap-2 shrink-0" data-install-slot="header">
-          <a data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
-            data-install-role="secondary" data-cta-location="header"
+          <a href="${WORKSPACE_MARKETPLACE_URL}" target="_blank" rel="noopener noreferrer"
+            data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
+            data-install-role="secondary" data-cta-location="header" data-cta-target="workspace_marketplace"
             data-install-quiet-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
             class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
             <span data-install-label>Google Workspace™ Add-on</span>
@@ -246,8 +247,9 @@ function renderMobileCtas(page) {
             class="block w-full text-center bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
             <span data-install-label>Add to Calendar</span>
           </a>
-          <a data-gwm-cta="mobile" data-gwm-show-class="block"
-            data-install-role="secondary" data-cta-location="mobile_menu"
+          <a href="${WORKSPACE_MARKETPLACE_URL}" target="_blank" rel="noopener noreferrer"
+            data-gwm-cta="mobile" data-gwm-show-class="block"
+            data-install-role="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
             data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
             class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
             <span data-install-label>Get Google Workspace™ Add-on</span>
@@ -402,7 +404,7 @@ export function renderFooter(page) {
             <li><a href="${homeAnchorPrefix}reminders" class="hover:text-white transition">Milestone Alerts</a></li>
             <li><a href="${pagePrefix}quiz/" class="hover:text-white transition">Memory Quiz</a></li>
             <li><a href="${homeAnchorPrefix}integrations" class="hover:text-white transition">Chrome Extension</a></li>
-            <li data-gwm-cta-container="footer" class="hidden"><a href="${WORKSPACE_MARKETPLACE_URL}" target="_blank" rel="noopener noreferrer" data-gwm-cta="footer" class="hover:text-white transition">Google Workspace™ Add-on</a></li>
+            <li data-gwm-cta-container="footer"><a href="${WORKSPACE_MARKETPLACE_URL}" target="_blank" rel="noopener noreferrer" data-gwm-cta="footer" class="hover:text-white transition">Google Workspace™ Add-on</a></li>
             <li><a href="${homeAnchorPrefix}install" class="hover:text-white transition">Installation</a></li>
           </ul>
         </div>

@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 
 const tokenCache = new Map();
+const inFlightTokenRequests = new Map();
+let serviceAccountMemo = { raw: undefined, value: null };
+let claspConfigMemo = { raw: undefined, value: null };
 
 export function getYearlyConstants() {
   return {
@@ -48,16 +51,54 @@ function setCachedToken(cacheKey, accessToken, expiresInSec = 3600) {
   });
 }
 
+function getOrFetchToken(cacheKey, fetcher) {
+  const cached = getCachedToken(cacheKey);
+  if (cached) return Promise.resolve(cached);
+
+  const existing = inFlightTokenRequests.get(cacheKey);
+  if (existing) return existing;
+
+  const promise = Promise.resolve()
+    .then(() => fetcher())
+    .then(({ accessToken, expiresIn }) => {
+      if (inFlightTokenRequests.get(cacheKey) === promise) {
+        setCachedToken(cacheKey, accessToken, expiresIn);
+      }
+      return accessToken;
+    })
+    .finally(() => {
+      if (inFlightTokenRequests.get(cacheKey) === promise) {
+        inFlightTokenRequests.delete(cacheKey);
+      }
+    });
+
+  inFlightTokenRequests.set(cacheKey, promise);
+  return promise;
+}
+
 export function getServiceAccountConfig() {
-  const raw = (process.env.GA_SERVICE_ACCOUNT_JSON || '').trim();
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    if (!parsed.client_email || !parsed.private_key) return null;
-    return parsed;
-  } catch {
+  const rawEnv = process.env.GA_SERVICE_ACCOUNT_JSON || '';
+  if (!rawEnv) {
+    serviceAccountMemo = { raw: undefined, value: null };
     return null;
   }
+  if (serviceAccountMemo.raw === rawEnv) {
+    return serviceAccountMemo.value;
+  }
+  const raw = rawEnv.trim();
+  let value = null;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed?.client_email && parsed?.private_key) {
+        value = parsed;
+      }
+    } catch {
+      value = null;
+    }
+  }
+  serviceAccountMemo = { raw: rawEnv, value };
+  return value;
 }
 
 export async function getServiceAccountAccessToken(
@@ -71,60 +112,72 @@ export async function getServiceAccountAccessToken(
   }
   const scopeStr = [...scopes].sort().join(' ');
   const cacheKey = `sa:${sa.client_email}:${scopeStr}`;
-  const cached = getCachedToken(cacheKey);
-  if (cached) return cached;
 
-  const now = Math.floor(Date.now() / 1000);
-  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claimSet = base64UrlEncode(
-    JSON.stringify({
-      iss: sa.client_email,
-      scope: scopeStr,
-      aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
-      iat: now,
-      exp: now + 3600,
-    }),
-  );
-  const signingInput = `${header}.${claimSet}`;
-  const signer = crypto.createSign('RSA-SHA256');
-  signer.update(signingInput);
-  signer.end();
-  const signature = base64UrlEncode(signer.sign(sa.private_key));
-  const assertion = `${signingInput}.${signature}`;
-
-  const resp = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion,
-    }),
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data.access_token) {
-    throw new Error(
-      `Failed to exchange Google service account JWT (HTTP ${resp.status}): ${data.error_description || data.error || 'unknown error'}`,
+  return getOrFetchToken(cacheKey, async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+    const claimSet = base64UrlEncode(
+      JSON.stringify({
+        iss: sa.client_email,
+        scope: scopeStr,
+        aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
+        iat: now,
+        exp: now + 3600,
+      }),
     );
-  }
-  setCachedToken(cacheKey, data.access_token, data.expires_in);
-  return data.access_token;
+    const signingInput = `${header}.${claimSet}`;
+    const signer = crypto.createSign('RSA-SHA256');
+    signer.update(signingInput);
+    signer.end();
+    const signature = base64UrlEncode(signer.sign(sa.private_key));
+    const assertion = `${signingInput}.${signature}`;
+
+    const resp = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        assertion,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.access_token) {
+      throw new Error(
+        `Failed to exchange Google service account JWT (HTTP ${resp.status}): ${data.error_description || data.error || 'unknown error'}`,
+      );
+    }
+    return { accessToken: data.access_token, expiresIn: data.expires_in };
+  });
 }
 
 export function getClaspConfig() {
-  const raw = (process.env.CLASPRC_JSON || '').trim();
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    const def = parsed?.tokens?.default || parsed?.token || parsed;
-    const oauth = parsed?.oauth2ClientSettings || {};
-    const clientId = (def?.client_id || oauth?.clientId || '').trim();
-    const clientSecret = (def?.client_secret || oauth?.clientSecret || '').trim();
-    const refreshToken = (def?.refresh_token || '').trim();
-    if (!clientId || !clientSecret || !refreshToken) return null;
-    return { clientId, clientSecret, refreshToken };
-  } catch {
+  const rawEnv = process.env.CLASPRC_JSON || '';
+  if (!rawEnv) {
+    claspConfigMemo = { raw: undefined, value: null };
     return null;
   }
+  if (claspConfigMemo.raw === rawEnv) {
+    return claspConfigMemo.value;
+  }
+  const raw = rawEnv.trim();
+  let value = null;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      const def = parsed?.tokens?.default || parsed?.token || parsed;
+      const oauth = parsed?.oauth2ClientSettings || {};
+      const clientId = (def?.client_id || oauth?.clientId || '').trim();
+      const clientSecret = (def?.client_secret || oauth?.clientSecret || '').trim();
+      const refreshToken = (def?.refresh_token || '').trim();
+      if (clientId && clientSecret && refreshToken) {
+        value = { clientId, clientSecret, refreshToken };
+      }
+    } catch {
+      value = null;
+    }
+  }
+  claspConfigMemo = { raw: rawEnv, value };
+  return value;
 }
 
 export async function getClaspAccessToken() {
@@ -135,27 +188,26 @@ export async function getClaspAccessToken() {
     );
   }
   const cacheKey = `clasp:${cfg.clientId}`;
-  const cached = getCachedToken(cacheKey);
-  if (cached) return cached;
 
-  const resp = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: cfg.clientId,
-      client_secret: cfg.clientSecret,
-      refresh_token: cfg.refreshToken,
-      grant_type: 'refresh_token',
-    }),
+  return getOrFetchToken(cacheKey, async () => {
+    const resp = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        refresh_token: cfg.refreshToken,
+        grant_type: 'refresh_token',
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.access_token) {
+      throw new Error(
+        `Failed to refresh Clasp OAuth token (HTTP ${resp.status}): ${data.error_description || data.error || 'unknown error'}`,
+      );
+    }
+    return { accessToken: data.access_token, expiresIn: data.expires_in };
   });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data.access_token) {
-    throw new Error(
-      `Failed to refresh Clasp OAuth token (HTTP ${resp.status}): ${data.error_description || data.error || 'unknown error'}`,
-    );
-  }
-  setCachedToken(cacheKey, data.access_token, data.expires_in);
-  return data.access_token;
 }
 
 export function getCwsConfig() {
@@ -180,27 +232,26 @@ export async function getCwsAccessToken() {
     );
   }
   const cacheKey = `cws:${cfg.clientId}`;
-  const cached = getCachedToken(cacheKey);
-  if (cached) return cached;
 
-  const resp = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: cfg.clientId,
-      client_secret: cfg.clientSecret,
-      refresh_token: cfg.refreshToken,
-      grant_type: 'refresh_token',
-    }),
+  return getOrFetchToken(cacheKey, async () => {
+    const resp = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        refresh_token: cfg.refreshToken,
+        grant_type: 'refresh_token',
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.access_token) {
+      throw new Error(
+        `Failed to refresh Chrome Web Store OAuth token (HTTP ${resp.status}): ${data.error_description || data.error || 'unknown error'}`,
+      );
+    }
+    return { accessToken: data.access_token, expiresIn: data.expires_in };
   });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data.access_token) {
-    throw new Error(
-      `Failed to refresh Chrome Web Store OAuth token (HTTP ${resp.status}): ${data.error_description || data.error || 'unknown error'}`,
-    );
-  }
-  setCachedToken(cacheKey, data.access_token, data.expires_in);
-  return data.access_token;
 }
 
 export function getGitHubToken() {
@@ -209,4 +260,7 @@ export function getGitHubToken() {
 
 export function clearTokenCache() {
   tokenCache.clear();
+  inFlightTokenRequests.clear();
+  serviceAccountMemo = { raw: undefined, value: null };
+  claspConfigMemo = { raw: undefined, value: null };
 }
