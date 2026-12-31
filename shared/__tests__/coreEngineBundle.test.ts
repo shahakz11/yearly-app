@@ -2073,7 +2073,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       eightyPlus
         .filter((item: { type: string }) => item.type === 'flowers')
         .forEach((item: { price: number }) => {
-          expect(item.price).toBeGreaterThanOrEqual(80);
+          expect(item.price).toBeGreaterThanOrEqual(75);
         });
 
       const asc = AutoGifterCore.queryUnifiedCatalog({
@@ -2102,6 +2102,71 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       });
       expect(flowersOnly.every((item: { type: string }) => item.type === 'flowers')).toBe(true);
       expect(flowersOnly[0].checkoutUrl).toContain('affiliateid=2026097209');
+    });
+
+    it('filters and sorts the full floral bucket before slicing, includes $79.95 under 80_plus/75_plus, and assigns slot tokens post-sort', () => {
+      AutoGifterCore.resetPartnerCredentials();
+
+      // 80_plus with flowerLimit: 3 returns 3 of 3 eligible bouquets across core occasions
+      for (const occ of ['birthday', 'anniversary', 'love', 'get_well', 'new_baby']) {
+        const top3 = AutoGifterCore.queryUnifiedCatalog({
+          occasion: occ,
+          category: 'flowers',
+          budget: '80_plus',
+          flowerLimit: 3,
+          surface: 'ext_popup',
+        });
+        expect(top3).toHaveLength(3);
+        expect(top3[0].checkoutUrl).toContain(`ext_popup__${occ}__slot1`);
+        expect(top3[1].checkoutUrl).toContain(`ext_popup__${occ}__slot2`);
+        expect(top3[2].checkoutUrl).toContain(`ext_popup__${occ}__slot3`);
+      }
+
+      // Inclusive $75+ boundary (both 80_plus and 75_plus) includes $79.95 SKUs instead of orphaning them
+      for (const preset of ['80_plus', '75_plus']) {
+        const fullBirthday = AutoGifterCore.queryUnifiedCatalog({
+          occasion: 'birthday',
+          category: 'flowers',
+          budget: preset,
+          flowerLimit: 9,
+        });
+        expect(fullBirthday.some((item: { price: number }) => item.price === 79.95)).toBe(true);
+
+        const fullNewBaby = AutoGifterCore.queryUnifiedCatalog({
+          occasion: 'new_baby',
+          category: 'flowers',
+          budget: preset,
+          flowerLimit: 9,
+        });
+        expect(fullNewBaby.filter((item: { price: number }) => item.price === 79.95)).toHaveLength(
+          2
+        );
+      }
+
+      // price_desc sorts the full bucket before slicing to flowerLimit: 3
+      const annivDesc = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'anniversary',
+        category: 'flowers',
+        sort: 'price_desc',
+        flowerLimit: 3,
+        surface: 'ext_popup',
+      });
+      expect(annivDesc).toHaveLength(3);
+      expect(annivDesc[0].price).toBe(269.95);
+      expect(annivDesc[0].checkoutUrl).toContain('ext_popup__anniversary__slot1');
+      expect(annivDesc[1].checkoutUrl).toContain('ext_popup__anniversary__slot2');
+      expect(annivDesc[2].checkoutUrl).toContain('ext_popup__anniversary__slot3');
+
+      const bdayDesc = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        category: 'flowers',
+        sort: 'price_desc',
+        flowerLimit: 3,
+        surface: 'ext_popup',
+      });
+      expect(bdayDesc).toHaveLength(3);
+      expect(bdayDesc[0].price).toBe(159.95);
+      expect(bdayDesc[0].checkoutUrl).toContain('ext_popup__birthday__slot1');
     });
 
     it('omits unmonetized Quick Gift Cards in buildEnrichedEventDescription for US/CA and non-US/CA locales when no gift card partners are configured', () => {

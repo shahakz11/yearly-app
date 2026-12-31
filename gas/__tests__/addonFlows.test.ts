@@ -354,6 +354,47 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         AutoGifterCore.resetPartnerCredentials();
       }
 
+      // With zero active gift card partners, selecting Under $30 or Under $60 keeps Budget Filter dropdown visible and renders Show All Budgets reset
+      for (const emptyBudget of ['under_30', 'under_60']) {
+        const emptyResponse = AddOn.onSelectBudgetFilter({
+          parameters: budgetWidget.onChangeAction.parameters,
+          commonEventObject: {
+            formInputs: { budgetFilter: { stringInputs: { value: [emptyBudget] } } },
+          },
+        });
+        expect(emptyResponse.type).toBe('ActionResponse');
+        const emptyCard = emptyResponse.navigation.updateCard;
+        const emptySection = emptyCard.sections.find((s: any) =>
+          s.widgets.some((w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter')
+        );
+        expect(emptySection).toBeDefined();
+        const emptyNotice = emptySection.widgets.find(
+          (w: any) => w.type === 'DecoratedText' && String(w.text || '').includes('$79.95')
+        );
+        expect(emptyNotice).toBeDefined();
+        const resetBtnSet = emptySection.widgets.find(
+          (w: any) =>
+            w.type === 'ButtonSet' && w.buttons.some((b: any) => b.text === 'Show All Budgets')
+        );
+        expect(resetBtnSet).toBeDefined();
+        const resetBtn = resetBtnSet.buttons.find((b: any) => b.text === 'Show All Budgets');
+        expect(resetBtn.onClickAction.functionName).toBe('onSelectBudgetFilter');
+        expect(resetBtn.onClickAction.parameters.budgetFilter).toBe('all');
+
+        // Clicking Show All Budgets restores FloristOne bouquets even when card formInputs still hold the sub-$60 filter
+        const restoredResponse = AddOn.onSelectBudgetFilter({
+          parameters: resetBtn.onClickAction.parameters,
+          commonEventObject: {
+            formInputs: { budgetFilter: { stringInputs: { value: [emptyBudget] } } },
+          },
+        });
+        const restoredCard = restoredResponse.navigation.updateCard;
+        const restoredFlorist = restoredCard.sections.find(
+          (s: any) => s.header && s.header.includes('FloristOne')
+        );
+        expect(restoredFlorist).toBeDefined();
+      }
+
       // Invoking onRegenerateGreeting preserves the active Warm tone and rotates template variants
       const regenResponse = AddOn.onRegenerateGreeting({
         parameters: regenBtn.onClickAction.parameters,
@@ -1052,5 +1093,119 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       (global as any).PropertiesService.getScriptProperties = originalGetScriptProperties;
       AutoGifterCore.resetPartnerCredentials();
     }
+  });
+
+  it('escapes untrusted HTML in Sent Gifts, Dismissed Events, Gift Sent status, and Recent Sent Gifts while preserving raw action params', () => {
+    const dismissMarker = '</b><font color="#ff0000">MARKER_DISMISS</font><b>';
+    const sentMarker = '</b><font color="#00aa00">MARKER_SENT</font><b>';
+    const dismissTitle = 'Alice Birthday ' + dismissMarker;
+    const recipientName = "O'B & Co " + sentMarker;
+    const giftName = 'Roses & Lilies ' + sentMarker;
+
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_malicious_dismiss',
+      summary: dismissTitle,
+      start: { date: '2026-10-18' },
+      end: { date: '2026-10-19' },
+    });
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_malicious_sent',
+      summary: "Bob's Birthday",
+      start: { date: '2026-10-20' },
+      end: { date: '2026-10-21' },
+    });
+
+    AddOn.onDismissCelebration({
+      parameters: {
+        calendarId: 'primary',
+        eventId: 'evt_malicious_dismiss',
+        title: dismissTitle,
+      },
+    });
+    AddOn.onManualMarkSent({
+      parameters: {
+        calendarId: 'primary',
+        eventId: 'evt_malicious_sent',
+        recipientName,
+        giftName,
+        celebrationType: 'birthday',
+        eventDate: '2026-10-20',
+      },
+    });
+
+    const homeCard = AddOn.onCalendarHomepage({});
+    const homeSentSection = homeCard.sections.find((s: any) =>
+      String(s.header || '').includes('Sent Gifts')
+    );
+    expect(homeSentSection).toBeDefined();
+    const homeSentWidget = homeSentSection.widgets.find((w: any) => w.type === 'DecoratedText');
+    expect(homeSentWidget).toBeDefined();
+    expect(homeSentWidget.text).toContain('MARKER_SENT');
+    expect(homeSentWidget.text).toContain('&lt;/b&gt;&lt;font color=&quot;#00aa00&quot;&gt;');
+    expect(homeSentWidget.text).toContain('O&#39;B &amp; Co');
+    expect(homeSentWidget.text).not.toContain(sentMarker);
+    expect(homeSentWidget.text).not.toContain('&amp;amp;');
+
+    const undoBtn = homeSentSection.widgets
+      .filter((w: any) => w.type === 'ButtonSet')
+      .flatMap((w: any) => w.buttons)
+      .find((b: any) => b.onClickAction && b.onClickAction.functionName === 'onUndoMarkSent');
+    expect(undoBtn).toBeDefined();
+    expect(undoBtn.onClickAction.parameters.recipientName).toBe(recipientName);
+
+    const homeDismissedSection = homeCard.sections.find((s: any) =>
+      String(s.header || '').includes('Dismissed Events')
+    );
+    expect(homeDismissedSection).toBeDefined();
+    const homeDismissedWidget = homeDismissedSection.widgets.find(
+      (w: any) => w.type === 'DecoratedText'
+    );
+    expect(homeDismissedWidget).toBeDefined();
+    expect(homeDismissedWidget.text).toContain('MARKER_DISMISS');
+    expect(homeDismissedWidget.text).toContain('&lt;/b&gt;&lt;font color=&quot;#ff0000&quot;&gt;');
+    expect(homeDismissedWidget.text).not.toContain(dismissMarker);
+
+    const restoreBtn = homeDismissedSection.widgets
+      .filter((w: any) => w.type === 'ButtonSet')
+      .flatMap((w: any) => w.buttons)
+      .find((b: any) => b.onClickAction && b.onClickAction.functionName === 'onRestoreCelebration');
+    expect(restoreBtn).toBeDefined();
+    expect(restoreBtn.onClickAction.parameters.title).toBe(dismissTitle);
+
+    const eventCard = AddOn.onCalendarEventOpen({
+      calendar: { calendarId: 'primary', id: 'evt_malicious_sent' },
+    });
+    const sentStatusWidget = eventCard.sections
+      .flatMap((s: any) => s.widgets || [])
+      .find((w: any) => w.type === 'DecoratedText' && String(w.text || '').includes('Gift Sent'));
+    expect(sentStatusWidget).toBeDefined();
+    expect(sentStatusWidget.bottomLabel).toContain('MARKER_SENT');
+    expect(sentStatusWidget.bottomLabel).toContain('Roses &amp; Lilies');
+    expect(sentStatusWidget.bottomLabel).toContain(
+      '&lt;/b&gt;&lt;font color=&quot;#00aa00&quot;&gt;'
+    );
+    expect(sentStatusWidget.bottomLabel).not.toContain(sentMarker);
+
+    const recentSentSection = eventCard.sections.find((s: any) =>
+      String(s.header || '').includes('Recent Sent Gifts')
+    );
+    expect(recentSentSection).toBeDefined();
+    const recentSentWidget = recentSentSection.widgets.find((w: any) => w.type === 'DecoratedText');
+    expect(recentSentWidget).toBeDefined();
+    expect(recentSentWidget.text).toContain('MARKER_SENT');
+    expect(recentSentWidget.text).toContain('&lt;/b&gt;&lt;font color=&quot;#00aa00&quot;&gt;');
+    expect(recentSentWidget.text).toContain('O&#39;B &amp; Co');
+    expect(recentSentWidget.text).not.toContain(sentMarker);
+
+    // Undo and Restore still work with raw unescaped parameters
+    AddOn.onUndoMarkSent({ parameters: undoBtn.onClickAction.parameters });
+    AddOn.onRestoreCelebration({ parameters: restoreBtn.onClickAction.parameters });
+    const homeAfter = AddOn.onCalendarHomepage({});
+    expect(
+      homeAfter.sections.find((s: any) => String(s.header || '').includes('Sent Gifts'))
+    ).toBeUndefined();
+    expect(
+      homeAfter.sections.find((s: any) => String(s.header || '').includes('Dismissed Events'))
+    ).toBeUndefined();
   });
 });

@@ -41,5 +41,29 @@ module.exports = {
       statements: 76,
       functions: 86,
     },
+    './extension/content/calendarDomAdapter.js': {
+      branches: 80,
+      lines: 85,
+      statements: 85,
+      functions: 85,
+    },
+    './extension/core/piiRedactor.js': {
+      branches: 80,
+      lines: 85,
+      statements: 85,
+      functions: 85,
+    },
+    './gas/PiiRedactor.js': {
+      branches: 80,
+      lines: 85,
+      statements: 85,
+      functions: 85,
+    },
+    './gas/BatchSyncHelper.js': {
+      branches: 80,
+      lines: 85,
+      statements: 85,
+      functions: 85,
+    },
   },
 };

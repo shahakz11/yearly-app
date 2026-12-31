@@ -33,6 +33,10 @@
       'div[role="button"][data-eventid]',
       'div[jsname][data-eventid]',
       'div[role="button"][data-eventchip]',
+      'button[data-eventid]',
+      'button[jsname][data-eventid]',
+      'button[role="button"][data-eventchip]',
+      'button[data-eventchip]',
     ];
 
     var EVENT_CHIP_SELECTOR = EVENT_CHIP_SELECTORS.join(', ');
@@ -121,13 +125,13 @@
         } catch (_) {}
       }
       var tag = node.tagName ? String(node.tagName).toUpperCase() : '';
-      if (tag === 'DIV' && typeof node.getAttribute === 'function') {
+      if ((tag === 'DIV' || tag === 'BUTTON') && typeof node.getAttribute === 'function') {
         if (node.getAttribute('data-eventid') !== null) {
           return true;
         }
         if (
-          node.getAttribute('role') === 'button' &&
-          node.getAttribute('data-eventchip') !== null
+          node.getAttribute('data-eventchip') !== null &&
+          (tag === 'BUTTON' || node.getAttribute('role') === 'button')
         ) {
           return true;
         }
