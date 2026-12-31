@@ -1,0 +1,558 @@
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as http from 'http';
+import * as os from 'os';
+import * as path from 'path';
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect, chromium, BrowserContext, Page } from '@playwright/test';
+
+interface ChromeStorageArea {
+  clear(callback: () => void): void;
+  set(items: Record<string, unknown>, callback: () => void): void;
+}
+
+interface ChromeIdentityApi {
+  getAuthToken: (
+    opts: Record<string, unknown>,
+    cb?: (token: string) => void
+  ) => Promise<{ token: string }>;
+}
+
+interface ChromeExtensionGlobal {
+  chrome: {
+    identity?: ChromeIdentityApi;
+    storage: {
+      local: ChromeStorageArea;
+      sync: ChromeStorageArea;
+    };
+  };
+}
+
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+const EXTENSION_DIR = path.resolve(__dirname, '../../extension');
+const DOCS_DIR = path.resolve(__dirname, '../../docs');
+const BUILD_DOCS_CSS_SCRIPT = path.resolve(__dirname, '../../scripts/build-docs-css.mjs');
+const FIXTURE_HTML = fs.readFileSync(
+  path.resolve(__dirname, './fixtures/google-calendar.html'),
+  'utf8'
+);
+
+const PLACEHOLDER_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">' +
+  '<rect width="96" height="96" rx="10" fill="#ffe4e6"/>' +
+  '<text x="48" y="58" font-size="38" text-anchor="middle">💐</text></svg>';
+
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.json': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function resolveChromiumExecutable(): string | undefined {
+  if (
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH &&
+    fs.existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)
+  ) {
+    return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  }
+  const defaultPath = chromium.executablePath();
+  if (defaultPath && fs.existsSync(defaultPath)) {
+    return defaultPath;
+  }
+  const cacheBase = path.join(os.homedir(), '.cache', 'ms-playwright');
+  if (fs.existsSync(cacheBase)) {
+    for (const entry of fs.readdirSync(cacheBase)) {
+      if (entry.startsWith('chromium-')) {
+        for (const subdir of ['chrome-linux64', 'chrome-linux']) {
+          const candidate = path.join(cacheBase, entry, subdir, 'chrome');
+          if (fs.existsSync(candidate)) {
+            return candidate;
+          }
+        }
+      }
+    }
+  }
+  if (fs.existsSync('/usr/bin/google-chrome')) {
+    return '/usr/bin/google-chrome';
+  }
+  return undefined;
+}
+
+function startStaticDocsServer(rootDir: string): Promise<{ server: http.Server; port: number }> {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const cleanPath = decodeURIComponent((req.url || '/').split('?')[0]);
+      const resolvedPath = path.resolve(rootDir, '.' + cleanPath);
+      if (!resolvedPath.startsWith(rootDir)) {
+        res.writeHead(403);
+        res.end('Forbidden');
+        return;
+      }
+      let filePath = resolvedPath;
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
+        filePath = path.join(filePath, 'index.html');
+      }
+      if (!fs.existsSync(filePath)) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      fs.createReadStream(filePath).pipe(res);
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        reject(new Error('Failed to bind local docs HTTP server'));
+        return;
+      }
+      resolve({ server, port: addr.port });
+    });
+  });
+}
+
+async function expectZeroWcagViolations(page: Page, contextLabel: string): Promise<void> {
+  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  const formatted = results.violations.map((v) => ({
+    id: v.id,
+    impact: v.impact,
+    description: v.description,
+    nodes: v.nodes.map((n) => ({ target: n.target, html: n.html })),
+  }));
+  expect(
+    formatted,
+    `Expected 0 WCAG 2.2 AA axe violations in ${contextLabel}, found: ${JSON.stringify(formatted, null, 2)}`
+  ).toEqual([]);
+}
+
+async function openSeededPopup(
+  context: BrowserContext,
+  extensionId: string,
+  colorScheme: 'light' | 'dark' = 'light'
+): Promise<Page> {
+  const page = await context.newPage();
+  await page.emulateMedia({ colorScheme });
+  await page.addInitScript(() => {
+    const extGlobal = globalThis as unknown as ChromeExtensionGlobal;
+    if (extGlobal.chrome && extGlobal.chrome.identity) {
+      Object.defineProperty(extGlobal.chrome.identity, 'getAuthToken', {
+        configurable: true,
+        writable: true,
+        value: (_opts: Record<string, unknown>, cb?: (token: string) => void) => {
+          if (typeof cb === 'function') cb('fake-a11y-token');
+          return Promise.resolve({ token: 'fake-a11y-token' });
+        },
+      });
+    }
+  });
+  await page.setViewportSize({ width: 420, height: 760 });
+  await page.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+    waitUntil: 'domcontentloaded',
+  });
+
+  const targetDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+  await page.evaluate(async (dateStr) => {
+    const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+    await new Promise<void>((resolve) =>
+      chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+    );
+    await new Promise<void>((resolve) =>
+      chromeApi.storage.local.set(
+        {
+          autogifter_cached_celebrations: [
+            {
+              id: 'evt-a11y-sarah',
+              rawTitle: "Sarah's Birthday",
+              recipientName: 'Sarah',
+              celebrationType: 'birthday',
+              date: dateStr,
+              daysUntil: 5,
+              calendarId: 'primary',
+              calendarName: 'Primary Calendar',
+            },
+          ],
+          autogifter_cache_updated_at: Date.now(),
+        },
+        () => resolve()
+      )
+    );
+  }, targetDate);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('.celebration-card').first()).toBeVisible({ timeout: 8000 });
+  return page;
+}
+
+test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)', () => {
+  let context: BrowserContext;
+  let userDataDir: string;
+  let extensionId: string;
+  let docsServer: http.Server;
+  let docsPort: number;
+
+  test.beforeAll(async () => {
+    const compiledCssPath = path.join(DOCS_DIR, 'assets', 'styles.css');
+    if (!fs.existsSync(compiledCssPath)) {
+      execFileSync(process.execPath, [BUILD_DOCS_CSS_SCRIPT], { stdio: 'pipe' });
+    }
+
+    const started = await startStaticDocsServer(DOCS_DIR);
+    docsServer = started.server;
+    docsPort = started.port;
+
+    userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-pw-a11y-'));
+    const executablePath = resolveChromiumExecutable();
+
+    context = await chromium.launchPersistentContext(userDataDir, {
+      headless: false,
+      executablePath,
+      viewport: { width: 1280, height: 800 },
+      args: [
+        `--disable-extensions-except=${EXTENSION_DIR}`,
+        `--load-extension=${EXTENSION_DIR}`,
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+      ],
+    });
+
+    await context.route('**/*', async (route) => {
+      const url = route.request().url();
+      if (
+        url.startsWith('chrome-extension://') ||
+        url.startsWith(`http://127.0.0.1:${docsPort}`) ||
+        url.startsWith('data:') ||
+        url.startsWith('about:')
+      ) {
+        return route.continue();
+      }
+      if (url.startsWith('https://calendar.google.com/')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: FIXTURE_HTML,
+        });
+      }
+      if (/\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(url) || url.includes('floristone.com')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'image/svg+xml',
+          body: PLACEHOLDER_SVG,
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: false, offlineStub: true }),
+      });
+    });
+
+    let [sw] = context.serviceWorkers();
+    if (!sw) {
+      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
+    }
+    const match = sw.url().match(/^chrome-extension:\/\/([^/]+)\//);
+    if (!match) {
+      throw new Error(`Could not determine extension ID from service worker URL: ${sw.url()}`);
+    }
+    extensionId = match[1];
+  });
+
+  test.afterAll(async () => {
+    if (context) {
+      await context.close();
+    }
+    if (docsServer) {
+      await new Promise<void>((resolve) => docsServer.close(() => resolve()));
+    }
+    if (userDataDir && fs.existsSync(userDataDir)) {
+      fs.rmSync(userDataDir, { recursive: true, force: true });
+    }
+  });
+
+  test('Popup default & expanded celebration card pass WCAG 2.2 AA and expose valid control labels', async () => {
+    const popup = await openSeededPopup(context, extensionId, 'light');
+    try {
+      await expectZeroWcagViolations(popup, 'Popup default state (light theme)');
+
+      // Expand celebration card (Gifts subtab)
+      await popup.locator('.celebration-card .card-accordion-trigger').first().click();
+      const addTagBtn = popup.locator('.popup-add-tag-btn').first();
+      await expect(addTagBtn).toBeVisible();
+      await expect(addTagBtn).toHaveAttribute('aria-label', 'Add tag for Sarah');
+      await expectZeroWcagViolations(
+        popup,
+        'Popup expanded celebration card — Gifts subtab (light theme)'
+      );
+
+      // Switch to Greeting subtab, expand claim-link disclosure, and verify claim-link label/input association
+      await popup.locator('.card-subtab-btn[data-subtab="greeting"]').first().click();
+      await popup.locator('.btn-claim-link-disclosure').first().click();
+      const claimLabel = popup.locator('.popup-claim-link-label').first();
+      const claimInput = popup.locator('.popup-claim-link-input').first();
+      await expect(claimLabel).toBeVisible();
+      await expect(claimInput).toBeVisible();
+
+      const labelFor = await claimLabel.getAttribute('for');
+      const inputId = await claimInput.getAttribute('id');
+      expect(labelFor).toBeTruthy();
+      expect(inputId).toBe(labelFor);
+      await expect(claimInput).toHaveAttribute(
+        'aria-label',
+        'Paste claim link to share (optional) for Sarah'
+      );
+
+      // Clicking label focuses the URL input
+      await claimLabel.click();
+      await expect(claimInput).toBeFocused();
+
+      await expectZeroWcagViolations(
+        popup,
+        'Popup expanded celebration card — Greeting subtab (light theme)'
+      );
+    } finally {
+      await popup.close();
+    }
+  });
+
+  test('Popup Quick-Add validation errors link aria-invalid/aria-describedby, move focus, clear on edit, and pass WCAG 2.2 AA', async () => {
+    const popup = await openSeededPopup(context, extensionId, 'light');
+    try {
+      await popup.locator('#toggleQuickAddBtn').click();
+      const nameInput = popup.locator('#quickAddNameInput');
+      const monthSelect = popup.locator('#quickAddMonthSelect');
+      const daySelect = popup.locator('#quickAddDaySelect');
+      const saveBtn = popup.locator('#quickAddSaveBtn');
+      const feedback = popup.locator('#quickAddFeedback');
+
+      await expect(nameInput).toBeVisible();
+
+      // 1. Blank recipient name validation error
+      await nameInput.fill('');
+      await saveBtn.click();
+      await expect(feedback).toBeVisible();
+      await expect(feedback).toContainText('Please enter a recipient name.');
+      await expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(nameInput).toHaveAttribute('aria-describedby', 'quickAddFeedback');
+      await expect(nameInput).toBeFocused();
+
+      await expectZeroWcagViolations(popup, 'Popup Quick-Add blank-name validation error');
+
+      // Typing into recipient name clears error attributes
+      await nameInput.fill('Alex');
+      await expect(nameInput).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(nameInput).not.toHaveAttribute('aria-describedby', 'quickAddFeedback');
+
+      // 2. Invalid calendar date (Feb 30) validation error
+      await monthSelect.selectOption('2');
+      await popup.evaluate(() => {
+        const dayEl = document.getElementById('quickAddDaySelect') as HTMLSelectElement | null;
+        if (!dayEl) return;
+        const opt30 = dayEl.querySelector('option[value="30"]') as HTMLOptionElement | null;
+        if (opt30) opt30.disabled = false;
+        dayEl.value = '30';
+      });
+      await saveBtn.click();
+      await expect(feedback).toBeVisible();
+      await expect(monthSelect).toHaveAttribute('aria-invalid', 'true');
+      await expect(monthSelect).toHaveAttribute('aria-describedby', 'quickAddFeedback');
+      await expect(daySelect).toHaveAttribute('aria-invalid', 'true');
+      await expect(daySelect).toHaveAttribute('aria-describedby', 'quickAddFeedback');
+      await expect(daySelect).toBeFocused();
+
+      await expectZeroWcagViolations(popup, 'Popup Quick-Add invalid-date validation error');
+
+      // Changing day clears error attributes on both date selects
+      await daySelect.selectOption('14');
+      await expect(monthSelect).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(monthSelect).not.toHaveAttribute('aria-describedby', 'quickAddFeedback');
+      await expect(daySelect).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(daySelect).not.toHaveAttribute('aria-describedby', 'quickAddFeedback');
+    } finally {
+      await popup.close();
+    }
+  });
+
+  test('Popup Import panel excludes #importFileInput from tab order, preserves click forwarding, and passes WCAG 2.2 AA', async () => {
+    const popup = await openSeededPopup(context, extensionId, 'light');
+    try {
+      await popup.locator('#toggleQuickAddBtn').click();
+      await popup.locator('#creatorTabImport').click();
+
+      const fileInput = popup.locator('#importFileInput');
+      const dropZone = popup.locator('#importDropZone');
+      const selectFileBtn = popup.locator('#importSelectFileBtn');
+
+      await expect(dropZone).toBeVisible();
+      await expect(selectFileBtn).toBeVisible();
+      await expect(fileInput).toHaveAttribute('tabindex', '-1');
+      await expect(fileInput).toHaveAttribute('aria-hidden', 'true');
+      await expect(dropZone).not.toHaveAttribute('aria-label', /.+/);
+
+      // Verify clicking #importDropZone and #importSelectFileBtn still invokes fileInput.click()
+      const clickCount = await popup.evaluate(() => {
+        const input = document.getElementById('importFileInput');
+        if (!input) return 0;
+        let clicks = 0;
+        input.click = () => {
+          clicks += 1;
+        };
+        document.getElementById('importDropZone')?.click();
+        document.getElementById('importSelectFileBtn')?.click();
+        return clicks;
+      });
+      expect(clickCount).toBe(2);
+
+      await expectZeroWcagViolations(popup, 'Popup Import panel (light theme)');
+    } finally {
+      await popup.close();
+    }
+  });
+
+  test('Popup Settings toggles have single labels, working hitboxes, and pass WCAG 2.2 AA in light and dark themes', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const popup = await openSeededPopup(context, extensionId, theme);
+      try {
+        await expectZeroWcagViolations(popup, `Popup default state (${theme} theme)`);
+
+        await popup.locator('#settingsToggleBtn').click();
+        await expect(popup.locator('#settingsDrawer')).toBeVisible();
+        await popup.locator('#remindersToggle').click();
+        await expect(popup.locator('#remindersPanel')).toBeVisible();
+
+        for (const toggleId of ['enableRemindersToggle', 'showBadgeToggle', 'autoEnrichToggle']) {
+          const toggleInfo = await popup.evaluate((id) => {
+            const input = document.getElementById(id) as HTMLInputElement | null;
+            if (!input) return null;
+            const labels = input.labels ? Array.from(input.labels) : [];
+            const parentTag = input.parentElement?.tagName.toLowerCase() || '';
+            const parentAriaLabel = input.parentElement?.getAttribute('aria-label');
+            return {
+              labelCount: labels.length,
+              labelFor: labels[0]?.getAttribute('for') || null,
+              labelAriaLabel: labels[0]?.getAttribute('aria-label') || null,
+              parentTag,
+              parentAriaLabel,
+            };
+          }, toggleId);
+
+          expect(toggleInfo).toEqual({
+            labelCount: 1,
+            labelFor: toggleId,
+            labelAriaLabel: null,
+            parentTag: 'span',
+            parentAriaLabel: null,
+          });
+
+          // Clicking the switch hitbox directly toggles the checkbox
+          const input = popup.locator(`#${toggleId}`);
+          const initialChecked = await input.isChecked();
+          await input.click();
+          expect(await input.isChecked()).toBe(!initialChecked);
+          await input.click();
+          expect(await input.isChecked()).toBe(initialChecked);
+        }
+
+        await expectZeroWcagViolations(popup, `Popup Settings panel (${theme} theme)`);
+      } finally {
+        await popup.close();
+      }
+    }
+  });
+
+  test('Google Calendar modal associates claim-link label/input and aligns add-tag accessible name', async () => {
+    const page = await context.newPage();
+    try {
+      await page.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'domcontentloaded',
+      });
+      const sarahBadge = page.locator(
+        '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+      );
+      await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+      await sarahBadge.click();
+
+      const modalCard = page.locator('.autogifter-modal-card');
+      await expect(modalCard).toBeVisible({ timeout: 5000 });
+
+      const modalClaimLabel = page.locator('.autogifter-claim-link-label');
+      const modalClaimInput = page.locator('.autogifter-claim-link-input');
+      await expect(modalClaimLabel).toBeVisible();
+      await expect(modalClaimInput).toBeVisible();
+
+      const labelFor = await modalClaimLabel.getAttribute('for');
+      const inputId = await modalClaimInput.getAttribute('id');
+      expect(labelFor).toBeTruthy();
+      expect(inputId).toBe(labelFor);
+      await expect(modalClaimInput).toHaveAttribute(
+        'aria-label',
+        'Paste claim link to share (optional) for Sarah'
+      );
+
+      await modalClaimLabel.click();
+      await expect(modalClaimInput).toBeFocused();
+
+      const modalAddTagBtn = page.locator('.autogifter-add-tag-btn');
+      await expect(modalAddTagBtn).toHaveAttribute('aria-label', 'Add tag for Sarah');
+    } finally {
+      await page.close();
+    }
+  });
+
+  test('SEO guide pages pass WCAG 2.2 AA and expose compliant FloristOne bouquet CTA labels', async () => {
+    const flowerGuidePage = await context.newPage();
+    try {
+      await flowerGuidePage.goto(
+        `http://127.0.0.1:${docsPort}/send-flowers-from-google-calendar/index.html`,
+        { waitUntil: 'domcontentloaded' }
+      );
+      const declineBtn = flowerGuidePage.locator('#yearly-consent-decline');
+      if (await declineBtn.isVisible().catch(() => false)) {
+        await declineBtn.click();
+      }
+
+      const expectedLabels = [
+        'Order on FloristOne: Best Day Bouquet (opens in a new tab)',
+        'Order on FloristOne: Pink Posh Bouquet (opens in a new tab)',
+        'Order on FloristOne: High Style Bouquet (opens in a new tab)',
+        'Order on FloristOne: Peace Lily Plant (opens in a new tab)',
+      ];
+      const actualLabels = await flowerGuidePage
+        .locator('#curated-bouquets a[href*="floristone.com/cart.cfm"]')
+        .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+      expect(actualLabels).toEqual(expectedLabels);
+
+      await expectZeroWcagViolations(
+        flowerGuidePage,
+        'docs/send-flowers-from-google-calendar/index.html'
+      );
+    } finally {
+      await flowerGuidePage.close();
+    }
+
+    const homePage = await context.newPage();
+    try {
+      await homePage.goto(`http://127.0.0.1:${docsPort}/index.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+      const declineBtn = homePage.locator('#yearly-consent-decline');
+      if (await declineBtn.isVisible().catch(() => false)) {
+        await declineBtn.click();
+      }
+
+      await expectZeroWcagViolations(homePage, 'docs/index.html');
+    } finally {
+      await homePage.close();
+    }
+  });
+});
