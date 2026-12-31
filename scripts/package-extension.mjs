@@ -242,6 +242,7 @@ try {
     'core/partnerConfig.js',
     'core/piiRedactor.js',
     'core/telemetry.js',
+    'shared/greetingShareProfileUI.js',
     'content/content.js',
     'popup/popup.html',
     'storage.js',

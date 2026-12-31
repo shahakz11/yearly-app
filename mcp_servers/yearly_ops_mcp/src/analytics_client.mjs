@@ -4,6 +4,7 @@ import {
   getCwsConfig,
   getServiceAccountAccessToken,
   getYearlyConstants,
+  googleAuthedJsonFetch,
 } from './google_auth.mjs';
 import {
   getAllowedSiteHosts,
@@ -23,28 +24,25 @@ async function getGscBearerToken() {
   return getServiceAccountAccessToken(GSC_SCOPE);
 }
 
-async function gscFetch(url, options = {}) {
-  const token = await getGscBearerToken();
-  const resp = await fetch(url, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
+function gscFetch(url, options = {}) {
+  return googleAuthedJsonFetch(url, options, {
+    getToken: getGscBearerToken,
+    errorPrefix: 'Google Search Console API error',
   });
-  const text = await resp.text();
-  let json;
-  try {
-    json = text ? JSON.parse(text) : {};
-  } catch {
-    json = { raw: text };
+}
+
+async function resolveGscSiteUrl(siteUrl) {
+  const trimmed = (siteUrl || '').trim();
+  if (trimmed) return trimmed;
+  const listed = await gscListSites();
+  const match =
+    listed.sites.find((s) => s.siteUrl.includes('yearly.click')) || listed.sites[0];
+  if (!match) {
+    throw new Error(
+      'No verified Google Search Console properties found for the authenticated account. Re-run `python3 scripts/connect_cws.py --sync` to grant Search Console read access.',
+    );
   }
-  if (!resp.ok) {
-    const msg = json?.error?.message || text.slice(0, 400);
-    throw new Error(`Google Search Console API error (HTTP ${resp.status}): ${msg}`);
-  }
-  return json;
+  return match.siteUrl;
 }
 
 export async function gscListSites() {
@@ -65,18 +63,7 @@ export async function gscQueryAnalytics({
   rowLimit = 50,
   searchType = 'web',
 } = {}) {
-  let targetSite = (siteUrl || '').trim();
-  if (!targetSite) {
-    const listed = await gscListSites();
-    const match =
-      listed.sites.find((s) => s.siteUrl.includes('yearly.click')) || listed.sites[0];
-    if (!match) {
-      throw new Error(
-        'No verified Google Search Console properties found for the authenticated account. Re-run `python3 scripts/connect_cws.py --sync` to grant Search Console read access.',
-      );
-    }
-    targetSite = match.siteUrl;
-  }
+  const targetSite = await resolveGscSiteUrl(siteUrl);
 
   const today = new Date();
   const defaultEnd = new Date(today.getTime() - 2 * 86400_000).toISOString().slice(0, 10);
@@ -111,16 +98,7 @@ export async function gscQueryAnalytics({
 }
 
 export async function gscInspectUrl({ inspectionUrl, siteUrl } = {}) {
-  let targetSite = (siteUrl || '').trim();
-  if (!targetSite) {
-    const listed = await gscListSites();
-    const match =
-      listed.sites.find((s) => s.siteUrl.includes('yearly.click')) || listed.sites[0];
-    if (!match) {
-      throw new Error('No verified Google Search Console site found.');
-    }
-    targetSite = match.siteUrl;
-  }
+  const targetSite = await resolveGscSiteUrl(siteUrl);
   const data = await gscFetch(
     'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect',
     {
@@ -145,28 +123,11 @@ export async function gscInspectUrl({ inspectionUrl, siteUrl } = {}) {
   };
 }
 
-async function gaFetch(url, options = {}) {
-  const token = await getServiceAccountAccessToken(GA4_SCOPE);
-  const resp = await fetch(url, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
+function gaFetch(url, options = {}) {
+  return googleAuthedJsonFetch(url, options, {
+    getToken: () => getServiceAccountAccessToken(GA4_SCOPE),
+    errorPrefix: 'GA4 API error',
   });
-  const text = await resp.text();
-  let json;
-  try {
-    json = text ? JSON.parse(text) : {};
-  } catch {
-    json = { raw: text };
-  }
-  if (!resp.ok) {
-    const msg = json?.error?.message || text.slice(0, 400);
-    throw new Error(`GA4 API error (HTTP ${resp.status}): ${msg}`);
-  }
-  return json;
 }
 
 function formatReportRows(report) {

@@ -3969,6 +3969,63 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
         jest.useRealTimers();
       }
     });
+
+    it('persists deliveryZip and floralPreferences on recipient profiles and loads legacy profiles with safe defaults', async () => {
+      // Legacy profile without deliveryZip or floralPreferences loads with safe empty defaults
+      const legacySaved = await storage.saveRecipientProfile('evt-legacy-profile', {
+        tone: 'funny',
+        relationship: 'coworker',
+        notes: 'Likes coffee',
+        tags: ['Coffee'],
+      });
+      expect(legacySaved.deliveryZip).toBe('');
+      expect(legacySaved.floralPreferences).toEqual({
+        floralCategory: '',
+        colors: [],
+        stemTypes: [],
+        vaseIncluded: false,
+        petSafe: false,
+      });
+
+      const legacyLoaded = await storage.getRecipientProfile('evt-legacy-profile');
+      expect(legacyLoaded.deliveryZip).toBe('');
+      expect(legacyLoaded.floralPreferences).toEqual({
+        floralCategory: '',
+        colors: [],
+        stemTypes: [],
+        vaseIncluded: false,
+        petSafe: false,
+      });
+
+      // Save enriched recipient profile with US/CA ZIP and floral preferences
+      const saved = await storage.saveRecipientProfile('evt-floral-profile', {
+        tone: 'warm',
+        relationship: 'partner',
+        notes: 'Allergic to lilies',
+        tags: ['Flowers'],
+        deliveryZip: 'm5v3l9',
+        floralPreferences: {
+          floralCategory: 'bouquet',
+          colors: ['pink', 'white'],
+          stemTypes: ['roses'],
+          vaseIncluded: true,
+          petSafe: true,
+        },
+      });
+      expect(saved.deliveryZip).toBe('M5V 3L9');
+      expect(saved.floralPreferences).toEqual({
+        floralCategory: 'bouquet',
+        colors: ['pink', 'white'],
+        stemTypes: ['roses'],
+        vaseIncluded: true,
+        petSafe: true,
+      });
+
+      const reloaded = await storage.getRecipientProfile('evt-floral-profile');
+      expect(reloaded.deliveryZip).toBe('M5V 3L9');
+      expect(reloaded.floralPreferences.petSafe).toBe(true);
+      expect(reloaded.floralPreferences.stemTypes).toEqual(['roses']);
+    });
   });
 
   describe('Overdue 7-day lookback, snooze presets, and per-recipient reminder lead-time overrides', () => {
