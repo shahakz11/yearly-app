@@ -4809,4 +4809,128 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(cleared.reminderDays).toBeUndefined();
     });
   });
+
+  describe('Shared persistence helpers: lastError fallbacks and local.remove -> set fallback', () => {
+    it('falls back from chrome.storage.local.get lastError to chrome.storage.sync.get for ignored events and gift history', async () => {
+      syncStore.autogifter_ignored_events = [
+        { id: 'evt-sync-err-1', title: "Dana's Birthday", normalizedTitle: "dana's birthday" },
+      ];
+      syncStore.autogifter_gift_history = [
+        {
+          id: 'evt-hist-sync-1',
+          eventId: 'evt-hist-sync-1',
+          recipientName: 'Dana',
+          eventDate: '2026-08-20',
+          year: 2026,
+          status: 'ordered',
+          timestamp: '2026-08-18T12:00:00.000Z',
+        },
+      ];
+
+      mockChrome.storage.local.get = jest.fn((_keys: string[], cb: (res: any) => void) => {
+        mockChrome.runtime.lastError = { message: 'local storage read failed' };
+        cb({});
+        mockChrome.runtime.lastError = null;
+      });
+      mockChrome.storage.sync.get = jest.fn((keys: string[], cb: (res: any) => void) => {
+        mockChrome.runtime.lastError = null;
+        const out: Record<string, any> = {};
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(syncStore, k)) out[k] = syncStore[k];
+        }
+        cb(out);
+      });
+
+      const ignored = await storage.getIgnoredEvents();
+      expect(ignored).toHaveLength(1);
+      expect(ignored[0].id).toBe('evt-sync-err-1');
+
+      const history = await storage.getCelebrationHistory();
+      expect(history).toHaveLength(1);
+      expect(history[0].eventId).toBe('evt-hist-sync-1');
+    });
+
+    it('preserves exact fallback precedence when both local.get and sync.get set chrome.runtime.lastError', async () => {
+      // Seed in-memory caches first via normal writes
+      await storage.ignoreEvent({ id: 'evt-cached-ign', title: 'Cached Ignored' });
+      await storage.logGiftSent({
+        id: 'evt-cached-gift',
+        recipientName: 'Cached Recipient',
+        date: '2026-09-01',
+        giftName: 'Roses',
+      });
+
+      // Overwrite localStorage with distinct entries to verify precedence:
+      // - getIgnoredEvents prefers localStorage over cachedIgnoredEvents
+      // - getCelebrationHistory prefers cachedGiftHistoryData over localStorage
+      localStorageMap.autogifter_ignored_events = JSON.stringify([
+        {
+          id: 'evt-ls-ign',
+          title: 'LocalStorage Ignored',
+          normalizedTitle: 'localstorage ignored',
+        },
+      ]);
+      localStorageMap.autogifter_gift_history = JSON.stringify([
+        {
+          id: 'evt-ls-gift',
+          eventId: 'evt-ls-gift',
+          recipientName: 'LocalStorage Recipient',
+          eventDate: '2026-09-02',
+          year: 2026,
+          status: 'ordered',
+          timestamp: '2026-09-01T10:00:00.000Z',
+        },
+      ]);
+
+      mockChrome.storage.local.get = jest.fn((_keys: string[], cb: (res: any) => void) => {
+        mockChrome.runtime.lastError = { message: 'local error' };
+        cb({});
+        mockChrome.runtime.lastError = null;
+      });
+      mockChrome.storage.sync.get = jest.fn((_keys: string[], cb: (res: any) => void) => {
+        mockChrome.runtime.lastError = { message: 'sync error' };
+        cb({});
+        mockChrome.runtime.lastError = null;
+      });
+
+      const ignored = await storage.getIgnoredEvents();
+      expect(ignored).toHaveLength(1);
+      expect(ignored[0].id).toBe('evt-ls-ign');
+
+      const history = await storage.getCelebrationHistory();
+      expect(history).toHaveLength(1);
+      expect(history[0].eventId).toBe('evt-cached-gift');
+    });
+
+    it('falls back to chrome.storage.local.set when chrome.storage.local.remove is unavailable during disconnectGoogleAccount({ clearCache: true })', async () => {
+      localStorageMap.autogifter_cached_calendars = JSON.stringify([{ id: 'primary' }]);
+      localStorageMap.autogifter_cached_celebrations = JSON.stringify([{ id: 'c1' }]);
+      localStorageMap.autogifter_cache_updated_at = '1700000000000';
+      localStorageMap.autogifter_last_sync_at = '1700000000000';
+
+      localStore.autogifter_cached_calendars = [{ id: 'primary' }];
+      localStore.autogifter_cached_celebrations = [{ id: 'c1' }];
+      localStore.autogifter_cache_updated_at = 1700000000000;
+      localStore.autogifter_last_sync_at = 1700000000000;
+      localStore.yearly_sync_status = { ok: true };
+
+      const setBadgeText = jest.fn();
+      mockChrome.action = { setBadgeText };
+      delete mockChrome.storage.local.remove;
+
+      await storage.disconnectGoogleAccount({ clearCache: true });
+
+      expect(localStorageMap.autogifter_cached_calendars).toBeUndefined();
+      expect(localStorageMap.autogifter_cached_celebrations).toBeUndefined();
+      expect(localStorageMap.autogifter_cache_updated_at).toBeUndefined();
+      expect(localStorageMap.autogifter_last_sync_at).toBeUndefined();
+      expect(setBadgeText).toHaveBeenCalledWith({ text: '' });
+
+      expect(localStore.autogifter_cached_calendars).toEqual([]);
+      expect(localStore.autogifter_cached_celebrations).toEqual([]);
+      expect(localStore.autogifter_cache_updated_at).toBe(0);
+      expect(localStore.autogifter_last_sync_at).toBe(0);
+      expect(localStore.yearly_sync_status).toBeNull();
+    });
+  });
 });
