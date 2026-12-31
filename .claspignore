@@ -1,4 +1,6 @@
 # Exclude test suites and non-runtime files from Google Apps Script pushes
+appsscript.approved.json
+gas/appsscript.approved.json
 gas/__tests__/**
 __tests__/**
 **/__tests__/**

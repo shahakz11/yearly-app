@@ -213,6 +213,8 @@ jobs:
           set -euo pipefail
           test -f .clasp.json.example
           test -f gas/appsscript.json
+          test -f gas/appsscript.approved.json
+          npm run gas:manifest:verify
           npm run lint:hygiene
 
       - name: Detect Google Apps Script path changes
@@ -815,7 +817,8 @@ jobs:
             npm run gas:push -- \
               --auth "${AUTH_FILE}" \
               --project "${PROJECT_FILE}" \
-              --ignore "${IGNORE_FILE}"
+              --ignore "${IGNORE_FILE}" \
+              --approved-manifest-lock
           fi
 
           npm run gas:deploy:all -- \

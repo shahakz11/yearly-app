@@ -4,6 +4,7 @@ import path from 'path';
 
 const deployGas = require('../scripts/deploy-gas');
 const archiveStale = require('../scripts/archive-stale-gas-deployments');
+const manifestLock = require('../scripts/verify-gas-manifest-lock');
 
 describe('GAS single-version deploy, stale deployment archival, and CI path filtering', () => {
   describe('scripts/deploy-gas.js', () => {
@@ -487,6 +488,320 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
         fs.rmSync(tmpRoot, { recursive: true, force: true });
       }
     });
+
+    it('allows --approved-manifest-lock on schedule/push only when canonical SHA-256 matches and logs sensitive-field diff before clasp push --force', () => {
+      expect(
+        deployGas.isForceManifestAllowed(
+          { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'schedule' },
+          { manifestLockVerified: true }
+        )
+      ).toBe(true);
+      expect(
+        deployGas.isForceManifestAllowed(
+          { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push' },
+          { manifestLockVerified: true }
+        )
+      ).toBe(true);
+      expect(
+        deployGas.isForceManifestAllowed(
+          { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request' },
+          { manifestLockVerified: true }
+        )
+      ).toBe(false);
+      expect(
+        deployGas.isForceManifestAllowed({ GITHUB_ACTIONS: 'true' }, { manifestLockVerified: true })
+      ).toBe(false);
+
+      const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-gas-lock-ok-'));
+      const projectFile = path.join(tmpRoot, 'clasp-project.json');
+      const localManifestFile = path.join(tmpRoot, 'appsscript.json');
+      const lockFile = path.join(tmpRoot, 'appsscript.approved.json');
+      const summaryFile = path.join(tmpRoot, 'step-summary.md');
+
+      try {
+        const localManifest = {
+          timeZone: 'Etc/UTC',
+          oauthScopes: [
+            'https://www.googleapis.com/auth/calendar.events',
+            'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+          ],
+          addOns: { common: { layoutProperties: { primaryColor: '#E11D48' } } },
+        };
+        fs.writeFileSync(
+          projectFile,
+          JSON.stringify({ scriptId: 'script-lock-ok', rootDir: tmpRoot }),
+          'utf8'
+        );
+        fs.writeFileSync(localManifestFile, JSON.stringify(localManifest, null, 2), 'utf8');
+        fs.writeFileSync(
+          lockFile,
+          JSON.stringify(
+            {
+              schemaVersion: 1,
+              manifestPath: 'gas/appsscript.json',
+              sha256: manifestLock.computeManifestSha256(localManifest),
+              oauthScopes: localManifest.oauthScopes,
+            },
+            null,
+            2
+          ),
+          'utf8'
+        );
+
+        const events: string[] = [];
+        const logs: string[] = [];
+        const result = deployGas.runGasPush({
+          approvedManifestLock: true,
+          authPath: '/tmp/clasp-auth.json',
+          projectPath: projectFile,
+          ignorePath: '/workspace/.claspignore',
+          localManifestPath: localManifestFile,
+          manifestLockPath: lockFile,
+          tempDir: tmpRoot,
+          githubStepSummaryPath: summaryFile,
+          env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'schedule' },
+          log: (msg: string) => logs.push(msg),
+          exec: (_cmd: string, args: string[]) => {
+            if (args.includes('pull')) {
+              events.push('pull');
+              const projIdx = args.indexOf('--project');
+              const pullProject = JSON.parse(fs.readFileSync(args[projIdx + 1], 'utf8'));
+              fs.writeFileSync(
+                path.join(pullProject.rootDir, 'appsscript.json'),
+                JSON.stringify({
+                  timeZone: 'Etc/UTC',
+                  oauthScopes: [
+                    'https://www.googleapis.com/auth/calendar.events',
+                    'https://www.googleapis.com/auth/script.external_request',
+                  ],
+                  webapp: { access: 'ANYONE' },
+                }),
+                'utf8'
+              );
+              return 'Pulled.';
+            }
+            if (args.includes('push')) {
+              events.push('push');
+              expect(args).toContain('--force');
+              // Diff including sensitive fields must already be written before push runs
+              const currentSummary = fs.readFileSync(summaryFile, 'utf8');
+              expect(currentSummary).toContain('Applying via lock-verified --force');
+              expect(currentSummary).toContain('| `oauthScopes` | `changed` | **YES** |');
+              expect(currentSummary).toContain('| `webapp` | `removed` | **YES** |');
+              return 'Pushed 6 files.';
+            }
+            throw new Error(`Unexpected clasp call: ${args.join(' ')}`);
+          },
+        });
+
+        expect(result.dryRun).toBe(false);
+        expect(result.forceManifest).toBe(true);
+        expect(result.manifestLockVerified).toBe(true);
+        expect(events).toEqual(['pull', 'push']);
+        expect(logs.join('\n')).toContain('[SENSITIVE] oauthScopes (changed)');
+        expect(logs.join('\n')).toContain('[SENSITIVE] webapp (removed)');
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+
+    it('fails fast before clasp push when manifest hash mismatches lock file or lock file is missing', () => {
+      const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-gas-lock-fail-'));
+      const projectFile = path.join(tmpRoot, 'clasp-project.json');
+      const localManifestFile = path.join(tmpRoot, 'appsscript.json');
+      const lockFile = path.join(tmpRoot, 'appsscript.approved.json');
+      const missingLockFile = path.join(tmpRoot, 'does-not-exist.approved.json');
+      const summaryFile = path.join(tmpRoot, 'step-summary.md');
+
+      try {
+        fs.writeFileSync(
+          projectFile,
+          JSON.stringify({ scriptId: 'script-lock-fail', rootDir: tmpRoot }),
+          'utf8'
+        );
+        fs.writeFileSync(
+          localManifestFile,
+          JSON.stringify({
+            timeZone: 'Etc/UTC',
+            oauthScopes: ['https://www.googleapis.com/auth/calendar.events'],
+          }),
+          'utf8'
+        );
+        fs.writeFileSync(
+          lockFile,
+          JSON.stringify({
+            schemaVersion: 1,
+            manifestPath: 'gas/appsscript.json',
+            sha256: '0'.repeat(64),
+            oauthScopes: ['https://www.googleapis.com/auth/calendar.events'],
+          }),
+          'utf8'
+        );
+
+        const pushCalls: string[][] = [];
+        expect(() =>
+          deployGas.runGasPush({
+            approvedManifestLock: true,
+            projectPath: projectFile,
+            localManifestPath: localManifestFile,
+            manifestLockPath: lockFile,
+            tempDir: tmpRoot,
+            githubStepSummaryPath: summaryFile,
+            env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'schedule' },
+            log: () => {},
+            exec: (_cmd: string, args: string[]) => {
+              if (args.includes('push')) {
+                pushCalls.push(args);
+              }
+              if (args.includes('pull')) {
+                const projIdx = args.indexOf('--project');
+                const pullProject = JSON.parse(fs.readFileSync(args[projIdx + 1], 'utf8'));
+                fs.writeFileSync(
+                  path.join(pullProject.rootDir, 'appsscript.json'),
+                  JSON.stringify({
+                    timeZone: 'Etc/UTC',
+                    oauthScopes: ['https://www.googleapis.com/auth/script.external_request'],
+                  }),
+                  'utf8'
+                );
+                return 'Pulled.';
+              }
+              return '';
+            },
+          })
+        ).toThrow(/SHA-256 mismatch/i);
+
+        expect(pushCalls).toHaveLength(0);
+        const summary = fs.readFileSync(summaryFile, 'utf8');
+        expect(summary).toContain('Manifest Lock Verification Failed');
+        expect(summary).toContain('| `oauthScopes` | `changed` | **YES** |');
+
+        // Missing lock file also fails fast without invoking clasp push
+        expect(() =>
+          deployGas.runGasPush({
+            approvedManifestLock: true,
+            dryRun: true,
+            localManifestPath: localManifestFile,
+            manifestLockPath: missingLockFile,
+            env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'schedule' },
+            log: () => {},
+            exec: (_cmd: string, args: string[]) => {
+              pushCalls.push(args);
+              return '';
+            },
+          })
+        ).toThrow(/Missing approved GAS manifest lock file/i);
+        expect(pushCalls).toHaveLength(0);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('scripts/verify-gas-manifest-lock.js', () => {
+    it('verifies committed gas/appsscript.json against gas/appsscript.approved.json and marketing-kit/gwm-store-listing.md', () => {
+      const result = manifestLock.verifyManifestLock();
+      expect(result.valid).toBe(true);
+      expect(result.errors).toEqual([]);
+      expect(result.actualSha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(result.actualSha256).toBe(result.expectedSha256);
+      expect(result.manifestScopes).toHaveLength(6);
+      expect(result.gwmScopes).toEqual(result.manifestScopes);
+      expect(result.manifestScopes).not.toContain(
+        'https://www.googleapis.com/auth/script.external_request'
+      );
+    });
+
+    it('fails when gas/appsscript.json changes without updating the lock, or includes script.external_request', () => {
+      const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-manifest-lock-test-'));
+      const manifestFile = path.join(tmpRoot, 'appsscript.json');
+      const lockFile = path.join(tmpRoot, 'appsscript.approved.json');
+      const listingFile = path.join(tmpRoot, 'gwm-store-listing.md');
+
+      try {
+        const baseManifest = {
+          timeZone: 'Etc/UTC',
+          oauthScopes: ['https://www.googleapis.com/auth/calendar.events'],
+        };
+        fs.writeFileSync(manifestFile, JSON.stringify(baseManifest, null, 2), 'utf8');
+        fs.writeFileSync(
+          listingFile,
+          [
+            '## 4. OAuth Scope Parity Checklist (1 Active Scope)',
+            '| # | OAuth Scope URI |',
+            '| :---: | :--- |',
+            '| 1 | `https://www.googleapis.com/auth/calendar.events` |',
+          ].join('\n'),
+          'utf8'
+        );
+
+        // Local lock write succeeds outside CI
+        manifestLock.writeManifestLock({
+          manifestPath: manifestFile,
+          lockPath: lockFile,
+          env: {},
+        });
+        expect(
+          manifestLock.verifyManifestLock({
+            manifestPath: manifestFile,
+            lockPath: lockFile,
+            gwmListingPath: listingFile,
+          }).valid
+        ).toBe(true);
+
+        // Refuses lock rewrite in CI
+        expect(() =>
+          manifestLock.writeManifestLock({
+            manifestPath: manifestFile,
+            lockPath: lockFile,
+            env: { CI: 'true' },
+          })
+        ).toThrow(/Refusing to rewrite/i);
+
+        // Changing manifest without updating lock fails
+        fs.writeFileSync(
+          manifestFile,
+          JSON.stringify({ ...baseManifest, timeZone: 'America/New_York' }, null, 2),
+          'utf8'
+        );
+        const driftResult = manifestLock.verifyManifestLock({
+          manifestPath: manifestFile,
+          lockPath: lockFile,
+          gwmListingPath: listingFile,
+        });
+        expect(driftResult.valid).toBe(false);
+        expect(driftResult.errors.join(' ')).toMatch(/SHA-256 mismatch/i);
+
+        // Adding forbidden script.external_request fails even if lock hash is updated
+        const forbiddenManifest = {
+          timeZone: 'Etc/UTC',
+          oauthScopes: [
+            'https://www.googleapis.com/auth/calendar.events',
+            'https://www.googleapis.com/auth/script.external_request',
+          ],
+        };
+        fs.writeFileSync(manifestFile, JSON.stringify(forbiddenManifest, null, 2), 'utf8');
+        fs.writeFileSync(
+          lockFile,
+          JSON.stringify({
+            schemaVersion: 1,
+            manifestPath: 'gas/appsscript.json',
+            sha256: manifestLock.computeManifestSha256(forbiddenManifest),
+            oauthScopes: forbiddenManifest.oauthScopes,
+          }),
+          'utf8'
+        );
+        const forbiddenResult = manifestLock.verifyManifestLock({
+          manifestPath: manifestFile,
+          lockPath: lockFile,
+          gwmListingPath: listingFile,
+        });
+        expect(forbiddenResult.valid).toBe(false);
+        expect(forbiddenResult.errors.join(' ')).toMatch(/forbidden legacy OAuth scope/i);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
   });
 
   describe('scripts/archive-stale-gas-deployments.js', () => {
@@ -672,6 +987,9 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
         'if [[ "${EVENT_NAME}" == "workflow_dispatch" && "${ALLOW_MANIFEST_OVERWRITE}" == "true" ]]; then'
       );
       expect(deployYml).toContain('--force-manifest');
+      expect(deployYml).toContain('--approved-manifest-lock');
+      expect(deployYml).toContain('npm run gas:manifest:verify');
+      expect(deployYml).toContain('test -f gas/appsscript.approved.json');
       expect(deployYml).toContain('npm run gas:archive:stale --');
     });
 
@@ -700,6 +1018,12 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
         fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8')
       );
 
+      expect(packageJson.scripts['gas:manifest:verify']).toBe(
+        'node scripts/verify-gas-manifest-lock.js'
+      );
+      expect(packageJson.scripts['gas:manifest:lock']).toBe(
+        'node scripts/verify-gas-manifest-lock.js --write'
+      );
       expect(packageJson.scripts['gas:push']).toBe(
         'npm run build:core && node scripts/deploy-gas.js --push-only'
       );

@@ -39,6 +39,8 @@
     "extension:package": "npm run package:extension",
     "package:extension": "npm run build:core && npm run build:tokens && node scripts/package-extension.mjs",
     "gas:login": "npx @google/clasp login",
+    "gas:manifest:verify": "node scripts/verify-gas-manifest-lock.js",
+    "gas:manifest:lock": "node scripts/verify-gas-manifest-lock.js --write",
     "gas:verify": "if [ -f gas/CoreEngine.js ]; then diff -u shared/CoreEngine.js gas/CoreEngine.js; fi && if [ -f gas/PiiRedactor.js ]; then diff -u shared/piiRedactor.js gas/PiiRedactor.js; fi && npm test && diff -u shared/CoreEngine.js gas/CoreEngine.js && diff -u shared/piiRedactor.js gas/PiiRedactor.js",
     "gas:staging:status": "npx @google/clasp --project .clasp.staging.json --ignore .claspignore status",
     "gas:staging:push": "npm run gas:verify && npx @google/clasp --project .clasp.staging.json --ignore .claspignore push",
