@@ -12,7 +12,7 @@
 - **Google Workspace Marketplace**: https://workspace.google.com/marketplace/app/yearly/729862306327 (Live, Free)
 - **Source Repository**: https://github.com/shahakz11/yearly-app
 - **Flower Delivery Coverage**: United States and Canada (hand-arranged and delivered by local florists via FloristOne)
-- **Reminder Cadence**: Customizable popup alerts at 14d, 7d, 3d, and 1d before milestones (defaulting to 7d and 3d), refreshed via a weekly 30-day background sync
+- **Reminder Cadence**: Customizable popup alerts at 14d, 7d, 3d, and 1d before milestones (defaulting to 7d and 3d), refreshed via a daily 24-hour Chrome sync and a 365-day Workspace scan window with opt-in weekly sync
 - **Privacy Architecture**: Local-first, zero-centralized-database architecture compliant with the Google API Services User Data Policy (Limited Use), GDPR, and CCPA/CPRA
 - **Support Contact**: support@yearly.click
 

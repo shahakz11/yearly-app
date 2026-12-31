@@ -50,6 +50,7 @@ function createTempDocsCopy(): string {
     'llms.txt',
     'llms-full.txt',
     'assets/analytics.js',
+    'assets/quiz.js',
   ];
   for (const rel of files) {
     const src = path.join(DOCS_DIR, rel);
@@ -414,6 +415,129 @@ describe('verify-docs-parity.mjs', () => {
     );
     expect(res.stderr).toContain(
       'marketing-kit/gwm-store-listing.md: Section 5 states stale OAuth scope count (9) instead of 6'
+    );
+  });
+
+  it('exits non-zero when stale 30-day sync copy appears in HTML pages, quiz.js, llms.txt, or llms-full.txt', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const quizJsPath = path.join(tmpDir, 'assets', 'quiz.js');
+    fs.writeFileSync(
+      quizJsPath,
+      fs
+        .readFileSync(quizJsPath, 'utf8')
+        .replace('daily 24-hour Chrome sync', 'weekly 30-day sync'),
+      'utf8'
+    );
+
+    const privacyPath = path.join(tmpDir, 'privacy.html');
+    fs.writeFileSync(
+      privacyPath,
+      fs
+        .readFileSync(privacyPath, 'utf8')
+        .replace('365-day Workspace scan window', '30-day lookahead'),
+      'utf8'
+    );
+
+    const llmsPath = path.join(tmpDir, 'llms.txt');
+    fs.writeFileSync(
+      llmsPath,
+      fs
+        .readFileSync(llmsPath, 'utf8')
+        .replace(
+          'daily 24-hour Chrome sync and a 365-day Workspace scan window with opt-in weekly sync',
+          'weekly 30-day background sync'
+        ),
+      'utf8'
+    );
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain('docs/assets/quiz.js: reminder cadence / sync mismatch');
+    expect(res.stderr).toContain('weekly 30-day');
+    expect(res.stderr).toContain('docs/privacy.html: reminder cadence / sync mismatch');
+    expect(res.stderr).toContain('30-day lookahead');
+    expect(res.stderr).toContain('docs/llms.txt: reminder cadence / sync mismatch');
+  });
+
+  it('exits non-zero when support.html or llms-full.txt claims a Workspace Add-on identity scope', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const supportPath = path.join(tmpDir, 'support.html');
+    const supportHtml = fs.readFileSync(supportPath, 'utf8');
+    fs.writeFileSync(
+      supportPath,
+      supportHtml.replaceAll(
+        'narrow Calendar and Apps Script execution scopes',
+        'narrow Calendar, identity, and Apps Script execution scopes'
+      ),
+      'utf8'
+    );
+
+    const llmsFullPath = path.join(tmpDir, 'llms-full.txt');
+    const llmsFull = fs.readFileSync(llmsFullPath, 'utf8');
+    fs.writeFileSync(
+      llmsFullPath,
+      llmsFull.replace(
+        'narrow Calendar and Apps Script execution scopes',
+        'narrow Calendar, identity, and Apps Script execution scopes'
+      ),
+      'utf8'
+    );
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'docs/support.html: contains false Google Workspace Add-on identity scope claim'
+    );
+    expect(res.stderr).toContain(
+      'docs/llms-full.txt: contains false Google Workspace Add-on identity scope claim'
+    );
+  });
+
+  it('exits non-zero when "Free forever tier" appears on a public page', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const quizPath = path.join(tmpDir, 'quiz', 'index.html');
+    const quizHtml = fs.readFileSync(quizPath, 'utf8');
+    fs.writeFileSync(
+      quizPath,
+      quizHtml.replace(
+        'No credit card needed • 100% free to use',
+        'No credit card needed • Free forever tier'
+      ),
+      'utf8'
+    );
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'docs/quiz/index.html: contains banned obsolete term (Free forever tier pricing claim)'
+    );
+  });
+
+  it('exits non-zero when docs/index.html comparison table exposes raw storage API names', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const indexPath = path.join(tmpDir, 'index.html');
+    const indexHtml = fs.readFileSync(indexPath, 'utf8');
+    fs.writeFileSync(
+      indexPath,
+      indexHtml.replace(
+        'Saved privately in your browser; zero centralized database',
+        '100% client-side in browser (localStorage / chrome.storage.sync); zero centralized database'
+      ),
+      'utf8'
+    );
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'docs/index.html: comparison table exposes raw storage API name(s): localStorage, chrome.storage.sync'
     );
   });
 });

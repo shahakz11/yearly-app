@@ -85,7 +85,7 @@
             "name": "What Google Calendar™ permissions does Yearly require, and why?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yearly follows the principle of least privilege across both surfaces. The native Google Workspace™ Add-on requests narrow Calendar, identity, and Apps Script execution scopes: calendar.addons.current.event.read: Inspects the title and date of the currently open event to detect milestone keywords (e.g. \"Sarah's Birthday\"). calendar.addons.current.event.write: Allows optional 1-click description enrichment with FloristOne bouquet suggestions. calendar.events: Used during the weekly 30-day background sync to apply your configured reminder alerts (14d, 7d, 3d, or 1d before celebrations; defaulting to 7d and 3d). The Chrome™ Extension runs locally in your browser on calendar.google.com using calendar.events permission for badge detection and popup reminders. We strictly comply with the Google API Services™ User Data Policy and never ask for unnecessary access."
+              "text": "Yearly follows the principle of least privilege across both surfaces. The native Google Workspace™ Add-on requests narrow Calendar and Apps Script execution scopes: calendar.addons.current.event.read: Inspects the title and date of the currently open event to detect milestone keywords (e.g. \"Sarah's Birthday\"). calendar.addons.current.event.write: Allows optional 1-click description enrichment with FloristOne bouquet suggestions. calendar.events: Used during the 365-day Workspace scan window and opt-in weekly background sync to apply your configured reminder alerts (14d, 7d, 3d, or 1d before celebrations; defaulting to 7d and 3d). The Chrome™ Extension runs locally in your browser on calendar.google.com using calendar.events permission for badge detection, daily 24-hour background sync, and popup reminders. We strictly comply with the Google API Services™ User Data Policy and never ask for unnecessary access."
             }
           },
           {
@@ -93,7 +93,7 @@
             "name": "Does Yearly read or access all my private calendar appointments?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. The add-on only runs contextual triggers when you open an individual event or when the scheduled weekly background sync scans for celebrations in the next 30 days to apply your chosen reminder alerts (14d, 7d, 3d, or 1d before the event; defaulting to 7d and 3d). Work meetings, doctor appointments, personal reminders, and private entries that do not match milestone keywords (like \"Birthday\", \"Anniversary\", 🎂, or 💍) are completely ignored and never stored."
+              "text": "No. The add-on only runs contextual triggers when you open an individual event or when the opt-in weekly background sync scans a 365-day window for celebrations to apply your chosen reminder alerts (14d, 7d, 3d, or 1d before the event; defaulting to 7d and 3d), while the Chrome™ Extension refreshes locally via a daily 24-hour sync. Work meetings, doctor appointments, personal reminders, and private entries that do not match milestone keywords (like \"Birthday\", \"Anniversary\", 🎂, or 💍) are completely ignored and never stored."
             }
           },
           {
@@ -386,7 +386,7 @@
         <a href="google-calendar-birthday-reminders/" class="bg-white border border-slate-200 hover:border-rose-300 rounded-2xl p-5 transition block">
           <div class="text-xs font-bold text-rose-700 yearly-text-rose-accent uppercase tracking-wider">Reminders</div>
           <div class="font-bold text-slate-900 mt-1 text-sm">Google Calendar™ Birthday Reminders</div>
-          <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">Configure 14d, 7d, 3d, and 1d advance alerts with weekly 30-day sync.</p>
+          <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">Configure 14d, 7d, 3d, and 1d advance alerts with daily 24-hour Chrome sync and a 365-day Workspace scan window.</p>
         </a>
         <a href="send-flowers-from-google-calendar/" class="bg-white border border-slate-200 hover:border-rose-300 rounded-2xl p-5 transition block">
           <div class="text-xs font-bold text-indigo-600 uppercase tracking-wider">Gifting</div>
@@ -429,14 +429,14 @@
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed space-y-2 border-t border-slate-100 pt-3">
               <p>
-                Yearly follows the principle of least privilege across both surfaces. The native Google Workspace™ Add-on requests narrow Calendar, identity, and Apps Script execution scopes:
+                Yearly follows the principle of least privilege across both surfaces. The native Google Workspace™ Add-on requests narrow Calendar and Apps Script execution scopes:
               </p>
               <ul class="list-disc pl-5 space-y-1">
                 <li><code class="text-xs bg-slate-100 px-1 py-0.5 rounded">calendar.addons.current.event.read</code>: Inspects the title and date of the currently open event to detect milestone keywords (e.g. &ldquo;Sarah's Birthday&rdquo;).</li>
                 <li><code class="text-xs bg-slate-100 px-1 py-0.5 rounded">calendar.addons.current.event.write</code>: Allows optional 1-click description enrichment with FloristOne bouquet suggestions.</li>
-                <li><code class="text-xs bg-slate-100 px-1 py-0.5 rounded">calendar.events</code>: Used during the weekly 30-day background sync to apply your configured reminder alerts (14d, 7d, 3d, or 1d before celebrations; defaulting to 7d and 3d).</li>
+                <li><code class="text-xs bg-slate-100 px-1 py-0.5 rounded">calendar.events</code>: Used during the 365-day Workspace scan window and opt-in weekly background sync to apply your configured reminder alerts (14d, 7d, 3d, or 1d before celebrations; defaulting to 7d and 3d).</li>
               </ul>
-              <p>The Chrome™ Extension runs locally in your browser on <code class="text-xs bg-slate-100 px-1 py-0.5 rounded">calendar.google.com</code> using <code class="text-xs bg-slate-100 px-1 py-0.5 rounded">calendar.events</code> permission for badge detection and popup reminders. We strictly comply with the Google API Services™ User Data Policy and never ask for unnecessary access.</p>
+              <p>The Chrome™ Extension runs locally in your browser on <code class="text-xs bg-slate-100 px-1 py-0.5 rounded">calendar.google.com</code> using <code class="text-xs bg-slate-100 px-1 py-0.5 rounded">calendar.events</code> permission for badge detection, daily 24-hour background sync, and popup reminders. We strictly comply with the Google API Services™ User Data Policy and never ask for unnecessary access.</p>
             </div>
           </details>
 
@@ -450,7 +450,7 @@
             </summary>
             <div class="mt-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
               <p>
-                No. The add-on only runs contextual triggers when you open an individual event or when the scheduled weekly background sync scans for celebrations in the next 30 days to apply your chosen reminder alerts (14d, 7d, 3d, or 1d before the event; defaulting to 7d and 3d). Work meetings, doctor appointments, personal reminders, and private entries that do not match milestone keywords (like &ldquo;Birthday&rdquo;, &ldquo;Anniversary&rdquo;, 🎂, or 💍) are completely ignored and never stored.
+                No. The add-on only runs contextual triggers when you open an individual event or when the opt-in weekly background sync scans a 365-day window for celebrations to apply your chosen reminder alerts (14d, 7d, 3d, or 1d before the event; defaulting to 7d and 3d), while the Chrome™ Extension refreshes locally via a daily 24-hour sync. Work meetings, doctor appointments, personal reminders, and private entries that do not match milestone keywords (like &ldquo;Birthday&rdquo;, &ldquo;Anniversary&rdquo;, 🎂, or 💍) are completely ignored and never stored.
               </p>
             </div>
           </details>
