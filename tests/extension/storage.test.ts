@@ -3601,6 +3601,205 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(res.ok).toBe(false);
       expect(res.error).toContain('HTTP 403');
     });
+
+    it('runs createCelebrationEventsBatch with bounded concurrency <= 5, single getSettings(), and ~5x speedup for 20 rows', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('batch-token')
+      );
+
+      let inFlight = 0;
+      let peakInFlight = 0;
+      let seq = 0;
+      (global as any).fetch = jest.fn(async (_url: string, opts: any) => {
+        inFlight += 1;
+        if (inFlight > peakInFlight) peakInFlight = inFlight;
+        const body = JSON.parse(opts.body);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        inFlight -= 1;
+        seq += 1;
+        return makeResponse(200, {
+          id: `evt-batch-${seq}`,
+          summary: body.summary,
+          start: body.start,
+          end: body.end,
+          recurrence: body.recurrence,
+          description: body.description,
+          reminders: body.reminders,
+          htmlLink: `https://calendar.google.com/event?eid=${seq}`,
+        });
+      });
+
+      const getSettingsSpy = jest.spyOn(storage, 'getSettings');
+      const saveCacheSpy = jest.spyOn(storage, 'saveCachedCelebrations');
+      mockChrome.storage.local.get.mockClear();
+      mockChrome.storage.sync.get.mockClear();
+      mockChrome.identity.getAuthToken.mockClear();
+
+      const rows = Array.from({ length: 20 }, (_, i) => ({
+        recipientName: `Person ${i + 1}`,
+        occasion: 'birthday',
+        month: ((i % 12) + 1) as number,
+        day: ((i % 28) + 1) as number,
+        repeatYearly: true,
+        includeGiftLinks: true,
+      }));
+
+      const progressEvents: Array<{ completed: number; total: number }> = [];
+      const startMs = Date.now();
+      const res = await storage.createCelebrationEventsBatch(rows, {
+        interactive: true,
+        recipientProfiles: {},
+        referenceDate: new Date(2026, 4, 1),
+        onProgress: (p: { completed: number; total: number }) => progressEvents.push(p),
+      });
+      const elapsedMs = Date.now() - startMs;
+
+      expect(res.ok).toBe(true);
+      expect(res.importedCount).toBe(20);
+      expect(res.failedCount).toBe(0);
+      expect(res.createdCelebrations).toHaveLength(20);
+      expect(res.createdCelebrations[0].recipientName).toBe('Person 1');
+      expect(res.createdCelebrations[19].recipientName).toBe('Person 20');
+      expect(peakInFlight).toBeGreaterThan(1);
+      expect(peakInFlight).toBeLessThanOrEqual(storage.MAX_PATCH_CONCURRENCY);
+      expect(peakInFlight).toBe(5);
+      // 20 rows @ 50ms with concurrency 5 ~= 200ms (vs ~1000ms sequential)
+      expect(elapsedMs).toBeLessThan(650);
+      expect(getSettingsSpy).toHaveBeenCalledTimes(1);
+      const settingsLocalGets = mockChrome.storage.local.get.mock.calls.filter(
+        (call: any[]) => Array.isArray(call[0]) && call[0].includes('affiliateTag')
+      );
+      expect(settingsLocalGets).toHaveLength(1);
+      expect(mockChrome.storage.sync.get).toHaveBeenCalledTimes(1);
+      expect(mockChrome.identity.getAuthToken).toHaveBeenCalledTimes(1);
+      expect(saveCacheSpy).toHaveBeenCalledTimes(1);
+      expect(progressEvents).toHaveLength(20);
+      expect(progressEvents[progressEvents.length - 1].completed).toBe(20);
+
+      getSettingsSpy.mockRestore();
+      saveCacheSpy.mockRestore();
+    });
+
+    it('aborts createCelebrationEventsBatch immediately when initial OAuth authorization fails', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => {
+          mockChrome.runtime.lastError = { message: 'User cancelled OAuth' };
+          cb(null);
+          mockChrome.runtime.lastError = null;
+        }
+      );
+      const fetchMock = jest.fn();
+      (global as any).fetch = fetchMock;
+
+      const rows = Array.from({ length: 5 }, (_, i) => ({
+        recipientName: `Person ${i + 1}`,
+        occasion: 'birthday',
+        month: 6,
+        day: i + 1,
+      }));
+
+      const res = await storage.createCelebrationEventsBatch(rows, {
+        interactive: true,
+        recipientProfiles: {},
+      });
+
+      expect(res.ok).toBe(false);
+      expect(res.authFailed).toBe(true);
+      expect(res.importedCount).toBe(0);
+      expect(res.failedCount).toBe(5);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('preserves succeeded rows and saves cache once when partial failures occur in createCelebrationEventsBatch', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('batch-token')
+      );
+
+      (global as any).fetch = jest.fn(async (_url: string, opts: any) => {
+        const body = JSON.parse(opts.body);
+        if (body.summary.includes('Person 2') || body.summary.includes('Person 5')) {
+          return makeResponse(403, { error: 'forbidden' });
+        }
+        return makeResponse(200, {
+          id: `evt-ok-${body.summary}`,
+          summary: body.summary,
+          start: body.start,
+          end: body.end,
+        });
+      });
+
+      const saveCacheSpy = jest.spyOn(storage, 'saveCachedCelebrations');
+      const rows = Array.from({ length: 6 }, (_, i) => ({
+        recipientName: `Person ${i + 1}`,
+        occasion: 'birthday',
+        month: 7,
+        day: i + 1,
+      }));
+
+      const res = await storage.createCelebrationEventsBatch(rows, {
+        interactive: true,
+        recipientProfiles: {},
+        referenceDate: new Date(2026, 4, 1),
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.importedCount).toBe(4);
+      expect(res.failedCount).toBe(2);
+      expect(res.createdCelebrations.map((c: any) => c.recipientName)).toEqual([
+        'Person 1',
+        'Person 3',
+        'Person 4',
+        'Person 6',
+      ]);
+      expect(saveCacheSpy).toHaveBeenCalledTimes(1);
+
+      saveCacheSpy.mockRestore();
+    });
+
+    it('deduplicates HTTP 401 token refresh across concurrent batch workers without duplicate OAuth prompts', async () => {
+      let authCallCount = 0;
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => {
+          authCallCount += 1;
+          setTimeout(() => {
+            cb(authCallCount === 1 ? 'stale-token' : 'fresh-token');
+          }, 15);
+        }
+      );
+
+      (global as any).fetch = jest.fn(async (_url: string, opts: any) => {
+        const authHeader = opts.headers && opts.headers.Authorization;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        if (authHeader === 'Bearer stale-token') {
+          return makeResponse(401, { error: 'unauthorized' });
+        }
+        const body = JSON.parse(opts.body);
+        return makeResponse(200, {
+          id: `evt-refreshed-${body.summary}`,
+          summary: body.summary,
+          start: body.start,
+          end: body.end,
+        });
+      });
+
+      const rows = Array.from({ length: 10 }, (_, i) => ({
+        recipientName: `Contact ${i + 1}`,
+        occasion: 'birthday',
+        month: 8,
+        day: i + 1,
+      }));
+
+      const res = await storage.createCelebrationEventsBatch(rows, {
+        interactive: true,
+        recipientProfiles: {},
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.importedCount).toBe(10);
+      expect(res.failedCount).toBe(0);
+      // 1 initial upfront token acquisition + 1 deduplicated 401 refresh across all 5 workers
+      expect(authCallCount).toBe(2);
+    });
   });
 
   describe('recipientRegion setting persistence', () => {
