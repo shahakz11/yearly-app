@@ -209,23 +209,7 @@ function appendBoundedUserRingBuffer(propKey, record, maxEntries) {
       }
 
       existing.push(record);
-
-      while (existing.length > maxEntries) {
-        existing.shift();
-      }
-
-      var serialized = JSON.stringify(existing);
-      while (existing.length > 1 && utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
-        existing.shift();
-        serialized = JSON.stringify(existing);
-      }
-
-      if (utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
-        return false;
-      }
-
-      userProps.setProperty(propKey, serialized);
-      return true;
+      return writeBoundedUserRingBuffer(propKey, existing, maxEntries);
     } catch (err) {
       console.error(
         '[Observability] Failed to persist user property "' +
@@ -289,18 +273,35 @@ function recordHealthLog(entry, options) {
 }
 
 /**
+ * Reads a bounded UserProperties ring buffer newest-first, optionally normalizing
+ * entries and slicing to a positive limit.
+ *
+ * @param {string} propKey
+ * @param {number} [limit]
+ * @param {Object<string, string>|null} [preloadedUserProps]
+ * @param {Function} [transformFn]
+ * @return {Array<Object>}
+ */
+function readNewestFirstRingBuffer(propKey, limit, preloadedUserProps, transformFn) {
+  var items = readBoundedUserRingBuffer(propKey, preloadedUserProps);
+  var reversed = items.slice().reverse();
+  if (typeof transformFn === 'function') {
+    reversed = reversed.map(transformFn).filter(Boolean);
+  }
+  if (typeof limit === 'number' && limit > 0) {
+    return reversed.slice(0, limit);
+  }
+  return reversed;
+}
+
+/**
  * Retrieves recent diagnostic health logs from UserProperties ring buffer (newest first).
  *
  * @param {number} [limit=25]
  * @return {Array<Object>}
  */
 function getHealthLogs(limit) {
-  var items = readBoundedUserRingBuffer(HEALTH_LOGS_PROP_KEY);
-  var reversed = items.slice().reverse();
-  if (typeof limit === 'number' && limit > 0) {
-    return reversed.slice(0, limit);
-  }
-  return reversed;
+  return readNewestFirstRingBuffer(HEALTH_LOGS_PROP_KEY, limit);
 }
 
 function resolveGiftHistoryYear(obj) {
@@ -736,12 +737,12 @@ function removeGiftHistory(query) {
  * @return {Array<Object>}
  */
 function getGiftHistory(limit, preloadedUserProps) {
-  var items = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, preloadedUserProps);
-  var reversed = items.slice().reverse().map(normalizeGiftHistoryEntry).filter(Boolean);
-  if (typeof limit === 'number' && limit > 0) {
-    return reversed.slice(0, limit);
-  }
-  return reversed;
+  return readNewestFirstRingBuffer(
+    GIFT_HISTORY_PROP_KEY,
+    limit,
+    preloadedUserProps,
+    normalizeGiftHistoryEntry
+  );
 }
 
 /**
@@ -906,6 +907,7 @@ var Observability = {
   MAX_GIFT_URL_LENGTH: MAX_GIFT_URL_LENGTH,
   normalizeGiftStatus: normalizeGiftStatus,
   sanitizeHttpsGiftUrl: sanitizeHttpsGiftUrl,
+  utf8ByteLength: utf8ByteLength,
   log: log,
   measure: measure,
   writeBoundedUserRingBuffer: writeBoundedUserRingBuffer,

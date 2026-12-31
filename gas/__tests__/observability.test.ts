@@ -812,4 +812,111 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(history[0].trackingUrl).toHaveLength(200);
     });
   });
+
+  describe('9. Exported utf8ByteLength & Consolidated Ring-Buffer Helpers', () => {
+    it('exports Observability.utf8ByteLength and computes exact UTF-8 byte lengths with Buffer fallback', () => {
+      expect(typeof Observability.utf8ByteLength).toBe('function');
+      expect(Observability.utf8ByteLength('')).toBe(0);
+      expect(Observability.utf8ByteLength(null as any)).toBe(0);
+      expect(Observability.utf8ByteLength('hello')).toBe(5);
+      // 2-byte accented, 3-byte CJK, 4-byte emoji
+      const sample = 'Café 誕生日 🎂';
+      const expected = Buffer.byteLength(sample, 'utf8');
+      expect(Observability.utf8ByteLength(sample)).toBe(expected);
+
+      const origNewBlob = (global as any).Utilities.newBlob;
+      try {
+        (global as any).Utilities.newBlob = undefined;
+        expect(Observability.utf8ByteLength(sample)).toBe(expected);
+      } finally {
+        (global as any).Utilities.newBlob = origNewBlob;
+      }
+    });
+
+    it('appendBoundedUserRingBuffer logs corrupted JSON reset once and persists new record via writeBoundedUserRingBuffer', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty(Observability.HEALTH_LOGS_PROP_KEY, '{corrupted-json');
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const ok = Observability.recordHealthLog({
+          severity: 'WARN',
+          component: 'CorruptRecovery',
+          message: 'Recovered after corrupt JSON',
+        });
+        expect(ok).toBe(true);
+        const corruptCalls = errSpy.mock.calls.filter((args) =>
+          args.join(' ').includes('Corrupted JSON')
+        );
+        expect(corruptCalls).toHaveLength(1);
+
+        const logs = Observability.getHealthLogs();
+        expect(logs).toHaveLength(1);
+        expect(logs[0].message).toBe('Recovered after corrupt JSON');
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    it('appendBoundedUserRingBuffer logs getProperty and setProperty failures exactly once each', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const getPropSpy = jest.spyOn(userProps, 'getProperty').mockImplementationOnce(() => {
+        throw new Error('Simulated getProperty boom');
+      });
+      try {
+        expect(
+          Observability.recordHealthLog({
+            severity: 'ERROR',
+            component: 'FailureCountTest',
+            message: 'getProperty failure',
+          })
+        ).toBe(false);
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy.mock.calls[0].join(' ')).toContain('Simulated getProperty boom');
+      } finally {
+        getPropSpy.mockRestore();
+        errSpy.mockRestore();
+      }
+
+      const errSpy2 = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const setPropSpy = jest.spyOn(userProps, 'setProperty').mockImplementationOnce(() => {
+        throw new Error('Simulated setProperty boom');
+      });
+      try {
+        expect(
+          Observability.recordHealthLog({
+            severity: 'ERROR',
+            component: 'FailureCountTest',
+            message: 'setProperty failure',
+          })
+        ).toBe(false);
+        expect(errSpy2).toHaveBeenCalledTimes(1);
+        expect(errSpy2.mock.calls[0].join(' ')).toContain('Simulated setProperty boom');
+      } finally {
+        setPropSpy.mockRestore();
+        errSpy2.mockRestore();
+      }
+    });
+
+    it('getGiftHistory returns newest-first entries, normalizes legacy status, and respects positive limits', () => {
+      for (let i = 1; i <= 5; i++) {
+        Observability.recordGiftHistory({
+          eventId: `evt_order_${i}`,
+          recipientName: `Person ${i}`,
+          celebrationType: 'birthday',
+          eventDate: `2026-06-0${i}`,
+          status: 'sent',
+        });
+      }
+
+      const top2 = Observability.getGiftHistory(2);
+      expect(top2).toHaveLength(2);
+      expect(top2[0].eventId).toBe('evt_order_5');
+      expect(top2[0].status).toBe('ordered');
+      expect(top2[1].eventId).toBe('evt_order_4');
+
+      expect(Observability.getGiftHistory(0)).toHaveLength(5);
+      expect(Observability.getGiftHistory(-2)).toHaveLength(5);
+    });
+  });
 });
