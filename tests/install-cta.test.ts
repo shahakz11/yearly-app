@@ -863,7 +863,7 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
           'bouquet_card_best_day',
           'bouquet_card_pink_posh',
           'bouquet_card_high_style',
-          'bouquet_card_peace_lily',
+          'bouquet_card_french_garden',
         ],
       },
       {
@@ -925,7 +925,7 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       }
     );
 
-    it('upgrades docs/send-flowers-from-google-calendar/index.html with hero preview card, Peace Lily Plant card with per-card install CTAs, and #install bottom band', () => {
+    it('upgrades docs/send-flowers-from-google-calendar/index.html with hero preview card, French Garden plant card with per-card install CTAs, and #install bottom band', () => {
       const sfHtml = fs.readFileSync(
         path.join(ROOT_DIR, 'docs', 'send-flowers-from-google-calendar', 'index.html'),
         'utf8'
@@ -933,8 +933,9 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
 
       expect(sfHtml).toContain('id="hero-calendar-preview"');
       expect(sfHtml).toContain("Mom's Birthday (7d Reminder)");
-      expect(sfHtml).toContain('Peace Lily Plant');
-      expect(sfHtml).toContain('https://cdn.floristone.com/large/F1-CPP_d1.jpg');
+      expect(sfHtml).toContain('French Garden');
+      expect(sfHtml).toContain('https://cdn.floristone.com/large/C23-4886_d1.jpg');
+      expect(sfHtml).not.toContain('F1-CPP');
       expect(sfHtml).toContain('Install Yearly to Send');
       expect(sfHtml).toContain('FTC 16 CFR Part 255');
       expect(sfHtml).toMatch(/<section\b[^>]*\bid="install"/i);

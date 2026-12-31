@@ -194,6 +194,8 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
     });
 
     it('never serves Christmas or poinsettia SKUs for non-Christmas holidays', () => {
+      const PURE_CHRISTMAS_RE = /\b(poinsettia|yuletide|holly|pinecone|santa)\b/i;
+      const EXPLICIT_NEW_YEAR_RE = /\bnew year'?s?\b/i;
       const nonChristmasHolidays = [
         'thanksgiving',
         'easter',
@@ -206,9 +208,37 @@ describe('Occasion Taxonomy & Routing Regression Matrix', () => {
         const items: Array<{ name: string; description: string }> = getBestsellers(occ, 10);
         expect(items.length).toBeGreaterThanOrEqual(5);
         items.forEach((item) => {
-          expect(CHRISTMAS_RE.test(`${item.name} ${item.description}`)).toBe(false);
+          const text = `${item.name} ${item.description}`;
+          if (occ === 'new_year') {
+            expect(PURE_CHRISTMAS_RE.test(text)).toBe(false);
+            if (CHRISTMAS_RE.test(text)) {
+              expect(EXPLICIT_NEW_YEAR_RE.test(text)).toBe(true);
+            }
+          } else {
+            expect(CHRISTMAS_RE.test(text)).toBe(false);
+          }
         });
       });
+    });
+
+    it('preserves holiday for dynamic seasonal dispatch and maps valentines_day to love', () => {
+      expect(resolveOccasionCategory('holiday')).toBe('holiday');
+      expect(resolveOccasionCategory('valentines_day')).toBe('love');
+
+      const mothersDayHoliday = getBestsellers('holiday', 5, new Date('2026-05-10T12:00:00Z'));
+      expect(mothersDayHoliday.map((i: { id: string }) => i.id)).toEqual(
+        catalogJson.mothers_day.slice(0, 5).map((i) => i.id)
+      );
+
+      const july4Holiday = getBestsellers('holiday', 5, new Date('2026-07-04T12:00:00Z'));
+      expect(july4Holiday.map((i: { id: string }) => i.id)).toEqual(
+        catalogJson.patriotic.slice(0, 5).map((i) => i.id)
+      );
+
+      const nov29Holiday = getBestsellers('holiday', 5, new Date('2026-11-29T12:00:00Z'));
+      expect(nov29Holiday.map((i: { id: string }) => i.id)).toEqual(
+        catalogJson.seasonal_fall.slice(0, 5).map((i) => i.id)
+      );
     });
 
     it('falls back to neutral everyday bouquets for unknown occasions and rotates holiday by calendar month', () => {

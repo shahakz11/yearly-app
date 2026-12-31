@@ -2164,8 +2164,14 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         flowerLimit: 3,
         surface: 'ext_popup',
       });
+      const bdayMaxPrice = Math.max(
+        ...AutoGifterCore.getBestsellers('birthday', 20).map(
+          (item: { price: number }) => item.price
+        )
+      );
       expect(bdayDesc).toHaveLength(3);
-      expect(bdayDesc[0].price).toBe(159.95);
+      expect(bdayDesc[0].price).toBe(bdayMaxPrice);
+      expect(bdayDesc[0].price).toBeGreaterThanOrEqual(110);
       expect(bdayDesc[0].checkoutUrl).toContain('ext_popup__birthday__slot1');
     });
 

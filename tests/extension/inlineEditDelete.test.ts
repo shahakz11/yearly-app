@@ -463,6 +463,7 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
     beforeEach(async () => {
       jest.resetModules();
       env = setupMockEnvironment();
+      env.document.readyState = 'loading';
       buildMinimalPopupDom();
       const core = require('../../extension/core/CoreEngine.js');
       (global as any).AutoGifterCore = core;
