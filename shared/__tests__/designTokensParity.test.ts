@@ -430,11 +430,24 @@ describe('Shared Yearly Design Tokens & Automated Parity Checks', () => {
       '--ag-addressless-active-bg',
       '--ag-addressless-active-border',
       '--ag-addressless-active-text',
+      '--ag-focus-ring',
+      '--ag-focus-ring-inner',
     ];
     for (const tokenName of requiredDarkTokens) {
       expect(explicitDarkTokens[tokenName]).toBeDefined();
       expect(mediaDarkTokens[tokenName]).toBe(explicitDarkTokens[tokenName]);
     }
+
+    // Verify WCAG 2.2 AA (>= 3:1) contrast for dark mode focus ring on modal & inner surfaces
+    expect(
+      contrastRatio(explicitDarkTokens['--ag-focus-ring'], explicitDarkTokens['--ag-modal-bg'])
+    ).toBeGreaterThanOrEqual(3.0);
+    expect(
+      contrastRatio(
+        explicitDarkTokens['--ag-focus-ring'],
+        explicitDarkTokens['--ag-focus-ring-inner']
+      )
+    ).toBeGreaterThanOrEqual(3.0);
 
     // Verify WCAG 2.2 AA (>= 4.5:1) contrast for dark mode Calendar modal token pairs
     expect(
