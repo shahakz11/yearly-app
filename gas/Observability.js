@@ -8,7 +8,7 @@
  * - Zero external webhook or email alert dispatches.
  */
 
-/* global Utilities, console, PiiRedactor, PropertiesService */
+/* global Utilities, console, PiiRedactor, PropertiesService, LockService */
 
 var _pii =
   typeof PiiRedactor !== 'undefined'
@@ -34,6 +34,67 @@ var GIFT_HISTORY_PROP_KEY = 'AUTOGIFTER_GIFT_HISTORY';
 var MAX_PROPERTY_BYTES = 7500;
 var MAX_HEALTH_LOG_ENTRIES = 25;
 var MAX_GIFT_HISTORY_ENTRIES = 30;
+var USER_LOCK_TIMEOUT_MS = 2000;
+var _obsUserLockDepth = 0;
+
+/**
+ * Serializes UserProperties ring-buffer mutations under LockService.getUserLock()
+ * with re-entrancy support and fail-open fallback when LockService is unavailable
+ * or already held by an outer execution context.
+ *
+ * @param {Function} fn
+ * @return {*}
+ */
+function withObservabilityUserLock(fn) {
+  if (_obsUserLockDepth > 0) {
+    return fn();
+  }
+  if (
+    typeof LockService === 'undefined' ||
+    !LockService ||
+    typeof LockService.getUserLock !== 'function'
+  ) {
+    return fn();
+  }
+  var lock = null;
+  var acquired = false;
+  try {
+    lock = LockService.getUserLock();
+    if (!lock || typeof lock.tryLock !== 'function') {
+      return fn();
+    }
+    if (typeof lock.hasLock === 'function' && lock.hasLock()) {
+      return fn();
+    }
+    acquired = Boolean(lock.tryLock(USER_LOCK_TIMEOUT_MS));
+    if (!acquired) {
+      console.warn(
+        '[Observability] Could not acquire user lock within ' +
+          USER_LOCK_TIMEOUT_MS +
+          'ms; proceeding without lock.'
+      );
+      return fn();
+    }
+  } catch (lockErr) {
+    console.warn(
+      '[Observability] LockService unavailable, proceeding without lock: ' +
+        (lockErr && lockErr.message ? lockErr.message : String(lockErr))
+    );
+    return fn();
+  }
+
+  _obsUserLockDepth++;
+  try {
+    return fn();
+  } finally {
+    _obsUserLockDepth--;
+    if (acquired && lock && typeof lock.releaseLock === 'function') {
+      try {
+        lock.releaseLock();
+      } catch (_) {}
+    }
+  }
+}
 
 /**
  * Computes UTF-8 byte length of a string using Apps Script Utilities.newBlob
@@ -114,54 +175,56 @@ function appendBoundedUserRingBuffer(propKey, record, maxEntries) {
   ) {
     return false;
   }
-  try {
-    var userProps = PropertiesService.getUserProperties();
-    var existing = [];
-    var raw = userProps.getProperty(propKey);
-    if (raw) {
-      try {
-        var parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          existing = parsed;
+  return withObservabilityUserLock(function () {
+    try {
+      var userProps = PropertiesService.getUserProperties();
+      var existing = [];
+      var raw = userProps.getProperty(propKey);
+      if (raw) {
+        try {
+          var parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            existing = parsed;
+          }
+        } catch (parseErr) {
+          console.error(
+            '[Observability] Corrupted JSON in user property "' +
+              propKey +
+              '", resetting ring buffer: ' +
+              (parseErr && parseErr.message ? parseErr.message : String(parseErr))
+          );
+          existing = [];
         }
-      } catch (parseErr) {
-        console.error(
-          '[Observability] Corrupted JSON in user property "' +
-            propKey +
-            '", resetting ring buffer: ' +
-            (parseErr && parseErr.message ? parseErr.message : String(parseErr))
-        );
-        existing = [];
       }
-    }
 
-    existing.push(record);
+      existing.push(record);
 
-    while (existing.length > maxEntries) {
-      existing.shift();
-    }
+      while (existing.length > maxEntries) {
+        existing.shift();
+      }
 
-    var serialized = JSON.stringify(existing);
-    while (existing.length > 1 && utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
-      existing.shift();
-      serialized = JSON.stringify(existing);
-    }
+      var serialized = JSON.stringify(existing);
+      while (existing.length > 1 && utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+        existing.shift();
+        serialized = JSON.stringify(existing);
+      }
 
-    if (utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+      if (utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+        return false;
+      }
+
+      userProps.setProperty(propKey, serialized);
+      return true;
+    } catch (err) {
+      console.error(
+        '[Observability] Failed to persist user property "' +
+          propKey +
+          '": ' +
+          (err && err.message ? err.message : String(err))
+      );
       return false;
     }
-
-    userProps.setProperty(propKey, serialized);
-    return true;
-  } catch (err) {
-    console.error(
-      '[Observability] Failed to persist user property "' +
-        propKey +
-        '": ' +
-        (err && err.message ? err.message : String(err))
-    );
-    return false;
-  }
+  });
 }
 
 /**
@@ -312,30 +375,32 @@ function writeBoundedUserRingBuffer(propKey, list, maxEntries) {
   ) {
     return false;
   }
-  try {
-    var existing = Array.isArray(list) ? list.slice() : [];
-    while (existing.length > maxEntries) {
-      existing.shift();
-    }
-    var serialized = JSON.stringify(existing);
-    while (existing.length > 1 && utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
-      existing.shift();
-      serialized = JSON.stringify(existing);
-    }
-    if (utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+  return withObservabilityUserLock(function () {
+    try {
+      var existing = Array.isArray(list) ? list.slice() : [];
+      while (existing.length > maxEntries) {
+        existing.shift();
+      }
+      var serialized = JSON.stringify(existing);
+      while (existing.length > 1 && utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+        existing.shift();
+        serialized = JSON.stringify(existing);
+      }
+      if (utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+        return false;
+      }
+      PropertiesService.getUserProperties().setProperty(propKey, serialized);
+      return true;
+    } catch (err) {
+      console.error(
+        '[Observability] Failed to persist user property "' +
+          propKey +
+          '": ' +
+          (err && err.message ? err.message : String(err))
+      );
       return false;
     }
-    PropertiesService.getUserProperties().setProperty(propKey, serialized);
-    return true;
-  } catch (err) {
-    console.error(
-      '[Observability] Failed to persist user property "' +
-        propKey +
-        '": ' +
-        (err && err.message ? err.message : String(err))
-    );
-    return false;
-  }
+  });
 }
 
 /**
@@ -376,16 +441,18 @@ function recordGiftHistory(record) {
   }
 
   // Deduplicate only when an explicit eventId or eventDate is present so ring-buffer stress tests remain intact
-  if (compact.eventId || compact.eventDate) {
-    var existing = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY);
-    var filtered = existing.filter(function (entry) {
-      return !matchesGiftHistoryEntry(entry, compact);
-    });
-    filtered.push(compact);
-    return writeBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, filtered, MAX_GIFT_HISTORY_ENTRIES);
-  }
+  return withObservabilityUserLock(function () {
+    if (compact.eventId || compact.eventDate) {
+      var existing = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY);
+      var filtered = existing.filter(function (entry) {
+        return !matchesGiftHistoryEntry(entry, compact);
+      });
+      filtered.push(compact);
+      return writeBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, filtered, MAX_GIFT_HISTORY_ENTRIES);
+    }
 
-  return appendBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, compact, MAX_GIFT_HISTORY_ENTRIES);
+    return appendBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, compact, MAX_GIFT_HISTORY_ENTRIES);
+  });
 }
 
 /**
@@ -396,14 +463,16 @@ function recordGiftHistory(record) {
  */
 function removeGiftHistory(query) {
   if (!query) return false;
-  var existing = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY);
-  var next = existing.filter(function (entry) {
-    return !matchesGiftHistoryEntry(entry, query);
+  return withObservabilityUserLock(function () {
+    var existing = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY);
+    var next = existing.filter(function (entry) {
+      return !matchesGiftHistoryEntry(entry, query);
+    });
+    if (next.length === existing.length) {
+      return false;
+    }
+    return writeBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, next, MAX_GIFT_HISTORY_ENTRIES);
   });
-  if (next.length === existing.length) {
-    return false;
-  }
-  return writeBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, next, MAX_GIFT_HISTORY_ENTRIES);
 }
 
 /**
@@ -585,6 +654,7 @@ var Observability = {
   MAX_GIFT_HISTORY_ENTRIES: MAX_GIFT_HISTORY_ENTRIES,
   log: log,
   measure: measure,
+  writeBoundedUserRingBuffer: writeBoundedUserRingBuffer,
   recordHealthLog: recordHealthLog,
   getHealthLogs: getHealthLogs,
   recordGiftHistory: recordGiftHistory,
