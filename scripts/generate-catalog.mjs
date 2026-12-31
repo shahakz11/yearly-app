@@ -24,15 +24,19 @@ const AFFILIATE_ID = '2026097209';
 const MAX_CATALOG_BYTES = 150 * 1024;
 
 const FUNERAL_TEXT_RE =
-  /\b(casket|standing spray|funeral|urn|coffin|easel spray|cremation|bereavement|condolences?|memorial service|passing|wreath)\b/i;
+  /\b(casket|standing spray|funeral|urn|coffin|easel spray|cremation|bereavement|condolences?|memorial service|passing|wreath|home or service|comfort and compassion)\b/i;
 const CHRISTMAS_RE =
   /\b(christmas|poinsettia|yuletide|holly|pinecone|santa|xmas|holiday centerpiece|holiday basket|winter wishes|season'?s greetings|evergreen|noel)\b/i;
+const PURE_CHRISTMAS_RE =
+  /\b(poinsettia|yuletide|holly|pinecone|santa|xmas|holiday centerpiece|holiday basket|season'?s greetings|noel)\b/i;
+const EXPLICIT_NEW_YEAR_RE = /\bnew year'?s?\b/i;
 const PATRIOTIC_RE =
   /\b(fourth of july|july 4|independence|american flag|patriotic|american glory|america the beautiful|unity bouquet|justice basket)\b/i;
 const FALL_HOLIDAY_RE =
   /\b(thanksgiving|halloween|harvest|cornucopia|autumn|pumpkin|gourd|fall)\b/i;
 const SPRING_RE =
-  /\b(spring|easter|tulip|pastel|daffodil|lilac|peaches and dreams|lavender|blush|blooming visions)\b/i;
+  /\b(spring(?!\s+(?:glass|garden)\s+vase)|easter|tulip|pastel|daffodil|lilac|peaches and dreams|lavender|blush|blooming visions)\b/i;
+const SPRING_TITLE_RE = /\b(spring|easter)\b/i;
 const SUMMER_RE =
   /\b(summer|sunflower|sunny|tropical|sunshine|citrus|mango|bright|vibrant|dazzling)\b/i;
 const MOTHERS_DAY_RE = /\b(mother'?s?\s*day|mom)\b/i;
@@ -41,7 +45,7 @@ const HANUKKAH_RE =
 const NEW_YEAR_RE =
   /\b(white|gold|champagne|sparkl|toast|celebrat|glamour|chic|radiant|elegant|classic|sophisticat)\b/i;
 const ROMANTIC_ROSE_VALENTINE_RE =
-  /\b(valentine'?s?|romance|romantic|be my love|my love|true love|sweetheart|passion|deep emotions|red roses?|dozen roses?|long[- ]stemmed roses?|rose bouquet)\b/i;
+  /\b(valentine'?s?|romance|romantic|be my love|my love|i love you|true love|sweetheart|passion|deep emotions|red roses?|dozen roses?|long[- ]stemmed roses?|rose bouquet)\b/i;
 
 const REQUIRED_BALLOONS = ['F1-116', 'F1-117', 'F1-118', 'F1-119', 'F1-120', 'F1-121'];
 
@@ -250,6 +254,7 @@ function selectBalancedTiered(
     pinIds = [],
     pinToFront = false,
     preferPlant = false,
+    maxPlants = Infinity,
     usedIds = null,
     scoreFn = () => 0,
   } = {}
@@ -257,11 +262,14 @@ function selectBalancedTiered(
   const available = candidates.filter((e) => !usedIds || !usedIds.has(e.id));
   const picked = [];
   const pickedSet = new Set();
+  let pickedPlants = 0;
 
   const add = (entry) => {
     if (!entry || pickedSet.has(entry.id)) return false;
+    if (isPlant(entry) && pickedPlants >= maxPlants) return false;
     picked.push(entry);
     pickedSet.add(entry.id);
+    if (isPlant(entry)) pickedPlants += 1;
     if (usedIds) usedIds.add(entry.id);
     return true;
   };
@@ -381,7 +389,9 @@ function curateCatalog(rows) {
   // Curate primary celebration keys from most constrained to least constrained
   // so every primary key receives 9 unique SKUs with zero cross-occasion duplicates.
   const newBaby = selectBalancedTiered(
-    rows.filter((e) => e.flags.new_baby && nonFuneralCelebration(e)),
+    rows.filter(
+      (e) => e.flags.new_baby && nonFuneralCelebration(e) && !isRomanticRoseOrValentine(e)
+    ),
     {
       targetCount: 9,
       pinIds: ['F1-116', 'F1-117'],
@@ -392,11 +402,17 @@ function curateCatalog(rows) {
 
   const sympathy = selectBalancedTiered(
     rows.filter(
-      (e) => e.flags.sympathy && !isPatriotic(e) && !isChristmas(e) && e.id !== 'C28-4890'
+      (e) =>
+        e.flags.sympathy &&
+        !isPatriotic(e) &&
+        !isChristmas(e) &&
+        !/\bsunflower/i.test(textOf(e)) &&
+        e.id !== 'C28-4890'
     ),
     {
       targetCount: 9,
       preferPlant: true,
+      maxPlants: 3,
       usedIds: usedPrimaryIds,
       scoreFn: (e) => {
         let s = 0;
@@ -530,11 +546,18 @@ function curateCatalog(rows) {
 
   const easter = selectBalancedTiered(
     rows.filter(
-      (e) => !isFuneral(e) && !isChristmas(e) && !isPatriotic(e) && SPRING_RE.test(textOf(e))
+      (e) =>
+        !isFuneral(e) &&
+        !isChristmas(e) &&
+        !isPatriotic(e) &&
+        !isRomanticRoseOrValentine(e) &&
+        !/\b(new mom|mom-to-be)\b/i.test(textOf(e)) &&
+        SPRING_RE.test(textOf(e))
     ),
     {
       targetCount: 5,
-      scoreFn: (e) => (/\b(easter|spring|tulip)\b/i.test(textOf(e)) ? 3 : 1),
+      scoreFn: (e) =>
+        /\b(easter|spring(?!\s+(?:glass|garden)\s+vase)|tulip)\b/i.test(textOf(e)) ? 3 : 1,
     }
   );
 
@@ -585,29 +608,48 @@ function curateCatalog(rows) {
       (e) =>
         !e.flags.sympathy &&
         !isFuneral(e) &&
-        !isChristmas(e) &&
+        (!isChristmas(e) || EXPLICIT_NEW_YEAR_RE.test(textOf(e))) &&
+        !PURE_CHRISTMAS_RE.test(textOf(e)) &&
         !isPatriotic(e) &&
         !isFallHoliday(e) &&
         !isRomanticRoseOrValentine(e) &&
-        NEW_YEAR_RE.test(textOf(e))
+        (EXPLICIT_NEW_YEAR_RE.test(textOf(e)) || NEW_YEAR_RE.test(textOf(e)))
     ),
     {
       targetCount: 5,
-      scoreFn: (e) => (/\b(white|gold|champagne|sparkl|toast|radiant)\b/i.test(textOf(e)) ? 3 : 1),
+      scoreFn: (e) =>
+        EXPLICIT_NEW_YEAR_RE.test(textOf(e))
+          ? 10
+          : /\b(white|gold|champagne|sparkl|toast|radiant)\b/i.test(textOf(e))
+            ? 3
+            : 1,
     }
   );
 
   // Seasonal Rotation Pools (partitioned by season for month-aware top_overall & holiday rotation)
   const seasonalSpring = selectBalancedTiered(
-    rows.filter((e) => nonFuneralCelebration(e) && SPRING_RE.test(textOf(e))),
+    rows.filter(
+      (e) =>
+        nonFuneralCelebration(e) &&
+        !isRomanticRoseOrValentine(e) &&
+        !/\b(new mom|mom-to-be)\b/i.test(textOf(e)) &&
+        SPRING_RE.test(textOf(e))
+    ),
     {
       targetCount: 6,
-      scoreFn: (e) => (/\b(spring|tulip|easter)\b/i.test(textOf(e)) ? 3 : 1),
+      scoreFn: (e) =>
+        /\b(spring(?!\s+(?:glass|garden)\s+vase)|tulip|easter)\b/i.test(textOf(e)) ? 3 : 1,
     }
   );
 
   const seasonalSummer = selectBalancedTiered(
-    rows.filter((e) => nonFuneralCelebration(e) && !isFallHoliday(e) && SUMMER_RE.test(textOf(e))),
+    rows.filter(
+      (e) =>
+        nonFuneralCelebration(e) &&
+        !isFallHoliday(e) &&
+        !SPRING_TITLE_RE.test(e.name) &&
+        SUMMER_RE.test(textOf(e))
+    ),
     {
       targetCount: 6,
       scoreFn: (e) => (/\b(summer|sunflower|sunshine|tropical)\b/i.test(textOf(e)) ? 3 : 1),
@@ -636,6 +678,7 @@ function curateCatalog(rows) {
       (e) =>
         nonFuneralCelebration(e) &&
         !isFallHoliday(e) &&
+        !isRomanticRoseOrValentine(e) &&
         (e.flags.everyday || e.flags.birthday || e.flags.anniversary)
     ),
     {

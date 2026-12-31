@@ -5,6 +5,8 @@ const AutoGifterCore = require('../CoreEngine.js');
 
 const CATALOG_JSON_PATH = path.resolve(__dirname, '../catalog.json');
 const CHRISTMAS_POINSETTIA_RE = /\b(christmas|poinsettia|yuletide|holly|pinecone|santa|xmas)\b/i;
+const PURE_CHRISTMAS_RE = /\b(poinsettia|yuletide|holly|pinecone|santa|xmas)\b/i;
+const EXPLICIT_NEW_YEAR_RE = /\bnew year'?s?\b/i;
 const FUNERAL_RE = /^funeral/i;
 
 const PRIMARY_KEYS = [
@@ -144,13 +146,12 @@ describe('Curated Catalog, Tiered SKUs & Seasonal Rotation (shared/catalog.json 
 
   it('routes all UTC date-range seasonal window boundaries accurately', () => {
     const dateMatrix: Array<[string, string]> = [
-      // Fall window: Sep 1 - Nov 28
+      // Fall window: Sep 1 - Nov 30 (no Nov 29-30 gap)
       ['2026-09-01T00:00:00Z', 'seasonal_fall'],
       ['2026-11-10T12:00:00Z', 'seasonal_fall'],
       ['2026-11-28T23:59:59Z', 'seasonal_fall'],
-      // Post-Thanksgiving gap: Nov 29 - Nov 30
-      ['2026-11-29T00:00:00Z', 'top_overall'],
-      ['2026-11-30T23:59:59Z', 'top_overall'],
+      ['2026-11-29T00:00:00Z', 'seasonal_fall'],
+      ['2026-11-30T23:59:59Z', 'seasonal_fall'],
       // Christmas / Winter window: Dec 1 - Dec 25
       ['2026-12-01T00:00:00Z', 'seasonal_winter'],
       ['2026-12-10T12:00:00Z', 'seasonal_winter'],
@@ -162,23 +163,29 @@ describe('Curated Catalog, Tiered SKUs & Seasonal Rotation (shared/catalog.json 
       ['2027-01-01T00:00:00Z', 'new_year'],
       ['2027-01-03T12:00:00Z', 'new_year'],
       ['2027-01-05T23:59:59Z', 'new_year'],
-      // Mid-January gap: Jan 6 - Jan 31
+      // Mid-January fallback: Jan 6 - Jan 31
       ['2027-01-06T00:00:00Z', 'top_overall'],
       ['2027-01-31T23:59:59Z', 'top_overall'],
       // Valentine window: Feb 1 - Feb 14
       ['2027-02-01T00:00:00Z', 'love'],
       ['2027-02-10T12:00:00Z', 'love'],
       ['2027-02-14T23:59:59Z', 'love'],
-      // Late-February gap: Feb 15 - Feb 28/29
+      // Late-February fallback: Feb 15 - Feb 28/29
       ['2027-02-15T00:00:00Z', 'top_overall'],
       ['2027-02-16T12:00:00Z', 'top_overall'],
       ['2027-02-28T23:59:59Z', 'top_overall'],
       ['2028-02-29T12:00:00Z', 'top_overall'],
-      // Spring window: Mar 1 - May 31
+      // Spring window: Mar 1 - Apr 30 & May 15 - May 31, with Mother's Day May 1 - May 14
       ['2027-03-01T00:00:00Z', 'seasonal_spring'],
+      ['2026-05-10T12:00:00Z', 'mothers_day'],
+      ['2026-05-14T23:59:59Z', 'mothers_day'],
+      ['2026-05-15T00:00:00Z', 'seasonal_spring'],
       ['2027-05-31T23:59:59Z', 'seasonal_spring'],
-      // Summer window: Jun 1 - Aug 31
+      // Summer window: Jun 1 - Aug 31, with Independence Day Jun 28 - Jul 5
       ['2027-06-01T00:00:00Z', 'seasonal_summer'],
+      ['2026-07-04T12:00:00Z', 'patriotic'],
+      ['2026-07-05T23:59:59Z', 'patriotic'],
+      ['2026-07-06T00:00:00Z', 'seasonal_summer'],
       ['2027-08-31T23:59:59Z', 'seasonal_summer'],
     ];
 
@@ -193,12 +200,16 @@ describe('Curated Catalog, Tiered SKUs & Seasonal Rotation (shared/catalog.json 
       }
     }
 
-    // Explicit zero-Christmas assertions on Nov 10 and Dec 30
+    // Explicit zero purely-Christmas assertions on Nov 10, Dec 30, and Jan 3
     for (const iso of ['2026-11-10T12:00:00Z', '2026-12-30T12:00:00Z', '2027-01-03T12:00:00Z']) {
       for (const occ of ['top_overall', 'holiday']) {
         const items: CatalogItem[] = AutoGifterCore.getBestsellers(occ, 6, new Date(iso));
         for (const item of items) {
-          expect(CHRISTMAS_POINSETTIA_RE.test(`${item.name} ${item.description}`)).toBe(false);
+          const text = `${item.name} ${item.description}`;
+          expect(PURE_CHRISTMAS_RE.test(text)).toBe(false);
+          if (CHRISTMAS_POINSETTIA_RE.test(text)) {
+            expect(EXPLICIT_NEW_YEAR_RE.test(text)).toBe(true);
+          }
         }
       }
     }
@@ -258,20 +269,40 @@ describe('Curated Catalog, Tiered SKUs & Seasonal Rotation (shared/catalog.json 
     }
     expect(sympathyIds.has('T105-1A')).toBe(true);
     expect(catalog.new_year.some((item) => item.id === 'T105-1A')).toBe(false);
+    expect(catalog.new_year.some((item) => item.id === 'T132-1A')).toBe(true);
     for (const item of catalog.new_year) {
       expect(sympathyIds.has(item.id)).toBe(false);
-      expect(CHRISTMAS_POINSETTIA_RE.test(`${item.name} ${item.description}`)).toBe(false);
+      const text = `${item.name} ${item.description}`;
+      expect(PURE_CHRISTMAS_RE.test(text)).toBe(false);
+      if (CHRISTMAS_POINSETTIA_RE.test(text)) {
+        expect(EXPLICIT_NEW_YEAR_RE.test(text)).toBe(true);
+      }
     }
 
     // Everyday: excludes T128-2A, B25-4401, Roses category, and romantic rose/Valentine SKUs
     const romanticRoseValentineRe =
-      /\b(valentine'?s?|romance|romantic|be my love|my love|true love|sweetheart|passion|deep emotions|red roses?|dozen roses?|long[- ]stemmed roses?|rose bouquet)\b/i;
+      /\b(valentine'?s?|romance|romantic|be my love|my love|i love you|true love|sweetheart|passion|deep emotions|red roses?|dozen roses?|long[- ]stemmed roses?|rose bouquet)\b/i;
     expect(catalog.everyday.some((item) => item.id === 'T128-2A')).toBe(false);
     expect(catalog.everyday.some((item) => item.id === 'B25-4401')).toBe(false);
     for (const item of catalog.everyday) {
       expect(item.category).not.toBe('Roses');
       expect(romanticRoseValentineRe.test(`${item.name} ${item.description}`)).toBe(false);
     }
+
+    // Tightened occasion hygiene & plant allocation regressions
+    expect(catalog.birthday.some((item) => item.id === 'T212-2A')).toBe(false);
+    expect(catalog.top_overall.some((item) => item.id === 'F1-121')).toBe(false);
+    expect(catalog.seasonal_summer.some((item) => item.id === 'B21-5205')).toBe(false);
+    expect(catalog.easter.some((item) => item.id === 'T37-1A' || item.id === 'T64-1A')).toBe(false);
+    expect(
+      catalog.seasonal_spring.some((item) => item.id === 'T37-1A' || item.id === 'T64-1A')
+    ).toBe(false);
+    expect(catalog.sympathy.some((item) => item.id === 'T152-1A')).toBe(false);
+    expect(
+      catalog.sympathy.filter((item) => item.category === 'Plants').length
+    ).toBeLessThanOrEqual(3);
+    expect(catalog.thank_you.some((item) => item.category === 'Plants')).toBe(true);
+    expect(catalog.everyday.some((item) => item.category === 'Plants')).toBe(true);
   });
 
   it('enriches every SKU in CoreEngine CATALOG_PRODUCTS with structured floral facets', () => {

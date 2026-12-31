@@ -525,7 +525,7 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
         'Order on FloristOne: Best Day Bouquet (opens in a new tab)',
         'Order on FloristOne: Pink Posh Bouquet (opens in a new tab)',
         'Order on FloristOne: High Style Bouquet (opens in a new tab)',
-        'Order on FloristOne: Peace Lily Plant (opens in a new tab)',
+        'Order on FloristOne: French Garden (opens in a new tab)',
       ];
       const actualLabels = await flowerGuidePage
         .locator('#curated-bouquets a[href*="floristone.com/cart.cfm"]')

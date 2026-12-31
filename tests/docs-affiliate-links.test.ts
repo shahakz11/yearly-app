@@ -18,7 +18,7 @@ const CORE_ENGINE_PATHS = [
 const POPUP_HTML_PATH = path.join(ROOT_DIR, 'extension', 'popup', 'popup.html');
 
 const EXPECTED_SKUS = ['B07', 'B08', 'B11', 'B19-4387'];
-const CALENDAR_FLOWERS_EXPECTED_SKUS = ['B07', 'B08', 'B11', 'F1-CPP'];
+const CALENDAR_FLOWERS_EXPECTED_SKUS = ['B07', 'B08', 'B11', 'C23-4886'];
 const AFFILIATE_ID = '2026097209';
 
 function decodeHtmlAttr(val: string): string {
@@ -87,6 +87,9 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
 
     expect(bouquetsSection).toMatch(/affiliate disclosure/i);
     expect(bouquetsSection).toMatch(/commission/i);
+    // B19-4387 copy must describe mixed red, pink, and fuchsia roses (not E2-4305 seeded eucalyptus)
+    expect(bouquetsSection).toMatch(/red,\s*pink,\s*and\s*fuchsia\s*roses/i);
+    expect(bouquetsSection).not.toMatch(/seeded eucalyptus/i);
   });
 
   it('links all four curated bouquet cards and browse-all CTA in docs/send-flowers-from-google-calendar/index.html to attributed HTTPS FloristOne URLs', () => {
@@ -121,6 +124,7 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
     const ftcIdx = section.indexOf('FTC 16 CFR Part 255');
     expect(browseIdx).toBeGreaterThan(-1);
     expect(ftcIdx).toBeGreaterThan(browseIdx);
+    expect(calendarFlowersHtml).not.toContain('F1-CPP');
   });
 
   it('includes a secondary attributed HTTPS FloristOne gifting CTA with three bouquet cards, sub_id, and affiliate note in docs/quiz/index.html without displacing primary install CTAs', () => {
