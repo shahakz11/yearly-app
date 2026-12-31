@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { setupMockEnvironment, MockElement, MockEvent } from './helpers/domMock';
 
 describe('Content Script & Calendar DOM Injection (extension/content/content.js)', () => {
@@ -2769,7 +2771,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(getSiblingBadge(chips[1])).not.toBeNull();
     });
 
-    it('detects dark mode from prefers-color-scheme and Google Calendar computed background luminance', () => {
+    it('detects dark mode from Google Calendar computed background luminance before falling back to prefers-color-scheme', () => {
       // 1. Default light background -> light
       env.document.body.style.backgroundColor = 'rgb(255, 255, 255)';
       expect(content.detectCalendarTheme()).toBe('light');
@@ -2790,16 +2792,156 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(darkModal.getAttribute('data-theme')).toBe('dark');
       content.closeGiftModal();
 
-      // 3. Light background + OS prefers-color-scheme: dark -> dark
+      // 3. Light Calendar DOM background + OS prefers-color-scheme: dark -> light (DOM wins over OS)
       main.style.backgroundColor = 'rgb(255, 255, 255)';
       (global as any).window.matchMedia = () => ({ matches: true });
+      expect(content.detectCalendarTheme()).toBe('light');
+
+      const lightModal = content.openGiftModal({
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        rawTitle: "Sarah's Birthday 🎂",
+      });
+      expect(getModalHost()?.getAttribute('data-theme')).toBe('light');
+      expect(lightModal.getAttribute('data-theme')).toBe('light');
+      content.closeGiftModal();
+
+      // 4. Transparent DOM backgrounds fall back to OS prefers-color-scheme: dark -> dark
+      main.style.backgroundColor = 'rgba(0, 0, 0, 0)';
+      env.document.body.style.backgroundColor = 'rgba(0, 0, 0, 0)';
+      env.document.documentElement.style.backgroundColor = 'transparent';
       expect(content.detectCalendarTheme()).toBe('dark');
 
-      // 4. Transparent main falls through to dark document.body -> dark
+      // 5. Transparent main falls through to dark document.body -> dark (even when OS is light)
       (global as any).window.matchMedia = () => ({ matches: false });
       main.style.backgroundColor = 'rgba(0, 0, 0, 0)';
       env.document.body.style.backgroundColor = 'rgb(27, 27, 27)';
       expect(content.detectCalendarTheme()).toBe('dark');
+    });
+
+    it('propagates data-yearly-theme onto badges on creation and theme refreshes, and styles dark badges via attribute in content.css', () => {
+      const { birthdayChip } = createCalendarGrid();
+      const main = env.document.querySelector('[role="main"]')!;
+
+      // OS Dark + Calendar Light -> badge receives data-yearly-theme="light"
+      (global as any).window.matchMedia = () => ({ matches: true });
+      main.style.backgroundColor = 'rgb(255, 255, 255)';
+      env.document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+      content.initCalendarObserver(main);
+
+      const badge = getSiblingBadge(birthdayChip);
+      expect(badge).not.toBeNull();
+      expect(badge!.getAttribute('data-yearly-theme')).toBe('light');
+
+      // OS Light + Calendar Dark -> refreshTrackedBadgeThemes updates badge to data-yearly-theme="dark"
+      (global as any).window.matchMedia = () => ({ matches: false });
+      main.style.backgroundColor = 'rgb(19, 19, 20)';
+      expect(content.refreshTrackedBadgeThemes()).toBe('dark');
+      expect(badge!.getAttribute('data-yearly-theme')).toBe('dark');
+
+      // Switching back to Light updates badge back to light
+      main.style.backgroundColor = 'rgb(255, 255, 255)';
+      expect(content.refreshTrackedBadgeThemes()).toBe('light');
+      expect(badge!.getAttribute('data-yearly-theme')).toBe('light');
+
+      // Verify content.css uses [data-yearly-theme='dark'] and preserves .autogifter-badge--sent
+      const cssPath = path.resolve(__dirname, '../../extension/content/content.css');
+      const cssText = fs.readFileSync(cssPath, 'utf8');
+      expect(cssText).toMatch(/\.autogifter-badge\[data-yearly-theme=['"]dark['"]\]/);
+      expect(cssText).toMatch(/\.autogifter-badge\[data-yearly-theme=['"]dark['"]\]:hover/);
+      expect(cssText).toMatch(/\.autogifter-badge\[data-yearly-theme=['"]dark['"]\]:focus-visible/);
+      expect(cssText).toMatch(/\.autogifter-badge:not\(\[data-yearly-theme=['"]light['"]\]\)/);
+      expect(cssText).toContain('.autogifter-badge--sent');
+      expect(cssText).toContain('#047857 !important');
+    });
+
+    it('attaches a feature-guarded ResizeObserver to [role="main"] to reposition tracked badges on sidebar toggle and cleans up on disconnect', () => {
+      const OrigResizeObserver = (global as any).ResizeObserver;
+      const OrigRAF = (global as any).window.requestAnimationFrame;
+      const observedInstances: Array<{
+        targets: any[];
+        disconnected: boolean;
+        trigger: () => void;
+      }> = [];
+      const rafQueue: Array<() => void> = [];
+
+      class MockResizeObserver {
+        callback: () => void;
+        targets: any[] = [];
+        disconnected = false;
+        constructor(cb: () => void) {
+          this.callback = cb;
+          observedInstances.push(this);
+        }
+        observe(target: any) {
+          this.targets.push(target);
+        }
+        disconnect() {
+          this.disconnected = true;
+        }
+        trigger() {
+          if (!this.disconnected) this.callback();
+        }
+      }
+
+      (global as any).ResizeObserver = MockResizeObserver;
+      (global as any).window.requestAnimationFrame = (cb: () => void) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      };
+
+      try {
+        const { birthdayChip } = createCalendarGrid();
+        const main = env.document.querySelector('[role="main"]')!;
+        (birthdayChip as any).offsetLeft = 20;
+        (birthdayChip as any).offsetTop = 10;
+        (birthdayChip as any).offsetWidth = 220;
+        (birthdayChip as any).offsetHeight = 28;
+
+        content.initCalendarObserver();
+        expect(observedInstances.length).toBe(1);
+        expect(observedInstances[0].targets).toEqual([main]);
+
+        const badge = getSiblingBadge(birthdayChip)!;
+        expect(badge.style.left).toBe('214px');
+
+        // Simulate left sidebar opening: chip shrinks without window resize
+        (birthdayChip as any).offsetWidth = 160;
+        observedInstances[0].trigger();
+        observedInstances[0].trigger(); // Second rapid callback coalesced into single rAF
+        expect(rafQueue.length).toBe(1);
+
+        const flushRaf = rafQueue.shift()!;
+        flushRaf();
+        expect(badge.style.left).toBe('154px');
+
+        // Re-initializing disconnects the previous ResizeObserver
+        content.initCalendarObserver();
+        expect(observedInstances[0].disconnected).toBe(true);
+        expect(observedInstances.length).toBe(2);
+
+        // If [role="main"] is disconnected when callback fires, observer disconnects itself
+        env.document.body.removeChild(main);
+        observedInstances[1].trigger();
+        expect(observedInstances[1].disconnected).toBe(true);
+
+        // Environments without ResizeObserver do not throw
+        delete (global as any).ResizeObserver;
+        expect(() => content.initCalendarObserver()).not.toThrow();
+      } finally {
+        (global as any).ResizeObserver = OrigResizeObserver;
+        (global as any).window.requestAnimationFrame = OrigRAF;
+      }
+    });
+
+    it('wraps .autogifter-tabs-row and applies compact responsive padding for narrow viewports', () => {
+      const styles = content.getModalShadowStyles();
+      expect(styles).toMatch(/\.autogifter-tabs-row\s*\{[^}]*flex-wrap:\s*wrap/);
+      expect(styles).toMatch(/\.autogifter-tab-btn\s*\{[^}]*min-width:\s*0/);
+      expect(styles).toContain('@media (max-width: 440px)');
+      expect(styles).toMatch(
+        /@media \(max-width: 440px\)[\s\S]*\.autogifter-tab-btn\s*\{[^}]*padding:\s*5px 8px/
+      );
     });
 
     it('ignores #autogifter-modal-host mutations and unrelated non-chip DOM insertions in MutationObserver', () => {

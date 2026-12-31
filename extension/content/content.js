@@ -112,6 +112,8 @@
 
     var currentObserver = null;
     var mainContainerObserver = null;
+    var mainResizeObserver = null;
+    var observedMainElement = null;
     var debounceTimer = null;
     var cacheRefreshTimer = null;
     var lastCachedCelebrationsSignature = null;
@@ -126,6 +128,7 @@
     var activeBadgePairs = [];
     var chipKeyCounter = 0;
     var resizeListenerAttached = false;
+    var colorSchemeMediaListenerAttached = false;
     var resizeRafScheduled = false;
     var BADGE_TARGET_SIZE_PX = 24;
     var BADGE_RIGHT_INSET_PX = 2;
@@ -1638,9 +1641,62 @@
       return pruned;
     }
 
+    function applyBadgeTheme(badge, theme) {
+      if (!badge || typeof badge.setAttribute !== 'function') return;
+      var normalized = theme === 'dark' ? 'dark' : 'light';
+      if (
+        typeof badge.getAttribute !== 'function' ||
+        badge.getAttribute('data-yearly-theme') !== normalized
+      ) {
+        badge.setAttribute('data-yearly-theme', normalized);
+      }
+    }
+
+    function applyThemeToTrackedBadges(theme) {
+      var normalized = theme === 'dark' ? 'dark' : 'light';
+      for (var i = 0; i < activeBadgePairs.length; i++) {
+        var pair = activeBadgePairs[i];
+        if (pair && pair.badge) {
+          applyBadgeTheme(pair.badge, normalized);
+        }
+      }
+      if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        var host = document.getElementById('autogifter-modal-host');
+        if (host && typeof host.setAttribute === 'function') {
+          if (
+            typeof host.getAttribute !== 'function' ||
+            host.getAttribute('data-theme') !== normalized
+          ) {
+            host.setAttribute('data-theme', normalized);
+          }
+          var modalEl =
+            host.shadowRoot && typeof host.shadowRoot.getElementById === 'function'
+              ? host.shadowRoot.getElementById('autogifter-modal')
+              : null;
+          if (
+            modalEl &&
+            typeof modalEl.setAttribute === 'function' &&
+            (typeof modalEl.getAttribute !== 'function' ||
+              modalEl.getAttribute('data-theme') !== normalized)
+          ) {
+            modalEl.setAttribute('data-theme', normalized);
+          }
+        }
+      }
+      return normalized;
+    }
+
+    function refreshTrackedBadgeThemes(doc, win) {
+      var resolved = detectCalendarTheme(doc, win);
+      return applyThemeToTrackedBadges(resolved);
+    }
+
     function repositionTrackedBadges() {
       pruneOrphanedBadges();
       positionBadgePairsBatched(activeBadgePairs);
+      if (activeBadgePairs.length > 0) {
+        applyThemeToTrackedBadges(detectCalendarTheme());
+      }
     }
 
     function scheduleRepositionTrackedBadges() {
@@ -1663,6 +1719,10 @@
     function injectBadge(chip, classification, rawTitle, eventDateInfo, options) {
       if (!chip || !classification || !chip.parentNode) return null;
       var deferPosition = Boolean(options && options.deferPosition);
+      var badgeTheme =
+        options && (options.theme === 'dark' || options.theme === 'light')
+          ? options.theme
+          : detectCalendarTheme();
 
       var existingBadge = findBadgeForChip(chip);
       if (existingBadge) {
@@ -1679,6 +1739,7 @@
                 : '',
         });
         applyBadgeSentState(existingBadge, classification.recipientName || '', existingSentRecord);
+        applyBadgeTheme(existingBadge, badgeTheme);
         if (!deferPosition) {
           positionBadgeForChip(chip, existingBadge);
         }
@@ -1700,6 +1761,7 @@
       badge.setAttribute('type', 'button');
       badge.className = 'autogifter-badge';
       badge.setAttribute('data-autogifter-for', chipKey);
+      applyBadgeTheme(badge, badgeTheme);
 
       var iconSpan = document.createElement('span');
       iconSpan.setAttribute('aria-hidden', 'true');
@@ -2041,6 +2103,17 @@
       var seenBadgedEventIds = {};
       var suggestedBrand = null;
       var pairsToPosition = [];
+      var activeTheme = shouldInject
+        ? detectCalendarTheme(null, null, {
+            mainElement:
+              rootEl &&
+              typeof rootEl.getAttribute === 'function' &&
+              rootEl.getAttribute('role') === 'main'
+                ? rootEl
+                : observedMainElement,
+            skipMainQuery: true,
+          })
+        : null;
 
       if (shouldInject) {
         for (var p = 0; p < activeBadgePairs.length; p++) {
@@ -2108,6 +2181,7 @@
               chip.getAttribute('data-autogifter-injected') === 'true' ||
               chip.getAttribute('data-yearly-badge') === 'true';
             if (existingBadge && hasInjectedAttr) {
+              applyBadgeTheme(existingBadge, activeTheme);
               pairsToPosition.push({ chip: chip, badge: existingBadge });
               if (chipEventId) {
                 seenBadgedEventIds[chipEventId] = chip;
@@ -2139,7 +2213,10 @@
             );
             result = Object.assign({}, result, datedMeta);
           }
-          var badge = injectBadge(chip, result, title, eventDateInfo, { deferPosition: true });
+          var badge = injectBadge(chip, result, title, eventDateInfo, {
+            deferPosition: true,
+            theme: activeTheme,
+          });
           if (badge) {
             injectedCount++;
             pairsToPosition.push({ chip: chip, badge: badge });
@@ -2287,22 +2364,16 @@
       return 0.2126 * linearized[0] + 0.7152 * linearized[1] + 0.0722 * linearized[2];
     }
 
-    function detectCalendarTheme(doc, win) {
+    function detectCalendarTheme(doc, win, options) {
       var targetDoc = doc || (typeof document !== 'undefined' ? document : null);
       var targetWin = win || (typeof window !== 'undefined' ? window : null);
-
-      if (targetWin && typeof targetWin.matchMedia === 'function') {
-        try {
-          var mq = targetWin.matchMedia('(prefers-color-scheme: dark)');
-          if (mq && mq.matches) {
-            return 'dark';
-          }
-        } catch (_) {}
-      }
+      var opts = options || {};
 
       if (targetDoc) {
         var candidates = [];
-        if (typeof targetDoc.querySelector === 'function') {
+        if (opts.mainElement) {
+          candidates.push(opts.mainElement);
+        } else if (!opts.skipMainQuery && typeof targetDoc.querySelector === 'function') {
           var mainEl = targetDoc.querySelector('[role="main"]');
           if (mainEl) candidates.push(mainEl);
         }
@@ -2328,6 +2399,15 @@
             return getRelativeLuminance(rgb.r, rgb.g, rgb.b) < 0.2 ? 'dark' : 'light';
           }
         }
+      }
+
+      if (targetWin && typeof targetWin.matchMedia === 'function') {
+        try {
+          var mq = targetWin.matchMedia('(prefers-color-scheme: dark)');
+          if (mq && mq.matches) {
+            return 'dark';
+          }
+        } catch (_) {}
       }
 
       return 'light';
@@ -2509,8 +2589,8 @@
         '.autogifter-region-pill, .autogifter-tier-pill, .autogifter-tone-pill { padding: 4px 10px; font-size: 11.5px; font-weight: 600; border-radius: 9999px; border: 1px solid var(--ag-border-strong); background: var(--ag-surface-bg); color: var(--ag-text-secondary); cursor: pointer; transition: all 0.15s ease; }',
         '.autogifter-region-pill:hover, .autogifter-tier-pill:hover, .autogifter-tone-pill:hover { border-color: var(--ag-accent); color: var(--ag-text-primary); }',
         '.autogifter-region-pill.active, .autogifter-tier-pill.active, .autogifter-tone-pill.active { background: var(--ag-accent); border-color: var(--ag-accent); color: var(--ag-cta-text); }',
-        '.autogifter-tabs-row { display: flex; flex-shrink: 0; align-items: center; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--ag-border); }',
-        '.autogifter-tab-btn { flex: 1 1 auto; padding: 6px 10px; font-size: 12px; font-weight: 700; border-radius: 10px; border: 1.5px solid var(--ag-border); background: var(--ag-surface-low); color: var(--ag-text-secondary); cursor: pointer; white-space: nowrap; transition: all 0.15s ease; }',
+        '.autogifter-tabs-row { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--ag-border); }',
+        '.autogifter-tab-btn { flex: 1 1 auto; min-width: 0; padding: 6px 10px; font-size: 12px; font-weight: 700; border-radius: 10px; border: 1.5px solid var(--ag-border); background: var(--ag-surface-low); color: var(--ag-text-secondary); cursor: pointer; white-space: nowrap; transition: all 0.15s ease; }',
         '.autogifter-tab-btn.active { background: var(--ag-accent); border-color: var(--ag-accent); color: var(--ag-cta-text); }',
         '.autogifter-sort-select { margin-left: auto; flex-shrink: 0; padding: 4px 8px; font-size: 11px; font-weight: 600; font-family: inherit; color: var(--ag-text-secondary); background: var(--ag-surface-bg); border: 1px solid var(--ag-border-strong); border-radius: 8px; cursor: pointer; transition: border-color 0.15s ease; }',
         '.autogifter-sort-select:hover { border-color: var(--ag-accent); }',
@@ -2696,6 +2776,10 @@
         '.autogifter-disclosure-icon { font-size: 12px; line-height: 1.2; flex-shrink: 0; }',
         /* Focus-visible outlines (two-color ring, WCAG 2.2 C40/C45) */
         'button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--ag-focus-ring); outline-offset: 2px; box-shadow: 0 0 0 2px var(--ag-focus-ring-inner); }',
+        '@media (max-width: 440px) {',
+        '  .autogifter-tabs-row { gap: 5px; padding-bottom: 8px; }',
+        '  .autogifter-tab-btn { padding: 5px 8px; font-size: 11.5px; }',
+        '}',
         '@media (max-width: 420px) {',
         '  :host { --ag-modal-gutter: 8px; --ag-thumb-size: 72px; }',
         '  .autogifter-modal-card { padding: 12px 14px 10px; border-radius: 14px; }',
@@ -5053,6 +5137,7 @@
       dialog.appendChild(card);
 
       var detectedTheme = detectCalendarTheme();
+      applyThemeToTrackedBadges(detectedTheme);
       dialog.setAttribute('data-theme', detectedTheme);
 
       var modalHost = document.createElement('div');
@@ -5108,6 +5193,10 @@
         mainContainerObserver.disconnect();
         mainContainerObserver = null;
       }
+      if (mainResizeObserver) {
+        mainResizeObserver.disconnect();
+        mainResizeObserver = null;
+      }
       if (debounceTimer) {
         clearTimeout(debounceTimer);
         debounceTimer = null;
@@ -5127,6 +5216,13 @@
       var isAutoScoped = !targetNode;
       var calendarMain = isAutoScoped && doc ? adapter.findCalendarMain(doc) : null;
       var isObservingMain = Boolean(calendarMain && target === calendarMain);
+      observedMainElement =
+        calendarMain ||
+        (target &&
+        typeof target.getAttribute === 'function' &&
+        target.getAttribute('role') === 'main'
+          ? target
+          : null);
 
       scanCalendarChips(target, { injectBadges: true, collectCelebrations: true });
 
@@ -5405,6 +5501,25 @@
         }
       }
 
+      var resizeTarget = calendarMain || target;
+      if (typeof ResizeObserver === 'function' && resizeTarget) {
+        try {
+          mainResizeObserver = new ResizeObserver(function () {
+            if (doc && !adapter.isNodeConnected(resizeTarget, doc)) {
+              if (mainResizeObserver) {
+                mainResizeObserver.disconnect();
+                mainResizeObserver = null;
+              }
+              return;
+            }
+            scheduleRepositionTrackedBadges();
+          });
+          mainResizeObserver.observe(resizeTarget);
+        } catch (_) {
+          mainResizeObserver = null;
+        }
+      }
+
       if (
         !resizeListenerAttached &&
         typeof window !== 'undefined' &&
@@ -5412,6 +5527,22 @@
       ) {
         resizeListenerAttached = true;
         window.addEventListener('resize', scheduleRepositionTrackedBadges);
+      }
+
+      if (
+        !colorSchemeMediaListenerAttached &&
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function'
+      ) {
+        try {
+          var colorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+          if (colorSchemeQuery && typeof colorSchemeQuery.addEventListener === 'function') {
+            colorSchemeMediaListenerAttached = true;
+            colorSchemeQuery.addEventListener('change', function () {
+              refreshTrackedBadgeThemes();
+            });
+          }
+        } catch (_) {}
       }
 
       return currentObserver;
@@ -5665,6 +5796,7 @@
       extractEventDateFromChip: extractEventDateFromChip,
       injectBadge: injectBadge,
       refreshTrackedBadgeSentStates: refreshTrackedBadgeSentStates,
+      refreshTrackedBadgeThemes: refreshTrackedBadgeThemes,
       positionBadgeForChip: positionBadgeForChip,
       repositionTrackedBadges: repositionTrackedBadges,
       pruneOrphanedBadges: pruneOrphanedBadges,
