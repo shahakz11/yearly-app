@@ -97,6 +97,7 @@ export default [
         AutoGifterTelemetry: 'readonly',
         AutoGifterDialogController: 'readonly',
         AutoGifterA11yHelpers: 'readonly',
+        AutoGifterAriaCompositeController: 'readonly',
         AutoGifterCalendarDomAdapter: 'readonly',
         AutoGifterPiiRedactor: 'readonly',
         PiiRedactor: 'readonly',

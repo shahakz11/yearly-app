@@ -963,9 +963,21 @@ body {
   padding-right: 6px;
 }
 
+.card-accordion-heading {
+  margin: 0;
+  padding: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
 .card-accordion-trigger {
   appearance: none;
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
   min-height: 62px;
   padding: 10px 6px 10px 12px;
@@ -1002,7 +1014,8 @@ body {
   flex: 1 1 auto;
 }
 
-.card-recipient-info h3 {
+.card-recipient-info h3,
+.card-recipient-name {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--popup-text-primary, #0f172a);
@@ -1098,6 +1111,13 @@ body {
 }
 
 .card-subtab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popup-address-delivery-panel,
+.popup-gift-panels-wrap {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3326,7 +3346,8 @@ textarea:focus-visible,
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
   }
 
-  .card-recipient-info h3 {
+  .card-recipient-info h3,
+  .card-recipient-name {
     color: var(--popup-text-primary);
   }
 

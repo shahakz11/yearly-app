@@ -175,9 +175,9 @@
               <div class="reminder-field-group">
                 <span class="reminder-field-label">Channel</span>
                 <div id="reminderChannelGroup" class="reminder-channel-group" role="radiogroup" aria-label="Delivery Channel">
-                  <button type="button" id="channelPopupBtn" class="reminder-channel-btn active" data-channel="popup" role="radio" aria-checked="true">Popup</button>
-                  <button type="button" id="channelEmailBtn" class="reminder-channel-btn" data-channel="email" role="radio" aria-checked="false">Email</button>
-                  <button type="button" id="channelBothBtn" class="reminder-channel-btn" data-channel="both" role="radio" aria-checked="false">Both</button>
+                  <button type="button" id="channelPopupBtn" class="reminder-channel-btn active" data-channel="popup" role="radio" aria-checked="true" tabindex="0">Popup</button>
+                  <button type="button" id="channelEmailBtn" class="reminder-channel-btn" data-channel="email" role="radio" aria-checked="false" tabindex="-1">Email</button>
+                  <button type="button" id="channelBothBtn" class="reminder-channel-btn" data-channel="both" role="radio" aria-checked="false" tabindex="-1">Both</button>
                 </div>
               </div>
             </div>
@@ -344,6 +344,7 @@
               role="tab"
               aria-selected="true"
               aria-controls="quickAddTabPanel"
+              tabindex="0"
               data-tab="quick-add"
             >
               Quick Add
@@ -355,6 +356,7 @@
               role="tab"
               aria-selected="false"
               aria-controls="importTabPanel"
+              tabindex="-1"
               data-tab="import"
             >
               Import CSV / ICS
@@ -381,9 +383,9 @@
             <div class="creator-field">
               <span class="creator-label">Occasion</span>
               <div id="quickAddOccasionGroup" class="occasion-pills-grid" role="radiogroup" aria-label="Occasion">
-                <button type="button" class="occasion-pill-btn active" data-occasion="birthday" role="radio" aria-checked="true">Birthday</button>
-                <button type="button" class="occasion-pill-btn" data-occasion="anniversary" role="radio" aria-checked="false">Anniversary</button>
-                <button type="button" class="occasion-pill-btn" data-occasion="other" role="radio" aria-checked="false">Other</button>
+                <button type="button" class="occasion-pill-btn active" data-occasion="birthday" role="radio" aria-checked="true" tabindex="0">Birthday</button>
+                <button type="button" class="occasion-pill-btn" data-occasion="anniversary" role="radio" aria-checked="false" tabindex="-1">Anniversary</button>
+                <button type="button" class="occasion-pill-btn" data-occasion="other" role="radio" aria-checked="false" tabindex="-1">Other</button>
               </div>
             </div>
 
@@ -532,6 +534,7 @@
   <script src="../core/CoreEngine.js"></script>
   <script src="../core/partnerConfig.js"></script>
   <script src="../shared/a11yHelpers.js"></script>
+  <script src="../shared/ariaCompositeController.js"></script>
   <script src="../storage.js"></script>
   <script src="importParser.js"></script>
   <script src="popup.js"></script>

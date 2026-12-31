@@ -79,10 +79,14 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(script.matches).toContain('https://calendar.google.com/*');
     expect(script.js).toContain('core/CoreEngine.js');
     expect(script.js).toContain('shared/a11yHelpers.js');
+    expect(script.js).toContain('shared/ariaCompositeController.js');
     expect(script.js).toContain('content/dialogController.js');
     expect(script.js).toContain('content/calendarDomAdapter.js');
     expect(script.js).toContain('content/content.js');
     expect(script.js.indexOf('shared/a11yHelpers.js')).toBeLessThan(
+      script.js.indexOf('content/content.js')
+    );
+    expect(script.js.indexOf('shared/ariaCompositeController.js')).toBeLessThan(
       script.js.indexOf('content/content.js')
     );
     expect(script.js.indexOf('content/dialogController.js')).toBeLessThan(
@@ -94,14 +98,19 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(script.css).toContain('content/content.css');
   });
 
-  it('loads shared/a11yHelpers.js before popup.js in extension/popup/popup.html', () => {
+  it('loads shared/a11yHelpers.js and shared/ariaCompositeController.js before popup.js in extension/popup/popup.html', () => {
     const popupHtmlPath = path.resolve(__dirname, '../../extension/popup/popup.html');
     const popupHtml = fs.readFileSync(popupHtmlPath, 'utf-8');
     const a11yScriptIdx = popupHtml.indexOf('<script src="../shared/a11yHelpers.js"></script>');
+    const compositeScriptIdx = popupHtml.indexOf(
+      '<script src="../shared/ariaCompositeController.js"></script>'
+    );
     const popupScriptIdx = popupHtml.indexOf('<script src="popup.js"></script>');
     expect(a11yScriptIdx).toBeGreaterThan(-1);
+    expect(compositeScriptIdx).toBeGreaterThan(-1);
     expect(popupScriptIdx).toBeGreaterThan(-1);
     expect(a11yScriptIdx).toBeLessThan(popupScriptIdx);
+    expect(compositeScriptIdx).toBeLessThan(popupScriptIdx);
   });
 
   it('configures the action default_popup to popup/popup.html', () => {
