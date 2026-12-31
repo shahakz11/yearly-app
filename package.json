@@ -32,6 +32,7 @@
     "verify:instagram": "node scripts/check-instagram-hygiene.mjs",
     "lint:hygiene": "npm run build:core && node scripts/verify-repo-hygiene.mjs",
     "sync:repo-metadata": "node scripts/sync-repo-metadata.mjs",
+    "bootstrap:governance": "node scripts/bootstrap-governance.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky",

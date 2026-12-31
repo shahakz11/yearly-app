@@ -69,16 +69,19 @@ describe('Quiz WebView exports, Story card layout, and truthful copy guardrails'
     expect(quizJs).toContain('function applyDeviceAwareCtas()');
   });
 
-  it('loads ../assets/quiz.js with defer, contains no non-JSON-LD inline script blocks, and keeps HTML below 80 KB raw', () => {
+  it('loads ../assets/quiz.js with defer, contains only the inline Consent Mode v2 bootstrap as a non-JSON-LD inline script, and keeps HTML below 80 KB raw', () => {
     expect(quizHtml).toMatch(
       /<script\s+[^>]*src=["']\.\.\/assets\/quiz\.js["'][^>]*\bdefer\b[^>]*><\/script>/i
     );
 
-    const scriptOpenTags = quizHtml.match(/<script\b[^>]*>/gi) || [];
-    const nonJsonLdInlineScripts = scriptOpenTags.filter(
-      (tag) => !/\bsrc\s*=/i.test(tag) && !/\btype\s*=\s*["']application\/ld\+json["']/i.test(tag)
+    const inlineScriptBlocks = [
+      ...quizHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
+    ].filter(
+      (m) => !/\bsrc\s*=/i.test(m[1]) && !/\btype\s*=\s*["']application\/ld\+json["']/i.test(m[1])
     );
-    expect(nonJsonLdInlineScripts).toEqual([]);
+    expect(inlineScriptBlocks).toHaveLength(1);
+    expect(inlineScriptBlocks[0][2]).toContain('__yearlyConsentBootstrapped');
+    expect(Buffer.byteLength(inlineScriptBlocks[0][0], 'utf8')).toBeLessThan(1500);
 
     const rawBytes = Buffer.byteLength(quizHtml, 'utf8');
     expect(rawBytes).toBeLessThan(80 * 1024);

@@ -561,7 +561,7 @@ if (indexData) {
   }
 }
 
-// 5b-3c. Verify Quiz JSON-LD hasPart contains all 6 Question items on docs/quiz/index.html
+// 5b-3c. Verify Quiz JSON-LD hasPart contains all 6 Question items with text matching visible #quiz-overview HTML
 const quizData = pageCache.get('quiz/index.html');
 if (quizData) {
   try {
@@ -576,14 +576,65 @@ if (quizData) {
       const questions = Array.isArray(quizNode.hasPart) ? quizNode.hasPart : [];
       const validQuestions = questions.filter(
         (q) =>
-          q && q['@type'] === 'Question' && typeof q.name === 'string' && q.name.trim().length > 0
+          q &&
+          q['@type'] === 'Question' &&
+          typeof q.name === 'string' &&
+          q.name.trim().length > 0 &&
+          typeof q.text === 'string' &&
+          q.text.trim() === q.name.trim() &&
+          q.acceptedAnswer &&
+          typeof q.acceptedAnswer.text === 'string' &&
+          q.acceptedAnswer.text.trim().length > 0 &&
+          Array.isArray(q.suggestedAnswer) &&
+          q.suggestedAnswer.length > 0 &&
+          q.suggestedAnswer.every(
+            (a) => a && typeof a.text === 'string' && a.text.trim().length > 0
+          )
       );
       if (questions.length === 6 && validQuestions.length === 6) {
-        pass('docs/quiz/index.html: Quiz JSON-LD declares hasPart with 6 valid Question items');
+        pass(
+          'docs/quiz/index.html: Quiz JSON-LD declares hasPart with 6 valid Question items including text and answers'
+        );
       } else {
         fail(
-          `docs/quiz/index.html: Quiz JSON-LD expected 6 valid hasPart Question items, found ${validQuestions.length}/${questions.length}`
+          `docs/quiz/index.html: Quiz JSON-LD expected 6 valid hasPart Question items with name, matching text, acceptedAnswer, and suggestedAnswer, found ${validQuestions.length}/${questions.length}`
         );
+      }
+
+      const overviewMatch = quizData.html.match(
+        /<section\b([^>]*\bid="quiz-overview"[^>]*)>([\s\S]*?)<\/section>/i
+      );
+      if (!overviewMatch) {
+        fail('docs/quiz/index.html: missing static #quiz-overview section');
+      } else {
+        const overviewAttrs = overviewMatch[1] || '';
+        const overviewNormalized = stripTagsAndNormalize(overviewMatch[2] || '');
+        if (/\b(?:hidden|sr-only)\b/i.test(overviewAttrs)) {
+          fail('docs/quiz/index.html: #quiz-overview must remain visible in static HTML');
+        } else {
+          const missingEntries = [];
+          for (const q of validQuestions) {
+            const expectedTexts = [
+              q.text,
+              q.acceptedAnswer.text,
+              ...q.suggestedAnswer.map((a) => a.text),
+            ];
+            for (const expected of expectedTexts) {
+              if (!overviewNormalized.includes(stripTagsAndNormalize(expected))) {
+                missingEntries.push(expected);
+              }
+            }
+          }
+          if (missingEntries.length === 0 && validQuestions.length === 6) {
+            pass(
+              'docs/quiz/index.html: all 6 Quiz JSON-LD questions and answer choices appear visibly in #quiz-overview'
+            );
+          } else {
+            fail(
+              `docs/quiz/index.html: #quiz-overview missing ${missingEntries.length} Quiz JSON-LD question/answer string(s): ${missingEntries.slice(0, 3).join(' | ')}`
+            );
+          }
+        }
       }
     }
   } catch (err) {

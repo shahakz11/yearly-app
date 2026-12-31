@@ -8,7 +8,13 @@
  * Automatically opens or focuses Google Calendar upon installation or sync.
  */
 try {
-  importScripts('core/piiRedactor.js', 'core/telemetry.js', 'core/CoreEngine.js', 'storage.js');
+  importScripts(
+    'core/piiRedactor.js',
+    'core/telemetry.js',
+    'core/CoreEngine.js',
+    'core/partnerConfig.js',
+    'storage.js'
+  );
 } catch (_e) {
   // Module environment fallback
 }
