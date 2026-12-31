@@ -3974,8 +3974,10 @@ function parseSyncWindowDays(e) {
  * @param {Object} e
  * @return {CardService.Card}
  */
-function onCalendarHomepage(_e) {
+function onCalendarHomepage(_e, renderOptions) {
   try {
+    var renderOpts = renderOptions && typeof renderOptions === 'object' ? renderOptions : {};
+    var expandReminderSettings = renderOpts.expandReminderSettings === true;
     var homeCore = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
     var homeScriptProps = readScriptPropertiesBulk();
     hydratePartnerCredentialsFromScriptProperties(homeCore, homeScriptProps);
@@ -4206,8 +4208,10 @@ function onCalendarHomepage(_e) {
         includeSyncButton: false,
         syncWindowDays: defaultWindowDays,
         recipientRegion: homeEffectiveRegion,
-        collapsible: true,
+        sourceCard: 'homepage',
+        collapsible: !expandReminderSettings,
         numUncollapsibleWidgets: 0,
+        reminderSaveState: renderOpts.reminderSaveState || null,
       };
       var homeReminders;
       if (homeUserProps) {
@@ -4315,10 +4319,46 @@ function configureCollapsibleSection(section, numUncollapsibleWidgets) {
 }
 
 /**
- * Creates a reusable CardSection for reminder notification & weekly sync preferences in the sidebar.
+ * Formats reminder lead days for inline status copy (e.g. "14 and 7 days", "Same Day").
+ *
+ * @param {number[]} daysList
+ * @return {string}
+ */
+function formatReminderLeadDaysSummary(daysList) {
+  if (!Array.isArray(daysList) || daysList.length === 0) {
+    return '';
+  }
+  var numericDays = daysList
+    .map(function (d) {
+      return Number(d);
+    })
+    .filter(function (d) {
+      return !isNaN(d) && d >= 0;
+    });
+  if (numericDays.length === 0) {
+    return '';
+  }
+  if (numericDays.length === 2 && numericDays[0] > 0 && numericDays[1] > 0) {
+    return numericDays[0] + ' and ' + numericDays[1] + ' days';
+  }
+  var labels = numericDays.map(function (d) {
+    if (d === 0) return 'Same Day';
+    return d === 1 ? '1 day' : d + ' days';
+  });
+  if (labels.length === 1) {
+    return labels[0];
+  }
+  if (labels.length === 2) {
+    return labels[0] + ' and ' + labels[1];
+  }
+  return labels.slice(0, -1).join(', ') + ', and ' + labels[labels.length - 1];
+}
+
+/**
+ * Helper to create the Reminder & Sync Settings section.
  *
  * @param {number[]} [currentReminders]
- * @param {{ includeSyncWindow?: boolean, includeSyncButton?: boolean, collapsible?: boolean, numUncollapsibleWidgets?: number }} [options]
+ * @param {{ includeSyncWindow?: boolean, includeSyncButton?: boolean, collapsible?: boolean, numUncollapsibleWidgets?: number, sourceCard?: string, calendarId?: string, eventId?: string, reminderSaveState?: Object }} [options]
  */
 function createReminderSettingsSection(currentReminders, options) {
   try {
@@ -4495,6 +4535,32 @@ function createReminderSettingsSection(currentReminders, options) {
       )
     );
 
+    var saveState =
+      opts.reminderSaveState && typeof opts.reminderSaveState === 'object'
+        ? opts.reminderSaveState
+        : null;
+    var inlineStatusText = '';
+    if (isMuted) {
+      inlineStatusText =
+        '<b>Status:</b> Reminders are muted. Enable Reminders or select at least one lead day and save to resume alerts.';
+    } else if (reminderChannel === 'both') {
+      var daysSummary = formatReminderLeadDaysSummary(reminders);
+      if (saveState && saveState.wasCappedForBoth) {
+        inlineStatusText =
+          '<b>Note:</b> Capped to 2 lead days' +
+          (daysSummary ? ' (' + daysSummary + ')' : '') +
+          ' for Both channels. Google Calendar allows up to 5 reminders per event.';
+      } else {
+        inlineStatusText =
+          '<b>Note:</b> Both channels (Popup + Email) are limited to 2 lead days' +
+          (daysSummary ? ' (currently ' + daysSummary + ')' : '') +
+          '. Google Calendar allows up to 5 reminders per event.';
+      }
+    }
+    if (inlineStatusText) {
+      settingsSection.addWidget(CardService.newTextParagraph().setText(inlineStatusText));
+    }
+
     var weeklySwitch = CardService.newSelectionInput().setFieldName('weeklyAutoSync');
     if (switchType && typeof weeklySwitch.setType === 'function') {
       weeklySwitch.setType(switchType);
@@ -4529,10 +4595,28 @@ function createReminderSettingsSection(currentReminders, options) {
     );
     settingsSection.addWidget(autoEnrichSwitch);
 
+    var saveAction = CardService.newAction().setFunctionName('onSaveAddonSettings');
+    var saveActionParams = {};
+    if (opts.sourceCard) {
+      saveActionParams.sourceCard = String(opts.sourceCard);
+    }
+    if (opts.calendarId) {
+      saveActionParams.calendarId = String(opts.calendarId);
+    }
+    if (opts.eventId) {
+      saveActionParams.eventId = String(opts.eventId);
+    }
+    if (
+      Object.keys(saveActionParams).length > 0 &&
+      typeof saveAction.setParameters === 'function'
+    ) {
+      saveAction.setParameters(saveActionParams);
+    }
+
     var saveBtn = CardService.newTextButton()
       .setText('Save Reminder Settings')
       .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-      .setOnClickAction(CardService.newAction().setFunctionName('onSaveAddonSettings'));
+      .setOnClickAction(saveAction);
 
     var buttonSet = CardService.newButtonSet().addButton(saveBtn);
     if (includeSyncButton) {
@@ -5414,9 +5498,114 @@ function onSaveAddonSettings(e) {
       '). Existing enriched events update when you re-sync.';
   }
 
-  return CardService.newActionResponseBuilder()
-    .setNotification(CardService.newNotification().setText(notificationText))
-    .build();
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText(notificationText)
+  );
+  if (typeof responseBuilder.setStateChanged === 'function') {
+    responseBuilder.setStateChanged(true);
+  }
+
+  if (
+    typeof CardService !== 'undefined' &&
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    try {
+      var params = (e && e.parameters) || {};
+      var sourceCard = params.sourceCard ? String(params.sourceCard) : '';
+      var calendarId =
+        (params.calendarId ? String(params.calendarId) : '') ||
+        (e && e.calendar && e.calendar.calendarId ? String(e.calendar.calendarId) : '');
+      var eventId =
+        (params.eventId ? String(params.eventId) : '') ||
+        (e && e.calendar && (e.calendar.id || e.calendar.eventId)
+          ? String(e.calendar.id || e.calendar.eventId)
+          : '');
+      var reminderSaveState = {
+        wasCappedForBoth: wasCappedForBoth,
+        remindersMuted: remindersMuted,
+        reminders: finalReminders,
+        reminderChannel: reminderChannel,
+      };
+      var refreshedCard = null;
+
+      if (sourceCard === 'celebration' && eventId) {
+        var targetCalId = calendarId || 'primary';
+        var celebrationEvent = findCalendarEvent(targetCalId, eventId);
+        var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+        if (celebrationEvent && core) {
+          var freshScriptProps = readScriptPropertiesBulk();
+          hydratePartnerCredentialsFromScriptProperties(core, freshScriptProps);
+          var freshUserProps = readUserPropertiesBulk();
+          var classification = core.classifyEvent(
+            celebrationEvent.summary || '',
+            celebrationEvent.description || '',
+            getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
+          );
+          if (classification && classification.isCelebration) {
+            var resolvedCalId = celebrationEvent._calendarId || targetCalId;
+            var resolvedEvtId = celebrationEvent.id || eventId;
+            var userLocale =
+              (e && e.commonEventObject && e.commonEventObject.userLocale) ||
+              params.userLocale ||
+              params.locale ||
+              '';
+            var hydratedProfile = classification.recipientName
+              ? getGasRecipientProfile(classification.recipientName, freshUserProps)
+              : null;
+            var initialGreetingOptions = hydratedProfile
+              ? {
+                  tone: hydratedProfile.tone,
+                  relationship: hydratedProfile.relationship,
+                  notes: hydratedProfile.notes,
+                }
+              : null;
+            refreshedCard = buildCelebrationCard(
+              celebrationEvent,
+              classification,
+              core,
+              resolvedCalId,
+              resolvedEvtId,
+              userLocale,
+              initialGreetingOptions,
+              isAlreadyEnriched(celebrationEvent.description || ''),
+              finalReminders,
+              {
+                userProps: freshUserProps,
+                scriptProps: freshScriptProps,
+                expandReminderSettings: true,
+                reminderSaveState: reminderSaveState,
+              }
+            );
+          }
+        }
+      }
+
+      if (!refreshedCard) {
+        refreshedCard = onCalendarHomepage(e, {
+          expandReminderSettings: true,
+          reminderSaveState: reminderSaveState,
+        });
+      }
+
+      if (refreshedCard) {
+        var nav = CardService.newNavigation();
+        if (nav && typeof nav.updateCard === 'function') {
+          nav.updateCard(refreshedCard);
+          responseBuilder.setNavigation(nav);
+        }
+      }
+    } catch (rebuildErr) {
+      logAddOnWarn(
+        'AddOn:onSaveAddonSettings',
+        '[Auto-Gifter] Note rebuilding card after saving settings: ' + rebuildErr,
+        {},
+        rebuildErr
+      );
+    }
+  }
+
+  return responseBuilder.build();
 }
 
 /**
@@ -6631,12 +6820,17 @@ function buildCelebrationCard(
     card.addSection(historySection);
   }
 
+  var expandReminderSettings = propCtx.expandReminderSettings === true;
   var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders, {
-    collapsible: true,
+    collapsible: !expandReminderSettings,
     numUncollapsibleWidgets: 0,
     recipientRegion: resolvedRegion,
     regionActionParams: eventActionParams,
+    sourceCard: 'celebration',
+    calendarId: String(targetCalId || ''),
+    eventId: String(targetEvtId || ''),
     userProps: userProps,
+    reminderSaveState: propCtx.reminderSaveState || null,
   });
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
