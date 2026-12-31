@@ -3150,7 +3150,7 @@
         if (cardItem.isVerifiedAffiliate && core && typeof core.buildPartnerUrl === 'function') {
           url = core.buildPartnerUrl(partnerId, {
             amount: amount,
-            surface: 'chrome_modal',
+            surface: 'ext_modal',
             occasion: celebrationType,
             recipientName: recipientName,
           });
@@ -3159,7 +3159,7 @@
           url = core.buildGiftUrl(
             cardItem.id,
             amount,
-            'chrome_modal__' + celebrationType,
+            'ext_modal__' + celebrationType,
             recipientName
           );
         }
@@ -3227,7 +3227,7 @@
             selectedItem: selectedItem,
             fallbackGiftContext: fallbackGiftContext,
             surface: 'ext_modal',
-            partnerSurface: 'chrome_modal',
+            partnerSurface: 'ext_modal',
             occasion: celebrationType,
             recipientName: recipientName,
             affiliateId: affiliateId,
@@ -4281,7 +4281,7 @@
             budget: activeBudget,
             sort: activeSort,
             region: activeRegion,
-            surface: 'chrome_modal',
+            surface: 'ext_modal',
             recipientName: recipientName,
             amount: selectedAmount,
           });

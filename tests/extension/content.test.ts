@@ -639,8 +639,8 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
 
       const giftCardLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
       expect(giftCardLinks.length).toBeGreaterThanOrEqual(2);
-      // Verified affiliate partners (first two: Giftcards.com, Amazon) include chrome_modal UTM attribution
-      expect(giftCardLinks[0].getAttribute('href')).toContain('utm_campaign=chrome_modal');
+      // Verified affiliate partners (first two: Giftcards.com, Amazon) include ext_modal UTM attribution
+      expect(giftCardLinks[0].getAttribute('href')).toContain('utm_campaign=ext_modal');
       giftCardLinks.forEach((link: any) => {
         const href = link.getAttribute('href') || '';
         expect(href.startsWith('https://')).toBe(true);
@@ -1130,8 +1130,8 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       const partnerCard = enabledModal?.querySelector('.autogifter-partner-card') as any;
       expect(partnerCard).not.toBeNull();
       partnerCard.click();
-      expect(decodeURIComponent(enabledWaLink.href)).toContain('utm_campaign=chrome_modal');
-      expect(decodeURIComponent(enabledEmailLink.href)).toContain('utm_campaign=chrome_modal');
+      expect(decodeURIComponent(enabledWaLink.href)).toContain('utm_campaign=ext_modal');
+      expect(decodeURIComponent(enabledEmailLink.href)).toContain('utm_campaign=ext_modal');
 
       // Switching to Flowers tab activates flowers panel
       enabledFlowersTab.click();

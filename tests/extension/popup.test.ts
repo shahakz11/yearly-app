@@ -178,7 +178,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     browseAllFlowersBtn.className = 'btn btn-browse';
     browseAllFlowersBtn.setAttribute(
       'href',
-      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&subid=yearly_chrome_popup_browse'
+      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=ext_popup__general__browse'
     );
     wrapper.appendChild(browseAllFlowersBtn);
 
@@ -954,7 +954,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       const href = recommendedChip?.getAttribute('href') || '';
       expect(href.startsWith('https://')).toBe(true);
       expect(href).toContain('amount=50');
-      expect(href).toContain('utm_campaign=chrome_popup');
+      expect(href).toContain('utm_campaign=ext_popup');
       expect(href).not.toContain('autogifter-20');
 
       // Clicking an enabled gift card link logs privacy-safe outbound click telemetry

@@ -1841,7 +1841,9 @@
         if (!/source_id=aff/i.test(baseUrl)) {
           baseUrl += (baseUrl.indexOf('?') !== -1 ? '&' : '?') + 'source_id=aff';
         }
-        if (!/affiliateid=/i.test(baseUrl)) {
+        if (/affiliateid=/i.test(baseUrl)) {
+          baseUrl = baseUrl.replace(/([?&]affiliateid=)[^&]*/i, '$1' + encodeURIComponent(aff));
+        } else {
           baseUrl += '&affiliateid=' + encodeURIComponent(aff);
         }
         if (sub && !/sub_id=/i.test(baseUrl)) {
@@ -1925,7 +1927,7 @@
       var occasion = options.occasion ? sanitizeTrackingToken(options.occasion, '') : '';
       var subId = options.subId
         ? sanitizeTrackingToken(options.subId, 'direct')
-        : 'yearly_' + surface + (occasion ? '_' + occasion : '');
+        : buildAffiliateSubId(surface, occasion, options.slot);
 
       var partner = getPartnerById(partnerIdOrCode);
       if (partner) {
@@ -1955,7 +1957,7 @@
       }
 
       var code = String(partnerIdOrCode).trim();
-      var isFloristCode = /^(?:[BC]\d+|F1-[A-Z0-9]+)/i.test(code);
+      var isFloristCode = /^(?:[BCTE]\d+|(?:F1|FAA)-[A-Z0-9]+)/i.test(code);
       var isKnownItem = !!findFloristItemById(code);
       if (isFloristCode || isKnownItem) {
         return buildFloristCartUrl(code, {
@@ -2222,11 +2224,7 @@
           region: region,
           credentials: o.credentials,
         });
-        var subid =
-          'yearly_' +
-          sanitizeTrackingToken(surface, 'direct') +
-          '_' +
-          sanitizeTrackingToken(occ, 'general');
+        var subid = buildAffiliateSubId(surface, occ);
         for (var g = 0; g < gcList.length; g++) {
           var p = gcList[g];
           if (!p || seen[p.id]) continue;
@@ -2366,7 +2364,7 @@
       }
 
       var code = String(brandIdOrCode).trim();
-      var isFloristCode = /^(?:[BC]\d+|F1-[A-Z0-9]+)/i.test(code);
+      var isFloristCode = /^(?:[BCTE]\d+|(?:F1|FAA)-[A-Z0-9]+)/i.test(code);
       var isKnownItem = !!findFloristItemById(code);
 
       if (isFloristCode || isKnownItem) {

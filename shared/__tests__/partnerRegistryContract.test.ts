@@ -68,7 +68,7 @@ describe('Partner Registry & URL Template Contracts (shared/CoreEngine.js)', () 
     expect(giftcardsUrl).toMatch(/^https:\/\/www\.giftcards\.com\/\?/);
     expect(giftcardsUrl).toContain('amount=25');
     expect(giftcardsUrl).toContain('partnerId=live_gc_partner_1');
-    expect(giftcardsUrl).toContain('subId=yearly_chrome_popup_birthday');
+    expect(giftcardsUrl).toContain('subId=chrome_popup__birthday');
     expect(giftcardsUrl).toContain('utm_campaign=chrome_popup');
 
     const amazonUrl = AutoGifterCore.buildPartnerUrl('amazon_egift', {
@@ -79,7 +79,7 @@ describe('Partner Registry & URL Template Contracts (shared/CoreEngine.js)', () 
     expect(amazonUrl).toMatch(/^https:\/\/www\.amazon\.com\/dp\/B07PCMWTSG\?/);
     expect(amazonUrl).toContain('amount=50');
     expect(amazonUrl).toContain('tag=liveamz-20');
-    expect(amazonUrl).toContain('ascsubtag=yearly_chrome_modal_anniversary');
+    expect(amazonUrl).toContain('ascsubtag=chrome_modal__anniversary');
     expect(amazonUrl).toContain('utm_campaign=chrome_modal');
 
     const goodyUrl = AutoGifterCore.buildPartnerUrl('goody', {
@@ -91,7 +91,7 @@ describe('Partner Registry & URL Template Contracts (shared/CoreEngine.js)', () 
     expect(goodyUrl).toContain('amount=50');
     expect(goodyUrl).toContain('occasion=birthday');
     expect(goodyUrl).toContain('partner=live_goody_partner_1');
-    expect(goodyUrl).toContain('sub_id=yearly_gas_addon_birthday');
+    expect(goodyUrl).toContain('sub_id=gas_addon__birthday');
     expect(goodyUrl).toContain('utm_campaign=gas_addon');
   });
 
