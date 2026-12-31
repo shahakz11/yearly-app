@@ -142,6 +142,17 @@
     var ignoredEventsLoadedFromSync = false;
     var ignoredEventsVersion = 0;
 
+    function consumeChromeRuntimeError() {
+      try {
+        if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.lastError) {
+          return chrome.runtime.lastError;
+        }
+      } catch (_) {
+        return true;
+      }
+      return null;
+    }
+
     function normalizeIgnoredTitle(title) {
       return String(title || '')
         .trim()
@@ -196,6 +207,7 @@
         ) {
           try {
             chrome.storage.sync.get([IGNORED_EVENTS_KEY], function (res) {
+              if (consumeChromeRuntimeError()) return;
               ignoredEventsLoadedFromSync = true;
               if (res && Array.isArray(res[IGNORED_EVENTS_KEY])) {
                 applyLoaded(res[IGNORED_EVENTS_KEY]);
@@ -213,6 +225,7 @@
       ) {
         try {
           chrome.storage.local.get([IGNORED_EVENTS_KEY], function (res) {
+            if (consumeChromeRuntimeError()) return;
             if (res && Array.isArray(res[IGNORED_EVENTS_KEY])) {
               applyLoaded(res[IGNORED_EVENTS_KEY]);
             } else {
@@ -343,6 +356,7 @@
       ) {
         try {
           chrome.storage.local.get([GIFT_HISTORY_KEY], function (res) {
+            if (consumeChromeRuntimeError()) return;
             if (res && Array.isArray(res[GIFT_HISTORY_KEY])) {
               cachedGiftHistory = res[GIFT_HISTORY_KEY];
               refreshTrackedBadgeSentStates();
@@ -455,6 +469,7 @@
       ) {
         try {
           chrome.storage.local.get([RECIPIENT_PROFILES_KEY], function (res) {
+            if (consumeChromeRuntimeError()) return;
             var stored = res && res[RECIPIENT_PROFILES_KEY];
             if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
               cachedRecipientProfiles = stored;
@@ -537,6 +552,7 @@
           payload[RECIPIENT_PROFILES_KEY] = nextMap;
           try {
             chrome.storage.local.set(payload, function () {
+              consumeChromeRuntimeError();
               if (typeof onSaved === 'function') onSaved(merged);
             });
           } catch (_) {
@@ -546,6 +562,10 @@
         if (typeof chrome.storage.local.get === 'function') {
           try {
             chrome.storage.local.get([RECIPIENT_PROFILES_KEY], function (res) {
+              if (consumeChromeRuntimeError()) {
+                if (typeof onSaved === 'function') onSaved(merged);
+                return;
+              }
               var stored =
                 res &&
                 res[RECIPIENT_PROFILES_KEY] &&
@@ -606,7 +626,9 @@
         typeof chrome.storage.local.set === 'function'
       ) {
         try {
-          chrome.storage.local.set(payload, function () {});
+          chrome.storage.local.set(payload, function () {
+            consumeChromeRuntimeError();
+          });
         } catch (_) {}
       }
       if (
@@ -616,7 +638,9 @@
         typeof chrome.storage.sync.set === 'function'
       ) {
         try {
-          chrome.storage.sync.set(payload, function () {});
+          chrome.storage.sync.set(payload, function () {
+            consumeChromeRuntimeError();
+          });
         } catch (_) {}
       }
 
@@ -667,6 +691,7 @@
           payload[GIFT_HISTORY_KEY] = cachedGiftHistory;
           try {
             chrome.storage.local.set(payload, function () {
+              consumeChromeRuntimeError();
               resolve(cachedGiftHistory);
             });
           } catch (_) {
@@ -872,6 +897,7 @@
         if (chrome.storage.local && chrome.storage.local.get) {
           try {
             chrome.storage.local.get(['floristAffiliateId'], function (res) {
+              if (consumeChromeRuntimeError()) return;
               if (res && res.floristAffiliateId && String(res.floristAffiliateId).trim()) {
                 cachedAffiliateId = String(res.floristAffiliateId).trim();
               }
@@ -881,6 +907,7 @@
         if (chrome.storage.sync && chrome.storage.sync.get) {
           try {
             chrome.storage.sync.get(['floristAffiliateId'], function (res) {
+              if (consumeChromeRuntimeError()) return;
               if (res && res.floristAffiliateId && String(res.floristAffiliateId).trim()) {
                 cachedAffiliateId = String(res.floristAffiliateId).trim();
               }
@@ -926,6 +953,7 @@
         if (chrome.storage.local && chrome.storage.local.get) {
           try {
             chrome.storage.local.get(['recipientRegion'], function (res) {
+              if (consumeChromeRuntimeError()) return;
               var localRegion = normalizeModalRecipientRegion(res && res.recipientRegion);
               if (localRegion) {
                 cachedRecipientRegion = localRegion;
@@ -944,6 +972,7 @@
         if (chrome.storage.sync && chrome.storage.sync.get) {
           try {
             chrome.storage.sync.get(['recipientRegion'], function (res) {
+              if (consumeChromeRuntimeError()) return;
               var syncRegion = normalizeModalRecipientRegion(res && res.recipientRegion);
               if (syncRegion) {
                 cachedRecipientRegion = syncRegion;
@@ -978,12 +1007,16 @@
       if (typeof chrome !== 'undefined' && chrome.storage) {
         if (chrome.storage.local && chrome.storage.local.set) {
           try {
-            chrome.storage.local.set({ recipientRegion: normalized }, function () {});
+            chrome.storage.local.set({ recipientRegion: normalized }, function () {
+              consumeChromeRuntimeError();
+            });
           } catch (_) {}
         }
         if (chrome.storage.sync && chrome.storage.sync.set) {
           try {
-            chrome.storage.sync.set({ recipientRegion: normalized }, function () {});
+            chrome.storage.sync.set({ recipientRegion: normalized }, function () {
+              consumeChromeRuntimeError();
+            });
           } catch (_) {}
         }
       }
@@ -1039,6 +1072,7 @@
         if (chrome.storage.local && chrome.storage.local.get) {
           try {
             chrome.storage.local.get(['reminders', 'remindersMuted'], function (res) {
+              if (consumeChromeRuntimeError()) return;
               if (
                 res &&
                 (Array.isArray(res.reminders) || typeof res.remindersMuted === 'boolean')
@@ -1051,6 +1085,7 @@
         if (chrome.storage.sync && chrome.storage.sync.get) {
           try {
             chrome.storage.sync.get(['reminders', 'remindersMuted'], function (res) {
+              if (consumeChromeRuntimeError()) return;
               if (
                 res &&
                 (Array.isArray(res.reminders) || typeof res.remindersMuted === 'boolean')
@@ -1182,28 +1217,59 @@
     loadGiftHistoryCache();
     loadRecipientProfilesCache();
 
+    var WEEKDAY_NAMES_PATTERN =
+      'monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun|' +
+      'lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|' +
+      'lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|' +
+      'montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|' +
+      'segunda-feira|ter[cç]a-feira|quarta-feira|quinta-feira|sexta-feira|segunda|ter[cç]a|quarta|quinta|sexta|' +
+      'luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica|' +
+      "יום ראשון|יום שני|יום שלישי|יום רביעי|יום חמישי|יום שישי|שבת|יום [אבגדהו]['׳]?";
+
+    var LEADING_WEEKDAY_REGEX = new RegExp(
+      '^(?:' + WEEKDAY_NAMES_PATTERN + ')(?:\\s*[,:–—-]\\s*|\\s+)',
+      'i'
+    );
+
+    var CALENDAR_PREFIX_REGEX =
+      /^(?:calendario|calend[aá]rio|calendar|kalender|agenda|calendrier|יומן)\s*:/i;
+
+    var METADATA_PHRASE_PATTERN =
+      'sin ubicaci[oó]n|no location|kein ort|sem local|nessuna posizione|nessun luogo|aucun lieu|pas de lieu|אין מיקום|ללא מיקום|' +
+      'sin invitados|no attendees|keine teilnehmer|sem convidados|nessun invitato|nessun partecipante|aucun invit[eé]|אין מוזמנים|ללא מוזמנים|' +
+      'organizador|organizer|organisator|organizzatore|organisateur|מארגן';
+
+    var METADATA_PREFIX_REGEX = new RegExp('^(?:' + METADATA_PHRASE_PATTERN + ')', 'i');
+
+    var ALL_DAY_PATTERN =
+      'todo el d[ií]a|all[\\s-]?day|ganzt[aä]gig|o dia todo|dia inteiro|tutto il giorno|toute la journ[eé]e|כל היום';
+
+    var ALL_DAY_EMBEDDED_REGEX = new RegExp('(?:' + ALL_DAY_PATTERN + ')', 'gi');
+    var ALL_DAY_EXACT_REGEX = new RegExp('^(?:' + ALL_DAY_PATTERN + ')$', 'i');
+    var TRAILING_METADATA_REGEX = new RegExp(
+      '[\\s–—-]+(?:' + METADATA_PHRASE_PATTERN + '|' + ALL_DAY_PATTERN + ').*$',
+      'i'
+    );
+
     function stripTimeAndDatePrefixes(str) {
       if (!str) return '';
       var s = str.trim();
       // 1. Remove range prefixes with multilingual prepositions:
-      // e.g. "De 6pm a 7pm ", "De 18:00 a 19:00 ", "Das 18:00 às 19:00 ", "From 6pm to 7pm ", "Von 18:00 bis 19:00 "
+      // e.g. "De 6pm a 7pm ", "De 18:00 a 19:00 ", "Das 18:00 às 19:00 ", "From 6pm to 7pm ", "Von 18:00 bis 19:00 ", "Dalle 18:00 alle 19:00 "
       s = s.replace(
-        /^(?:de|from|von|das|du|בין|מ)\s+\d{1,2}(?::\d{2})?\s*(?:[a-z]{0,2})?\s+(?:a|to|bis|às|à|au|ל|עד|–|-)\s+\d{1,2}(?::\d{2})?\s*(?:[a-z]{0,2})?\s*[,:–—-]?\s*/i,
+        /^(?:de|from|von|das|dalle|da|du|בין|מ)\s+\d{1,2}(?::\d{2})?\s*(?:[a-z]{0,2})?\s+(?:a|to|bis|[aà]s|à|au|alle|ל|עד|–|-)\s+\d{1,2}(?::\d{2})?\s*(?:[a-z]{0,2})?\s*[,:–—-]?\s*/i,
         ''
       );
       // 2. Remove standard time ranges e.g. "6:00pm - 7:00pm ", "18:00 – 19:00 ", "6pm to 7pm "
       s = s.replace(
-        /^\d{1,2}(?::\d{2})?\s*(?:am|pm|AM|PM)?\s*(?:[-–—]|to|a)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm|AM|PM)?\s*[,:–—-]?\s*/i,
+        /^\d{1,2}(?::\d{2})?\s*(?:am|pm|AM|PM)?\s*(?:[-–—]|to|a|bis|[aà]s|à|alle)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm|AM|PM)?\s*[,:–—-]?\s*/i,
         ''
       );
       // 3. Remove single time prefix e.g. "6:00 PM, ", "6pm ", "18:00 "
       s = s.replace(/^\d{1,2}(?::\d{2})?\s*(?:am|pm|AM|PM)\s*[,:–—-]?\s*/i, '');
-      s = s.replace(/^\d{1,2}:\d{2}\s*[,:–—-]?\s*/i, '');
-      // 4. Remove leading weekdays e.g. "Wednesday, ", "Mon, "
-      s = s.replace(
-        /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\s*[,:–—-]?\s*/i,
-        ''
-      );
+      s = s.replace(/^\d{1,2}:\d{2}(?:\s*uhr)?\s*[,:–—-]?\s*/i, '');
+      // 4. Remove leading weekdays e.g. "Wednesday, ", "Montag, ", "יום רביעי, "
+      s = s.replace(LEADING_WEEKDAY_REGEX, '');
       return s.trim();
     }
 
@@ -1219,30 +1285,14 @@
           var seg = parts[i].trim();
           if (!seg) continue;
           // Skip obvious metadata segments
-          if (/^(?:calendario|calendar)\s*:/i.test(seg)) continue;
-          if (
-            /^(?:sin ubicación|sin ubicacion|no location|sin invitados|no attendees|organizador|organizer)/i.test(
-              seg
-            )
-          )
-            continue;
+          if (CALENDAR_PREFIX_REGEX.test(seg)) continue;
+          if (METADATA_PREFIX_REGEX.test(seg)) continue;
+          if (ALL_DAY_EXACT_REGEX.test(seg)) continue;
           if (isDateOnly(seg) || isTimeOnly(seg)) continue;
-          if (
-            /\d{1,2}\s+de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)/i.test(
-              seg
-            )
-          )
-            continue;
-          if (
-            /(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}/i.test(
-              seg
-            )
-          )
-            continue;
 
           // If this segment has celebration emoji or keyword, prioritize it
           if (
-            /[\u{1F000}-\u{1FFFF}]|🎂|💍|🎉|🎈|birthday|bday|cumpleaños|anniversary|milestone/iu.test(
+            /[\u{1F000}-\u{1FFFF}]|🎂|💍|🎉|🎈|birthday|bday|cumpleaños|anivers[aá]rio|anniversary|anniversaire|geburtstag|hochzeitstag|jubil[aä]um|jubilaeum|compleanno|anniversario|milestone|יום הולדת|יומולדת|יום-הולדת|יום נישואין|יום נישואים/iu.test(
               seg
             )
           ) {
@@ -1256,17 +1306,14 @@
         s = candidate || parts[0];
       }
 
-      // 2. Strip embedded "Todo el día", "All day", "Allday", "All-day" (even attached to words like "Omer ArvivTodo el día")
-      s = s.replace(/(?:todo el d[ií]a|all[\s-]?day)/gi, ' ');
+      // 2. Strip embedded all-day labels (even attached to words like "Omer ArvivTodo el día")
+      s = s.replace(ALL_DAY_EMBEDDED_REGEX, ' ');
 
       // 3. Strip time and date prefixes
       s = stripTimeAndDatePrefixes(s);
 
       // 4. Strip trailing metadata patterns
-      s = s.replace(
-        /[\s–—-]+(?:sin ubicación|sin ubicacion|no location|todo el d[ií]a|all[\s-]?day).*$/i,
-        ''
-      );
+      s = s.replace(TRAILING_METADATA_REGEX, '');
       s = s.replace(/\s+/g, ' ').trim();
 
       return s;
@@ -1274,17 +1321,12 @@
 
     function isMetadataSegment(str) {
       if (!str) return true;
-      var lower = str.toLowerCase().trim();
-      if (lower === 'sin ubicación' || lower === 'sin ubicacion' || lower === 'no location')
-        return true;
-      if (
-        lower === 'todo el día' ||
-        lower === 'todo el dia' ||
-        lower === 'all day' ||
-        lower === 'allday'
-      )
-        return true;
-      if (isDateOnly(lower) || isTimeOnly(lower)) return true;
+      var trimmed = String(str).trim();
+      if (!trimmed) return true;
+      if (CALENDAR_PREFIX_REGEX.test(trimmed)) return true;
+      if (METADATA_PREFIX_REGEX.test(trimmed)) return true;
+      if (ALL_DAY_EXACT_REGEX.test(trimmed)) return true;
+      if (isDateOnly(trimmed) || isTimeOnly(trimmed)) return true;
       return false;
     }
 
@@ -1304,65 +1346,187 @@
       );
     }
 
-    function isDateOnly(str) {
-      return /^(?:(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|january|february|march|april|may|june|july|august|september|october|november|december|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\b(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s*\d{4})?|\d{1,2}(?:st|nd|rd|th)?(?:\s+de\s+[a-záéíóú]+)?(?:,?\s*\d{4})?|\d{4})$/i.test(
-        str.trim()
-      );
-    }
-
     var MONTH_NAME_MAP = {
+      // English
       jan: 1,
       january: 1,
-      enero: 1,
-      janvier: 1,
       feb: 2,
       february: 2,
-      febrero: 2,
-      fevrier: 2,
-      février: 2,
       mar: 3,
       march: 3,
-      marzo: 3,
-      mars: 3,
       apr: 4,
       april: 4,
-      abril: 4,
-      avril: 4,
       may: 5,
-      mayo: 5,
-      mai: 5,
       jun: 6,
       june: 6,
-      junio: 6,
-      juin: 6,
       jul: 7,
       july: 7,
-      julio: 7,
-      juillet: 7,
       aug: 8,
       august: 8,
-      agosto: 8,
-      aout: 8,
-      août: 8,
       sep: 9,
       sept: 9,
       september: 9,
-      septiembre: 9,
-      septembre: 9,
       oct: 10,
       october: 10,
-      octubre: 10,
-      octobre: 10,
       nov: 11,
       november: 11,
-      noviembre: 11,
-      novembre: 11,
       dec: 12,
       december: 12,
+      // Spanish
+      ene: 1,
+      enero: 1,
+      febrero: 2,
+      marzo: 3,
+      abr: 4,
+      abril: 4,
+      mayo: 5,
+      junio: 6,
+      julio: 7,
+      ago: 8,
+      agosto: 8,
+      septiembre: 9,
+      octubre: 10,
+      noviembre: 11,
+      dic: 12,
       diciembre: 12,
+      // French
+      janv: 1,
+      janvier: 1,
+      fev: 2,
+      fév: 2,
+      fevrier: 2,
+      février: 2,
+      mars: 3,
+      avr: 4,
+      avril: 4,
+      mai: 5,
+      juin: 6,
+      juil: 7,
+      juillet: 7,
+      aout: 8,
+      août: 8,
+      septembre: 9,
+      octobre: 10,
+      novembre: 11,
+      déc: 12,
       decembre: 12,
       décembre: 12,
+      // German
+      januar: 1,
+      februar: 2,
+      mär: 3,
+      märz: 3,
+      maerz: 3,
+      juni: 6,
+      juli: 7,
+      okt: 10,
+      oktober: 10,
+      dez: 12,
+      dezember: 12,
+      // Portuguese
+      janeiro: 1,
+      fevereiro: 2,
+      marco: 3,
+      março: 3,
+      maio: 5,
+      junho: 6,
+      julho: 7,
+      setembro: 9,
+      outubro: 10,
+      novembro: 11,
+      dezembro: 12,
+      // Italian
+      gen: 1,
+      gennaio: 1,
+      febbraio: 2,
+      aprile: 4,
+      mag: 5,
+      maggio: 5,
+      giu: 6,
+      giugno: 6,
+      lug: 7,
+      luglio: 7,
+      settembre: 9,
+      ott: 10,
+      ottobre: 10,
+      dicembre: 12,
+      // Hebrew
+      ינו: 1,
+      ינואר: 1,
+      פבר: 2,
+      פברואר: 2,
+      מרץ: 3,
+      מרס: 3,
+      אפר: 4,
+      אפריל: 4,
+      מאי: 5,
+      יונ: 6,
+      יוני: 6,
+      יול: 7,
+      יולי: 7,
+      אוג: 8,
+      אוגוסט: 8,
+      ספט: 9,
+      ספטמבר: 9,
+      אוק: 10,
+      אוקטובר: 10,
+      נוב: 11,
+      נובמבר: 11,
+      דצמ: 12,
+      דצמבר: 12,
     };
+
+    var MONTH_NAME_PATTERN = Object.keys(MONTH_NAME_MAP)
+      .sort(function (a, b) {
+        return b.length - a.length;
+      })
+      .map(function (k) {
+        return k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      })
+      .join('|');
+
+    var MONTH_FIRST_DATE_REGEX = new RegExp(
+      '(?:^|[\\s,–—(-])(' +
+        MONTH_NAME_PATTERN +
+        ")[.'׳]?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?(?=$|[\\s,.:;–—/)])",
+      'i'
+    );
+
+    var DAY_FIRST_DATE_REGEX = new RegExp(
+      '(?:^|[\\s,–—(-])(\\d{1,2})(?:\\.|st|nd|rd|th|er)?\\s+(?:de\\s+|ב)?(' +
+        MONTH_NAME_PATTERN +
+        ")[.'׳]?(?:,?\\s+(?:de\\s+)?(\\d{4}))?(?=$|[\\s,.:;–—/)])",
+      'i'
+    );
+
+    var DATE_ONLY_REGEX = new RegExp(
+      '^(?:' +
+        '(?:' +
+        WEEKDAY_NAMES_PATTERN +
+        ')(?:\\s*[,:–—-]?\\s*(?:' +
+        '(?:' +
+        MONTH_NAME_PATTERN +
+        ")[.'׳]?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s*\\d{4})?|" +
+        '\\d{1,2}(?:\\.|st|nd|rd|th|er)?\\s+(?:de\\s+|ב)?(?:' +
+        MONTH_NAME_PATTERN +
+        ")[.'׳]?(?:,?\\s+(?:de\\s+)?\\d{4})?" +
+        '))?|' +
+        '(?:' +
+        MONTH_NAME_PATTERN +
+        ")[.'׳]?(?:\\s+\\d{1,2}(?:st|nd|rd|th)?)?(?:,?\\s*\\d{4})?|" +
+        '\\d{1,2}(?:\\.|st|nd|rd|th|er)?(?:\\s+(?:de\\s+|ב)?(?:' +
+        MONTH_NAME_PATTERN +
+        ")[.'׳]?)?(?:,?\\s*(?:de\\s+)?\\d{4})?|" +
+        '\\d{4}-\\d{2}-\\d{2}|' +
+        '\\d{1,2}[/.]\\d{1,2}[/.]\\d{4}|' +
+        '\\d{4}' +
+        ')$',
+      'i'
+    );
+
+    function isDateOnly(str) {
+      return DATE_ONLY_REGEX.test(String(str || '').trim());
+    }
 
     function padTwo(n) {
       return n < 10 ? '0' + n : String(n);
@@ -1422,10 +1586,8 @@
         if (compactRes) return compactRes;
       }
 
-      // 2. English Month Day[, Year] (e.g. "October 2, 2026", "Dec 12", "Oct 16, 2026")
-      var enMonthFirst = text.match(
-        /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i
-      );
+      // 2. Month-first formats (e.g. "October 2, 2026", "Dec 12", "Oct 16, 2026")
+      var enMonthFirst = text.match(MONTH_FIRST_DATE_REGEX);
       if (enMonthFirst) {
         var m1 = MONTH_NAME_MAP[enMonthFirst[1].toLowerCase()];
         var d1 = parseInt(enMonthFirst[2], 10);
@@ -1434,10 +1596,8 @@
         if (enRes) return enRes;
       }
 
-      // 3. Spanish / French / Day-first formats (e.g. "14 de octubre de 2026", "15 octobre 2026", "2 October 2026")
-      var dayFirst = text.match(
-        /\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:de\s+)?(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)\.?(?:\s+(?:de\s+)?(\d{4}))?\b/i
-      );
+      // 3. Multilingual day-first formats (e.g. "14 de octubre de 2026", "14. Oktober 2026", "14 de outubro de 2026", "14 ottobre 2026", "15 octobre 2026", "14 באוקטובר 2026")
+      var dayFirst = text.match(DAY_FIRST_DATE_REGEX);
       if (dayFirst) {
         var m2 = MONTH_NAME_MAP[dayFirst[2].toLowerCase()];
         var d2 = parseInt(dayFirst[1], 10);
@@ -2203,6 +2363,7 @@
       if (typeof chrome.storage.local.get === 'function') {
         try {
           chrome.storage.local.get(['autogifter_cached_celebrations'], function (res) {
+            if (consumeChromeRuntimeError()) return;
             var existing = res && res.autogifter_cached_celebrations;
             if (hasDatedOAuthCache(existing)) {
               hasKnownDatedOAuthCache = true;
@@ -2215,10 +2376,9 @@
               return;
             }
             lastCachedCelebrationsSignature = signature;
-            chrome.storage.local.set(
-              { autogifter_cached_celebrations: celebrations },
-              function () {}
-            );
+            chrome.storage.local.set({ autogifter_cached_celebrations: celebrations }, function () {
+              consumeChromeRuntimeError();
+            });
           });
           return true;
         } catch (_) {
@@ -2227,7 +2387,9 @@
       }
 
       lastCachedCelebrationsSignature = signature;
-      chrome.storage.local.set({ autogifter_cached_celebrations: celebrations }, function () {});
+      chrome.storage.local.set({ autogifter_cached_celebrations: celebrations }, function () {
+        consumeChromeRuntimeError();
+      });
       return true;
     }
 
@@ -6044,10 +6206,12 @@
           if (!mutations || mutations.length === 0) return;
 
           var hasRelevantMutation = false;
+          var hasNonSelfMutation = false;
 
           for (var m = 0; m < mutations.length; m++) {
             var mutation = mutations[m];
             if (!mutation || adapter.isSelfMutationRecord(mutation)) continue;
+            hasNonSelfMutation = true;
 
             var addedNodes = mutation.addedNodes || [];
             var removedNodes = mutation.removedNodes || [];
@@ -6138,15 +6302,15 @@
             }
           }
 
-          if (!hasRelevantMutation) return;
-
-          if (isAutoScoped && !isObservingMain && doc) {
+          if (hasNonSelfMutation && isAutoScoped && !isObservingMain && doc) {
             var appearedMain = adapter.findCalendarMain(doc);
             if (appearedMain && appearedMain !== target) {
               initCalendarObserver();
               return;
             }
           }
+
+          if (!hasRelevantMutation) return;
 
           if (debounceTimer) clearTimeout(debounceTimer);
           debounceTimer = setTimeout(flushPendingScans, 150);
@@ -6157,27 +6321,57 @@
           subtree: true,
         });
 
-        if (isObservingMain && target.parentNode && doc) {
-          var mainParent = target.parentNode;
+        if (isObservingMain && doc && doc.body) {
           mainContainerObserver = new MutationObserver(function (mutations) {
             if (!mutations || mutations.length === 0) return;
             var hasNonSelf = false;
+            var hasStructuralChange = false;
             for (var i = 0; i < mutations.length; i++) {
-              if (!adapter.isSelfMutationRecord(mutations[i])) {
-                hasNonSelf = true;
+              var m = mutations[i];
+              if (!m || adapter.isSelfMutationRecord(m)) continue;
+              hasNonSelf = true;
+              var removed = m.removedNodes || [];
+              if (removed.length > 0) {
+                hasStructuralChange = true;
                 break;
               }
+              if (
+                m.target !== target &&
+                !(typeof target.contains === 'function' && target.contains(m.target))
+              ) {
+                var added = m.addedNodes || [];
+                for (var a = 0; a < added.length; a++) {
+                  var addedNode = added[a];
+                  if (!addedNode || isAutoGifterUiNode(addedNode)) continue;
+                  if (
+                    (typeof addedNode.getAttribute === 'function' &&
+                      addedNode.getAttribute('role') === 'main') ||
+                    (typeof addedNode.querySelector === 'function' &&
+                      addedNode.querySelector('[role="main"]'))
+                  ) {
+                    hasStructuralChange = true;
+                    break;
+                  }
+                }
+              }
+              if (hasStructuralChange) break;
             }
             if (!hasNonSelf) return;
 
+            if (!adapter.isNodeConnected(target, doc)) {
+              initCalendarObserver();
+              return;
+            }
+            if (!hasStructuralChange) return;
+
             var latestMain = adapter.findCalendarMain(doc);
-            if ((latestMain && latestMain !== target) || !adapter.isNodeConnected(target, doc)) {
+            if (latestMain && latestMain !== target) {
               initCalendarObserver();
             }
           });
-          mainContainerObserver.observe(mainParent, {
+          mainContainerObserver.observe(doc.body, {
             childList: true,
-            subtree: false,
+            subtree: true,
           });
         }
       }
@@ -6229,189 +6423,11 @@
       return currentObserver;
     }
 
-    var CHIP_MONTH_NAME_MAP = {
-      january: 1,
-      jan: 1,
-      enero: 1,
-      janvier: 1,
-      february: 2,
-      feb: 2,
-      febrero: 2,
-      fevrier: 2,
-      février: 2,
-      march: 3,
-      mar: 3,
-      marzo: 3,
-      mars: 3,
-      april: 4,
-      apr: 4,
-      abril: 4,
-      avril: 4,
-      may: 5,
-      mayo: 5,
-      mai: 5,
-      june: 6,
-      jun: 6,
-      junio: 6,
-      juin: 6,
-      july: 7,
-      jul: 7,
-      julio: 7,
-      juillet: 7,
-      august: 8,
-      aug: 8,
-      agosto: 8,
-      aout: 8,
-      août: 8,
-      september: 9,
-      sep: 9,
-      sept: 9,
-      septiembre: 9,
-      septembre: 9,
-      october: 10,
-      oct: 10,
-      octubre: 10,
-      octobre: 10,
-      november: 11,
-      nov: 11,
-      noviembre: 11,
-      novembre: 11,
-      december: 12,
-      dec: 12,
-      diciembre: 12,
-      decembre: 12,
-      décembre: 12,
-    };
-
-    function buildChipDateResult(year, month, day, referenceNow) {
-      if (typeof year !== 'number' || !isFinite(year) || year < 1970 || year > 2100) {
-        return null;
-      }
-      var core = getCoreEngine();
-      if (!core.isValidCalendarDate(year, month, day)) {
-        return null;
-      }
-      var daysUntil = core.computeDaysUntilCalendarDate(year, month, day, referenceNow);
-      return {
-        date: year + '-' + padTwo(month) + '-' + padTwo(day),
-        daysUntil: daysUntil,
-        dateSource: 'dom_parsed',
-      };
-    }
-
-    function parseChipDateFromText(text, referenceNow) {
-      if (!text || typeof text !== 'string') return null;
-      var now =
-        referenceNow instanceof Date && !isNaN(referenceNow.getTime()) ? referenceNow : new Date();
-
-      // 1. ISO YYYY-MM-DD
-      var isoMatch = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
-      if (isoMatch) {
-        return buildChipDateResult(
-          parseInt(isoMatch[1], 10),
-          parseInt(isoMatch[2], 10),
-          parseInt(isoMatch[3], 10),
-          now
-        );
-      }
-
-      // 2. Spanish: "14 de octubre de 2026" or "14 de octubre"
-      var esMatch = text.match(
-        /\b(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?:\s+de\s+(\d{4}))?\b/i
-      );
-      if (esMatch) {
-        var esMonth = CHIP_MONTH_NAME_MAP[esMatch[2].toLowerCase()];
-        var esYear = esMatch[3] ? parseInt(esMatch[3], 10) : now.getFullYear();
-        return buildChipDateResult(esYear, esMonth, parseInt(esMatch[1], 10), now);
-      }
-
-      // 3. English Month Day, Year or Month Day (e.g. "October 2, 2026", "Dec 11")
-      var enMonthFirst = text.match(
-        /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i
-      );
-      if (enMonthFirst) {
-        var mKey = enMonthFirst[1].toLowerCase();
-        var enMonth = CHIP_MONTH_NAME_MAP[mKey];
-        var enYear = enMonthFirst[3] ? parseInt(enMonthFirst[3], 10) : now.getFullYear();
-        return buildChipDateResult(enYear, enMonth, parseInt(enMonthFirst[2], 10), now);
-      }
-
-      // 4. Day Month Year (English or French, e.g. "2 October 2026", "14 octobre 2026")
-      var dayFirst = text.match(
-        /\b(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre)(?:\s+(\d{4}))?\b/i
-      );
-      if (dayFirst) {
-        var dfMonth = CHIP_MONTH_NAME_MAP[dayFirst[2].toLowerCase()];
-        var dfYear = dayFirst[3] ? parseInt(dayFirst[3], 10) : now.getFullYear();
-        return buildChipDateResult(dfYear, dfMonth, parseInt(dayFirst[1], 10), now);
-      }
-
-      return null;
-    }
-
-    function parseDateFromAttrValue(val, referenceNow) {
-      if (!val || typeof val !== 'string') return null;
-      var trimmed = val.trim();
-      var iso = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-      if (iso) {
-        return buildChipDateResult(
-          parseInt(iso[1], 10),
-          parseInt(iso[2], 10),
-          parseInt(iso[3], 10),
-          referenceNow
-        );
-      }
-      var compact = trimmed.match(/^(\d{4})(\d{2})(\d{2})$/);
-      if (compact) {
-        return buildChipDateResult(
-          parseInt(compact[1], 10),
-          parseInt(compact[2], 10),
-          parseInt(compact[3], 10),
-          referenceNow
-        );
-      }
-      // Google Calendar packed datekey: ((year - 1970) << 9) | (month << 5) | day
-      if (/^\d{4,6}$/.test(trimmed)) {
-        var key = parseInt(trimmed, 10);
-        if (key > 0) {
-          var decodedYear = (key >> 9) + 1970;
-          var decodedMonth = (key >> 5) & 15;
-          var decodedDay = key & 31;
-          var decoded = buildChipDateResult(decodedYear, decodedMonth, decodedDay, referenceNow);
-          if (decoded) return decoded;
-        }
-      }
-      return null;
-    }
-
     function extractDateFromChip(chip, referenceNow) {
-      var unknown = { date: null, daysUntil: null, dateSource: 'dom_unknown' };
-      if (!chip || typeof chip.getAttribute !== 'function') return unknown;
-
-      var ariaLabel = chip.getAttribute('aria-label');
-      if (ariaLabel) {
-        var fromAria = parseChipDateFromText(ariaLabel, referenceNow);
-        if (fromAria) return fromAria;
+      if (!chip) {
+        return toCollectionDateInfo(null);
       }
-
-      var node = chip;
-      var depth = 0;
-      while (node && depth <= 6) {
-        if (typeof node.getAttribute === 'function') {
-          var attrs = ['data-date', 'data-iso-date', 'data-datekey'];
-          for (var a = 0; a < attrs.length; a++) {
-            var attrVal = node.getAttribute(attrs[a]);
-            if (attrVal) {
-              var parsedAttr = parseDateFromAttrValue(attrVal, referenceNow);
-              if (parsedAttr) return parsedAttr;
-            }
-          }
-        }
-        node = node.parentNode || null;
-        depth += 1;
-      }
-
-      return unknown;
+      return toCollectionDateInfo(extractEventDateFromChip(chip, referenceNow));
     }
 
     function hasDatedOAuthCache(list) {

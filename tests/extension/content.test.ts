@@ -2132,9 +2132,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(observedTargets.length).toBe(2);
       expect(observedTargets[0].target).toBe(firstMain);
       expect(observedTargets[0].options).toEqual({ childList: true, subtree: true });
-      // Shallow parent watcher detects [role="main"] replacement
+      // Subtree body watcher detects [role="main"] and ancestor replacement
       expect(observedTargets[1].target).toBe(env.document.body);
-      expect(observedTargets[1].options).toEqual({ childList: true, subtree: false });
+      expect(observedTargets[1].options).toEqual({ childList: true, subtree: true });
 
       const parentWatcher = observedTargets[1].instance;
       expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(1);
@@ -3096,7 +3096,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       }
     });
 
-    it('runs date parsing at most once per celebration chip in scanCelebrationEvents (injectBadges: false) without invoking extractEventDateFromChip and caches parsed dates across repeated scans', () => {
+    it('runs date parsing at most once per celebration chip in scanCelebrationEvents (injectBadges: false) via unified extractEventDateFromChip and caches parsed dates across repeated scans', () => {
       const main = env.document.createElement('div');
       main.setAttribute('role', 'main');
 
@@ -3113,7 +3113,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       main.appendChild(dayCell);
       env.document.body.appendChild(main);
 
-      // Wrap querySelector and ancestor getAttribute to detect duplicate date parsing / extractEventDateFromChip
+      // Wrap querySelector and ancestor getAttribute to detect duplicate date parsing
       const timeQuerySpy = jest.spyOn(chip, 'querySelector');
       let ancestorDateReads = 0;
       const origDayCellGetAttr = dayCell.getAttribute.bind(dayCell);
@@ -3134,16 +3134,19 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         dateSource: 'dom_parsed',
       });
 
-      // extractEventDateFromChip queries 'time[datetime]'; scanCelebrationEvents must not invoke it
-      const queriedTimeEl = timeQuerySpy.mock.calls.some((call) => call[0] === 'time[datetime]');
-      expect(queriedTimeEl).toBe(false);
-      // First pass reads parent context key + single extractDateFromChip ancestor read
+      // Unified extractDateFromChip delegates to extractEventDateFromChip at most once on first pass
+      const firstPassTimeQueries = timeQuerySpy.mock.calls.filter(
+        (call) => call[0] === 'time[datetime]'
+      ).length;
+      expect(firstPassTimeQueries).toBe(1);
+      // First pass reads parent context key + single extractEventDateFromChip ancestor read
       const readsAfterFirstPass = ancestorDateReads;
       expect(readsAfterFirstPass).toBeLessThanOrEqual(4);
 
       // Second pass with same referenceDate and unchanged chip must hit chipClassificationCache
-      // without repeating extractDateFromChip ancestor walks
+      // without repeating extractEventDateFromChip queries or ancestor walks
       ancestorDateReads = 0;
+      timeQuerySpy.mockClear();
       const secondPass = content.scanCelebrationEvents(main, refDate);
       expect(secondPass).toHaveLength(1);
       expect(secondPass[0]).toMatchObject({
@@ -3152,6 +3155,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         daysUntil: 15,
         dateSource: 'dom_parsed',
       });
+      expect(timeQuerySpy.mock.calls.filter((call) => call[0] === 'time[datetime]').length).toBe(0);
       // Only the O(1) parent context check (3 attr reads) runs; no ancestor walk / re-parse
       expect(ancestorDateReads).toBeLessThanOrEqual(3);
 
@@ -3871,8 +3875,8 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         extracted: false,
       });
 
-      // Year bounds separation: packed datekey for year 2150 is rejected by buildChipDateResult (>2100)
-      // but accepted by decodeGoogleCalendarDateKey / buildValidDateResult (<=2200)
+      // Unified year bounds: packed datekey for year 2150 is accepted consistently by both
+      // extractDateFromChip and extractEventDateFromChip (<=2200), while >2200 is rejected by both
       const packed2150 = ((2150 - 1970) << 9) | (5 << 5) | 15;
       const cell2150 = env.document.createElement('div');
       cell2150.setAttribute('data-datekey', String(packed2150));
@@ -3880,14 +3884,31 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       chip2150.textContent = "Future's Birthday";
       cell2150.appendChild(chip2150);
 
-      expect(content.extractDateFromChip(chip2150, refDate)).toEqual({
-        date: null,
-        daysUntil: null,
-        dateSource: 'dom_unknown',
+      expect(content.extractDateFromChip(chip2150, refDate)).toMatchObject({
+        date: '2150-05-15',
+        dateSource: 'dom_parsed',
       });
       expect(content.extractEventDateFromChip(chip2150, refDate)).toMatchObject({
         date: '2150-05-15',
         extracted: true,
+      });
+
+      const packed2250 = ((2250 - 1970) << 9) | (5 << 5) | 15;
+      const cell2250 = env.document.createElement('div');
+      cell2250.setAttribute('data-datekey', String(packed2250));
+      const chip2250 = env.document.createElement('div');
+      chip2250.textContent = "Far Future's Birthday";
+      cell2250.appendChild(chip2250);
+
+      expect(content.extractDateFromChip(chip2250, refDate)).toEqual({
+        date: null,
+        daysUntil: null,
+        dateSource: 'dom_unknown',
+      });
+      expect(content.extractEventDateFromChip(chip2250, refDate)).toEqual({
+        date: '2026-02-20',
+        daysUntil: 0,
+        extracted: false,
       });
     });
 
@@ -4325,6 +4346,307 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       host = env.document.getElementById('autogifter-modal-host') as any;
       statusText = host.shadowRoot.querySelector('.autogifter-gift-status-text') as any;
       expect(statusText.textContent).toBe('Already ordered a gift? Mark it as sent to track it.');
+    });
+  });
+
+  describe('Multilingual date parsing, unified chip date extraction, SPA observer hardening, and storage lastError guards', () => {
+    it('cleans German, Portuguese, Italian, French, and Hebrew titles without metadata leaks and preserves Hebrew ב inside names', () => {
+      const cases = [
+        {
+          label:
+            'Ganztägig, Mittwoch, 14. Oktober 2026, Annas Geburtstag, Kein Ort, Kalender: Privat',
+          expected: 'Annas Geburtstag',
+        },
+        {
+          label:
+            'O dia todo, Quarta-feira, 14 de outubro de 2026, Aniversário da Maria, Sem local, Agenda: Pessoal',
+          expected: 'Aniversário da Maria',
+        },
+        {
+          label:
+            'Tutto il giorno, Mercoledì, 14 ottobre 2026, Compleanno di Luca, Nessuna posizione, Calendario: Personale',
+          expected: 'Compleanno di Luca',
+        },
+        {
+          label:
+            'Toute la journée, Mercredi, 14 février 2026, Anniversaire de Chloé, Aucun lieu, Agenda: Personnel',
+          expected: 'Anniversaire de Chloé',
+        },
+        {
+          label: 'כל היום, יום רביעי, 14 באוקטובר 2026, יום הולדת לדנה, אין מיקום, יומן: אישי',
+          expected: 'יום הולדת לדנה',
+        },
+        {
+          label: 'יום הולדת לבן, כל היום, 14 באוקטובר 2026, ללא מיקום',
+          expected: 'יום הולדת לבן',
+        },
+      ];
+
+      for (const tc of cases) {
+        const chip = env.document.createElement('div');
+        chip.setAttribute('data-eventchip', 'true');
+        chip.setAttribute('aria-label', tc.label);
+        expect(content.extractTitleFromChip(chip)).toBe(tc.expected);
+      }
+    });
+
+    it('parses German ordinal dots, Portuguese de, Italian, French, and Hebrew ב dates via both extractDateFromChip and extractEventDateFromChip', () => {
+      const refDate = new Date(2026, 9, 1, 10, 0, 0); // 2026-10-01
+
+      const cases = [
+        {
+          label: 'Annas Geburtstag, Ganztägig, Mittwoch, 14. Oktober 2026, Kein Ort',
+          expectedDate: '2026-10-14',
+          expectedDays: 13,
+        },
+        {
+          label: 'Max Geburtstag, 5. März 2026',
+          expectedDate: '2026-03-05',
+          expectedDays: -210,
+        },
+        {
+          label: 'Aniversário da Maria, O dia todo, 14 de outubro de 2026, Sem local',
+          expectedDate: '2026-10-14',
+          expectedDays: 13,
+        },
+        {
+          label: 'Compleanno di Luca, Tutto il giorno, 14 ottobre 2026, Nessuna posizione',
+          expectedDate: '2026-10-14',
+          expectedDays: 13,
+        },
+        {
+          label: 'Anniversaire de Chloé, Toute la journée, 14 février 2026, Aucun lieu',
+          expectedDate: '2026-02-14',
+          expectedDays: -229,
+        },
+        {
+          label: 'יום הולדת לדנה, כל היום, יום רביעי, 14 באוקטובר 2026, אין מיקום',
+          expectedDate: '2026-10-14',
+          expectedDays: 13,
+        },
+        {
+          label: 'יום הולדת לבן, כל היום, 14 באוקטובר 2026',
+          expectedDate: '2026-10-14',
+          expectedDays: 13,
+        },
+      ];
+
+      for (const tc of cases) {
+        const chip = env.document.createElement('div');
+        chip.setAttribute('aria-label', tc.label);
+
+        expect(content.extractDateFromChip(chip, refDate)).toEqual({
+          date: tc.expectedDate,
+          daysUntil: tc.expectedDays,
+          dateSource: 'dom_parsed',
+        });
+        expect(content.extractEventDateFromChip(chip, refDate)).toEqual({
+          date: tc.expectedDate,
+          daysUntil: tc.expectedDays,
+          extracted: true,
+        });
+      }
+    });
+
+    it('extracts slash dates and child <time datetime> elements via unified extractDateFromChip', () => {
+      const refDate = new Date(2026, 9, 1, 10, 0, 0); // 2026-10-01
+
+      const slashMdyChip = env.document.createElement('div');
+      slashMdyChip.setAttribute('aria-label', "Alex's Birthday, 10/16/2026");
+      expect(content.extractDateFromChip(slashMdyChip, refDate)).toEqual({
+        date: '2026-10-16',
+        daysUntil: 15,
+        dateSource: 'dom_parsed',
+      });
+
+      const slashYmdChip = env.document.createElement('div');
+      slashYmdChip.setAttribute('aria-label', "Alex's Birthday, 2026/10/18");
+      expect(content.extractDateFromChip(slashYmdChip, refDate)).toEqual({
+        date: '2026-10-18',
+        daysUntil: 17,
+        dateSource: 'dom_parsed',
+      });
+
+      const timeElChip = env.document.createElement('div');
+      timeElChip.setAttribute('aria-label', "Dana's Birthday");
+      const timeEl = env.document.createElement('time');
+      timeEl.setAttribute('datetime', '2026-10-20');
+      timeElChip.appendChild(timeEl);
+      expect(content.extractDateFromChip(timeElChip, refDate)).toEqual({
+        date: '2026-10-20',
+        daysUntil: 19,
+        dateSource: 'dom_parsed',
+      });
+    });
+
+    it('upgrades from document.body to [role="main"] even when the newly mounted view has no event chips', () => {
+      const observedTargets: Array<{ target: any; options: any; instance: any }> = [];
+      const OrigMutationObserver = (global as any).MutationObserver;
+      (global as any).MutationObserver = class UpgradeTrackingObserver extends (
+        OrigMutationObserver
+      ) {
+        observe(target: any, options: any) {
+          observedTargets.push({ target, options, instance: this });
+          super.observe(target, options);
+        }
+      };
+
+      try {
+        content.initCalendarObserver();
+        expect(observedTargets).toHaveLength(1);
+        expect(observedTargets[0].target).toBe(env.document.body);
+        const bodyObserver = observedTargets[0].instance;
+
+        // Mount an empty [role="main"] (no celebration or event chips inside)
+        observedTargets.length = 0;
+        const emptyMain = env.document.createElement('div');
+        emptyMain.setAttribute('role', 'main');
+        env.document.body.appendChild(emptyMain);
+
+        bodyObserver.trigger([
+          {
+            type: 'childList',
+            target: env.document.body,
+            addedNodes: [emptyMain],
+            removedNodes: [],
+          },
+        ]);
+
+        // Must immediately upgrade primary observer to emptyMain + attach body subtree watcher
+        expect(observedTargets).toHaveLength(2);
+        expect(observedTargets[0].target).toBe(emptyMain);
+        expect(observedTargets[1].target).toBe(env.document.body);
+        expect(observedTargets[1].options).toEqual({ childList: true, subtree: true });
+      } finally {
+        (global as any).MutationObserver = OrigMutationObserver;
+      }
+    });
+
+    it('reattaches when an ancestor wrapper of [role="main"] is replaced and exits early on busy connected views', () => {
+      const observedTargets: Array<{ target: any; options: any; instance: any }> = [];
+      const OrigMutationObserver = (global as any).MutationObserver;
+      (global as any).MutationObserver = class AncestorTrackingObserver extends (
+        OrigMutationObserver
+      ) {
+        observe(target: any, options: any) {
+          observedTargets.push({ target, options, instance: this });
+          super.observe(target, options);
+        }
+      };
+
+      try {
+        const outerWrapper = env.document.createElement('div');
+        const innerWrapper = env.document.createElement('div');
+        const firstMain = env.document.createElement('div');
+        firstMain.setAttribute('role', 'main');
+        innerWrapper.appendChild(firstMain);
+        outerWrapper.appendChild(innerWrapper);
+        env.document.body.appendChild(outerWrapper);
+
+        content.initCalendarObserver();
+        expect(observedTargets).toHaveLength(2);
+        expect(observedTargets[0].target).toBe(firstMain);
+        const containerWatcher = observedTargets[1].instance;
+
+        // Busy-view non-removal mutation inside connected [role="main"] should exit immediately without re-querying [role="main"]
+        const querySpy = jest.spyOn(env.document, 'querySelector');
+        const busySpan = env.document.createElement('span');
+        firstMain.appendChild(busySpan);
+        containerWatcher.trigger([
+          {
+            type: 'childList',
+            target: firstMain,
+            addedNodes: [busySpan],
+            removedNodes: [],
+          },
+        ]);
+        expect(querySpy).not.toHaveBeenCalled();
+        querySpy.mockRestore();
+
+        // Replace outerWrapper (an ancestor of [role="main"], not its direct parent)
+        observedTargets.length = 0;
+        env.document.body.removeChild(outerWrapper);
+        const nextOuter = env.document.createElement('div');
+        const nextMain = env.document.createElement('div');
+        nextMain.setAttribute('role', 'main');
+        const chip = env.document.createElement('div');
+        chip.setAttribute('data-eventchip', 'true');
+        chip.setAttribute('data-eventid', 'evt-reattach-1');
+        chip.setAttribute('aria-label', "Nora's Birthday 🎂, All day, October 22, 2026");
+        const span = env.document.createElement('span');
+        span.textContent = "Nora's Birthday 🎂";
+        chip.appendChild(span);
+        nextMain.appendChild(chip);
+        nextOuter.appendChild(nextMain);
+        env.document.body.appendChild(nextOuter);
+
+        containerWatcher.trigger([
+          {
+            type: 'childList',
+            target: env.document.body,
+            addedNodes: [nextOuter],
+            removedNodes: [outerWrapper],
+          },
+        ]);
+
+        expect(observedTargets.length).toBeGreaterThanOrEqual(1);
+        expect(observedTargets[0].target).toBe(nextMain);
+        expect(getSiblingBadges(chip)).toHaveLength(1);
+      } finally {
+        (global as any).MutationObserver = OrigMutationObserver;
+      }
+    });
+
+    it('consumes chrome.runtime.lastError in storage read/write callbacks and still completes write handlers', async () => {
+      let lastErrorReads = 0;
+      let activeLastError: { message: string } | null = {
+        message: 'Extension context invalidated.',
+      };
+
+      Object.defineProperty(env.chrome.runtime, 'lastError', {
+        configurable: true,
+        get() {
+          lastErrorReads += 1;
+          return activeLastError;
+        },
+      });
+
+      // 1. Storage read error in loadIgnoredEvents must consume lastError and exit safely
+      env.chrome.storage._localMap.autogifter_ignored_events = [
+        { id: 'evt-ignored-1', title: "Ghost's Birthday" },
+      ];
+      content.resetIgnoredEventsCacheForTest();
+      content.loadIgnoredEvents();
+      expect(lastErrorReads).toBeGreaterThanOrEqual(1);
+      // Because lastError was set, cache must not have been populated from the errored callback
+      expect(content.isChipEventIgnored('evt-ignored-1', "Ghost's Birthday")).toBe(false);
+
+      // 2. Storage write error in persistIgnoredEvent must consume lastError on both local and sync
+      const readsBeforePersist = lastErrorReads;
+      content.persistIgnoredEvent('evt-err-1', "Alex's Birthday");
+      expect(lastErrorReads).toBeGreaterThanOrEqual(readsBeforePersist + 2);
+
+      // 3. Storage write error in Mark as Sent (persistGiftHistoryFromContent) must consume lastError and still resolve
+      const readsBeforeGift = lastErrorReads;
+      content.openGiftModal({
+        eventId: 'evt-gift-err-1',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        eventDate: '2026-10-16',
+        region: 'US',
+      });
+      const modal = getModalFromShadow();
+      const statusBar = modal?.querySelector('.autogifter-gift-status-bar') as any;
+      const markSentBtn = statusBar?.querySelector('.autogifter-btn-mark-sent') as any;
+      expect(markSentBtn).toBeTruthy();
+      markSentBtn.dispatchEvent(new MockEvent('click'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastErrorReads).toBeGreaterThan(readsBeforeGift);
+      // Status bar transitioned to Gift Sent / Undo proving the promise resolved despite lastError
+      expect(statusBar.textContent).toContain('Gift Sent');
+      expect(statusBar.querySelector('.autogifter-btn-undo-sent')).toBeTruthy();
+
+      activeLastError = null;
     });
   });
 });
