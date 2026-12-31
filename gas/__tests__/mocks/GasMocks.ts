@@ -1034,7 +1034,7 @@ export class MockCalendarAdvancedService {
   };
 
   static Events = {
-    get(calendarId: string, eventId: string) {
+    get(calendarId: string, eventId: string, _optionalArgs?: { fields?: string }) {
       const events = MockCalendarAdvancedService.eventsByCalendar.get(calendarId) || [];
       const found = events.find((e) => e.id === eventId);
       if (!found) {
@@ -1187,6 +1187,18 @@ export class MockProperties {
 
   setProperty(key: string, value: string) {
     this.map.set(key, String(value));
+    return this;
+  }
+
+  setProperties(properties: Record<string, string>, deleteAllOthers = false) {
+    if (deleteAllOthers) {
+      this.map.clear();
+    }
+    if (properties && typeof properties === 'object') {
+      Object.keys(properties).forEach((k) => {
+        this.map.set(k, String(properties[k]));
+      });
+    }
     return this;
   }
 
