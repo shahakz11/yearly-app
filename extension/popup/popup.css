@@ -5098,6 +5098,281 @@ textarea:focus-visible,
   color: var(--yearly-rose-dark, #9f1239);
 }
 
+/* Overdue Queue Section */
+.overdue-queue-section {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-left: 3px solid #d97706;
+  border-radius: 10px;
+  padding: 8px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.overdue-queue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.overdue-queue-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #92400e;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.overdue-queue-count {
+  font-size: 10px;
+  font-weight: 700;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+  border-radius: 999px;
+  padding: 1px 6px;
+  line-height: 1.3;
+}
+
+.overdue-queue-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.celebration-card--overdue {
+  border-color: #fbbf24;
+  background: #ffffff;
+}
+
+.badge-tag.overdue-pill {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+  font-weight: 700;
+}
+
+.card-date--overdue {
+  color: #b45309;
+  font-weight: 600;
+}
+
+/* Snooze Controls & Inline Popover */
+.card-snooze-btn {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--popup-text-muted);
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.card-snooze-btn:hover,
+.card-snooze-btn[aria-expanded='true'] {
+  background: var(--popup-surface-muted);
+  border-color: var(--popup-border-strong);
+  color: var(--popup-text-primary);
+}
+
+.btn-unsnooze-card {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid #e11d48;
+  background: #fff1f2;
+  color: #9f1239;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.btn-unsnooze-card:hover {
+  background: #ffe4e6;
+}
+
+.card-snooze-popover {
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--popup-surface-subtle);
+  border: 1px solid var(--popup-border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.snooze-popover-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--popup-text-secondary);
+}
+
+.snooze-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.snooze-option-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface);
+  color: var(--popup-text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.snooze-option-btn:hover {
+  background: #fff1f2;
+  border-color: #e11d48;
+  color: #9f1239;
+}
+
+.snooze-custom-date-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.snooze-custom-date-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface);
+  color: var(--popup-text-primary);
+  font-size: 11px;
+}
+
+.btn-snooze-custom-apply {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #e11d48;
+  background: #e11d48;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-snooze-custom-apply:hover {
+  background: #be123c;
+}
+
+/* Per-Recipient Custom Reminder Lead-Time Pills */
+.card-custom-reminders-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  color: #0369a1;
+  font-size: 10px;
+  font-weight: 600;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.popup-recipient-reminders {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--popup-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.popup-recipient-reminders-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.popup-recipient-reminders-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--popup-text-secondary);
+  cursor: pointer;
+}
+
+.popup-custom-reminders-toggle {
+  accent-color: #e11d48;
+  cursor: pointer;
+}
+
+.popup-recipient-reminders-hint {
+  font-size: 10px;
+  color: var(--popup-text-muted);
+}
+
+.popup-recipient-lead-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.popup-recipient-lead-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface);
+  color: var(--popup-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.popup-recipient-lead-pill.active {
+  background: var(--popup-chip-active-bg);
+  border-color: var(--popup-chip-active-border);
+  color: var(--popup-chip-active-text);
+}
+
 @media (prefers-color-scheme: dark) {
   .btn-quick-add-toggle {
     background: var(--popup-surface);
@@ -5385,6 +5660,49 @@ textarea:focus-visible,
 
   .popup-empty-reset-btn:hover {
     background: rgba(225, 29, 72, 0.2);
+    color: #ffe4e6;
+  }
+
+  .overdue-queue-section {
+    background: rgba(180, 83, 9, 0.16);
+    border-color: rgba(245, 158, 11, 0.45);
+    border-left-color: #f59e0b;
+  }
+
+  .overdue-queue-title,
+  .overdue-queue-count {
+    color: #fde68a;
+  }
+
+  .overdue-queue-count {
+    background: rgba(180, 83, 9, 0.35);
+    border-color: rgba(251, 191, 36, 0.55);
+  }
+
+  .celebration-card--overdue {
+    background: var(--popup-surface);
+    border-color: rgba(245, 158, 11, 0.5);
+  }
+
+  .badge-tag.overdue-pill {
+    background: rgba(180, 83, 9, 0.35);
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.55);
+  }
+
+  .card-date--overdue {
+    color: #fcd34d;
+  }
+
+  .card-custom-reminders-pill {
+    background: rgba(3, 105, 161, 0.25);
+    border-color: rgba(56, 189, 248, 0.4);
+    color: #bae6fd;
+  }
+
+  .btn-unsnooze-card {
+    background: rgba(225, 29, 72, 0.22);
+    border-color: #fb7185;
     color: #ffe4e6;
   }
 }

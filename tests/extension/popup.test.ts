@@ -5214,4 +5214,197 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       }
     });
   });
+
+  describe('Overdue queue, per-celebration snooze, and per-recipient lead-time overrides', () => {
+    function mountStatusFilterChips() {
+      const chipsWrap = env.document.createElement('div');
+      chipsWrap.id = 'statusFilterChips';
+      const statuses = [
+        { status: 'upcoming', label: 'Upcoming', active: true },
+        { status: 'overdue', label: 'Overdue', active: false },
+        { status: 'week', label: 'This Week', active: false },
+        { status: 'snoozed', label: 'Snoozed', active: false },
+        { status: 'sent', label: 'Sent', active: false },
+        { status: 'dismissed', label: 'Dismissed', active: false },
+      ];
+      statuses.forEach((s) => {
+        const btn = env.document.createElement('button');
+        btn.className = s.active ? 'status-filter-chip active' : 'status-filter-chip';
+        btn.dataset.status = s.status;
+        btn.setAttribute('data-status', s.status);
+        btn.setAttribute('aria-pressed', s.active ? 'true' : 'false');
+        btn.textContent = s.label;
+        chipsWrap.appendChild(btn);
+      });
+      const container = env.document.getElementById('celebrationsContainer')!;
+      container.insertBefore(chipsWrap, container.firstChild);
+      return chipsWrap;
+    }
+
+    it('renders pinned Overdue queue at top of Upcoming, formats relative past dates, and filters via Overdue chip', async () => {
+      const chipsWrap = mountStatusFilterChips();
+      const now = Date.now();
+      const mockEvents = [
+        {
+          id: 'evt-overdue-1',
+          calendarId: 'primary',
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          date: new Date(now - 2 * 86400000).toISOString(),
+          daysUntil: -2,
+          isOverdue: true,
+          overdueDays: 2,
+        },
+        {
+          id: 'evt-overdue-yesterday',
+          calendarId: 'primary',
+          recipientName: 'Jordan',
+          celebrationType: 'anniversary',
+          date: new Date(now - 1 * 86400000).toISOString(),
+          daysUntil: -1,
+          isOverdue: true,
+          overdueDays: 1,
+        },
+        {
+          id: 'evt-upcoming-3',
+          calendarId: 'primary',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: new Date(now + 3 * 86400000).toISOString(),
+          daysUntil: 3,
+        },
+      ];
+
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const overdueSection = listEl.querySelector('.overdue-queue-section');
+      expect(overdueSection).toBeTruthy();
+      expect(overdueSection!.textContent).toContain('Overdue');
+      expect(overdueSection!.textContent).toContain('2 days ago');
+      expect(overdueSection!.textContent).toContain('1 day ago');
+      // Badge includes 2 overdue + 1 upcoming = 3
+      expect(env.chrome.action._badgeText).toBe('3');
+
+      // Click Overdue chip -> shows only overdue cards
+      const overdueChip = chipsWrap.querySelector('[data-status="overdue"]')!;
+      overdueChip.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const overdueCards = listEl.querySelectorAll('.celebration-card');
+      expect(overdueCards).toHaveLength(2);
+      expect(overdueCards[0].classList.contains('celebration-card--overdue')).toBe(true);
+
+      // Reset filter back to Upcoming so shared module state stays clean for subsequent tests
+      const upcomingChip = chipsWrap.querySelector('[data-status="upcoming"]')!;
+      upcomingChip.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    });
+
+    it('snoozes a celebration via inline popover, decrements badge, and restores via Snoozed filter Unsnooze button', async () => {
+      const chipsWrap = mountStatusFilterChips();
+      const now = Date.now();
+      const mockEvents = [
+        {
+          id: 'evt-snooze-ui-1',
+          calendarId: 'primary',
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          date: new Date(now - 2 * 86400000).toISOString(),
+          daysUntil: -2,
+          isOverdue: true,
+          overdueDays: 2,
+        },
+        {
+          id: 'evt-snooze-ui-2',
+          calendarId: 'primary',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: new Date(now + 2 * 86400000).toISOString(),
+          daysUntil: 2,
+        },
+      ];
+
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
+      expect(env.chrome.action._badgeText).toBe('2');
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const firstCard = listEl.querySelector('.celebration-card')!;
+      const snoozeBtn = firstCard.querySelector('.card-snooze-btn')!;
+      expect(snoozeBtn).toBeTruthy();
+
+      // Open snooze popover
+      snoozeBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const popover = firstCard.querySelector('.card-snooze-popover')!;
+      expect(popover).toBeTruthy();
+      expect(popover.classList.contains('hidden')).toBe(false);
+
+      // Click Tonight preset
+      const tonightBtn = popover.querySelector('[data-snooze-preset="tonight"]')!;
+      tonightBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 25));
+
+      // Card is hidden from Upcoming and badge decremented to 1
+      expect(listEl.querySelectorAll('.celebration-card')).toHaveLength(1);
+      expect(env.chrome.action._badgeText).toBe('1');
+
+      // Switch to Snoozed filter -> Maya appears with Unsnooze button
+      const snoozedChip = chipsWrap.querySelector('[data-status="snoozed"]')!;
+      snoozedChip.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const snoozedCards = listEl.querySelectorAll('.celebration-card');
+      expect(snoozedCards).toHaveLength(1);
+      expect(snoozedCards[0].textContent).toContain('Maya');
+
+      const unsnoozeBtn = snoozedCards[0].querySelector('.btn-unsnooze-card')!;
+      expect(unsnoozeBtn).toBeTruthy();
+      unsnoozeBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 25));
+
+      // Badge increments back to 2 and Snoozed list is now empty
+      expect(env.chrome.action._badgeText).toBe('2');
+      expect(listEl.querySelectorAll('.celebration-card')).toHaveLength(0);
+
+      // Reset filter back to Upcoming
+      const upcomingChip = chipsWrap.querySelector('[data-status="upcoming"]')!;
+      upcomingChip.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    });
+
+    it('persists per-recipient custom reminder lead times in autogifter_recipient_profiles', async () => {
+      const now = Date.now();
+      const mockEvents = [
+        {
+          id: 'evt-lead-1',
+          calendarId: 'primary',
+          recipientName: 'Mom',
+          celebrationType: 'birthday',
+          date: new Date(now + 4 * 86400000).toISOString(),
+          daysUntil: 4,
+        },
+      ];
+
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const card = expandCard(listEl.querySelector('.celebration-card'));
+      const toggle = card.querySelector('.popup-custom-reminders-toggle')!;
+      expect(toggle).toBeTruthy();
+      expect(toggle.checked).toBe(false);
+
+      // Enable custom lead times for Mom
+      toggle.checked = true;
+      toggle.dispatchEvent(new MockEvent('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 25));
+
+      // Click 14d pill to add 14 days
+      const pill14 = card.querySelector('[data-lead-day="14"]')!;
+      expect(pill14).toBeTruthy();
+      pill14.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 25));
+
+      const profile = await storage.getRecipientProfile('Mom');
+      expect(profile).toBeTruthy();
+      expect(profile.reminderDays).toContain(14);
+      expect(card.querySelector('.card-custom-reminders-pill')).toBeTruthy();
+    });
+  });
 });

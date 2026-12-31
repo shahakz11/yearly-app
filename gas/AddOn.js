@@ -903,6 +903,110 @@ function saveUserReminderSettings(reminders) {
   } catch (_) {}
 }
 
+var RECIPIENT_REMINDERS_PROP_KEY = 'autogifter_recipient_reminders';
+
+function normalizeRecipientReminderKey(name) {
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (core && typeof core.normalizeRecipientKey === 'function') {
+    return core.normalizeRecipientKey(name);
+  }
+  if (name === null || name === undefined) return '';
+  return String(name)
+    .replace(/[’`]/g, "'")
+    .replace(/'s\b/gi, '')
+    .replace(/^[\s.,;:!?~*#_"'()[\]{}<>-]+|[\s.,;:!?~*#_"'()[\]{}<>-]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function sanitizeRecipientReminderDays(input) {
+  if (!Array.isArray(input) || input.length === 0) return null;
+  var seen = {};
+  var cleaned = [];
+  for (var i = 0; i < input.length; i++) {
+    var num = Number(input[i]);
+    if (!isFinite(num)) continue;
+    var rounded = Math.round(num);
+    if (rounded < 0 || rounded > 28) continue;
+    if (seen[rounded]) continue;
+    seen[rounded] = true;
+    cleaned.push(rounded);
+  }
+  if (cleaned.length === 0) return null;
+  cleaned.sort(function (a, b) {
+    return b - a;
+  });
+  return cleaned.slice(0, 5);
+}
+
+function getUserRecipientReminderOverrides(userPropsMap) {
+  var out = {};
+  try {
+    var raw = null;
+    if (userPropsMap && typeof userPropsMap === 'object') {
+      raw = userPropsMap[RECIPIENT_REMINDERS_PROP_KEY];
+    } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      raw = PropertiesService.getUserProperties().getProperty(RECIPIENT_REMINDERS_PROP_KEY);
+    }
+    if (raw) {
+      var parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        var keys = Object.keys(parsed);
+        for (var i = 0; i < keys.length; i++) {
+          var normKey = normalizeRecipientReminderKey(keys[i]);
+          if (!normKey) continue;
+          var days = sanitizeRecipientReminderDays(parsed[keys[i]]);
+          if (days) {
+            out[normKey] = days;
+          }
+        }
+      }
+    }
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      throw err;
+    }
+  }
+  return out;
+}
+
+function getRecipientReminderDays(recipientName, userPropsMap) {
+  var key = normalizeRecipientReminderKey(recipientName);
+  if (!key) return null;
+  var overrides = getUserRecipientReminderOverrides(userPropsMap);
+  return Array.isArray(overrides[key]) && overrides[key].length > 0 ? overrides[key].slice() : null;
+}
+
+function saveRecipientReminderDays(recipientName, reminderDays) {
+  var key = normalizeRecipientReminderKey(recipientName);
+  if (!key) return null;
+  var sanitized = sanitizeRecipientReminderDays(reminderDays);
+  var overrides = getUserRecipientReminderOverrides();
+  if (sanitized) {
+    overrides[key] = sanitized;
+  } else {
+    delete overrides[key];
+  }
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+      PropertiesService.getUserProperties().setProperty(
+        RECIPIENT_REMINDERS_PROP_KEY,
+        JSON.stringify(overrides)
+      );
+    }
+  } catch (_) {}
+  return sanitized ? sanitized.slice() : null;
+}
+
+function resolveEffectiveReminderDays(recipientName, fallbackReminders, userPropsMap) {
+  var override = getRecipientReminderDays(recipientName, userPropsMap);
+  if (override && override.length > 0) {
+    return override;
+  }
+  return Array.isArray(fallbackReminders) ? fallbackReminders.slice() : getUserReminderSettings();
+}
+
 /**
  * Returns the unified reminder preferences object from PropertiesService,
  * seamlessly migrating legacy users who only have `autogifter_reminders`.
@@ -2121,7 +2225,20 @@ function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
     prefsObj && typeof prefsObj === 'object'
       ? prefsObj
       : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
-  var list = Array.isArray(reminders) ? reminders : resolvedPrefs.reminders;
+  var recipientOverride = null;
+  if (prefsObj && typeof prefsObj === 'object') {
+    if (Array.isArray(prefsObj.recipientReminderDays)) {
+      recipientOverride = sanitizeRecipientReminderDays(prefsObj.recipientReminderDays);
+    } else if (typeof prefsObj.recipientName === 'string' && prefsObj.recipientName.trim()) {
+      recipientOverride = getRecipientReminderDays(prefsObj.recipientName, prefsObj.userPropsMap);
+    }
+  }
+  var list =
+    recipientOverride && recipientOverride.length > 0
+      ? recipientOverride
+      : Array.isArray(reminders)
+        ? reminders
+        : resolvedPrefs.reminders;
   if (resolvedPrefs.remindersMuted === true) {
     return {
       useDefault: false,
@@ -2182,7 +2299,20 @@ function remindersAlreadyMatch(event, reminders, prefs, timeZone) {
     prefsObj && typeof prefsObj === 'object'
       ? prefsObj
       : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
-  var list = Array.isArray(reminders) ? reminders : resolvedPrefs.reminders;
+  var recipientOverride = null;
+  if (prefsObj && typeof prefsObj === 'object') {
+    if (Array.isArray(prefsObj.recipientReminderDays)) {
+      recipientOverride = sanitizeRecipientReminderDays(prefsObj.recipientReminderDays);
+    } else if (typeof prefsObj.recipientName === 'string' && prefsObj.recipientName.trim()) {
+      recipientOverride = getRecipientReminderDays(prefsObj.recipientName, prefsObj.userPropsMap);
+    }
+  }
+  var list =
+    recipientOverride && recipientOverride.length > 0
+      ? recipientOverride
+      : Array.isArray(reminders)
+        ? reminders
+        : resolvedPrefs.reminders;
   var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
   var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
   var isMuted = resolvedPrefs.remindersMuted === true;
@@ -2537,7 +2667,9 @@ function enrichCalendarEvent(
   var recipientName = classification.recipientName || 'Friend';
   var celebrationType = classification.celebrationType || 'birthday';
   var occasionCategory = classification.occasionCategory || celebrationType;
-  var reminderDays = Array.isArray(customReminders) ? customReminders : getUserReminderSettings();
+  var reminderDays = Array.isArray(customReminders)
+    ? customReminders
+    : resolveEffectiveReminderDays(recipientName, getUserReminderSettings());
 
   var targetCalId = calendarId || event._calendarId || (cal && cal.id) || 'primary';
   var targetEventId = event.id || eventId;
@@ -8036,7 +8168,7 @@ function scanCelebrationsInWindow(core, options) {
   var ignoredEvents = Array.isArray(opts.ignoredEvents) ? opts.ignoredEvents : getIgnoredEvents();
 
   var now = new Date();
-  var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
   var future = new Date(now.getTime() + windowDays * 24 * 60 * 60 * 1000);
 
   var scannedCount = 0;
@@ -9348,7 +9480,7 @@ function testEnrichmentInEditor() {
   );
 
   var now = new Date();
-  var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
   var future = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
   logAddOnInfo('✓ Scanning range: ' + startDate.toDateString() + ' to ' + future.toDateString());
 
@@ -9468,6 +9600,12 @@ if (typeof module !== 'undefined' && module.exports) {
     onViewHealthLogsCard: onViewHealthLogsCard,
     getUserReminderSettings: getUserReminderSettings,
     saveUserReminderSettings: saveUserReminderSettings,
+    RECIPIENT_REMINDERS_PROP_KEY: RECIPIENT_REMINDERS_PROP_KEY,
+    sanitizeRecipientReminderDays: sanitizeRecipientReminderDays,
+    getUserRecipientReminderOverrides: getUserRecipientReminderOverrides,
+    getRecipientReminderDays: getRecipientReminderDays,
+    saveRecipientReminderDays: saveRecipientReminderDays,
+    resolveEffectiveReminderDays: resolveEffectiveReminderDays,
     getUserReminderPreferences: getUserReminderPreferences,
     saveUserReminderPreferences: saveUserReminderPreferences,
     RECIPIENT_REGION_PROP_KEY: RECIPIENT_REGION_PROP_KEY,
@@ -9529,6 +9667,7 @@ if (typeof module !== 'undefined' && module.exports) {
     forceReauthorization: forceReauthorization,
     listAllCalendarListEntries: listAllCalendarListEntries,
     listEventsInRange: listEventsInRange,
+    scanCelebrationsInWindow: scanCelebrationsInWindow,
     EVENTS_LIST_MAX_RESULTS: EVENTS_LIST_MAX_RESULTS,
     EVENTS_LIST_FIELDS: EVENTS_LIST_FIELDS,
     CALENDAR_LIST_MAX_RESULTS: CALENDAR_LIST_MAX_RESULTS,

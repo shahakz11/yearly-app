@@ -1576,3 +1576,81 @@ describe('Background sync failure cache preservation, cooldown bypass, and timeo
     expect(recoveryRes.data.sync.events[0].id).toBe('evt-after-timeout');
   });
 });
+
+describe('Overdue badge counts and snooze wake alarms (extension/background.js)', () => {
+  let env: ReturnType<typeof setupMockEnvironment>;
+  let bg: any;
+  let mockStorage: any;
+
+  function loadBackground(storageOverride?: any) {
+    jest.resetModules();
+    delete (global as any).AutoGifterStorage;
+    (global as any).AutoGifterStorage =
+      storageOverride !== undefined ? storageOverride : mockStorage;
+    return require('../../extension/background.js');
+  }
+
+  beforeEach(() => {
+    env = setupMockEnvironment();
+    mockStorage = {
+      fetchCalendarEventsViaOAuth: jest.fn().mockResolvedValue({
+        ok: true,
+        data: { status: 'ok', sync: { events: [] } },
+      }),
+      saveSettings: jest.fn().mockResolvedValue({}),
+      clearExpiredSnoozes: jest.fn().mockResolvedValue({ active: {}, removedKeys: [] }),
+    };
+    bg = loadBackground();
+  });
+
+  afterEach(() => {
+    delete (global as any).AutoGifterStorage;
+    jest.restoreAllMocks();
+  });
+
+  it('includes overdue celebrations (-7..-1) and upcoming (0..7) in badge count while excluding <-7 and snoozed items', () => {
+    const events = [
+      { id: 'too-old', calendarId: 'primary', daysUntil: -8 },
+      { id: 'overdue-3', calendarId: 'primary', daysUntil: -3 },
+      { id: 'overdue-snoozed', calendarId: 'primary', daysUntil: -1 },
+      { id: 'today', calendarId: 'primary', daysUntil: 0 },
+      { id: 'upcoming-5', calendarId: 'primary', daysUntil: 5 },
+      { id: 'upcoming-snoozed', calendarId: 'primary', daysUntil: 2 },
+      { id: 'far-15', calendarId: 'primary', daysUntil: 15 },
+    ];
+    const snoozedMap = {
+      'primary::overdue-snoozed': { wakeAt: Date.now() + 60_000 },
+      'primary::upcoming-snoozed': { wakeAt: Date.now() + 60_000 },
+    };
+
+    bg.updateToolbarBadge(events, {}, { snoozedEvents: snoozedMap });
+    // Counts: overdue-3, today, upcoming-5 => 3
+    expect(env.chrome.action._badgeText).toBe('3');
+  });
+
+  it('handles yearly_snooze_wake_* alarms by pruning expired snoozes and recalculating badge', async () => {
+    env.chrome.storage._localMap.autogifter_cached_celebrations = [
+      { id: 'evt-woke', calendarId: 'primary', recipientName: 'Maya', daysUntil: -2 },
+      { id: 'evt-still-snoozed', calendarId: 'primary', recipientName: 'Alex', daysUntil: 1 },
+    ];
+    env.chrome.storage._localMap[bg.SNOOZED_EVENTS_KEY] = {
+      'primary::evt-woke': { wakeAt: Date.now() - 5000 },
+      'primary::evt-still-snoozed': { wakeAt: Date.now() + 3600_000 },
+    };
+    mockStorage.clearExpiredSnoozes = jest.fn(async () => {
+      const remaining = {
+        'primary::evt-still-snoozed': { wakeAt: Date.now() + 3600_000 },
+      };
+      env.chrome.storage._localMap[bg.SNOOZED_EVENTS_KEY] = remaining;
+      return { remaining, clearedKeys: ['primary::evt-woke'] };
+    });
+
+    env.chrome.alarms.onAlarm._trigger({
+      name: `${bg.SNOOZE_ALARM_PREFIX}primary__evt-woke`,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(mockStorage.clearExpiredSnoozes).toHaveBeenCalled();
+    expect(env.chrome.action._badgeText).toBe('1');
+  });
+});

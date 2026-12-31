@@ -824,11 +824,14 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(storage.computeDaysUntilLocalDate('2026-11-02', earlyFallBack)).toBe(1);
   });
 
-  it('excludes past events (negative daysUntil) returned by padded timeMin window and emits stage-based onProgress callbacks', async () => {
+  it('retains overdue events within 7 days, excludes events older than 7 days, and emits stage-based onProgress callbacks', async () => {
     mockChrome.identity.getAuthToken.mockImplementation(
       (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
     );
     const now = new Date();
+    const eightDaysAgo = storage.formatLocalDateString(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - 8)
+    );
     const yesterday = storage.formatLocalDateString(
       new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
     );
@@ -849,6 +852,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       if (url.includes('/calendars/primary/events?') && (!opts?.method || opts.method === 'GET')) {
         return makeResponse(200, {
           items: [
+            { id: 'evt-too-old', summary: "Old's Birthday", start: { date: eightDaysAgo } },
             { id: 'evt-yesterday', summary: "Past's Birthday", start: { date: yesterday } },
             { id: 'evt-today', summary: "Today's Birthday", start: { date: today } },
             { id: 'evt-future', summary: "Future's Anniversary", start: { date: inThreeDays } },
@@ -870,12 +874,19 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(res.source).toBe('oauth');
     expect(res.stale).toBe(false);
     expect(typeof res.lastSyncedAt).toBe('number');
-    // Yesterday's event must be excluded; today (0) and future (3) retained
-    expect(res.data.sync.events.map((e: any) => e.id)).toEqual(['evt-today', 'evt-future']);
-    expect(res.data.sync.events[0].daysUntil).toBe(0);
-    expect(res.data.sync.events[1].daysUntil).toBe(3);
+    // Events older than 7 days must be excluded; yesterday (-1, overdue), today (0), and future (3) retained
+    expect(res.data.sync.events.map((e: any) => e.id)).toEqual([
+      'evt-yesterday',
+      'evt-today',
+      'evt-future',
+    ]);
+    expect(res.data.sync.events[0].daysUntil).toBe(-1);
+    expect(res.data.sync.events[0].isOverdue).toBe(true);
+    expect(res.data.sync.events[0].overdueDays).toBe(1);
+    expect(res.data.sync.events[1].daysUntil).toBe(0);
+    expect(res.data.sync.events[2].daysUntil).toBe(3);
 
-    // Verify stage-based progress sequence: auth -> fetching -> enriching (1/2, 2/2) -> complete
+    // Verify stage-based progress sequence: auth -> fetching -> enriching (1/3, 2/3, 3/3) -> complete
     const stages = progressUpdates.map((p) => p.stage);
     expect(stages).toContain('auth');
     expect(stages).toContain('fetching');
@@ -886,15 +897,15 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
     expect(enrichingSteps).toHaveLength(2);
     expect(enrichingSteps[0]).toMatchObject({
       current: 1,
-      total: 2,
+      total: 3,
       indeterminate: false,
-      label: 'Enriching 1 of 2 celebrations',
+      label: 'Enriching 1 of 3 celebrations',
     });
     expect(enrichingSteps[1]).toMatchObject({
-      current: 2,
-      total: 2,
+      current: 3,
+      total: 3,
       indeterminate: false,
-      label: 'Enriching 2 of 2 celebrations',
+      label: 'Enriching 3 of 3 celebrations',
     });
   });
 
@@ -3889,6 +3900,286 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe('Overdue 7-day lookback, snooze presets, and per-recipient reminder lead-time overrides', () => {
+    it('retains overdue events up to 7 days ago and excludes events 8+ days ago with 7-day timeMin lookback', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('overdue-token')
+      );
+
+      const now = new Date();
+      const formatDateOffset = (offsetDays: number) => {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays);
+        return storage.formatLocalDateString(d);
+      };
+
+      const capturedUrls: string[] = [];
+      (global as any).fetch = jest.fn(async (url: string) => {
+        capturedUrls.push(url);
+        if (url.includes('/users/me/calendarList')) {
+          return {
+            ok: true,
+            status: 200,
+            headers: { get: () => null },
+            json: async () => ({
+              items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            items: [
+              {
+                id: 'evt-8-days-ago',
+                summary: "Old's Birthday",
+                start: { date: formatDateOffset(-8) },
+              },
+              {
+                id: 'evt-7-days-ago',
+                summary: "Boundary's Birthday",
+                start: { date: formatDateOffset(-7) },
+              },
+              {
+                id: 'evt-2-days-ago',
+                summary: "Maya's Birthday",
+                start: { date: formatDateOffset(-2) },
+              },
+              {
+                id: 'evt-tomorrow',
+                summary: "Liam's Birthday",
+                start: { date: formatDateOffset(1) },
+              },
+            ],
+          }),
+        };
+      });
+
+      const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+      expect(res.ok).toBe(true);
+      expect(res.data.sync.events.map((e: any) => e.id)).toEqual([
+        'evt-7-days-ago',
+        'evt-2-days-ago',
+        'evt-tomorrow',
+      ]);
+      expect(res.data.sync.events[0]).toMatchObject({
+        daysUntil: -7,
+        isOverdue: true,
+        overdueDays: 7,
+      });
+      expect(res.data.sync.events[1]).toMatchObject({
+        daysUntil: -2,
+        isOverdue: true,
+        overdueDays: 2,
+      });
+      expect(res.data.sync.events[2]).toMatchObject({
+        daysUntil: 1,
+        isOverdue: false,
+        overdueDays: 0,
+      });
+
+      const eventsUrl = capturedUrls.find((u) => u.includes('/events?'));
+      expect(eventsUrl).toBeDefined();
+      const parsedUrl = new URL(eventsUrl!);
+      const timeMin = new Date(parsedUrl.searchParams.get('timeMin') || '').getTime();
+      const diffDays = (Date.now() - timeMin) / (24 * 60 * 60 * 1000);
+      expect(diffDays).toBeGreaterThanOrEqual(6.5);
+      expect(diffDays).toBeLessThanOrEqual(8.5);
+    });
+
+    it('computes snooze wake times for tonight, tomorrow at alertHour, and custom date', () => {
+      const morning = new Date(2026, 4, 10, 10, 0, 0, 0);
+      const tonightWake = storage.computeSnoozeWakeTime('tonight', { now: morning });
+      const tonightDate = new Date(tonightWake);
+      expect(tonightDate.getFullYear()).toBe(2026);
+      expect(tonightDate.getMonth()).toBe(4);
+      expect(tonightDate.getDate()).toBe(10);
+      expect(tonightDate.getHours()).toBe(19);
+
+      const lateNight = new Date(2026, 4, 10, 21, 0, 0, 0);
+      const nextTonightWake = storage.computeSnoozeWakeTime('tonight', { now: lateNight });
+      expect(new Date(nextTonightWake).getDate()).toBe(11);
+      expect(new Date(nextTonightWake).getHours()).toBe(19);
+
+      const tomorrowWake = storage.computeSnoozeWakeTime('tomorrow', {
+        now: morning,
+        alertHour: 9,
+      });
+      const tomorrowDate = new Date(tomorrowWake);
+      expect(tomorrowDate.getDate()).toBe(11);
+      expect(tomorrowDate.getHours()).toBe(9);
+
+      const customWake = storage.computeSnoozeWakeTime('custom', {
+        now: morning,
+        alertHour: 11,
+        customDate: '2026-05-15',
+      });
+      const customDate = new Date(customWake);
+      expect(customDate.getFullYear()).toBe(2026);
+      expect(customDate.getMonth()).toBe(4);
+      expect(customDate.getDate()).toBe(15);
+      expect(customDate.getHours()).toBe(11);
+    });
+
+    it('persists snoozed events, schedules/clears chrome.alarms, prunes expired snoozes, and clears on ignore/sent', async () => {
+      const createdAlarms: Array<{ name: string; info: any }> = [];
+      const clearedAlarms: string[] = [];
+      mockChrome.alarms = {
+        create: jest.fn((name: string, info: any) => {
+          createdAlarms.push({ name, info });
+        }),
+        clear: jest.fn((name: string, cb?: (wasCleared: boolean) => void) => {
+          clearedAlarms.push(name);
+          if (cb) cb(true);
+        }),
+      };
+
+      const futureWake = Date.now() + 3600_000;
+      const snoozeRes = await storage.snoozeEvent(
+        { id: 'evt-snooze-1', calendarId: 'primary', recipientName: 'Maya' },
+        { preset: 'tonight', wakeAt: futureWake }
+      );
+      expect(snoozeRes).toMatchObject({
+        eventId: 'evt-snooze-1',
+        preset: 'tonight',
+        wakeAt: futureWake,
+      });
+      expect(createdAlarms).toHaveLength(1);
+      expect(createdAlarms[0].name).toContain(storage.SNOOZE_ALARM_PREFIX);
+      expect(createdAlarms[0].info).toEqual({ when: futureWake });
+
+      const active = await storage.getSnoozedEvents();
+      expect(storage.isEventSnoozed({ id: 'evt-snooze-1', calendarId: 'primary' }, active)).toBe(
+        true
+      );
+
+      // Marking celebration sent clears its snooze and alarm immediately
+      await storage.markCelebrationSent({
+        id: 'evt-snooze-1',
+        calendarId: 'primary',
+        recipientName: 'Maya',
+        date: '2026-05-10',
+      });
+      expect(clearedAlarms).toContain(createdAlarms[0].name);
+      const afterSent = await storage.getSnoozedEvents();
+      expect(storage.isEventSnoozed({ id: 'evt-snooze-1', calendarId: 'primary' }, afterSent)).toBe(
+        false
+      );
+
+      // Dismissing/ignoring a snoozed celebration clears its snooze immediately
+      await storage.snoozeEvent(
+        { id: 'evt-snooze-2', calendarId: 'primary' },
+        { preset: 'tomorrow', wakeAt: futureWake }
+      );
+      await storage.ignoreEvent('evt-snooze-2', 'primary');
+      const afterIgnore = await storage.getSnoozedEvents();
+      expect(
+        storage.isEventSnoozed({ id: 'evt-snooze-2', calendarId: 'primary' }, afterIgnore)
+      ).toBe(false);
+
+      // Expired snoozes are pruned by clearExpiredSnoozes
+      localStore[storage.SNOOZED_EVENTS_KEY] = {
+        'evt-expired': {
+          eventKey: 'evt-expired',
+          eventId: 'evt-expired',
+          calendarId: 'primary',
+          preset: 'tonight',
+          snoozedAt: Date.now() - 7200_000,
+          wakeAt: Date.now() - 1000,
+          alarmName: `${storage.SNOOZE_ALARM_PREFIX}evt-expired`,
+        },
+      };
+      const pruneRes = await storage.clearExpiredSnoozes();
+      expect(pruneRes.clearedKeys).toEqual(['evt-expired']);
+      expect(pruneRes.remaining).toEqual({});
+    });
+
+    it('persists per-recipient reminderDays overrides and prefers them over global defaults when enriching or building payloads', async () => {
+      await storage.saveSettings({
+        enableReminders: true,
+        reminders: [7, 1],
+        alertHour: 11,
+        reminderChannel: 'popup',
+      });
+
+      const saved = await storage.saveRecipientProfile('Mom', {
+        notes: 'Loves lilies',
+        reminderDays: [14, 7, 3, 0],
+      });
+      expect(saved.reminderDays).toEqual([14, 7, 3, 0]);
+
+      // Clearing reminderDays reverts to global defaults and omits the field
+      const defaultResolved = storage.resolveEffectiveReminderDays(
+        'NoOverridePerson',
+        { reminders: [7, 1] },
+        { nooverrideperson: { notes: 'No override' } }
+      );
+      expect(defaultResolved).toEqual([7, 1]);
+
+      const overrideResolved = storage.resolveEffectiveReminderDays(
+        'Mom',
+        { reminders: [7, 1] },
+        { mom: saved }
+      );
+      expect(overrideResolved).toEqual([14, 7, 3, 0]);
+
+      const payloadRes = storage.buildCelebrationEventPayload(
+        {
+          recipientName: 'Mom',
+          occasion: 'birthday',
+          month: 9,
+          day: 12,
+          repeatYearly: true,
+        },
+        {
+          reminders: [7, 1],
+          alertHour: 10,
+          reminderChannel: 'popup',
+          recipientReminderDays: saved.reminderDays,
+        }
+      );
+      expect(payloadRes.ok).toBe(true);
+      expect(payloadRes.payload.reminders.useDefault).toBe(false);
+      // 4 days: 14, 7, 3, 0
+      expect(payloadRes.payload.reminders.overrides).toHaveLength(4);
+      expect(payloadRes.payload.reminders.overrides.map((o: any) => o.minutes)).toContain(
+        14 * 1440 - 10 * 60
+      );
+
+      // enrichCalendarEvent uses recipient profile override when writing reminders
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('token-123')
+      );
+      let patchedBody: any = null;
+      (global as any).fetch = jest.fn(async (_url: string, init: any) => {
+        patchedBody = JSON.parse(init.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: 'evt-mom-1' }),
+        };
+      });
+
+      const enrichRes = await storage.enrichCalendarEvent({
+        id: 'evt-mom-1',
+        calendarId: 'primary',
+        summary: "Mom's Birthday",
+        recipientName: 'Mom',
+        occasion: 'birthday',
+        description: '',
+        start: { date: '2026-09-12' },
+      });
+      expect(enrichRes.ok).toBe(true);
+      expect(patchedBody).toBeTruthy();
+      expect(patchedBody.reminders.overrides).toHaveLength(4);
+
+      // Clearing override restores global defaults
+      const cleared = await storage.saveRecipientProfile('Mom', { reminderDays: null });
+      expect(cleared.reminderDays).toBeUndefined();
     });
   });
 });

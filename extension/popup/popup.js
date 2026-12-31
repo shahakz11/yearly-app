@@ -342,6 +342,216 @@
       return false;
     }
 
+    var OVERDUE_LOOKBACK_DAYS = 7;
+    var snoozedEventsMap = {};
+    var openSnoozePopoverKey = null;
+
+    function getEffectiveDaysUntil(item) {
+      if (!item) return null;
+      if (typeof item.daysUntil === 'number' && isFinite(item.daysUntil)) {
+        return item.daysUntil;
+      }
+      var rawDate = item.date || item.eventDate || '';
+      if (!rawDate) return null;
+      return computeDynamicDaysUntil(rawDate, item.now);
+    }
+
+    function getSnoozeKeyForCelebration(item) {
+      if (!item) return '';
+      var storage = null;
+      try {
+        storage = getStorage();
+      } catch (_) {}
+      if (storage && typeof storage.getSnoozeEventKey === 'function') {
+        return storage.getSnoozeEventKey(item);
+      }
+      var directId = String(item.eventKey || item.id || item.eventId || '').trim();
+      if (directId) return directId;
+      var normName = normalizeProfileRecipientKey(
+        item.recipientName || item.rawTitle || item.title
+      );
+      var dateStr = String(item.date || item.eventDate || '').trim();
+      return normName && dateStr ? normName + '|' + dateStr : normName;
+    }
+
+    function getCelebrationSnoozeRecord(item) {
+      if (!item || !snoozedEventsMap || typeof snoozedEventsMap !== 'object') return null;
+      var key = getSnoozeKeyForCelebration(item);
+      if (!key) return null;
+      var rec = snoozedEventsMap[key];
+      if (!rec || typeof rec.wakeAt !== 'number') return null;
+      if (rec.wakeAt <= Date.now()) {
+        delete snoozedEventsMap[key];
+        return null;
+      }
+      return rec;
+    }
+
+    function isCelebrationSnoozed(item) {
+      return Boolean(getCelebrationSnoozeRecord(item));
+    }
+
+    function isCelebrationOverdue(item) {
+      if (!item) return false;
+      if (isCelebrationSent(item) || isCelebrationDismissed(item) || isCelebrationSnoozed(item)) {
+        return false;
+      }
+      var daysUntil = getEffectiveDaysUntil(item);
+      return daysUntil !== null && daysUntil < 0 && daysUntil >= -OVERDUE_LOOKBACK_DAYS;
+    }
+
+    function getCelebrationOverdueDays(item) {
+      if (!item) return 0;
+      var daysUntil = getEffectiveDaysUntil(item);
+      if (daysUntil !== null && daysUntil < 0) {
+        return Math.abs(daysUntil);
+      }
+      return typeof item.overdueDays === 'number' && item.overdueDays > 0 ? item.overdueDays : 0;
+    }
+
+    function formatAlertHourShort(hour) {
+      var h = typeof hour === 'number' && isFinite(hour) ? Math.round(hour) : 11;
+      if (h < 0 || h > 23) h = 11;
+      var suffix = h >= 12 ? 'PM' : 'AM';
+      var display = h % 12;
+      if (display === 0) display = 12;
+      return display + ':00 ' + suffix;
+    }
+
+    function formatSnoozeWakeLabel(record) {
+      if (!record || typeof record.wakeAt !== 'number') return 'Snoozed';
+      var dt = new Date(record.wakeAt);
+      if (isNaN(dt.getTime())) return 'Snoozed';
+      var now = new Date();
+      var timeStr = formatAlertHourShort(dt.getHours());
+      if (
+        dt.getFullYear() === now.getFullYear() &&
+        dt.getMonth() === now.getMonth() &&
+        dt.getDate() === now.getDate()
+      ) {
+        return 'Tonight, ' + timeStr;
+      }
+      var tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      if (
+        dt.getFullYear() === tomorrow.getFullYear() &&
+        dt.getMonth() === tomorrow.getMonth() &&
+        dt.getDate() === tomorrow.getDate()
+      ) {
+        return 'Tomorrow, ' + timeStr;
+      }
+      var months = [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ];
+      return months[dt.getMonth()] + ' ' + dt.getDate() + ', ' + timeStr;
+    }
+
+    async function loadSnoozedEvents() {
+      try {
+        var storage = getStorage();
+        if (storage && typeof storage.clearExpiredSnoozes === 'function') {
+          var pruned = await storage.clearExpiredSnoozes(Date.now());
+          snoozedEventsMap = (pruned && pruned.remaining) || {};
+        } else if (storage && typeof storage.getSnoozedEvents === 'function') {
+          var map = await storage.getSnoozedEvents();
+          snoozedEventsMap = map && typeof map === 'object' ? map : {};
+        }
+      } catch (_) {
+        snoozedEventsMap = {};
+      }
+      return snoozedEventsMap;
+    }
+
+    async function handleSnoozeCelebration(item, preset, customDate) {
+      if (!item) return null;
+      var storage = null;
+      try {
+        storage = getStorage();
+      } catch (_) {}
+      var alertHour =
+        currentSettings && typeof currentSettings.alertHour === 'number'
+          ? currentSettings.alertHour
+          : 11;
+      var record = null;
+      if (storage && typeof storage.snoozeEvent === 'function') {
+        record = await storage.snoozeEvent(item, preset, {
+          alertHour: alertHour,
+          customDate: customDate,
+        });
+      } else {
+        var key = getSnoozeKeyForCelebration(item);
+        if (!key) return null;
+        var now = new Date();
+        var wakeAt =
+          preset === 'tomorrow'
+            ? new Date(
+                now.getFullYear(),
+                now.getMonth(),
+                now.getDate() + 1,
+                alertHour,
+                0,
+                0,
+                0
+              ).getTime()
+            : new Date(now.getFullYear(), now.getMonth(), now.getDate(), 19, 0, 0, 0).getTime();
+        if (wakeAt <= now.getTime()) wakeAt += 24 * 60 * 60 * 1000;
+        record = {
+          eventKey: key,
+          eventId: item.id || key,
+          recipientName: item.recipientName || '',
+          date: item.date || item.eventDate || '',
+          preset: preset,
+          snoozedAt: now.getTime(),
+          wakeAt: wakeAt,
+        };
+      }
+      if (!record) return null;
+      snoozedEventsMap[record.eventKey] = record;
+      openSnoozePopoverKey = null;
+      if (expandedCelebrationId && expandedCelebrationId === getCelebrationItemKey(item)) {
+        expandedCelebrationId = null;
+      }
+      syncToolbarBadge(currentSettings);
+      renderCelebrationsPage();
+      var recipientLabel = item.recipientName || item.rawTitle || 'Event';
+      showUndoToast(
+        "Snoozed '" + recipientLabel + "' until " + formatSnoozeWakeLabel(record),
+        async function () {
+          await handleUnsnoozeCelebration(item);
+        }
+      );
+      return record;
+    }
+
+    async function handleUnsnoozeCelebration(item) {
+      if (!item) return;
+      var key = getSnoozeKeyForCelebration(item);
+      if (key && snoozedEventsMap[key]) {
+        delete snoozedEventsMap[key];
+      }
+      var storage = null;
+      try {
+        storage = getStorage();
+      } catch (_) {}
+      if (storage && typeof storage.unsnoozeEvent === 'function') {
+        try {
+          await storage.unsnoozeEvent(item);
+        } catch (_) {}
+      }
+      syncToolbarBadge(currentSettings);
+      renderCelebrationsPage();
+    }
+
     function syncToolbarBadge(settings) {
       if (typeof chrome === 'undefined' || !chrome.action || !chrome.action.setBadgeText) {
         return;
@@ -352,13 +562,15 @@
       }
       var list = Array.isArray(loadedCelebrations) ? loadedCelebrations : [];
       var upcomingCount = list.filter(function (e) {
+        var daysUntil = getEffectiveDaysUntil(e);
         return (
           e &&
-          typeof e.daysUntil === 'number' &&
-          e.daysUntil >= 0 &&
-          e.daysUntil <= 7 &&
+          typeof daysUntil === 'number' &&
+          daysUntil >= -OVERDUE_LOOKBACK_DAYS &&
+          daysUntil <= 7 &&
           !isCelebrationSent(e) &&
-          !isCelebrationDismissed(e)
+          !isCelebrationDismissed(e) &&
+          !isCelebrationSnoozed(e)
         );
       }).length;
       chrome.action.setBadgeText({ text: upcomingCount > 0 ? String(upcomingCount) : '' });
@@ -816,8 +1028,10 @@
         countdownText = 'Tomorrow';
       } else if (daysUntil > 1) {
         countdownText = 'In ' + daysUntil + ' days';
+      } else if (daysUntil === -1) {
+        countdownText = '1 day ago';
       } else {
-        countdownText = 'Passed';
+        countdownText = Math.abs(daysUntil) + ' days ago';
       }
       return shortDate + ' · ' + countdownText;
     }
@@ -1454,6 +1668,10 @@
           : (core && core.DEFAULT_GIFT_CARD_AMOUNT) || 25;
 
       var itemKey = getCelebrationItemKey(item);
+      var snoozeRecord = !isGiftSent ? getCelebrationSnoozeRecord(item) : null;
+      var isSnoozedCard = Boolean(snoozeRecord);
+      var isOverdueCard = !isGiftSent && !isSnoozedCard && isCelebrationOverdue(item);
+      var overdueDaysCount = isOverdueCard ? getCelebrationOverdueDays(item) : 0;
       var isExpanded =
         !isGiftSent && expandedCelebrationId !== null && expandedCelebrationId === itemKey;
       var panelId = 'celebration-panel-' + String(itemKey).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -1462,12 +1680,16 @@
       card.className =
         'celebration-card' +
         (isGiftSent ? ' celebration-card--sent' : '') +
+        (isOverdueCard ? ' celebration-card--overdue' : '') +
+        (isSnoozedCard ? ' celebration-card--snoozed' : '') +
         (isExpanded ? ' celebration-card--expanded' : '');
       card.dataset.id = item.id || '';
       card.dataset.itemKey = itemKey;
       card.dataset.suggestedBrand = selectedBrandId;
       card.dataset.selectedAmount = String(selectedAmount);
       card.dataset.giftSent = isGiftSent ? 'true' : 'false';
+      card.dataset.overdue = isOverdueCard ? 'true' : 'false';
+      card.dataset.snoozed = isSnoozedCard ? 'true' : 'false';
 
       // Card Top / Header
       var recipientInfo = document.createElement('div');
@@ -1475,14 +1697,37 @@
       var nameHeading = document.createElement('h3');
       nameHeading.textContent = recipientName;
       var dateSpan = document.createElement('span');
-      dateSpan.className = 'card-date';
+      dateSpan.className = 'card-date' + (isOverdueCard ? ' card-date--overdue' : '');
       var dateText = formatCelebrationDateLabel(item, item.now);
-      if (item.calendarName) {
+      if (isOverdueCard && dateText.indexOf('day') === -1) {
+        var overdueText = overdueDaysCount === 1 ? '1 day ago' : overdueDaysCount + ' days ago';
+        dateText = dateText === 'Date unavailable' ? overdueText : dateText + ' · ' + overdueText;
+      }
+      if (isSnoozedCard && snoozeRecord) {
+        dateText += ' · Snoozed until ' + formatSnoozeWakeLabel(snoozeRecord);
+      } else if (item.calendarName) {
         dateText += ' · ' + item.calendarName;
       }
       dateSpan.textContent = dateText;
       recipientInfo.appendChild(nameHeading);
       recipientInfo.appendChild(dateSpan);
+
+      var cardInitialProfile = getLoadedRecipientProfile(recipientName);
+      var cardHeaderCustomLeadPill = document.createElement('span');
+      cardHeaderCustomLeadPill.className = 'card-custom-reminders-pill hidden';
+      function syncCardHeaderCustomLeadPill(daysArr) {
+        if (Array.isArray(daysArr) && daysArr.length > 0) {
+          var labels = daysArr.map(function (d) {
+            return d === 0 ? 'Same day' : d + 'd';
+          });
+          setIconText(cardHeaderCustomLeadPill, '🔔', labels.join(', '));
+          cardHeaderCustomLeadPill.classList.remove('hidden');
+        } else {
+          cardHeaderCustomLeadPill.classList.add('hidden');
+        }
+      }
+      syncCardHeaderCustomLeadPill(cardInitialProfile && cardInitialProfile.reminderDays);
+      recipientInfo.appendChild(cardHeaderCustomLeadPill);
 
       var typeBadge = document.createElement('span');
       if (isGiftSent) {
@@ -1588,9 +1833,17 @@
 
       var topRight = document.createElement('div');
       topRight.className = 'card-top-right';
-      topRight.appendChild(typeBadge);
+      if (isOverdueCard) {
+        var overdueBadge = document.createElement('span');
+        overdueBadge.className = 'badge-tag overdue-pill';
+        overdueBadge.textContent =
+          overdueDaysCount === 1 ? '1 day ago' : overdueDaysCount + ' days ago';
+        topRight.appendChild(overdueBadge);
+      } else {
+        topRight.appendChild(typeBadge);
+      }
 
-      if (isMilestone) {
+      if (isMilestone && !isOverdueCard) {
         var milestonePill = document.createElement('span');
         milestonePill.className = 'badge-tag milestone milestone-pill';
         setIconText(milestonePill, '✨', 'Milestone');
@@ -1606,8 +1859,163 @@
       accordionTrigger.appendChild(topRight);
 
       accordionHeader.appendChild(accordionTrigger);
+
+      var snoozePopover = null;
+      if (isSnoozedCard) {
+        var unsnoozeBtn = document.createElement('button');
+        unsnoozeBtn.type = 'button';
+        unsnoozeBtn.className = 'btn-unsnooze-card';
+        unsnoozeBtn.dataset.action = 'unsnooze';
+        unsnoozeBtn.textContent = 'Unsnooze';
+        unsnoozeBtn.setAttribute('aria-label', 'Unsnooze ' + recipientName);
+        unsnoozeBtn.addEventListener('click', function (e) {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          handleUnsnoozeCelebration(item);
+        });
+        accordionHeader.appendChild(unsnoozeBtn);
+      } else {
+        var snoozeBtn = document.createElement('button');
+        snoozeBtn.type = 'button';
+        snoozeBtn.className = 'card-snooze-btn';
+        snoozeBtn.dataset.action = 'snooze';
+        snoozeBtn.textContent = '⏰';
+        snoozeBtn.title = 'Snooze reminder';
+        snoozeBtn.setAttribute('aria-label', 'Snooze ' + dismissTitle);
+        snoozeBtn.setAttribute('aria-haspopup', 'menu');
+        snoozeBtn.setAttribute(
+          'aria-expanded',
+          openSnoozePopoverKey === itemKey ? 'true' : 'false'
+        );
+
+        snoozePopover = document.createElement('div');
+        snoozePopover.className =
+          'card-snooze-popover' + (openSnoozePopoverKey === itemKey ? '' : ' hidden');
+        snoozePopover.setAttribute('role', 'menu');
+        snoozePopover.setAttribute('aria-label', 'Snooze options for ' + recipientName);
+
+        var popoverTitle = document.createElement('div');
+        popoverTitle.className = 'snooze-popover-title';
+        popoverTitle.textContent = 'Snooze reminder until...';
+        snoozePopover.appendChild(popoverTitle);
+
+        var alertHourForSnooze =
+          currentSettings && typeof currentSettings.alertHour === 'number'
+            ? currentSettings.alertHour
+            : 11;
+
+        var presetRow = document.createElement('div');
+        presetRow.className = 'snooze-preset-row';
+
+        var tonightBtn = document.createElement('button');
+        tonightBtn.type = 'button';
+        tonightBtn.className = 'snooze-option-btn';
+        tonightBtn.dataset.snoozePreset = 'tonight';
+        tonightBtn.setAttribute('data-snooze-preset', 'tonight');
+        tonightBtn.setAttribute('role', 'menuitem');
+        tonightBtn.textContent = 'Tonight · 7:00 PM';
+        tonightBtn.addEventListener('click', function (e) {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          handleSnoozeCelebration(item, 'tonight');
+        });
+
+        var tomorrowBtn = document.createElement('button');
+        tomorrowBtn.type = 'button';
+        tomorrowBtn.className = 'snooze-option-btn';
+        tomorrowBtn.dataset.snoozePreset = 'tomorrow';
+        tomorrowBtn.setAttribute('data-snooze-preset', 'tomorrow');
+        tomorrowBtn.setAttribute('role', 'menuitem');
+        tomorrowBtn.textContent = 'Tomorrow · ' + formatAlertHourShort(alertHourForSnooze);
+        tomorrowBtn.addEventListener('click', function (e) {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          handleSnoozeCelebration(item, 'tomorrow');
+        });
+
+        var customToggleBtn = document.createElement('button');
+        customToggleBtn.type = 'button';
+        customToggleBtn.className = 'snooze-option-btn snooze-option-btn--custom';
+        customToggleBtn.dataset.snoozePreset = 'custom';
+        customToggleBtn.setAttribute('data-snooze-preset', 'custom');
+        customToggleBtn.setAttribute('role', 'menuitem');
+        customToggleBtn.textContent = 'Custom Date...';
+
+        presetRow.appendChild(tonightBtn);
+        presetRow.appendChild(tomorrowBtn);
+        presetRow.appendChild(customToggleBtn);
+        snoozePopover.appendChild(presetRow);
+
+        var customRow = document.createElement('div');
+        customRow.className = 'snooze-custom-date-row hidden';
+
+        var customDateInput = document.createElement('input');
+        customDateInput.type = 'date';
+        customDateInput.className = 'snooze-custom-date-input';
+        customDateInput.setAttribute('aria-label', 'Custom snooze date for ' + recipientName);
+        var defaultCustomDate = new Date();
+        defaultCustomDate.setDate(defaultCustomDate.getDate() + 2);
+        var padCustom = function (n) {
+          return n < 10 ? '0' + n : String(n);
+        };
+        customDateInput.value =
+          defaultCustomDate.getFullYear() +
+          '-' +
+          padCustom(defaultCustomDate.getMonth() + 1) +
+          '-' +
+          padCustom(defaultCustomDate.getDate());
+
+        var customApplyBtn = document.createElement('button');
+        customApplyBtn.type = 'button';
+        customApplyBtn.className = 'btn-snooze-custom-apply';
+        customApplyBtn.dataset.action = 'snooze-custom-apply';
+        customApplyBtn.textContent = 'Set';
+        customApplyBtn.addEventListener('click', function (e) {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          if (customDateInput.value) {
+            handleSnoozeCelebration(item, 'custom', customDateInput.value);
+          }
+        });
+
+        customToggleBtn.addEventListener('click', function (e) {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          customRow.classList.remove('hidden');
+          if (typeof customDateInput.focus === 'function') {
+            customDateInput.focus();
+          }
+        });
+
+        customRow.appendChild(customDateInput);
+        customRow.appendChild(customApplyBtn);
+        snoozePopover.appendChild(customRow);
+
+        snoozeBtn.addEventListener('click', function (e) {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          var isOpening = snoozePopover.classList.contains('hidden');
+          if (typeof document !== 'undefined') {
+            var allPopovers = document.querySelectorAll('.card-snooze-popover');
+            for (var pi = 0; pi < allPopovers.length; pi++) {
+              if (allPopovers[pi] !== snoozePopover) {
+                allPopovers[pi].classList.add('hidden');
+              }
+            }
+          }
+          if (isOpening) {
+            openSnoozePopoverKey = itemKey;
+            snoozePopover.classList.remove('hidden');
+            snoozeBtn.setAttribute('aria-expanded', 'true');
+          } else {
+            openSnoozePopoverKey = null;
+            snoozePopover.classList.add('hidden');
+            snoozeBtn.setAttribute('aria-expanded', 'false');
+          }
+        });
+
+        accordionHeader.appendChild(snoozeBtn);
+      }
+
       accordionHeader.appendChild(dismissBtn);
       card.appendChild(accordionHeader);
+      if (snoozePopover) {
+        card.appendChild(snoozePopover);
+      }
 
       var accordionPanel = document.createElement('div');
       accordionPanel.id = panelId;
@@ -1855,6 +2263,12 @@
           initialProfile && Array.isArray(initialProfile.tags)
             ? initialProfile.tags.slice(0, MAX_POPUP_PROFILE_TAGS)
             : [];
+        var activeReminderDays =
+          initialProfile &&
+          Array.isArray(initialProfile.reminderDays) &&
+          initialProfile.reminderDays.length > 0
+            ? initialProfile.reminderDays.slice()
+            : null;
         var notesSaveTimer = null;
         var activeGiftTab = !surfaceInfo.isNorthAmerica
           ? 'giftcards'
@@ -2272,6 +2686,7 @@
             relationship: activeRelationship,
             notes: activeNotes,
             tags: activeTags.slice(),
+            reminderDays: Array.isArray(activeReminderDays) ? activeReminderDays.slice() : null,
             updatedAt: Date.now(),
           };
           if (patch && typeof patch === 'object') {
@@ -2279,8 +2694,14 @@
             if (patch.relationship !== undefined) nextProfile.relationship = patch.relationship;
             if (patch.notes !== undefined) nextProfile.notes = patch.notes;
             if (patch.tags !== undefined) nextProfile.tags = patch.tags.slice();
+            if (patch.reminderDays !== undefined) {
+              nextProfile.reminderDays = Array.isArray(patch.reminderDays)
+                ? patch.reminderDays.slice()
+                : null;
+            }
           }
           loadedRecipientProfiles[recipientProfileKey] = nextProfile;
+          syncCardHeaderCustomLeadPill(nextProfile.reminderDays);
           var storage = getStorage();
           if (storage && typeof storage.saveRecipientProfile === 'function') {
             try {
@@ -2288,6 +2709,7 @@
                 .then(function (saved) {
                   if (saved) {
                     loadedRecipientProfiles[recipientProfileKey] = saved;
+                    syncCardHeaderCustomLeadPill(saved.reminderDays);
                   }
                   showProfileSavedState();
                 })
@@ -2393,6 +2815,137 @@
           }, NOTES_SAVE_DEBOUNCE_MS);
         });
 
+        // Per-recipient custom lead-time overrides
+        var customRemindersBox = document.createElement('div');
+        customRemindersBox.className = 'popup-recipient-reminders';
+
+        var customRemindersTopRow = document.createElement('div');
+        customRemindersTopRow.className = 'popup-recipient-reminders-row';
+
+        var customRemindersToggleLabel = document.createElement('label');
+        customRemindersToggleLabel.className = 'popup-recipient-reminders-label';
+
+        var customRemindersToggle = document.createElement('input');
+        customRemindersToggle.type = 'checkbox';
+        customRemindersToggle.className = 'popup-custom-reminders-toggle';
+        customRemindersToggle.checked = Boolean(
+          Array.isArray(activeReminderDays) && activeReminderDays.length > 0
+        );
+        customRemindersToggle.setAttribute(
+          'aria-label',
+          'Custom reminder lead times for ' + recipientName
+        );
+
+        var customRemindersLabelText = document.createElement('span');
+        customRemindersLabelText.textContent = 'Custom reminder lead times';
+        customRemindersToggleLabel.appendChild(customRemindersToggle);
+        customRemindersToggleLabel.appendChild(customRemindersLabelText);
+
+        var customRemindersHint = document.createElement('span');
+        customRemindersHint.className = 'popup-recipient-reminders-hint';
+
+        customRemindersTopRow.appendChild(customRemindersToggleLabel);
+        customRemindersTopRow.appendChild(customRemindersHint);
+
+        var leadDayOptions = [
+          { day: 14, label: '14d' },
+          { day: 7, label: '7d' },
+          { day: 3, label: '3d' },
+          { day: 1, label: '1d' },
+          { day: 0, label: 'Same day' },
+        ];
+        var customLeadPillsRow = document.createElement('div');
+        customLeadPillsRow.className = 'popup-recipient-lead-pills';
+        customLeadPillsRow.setAttribute('role', 'group');
+        customLeadPillsRow.setAttribute('aria-label', 'Custom lead days for ' + recipientName);
+        var customLeadPillBtns = [];
+
+        function syncRecipientLeadTimesUi() {
+          var hasCustom = Array.isArray(activeReminderDays) && activeReminderDays.length > 0;
+          customRemindersToggle.checked = hasCustom;
+          var globalDefaults =
+            currentSettings &&
+            Array.isArray(currentSettings.reminders) &&
+            currentSettings.reminders.length > 0
+              ? currentSettings.reminders
+              : [7, 3];
+          if (hasCustom) {
+            customLeadPillsRow.classList.remove('hidden');
+            customRemindersHint.textContent = 'Overrides global';
+          } else {
+            customLeadPillsRow.classList.add('hidden');
+            customRemindersHint.textContent =
+              'Global (' +
+              globalDefaults
+                .map(function (d) {
+                  return d === 0 ? 'Same day' : d + 'd';
+                })
+                .join(', ') +
+              ')';
+          }
+          for (var li = 0; li < customLeadPillBtns.length; li++) {
+            var btnDay = Number(customLeadPillBtns[li].dataset.leadDay);
+            var isSelected = hasCustom && activeReminderDays.indexOf(btnDay) !== -1;
+            if (isSelected) {
+              customLeadPillBtns[li].classList.add('active');
+              customLeadPillBtns[li].setAttribute('aria-pressed', 'true');
+            } else {
+              customLeadPillBtns[li].classList.remove('active');
+              customLeadPillBtns[li].setAttribute('aria-pressed', 'false');
+            }
+          }
+          syncCardHeaderCustomLeadPill(activeReminderDays);
+        }
+
+        leadDayOptions.forEach(function (opt) {
+          var pillBtn = document.createElement('button');
+          pillBtn.type = 'button';
+          pillBtn.className = 'popup-recipient-lead-pill';
+          pillBtn.dataset.leadDay = String(opt.day);
+          pillBtn.setAttribute('data-lead-day', String(opt.day));
+          pillBtn.setAttribute('aria-pressed', 'false');
+          pillBtn.textContent = opt.label;
+          pillBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var current = Array.isArray(activeReminderDays) ? activeReminderDays.slice() : [];
+            var idx = current.indexOf(opt.day);
+            if (idx !== -1) {
+              current.splice(idx, 1);
+            } else {
+              current.push(opt.day);
+            }
+            current.sort(function (a, b) {
+              return b - a;
+            });
+            activeReminderDays = current.length > 0 ? current : null;
+            syncRecipientLeadTimesUi();
+            persistCardRecipientProfile({ reminderDays: activeReminderDays });
+          });
+          customLeadPillBtns.push(pillBtn);
+          customLeadPillsRow.appendChild(pillBtn);
+        });
+
+        customRemindersToggle.addEventListener('change', function (e) {
+          e.stopPropagation();
+          if (customRemindersToggle.checked) {
+            var globalDefaults =
+              currentSettings &&
+              Array.isArray(currentSettings.reminders) &&
+              currentSettings.reminders.length > 0
+                ? currentSettings.reminders.slice()
+                : [7, 3];
+            activeReminderDays = globalDefaults;
+          } else {
+            activeReminderDays = null;
+          }
+          syncRecipientLeadTimesUi();
+          persistCardRecipientProfile({ reminderDays: activeReminderDays });
+        });
+
+        customRemindersBox.appendChild(customRemindersTopRow);
+        customRemindersBox.appendChild(customLeadPillsRow);
+        syncRecipientLeadTimesUi();
+
         function applyExternalProfile(profile) {
           var nextTone =
             profile && greetingTones.indexOf(profile.tone) !== -1 ? profile.tone : greetingTones[0];
@@ -2408,6 +2961,10 @@
             profile && Array.isArray(profile.tags)
               ? profile.tags.slice(0, MAX_POPUP_PROFILE_TAGS)
               : [];
+          var nextReminderDays =
+            profile && Array.isArray(profile.reminderDays) && profile.reminderDays.length > 0
+              ? profile.reminderDays.slice()
+              : null;
           var greetingChanged = nextTone !== activeTone || nextRel !== activeRelationship;
           activeTone = nextTone;
           toneIndex = greetingTones.indexOf(activeTone);
@@ -2427,6 +2984,8 @@
           }
           activeTags = nextTags;
           renderTagChips();
+          activeReminderDays = nextReminderDays;
+          syncRecipientLeadTimesUi();
           if (profile) {
             showProfileSavedState();
           } else {
@@ -2460,6 +3019,7 @@
         notesSection.appendChild(notesHeader);
         notesSection.appendChild(tagsRow);
         notesSection.appendChild(giftNotesInput);
+        notesSection.appendChild(customRemindersBox);
 
         var claimDisclosureBtn = document.createElement('button');
         claimDisclosureBtn.type = 'button';
@@ -3411,6 +3971,10 @@
               brand: 'FloristOne',
               status: 'sent',
             };
+            var sentSnoozeKey = getSnoozeKeyForCelebration(item);
+            if (sentSnoozeKey && snoozedEventsMap[sentSnoozeKey]) {
+              delete snoozedEventsMap[sentSnoozeKey];
+            }
             if (expandedCelebrationId === itemKey) {
               expandedCelebrationId = null;
             }
@@ -3623,19 +4187,66 @@
           });
         }
         candidates = sentItems;
-      } else if (status === 'this_week') {
+      } else if (status === 'overdue') {
+        candidates = source
+          .filter(function (item) {
+            return isCelebrationOverdue(item);
+          })
+          .sort(function (a, b) {
+            return (getEffectiveDaysUntil(b) || 0) - (getEffectiveDaysUntil(a) || 0);
+          });
+      } else if (status === 'snoozed') {
         candidates = source.filter(function (item) {
           return (
             item &&
             !isCelebrationSent(item) &&
-            typeof item.daysUntil === 'number' &&
-            item.daysUntil >= 0 &&
-            item.daysUntil <= 7
+            !isCelebrationDismissed(item) &&
+            isCelebrationSnoozed(item)
+          );
+        });
+      } else if (status === 'this_week') {
+        candidates = source.filter(function (item) {
+          var daysUntil = getEffectiveDaysUntil(item);
+          return (
+            item &&
+            !isCelebrationSent(item) &&
+            !isCelebrationDismissed(item) &&
+            !isCelebrationSnoozed(item) &&
+            typeof daysUntil === 'number' &&
+            daysUntil >= 0 &&
+            daysUntil <= 7
           );
         });
       } else if (statusUiActive) {
+        var activeUnsnoozed = source.filter(function (item) {
+          if (
+            !item ||
+            isCelebrationSent(item) ||
+            isCelebrationDismissed(item) ||
+            isCelebrationSnoozed(item)
+          ) {
+            return false;
+          }
+          var daysUntil = getEffectiveDaysUntil(item);
+          if (daysUntil !== null && daysUntil < -OVERDUE_LOOKBACK_DAYS) {
+            return false;
+          }
+          return true;
+        });
+        var overdueFirst = activeUnsnoozed
+          .filter(function (item) {
+            return isCelebrationOverdue(item);
+          })
+          .sort(function (a, b) {
+            return (getEffectiveDaysUntil(b) || 0) - (getEffectiveDaysUntil(a) || 0);
+          });
+        var nonOverdueRest = activeUnsnoozed.filter(function (item) {
+          return !isCelebrationOverdue(item);
+        });
+        candidates = overdueFirst.concat(nonOverdueRest);
+      } else {
         candidates = source.filter(function (item) {
-          return item && !isCelebrationSent(item);
+          return item && !isCelebrationSnoozed(item);
         });
       }
 
@@ -3927,6 +4538,10 @@
 
       var eventTitle = item.rawTitle || item.title || item.recipientName || 'Event';
       var eventId = item.id || '';
+      var dismissedSnoozeKey = getSnoozeKeyForCelebration(item);
+      if (dismissedSnoozeKey && snoozedEventsMap[dismissedSnoozeKey]) {
+        delete snoozedEventsMap[dismissedSnoozeKey];
+      }
       if (expandedCelebrationId && expandedCelebrationId === getCelebrationItemKey(item)) {
         expandedCelebrationId = null;
       }
@@ -4125,6 +4740,7 @@
       ];
       for (var i = 0; i < visible.length; i++) {
         var item = visible[i] || {};
+        var snoozeRec = getCelebrationSnoozeRecord(item);
         parts.push(
           [
             item.id || '',
@@ -4137,6 +4753,7 @@
             item.giftSent ? '1' : '0',
             item.companionEventId || '',
             item.isReadOnlyCalendar ? '1' : '0',
+            snoozeRec ? String(snoozeRec.wakeAt) : '',
           ].join('\u001f')
         );
       }
@@ -4147,8 +4764,13 @@
       if (lastRenderedSignature === null) return false;
       var celebrationsList = document.getElementById('celebrationsList');
       if (!celebrationsList) return false;
-      var domChildCount = celebrationsList.children ? celebrationsList.children.length : 0;
-      if (domChildCount !== renderedCount) return false;
+      var domCardCount =
+        typeof celebrationsList.querySelectorAll === 'function'
+          ? celebrationsList.querySelectorAll('.celebration-card').length
+          : celebrationsList.children
+            ? celebrationsList.children.length
+            : 0;
+      if (domCardCount !== renderedCount) return false;
       var filteredCelebrations = getFilteredCelebrations(loadedCelebrations);
       var hasAnyItemsAcrossViews = computeHasAnyItemsAcrossViews(loadedCelebrations);
       var hasZeroCalendarsConfigured = computeZeroCalendarsConfigured();
@@ -4211,6 +4833,22 @@
           icon: EMPTY_FILTER_ICONS.sent,
           title: 'No sent gifts yet',
           hint: 'Celebrations you mark as sent will appear here so you can track your gifting history.',
+          actionLabel: 'View Upcoming',
+          showAction: true,
+        };
+      } else if (normalizedStatus === 'overdue') {
+        config = {
+          icon: EMPTY_FILTER_ICONS.calendar,
+          title: 'No overdue celebrations',
+          hint: 'You are all caught up! Any missed celebrations from the past 7 days will appear here.',
+          actionLabel: 'View Upcoming',
+          showAction: true,
+        };
+      } else if (normalizedStatus === 'snoozed') {
+        config = {
+          icon: EMPTY_FILTER_ICONS.calendar,
+          title: 'No snoozed reminders',
+          hint: 'Use the snooze button on any celebration card to defer it for tonight, tomorrow, or a custom date.',
           actionLabel: 'View Upcoming',
           showAction: true,
         };
@@ -4402,16 +5040,57 @@
       var toDisplay = filteredCelebrations.slice(startIndex, currentLimit);
       if (celebrationsList && toDisplay.length > 0) {
         var renderItem = isDismissedView ? renderDismissedCard : renderCelebrationCard;
-        if (typeof document.createDocumentFragment === 'function') {
-          var fragment = document.createDocumentFragment();
-          toDisplay.forEach(function (item) {
-            renderItem(item, fragment);
+        var shouldGroupOverdue =
+          !isDismissedView && normalizedStatus === 'upcoming' && !shouldAppend;
+        var overdueItemsToRender = shouldGroupOverdue
+          ? toDisplay.filter(function (item) {
+              return isCelebrationOverdue(item);
+            })
+          : [];
+        var regularItemsToRender = shouldGroupOverdue
+          ? toDisplay.filter(function (item) {
+              return !isCelebrationOverdue(item);
+            })
+          : toDisplay;
+
+        var targetRoot =
+          typeof document.createDocumentFragment === 'function'
+            ? document.createDocumentFragment()
+            : celebrationsList;
+
+        if (overdueItemsToRender.length > 0) {
+          var overdueSection = document.createElement('section');
+          overdueSection.className = 'overdue-queue-section';
+          overdueSection.dataset.section = 'overdue';
+          overdueSection.setAttribute('aria-label', 'Overdue celebrations');
+
+          var overdueHeader = document.createElement('div');
+          overdueHeader.className = 'overdue-queue-header';
+          var overdueTitle = document.createElement('span');
+          overdueTitle.className = 'overdue-queue-title';
+          setIconText(overdueTitle, '⚠️', 'Overdue');
+          var overdueCountBadge = document.createElement('span');
+          overdueCountBadge.className = 'overdue-queue-count';
+          overdueCountBadge.textContent = String(overdueItemsToRender.length);
+          overdueHeader.appendChild(overdueTitle);
+          overdueHeader.appendChild(overdueCountBadge);
+          overdueSection.appendChild(overdueHeader);
+
+          var overdueCardsWrap = document.createElement('div');
+          overdueCardsWrap.className = 'overdue-queue-cards';
+          overdueItemsToRender.forEach(function (item) {
+            renderItem(item, overdueCardsWrap);
           });
-          celebrationsList.appendChild(fragment);
-        } else {
-          toDisplay.forEach(function (item) {
-            renderItem(item, celebrationsList);
-          });
+          overdueSection.appendChild(overdueCardsWrap);
+          targetRoot.appendChild(overdueSection);
+        }
+
+        regularItemsToRender.forEach(function (item) {
+          renderItem(item, targetRoot);
+        });
+
+        if (targetRoot !== celebrationsList) {
+          celebrationsList.appendChild(targetRoot);
         }
       }
 
@@ -4448,6 +5127,7 @@
 
       var nextCelebrations = result.celebrations || [];
       loadedCelebrations = nextCelebrations;
+      syncToolbarBadge(currentSettings);
 
       if (
         result.source === 'gas' ||
@@ -5733,6 +6413,7 @@
         }
       })();
       var dismissedEventsPromise = loadDismissedEvents();
+      var snoozedEventsPromise = loadSnoozedEvents();
       var giftHistoryPromise = refreshGiftHistory();
       var recipientProfilesPromise = refreshRecipientProfiles();
       var lastSyncAtPromise = (function () {
@@ -5868,6 +6549,7 @@
         giftHistoryPromise,
         lastSyncAtPromise,
         recipientProfilesPromise,
+        snoozedEventsPromise,
       ]);
       var authCheck = asyncStartupResults[0];
       if (storage && typeof storage.getLastSyncAtAsync === 'function') {
@@ -6583,6 +7265,13 @@
           if (changes.autogifter_recipient_profiles) {
             syncRenderedRecipientProfiles(changes.autogifter_recipient_profiles.newValue || {});
           }
+          if (changes.autogifter_snoozed_events) {
+            var updatedSnoozed = changes.autogifter_snoozed_events.newValue;
+            snoozedEventsMap =
+              updatedSnoozed && typeof updatedSnoozed === 'object' ? updatedSnoozed : {};
+            syncToolbarBadge(currentSettings);
+            renderCelebrationsPage();
+          }
           if (changes.recipientRegion && changes.recipientRegion.newValue) {
             var nextLocalRegion = normalizePopupRegion(
               changes.recipientRegion.newValue,
@@ -6668,6 +7357,11 @@
       handleDismissCelebration: handleDismissCelebration,
       handleUndoDismiss: handleUndoDismiss,
       loadDismissedEvents: loadDismissedEvents,
+      loadSnoozedEvents: loadSnoozedEvents,
+      handleSnoozeCelebration: handleSnoozeCelebration,
+      handleUnsnoozeCelebration: handleUnsnoozeCelebration,
+      isCelebrationOverdue: isCelebrationOverdue,
+      isCelebrationSnoozed: isCelebrationSnoozed,
       renderDismissedEventsList: renderDismissedEventsList,
       setDrawerOpen: setDrawerOpen,
       setFilterDrawerOpen: setFilterDrawerOpen,
