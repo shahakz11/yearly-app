@@ -612,6 +612,40 @@
       }
     }
 
+    function sendBackgroundCelebrationMessage(actionType, payload) {
+      return new Promise(function (resolve) {
+        if (
+          typeof chrome === 'undefined' ||
+          !chrome.runtime ||
+          typeof chrome.runtime.sendMessage !== 'function'
+        ) {
+          resolve({ ok: false, error: 'Extension background service is unavailable.' });
+          return;
+        }
+        var message = Object.assign({ type: actionType, action: actionType }, payload || {});
+        try {
+          chrome.runtime.sendMessage(message, function (response) {
+            if (chrome.runtime && chrome.runtime.lastError) {
+              resolve({
+                ok: false,
+                error:
+                  chrome.runtime.lastError.message ||
+                  'Could not reach extension background service.',
+              });
+              return;
+            }
+            if (!response || typeof response !== 'object') {
+              resolve({ ok: false, error: 'No response from extension background service.' });
+              return;
+            }
+            resolve(response);
+          });
+        } catch (err) {
+          resolve({ ok: false, error: err && err.message ? err.message : String(err) });
+        }
+      });
+    }
+
     async function markGiftSentFromModal(payload) {
       var storage = getStorageHelper();
       var entry = {
@@ -2584,6 +2618,34 @@
         '.autogifter-btn-undo-sent { flex-shrink: 0; background: transparent; border: none; color: var(--ag-notice-text); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 2px 6px; }',
         '.autogifter-btn-undo-sent:hover:not(:disabled) { text-decoration: underline; }',
         '.autogifter-quick-log-prompt { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; padding: 7px 12px; border-radius: 8px; background: var(--ag-warning-bg); border: 1px solid var(--ag-warning-border); font-size: 12px; color: var(--ag-warning-text); }',
+        /* Inline Event Edit & Delete Controls */
+        '.autogifter-event-actions-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; padding: 7px 10px; border-radius: 8px; background: var(--ag-surface-low); border: 1px solid var(--ag-border); font-size: 12px; }',
+        '.autogifter-event-actions-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }',
+        '.autogifter-btn-modal-edit, .autogifter-btn-modal-cancel, .autogifter-btn-modal-link { padding: 5px 10px; border-radius: 7px; border: 1px solid var(--ag-border-strong); background: var(--ag-surface-bg); color: var(--ag-text-primary); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }',
+        '.autogifter-btn-modal-edit:hover, .autogifter-btn-modal-cancel:hover, .autogifter-btn-modal-link:hover { background: var(--ag-surface-muted); }',
+        '.autogifter-btn-modal-delete { padding: 5px 10px; border-radius: 7px; border: 1px solid rgba(185, 28, 28, 0.4); background: var(--ag-surface-bg); color: #b91c1c; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }',
+        '.autogifter-btn-modal-delete:hover { background: #fef2f2; }',
+        '.autogifter-modal-readonly-label { color: var(--ag-text-muted); font-size: 12px; font-weight: 600; }',
+        '.autogifter-modal-edit-host { margin: 0 0 10px; }',
+        '.autogifter-modal-edit-form { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--ag-surface-low); border: 1px solid var(--ag-border-strong); }',
+        '.autogifter-modal-edit-field { display: flex; flex-direction: column; gap: 3px; }',
+        '.autogifter-modal-edit-label { font-size: 11px; font-weight: 600; color: var(--ag-text-muted); }',
+        '.autogifter-modal-edit-input, .autogifter-modal-edit-select { height: 32px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--ag-border-strong); background: var(--ag-surface-bg); color: var(--ag-text-primary); font-family: inherit; font-size: 12.5px; }',
+        '.autogifter-modal-edit-date-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }',
+        '.autogifter-modal-occasion-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; border-radius: 999px; background: var(--ag-surface-muted); }',
+        '.autogifter-modal-occasion-pill { padding: 5px 8px; border-radius: 999px; border: none; background: transparent; color: var(--ag-text-muted); font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }',
+        '.autogifter-modal-occasion-pill.active { background: var(--ag-hero-bg); color: var(--ag-accent-text); font-weight: 600; }',
+        '.autogifter-modal-checkbox-row { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ag-text-primary); cursor: pointer; }',
+        '.autogifter-modal-edit-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }',
+        '.autogifter-btn-modal-save { padding: 6px 12px; border-radius: 7px; border: none; background: var(--ag-accent); color: #ffffff; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }',
+        '.autogifter-btn-modal-save:disabled { opacity: 0.65; cursor: not-allowed; }',
+        '.autogifter-modal-edit-error { padding: 6px 8px; border-radius: 6px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 11.5px; font-weight: 500; }',
+        '.autogifter-modal-delete-confirm { padding: 9px 10px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; display: flex; flex-direction: column; gap: 8px; }',
+        '.autogifter-modal-delete-text { margin: 0; font-size: 12px; color: #7f1d1d; font-weight: 500; line-height: 1.4; }',
+        '.autogifter-btn-modal-confirm-delete { padding: 5px 10px; border-radius: 7px; border: none; background: #b91c1c; color: #ffffff; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }',
+        '.autogifter-modal-undo-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: #1e293b; color: #f8fafc; font-size: 12px; }',
+        '.autogifter-btn-modal-undo { background: transparent; border: none; color: #fda4af; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; padding: 2px 6px; }',
+        '.autogifter-btn-modal-undo:hover { text-decoration: underline; }',
         /* Footer & Disclosure */
         '.autogifter-modal-footer { flex-shrink: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ag-border); text-align: center; }',
         '.autogifter-digital-fallback-wrap { margin-top: 8px; margin-bottom: 0; text-align: left; }',
@@ -4906,7 +4968,492 @@
       modalBody.className = 'autogifter-modal-body';
       modalBody.appendChild(giftStatusBar);
       modalBody.appendChild(quickLogPrompt);
+
+      // Inline Event Edit / Delete Bar (proxies Calendar writes through background.js)
+      var modalEventState = {
+        id: eventIdParam,
+        calendarId: calendarIdParam,
+        rawTitle: params.rawTitle || cleanTitle,
+        recipientName: recipientName,
+        celebrationType: celebrationType,
+        occasionCategory: occasionCategory,
+        date: eventDateParam,
+        description: typeof params.description === 'string' ? params.description : '',
+        recurringEventId: params.recurringEventId || null,
+        recurrence: Array.isArray(params.recurrence) ? params.recurrence.slice() : null,
+        isReadOnly: Boolean(params.isReadOnly),
+        hasYearlyLinks: Boolean(params.hasYearlyLinks),
+        htmlLink: params.htmlLink || 'https://calendar.google.com/',
+      };
+
+      var modalUndoBanner = document.createElement('div');
+      modalUndoBanner.className = 'autogifter-modal-undo-banner autogifter-panel-hidden';
+      modalUndoBanner.setAttribute('role', 'status');
+      modalUndoBanner.setAttribute('aria-live', 'polite');
+
+      var modalEditHost = document.createElement('div');
+      modalEditHost.className = 'autogifter-modal-edit-host autogifter-panel-hidden';
+
+      var eventActionsBar = document.createElement('div');
+      eventActionsBar.className = 'autogifter-event-actions-bar';
+
+      function showModalUndoBanner(messageText, onUndoClick) {
+        modalUndoBanner.innerHTML = '';
+        modalUndoBanner.classList.remove('autogifter-panel-hidden');
+        var msgSpan = document.createElement('span');
+        msgSpan.textContent = messageText;
+        var undoActionBtn = document.createElement('button');
+        undoActionBtn.type = 'button';
+        undoActionBtn.className = 'autogifter-btn-modal-undo';
+        undoActionBtn.dataset.action = 'modal-undo-event';
+        undoActionBtn.textContent = 'Undo';
+        undoActionBtn.setAttribute('aria-label', 'Undo ' + messageText);
+        undoActionBtn.addEventListener('click', async function (ev) {
+          ev.stopPropagation();
+          undoActionBtn.disabled = true;
+          undoActionBtn.textContent = 'Undoing...';
+          await onUndoClick();
+        });
+        modalUndoBanner.appendChild(msgSpan);
+        modalUndoBanner.appendChild(undoActionBtn);
+      }
+
+      function parseModalMonthDay(dateStr) {
+        var match = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (match) {
+          return { month: parseInt(match[2], 10), day: parseInt(match[3], 10) };
+        }
+        var nowD = new Date();
+        return { month: nowD.getMonth() + 1, day: nowD.getDate() };
+      }
+
+      function openModalEditForm(startWithDeleteConfirm) {
+        if (modalEventState.isReadOnly) return;
+        modalEditHost.innerHTML = '';
+        modalEditHost.classList.remove('autogifter-panel-hidden');
+
+        var form = document.createElement('form');
+        form.className = 'autogifter-modal-edit-form';
+        form.setAttribute('novalidate', '');
+        form.setAttribute('aria-label', 'Edit celebration event');
+
+        var parsedDate = parseModalMonthDay(modalEventState.date);
+        var selectedOcc =
+          modalEventState.celebrationType === 'anniversary'
+            ? 'anniversary'
+            : modalEventState.celebrationType === 'birthday'
+              ? 'birthday'
+              : 'other';
+        var initialCleanNotes =
+          core && typeof core.cleanExistingNotes === 'function'
+            ? core.cleanExistingNotes(modalEventState.description || '')
+            : String(modalEventState.description || '').trim();
+        var isRecurringModal = Boolean(
+          modalEventState.recurringEventId ||
+          (Array.isArray(modalEventState.recurrence) && modalEventState.recurrence.length > 0)
+        );
+
+        var nameWrap = document.createElement('div');
+        nameWrap.className = 'autogifter-modal-edit-field';
+        var nameLbl = document.createElement('label');
+        nameLbl.className = 'autogifter-modal-edit-label';
+        nameLbl.setAttribute('for', 'autogifter-modal-edit-name');
+        nameLbl.textContent = 'Recipient Name';
+        var nameInp = document.createElement('input');
+        nameInp.type = 'text';
+        nameInp.id = 'autogifter-modal-edit-name';
+        nameInp.className = 'autogifter-modal-edit-input';
+        nameInp.maxLength = 120;
+        nameInp.value = modalEventState.recipientName || '';
+        nameWrap.appendChild(nameLbl);
+        nameWrap.appendChild(nameInp);
+        form.appendChild(nameWrap);
+
+        var occWrap = document.createElement('div');
+        occWrap.className = 'autogifter-modal-edit-field';
+        var occLbl = document.createElement('span');
+        occLbl.className = 'autogifter-modal-edit-label';
+        occLbl.textContent = 'Occasion';
+        var occPills = document.createElement('div');
+        occPills.className = 'autogifter-modal-occasion-pills';
+        occPills.setAttribute('role', 'radiogroup');
+        occPills.setAttribute('aria-label', 'Occasion');
+        var occDefs = [
+          { val: 'birthday', label: 'Birthday' },
+          { val: 'anniversary', label: 'Anniversary' },
+          { val: 'other', label: 'Other' },
+        ];
+        var occBtns = [];
+        function syncModalOcc() {
+          occBtns.forEach(function (b) {
+            var active = b.dataset.occasion === selectedOcc;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-checked', active ? 'true' : 'false');
+          });
+        }
+        occDefs.forEach(function (def) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'autogifter-modal-occasion-pill';
+          b.dataset.occasion = def.val;
+          b.setAttribute('role', 'radio');
+          b.textContent = def.label;
+          b.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            selectedOcc = def.val;
+            syncModalOcc();
+          });
+          occBtns.push(b);
+          occPills.appendChild(b);
+        });
+        syncModalOcc();
+        occWrap.appendChild(occLbl);
+        occWrap.appendChild(occPills);
+        form.appendChild(occWrap);
+
+        var dateGrid = document.createElement('div');
+        dateGrid.className = 'autogifter-modal-edit-date-grid';
+        var mWrap = document.createElement('div');
+        mWrap.className = 'autogifter-modal-edit-field';
+        var mLbl = document.createElement('label');
+        mLbl.className = 'autogifter-modal-edit-label';
+        mLbl.setAttribute('for', 'autogifter-modal-edit-month');
+        mLbl.textContent = 'Month';
+        var mSel = document.createElement('select');
+        mSel.id = 'autogifter-modal-edit-month';
+        mSel.className = 'autogifter-modal-edit-select';
+        var monthList = [
+          'January',
+          'February',
+          'March',
+          'April',
+          'May',
+          'June',
+          'July',
+          'August',
+          'September',
+          'October',
+          'November',
+          'December',
+        ];
+        for (var mIdx = 1; mIdx <= 12; mIdx++) {
+          var mo = document.createElement('option');
+          mo.value = String(mIdx);
+          mo.textContent = monthList[mIdx - 1];
+          if (mIdx === parsedDate.month) mo.selected = true;
+          mSel.appendChild(mo);
+        }
+        mSel.value = String(parsedDate.month);
+        mWrap.appendChild(mLbl);
+        mWrap.appendChild(mSel);
+
+        var dWrap = document.createElement('div');
+        dWrap.className = 'autogifter-modal-edit-field';
+        var dLbl = document.createElement('label');
+        dLbl.className = 'autogifter-modal-edit-label';
+        dLbl.setAttribute('for', 'autogifter-modal-edit-day');
+        dLbl.textContent = 'Day';
+        var dSel = document.createElement('select');
+        dSel.id = 'autogifter-modal-edit-day';
+        dSel.className = 'autogifter-modal-edit-select';
+        for (var dIdx = 1; dIdx <= 31; dIdx++) {
+          var doOpt = document.createElement('option');
+          doOpt.value = String(dIdx);
+          doOpt.textContent = String(dIdx);
+          if (dIdx === parsedDate.day) doOpt.selected = true;
+          dSel.appendChild(doOpt);
+        }
+        dSel.value = String(parsedDate.day);
+        dWrap.appendChild(dLbl);
+        dWrap.appendChild(dSel);
+        dateGrid.appendChild(mWrap);
+        dateGrid.appendChild(dWrap);
+        form.appendChild(dateGrid);
+
+        var repeatLbl = document.createElement('label');
+        repeatLbl.className = 'autogifter-modal-checkbox-row';
+        var repeatCb = document.createElement('input');
+        repeatCb.type = 'checkbox';
+        repeatCb.checked = isRecurringModal;
+        var repeatTxt = document.createElement('span');
+        repeatTxt.textContent = 'Repeat yearly';
+        repeatLbl.appendChild(repeatCb);
+        repeatLbl.appendChild(repeatTxt);
+        form.appendChild(repeatLbl);
+
+        var notesWrap = document.createElement('div');
+        notesWrap.className = 'autogifter-modal-edit-field';
+        var notesLbl = document.createElement('label');
+        notesLbl.className = 'autogifter-modal-edit-label';
+        notesLbl.setAttribute('for', 'autogifter-modal-edit-notes');
+        notesLbl.textContent = 'Personal Notes';
+        var notesInp = document.createElement('input');
+        notesInp.type = 'text';
+        notesInp.id = 'autogifter-modal-edit-notes';
+        notesInp.className = 'autogifter-modal-edit-input';
+        notesInp.value = initialCleanNotes;
+        notesWrap.appendChild(notesLbl);
+        notesWrap.appendChild(notesInp);
+        form.appendChild(notesWrap);
+
+        var errBox = document.createElement('div');
+        errBox.className = 'autogifter-modal-edit-error autogifter-panel-hidden';
+        errBox.setAttribute('role', 'alert');
+        form.appendChild(errBox);
+
+        var btnRow = document.createElement('div');
+        btnRow.className = 'autogifter-modal-edit-actions';
+        var leftGroup = document.createElement('div');
+        leftGroup.className = 'autogifter-event-actions-group';
+
+        var saveEditBtn = document.createElement('button');
+        saveEditBtn.type = 'submit';
+        saveEditBtn.className = 'autogifter-btn-modal-save';
+        saveEditBtn.dataset.action = 'modal-save-edit';
+        saveEditBtn.textContent = 'Save Changes';
+
+        var cancelEditBtn = document.createElement('button');
+        cancelEditBtn.type = 'button';
+        cancelEditBtn.className = 'autogifter-btn-modal-cancel';
+        cancelEditBtn.dataset.action = 'modal-cancel-edit';
+        cancelEditBtn.textContent = 'Cancel';
+        cancelEditBtn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          modalEditHost.classList.add('autogifter-panel-hidden');
+          modalEditHost.innerHTML = '';
+        });
+
+        leftGroup.appendChild(saveEditBtn);
+        leftGroup.appendChild(cancelEditBtn);
+        btnRow.appendChild(leftGroup);
+
+        var delTriggerBtn = document.createElement('button');
+        delTriggerBtn.type = 'button';
+        delTriggerBtn.className = 'autogifter-btn-modal-delete';
+        delTriggerBtn.dataset.action = 'modal-delete-event';
+        delTriggerBtn.textContent = 'Delete Event';
+        delTriggerBtn.setAttribute('aria-label', 'Delete ' + modalEventState.rawTitle);
+        btnRow.appendChild(delTriggerBtn);
+        form.appendChild(btnRow);
+
+        var delConfirm = document.createElement('div');
+        delConfirm.className =
+          'autogifter-modal-delete-confirm' +
+          (startWithDeleteConfirm ? '' : ' autogifter-panel-hidden');
+        delConfirm.setAttribute('role', 'alertdialog');
+        delConfirm.setAttribute('aria-label', 'Confirm delete celebration');
+        var delConfirmTxt = document.createElement('p');
+        delConfirmTxt.className = 'autogifter-modal-delete-text';
+        delConfirmTxt.textContent =
+          'Permanently delete "' +
+          modalEventState.rawTitle +
+          '" from Google Calendar?' +
+          (isRecurringModal ? ' This removes the entire recurring yearly series.' : '');
+        var delConfirmBtns = document.createElement('div');
+        delConfirmBtns.className = 'autogifter-event-actions-group';
+        var confirmDelBtn = document.createElement('button');
+        confirmDelBtn.type = 'button';
+        confirmDelBtn.className = 'autogifter-btn-modal-confirm-delete';
+        confirmDelBtn.dataset.action = 'modal-confirm-delete';
+        confirmDelBtn.textContent = isRecurringModal ? 'Delete Series' : 'Confirm Delete';
+        var keepBtn = document.createElement('button');
+        keepBtn.type = 'button';
+        keepBtn.className = 'autogifter-btn-modal-cancel';
+        keepBtn.dataset.action = 'modal-cancel-delete';
+        keepBtn.textContent = 'Keep Event';
+        keepBtn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          delConfirm.classList.add('autogifter-panel-hidden');
+        });
+        delConfirmBtns.appendChild(confirmDelBtn);
+        delConfirmBtns.appendChild(keepBtn);
+        delConfirm.appendChild(delConfirmTxt);
+        delConfirm.appendChild(delConfirmBtns);
+        form.appendChild(delConfirm);
+
+        delTriggerBtn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          delConfirm.classList.remove('autogifter-panel-hidden');
+        });
+
+        confirmDelBtn.addEventListener('click', async function (ev) {
+          ev.stopPropagation();
+          confirmDelBtn.disabled = true;
+          confirmDelBtn.textContent = 'Deleting...';
+          errBox.classList.add('autogifter-panel-hidden');
+          var delRes = await sendBackgroundCelebrationMessage('DELETE_CELEBRATION_EVENT', {
+            event: modalEventState,
+            interactive: true,
+          });
+          if (delRes && delRes.ok) {
+            modalEditHost.classList.add('autogifter-panel-hidden');
+            modalEditHost.innerHTML = '';
+            eventActionsBar.classList.add('autogifter-panel-hidden');
+            var deletedTitle = modalEventState.rawTitle || modalEventState.recipientName;
+            showModalUndoBanner('Deleted ' + deletedTitle, async function () {
+              var restoreRes = await sendBackgroundCelebrationMessage(
+                'RESTORE_DELETED_CELEBRATION',
+                {
+                  snapshot: delRes.undoSnapshot,
+                  interactive: true,
+                }
+              );
+              if (restoreRes && restoreRes.ok) {
+                if (restoreRes.celebration) {
+                  modalEventState = Object.assign({}, modalEventState, restoreRes.celebration);
+                }
+                modalUndoBanner.classList.add('autogifter-panel-hidden');
+                eventActionsBar.classList.remove('autogifter-panel-hidden');
+              } else {
+                modalUndoBanner.textContent =
+                  (restoreRes && restoreRes.error) || 'Could not restore event.';
+              }
+            });
+          } else {
+            errBox.textContent = (delRes && delRes.error) || 'Could not delete celebration.';
+            errBox.classList.remove('autogifter-panel-hidden');
+            confirmDelBtn.disabled = false;
+            confirmDelBtn.textContent = isRecurringModal ? 'Delete Series' : 'Confirm Delete';
+          }
+        });
+
+        form.addEventListener('submit', async function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          var nextName = String(nameInp.value || '').trim();
+          if (!nextName) {
+            errBox.textContent = 'Recipient name is required.';
+            errBox.classList.remove('autogifter-panel-hidden');
+            return;
+          }
+          var mVal = parseInt(mSel.value, 10);
+          var dVal = parseInt(dSel.value, 10);
+          var nextNotes = String(notesInp.value || '').trim();
+          var notesChanged = nextNotes !== initialCleanNotes;
+          errBox.classList.add('autogifter-panel-hidden');
+          saveEditBtn.disabled = true;
+          saveEditBtn.textContent = 'Saving...';
+
+          var updRes = await sendBackgroundCelebrationMessage('UPDATE_CELEBRATION_EVENT', {
+            event: modalEventState,
+            updates: {
+              recipientName: nextName,
+              occasion: selectedOcc,
+              month: mVal,
+              day: dVal,
+              repeatYearly: Boolean(repeatCb.checked),
+              notes: nextNotes,
+              notesModified: notesChanged,
+            },
+            interactive: true,
+          });
+
+          if (updRes && updRes.ok) {
+            if (updRes.celebration) {
+              modalEventState = Object.assign({}, modalEventState, updRes.celebration);
+            } else {
+              modalEventState.recipientName = nextName;
+            }
+            var newTitle = modalEventState.rawTitle || nextName;
+            titleH3.textContent = cleanCelebrationTitle(newTitle) || newTitle;
+            subP.textContent =
+              'Personalized local greeting, 1-tap share & optional gift for ' +
+              (modalEventState.recipientName || nextName) +
+              ':';
+            modalEditHost.classList.add('autogifter-panel-hidden');
+            modalEditHost.innerHTML = '';
+            showModalUndoBanner('Updated ' + titleH3.textContent, async function () {
+              var revertRes = await sendBackgroundCelebrationMessage('UNDO_CELEBRATION_EDIT', {
+                snapshot: updRes.undoSnapshot,
+                interactive: true,
+              });
+              if (revertRes && revertRes.ok && revertRes.celebration) {
+                modalEventState = Object.assign({}, modalEventState, revertRes.celebration);
+                titleH3.textContent =
+                  cleanCelebrationTitle(modalEventState.rawTitle || '') ||
+                  modalEventState.recipientName;
+                subP.textContent =
+                  'Personalized local greeting, 1-tap share & optional gift for ' +
+                  modalEventState.recipientName +
+                  ':';
+                modalUndoBanner.classList.add('autogifter-panel-hidden');
+              } else {
+                modalUndoBanner.textContent =
+                  (revertRes && revertRes.error) || 'Could not undo edit.';
+              }
+            });
+          } else {
+            errBox.textContent = (updRes && updRes.error) || 'Could not update celebration.';
+            errBox.classList.remove('autogifter-panel-hidden');
+            saveEditBtn.disabled = false;
+            saveEditBtn.textContent = 'Save Changes';
+          }
+        });
+
+        modalEditHost.appendChild(form);
+      }
+
       modalBody.appendChild(columnsContainer);
+
+      if (modalEventState.isReadOnly) {
+        var roLabel = document.createElement('span');
+        roLabel.className = 'autogifter-modal-readonly-label';
+        roLabel.textContent = '🔒 Read-only calendar · Edit in source calendar or Google Contacts';
+        var roLinks = document.createElement('div');
+        roLinks.className = 'autogifter-event-actions-group';
+        var contactsLink = document.createElement('a');
+        contactsLink.className = 'autogifter-btn-modal-link';
+        contactsLink.href = 'https://contacts.google.com/';
+        contactsLink.target = '_blank';
+        contactsLink.rel = 'noopener noreferrer';
+        contactsLink.textContent = '↗ Google Contacts';
+        roLinks.appendChild(contactsLink);
+        eventActionsBar.appendChild(roLabel);
+        eventActionsBar.appendChild(roLinks);
+        modalBody.appendChild(eventActionsBar);
+      } else if (eventIdParam) {
+        var manageLabel = document.createElement('span');
+        manageLabel.className = 'autogifter-modal-readonly-label';
+        manageLabel.textContent = 'Calendar Event';
+        var manageBtns = document.createElement('div');
+        manageBtns.className = 'autogifter-event-actions-group';
+
+        var modalEditBtn = document.createElement('button');
+        modalEditBtn.type = 'button';
+        modalEditBtn.className = 'autogifter-btn-modal-edit';
+        modalEditBtn.dataset.action = 'modal-edit-event';
+        modalEditBtn.textContent = '✎ Edit Event';
+        modalEditBtn.setAttribute('aria-label', 'Edit ' + cleanTitle);
+        modalEditBtn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          openModalEditForm(false);
+          if (typeof modalEditHost.scrollIntoView === 'function') {
+            modalEditHost.scrollIntoView({ block: 'nearest' });
+          }
+        });
+
+        var modalDeleteBtn = document.createElement('button');
+        modalDeleteBtn.type = 'button';
+        modalDeleteBtn.className = 'autogifter-btn-modal-delete';
+        modalDeleteBtn.dataset.action = 'modal-delete-event';
+        modalDeleteBtn.textContent = '🗑 Delete Event';
+        modalDeleteBtn.setAttribute('aria-label', 'Delete ' + cleanTitle);
+        modalDeleteBtn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          openModalEditForm(true);
+          if (typeof modalEditHost.scrollIntoView === 'function') {
+            modalEditHost.scrollIntoView({ block: 'nearest' });
+          }
+        });
+
+        manageBtns.appendChild(modalEditBtn);
+        manageBtns.appendChild(modalDeleteBtn);
+        eventActionsBar.appendChild(manageLabel);
+        eventActionsBar.appendChild(manageBtns);
+        modalBody.appendChild(eventActionsBar);
+        modalBody.appendChild(modalEditHost);
+        modalBody.appendChild(modalUndoBanner);
+      }
 
       card.appendChild(closeBtn);
       card.appendChild(header);

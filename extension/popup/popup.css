@@ -5712,7 +5712,353 @@ textarea:focus-visible,
     border-color: #fb7185;
     color: #ffe4e6;
   }
+
+  .inline-edit-form {
+    background: var(--popup-surface-muted);
+    border-color: var(--popup-border-strong);
+  }
+
+  .inline-edit-input,
+  .inline-edit-select {
+    background: var(--popup-surface);
+    border-color: var(--popup-border-strong);
+    color: var(--popup-text-primary);
+  }
+
+  .inline-delete-confirm {
+    background: rgba(185, 28, 28, 0.16);
+    border-color: rgba(248, 113, 113, 0.45);
+  }
+
+  .inline-delete-confirm-text {
+    color: #fecaca;
+  }
+
+  .btn-inline-cancel,
+  .btn-cancel-delete,
+  .btn-edit-event-inline,
+  .btn-edit-copy,
+  .btn-open-calendar-link {
+    background: var(--popup-surface);
+    border-color: var(--popup-border-strong);
+    color: var(--popup-text-primary);
+  }
+
+  .card-readonly-badge {
+    background: rgba(148, 163, 184, 0.2);
+    color: var(--popup-text-secondary);
+  }
 }
+
+/* =========================================================
+   Inline Edit & Two-Step Delete Confirmation
+   ========================================================= */
+.card-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #5c3f40;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.card-edit-btn:hover {
+  background: #eff4ff;
+  color: var(--yearly-rose-hover);
+}
+
+.card-edit-btn:focus-visible,
+.btn-inline-save:focus-visible,
+.btn-inline-cancel:focus-visible,
+.btn-inline-delete:focus-visible,
+.btn-confirm-delete:focus-visible,
+.btn-cancel-delete:focus-visible,
+.btn-edit-event-inline:focus-visible,
+.btn-delete-event-inline:focus-visible,
+.btn-edit-copy:focus-visible,
+.btn-open-calendar-link:focus-visible {
+  outline: 2px solid var(--yearly-rose-primary);
+  outline-offset: 2px;
+}
+
+.inline-edit-host {
+  margin-bottom: 10px;
+}
+
+.inline-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #faf8ff;
+  border: 1px solid #e5bdbe;
+}
+
+.inline-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.inline-edit-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #5c3f40;
+}
+
+.inline-edit-input,
+.inline-edit-select {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid #e5bdbe;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.inline-edit-input:focus,
+.inline-edit-select:focus {
+  outline: none;
+  border-color: var(--yearly-rose-primary);
+  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.14);
+}
+
+.inline-edit-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.inline-edit-checkbox-row input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--yearly-rose-primary);
+  cursor: pointer;
+}
+
+.inline-edit-feedback {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+.inline-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.inline-edit-actions-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-inline-save {
+  height: 32px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 8px;
+  background: var(--yearly-rose-primary);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-inline-save:hover {
+  background: var(--yearly-rose-hover);
+}
+
+.btn-inline-save:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.btn-inline-cancel,
+.btn-cancel-delete {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #e5bdbe;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-inline-cancel:hover,
+.btn-cancel-delete:hover {
+  background: #eff4ff;
+}
+
+.btn-inline-delete {
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(185, 28, 28, 0.35);
+  background: #ffffff;
+  color: #b91c1c;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-inline-delete:hover {
+  background: #fef2f2;
+}
+
+.inline-delete-confirm {
+  margin-top: 4px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inline-delete-confirm-text {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #7f1d1d;
+  font-weight: 500;
+}
+
+.inline-delete-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-confirm-delete {
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 7px;
+  background: #b91c1c;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-confirm-delete:hover {
+  background: #991b1b;
+}
+
+.btn-confirm-delete:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.card-lifecycle-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.btn-edit-event-inline,
+.btn-delete-event-inline {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-edit-event-inline {
+  border: 1px solid #e5bdbe;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.btn-edit-event-inline:hover {
+  background: #eff4ff;
+}
+
+.btn-delete-event-inline {
+  border: 1px solid rgba(185, 28, 28, 0.35);
+  background: #ffffff;
+  color: #b91c1c;
+}
+
+.btn-delete-event-inline:hover {
+  background: #fef2f2;
+}
+
+.card-readonly-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eff4ff;
+  color: #5c3f40;
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.card-readonly-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-edit-copy,
+.btn-open-calendar-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid #e5bdbe;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn-edit-copy:hover,
+.btn-open-calendar-link:hover {
+  background: #eff4ff;
+}
+
 
 
 
