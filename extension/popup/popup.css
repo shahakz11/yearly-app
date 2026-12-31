@@ -76,9 +76,7 @@ body {
 #settingsDrawer input,
 #settingsDrawer select,
 #settingsDrawer textarea,
-#settingsDrawer [tabindex],
-.sync-banner a,
-.sync-banner button {
+#settingsDrawer [tabindex] {
   scroll-margin-top: var(--sticky-header-offset);
 }
 
@@ -264,15 +262,6 @@ body {
 
 .sync-status-strip.hidden {
   display: none !important;
-}
-
-.sync-banner {
-  padding: 10px 16px;
-  background: #fff;
-  border-bottom: 1px solid #e2e8f0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .btn-sync {
@@ -668,49 +657,6 @@ body {
   margin: 2px 0;
 }
 
-.settings-desc {
-  font-size: 12px;
-  color: #64748b;
-  margin: 0;
-  line-height: 1.4;
-}
-
-.reminder-options {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: #f8fafc;
-  padding: 10px 10px;
-  border-radius: 8px;
-  border: 1px solid #e2e8f0;
-}
-
-.reminder-checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 30px;
-  padding: 4px 6px;
-  border-radius: 6px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: #334155;
-  cursor: pointer;
-  transition: background-color 0.12s ease;
-}
-
-.reminder-checkbox-label:hover {
-  background: #f1f5f9;
-}
-
-.reminder-checkbox-label input[type="checkbox"] {
-  cursor: pointer;
-  accent-color: var(--yearly-rose-primary);
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-}
-
 .drawer-buttons {
   display: flex;
   gap: 8px;
@@ -726,15 +672,6 @@ body {
   cursor: pointer;
   border: none;
   transition: all 0.15s ease;
-}
-
-.btn-primary {
-  background: var(--yearly-rose-primary);
-  color: var(--yearly-slate-white);
-}
-
-.btn-primary:hover {
-  background: var(--yearly-rose-hover);
 }
 
 .btn-secondary {
@@ -812,16 +749,6 @@ body {
 .celebrations-container {
   padding: 10px 12px 12px;
   flex: 1;
-}
-
-.celebrations-summary {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 4px 2px 8px 2px;
-  font-size: 12px;
-  color: var(--popup-text-muted);
-  font-weight: 600;
 }
 
 .celebration-count {
@@ -1314,30 +1241,6 @@ body {
   font-family: inherit;
 }
 
-.btn-whatsapp-share {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: var(--yearly-whatsapp-bg, #117a3e);
-  color: var(--yearly-whatsapp-fg, #ffffff);
-  font-size: 13px;
-  font-weight: 700;
-  text-decoration: none;
-  cursor: pointer;
-  border: none;
-  box-shadow: 0 2px 4px rgba(17, 122, 62, 0.25);
-  transition: background-color 0.15s ease;
-}
-
-.btn-whatsapp-share:hover {
-  background: var(--yearly-whatsapp-bg-hover, #0e6633);
-}
-
 .welcome-card {
   display: flex;
   flex-direction: column;
@@ -1557,37 +1460,6 @@ body {
   font-size: 12px;
   color: var(--yearly-text-muted, #475569);
   margin: 4px 0 0;
-}
-
-.empty-state-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  width: 100%;
-  max-width: 240px;
-}
-
-.btn-empty-calendar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 7px 12px;
-  border-radius: 8px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  color: var(--popup-text-primary);
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.btn-empty-calendar:hover {
-  background: #f1f5f9;
-  border-color: #94a3b8;
 }
 
 .empty-support-link {
@@ -2237,13 +2109,6 @@ body {
 }
 
 /* Opt-in Reminder & Sync Settings Controls */
-.settings-helper-note {
-  font-size: 11px;
-  color: var(--yearly-text-muted, #475569);
-  line-height: 1.4;
-  margin: -4px 0 0 0;
-}
-
 .settings-toggle-row {
   display: flex;
   align-items: center;
@@ -2443,31 +2308,9 @@ body {
 }
 
 .btn-enrich-event:disabled,
-.btn-create-copy:disabled,
-.btn-remove-links:disabled {
+.btn-create-copy:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-}
-
-.btn-remove-links {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 9px;
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #475569;
-  background: #f8fafc;
-  border: 1px solid #cbd5e1;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.btn-remove-links:hover:not(:disabled) {
-  background: #f1f5f9;
-  color: #0f172a;
 }
 
 .card-action-feedback {
@@ -2918,11 +2761,6 @@ body {
   flex-direction: column;
 }
 
-.card-calendar-label {
-  color: #64748b;
-  font-weight: 500;
-}
-
 /* Unified Two-Color Keyboard Focus Rings (:focus-visible, WCAG 2.2 C40/C45) */
 button:focus-visible,
 a:focus-visible,
@@ -2958,9 +2796,7 @@ textarea:focus-visible,
 .chip:focus-visible,
 .bouquet-card:focus-visible,
 .btn-enrich-event:focus-visible,
-.btn-create-copy:focus-visible,
-.btn-remove-links:focus-visible,
-.reminder-checkbox-label input[type="checkbox"]:focus-visible {
+.btn-create-copy:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   box-shadow: 0 0 0 2px var(--focus-ring-inner);
@@ -3042,11 +2878,6 @@ textarea:focus-visible,
   .icon-button:hover {
     background: var(--popup-surface-muted);
     color: var(--popup-text-primary);
-  }
-
-  .sync-banner {
-    background: rgba(30, 41, 59, 0.65);
-    border-bottom-color: var(--popup-border);
   }
 
   .btn-browse {
@@ -3174,29 +3005,17 @@ textarea:focus-visible,
     color: var(--popup-text-primary);
   }
 
-  .settings-desc,
-  .settings-helper-note,
   .settings-toggle-hint {
     color: var(--popup-text-subtle);
   }
 
-  .reminder-options,
   .settings-toggle-row {
     background: var(--popup-bg);
     border-color: var(--popup-border);
   }
 
-  .reminder-checkbox-label,
   .settings-toggle-label {
     color: var(--popup-text-secondary);
-  }
-
-  .reminder-checkbox-label:hover {
-    background: var(--popup-surface-muted);
-  }
-
-  .reminder-checkbox-label input[type="checkbox"] {
-    accent-color: #fb7185;
   }
 
   .toggle-slider {
@@ -3322,16 +3141,6 @@ textarea:focus-visible,
   }
 
   .empty-filter-state .btn-clear-filters:hover {
-    background: var(--popup-surface-muted);
-  }
-
-  .btn-empty-calendar {
-    background: var(--popup-surface);
-    border-color: var(--popup-border-strong);
-    color: var(--popup-text-primary);
-  }
-
-  .btn-empty-calendar:hover {
     background: var(--popup-surface-muted);
   }
 
@@ -3610,17 +3419,6 @@ textarea:focus-visible,
     border-color: #fb7185;
   }
 
-  .btn-remove-links {
-    color: var(--popup-text-muted);
-    background: var(--popup-bg);
-    border-color: var(--popup-border-strong);
-  }
-
-  .btn-remove-links:hover:not(:disabled) {
-    background: var(--popup-surface-muted);
-    color: var(--popup-text-primary);
-  }
-
   .popup-footer {
     background: var(--popup-bg);
     border-top-color: var(--popup-border);
@@ -3672,8 +3470,7 @@ textarea:focus-visible,
   }
 
   .calendar-option-sub,
-  .reminders-chevron,
-  .card-calendar-label {
+  .reminders-chevron {
     color: var(--popup-text-muted);
   }
 
@@ -3799,8 +3596,7 @@ textarea:focus-visible,
   min-width: 0;
 }
 
-.search-input-svg,
-.search-input-icon {
+.search-input-svg {
   position: absolute;
   left: 11px;
   color: var(--popup-text-subtle, #64748b);
@@ -4326,12 +4122,6 @@ textarea:focus-visible,
 .btn-undo-sent:disabled {
   opacity: 0.6;
   cursor: default;
-}
-
-.card-mark-sent-wrap {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--popup-border, #e2e8f0);
 }
 
 .btn-mark-sent {
@@ -4905,18 +4695,6 @@ textarea:focus-visible,
 /* ==========================================
    Quick Add Celebration & CSV/ICS Import UI
    ========================================== */
-.sync-banner-primary-row {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-  width: 100%;
-}
-
-.sync-banner-primary-row .btn-sync {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .btn-quick-add-toggle {
   flex: 0 0 auto;
   display: inline-flex;
