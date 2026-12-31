@@ -83,6 +83,12 @@ describe('.github/workflows/deploy.yml extension path filter & CWS review-lock g
       expect(deployExtBlock).toContain(
         "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || needs.verify-extension-package.outputs.extension_changed == 'true')"
       );
+      expect(deployExtBlock).toContain(
+        "(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify-extension-package.outputs.extension_changed == 'true')"
+      );
+      expect(deployExtBlock).toContain('- name: Check Chrome Web Store version drift');
+      expect(deployExtBlock).toContain("if: github.event_name == 'schedule'");
+      expect(deployExtBlock).toContain('PUBLISH_OUTCOME: ${{ steps.cws-publish.outputs.outcome }}');
     });
 
     it('does not add trigger-level paths/paths-ignore filters or suppress errors with continue-on-error / || true', () => {
@@ -301,6 +307,7 @@ exit 1
     it('logs a warning, writes recovery details to GITHUB_STEP_SUMMARY, and exits 0 on ITEM_NOT_UPDATABLE without leaking secrets', () => {
       const result = runPublish({
         MOCK_UPLOAD_RESP: JSON.stringify({
+          id: 'lhifmijfheppabhbjphipdeafeklnpnn',
           uploadState: 'FAILURE',
           itemError: [{ error_code: 'ITEM_NOT_UPDATABLE', error_detail: 'Item is in review' }],
         }),
@@ -321,6 +328,98 @@ exit 1
       expect(combinedOutput).not.toContain('secret-client-id-123');
       expect(combinedOutput).not.toContain('secret-client-secret-456');
       expect(combinedOutput).not.toContain('secret-refresh-token-789');
+      expect(combinedOutput).not.toContain('lhifmijfheppabhbjphipdeafeklnpnn');
+    });
+
+    it('fails on missing CWS_* secrets for workflow_dispatch/schedule and warns without failing on push', () => {
+      const dispatchMissing = runPublish({
+        EVENT_NAME: 'workflow_dispatch',
+        CWS_REFRESH_TOKEN: '',
+      });
+      expect(dispatchMissing.status).not.toBe(0);
+      expect(dispatchMissing.stdout).toContain('::error::Chrome Web Store publish failed:');
+      expect(dispatchMissing.stdout).toContain('CWS_REFRESH_TOKEN');
+      expect(dispatchMissing.summary).toContain('Missing Secrets');
+      expect(dispatchMissing.curlLog).toBe('');
+
+      fs.writeFileSync(summaryPath, '');
+      const scheduleMissing = runPublish({
+        EVENT_NAME: 'schedule',
+        CWS_CLIENT_ID: '',
+        CWS_EXTENSION_ID: '',
+      });
+      expect(scheduleMissing.status).not.toBe(0);
+      expect(scheduleMissing.stdout).toContain('::error::Chrome Web Store publish failed:');
+      expect(scheduleMissing.stdout).toContain('CWS_CLIENT_ID, CWS_EXTENSION_ID');
+      expect(scheduleMissing.curlLog).toBe('');
+
+      fs.writeFileSync(summaryPath, '');
+      const pushMissing = runPublish({
+        EVENT_NAME: 'push',
+        CWS_CLIENT_SECRET: '',
+      });
+      expect(pushMissing.status).toBe(0);
+      expect(pushMissing.stdout).toContain('::warning::Skipping Chrome Web Store publish on push:');
+      expect(pushMissing.stdout).toContain('CWS_CLIENT_SECRET');
+      expect(pushMissing.summary).toContain('Missing Secrets');
+      expect(pushMissing.curlLog).toBe('');
+    });
+
+    it('skips redundant uploads on push and schedule when store version already matches manifest, but still publishes on workflow_dispatch', () => {
+      const matchingDraft = JSON.stringify({
+        id: 'lhifmijfheppabhbjphipdeafeklnpnn',
+        crxVersion: '1.0.32',
+        uploadState: 'SUCCESS',
+      });
+
+      const pushSame = runPublish({
+        EVENT_NAME: 'push',
+        MOCK_DRAFT_RESP: matchingDraft,
+      });
+      expect(pushSame.status).toBe(0);
+      expect(pushSame.stdout).toContain('::notice::Skipping Chrome Web Store publish: v1.0.32');
+      expect(pushSame.curlLog).toContain('?projection=DRAFT');
+      expect(pushSame.curlLog).not.toContain('/upload/chromewebstore/');
+      expect(pushSame.curlLog).not.toContain('/publish');
+
+      fs.writeFileSync(curlLogPath, '');
+      const scheduleSame = runPublish({
+        EVENT_NAME: 'schedule',
+        MOCK_DRAFT_RESP: matchingDraft,
+      });
+      expect(scheduleSame.status).toBe(0);
+      expect(scheduleSame.stdout).toContain('::notice::Skipping Chrome Web Store publish: v1.0.32');
+      expect(scheduleSame.curlLog).not.toContain('/upload/chromewebstore/');
+
+      fs.writeFileSync(curlLogPath, '');
+      const dispatchSame = runPublish({
+        EVENT_NAME: 'workflow_dispatch',
+        MOCK_DRAFT_RESP: matchingDraft,
+      });
+      expect(dispatchSame.status).toBe(0);
+      expect(dispatchSame.curlLog).toContain('/upload/chromewebstore/');
+      expect(dispatchSame.curlLog).toContain('/publish?publishTarget=default');
+    });
+
+    it('defers cleanly on IN_PROGRESS draft state without leaking CWS_EXTENSION_ID', () => {
+      const inProgress = runPublish({
+        EVENT_NAME: 'push',
+        MOCK_DRAFT_RESP: JSON.stringify({
+          id: 'lhifmijfheppabhbjphipdeafeklnpnn',
+          crxVersion: '1.0.31',
+          uploadState: 'IN_PROGRESS',
+        }),
+      });
+
+      expect(inProgress.status).toBe(0);
+      expect(inProgress.stdout).toContain('uploadState=IN_PROGRESS');
+      expect(inProgress.summary).toContain('Upload In Progress');
+      expect(inProgress.curlLog).not.toContain('/upload/chromewebstore/');
+      expect(inProgress.curlLog).not.toContain('/publish');
+
+      const combinedOutput = `${inProgress.stdout}\n${inProgress.stderr}\n${inProgress.summary}`;
+      expect(combinedOutput).not.toContain('lhifmijfheppabhbjphipdeafeklnpnn');
+      expect(combinedOutput).not.toContain('secret-mock-access-token-xyz');
     });
 
     it('exits non-zero on OAuth failures and non-lock upload rejections', () => {
@@ -361,6 +460,152 @@ exit 1
       const invalidTarget = runPublish({ CWS_PUBLISH_TARGET: 'beta_invalid' });
       expect(invalidTarget.status).not.toBe(0);
       expect(invalidTarget.stdout).toContain('::error::Unsupported cws_publish_target');
+    });
+  });
+
+  describe('Check Chrome Web Store version drift step behavior', () => {
+    const driftScript = extractStepRunScript(deployYml, 'Check Chrome Web Store version drift');
+    let tmpDir: string;
+    let binDir: string;
+    let curlLogPath: string;
+    let summaryPath: string;
+
+    beforeEach(() => {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-cws-drift-'));
+      binDir = path.join(tmpDir, 'bin');
+      fs.mkdirSync(binDir, { recursive: true });
+      fs.mkdirSync(path.join(tmpDir, 'extension'), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpDir, 'extension', 'manifest.json'),
+        JSON.stringify({ version: '1.0.48' })
+      );
+
+      curlLogPath = path.join(tmpDir, 'curl-calls.log');
+      summaryPath = path.join(tmpDir, 'step-summary.md');
+      fs.writeFileSync(curlLogPath, '');
+      fs.writeFileSync(summaryPath, '');
+
+      const mockCurl = `#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> "${curlLogPath}"
+if [[ "$*" == *"oauth2.googleapis.com/token"* ]]; then
+  echo '{"access_token":"secret-mock-access-token-xyz"}'
+  exit 0
+fi
+if [[ "$*" == *"?projection=PUBLISHED"* ]]; then
+  if [[ -n "\${MOCK_PUBLISHED_RESP:-}" ]]; then
+    echo "\${MOCK_PUBLISHED_RESP}"
+  else
+    echo '{"id":"lhifmijfheppabhbjphipdeafeklnpnn","crxVersion":"1.0.48"}'
+  fi
+  exit 0
+fi
+if [[ "$*" == *"?projection=DRAFT"* ]]; then
+  if [[ -n "\${MOCK_DRAFT_RESP:-}" ]]; then
+    echo "\${MOCK_DRAFT_RESP}"
+  else
+    echo '{"id":"lhifmijfheppabhbjphipdeafeklnpnn","crxVersion":"1.0.48","uploadState":"SUCCESS"}'
+  fi
+  exit 0
+fi
+echo "Unexpected curl invocation: $*" >&2
+exit 1
+`;
+      fs.writeFileSync(path.join(binDir, 'curl'), mockCurl, { mode: 0o755 });
+    });
+
+    afterEach(() => {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    function runDrift(extraEnv: Record<string, string> = {}) {
+      const res = spawnSync('bash', ['-c', driftScript], {
+        cwd: tmpDir,
+        env: {
+          ...process.env,
+          PATH: `${binDir}:${process.env.PATH ?? ''}`,
+          PUBLISH_OUTCOME: 'skipped_same_version',
+          ARTIFACT_NAME: 'yearly-extension-release-deadbeef',
+          CWS_CLIENT_ID: 'secret-client-id-123',
+          CWS_CLIENT_SECRET: 'secret-client-secret-456',
+          CWS_REFRESH_TOKEN: 'secret-refresh-token-789',
+          CWS_EXTENSION_ID: 'lhifmijfheppabhbjphipdeafeklnpnn',
+          GITHUB_STEP_SUMMARY: summaryPath,
+          ...extraEnv,
+        },
+        encoding: 'utf8',
+      });
+      return {
+        status: res.status ?? 1,
+        stdout: res.stdout,
+        stderr: res.stderr,
+        summary: fs.readFileSync(summaryPath, 'utf8'),
+        curlLog: fs.readFileSync(curlLogPath, 'utf8'),
+      };
+    }
+
+    it('passes when live published crxVersion matches extension/manifest.json', () => {
+      const res = runDrift();
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('::notice::Chrome Web Store version drift check passed');
+      expect(res.summary).toContain('In Sync');
+      expect(res.curlLog).toContain('?projection=PUBLISHED');
+      expect(res.curlLog).toContain('?projection=DRAFT');
+
+      const combined = `${res.stdout}\n${res.stderr}\n${res.summary}`;
+      expect(combined).not.toContain('lhifmijfheppabhbjphipdeafeklnpnn');
+      expect(combined).not.toContain('secret-mock-access-token-xyz');
+      expect(combined).not.toContain('secret-client-id-123');
+      expect(combined).not.toContain('secret-client-secret-456');
+      expect(combined).not.toContain('secret-refresh-token-789');
+    });
+
+    it('emits an actionable warning when live published version lags during an active publish or review', () => {
+      const publishedRes = runDrift({
+        PUBLISH_OUTCOME: 'published',
+        MOCK_PUBLISHED_RESP: JSON.stringify({ crxVersion: '1.0.9' }),
+        MOCK_DRAFT_RESP: JSON.stringify({ crxVersion: '1.0.48', uploadState: 'SUCCESS' }),
+      });
+      expect(publishedRes.status).toBe(0);
+      expect(publishedRes.stdout).toContain('::warning::Chrome Web Store live published version');
+      expect(publishedRes.summary).toContain('Review Pending');
+
+      fs.writeFileSync(summaryPath, '');
+      const deferredRes = runDrift({
+        PUBLISH_OUTCOME: 'deferred',
+        MOCK_PUBLISHED_RESP: JSON.stringify({ crxVersion: '1.0.9' }),
+        MOCK_DRAFT_RESP: JSON.stringify({ crxVersion: '1.0.47', uploadState: 'IN_PROGRESS' }),
+      });
+      expect(deferredRes.status).toBe(0);
+      expect(deferredRes.stdout).toContain('::warning::Chrome Web Store live published version');
+      expect(deferredRes.summary).toContain('Review Pending');
+    });
+
+    it('fails with an actionable error when live published version lags main without an active publish or review', () => {
+      const driftRes = runDrift({
+        PUBLISH_OUTCOME: 'skipped_same_version',
+        MOCK_PUBLISHED_RESP: JSON.stringify({
+          id: 'lhifmijfheppabhbjphipdeafeklnpnn',
+          crxVersion: '1.0.9',
+        }),
+        MOCK_DRAFT_RESP: JSON.stringify({
+          id: 'lhifmijfheppabhbjphipdeafeklnpnn',
+          crxVersion: '1.0.48',
+          uploadState: 'NOT_FOUND',
+        }),
+      });
+      expect(driftRes.status).not.toBe(0);
+      expect(driftRes.stdout).toContain('::error::Chrome Web Store version drift detected:');
+      expect(driftRes.stdout).toContain('1.0.9');
+      expect(driftRes.stdout).toContain('v1.0.48');
+      expect(driftRes.summary).toContain('Action Required');
+
+      const combined = `${driftRes.stdout}\n${driftRes.stderr}\n${driftRes.summary}`;
+      expect(combined).not.toContain('lhifmijfheppabhbjphipdeafeklnpnn');
+      expect(combined).not.toContain('secret-mock-access-token-xyz');
+      expect(combined).not.toContain('secret-client-id-123');
+      expect(combined).not.toContain('secret-client-secret-456');
+      expect(combined).not.toContain('secret-refresh-token-789');
     });
   });
 });
