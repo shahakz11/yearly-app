@@ -97,6 +97,7 @@ export default [
         AutoGifterTelemetry: 'readonly',
         AutoGifterDialogController: 'readonly',
         AutoGifterA11yHelpers: 'readonly',
+        AutoGifterGreetingShareProfileUI: 'readonly',
         AutoGifterCalendarDomAdapter: 'readonly',
         AutoGifterPiiRedactor: 'readonly',
         PiiRedactor: 'readonly',
