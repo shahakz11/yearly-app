@@ -6287,48 +6287,6 @@ textarea:focus-visible,
     border-color: #fb7185;
     color: #ffe4e6;
   }
-
-  .inline-edit-form {
-    background: var(--popup-surface-muted);
-    border-color: var(--popup-border-strong);
-  }
-
-  .inline-edit-input,
-  .inline-edit-select {
-    background: var(--popup-surface);
-    border-color: var(--popup-border-strong);
-    color: var(--popup-text-primary);
-  }
-
-  .inline-delete-confirm {
-    background: rgba(185, 28, 28, 0.16);
-    border-color: rgba(248, 113, 113, 0.45);
-  }
-
-  .inline-delete-confirm-text {
-    color: #fecaca;
-  }
-
-  .btn-delete-event-inline[aria-expanded='true'] {
-    background: rgba(185, 28, 28, 0.22);
-    border-color: rgba(248, 113, 113, 0.55);
-    color: #fecaca;
-  }
-
-  .btn-inline-cancel,
-  .btn-cancel-delete,
-  .btn-edit-event-inline,
-  .btn-edit-copy,
-  .btn-open-calendar-link {
-    background: var(--popup-surface);
-    border-color: var(--popup-border-strong);
-    color: var(--popup-text-primary);
-  }
-
-  .card-readonly-badge {
-    background: rgba(148, 163, 184, 0.2);
-    color: var(--popup-text-secondary);
-  }
 }
 
 /* =========================================================
@@ -6344,7 +6302,7 @@ textarea:focus-visible,
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: #5c3f40;
+  color: var(--yearly-inline-label-text, #5c3f40);
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
@@ -6353,8 +6311,8 @@ textarea:focus-visible,
 }
 
 .card-edit-btn:hover {
-  background: #eff4ff;
-  color: var(--yearly-rose-hover);
+  background: var(--yearly-inline-surface-hover, #eff4ff);
+  color: var(--yearly-inline-icon-hover, #be123c);
 }
 
 .card-edit-btn:focus-visible,
@@ -6367,7 +6325,7 @@ textarea:focus-visible,
 .btn-delete-event-inline:focus-visible,
 .btn-edit-copy:focus-visible,
 .btn-open-calendar-link:focus-visible {
-  outline: 2px solid var(--yearly-rose-primary);
+  outline: 2px solid var(--focus-ring, var(--yearly-rose-primary));
   outline-offset: 2px;
 }
 
@@ -6381,8 +6339,8 @@ textarea:focus-visible,
   gap: 8px;
   padding: 10px;
   border-radius: 10px;
-  background: #faf8ff;
-  border: 1px solid #e5bdbe;
+  background: var(--yearly-inline-surface, #faf8ff);
+  border: 1px solid var(--yearly-inline-border, #e5bdbe);
 }
 
 .inline-edit-field {
@@ -6394,7 +6352,7 @@ textarea:focus-visible,
 .inline-edit-label {
   font-size: 11px;
   font-weight: 600;
-  color: #5c3f40;
+  color: var(--yearly-inline-label-text, #5c3f40);
 }
 
 .inline-edit-input,
@@ -6403,9 +6361,9 @@ textarea:focus-visible,
   height: 32px;
   padding: 0 9px;
   border-radius: 8px;
-  border: 1px solid #e5bdbe;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--yearly-inline-border, #e5bdbe);
+  background: var(--yearly-inline-input-bg, #ffffff);
+  color: var(--yearly-inline-input-text, #0f172a);
   font-size: 12.5px;
   font-family: inherit;
 }
@@ -6422,7 +6380,7 @@ textarea:focus-visible,
   align-items: center;
   gap: 7px;
   font-size: 12px;
-  color: #0f172a;
+  color: var(--yearly-inline-input-text, #0f172a);
   cursor: pointer;
 }
 
@@ -6436,9 +6394,9 @@ textarea:focus-visible,
 .inline-edit-feedback {
   font-size: 11.5px;
   font-weight: 500;
-  color: #b91c1c;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  color: var(--yearly-danger-text, #b91c1c);
+  background: var(--yearly-danger-surface, #fef2f2);
+  border: 1px solid var(--yearly-danger-border, #fecaca);
   border-radius: 6px;
   padding: 5px 8px;
 }
@@ -6462,15 +6420,15 @@ textarea:focus-visible,
   padding: 0 11px;
   border: none;
   border-radius: 8px;
-  background: var(--yearly-rose-primary);
-  color: #ffffff;
+  background: var(--yearly-action-primary-bg, #e11d48);
+  color: var(--yearly-action-primary-text, #ffffff);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .btn-inline-save:hover {
-  background: var(--yearly-rose-hover);
+  background: var(--yearly-action-primary-hover, #be123c);
 }
 
 .btn-inline-save:disabled {
@@ -6483,9 +6441,9 @@ textarea:focus-visible,
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid #e5bdbe;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--yearly-inline-border, #e5bdbe);
+  background: var(--yearly-inline-secondary-bg, #ffffff);
+  color: var(--yearly-inline-secondary-text, #0f172a);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -6493,31 +6451,31 @@ textarea:focus-visible,
 
 .btn-inline-cancel:hover,
 .btn-cancel-delete:hover {
-  background: #eff4ff;
+  background: var(--yearly-inline-surface-hover, #eff4ff);
 }
 
 .btn-inline-delete {
   height: 32px;
   padding: 0 9px;
   border-radius: 8px;
-  border: 1px solid rgba(185, 28, 28, 0.35);
-  background: #ffffff;
-  color: #b91c1c;
+  border: 1px solid var(--yearly-danger-button-border, rgba(185, 28, 28, 0.35));
+  background: var(--yearly-danger-button-bg, #ffffff);
+  color: var(--yearly-danger-text, #b91c1c);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .btn-inline-delete:hover {
-  background: #fef2f2;
+  background: var(--yearly-danger-button-hover, #fef2f2);
 }
 
 .inline-delete-confirm {
   margin-top: 4px;
   padding: 9px 10px;
   border-radius: 8px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: var(--yearly-danger-surface, #fef2f2);
+  border: 1px solid var(--yearly-danger-border, #fecaca);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -6527,7 +6485,7 @@ textarea:focus-visible,
   margin: 0;
   font-size: 11.5px;
   line-height: 1.4;
-  color: #7f1d1d;
+  color: var(--yearly-danger-text-strong, #7f1d1d);
   font-weight: 500;
 }
 
@@ -6542,15 +6500,15 @@ textarea:focus-visible,
   padding: 0 10px;
   border: none;
   border-radius: 7px;
-  background: #b91c1c;
-  color: #ffffff;
+  background: var(--yearly-danger-confirm-bg, #b91c1c);
+  color: var(--yearly-danger-confirm-text, #ffffff);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .btn-confirm-delete:hover {
-  background: #991b1b;
+  background: var(--yearly-danger-confirm-hover, #991b1b);
 }
 
 .btn-confirm-delete:disabled {
@@ -6576,29 +6534,29 @@ textarea:focus-visible,
 }
 
 .btn-edit-event-inline {
-  border: 1px solid #e5bdbe;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--yearly-inline-border, #e5bdbe);
+  background: var(--yearly-inline-secondary-bg, #ffffff);
+  color: var(--yearly-inline-secondary-text, #0f172a);
 }
 
 .btn-edit-event-inline:hover {
-  background: #eff4ff;
+  background: var(--yearly-inline-surface-hover, #eff4ff);
 }
 
 .btn-delete-event-inline {
-  border: 1px solid rgba(185, 28, 28, 0.35);
-  background: #ffffff;
-  color: #b91c1c;
+  border: 1px solid var(--yearly-danger-button-border, rgba(185, 28, 28, 0.35));
+  background: var(--yearly-danger-button-bg, #ffffff);
+  color: var(--yearly-danger-text, #b91c1c);
 }
 
 .btn-delete-event-inline:hover {
-  background: #fef2f2;
+  background: var(--yearly-danger-button-hover, #fef2f2);
 }
 
 .btn-delete-event-inline[aria-expanded='true'] {
-  background: #fee2e2;
-  border-color: #fca5a5;
-  color: #b91c1c;
+  background: var(--yearly-danger-button-hover, #fee2e2);
+  border-color: var(--yearly-danger-border, #fca5a5);
+  color: var(--yearly-danger-text, #b91c1c);
 }
 
 .footer-delete-confirm-host {
@@ -6616,8 +6574,8 @@ textarea:focus-visible,
   align-self: flex-start;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #eff4ff;
-  color: #5c3f40;
+  background: var(--yearly-inline-readonly-bg, #eff4ff);
+  color: var(--yearly-inline-readonly-text, #5c3f40);
   font-size: 11px;
   font-weight: 600;
   margin-bottom: 4px;
@@ -6640,9 +6598,9 @@ textarea:focus-visible,
   height: 28px;
   padding: 0 9px;
   border-radius: 7px;
-  border: 1px solid #e5bdbe;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--yearly-inline-border, #e5bdbe);
+  background: var(--yearly-inline-secondary-bg, #ffffff);
+  color: var(--yearly-inline-secondary-text, #0f172a);
   font-size: 11.5px;
   font-weight: 600;
   text-decoration: none;
@@ -6651,7 +6609,7 @@ textarea:focus-visible,
 
 .btn-edit-copy:hover,
 .btn-open-calendar-link:hover {
-  background: #eff4ff;
+  background: var(--yearly-inline-surface-hover, #eff4ff);
 }
 
 /* Inline Destination ZIP & Collapsible Floral Facet Filters */

@@ -29,7 +29,9 @@ var CALENDAR_LIST_CACHE_TTL_SECONDS = 3600;
 var MAX_CACHED_CALENDARS_PROP_BYTES = 6000;
 var BULK_IMPORT_MAX_ROWS = 50;
 var BULK_IMPORT_PREVIEW_CACHE_KEY_PREFIX = 'autogifter_bulk_import_preview_';
-var BULK_IMPORT_PREVIEW_TTL_SECONDS = 1800;
+var BULK_IMPORT_PREVIEW_TTL_SECONDS = 21600;
+var BULK_IMPORT_EXECUTION_BUDGET_MS = 22000;
+var BULK_IMPORT_RESULT_MAX_FAILED_ITEMS = 10;
 var MAX_CALENDAR_LIST_PAGES = 20;
 var MAX_EVENTS_PAGES_PER_CALENDAR = 20;
 var CALENDAR_API_MAX_RETRIES = 3;
@@ -7241,6 +7243,15 @@ function buildBulkImportCard(options) {
   );
   var section = CardService.newCardSection().setHeader('Bulk Import (CSV / ICS)');
 
+  if (opts.noticeMessage) {
+    section.addWidget(
+      CardService.newDecoratedText()
+        .setTopLabel(escapeCardHtml(opts.noticeTitle || 'Preview Expired'))
+        .setText('<b>' + escapeCardHtml(opts.noticeMessage) + '</b>')
+        .setWrapText(true)
+    );
+  }
+
   if (opts.errorMessage) {
     section.addWidget(
       CardService.newDecoratedText()
@@ -7537,6 +7548,189 @@ function buildBulkImportPreviewCard(preview) {
 }
 
 /**
+ * Formats an occasion slug into a human-readable bulk import label.
+ *
+ * @param {string} occasion
+ * @return {string}
+ */
+function formatBulkImportOccasionLabel(occasion) {
+  if (occasion === 'anniversary') return 'Anniversary';
+  if (occasion === 'other') return 'Celebration';
+  return 'Birthday';
+}
+
+/**
+ * Formats a concise, user-friendly row-level failure reason for the Bulk Import Summary card.
+ *
+ * @param {*} err
+ * @return {string}
+ */
+function formatBulkImportRowError(err) {
+  if (!err) {
+    return 'Temporary Calendar API error';
+  }
+  var name = err && err.name ? String(err.name) : '';
+  var message = err && err.message ? String(err.message) : '';
+  var combined = (name + ' ' + message + ' ' + String(err)).trim();
+  var lower = combined.toLowerCase();
+
+  if (
+    /\b429\b/.test(lower) ||
+    lower.indexOf('ratelimitexceeded') !== -1 ||
+    lower.indexOf('userratelimitexceeded') !== -1 ||
+    lower.indexOf('rate limit') !== -1 ||
+    lower.indexOf('quota') !== -1 ||
+    lower.indexOf('too many requests') !== -1 ||
+    lower.indexOf('service invoked too many times') !== -1
+  ) {
+    return 'Rate limit exceeded — please retry';
+  }
+
+  if (
+    /\b5\d{2}\b/.test(lower) ||
+    lower.indexOf('backend error') !== -1 ||
+    lower.indexOf('service unavailable') !== -1 ||
+    lower.indexOf('internal error') !== -1 ||
+    lower.indexOf('internal server error') !== -1 ||
+    lower.indexOf('bad gateway') !== -1 ||
+    lower.indexOf('gateway timeout') !== -1 ||
+    lower.indexOf('temporarily unavailable') !== -1 ||
+    lower.indexOf('timeout') !== -1 ||
+    lower.indexOf('timed out') !== -1
+  ) {
+    return 'Temporary Calendar API error';
+  }
+
+  if (/\b404\b/.test(lower) || lower.indexOf('not found') !== -1) {
+    return 'Target calendar not found';
+  }
+
+  return 'Calendar API error — please retry';
+}
+
+/**
+ * Builds the Bulk Import Summary card displayed when one or more rows fail to insert.
+ * Shows separate Imported, Failed, and Skipped counts, lists up to 10 failed rows with
+ * concise error reasons, and provides Retry Failed (N), Edit Input, and Back to Home actions.
+ *
+ * @param {Object} result
+ * @return {CardService.Card}
+ */
+function buildBulkImportResultCard(result) {
+  var data = result || {};
+  var targetSummary = data.targetCalendarSummary || data.targetCalendarId || 'Primary Calendar';
+  var targetCalendarId = String(data.targetCalendarId || 'primary');
+  var retryToken = String(data.retryToken || '');
+  var createdCount = Number(data.createdCount) || 0;
+  var skippedCount = Number(data.skippedCount) || 0;
+  var failedRows = Array.isArray(data.failedRows) ? data.failedRows : [];
+  var failedCount = failedRows.length;
+
+  var card = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Bulk Import Summary', targetSummary)
+  );
+
+  var summarySection = CardService.newCardSection();
+  var countSummary =
+    createdCount + ' imported · ' + failedCount + ' failed · ' + skippedCount + ' skipped';
+  var detailMessage =
+    (createdCount > 0
+      ? createdCount +
+        ' celebration' +
+        (createdCount === 1 ? ' was' : 's were') +
+        ' added to ' +
+        targetSummary +
+        '. '
+      : 'No celebrations were added to ' + targetSummary + '. ') +
+    failedCount +
+    ' failed due to temporary Calendar API errors and can be retried below.';
+
+  summarySection.addWidget(
+    CardService.newDecoratedText()
+      .setTopLabel('Import Result')
+      .setText('<b>' + escapeCardHtml(countSummary) + '</b>')
+      .setBottomLabel(detailMessage)
+      .setWrapText(true)
+  );
+  card.addSection(summarySection);
+
+  if (failedCount > 0) {
+    var failedSection = CardService.newCardSection().setHeader(
+      'Failed Celebrations (' + failedCount + ')'
+    );
+    var visibleFailed = failedRows.slice(0, BULK_IMPORT_RESULT_MAX_FAILED_ITEMS);
+    for (var fi = 0; fi < visibleFailed.length; fi++) {
+      var entry = visibleFailed[fi] || {};
+      var row = entry.row || entry;
+      var recipientName = row.recipientName || 'Unnamed celebration';
+      var dateLabel = row.dateLabel || '';
+      var occLabel = formatBulkImportOccasionLabel(row.occasion);
+      var rowTitle = recipientName + (dateLabel ? ' · ' + dateLabel : '') + ' (' + occLabel + ')';
+      var errorReason = entry.error || 'Calendar API error — please retry';
+      failedSection.addWidget(
+        CardService.newDecoratedText()
+          .setText(escapeCardHtml(rowTitle))
+          .setBottomLabel(String(errorReason))
+          .setWrapText(true)
+      );
+    }
+
+    var remainingFailed = failedCount - visibleFailed.length;
+    if (remainingFailed > 0) {
+      failedSection.addWidget(
+        CardService.newTextParagraph().setText(
+          '…and ' +
+            remainingFailed +
+            ' more failed celebration' +
+            (remainingFailed === 1 ? '' : 's') +
+            '. Click Retry Failed to retry all ' +
+            failedCount +
+            '.'
+        )
+      );
+    }
+    card.addSection(failedSection);
+  }
+
+  var actionSection = CardService.newCardSection();
+  var actionButtons = CardService.newButtonSet();
+  if (failedCount > 0 && retryToken) {
+    actionButtons.addButton(
+      CardService.newTextButton()
+        .setText('Retry Failed (' + failedCount + ')')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(
+          CardService.newAction().setFunctionName('onConfirmBulkImport').setParameters({
+            previewToken: retryToken,
+            targetCalendarId: targetCalendarId,
+          })
+        )
+    );
+  }
+  actionButtons.addButton(
+    CardService.newTextButton()
+      .setText('Edit Input')
+      .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+      .setOnClickAction(
+        CardService.newAction().setFunctionName('onEditBulkImportInput').setParameters({
+          previewToken: retryToken,
+          targetCalendarId: targetCalendarId,
+        })
+      )
+  );
+  actionButtons.addButton(
+    CardService.newTextButton()
+      .setText('Back to Home')
+      .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+      .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'))
+  );
+  actionSection.addWidget(actionButtons);
+  card.addSection(actionSection);
+
+  return card.build();
+}
+
+/**
  * Action handler for "Preview Import". Parses CSV or ICS text, checks duplicates
  * against the target writable calendar, and displays the preview card or inline error.
  *
@@ -7685,18 +7879,27 @@ function onPreviewBulkImport(e) {
 function onEditBulkImportInput(e) {
   var params = (e && e.parameters) || {};
   var cached = loadBulkImportPreviewPayload(params.previewToken);
-  var importCard = buildBulkImportCard({
-    selectedCalendarId: (cached && cached.targetCalendarId) || params.targetCalendarId || 'primary',
+  var selectedCalendarId =
+    (cached && cached.targetCalendarId) || params.targetCalendarId || 'primary';
+  var cardOptions = {
+    selectedCalendarId: selectedCalendarId,
     rawText: (cached && cached.rawText) || '',
-  });
+  };
+  if (!cached) {
+    cardOptions.noticeTitle = 'Preview Expired';
+    cardOptions.noticeMessage =
+      'Your import preview expired. Paste your CSV or ICS text and click Preview Import to restart.';
+  }
+  var importCard = buildBulkImportCard(cardOptions);
   return CardService.newActionResponseBuilder()
     .setNavigation(CardService.newNavigation().updateCard(importCard))
     .build();
 }
 
 /**
- * Action handler for "Import Selected". Creates recurring celebration events via
- * buildQuickAddEventResource and Calendar.Events.insert in a bounded batch (<= 50 rows).
+ * Action handler for "Import Selected" and "Retry Failed". Creates recurring celebration
+ * events via buildQuickAddEventResource and Calendar.Events.insert wrapped in
+ * callCalendarApiWithRetry with a 22-second safety budget (<= 50 rows).
  *
  * @param {Object} e
  * @return {CardService.ActionResponse}
@@ -7707,10 +7910,18 @@ function onConfirmBulkImport(e) {
     var previewToken = params.previewToken ? String(params.previewToken) : '';
     var cached = loadBulkImportPreviewPayload(previewToken);
     if (!cached || !Array.isArray(cached.batchRows)) {
+      var expiredCalendarId = params.targetCalendarId ? String(params.targetCalendarId) : 'primary';
+      var expiredCard = buildBulkImportCard({
+        selectedCalendarId: expiredCalendarId,
+        noticeTitle: 'Preview Expired',
+        noticeMessage:
+          'Your import preview expired. Paste your CSV or ICS text and click Preview Import to restart.',
+      });
       return CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().updateCard(expiredCard))
         .setNotification(
           CardService.newNotification().setText(
-            'Import preview expired. Please click Preview Import again.'
+            'Import preview expired. Paste your list and click Preview Import again.'
           )
         )
         .build();
@@ -7783,9 +7994,20 @@ function onConfirmBulkImport(e) {
     var refDate = getLocalWallClockDate(new Date(), resolveUserTimeZone());
 
     var createdCount = 0;
-    var failedCount = 0;
+    var failedRows = [];
+    var loopStartMs = Date.now();
 
     for (var ci = 0; ci < rowsToCreate.length; ci++) {
+      if (Date.now() - loopStartMs >= BULK_IMPORT_EXECUTION_BUDGET_MS) {
+        for (var remIdx = ci; remIdx < rowsToCreate.length; remIdx++) {
+          failedRows.push({
+            row: rowsToCreate[remIdx],
+            error: 'Execution time budget reached — please retry',
+          });
+        }
+        break;
+      }
+
       var item = rowsToCreate[ci];
       var built = buildQuickAddEventResource(
         {
@@ -7802,17 +8024,25 @@ function onConfirmBulkImport(e) {
         refDate
       );
       if (!built.ok || !built.resource) {
-        failedCount += 1;
+        failedRows.push({
+          row: item,
+          error: built.error || 'Could not build calendar event',
+        });
         continue;
       }
       try {
-        Calendar.Events.insert(built.resource, targetCal.id);
+        callCalendarApiWithRetry('Calendar.Events.insert(bulkImport)', function () {
+          return Calendar.Events.insert(built.resource, targetCal.id);
+        });
         createdCount += 1;
       } catch (insertErr) {
         if (isAuthorizationError(insertErr)) {
           throw insertErr;
         }
-        failedCount += 1;
+        failedRows.push({
+          row: item,
+          error: formatBulkImportRowError(insertErr),
+        });
         logAddOnWarn(
           'AddOn:onConfirmBulkImport',
           '[Auto-Gifter] Note inserting bulk imported event: ' + insertErr,
@@ -7820,6 +8050,62 @@ function onConfirmBulkImport(e) {
           insertErr
         );
       }
+    }
+
+    var skippedCount =
+      (Number(cached.duplicateCount) || 0) + (Number(cached.invalidCount) || 0) + unselectedCount;
+
+    if (failedRows.length > 0) {
+      var retryBatchRows = failedRows.map(function (entry) {
+        return entry.row;
+      });
+      var retryToken = storeBulkImportPreviewPayload({
+        targetCalendarId: targetCal.id,
+        targetCalendarSummary: targetCal.summary,
+        format: cached.format || 'csv',
+        rawText: cached.rawText || '',
+        batchRows: retryBatchRows,
+        duplicateCount: 0,
+        invalidCount: 0,
+      });
+
+      if (previewToken && previewToken !== retryToken) {
+        try {
+          if (
+            typeof CacheService !== 'undefined' &&
+            CacheService &&
+            typeof CacheService.getUserCache === 'function'
+          ) {
+            CacheService.getUserCache().remove(BULK_IMPORT_PREVIEW_CACHE_KEY_PREFIX + previewToken);
+          }
+        } catch (_) {}
+      }
+
+      var resultCard = buildBulkImportResultCard({
+        targetCalendarId: targetCal.id,
+        targetCalendarSummary: targetCal.summary,
+        createdCount: createdCount,
+        skippedCount: skippedCount,
+        failedRows: failedRows,
+        retryToken: retryToken,
+      });
+
+      var partialMsg =
+        'Imported ' +
+        createdCount +
+        ' celebration' +
+        (createdCount === 1 ? '' : 's') +
+        '. ' +
+        failedRows.length +
+        ' failed — click Retry Failed to try again.';
+
+      var partialResp = CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().updateCard(resultCard))
+        .setNotification(CardService.newNotification().setText(partialMsg));
+      if (createdCount > 0 && typeof partialResp.setStateChanged === 'function') {
+        partialResp.setStateChanged(true);
+      }
+      return partialResp.build();
     }
 
     try {
@@ -7832,11 +8118,6 @@ function onConfirmBulkImport(e) {
       }
     } catch (_) {}
 
-    var totalSkipped =
-      (Number(cached.duplicateCount) || 0) +
-      (Number(cached.invalidCount) || 0) +
-      unselectedCount +
-      failedCount;
     var summaryMsg =
       'Imported ' +
       createdCount +
@@ -7844,7 +8125,7 @@ function onConfirmBulkImport(e) {
       (createdCount === 1 ? '' : 's') +
       ' into ' +
       targetCal.summary +
-      (totalSkipped > 0 ? ' (' + totalSkipped + ' skipped).' : '.');
+      (skippedCount > 0 ? ' (' + skippedCount + ' skipped).' : '.');
 
     var refreshedHome = onCalendarHomepage(e);
     var nav = CardService.newNavigation();
@@ -15395,6 +15676,8 @@ if (typeof module !== 'undefined' && module.exports) {
     validateWritableImportTargetCalendar: validateWritableImportTargetCalendar,
     buildBulkImportCard: buildBulkImportCard,
     buildBulkImportPreviewCard: buildBulkImportPreviewCard,
+    buildBulkImportResultCard: buildBulkImportResultCard,
+    formatBulkImportRowError: formatBulkImportRowError,
     onOpenBulkImport: onOpenBulkImport,
     onPreviewBulkImport: onPreviewBulkImport,
     onEditBulkImportInput: onEditBulkImportInput,
@@ -15403,6 +15686,9 @@ if (typeof module !== 'undefined' && module.exports) {
     CACHED_CALENDAR_LIST_CACHE_KEY: CACHED_CALENDAR_LIST_CACHE_KEY,
     CACHED_CALENDAR_LIST_PROP_KEY: CACHED_CALENDAR_LIST_PROP_KEY,
     BULK_IMPORT_MAX_ROWS: BULK_IMPORT_MAX_ROWS,
+    BULK_IMPORT_PREVIEW_TTL_SECONDS: BULK_IMPORT_PREVIEW_TTL_SECONDS,
+    BULK_IMPORT_EXECUTION_BUDGET_MS: BULK_IMPORT_EXECUTION_BUDGET_MS,
+    BULK_IMPORT_RESULT_MAX_FAILED_ITEMS: BULK_IMPORT_RESULT_MAX_FAILED_ITEMS,
     listEventsInRange: listEventsInRange,
     scanCelebrationsInWindow: scanCelebrationsInWindow,
     isRetryableCalendarApiError: isRetryableCalendarApiError,
