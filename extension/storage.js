@@ -2485,6 +2485,92 @@
       }
     }
 
+    async function resolveCalendarAuthState(options, config) {
+      var opts = options || {};
+      var cfg = config || {};
+      if (opts.authState) {
+        return { ok: true, authState: opts.authState };
+      }
+      var interactive =
+        cfg.defaultInteractive === false ? opts.interactive === true : opts.interactive !== false;
+      var authRes = await getGoogleAuthToken(interactive);
+      if (!authRes.ok || !authRes.token) {
+        return {
+          ok: false,
+          error: authRes.error || cfg.defaultError || 'Google authorization was not completed.',
+        };
+      }
+      return {
+        ok: true,
+        authState: {
+          token: authRes.token,
+          interactive: interactive,
+          authRetried: false,
+        },
+      };
+    }
+
+    function buildCalendarEventUrl(calendarId, eventId) {
+      var base =
+        'https://www.googleapis.com/calendar/v3/calendars/' +
+        encodeURIComponent(calendarId || 'primary') +
+        '/events';
+      if (eventId !== undefined && eventId !== null && eventId !== '') {
+        return base + '/' + encodeURIComponent(eventId);
+      }
+      return base;
+    }
+
+    async function sendCalendarEventRequest(url, options, authState) {
+      var opts = options || {};
+      var fetchOptions = {
+        method: opts.method || 'PATCH',
+      };
+      if (opts.body !== undefined) {
+        fetchOptions.headers = { 'Content-Type': 'application/json' };
+        fetchOptions.body = JSON.stringify(opts.body);
+      }
+
+      var response = await fetchWithAuthAndRetry(url, fetchOptions, authState);
+      var status = response ? response.status : 0;
+      var isAllowedStatus =
+        Array.isArray(opts.allowedStatuses) && opts.allowedStatuses.indexOf(status) !== -1;
+
+      if (!response || (!response.ok && !isAllowedStatus)) {
+        return {
+          ok: false,
+          status: status,
+          error: (opts.errorPrefix || 'Google Calendar request failed') + ' (HTTP ' + status + ')',
+        };
+      }
+
+      var data = null;
+      if (opts.parseJson) {
+        try {
+          data = await response.json();
+        } catch (_) {}
+      }
+
+      return {
+        ok: true,
+        status: status,
+        response: response,
+        data: data,
+      };
+    }
+
+    function extractCalendarMutationSettings(settings, core) {
+      var src = settings || {};
+      return {
+        reminders: Array.isArray(src.reminders) ? src.reminders : [7, 3],
+        remindersMuted: src.remindersMuted === true,
+        alertHour: normalizeAlertHour(src.alertHour),
+        reminderChannel: normalizeReminderChannel(src.reminderChannel),
+        floristAffiliateId:
+          src.floristAffiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209',
+      };
+    }
+
     /**
      * Lists accessible Google Calendars via GET /users/me/calendarList with pagination
      * and returns normalized metadata (id, summary, primary, accessRole, isReadOnly, selected).
@@ -3166,16 +3252,16 @@
         var skippedPatchCount = 0;
         var patchFailures = [];
 
-        var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
-        var remindersMuted = settings.remindersMuted === true;
-        var alertHour = normalizeAlertHour(settings.alertHour);
-        var reminderChannel = normalizeReminderChannel(settings.reminderChannel);
+        var mutationSettings = extractCalendarMutationSettings(settings, core);
+        var activeReminders = mutationSettings.reminders;
+        var remindersMuted = mutationSettings.remindersMuted;
+        var alertHour = mutationSettings.alertHour;
+        var reminderChannel = mutationSettings.reminderChannel;
         var shouldEnrich =
           typeof opts.enrichEvents === 'boolean'
             ? opts.enrichEvents
             : settings.autoEnrichOnSync === true || settings.autoEnrichBackground === true;
-        var floristAffiliateId =
-          settings.floristAffiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+        var floristAffiliateId = mutationSettings.floristAffiliateId;
         var giftHistory = await getCelebrationHistory();
 
         var enrichCandidates = [];
@@ -3413,11 +3499,7 @@
                 patchBody.reminders = mergedReminders;
               }
 
-              var patchUrl =
-                'https://www.googleapis.com/calendar/v3/calendars/' +
-                encodeURIComponent(cand.eventCalId) +
-                '/events/' +
-                encodeURIComponent(cand.item.id);
+              var patchUrl = buildCalendarEventUrl(cand.eventCalId, cand.item.id);
 
               patchQueue.push({
                 cand: cand,
@@ -4110,25 +4192,14 @@
         return { ok: false, error: 'CoreEngine unavailable.' };
       }
 
-      var authRes = await getGoogleAuthToken(opts.interactive !== false);
-      if (!authRes.ok || !authRes.token) {
-        return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
+      var auth = await resolveCalendarAuthState(opts);
+      if (!auth.ok) {
+        return { ok: false, error: auth.error };
       }
-
-      var authState = {
-        token: authRes.token,
-        interactive: opts.interactive !== false,
-        authRetried: false,
-      };
+      var authState = auth.authState;
 
       try {
-        var settings = await getSettings();
-        var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
-        var remindersMuted = settings.remindersMuted === true;
-        var alertHour = normalizeAlertHour(settings.alertHour);
-        var reminderChannel = normalizeReminderChannel(settings.reminderChannel);
-        var floristAffiliateId =
-          settings.floristAffiliateId || core.FLORIST_ONE_AFFILIATE_ID || '2026097209';
+        var mutationSettings = extractCalendarMutationSettings(await getSettings(), core);
         var calendarId = eventItem.calendarId || 'primary';
         var isAllDay = eventItem.isAllDay !== false;
         var existingNotes = typeof eventItem.description === 'string' ? eventItem.description : '';
@@ -4139,7 +4210,7 @@
           occasionCategory: eventItem.occasionCategory || 'everyday',
           milestoneNumber: eventItem.milestoneNumber,
           existingNotes: existingNotes,
-          affiliateId: floristAffiliateId,
+          affiliateId: mutationSettings.floristAffiliateId,
           surface: 'cal_desc',
         });
 
@@ -4147,17 +4218,17 @@
         var isSentForYear = Boolean(getGiftSentRecord(eventItem, giftHistory));
         var desiredOverrides = isSentForYear
           ? []
-          : buildReminderOverridesForDays(activeReminders, isAllDay, {
-              alertHour: alertHour,
-              reminderChannel: reminderChannel,
-              remindersMuted: remindersMuted,
+          : buildReminderOverridesForDays(mutationSettings.reminders, isAllDay, {
+              alertHour: mutationSettings.alertHour,
+              reminderChannel: mutationSettings.reminderChannel,
+              remindersMuted: mutationSettings.remindersMuted,
               startDateTime:
                 eventItem && eventItem.start && eventItem.start.dateTime
                   ? eventItem.start.dateTime
                   : null,
             });
         var mergedReminders = mergeEventReminders(eventItem.reminders, desiredOverrides, {
-          muted: remindersMuted,
+          muted: mutationSettings.remindersMuted,
         });
 
         var patchBody = {
@@ -4178,27 +4249,21 @@
           });
         }
 
-        var patchUrl =
-          'https://www.googleapis.com/calendar/v3/calendars/' +
-          encodeURIComponent(calendarId) +
-          '/events/' +
-          encodeURIComponent(eventItem.id);
-        var patchRes = await fetchWithAuthAndRetry(
-          patchUrl,
+        var patchRes = await sendCalendarEventRequest(
+          buildCalendarEventUrl(calendarId, eventItem.id),
           {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(patchBody),
+            body: patchBody,
+            errorPrefix: 'Google Calendar update failed',
           },
           authState
         );
 
-        if (!patchRes || !patchRes.ok) {
+        if (!patchRes.ok) {
           if (!hadPriorSnapshot) {
             await removeEnrichmentSnapshot(calendarId, eventItem.id);
           }
-          var status = patchRes ? patchRes.status : 0;
-          return { ok: false, error: 'Google Calendar update failed (HTTP ' + status + ')' };
+          return { ok: false, error: patchRes.error };
         }
 
         var cachePatch = {
@@ -4240,42 +4305,29 @@
         return { ok: false, error: 'CoreEngine unavailable.' };
       }
 
-      var authRes = await getGoogleAuthToken(opts.interactive !== false);
-      if (!authRes.ok || !authRes.token) {
-        return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
+      var auth = await resolveCalendarAuthState(opts);
+      if (!auth.ok) {
+        return { ok: false, error: auth.error };
       }
-
-      var authState = {
-        token: authRes.token,
-        interactive: opts.interactive !== false,
-        authRetried: false,
-      };
+      var authState = auth.authState;
 
       try {
         var calendarId = eventItem.calendarId || 'primary';
         var existingNotes = typeof eventItem.description === 'string' ? eventItem.description : '';
         var cleanedDescription = core.cleanExistingNotes(existingNotes);
 
-        var patchUrl =
-          'https://www.googleapis.com/calendar/v3/calendars/' +
-          encodeURIComponent(calendarId) +
-          '/events/' +
-          encodeURIComponent(eventItem.id);
-        var patchRes = await fetchWithAuthAndRetry(
-          patchUrl,
+        var patchRes = await sendCalendarEventRequest(
+          buildCalendarEventUrl(calendarId, eventItem.id),
           {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              description: cleanedDescription,
-            }),
+            body: { description: cleanedDescription },
+            errorPrefix: 'Google Calendar update failed',
           },
           authState
         );
 
-        if (!patchRes || !patchRes.ok) {
-          var status = patchRes ? patchRes.status : 0;
-          return { ok: false, error: 'Google Calendar update failed (HTTP ' + status + ')' };
+        if (!patchRes.ok) {
+          return { ok: false, error: patchRes.error };
         }
 
         await updateCachedCelebration(eventItem.id, {
@@ -4309,25 +4361,14 @@
         return { ok: false, error: 'CoreEngine unavailable.' };
       }
 
-      var authRes = await getGoogleAuthToken(opts.interactive !== false);
-      if (!authRes.ok || !authRes.token) {
-        return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
+      var auth = await resolveCalendarAuthState(opts);
+      if (!auth.ok) {
+        return { ok: false, error: auth.error };
       }
-
-      var authState = {
-        token: authRes.token,
-        interactive: opts.interactive !== false,
-        authRetried: false,
-      };
+      var authState = auth.authState;
 
       try {
-        var settings = await getSettings();
-        var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
-        var remindersMuted = settings.remindersMuted === true;
-        var alertHour = normalizeAlertHour(settings.alertHour);
-        var reminderChannel = normalizeReminderChannel(settings.reminderChannel);
-        var floristAffiliateId =
-          settings.floristAffiliateId || core.FLORIST_ONE_AFFILIATE_ID || '2026097209';
+        var mutationSettings = extractCalendarMutationSettings(await getSettings(), core);
         var isAllDay = eventItem.isAllDay !== false;
         var dateStr = eventItem.date || new Date().toISOString().split('T')[0];
 
@@ -4352,7 +4393,7 @@
           occasionCategory: eventItem.occasionCategory || 'everyday',
           milestoneNumber: eventItem.milestoneNumber,
           existingNotes: typeof eventItem.description === 'string' ? eventItem.description : '',
-          affiliateId: floristAffiliateId,
+          affiliateId: mutationSettings.floristAffiliateId,
           surface: 'cal_desc',
         });
 
@@ -4363,39 +4404,35 @@
           description: updatedDescription,
         };
 
-        var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay, {
-          alertHour: alertHour,
-          reminderChannel: reminderChannel,
-          remindersMuted: remindersMuted,
+        var desiredOverrides = buildReminderOverridesForDays(mutationSettings.reminders, isAllDay, {
+          alertHour: mutationSettings.alertHour,
+          reminderChannel: mutationSettings.reminderChannel,
+          remindersMuted: mutationSettings.remindersMuted,
           startDateTime: startObj && startObj.dateTime ? startObj.dateTime : null,
         });
         var mergedReminders = mergeEventReminders(null, desiredOverrides, {
-          muted: remindersMuted,
+          muted: mutationSettings.remindersMuted,
         });
         if (mergedReminders !== null) {
           insertBody.reminders = mergedReminders;
         }
 
-        var insertUrl = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-        var insertRes = await fetchWithAuthAndRetry(
-          insertUrl,
+        var insertRes = await sendCalendarEventRequest(
+          buildCalendarEventUrl('primary'),
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(insertBody),
+            body: insertBody,
+            parseJson: true,
+            errorPrefix: 'Failed to create editable copy',
           },
           authState
         );
 
-        if (!insertRes || !insertRes.ok) {
-          var status = insertRes ? insertRes.status : 0;
-          return { ok: false, error: 'Failed to create editable copy (HTTP ' + status + ')' };
+        if (!insertRes.ok) {
+          return { ok: false, error: insertRes.error };
         }
 
-        var created = null;
-        try {
-          created = await insertRes.json();
-        } catch (_) {}
+        var created = insertRes.data;
 
         var companionId = created && created.id ? created.id : null;
         if (eventItem.id && companionId) {
@@ -4653,63 +4690,44 @@
       var opts = options || {};
       var core = getCoreEngine();
       var settings = opts.settings || (await getSettings());
+      var mutationSettings = extractCalendarMutationSettings(settings, core);
       var built = buildCelebrationEventPayload(input, {
         referenceDate: opts.referenceDate,
         core: core,
-        reminders: Array.isArray(settings && settings.reminders) ? settings.reminders : [7, 3],
-        remindersMuted: Boolean(settings && settings.remindersMuted === true),
-        alertHour: settings ? settings.alertHour : DEFAULT_SETTINGS.alertHour,
-        reminderChannel: settings ? settings.reminderChannel : DEFAULT_SETTINGS.reminderChannel,
-        floristAffiliateId:
-          (settings && settings.floristAffiliateId) ||
-          (core && core.FLORIST_ONE_AFFILIATE_ID) ||
-          '2026097209',
+        reminders: mutationSettings.reminders,
+        remindersMuted: mutationSettings.remindersMuted,
+        alertHour: mutationSettings.alertHour,
+        reminderChannel: mutationSettings.reminderChannel,
+        floristAffiliateId: mutationSettings.floristAffiliateId,
       });
 
       if (!built.ok) {
         return { ok: false, error: built.error };
       }
 
-      var authState = opts.authState || null;
-      if (!authState) {
-        var authRes = await getGoogleAuthToken(opts.interactive !== false);
-        if (!authRes.ok || !authRes.token) {
-          return {
-            ok: false,
-            error: authRes.error || 'Google authorization was not completed.',
-          };
-        }
-        authState = {
-          token: authRes.token,
-          interactive: opts.interactive !== false,
-          authRetried: false,
-        };
+      var auth = await resolveCalendarAuthState(opts);
+      if (!auth.ok) {
+        return { ok: false, error: auth.error };
       }
+      var authState = auth.authState;
 
       try {
-        var insertUrl = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-        var insertRes = await fetchWithAuthAndRetry(
-          insertUrl,
+        var insertRes = await sendCalendarEventRequest(
+          buildCalendarEventUrl('primary'),
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(built.payload),
+            body: built.payload,
+            parseJson: true,
+            errorPrefix: 'Failed to create celebration',
           },
           authState
         );
 
-        if (!insertRes || !insertRes.ok) {
-          var status = insertRes ? insertRes.status : 0;
-          return {
-            ok: false,
-            error: 'Failed to create celebration (HTTP ' + status + ')',
-          };
+        if (!insertRes.ok) {
+          return { ok: false, error: insertRes.error };
         }
 
-        var created = null;
-        try {
-          created = await insertRes.json();
-        } catch (_) {}
+        var created = insertRes.data;
 
         var eventId =
           (created && created.id) ||
@@ -4788,34 +4806,26 @@
         };
       }
 
-      var authState = opts.authState || null;
-      if (!authState) {
-        var authRes = await getGoogleAuthToken(opts.interactive !== false);
-        if (!authRes.ok || !authRes.token) {
-          return { ok: false, error: authRes.error || 'Google authorization was not completed.' };
-        }
-        authState = {
-          token: authRes.token,
-          interactive: opts.interactive !== false,
-          authRetried: false,
-        };
+      var auth = await resolveCalendarAuthState(opts);
+      if (!auth.ok) {
+        return { ok: false, error: auth.error };
       }
+      var authState = auth.authState;
 
       try {
         // Case A: Read-only companion copy created by Yearly -> delete ONLY the stored companionEventId
         if (companionEventId) {
-          var deleteUrl =
-            'https://www.googleapis.com/calendar/v3/calendars/' +
-            encodeURIComponent(companionCalendarId) +
-            '/events/' +
-            encodeURIComponent(companionEventId);
-          var delRes = await fetchWithAuthAndRetry(deleteUrl, { method: 'DELETE' }, authState);
-          var delStatus = delRes ? delRes.status : 0;
-          if (!delRes || (!delRes.ok && delStatus !== 404 && delStatus !== 410)) {
-            return {
-              ok: false,
-              error: 'Failed to delete Yearly reminder copy (HTTP ' + delStatus + ')',
-            };
+          var delRes = await sendCalendarEventRequest(
+            buildCalendarEventUrl(companionCalendarId, companionEventId),
+            {
+              method: 'DELETE',
+              allowedStatuses: [404, 410],
+              errorPrefix: 'Failed to delete Yearly reminder copy',
+            },
+            authState
+          );
+          if (!delRes.ok) {
+            return { ok: false, error: delRes.error };
           }
 
           await removeEnrichmentSnapshot(calendarId, eventItem.id);
@@ -4834,11 +4844,7 @@
         }
 
         // Case B: Editable event with pre-enrichment snapshot -> restore exact description & reminders
-        var patchUrl =
-          'https://www.googleapis.com/calendar/v3/calendars/' +
-          encodeURIComponent(calendarId) +
-          '/events/' +
-          encodeURIComponent(eventItem.id);
+        var patchUrl = buildCalendarEventUrl(calendarId, eventItem.id);
 
         if (snapshot) {
           var restoredDesc =
@@ -4848,25 +4854,21 @@
               ? cloneRemindersForSnapshot(snapshot.originalReminders)
               : { useDefault: true };
 
-          var restoreRes = await fetchWithAuthAndRetry(
+          var restoreRes = await sendCalendarEventRequest(
             patchUrl,
             {
               method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
+              body: {
                 description: restoredDesc,
                 reminders: restoredReminders,
-              }),
+              },
+              errorPrefix: 'Google Calendar undo failed',
             },
             authState
           );
 
-          if (!restoreRes || !restoreRes.ok) {
-            var restoreStatus = restoreRes ? restoreRes.status : 0;
-            return {
-              ok: false,
-              error: 'Google Calendar undo failed (HTTP ' + restoreStatus + ')',
-            };
+          if (!restoreRes.ok) {
+            return { ok: false, error: restoreRes.error };
           }
 
           await removeEnrichmentSnapshot(calendarId, eventItem.id);
@@ -4896,22 +4898,18 @@
               ? core.cleanExistingNotes(existingNotes)
               : existingNotes;
 
-        var fallbackRes = await fetchWithAuthAndRetry(
+        var fallbackRes = await sendCalendarEventRequest(
           patchUrl,
           {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ description: revertedDesc }),
+            body: { description: revertedDesc },
+            errorPrefix: 'Google Calendar undo failed',
           },
           authState
         );
 
-        if (!fallbackRes || !fallbackRes.ok) {
-          var fallbackStatus = fallbackRes ? fallbackRes.status : 0;
-          return {
-            ok: false,
-            error: 'Google Calendar undo failed (HTTP ' + fallbackStatus + ')',
-          };
+        if (!fallbackRes.ok) {
+          return { ok: false, error: fallbackRes.error };
         }
 
         await updateCachedCelebration(eventItem.id, {
@@ -4947,23 +4945,18 @@
         };
       }
 
-      var authRes = await getGoogleAuthToken(opts.interactive !== false);
-      if (!authRes.ok || !authRes.token) {
+      var auth = await resolveCalendarAuthState(opts);
+      if (!auth.ok) {
         return {
           ok: false,
           total: snapshots.length,
           undoneCount: 0,
           failedCount: snapshots.length,
-          error: authRes.error || 'Google authorization was not completed.',
+          error: auth.error,
           failures: [],
         };
       }
-
-      var authState = {
-        token: authRes.token,
-        interactive: opts.interactive !== false,
-        authRetried: false,
-      };
+      var authState = auth.authState;
 
       var undoneCount = 0;
       var failures = [];
@@ -5015,46 +5008,35 @@
         return { ok: false, skipped: true, reason: 'read_only' };
       }
 
-      var authRes = await getGoogleAuthToken(opts.interactive === true);
-      if (!authRes.ok || !authRes.token) {
+      var auth = await resolveCalendarAuthState(opts, {
+        defaultInteractive: false,
+        defaultError: 'Google authorization unavailable.',
+      });
+      if (!auth.ok) {
         return {
           ok: false,
           skipped: true,
           reason: 'unauthorized',
-          error: authRes.error || 'Google authorization unavailable.',
+          error: auth.error,
         };
       }
-
-      var authState = {
-        token: authRes.token,
-        interactive: opts.interactive === true,
-        authRetried: false,
-      };
+      var authState = auth.authState;
 
       try {
         var calendarId = eventItem.calendarId || 'primary';
         var suppressedReminders = { useDefault: false, overrides: [] };
-        var patchUrl =
-          'https://www.googleapis.com/calendar/v3/calendars/' +
-          encodeURIComponent(calendarId) +
-          '/events/' +
-          encodeURIComponent(eventItem.id);
-        var patchRes = await fetchWithAuthAndRetry(
-          patchUrl,
+        var patchRes = await sendCalendarEventRequest(
+          buildCalendarEventUrl(calendarId, eventItem.id),
           {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ reminders: suppressedReminders }),
+            body: { reminders: suppressedReminders },
+            errorPrefix: 'Google Calendar reminder update failed',
           },
           authState
         );
 
-        if (!patchRes || !patchRes.ok) {
-          var status = patchRes ? patchRes.status : 0;
-          return {
-            ok: false,
-            error: 'Google Calendar reminder update failed (HTTP ' + status + ')',
-          };
+        if (!patchRes.ok) {
+          return { ok: false, error: patchRes.error };
         }
 
         await updateCachedCelebration(eventItem.id, {
@@ -5086,13 +5068,12 @@
         return { ok: false, skipped: true, reason: 'read_only' };
       }
 
-      var settings = await getSettings();
-      var activeReminders = Array.isArray(settings.reminders) ? settings.reminders : [7, 3];
+      var mutationSettings = extractCalendarMutationSettings(await getSettings());
       var isAllDay = eventItem.isAllDay !== false;
-      var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay, {
-        alertHour: settings.alertHour,
-        reminderChannel: settings.reminderChannel,
-        remindersMuted: settings.remindersMuted === true,
+      var desiredOverrides = buildReminderOverridesForDays(mutationSettings.reminders, isAllDay, {
+        alertHour: mutationSettings.alertHour,
+        reminderChannel: mutationSettings.reminderChannel,
+        remindersMuted: mutationSettings.remindersMuted,
         startDateTime:
           eventItem && eventItem.start && eventItem.start.dateTime
             ? eventItem.start.dateTime
@@ -5103,46 +5084,35 @@
         return { ok: true, skipped: true, reason: 'reminders_disabled' };
       }
 
-      var authRes = await getGoogleAuthToken(opts.interactive === true);
-      if (!authRes.ok || !authRes.token) {
+      var auth = await resolveCalendarAuthState(opts, {
+        defaultInteractive: false,
+        defaultError: 'Google authorization unavailable.',
+      });
+      if (!auth.ok) {
         return {
           ok: false,
           skipped: true,
           reason: 'unauthorized',
-          error: authRes.error || 'Google authorization unavailable.',
+          error: auth.error,
         };
       }
-
-      var authState = {
-        token: authRes.token,
-        interactive: opts.interactive === true,
-        authRetried: false,
-      };
+      var authState = auth.authState;
 
       try {
         var calendarId = eventItem.calendarId || 'primary';
         var restoredReminders = { useDefault: false, overrides: desiredOverrides };
-        var patchUrl =
-          'https://www.googleapis.com/calendar/v3/calendars/' +
-          encodeURIComponent(calendarId) +
-          '/events/' +
-          encodeURIComponent(eventItem.id);
-        var patchRes = await fetchWithAuthAndRetry(
-          patchUrl,
+        var patchRes = await sendCalendarEventRequest(
+          buildCalendarEventUrl(calendarId, eventItem.id),
           {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ reminders: restoredReminders }),
+            body: { reminders: restoredReminders },
+            errorPrefix: 'Google Calendar reminder restore failed',
           },
           authState
         );
 
-        if (!patchRes || !patchRes.ok) {
-          var status = patchRes ? patchRes.status : 0;
-          return {
-            ok: false,
-            error: 'Google Calendar reminder restore failed (HTTP ' + status + ')',
-          };
+        if (!patchRes.ok) {
+          return { ok: false, error: patchRes.error };
         }
 
         await updateCachedCelebration(eventItem.id, {
