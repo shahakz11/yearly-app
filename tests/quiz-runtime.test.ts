@@ -660,6 +660,310 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
         );
       }
     });
+
+    it('renders a PNG Data URL in #story-preview-image for Instagram WebViews without calling toBlob, shows WebView controls, copies or falls back cleanly, and clears src on close', async () => {
+      const extrasSource = fs.readFileSync(QUIZ_EXTRAS_JS_PATH, 'utf8');
+      const mockGrad = { addColorStop: () => {} };
+      const mockCtx = {
+        font: '',
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 0,
+        lineCap: '',
+        textAlign: '',
+        textBaseline: '',
+        createLinearGradient: () => mockGrad,
+        createRadialGradient: () => mockGrad,
+        fillRect: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        arcTo: () => {},
+        arc: () => {},
+        closePath: () => {},
+        fill: () => {},
+        stroke: () => {},
+        measureText: (txt: string) => ({ width: String(txt).length * 14 }),
+        fillText: () => {},
+      };
+
+      const fakeDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+      let toBlobCalls = 0;
+      const mockCanvas = {
+        width: 0,
+        height: 0,
+        getContext: () => mockCtx,
+        toDataURL: (type: string) => {
+          expect(type).toBe('image/png');
+          return fakeDataUrl;
+        },
+        toBlob: (cb: (blob: unknown) => void) => {
+          toBlobCalls += 1;
+          cb({ type: 'image/png', size: 1234 });
+        },
+      };
+
+      const elements = new Map<string, MockDomElement>();
+      const register = (id: string, tag = 'div', classes = '') => {
+        const el = new MockDomElement(tag, { id, class: classes });
+        elements.set(id, el);
+        return el;
+      };
+
+      const modal = register('story-preview-modal', 'div', 'hidden');
+      register('story-preview-modal-panel', 'div');
+      register('story-preview-modal-badge', 'div');
+      const modalDesc = register('story-preview-modal-desc', 'span');
+      const previewImg = register('story-preview-image', 'img');
+      let imgSrcAttr: string | null = null;
+      Object.defineProperty(previewImg, 'src', {
+        get: () => imgSrcAttr || '',
+        set: (val: string) => {
+          imgSrcAttr = val;
+          previewImg.setAttribute('src', val);
+        },
+      });
+      const origRemoveAttr = previewImg.removeAttribute.bind(previewImg);
+      previewImg.removeAttribute = (name: string) => {
+        if (name === 'src') imgSrcAttr = null;
+        origRemoveAttr(name);
+      };
+
+      register('btn-close-story-modal', 'button');
+      const downloadBtn = register('btn-story-modal-download', 'button', 'hidden');
+      const copyBtn = register('btn-story-modal-copy', 'button', 'inline-flex');
+      const copyLabel = register('story-modal-copy-label', 'span');
+      copyLabel.textContent = 'Copy Challenge Link';
+      const copyFallback = register('story-modal-copy-fallback', 'div', 'hidden');
+      const copyFallbackInput = register('story-modal-copy-fallback-input', 'input');
+      const safariHint = register('story-modal-safari-hint', 'p', 'hidden');
+      register('btn-story-modal-done', 'button');
+      register('btn-download-story', 'button');
+
+      const transformedSource = `${extrasSource.replace(/^export\s+/gm, '')}
+        globalThis.__exports = { handleDownloadStoryCard, closeStoryPreviewModal };`;
+
+      const mockDocument = {
+        fonts: { ready: Promise.resolve() },
+        body: { style: { overflow: '' } },
+        activeElement: null,
+        createElement: (tag: string) => (tag === 'canvas' ? mockCanvas : new MockDomElement(tag)),
+        getElementById: (id: string) => elements.get(id) || null,
+        addEventListener: () => {},
+      };
+
+      const context = vm.createContext({
+        document: mockDocument,
+        HTMLElement: MockDomElement,
+        navigator: {
+          userAgent:
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21E219 Instagram 320.0.0.0',
+          maxTouchPoints: 5,
+        },
+        URL,
+        setTimeout,
+        clearTimeout,
+        console,
+      });
+
+      vm.runInContext(transformedSource, context, { filename: QUIZ_EXTRAS_JS_PATH });
+      const { handleDownloadStoryCard, closeStoryPreviewModal } = (
+        context as unknown as {
+          __exports: {
+            handleDownloadStoryCard: (
+              score: number,
+              tier: Record<string, string>,
+              shareUrl: string,
+              options?: Record<string, unknown>
+            ) => Promise<void>;
+            closeStoryPreviewModal: () => void;
+          };
+        }
+      ).__exports;
+
+      const challengeUrl =
+        'https://yearly.click/quiz/?score=75&tier=improviser&utm_source=quiz_share&utm_medium=referral&utm_content=story_card';
+      const copiedCalls: Array<{
+        url: string;
+        fallbackContainer: unknown;
+        fallbackInput: unknown;
+      }> = [];
+
+      await handleDownloadStoryCard(
+        75,
+        {
+          badge: 'Work In Progress',
+          title: 'The Last-Minute Improviser',
+          tagline: 'A few early alerts will save you.',
+          color: '#f43f5e',
+        },
+        challengeUrl,
+        {
+          isMobile: true,
+          copyShareLink: async (
+            url: string,
+            opts: { fallbackContainer?: MockDomElement; fallbackInput?: MockDomElement }
+          ) => {
+            copiedCalls.push({
+              url,
+              fallbackContainer: opts?.fallbackContainer,
+              fallbackInput: opts?.fallbackInput,
+            });
+            // Simulate blocked clipboard on first click -> reveals fallback input
+            if (copiedCalls.length === 1 && opts?.fallbackContainer && opts?.fallbackInput) {
+              opts.fallbackContainer.classList.remove('hidden');
+              (opts.fallbackInput as unknown as { value: string }).value = url;
+              return false;
+            }
+            return true;
+          },
+        }
+      );
+
+      expect(toBlobCalls).toBe(0);
+      expect(previewImg.getAttribute('src')).toBe(fakeDataUrl);
+      expect(modal.classList.contains('hidden')).toBe(false);
+      expect(modalDesc.textContent).toBe('Press and hold the image to save to Photos');
+      expect(downloadBtn.classList.contains('hidden')).toBe(true);
+      expect(copyBtn.classList.contains('hidden')).toBe(false);
+      expect(safariHint.classList.contains('hidden')).toBe(false);
+
+      // First click simulates blocked clipboard -> reveals modal fallback input
+      copyBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(copiedCalls).toHaveLength(1);
+      expect(copiedCalls[0].url).toBe(challengeUrl);
+      expect(copyFallback.classList.contains('hidden')).toBe(false);
+      expect((copyFallbackInput as unknown as { value: string }).value).toBe(challengeUrl);
+
+      // Second click simulates successful clipboard copy -> updates button label
+      copyBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(copyLabel.textContent).toBe('Link Copied!');
+
+      // Closing clears the Data URL from #story-preview-image and hides fallback
+      closeStoryPreviewModal();
+      expect(modal.classList.contains('hidden')).toBe(true);
+      expect(previewImg.getAttribute('src')).toBeNull();
+      expect(copyFallback.classList.contains('hidden')).toBe(true);
+    });
+
+    it('keeps direct PNG download via toBlob and hides Safari hint on desktop browsers', async () => {
+      const extrasSource = fs.readFileSync(QUIZ_EXTRAS_JS_PATH, 'utf8');
+      const mockGrad = { addColorStop: () => {} };
+      const mockCtx = {
+        font: '',
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 0,
+        lineCap: '',
+        textAlign: '',
+        textBaseline: '',
+        createLinearGradient: () => mockGrad,
+        createRadialGradient: () => mockGrad,
+        fillRect: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        arcTo: () => {},
+        arc: () => {},
+        closePath: () => {},
+        fill: () => {},
+        stroke: () => {},
+        measureText: (txt: string) => ({ width: String(txt).length * 14 }),
+        fillText: () => {},
+      };
+
+      const fakeDataUrl = 'data:image/png;base64,desktopPreview';
+      let toBlobCalls = 0;
+      const mockCanvas = {
+        width: 0,
+        height: 0,
+        getContext: () => mockCtx,
+        toDataURL: () => fakeDataUrl,
+        toBlob: (cb: (blob: unknown) => void) => {
+          toBlobCalls += 1;
+          cb({ type: 'image/png', size: 2048 });
+        },
+      };
+
+      const elements = new Map<string, MockDomElement>();
+      const register = (id: string, tag = 'div', classes = '') => {
+        const el = new MockDomElement(tag, { id, class: classes });
+        elements.set(id, el);
+        return el;
+      };
+
+      register('story-preview-modal', 'div', 'hidden');
+      register('story-preview-modal-panel', 'div');
+      const modalDesc = register('story-preview-modal-desc', 'span');
+      const previewImg = register('story-preview-image', 'img');
+      Object.defineProperty(previewImg, 'src', {
+        get: () => previewImg.getAttribute('src') || '',
+        set: (val: string) => previewImg.setAttribute('src', val),
+      });
+      register('btn-close-story-modal', 'button');
+      const downloadBtn = register('btn-story-modal-download', 'button', 'hidden');
+      register('btn-story-modal-copy', 'button', 'inline-flex');
+      const safariHint = register('story-modal-safari-hint', 'p', 'hidden');
+      register('btn-story-modal-done', 'button');
+      register('btn-download-story', 'button');
+
+      const transformedSource = `${extrasSource.replace(/^export\s+/gm, '')}
+        globalThis.__exports = { handleDownloadStoryCard };`;
+
+      const context = vm.createContext({
+        document: {
+          fonts: { ready: Promise.resolve() },
+          body: { style: { overflow: '' } },
+          activeElement: null,
+          createElement: (tag: string) => (tag === 'canvas' ? mockCanvas : new MockDomElement(tag)),
+          getElementById: (id: string) => elements.get(id) || null,
+          addEventListener: () => {},
+        },
+        HTMLElement: MockDomElement,
+        navigator: {
+          userAgent:
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          maxTouchPoints: 0,
+        },
+        URL,
+        setTimeout,
+        clearTimeout,
+        console,
+      });
+
+      vm.runInContext(transformedSource, context, { filename: QUIZ_EXTRAS_JS_PATH });
+      const { handleDownloadStoryCard } = (
+        context as unknown as {
+          __exports: {
+            handleDownloadStoryCard: (
+              score: number,
+              tier: Record<string, string>,
+              shareUrl: string,
+              options?: Record<string, unknown>
+            ) => Promise<void>;
+          };
+        }
+      ).__exports;
+
+      await handleDownloadStoryCard(
+        92,
+        {
+          badge: 'Proactive Planner',
+          title: 'The Milestone Master',
+          tagline: 'Always ahead of the curve.',
+          color: '#10b981',
+        },
+        'https://yearly.click/quiz/?score=92&tier=master',
+        { isMobile: false }
+      );
+
+      expect(toBlobCalls).toBe(1);
+      expect(previewImg.getAttribute('src')).toBe(fakeDataUrl);
+      expect(modalDesc.textContent).toBe('Click Download PNG to save your card');
+      expect(downloadBtn.classList.contains('hidden')).toBe(false);
+      expect(downloadBtn.classList.contains('inline-flex')).toBe(true);
+      expect(safariHint.classList.contains('hidden')).toBe(true);
+    });
   });
 
   describe('#result-secondary-cta quiet mode and #story-preview-image WebView save CSS', () => {
@@ -926,6 +1230,7 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
         height: 0,
         getContext: () => (options.toBlobFail ? null : mockCtx),
         toBlob: (cb: (blob: unknown) => void) => cb(options.toBlobFail ? null : fakeBlob),
+        toDataURL: () => 'data:image/png;base64,bW9jay1zdG9yeS1jYXJk',
       };
 
       const elements = new Map<string, MockDomElement>();

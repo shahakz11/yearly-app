@@ -1,12 +1,14 @@
 // Post-completion quiz extras: 9:16 Story card Canvas export, preview modal, and confetti engine.
 // Loaded lazily via dynamic import() when the results screen renders or Save Story Card is clicked.
 
-let currentStoryPreviewUrl = null;
 let currentStoryPreviewBlob = null;
 let currentStoryPreviewFilename = 'yearly-milestone-memory-score.png';
+let currentStoryPreviewShareUrl = '';
 let storyPreviewTriggerEl = null;
 let storyModalListenersBound = false;
 let storyModalShowToast = null;
+let storyModalCopyShareLink = null;
+let storyModalCopyFeedbackTimer = null;
 let currentIsMobile = false;
 let confettiAnimationFrame = null;
 
@@ -14,10 +16,16 @@ function getStoryModalElements() {
   return {
     storyPreviewModal: document.getElementById('story-preview-modal'),
     storyPreviewModalPanel: document.getElementById('story-preview-modal-panel'),
+    storyPreviewModalBadge: document.getElementById('story-preview-modal-badge'),
     storyPreviewModalDesc: document.getElementById('story-preview-modal-desc'),
     storyPreviewImage: document.getElementById('story-preview-image'),
     btnCloseStoryModal: document.getElementById('btn-close-story-modal'),
     btnStoryModalDownload: document.getElementById('btn-story-modal-download'),
+    btnStoryModalCopy: document.getElementById('btn-story-modal-copy'),
+    storyModalCopyLabel: document.getElementById('story-modal-copy-label'),
+    storyModalCopyFallback: document.getElementById('story-modal-copy-fallback'),
+    storyModalCopyFallbackInput: document.getElementById('story-modal-copy-fallback-input'),
+    storyModalSafariHint: document.getElementById('story-modal-safari-hint'),
     btnStoryModalDone: document.getElementById('btn-story-modal-done'),
     btnDownloadStory: document.getElementById('btn-download-story'),
   };
@@ -75,20 +83,18 @@ export async function waitForFontsReady(timeoutMs = 1500) {
   }
 }
 
-export async function generateStoryCardBlob(score, tier, incomingChallenge = null) {
+export async function renderStoryCardCanvas(score, tier, incomingChallenge = null) {
   await waitForFontsReady(1500);
 
-  return new Promise((resolve, reject) => {
-    const width = 1080;
-    const height = 1920;
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      reject(new Error('Canvas 2D context unavailable'));
-      return;
-    }
+  const width = 1080;
+  const height = 1920;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context unavailable');
+  }
 
     const fontStack =
       'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -290,6 +296,11 @@ export async function generateStoryCardBlob(score, tier, incomingChallenge = nul
     ctx.font = `800 38px ${fontStack}`;
     ctx.fillText('yearly.click/quiz', cx, urlPillY + urlPillH / 2 + 2);
 
+  return canvas;
+}
+
+function canvasToBlob(canvas) {
+  return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) {
         resolve(blob);
@@ -298,6 +309,11 @@ export async function generateStoryCardBlob(score, tier, incomingChallenge = nul
       }
     }, 'image/png');
   });
+}
+
+export async function generateStoryCardBlob(score, tier, incomingChallenge = null) {
+  const canvas = await renderStoryCardCanvas(score, tier, incomingChallenge);
+  return canvasToBlob(canvas);
 }
 
 function isIosOrSocialWebView() {
@@ -312,34 +328,46 @@ function isIosOrSocialWebView() {
   return isSocialInApp || isIosWebView;
 }
 
-export function revokeStoryPreviewUrl() {
-  if (currentStoryPreviewUrl) {
-    URL.revokeObjectURL(currentStoryPreviewUrl);
-    currentStoryPreviewUrl = null;
+function resetStoryModalCopyState() {
+  if (storyModalCopyFeedbackTimer !== null) {
+    clearTimeout(storyModalCopyFeedbackTimer);
+    storyModalCopyFeedbackTimer = null;
+  }
+  const { storyModalCopyLabel, storyModalCopyFallback } = getStoryModalElements();
+  if (storyModalCopyLabel) {
+    storyModalCopyLabel.textContent = 'Copy Challenge Link';
+  }
+  if (storyModalCopyFallback) {
+    storyModalCopyFallback.classList.add('hidden');
   }
 }
 
-export function openStoryPreviewModal(blob, filename) {
+export function openStoryPreviewModal(previewDataUrl, filename, options = {}) {
   const {
     storyPreviewModal,
     storyPreviewModalDesc,
     storyPreviewImage,
     btnCloseStoryModal,
     btnStoryModalDownload,
+    btnStoryModalCopy,
+    storyModalSafariHint,
     btnDownloadStory,
   } = getStoryModalElements();
 
   if (!storyPreviewModal || !storyPreviewImage) {
     return;
   }
-  revokeStoryPreviewUrl();
-  currentStoryPreviewBlob = blob;
+  resetStoryModalCopyState();
+  currentStoryPreviewBlob = options.blob || null;
   currentStoryPreviewFilename = filename;
-  currentStoryPreviewUrl = URL.createObjectURL(blob);
+  currentStoryPreviewShareUrl = options.shareUrl || '';
+  if (typeof options.copyShareLink === 'function') {
+    storyModalCopyShareLink = options.copyShareLink;
+  }
 
   storyPreviewTriggerEl =
     document.activeElement instanceof HTMLElement ? document.activeElement : btnDownloadStory;
-  storyPreviewImage.src = currentStoryPreviewUrl;
+  storyPreviewImage.src = previewDataUrl;
 
   const allowDirectDownload = !currentIsMobile && !isIosOrSocialWebView();
   if (storyPreviewModalDesc) {
@@ -350,6 +378,21 @@ export function openStoryPreviewModal(blob, filename) {
   if (btnStoryModalDownload) {
     btnStoryModalDownload.classList.toggle('hidden', !allowDirectDownload);
     btnStoryModalDownload.classList.toggle('inline-flex', allowDirectDownload);
+  }
+  if (btnStoryModalCopy) {
+    const hasShareUrl = Boolean(currentStoryPreviewShareUrl);
+    btnStoryModalCopy.classList.toggle('hidden', !hasShareUrl);
+    btnStoryModalCopy.classList.toggle('inline-flex', hasShareUrl);
+    btnStoryModalCopy.classList.toggle('bg-rose-600', !allowDirectDownload);
+    btnStoryModalCopy.classList.toggle('hover:bg-rose-500', !allowDirectDownload);
+    btnStoryModalCopy.classList.toggle('active:bg-rose-700', !allowDirectDownload);
+    btnStoryModalCopy.classList.toggle('bg-slate-800', allowDirectDownload);
+    btnStoryModalCopy.classList.toggle('hover:bg-slate-700', allowDirectDownload);
+    btnStoryModalCopy.classList.toggle('border', allowDirectDownload);
+    btnStoryModalCopy.classList.toggle('border-slate-700', allowDirectDownload);
+  }
+  if (storyModalSafariHint) {
+    storyModalSafariHint.classList.toggle('hidden', allowDirectDownload);
   }
 
   storyPreviewModal.classList.remove('hidden');
@@ -370,8 +413,9 @@ export function closeStoryPreviewModal() {
   if (storyPreviewImage) {
     storyPreviewImage.removeAttribute('src');
   }
-  revokeStoryPreviewUrl();
+  resetStoryModalCopyState();
   currentStoryPreviewBlob = null;
+  currentStoryPreviewShareUrl = '';
 
   const returnTarget = storyPreviewTriggerEl || btnDownloadStory;
   storyPreviewTriggerEl = null;
@@ -405,6 +449,10 @@ export function initStoryPreviewModal(showToast) {
     storyPreviewModalPanel,
     btnCloseStoryModal,
     btnStoryModalDownload,
+    btnStoryModalCopy,
+    storyModalCopyLabel,
+    storyModalCopyFallback,
+    storyModalCopyFallbackInput,
     btnStoryModalDone,
   } = getStoryModalElements();
 
@@ -421,6 +469,32 @@ export function initStoryPreviewModal(showToast) {
       if (storyModalShowToast) {
         storyModalShowToast('9:16 Story card saved! 📸');
       }
+    });
+  }
+  if (btnStoryModalCopy) {
+    btnStoryModalCopy.addEventListener('click', async () => {
+      if (!currentStoryPreviewShareUrl || typeof storyModalCopyShareLink !== 'function') {
+        return;
+      }
+      const copied = await storyModalCopyShareLink(currentStoryPreviewShareUrl, {
+        fallbackContainer: storyModalCopyFallback,
+        fallbackInput: storyModalCopyFallbackInput,
+      });
+      if (copied && storyModalCopyLabel) {
+        storyModalCopyLabel.textContent = 'Link Copied!';
+        if (storyModalCopyFeedbackTimer !== null) {
+          clearTimeout(storyModalCopyFeedbackTimer);
+        }
+        storyModalCopyFeedbackTimer = setTimeout(() => {
+          storyModalCopyLabel.textContent = 'Copy Challenge Link';
+          storyModalCopyFeedbackTimer = null;
+        }, 2000);
+      }
+    });
+  }
+  if (storyModalCopyFallbackInput) {
+    storyModalCopyFallbackInput.addEventListener('click', () => {
+      storyModalCopyFallbackInput.select();
     });
   }
   if (storyPreviewModal) {
@@ -442,7 +516,7 @@ export function initStoryPreviewModal(showToast) {
     if (event.key === 'Tab' && storyPreviewModalPanel) {
       const focusables = Array.from(
         storyPreviewModalPanel.querySelectorAll(
-          'button:not([disabled]):not(.hidden), a[href]:not(.hidden), [tabindex]:not([tabindex="-1"])'
+          'button:not([disabled]):not(.hidden), a[href]:not(.hidden), input:not([disabled]):not(.hidden), [tabindex]:not([tabindex="-1"])'
         )
       ).filter((el) => el.offsetParent !== null);
       if (focusables.length === 0) return;
@@ -460,21 +534,29 @@ export function initStoryPreviewModal(showToast) {
 }
 
 export async function handleDownloadStoryCard(score, tier, shareUrl, options = {}) {
-  const { incomingChallenge = null, isMobile = false, showToast = null } = options;
+  const {
+    incomingChallenge = null,
+    isMobile = false,
+    showToast = null,
+    copyShareLink = null,
+  } = options;
   currentIsMobile = Boolean(isMobile);
   initStoryPreviewModal(showToast);
 
   try {
-    const blob = await generateStoryCardBlob(score, tier, incomingChallenge);
+    const canvas = await renderStoryCardCanvas(score, tier, incomingChallenge);
     const filename = `yearly-milestone-memory-score-${score}.png`;
+    const restrictedWebView = isIosOrSocialWebView();
+    let blob = null;
 
     // Use Web Share API file sharing when supported outside restricted social/iOS WebViews
     if (
-      !isIosOrSocialWebView() &&
+      !restrictedWebView &&
       typeof File === 'function' &&
       navigator.canShare &&
       typeof navigator.share === 'function'
     ) {
+      blob = await canvasToBlob(canvas);
       const cardFile = new File([blob], filename, { type: 'image/png' });
       let canShareFiles = false;
       try {
@@ -503,7 +585,17 @@ export async function handleDownloadStoryCard(score, tier, shareUrl, options = {
       }
     }
 
-    openStoryPreviewModal(blob, filename);
+    const allowDirectDownload = !currentIsMobile && !restrictedWebView;
+    if (allowDirectDownload && !blob) {
+      blob = await canvasToBlob(canvas);
+    }
+
+    const previewDataUrl = canvas.toDataURL('image/png');
+    openStoryPreviewModal(previewDataUrl, filename, {
+      blob,
+      shareUrl,
+      copyShareLink,
+    });
     return true;
   } catch (_err) {
     if (typeof showToast === 'function') {

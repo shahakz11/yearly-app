@@ -38,27 +38,46 @@ describe('Quiz WebView exports, Story card layout, and truthful copy guardrails'
     expect(quizExtrasJs).toContain('async function generateStoryCardBlob(');
   });
 
-  it('provides an accessible inline Story card preview modal with object URL cleanup and no false saved toast on fallback', () => {
+  it('provides an accessible inline Story card preview modal with PNG Data URL preview, cleanup on close, and no false saved toast on fallback', () => {
     expect(quizHtml).toContain('id="story-preview-modal"');
     expect(quizHtml).toContain('role="dialog"');
     expect(quizHtml).toContain('aria-modal="true"');
+    expect(quizHtml).toContain('id="story-preview-modal-badge"');
     expect(quizHtml).toContain('Press and hold the image to save to Photos');
     expect(quizHtml).toContain('id="story-preview-image"');
     expect(quizHtml).toContain('id="btn-close-story-modal"');
     expect(quizHtml).toContain('id="btn-story-modal-download"');
-    expect(quizExtrasJs).toContain('function revokeStoryPreviewUrl()');
-    expect(quizExtrasJs).toContain('URL.revokeObjectURL(currentStoryPreviewUrl)');
+    expect(quizHtml).toContain('id="btn-story-modal-copy"');
+    expect(quizHtml).toContain('Copy Challenge Link');
+    expect(quizHtml).toContain('id="story-modal-safari-hint"');
+    expect(quizHtml).toContain('Open in Safari');
+    expect(quizHtml).toContain('id="story-modal-copy-fallback"');
+    expect(quizHtml).toContain('id="story-modal-copy-fallback-input"');
+    expect(quizExtrasJs).toContain("canvas.toDataURL('image/png')");
+    expect(quizExtrasJs).toContain("storyPreviewImage.removeAttribute('src')");
+    expect(quizExtrasJs).not.toContain('currentStoryPreviewUrl = URL.createObjectURL(blob)');
 
     const handleDownloadMatch = quizExtrasJs.match(
       /async function handleDownloadStoryCard\([\s\S]*?\n\}/
     );
     expect(handleDownloadMatch).not.toBeNull();
     const handleDownloadFn = handleDownloadMatch![0];
-    expect(handleDownloadFn).toContain('openStoryPreviewModal(blob, filename)');
+    expect(handleDownloadFn).toContain('openStoryPreviewModal(previewDataUrl, filename,');
     expect(handleDownloadFn).not.toContain("showToast('9:16 Story card saved!");
   });
 
-  it('preserves og:image, twitter:image, friend-challenge hydration, and device-aware CTA routing', () => {
+  it('uses challenge-oriented OG/Twitter metadata, preconnects to FloristOne CDN, and preserves og:image, friend-challenge hydration, and device-aware CTA routing', () => {
+    expect(quizHtml).toContain(
+      '<meta property="og:title" content="Can You Beat My Score? — Milestone Memory Quiz">'
+    );
+    expect(quizHtml).toContain(
+      '<meta name="twitter:title" content="Can You Beat My Score? — Milestone Memory Quiz">'
+    );
+    expect(quizHtml).toMatch(/<meta property="og:description"[\s\S]*?beat your friend's score/i);
+    expect(quizHtml).toMatch(/<meta name="twitter:description"[\s\S]*?beat your friend's score/i);
+    expect(quizHtml).toContain(
+      '<link rel="preconnect" href="https://cdn.floristone.com" crossorigin>'
+    );
     expect(quizHtml).toContain(
       '<meta property="og:image" content="https://yearly.click/assets/og-card-quiz.png">'
     );
