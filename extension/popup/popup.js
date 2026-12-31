@@ -7543,8 +7543,48 @@
       return null;
     }
 
-    function setCreatorFeedback(elId, message, variant) {
+    function clearQuickAddFieldErrors(controls) {
+      var list =
+        Array.isArray(controls) && controls.length > 0
+          ? controls
+          : [
+              document.getElementById('quickAddNameInput'),
+              document.getElementById('quickAddMonthSelect'),
+              document.getElementById('quickAddDaySelect'),
+            ];
+      for (var i = 0; i < list.length; i++) {
+        var ctrl = list[i];
+        if (!ctrl || typeof ctrl.removeAttribute !== 'function') continue;
+        ctrl.removeAttribute('aria-invalid');
+        if (
+          typeof ctrl.getAttribute !== 'function' ||
+          ctrl.getAttribute('aria-describedby') === 'quickAddFeedback'
+        ) {
+          ctrl.removeAttribute('aria-describedby');
+        }
+      }
+    }
+
+    function setQuickAddFieldErrors(controls) {
+      clearQuickAddFieldErrors();
+      if (!Array.isArray(controls)) return;
+      for (var i = 0; i < controls.length; i++) {
+        var ctrl = controls[i];
+        if (!ctrl || typeof ctrl.setAttribute !== 'function') continue;
+        ctrl.setAttribute('aria-invalid', 'true');
+        ctrl.setAttribute('aria-describedby', 'quickAddFeedback');
+      }
+    }
+
+    function setCreatorFeedback(elId, message, variant, invalidControls) {
       var el = document.getElementById(elId);
+      if (elId === 'quickAddFeedback') {
+        if (message && (variant || 'error') === 'error' && Array.isArray(invalidControls)) {
+          setQuickAddFieldErrors(invalidControls);
+        } else {
+          clearQuickAddFieldErrors();
+        }
+      }
       if (!el) return;
       if (!message) {
         el.textContent = '';
@@ -7749,7 +7789,9 @@
       var repeatYearly = repeatCheckbox ? repeatCheckbox.checked !== false : true;
 
       if (!recipientName) {
-        setCreatorFeedback('quickAddFeedback', 'Please enter a recipient name.', 'error');
+        setCreatorFeedback('quickAddFeedback', 'Please enter a recipient name.', 'error', [
+          nameInput,
+        ]);
         if (nameInput && typeof nameInput.focus === 'function') nameInput.focus();
         return { ok: false, error: 'Recipient name is required.' };
       }
@@ -7763,7 +7805,11 @@
       if (typeof storage.validateCelebrationDate === 'function') {
         var dateCheck = storage.validateCelebrationDate(month, day);
         if (!dateCheck.ok) {
-          setCreatorFeedback('quickAddFeedback', dateCheck.error, 'error');
+          setCreatorFeedback('quickAddFeedback', dateCheck.error, 'error', [
+            monthSelect,
+            daySelect,
+          ]);
+          if (daySelect && typeof daySelect.focus === 'function') daySelect.focus();
           return { ok: false, error: dateCheck.error };
         }
       }
@@ -8157,6 +8203,39 @@
         quickAddForm.dataset.submitBound = 'true';
         quickAddForm.addEventListener('submit', handleQuickAddSubmit);
       }
+
+      var quickAddNameInput = document.getElementById('quickAddNameInput');
+      if (quickAddNameInput && !quickAddNameInput.dataset.errorClearBound) {
+        quickAddNameInput.dataset.errorClearBound = 'true';
+        quickAddNameInput.addEventListener('input', function () {
+          if (
+            typeof quickAddNameInput.getAttribute === 'function' &&
+            quickAddNameInput.getAttribute('aria-invalid') === 'true'
+          ) {
+            setCreatorFeedback('quickAddFeedback', '', 'success');
+          }
+        });
+      }
+
+      var quickAddMonthSelect = document.getElementById('quickAddMonthSelect');
+      var quickAddDaySelect = document.getElementById('quickAddDaySelect');
+      [quickAddMonthSelect, quickAddDaySelect].forEach(function (dateCtrl) {
+        if (dateCtrl && !dateCtrl.dataset.errorClearBound) {
+          dateCtrl.dataset.errorClearBound = 'true';
+          dateCtrl.addEventListener('change', function () {
+            if (
+              (quickAddMonthSelect &&
+                typeof quickAddMonthSelect.getAttribute === 'function' &&
+                quickAddMonthSelect.getAttribute('aria-invalid') === 'true') ||
+              (quickAddDaySelect &&
+                typeof quickAddDaySelect.getAttribute === 'function' &&
+                quickAddDaySelect.getAttribute('aria-invalid') === 'true')
+            ) {
+              setCreatorFeedback('quickAddFeedback', '', 'success');
+            }
+          });
+        }
+      });
 
       var fileInput = document.getElementById('importFileInput');
       var selectFileBtn = document.getElementById('importSelectFileBtn');
