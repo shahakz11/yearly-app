@@ -10,12 +10,14 @@
 
 var ReminderHelper = (function () {
   var _cachedUserTimeZone = null;
+  var _hourMinuteFormatterCache = Object.create(null);
 
   /**
    * Resets per-execution cached timezone state (intended for test isolation).
    */
   function resetCache() {
     _cachedUserTimeZone = null;
+    _hourMinuteFormatterCache = Object.create(null);
   }
 
   /**
@@ -73,12 +75,16 @@ var ReminderHelper = (function () {
     var tz = typeof timeZone === 'string' && timeZone.trim() ? timeZone.trim() : 'Etc/UTC';
     try {
       if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-        var formatter = new Intl.DateTimeFormat('en-US', {
-          timeZone: tz,
-          hour: '2-digit',
-          minute: '2-digit',
-          hourCycle: 'h23',
-        });
+        var formatter = _hourMinuteFormatterCache[tz];
+        if (!formatter) {
+          formatter = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+          });
+          _hourMinuteFormatterCache[tz] = formatter;
+        }
         var parts = formatter.formatToParts(date);
         var hour = NaN;
         var minute = NaN;
