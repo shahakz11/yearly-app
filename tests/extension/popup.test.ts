@@ -4964,6 +4964,152 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         saveCacheSpy.mockRestore();
       }
     });
+
+    it('retains failed rows with per-row errors on partial failure and retries them cleanly to completion', async () => {
+      const dom = mountCreatorDom();
+      const clearBtn = env.document.getElementById('importClearBtn')!;
+      const syncFeedback = env.document.createElement('div');
+      syncFeedback.id = 'syncFeedback';
+      env.document.body.appendChild(syncFeedback);
+      (global as any).YearlyImportParser = require('../../extension/popup/importParser.js');
+      await popup.init();
+
+      popup.setQuickAddPanelOpen(true);
+      popup.setActiveCreatorTab('import');
+
+      const csvText = [
+        'Name,Occasion,Date',
+        'Elena Rostova,Birthday,04/12',
+        'Marcus Vance,Birthday,11/18',
+        'Priya Nair,Anniversary,06/10',
+      ].join('\n');
+      popup.handleImportFileContent('retry-flow.csv', csvText);
+      expect(clearBtn.textContent || 'Clear').toBe('Clear');
+
+      const originalFetch = (global as any).fetch;
+      let attempt = 0;
+      (global as any).fetch = jest.fn(async (_url: string, opts: any) => {
+        const body = JSON.parse(opts.body);
+        if (attempt === 0 && body.summary.includes('Marcus Vance')) {
+          return {
+            ok: false,
+            status: 429,
+            headers: { get: () => null },
+            json: async () => ({ error: 'rate limited' }),
+          };
+        }
+        if (attempt === 0 && body.summary.includes('Priya Nair')) {
+          return {
+            ok: false,
+            status: 403,
+            headers: { get: () => null },
+            json: async () => ({ error: 'forbidden' }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            id: `evt-retry-${attempt}-${body.summary}`,
+            summary: body.summary,
+            start: body.start,
+            end: body.end,
+          }),
+        };
+      });
+
+      try {
+        // First attempt: 1 succeeds, 2 fail
+        const firstRes = await popup.handleImportConfirm();
+        expect(firstRes).toEqual({ ok: true, importedCount: 1, failedCount: 2 });
+
+        // Preview and panel stay open in retry mode with only the 2 failed rows
+        expect(dom.importPreviewPanel.classList.contains('hidden')).toBe(false);
+        expect(dom.activeSlot.classList.contains('hidden')).toBe(false);
+        expect(dom.importPreviewSummary.textContent).toContain('1 imported');
+        expect(dom.importPreviewSummary.textContent).toContain('2 failed');
+        expect(dom.importConfirmBtn.textContent).toBe('Retry Failed (2)');
+        expect(dom.importConfirmBtn.disabled).toBe(false);
+        expect(clearBtn.textContent).toBe('Dismiss');
+
+        expect(dom.importPreviewList.children).toHaveLength(2);
+        const firstFailedText = dom.importPreviewList.children[0].textContent;
+        expect(firstFailedText).toContain('Marcus Vance');
+        expect(firstFailedText).toContain('Row #3');
+        expect(firstFailedText).toContain('Nov 18');
+        expect(firstFailedText).toContain('Failed');
+        expect(firstFailedText).toContain('HTTP 429');
+
+        const secondFailedText = dom.importPreviewList.children[1].textContent;
+        expect(secondFailedText).toContain('Priya Nair');
+        expect(secondFailedText).toContain('Row #4');
+        expect(secondFailedText).toContain('Jun 10');
+        expect(secondFailedText).toContain('Failed');
+        expect(secondFailedText).toContain('HTTP 403');
+
+        // Retry attempt: both remaining rows now succeed
+        attempt = 1;
+        const retryRes = await popup.handleImportConfirm();
+        expect(retryRes).toEqual({ ok: true, importedCount: 2, failedCount: 0 });
+        expect(dom.importPreviewPanel.classList.contains('hidden')).toBe(true);
+        expect(dom.activeSlot.classList.contains('hidden')).toBe(true);
+        expect(clearBtn.textContent).toBe('Clear');
+        expect(syncFeedback.textContent).toContain('Imported 2 celebrations to Google Calendar.');
+      } finally {
+        (global as any).fetch = originalFetch;
+      }
+    });
+
+    it('keeps failed rows open on total failure, disables retry when unchecked, and resets on dismiss', async () => {
+      const dom = mountCreatorDom();
+      const clearBtn = env.document.getElementById('importClearBtn')!;
+      (global as any).YearlyImportParser = require('../../extension/popup/importParser.js');
+      await popup.init();
+
+      const csvText = [
+        'Name,Occasion,Date',
+        'Marcus Vance,Birthday,11/18',
+        'Priya Nair,Anniversary,06/10',
+      ].join('\n');
+      popup.handleImportFileContent('all-fail.csv', csvText);
+
+      const originalFetch = (global as any).fetch;
+      (global as any).fetch = jest.fn(async () => ({
+        ok: false,
+        status: 500,
+        headers: { get: () => null },
+        json: async () => ({ error: 'server error' }),
+      }));
+
+      try {
+        const res = await popup.handleImportConfirm();
+        expect(res).toEqual({ ok: false, importedCount: 0, failedCount: 2 });
+        expect(dom.importPreviewPanel.classList.contains('hidden')).toBe(false);
+        expect(dom.importPreviewSummary.textContent).toContain('2 failed');
+        expect(dom.importConfirmBtn.textContent).toBe('Retry Failed (2)');
+        expect(clearBtn.textContent).toBe('Dismiss');
+        expect(dom.importPreviewList.children).toHaveLength(2);
+        expect(dom.importPreviewList.children[0].textContent).toContain('HTTP 500');
+
+        // Uncheck both failed rows -> Retry Failed (0) and button disabled
+        const checkboxes = dom.importPreviewList.children.map((row: any) => row.children[0]);
+        checkboxes.forEach((cb: any) => {
+          cb.checked = false;
+          cb.dispatchEvent(new MockEvent('change'));
+        });
+        expect(dom.importConfirmBtn.textContent).toBe('Retry Failed (0)');
+        expect(dom.importConfirmBtn.disabled).toBe(true);
+
+        // Dismiss clears preview and resets clear button label back to Clear
+        popup.clearImportPreview();
+        expect(dom.importPreviewPanel.classList.contains('hidden')).toBe(true);
+        expect(dom.importPreviewList.children).toHaveLength(0);
+        expect(clearBtn.textContent).toBe('Clear');
+      } finally {
+        (global as any).fetch = originalFetch;
+      }
+    });
   });
 
   describe('Compact Accordion Rows & Unified Filter Bar', () => {
