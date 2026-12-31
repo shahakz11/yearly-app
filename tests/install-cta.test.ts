@@ -759,6 +759,95 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       expect(quizHtml).toContain(`href="${WORKSPACE_URL}"`);
     });
 
+    it('defaults docs/index.html to visible live Marketplace CTAs, hidden prerelease fallbacks, and daily 24-hour / 365-day sync copy', () => {
+      const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
+
+      // gwm-release-flag.js loads with defer before install-cta.js
+      const gwmIdx = indexHtml.indexOf('<script src="assets/gwm-release-flag.js" defer></script>');
+      const installCtaIdx = indexHtml.indexOf(
+        '<script src="assets/install-cta.js" defer></script>'
+      );
+      expect(gwmIdx).toBeGreaterThan(-1);
+      expect(installCtaIdx).toBeGreaterThan(gwmIdx);
+
+      const getAttr = (tag: string, name: string): string => {
+        const match = new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i').exec(tag);
+        return match ? match[1] : '';
+      };
+      const getClasses = (tag: string): string[] =>
+        getAttr(tag, 'class').split(/\s+/).filter(Boolean);
+
+      // All six static [data-gwm-cta] anchors have live href/target/rel and live display classes
+      const gwmAnchors = [...indexHtml.matchAll(/<a\b[^>]*\bdata-gwm-cta="[^"]+"[^>]*>/gi)].map(
+        (m) => m[0]
+      );
+      expect(gwmAnchors).toHaveLength(6);
+
+      const anchorsBySlot = new Map<string, string>();
+      for (const anchorTag of gwmAnchors) {
+        const slot = getAttr(anchorTag, 'data-gwm-cta');
+        anchorsBySlot.set(slot, anchorTag);
+        expect(getAttr(anchorTag, 'href')).toBe(WORKSPACE_URL);
+        expect(getAttr(anchorTag, 'target')).toBe('_blank');
+        expect(getAttr(anchorTag, 'rel')).toBe('noopener noreferrer');
+      }
+
+      expect(getClasses(anchorsBySlot.get('header') || '')).toContain('xl:inline-flex');
+
+      const mobileClasses = getClasses(anchorsBySlot.get('mobile') || '');
+      expect(mobileClasses).toContain('block');
+      expect(mobileClasses).not.toContain('hidden');
+
+      for (const slot of ['hero', 'card', 'bottom']) {
+        const classes = getClasses(anchorsBySlot.get(slot) || '');
+        expect(classes).toContain('inline-flex');
+        expect(classes).not.toContain('hidden');
+      }
+
+      expect(getClasses(anchorsBySlot.get('footer') || '')).not.toContain('hidden');
+      const footerContainerMatch = indexHtml.match(
+        /<li\b[^>]*\bdata-gwm-cta-container="footer"[^>]*>/i
+      );
+      expect(footerContainerMatch).not.toBeNull();
+      expect(getClasses(footerContainerMatch?.[0] || '')).not.toContain('hidden');
+
+      // All [data-gwm-prerelease] blocks are hidden in static HTML; all [data-gwm-approved] blocks omit hidden
+      const prereleaseTags = [
+        ...indexHtml.matchAll(/<[a-z0-9]+\b[^>]*\bdata-gwm-prerelease\b[^>]*>/gi),
+      ].map((m) => m[0]);
+      expect(prereleaseTags.length).toBeGreaterThanOrEqual(4);
+      for (const tag of prereleaseTags) {
+        expect(getClasses(tag)).toContain('hidden');
+      }
+
+      const approvedTags = [
+        ...indexHtml.matchAll(/<[a-z0-9]+\b[^>]*\bdata-gwm-approved\b[^>]*>/gi),
+      ].map((m) => m[0]);
+      expect(approvedTags.length).toBeGreaterThanOrEqual(3);
+      for (const tag of approvedTags) {
+        expect(getClasses(tag)).not.toContain('hidden');
+      }
+
+      // Zero stale "weekly 30-day" claims anywhere on docs/index.html
+      expect(indexHtml).not.toMatch(/weekly\s+30-day/i);
+      expect(indexHtml).not.toMatch(/30\s+days\s+on\s+a\s+weekly/i);
+
+      // Accurate "daily 24-hour" and "365-day" sync copy in both JSON-LD and body copy
+      const jsonLdMatch = indexHtml.match(
+        /<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/i
+      );
+      expect(jsonLdMatch).not.toBeNull();
+      const jsonLdText = jsonLdMatch?.[1] || '';
+      expect(jsonLdText).toMatch(/daily\s+24-hour/i);
+      expect(jsonLdText).toMatch(/365-day/i);
+
+      const bodyMatch = indexHtml.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+      expect(bodyMatch).not.toBeNull();
+      const bodyText = bodyMatch?.[1] || '';
+      expect(bodyText).toMatch(/daily\s+24-hour/i);
+      expect(bodyText).toMatch(/365-day/i);
+    });
+
     const INTENT_HUBS = [
       {
         relPath: 'docs/google-calendar-birthday-reminders/index.html',

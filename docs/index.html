@@ -103,7 +103,7 @@
         ],
         "featureList": [
           "Automatic Google Calendar birthday, anniversary, and milestone detection",
-          "Customizable advance popup reminders (14d, 7d, 3d, and 1d; defaulting to 7d and 3d) with weekly 30-day sync",
+          "Customizable advance popup reminders (14d, 7d, 3d, and 1d; defaulting to 7d and 3d) with daily 24-hour Chrome sync and a 365-day Workspace scan window",
           "1-click curated FloristOne flower bouquet checkout with local florist delivery",
           "Local template-based personalized greeting suggestions",
           "Local-first, zero-centralized-database privacy architecture compliant with Google Limited Use"
@@ -269,7 +269,7 @@
             data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
             data-install-role="secondary" data-cta-location="header" data-cta-target="workspace_marketplace"
             data-install-quiet-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
-            class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
+            class="hidden xl:inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
             <span data-install-label>Google Workspace™ Add-on</span>
           </a>
           <a href="https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn" target="_blank" rel="noopener noreferrer"
@@ -314,7 +314,7 @@
             data-gwm-cta="mobile" data-gwm-show-class="block"
             data-install-role="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
             data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
-            class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
+            class="block w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
             <span data-install-label>Get Google Workspace™ Add-on</span>
           </a>
           <p data-install-note class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
@@ -365,7 +365,7 @@
                 data-gwm-cta="hero" data-gwm-show-class="inline-flex"
                 data-install-role="secondary"
                 data-install-quiet-class="inline-flex items-center justify-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline underline-offset-4 px-2 py-2 transition-colors"
-                class="hidden items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 hover:border-slate-400 text-base font-semibold px-6 py-3.5 rounded-2xl shadow-xs transition">
+                class="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-300 hover:border-slate-400 text-base font-semibold px-6 py-3.5 rounded-2xl shadow-xs transition">
                 <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="w-5 h-5 text-indigo-600 shrink-0" fill="currentColor" viewBox="0 0 24 24">
                   <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3z"/>
                 </svg>
@@ -871,7 +871,7 @@
           </div>
           <h3 class="font-bold text-slate-900 text-base">Early Reminder Alerts</h3>
           <p class="text-xs text-slate-600 leading-relaxed">
-            Set popup alerts 14d, 7d, 3d, or 1d early (defaulting to 7d and 3d). A weekly 30-day sync keeps new dates up to date.
+            Set popup alerts 14d, 7d, 3d, or 1d early (defaulting to 7d and 3d). Chrome™ runs a daily 24-hour sync, and the Workspace™ Add-on scans a 365-day window with opt-in weekly sync.
           </p>
         </div>
       </div>
@@ -907,21 +907,21 @@
               Google Workspace™ Marketplace
             </div>
             <h3 class="text-xl font-bold text-slate-900">Yearly Google Workspace™ Add-on</h3>
-            <p data-gwm-prerelease class="text-sm text-slate-600 leading-relaxed">
+            <p data-gwm-prerelease class="hidden text-sm text-slate-600 leading-relaxed">
               Native Google Workspace™ Add-on under Marketplace review. It sits in your right-hand Google Calendar™ sidebar on any browser.
             </p>
-            <p data-gwm-approved class="hidden text-sm text-slate-600 leading-relaxed">
+            <p data-gwm-approved class="text-sm text-slate-600 leading-relaxed">
               Native Google Workspace™ Add-on that sits in your right-hand Google Calendar™ sidebar on any browser or mobile app.
             </p>
           </div>
           <div class="pt-2">
             <span data-gwm-prerelease
-              class="inline-flex items-center gap-2 bg-indigo-100 text-indigo-800 font-semibold px-4 py-2.5 rounded-xl text-sm border border-indigo-200">
+              class="hidden inline-flex items-center gap-2 bg-indigo-100 text-indigo-800 font-semibold px-4 py-2.5 rounded-xl text-sm border border-indigo-200">
               <span>Coming Soon — Under Review</span>
             </span>
             <a href="https://workspace.google.com/marketplace/app/yearly/729862306327" target="_blank" rel="noopener noreferrer"
               data-gwm-cta="card" data-gwm-show-class="inline-flex"
-              class="hidden items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-5 py-2.5 rounded-xl text-sm shadow-sm transition">
+              class="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-5 py-2.5 rounded-xl text-sm shadow-sm transition">
               <span>Install Google Workspace™ Add-on</span>
               <svg aria-hidden="true" focusable="false" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>
@@ -973,8 +973,8 @@
               </tr>
               <tr class="hover:bg-slate-50/70 transition">
                 <th scope="row" class="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">Reminder &amp; Sync Behavior</th>
-                <td class="py-3.5 px-4 sm:px-6">Customizable 14d, 7d, 3d, or 1d popup alerts (defaulting to 7d and 3d) with weekly 30-day sync</td>
-                <td class="py-3.5 px-4 sm:px-6">Contextual event sidebar triggers plus weekly 30-day sync for 14d, 7d, 3d, or 1d alerts (defaulting to 7d and 3d)</td>
+                <td class="py-3.5 px-4 sm:px-6">Customizable 14d, 7d, 3d, or 1d popup alerts (defaulting to 7d and 3d) with daily 24-hour background sync</td>
+                <td class="py-3.5 px-4 sm:px-6">Contextual event sidebar triggers plus a 365-day scan window with opt-in weekly sync for 14d, 7d, 3d, or 1d alerts (defaulting to 7d and 3d)</td>
               </tr>
               <tr class="hover:bg-slate-50/70 transition">
                 <th scope="row" class="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">Privacy &amp; Storage Model</th>
@@ -1112,7 +1112,7 @@
             data-gwm-cta="bottom" data-gwm-show-class="inline-flex"
             data-install-role="secondary"
             data-install-quiet-class="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white font-semibold px-5 py-3.5 rounded-2xl border border-white/25 transition text-sm"
-            class="hidden items-center gap-2 bg-indigo-900/80 hover:bg-indigo-900 text-white font-bold px-7 py-3.5 rounded-2xl border border-white/30 shadow-lg transition text-base">
+            class="inline-flex items-center gap-2 bg-indigo-900/80 hover:bg-indigo-900 text-white font-bold px-7 py-3.5 rounded-2xl border border-white/30 shadow-lg transition text-base">
             <svg aria-hidden="true" focusable="false" data-install-icon="workspace" class="w-5 h-5 text-indigo-300 shrink-0" fill="currentColor" viewBox="0 0 24 24">
               <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3z"/>
             </svg>
@@ -1125,10 +1125,10 @@
         </div>
         <p data-install-note class="hidden text-xs text-rose-100 font-medium"></p>
       </div>
-      <p data-gwm-prerelease class="text-xs text-rose-200 pt-2">
+      <p data-gwm-prerelease class="hidden text-xs text-rose-200 pt-2">
         Free to install • Available on Google Chrome™ Web Store • Google Workspace™ Marketplace coming soon
       </p>
-      <p data-gwm-approved class="hidden text-xs text-rose-200 pt-2">
+      <p data-gwm-approved class="text-xs text-rose-200 pt-2">
         Free to install • Available on Google Chrome™ Web Store &amp; Google Workspace™ Marketplace • Instant activation
       </p>
     </div>
