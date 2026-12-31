@@ -687,8 +687,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
     }
   }
 
-  // 4. Cross-page reminder cadence consistency (14d, 7d, 3d, 1d; defaulting to 7d and 3d; accurate sync copy on intent hubs)
-  const INTENT_HUB_PAGES = new Set([
+  // 4. Cross-page reminder cadence consistency (14d, 7d, 3d, 1d; defaulting to 7d and 3d; accurate sync copy on homepage & intent hubs)
+  const ACCURATE_SYNC_PAGES = new Set([
+    'index.html',
     'google-calendar-birthday-reminders/index.html',
     'send-flowers-from-google-calendar/index.html',
     'how-to-never-forget-birthdays/index.html',
@@ -700,7 +701,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       /\b14d\b/i.test(text) && /\b7d\b/i.test(text) && /\b3d\b/i.test(text) && /\b1d\b/i.test(text);
     const hasDefaults = /defaulting\s+to\s+7d\s+and\s+3d/i.test(text);
 
-    if (INTENT_HUB_PAGES.has(page)) {
+    if (ACCURATE_SYNC_PAGES.has(page)) {
       const hasAccurateSync =
         /daily\s+24-hour/i.test(text) && /\b365-day\b/i.test(text) && /weekly/i.test(text);
       const hasStaleWeekly30 = /weekly\s+30-day/i.test(text);

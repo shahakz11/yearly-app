@@ -196,7 +196,7 @@ function renderDesktopCtas(page) {
             data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
             data-install-role="secondary" data-cta-location="header" data-cta-target="workspace_marketplace"
             data-install-quiet-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
-            class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
+            class="hidden xl:inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
             <span data-install-label>Google Workspace™ Add-on</span>
           </a>
           <a href="/#install"
@@ -219,7 +219,7 @@ function renderDesktopCtas(page) {
             data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
             data-install-role="secondary" data-cta-location="header" data-cta-target="workspace_marketplace"
             data-install-quiet-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
-            class="hidden items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
+            class="hidden xl:inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
             <span data-install-label>Google Workspace™ Add-on</span>
           </a>
           <a href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer"
@@ -251,7 +251,7 @@ function renderMobileCtas(page) {
             data-gwm-cta="mobile" data-gwm-show-class="block"
             data-install-role="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
             data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
-            class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
+            class="block w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
             <span data-install-label>Get Google Workspace™ Add-on</span>
           </a>
           <p data-install-note class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
@@ -271,7 +271,7 @@ function renderMobileCtas(page) {
             data-gwm-cta="mobile" data-gwm-show-class="block"
             data-install-role="secondary" data-cta-location="mobile_menu" data-cta-target="workspace_marketplace"
             data-install-quiet-class="block w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline py-1.5 transition"
-            class="hidden w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
+            class="block w-full text-center bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl border border-slate-300 transition">
             <span data-install-label>Get Google Workspace™ Add-on</span>
           </a>
           <p data-install-note class="hidden text-xs text-slate-600 text-center pt-0.5"></p>
