@@ -93,44 +93,103 @@
       // ISO YYYY-MM-DD or YYYY/MM/DD
       var isoMatch = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
       if (isoMatch) {
-        return { month: parseInt(isoMatch[2], 10), day: parseInt(isoMatch[3], 10) };
+        return {
+          month: parseInt(isoMatch[2], 10),
+          day: parseInt(isoMatch[3], 10),
+          year: parseInt(isoMatch[1], 10),
+        };
       }
 
       // Compact YYYYMMDD (common in ICS or spreadsheet exports)
       var compactMatch = raw.match(/^(\d{4})(\d{2})(\d{2})(?:T|$)/);
       if (compactMatch) {
-        return { month: parseInt(compactMatch[2], 10), day: parseInt(compactMatch[3], 10) };
+        return {
+          month: parseInt(compactMatch[2], 10),
+          day: parseInt(compactMatch[3], 10),
+          year: parseInt(compactMatch[1], 10),
+        };
       }
 
       // MM/DD/YYYY or MM-DD-YYYY or MM/DD or MM-DD
-      var slashMatch = raw.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/]\d{2,4})?$/);
+      var slashMatch = raw.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
       if (slashMatch) {
-        return { month: parseInt(slashMatch[1], 10), day: parseInt(slashMatch[2], 10) };
+        var slashRes = { month: parseInt(slashMatch[1], 10), day: parseInt(slashMatch[2], 10) };
+        if (slashMatch[3] && /^\d{4}$/.test(slashMatch[3])) {
+          slashRes.year = parseInt(slashMatch[3], 10);
+        }
+        return slashRes;
       }
 
       // "May 14", "May 14, 1990", "May 14th"
       var monthFirstMatch = raw.match(
-        /^([A-Za-z]{3,9}\.?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*\d{2,4})?$/
+        /^([A-Za-z]{3,9}\.?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{2,4}))?$/
       );
       if (monthFirstMatch) {
         var m1 = parseMonthToken(monthFirstMatch[1]);
         if (m1) {
-          return { month: m1, day: parseInt(monthFirstMatch[2], 10) };
+          var mfRes = { month: m1, day: parseInt(monthFirstMatch[2], 10) };
+          if (monthFirstMatch[3] && /^\d{4}$/.test(monthFirstMatch[3])) {
+            mfRes.year = parseInt(monthFirstMatch[3], 10);
+          }
+          return mfRes;
         }
       }
 
       // "14 May", "14 May 1990", "14th May"
       var dayFirstMatch = raw.match(
-        /^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9}\.?)(?:\s*,?\s*\d{2,4})?$/
+        /^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9}\.?)(?:\s*,?\s*(\d{2,4}))?$/
       );
       if (dayFirstMatch) {
         var m2 = parseMonthToken(dayFirstMatch[2]);
         if (m2) {
-          return { month: m2, day: parseInt(dayFirstMatch[1], 10) };
+          var dfRes = { month: m2, day: parseInt(dayFirstMatch[1], 10) };
+          if (dayFirstMatch[3] && /^\d{4}$/.test(dayFirstMatch[3])) {
+            dfRes.year = parseInt(dayFirstMatch[3], 10);
+          }
+          return dfRes;
         }
       }
 
       return null;
+    }
+
+    function isLeapYear(year) {
+      return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    }
+
+    function resolveNextEventYear(month, day, referenceDate) {
+      var ref = referenceDate instanceof Date ? referenceDate : new Date();
+      var refYear = ref.getFullYear();
+      var refMonth = ref.getMonth() + 1;
+      var refDay = ref.getDate();
+      var year = refYear;
+      if (month === 2 && day === 29) {
+        if (!isLeapYear(year) || refMonth > 2 || (refMonth === 2 && refDay > 29)) {
+          year += 1;
+          while (!isLeapYear(year)) {
+            year += 1;
+          }
+        }
+      } else if (month < refMonth || (month === refMonth && day < refDay)) {
+        year += 1;
+      }
+      return year;
+    }
+
+    function sanitizeImportedOriginYear(rawYear, month, day, referenceDate) {
+      if (rawYear === null || rawYear === undefined || String(rawYear).trim() === '') {
+        return null;
+      }
+      var trimmed = String(rawYear).trim();
+      if (!/^\d{4}$/.test(trimmed)) {
+        return null;
+      }
+      var parsed = parseInt(trimmed, 10);
+      var eventYear = resolveNextEventYear(month, day, referenceDate);
+      if (parsed < 1900 || parsed > eventYear - 1) {
+        return null;
+      }
+      return parsed;
     }
 
     function normalizeOccasion(rawValue, fallbackText) {
@@ -268,6 +327,7 @@
         date: -1,
         month: -1,
         day: -1,
+        year: -1,
         repeat: -1,
       };
       var matchedHeaderCount = 0;
@@ -317,6 +377,17 @@
           map.day = i;
           matchedHeaderCount += 1;
         } else if (
+          map.year === -1 &&
+          (h === 'year' ||
+            h === 'birth year' ||
+            h === 'start year' ||
+            h === 'origin year' ||
+            h === 'born' ||
+            h === 'since')
+        ) {
+          map.year = i;
+          matchedHeaderCount += 1;
+        } else if (
           map.repeat === -1 &&
           (h === 'repeat' || h === 'repeat yearly' || h === 'yearly')
         ) {
@@ -342,7 +413,9 @@
       return true;
     }
 
-    function finalizeParsedRows(rawRows, existingCelebrations, format) {
+    function finalizeParsedRows(rawRows, existingCelebrations, format, options) {
+      var opts = options && typeof options === 'object' ? options : {};
+      var refDate = opts.referenceDate instanceof Date ? opts.referenceDate : undefined;
       var existingSet = buildExistingDuplicateSet(existingCelebrations);
       var seenInFile = {};
       var rows = [];
@@ -389,6 +462,19 @@
           validCount += 1;
         }
 
+        var originYear = isValid
+          ? sanitizeImportedOriginYear(item.year, dateCheck.month, dateCheck.day, refDate)
+          : null;
+        var eventYear = isValid
+          ? resolveNextEventYear(dateCheck.month, dateCheck.day, refDate)
+          : null;
+        var turningAge =
+          originYear !== null &&
+          eventYear !== null &&
+          (occasion === 'birthday' || occasion === 'anniversary')
+            ? eventYear - originYear
+            : null;
+
         rows.push({
           index: i,
           rowNumber: item.rowNumber || i + 1,
@@ -396,6 +482,9 @@
           occasion: occasion,
           month: isValid ? dateCheck.month : item.month || null,
           day: isValid ? dateCheck.day : item.day || null,
+          year: originYear,
+          originYear: originYear,
+          turningAge: turningAge,
           dateLabel: isValid
             ? formatMonthDayLabel(dateCheck.month, dateCheck.day)
             : item.rawDate || 'Invalid date',
@@ -420,7 +509,7 @@
     /**
      * Parses a CSV file into validated celebration rows with duplicate detection.
      */
-    function parseCsvCelebrations(csvText, existingCelebrations) {
+    function parseCsvCelebrations(csvText, existingCelebrations, options) {
       var matrix = parseCsvRows(csvText);
       if (matrix.length === 0) {
         return {
@@ -443,6 +532,7 @@
         var occasion = '';
         var month = null;
         var day = null;
+        var year = null;
         var rawDate = '';
         var repeatYearly = true;
 
@@ -450,6 +540,9 @@
           name = map.name >= 0 ? cells[map.name] || '' : cells[0] || '';
           occasion = map.occasion >= 0 ? cells[map.occasion] || '' : '';
           repeatYearly = map.repeat >= 0 ? parseBooleanFlag(cells[map.repeat], true) : true;
+          if (map.year >= 0 && String(cells[map.year] || '').trim() !== '') {
+            year = cells[map.year];
+          }
           if (map.month >= 0 && map.day >= 0) {
             var mVal = cells[map.month] || '';
             var dVal = cells[map.day] || '';
@@ -462,12 +555,16 @@
             if (parsedD) {
               month = parsedD.month;
               day = parsedD.day;
+              if (year === null && parsedD.year !== undefined) {
+                year = parsedD.year;
+              }
             }
           }
         } else {
           // Headerless fallback:
           // 2 cols: Name, Date
           // 3 cols: Name, Month, Day OR Name, Occasion, Date
+          // 4 cols: Name, Month, Day, Year
           name = cells[0] || '';
           if (cells.length >= 3) {
             var maybeMonth = parseMonthToken(cells[1]);
@@ -475,6 +572,9 @@
               month = maybeMonth;
               day = parseInt(cells[2], 10);
               rawDate = (cells[1] + ' ' + cells[2]).trim();
+              if (cells.length >= 4 && /^\d{4}$/.test(String(cells[3] || '').trim())) {
+                year = cells[3];
+              }
             } else {
               occasion = cells[1] || '';
               rawDate = cells[2] || '';
@@ -482,6 +582,9 @@
               if (parsed3) {
                 month = parsed3.month;
                 day = parsed3.day;
+                if (parsed3.year !== undefined) {
+                  year = parsed3.year;
+                }
               }
             }
           } else if (cells.length === 2) {
@@ -490,6 +593,9 @@
             if (parsed2) {
               month = parsed2.month;
               day = parsed2.day;
+              if (parsed2.year !== undefined) {
+                year = parsed2.year;
+              }
             }
           }
         }
@@ -501,18 +607,19 @@
           occasion: occasion,
           month: month,
           day: day,
+          year: year,
           rawDate: rawDate,
           repeatYearly: repeatYearly,
         });
       }
 
-      return finalizeParsedRows(rawRows, existingCelebrations, 'csv');
+      return finalizeParsedRows(rawRows, existingCelebrations, 'csv', options);
     }
 
     /**
      * Parses an iCalendar (.ics) file into validated celebration rows with duplicate detection.
      */
-    function parseIcsCelebrations(icsText, existingCelebrations) {
+    function parseIcsCelebrations(icsText, existingCelebrations, options) {
       // Unfold RFC 5545 folded lines
       var unfolded = String(icsText || '')
         .replace(/^\uFEFF/, '')
@@ -554,6 +661,7 @@
               occasion: current.categories || '',
               month: parsedDt ? parsedDt.month : null,
               day: parsedDt ? parsedDt.day : null,
+              year: parsedDt && parsedDt.year !== undefined ? parsedDt.year : null,
               rawDate: current.dtstart,
               repeatYearly: isYearly,
             });
@@ -585,13 +693,13 @@
         }
       }
 
-      return finalizeParsedRows(rawRows, existingCelebrations, 'ics');
+      return finalizeParsedRows(rawRows, existingCelebrations, 'ics', options);
     }
 
     /**
      * Auto-detects CSV or ICS format from file name or content and parses celebrations.
      */
-    function parseImportFileContent(fileName, content, existingCelebrations) {
+    function parseImportFileContent(fileName, content, existingCelebrations, options) {
       var nameLower = String(fileName || '')
         .trim()
         .toLowerCase();
@@ -601,9 +709,9 @@
         /BEGIN:VCALENDAR/i.test(text) ||
         /BEGIN:VEVENT/i.test(text)
       ) {
-        return parseIcsCelebrations(text, existingCelebrations);
+        return parseIcsCelebrations(text, existingCelebrations, options);
       }
-      return parseCsvCelebrations(text, existingCelebrations);
+      return parseCsvCelebrations(text, existingCelebrations, options);
     }
 
     return {

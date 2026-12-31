@@ -8674,6 +8674,7 @@
               document.getElementById('quickAddNameInput'),
               document.getElementById('quickAddMonthSelect'),
               document.getElementById('quickAddDaySelect'),
+              document.getElementById('quickAddYearInput'),
             ];
       for (var i = 0; i < list.length; i++) {
         var ctrl = list[i];
@@ -8809,6 +8810,125 @@
         pill.setAttribute('tabindex', isTabbable ? '0' : '-1');
         pill.tabIndex = isTabbable ? 0 : -1;
       }
+      updateQuickAddYearPreview();
+    }
+
+    function formatQuickAddOrdinal(num) {
+      var core = null;
+      try {
+        core = getCoreEngine();
+      } catch (_) {}
+      if (core && typeof core.formatOrdinal === 'function') {
+        return core.formatOrdinal(num);
+      }
+      var n = parseInt(num, 10);
+      if (!isFinite(n) || n < 1) return '';
+      var m = n % 100;
+      if (m >= 11 && m <= 13) return n + 'th';
+      var d = n % 10;
+      return n + (d === 1 ? 'st' : d === 2 ? 'nd' : d === 3 ? 'rd' : 'th');
+    }
+
+    function validateQuickAddOriginYearInput(rawYear, month, day) {
+      var trimmed = String(rawYear === undefined || rawYear === null ? '' : rawYear).trim();
+      if (!trimmed) {
+        return { ok: true, originYear: null, eventYear: null };
+      }
+      var storage = null;
+      try {
+        storage = getStorage();
+      } catch (_) {}
+      var eventYear = new Date().getFullYear();
+      if (storage && typeof storage.resolveNextCelebrationDate === 'function') {
+        var resolved = storage.resolveNextCelebrationDate(month, day);
+        if (resolved && resolved.ok && typeof resolved.year === 'number') {
+          eventYear = resolved.year;
+        }
+      }
+      if (storage && typeof storage.validateOriginYear === 'function') {
+        var res = storage.validateOriginYear(trimmed, eventYear);
+        return {
+          ok: res.ok,
+          originYear: res.ok ? res.originYear : null,
+          eventYear: eventYear,
+          error: res.error,
+        };
+      }
+      if (!/^\d{4}$/.test(trimmed)) {
+        return {
+          ok: false,
+          originYear: null,
+          eventYear: eventYear,
+          error: 'Please enter a valid 4-digit year (e.g., 1990).',
+        };
+      }
+      var parsed = parseInt(trimmed, 10);
+      var maxYear = eventYear - 1;
+      if (parsed < 1900 || parsed > maxYear) {
+        return {
+          ok: false,
+          originYear: null,
+          eventYear: eventYear,
+          error: 'Please enter a year between 1900 and ' + maxYear + '.',
+        };
+      }
+      return { ok: true, originYear: parsed, eventYear: eventYear };
+    }
+
+    function updateQuickAddYearPreview() {
+      var yearInput = document.getElementById('quickAddYearInput');
+      var previewEl = document.getElementById('quickAddYearPreview');
+      var previewTextEl = document.getElementById('quickAddYearPreviewText');
+      var previewIconEl = document.getElementById('quickAddYearPreviewIcon');
+      if (!yearInput || !previewEl || !previewTextEl) return;
+
+      var rawYear = String(yearInput.value || '').trim();
+      if (!rawYear) {
+        previewEl.classList.add('hidden');
+        previewTextEl.textContent = '';
+        return;
+      }
+
+      var monthSelect = document.getElementById('quickAddMonthSelect');
+      var daySelect = document.getElementById('quickAddDaySelect');
+      var month = monthSelect ? Number(monthSelect.value) : 1;
+      var day = daySelect ? Number(daySelect.value) : 1;
+      var check = validateQuickAddOriginYearInput(rawYear, month, day);
+      if (!check.ok || !check.originYear) {
+        previewEl.classList.add('hidden');
+        previewTextEl.textContent = '';
+        return;
+      }
+
+      var originYear = check.originYear;
+      var eventYear = check.eventYear || new Date().getFullYear();
+      var age = eventYear - originYear;
+      var noteText =
+        selectedQuickAddOccasion === 'birthday' ? 'Born: ' + originYear : 'Since: ' + originYear;
+
+      if (previewIconEl) {
+        previewIconEl.textContent =
+          selectedQuickAddOccasion === 'anniversary'
+            ? '💐'
+            : selectedQuickAddOccasion === 'other'
+              ? '🎉'
+              : '🎂';
+      }
+
+      if (
+        (selectedQuickAddOccasion === 'birthday' || selectedQuickAddOccasion === 'anniversary') &&
+        age >= 1 &&
+        age <= 120
+      ) {
+        var ordinal = formatQuickAddOrdinal(age);
+        var occLabel = selectedQuickAddOccasion === 'anniversary' ? 'Anniversary' : 'Birthday';
+        previewTextEl.textContent =
+          ordinal + ' ' + occLabel + ' badge enabled · Saved in calendar notes (' + noteText + ')';
+      } else {
+        previewTextEl.textContent = 'Saved in calendar notes (' + noteText + ')';
+      }
+
+      previewEl.classList.remove('hidden');
     }
 
     function syncQuickAddDayOptions() {
@@ -8903,12 +9023,14 @@
       var nameInput = document.getElementById('quickAddNameInput');
       var monthSelect = document.getElementById('quickAddMonthSelect');
       var daySelect = document.getElementById('quickAddDaySelect');
+      var yearInput = document.getElementById('quickAddYearInput');
       var repeatCheckbox = document.getElementById('quickAddRepeatCheckbox');
       var saveBtn = document.getElementById('quickAddSaveBtn');
 
       var recipientName = nameInput ? String(nameInput.value || '').trim() : '';
       var month = monthSelect ? Number(monthSelect.value) : 1;
       var day = daySelect ? Number(daySelect.value) : 1;
+      var rawYear = yearInput ? String(yearInput.value || '').trim() : '';
       var repeatYearly = repeatCheckbox ? repeatCheckbox.checked !== false : true;
 
       if (!recipientName) {
@@ -8937,6 +9059,13 @@
         }
       }
 
+      var yearCheck = validateQuickAddOriginYearInput(rawYear, month, day);
+      if (!yearCheck.ok) {
+        setCreatorFeedback('quickAddFeedback', yearCheck.error, 'error', [yearInput]);
+        if (yearInput && typeof yearInput.focus === 'function') yearInput.focus();
+        return { ok: false, error: yearCheck.error };
+      }
+
       if (saveBtn) {
         saveBtn.disabled = true;
         saveBtn.textContent = 'Saving...';
@@ -8944,17 +9073,18 @@
       setCreatorFeedback('quickAddFeedback', '', 'success');
 
       try {
-        var res = await storage.createCelebrationEvent(
-          {
-            recipientName: recipientName,
-            occasion: selectedQuickAddOccasion,
-            month: month,
-            day: day,
-            repeatYearly: repeatYearly,
-            includeGiftLinks: true,
-          },
-          { interactive: true }
-        );
+        var eventInput = {
+          recipientName: recipientName,
+          occasion: selectedQuickAddOccasion,
+          month: month,
+          day: day,
+          repeatYearly: repeatYearly,
+          includeGiftLinks: true,
+        };
+        if (yearCheck.originYear !== null) {
+          eventInput.originYear = yearCheck.originYear;
+        }
+        var res = await storage.createCelebrationEvent(eventInput, { interactive: true });
 
         if (!res || !res.ok) {
           var errMsg = (res && res.error) || 'Could not save celebration to Google Calendar.';
@@ -8967,6 +9097,8 @@
           mergeCreatedCelebrationsIntoState([res.celebration]);
         }
         if (nameInput) nameInput.value = '';
+        if (yearInput) yearInput.value = '';
+        updateQuickAddYearPreview();
         setQuickAddPanelOpen(false);
         renderCelebrationsPage();
         renderSyncFeedbackBanner(
@@ -9118,13 +9250,25 @@
               : row.occasion === 'other'
                 ? 'Other'
                 : 'Birthday';
+          var dateText = row.dateLabel || 'Invalid date';
+          var parsedOriginYear = row.originYear || row.year || null;
+          if (row.valid && parsedOriginYear) {
+            dateText += ', ' + parsedOriginYear;
+            if (
+              typeof row.turningAge === 'number' &&
+              row.turningAge >= 1 &&
+              row.turningAge <= 120
+            ) {
+              if (row.occasion === 'anniversary') {
+                dateText += ' · ' + formatQuickAddOrdinal(row.turningAge) + ' Anniversary';
+              } else if (row.occasion === 'birthday') {
+                dateText += ' · Turning ' + row.turningAge;
+              }
+            }
+          }
           var rowPrefix = isFailedRow && row.rowNumber ? 'Row #' + row.rowNumber + ' · ' : '';
           metaSpan.textContent =
-            rowPrefix +
-            occasionLabel +
-            ' · ' +
-            (row.dateLabel || 'Invalid date') +
-            (row.error ? ' — ' + row.error : '');
+            rowPrefix + occasionLabel + ' · ' + dateText + (row.error ? ' — ' + row.error : '');
 
           if (isFailedRow) {
             var headerDiv = document.createElement('div');
@@ -9210,6 +9354,9 @@
         occasion: row.occasion,
         month: row.month,
         day: row.day,
+        year: row.year || null,
+        originYear: row.originYear || row.year || null,
+        turningAge: typeof row.turningAge === 'number' ? row.turningAge : null,
         dateLabel: row.dateLabel,
         repeatYearly: row.repeatYearly,
         valid: true,
@@ -9260,7 +9407,7 @@
         }
 
         var rowInputs = selectedRows.map(function (row) {
-          return {
+          var itemInput = {
             recipientName: row.recipientName,
             occasion: row.occasion,
             month: row.month,
@@ -9268,6 +9415,11 @@
             repeatYearly: row.repeatYearly,
             includeGiftLinks: true,
           };
+          var rowOriginYear = row.originYear || row.year || null;
+          if (rowOriginYear) {
+            itemInput.originYear = rowOriginYear;
+          }
+          return itemInput;
         });
 
         if (typeof storage.createCelebrationEventsBatch === 'function') {
@@ -9553,9 +9705,26 @@
             ) {
               setCreatorFeedback('quickAddFeedback', '', 'success');
             }
+            updateQuickAddYearPreview();
           });
         }
       });
+
+      var quickAddYearInput = document.getElementById('quickAddYearInput');
+      if (quickAddYearInput && !quickAddYearInput.dataset.yearBound) {
+        quickAddYearInput.dataset.yearBound = 'true';
+        quickAddYearInput.addEventListener('input', function () {
+          if (
+            typeof quickAddYearInput.getAttribute === 'function' &&
+            quickAddYearInput.getAttribute('aria-invalid') === 'true'
+          ) {
+            setCreatorFeedback('quickAddFeedback', '', 'success');
+          }
+          updateQuickAddYearPreview();
+        });
+        quickAddYearInput.addEventListener('change', updateQuickAddYearPreview);
+      }
+      updateQuickAddYearPreview();
 
       var fileInput = document.getElementById('importFileInput');
       var selectFileBtn = document.getElementById('importSelectFileBtn');

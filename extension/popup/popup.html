@@ -487,6 +487,23 @@
                   <option value="31">31</option>
                 </select>
               </div>
+              <div class="creator-field">
+                <label for="quickAddYearInput" class="creator-label creator-label--truncate">Year (optional)</label>
+                <input
+                  type="text"
+                  id="quickAddYearInput"
+                  class="creator-input"
+                  placeholder="YYYY"
+                  maxlength="4"
+                  inputmode="numeric"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+
+            <div id="quickAddYearPreview" class="creator-year-preview hidden" aria-live="polite">
+              <span id="quickAddYearPreviewIcon" class="creator-year-preview-icon" aria-hidden="true">🎂</span>
+              <span id="quickAddYearPreviewText" class="creator-year-preview-text"></span>
             </div>
 
             <label class="creator-checkbox-row">
