@@ -335,7 +335,12 @@ function selectBalancedTiered(
   const byTier = {
     entry: toInterleave
       .filter((e) => getPriceTier(e.price) === 'entry')
-      .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
+      .sort(
+        (a, b) =>
+          Number(isBalloon(a)) - Number(isBalloon(b)) ||
+          a.price - b.price ||
+          a.id.localeCompare(b.id)
+      ),
     mid: toInterleave
       .filter((e) => getPriceTier(e.price) === 'mid')
       .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id)),
@@ -345,8 +350,16 @@ function selectBalancedTiered(
   };
 
   const ordered = [...leadPins];
-  const pattern = ['entry', 'mid', 'entry', 'premium', 'mid', 'entry', 'premium', 'mid', 'premium'];
+  const leadTierCounts = { entry: 0, mid: 0, premium: 0 };
+  for (const pin of leadPins) {
+    leadTierCounts[getPriceTier(pin.price)] += 1;
+  }
+  const pattern = ['entry', 'mid', 'premium', 'entry', 'mid', 'entry', 'premium', 'mid', 'premium'];
   for (const tier of pattern) {
+    if (leadTierCounts[tier] > 0) {
+      leadTierCounts[tier] -= 1;
+      continue;
+    }
     if (byTier[tier].length > 0) {
       ordered.push(byTier[tier].shift());
     }
