@@ -1304,6 +1304,182 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(clearRes.notification.text).toContain('Cleared all floral & budget filters');
   });
 
+  it('bulk-loads UserProperties and ScriptProperties once per render in onCalendarEventOpen and onSelectGreetingTone (0 getProperty calls, <= 2 read RPCs)', () => {
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_bulk_props_sarah',
+      summary: "Sarah's Birthday 🎂",
+      description: 'Dinner at 7pm',
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' },
+    });
+
+    const userProps = MockPropertiesService.getUserProperties();
+    const scriptProps = MockPropertiesService.getScriptProperties();
+    userProps.setProperty('autogifter_reminders', '[14,7]');
+    userProps.setProperty(
+      'AUTOGIFTER_GIFT_HISTORY',
+      JSON.stringify([
+        {
+          eventId: 'evt_other_1',
+          recipientName: 'Alex',
+          celebrationType: 'birthday',
+          eventDate: '2026-09-01',
+          year: 2026,
+          giftName: 'Birthday Roses',
+          status: 'sent',
+          timestamp: '2026-09-01T12:00:00.000Z',
+        },
+      ])
+    );
+
+    const userGetPropertySpy = jest.spyOn(userProps, 'getProperty');
+    const userGetPropertiesSpy = jest.spyOn(userProps, 'getProperties');
+    const scriptGetPropertySpy = jest.spyOn(scriptProps, 'getProperty');
+    const scriptGetPropertiesSpy = jest.spyOn(scriptProps, 'getProperties');
+
+    try {
+      const openCard = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_bulk_props_sarah' },
+      });
+      expect(openCard.type).toBe('Card');
+
+      const openReadRpcs =
+        userGetPropertySpy.mock.calls.length +
+        userGetPropertiesSpy.mock.calls.length +
+        scriptGetPropertySpy.mock.calls.length +
+        scriptGetPropertiesSpy.mock.calls.length;
+      expect(userGetPropertySpy).toHaveBeenCalledTimes(0);
+      expect(scriptGetPropertySpy).toHaveBeenCalledTimes(0);
+      expect(userGetPropertiesSpy.mock.calls.length).toBeLessThanOrEqual(1);
+      expect(scriptGetPropertiesSpy.mock.calls.length).toBeLessThanOrEqual(1);
+      expect(openReadRpcs).toBeLessThanOrEqual(2);
+
+      // Verify recent sent gifts section rendered from bulk-loaded map
+      const recentSection = openCard.sections.find((s: any) =>
+        String(s.header || '').includes('Recent Sent Gifts')
+      );
+      expect(recentSection).toBeDefined();
+
+      userGetPropertySpy.mockClear();
+      userGetPropertiesSpy.mockClear();
+      scriptGetPropertySpy.mockClear();
+      scriptGetPropertiesSpy.mockClear();
+
+      const toneResp = AddOn.onSelectGreetingTone({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_bulk_props_sarah',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          currentTone: 'warm',
+          relationship: 'friend',
+        },
+        commonEventObject: {
+          formInputs: {
+            greetingTone: { stringInputs: { value: ['fun'] } },
+          },
+        },
+      });
+      expect(toneResp.type).toBe('ActionResponse');
+      expect(toneResp.notification.text).toContain('fun');
+
+      const toneReadRpcs =
+        userGetPropertySpy.mock.calls.length +
+        userGetPropertiesSpy.mock.calls.length +
+        scriptGetPropertySpy.mock.calls.length +
+        scriptGetPropertiesSpy.mock.calls.length;
+      expect(userGetPropertySpy).toHaveBeenCalledTimes(0);
+      expect(scriptGetPropertySpy).toHaveBeenCalledTimes(0);
+      expect(userGetPropertiesSpy.mock.calls.length).toBeLessThanOrEqual(1);
+      expect(scriptGetPropertiesSpy.mock.calls.length).toBeLessThanOrEqual(1);
+      expect(toneReadRpcs).toBeLessThanOrEqual(2);
+
+      // Verify freshly written tone is persisted and reflected in rebuilt card
+      const updatedCard = toneResp.navigation.updateCard;
+      const toneWidget = updatedCard.sections
+        .flatMap((s: any) => s.widgets || [])
+        .find((w: any) => w.fieldName === 'greetingTone');
+      expect(toneWidget).toBeDefined();
+      const selectedToneItem = toneWidget.items.find((i: any) => i.selected);
+      expect(selectedToneItem?.value).toBe('fun');
+    } finally {
+      userGetPropertySpy.mockRestore();
+      userGetPropertiesSpy.mockRestore();
+      scriptGetPropertySpy.mockRestore();
+      scriptGetPropertiesSpy.mockRestore();
+    }
+  });
+
+  it('benchmark: simulated 30ms/RPC PropertiesService delay confirms <= 2 read RPCs and >= 85% RPC reduction vs 14-17 RPC baseline', () => {
+    MockCalendarAdvancedService.addEvent('primary', {
+      id: 'evt_bench_sarah',
+      summary: "Sarah's Birthday 🎂",
+      description: 'Dinner at 7pm',
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' },
+    });
+
+    const userProps = MockPropertiesService.getUserProperties();
+    const scriptProps = MockPropertiesService.getScriptProperties();
+    const SIMULATED_RPC_DELAY_MS = 30;
+    const BASELINE_MIN_RPCS = 14;
+
+    const busyWait = (ms: number) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        // intentional synchronous wait to simulate blocking Apps Script RPC latency
+      }
+    };
+
+    let readRpcCount = 0;
+    const origUserGetProp = userProps.getProperty.bind(userProps);
+    const origUserGetProps = userProps.getProperties.bind(userProps);
+    const origScriptGetProp = scriptProps.getProperty.bind(scriptProps);
+    const origScriptGetProps = scriptProps.getProperties.bind(scriptProps);
+
+    const spies = [
+      jest.spyOn(userProps, 'getProperty').mockImplementation((key: string) => {
+        readRpcCount += 1;
+        busyWait(SIMULATED_RPC_DELAY_MS);
+        return origUserGetProp(key);
+      }),
+      jest.spyOn(userProps, 'getProperties').mockImplementation(() => {
+        readRpcCount += 1;
+        busyWait(SIMULATED_RPC_DELAY_MS);
+        return origUserGetProps();
+      }),
+      jest.spyOn(scriptProps, 'getProperty').mockImplementation((key: string) => {
+        readRpcCount += 1;
+        busyWait(SIMULATED_RPC_DELAY_MS);
+        return origScriptGetProp(key);
+      }),
+      jest.spyOn(scriptProps, 'getProperties').mockImplementation(() => {
+        readRpcCount += 1;
+        busyWait(SIMULATED_RPC_DELAY_MS);
+        return origScriptGetProps();
+      }),
+    ];
+
+    try {
+      const startOpen = Date.now();
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_bench_sarah' },
+      });
+      const openElapsedMs = Date.now() - startOpen;
+      const openRpcCount = readRpcCount;
+
+      expect(card.type).toBe('Card');
+      expect(openRpcCount).toBeLessThanOrEqual(2);
+      const reductionPct = ((BASELINE_MIN_RPCS - openRpcCount) / BASELINE_MIN_RPCS) * 100;
+      expect(reductionPct).toBeGreaterThanOrEqual(85);
+      // 2 RPCs * 30ms = ~60ms vs 14-17 RPCs * 30ms = 420-510ms
+      expect(openElapsedMs).toBeLessThan(BASELINE_MIN_RPCS * SIMULATED_RPC_DELAY_MS);
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+
   describe('Shared Card Refresh & Classification Helpers', () => {
     it('routes homepage restores and undo-mark-sent to onCalendarHomepage and omits setStateChanged', () => {
       MockCalendarAdvancedService.addEvent('primary', {

@@ -144,6 +144,11 @@
     var VALID_PROFILE_TONES = ['warm', 'fun', 'formal'];
     var VALID_PROFILE_RELATIONSHIPS = ['friend', 'family', 'partner', 'colleague', 'client'];
     var cachedRecipientProfiles = null;
+    var OVERDUE_LOOKBACK_DAYS = 7;
+    var SNOOZED_EVENTS_KEY = 'autogifter_snoozed_events';
+    var SNOOZE_ALARM_PREFIX = 'yearly_snooze_wake_';
+    var MAX_SNOOZED_EVENTS = 200;
+    var cachedSnoozedEvents = null;
 
     function pad2(n) {
       return n < 10 ? '0' + n : String(n);
@@ -529,6 +534,9 @@
           await saveCachedCelebrations(filtered);
         }
       }
+
+      // Clear any active snooze for the dismissed event
+      await unsnoozeEvent(eventOrMeta);
 
       return saved;
     }
@@ -1448,6 +1456,41 @@
       };
     }
 
+    function sanitizeReminderDaysOverride(input) {
+      if (!Array.isArray(input) || input.length === 0) return null;
+      var seen = {};
+      var cleaned = [];
+      for (var i = 0; i < input.length; i++) {
+        var num = Number(input[i]);
+        if (!isFinite(num)) continue;
+        var rounded = Math.round(num);
+        if (rounded < 0 || rounded > 28) continue;
+        if (seen[rounded]) continue;
+        seen[rounded] = true;
+        cleaned.push(rounded);
+      }
+      if (cleaned.length === 0) return null;
+      cleaned.sort(function (a, b) {
+        return b - a;
+      });
+      return cleaned.slice(0, MAX_REMINDER_OVERRIDES);
+    }
+
+    function resolveEffectiveReminderDays(recipientName, settings, profilesMap) {
+      var fallback =
+        settings && Array.isArray(settings.reminders)
+          ? settings.reminders.slice()
+          : DEFAULT_SETTINGS.reminders.slice();
+      var key = normalizeRecipientKey(recipientName);
+      if (key && profilesMap && typeof profilesMap === 'object' && profilesMap[key]) {
+        var customDays = sanitizeReminderDaysOverride(profilesMap[key].reminderDays);
+        if (customDays && customDays.length > 0) {
+          return customDays;
+        }
+      }
+      return fallback;
+    }
+
     function sanitizeRecipientProfile(raw) {
       if (!raw || typeof raw !== 'object') return null;
       var rawTone = typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : '';
@@ -1460,9 +1503,10 @@
       var tags = sanitizeRecipientTags(raw.tags);
       var deliveryZip = sanitizeDeliveryZip(raw.deliveryZip);
       var floralPreferences = sanitizeProfileFloralPreferences(raw.floralPreferences);
+      var reminderDays = sanitizeReminderDaysOverride(raw.reminderDays);
       var updatedAt =
         typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
-      return {
+      var profile = {
         tone: tone,
         relationship: relationship,
         notes: notes,
@@ -1471,11 +1515,15 @@
         floralPreferences: floralPreferences,
         updatedAt: updatedAt,
       };
+      if (reminderDays) {
+        profile.reminderDays = reminderDays;
+      }
+      return profile;
     }
 
     function cloneRecipientProfile(profile) {
       if (!profile || typeof profile !== 'object') return null;
-      return {
+      var copy = {
         tone: profile.tone,
         relationship: profile.relationship,
         notes: profile.notes,
@@ -1484,6 +1532,11 @@
         floralPreferences: cloneFloralPreferences(profile.floralPreferences),
         updatedAt: profile.updatedAt,
       };
+      var customDays = sanitizeReminderDaysOverride(profile.reminderDays);
+      if (customDays) {
+        copy.reminderDays = customDays;
+      }
+      return copy;
     }
 
     function normalizeRecipientProfilesMap(rawMap) {
@@ -1632,6 +1685,7 @@
           input.floralPreferences !== undefined
             ? input.floralPreferences
             : existing.floralPreferences,
+        reminderDays: input.reminderDays !== undefined ? input.reminderDays : existing.reminderDays,
         updatedAt: Date.now(),
       });
       profiles[key] = merged;
@@ -1649,6 +1703,417 @@
       delete profiles[key];
       await persistRecipientProfilesMap(profiles);
       return true;
+    }
+
+    function getSnoozeEventKey(eventOrId) {
+      if (!eventOrId) return '';
+      if (typeof eventOrId === 'string') {
+        return eventOrId.trim();
+      }
+      if (typeof eventOrId === 'object') {
+        var directId = String(eventOrId.eventKey || eventOrId.id || eventOrId.eventId || '').trim();
+        if (directId) return directId;
+        var normName = normalizeRecipientKey(
+          eventOrId.recipientName || eventOrId.rawTitle || eventOrId.title || ''
+        );
+        var dateStr = String(eventOrId.date || eventOrId.eventDate || '').trim();
+        if (normName && dateStr) return normName + '|' + dateStr;
+        if (normName) return normName;
+      }
+      return '';
+    }
+
+    function getSnoozeAlarmName(eventKey) {
+      return SNOOZE_ALARM_PREFIX + encodeURIComponent(String(eventKey || ''));
+    }
+
+    function computeSnoozeWakeTime(preset, options) {
+      var opts = options || {};
+      var now =
+        opts.now instanceof Date && !isNaN(opts.now.getTime())
+          ? new Date(opts.now.getTime())
+          : typeof opts.now === 'number' && isFinite(opts.now)
+            ? new Date(opts.now)
+            : new Date();
+      var alertHour = normalizeAlertHour(opts.alertHour);
+      var normalizedPreset = String(preset || 'tonight')
+        .trim()
+        .toLowerCase();
+
+      if (normalizedPreset === 'tonight') {
+        var tonight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 19, 0, 0, 0);
+        if (tonight.getTime() <= now.getTime()) {
+          tonight.setDate(tonight.getDate() + 1);
+        }
+        return tonight.getTime();
+      }
+
+      if (normalizedPreset === 'tomorrow') {
+        var tomorrow = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          now.getDate() + 1,
+          alertHour,
+          0,
+          0,
+          0
+        );
+        return tomorrow.getTime();
+      }
+
+      if (normalizedPreset === 'custom') {
+        var customDate = opts.customDate || opts.date || null;
+        var target = null;
+        if (customDate instanceof Date && !isNaN(customDate.getTime())) {
+          target = new Date(
+            customDate.getFullYear(),
+            customDate.getMonth(),
+            customDate.getDate(),
+            alertHour,
+            0,
+            0,
+            0
+          );
+        } else if (typeof customDate === 'string') {
+          var parsed = parseLocalDateString(customDate.trim());
+          if (parsed instanceof Date && !isNaN(parsed.getTime())) {
+            target = new Date(
+              parsed.getFullYear(),
+              parsed.getMonth(),
+              parsed.getDate(),
+              alertHour,
+              0,
+              0,
+              0
+            );
+          } else if (
+            parsed &&
+            typeof parsed.year === 'number' &&
+            typeof parsed.month === 'number' &&
+            typeof parsed.day === 'number'
+          ) {
+            target = new Date(parsed.year, parsed.month - 1, parsed.day, alertHour, 0, 0, 0);
+          } else {
+            var isoMatch = customDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            if (isoMatch) {
+              target = new Date(
+                parseInt(isoMatch[1], 10),
+                parseInt(isoMatch[2], 10) - 1,
+                parseInt(isoMatch[3], 10),
+                alertHour,
+                0,
+                0,
+                0
+              );
+            }
+          }
+        }
+        if (!target || isNaN(target.getTime())) {
+          return null;
+        }
+        if (target.getTime() <= now.getTime()) {
+          return now.getTime() + 60 * 1000;
+        }
+        return target.getTime();
+      }
+
+      return null;
+    }
+
+    function sanitizeSnoozeRecord(raw, fallbackKey) {
+      if (!raw || typeof raw !== 'object') return null;
+      var eventKey = String(raw.eventKey || raw.eventId || fallbackKey || '').trim();
+      var wakeAt = Number(raw.wakeAt);
+      if (!eventKey || !isFinite(wakeAt) || wakeAt <= 0) return null;
+      var snoozedAt =
+        typeof raw.snoozedAt === 'number' && isFinite(raw.snoozedAt) ? raw.snoozedAt : Date.now();
+      var preset =
+        raw.preset === 'tonight' || raw.preset === 'tomorrow' || raw.preset === 'custom'
+          ? raw.preset
+          : 'custom';
+      return {
+        eventKey: eventKey,
+        eventId: String(raw.eventId || eventKey),
+        recipientName: typeof raw.recipientName === 'string' ? raw.recipientName : '',
+        date: typeof raw.date === 'string' ? raw.date : '',
+        preset: preset,
+        snoozedAt: snoozedAt,
+        wakeAt: wakeAt,
+        alarmName:
+          typeof raw.alarmName === 'string' && raw.alarmName
+            ? raw.alarmName
+            : getSnoozeAlarmName(eventKey),
+      };
+    }
+
+    function normalizeSnoozedEventsMap(rawMap) {
+      var out = {};
+      if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+      var keys = Object.keys(rawMap);
+      for (var i = 0; i < keys.length; i++) {
+        var sanitized = sanitizeSnoozeRecord(rawMap[keys[i]], keys[i]);
+        if (!sanitized) continue;
+        out[sanitized.eventKey] = sanitized;
+      }
+      var allKeys = Object.keys(out);
+      if (allKeys.length > MAX_SNOOZED_EVENTS) {
+        allKeys.sort(function (a, b) {
+          return (out[b].snoozedAt || 0) - (out[a].snoozedAt || 0);
+        });
+        var trimmed = {};
+        for (var j = 0; j < MAX_SNOOZED_EVENTS; j++) {
+          trimmed[allKeys[j]] = out[allKeys[j]];
+        }
+        return trimmed;
+      }
+      return out;
+    }
+
+    function cloneSnoozedEventsMap(map) {
+      var copy = {};
+      if (!map || typeof map !== 'object') return copy;
+      var keys = Object.keys(map);
+      for (var i = 0; i < keys.length; i++) {
+        var rec = map[keys[i]];
+        if (!rec) continue;
+        copy[keys[i]] = Object.assign({}, rec);
+      }
+      return copy;
+    }
+
+    function readLocalSnoozedEventsSync() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(SNOOZED_EVENTS_KEY);
+          if (raw) {
+            return normalizeSnoozedEventsMap(JSON.parse(raw));
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function persistSnoozedEventsMap(map) {
+      var normalized = normalizeSnoozedEventsMap(map);
+      cachedSnoozedEvents = normalized;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(SNOOZED_EVENTS_KEY, JSON.stringify(normalized));
+        }
+      } catch (_) {}
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.set === 'function'
+      ) {
+        return new Promise(function (resolve) {
+          var payload = {};
+          payload[SNOOZED_EVENTS_KEY] = normalized;
+          try {
+            chrome.storage.local.set(payload, function () {
+              resolve(cloneSnoozedEventsMap(normalized));
+            });
+          } catch (_) {
+            resolve(cloneSnoozedEventsMap(normalized));
+          }
+        });
+      }
+      return Promise.resolve(cloneSnoozedEventsMap(normalized));
+    }
+
+    function getSnoozedEvents(options) {
+      var opts = options || {};
+      var nowMs = typeof opts.now === 'number' && isFinite(opts.now) ? opts.now : Date.now();
+      var includeExpired = opts.includeExpired === true;
+
+      var finalize = function (raw) {
+        var normalized = normalizeSnoozedEventsMap(raw);
+        cachedSnoozedEvents = normalized;
+        if (includeExpired) {
+          return cloneSnoozedEventsMap(normalized);
+        }
+        var active = {};
+        var keys = Object.keys(normalized);
+        for (var i = 0; i < keys.length; i++) {
+          if (normalized[keys[i]].wakeAt > nowMs) {
+            active[keys[i]] = Object.assign({}, normalized[keys[i]]);
+          }
+        }
+        return active;
+      };
+
+      return new Promise(function (resolve) {
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.local &&
+          typeof chrome.storage.local.get === 'function'
+        ) {
+          try {
+            chrome.storage.local.get([SNOOZED_EVENTS_KEY], function (res) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                resolve(finalize(cachedSnoozedEvents || readLocalSnoozedEventsSync() || {}));
+                return;
+              }
+              var stored = res && res[SNOOZED_EVENTS_KEY];
+              if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+                resolve(finalize(stored));
+                return;
+              }
+              resolve(finalize(cachedSnoozedEvents || readLocalSnoozedEventsSync() || {}));
+            });
+            return;
+          } catch (_) {}
+        }
+        resolve(finalize(cachedSnoozedEvents || readLocalSnoozedEventsSync() || {}));
+      });
+    }
+
+    function isEventSnoozed(eventOrId, snoozedMap, nowMs) {
+      if (!eventOrId || !snoozedMap || typeof snoozedMap !== 'object') return false;
+      var key = getSnoozeEventKey(eventOrId);
+      if (!key) return false;
+      var record = snoozedMap[key];
+      if (!record || typeof record.wakeAt !== 'number') return false;
+      var ts = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
+      return record.wakeAt > ts;
+    }
+
+    async function snoozeEvent(eventItem, presetOrOptions, options) {
+      var eventKey = getSnoozeEventKey(eventItem);
+      if (!eventKey) return null;
+
+      var preset = 'tonight';
+      var opts = options && typeof options === 'object' ? Object.assign({}, options) : {};
+      if (typeof presetOrOptions === 'string') {
+        preset = presetOrOptions;
+      } else if (presetOrOptions && typeof presetOrOptions === 'object') {
+        preset = presetOrOptions.preset || 'custom';
+        opts = Object.assign({}, presetOrOptions, opts);
+      }
+
+      if (opts.alertHour === undefined) {
+        try {
+          var settings = await getSettings();
+          opts.alertHour = settings && settings.alertHour;
+        } catch (_) {
+          opts.alertHour = DEFAULT_SETTINGS.alertHour;
+        }
+      }
+
+      var wakeAt =
+        typeof opts.wakeAt === 'number' && isFinite(opts.wakeAt) && opts.wakeAt > 0
+          ? opts.wakeAt
+          : computeSnoozeWakeTime(preset, opts);
+      if (!wakeAt) return null;
+
+      var nowMs =
+        opts.now instanceof Date && !isNaN(opts.now.getTime())
+          ? opts.now.getTime()
+          : typeof opts.now === 'number' && isFinite(opts.now)
+            ? opts.now
+            : Date.now();
+      var alarmName = getSnoozeAlarmName(eventKey);
+      var record = sanitizeSnoozeRecord({
+        eventKey: eventKey,
+        eventId:
+          typeof eventItem === 'object' && eventItem
+            ? String(eventItem.id || eventItem.eventId || eventKey)
+            : eventKey,
+        recipientName:
+          typeof eventItem === 'object' && eventItem ? String(eventItem.recipientName || '') : '',
+        date:
+          typeof eventItem === 'object' && eventItem
+            ? String(eventItem.date || eventItem.eventDate || '')
+            : '',
+        preset: preset,
+        snoozedAt: nowMs,
+        wakeAt: wakeAt,
+        alarmName: alarmName,
+      });
+
+      var map = await getSnoozedEvents({ includeExpired: true });
+      map[eventKey] = record;
+      await persistSnoozedEventsMap(map);
+
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.alarms &&
+        typeof chrome.alarms.create === 'function'
+      ) {
+        try {
+          chrome.alarms.create(alarmName, { when: wakeAt });
+        } catch (_) {}
+      }
+
+      return Object.assign({}, record);
+    }
+
+    async function unsnoozeEvent(eventOrId) {
+      var eventKey = getSnoozeEventKey(eventOrId);
+      if (!eventKey) {
+        return getSnoozedEvents({ includeExpired: true });
+      }
+      var map = await getSnoozedEvents({ includeExpired: true });
+      var existing = map[eventKey];
+      var alarmName = (existing && existing.alarmName) || getSnoozeAlarmName(eventKey);
+      var hadEntry = Object.prototype.hasOwnProperty.call(map, eventKey);
+      if (hadEntry) {
+        delete map[eventKey];
+        await persistSnoozedEventsMap(map);
+      }
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.alarms &&
+        typeof chrome.alarms.clear === 'function'
+      ) {
+        try {
+          chrome.alarms.clear(alarmName);
+        } catch (_) {}
+      }
+      return map;
+    }
+
+    async function clearExpiredSnoozes(nowMs, specificAlarmName) {
+      var ts = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
+      var map = await getSnoozedEvents({ includeExpired: true });
+      var keys = Object.keys(map);
+      var clearedKeys = [];
+      var changed = false;
+
+      for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
+        var rec = map[key];
+        var matchesAlarm =
+          Boolean(specificAlarmName) &&
+          rec &&
+          (rec.alarmName === specificAlarmName || getSnoozeAlarmName(key) === specificAlarmName);
+        if (!rec || rec.wakeAt <= ts || matchesAlarm) {
+          clearedKeys.push(key);
+          if (
+            typeof chrome !== 'undefined' &&
+            chrome.alarms &&
+            typeof chrome.alarms.clear === 'function'
+          ) {
+            try {
+              chrome.alarms.clear((rec && rec.alarmName) || getSnoozeAlarmName(key));
+            } catch (_) {}
+          }
+          delete map[key];
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        await persistSnoozedEventsMap(map);
+      }
+
+      return {
+        clearedKeys: clearedKeys,
+        remaining: cloneSnoozedEventsMap(map),
+      };
     }
 
     /**
@@ -3114,9 +3579,16 @@
           };
         }
         var now = new Date();
-        // Cover today's events across all time zones
-        var startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0);
-        var timeMin = startOfToday.toISOString();
+        // Cover overdue celebrations (past 7 days) and today's events across all time zones
+        var startOfLookback = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          now.getDate() - OVERDUE_LOOKBACK_DAYS,
+          0,
+          0,
+          0
+        );
+        var timeMin = startOfLookback.toISOString();
         var maxDate = new Date(now.getTime() + syncDays * 24 * 60 * 60 * 1000);
         var timeMax = maxDate.toISOString();
 
@@ -3329,7 +3801,6 @@
         var patchFailures = [];
 
         var mutationSettings = extractCalendarMutationSettings(settings, core);
-        var activeReminders = mutationSettings.reminders;
         var remindersMuted = mutationSettings.remindersMuted;
         var alertHour = mutationSettings.alertHour;
         var reminderChannel = mutationSettings.reminderChannel;
@@ -3339,6 +3810,7 @@
             : settings.autoEnrichOnSync === true || settings.autoEnrichBackground === true;
         var floristAffiliateId = mutationSettings.floristAffiliateId;
         var giftHistory = await getCelebrationHistory();
+        var recipientProfiles = await listRecipientProfiles();
 
         var enrichCandidates = [];
         var ignoredEvents = await getIgnoredEvents();
@@ -3411,7 +3883,7 @@
             }
 
             var daysUntil = startDate ? computeDaysUntilLocalDate(startDate, now) : null;
-            if (daysUntil !== null && daysUntil < 0) {
+            if (daysUntil !== null && daysUntil < -OVERDUE_LOOKBACK_DAYS) {
               continue;
             }
 
@@ -3430,6 +3902,14 @@
               giftHistory
             );
 
+            var overdueDays = daysUntil !== null && daysUntil < 0 ? Math.abs(daysUntil) : 0;
+            var isOverdue = Boolean(
+              daysUntil !== null &&
+              daysUntil < 0 &&
+              daysUntil >= -OVERDUE_LOOKBACK_DAYS &&
+              !sentRecord
+            );
+
             var celebrationEntry = {
               id: item.id || 'gcal-' + i,
               calendarId: eventCalId,
@@ -3440,6 +3920,8 @@
               hasYearlyLinks: hasYearlyLinks,
               giftSent: Boolean(sentRecord),
               giftSentRecord: sentRecord || null,
+              isOverdue: isOverdue,
+              overdueDays: overdueDays,
               description: cleanCachedDescription(description, core),
               reminders: item.reminders || null,
               start: item.start || null,
@@ -3527,9 +4009,14 @@
             var cand = enrichCandidates[eIdx];
             try {
               var isSentForYear = Boolean(cand.celebrationEntry && cand.celebrationEntry.giftSent);
+              var recipientReminderDays = resolveEffectiveReminderDays(
+                cand.rName,
+                settings,
+                recipientProfiles
+              );
               var reminderOverrides = isSentForYear
                 ? []
-                : buildReminderOverridesForDays(activeReminders, cand.isAllDay, {
+                : buildReminderOverridesForDays(recipientReminderDays, cand.isAllDay, {
                     alertHour: alertHour,
                     reminderChannel: reminderChannel,
                     remindersMuted: remindersMuted,
@@ -4275,7 +4762,14 @@
       var authState = auth.authState;
 
       try {
-        var mutationSettings = extractCalendarMutationSettings(await getSettings(), core);
+        var settings = await getSettings();
+        var mutationSettings = extractCalendarMutationSettings(settings, core);
+        var enrichRecipientProfiles = await listRecipientProfiles();
+        var activeReminders = resolveEffectiveReminderDays(
+          eventItem.recipientName,
+          settings,
+          enrichRecipientProfiles
+        );
         var calendarId = eventItem.calendarId || 'primary';
         var isAllDay = eventItem.isAllDay !== false;
         var existingNotes = typeof eventItem.description === 'string' ? eventItem.description : '';
@@ -4294,7 +4788,7 @@
         var isSentForYear = Boolean(getGiftSentRecord(eventItem, giftHistory));
         var desiredOverrides = isSentForYear
           ? []
-          : buildReminderOverridesForDays(mutationSettings.reminders, isAllDay, {
+          : buildReminderOverridesForDays(activeReminders, isAllDay, {
               alertHour: mutationSettings.alertHour,
               reminderChannel: mutationSettings.reminderChannel,
               remindersMuted: mutationSettings.remindersMuted,
@@ -4444,7 +4938,14 @@
       var authState = auth.authState;
 
       try {
-        var mutationSettings = extractCalendarMutationSettings(await getSettings(), core);
+        var settings = await getSettings();
+        var mutationSettings = extractCalendarMutationSettings(settings, core);
+        var copyRecipientProfiles = await listRecipientProfiles();
+        var activeReminders = resolveEffectiveReminderDays(
+          eventItem.recipientName,
+          settings,
+          copyRecipientProfiles
+        );
         var isAllDay = eventItem.isAllDay !== false;
         var dateStr = eventItem.date || new Date().toISOString().split('T')[0];
 
@@ -4480,7 +4981,7 @@
           description: updatedDescription,
         };
 
-        var desiredOverrides = buildReminderOverridesForDays(mutationSettings.reminders, isAllDay, {
+        var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay, {
           alertHour: mutationSettings.alertHour,
           reminderChannel: mutationSettings.reminderChannel,
           remindersMuted: mutationSettings.remindersMuted,
@@ -4727,7 +5228,9 @@
         insertBody.recurrence = ['RRULE:FREQ=YEARLY'];
       }
 
-      var activeReminders = Array.isArray(opts.reminders) ? opts.reminders : [7, 3];
+      var overrideReminders = sanitizeReminderDaysOverride(opts.recipientReminderDays);
+      var activeReminders =
+        overrideReminders || (Array.isArray(opts.reminders) ? opts.reminders : [7, 3]);
       var remindersMuted = opts.remindersMuted === true;
       var desiredOverrides = buildReminderOverridesForDays(activeReminders, true, {
         alertHour: normalizeAlertHour(opts.alertHour),
@@ -4767,10 +5270,18 @@
       var core = getCoreEngine();
       var settings = opts.settings || (await getSettings());
       var mutationSettings = extractCalendarMutationSettings(settings, core);
+      var recipientProfile =
+        input && input.recipientName ? await getRecipientProfile(input.recipientName) : null;
       var built = buildCelebrationEventPayload(input, {
         referenceDate: opts.referenceDate,
         core: core,
         reminders: mutationSettings.reminders,
+        recipientReminderDays:
+          opts.recipientReminderDays !== undefined
+            ? opts.recipientReminderDays
+            : recipientProfile && recipientProfile.reminderDays
+              ? recipientProfile.reminderDays
+              : null,
         remindersMuted: mutationSettings.remindersMuted,
         alertHour: mutationSettings.alertHour,
         reminderChannel: mutationSettings.reminderChannel,
@@ -5144,9 +5655,16 @@
         return { ok: false, skipped: true, reason: 'read_only' };
       }
 
-      var mutationSettings = extractCalendarMutationSettings(await getSettings());
+      var settings = await getSettings();
+      var mutationSettings = extractCalendarMutationSettings(settings);
+      var restoreProfiles = await listRecipientProfiles();
+      var activeReminders = resolveEffectiveReminderDays(
+        eventItem.recipientName,
+        settings,
+        restoreProfiles
+      );
       var isAllDay = eventItem.isAllDay !== false;
-      var desiredOverrides = buildReminderOverridesForDays(mutationSettings.reminders, isAllDay, {
+      var desiredOverrides = buildReminderOverridesForDays(activeReminders, isAllDay, {
         alertHour: mutationSettings.alertHour,
         reminderChannel: mutationSettings.reminderChannel,
         remindersMuted: mutationSettings.remindersMuted,
@@ -5223,6 +5741,7 @@
       var suppressRes = await suppressEventReminders(eventItem, {
         interactive: opts.interactive === true,
       });
+      await unsnoozeEvent(eventItem);
       return {
         ok: true,
         record: record,
@@ -5261,11 +5780,24 @@
       RECIPIENT_PROFILES_KEY: RECIPIENT_PROFILES_KEY,
       MAX_RECIPIENT_NOTE_LENGTH: MAX_RECIPIENT_NOTE_LENGTH,
       MAX_RECIPIENT_TAGS: MAX_RECIPIENT_TAGS,
+      OVERDUE_LOOKBACK_DAYS: OVERDUE_LOOKBACK_DAYS,
+      SNOOZED_EVENTS_KEY: SNOOZED_EVENTS_KEY,
+      SNOOZE_ALARM_PREFIX: SNOOZE_ALARM_PREFIX,
       normalizeRecipientKey: normalizeRecipientKey,
+      sanitizeReminderDaysOverride: sanitizeReminderDaysOverride,
+      resolveEffectiveReminderDays: resolveEffectiveReminderDays,
       listRecipientProfiles: listRecipientProfiles,
       getRecipientProfile: getRecipientProfile,
       saveRecipientProfile: saveRecipientProfile,
       deleteRecipientProfile: deleteRecipientProfile,
+      getSnoozeEventKey: getSnoozeEventKey,
+      getSnoozeAlarmName: getSnoozeAlarmName,
+      computeSnoozeWakeTime: computeSnoozeWakeTime,
+      getSnoozedEvents: getSnoozedEvents,
+      isEventSnoozed: isEventSnoozed,
+      snoozeEvent: snoozeEvent,
+      unsnoozeEvent: unsnoozeEvent,
+      clearExpiredSnoozes: clearExpiredSnoozes,
       parseLocalDateString: parseLocalDateString,
       formatLocalDateString: formatLocalDateString,
       computeDaysUntilLocalDate: computeDaysUntilLocalDate,
