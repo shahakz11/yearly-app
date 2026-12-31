@@ -4,9 +4,11 @@
  *
  * Uses the authenticated local `gh` CLI to:
  *   1. Validate and apply `.github/rulesets/main-branch-protection.json` (POST or PUT)
- *   2. Store `vars.GOVERNANCE_APP_ID` and `secrets.GOVERNANCE_APP_PRIVATE_KEY`
+ *   2. Warn if overlapping classic branch protection is active on `main`
+ *   3. Validate and apply `.github/repository-metadata.json` (`homepage` and `topics`)
+ *   4. Store `vars.GOVERNANCE_APP_ID` and `secrets.GOVERNANCE_APP_PRIVATE_KEY`
  *      (PEM key is piped via stdin and is NEVER logged, printed, or passed as a CLI arg)
- *   3. Dispatch dry-run verification workflows for all three governance workflows:
+ *   5. Dispatch dry-run verification workflows for all three governance workflows:
  *      - sync_branch_protection.yml (mode=audit, dry_run=true)
  *      - sync-repo-metadata.yml (mode=audit, dry_run=true)
  *      - auto-update-prs.yml (dry_run=true)
@@ -15,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateMetadata } from './sync-repo-metadata.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..');
@@ -24,6 +27,7 @@ const DEFAULT_RULESET_PATH = path.join(
   'rulesets',
   'main-branch-protection.json'
 );
+const DEFAULT_METADATA_PATH = path.join(DEFAULT_ROOT_DIR, '.github', 'repository-metadata.json');
 const DEFAULT_REPO = 'shahakz11/yearly-app';
 
 export const GOVERNANCE_WORKFLOW_DISPATCHES = [
@@ -52,7 +56,9 @@ Options:
   --repo <owner/repo>          Target GitHub repository (default: ${DEFAULT_REPO})
   --ruleset <path>             Path to ruleset JSON
                                (default: .github/rulesets/main-branch-protection.json)
-  --dry-run                    Validate ruleset & inputs and preview actions without mutating GitHub
+  --metadata <path>            Path to repository metadata JSON
+                               (default: .github/repository-metadata.json)
+  --dry-run                    Validate ruleset, metadata & inputs and preview actions without mutating GitHub
   --skip-workflows             Skip dispatching dry-run verification workflows
   --gh-bin <path>              Override gh CLI executable path (default: gh)
   --json                       Output structured JSON summary
@@ -66,6 +72,7 @@ export function parseArgs(argv) {
   const options = {
     repo: process.env.GITHUB_REPOSITORY || DEFAULT_REPO,
     rulesetPath: DEFAULT_RULESET_PATH,
+    metadataPath: DEFAULT_METADATA_PATH,
     appId: process.env.GOVERNANCE_APP_ID || '',
     privateKeyFile: process.env.GOVERNANCE_APP_PRIVATE_KEY_FILE || '',
     dryRun: false,
@@ -97,6 +104,11 @@ export function parseArgs(argv) {
       i += 1;
     } else if (arg.startsWith('--ruleset=')) {
       options.rulesetPath = path.resolve(arg.slice('--ruleset='.length));
+    } else if (arg === '--metadata' && argv[i + 1]) {
+      options.metadataPath = path.resolve(argv[i + 1]);
+      i += 1;
+    } else if (arg.startsWith('--metadata=')) {
+      options.metadataPath = path.resolve(arg.slice('--metadata='.length));
     } else if (arg === '--app-id' && argv[i + 1]) {
       options.appId = argv[i + 1];
       i += 1;
@@ -181,6 +193,11 @@ export function validateRuleset(ruleset) {
           if (typeof checks[i]?.context !== 'string' || !checks[i].context.trim()) {
             errors.push(
               `Ruleset required_status_checks[${i}] must define a non-empty "context" string.`
+            );
+          }
+          if (!Number.isInteger(checks[i]?.integration_id) || checks[i].integration_id <= 0) {
+            errors.push(
+              `Ruleset required_status_checks[${i}] must define a positive integer "integration_id" (e.g., 15368 for GitHub Actions).`
             );
           }
         }
@@ -294,12 +311,18 @@ function redactSecret(text, secret) {
   return String(text).split(secret).join('[REDACTED]');
 }
 
+function isNotFoundError(errorMessage) {
+  const text = String(errorMessage || '');
+  return /(?:HTTP\s+404|status\s+404|404\s+Not\s+Found|Branch not protected)/i.test(text);
+}
+
 /**
  * Execute the idempotent governance bootstrap workflow.
  */
 export function bootstrapGovernance({
   repo = DEFAULT_REPO,
   rulesetPath = DEFAULT_RULESET_PATH,
+  metadataPath = DEFAULT_METADATA_PATH,
   appId = '',
   privateKeyFile = '',
   dryRun = false,
@@ -309,6 +332,7 @@ export function bootstrapGovernance({
 } = {}) {
   const { owner, repo: repoName } = parseRepoSlug(repo);
   const steps = [];
+  const warnings = [];
   const errors = [];
 
   // 1. Read and validate ruleset JSON
@@ -322,6 +346,7 @@ export function bootstrapGovernance({
       repo,
       rulesetName: null,
       steps,
+      warnings,
       adminScopeError: false,
       errors: [`Failed to read ruleset JSON at ${rulesetPath}: ${err.message}`],
     };
@@ -335,6 +360,7 @@ export function bootstrapGovernance({
       repo,
       rulesetName: ruleset?.name || null,
       steps,
+      warnings,
       adminScopeError: false,
       errors: rulesetValidation.errors,
     };
@@ -346,7 +372,45 @@ export function bootstrapGovernance({
     detail: `Validated ruleset "${ruleset.name}" (${ruleset.rules.length} rules) from ${path.basename(rulesetPath)}.`,
   });
 
-  // 2. Validate credentials (strict in live mode; validated if provided in dry-run)
+  // 2. Read and validate repository metadata JSON
+  let rawMetadata;
+  try {
+    rawMetadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+  } catch (err) {
+    return {
+      ok: false,
+      dryRun,
+      repo,
+      rulesetName: ruleset.name,
+      steps,
+      warnings,
+      adminScopeError: false,
+      errors: [`Failed to read repository metadata JSON at ${metadataPath}: ${err.message}`],
+    };
+  }
+
+  const metadataValidation = validateMetadata(rawMetadata);
+  if (!metadataValidation.valid) {
+    return {
+      ok: false,
+      dryRun,
+      repo,
+      rulesetName: ruleset.name,
+      steps,
+      warnings,
+      adminScopeError: false,
+      errors: metadataValidation.errors,
+    };
+  }
+
+  const metadata = metadataValidation.normalized;
+  steps.push({
+    step: 'validate-metadata',
+    status: 'ok',
+    detail: `Validated repository metadata (homepage: ${metadata.homepage}, ${metadata.topics.length} topics) from ${path.basename(metadataPath)}.`,
+  });
+
+  // 3. Validate credentials (strict in live mode; validated if provided in dry-run)
   let validatedAppId = '';
   if (appId) {
     const appIdCheck = validateAppId(appId);
@@ -392,17 +456,28 @@ export function bootstrapGovernance({
       repo,
       rulesetName: ruleset.name,
       steps,
+      warnings,
       adminScopeError: false,
       errors,
     };
   }
 
-  // 3. Dry-run preview (zero mutating gh calls)
+  // 4. Dry-run preview (zero mutating gh calls)
   if (dryRun) {
     steps.push({
       step: 'apply-ruleset',
       status: 'dry-run',
       detail: `Would upsert ruleset "${ruleset.name}" on ${repo} via gh api repos/${owner}/${repoName}/rulesets`,
+    });
+    steps.push({
+      step: 'check-classic-branch-protection',
+      status: 'dry-run',
+      detail: `Would inspect classic branch protection on ${repo} (branch: main) for overlapping rules`,
+    });
+    steps.push({
+      step: 'apply-metadata',
+      status: 'dry-run',
+      detail: `Would apply repository metadata (homepage: ${metadata.homepage}, ${metadata.topics.length} topics) on ${repo} via gh api`,
     });
     steps.push({
       step: 'set-variable',
@@ -437,6 +512,7 @@ export function bootstrapGovernance({
       repo,
       rulesetName: ruleset.name,
       steps,
+      warnings,
       adminScopeError: false,
       errors: [],
     };
@@ -576,7 +652,80 @@ export function bootstrapGovernance({
     });
   }
 
-  // 6. Set repository variable GOVERNANCE_APP_ID
+  // 6. Inspect classic branch protection on main and warn if both classic protection and rulesets exist
+  const classicRes = runGhChecked(['api', `repos/${owner}/${repoName}/branches/main/protection`]);
+  if (classicRes.ok) {
+    const warningMsg = `Classic branch protection is active on "main" alongside ruleset "${ruleset.name}". Review or remove classic protection in Settings -> Branches to avoid duplicate or conflicting rules.`;
+    warnings.push(warningMsg);
+    steps.push({
+      step: 'check-classic-branch-protection',
+      status: 'warning',
+      detail: warningMsg,
+    });
+  } else if (isNotFoundError(classicRes.message)) {
+    steps.push({
+      step: 'check-classic-branch-protection',
+      status: 'ok',
+      detail: 'No classic branch protection detected on "main".',
+    });
+  } else {
+    return {
+      ok: false,
+      dryRun: false,
+      repo,
+      rulesetName: ruleset.name,
+      steps,
+      warnings,
+      adminScopeError: classicRes.adminScopeError,
+      remediation: classicRes.adminScopeError ? formatRemediationSteps(repo) : undefined,
+      errors: [`Failed to inspect classic branch protection on "main": ${classicRes.message}`],
+    };
+  }
+
+  // 7. Apply repository metadata (homepage and topics) before dispatching audit workflows
+  const homepageRes = runGhChecked(
+    ['api', '--method', 'PATCH', `repos/${owner}/${repoName}`, '--input', '-'],
+    { input: JSON.stringify({ homepage: metadata.homepage }) }
+  );
+  if (!homepageRes.ok) {
+    return {
+      ok: false,
+      dryRun: false,
+      repo,
+      rulesetName: ruleset.name,
+      steps,
+      warnings,
+      adminScopeError: homepageRes.adminScopeError,
+      remediation: homepageRes.adminScopeError ? formatRemediationSteps(repo) : undefined,
+      errors: [`Failed to update repository homepage: ${homepageRes.message}`],
+    };
+  }
+
+  const topicsRes = runGhChecked(
+    ['api', '--method', 'PUT', `repos/${owner}/${repoName}/topics`, '--input', '-'],
+    { input: JSON.stringify({ names: metadata.topics }) }
+  );
+  if (!topicsRes.ok) {
+    return {
+      ok: false,
+      dryRun: false,
+      repo,
+      rulesetName: ruleset.name,
+      steps,
+      warnings,
+      adminScopeError: topicsRes.adminScopeError,
+      remediation: topicsRes.adminScopeError ? formatRemediationSteps(repo) : undefined,
+      errors: [`Failed to update repository topics: ${topicsRes.message}`],
+    };
+  }
+
+  steps.push({
+    step: 'apply-metadata',
+    status: 'ok',
+    detail: `Applied repository metadata (homepage: ${metadata.homepage}, ${metadata.topics.length} topics) on ${repo}.`,
+  });
+
+  // 8. Set repository variable GOVERNANCE_APP_ID
   const varRes = runGhChecked([
     'variable',
     'set',
@@ -662,6 +811,7 @@ export function bootstrapGovernance({
     repo,
     rulesetName: ruleset.name,
     steps,
+    warnings,
     adminScopeError: false,
     errors: [],
   };
@@ -689,7 +839,8 @@ if (isMain) {
     console.log(JSON.stringify(result, null, 2));
   } else {
     for (const step of result.steps) {
-      const prefix = step.status === 'dry-run' ? '[dry-run]' : '✓';
+      const prefix =
+        step.status === 'dry-run' ? '[dry-run]' : step.status === 'warning' ? '⚠' : '✓';
       console.log(`${prefix} ${step.detail}`);
     }
     if (!result.ok) {
