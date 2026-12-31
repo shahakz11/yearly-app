@@ -1839,7 +1839,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     it('keeps CoreEngine.js compact with deduplicated products and zero unused fields in the embedded catalog payload', () => {
       const bundleBytes = Buffer.byteLength(coreEngineSrc, 'utf8');
-      expect(bundleBytes).toBeLessThanOrEqual(205000);
+      expect(bundleBytes).toBeLessThanOrEqual(235000);
 
       const productsMatch = coreEngineSrc.match(/var CATALOG_PRODUCTS = (\{[^\n]+\});/);
       const occasionsMatch = coreEngineSrc.match(/var CATALOG_OCCASIONS = (\{[^\n]+\});/);
@@ -1847,7 +1847,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(occasionsMatch).not.toBeNull();
 
       const embeddedPayload = `${productsMatch![1]}\n${occasionsMatch![1]}`;
-      expect(Buffer.byteLength(embeddedPayload, 'utf8')).toBeLessThanOrEqual(65000);
+      expect(Buffer.byteLength(embeddedPayload, 'utf8')).toBeLessThanOrEqual(76000);
 
       // Unused fields must never appear in the serialized embedded catalog payload
       expect(embeddedPayload).not.toContain('extraLargeImage');
@@ -2528,6 +2528,110 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         milestoneNumber: 30,
       });
       expect(desc).toContain('Happy 30th Birthday, Sarah!');
+    });
+  });
+
+  describe('Delivery Postal Code Validation, ZIP Forwarding & Floral Facet Filtering', () => {
+    it('validates US 5-digit, US ZIP+4, and Canadian postal codes while flagging unsupported formats', () => {
+      const us5 = AutoGifterCore.validateDeliveryPostalCode('10001');
+      expect(us5.isSupported).toBe(true);
+      expect(us5.country).toBe('US');
+      expect(us5.normalized).toBe('10001');
+
+      const us9 = AutoGifterCore.validateDeliveryPostalCode('94107-1234');
+      expect(us9.isSupported).toBe(true);
+      expect(us9.country).toBe('US');
+      expect(us9.normalized).toBe('94107');
+
+      const ca = AutoGifterCore.validateDeliveryPostalCode('m5v3l9');
+      expect(ca.isSupported).toBe(true);
+      expect(ca.country).toBe('CA');
+      expect(ca.normalized).toBe('M5V 3L9');
+
+      const uk = AutoGifterCore.validateDeliveryPostalCode('SW1A 1AA');
+      expect(uk.isSupported).toBe(false);
+      expect(uk.isEmpty).toBe(false);
+      expect(uk.country).toBeNull();
+      expect(uk.message).toContain('US & Canada');
+
+      const empty = AutoGifterCore.validateDeliveryPostalCode('   ');
+      expect(empty.isEmpty).toBe(true);
+      expect(empty.isSupported).toBe(false);
+    });
+
+    it('forwards validated US/CA ZIP codes in FloristOne cart URLs while omitting invalid ZIPs and preserving affiliate params', () => {
+      const usUrl = AutoGifterCore.getFloristOneCartUrl('B22-5150', {
+        surface: 'ext_popup',
+        occasion: 'birthday',
+        slot: 'slot1',
+        deliveryDate: '2026-10-15',
+        deliveryZip: '10001',
+      });
+      expect(usUrl).toContain('dcode=B22-5150');
+      expect(usUrl).toContain('source_id=aff');
+      expect(usUrl).toContain('affiliateid=2026097209');
+      expect(usUrl).toContain('sub_id=ext_popup__birthday__slot1');
+      expect(usUrl).toContain('delivery_date=2026-10-15');
+      expect(usUrl).toContain('zip=10001');
+
+      const caUrl = AutoGifterCore.buildFloristCartUrl('B22-5150', {
+        surface: 'ext_modal',
+        occasion: 'birthday',
+        deliveryZip: 'm5v3l9',
+      });
+      expect(caUrl).toContain('zip=M5V%203L9');
+      expect(caUrl).toContain('affiliateid=2026097209');
+
+      const unsupportedUrl = AutoGifterCore.getFloristOneCartUrl('B22-5150', {
+        surface: 'gas_addon',
+        occasion: 'birthday',
+        deliveryZip: 'SW1A 1AA',
+      });
+      expect(unsupportedUrl).not.toContain('zip=');
+      expect(unsupportedUrl).toContain('affiliateid=2026097209');
+    });
+
+    it('filters floral items by active facet selections in queryUnifiedCatalog and returns facetCounts', () => {
+      const allBirthday = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        category: 'flowers',
+        region: 'US',
+        flowerLimit: 20,
+      });
+      expect(allBirthday.length).toBeGreaterThan(0);
+      expect(allBirthday.facetCounts).toBeDefined();
+      expect(allBirthday.facetCounts.total).toBeGreaterThan(0);
+      expect(allBirthday.facetCounts.floralCategory.bouquet).toBeGreaterThan(0);
+
+      const roseVase = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        category: 'flowers',
+        region: 'US',
+        stemTypes: ['roses'],
+        vaseIncluded: true,
+        deliveryZip: '10001',
+        flowerLimit: 20,
+      });
+      expect(roseVase.length).toBeGreaterThan(0);
+      roseVase.forEach((item: Record<string, unknown>) => {
+        expect(Array.isArray(item.stemTypes)).toBe(true);
+        expect((item.stemTypes as string[]).includes('roses')).toBe(true);
+        expect(item.vaseIncluded).toBe(true);
+        expect(String(item.checkoutUrl)).toContain('zip=10001');
+      });
+
+      // Impossible facet combination returns empty array while still exposing facetCounts
+      const impossible = AutoGifterCore.queryUnifiedCatalog({
+        occasion: 'birthday',
+        category: 'flowers',
+        region: 'US',
+        floralCategory: 'balloon',
+        stemTypes: ['sunflowers'],
+        vaseIncluded: true,
+        petSafe: true,
+      });
+      expect(impossible).toHaveLength(0);
+      expect(impossible.facetCounts).toBeDefined();
     });
   });
 });

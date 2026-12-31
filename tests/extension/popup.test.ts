@@ -219,6 +219,11 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     core = require('../../extension/core/CoreEngine.js');
     (global as any).AutoGifterCore = core;
 
+    delete require.cache[require.resolve('../../extension/shared/greetingShareProfileUI.js')];
+    (
+      global as any
+    ).AutoGifterGreetingShareProfileUI = require('../../extension/shared/greetingShareProfileUI.js');
+
     delete require.cache[require.resolve('../../extension/storage.js')];
     storage = require('../../extension/storage.js');
     (global as any).AutoGifterStorage = storage;
@@ -3114,6 +3119,151 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         undoSpy.mockRestore();
       }
     });
+
+    it('supports Gift Tracker search, status filter chips with counts, status pill cycling, HTTPS tracking & note editors, legacy status mapping, and FloristOne Send Again', async () => {
+      const { toggle, list } = mountSentHistoryDom();
+
+      // Seed 3 records including one legacy status: 'sent'
+      await new Promise<void>((resolve) => {
+        env.chrome.storage.local.set(
+          {
+            [storage.GIFT_HISTORY_KEY]: [
+              {
+                id: 'gift-maya',
+                eventId: 'gift-maya',
+                recipientName: 'Maya Patel',
+                celebrationType: 'birthday',
+                eventDate: '2026-03-14',
+                year: 2026,
+                giftName: 'Sunny Citrus Bouquet',
+                brand: 'FloristOne',
+                giftCode: 'T152-1A',
+                status: 'delivered',
+                trackingUrl: 'https://carrier.example.com/track/maya',
+                thankYouNote: 'Loved the bright lilies, thank you!',
+                timestamp: '2026-03-14T10:00:00.000Z',
+              },
+              {
+                id: 'gift-daniel',
+                eventId: 'gift-daniel',
+                recipientName: 'Daniel Kim',
+                celebrationType: 'anniversary',
+                eventDate: '2026-03-18',
+                year: 2026,
+                giftName: 'Classic Red Roses',
+                brand: 'FloristOne',
+                status: 'shipped',
+                timestamp: '2026-03-18T10:00:00.000Z',
+              },
+              {
+                id: 'gift-elena',
+                eventId: 'gift-elena',
+                recipientName: 'Elena Gomez',
+                celebrationType: 'birthday',
+                eventDate: '2026-03-22',
+                year: 2026,
+                giftName: 'Spring Meadow Vase',
+                brand: 'FloristOne',
+                status: 'sent', // Legacy status should map to Ordered
+                timestamp: '2026-03-22T10:00:00.000Z',
+              },
+            ],
+          },
+          () => resolve()
+        );
+      });
+
+      await popup.init();
+      toggle.dispatchEvent(new MockEvent('click'));
+
+      // Verify accurate status filter chip counts (including legacy 'sent' counted as Ordered)
+      const chips = list.querySelectorAll('.gift-tracker-filter-chip');
+      const chipTexts = chips.map((c: any) => c.textContent);
+      expect(chipTexts).toEqual([
+        'All (3)',
+        'Ordered (1)',
+        'Shipped (1)',
+        'Delivered (1)',
+        'Thanked (0)',
+      ]);
+      expect(list.querySelectorAll('.sent-history-item')).toHaveLength(3);
+
+      // Verify Send Again button opens HTTPS FloristOne cart URL with affiliate parameters
+      const mayaCard = list.querySelector('[data-gift-key="gift-maya"]')!;
+      const sendAgainLink = mayaCard.querySelector('.gift-tracker-send-again-btn') as any;
+      expect(sendAgainLink.href).toContain('https://www.floristone.com/cart.cfm');
+      expect(sendAgainLink.href).toContain('dcode=T152-1A');
+      expect(sendAgainLink.href).toContain('affiliateid=2026097209');
+
+      // Filter by status chip 'shipped'
+      const shippedChip = chips.find(
+        (c: any) => c.getAttribute('data-status-filter') === 'shipped'
+      )!;
+      shippedChip.dispatchEvent(new MockEvent('click'));
+      expect(list.querySelectorAll('.sent-history-item')).toHaveLength(1);
+      expect(list.querySelector('.gift-tracker-recipient')?.textContent).toBe('Daniel Kim');
+
+      // Reset to All and search by thank-you note text
+      const allChip = list.querySelector('[data-status-filter="all"]')!;
+      allChip.dispatchEvent(new MockEvent('click'));
+      const searchInput = list.querySelector('#sentHistorySearch') as any;
+      searchInput.value = 'bright lilies';
+      searchInput.dispatchEvent(new MockEvent('input'));
+      expect(list.querySelectorAll('.sent-history-item')).toHaveLength(1);
+      expect(list.querySelector('.gift-tracker-recipient')?.textContent).toBe('Maya Patel');
+
+      // Clear search
+      searchInput.value = '';
+      searchInput.dispatchEvent(new MockEvent('input'));
+      expect(list.querySelectorAll('.sent-history-item')).toHaveLength(3);
+
+      // Click Elena's status pill (Ordered -> Shipped) and verify persistence
+      const elenaCard = list.querySelector('[data-gift-key="gift-elena"]')!;
+      const elenaPill = elenaCard.querySelector('.gift-tracker-status-pill')!;
+      expect(elenaPill.textContent).toContain('Ordered');
+      elenaPill.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 25));
+
+      const updatedHistory = await storage.getCelebrationHistory();
+      const updatedElena = updatedHistory.find((r: any) => r.id === 'gift-elena');
+      expect(updatedElena.status).toBe('shipped');
+
+      // Add tracking URL: reject http://, then save valid https://
+      const elenaAfter = list.querySelector('[data-gift-key="gift-elena"]')!;
+      elenaAfter
+        .querySelector('.gift-tracker-add-tracking-btn')!
+        .dispatchEvent(new MockEvent('click'));
+      const trackInput = list.querySelector('.gift-tracker-tracking-input') as any;
+      trackInput.value = 'http://insecure.example.com/123';
+      list.querySelector('.gift-tracker-save-tracking-btn')!.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(list.querySelector('.gift-tracker-feedback--error')?.textContent).toContain(
+        'https://'
+      );
+
+      const trackInput2 = list.querySelector('.gift-tracker-tracking-input') as any;
+      trackInput2.value = 'https://fedex.example.com/track/456';
+      list.querySelector('.gift-tracker-save-tracking-btn')!.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 25));
+      const elenaWithTrack = list.querySelector('[data-gift-key="gift-elena"]')!;
+      expect((elenaWithTrack.querySelector('.gift-tracker-track-link') as any)?.href).toBe(
+        'https://fedex.example.com/track/456'
+      );
+
+      // Add thank-you note inline and verify persistence
+      elenaWithTrack
+        .querySelector('.gift-tracker-add-note-btn')!
+        .dispatchEvent(new MockEvent('click'));
+      const noteInput = list.querySelector('.gift-tracker-note-input') as any;
+      noteInput.value = 'She loved the vase!';
+      list.querySelector('.gift-tracker-save-note-btn')!.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 25));
+
+      const finalHistory = await storage.getCelebrationHistory();
+      const finalElena = finalHistory.find((r: any) => r.id === 'gift-elena');
+      expect(finalElena.thankYouNote).toBe('She loved the vase!');
+      expect(finalElena.trackingUrl).toBe('https://fedex.example.com/track/456');
+    });
   });
 
   it('persists alertHour, reminderChannel, Same Day (0), and immediately clears toolbar badge when showBadge is toggled off', async () => {
@@ -4617,6 +4767,193 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
       createSpy.mockRestore();
     });
+
+    it('imports 20 selected rows via bounded concurrency-5 worker pool with 2 storage reads, single cache save, and ~5x speedup', async () => {
+      const dom = mountCreatorDom();
+      (global as any).YearlyImportParser = require('../../extension/popup/importParser.js');
+      await popup.init();
+
+      const csvLines = ['Name,Occasion,Date'];
+      for (let i = 1; i <= 20; i++) {
+        const month = String(((i - 1) % 12) + 1).padStart(2, '0');
+        const day = String(((i - 1) % 28) + 1).padStart(2, '0');
+        csvLines.push(`Friend ${i},Birthday,${month}/${day}`);
+      }
+      const parsed = popup.handleImportFileContent('friends20.csv', csvLines.join('\n'));
+      expect(parsed.validCount).toBe(20);
+
+      let inFlight = 0;
+      let peakInFlight = 0;
+      let seq = 0;
+      const originalFetch = (global as any).fetch;
+      (global as any).fetch = jest.fn(async (_url: string, opts: any) => {
+        inFlight += 1;
+        if (inFlight > peakInFlight) peakInFlight = inFlight;
+        const body = JSON.parse(opts.body);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        inFlight -= 1;
+        seq += 1;
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            id: `evt-popup-batch-${seq}`,
+            summary: body.summary,
+            start: body.start,
+            end: body.end,
+            recurrence: body.recurrence,
+            description: body.description,
+            reminders: body.reminders,
+            htmlLink: `https://calendar.google.com/event?eid=${seq}`,
+          }),
+        };
+      });
+
+      const getSettingsSpy = jest.spyOn(storage, 'getSettings');
+      const saveCacheSpy = jest.spyOn(storage, 'saveCachedCelebrations');
+      const localGetSpy = jest.spyOn(env.chrome.storage.local, 'get');
+      const syncGetSpy = jest.spyOn(env.chrome.storage.sync, 'get');
+
+      const progressEl = env.document.getElementById('importProgressText')!;
+      const progressSnapshots: string[] = [];
+      let currentProgressText = '';
+      Object.defineProperty(progressEl, 'textContent', {
+        get: () => currentProgressText,
+        set: (v: string) => {
+          currentProgressText = String(v);
+          if (currentProgressText) progressSnapshots.push(currentProgressText);
+        },
+        configurable: true,
+      });
+
+      getSettingsSpy.mockClear();
+      saveCacheSpy.mockClear();
+      localGetSpy.mockClear();
+      syncGetSpy.mockClear();
+
+      try {
+        const startMs = Date.now();
+        const confirmRes = await popup.handleImportConfirm();
+        const elapsedMs = Date.now() - startMs;
+
+        expect(confirmRes).toEqual({ ok: true, importedCount: 20, failedCount: 0 });
+        expect(peakInFlight).toBeGreaterThan(1);
+        expect(peakInFlight).toBeLessThanOrEqual(5);
+        expect(peakInFlight).toBe(5);
+        // 20 rows @ 50ms with concurrency 5 ~= 200ms (vs ~1000ms sequential)
+        expect(elapsedMs).toBeLessThan(650);
+        expect(getSettingsSpy).toHaveBeenCalledTimes(1);
+        const settingsLocalGets = localGetSpy.mock.calls.filter(
+          (call: any[]) => Array.isArray(call[0]) && call[0].includes('affiliateTag')
+        );
+        expect(settingsLocalGets.length + syncGetSpy.mock.calls.length).toBe(2);
+        expect(localGetSpy.mock.calls.length + syncGetSpy.mock.calls.length).toBeLessThanOrEqual(3);
+        expect(saveCacheSpy).toHaveBeenCalledTimes(1);
+        expect(progressSnapshots[0]).toBe('Importing 0 of 20...');
+        expect(progressSnapshots).toContain('Importing 20 of 20...');
+        expect(progressSnapshots.length).toBe(21);
+        expect(dom.importPreviewPanel.classList.contains('hidden')).toBe(true);
+      } finally {
+        (global as any).fetch = originalFetch;
+        getSettingsSpy.mockRestore();
+        saveCacheSpy.mockRestore();
+        localGetSpy.mockRestore();
+        syncGetSpy.mockRestore();
+      }
+    });
+
+    it('aborts handleImportConfirm immediately without launching workers when initial OAuth fails', async () => {
+      const dom = mountCreatorDom();
+      (global as any).YearlyImportParser = require('../../extension/popup/importParser.js');
+      await popup.init();
+
+      const csvText = [
+        'Name,Occasion,Date',
+        'Alice One,Birthday,06/10',
+        'Bob Two,Birthday,06/11',
+        'Cara Three,Birthday,06/12',
+      ].join('\n');
+      popup.handleImportFileContent('oauth-fail.csv', csvText);
+
+      const originalFetch = (global as any).fetch;
+      const fetchMock = jest.fn();
+      (global as any).fetch = fetchMock;
+      env.chrome.identity._authError = { message: 'User cancelled authorization' };
+
+      try {
+        const confirmRes = await popup.handleImportConfirm();
+        expect(confirmRes).toEqual({ ok: false, importedCount: 0, failedCount: 3 });
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(dom.importFeedback.textContent).toContain(
+          'Could not import selected celebrations. Please check your Google Calendar connection.'
+        );
+      } finally {
+        env.chrome.identity._authError = null;
+        (global as any).fetch = originalFetch;
+      }
+    });
+
+    it('merges succeeded rows and saves cache once when partial failures occur in handleImportConfirm', async () => {
+      mountCreatorDom();
+      const syncFeedback = env.document.createElement('div');
+      syncFeedback.id = 'syncFeedback';
+      env.document.body.appendChild(syncFeedback);
+      (global as any).YearlyImportParser = require('../../extension/popup/importParser.js');
+      await popup.init();
+
+      const csvText = [
+        'Name,Occasion,Date',
+        'Row One,Birthday,07/01',
+        'Row Two,Birthday,07/02',
+        'Row Three,Birthday,07/03',
+        'Row Four,Birthday,07/04',
+        'Row Five,Birthday,07/05',
+        'Row Six,Birthday,07/06',
+      ].join('\n');
+      popup.handleImportFileContent('partial.csv', csvText);
+
+      const originalFetch = (global as any).fetch;
+      (global as any).fetch = jest.fn(async (_url: string, opts: any) => {
+        const body = JSON.parse(opts.body);
+        if (body.summary.includes('Row Two') || body.summary.includes('Row Five')) {
+          return {
+            ok: false,
+            status: 403,
+            headers: { get: () => null },
+            json: async () => ({ error: 'forbidden' }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            id: `evt-partial-${body.summary}`,
+            summary: body.summary,
+            start: body.start,
+            end: body.end,
+          }),
+        };
+      });
+
+      const saveCacheSpy = jest.spyOn(storage, 'saveCachedCelebrations');
+      saveCacheSpy.mockClear();
+
+      try {
+        const confirmRes = await popup.handleImportConfirm();
+        expect(confirmRes).toEqual({ ok: true, importedCount: 4, failedCount: 2 });
+        expect(saveCacheSpy).toHaveBeenCalledTimes(1);
+        const savedList = saveCacheSpy.mock.calls[0][0] as any[];
+        expect(savedList.filter((c) => String(c.id).startsWith('evt-partial-'))).toHaveLength(4);
+        expect(syncFeedback.textContent).toContain(
+          'Imported 4 celebrations to Google Calendar (2 failed).'
+        );
+      } finally {
+        (global as any).fetch = originalFetch;
+        saveCacheSpy.mockRestore();
+      }
+    });
   });
 
   describe('Compact Accordion Rows & Unified Filter Bar', () => {
@@ -5211,6 +5548,75 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         if (targetCore && origQueryUnified) {
           targetCore.queryUnifiedCatalog = origQueryUnified;
         }
+      }
+    });
+
+    it('supports inline destination ZIP validation, digital gift card fallback, collapsible floral facets, clear-all reset, and saved profile auto-population', async () => {
+      await storage.saveSettings({ recipientRegion: 'US' });
+      const celebration = {
+        id: 'evt-popup-facets',
+        recipientName: 'Clara',
+        occasion: 'birthday',
+        celebrationType: 'birthday',
+        daysUntil: 5,
+        date: new Date(Date.now() + 5 * 86400000).toISOString(),
+      };
+      await storage.saveRecipientProfile('Clara', {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: 'Prefers roses',
+        tags: ['Flowers'],
+        deliveryZip: '10001',
+        floralPreferences: {
+          floralCategory: 'bouquet',
+          colors: ['pink'],
+          stemTypes: ['roses'],
+          vaseIncluded: true,
+          petSafe: false,
+        },
+      });
+
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue([celebration]));
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const card = listEl.querySelector('.celebration-card')!;
+      expect(card).toBeTruthy();
+      const trigger = card.querySelector('.card-accordion-trigger');
+      if (trigger) {
+        trigger.dispatchEvent(new MockEvent('click'));
+      }
+
+      // Saved recipient ZIP auto-populates and forwards zip=10001 into FloristOne order links
+      const zipInput = card.querySelector('.popup-zip-input') as any;
+      expect(zipInput).toBeTruthy();
+      expect(zipInput.value).toBe('10001');
+      const orderLinks = Array.from(card.querySelectorAll('.bouquet-card')) as any[];
+      expect(orderLinks.length).toBeGreaterThan(0);
+      expect(orderLinks[0].href).toContain('zip=10001');
+
+      // Entering an unsupported UK postal code shows warning + digital fallback without blocking manual browsing
+      zipInput.value = 'SW1A 1AA';
+      zipInput.dispatchEvent(new MockEvent('input'));
+      const zipStatus = card.querySelector('.popup-zip-status')!;
+      expect(zipStatus.textContent).toContain('US & Canada');
+      const fallbackBtn = card.querySelector('.popup-zip-fallback-btn');
+      expect(fallbackBtn).toBeTruthy();
+      expect(card.querySelectorAll('.bouquet-card').length).toBeGreaterThan(0);
+
+      // Selecting an impossible facet combination shows clear-all reset button
+      const facetsToggle = card.querySelector('.popup-floral-facets-toggle') as any;
+      expect(facetsToggle).toBeTruthy();
+      facetsToggle.dispatchEvent(new MockEvent('click'));
+      const balloonPill = Array.from(card.querySelectorAll('.popup-facet-pill')).find(
+        (p: any) => p.dataset && p.dataset.facetValue === 'balloon'
+      ) as any;
+      if (balloonPill) {
+        balloonPill.dispatchEvent(new MockEvent('click'));
+        const clearBtn = card.querySelector('.popup-clear-filters-btn') as any;
+        expect(clearBtn).toBeTruthy();
+        clearBtn.dispatchEvent(new MockEvent('click'));
+        expect(card.querySelectorAll('.bouquet-card').length).toBeGreaterThan(0);
       }
     });
   });

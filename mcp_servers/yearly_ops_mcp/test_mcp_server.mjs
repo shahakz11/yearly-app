@@ -7,12 +7,18 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
-import { auditYearlySite } from './src/analytics_client.mjs';
+import {
+  auditYearlySite,
+  ga4GetPropertySummary,
+  gscInspectUrl,
+  gscListSites,
+  gscQueryAnalytics,
+} from './src/analytics_client.mjs';
 import { mapWithConcurrency } from './src/concurrency.mjs';
 import { cwsUploadFromGitHubArtifact, extractZipEntries } from './src/cws_client.mjs';
-import { gasCreateVersionAndDeploy } from './src/gas_client.mjs';
+import { gasCreateVersionAndDeploy, gasListVersions } from './src/gas_client.mjs';
 import { checkExternalUrls } from './src/github_ops_client.mjs';
-import { clearTokenCache } from './src/google_auth.mjs';
+import { clearTokenCache, googleAuthedJsonFetch } from './src/google_auth.mjs';
 import { gwmAuditListingReadiness, gwmCheckLiveListing } from './src/gwm_client.mjs';
 import { createAppServer, isAuthorizedRequest } from './src/server.mjs';
 
@@ -354,13 +360,49 @@ test('All 5 MCP endpoints expose their expected tool sets', async () => {
     const srv = await startTestServer();
     const auth = { Authorization: 'Bearer test-secret-token' };
     const expected = {
-      '/analytics/mcp': ['ga4_get_property_summary', 'ga4_run_report', 'ga4_get_realtime_report', 'ga4_get_yearly_funnel', 'audit_yearly_site', 'gsc_list_sites', 'gsc_query_analytics', 'gsc_inspect_url'],
-      '/gas/mcp': ['gas_get_project_info', 'gas_list_deployments', 'gas_list_versions', 'gas_read_cloud_logs', 'gas_create_version_and_deploy', 'gas_trigger_gated_deploy'],
-      '/cws/mcp': ['cws_get_live_store_listing', 'cws_get_item_status', 'cws_upload_from_github_artifact', 'cws_publish_item', 'cws_trigger_gated_deploy'],
-      '/gwm/mcp': ['gwm_check_live_listing', 'gwm_audit_listing_readiness', 'gwm_sync_addon_deployment', 'gwm_get_marketplace_analytics'],
-      '/ops/mcp': ['github_list_workflow_runs', 'github_get_run_jobs', 'github_check_deploy_secrets', 'github_trigger_deploy_workflow', 'check_external_urls'],
+      '/analytics/mcp': [
+        'ga4_get_property_summary',
+        'ga4_run_report',
+        'ga4_get_realtime_report',
+        'ga4_get_yearly_funnel',
+        'ga4_list_key_events_and_dimensions',
+        'audit_yearly_site',
+        'gsc_list_sites',
+        'gsc_query_analytics',
+        'gsc_inspect_url',
+      ],
+      '/gas/mcp': [
+        'gas_get_project_info',
+        'gas_list_deployments',
+        'gas_list_versions',
+        'gas_list_processes',
+        'gas_read_cloud_logs',
+        'gas_create_version_and_deploy',
+        'gas_trigger_gated_deploy',
+      ],
+      '/cws/mcp': [
+        'cws_get_live_store_listing',
+        'cws_get_item_status',
+        'cws_upload_from_github_artifact',
+        'cws_publish_item',
+        'cws_trigger_gated_deploy',
+      ],
+      '/gwm/mcp': [
+        'gwm_check_live_listing',
+        'gwm_audit_listing_readiness',
+        'gwm_sync_addon_deployment',
+        'gwm_get_marketplace_analytics',
+      ],
+      '/ops/mcp': [
+        'github_list_workflow_runs',
+        'github_get_run_jobs',
+        'github_check_deploy_secrets',
+        'github_trigger_deploy_workflow',
+        'check_external_urls',
+      ],
     };
     try {
+      let totalTools = 0;
       for (const [endpoint, expectedTools] of Object.entries(expected)) {
         const res = await mcpPost(
           srv.baseUrl,
@@ -369,11 +411,42 @@ test('All 5 MCP endpoints expose their expected tool sets', async () => {
           auth,
         );
         assert.equal(res.status, 200, `${endpoint} returned ${res.status}`);
-        const names = (res.json.result?.tools || []).map((t) => t.name);
-        for (const toolName of expectedTools) {
-          assert.ok(names.includes(toolName), `Expected ${toolName} on ${endpoint}, got: ${names.join(', ')}`);
+        const tools = res.json.result?.tools || [];
+        totalTools += tools.length;
+        const names = tools.map((t) => t.name);
+        assert.deepEqual(
+          [...names].sort(),
+          [...expectedTools].sort(),
+          `Unexpected tool inventory on ${endpoint}: ${names.join(', ')}`,
+        );
+        for (const tool of tools) {
+          assert.equal(
+            typeof tool.description,
+            'string',
+            `${endpoint}:${tool.name} should have a string description`,
+          );
+          assert.ok(
+            tool.description.trim().length > 0,
+            `${endpoint}:${tool.name} should have a non-empty description`,
+          );
+          assert.equal(
+            typeof tool.inputSchema,
+            'object',
+            `${endpoint}:${tool.name} should have an object inputSchema`,
+          );
+          assert.notEqual(
+            tool.inputSchema,
+            null,
+            `${endpoint}:${tool.name} should have a non-null inputSchema`,
+          );
+          assert.equal(
+            tool.inputSchema.type,
+            'object',
+            `${endpoint}:${tool.name} inputSchema.type should be 'object'`,
+          );
         }
       }
+      assert.equal(totalTools, 30, `Expected 30 total tools across all 5 endpoints, got ${totalTools}`);
     } finally {
       await srv.close();
     }
@@ -1462,4 +1535,269 @@ test('gasCreateVersionAndDeploy updates addon and webapp deployments concurrentl
     else process.env.CLASPRC_JSON = prevClasp;
     clearTokenCache();
   }
+});
+
+test('googleAuthedJsonFetch merges headers with caller precedence and handles JSON, empty, and non-JSON responses', async () => {
+  const seenRequests = [];
+
+  await withMockedExternalFetch(
+    async (url, init) => {
+      seenRequests.push({ url, method: init?.method, headers: init?.headers });
+      if (url.endsWith('/json')) {
+        return new Response(JSON.stringify({ ok: true, items: [1, 2] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/empty')) {
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith('/non-json')) {
+        return new Response('<html>plain text response</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        });
+      }
+      throw new Error(`Unexpected external fetch URL: ${url}`);
+    },
+    async () => {
+      const jsonRes = await googleAuthedJsonFetch(
+        'https://example.googleapis.com/v1/json',
+        { method: 'POST', body: '{}' },
+        { getToken: async () => 'default-token', errorPrefix: 'Test Google API error' },
+      );
+      assert.deepEqual(jsonRes, { ok: true, items: [1, 2] });
+      assert.equal(seenRequests[0].headers.Authorization, 'Bearer default-token');
+      assert.equal(seenRequests[0].headers['Content-Type'], 'application/json');
+
+      // Caller-provided headers must override defaults
+      const emptyRes = await googleAuthedJsonFetch(
+        'https://example.googleapis.com/v1/empty',
+        {
+          headers: {
+            Authorization: 'Bearer override-token',
+            'Content-Type': 'text/plain',
+            'X-Custom-Header': 'custom-val',
+          },
+        },
+        { getToken: async () => 'default-token', errorPrefix: 'Test Google API error' },
+      );
+      assert.deepEqual(emptyRes, {});
+      assert.equal(seenRequests[1].headers.Authorization, 'Bearer override-token');
+      assert.equal(seenRequests[1].headers['Content-Type'], 'text/plain');
+      assert.equal(seenRequests[1].headers['X-Custom-Header'], 'custom-val');
+
+      const rawRes = await googleAuthedJsonFetch(
+        'https://example.googleapis.com/v1/non-json',
+        undefined,
+        { getToken: async () => 'default-token', errorPrefix: 'Test Google API error' },
+      );
+      assert.deepEqual(rawRes, { raw: '<html>plain text response</html>' });
+    },
+  );
+});
+
+test('googleAuthedJsonFetch formats HTTP errors and preserves API-specific error prefixes across GSC, GA4, and GAS wrappers', async () => {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  const prevSa = process.env.GA_SERVICE_ACCOUNT_JSON;
+  const prevClasp = process.env.CLASPRC_JSON;
+  process.env.GA_SERVICE_ACCOUNT_JSON = JSON.stringify({
+    client_email: 'test-sa@yearly-app.iam.gserviceaccount.com',
+    private_key: privateKey,
+    token_uri: 'https://oauth2.googleapis.com/token',
+  });
+  process.env.CLASPRC_JSON = JSON.stringify({
+    tokens: {
+      default: {
+        client_id: 'test-clasp-client',
+        client_secret: 'test-clasp-secret',
+        refresh_token: 'test-clasp-refresh',
+      },
+    },
+  });
+
+  const longRawError = 'E'.repeat(500);
+
+  try {
+    await withMockedExternalFetch(
+      async (url) => {
+        if (url === 'https://oauth2.googleapis.com/token') {
+          return new Response(JSON.stringify({ access_token: 'mock-oauth-token', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url === 'https://example.googleapis.com/v1/err-json') {
+          return new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), {
+            status: 429,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url === 'https://example.googleapis.com/v1/err-raw') {
+          return new Response(longRawError, { status: 502 });
+        }
+        if (url === 'https://www.googleapis.com/webmasters/v3/sites') {
+          return new Response(JSON.stringify({ error: { message: 'GSC forbidden' } }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.startsWith('https://analyticsadmin.googleapis.com/v1beta/properties/')) {
+          return new Response(JSON.stringify({ error: { message: 'GA4 denied' } }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.startsWith('https://script.googleapis.com/v1/projects/')) {
+          return new Response(JSON.stringify({ error: { message: 'Script not found' } }), {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        throw new Error(`Unexpected external fetch URL: ${url}`);
+      },
+      async () => {
+        await assert.rejects(
+          () =>
+            googleAuthedJsonFetch(
+              'https://example.googleapis.com/v1/err-json',
+              {},
+              { getToken: async () => 'tok', errorPrefix: 'Custom API error' },
+            ),
+          /^Error: Custom API error \(HTTP 429\): Quota exceeded$/,
+        );
+
+        await assert.rejects(
+          () =>
+            googleAuthedJsonFetch(
+              'https://example.googleapis.com/v1/err-raw',
+              {},
+              { getToken: async () => 'tok', errorPrefix: 'Custom API error' },
+            ),
+          (err) => {
+            assert.equal(err.message, `Custom API error (HTTP 502): ${'E'.repeat(400)}`);
+            return true;
+          },
+        );
+
+        await assert.rejects(
+          () => gscListSites(),
+          /^Error: Google Search Console API error \(HTTP 403\): GSC forbidden$/,
+        );
+
+        await assert.rejects(
+          () => ga4GetPropertySummary('12345'),
+          /^Error: GA4 API error \(HTTP 403\): GA4 denied$/,
+        );
+
+        await assert.rejects(
+          () => gasListVersions('script-123'),
+          /^Error: Google API error \(HTTP 404\): Script not found$/,
+        );
+      },
+    );
+  } finally {
+    if (prevSa === undefined) delete process.env.GA_SERVICE_ACCOUNT_JSON;
+    else process.env.GA_SERVICE_ACCOUNT_JSON = prevSa;
+    if (prevClasp === undefined) delete process.env.CLASPRC_JSON;
+    else process.env.CLASPRC_JSON = prevClasp;
+    clearTokenCache();
+  }
+});
+
+test('gscQueryAnalytics and gscInspectUrl share default Search Console site resolution and missing-site error', async () => {
+  let siteEntries = [];
+  let listSitesCalls = 0;
+
+  await withMockedExternalFetch(
+    async (url, init) => {
+      if (url === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({ access_token: 'mock-gsc-token', expires_in: 3600 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === 'https://www.googleapis.com/webmasters/v3/sites') {
+        listSitesCalls += 1;
+        return new Response(JSON.stringify({ siteEntry: siteEntries }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/searchAnalytics/query')) {
+        return new Response(JSON.stringify({ rows: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect') {
+        const body = JSON.parse(init.body);
+        return new Response(
+          JSON.stringify({
+            inspectionResult: {
+              indexStatusResult: {
+                verdict: 'PASS',
+                coverageState: `Indexed for ${body.siteUrl}`,
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected external fetch URL: ${url}`);
+    },
+    async () => {
+      // 1. Explicit siteUrl is trimmed and does not query gscListSites
+      const explicitQuery = await gscQueryAnalytics({ siteUrl: '  sc-domain:custom.example  ' });
+      const explicitInspect = await gscInspectUrl({ siteUrl: '  sc-domain:custom.example  ' });
+      assert.equal(explicitQuery.siteUrl, 'sc-domain:custom.example');
+      assert.equal(explicitInspect.siteUrl, 'sc-domain:custom.example');
+      assert.equal(listSitesCalls, 0);
+
+      // 2. Default resolution prefers yearly.click over earlier entries
+      siteEntries = [
+        { siteUrl: 'https://other.example/', permissionLevel: 'siteOwner' },
+        { siteUrl: 'sc-domain:yearly.click', permissionLevel: 'siteOwner' },
+      ];
+      const yearlyQuery = await gscQueryAnalytics({ siteUrl: '   ' });
+      const yearlyInspect = await gscInspectUrl({});
+      assert.equal(yearlyQuery.siteUrl, 'sc-domain:yearly.click');
+      assert.equal(yearlyInspect.siteUrl, 'sc-domain:yearly.click');
+      assert.equal(listSitesCalls, 2);
+
+      // 3. Falls back to first site when yearly.click is absent
+      siteEntries = [
+        { siteUrl: 'https://first.example/', permissionLevel: 'siteFullUser' },
+        { siteUrl: 'https://second.example/', permissionLevel: 'siteOwner' },
+      ];
+      const fallbackQuery = await gscQueryAnalytics();
+      const fallbackInspect = await gscInspectUrl();
+      assert.equal(fallbackQuery.siteUrl, 'https://first.example/');
+      assert.equal(fallbackInspect.siteUrl, 'https://first.example/');
+
+      // 4. Empty site list throws the exact same actionable re-auth error for both functions
+      siteEntries = [];
+      let queryErr;
+      let inspectErr;
+      try {
+        await gscQueryAnalytics();
+      } catch (err) {
+        queryErr = err;
+      }
+      try {
+        await gscInspectUrl();
+      } catch (err) {
+        inspectErr = err;
+      }
+      assert.ok(queryErr instanceof Error);
+      assert.ok(inspectErr instanceof Error);
+      assert.equal(queryErr.message, inspectErr.message);
+      assert.match(queryErr.message, /No verified Google Search Console properties found/);
+      assert.match(queryErr.message, /connect_cws\.py --sync/);
+    },
+  );
 });

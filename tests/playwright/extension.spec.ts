@@ -3380,4 +3380,309 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       await calPage.close();
     }
   });
+
+  test('WCAG 2.2 composite ARIA controller & valid accordion headings across all 10 popup and Shadow DOM widgets', async () => {
+    const popupPage = await context.newPage();
+    const calPage = await context.newPage();
+    try {
+      await popupPage.addInitScript(() => {
+        const g = globalThis as any;
+        if (g.chrome && g.chrome.identity) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            value: (_opts: unknown, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('mock-token-a11y');
+              return Promise.resolve({ token: 'mock-token-a11y' });
+            },
+          });
+        }
+      });
+      await popupPage.setViewportSize({ width: 380, height: 600 });
+      await popupPage.emulateMedia({ colorScheme: 'light' });
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'load',
+      });
+
+      const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      await popupPage.evaluate(async (dateStr) => {
+        const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+        await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+        await new Promise<void>((resolve) => chromeApi.storage.sync.clear(() => resolve()));
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set(
+            {
+              autogifter_cached_celebrations: [
+                {
+                  id: 'evt-a11y-1',
+                  title: "Sarah's Birthday",
+                  rawTitle: "Sarah's Birthday",
+                  recipientName: 'Sarah Chen',
+                  celebrationType: 'birthday',
+                  date: dateStr,
+                  daysUntil: 5,
+                  calendarId: 'primary',
+                  calendarName: 'Primary Calendar',
+                },
+                {
+                  id: 'evt-a11y-2',
+                  title: "Alex's Anniversary",
+                  rawTitle: "Alex's Anniversary",
+                  recipientName: 'Alex Rivera',
+                  celebrationType: 'anniversary',
+                  date: dateStr,
+                  daysUntil: 5,
+                  calendarId: 'primary',
+                  calendarName: 'Primary Calendar',
+                },
+              ],
+              autogifter_partner_credentials: {
+                GOODY_PARTNER_ID: 'test-goody-a11y',
+                GIFTCARDS_COM_AFFILIATE_ID: 'test-gc-a11y',
+              },
+            },
+            () => resolve()
+          )
+        );
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.sync.set(
+            {
+              hasConnectedCalendar: true,
+              autogifter_settings: {
+                enabled: true,
+                reminders: [7, 3],
+                alertHour: 11,
+                reminderChannel: 'popup',
+                syncWindowDays: 365,
+                recipientRegion: 'US',
+              },
+            },
+            () => resolve()
+          )
+        );
+      }, futureDate);
+
+      await popupPage.reload({ waitUntil: 'load' });
+      await expect(popupPage.locator('.celebration-card')).toHaveCount(2, { timeout: 5000 });
+
+      // 1. Compact celebration card accordion heading structure: <h3><button> with zero headings nested inside any <button>
+      const headingAudit = await popupPage.evaluate(() => {
+        const triggers = Array.from(document.querySelectorAll('.card-accordion-trigger'));
+        const nestedHeadings = document.querySelectorAll(
+          'button h1, button h2, button h3, button h4, button h5, button h6'
+        );
+        return {
+          triggerCount: triggers.length,
+          allWrappedInH3: triggers.every(
+            (btn) =>
+              btn.parentElement?.tagName === 'H3' &&
+              btn.parentElement.classList.contains('card-accordion-heading')
+          ),
+          nestedHeadingCount: nestedHeadings.length,
+        };
+      });
+      expect(headingAudit.triggerCount).toBe(2);
+      expect(headingAudit.allWrappedInH3).toBe(true);
+      expect(headingAudit.nestedHeadingCount).toBe(0);
+
+      // Helper to verify roving tabindex on a popup radiogroup
+      const assertPopupRadioGroup = async (
+        groupSelector: string,
+        itemSelector: string,
+        expectedCount: number
+      ) => {
+        const items = popupPage.locator(`${groupSelector} ${itemSelector}`);
+        await expect(items).toHaveCount(expectedCount);
+        const initialTabIndexes = await items.evaluateAll((els) =>
+          els.map((el) => el.getAttribute('tabindex'))
+        );
+        expect(initialTabIndexes.filter((t) => t === '0')).toHaveLength(1);
+        expect(initialTabIndexes.filter((t) => t === '-1')).toHaveLength(expectedCount - 1);
+
+        const activeIdx = initialTabIndexes.indexOf('0');
+        await items.nth(activeIdx).focus();
+        await popupPage.keyboard.press('ArrowRight');
+        const nextIdx = (activeIdx + 1) % expectedCount;
+        await expect(items.nth(nextIdx)).toBeFocused();
+        await expect(items.nth(nextIdx)).toHaveAttribute('aria-checked', 'true');
+        await expect(items.nth(nextIdx)).toHaveAttribute('tabindex', '0');
+
+        await popupPage.keyboard.press('Home');
+        await expect(items.nth(0)).toBeFocused();
+        await expect(items.nth(0)).toHaveAttribute('aria-checked', 'true');
+
+        await popupPage.keyboard.press('End');
+        await expect(items.nth(expectedCount - 1)).toBeFocused();
+        await expect(items.nth(expectedCount - 1)).toHaveAttribute('aria-checked', 'true');
+      };
+
+      // Helper to verify roving tabindex, keyboard navigation, and complete ARIA panel wiring on a popup tablist
+      const assertPopupTabList = async (
+        tablistSelector: string,
+        tabSelector: string,
+        expectedCount: number
+      ) => {
+        const tablist = popupPage.locator(tablistSelector).first();
+        await expect(tablist).toHaveAttribute('role', 'tablist');
+        const hasName = await tablist.evaluate((el) =>
+          Boolean(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby'))
+        );
+        expect(hasName).toBe(true);
+
+        const tabs = tablist.locator(tabSelector);
+        await expect(tabs).toHaveCount(expectedCount);
+
+        const panelWiringOk = await tabs.evaluateAll((els) =>
+          els.every((tab) => {
+            const tabId = tab.id;
+            const controlsId = tab.getAttribute('aria-controls');
+            if (!tabId || !controlsId) return false;
+            const panel = document.getElementById(controlsId);
+            return (
+              Boolean(panel) &&
+              panel!.getAttribute('role') === 'tabpanel' &&
+              panel!.getAttribute('aria-labelledby') === tabId
+            );
+          })
+        );
+        expect(panelWiringOk).toBe(true);
+
+        const initialTabIndexes = await tabs.evaluateAll((els) =>
+          els.map((el) => el.getAttribute('tabindex'))
+        );
+        expect(initialTabIndexes.filter((t) => t === '0')).toHaveLength(1);
+        expect(initialTabIndexes.filter((t) => t === '-1')).toHaveLength(expectedCount - 1);
+
+        const activeIdx = initialTabIndexes.indexOf('0');
+        await tabs.nth(activeIdx).focus();
+        await popupPage.keyboard.press('ArrowRight');
+        const nextIdx = (activeIdx + 1) % expectedCount;
+        await expect(tabs.nth(nextIdx)).toBeFocused();
+        await expect(tabs.nth(nextIdx)).toHaveAttribute('aria-selected', 'true');
+        await expect(tabs.nth(nextIdx)).toHaveAttribute('tabindex', '0');
+
+        await popupPage.keyboard.press('End');
+        await expect(tabs.nth(expectedCount - 1)).toBeFocused();
+        await popupPage.keyboard.press('Home');
+        await expect(tabs.nth(0)).toBeFocused();
+      };
+
+      // 2. Settings drawer: #syncWindowGroup and #reminderChannelGroup
+      await popupPage.locator('#settingsToggleBtn').click();
+      await expect(popupPage.locator('#settingsDrawer')).toBeVisible();
+      await assertPopupRadioGroup('#syncWindowGroup', '.sync-window-btn', 3);
+
+      await popupPage.locator('#remindersToggle').click();
+      await expect(popupPage.locator('#reminderChannelGroup')).toBeVisible();
+      await assertPopupRadioGroup('#reminderChannelGroup', '.reminder-channel-btn', 3);
+      await popupPage.locator('#closeSettingsBtn').click();
+
+      // 3. Quick Add card: .creator-tabs and #quickAddOccasionGroup
+      await popupPage.locator('#toggleQuickAddBtn').click();
+      await expect(popupPage.locator('#celebrationCreatorCard')).toBeVisible();
+      await assertPopupTabList('.creator-tabs', '.creator-tab-btn', 2);
+      await assertPopupRadioGroup('#quickAddOccasionGroup', '.occasion-pill-btn', 3);
+      await popupPage.locator('#toggleQuickAddBtn').click();
+
+      // 4. Expanded celebration card: .card-subtabs, .popup-address-mode-toggle, .popup-gift-tabs, .popup-addressless-budget-row
+      await popupPage.locator('.celebration-card .card-accordion-trigger').first().click();
+      await assertPopupTabList('.card-subtabs', '.card-subtab-btn', 2);
+
+      // Switch to Gifts subtab
+      await popupPage.locator('.card-subtab-btn[data-subtab="gifts"]').first().click();
+      await assertPopupTabList('.popup-address-mode-toggle', '.popup-address-mode-btn', 2);
+      await assertPopupTabList('.popup-gift-tabs', '.popup-gift-tab', 3);
+
+      // Switch to No Address Needed tab and test .popup-addressless-budget-row
+      await popupPage.locator('.popup-address-mode-btn[data-mode="no_address"]').first().click();
+      await assertPopupRadioGroup('.popup-addressless-budget-row', '.popup-addressless-chip', 4);
+
+      // 5. Google Calendar Shadow DOM modal: .autogifter-tabs-row & .autogifter-addressless-budget-row + keyboard isolation
+      await calPage.setViewportSize({ width: 1280, height: 800 });
+      await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'domcontentloaded',
+      });
+      const sarahBadge = calPage.locator(
+        'button.autogifter-badge[data-autogifter-for="evt-sarah-bday"]'
+      );
+      await expect(sarahBadge).toBeVisible({ timeout: 8000 });
+      await sarahBadge.click();
+
+      const modal = calPage.locator('#autogifter-modal');
+      await expect(modal).toBeVisible({ timeout: 5000 });
+
+      // Attach host document keydown spy to verify Shadow DOM keystroke isolation
+      await calPage.evaluate(() => {
+        (window as any).__hostKeysReceived = [];
+        document.addEventListener('keydown', (e) => {
+          (window as any).__hostKeysReceived.push(e.key);
+        });
+      });
+
+      // Verify .autogifter-tabs-row panel wiring & keyboard navigation
+      const modalTabsWiring = await calPage.evaluate(() => {
+        const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+        if (!root) return null;
+        const tablist = root.querySelector('.autogifter-tabs-row');
+        const tabs = Array.from(root.querySelectorAll('.autogifter-tabs-row [role="tab"]'));
+        return {
+          hasLabel: Boolean(tablist?.getAttribute('aria-label')),
+          tabCount: tabs.length,
+          allPanelsWired: tabs.every((tab) => {
+            const controls = tab.getAttribute('aria-controls');
+            const panel = controls ? root.getElementById(controls) : null;
+            return (
+              Boolean(tab.id) &&
+              Boolean(panel) &&
+              panel!.getAttribute('role') === 'tabpanel' &&
+              panel!.getAttribute('aria-labelledby') === tab.id
+            );
+          }),
+        };
+      });
+      expect(modalTabsWiring).not.toBeNull();
+      expect(modalTabsWiring!.hasLabel).toBe(true);
+      expect(modalTabsWiring!.tabCount).toBe(4);
+      expect(modalTabsWiring!.allPanelsWired).toBe(true);
+
+      const allTab = modal.locator('#autogifter-tab-all');
+      const addrTab = modal.locator('#autogifter-tab-addressless');
+      await allTab.focus();
+      await calPage.keyboard.press('End');
+      await expect(addrTab).toBeFocused();
+      await expect(addrTab).toHaveAttribute('aria-selected', 'true');
+      await expect(addrTab).toHaveAttribute('tabindex', '0');
+
+      // Verify .autogifter-addressless-budget-row roving tabindex & Arrow/Home/End navigation
+      const modalBudgetChips = modal.locator(
+        '.autogifter-addressless-budget-row .autogifter-addressless-chip'
+      );
+      await expect(modalBudgetChips).toHaveCount(4);
+      const modalBudgetTabIndexes = await modalBudgetChips.evaluateAll((els) =>
+        els.map((el) => el.getAttribute('tabindex'))
+      );
+      expect(modalBudgetTabIndexes.filter((t) => t === '0')).toHaveLength(1);
+      expect(modalBudgetTabIndexes.filter((t) => t === '-1')).toHaveLength(3);
+
+      const activeModalBudgetIdx = modalBudgetTabIndexes.indexOf('0');
+      await modalBudgetChips.nth(activeModalBudgetIdx).focus();
+      await calPage.keyboard.press('ArrowRight');
+      const nextModalBudgetIdx = (activeModalBudgetIdx + 1) % 4;
+      await expect(modalBudgetChips.nth(nextModalBudgetIdx)).toBeFocused();
+      await expect(modalBudgetChips.nth(nextModalBudgetIdx)).toHaveAttribute(
+        'aria-checked',
+        'true'
+      );
+      await calPage.keyboard.press('Home');
+      await expect(modalBudgetChips.nth(0)).toBeFocused();
+      await calPage.keyboard.press('End');
+      await expect(modalBudgetChips.nth(3)).toBeFocused();
+
+      // Verify Arrow/Home/End keystrokes did NOT leak to host Google Calendar document
+      const leakedKeys = await calPage.evaluate(() => (window as any).__hostKeysReceived || []);
+      expect(leakedKeys).toEqual([]);
+    } finally {
+      await popupPage.close();
+      await calPage.close();
+    }
+  });
 });

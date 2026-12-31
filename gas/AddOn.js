@@ -10,7 +10,7 @@
  * - Renders personalized greeting with 1-tap WhatsApp and Email deep-links
  */
 
-/* global CardService, Calendar, PropertiesService, ScriptApp, LockService, Observability, Utilities */
+/* global CardService, Calendar, CacheService, PropertiesService, ScriptApp, LockService, Observability, Session, Utilities */
 
 var MANUAL_SYNC_BUDGET_MS = 3500;
 var MANUAL_SYNC_MAX_ENRICH = 10;
@@ -118,6 +118,22 @@ function getObservability() {
     }
   }
   return null;
+}
+
+/**
+ * Computes UTF-8 byte length of a string by delegating to Observability.utf8ByteLength
+ * with a conservative UTF-16 fallback when Observability is unavailable.
+ *
+ * @param {string} str
+ * @return {number}
+ */
+function getUtf8ByteLength(str) {
+  if (!str) return 0;
+  var obs = getObservability();
+  if (obs && typeof obs.utf8ByteLength === 'function') {
+    return obs.utf8ByteLength(str);
+  }
+  return String(str).length * 2;
 }
 
 function logAddOnInfo(message, meta) {
@@ -252,17 +268,80 @@ function getBatchSyncHelper() {
   return helper;
 }
 
+var PRIMARY_CALENDAR_META_CACHE_KEY = 'autogifter_primary_calendar_meta_v1';
+
+/**
+ * Resolves the ReminderHelper module in both Node.js and Google Apps Script.
+ *
+ * @return {Object|null}
+ */
+function getReminderHelper() {
+  return _reminderHelper || (typeof ReminderHelper !== 'undefined' ? ReminderHelper : null);
+}
+
+/**
+ * Shared primary calendar metadata lookup helper.
+ * Checks module memory first, then CacheService.getUserCache() (1-hour TTL),
+ * before fetching only `id` and `timeZone` via a single masked
+ * Calendar.CalendarList.get('primary', { fields: 'id,timeZone' }) RPC.
+ *
+ * @param {{ requireId?: boolean }} [options]
+ * @return {{ id?: string, timeZone?: string, idChecked?: boolean }|null}
+ */
+function getPrimaryCalendarMetadata(options) {
+  var helper = getReminderHelper();
+  if (helper && typeof helper.getPrimaryCalendarMetadata === 'function') {
+    return helper.getPrimaryCalendarMetadata(options);
+  }
+  return null;
+}
+
+/**
+ * Clears cached primary calendar identity and timezone from module memory and UserCache.
+ */
+function clearPrimaryCalendarMetadataCache() {
+  var helper = getReminderHelper();
+  if (helper && typeof helper.resetCache === 'function') {
+    helper.resetCache();
+  }
+  try {
+    if (
+      typeof CacheService !== 'undefined' &&
+      CacheService &&
+      typeof CacheService.getUserCache === 'function'
+    ) {
+      var userCache = CacheService.getUserCache();
+      if (userCache && typeof userCache.remove === 'function') {
+        var cacheKey =
+          (helper && helper.PRIMARY_CALENDAR_META_CACHE_KEY) || PRIMARY_CALENDAR_META_CACHE_KEY;
+        userCache.remove(cacheKey);
+      }
+    }
+  } catch (_) {}
+}
+
 /**
  * Resolves the user's primary Google Calendar timezone with fallback to Session.getScriptTimeZone().
  *
  * @return {string}
  */
 function resolveUserTimeZone() {
-  var helper = _reminderHelper || (typeof ReminderHelper !== 'undefined' ? ReminderHelper : null);
+  var helper = getReminderHelper();
   if (helper && typeof helper.resolveUserTimeZone === 'function') {
     return helper.resolveUserTimeZone();
   }
   return 'Etc/UTC';
+}
+
+var _wallClockFormatterCache = Object.create(null);
+var _v3EventDateFormatterCache = Object.create(null);
+
+/**
+ * Clears module-level Intl.DateTimeFormat caches (intended for test isolation).
+ */
+function resetFormatterCaches() {
+  _wallClockFormatterCache = Object.create(null);
+  _v3EventDateFormatterCache = Object.create(null);
 }
 
 /**
@@ -283,16 +362,20 @@ function getLocalWallClockDate(date, timeZone) {
 
   try {
     if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-      var formatter = new Intl.DateTimeFormat('en-US', {
-        timeZone: tz,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hourCycle: 'h23',
-      });
+      var formatter = _wallClockFormatterCache[tz];
+      if (!formatter) {
+        formatter = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hourCycle: 'h23',
+        });
+        _wallClockFormatterCache[tz] = formatter;
+      }
       var parts = formatter.formatToParts(baseDate);
       var year = NaN;
       var month = NaN;
@@ -440,12 +523,17 @@ function getV3EventDateString(event, timeZone) {
   } catch (_) {}
   try {
     if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-      var parts = new Intl.DateTimeFormat('en-US', {
-        timeZone: tz,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).formatToParts(d);
+      var formatter = _v3EventDateFormatterCache[tz];
+      if (!formatter) {
+        formatter = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        });
+        _v3EventDateFormatterCache[tz] = formatter;
+      }
+      var parts = formatter.formatToParts(d);
       var y = '';
       var m = '';
       var day = '';
@@ -698,15 +786,9 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
  * @return {number}
  */
 function normalizeAlertHour(hour) {
-  if (hour === null || hour === undefined || hour === '') {
-    return 11;
-  }
-  var n = Number(hour);
-  if (isFinite(n)) {
-    var rounded = Math.round(n);
-    if (rounded >= 0 && rounded <= 23) {
-      return rounded;
-    }
+  var helper = getReminderHelper();
+  if (helper && typeof helper.normalizeAlertHour === 'function') {
+    return helper.normalizeAlertHour(hour);
   }
   return 11;
 }
@@ -882,13 +964,82 @@ function parseIgnoredEventsFromMap(propsMap) {
  * @param {number} [limit]
  * @return {Array<Object>}
  */
+function normalizeGasGiftStatus(status) {
+  var obs = getObservability();
+  if (obs && typeof obs.normalizeGiftStatus === 'function') {
+    return obs.normalizeGiftStatus(status);
+  }
+  var raw = String(status || '')
+    .trim()
+    .toLowerCase();
+  if (raw === 'undone') return 'undone';
+  if (raw === 'sent' || !raw) return 'ordered';
+  if (raw === 'ordered' || raw === 'shipped' || raw === 'delivered' || raw === 'thanked') {
+    return raw;
+  }
+  return 'ordered';
+}
+
+function sanitizeGasHttpsUrl(url, maxLen) {
+  var obs = getObservability();
+  if (obs && typeof obs.sanitizeHttpsGiftUrl === 'function') {
+    return obs.sanitizeHttpsGiftUrl(url, maxLen || 200);
+  }
+  if (url === null || url === undefined) return '';
+  var trimmed = String(url).trim();
+  if (!trimmed) return '';
+  var limit = typeof maxLen === 'number' && maxLen > 0 ? maxLen : 200;
+  if (trimmed.length > limit) trimmed = trimmed.slice(0, limit);
+  if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?:[/?#][^\s]*)?$/i.test(trimmed)) {
+    return '';
+  }
+  return trimmed;
+}
+
+function normalizeGasGiftHistoryEntry(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  var copy = {};
+  for (var k in entry) {
+    if (Object.prototype.hasOwnProperty.call(entry, k)) {
+      copy[k] = entry[k];
+    }
+  }
+  copy.status = normalizeGasGiftStatus(entry.status);
+  var cleanTracking = sanitizeGasHttpsUrl(entry.trackingUrl, 200);
+  if (cleanTracking) {
+    copy.trackingUrl = cleanTracking;
+  } else {
+    delete copy.trackingUrl;
+  }
+  var cleanReorder = sanitizeGasHttpsUrl(entry.reorderUrl, 200);
+  if (cleanReorder) {
+    copy.reorderUrl = cleanReorder;
+  } else {
+    delete copy.reorderUrl;
+  }
+  if (entry.thankYouNote) {
+    var cleanNote = String(entry.thankYouNote)
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, 140);
+    if (cleanNote) {
+      copy.thankYouNote = cleanNote;
+    } else {
+      delete copy.thankYouNote;
+    }
+  } else {
+    delete copy.thankYouNote;
+  }
+  return copy;
+}
+
 function parseGiftHistoryFromMap(propsMap, limit) {
   try {
     var raw = propsMap ? propsMap['AUTOGIFTER_GIFT_HISTORY'] : null;
     if (raw) {
       var parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        var reversed = parsed.slice().reverse();
+        var reversed = parsed.slice().reverse().map(normalizeGasGiftHistoryEntry).filter(Boolean);
         if (typeof limit === 'number' && limit > 0) {
           return reversed.slice(0, limit);
         }
@@ -1330,6 +1481,18 @@ function cloneRemindersForSnapshot(reminders) {
   return cloned;
 }
 
+function parseSnapshotIndexFromMap(userPropsMap) {
+  if (!userPropsMap || typeof userPropsMap !== 'object') return [];
+  try {
+    var raw = userPropsMap[SNAPSHOT_INDEX_PROP];
+    if (!raw) return [];
+    var parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
 function readSnapshotIndex(userProps) {
   if (!userProps || typeof userProps.getProperty !== 'function') return [];
   try {
@@ -1383,7 +1546,7 @@ function getEnrichmentSnapshot(calendarId, eventId, preloadedUserProps) {
 function truncateJsonStringToUtf8Bytes(str, maxJsonBytes) {
   if (!str || maxJsonBytes <= 2) return '';
   var text = String(str);
-  if (estimatePropertyUtf8Bytes(JSON.stringify(text)) <= maxJsonBytes) {
+  if (getUtf8ByteLength(JSON.stringify(text)) <= maxJsonBytes) {
     return text;
   }
   var lo = 0;
@@ -1391,7 +1554,7 @@ function truncateJsonStringToUtf8Bytes(str, maxJsonBytes) {
   while (lo < hi) {
     var mid = Math.ceil((lo + hi) / 2);
     var candidate = text.slice(0, mid);
-    if (estimatePropertyUtf8Bytes(JSON.stringify(candidate)) <= maxJsonBytes) {
+    if (getUtf8ByteLength(JSON.stringify(candidate)) <= maxJsonBytes) {
       lo = mid;
     } else {
       hi = mid - 1;
@@ -1416,7 +1579,7 @@ function truncateJsonStringToUtf8Bytes(str, maxJsonBytes) {
  */
 function boundSnapshotRecordToBytes(record, maxBytes) {
   var serialized = JSON.stringify(record);
-  if (estimatePropertyUtf8Bytes(serialized) <= maxBytes) {
+  if (getUtf8ByteLength(serialized) <= maxBytes) {
     return serialized;
   }
 
@@ -1430,13 +1593,12 @@ function boundSnapshotRecordToBytes(record, maxBytes) {
     originalDescription: '',
     masterOriginalDescription: record.masterOriginalDescription !== null ? '' : null,
   });
-  var baseBytes = estimatePropertyUtf8Bytes(JSON.stringify(shell));
+  var baseBytes = getUtf8ByteLength(JSON.stringify(shell));
   var remaining = Math.max(0, maxBytes - baseBytes);
 
   if (hasOrig && hasMaster) {
-    var origJsonExtra = estimatePropertyUtf8Bytes(JSON.stringify(record.originalDescription)) - 2;
-    var masterJsonExtra =
-      estimatePropertyUtf8Bytes(JSON.stringify(record.masterOriginalDescription)) - 2;
+    var origJsonExtra = getUtf8ByteLength(JSON.stringify(record.originalDescription)) - 2;
+    var masterJsonExtra = getUtf8ByteLength(JSON.stringify(record.masterOriginalDescription)) - 2;
     var half = Math.floor(remaining / 2);
     var origBudget;
     var masterBudget;
@@ -1471,7 +1633,7 @@ function boundSnapshotRecordToBytes(record, maxBytes) {
   }
 
   serialized = JSON.stringify(record);
-  if (estimatePropertyUtf8Bytes(serialized) > maxBytes) {
+  if (getUtf8ByteLength(serialized) > maxBytes) {
     record.originalDescription = '';
     if (record.masterOriginalDescription !== null) {
       record.masterOriginalDescription = '';
@@ -1480,6 +1642,293 @@ function boundSnapshotRecordToBytes(record, maxBytes) {
   }
   return serialized;
 }
+
+/**
+ * Builds a merged enrichment snapshot record, never overwriting original pre-enrichment
+ * descriptions or reminders when a prior snapshot already exists.
+ *
+ * @param {string} calendarId
+ * @param {string} eventId
+ * @param {Object} snapshotData
+ * @param {Object|null} existing
+ * @return {Object}
+ */
+function buildEnrichmentSnapshotRecord(calendarId, eventId, snapshotData, existing) {
+  var key = buildSnapshotKey(calendarId, eventId);
+  var data = snapshotData || {};
+
+  return existing
+    ? {
+        key: key,
+        calendarId: existing.calendarId || String(calendarId || 'primary'),
+        eventId: existing.eventId || String(eventId),
+        originalDescription:
+          typeof existing.originalDescription === 'string'
+            ? existing.originalDescription
+            : String(data.originalDescription || ''),
+        originalReminders:
+          existing.originalReminders !== undefined
+            ? existing.originalReminders
+            : cloneRemindersForSnapshot(data.originalReminders),
+        recurringEventId: existing.recurringEventId || data.recurringEventId || null,
+        masterOriginalDescription:
+          typeof existing.masterOriginalDescription === 'string'
+            ? existing.masterOriginalDescription
+            : typeof data.masterOriginalDescription === 'string'
+              ? data.masterOriginalDescription
+              : null,
+        masterOriginalReminders:
+          existing.masterOriginalReminders !== undefined
+            ? existing.masterOriginalReminders
+            : cloneRemindersForSnapshot(data.masterOriginalReminders),
+        companionEventId: data.companionEventId || existing.companionEventId || null,
+        companionCalendarId:
+          data.companionCalendarId ||
+          existing.companionCalendarId ||
+          (data.companionEventId ? 'primary' : null),
+        isReadOnlySource: Boolean(existing.isReadOnlySource || data.isReadOnlySource),
+        updatedAt: Date.now(),
+      }
+    : {
+        key: key,
+        calendarId: String(calendarId || 'primary'),
+        eventId: String(eventId),
+        originalDescription: String(data.originalDescription || ''),
+        originalReminders: cloneRemindersForSnapshot(data.originalReminders),
+        recurringEventId: data.recurringEventId || null,
+        masterOriginalDescription:
+          typeof data.masterOriginalDescription === 'string'
+            ? data.masterOriginalDescription
+            : null,
+        masterOriginalReminders: cloneRemindersForSnapshot(data.masterOriginalReminders),
+        companionEventId: data.companionEventId || null,
+        companionCalendarId: data.companionCalendarId || (data.companionEventId ? 'primary' : null),
+        isReadOnlySource: Boolean(data.isReadOnlySource),
+        updatedAt: Date.now(),
+      };
+}
+
+/**
+ * In-memory batch context for enrichment snapshots during manual and weekly sync loops.
+ * Reads existing snapshot records and the LRU index from a bulk-loaded UserProperties map
+ * with zero per-event getProperty RPCs, stages updates/evictions in memory, and flushes all
+ * staged records plus the updated index in a single setProperties(pendingWrites, false) RPC.
+ *
+ * @param {Object<string, string>|null} [preloadedUserProps]
+ */
+function SnapshotBatchContext(preloadedUserProps) {
+  this._hasBulkMap = Boolean(preloadedUserProps && typeof preloadedUserProps === 'object');
+  this._records = {};
+  this._persistedKeys = {};
+  this._pendingWrites = {};
+  this._evictedKeys = {};
+  this._dirty = false;
+
+  if (this._hasBulkMap) {
+    this._index = parseSnapshotIndexFromMap(preloadedUserProps).slice();
+    var propKeys = Object.keys(preloadedUserProps);
+    for (var i = 0; i < propKeys.length; i++) {
+      var propName = propKeys[i];
+      if (propName.indexOf(SNAPSHOT_PROP_PREFIX) === 0) {
+        var snapKey = propName.slice(SNAPSHOT_PROP_PREFIX.length);
+        var rawVal = preloadedUserProps[propName];
+        if (rawVal !== undefined && rawVal !== null && rawVal !== '') {
+          this._records[snapKey] = String(rawVal);
+          this._persistedKeys[snapKey] = true;
+        }
+      }
+    }
+  } else {
+    var fallbackProps =
+      typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties
+        ? PropertiesService.getUserProperties()
+        : null;
+    this._index = fallbackProps ? readSnapshotIndex(fallbackProps) : [];
+    for (var j = 0; j < this._index.length; j++) {
+      this._persistedKeys[this._index[j]] = true;
+    }
+  }
+}
+
+SnapshotBatchContext.prototype.getSnapshot = function (calendarId, eventId) {
+  if (!eventId) return null;
+  var key = buildSnapshotKey(calendarId, eventId);
+  var raw = Object.prototype.hasOwnProperty.call(this._records, key)
+    ? this._records[key]
+    : undefined;
+  if (raw === undefined && !this._hasBulkMap) {
+    var loaded = getEnrichmentSnapshot(calendarId, eventId);
+    if (loaded) {
+      this._records[key] = JSON.stringify(loaded);
+      this._persistedKeys[key] = true;
+    } else {
+      this._records[key] = null;
+    }
+    return loaded;
+  }
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return null;
+  }
+};
+
+SnapshotBatchContext.prototype.stageSnapshot = function (
+  calendarId,
+  eventId,
+  snapshotData,
+  existingSnapshot
+) {
+  if (!eventId) return null;
+  var key = buildSnapshotKey(calendarId, eventId);
+  var existing =
+    existingSnapshot !== undefined ? existingSnapshot : this.getSnapshot(calendarId, eventId);
+  var record = buildEnrichmentSnapshotRecord(calendarId, eventId, snapshotData, existing);
+  var serializedRecord = boundSnapshotRecordToBytes(record, MAX_SNAPSHOT_PROPERTY_BYTES);
+
+  this._records[key] = serializedRecord;
+  this._pendingWrites[SNAPSHOT_PROP_PREFIX + key] = serializedRecord;
+  delete this._evictedKeys[key];
+
+  var nextIndex = [];
+  for (var i = 0; i < this._index.length; i++) {
+    if (this._index[i] !== key) {
+      nextIndex.push(this._index[i]);
+    }
+  }
+  nextIndex.push(key);
+  this._index = nextIndex;
+
+  while (this._index.length > MAX_ENRICHMENT_SNAPSHOTS) {
+    var evictedKey = this._index.shift();
+    if (evictedKey) {
+      delete this._records[evictedKey];
+      delete this._pendingWrites[SNAPSHOT_PROP_PREFIX + evictedKey];
+      if (this._persistedKeys[evictedKey]) {
+        this._evictedKeys[evictedKey] = true;
+      }
+    }
+  }
+
+  // Enforce total snapshot storage cap (~450 KB) in memory without RPCs
+  var entrySizes = {};
+  var totalSnapshotBytes = 0;
+  for (var idx = 0; idx < this._index.length; idx++) {
+    var entryKey = this._index[idx];
+    var propName = SNAPSHOT_PROP_PREFIX + entryKey;
+    var rawVal = this._records[entryKey];
+    var bytes = rawVal ? getUtf8ByteLength(propName) + getUtf8ByteLength(rawVal) : 0;
+    entrySizes[entryKey] = bytes;
+    totalSnapshotBytes += bytes;
+  }
+
+  while (this._index.length > 1 && totalSnapshotBytes > MAX_SNAPSHOT_TOTAL_BYTES) {
+    var quotaEvictedKey = this._index.shift();
+    totalSnapshotBytes -= entrySizes[quotaEvictedKey] || 0;
+    if (quotaEvictedKey) {
+      delete this._records[quotaEvictedKey];
+      delete this._pendingWrites[SNAPSHOT_PROP_PREFIX + quotaEvictedKey];
+      if (this._persistedKeys[quotaEvictedKey]) {
+        this._evictedKeys[quotaEvictedKey] = true;
+      }
+    }
+  }
+
+  this._dirty = true;
+  return record;
+};
+
+SnapshotBatchContext.prototype.flush = function () {
+  if (!this._dirty) {
+    return { flushedCount: 0, evictedCount: 0 };
+  }
+  try {
+    if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
+      return { flushedCount: 0, evictedCount: 0 };
+    }
+    var userProps = PropertiesService.getUserProperties();
+    var pendingWrites = {};
+    var stagedKeys = Object.keys(this._pendingWrites);
+    for (var i = 0; i < stagedKeys.length; i++) {
+      pendingWrites[stagedKeys[i]] = this._pendingWrites[stagedKeys[i]];
+    }
+    pendingWrites[SNAPSHOT_INDEX_PROP] = JSON.stringify(this._index);
+
+    var persisted = false;
+    while (!persisted) {
+      try {
+        if (typeof userProps.setProperties === 'function') {
+          userProps.setProperties(pendingWrites, false);
+        } else {
+          var fallbackKeys = Object.keys(pendingWrites);
+          for (var fi = 0; fi < fallbackKeys.length; fi++) {
+            userProps.setProperty(fallbackKeys[fi], pendingWrites[fallbackKeys[fi]]);
+          }
+        }
+        persisted = true;
+      } catch (writeErr) {
+        if (this._index.length > 1) {
+          var oldestKey = this._index.shift();
+          if (oldestKey) {
+            delete this._records[oldestKey];
+            delete pendingWrites[SNAPSHOT_PROP_PREFIX + oldestKey];
+            delete this._pendingWrites[SNAPSHOT_PROP_PREFIX + oldestKey];
+            if (this._persistedKeys[oldestKey]) {
+              this._evictedKeys[oldestKey] = true;
+            }
+            if (typeof userProps.deleteProperty === 'function') {
+              try {
+                userProps.deleteProperty(SNAPSHOT_PROP_PREFIX + oldestKey);
+                delete this._evictedKeys[oldestKey];
+                delete this._persistedKeys[oldestKey];
+              } catch (_) {}
+            }
+            pendingWrites[SNAPSHOT_INDEX_PROP] = JSON.stringify(this._index);
+          }
+        } else {
+          throw writeErr;
+        }
+      }
+    }
+
+    var flushedKeys = Object.keys(pendingWrites);
+    var flushedCount = 0;
+    for (var pi = 0; pi < flushedKeys.length; pi++) {
+      var fk = flushedKeys[pi];
+      if (fk.indexOf(SNAPSHOT_PROP_PREFIX) === 0) {
+        this._persistedKeys[fk.slice(SNAPSHOT_PROP_PREFIX.length)] = true;
+        flushedCount++;
+      }
+    }
+
+    var evictedList = Object.keys(this._evictedKeys);
+    var evictedCount = 0;
+    if (typeof userProps.deleteProperty === 'function') {
+      for (var ei = 0; ei < evictedList.length; ei++) {
+        var evKey = evictedList[ei];
+        try {
+          userProps.deleteProperty(SNAPSHOT_PROP_PREFIX + evKey);
+          delete this._persistedKeys[evKey];
+          evictedCount++;
+        } catch (_) {}
+      }
+    }
+
+    this._pendingWrites = {};
+    this._evictedKeys = {};
+    this._dirty = false;
+    return { flushedCount: flushedCount, evictedCount: evictedCount };
+  } catch (err) {
+    logAddOnError(
+      'AddOn:SnapshotBatchContext.flush',
+      '[Auto-Gifter] Note flushing batched enrichment snapshots: ' + err,
+      {},
+      err
+    );
+    return { flushedCount: 0, evictedCount: 0 };
+  }
+};
 
 /**
  * Persists a pre-enrichment snapshot in PropertiesService.getUserProperties()
@@ -1491,9 +1940,17 @@ function boundSnapshotRecordToBytes(record, maxBytes) {
  * @param {string} calendarId
  * @param {string} eventId
  * @param {Object} snapshotData
+ * @param {Object|null} [existingSnapshot] Optional already-read snapshot (pass null if confirmed absent)
+ * @param {Object<string, string>|null} [preloadedUserProps] Optional bulk-loaded UserProperties map
  * @return {Object|null}
  */
-function saveEnrichmentSnapshot(calendarId, eventId, snapshotData) {
+function saveEnrichmentSnapshot(
+  calendarId,
+  eventId,
+  snapshotData,
+  existingSnapshot,
+  preloadedUserProps
+) {
   if (!eventId) return null;
   try {
     if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
@@ -1501,63 +1958,19 @@ function saveEnrichmentSnapshot(calendarId, eventId, snapshotData) {
     }
     var userProps = PropertiesService.getUserProperties();
     var key = buildSnapshotKey(calendarId, eventId);
-    var existing = getEnrichmentSnapshot(calendarId, eventId);
-    var data = snapshotData || {};
-
-    var record = existing
-      ? {
-          key: key,
-          calendarId: existing.calendarId || String(calendarId || 'primary'),
-          eventId: existing.eventId || String(eventId),
-          originalDescription:
-            typeof existing.originalDescription === 'string'
-              ? existing.originalDescription
-              : String(data.originalDescription || ''),
-          originalReminders:
-            existing.originalReminders !== undefined
-              ? existing.originalReminders
-              : cloneRemindersForSnapshot(data.originalReminders),
-          recurringEventId: existing.recurringEventId || data.recurringEventId || null,
-          masterOriginalDescription:
-            typeof existing.masterOriginalDescription === 'string'
-              ? existing.masterOriginalDescription
-              : typeof data.masterOriginalDescription === 'string'
-                ? data.masterOriginalDescription
-                : null,
-          masterOriginalReminders:
-            existing.masterOriginalReminders !== undefined
-              ? existing.masterOriginalReminders
-              : cloneRemindersForSnapshot(data.masterOriginalReminders),
-          companionEventId: data.companionEventId || existing.companionEventId || null,
-          companionCalendarId:
-            data.companionCalendarId ||
-            existing.companionCalendarId ||
-            (data.companionEventId ? 'primary' : null),
-          isReadOnlySource: Boolean(existing.isReadOnlySource || data.isReadOnlySource),
-          updatedAt: Date.now(),
-        }
-      : {
-          key: key,
-          calendarId: String(calendarId || 'primary'),
-          eventId: String(eventId),
-          originalDescription: String(data.originalDescription || ''),
-          originalReminders: cloneRemindersForSnapshot(data.originalReminders),
-          recurringEventId: data.recurringEventId || null,
-          masterOriginalDescription:
-            typeof data.masterOriginalDescription === 'string'
-              ? data.masterOriginalDescription
-              : null,
-          masterOriginalReminders: cloneRemindersForSnapshot(data.masterOriginalReminders),
-          companionEventId: data.companionEventId || null,
-          companionCalendarId:
-            data.companionCalendarId || (data.companionEventId ? 'primary' : null),
-          isReadOnlySource: Boolean(data.isReadOnlySource),
-          updatedAt: Date.now(),
-        };
+    var hasBulkMap = Boolean(preloadedUserProps && typeof preloadedUserProps === 'object');
+    var existing =
+      existingSnapshot !== undefined
+        ? existingSnapshot
+        : getEnrichmentSnapshot(calendarId, eventId, hasBulkMap ? preloadedUserProps : undefined);
+    var record = buildEnrichmentSnapshotRecord(calendarId, eventId, snapshotData, existing);
 
     var serializedRecord = boundSnapshotRecordToBytes(record, MAX_SNAPSHOT_PROPERTY_BYTES);
 
-    var index = readSnapshotIndex(userProps).filter(function (k) {
+    var currentIndex = hasBulkMap
+      ? parseSnapshotIndexFromMap(preloadedUserProps)
+      : readSnapshotIndex(userProps);
+    var index = currentIndex.filter(function (k) {
       return k !== key;
     });
     index.push(key);
@@ -1574,15 +1987,12 @@ function saveEnrichmentSnapshot(calendarId, eventId, snapshotData) {
     // Enforce total snapshot storage cap (~450 KB) by evicting oldest snapshots first
     var entrySizes = {};
     var totalSnapshotBytes =
-      estimatePropertyUtf8Bytes(SNAPSHOT_PROP_PREFIX + key) +
-      estimatePropertyUtf8Bytes(serializedRecord);
+      getUtf8ByteLength(SNAPSHOT_PROP_PREFIX + key) + getUtf8ByteLength(serializedRecord);
     for (var idx = 0; idx < index.length - 1; idx++) {
       var existingKey = index[idx];
       var propName = SNAPSHOT_PROP_PREFIX + existingKey;
-      var rawVal = userProps.getProperty(propName);
-      var bytes = rawVal
-        ? estimatePropertyUtf8Bytes(propName) + estimatePropertyUtf8Bytes(rawVal)
-        : 0;
+      var rawVal = hasBulkMap ? preloadedUserProps[propName] : userProps.getProperty(propName);
+      var bytes = rawVal ? getUtf8ByteLength(propName) + getUtf8ByteLength(rawVal) : 0;
       entrySizes[existingKey] = bytes;
       totalSnapshotBytes += bytes;
     }
@@ -1694,29 +2104,6 @@ var IGNORED_EVENTS_PROP_KEY = 'autogifter_ignored_events';
 var MAX_IGNORED_EVENTS_PROP = 50;
 var MAX_IGNORED_PROPERTY_BYTES = 7500;
 
-function estimatePropertyUtf8Bytes(str) {
-  if (!str) return 0;
-  var text = String(str);
-  try {
-    if (typeof Utilities !== 'undefined' && Utilities && typeof Utilities.newBlob === 'function') {
-      return Utilities.newBlob(text).getBytes().length;
-    }
-    if (
-      typeof globalThis !== 'undefined' &&
-      globalThis.Buffer &&
-      typeof globalThis.Buffer.byteLength === 'function'
-    ) {
-      return globalThis.Buffer.byteLength(text, 'utf8');
-    }
-    if (typeof globalThis !== 'undefined' && typeof globalThis.TextEncoder === 'function') {
-      return new globalThis.TextEncoder().encode(text).length;
-    }
-  } catch (_) {
-    // Fall back to conservative UTF-16 estimate below
-  }
-  return text.length * 2;
-}
-
 function normalizeIgnoredTitle(title) {
   return String(title || '')
     .trim()
@@ -1765,10 +2152,7 @@ function saveIgnoredEvents(list) {
     }
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
       var serialized = JSON.stringify(entries);
-      while (
-        entries.length > 0 &&
-        estimatePropertyUtf8Bytes(serialized) > MAX_IGNORED_PROPERTY_BYTES
-      ) {
+      while (entries.length > 0 && getUtf8ByteLength(serialized) > MAX_IGNORED_PROPERTY_BYTES) {
         entries.shift();
         serialized = JSON.stringify(entries);
       }
@@ -1778,16 +2162,65 @@ function saveIgnoredEvents(list) {
 }
 
 /**
+ * Builds an O(1) lookup index for dismissed (ignored) events keyed by exact ID
+ * and whitespace/case-normalized title.
+ *
+ * @param {Array<Object>|Object} list Raw ignored-events array or an already-built index
+ * @return {{isIgnoredIndex: boolean, isEmpty: boolean, ids: Object<string, boolean>, normalizedTitles: Object<string, boolean>}}
+ */
+function buildIgnoredEventsIndex(list) {
+  if (list && typeof list === 'object' && list.isIgnoredIndex === true) {
+    return list;
+  }
+  var ids = Object.create(null);
+  var normalizedTitles = Object.create(null);
+  var isEmpty = true;
+  if (Array.isArray(list)) {
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      if (!entry) continue;
+      var entryId = entry.id ? String(entry.id).trim() : '';
+      if (entryId) {
+        ids[entryId] = true;
+        isEmpty = false;
+      }
+      var entryNorm = entry.normalizedTitle || normalizeIgnoredTitle(entry.title);
+      if (entryNorm) {
+        normalizedTitles[entryNorm] = true;
+        isEmpty = false;
+      }
+    }
+  }
+  return {
+    isIgnoredIndex: true,
+    isEmpty: isEmpty,
+    ids: ids,
+    normalizedTitles: normalizedTitles,
+  };
+}
+
+/**
  * Checks whether an event ID or title is in the user's dismissed ignore list.
  *
  * @param {string|Object} eventOrId
  * @param {string} [title]
- * @param {Array<Object>} [preloadedList] Optional pre-read ignored events list to avoid repeated property RPCs
+ * @param {Array<Object>|Object} [preloadedList] Optional pre-read ignored events list or prebuilt index to avoid repeated property RPCs and linear scans
  * @return {boolean}
  */
 function isEventIgnored(eventOrId, title, preloadedList) {
-  var list = Array.isArray(preloadedList) ? preloadedList : getIgnoredEvents();
-  if (!list || list.length === 0) return false;
+  var isPrebuiltIndex = Boolean(
+    preloadedList && typeof preloadedList === 'object' && preloadedList.isIgnoredIndex === true
+  );
+  if (isPrebuiltIndex && preloadedList.isEmpty) {
+    return false;
+  }
+  var list = isPrebuiltIndex
+    ? null
+    : Array.isArray(preloadedList)
+      ? preloadedList
+      : getIgnoredEvents();
+  if (!isPrebuiltIndex && (!list || list.length === 0)) return false;
+
   var eventId = '';
   var eventTitle = title || '';
   if (eventOrId && typeof eventOrId === 'object') {
@@ -1797,6 +2230,18 @@ function isEventIgnored(eventOrId, title, preloadedList) {
     eventId = String(eventOrId).trim();
   }
   var baseId = eventId && eventId.indexOf('_') !== -1 ? eventId.split('_')[0] : '';
+
+  if (isPrebuiltIndex) {
+    if (eventId && (preloadedList.ids[eventId] || (baseId && preloadedList.ids[baseId]))) {
+      return true;
+    }
+    var indexedNormTitle = normalizeIgnoredTitle(eventTitle);
+    if (indexedNormTitle && preloadedList.normalizedTitles[indexedNormTitle]) {
+      return true;
+    }
+    return false;
+  }
+
   var normTitle = normalizeIgnoredTitle(eventTitle);
 
   for (var i = 0; i < list.length; i++) {
@@ -2242,18 +2687,14 @@ function mergeEventReminders(existingReminders, desiredEntries, options) {
 }
 
 /**
- * Builds the Calendar API v3 reminders object for configured reminder preferences,
- * preserving any pre-existing email, SMS, or popup overrides on the event.
- * Returns `{ useDefault: false, overrides: [] }` when remindersMuted is true,
- * or null when reminders are empty and not explicitly muted.
+ * Pure parser for polymorphic `(prefs, timeZone)` arguments shared across
+ * reminder payload builders and appliers. Never reads UserProperties.
  *
- * @param {Object} event Calendar v3 Event resource
- * @param {number[]} [reminders]
- * @param {Object|string} [prefs] Optional `{ remindersMuted, alertHour, reminderChannel, timeZone }` or fallback IANA timezone
- * @param {string} [timeZone] Optional fallback IANA timezone (used only when event.start.timeZone is absent)
- * @return {Object|null}
+ * @param {Object|string} [prefs]
+ * @param {string} [timeZone]
+ * @return {{ _parsedReminderArgs: boolean, prefsObj: Object|undefined, fallbackTimeZone: string }}
  */
-function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
+function parseReminderPrefsArg(prefs, timeZone) {
   var fallbackTimeZone = typeof timeZone === 'string' ? timeZone : '';
   var prefsObj = prefs;
   if (typeof prefs === 'string') {
@@ -2267,12 +2708,34 @@ function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
   ) {
     fallbackTimeZone = prefs.timeZone;
   }
-  var resolvedPrefs =
-    prefsObj && typeof prefsObj === 'object'
-      ? prefsObj
-      : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
+  return {
+    _parsedReminderArgs: true,
+    prefsObj: prefsObj && typeof prefsObj === 'object' ? prefsObj : undefined,
+    fallbackTimeZone: fallbackTimeZone,
+  };
+}
+
+/**
+ * Resolves normalized reminder options from polymorphic `(reminders, prefs, timeZone)` arguments.
+ *
+ * @param {number[]} [reminders]
+ * @param {Object|string} [prefs]
+ * @param {string} [timeZone]
+ * @param {{ includeRecipientOverride?: boolean }} [options]
+ * @return {{ prefsObj: Object|undefined, resolvedPrefs: Object, list: number[], isMuted: boolean, alertHour: number, channel: string, fallbackTimeZone: string }}
+ */
+function resolveReminderOptions(reminders, prefs, timeZone, options) {
+  var parsed =
+    prefs && typeof prefs === 'object' && prefs._parsedReminderArgs === true
+      ? prefs
+      : parseReminderPrefsArg(prefs, timeZone);
+  var prefsObj = parsed.prefsObj;
+  var resolvedPrefs = prefsObj
+    ? prefsObj
+    : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
   var recipientOverride = null;
-  if (prefsObj && typeof prefsObj === 'object') {
+  var applyRecipientOverride = !(options && options.includeRecipientOverride === false);
+  if (applyRecipientOverride && prefsObj) {
     if (Array.isArray(prefsObj.recipientReminderDays)) {
       recipientOverride = sanitizeRecipientReminderDays(prefsObj.recipientReminderDays);
     } else if (typeof prefsObj.recipientName === 'string' && prefsObj.recipientName.trim()) {
@@ -2285,30 +2748,65 @@ function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
       : Array.isArray(reminders)
         ? reminders
         : resolvedPrefs.reminders;
-  if (resolvedPrefs.remindersMuted === true) {
-    return {
-      useDefault: false,
-      overrides: [],
-    };
-  }
-  if (!Array.isArray(list) || list.length === 0) {
-    return null;
-  }
-  var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
-  var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
-  var methods = channel === 'both' ? ['popup', 'email'] : [channel];
-  var effectiveTimeZone =
+  return {
+    prefsObj: prefsObj,
+    resolvedPrefs: resolvedPrefs,
+    list: list,
+    isMuted: resolvedPrefs.remindersMuted === true,
+    alertHour: normalizeAlertHour(resolvedPrefs.alertHour),
+    channel: normalizeReminderChannel(resolvedPrefs.reminderChannel),
+    fallbackTimeZone: parsed.fallbackTimeZone,
+  };
+}
+
+/**
+ * Resolves the effective IANA timezone for a Calendar v3 event with optional fallback.
+ *
+ * @param {Object} event
+ * @param {string} [fallbackTimeZone]
+ * @return {string|undefined}
+ */
+function resolveEventEffectiveTimeZone(event, fallbackTimeZone) {
+  return (
     (event &&
       event.start &&
       typeof event.start.timeZone === 'string' &&
       event.start.timeZone.trim()) ||
     (fallbackTimeZone && fallbackTimeZone.trim()) ||
-    undefined;
+    undefined
+  );
+}
+
+/**
+ * Builds the Calendar API v3 reminders object for configured reminder preferences,
+ * preserving any pre-existing email, SMS, or popup overrides on the event.
+ * Returns `{ useDefault: false, overrides: [] }` when remindersMuted is true,
+ * or null when reminders are empty and not explicitly muted.
+ *
+ * @param {Object} event Calendar v3 Event resource
+ * @param {number[]} [reminders]
+ * @param {Object|string} [prefs] Optional `{ remindersMuted, alertHour, reminderChannel, timeZone }` or fallback IANA timezone
+ * @param {string} [timeZone] Optional fallback IANA timezone (used only when event.start.timeZone is absent)
+ * @return {Object|null}
+ */
+function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
+  var opts = resolveReminderOptions(reminders, prefs, timeZone);
+  if (opts.isMuted) {
+    return {
+      useDefault: false,
+      overrides: [],
+    };
+  }
+  if (!Array.isArray(opts.list) || opts.list.length === 0) {
+    return null;
+  }
+  var methods = opts.channel === 'both' ? ['popup', 'email'] : [opts.channel];
+  var effectiveTimeZone = resolveEventEffectiveTimeZone(event, opts.fallbackTimeZone);
   var desiredOverrides = [];
-  for (var i = 0; i < list.length; i++) {
-    var days = Number(list[i]);
+  for (var i = 0; i < opts.list.length; i++) {
+    var days = Number(opts.list[i]);
     if (!isNaN(days) && days >= 0) {
-      var mins = getReminderMinutesForHour(event, days, alertHour, effectiveTimeZone);
+      var mins = getReminderMinutesForHour(event, days, opts.alertHour, effectiveTimeZone);
       for (var m = 0; m < methods.length && desiredOverrides.length < 5; m++) {
         desiredOverrides.push({ method: methods[m], minutes: mins });
       }
@@ -2328,50 +2826,14 @@ function buildPopupRemindersPayload(event, reminders, prefs, timeZone) {
  * @return {boolean}
  */
 function remindersAlreadyMatch(event, reminders, prefs, timeZone) {
-  var fallbackTimeZone = typeof timeZone === 'string' ? timeZone : '';
-  var prefsObj = prefs;
-  if (typeof prefs === 'string') {
-    fallbackTimeZone = prefs;
-    prefsObj = undefined;
-  } else if (
-    !fallbackTimeZone &&
-    prefs &&
-    typeof prefs === 'object' &&
-    typeof prefs.timeZone === 'string'
-  ) {
-    fallbackTimeZone = prefs.timeZone;
-  }
-  var resolvedPrefs =
-    prefsObj && typeof prefsObj === 'object'
-      ? prefsObj
-      : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
-  var recipientOverride = null;
-  if (prefsObj && typeof prefsObj === 'object') {
-    if (Array.isArray(prefsObj.recipientReminderDays)) {
-      recipientOverride = sanitizeRecipientReminderDays(prefsObj.recipientReminderDays);
-    } else if (typeof prefsObj.recipientName === 'string' && prefsObj.recipientName.trim()) {
-      recipientOverride = getRecipientReminderDays(prefsObj.recipientName, prefsObj.userPropsMap);
-    }
-  }
-  var list =
-    recipientOverride && recipientOverride.length > 0
-      ? recipientOverride
-      : Array.isArray(reminders)
-        ? reminders
-        : resolvedPrefs.reminders;
-  var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
-  var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
-  var isMuted = resolvedPrefs.remindersMuted === true;
+  var opts = resolveReminderOptions(reminders, prefs, timeZone);
   var calcFn = function (evt, d) {
-    var evtTz =
-      (evt && evt.start && typeof evt.start.timeZone === 'string' && evt.start.timeZone.trim()) ||
-      (fallbackTimeZone && fallbackTimeZone.trim()) ||
-      undefined;
-    return getReminderMinutesForHour(evt, d, alertHour, evtTz);
+    var evtTz = resolveEventEffectiveTimeZone(evt, opts.fallbackTimeZone);
+    return getReminderMinutesForHour(evt, d, opts.alertHour, evtTz);
   };
-  return getBatchSyncHelper().remindersAlreadyMatch(event, list, calcFn, {
-    remindersMuted: isMuted,
-    reminderChannel: channel,
+  return getBatchSyncHelper().remindersAlreadyMatch(event, opts.list, calcFn, {
+    remindersMuted: opts.isMuted,
+    reminderChannel: opts.channel,
   });
 }
 
@@ -2579,22 +3041,10 @@ function clearEventPopupReminders(event, calendarId) {
  */
 function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
   if (!event) return;
-  var fallbackTimeZone = typeof timeZone === 'string' ? timeZone : '';
-  var prefsObj = prefs;
-  if (typeof prefs === 'string') {
-    fallbackTimeZone = prefs;
-    prefsObj = undefined;
-  } else if (
-    !fallbackTimeZone &&
-    prefs &&
-    typeof prefs === 'object' &&
-    typeof prefs.timeZone === 'string'
-  ) {
-    fallbackTimeZone = prefs.timeZone;
-  }
+  var parsed = parseReminderPrefsArg(prefs, timeZone);
   var preloadedGiftHistory =
-    prefsObj && typeof prefsObj === 'object' && Array.isArray(prefsObj.giftHistory)
-      ? prefsObj.giftHistory
+    parsed.prefsObj && Array.isArray(parsed.prefsObj.giftHistory)
+      ? parsed.prefsObj.giftHistory
       : undefined;
   if (isEventMarkedGiftSent(event, undefined, preloadedGiftHistory)) {
     logAddOnInfo(
@@ -2602,21 +3052,16 @@ function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
     );
     return;
   }
-  var resolvedPrefs =
-    prefsObj && typeof prefsObj === 'object'
-      ? prefsObj
-      : getUserReminderPreferences(Array.isArray(reminders) ? reminders : undefined);
-  var list = Array.isArray(reminders) ? reminders : resolvedPrefs.reminders;
-  var isMuted = resolvedPrefs.remindersMuted === true;
-  var alertHour = normalizeAlertHour(resolvedPrefs.alertHour);
-  var channel = normalizeReminderChannel(resolvedPrefs.reminderChannel);
-  var effectiveTimeZone =
-    (event &&
-      event.start &&
-      typeof event.start.timeZone === 'string' &&
-      event.start.timeZone.trim()) ||
-    (fallbackTimeZone && fallbackTimeZone.trim()) ||
-    undefined;
+  var opts = resolveReminderOptions(reminders, parsed, undefined, {
+    includeRecipientOverride: false,
+  });
+  var resolvedPrefs = opts.resolvedPrefs;
+  var list = opts.list;
+  var isMuted = opts.isMuted;
+  var alertHour = opts.alertHour;
+  var channel = opts.channel;
+  var fallbackTimeZone = opts.fallbackTimeZone;
+  var effectiveTimeZone = resolveEventEffectiveTimeZone(event, fallbackTimeZone);
 
   // Support legacy event objects exposing CalendarEvent-style reminder methods
   if (typeof event.removeAllReminders === 'function') {
@@ -2775,7 +3220,14 @@ function enrichCalendarEvent(
       success = true;
     } else {
       // 2. Capture pre-enrichment snapshot BEFORE writing to Google Calendar
-      var hadPriorSnapshot = Boolean(getEnrichmentSnapshot(targetCalId, targetEventId));
+      var snapshotBatch =
+        opts.snapshotBatch && typeof opts.snapshotBatch.stageSnapshot === 'function'
+          ? opts.snapshotBatch
+          : null;
+      var existingSnapshot = snapshotBatch
+        ? snapshotBatch.getSnapshot(targetCalId, targetEventId)
+        : getEnrichmentSnapshot(targetCalId, targetEventId, opts.userProps);
+      var hadPriorSnapshot = Boolean(existingSnapshot);
       var masterOrigDesc = null;
       var masterOrigReminders = null;
       if (
@@ -2784,7 +3236,9 @@ function enrichCalendarEvent(
         typeof Calendar.Events.get === 'function'
       ) {
         try {
-          var masterBefore = Calendar.Events.get(targetCalId, event.recurringEventId);
+          var masterBefore = Calendar.Events.get(targetCalId, event.recurringEventId, {
+            fields: 'description,reminders',
+          });
           if (masterBefore) {
             masterOrigDesc =
               typeof masterBefore.description === 'string' ? masterBefore.description : '';
@@ -2792,7 +3246,7 @@ function enrichCalendarEvent(
           }
         } catch (_) {}
       }
-      saveEnrichmentSnapshot(targetCalId, targetEventId, {
+      var snapshotPayload = {
         calendarId: targetCalId,
         eventId: targetEventId,
         originalDescription: existingNotes || '',
@@ -2803,7 +3257,16 @@ function enrichCalendarEvent(
             : null,
         masterOriginalDescription: masterOrigDesc,
         masterOriginalReminders: masterOrigReminders,
-      });
+      };
+      if (!snapshotBatch) {
+        saveEnrichmentSnapshot(
+          targetCalId,
+          targetEventId,
+          snapshotPayload,
+          existingSnapshot,
+          opts.userProps
+        );
+      }
 
       // 3. Patch only changed description and/or merged reminders on owned/editable event
       var patchBody = {};
@@ -2813,6 +3276,7 @@ function enrichCalendarEvent(
       if (remindersChanged) {
         patchBody.reminders = remindersPayload;
       }
+      var instancePatched = false;
       try {
         Calendar.Events.patch(patchBody, targetCalId, targetEventId);
         if (descriptionChanged) {
@@ -2821,6 +3285,7 @@ function enrichCalendarEvent(
         if (remindersChanged) {
           event.reminders = remindersPayload;
         }
+        instancePatched = true;
         logAddOnInfo(
           '[Auto-Gifter] Calendar.Events.patch() applied successfully on owned event! (length: ' +
             enrichedDescription.length +
@@ -2828,7 +3293,7 @@ function enrichCalendarEvent(
         );
         success = true;
       } catch (err) {
-        if (!hadPriorSnapshot) {
+        if (!snapshotBatch && !hadPriorSnapshot) {
           removeEnrichmentSnapshot(targetCalId, targetEventId);
         }
         logAddOnWarn(
@@ -2837,6 +3302,10 @@ function enrichCalendarEvent(
           {},
           err
         );
+      }
+
+      if (snapshotBatch && instancePatched) {
+        snapshotBatch.stageSnapshot(targetCalId, targetEventId, snapshotPayload, existingSnapshot);
       }
 
       // 4. Update recurring master event if applicable
@@ -3003,7 +3472,7 @@ function enrichCalendarEvent(
         var created = Calendar.Events.insert(newEventResource, 'primary');
         if (created) {
           if (targetEventId && created.id) {
-            saveEnrichmentSnapshot(targetCalId, targetEventId, {
+            var companionSnapshotPayload = {
               calendarId: targetCalId,
               eventId: targetEventId,
               originalDescription: existingNotes || '',
@@ -3011,7 +3480,22 @@ function enrichCalendarEvent(
               companionEventId: created.id,
               companionCalendarId: 'primary',
               isReadOnlySource: true,
-            });
+            };
+            if (opts.snapshotBatch && typeof opts.snapshotBatch.stageSnapshot === 'function') {
+              opts.snapshotBatch.stageSnapshot(
+                targetCalId,
+                targetEventId,
+                companionSnapshotPayload
+              );
+            } else {
+              saveEnrichmentSnapshot(
+                targetCalId,
+                targetEventId,
+                companionSnapshotPayload,
+                undefined,
+                opts.userProps
+              );
+            }
           }
           if (
             opts.primaryEventsByDate &&
@@ -3468,8 +3952,10 @@ function parseSyncWindowDays(e) {
  * @param {Object} e
  * @return {CardService.Card}
  */
-function onCalendarHomepage(_e) {
+function onCalendarHomepage(_e, renderOptions) {
   try {
+    var renderOpts = renderOptions && typeof renderOptions === 'object' ? renderOptions : {};
+    var expandReminderSettings = renderOpts.expandReminderSettings === true;
     var homeCore = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
     var homeScriptProps = readScriptPropertiesBulk();
     hydratePartnerCredentialsFromScriptProperties(homeCore, homeScriptProps);
@@ -3547,6 +4033,9 @@ function onCalendarHomepage(_e) {
     section.addWidget(homeActionBtns);
 
     card.addSection(section);
+    // Warm shared primary calendar metadata (id + timeZone) once so Quick Add and
+    // Account & Authorization reuse module/UserCache without issuing duplicate RPCs.
+    getPrimaryCalendarMetadata();
     card.addSection(
       createQuickAddCelebrationSection({
         collapsible: true,
@@ -3555,27 +4044,29 @@ function onCalendarHomepage(_e) {
     );
 
     try {
-      var homeSentGifts;
+      var allHomeSentGifts;
       if (homeUserProps) {
-        homeSentGifts = parseGiftHistoryFromMap(homeUserProps, 5);
+        allHomeSentGifts = parseGiftHistoryFromMap(homeUserProps);
       } else {
         var homeObs = getObservability();
-        homeSentGifts =
+        allHomeSentGifts =
           homeObs && typeof homeObs.getCelebrationHistory === 'function'
-            ? homeObs.getCelebrationHistory(5)
+            ? homeObs.getCelebrationHistory()
             : homeObs && typeof homeObs.getGiftHistory === 'function'
-              ? homeObs.getGiftHistory(5)
+              ? homeObs.getGiftHistory()
               : [];
       }
-      if (Array.isArray(homeSentGifts) && homeSentGifts.length > 0) {
+      var homeSentGifts = Array.isArray(allHomeSentGifts) ? allHomeSentGifts.slice(0, 5) : [];
+      if (homeSentGifts.length > 0) {
         var homeSentSection = CardService.newCardSection().setHeader(
-          '✅ Sent Gifts (' + homeSentGifts.length + ')'
+          '✅ Sent Gifts (' + allHomeSentGifts.length + ')'
         );
         homeSentGifts.forEach(function (entry) {
           if (!entry) return;
           var recipientLabel = entry.recipientName || 'Friend';
           var giftDetail = entry.giftName || entry.brand || entry.celebrationType || 'Gift sent';
           var subParts = [];
+          subParts.push(formatGasGiftStatusLabel(entry.status));
           if (entry.eventDate) subParts.push(entry.eventDate);
           if (entry.timestamp) subParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
           homeSentSection.addWidget(
@@ -3613,6 +4104,18 @@ function onCalendarHomepage(_e) {
             );
           }
         });
+        homeSentSection.addWidget(
+          CardService.newButtonSet().addButton(
+            CardService.newTextButton()
+              .setText('🔎 Open Gift Tracker (' + allHomeSentGifts.length + ')')
+              .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+              .setOnClickAction(
+                CardService.newAction()
+                  .setFunctionName('onOpenGiftTracker')
+                  .setParameters({ source: 'homepage' })
+              )
+          )
+        );
         configureCollapsibleSection(homeSentSection, 0);
         card.addSection(homeSentSection);
       }
@@ -3683,8 +4186,10 @@ function onCalendarHomepage(_e) {
         includeSyncButton: false,
         syncWindowDays: defaultWindowDays,
         recipientRegion: homeEffectiveRegion,
-        collapsible: true,
+        sourceCard: 'homepage',
+        collapsible: !expandReminderSettings,
         numUncollapsibleWidgets: 0,
+        reminderSaveState: renderOpts.reminderSaveState || null,
       };
       var homeReminders;
       if (homeUserProps) {
@@ -3792,10 +4297,46 @@ function configureCollapsibleSection(section, numUncollapsibleWidgets) {
 }
 
 /**
- * Creates a reusable CardSection for reminder notification & weekly sync preferences in the sidebar.
+ * Formats reminder lead days for inline status copy (e.g. "14 and 7 days", "Same Day").
+ *
+ * @param {number[]} daysList
+ * @return {string}
+ */
+function formatReminderLeadDaysSummary(daysList) {
+  if (!Array.isArray(daysList) || daysList.length === 0) {
+    return '';
+  }
+  var numericDays = daysList
+    .map(function (d) {
+      return Number(d);
+    })
+    .filter(function (d) {
+      return !isNaN(d) && d >= 0;
+    });
+  if (numericDays.length === 0) {
+    return '';
+  }
+  if (numericDays.length === 2 && numericDays[0] > 0 && numericDays[1] > 0) {
+    return numericDays[0] + ' and ' + numericDays[1] + ' days';
+  }
+  var labels = numericDays.map(function (d) {
+    if (d === 0) return 'Same Day';
+    return d === 1 ? '1 day' : d + ' days';
+  });
+  if (labels.length === 1) {
+    return labels[0];
+  }
+  if (labels.length === 2) {
+    return labels[0] + ' and ' + labels[1];
+  }
+  return labels.slice(0, -1).join(', ') + ', and ' + labels[labels.length - 1];
+}
+
+/**
+ * Helper to create the Reminder & Sync Settings section.
  *
  * @param {number[]} [currentReminders]
- * @param {{ includeSyncWindow?: boolean, includeSyncButton?: boolean, collapsible?: boolean, numUncollapsibleWidgets?: number }} [options]
+ * @param {{ includeSyncWindow?: boolean, includeSyncButton?: boolean, collapsible?: boolean, numUncollapsibleWidgets?: number, sourceCard?: string, calendarId?: string, eventId?: string, reminderSaveState?: Object }} [options]
  */
 function createReminderSettingsSection(currentReminders, options) {
   try {
@@ -3972,6 +4513,32 @@ function createReminderSettingsSection(currentReminders, options) {
       )
     );
 
+    var saveState =
+      opts.reminderSaveState && typeof opts.reminderSaveState === 'object'
+        ? opts.reminderSaveState
+        : null;
+    var inlineStatusText = '';
+    if (isMuted) {
+      inlineStatusText =
+        '<b>Status:</b> Reminders are muted. Enable Reminders or select at least one lead day and save to resume alerts.';
+    } else if (reminderChannel === 'both') {
+      var daysSummary = formatReminderLeadDaysSummary(reminders);
+      if (saveState && saveState.wasCappedForBoth) {
+        inlineStatusText =
+          '<b>Note:</b> Capped to 2 lead days' +
+          (daysSummary ? ' (' + daysSummary + ')' : '') +
+          ' for Both channels. Google Calendar allows up to 5 reminders per event.';
+      } else {
+        inlineStatusText =
+          '<b>Note:</b> Both channels (Popup + Email) are limited to 2 lead days' +
+          (daysSummary ? ' (currently ' + daysSummary + ')' : '') +
+          '. Google Calendar allows up to 5 reminders per event.';
+      }
+    }
+    if (inlineStatusText) {
+      settingsSection.addWidget(CardService.newTextParagraph().setText(inlineStatusText));
+    }
+
     var weeklySwitch = CardService.newSelectionInput().setFieldName('weeklyAutoSync');
     if (switchType && typeof weeklySwitch.setType === 'function') {
       weeklySwitch.setType(switchType);
@@ -4006,10 +4573,28 @@ function createReminderSettingsSection(currentReminders, options) {
     );
     settingsSection.addWidget(autoEnrichSwitch);
 
+    var saveAction = CardService.newAction().setFunctionName('onSaveAddonSettings');
+    var saveActionParams = {};
+    if (opts.sourceCard) {
+      saveActionParams.sourceCard = String(opts.sourceCard);
+    }
+    if (opts.calendarId) {
+      saveActionParams.calendarId = String(opts.calendarId);
+    }
+    if (opts.eventId) {
+      saveActionParams.eventId = String(opts.eventId);
+    }
+    if (
+      Object.keys(saveActionParams).length > 0 &&
+      typeof saveAction.setParameters === 'function'
+    ) {
+      saveAction.setParameters(saveActionParams);
+    }
+
     var saveBtn = CardService.newTextButton()
       .setText('Save Reminder Settings')
       .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-      .setOnClickAction(CardService.newAction().setFunctionName('onSaveAddonSettings'));
+      .setOnClickAction(saveAction);
 
     var buttonSet = CardService.newButtonSet().addButton(saveBtn);
     if (includeSyncButton) {
@@ -4043,30 +4628,34 @@ function createReminderSettingsSection(currentReminders, options) {
 
 /**
  * Resolves the active Google Calendar identity (email address) for display in the Add-on sidebar.
+ * Checks module memory / UserCache and Session user email before issuing any Calendar API RPC,
+ * then uses the shared masked primary calendar metadata lookup before falling back to masked
+ * Calendar.Calendars.get / Calendar.CalendarList.list calls.
  *
  * @return {string}
  */
 function getActiveCalendarIdentity() {
-  try {
-    if (
-      typeof Calendar !== 'undefined' &&
-      Calendar.Calendars &&
-      typeof Calendar.Calendars.get === 'function'
-    ) {
-      var primaryCal = Calendar.Calendars.get('primary');
-      if (primaryCal && typeof primaryCal.id === 'string' && primaryCal.id.indexOf('@') !== -1) {
-        return primaryCal.id.trim();
-      }
-    }
-  } catch (_) {}
+  var helper = getReminderHelper();
+  var cachedMeta =
+    helper && typeof helper.getCachedPrimaryCalendarMetadata === 'function'
+      ? helper.getCachedPrimaryCalendarMetadata()
+      : null;
+
+  if (cachedMeta && typeof cachedMeta.id === 'string' && cachedMeta.id.indexOf('@') !== -1) {
+    return cachedMeta.id.trim();
+  }
 
   try {
-    if (typeof Session !== 'undefined') {
+    if (typeof Session !== 'undefined' && Session) {
       var activeUser = typeof Session.getActiveUser === 'function' ? Session.getActiveUser() : null;
       var activeEmail =
         activeUser && typeof activeUser.getEmail === 'function' ? activeUser.getEmail() : '';
       if (activeEmail && String(activeEmail).indexOf('@') !== -1) {
-        return String(activeEmail).trim();
+        var trimmedActive = String(activeEmail).trim();
+        if (helper && typeof helper.cachePrimaryCalendarMetadata === 'function') {
+          helper.cachePrimaryCalendarMetadata({ id: trimmedActive, idChecked: true });
+        }
+        return trimmedActive;
       }
       var effectiveUser =
         typeof Session.getEffectiveUser === 'function' ? Session.getEffectiveUser() : null;
@@ -4075,7 +4664,37 @@ function getActiveCalendarIdentity() {
           ? effectiveUser.getEmail()
           : '';
       if (effectiveEmail && String(effectiveEmail).indexOf('@') !== -1) {
-        return String(effectiveEmail).trim();
+        var trimmedEffective = String(effectiveEmail).trim();
+        if (helper && typeof helper.cachePrimaryCalendarMetadata === 'function') {
+          helper.cachePrimaryCalendarMetadata({ id: trimmedEffective, idChecked: true });
+        }
+        return trimmedEffective;
+      }
+    }
+  } catch (_) {}
+
+  var primaryMeta = getPrimaryCalendarMetadata({ requireId: true });
+  if (primaryMeta && typeof primaryMeta.id === 'string' && primaryMeta.id.indexOf('@') !== -1) {
+    return primaryMeta.id.trim();
+  }
+  if (primaryMeta && primaryMeta.idChecked === true) {
+    return 'Primary Google Calendar';
+  }
+
+  try {
+    if (
+      typeof Calendar !== 'undefined' &&
+      Calendar &&
+      Calendar.Calendars &&
+      typeof Calendar.Calendars.get === 'function'
+    ) {
+      var primaryCal = Calendar.Calendars.get('primary', { fields: 'id' });
+      if (primaryCal && typeof primaryCal.id === 'string' && primaryCal.id.indexOf('@') !== -1) {
+        var trimmedCalId = primaryCal.id.trim();
+        if (helper && typeof helper.cachePrimaryCalendarMetadata === 'function') {
+          helper.cachePrimaryCalendarMetadata({ id: trimmedCalId, idChecked: true });
+        }
+        return trimmedCalId;
       }
     }
   } catch (_) {}
@@ -4083,10 +4702,14 @@ function getActiveCalendarIdentity() {
   try {
     if (
       typeof Calendar !== 'undefined' &&
+      Calendar &&
       Calendar.CalendarList &&
       typeof Calendar.CalendarList.list === 'function'
     ) {
-      var calList = Calendar.CalendarList.list();
+      var calList = Calendar.CalendarList.list({
+        maxResults: CALENDAR_LIST_MAX_RESULTS,
+        fields: CALENDAR_LIST_FIELDS,
+      });
       var items = calList && Array.isArray(calList.items) ? calList.items : [];
       for (var i = 0; i < items.length; i++) {
         if (
@@ -4095,7 +4718,11 @@ function getActiveCalendarIdentity() {
           typeof items[i].id === 'string' &&
           items[i].id.indexOf('@') !== -1
         ) {
-          return items[i].id.trim();
+          var trimmedListId = items[i].id.trim();
+          if (helper && typeof helper.cachePrimaryCalendarMetadata === 'function') {
+            helper.cachePrimaryCalendarMetadata({ id: trimmedListId, idChecked: true });
+          }
+          return trimmedListId;
         }
       }
     }
@@ -4161,6 +4788,7 @@ function createAccountAuthorizationSection(options) {
  */
 function onForceReauthorization(e) {
   try {
+    clearPrimaryCalendarMetadataCache();
     forceReauthorization();
     var refreshedCard = onCalendarHomepage(e);
     var nav = CardService.newNavigation().updateCard(refreshedCard);
@@ -4848,9 +5476,114 @@ function onSaveAddonSettings(e) {
       '). Existing enriched events update when you re-sync.';
   }
 
-  return CardService.newActionResponseBuilder()
-    .setNotification(CardService.newNotification().setText(notificationText))
-    .build();
+  var responseBuilder = CardService.newActionResponseBuilder().setNotification(
+    CardService.newNotification().setText(notificationText)
+  );
+  if (typeof responseBuilder.setStateChanged === 'function') {
+    responseBuilder.setStateChanged(true);
+  }
+
+  if (
+    typeof CardService !== 'undefined' &&
+    typeof CardService.newNavigation === 'function' &&
+    typeof responseBuilder.setNavigation === 'function'
+  ) {
+    try {
+      var params = (e && e.parameters) || {};
+      var sourceCard = params.sourceCard ? String(params.sourceCard) : '';
+      var calendarId =
+        (params.calendarId ? String(params.calendarId) : '') ||
+        (e && e.calendar && e.calendar.calendarId ? String(e.calendar.calendarId) : '');
+      var eventId =
+        (params.eventId ? String(params.eventId) : '') ||
+        (e && e.calendar && (e.calendar.id || e.calendar.eventId)
+          ? String(e.calendar.id || e.calendar.eventId)
+          : '');
+      var reminderSaveState = {
+        wasCappedForBoth: wasCappedForBoth,
+        remindersMuted: remindersMuted,
+        reminders: finalReminders,
+        reminderChannel: reminderChannel,
+      };
+      var refreshedCard = null;
+
+      if (sourceCard === 'celebration' && eventId) {
+        var targetCalId = calendarId || 'primary';
+        var celebrationEvent = findCalendarEvent(targetCalId, eventId);
+        var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+        if (celebrationEvent && core) {
+          var freshScriptProps = readScriptPropertiesBulk();
+          hydratePartnerCredentialsFromScriptProperties(core, freshScriptProps);
+          var freshUserProps = readUserPropertiesBulk();
+          var classification = core.classifyEvent(
+            celebrationEvent.summary || '',
+            celebrationEvent.description || '',
+            getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
+          );
+          if (classification && classification.isCelebration) {
+            var resolvedCalId = celebrationEvent._calendarId || targetCalId;
+            var resolvedEvtId = celebrationEvent.id || eventId;
+            var userLocale =
+              (e && e.commonEventObject && e.commonEventObject.userLocale) ||
+              params.userLocale ||
+              params.locale ||
+              '';
+            var hydratedProfile = classification.recipientName
+              ? getGasRecipientProfile(classification.recipientName, freshUserProps)
+              : null;
+            var initialGreetingOptions = hydratedProfile
+              ? {
+                  tone: hydratedProfile.tone,
+                  relationship: hydratedProfile.relationship,
+                  notes: hydratedProfile.notes,
+                }
+              : null;
+            refreshedCard = buildCelebrationCard(
+              celebrationEvent,
+              classification,
+              core,
+              resolvedCalId,
+              resolvedEvtId,
+              userLocale,
+              initialGreetingOptions,
+              isAlreadyEnriched(celebrationEvent.description || ''),
+              finalReminders,
+              {
+                userProps: freshUserProps,
+                scriptProps: freshScriptProps,
+                expandReminderSettings: true,
+                reminderSaveState: reminderSaveState,
+              }
+            );
+          }
+        }
+      }
+
+      if (!refreshedCard) {
+        refreshedCard = onCalendarHomepage(e, {
+          expandReminderSettings: true,
+          reminderSaveState: reminderSaveState,
+        });
+      }
+
+      if (refreshedCard) {
+        var nav = CardService.newNavigation();
+        if (nav && typeof nav.updateCard === 'function') {
+          nav.updateCard(refreshedCard);
+          responseBuilder.setNavigation(nav);
+        }
+      }
+    } catch (rebuildErr) {
+      logAddOnWarn(
+        'AddOn:onSaveAddonSettings',
+        '[Auto-Gifter] Note rebuilding card after saving settings: ' + rebuildErr,
+        {},
+        rebuildErr
+      );
+    }
+  }
+
+  return responseBuilder.build();
 }
 
 /**
@@ -5015,29 +5748,88 @@ function buildCelebrationCard(
   var deliveryDateForUrls =
     deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
 
-  // Fetch unified catalog (flowers + budget-friendly gift cards) filtered by budget tier
+  // Fetch unified catalog (flowers + budget-friendly gift cards) filtered by budget tier & floral facets
+  var savedProfileForCatalog = getGasRecipientProfile(recipientName, userProps);
   var activeBudgetFilter =
     greetingOptions && greetingOptions.budgetFilter ? String(greetingOptions.budgetFilter) : 'all';
+  var activeDeliveryZip =
+    greetingOptions && greetingOptions.deliveryZip !== undefined
+      ? sanitizeGasDeliveryZip(greetingOptions.deliveryZip)
+      : savedProfileForCatalog && typeof savedProfileForCatalog.deliveryZip === 'string'
+        ? savedProfileForCatalog.deliveryZip
+        : '';
+  var activeFloralPrefs =
+    greetingOptions && greetingOptions.floralPreferences !== undefined
+      ? sanitizeGasFloralPreferences(greetingOptions.floralPreferences)
+      : sanitizeGasFloralPreferences(
+          savedProfileForCatalog && savedProfileForCatalog.floralPreferences
+        );
+  var activeFloralCount =
+    (activeFloralPrefs.floralCategory ? 1 : 0) +
+    activeFloralPrefs.colors.length +
+    activeFloralPrefs.stemTypes.length +
+    (activeFloralPrefs.vaseIncluded ? 1 : 0) +
+    (activeFloralPrefs.petSafe ? 1 : 0);
+  var zipValidation =
+    core && typeof core.validateDeliveryPostalCode === 'function'
+      ? core.validateDeliveryPostalCode(activeDeliveryZip)
+      : {
+          isValid: false,
+          isEmpty: !activeDeliveryZip,
+          isSupported: false,
+          normalized: activeDeliveryZip,
+          status: activeDeliveryZip ? 'unsupported' : 'empty',
+          message: activeDeliveryZip
+            ? 'FloristOne delivers to US & Canada postal codes only. Try a global digital gift card instead.'
+            : '',
+        };
+  var validDeliveryZip = zipValidation.isSupported ? zipValidation.normalized : undefined;
   var affiliateId = getConfiguredFloristAffiliateId(core, userProps, scriptProps);
+  var hasGasFloralOrBudgetFilter = activeBudgetFilter !== 'all' || activeFloralCount > 0;
   var bestsellers = isGlobalManualMode
     ? []
-    : activeBudgetFilter === 'all' && core.getBestsellers
-      ? core.getBestsellers(occasionCategory, 3)
-      : core && typeof core.queryUnifiedCatalog === 'function'
-        ? core.queryUnifiedCatalog({
-            occasion: occasionCategory,
-            category: 'flowers',
-            budget: activeBudgetFilter,
-            region: resolvedRegion,
-            locale: userLocale,
-            surface: 'gas_addon',
-            affiliateId: affiliateId,
-            deliveryDate: deliveryDateForUrls,
-            flowerLimit: 3,
-          })
-        : core.getBestsellers
-          ? core.getBestsellers(occasionCategory, 3)
+    : hasGasFloralOrBudgetFilter && core && typeof core.queryUnifiedCatalog === 'function'
+      ? core.queryUnifiedCatalog({
+          occasion: occasionCategory,
+          category: 'flowers',
+          budget: activeBudgetFilter,
+          region: resolvedRegion,
+          locale: userLocale,
+          surface: 'gas_addon',
+          affiliateId: affiliateId,
+          deliveryDate: deliveryDateForUrls,
+          deliveryZip: validDeliveryZip,
+          floralCategory: activeFloralPrefs.floralCategory,
+          colors: activeFloralPrefs.colors,
+          stemTypes: activeFloralPrefs.stemTypes,
+          vaseIncluded: activeFloralPrefs.vaseIncluded,
+          petSafe: activeFloralPrefs.petSafe,
+          flowerLimit: 3,
+        })
+      : core && typeof core.getBestsellers === 'function'
+        ? core.getBestsellers(occasionCategory, 3)
+        : core && typeof core.queryUnifiedCatalog === 'function'
+          ? core.queryUnifiedCatalog({
+              occasion: occasionCategory,
+              category: 'flowers',
+              budget: activeBudgetFilter,
+              region: resolvedRegion,
+              locale: userLocale,
+              surface: 'gas_addon',
+              affiliateId: affiliateId,
+              deliveryDate: deliveryDateForUrls,
+              deliveryZip: validDeliveryZip,
+              flowerLimit: 3,
+            })
           : [];
+  var floralFacetCounts =
+    bestsellers && bestsellers.facetCounts
+      ? bestsellers.facetCounts
+      : core && typeof core.getCatalogFacetCounts === 'function'
+        ? core.getCatalogFacetCounts(
+            core.getBestsellers ? core.getBestsellers(occasionCategory, 100) : []
+          )
+        : null;
   var unifiedGiftCards =
     core && typeof core.queryUnifiedCatalog === 'function'
       ? core.queryUnifiedCatalog({
@@ -5523,7 +6315,7 @@ function buildCelebrationCard(
 
   var saveProfileBtnSet = CardService.newButtonSet().addButton(
     CardService.newTextButton()
-      .setText('Save Gift Notes')
+      .setText('Save Recipient Profile')
       .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
       .setOnClickAction(
         CardService.newAction()
@@ -5535,6 +6327,26 @@ function buildCelebrationCard(
 
   configureCollapsibleSection(greetingSection, 2);
   card.addSection(greetingSection);
+
+  var filterActionParams = {
+    calendarId: String(targetCalId),
+    eventId: String(targetEvtId),
+    recipientName: String(recipientName),
+    celebrationType: String(celebrationType),
+    occasionCategory: String(occasionCategory),
+    milestoneNumber: milestoneNumber !== null ? String(milestoneNumber) : '',
+    milestoneLabel: String(milestoneLabel || ''),
+    isMilestone: isMilestone ? 'true' : 'false',
+    userLocale: String(userLocale || ''),
+    currentTone: String(selectedTone),
+    relationship: String(selectedRelationship),
+    deliveryZip: String(activeDeliveryZip || ''),
+    floralCategory: String(activeFloralPrefs.floralCategory || ''),
+    floralColors: activeFloralPrefs.colors.join(','),
+    floralStemTypes: activeFloralPrefs.stemTypes.join(','),
+    vaseIncluded: activeFloralPrefs.vaseIncluded ? 'true' : 'false',
+    petSafe: activeFloralPrefs.petSafe ? 'true' : 'false',
+  };
 
   // Helper to build the CardService budget filter dropdown widget
   function buildBudgetFilterDropdownWidget() {
@@ -5551,19 +6363,7 @@ function buildCelebrationCard(
       budgetDropdown.setOnChangeAction(
         CardService.newAction()
           .setFunctionName('onSelectBudgetFilter')
-          .setParameters({
-            calendarId: String(targetCalId),
-            eventId: String(targetEvtId),
-            recipientName: String(recipientName),
-            celebrationType: String(celebrationType),
-            occasionCategory: String(occasionCategory),
-            milestoneNumber: milestoneNumber !== null ? String(milestoneNumber) : '',
-            milestoneLabel: String(milestoneLabel || ''),
-            isMilestone: isMilestone ? 'true' : 'false',
-            userLocale: String(userLocale || ''),
-            currentTone: String(selectedTone),
-            relationship: String(selectedRelationship),
-          })
+          .setParameters(filterActionParams)
       );
     }
     return budgetDropdown;
@@ -5573,7 +6373,10 @@ function buildCelebrationCard(
 
   // --- SECTION 1: TOP FLORISTONE BOUQUETS ($79.95+, US & CANADA) ---
   var floristSection = null;
-  if (bestsellers.length > 0) {
+  var showFloristSection =
+    !isGlobalManualMode &&
+    (bestsellers.length > 0 || activeFloralCount > 0 || Boolean(activeDeliveryZip));
+  if (showFloristSection) {
     var floristHeader = surfaceInfo.isNorthAmerica
       ? '🌸 Top 3 FloristOne Flower Bouquets'
       : '🌸 FloristOne Flower Bouquets (US & Canada Only)';
@@ -5632,6 +6435,27 @@ function buildCelebrationCard(
       }
     }
 
+    if (bestsellers.length === 0) {
+      floristSection.addWidget(
+        CardService.newDecoratedText()
+          .setText('<b>No bouquets match your active filters.</b>')
+          .setBottomLabel('Reset floral or budget filters to see all curated bouquets.')
+          .setWrapText(true)
+      );
+      floristSection.addWidget(
+        CardService.newButtonSet().addButton(
+          CardService.newTextButton()
+            .setText('Clear all filters')
+            .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+            .setOnClickAction(
+              CardService.newAction()
+                .setFunctionName('onClearFloralFilters')
+                .setParameters(filterActionParams)
+            )
+        )
+      );
+    }
+
     bestsellers.slice(0, 3).forEach(function (item, index) {
       // 1. Bouquet Thumbnail Image
       if (typeof CardService.newImage === 'function' && (item.thumbnailImage || item.detailImage)) {
@@ -5644,18 +6468,22 @@ function buildCelebrationCard(
         } catch (_) {}
       }
 
-      // 2. Compact Title & Single Price Label
+      // 2. Compact Title, Single Price Label & Structured Attribute Tags
+      var attrLabels = [];
+      if (item.vaseIncluded) attrLabels.push('Vase Included');
+      if (item.petSafe) attrLabels.push('Pet-Safe');
+      var attrSuffix = attrLabels.length > 0 ? ' • ' + attrLabels.join(' • ') : '';
       var formattedPrice =
         typeof item.price === 'number' && isFinite(item.price)
-          ? '$' + item.price.toFixed(2) + ' • US & Canada'
-          : 'US & Canada';
+          ? '$' + item.price.toFixed(2) + ' • US & Canada' + attrSuffix
+          : 'US & Canada' + attrSuffix;
       var titleDecor = CardService.newDecoratedText()
         .setText('<b>' + (index + 1) + '. ' + (item.name || 'Bouquet') + '</b>')
         .setBottomLabel(formattedPrice)
         .setWrapText(true);
       floristSection.addWidget(titleDecor);
 
-      // 3. 1-Click Order Button (HTTPS + gas_addon surface attribution, no repeated price)
+      // 3. 1-Click Order Button (HTTPS + gas_addon surface attribution, validated ZIP forwarded)
       var slot = 'slot' + (index + 1);
       var httpsCartUrl =
         core && typeof core.getFloristOneCartUrl === 'function'
@@ -5665,6 +6493,7 @@ function buildCelebrationCard(
               occasion: occasionCategory,
               slot: slot,
               deliveryDate: deliveryDateForUrls,
+              deliveryZip: validDeliveryZip,
             })
           : core.buildGiftUrl(
               item.id,
@@ -5974,20 +6803,22 @@ function buildCelebrationCard(
     card.addSection(moreOptionsSection);
   }
 
-  var recentSentGifts = Array.isArray(preloadedGiftHistory)
-    ? preloadedGiftHistory.slice(0, 5)
+  var allRecentSentGifts = Array.isArray(preloadedGiftHistory)
+    ? preloadedGiftHistory
     : obsForHistory && typeof obsForHistory.getCelebrationHistory === 'function'
-      ? obsForHistory.getCelebrationHistory(5)
+      ? obsForHistory.getCelebrationHistory()
       : obsForHistory && typeof obsForHistory.getGiftHistory === 'function'
-        ? obsForHistory.getGiftHistory(5)
+        ? obsForHistory.getGiftHistory()
         : [];
-  if (Array.isArray(recentSentGifts) && recentSentGifts.length > 0) {
+  var recentSentGifts = Array.isArray(allRecentSentGifts) ? allRecentSentGifts.slice(0, 5) : [];
+  if (recentSentGifts.length > 0) {
     var historySection = CardService.newCardSection().setHeader(
-      '🎁 Recent Sent Gifts (' + recentSentGifts.length + ')'
+      '🎁 Recent Sent Gifts (' + allRecentSentGifts.length + ')'
     );
     recentSentGifts.forEach(function (entry) {
       var histLabel = entry.giftName || entry.brand || entry.celebrationType || 'Gift sent';
       var histSubParts = [];
+      histSubParts.push(formatGasGiftStatusLabel(entry.status));
       if (entry.eventDate) histSubParts.push(entry.eventDate);
       if (entry.timestamp) histSubParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
       historySection.addWidget(
@@ -6002,15 +6833,32 @@ function buildCelebrationCard(
           .setWrapText(true)
       );
     });
+    historySection.addWidget(
+      CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('🔎 Open Gift Tracker (' + allRecentSentGifts.length + ')')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onOpenGiftTracker')
+              .setParameters({ source: 'event_detail' })
+          )
+      )
+    );
     card.addSection(historySection);
   }
 
+  var expandReminderSettings = propCtx.expandReminderSettings === true;
   var reminderSettingsSection = createReminderSettingsSection(resolvedUserReminders, {
-    collapsible: true,
+    collapsible: !expandReminderSettings,
     numUncollapsibleWidgets: 0,
     recipientRegion: resolvedRegion,
     regionActionParams: eventActionParams,
+    sourceCard: 'celebration',
+    calendarId: String(targetCalId || ''),
+    eventId: String(targetEvtId || ''),
     userProps: userProps,
+    reminderSaveState: propCtx.reminderSaveState || null,
   });
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
@@ -6020,6 +6868,189 @@ function buildCelebrationCard(
   });
   if (disclosureSection) {
     card.addSection(disclosureSection);
+  }
+
+  // --- SECTION: DELIVERY ZIP & FLORAL FACET FILTERS (COLLAPSIBLE) ---
+  if (!isGlobalManualMode) {
+    var floralFilterSection = CardService.newCardSection().setHeader(
+      '📍 Delivery ZIP & Floral Filters' +
+        (activeFloralCount > 0 ? ' (' + activeFloralCount + ' active)' : '')
+    );
+
+    if (!zipValidation.isEmpty) {
+      if (zipValidation.isSupported) {
+        floralFilterSection.addWidget(
+          CardService.newDecoratedText()
+            .setTopLabel('📍 Delivery Destination')
+            .setText('<b>✓ ' + escapeCardHtml(zipValidation.normalized) + '</b>')
+            .setBottomLabel(zipValidation.message)
+            .setWrapText(true)
+        );
+      } else {
+        floralFilterSection.addWidget(
+          CardService.newDecoratedText()
+            .setTopLabel('⚠️ Unsupported Delivery Postal Code')
+            .setText('<b>' + escapeCardHtml(zipValidation.normalized) + '</b>')
+            .setBottomLabel(zipValidation.message)
+            .setWrapText(true)
+        );
+        var zipFallbackUrl = '';
+        if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
+          zipFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
+            amount: 25,
+            surface: 'gas_addon',
+            occasion: occasionCategory,
+            recipientName: recipientName,
+          });
+        }
+        if (!zipFallbackUrl && unifiedGiftCards.length > 0) {
+          zipFallbackUrl = buildGasGiftCardUrl(unifiedGiftCards[0], 25);
+        }
+        if (zipFallbackUrl) {
+          floralFilterSection.addWidget(
+            CardService.newButtonSet().addButton(
+              CardService.newTextButton()
+                .setText('🎁 Send a Global Digital Gift Card Instead')
+                .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+                .setOpenLink(
+                  CardService.newOpenLink()
+                    .setUrl(zipFallbackUrl)
+                    .setOpenAs(CardService.OpenAs.FULL_SIZE)
+                )
+            )
+          );
+        }
+      }
+    }
+
+    if (typeof CardService.newTextInput === 'function') {
+      floralFilterSection.addWidget(
+        CardService.newTextInput()
+          .setFieldName('deliveryZip')
+          .setTitle('Recipient ZIP / Postal Code (US & Canada)')
+          .setValue(activeDeliveryZip)
+      );
+    }
+
+    if (typeof CardService.newSelectionInput === 'function') {
+      var catCounts = (floralFacetCounts && floralFacetCounts.floralCategory) || {};
+      floralFilterSection.addWidget(
+        CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.DROPDOWN)
+          .setTitle('Floral Category')
+          .setFieldName('floralCategory')
+          .addItem('All Categories', '', !activeFloralPrefs.floralCategory)
+          .addItem(
+            'Bouquets' + (catCounts.bouquet ? ' (' + catCounts.bouquet + ')' : ''),
+            'bouquet',
+            activeFloralPrefs.floralCategory === 'bouquet'
+          )
+          .addItem(
+            'Plants' + (catCounts.plant ? ' (' + catCounts.plant + ')' : ''),
+            'plant',
+            activeFloralPrefs.floralCategory === 'plant'
+          )
+          .addItem(
+            'Balloons' + (catCounts.balloon ? ' (' + catCounts.balloon + ')' : ''),
+            'balloon',
+            activeFloralPrefs.floralCategory === 'balloon'
+          )
+          .addItem(
+            'Baskets' + (catCounts.basket ? ' (' + catCounts.basket + ')' : ''),
+            'basket',
+            activeFloralPrefs.floralCategory === 'basket'
+          )
+      );
+
+      var colorCounts = (floralFacetCounts && floralFacetCounts.colors) || {};
+      var selectedColor = activeFloralPrefs.colors[0] || '';
+      var colorDropdown = CardService.newSelectionInput()
+        .setType(CardService.SelectionInputType.DROPDOWN)
+        .setTitle('Color')
+        .setFieldName('floralColor')
+        .addItem('Any Color', '', !selectedColor);
+      ['pink', 'red', 'white', 'yellow', 'orange', 'purple', 'blue'].forEach(function (col) {
+        var label = col.charAt(0).toUpperCase() + col.slice(1);
+        colorDropdown.addItem(
+          colorCounts[col] ? label + ' (' + colorCounts[col] + ')' : label,
+          col,
+          selectedColor === col
+        );
+      });
+      floralFilterSection.addWidget(colorDropdown);
+
+      var stemCounts = (floralFacetCounts && floralFacetCounts.stemTypes) || {};
+      var selectedStem = activeFloralPrefs.stemTypes[0] || '';
+      var stemDropdown = CardService.newSelectionInput()
+        .setType(CardService.SelectionInputType.DROPDOWN)
+        .setTitle('Stem Type')
+        .setFieldName('floralStemType')
+        .addItem('Any Stem', '', !selectedStem);
+      ['roses', 'lilies', 'daisies', 'carnations', 'hydrangea', 'tulips', 'sunflowers'].forEach(
+        function (st) {
+          var label = st.charAt(0).toUpperCase() + st.slice(1);
+          stemDropdown.addItem(
+            stemCounts[st] ? label + ' (' + stemCounts[st] + ')' : label,
+            st,
+            selectedStem === st
+          );
+        }
+      );
+      floralFilterSection.addWidget(stemDropdown);
+
+      floralFilterSection.addWidget(
+        CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.CHECK_BOX)
+          .setTitle('Floral Attributes')
+          .setFieldName('floralAttributes')
+          .addItem(
+            'Vase Included' +
+              (floralFacetCounts && floralFacetCounts.vaseIncluded
+                ? ' (' + floralFacetCounts.vaseIncluded + ')'
+                : ''),
+            'vaseIncluded',
+            Boolean(activeFloralPrefs.vaseIncluded)
+          )
+          .addItem(
+            'Pet-Safe' +
+              (floralFacetCounts && floralFacetCounts.petSafe
+                ? ' (' + floralFacetCounts.petSafe + ')'
+                : ''),
+            'petSafe',
+            Boolean(activeFloralPrefs.petSafe)
+          )
+      );
+
+      var facetBtnSet = CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Apply Floral Filters')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onApplyFloralFilters')
+              .setParameters(filterActionParams)
+          )
+      );
+      if (activeFloralCount > 0 || activeBudgetFilter !== 'all') {
+        facetBtnSet.addButton(
+          CardService.newTextButton()
+            .setText('Clear all filters')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOnClickAction(
+              CardService.newAction()
+                .setFunctionName('onClearFloralFilters')
+                .setParameters(filterActionParams)
+            )
+        );
+      }
+      floralFilterSection.addWidget(facetBtnSet);
+    }
+
+    configureCollapsibleSection(
+      floralFilterSection,
+      !zipValidation.isEmpty && !zipValidation.isSupported ? 2 : 0
+    );
+    card.addSection(floralFilterSection);
   }
   return card.build();
 }
@@ -6324,6 +7355,7 @@ function onEnrichCalendarEvent(e) {
       affiliateId: enrichAffiliateId,
       giftHistory: enrichGiftHistory,
       reminderPrefs: enrichReminderPrefs,
+      userProps: ctx.userProps,
     }
   );
 
@@ -7812,15 +8844,6 @@ var MAX_GAS_RECIPIENT_PROFILES_BYTES = 7500;
 var GAS_PROFILE_TONES = ['warm', 'fun', 'formal'];
 var GAS_PROFILE_RELATIONSHIPS = ['friend', 'family', 'partner', 'colleague', 'client'];
 
-function measureUtf8Bytes(str) {
-  if (!str) return 0;
-  try {
-    return encodeURIComponent(String(str)).replace(/%[A-F\d]{2}/gi, 'U').length;
-  } catch (_) {
-    return String(str).length * 2;
-  }
-}
-
 function normalizeGasRecipientKey(recipientName) {
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   if (core && typeof core.normalizeRecipientKey === 'function') {
@@ -7839,6 +8862,33 @@ function normalizeGasRecipientKey(recipientName) {
     .toLowerCase();
 }
 
+function sanitizeGasDeliveryZip(rawZip) {
+  if (rawZip === null || rawZip === undefined) return '';
+  var trimmed = String(rawZip).trim().slice(0, 16);
+  if (!trimmed) return '';
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (core && typeof core.validateDeliveryPostalCode === 'function') {
+    var check = core.validateDeliveryPostalCode(trimmed);
+    return check.isSupported && check.normalized ? check.normalized : trimmed;
+  }
+  return trimmed;
+}
+
+function sanitizeGasFloralPreferences(rawPrefs) {
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (core && typeof core.sanitizeFloralPreferences === 'function') {
+    return core.sanitizeFloralPreferences(rawPrefs);
+  }
+  var src = rawPrefs && typeof rawPrefs === 'object' ? rawPrefs : {};
+  return {
+    floralCategory: typeof src.floralCategory === 'string' ? src.floralCategory.trim() : '',
+    colors: Array.isArray(src.colors) ? src.colors.slice() : [],
+    stemTypes: Array.isArray(src.stemTypes) ? src.stemTypes.slice() : [],
+    vaseIncluded: Boolean(src.vaseIncluded),
+    petSafe: Boolean(src.petSafe),
+  };
+}
+
 function sanitizeGasRecipientProfile(raw) {
   if (!raw || typeof raw !== 'object') return null;
   var rawTone = typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : '';
@@ -7847,12 +8897,16 @@ function sanitizeGasRecipientProfile(raw) {
   var relationship = GAS_PROFILE_RELATIONSHIPS.indexOf(rawRel) !== -1 ? rawRel : 'friend';
   var notes =
     typeof raw.notes === 'string' ? raw.notes.trim().slice(0, MAX_GAS_RECIPIENT_NOTE_LENGTH) : '';
+  var deliveryZip = sanitizeGasDeliveryZip(raw.deliveryZip);
+  var floralPreferences = sanitizeGasFloralPreferences(raw.floralPreferences);
   var updatedAt =
     typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
   return {
     tone: tone,
     relationship: relationship,
     notes: notes,
+    deliveryZip: deliveryZip,
+    floralPreferences: floralPreferences,
     updatedAt: updatedAt,
   };
 }
@@ -7926,13 +8980,21 @@ function saveGasRecipientProfile(recipientName, patch, preloadedUserProps) {
           ? existing.relationship
           : 'friend',
     notes: input.notes !== undefined ? input.notes : existing ? existing.notes : '',
+    deliveryZip:
+      input.deliveryZip !== undefined ? input.deliveryZip : existing ? existing.deliveryZip : '',
+    floralPreferences:
+      input.floralPreferences !== undefined
+        ? input.floralPreferences
+        : existing
+          ? existing.floralPreferences
+          : undefined,
     updatedAt: Date.now(),
   });
   map[key] = merged;
 
   // Enforce bounded JSON byte cap safely below 9 KB
   var serialized = JSON.stringify(map);
-  while (measureUtf8Bytes(serialized) > MAX_GAS_RECIPIENT_PROFILES_BYTES) {
+  while (getUtf8ByteLength(serialized) > MAX_GAS_RECIPIENT_PROFILES_BYTES) {
     var keys = Object.keys(map);
     if (keys.length <= 1) {
       break;
@@ -8134,6 +9196,34 @@ function buildUpdatedGreetingResponse(
       milestoneLabel: params.milestoneLabel || null,
       isMilestone: params.isMilestone === 'true',
     };
+    var greetingOptsPayload = {
+      tone: nextTone,
+      relationship: relationship,
+      notes: resolvedNotes,
+      greeting: greeting,
+      budgetFilter: params.budgetFilter || 'all',
+      recipientRegion: params.recipientRegion || undefined,
+      variantIndex: safeVariantIndex,
+      includeGiftLink: includeGiftLink,
+    };
+    if (params.deliveryZip !== undefined) {
+      greetingOptsPayload.deliveryZip = params.deliveryZip;
+    }
+    if (
+      params.floralCategory !== undefined ||
+      params.floralColors !== undefined ||
+      params.floralStemTypes !== undefined ||
+      params.vaseIncluded !== undefined ||
+      params.petSafe !== undefined
+    ) {
+      greetingOptsPayload.floralPreferences = sanitizeGasFloralPreferences({
+        floralCategory: params.floralCategory || '',
+        colors: params.floralColors ? String(params.floralColors).split(',') : [],
+        stemTypes: params.floralStemTypes ? String(params.floralStemTypes).split(',') : [],
+        vaseIncluded: params.vaseIncluded === 'true',
+        petSafe: params.petSafe === 'true',
+      });
+    }
     var updatedCard = buildCelebrationCard(
       event,
       classification,
@@ -8141,16 +9231,7 @@ function buildUpdatedGreetingResponse(
       calendarId,
       eventId || event.id,
       userLocale,
-      {
-        tone: nextTone,
-        relationship: relationship,
-        notes: resolvedNotes,
-        greeting: greeting,
-        budgetFilter: params.budgetFilter || 'all',
-        recipientRegion: params.recipientRegion || undefined,
-        variantIndex: safeVariantIndex,
-        includeGiftLink: includeGiftLink,
-      },
+      greetingOptsPayload,
       undefined,
       undefined,
       { userProps: userProps, scriptProps: scriptProps }
@@ -8259,8 +9340,92 @@ function onSelectRelationship(e) {
   );
 }
 
+function extractCardFormStringList(e, fieldName) {
+  if (!e || !fieldName) return [];
+  if (
+    e.commonEventObject &&
+    e.commonEventObject.formInputs &&
+    e.commonEventObject.formInputs[fieldName] &&
+    e.commonEventObject.formInputs[fieldName].stringInputs &&
+    Array.isArray(e.commonEventObject.formInputs[fieldName].stringInputs.value)
+  ) {
+    return e.commonEventObject.formInputs[fieldName].stringInputs.value.slice();
+  }
+  if (e.formInputs && Array.isArray(e.formInputs[fieldName])) {
+    return e.formInputs[fieldName].slice();
+  }
+  if (e.formInput && e.formInput[fieldName]) {
+    return Array.isArray(e.formInput[fieldName])
+      ? e.formInput[fieldName].slice()
+      : [String(e.formInput[fieldName])];
+  }
+  return [];
+}
+
+function extractFloralPrefsFromCardEvent(e, params) {
+  var p = params || {};
+  var rawCat = extractCardFormStringInput(e, 'floralCategory');
+  var hasCatField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralCategory')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'floralCategory')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'floralCategory')))
+  );
+  var rawColor = extractCardFormStringInput(e, 'floralColor');
+  var hasColorField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralColor')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'floralColor')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'floralColor')))
+  );
+  var rawStem = extractCardFormStringInput(e, 'floralStemType');
+  var hasStemField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralStemType')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'floralStemType')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'floralStemType')))
+  );
+  var attrList = extractCardFormStringList(e, 'floralAttributes');
+  var hasAttrField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralAttributes')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'floralAttributes')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'floralAttributes')))
+  );
+
+  return sanitizeGasFloralPreferences({
+    floralCategory: hasCatField ? rawCat : p.floralCategory || '',
+    colors: hasColorField
+      ? rawColor
+        ? [rawColor]
+        : []
+      : p.floralColors
+        ? String(p.floralColors).split(',')
+        : [],
+    stemTypes: hasStemField
+      ? rawStem
+        ? [rawStem]
+        : []
+      : p.floralStemTypes
+        ? String(p.floralStemTypes).split(',')
+        : [],
+    vaseIncluded: hasAttrField
+      ? attrList.indexOf('vaseIncluded') !== -1
+      : p.vaseIncluded === 'true',
+    petSafe: hasAttrField ? attrList.indexOf('petSafe') !== -1 : p.petSafe === 'true',
+  });
+}
+
 /**
- * CardService action callback to persist recipient profile & gift notes to UserProperties.
+ * CardService action callback to persist recipient profile, gift notes, delivery ZIP & floral preferences to UserProperties.
  */
 function onSaveRecipientProfile(e) {
   var params = (e && e.parameters) || {};
@@ -8269,22 +9434,72 @@ function onSaveRecipientProfile(e) {
   var selectedTone = resolveActiveGreetingTone(e, params);
   var selectedRelationship = resolveActiveRelationship(e, params);
   var giftNotes = resolveLiveGiftNotes(e, recipientName, userProps);
-
+  var rawZip = extractCardFormStringInput(e, 'deliveryZip');
+  var hasZipField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'deliveryZip')) ||
+      (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, 'deliveryZip')) ||
+      (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, 'deliveryZip')))
+  );
+  var existingProfile = getGasRecipientProfile(recipientName, userProps);
+  var deliveryZip = hasZipField
+    ? sanitizeGasDeliveryZip(rawZip)
+    : existingProfile && typeof existingProfile.deliveryZip === 'string'
+      ? existingProfile.deliveryZip
+      : '';
+  var floralPrefs = extractFloralPrefsFromCardEvent(e, params);
+  var hasAnyFloralFormField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      (Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralCategory') ||
+        Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralColor') ||
+        Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'floralStemType') ||
+        Object.prototype.hasOwnProperty.call(
+          e.commonEventObject.formInputs,
+          'floralAttributes'
+        ))) ||
+      (e.formInputs &&
+        (Object.prototype.hasOwnProperty.call(e.formInputs, 'floralCategory') ||
+          Object.prototype.hasOwnProperty.call(e.formInputs, 'floralColor') ||
+          Object.prototype.hasOwnProperty.call(e.formInputs, 'floralStemType') ||
+          Object.prototype.hasOwnProperty.call(e.formInputs, 'floralAttributes'))) ||
+      (e.formInput &&
+        (Object.prototype.hasOwnProperty.call(e.formInput, 'floralCategory') ||
+          Object.prototype.hasOwnProperty.call(e.formInput, 'floralColor') ||
+          Object.prototype.hasOwnProperty.call(e.formInput, 'floralStemType') ||
+          Object.prototype.hasOwnProperty.call(e.formInput, 'floralAttributes'))))
+  );
   var saved = saveGasRecipientProfile(
     recipientName,
     {
       tone: selectedTone,
       relationship: selectedRelationship,
       notes: giftNotes,
+      deliveryZip: deliveryZip,
+      floralPreferences: hasAnyFloralFormField
+        ? floralPrefs
+        : existingProfile
+          ? existingProfile.floralPreferences
+          : undefined,
     },
     userProps
   );
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var liveGreeting = resolveLiveGreetingForShare(e, params, core);
+  var nextParams = {};
+  for (var pk in params) {
+    if (Object.prototype.hasOwnProperty.call(params, pk)) {
+      nextParams[pk] = params[pk];
+    }
+  }
+  nextParams.deliveryZip = saved ? saved.deliveryZip : deliveryZip;
 
   return buildUpdatedGreetingResponse(
-    params,
+    nextParams,
     saved ? saved.tone : selectedTone,
     saved ? saved.relationship : selectedRelationship,
     liveGreeting,
@@ -8445,13 +9660,27 @@ function onManualMarkSent(e) {
       celebrationType: celebrationType,
       eventDate: eventDate,
       year: year,
-      status: 'sent',
+      status: normalizeGasGiftStatus(params.status || 'ordered'),
     };
     if (giftName) {
       historyRecord.giftName = giftName;
     }
     if (brand) {
       historyRecord.brand = brand;
+    }
+    if (params.giftCode) {
+      historyRecord.giftCode = String(params.giftCode).trim().slice(0, 32);
+    }
+    var safeReorderParam = sanitizeGasHttpsUrl(params.reorderUrl, 200);
+    if (safeReorderParam) {
+      historyRecord.reorderUrl = safeReorderParam;
+    }
+    var safeTrackingParam = sanitizeGasHttpsUrl(params.trackingUrl, 200);
+    if (safeTrackingParam) {
+      historyRecord.trackingUrl = safeTrackingParam;
+    }
+    if (params.thankYouNote) {
+      historyRecord.thankYouNote = String(params.thankYouNote).trim().slice(0, 140);
     }
     var obs = getObservability();
     if (obs && typeof obs.recordGiftHistory === 'function') {
@@ -8550,6 +9779,20 @@ function onUndoMarkSent(e) {
     applyPopupReminders(event, getUserReminderSettings(undoSentUserProps), resolvedCalId);
   }
 
+  if (params.source === 'gift_tracker') {
+    var refreshedTrackerCard = buildGiftTrackerCard({
+      query: params.query || '',
+      statusFilter: params.statusFilter || 'all',
+      userProps: undoSentUserProps,
+    });
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText('Removed gift record for ' + recipientName + '.')
+      )
+      .setNavigation(CardService.newNavigation().updateCard(refreshedTrackerCard))
+      .build();
+  }
+
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   return buildCalendarCardActionResponse({
     e: e,
@@ -8568,6 +9811,548 @@ function onUndoMarkSent(e) {
     },
     propertyContext: { userProps: undoSentUserProps, scriptProps: undoSentScriptProps },
   });
+}
+
+var GAS_GIFT_STATUS_ORDER = ['ordered', 'shipped', 'delivered', 'thanked'];
+var GAS_GIFT_STATUS_LABELS = {
+  ordered: 'Ordered',
+  shipped: 'Shipped',
+  delivered: 'Delivered',
+  thanked: 'Thanked',
+};
+
+function formatGasGiftStatusLabel(status) {
+  var norm = normalizeGasGiftStatus(status);
+  return GAS_GIFT_STATUS_LABELS[norm] || 'Ordered';
+}
+
+function getNextGasGiftStatus(status) {
+  var norm = normalizeGasGiftStatus(status);
+  var idx = GAS_GIFT_STATUS_ORDER.indexOf(norm);
+  if (idx === -1) return 'shipped';
+  return GAS_GIFT_STATUS_ORDER[(idx + 1) % GAS_GIFT_STATUS_ORDER.length];
+}
+
+function buildGasGiftReorderUrl(entry, core) {
+  var resolvedCore =
+    core || _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  var affiliateId = getConfiguredFloristAffiliateId(resolvedCore);
+  var occasion =
+    String((entry && entry.celebrationType) || 'general')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '_') || 'general';
+
+  var safeStoredReorder = sanitizeGasHttpsUrl(entry && entry.reorderUrl, 200);
+  if (safeStoredReorder) {
+    if (
+      /floristone\.com/i.test(safeStoredReorder) &&
+      resolvedCore &&
+      typeof resolvedCore.buildFloristCartUrl === 'function'
+    ) {
+      var attributed = sanitizeGasHttpsUrl(
+        resolvedCore.buildFloristCartUrl(safeStoredReorder, {
+          affiliateId: affiliateId,
+          surface: 'gas_addon',
+          occasion: occasion,
+          slot: 'reorder',
+        }),
+        512
+      );
+      if (attributed) return attributed;
+    }
+    return safeStoredReorder;
+  }
+
+  var giftCode = entry && entry.giftCode ? String(entry.giftCode).trim() : '';
+  if (giftCode && resolvedCore && typeof resolvedCore.getFloristOneCartUrl === 'function') {
+    var cartUrl = sanitizeGasHttpsUrl(
+      resolvedCore.getFloristOneCartUrl(giftCode, {
+        affiliateId: affiliateId,
+        surface: 'gas_addon',
+        occasion: occasion,
+        slot: 'reorder',
+      }),
+      512
+    );
+    if (cartUrl) return cartUrl;
+  }
+
+  return getBrowseFlowersUrl(resolvedCore, {
+    surface: 'gas_addon',
+    occasion: occasion,
+    slot: 'reorder',
+    affiliateId: affiliateId,
+  });
+}
+
+function readAllGasGiftHistory(preloadedUserProps) {
+  if (preloadedUserProps && typeof preloadedUserProps === 'object') {
+    return parseGiftHistoryFromMap(preloadedUserProps);
+  }
+  var obs = getObservability();
+  if (obs && typeof obs.getGiftHistory === 'function') {
+    return obs.getGiftHistory();
+  }
+  var userProps = readUserPropertiesBulk();
+  return userProps ? parseGiftHistoryFromMap(userProps) : [];
+}
+
+/**
+ * Builds the dedicated searchable & filterable Gift Tracker Card for Google Workspace Add-on.
+ * Displays all stored sent gifts beyond the 5-row homepage/event preview.
+ *
+ * @param {Object} [options]
+ * @return {CardService.Card}
+ */
+function buildGiftTrackerCard(options) {
+  var opts = options || {};
+  var query = String(opts.query || '').trim();
+  var statusFilter = String(opts.statusFilter || 'all')
+    .trim()
+    .toLowerCase();
+  if (statusFilter !== 'all' && GAS_GIFT_STATUS_ORDER.indexOf(statusFilter) === -1) {
+    statusFilter = 'all';
+  }
+
+  var allItems = readAllGasGiftHistory(opts.userProps);
+  var counts = {
+    all: allItems.length,
+    ordered: 0,
+    shipped: 0,
+    delivered: 0,
+    thanked: 0,
+  };
+  allItems.forEach(function (entry) {
+    var st = normalizeGasGiftStatus(entry && entry.status);
+    if (typeof counts[st] === 'number') {
+      counts[st] += 1;
+    }
+  });
+
+  var qLower = query.toLowerCase();
+  var filtered = allItems.filter(function (entry) {
+    if (!entry) return false;
+    var st = normalizeGasGiftStatus(entry.status);
+    if (statusFilter !== 'all' && st !== statusFilter) {
+      return false;
+    }
+    if (qLower) {
+      var haystack = [
+        entry.recipientName || '',
+        entry.giftName || '',
+        entry.brand || '',
+        entry.thankYouNote || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (haystack.indexOf(qLower) === -1) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  var card = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Yearly 🎁', 'Gift Tracker (' + allItems.length + ')')
+  );
+
+  var filterSection = CardService.newCardSection().setHeader('Search & Filter');
+  if (typeof CardService.newTextInput === 'function') {
+    filterSection.addWidget(
+      CardService.newTextInput()
+        .setFieldName('giftTrackerQuery')
+        .setTitle('Search recipient, gift, or thank-you note')
+        .setValue(query)
+    );
+  }
+  if (typeof CardService.newSelectionInput === 'function') {
+    var statusSelect = CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.DROPDOWN)
+      .setTitle('Status')
+      .setFieldName('giftTrackerStatus')
+      .addItem('All (' + counts.all + ')', 'all', statusFilter === 'all')
+      .addItem('Ordered (' + counts.ordered + ')', 'ordered', statusFilter === 'ordered')
+      .addItem('Shipped (' + counts.shipped + ')', 'shipped', statusFilter === 'shipped')
+      .addItem('Delivered (' + counts.delivered + ')', 'delivered', statusFilter === 'delivered')
+      .addItem('Thanked (' + counts.thanked + ')', 'thanked', statusFilter === 'thanked');
+    filterSection.addWidget(statusSelect);
+  }
+  filterSection.addWidget(
+    CardService.newButtonSet()
+      .addButton(
+        CardService.newTextButton()
+          .setText('Apply Filter')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(CardService.newAction().setFunctionName('onFilterGiftTracker'))
+      )
+      .addButton(
+        CardService.newTextButton()
+          .setText('← Back to Home')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'))
+      )
+  );
+  card.addSection(filterSection);
+
+  var listSection = CardService.newCardSection().setHeader(
+    'Tracked Gifts (' + filtered.length + ' of ' + allItems.length + ')'
+  );
+
+  if (filtered.length === 0) {
+    listSection.addWidget(
+      CardService.newDecoratedText()
+        .setText(
+          allItems.length === 0
+            ? 'No sent gifts logged yet.'
+            : 'No sent gifts match your search or status filter.'
+        )
+        .setWrapText(true)
+    );
+  } else {
+    filtered.forEach(function (entry) {
+      var recipientLabel = entry.recipientName || 'Friend';
+      var giftDetail = entry.giftName || entry.brand || entry.celebrationType || 'Gift sent';
+      var statusNorm = normalizeGasGiftStatus(entry.status);
+      var statusLabel = formatGasGiftStatusLabel(statusNorm);
+      var nextStatus = getNextGasGiftStatus(statusNorm);
+      var nextStatusLabel = formatGasGiftStatusLabel(nextStatus);
+      var validTrackingUrl = sanitizeGasHttpsUrl(entry.trackingUrl, 200);
+      var noteText = String(entry.thankYouNote || '').trim();
+      var reorderUrl = buildGasGiftReorderUrl(entry, core);
+
+      var subParts = [];
+      subParts.push('Status: ' + statusLabel);
+      if (entry.eventDate) subParts.push(entry.eventDate);
+      if (entry.timestamp) subParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
+
+      var bodyHtml =
+        '<b>' + escapeCardHtml(recipientLabel) + '</b> · ' + escapeCardHtml(giftDetail);
+      if (noteText) {
+        bodyHtml += '<br><i>“' + escapeCardHtml(noteText) + '”</i>';
+      }
+
+      listSection.addWidget(
+        CardService.newDecoratedText()
+          .setText(bodyHtml)
+          .setBottomLabel(escapeCardHtml(subParts.join(' • ')))
+          .setWrapText(true)
+      );
+
+      var itemParams = {
+        eventId: String(entry.eventId || ''),
+        calendarId: String(entry.calendarId || 'primary'),
+        recipientName: String(recipientLabel),
+        eventDate: String(entry.eventDate || ''),
+        timestamp: String(entry.timestamp || ''),
+        query: query,
+        statusFilter: statusFilter,
+        source: 'gift_tracker',
+      };
+
+      var primaryButtons = CardService.newButtonSet()
+        .addButton(
+          CardService.newTextButton()
+            .setText('Mark ' + nextStatusLabel)
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOnClickAction(
+              CardService.newAction()
+                .setFunctionName('onCycleGiftTrackerStatus')
+                .setParameters(Object.assign({}, itemParams, { nextStatus: nextStatus }))
+            )
+        )
+        .addButton(
+          CardService.newTextButton()
+            .setText('Send Again')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOpenLink(CardService.newOpenLink().setUrl(reorderUrl))
+        );
+      listSection.addWidget(primaryButtons);
+
+      var secondaryButtons = CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText(noteText || validTrackingUrl ? 'Edit Note / Tracking' : '+ Note / Tracking')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onOpenGiftTrackerEditor')
+              .setParameters(itemParams)
+          )
+      );
+      if (validTrackingUrl) {
+        secondaryButtons.addButton(
+          CardService.newTextButton()
+            .setText('Track Order ↗')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOpenLink(CardService.newOpenLink().setUrl(validTrackingUrl))
+        );
+      }
+      secondaryButtons.addButton(
+        CardService.newTextButton()
+          .setText('Undo Sent')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction().setFunctionName('onUndoMarkSent').setParameters(itemParams)
+          )
+      );
+      listSection.addWidget(secondaryButtons);
+    });
+  }
+
+  card.addSection(listSection);
+  return card.build();
+}
+
+/**
+ * Builds the inline Gift Tracker edit card for updating status, https:// tracking URL,
+ * and thank-you note (<= 140 chars) on a tracked gift entry.
+ *
+ * @param {Object} entry
+ * @param {Object} [navState]
+ * @return {CardService.Card}
+ */
+function buildGiftTrackerEditCard(entry, navState) {
+  var item = entry || {};
+  var state = navState || {};
+  var statusNorm = normalizeGasGiftStatus(item.status);
+  var card = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Yearly 🎁', 'Edit Gift: ' + (item.recipientName || 'Friend'))
+  );
+
+  var formSection = CardService.newCardSection().setHeader(
+    escapeCardHtml(item.giftName || item.brand || 'Gift Details')
+  );
+
+  if (typeof CardService.newSelectionInput === 'function') {
+    formSection.addWidget(
+      CardService.newSelectionInput()
+        .setType(CardService.SelectionInputType.DROPDOWN)
+        .setTitle('Delivery Status')
+        .setFieldName('giftEditStatus')
+        .addItem('Ordered', 'ordered', statusNorm === 'ordered')
+        .addItem('Shipped', 'shipped', statusNorm === 'shipped')
+        .addItem('Delivered', 'delivered', statusNorm === 'delivered')
+        .addItem('Thanked', 'thanked', statusNorm === 'thanked')
+    );
+  }
+  if (typeof CardService.newTextInput === 'function') {
+    formSection.addWidget(
+      CardService.newTextInput()
+        .setFieldName('giftEditTrackingUrl')
+        .setTitle('Tracking Link (https:// only, max 200 chars)')
+        .setValue(sanitizeGasHttpsUrl(item.trackingUrl, 200))
+    );
+    formSection.addWidget(
+      CardService.newTextInput()
+        .setFieldName('giftEditThankYouNote')
+        .setTitle('Thank-You Note (max 140 chars)')
+        .setValue(String(item.thankYouNote || '').slice(0, 140))
+    );
+  }
+
+  var saveParams = {
+    eventId: String(item.eventId || ''),
+    recipientName: String(item.recipientName || 'Friend'),
+    eventDate: String(item.eventDate || ''),
+    timestamp: String(item.timestamp || ''),
+    query: String(state.query || ''),
+    statusFilter: String(state.statusFilter || 'all'),
+  };
+
+  formSection.addWidget(
+    CardService.newButtonSet()
+      .addButton(
+        CardService.newTextButton()
+          .setText('Save Changes')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onSaveGiftTrackerDetails')
+              .setParameters(saveParams)
+          )
+      )
+      .addButton(
+        CardService.newTextButton()
+          .setText('Cancel')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onOpenGiftTracker')
+              .setParameters({
+                query: String(state.query || ''),
+                statusFilter: String(state.statusFilter || 'all'),
+              })
+          )
+      )
+  );
+
+  card.addSection(formSection);
+  return card.build();
+}
+
+function onOpenGiftTracker(e) {
+  var params = (e && e.parameters) || {};
+  var trackerCard = buildGiftTrackerCard({
+    query: params.query || '',
+    statusFilter: params.statusFilter || 'all',
+  });
+  var nav = CardService.newNavigation();
+  if (typeof nav.pushCard === 'function') {
+    nav.pushCard(trackerCard);
+  } else {
+    nav.updateCard(trackerCard);
+  }
+  return CardService.newActionResponseBuilder().setNavigation(nav).build();
+}
+
+function onFilterGiftTracker(e) {
+  var formInputs =
+    (e && e.formInputs) || (e && e.commonEventObject && e.commonEventObject.formInputs) || {};
+  var rawQuery = formInputs.giftTrackerQuery;
+  var query = Array.isArray(rawQuery)
+    ? String(rawQuery[0] || '')
+    : rawQuery && rawQuery.stringInputs && Array.isArray(rawQuery.stringInputs.value)
+      ? String(rawQuery.stringInputs.value[0] || '')
+      : String(rawQuery || '');
+  var rawStatus = formInputs.giftTrackerStatus;
+  var statusFilter = Array.isArray(rawStatus)
+    ? String(rawStatus[0] || 'all')
+    : rawStatus && rawStatus.stringInputs && Array.isArray(rawStatus.stringInputs.value)
+      ? String(rawStatus.stringInputs.value[0] || 'all')
+      : String(rawStatus || 'all');
+
+  var trackerCard = buildGiftTrackerCard({
+    query: query,
+    statusFilter: statusFilter,
+  });
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().updateCard(trackerCard))
+    .build();
+}
+
+function onCycleGiftTrackerStatus(e) {
+  var params = (e && e.parameters) || {};
+  var nextStatus = normalizeGasGiftStatus(params.nextStatus || 'shipped');
+  var obs = getObservability();
+  var updateRes = { ok: false, error: 'Gift tracker storage unavailable.' };
+  if (obs && typeof obs.updateGiftHistory === 'function') {
+    updateRes = obs.updateGiftHistory(
+      {
+        eventId: params.eventId || '',
+        recipientName: params.recipientName || '',
+        eventDate: params.eventDate || '',
+        timestamp: params.timestamp || '',
+      },
+      { status: nextStatus }
+    );
+  }
+  var trackerCard = buildGiftTrackerCard({
+    query: params.query || '',
+    statusFilter: params.statusFilter || 'all',
+  });
+  return CardService.newActionResponseBuilder()
+    .setNotification(
+      CardService.newNotification().setText(
+        updateRes && updateRes.ok
+          ? 'Updated status to ' + formatGasGiftStatusLabel(nextStatus) + '.'
+          : (updateRes && updateRes.error) || 'Could not update status.'
+      )
+    )
+    .setNavigation(CardService.newNavigation().updateCard(trackerCard))
+    .build();
+}
+
+function onOpenGiftTrackerEditor(e) {
+  var params = (e && e.parameters) || {};
+  var allItems = readAllGasGiftHistory();
+  var match = null;
+  for (var i = 0; i < allItems.length; i++) {
+    var rec = allItems[i];
+    if (!rec) continue;
+    if (
+      (params.timestamp && rec.timestamp && String(rec.timestamp) === String(params.timestamp)) ||
+      (params.eventId && rec.eventId && String(rec.eventId) === String(params.eventId))
+    ) {
+      match = rec;
+      break;
+    }
+  }
+  if (!match) {
+    match = {
+      eventId: params.eventId || '',
+      recipientName: params.recipientName || 'Friend',
+      eventDate: params.eventDate || '',
+      timestamp: params.timestamp || '',
+      status: 'ordered',
+    };
+  }
+  var editCard = buildGiftTrackerEditCard(match, {
+    query: params.query || '',
+    statusFilter: params.statusFilter || 'all',
+  });
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().updateCard(editCard))
+    .build();
+}
+
+function onSaveGiftTrackerDetails(e) {
+  var params = (e && e.parameters) || {};
+  var formInputs =
+    (e && e.formInputs) || (e && e.commonEventObject && e.commonEventObject.formInputs) || {};
+  function readInputVal(name) {
+    var raw = formInputs[name];
+    if (Array.isArray(raw)) return String(raw[0] || '');
+    if (raw && raw.stringInputs && Array.isArray(raw.stringInputs.value)) {
+      return String(raw.stringInputs.value[0] || '');
+    }
+    return raw !== undefined && raw !== null ? String(raw) : '';
+  }
+
+  var statusVal = normalizeGasGiftStatus(readInputVal('giftEditStatus') || 'ordered');
+  var trackingVal = readInputVal('giftEditTrackingUrl').trim();
+  var noteVal = readInputVal('giftEditThankYouNote').trim().slice(0, 140);
+
+  if (trackingVal && !sanitizeGasHttpsUrl(trackingVal, 200)) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText('Tracking URL must be a valid https:// URL.')
+      )
+      .build();
+  }
+
+  var obs = getObservability();
+  var updateRes = { ok: false, error: 'Gift tracker storage unavailable.' };
+  if (obs && typeof obs.updateGiftHistory === 'function') {
+    updateRes = obs.updateGiftHistory(
+      {
+        eventId: params.eventId || '',
+        recipientName: params.recipientName || '',
+        eventDate: params.eventDate || '',
+        timestamp: params.timestamp || '',
+      },
+      {
+        status: statusVal,
+        trackingUrl: trackingVal,
+        thankYouNote: noteVal,
+      }
+    );
+  }
+
+  var trackerCard = buildGiftTrackerCard({
+    query: params.query || '',
+    statusFilter: params.statusFilter || 'all',
+  });
+  return CardService.newActionResponseBuilder()
+    .setNotification(
+      CardService.newNotification().setText(
+        updateRes && updateRes.ok
+          ? 'Gift tracker details saved!'
+          : (updateRes && updateRes.error) || 'Could not save gift tracker details.'
+      )
+    )
+    .setNavigation(CardService.newNavigation().updateCard(trackerCard))
+    .build();
 }
 
 /**
@@ -8598,6 +10383,12 @@ function onSelectBudgetFilter(e) {
     isMilestone: params.isMilestone || 'false',
     userLocale: params.userLocale || '',
     budgetFilter: selectedBudget,
+    deliveryZip: params.deliveryZip !== undefined ? params.deliveryZip : undefined,
+    floralCategory: params.floralCategory !== undefined ? params.floralCategory : undefined,
+    floralColors: params.floralColors !== undefined ? params.floralColors : undefined,
+    floralStemTypes: params.floralStemTypes !== undefined ? params.floralStemTypes : undefined,
+    vaseIncluded: params.vaseIncluded !== undefined ? params.vaseIncluded : undefined,
+    petSafe: params.petSafe !== undefined ? params.petSafe : undefined,
     includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
   };
 
@@ -8607,6 +10398,81 @@ function onSelectBudgetFilter(e) {
     params.relationship || 'friend',
     undefined,
     'Filtered gifts: ' + (budgetLabels[selectedBudget] || 'All Budgets')
+  );
+}
+
+/**
+ * CardService action callback when the user applies floral facet filters & destination ZIP.
+ */
+function onApplyFloralFilters(e) {
+  var params = (e && e.parameters) || {};
+  var rawBudget = extractCardFormStringInput(e, 'budgetFilter') || params.budgetFilter || 'all';
+  var allowedBudgets = ['all', 'under_30', 'under_60', '75_plus', '80_plus'];
+  var selectedBudget = allowedBudgets.indexOf(rawBudget) !== -1 ? rawBudget : 'all';
+  var floralPrefs = extractFloralPrefsFromCardEvent(e, params);
+  var rawZip = extractCardFormStringInput(e, 'deliveryZip');
+  var deliveryZip = rawZip ? sanitizeGasDeliveryZip(rawZip) : params.deliveryZip || '';
+
+  var nextParams = {
+    calendarId: params.calendarId || 'primary',
+    eventId: params.eventId || '',
+    recipientName: params.recipientName || 'Friend',
+    celebrationType: params.celebrationType || 'birthday',
+    occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
+    milestoneNumber: params.milestoneNumber || '',
+    milestoneLabel: params.milestoneLabel || '',
+    isMilestone: params.isMilestone || 'false',
+    userLocale: params.userLocale || '',
+    budgetFilter: selectedBudget,
+    deliveryZip: deliveryZip,
+    floralCategory: floralPrefs.floralCategory,
+    floralColors: floralPrefs.colors.join(','),
+    floralStemTypes: floralPrefs.stemTypes.join(','),
+    vaseIncluded: floralPrefs.vaseIncluded ? 'true' : 'false',
+    petSafe: floralPrefs.petSafe ? 'true' : 'false',
+    includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
+  };
+
+  return buildUpdatedGreetingResponse(
+    nextParams,
+    params.currentTone || 'warm',
+    params.relationship || 'friend',
+    undefined,
+    'Applied floral filters'
+  );
+}
+
+/**
+ * CardService action callback to reset all active floral & budget filters.
+ */
+function onClearFloralFilters(e) {
+  var params = (e && e.parameters) || {};
+  var nextParams = {
+    calendarId: params.calendarId || 'primary',
+    eventId: params.eventId || '',
+    recipientName: params.recipientName || 'Friend',
+    celebrationType: params.celebrationType || 'birthday',
+    occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
+    milestoneNumber: params.milestoneNumber || '',
+    milestoneLabel: params.milestoneLabel || '',
+    isMilestone: params.isMilestone || 'false',
+    userLocale: params.userLocale || '',
+    budgetFilter: 'all',
+    deliveryZip: params.deliveryZip || '',
+    floralCategory: '',
+    floralColors: '',
+    floralStemTypes: '',
+    vaseIncluded: 'false',
+    petSafe: 'false',
+    includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
+  };
+
+  return buildUpdatedGreetingResponse(
+    nextParams,
+    params.currentTone || 'warm',
+    params.relationship || 'friend',
+    undefined,
+    'Cleared all floral & budget filters'
   );
 }
 
@@ -8912,7 +10778,12 @@ function scanCelebrationsInWindow(core, options) {
   if (!Array.isArray(cals)) {
     cals = [];
   }
-  var ignoredEvents = Array.isArray(opts.ignoredEvents) ? opts.ignoredEvents : getIgnoredEvents();
+  var ignoredEvents =
+    opts.ignoredEvents &&
+    (Array.isArray(opts.ignoredEvents) || opts.ignoredEvents.isIgnoredIndex === true)
+      ? opts.ignoredEvents
+      : getIgnoredEvents();
+  var ignoredEventsIndex = buildIgnoredEventsIndex(ignoredEvents);
 
   var now = new Date();
   var startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
@@ -8982,7 +10853,7 @@ function scanCelebrationsInWindow(core, options) {
       var title = event.summary || '';
       var notes = event.description || '';
 
-      if (isEventIgnored(eventId, title, ignoredEvents)) continue;
+      if (isEventIgnored(eventId, title, ignoredEventsIndex)) continue;
 
       var classification = core.classifyEvent(
         title,
@@ -9250,136 +11121,142 @@ function onSyncAllCelebrations(e) {
       ensureWeeklyTriggerInstalled(true);
     }
 
-    for (var m = 0; m < matchedItems.length; m++) {
-      var item = matchedItems[m];
-      var timeElapsed = Date.now() - enrichStartTime;
-      var withinBudget = timeElapsed < MANUAL_SYNC_BUDGET_MS;
-      var itemIsReadOnly = isCalendarReadOnly(item.cal, item.calId);
-      var itemTimeZone = item.calTimeZone || defaultTimeZone;
-      var itemStatus = autoEnrichEnabled ? 'Pending' : 'ReadOnlyScan';
+    var syncSnapshotBatch = new SnapshotBatchContext(syncUserProps);
+    try {
+      for (var m = 0; m < matchedItems.length; m++) {
+        var item = matchedItems[m];
+        var timeElapsed = Date.now() - enrichStartTime;
+        var withinBudget = timeElapsed < MANUAL_SYNC_BUDGET_MS;
+        var itemIsReadOnly = isCalendarReadOnly(item.cal, item.calId);
+        var itemTimeZone = item.calTimeZone || defaultTimeZone;
+        var itemStatus = autoEnrichEnabled ? 'Pending' : 'ReadOnlyScan';
 
-      if (item.isAlreadyEnriched) {
-        alreadyActiveCount++;
-        itemStatus = 'Active';
-        // Single-pass reminder reconciliation when reminders differ and calendar is editable
-        if (
-          autoEnrichEnabled &&
-          !isPagination &&
-          withinBudget &&
-          !itemIsReadOnly &&
-          !isEventMarkedGiftSent(item.event, item.classification, syncGiftHistory)
-        ) {
-          try {
-            applyPopupReminders(
-              item.event,
-              userReminders,
-              item.calId,
-              syncApplyPrefs,
-              itemTimeZone
-            );
-          } catch (_) {}
-        }
-      } else if (itemIsReadOnly) {
-        // Lazily build primary events index once if we resumed past calendar 0
-        if (
-          !primaryIndexBuilt &&
-          _batchSyncHelper &&
-          typeof _batchSyncHelper.buildPrimaryEventsDateIndex === 'function'
-        ) {
-          primaryIndexBuilt = true;
-          try {
-            primaryEventsByDate = _batchSyncHelper.buildPrimaryEventsDateIndex(
-              listEventsInRange('primary', startDate, future)
-            );
-          } catch (primErr) {
-            logAddOnWarn(
-              'AddOn:onSyncAllCelebrations',
-              '[Auto-Gifter] Note indexing primary companions: ' + primErr,
-              {},
-              primErr
-            );
-          }
-        }
-        var companion =
-          _batchSyncHelper && typeof _batchSyncHelper.findCompanionEventInIndex === 'function'
-            ? _batchSyncHelper.findCompanionEventInIndex(
-                primaryEventsByDate,
-                item.event,
-                item.classification
-              )
-            : null;
-        if (companion && isAlreadyEnriched(companion.description || '')) {
+        if (item.isAlreadyEnriched) {
           alreadyActiveCount++;
           itemStatus = 'Active';
-        } else {
-          // Read-only calendars cannot be mutated directly without explicit per-event opt-in;
-          // track separately from failures and preserve the 3.5s budget.
-          readOnlyCount++;
-          itemStatus = 'ReadOnly';
-        }
-      } else if (!autoEnrichEnabled) {
-        itemStatus = 'Ready';
-      } else if (!isPagination && withinBudget && newlyEnrichedCount < MANUAL_SYNC_MAX_ENRICH) {
-        // enrichCalendarEvent patches description and merged reminders in a single write
-        try {
-          var ok = enrichCalendarEvent(
-            item.event,
-            item.cal,
-            item.calId,
-            item.eventId,
-            item.classification,
-            item.notes,
-            core,
-            userReminders,
-            null,
-            {
-              primaryEventsByDate: primaryEventsByDate,
-              timeZone: itemTimeZone,
-              affiliateId: syncAffiliateId,
-              reminderPrefs: userReminderPrefs,
-              giftHistory: syncGiftHistory,
+          // Single-pass reminder reconciliation when reminders differ and calendar is editable
+          if (
+            autoEnrichEnabled &&
+            !isPagination &&
+            withinBudget &&
+            !itemIsReadOnly &&
+            !isEventMarkedGiftSent(item.event, item.classification, syncGiftHistory)
+          ) {
+            try {
+              applyPopupReminders(
+                item.event,
+                userReminders,
+                item.calId,
+                syncApplyPrefs,
+                itemTimeZone
+              );
+            } catch (_) {}
+          }
+        } else if (itemIsReadOnly) {
+          // Lazily build primary events index once if we resumed past calendar 0
+          if (
+            !primaryIndexBuilt &&
+            _batchSyncHelper &&
+            typeof _batchSyncHelper.buildPrimaryEventsDateIndex === 'function'
+          ) {
+            primaryIndexBuilt = true;
+            try {
+              primaryEventsByDate = _batchSyncHelper.buildPrimaryEventsDateIndex(
+                listEventsInRange('primary', startDate, future)
+              );
+            } catch (primErr) {
+              logAddOnWarn(
+                'AddOn:onSyncAllCelebrations',
+                '[Auto-Gifter] Note indexing primary companions: ' + primErr,
+                {},
+                primErr
+              );
             }
-          );
-          if (ok) {
-            newlyEnrichedCount++;
-            itemStatus = 'Enriched';
+          }
+          var companion =
+            _batchSyncHelper && typeof _batchSyncHelper.findCompanionEventInIndex === 'function'
+              ? _batchSyncHelper.findCompanionEventInIndex(
+                  primaryEventsByDate,
+                  item.event,
+                  item.classification
+                )
+              : null;
+          if (companion && isAlreadyEnriched(companion.description || '')) {
+            alreadyActiveCount++;
+            itemStatus = 'Active';
           } else {
+            // Read-only calendars cannot be mutated directly without explicit per-event opt-in;
+            // track separately from failures and preserve the 3.5s budget.
+            readOnlyCount++;
+            itemStatus = 'ReadOnly';
+          }
+        } else if (!autoEnrichEnabled) {
+          itemStatus = 'Ready';
+        } else if (!isPagination && withinBudget && newlyEnrichedCount < MANUAL_SYNC_MAX_ENRICH) {
+          // enrichCalendarEvent patches description and merged reminders in a single write
+          try {
+            var ok = enrichCalendarEvent(
+              item.event,
+              item.cal,
+              item.calId,
+              item.eventId,
+              item.classification,
+              item.notes,
+              core,
+              userReminders,
+              null,
+              {
+                primaryEventsByDate: primaryEventsByDate,
+                timeZone: itemTimeZone,
+                affiliateId: syncAffiliateId,
+                reminderPrefs: userReminderPrefs,
+                giftHistory: syncGiftHistory,
+                snapshotBatch: syncSnapshotBatch,
+              }
+            );
+            if (ok) {
+              newlyEnrichedCount++;
+              itemStatus = 'Enriched';
+            } else {
+              failedCount++;
+              itemStatus = 'Failed';
+            }
+          } catch (err) {
             failedCount++;
             itemStatus = 'Failed';
+            logAddOnWarn(
+              'AddOn:onSyncAllCelebrations',
+              '[Auto-Gifter] Sync enrich note: ' + err,
+              {},
+              err
+            );
           }
-        } catch (err) {
-          failedCount++;
-          itemStatus = 'Failed';
-          logAddOnWarn(
-            'AddOn:onSyncAllCelebrations',
-            '[Auto-Gifter] Sync enrich note: ' + err,
-            {},
-            err
-          );
+        } else {
+          pendingCount++;
+          itemStatus = 'Pending';
+          if (
+            nextCursorCalIndex === null ||
+            item.calIndex < nextCursorCalIndex ||
+            (item.calIndex === nextCursorCalIndex && item.eventIndex < nextCursorEventOffset)
+          ) {
+            nextCursorCalIndex = item.calIndex;
+            nextCursorEventOffset = item.eventIndex;
+          }
         }
-      } else {
-        pendingCount++;
-        itemStatus = 'Pending';
-        if (
-          nextCursorCalIndex === null ||
-          item.calIndex < nextCursorCalIndex ||
-          (item.calIndex === nextCursorCalIndex && item.eventIndex < nextCursorEventOffset)
-        ) {
-          nextCursorCalIndex = item.calIndex;
-          nextCursorEventOffset = item.eventIndex;
-        }
-      }
 
-      enrichedDetails.push({
-        title: item.title,
-        recipient: item.classification.recipientName || 'Friend',
-        type: item.classification.celebrationType || 'birthday',
-        date: item.dateStr || 'Upcoming',
-        status: itemStatus,
-        calendarId: item.calId,
-        eventId: item.eventId,
-        isReadOnly: itemIsReadOnly,
-      });
+        enrichedDetails.push({
+          title: item.title,
+          recipient: item.classification.recipientName || 'Friend',
+          type: item.classification.celebrationType || 'birthday',
+          date: item.dateStr || 'Upcoming',
+          status: itemStatus,
+          calendarId: item.calId,
+          eventId: item.eventId,
+          isReadOnly: itemIsReadOnly,
+        });
+      }
+    } finally {
+      syncSnapshotBatch.flush();
     }
 
     var buttonCursorCalIndex = 0;
@@ -10011,125 +11888,132 @@ function autoSyncWeeklyTrigger() {
         giftHistory: weeklyGiftHistory,
       };
 
-      var scanResult = scanCelebrationsInWindow(core, {
-        calendars: weeklyCals,
-        windowDays: syncWindowDays,
-        defaultTimeZone: weeklyDefaultTimeZone,
-        ignoredEvents: weeklyIgnoredEvents,
-        onBeforeCalendar: function () {
-          if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
-            budgetExhausted = true;
-            return false;
-          }
-        },
-        onBeforeEvent: function () {
-          if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
-            budgetExhausted = true;
-            skippedBudget++;
-            return false;
-          }
-        },
-        onFetchError: function (_cal, calErr, calIndex) {
-          calendarErrors++;
-          if (obs && typeof obs.log === 'function') {
-            obs.log(
-              'WARN',
-              'AddOn:autoSyncWeeklyTrigger',
-              'Failed listing events for calendar during weekly sync',
-              {
-                calendarIndex: calIndex,
-              },
-              calErr,
-              'gas_trigger'
-            );
-          }
-        },
-        onMatch: function (match) {
-          if (!autoEnrichEnabled) {
+      var weeklySnapshotBatch = new SnapshotBatchContext(weeklyUserProps);
+      var scanResult;
+      try {
+        scanResult = scanCelebrationsInWindow(core, {
+          calendars: weeklyCals,
+          windowDays: syncWindowDays,
+          defaultTimeZone: weeklyDefaultTimeZone,
+          ignoredEvents: weeklyIgnoredEvents,
+          onBeforeCalendar: function () {
+            if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
+              budgetExhausted = true;
+              return false;
+            }
+          },
+          onBeforeEvent: function () {
+            if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
+              budgetExhausted = true;
+              skippedBudget++;
+              return false;
+            }
+          },
+          onFetchError: function (_cal, calErr, calIndex) {
+            calendarErrors++;
+            if (obs && typeof obs.log === 'function') {
+              obs.log(
+                'WARN',
+                'AddOn:autoSyncWeeklyTrigger',
+                'Failed listing events for calendar during weekly sync',
+                {
+                  calendarIndex: calIndex,
+                },
+                calErr,
+                'gas_trigger'
+              );
+            }
+          },
+          onMatch: function (match) {
+            if (!autoEnrichEnabled) {
+              if (match.isAlreadyEnriched) {
+                alreadyEnriched++;
+              }
+              return;
+            }
+
             if (match.isAlreadyEnriched) {
               alreadyEnriched++;
-            }
-            return;
-          }
-
-          if (match.isAlreadyEnriched) {
-            alreadyEnriched++;
-            if (
-              !match.calIsReadOnly &&
-              !isEventMarkedGiftSent(match.event, match.classification, weeklyGiftHistory) &&
-              Date.now() - syncStartTime < WEEKLY_SYNC_BUDGET_MS
-            ) {
-              try {
-                applyPopupReminders(
-                  match.event,
-                  userReminders,
-                  match.calId,
-                  weeklyApplyPrefs,
-                  match.calTimeZone || weeklyDefaultTimeZone
-                );
-              } catch (remErr) {
-                eventErrors++;
-                if (obs && typeof obs.log === 'function') {
-                  obs.log(
-                    'WARN',
-                    'AddOn:autoSyncWeeklyTrigger',
-                    'Failed applying reminders during weekly sync',
-                    {
-                      celebrationType: match.classification.celebrationType || 'unknown',
-                    },
-                    remErr,
-                    'gas_trigger'
+              if (
+                !match.calIsReadOnly &&
+                !isEventMarkedGiftSent(match.event, match.classification, weeklyGiftHistory) &&
+                Date.now() - syncStartTime < WEEKLY_SYNC_BUDGET_MS
+              ) {
+                try {
+                  applyPopupReminders(
+                    match.event,
+                    userReminders,
+                    match.calId,
+                    weeklyApplyPrefs,
+                    match.calTimeZone || weeklyDefaultTimeZone
                   );
+                } catch (remErr) {
+                  eventErrors++;
+                  if (obs && typeof obs.log === 'function') {
+                    obs.log(
+                      'WARN',
+                      'AddOn:autoSyncWeeklyTrigger',
+                      'Failed applying reminders during weekly sync',
+                      {
+                        celebrationType: match.classification.celebrationType || 'unknown',
+                      },
+                      remErr,
+                      'gas_trigger'
+                    );
+                  }
                 }
               }
+              return;
             }
-            return;
-          }
 
-          if (match.calIsReadOnly) {
-            return;
-          }
+            if (match.calIsReadOnly) {
+              return;
+            }
 
-          if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
-            budgetExhausted = true;
-            skippedBudget++;
-            return false;
-          }
+            if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
+              budgetExhausted = true;
+              skippedBudget++;
+              return false;
+            }
 
-          try {
-            var ok = enrichCalendarEvent(
-              match.event,
-              match.cal,
-              match.calId,
-              match.eventId,
-              match.classification,
-              match.notes,
-              core,
-              userReminders,
-              null,
-              {
-                primaryEventsByDate: match.primaryEventsByDate,
-                timeZone: match.calTimeZone || weeklyDefaultTimeZone,
-                affiliateId: weeklyAffiliateId,
-                reminderPrefs: weeklyReminderPrefs,
-                giftHistory: weeklyGiftHistory,
-              }
-            );
-            if (ok) newlyEnriched++;
-          } catch (err) {
-            eventErrors++;
-            logAddOnWarn(
-              'AddOn:autoSyncWeeklyTrigger',
-              'Event enrichment failed during weekly sync',
-              {
-                celebrationType: match.classification.celebrationType || 'unknown',
-              },
-              err,
-              'gas_trigger'
-            );
-          }
-        },
-      });
+            try {
+              var ok = enrichCalendarEvent(
+                match.event,
+                match.cal,
+                match.calId,
+                match.eventId,
+                match.classification,
+                match.notes,
+                core,
+                userReminders,
+                null,
+                {
+                  primaryEventsByDate: match.primaryEventsByDate,
+                  timeZone: match.calTimeZone || weeklyDefaultTimeZone,
+                  affiliateId: weeklyAffiliateId,
+                  reminderPrefs: weeklyReminderPrefs,
+                  giftHistory: weeklyGiftHistory,
+                  snapshotBatch: weeklySnapshotBatch,
+                }
+              );
+              if (ok) newlyEnriched++;
+            } catch (err) {
+              eventErrors++;
+              logAddOnWarn(
+                'AddOn:autoSyncWeeklyTrigger',
+                'Event enrichment failed during weekly sync',
+                {
+                  celebrationType: match.classification.celebrationType || 'unknown',
+                },
+                err,
+                'gas_trigger'
+              );
+            }
+          },
+        });
+      } finally {
+        weeklySnapshotBatch.flush();
+      }
       totalScanned = scanResult.scannedCount;
 
       var summary = {
@@ -10314,6 +12198,9 @@ if (typeof module !== 'undefined' && module.exports) {
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
     getReminderMinutesForHour: getReminderMinutesForHour,
     resolveUserTimeZone: resolveUserTimeZone,
+    getPrimaryCalendarMetadata: getPrimaryCalendarMetadata,
+    clearPrimaryCalendarMetadataCache: clearPrimaryCalendarMetadataCache,
+    resetFormatterCaches: resetFormatterCaches,
     getLocalWallClockDate: getLocalWallClockDate,
     getEventStartDateForPolicy: getEventStartDateForPolicy,
     mergeEventReminders: mergeEventReminders,
@@ -10367,6 +12254,7 @@ if (typeof module !== 'undefined' && module.exports) {
     getEnrichmentSnapshot: getEnrichmentSnapshot,
     saveEnrichmentSnapshot: saveEnrichmentSnapshot,
     removeEnrichmentSnapshot: removeEnrichmentSnapshot,
+    SnapshotBatchContext: SnapshotBatchContext,
     MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
     pruneObsoleteTriggers: pruneObsoleteTriggers,
     dailyCelebrationScan: dailyCelebrationScan,
@@ -10385,6 +12273,7 @@ if (typeof module !== 'undefined' && module.exports) {
     onDeleteCelebration: onDeleteCelebration,
     onUndoDeleteCelebration: onUndoDeleteCelebration,
     getIgnoredEvents: getIgnoredEvents,
+    buildIgnoredEventsIndex: buildIgnoredEventsIndex,
     isEventIgnored: isEventIgnored,
     ignoreEvent: ignoreEvent,
     restoreIgnoredEvent: restoreIgnoredEvent,
@@ -10407,10 +12296,20 @@ if (typeof module !== 'undefined' && module.exports) {
     onToggleShareGiftLink: onToggleShareGiftLink,
     onManualMarkSent: onManualMarkSent,
     onUndoMarkSent: onUndoMarkSent,
+    buildGiftTrackerCard: buildGiftTrackerCard,
+    buildGiftTrackerEditCard: buildGiftTrackerEditCard,
+    onOpenGiftTracker: onOpenGiftTracker,
+    onFilterGiftTracker: onFilterGiftTracker,
+    onCycleGiftTrackerStatus: onCycleGiftTrackerStatus,
+    onOpenGiftTrackerEditor: onOpenGiftTrackerEditor,
+    onSaveGiftTrackerDetails: onSaveGiftTrackerDetails,
+    buildGasGiftReorderUrl: buildGasGiftReorderUrl,
     clearEventPopupReminders: clearEventPopupReminders,
     isEventMarkedGiftSent: isEventMarkedGiftSent,
     getEventGiftSentRecord: getEventGiftSentRecord,
     onSelectBudgetFilter: onSelectBudgetFilter,
+    onApplyFloralFilters: onApplyFloralFilters,
+    onClearFloralFilters: onClearFloralFilters,
     onShareGreetingWhatsApp: onShareGreetingWhatsApp,
     onShareGreetingEmail: onShareGreetingEmail,
     testEnrichmentInEditor: testEnrichmentInEditor,

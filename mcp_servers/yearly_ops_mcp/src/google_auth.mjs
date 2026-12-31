@@ -254,6 +254,34 @@ export async function getCwsAccessToken() {
   });
 }
 
+export async function googleAuthedJsonFetch(
+  url,
+  options = {},
+  { getToken, errorPrefix = 'Google API error' } = {},
+) {
+  const token = await getToken();
+  const resp = await fetch(url, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+  const text = await resp.text();
+  let json;
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    json = { raw: text };
+  }
+  if (!resp.ok) {
+    const msg = json?.error?.message || text.slice(0, 400);
+    throw new Error(`${errorPrefix} (HTTP ${resp.status}): ${msg}`);
+  }
+  return json;
+}
+
 export function getGitHubToken() {
   return (process.env.GITHUB_TOKEN || '').trim();
 }
