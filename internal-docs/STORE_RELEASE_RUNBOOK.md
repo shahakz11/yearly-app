@@ -36,37 +36,66 @@ Prior to v1.0.7, the live Chrome Web Store served version `1.0.6` while Git (`ex
 
 ---
 
-## 2. Single-Command Release Pipeline
+## 2. Continuous `main`-to-CWS Release Pipeline
 
-Before uploading any release to Chrome Web Store or Google Workspace Marketplace:
+Chrome Web Store releases are published automatically from `main` by `.github/workflows/deploy.yml` (`deploy-extension` job) after `ci-gate`, `lint-gate`, and `deploy-pr-verification-gate` all succeed.
 
-1. **Bump `extension/manifest.json`** (`"version"` must be monotonically higher than the currently published CWS version, starting at `1.0.8`; PRs modifying `extension/` are automatically checked by `scripts/check-extension-version-bump.mjs` in CI).
-2. **Run all local verification gates:**
+### 2.1 Required Repository Secrets
+
+Configure all four repository secrets in GitHub Settings → Secrets and variables → Actions:
+
+- `CWS_CLIENT_ID` — Google Cloud OAuth 2.0 client ID for the Chrome Web Store API
+- `CWS_CLIENT_SECRET` — Google Cloud OAuth 2.0 client secret
+- `CWS_REFRESH_TOKEN` — OAuth refresh token with the `https://www.googleapis.com/auth/chromewebstore` scope
+- `CWS_EXTENSION_ID` — Chrome Web Store item ID (`lhifmijfheppabhbjphipdeafeklnpnn`)
+
+If any `CWS_*` secret is missing:
+- On `push` to `main`: `Publish to Chrome Web Store (optional)` emits a `::warning::` annotation, writes setup guidance to `GITHUB_STEP_SUMMARY`, and preserves the packaged `.zip` + `.sha256` artifact.
+- On `schedule` or `workflow_dispatch`: the step fails explicitly (`exit 1`) with an `::error::` annotation so misconfigured credentials are never silently ignored.
+
+### 2.2 Automated Publish Flow, Review-Lock Deferral & Drift Check
+
+1. **Bump `extension/manifest.json`** (`"version"` must be monotonically higher than the currently published CWS version; PRs modifying `extension/` are automatically checked by `scripts/check-extension-version-bump.mjs` in CI).
+2. **Run local verification gates before opening/merging a PR:**
    ```bash
    npm test
    npm run typecheck
    npm run lint:hygiene
    npm run verify:docs
    ```
-3. **Build the deterministic Chrome Web Store package:**
+3. **Deterministic packaging (`npm run package:extension`):**
    ```bash
    npm run package:extension
    ```
    This outputs:
    - `dist/yearly-extension-v<version>.zip` (ignored by Git)
    - `dist/yearly-extension-v<version>.zip.sha256`
-4. **Verify determinism (optional sanity check):** Running `npm run package:extension` twice in a row must produce the exact same SHA-256 digest.
-5. **Upload ONLY `dist/yearly-extension-v<version>.zip`** to the Chrome Web Store Developer Dashboard (or let `.github/workflows/deploy.yml` publish it automatically once `CWS_*` repository secrets are configured).
+   Running `npm run package:extension` twice in a row must produce the exact same SHA-256 digest.
+4. **Automatic publish on `push` to `main`:**
+   - When a commit pushed to `main` changes extension paths (`extension/`, `shared/CoreEngine.js`, `shared/piiRedactor.js`, `shared/tokens.css`, `shared/tokens.json`, extension build scripts, or `.github/workflows/deploy.yml`), `deploy-extension` packages the archive, uploads it as a workflow artifact (`yearly-extension-release-<sha>`), and runs `Publish to Chrome Web Store (optional)`.
+   - **Version-equality skip guard:** On both `push` and `schedule` runs, if the store `DRAFT` `crxVersion` already matches `extension/manifest.json`, the upload is skipped cleanly without error.
+   - **Review-lock deferral:** If the Chrome Web Store reports `uploadState=IN_PROGRESS` or returns `ITEM_NOT_UPDATABLE` (active review lock), the workflow preserves the packaged artifact, emits a `::warning::` annotation and summary notice, and exits `0` so unrelated `main` deployments are not blocked. The 48-hour scheduled run automatically retries once the review completes.
+   - Pull requests (`pull_request` events) never publish to the Chrome Web Store.
+5. **Scheduled 48-hour version drift check:**
+   - Every 48 hours (`cron: '0 6 */2 * *'`), `.github/workflows/deploy.yml` retries any pending CWS publish and then runs `Check Chrome Web Store version drift`.
+   - The drift check compares `extension/manifest.json` against the live Chrome Web Store `PUBLISHED` `crxVersion`.
+   - If the live published version matches `main`, it logs a sync confirmation. If a new submission was just uploaded or a review is actively in progress (`IN_PROGRESS` / `ITEM_NOT_UPDATABLE`), it logs a warning alert in `GITHUB_STEP_SUMMARY`. If the live store still lags behind `main` without an active publish or review, the scheduled step fails with an actionable drift alert.
+6. **Manual retry / dispatch instructions:**
+   - Trigger **Actions → Deploy → Run workflow** (`workflow_dispatch`) on `main` and choose `cws_publish_target`:
+     - `default` — upload and publish to all Chrome Web Store users
+     - `trustedTesters` — upload and publish to trusted testers only
+     - `draft_only` — upload to the Chrome Web Store as a draft without publishing
+   - If manual dashboard upload is ever required as a fallback, upload ONLY `dist/yearly-extension-v<version>.zip` built from Git via `npm run package:extension` (or downloaded from the `yearly-extension-release-<sha>` workflow artifact).
 
 ---
 
 ## 3. Chrome Web Store Console Update Checklist (`lhifmijfheppabhbjphipdeafeklnpnn`)
 
-Apply every change below in the **Chrome Web Store Developer Dashboard** when submitting `yearly-extension-v1.0.8.zip` (aligned with `marketing-kit/cws-store-listing.md`):
+Keep the **Chrome Web Store Developer Dashboard** metadata aligned with `extension/manifest.json`, `extension/_locales/en/messages.json`, and `marketing-kit/cws-store-listing.md` whenever submitting or auditing a release (`dist/yearly-extension-v<version>.zip`):
 
 | Field | Previous (Incorrect) | Required Value |
 |---|---|---|
-| **Package Version** | `1.0.7` (live CWS without localized metadata/compliance updates) | **`1.0.8`** (built from `dist/yearly-extension-v1.0.8.zip`) |
+| **Package Version** | Stale live CWS version lagging `main` | **Matches `extension/manifest.json`** (built from `dist/yearly-extension-v<version>.zip`) |
 | **Store Title** | `Yearly` (6 chars) | **`Yearly — Birthday Reminders, Gifts & Flower Delivery for Google Calendar`** (72 chars, ≤ 75 limit; sourced from `extension/_locales/en/messages.json` `extName`) |
 | **Short Summary** | 66-char legacy summary | **`Never miss a birthday or anniversary. Spot celebrations in Google Calendar and send hand-delivered flowers or gifts in seconds.`** (127 chars, ≤ 132 limit; sourced from `extension/_locales/en/messages.json` `extDescription`) |
 | **Category** | Shopping | **`Productivity` → `Workflow & Planning`** |
@@ -159,7 +188,7 @@ Terms of Service: https://yearly.click/terms.html
 After submitting updates to both consoles and waiting for Google review approval:
 
 - [ ] Live Chrome Web Store (`https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn`) shows:
-  - [ ] Version **`1.0.8`** matching `extension/manifest.json`
+  - [ ] Published `crxVersion` matches `extension/manifest.json` on `main` (verified automatically by the scheduled `Check Chrome Web Store version drift` step)
   - [ ] Title **`Yearly — Birthday Reminders, Gifts & Flower Delivery for Google Calendar`** (72 chars) and 127-char summary from `extension/_locales/en/messages.json`
   - [ ] Category **`Workflow & Planning`** (under Productivity)
   - [ ] Developer email **`support@yearly.click`**

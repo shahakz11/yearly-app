@@ -386,7 +386,11 @@ jobs:
           retention-days: 30
 
       - name: Publish to Chrome Web Store (optional)
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        id: cws-publish
+        if: >-
+          github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify-extension-package.outputs.extension_changed == 'true')
         env:
           EVENT_NAME: ${{ github.event_name }}
           CWS_PUBLISH_TARGET: ${{ inputs.cws_publish_target || 'default' }}
@@ -397,6 +401,12 @@ jobs:
           CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
         run: |
           set -euo pipefail
+          write_outcome() {
+            if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+              echo "outcome=$1" >> "${GITHUB_OUTPUT}"
+            fi
+          }
+
           case "${CWS_PUBLISH_TARGET}" in
             default|trustedTesters|draft_only) ;;
             *)
@@ -405,8 +415,41 @@ jobs:
               ;;
           esac
 
-          if [[ -z "${CWS_CLIENT_ID}" || -z "${CWS_CLIENT_SECRET}" || -z "${CWS_REFRESH_TOKEN}" || -z "${CWS_EXTENSION_ID}" ]]; then
-            echo "::notice::Skipping Chrome Web Store publish: set CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN, and CWS_EXTENSION_ID secrets to enable automated CWS publishing. The packaged zip + SHA-256 checksum was still uploaded as a workflow artifact."
+          missing_secrets=()
+          if [[ -z "${CWS_CLIENT_ID}" ]]; then missing_secrets+=("CWS_CLIENT_ID"); fi
+          if [[ -z "${CWS_CLIENT_SECRET}" ]]; then missing_secrets+=("CWS_CLIENT_SECRET"); fi
+          if [[ -z "${CWS_REFRESH_TOKEN}" ]]; then missing_secrets+=("CWS_REFRESH_TOKEN"); fi
+          if [[ -z "${CWS_EXTENSION_ID}" ]]; then missing_secrets+=("CWS_EXTENSION_ID"); fi
+
+          if [[ ${#missing_secrets[@]} -gt 0 ]]; then
+            missing_list="$(printf '%s, ' "${missing_secrets[@]}")"
+            missing_list="${missing_list%, }"
+            if [[ "${EVENT_NAME}" == "workflow_dispatch" || "${EVENT_NAME}" == "schedule" ]]; then
+              echo "::error::Chrome Web Store publish failed: missing required repository secret(s): ${missing_list}. Configure CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN, and CWS_EXTENSION_ID to enable automated CWS publishing."
+              if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+                {
+                  echo "### Chrome Web Store Publish Failed (Missing Secrets)"
+                  echo ""
+                  echo "- **Event**: \`${EVENT_NAME}\`"
+                  echo "- **Missing Secrets**: \`${missing_list}\`"
+                  echo "- **Preserved Artifact**: \`${ARTIFACT_NAME}\`"
+                  echo "- **Next Steps**: Configure \`CWS_CLIENT_ID\`, \`CWS_CLIENT_SECRET\`, \`CWS_REFRESH_TOKEN\`, and \`CWS_EXTENSION_ID\` in repository secrets, then re-run **Deploy** via \`workflow_dispatch\`."
+                } >> "${GITHUB_STEP_SUMMARY}"
+              fi
+              exit 1
+            fi
+            echo "::warning::Skipping Chrome Web Store publish on push: missing required repository secret(s): ${missing_list}. Configure CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN, and CWS_EXTENSION_ID to enable automated CWS publishing. The packaged zip + SHA-256 checksum was still uploaded as workflow artifact '${ARTIFACT_NAME}'."
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              {
+                echo "### Chrome Web Store Publish Skipped (Missing Secrets)"
+                echo ""
+                echo "- **Event**: \`${EVENT_NAME}\`"
+                echo "- **Missing Secrets**: \`${missing_list}\`"
+                echo "- **Preserved Artifact**: \`${ARTIFACT_NAME}\`"
+                echo "- **Next Steps**: Configure \`CWS_CLIENT_ID\`, \`CWS_CLIENT_SECRET\`, \`CWS_REFRESH_TOKEN\`, and \`CWS_EXTENSION_ID\` in repository secrets so pushes to \`main\` publish automatically."
+              } >> "${GITHUB_STEP_SUMMARY}"
+            fi
+            write_outcome "skipped_missing_secrets"
             exit 0
           fi
 
@@ -429,7 +472,7 @@ jobs:
             exit 1
           fi
 
-          echo "Checking Chrome Web Store draft status for item ${CWS_EXTENSION_ID}..."
+          echo "Checking Chrome Web Store draft status for configured extension item..."
           DRAFT_RESP="$(curl -sSf -X GET \
             -H "Authorization: Bearer ${ACCESS_TOKEN}" \
             -H "x-goog-api-version: 2" \
@@ -438,55 +481,57 @@ jobs:
           CURRENT_UPLOAD_STATE="$(echo "${DRAFT_RESP}" | jq -r '.uploadState // empty')"
           echo "Current Chrome Web Store draft state: crxVersion=${CURRENT_CWS_VERSION:-unknown}, uploadState=${CURRENT_UPLOAD_STATE:-unknown}, localVersion=${EXT_VERSION:-unknown}"
 
-          if [[ "${EVENT_NAME}" == "schedule" && -n "${EXT_VERSION}" && -n "${CURRENT_CWS_VERSION}" && "${CURRENT_CWS_VERSION}" == "${EXT_VERSION}" ]]; then
+          if [[ ( "${EVENT_NAME}" == "schedule" || "${EVENT_NAME}" == "push" ) && -n "${EXT_VERSION}" && -n "${CURRENT_CWS_VERSION}" && "${CURRENT_CWS_VERSION}" == "${EXT_VERSION}" ]]; then
             echo "::notice::Skipping Chrome Web Store publish: v${EXT_VERSION} is already uploaded (crxVersion=${CURRENT_CWS_VERSION})."
+            write_outcome "skipped_same_version"
             exit 0
           fi
 
           if [[ "${CURRENT_UPLOAD_STATE}" == "IN_PROGRESS" ]]; then
-            echo "::warning::Skipping Chrome Web Store publish: item ${CWS_EXTENSION_ID} has an upload in progress (uploadState=IN_PROGRESS). Blocked version: v${EXT_VERSION:-unknown}. The packaged zip + SHA-256 checksum was still uploaded as workflow artifact '${ARTIFACT_NAME}'."
+            echo "::warning::Skipping Chrome Web Store publish: configured Chrome Web Store item has an upload in progress (uploadState=IN_PROGRESS). Blocked version: v${EXT_VERSION:-unknown}. The packaged zip + SHA-256 checksum was still uploaded as workflow artifact '${ARTIFACT_NAME}'."
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
               {
                 echo "### Chrome Web Store Publish Deferred (Upload In Progress)"
                 echo ""
-                echo "- **Item ID**: \`${CWS_EXTENSION_ID}\`"
                 echo "- **Blocked Version**: \`v${EXT_VERSION:-unknown}\`"
                 echo "- **Store Draft Version**: \`${CURRENT_CWS_VERSION:-unknown}\` (uploadState: \`${CURRENT_UPLOAD_STATE}\`)"
                 echo "- **Preserved Artifact**: \`${ARTIFACT_NAME}\` (\`${ZIP_FILE}\` + \`.sha256\`)"
-                echo "- **Next Steps**: Wait for the active Chrome Web Store upload/review to complete, then run the **Deploy** workflow manually (\`workflow_dispatch\`) with \`cws_publish_target\` set to \`default\`, \`trustedTesters\`, or \`draft_only\`."
+                echo "- **Next Steps**: Wait for the active Chrome Web Store upload/review to complete, then let the scheduled retry run or trigger the **Deploy** workflow manually (\`workflow_dispatch\`) with \`cws_publish_target\` set to \`default\`, \`trustedTesters\`, or \`draft_only\`."
               } >> "${GITHUB_STEP_SUMMARY}"
             fi
+            write_outcome "deferred"
             exit 0
           fi
 
-          echo "Uploading ${ZIP_FILE} to Chrome Web Store item ${CWS_EXTENSION_ID}..."
+          echo "Uploading ${ZIP_FILE} to configured Chrome Web Store item..."
           UPLOAD_RESP="$(curl -sSf -X PUT \
             -H "Authorization: Bearer ${ACCESS_TOKEN}" \
             -H "x-goog-api-version: 2" \
             -T "${ZIP_FILE}" \
             "https://www.googleapis.com/upload/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}")"
-          echo "Upload response: ${UPLOAD_RESP}"
+          SAFE_UPLOAD_RESP="$(echo "${UPLOAD_RESP}" | jq -c 'del(.id)')"
+          echo "Upload response: ${SAFE_UPLOAD_RESP}"
 
           UPLOAD_STATE="$(echo "${UPLOAD_RESP}" | jq -r '.uploadState // empty')"
           if [[ "${UPLOAD_STATE}" != "SUCCESS" ]]; then
             ERROR_CODES="$(echo "${UPLOAD_RESP}" | jq -r '[.itemError[]?.error_code] | join(",")')"
             if [[ "${ERROR_CODES}" == "ITEM_NOT_UPDATABLE" ]]; then
-              echo "::warning::Skipping Chrome Web Store publish: item ${CWS_EXTENSION_ID} is currently in pending review or ready to publish (ITEM_NOT_UPDATABLE). Blocked version: v${EXT_VERSION:-unknown} (store draft: ${CURRENT_CWS_VERSION:-unknown}). The packaged zip + SHA-256 checksum was still uploaded as workflow artifact '${ARTIFACT_NAME}'."
+              echo "::warning::Skipping Chrome Web Store publish: configured Chrome Web Store item is currently in pending review or ready to publish (ITEM_NOT_UPDATABLE). Blocked version: v${EXT_VERSION:-unknown} (store draft: ${CURRENT_CWS_VERSION:-unknown}). The packaged zip + SHA-256 checksum was still uploaded as workflow artifact '${ARTIFACT_NAME}'."
               if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
                 {
                   echo "### Chrome Web Store Publish Deferred (Review Lock)"
                   echo ""
-                  echo "- **Item ID**: \`${CWS_EXTENSION_ID}\`"
                   echo "- **Blocked Version**: \`v${EXT_VERSION:-unknown}\`"
                   echo "- **Store Draft Version**: \`${CURRENT_CWS_VERSION:-unknown}\` (uploadState: \`${CURRENT_UPLOAD_STATE:-unknown}\`)"
                   echo "- **Reason**: Chrome Web Store returned \`ITEM_NOT_UPDATABLE\` (item is locked in pending review or awaiting publish)."
                   echo "- **Preserved Artifact**: \`${ARTIFACT_NAME}\` (\`${ZIP_FILE}\` + \`.sha256\`)"
-                  echo "- **Next Steps**: Wait for the pending Chrome Web Store review to finish, then manually trigger the **Deploy** workflow (\`workflow_dispatch\`) with \`cws_publish_target\` set to \`default\`, \`trustedTesters\`, or \`draft_only\`."
+                  echo "- **Next Steps**: Wait for the pending Chrome Web Store review to finish, then let the scheduled retry run or manually trigger the **Deploy** workflow (\`workflow_dispatch\`) with \`cws_publish_target\` set to \`default\`, \`trustedTesters\`, or \`draft_only\`."
                 } >> "${GITHUB_STEP_SUMMARY}"
               fi
+              write_outcome "deferred"
               exit 0
             fi
-            echo "::error::Chrome Web Store upload failed: ${UPLOAD_RESP}"
+            echo "::error::Chrome Web Store upload failed: ${SAFE_UPLOAD_RESP}"
             exit 1
           fi
 
@@ -496,22 +541,125 @@ jobs:
               {
                 echo "### Chrome Web Store Draft Uploaded"
                 echo ""
-                echo "- **Item ID**: \`${CWS_EXTENSION_ID}\`"
                 echo "- **Uploaded Version**: \`v${EXT_VERSION:-unknown}\`"
                 echo "- **Publish Target**: \`draft_only\` (not published)"
                 echo "- **Preserved Artifact**: \`${ARTIFACT_NAME}\`"
               } >> "${GITHUB_STEP_SUMMARY}"
             fi
+            write_outcome "draft_only"
             exit 0
           fi
 
-          echo "Publishing Chrome Web Store item ${CWS_EXTENSION_ID} (target: ${CWS_PUBLISH_TARGET})..."
+          echo "Publishing configured Chrome Web Store item (target: ${CWS_PUBLISH_TARGET})..."
           PUBLISH_RESP="$(curl -sSf -X POST \
             -H "Authorization: Bearer ${ACCESS_TOKEN}" \
             -H "x-goog-api-version: 2" \
             -H "Content-Length: 0" \
             "https://www.googleapis.com/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}/publish?publishTarget=${CWS_PUBLISH_TARGET}")"
-          echo "Publish response: ${PUBLISH_RESP}"
+          SAFE_PUBLISH_RESP="$(echo "${PUBLISH_RESP}" | jq -c 'del(.id)')"
+          echo "Publish response: ${SAFE_PUBLISH_RESP}"
+          write_outcome "published"
+
+      - name: Check Chrome Web Store version drift
+        if: github.event_name == 'schedule'
+        env:
+          PUBLISH_OUTCOME: ${{ steps.cws-publish.outputs.outcome }}
+          ARTIFACT_NAME: yearly-extension-release-${{ github.sha }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+        run: |
+          set -euo pipefail
+          missing_secrets=()
+          if [[ -z "${CWS_CLIENT_ID}" ]]; then missing_secrets+=("CWS_CLIENT_ID"); fi
+          if [[ -z "${CWS_CLIENT_SECRET}" ]]; then missing_secrets+=("CWS_CLIENT_SECRET"); fi
+          if [[ -z "${CWS_REFRESH_TOKEN}" ]]; then missing_secrets+=("CWS_REFRESH_TOKEN"); fi
+          if [[ -z "${CWS_EXTENSION_ID}" ]]; then missing_secrets+=("CWS_EXTENSION_ID"); fi
+
+          if [[ ${#missing_secrets[@]} -gt 0 ]]; then
+            missing_list="$(printf '%s, ' "${missing_secrets[@]}")"
+            missing_list="${missing_list%, }"
+            echo "::error::Chrome Web Store version drift check failed: missing required repository secret(s): ${missing_list}."
+            exit 1
+          fi
+
+          EXT_VERSION="$(jq -r '.version // empty' extension/manifest.json)"
+          if [[ -z "${EXT_VERSION}" ]]; then
+            echo "::error::Unable to read version from extension/manifest.json."
+            exit 1
+          fi
+
+          ACCESS_TOKEN="$(curl -sSf -X POST "https://oauth2.googleapis.com/token" \
+            -d "client_id=${CWS_CLIENT_ID}" \
+            -d "client_secret=${CWS_CLIENT_SECRET}" \
+            -d "refresh_token=${CWS_REFRESH_TOKEN}" \
+            -d "grant_type=refresh_token" | jq -r '.access_token')"
+
+          if [[ -z "${ACCESS_TOKEN}" || "${ACCESS_TOKEN}" == "null" ]]; then
+            echo "::error::Failed to obtain Chrome Web Store OAuth access token for version drift check."
+            exit 1
+          fi
+
+          PUBLISHED_RESP="$(curl -sSf -X GET \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            -H "x-goog-api-version: 2" \
+            "https://www.googleapis.com/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}?projection=PUBLISHED")"
+          PUBLISHED_CWS_VERSION="$(echo "${PUBLISHED_RESP}" | jq -r '.crxVersion // empty')"
+
+          DRAFT_RESP="$(curl -sSf -X GET \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            -H "x-goog-api-version: 2" \
+            "https://www.googleapis.com/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}?projection=DRAFT")"
+          DRAFT_CWS_VERSION="$(echo "${DRAFT_RESP}" | jq -r '.crxVersion // empty')"
+          DRAFT_UPLOAD_STATE="$(echo "${DRAFT_RESP}" | jq -r '.uploadState // empty')"
+
+          echo "Chrome Web Store version check: main=v${EXT_VERSION}, published=${PUBLISHED_CWS_VERSION:-unknown}, draft=${DRAFT_CWS_VERSION:-unknown} (uploadState=${DRAFT_UPLOAD_STATE:-unknown}, publishOutcome=${PUBLISH_OUTCOME:-unknown})"
+
+          if [[ -n "${PUBLISHED_CWS_VERSION}" && "${PUBLISHED_CWS_VERSION}" == "${EXT_VERSION}" ]]; then
+            echo "::notice::Chrome Web Store version drift check passed: live published version matches main (v${EXT_VERSION})."
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              {
+                echo "### Chrome Web Store Version Drift Check (In Sync)"
+                echo ""
+                echo "- **Main Manifest Version**: \`v${EXT_VERSION}\`"
+                echo "- **Live Published Store Version**: \`v${PUBLISHED_CWS_VERSION}\`"
+              } >> "${GITHUB_STEP_SUMMARY}"
+            fi
+            exit 0
+          fi
+
+          if [[ "${PUBLISH_OUTCOME:-}" == "published" || "${PUBLISH_OUTCOME:-}" == "deferred" || "${DRAFT_UPLOAD_STATE}" == "IN_PROGRESS" ]]; then
+            echo "::warning::Chrome Web Store live published version (${PUBLISHED_CWS_VERSION:-unknown}) lags behind main (v${EXT_VERSION}) while a submission or review is active (publishOutcome=${PUBLISH_OUTCOME:-unknown}, draft=${DRAFT_CWS_VERSION:-unknown}, uploadState=${DRAFT_UPLOAD_STATE:-unknown})."
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+              {
+                echo "### Chrome Web Store Version Drift Alert (Review Pending)"
+                echo ""
+                echo "- **Main Manifest Version**: \`v${EXT_VERSION}\`"
+                echo "- **Live Published Store Version**: \`${PUBLISHED_CWS_VERSION:-unknown}\`"
+                echo "- **Store Draft Version**: \`${DRAFT_CWS_VERSION:-unknown}\` (uploadState: \`${DRAFT_UPLOAD_STATE:-unknown}\`)"
+                echo "- **Publish Step Outcome**: \`${PUBLISH_OUTCOME:-unknown}\`"
+                echo "- **Preserved Artifact**: \`${ARTIFACT_NAME}\`"
+                echo "- **Action**: Monitor the Chrome Web Store Developer Dashboard until v${EXT_VERSION} finishes review and becomes live."
+              } >> "${GITHUB_STEP_SUMMARY}"
+            fi
+            exit 0
+          fi
+
+          echo "::error::Chrome Web Store version drift detected: live published version (${PUBLISHED_CWS_VERSION:-unknown}) lags behind main (v${EXT_VERSION}); draft=${DRAFT_CWS_VERSION:-unknown}, uploadState=${DRAFT_UPLOAD_STATE:-unknown}, publishOutcome=${PUBLISH_OUTCOME:-unknown}."
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            {
+              echo "### Chrome Web Store Version Drift Alert (Action Required)"
+              echo ""
+              echo "- **Main Manifest Version**: \`v${EXT_VERSION}\`"
+              echo "- **Live Published Store Version**: \`${PUBLISHED_CWS_VERSION:-unknown}\`"
+              echo "- **Store Draft Version**: \`${DRAFT_CWS_VERSION:-unknown}\` (uploadState: \`${DRAFT_UPLOAD_STATE:-unknown}\`)"
+              echo "- **Publish Step Outcome**: \`${PUBLISH_OUTCOME:-unknown}\`"
+              echo "- **Preserved Artifact**: \`${ARTIFACT_NAME}\`"
+              echo "- **Next Steps**: Inspect the Chrome Web Store Developer Dashboard for an unpublished draft or rejected review, then trigger **Deploy** via \`workflow_dispatch\` with \`cws_publish_target=default\`."
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          exit 1
 
   deploy-gas:
     name: Deploy Google Apps Script (clasp)

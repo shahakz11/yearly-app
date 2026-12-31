@@ -423,8 +423,10 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       const deployYml = fs.readFileSync(deployYmlPath, 'utf8');
 
       expect(deployYml).toContain("- cron: '0 6 */2 * *'");
+      expect(deployYml).toContain("github.event_name == 'schedule' ||");
+      expect(deployYml).toContain("github.event_name == 'workflow_dispatch' ||");
       expect(deployYml).toContain(
-        "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+        "(github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify-extension-package.outputs.extension_changed == 'true')"
       );
       expect(deployYml).toContain('?projection=DRAFT');
 
