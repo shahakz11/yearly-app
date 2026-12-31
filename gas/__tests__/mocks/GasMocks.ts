@@ -1024,7 +1024,7 @@ export class MockCalendarAdvancedService {
         items: Array.from(MockCalendarAdvancedService.calendars.values()),
       };
     },
-    get(calendarId: string) {
+    get(calendarId: string, _optionalArgs?: { fields?: string }) {
       const cal = MockCalendarAdvancedService.calendars.get(calendarId);
       if (!cal) {
         throw new Error(`Calendar ${calendarId} not found`);

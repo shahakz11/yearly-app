@@ -6,26 +6,249 @@
  * and 'Etc/UTC', and computes accurate local 11:00 AM reminder offsets for timed and all-day events.
  */
 
-/* global Calendar, Session */
+/* global Calendar, CacheService, Session */
 
 var ReminderHelper = (function () {
+  var PRIMARY_CALENDAR_META_CACHE_KEY = 'autogifter_primary_calendar_meta_v1';
+  var PRIMARY_CALENDAR_META_CACHE_TTL_SECONDS = 3600;
   var _cachedUserTimeZone = null;
+  var _cachedPrimaryCalendarMeta = null;
+
+  function isValidEmailIdentity(value) {
+    return typeof value === 'string' && value.indexOf('@') !== -1 && Boolean(value.trim());
+  }
+
+  function getUserCacheSafe() {
+    try {
+      if (
+        typeof CacheService !== 'undefined' &&
+        CacheService &&
+        typeof CacheService.getUserCache === 'function'
+      ) {
+        return CacheService.getUserCache();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function readPrimaryCalendarMetaFromUserCache() {
+    try {
+      var userCache = getUserCacheSafe();
+      if (!userCache || typeof userCache.get !== 'function') {
+        return null;
+      }
+      var raw = userCache.get(PRIMARY_CALENDAR_META_CACHE_KEY);
+      if (typeof raw !== 'string' || !raw.trim()) {
+        return null;
+      }
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') {
+        return null;
+      }
+      var normalized = {};
+      if (isValidEmailIdentity(parsed.id)) {
+        normalized.id = parsed.id.trim();
+      }
+      if (typeof parsed.timeZone === 'string' && parsed.timeZone.trim()) {
+        normalized.timeZone = parsed.timeZone.trim();
+      }
+      if (parsed.idChecked === true) {
+        normalized.idChecked = true;
+      }
+      if (!normalized.id && !normalized.timeZone && !normalized.idChecked) {
+        return null;
+      }
+      return normalized;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writePrimaryCalendarMetaToUserCache(meta) {
+    if (!meta || typeof meta !== 'object') {
+      return;
+    }
+    try {
+      var userCache = getUserCacheSafe();
+      if (!userCache || typeof userCache.put !== 'function') {
+        return;
+      }
+      var existing = readPrimaryCalendarMetaFromUserCache() || {};
+      var merged = {};
+      if (isValidEmailIdentity(existing.id)) {
+        merged.id = existing.id.trim();
+      }
+      if (typeof existing.timeZone === 'string' && existing.timeZone.trim()) {
+        merged.timeZone = existing.timeZone.trim();
+      }
+      if (existing.idChecked === true) {
+        merged.idChecked = true;
+      }
+
+      if (isValidEmailIdentity(meta.id)) {
+        merged.id = meta.id.trim();
+      }
+      if (typeof meta.timeZone === 'string' && meta.timeZone.trim()) {
+        merged.timeZone = meta.timeZone.trim();
+      }
+      if (meta.idChecked === true) {
+        merged.idChecked = true;
+      }
+
+      if (!merged.id && !merged.timeZone && !merged.idChecked) {
+        return;
+      }
+
+      userCache.put(
+        PRIMARY_CALENDAR_META_CACHE_KEY,
+        JSON.stringify(merged),
+        PRIMARY_CALENDAR_META_CACHE_TTL_SECONDS
+      );
+    } catch (_) {}
+  }
+
+  function clearPrimaryCalendarMetaFromUserCache() {
+    try {
+      var userCache = getUserCacheSafe();
+      if (userCache && typeof userCache.remove === 'function') {
+        userCache.remove(PRIMARY_CALENDAR_META_CACHE_KEY);
+      }
+    } catch (_) {}
+  }
+
+  function hydrateMemoryMeta(meta) {
+    if (!meta || typeof meta !== 'object') {
+      return null;
+    }
+    var next = _cachedPrimaryCalendarMeta ? Object.assign({}, _cachedPrimaryCalendarMeta) : {};
+    if (isValidEmailIdentity(meta.id)) {
+      next.id = meta.id.trim();
+    }
+    if (typeof meta.timeZone === 'string' && meta.timeZone.trim()) {
+      next.timeZone = meta.timeZone.trim();
+      _cachedUserTimeZone = next.timeZone;
+    }
+    if (meta.idChecked === true) {
+      next.idChecked = true;
+    }
+    if (!next.id && !next.timeZone && !next.idChecked) {
+      return null;
+    }
+    _cachedPrimaryCalendarMeta = next;
+    return Object.assign({}, next);
+  }
 
   /**
-   * Resets per-execution cached timezone state (intended for test isolation).
+   * Merges partial primary calendar metadata into module memory and UserCache (1-hour TTL).
+   *
+   * @param {{ id?: string, timeZone?: string, idChecked?: boolean }} partialMeta
+   * @return {{ id?: string, timeZone?: string, idChecked?: boolean }|null}
    */
-  function resetCache() {
+  function cachePrimaryCalendarMetadata(partialMeta) {
+    if (!partialMeta || typeof partialMeta !== 'object') {
+      return _cachedPrimaryCalendarMeta ? Object.assign({}, _cachedPrimaryCalendarMeta) : null;
+    }
+    var hydrated = hydrateMemoryMeta(partialMeta);
+    if (hydrated) {
+      writePrimaryCalendarMetaToUserCache(hydrated);
+    }
+    return hydrated;
+  }
+
+  /**
+   * Reads cached primary calendar metadata from module memory or UserCache without
+   * issuing any Calendar API RPCs.
+   *
+   * @return {{ id?: string, timeZone?: string, idChecked?: boolean }|null}
+   */
+  function getCachedPrimaryCalendarMetadata() {
+    if (_cachedPrimaryCalendarMeta) {
+      return Object.assign({}, _cachedPrimaryCalendarMeta);
+    }
+    var cached = readPrimaryCalendarMetaFromUserCache();
+    if (cached) {
+      return hydrateMemoryMeta(cached);
+    }
+    return null;
+  }
+
+  /**
+   * Shared primary calendar metadata lookup helper.
+   * Checks module memory first, then CacheService.getUserCache() (1-hour TTL),
+   * before fetching only `id` and `timeZone` via a single masked
+   * Calendar.CalendarList.get('primary', { fields: 'id,timeZone' }) RPC.
+   *
+   * @param {{ requireId?: boolean }} [options]
+   * @return {{ id?: string, timeZone?: string, idChecked?: boolean }|null}
+   */
+  function getPrimaryCalendarMetadata(options) {
+    var requireId = Boolean(options && options.requireId);
+    var memMeta = _cachedPrimaryCalendarMeta;
+    if (memMeta && (!requireId || memMeta.id || memMeta.idChecked)) {
+      return Object.assign({}, memMeta);
+    }
+
+    var userCached = readPrimaryCalendarMetaFromUserCache();
+    if (userCached) {
+      var hydrated = hydrateMemoryMeta(userCached);
+      if (hydrated && (!requireId || hydrated.id || hydrated.idChecked)) {
+        return hydrated;
+      }
+    }
+
+    try {
+      if (
+        typeof Calendar !== 'undefined' &&
+        Calendar &&
+        Calendar.CalendarList &&
+        typeof Calendar.CalendarList.get === 'function'
+      ) {
+        var primaryCal = Calendar.CalendarList.get('primary', { fields: 'id,timeZone' });
+        if (primaryCal && typeof primaryCal === 'object') {
+          var fetched = { idChecked: true };
+          if (isValidEmailIdentity(primaryCal.id)) {
+            fetched.id = primaryCal.id.trim();
+          }
+          if (typeof primaryCal.timeZone === 'string' && primaryCal.timeZone.trim()) {
+            fetched.timeZone = primaryCal.timeZone.trim();
+          }
+          return cachePrimaryCalendarMetadata(fetched);
+        }
+      }
+    } catch (_) {}
+
+    return _cachedPrimaryCalendarMeta ? Object.assign({}, _cachedPrimaryCalendarMeta) : null;
+  }
+
+  /**
+   * Resets cached primary calendar metadata and timezone state.
+   * Clears both module memory and CacheService.getUserCache() by default; pass
+   * `{ preserveUserCache: true }` to reset only module memory (for simulating cold GAS runs).
+   *
+   * @param {{ preserveUserCache?: boolean }} [options]
+   */
+  function resetCache(options) {
     _cachedUserTimeZone = null;
+    _cachedPrimaryCalendarMeta = null;
+    if (!options || options.preserveUserCache !== true) {
+      clearPrimaryCalendarMetaFromUserCache();
+    }
   }
 
   /**
    * Resolves the user's primary calendar timezone with fallback to Session.getScriptTimeZone()
-   * and finally 'Etc/UTC'. Memoized in module scope for the current GAS execution.
+   * and finally 'Etc/UTC'. Memoized in module scope and cached in UserCache (1-hour TTL).
    *
    * @return {string} IANA timezone identifier (e.g. 'America/New_York', 'Asia/Tokyo', 'Etc/UTC')
    */
   function resolveUserTimeZone() {
     if (typeof _cachedUserTimeZone === 'string' && _cachedUserTimeZone) {
+      return _cachedUserTimeZone;
+    }
+
+    var cachedMeta = readPrimaryCalendarMetaFromUserCache();
+    if (cachedMeta && typeof cachedMeta.timeZone === 'string' && cachedMeta.timeZone.trim()) {
+      hydrateMemoryMeta(cachedMeta);
       return _cachedUserTimeZone;
     }
 
@@ -36,10 +259,11 @@ var ReminderHelper = (function () {
         Calendar.CalendarList &&
         typeof Calendar.CalendarList.get === 'function'
       ) {
-        var primaryCal = Calendar.CalendarList.get('primary');
+        var primaryCal = Calendar.CalendarList.get('primary', { fields: 'timeZone' });
         if (primaryCal && typeof primaryCal.timeZone === 'string' && primaryCal.timeZone.trim()) {
-          _cachedUserTimeZone = primaryCal.timeZone.trim();
-          return _cachedUserTimeZone;
+          var tz = primaryCal.timeZone.trim();
+          cachePrimaryCalendarMetadata({ timeZone: tz });
+          return tz;
         }
       }
     } catch (_) {}
@@ -180,7 +404,12 @@ var ReminderHelper = (function () {
   }
 
   return {
+    PRIMARY_CALENDAR_META_CACHE_KEY: PRIMARY_CALENDAR_META_CACHE_KEY,
+    PRIMARY_CALENDAR_META_CACHE_TTL_SECONDS: PRIMARY_CALENDAR_META_CACHE_TTL_SECONDS,
     resetCache: resetCache,
+    getPrimaryCalendarMetadata: getPrimaryCalendarMetadata,
+    getCachedPrimaryCalendarMetadata: getCachedPrimaryCalendarMetadata,
+    cachePrimaryCalendarMetadata: cachePrimaryCalendarMetadata,
     resolveUserTimeZone: resolveUserTimeZone,
     getLocalHourMinute: getLocalHourMinute,
     normalizeAlertHour: normalizeAlertHour,
