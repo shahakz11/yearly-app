@@ -42,6 +42,67 @@ var SNAPSHOT_INDEX_PROP = 'autogifter_snapshot_index';
 var SNAPSHOT_PROP_PREFIX = 'autogifter_snap_';
 var SYNC_CURSOR_PROP_KEY = 'autogifter_sync_cursor';
 var YEARLY_SUPPORT_URL = 'https://yearly.click/support.html';
+var OPEN_LINK_URL_PREFIXES = [
+  'https://www.floristone.com/',
+  'https://floristone.com/',
+  'https://www.giftcards.com/',
+  'https://www.amazon.com/',
+  'https://www.starbucks.com/',
+  'https://www.doordash.com/',
+  'https://www.target.com/',
+  'https://www.ongoody.com/',
+  'https://api.whatsapp.com/',
+  'https://mail.google.com/',
+  'https://yearly.click/',
+  'https://support.google.com/',
+  'https://contacts.google.com/',
+  'https://www.ups.com/',
+  'https://www.fedex.com/',
+  'https://tools.usps.com/',
+  'https://www.dhl.com/',
+];
+
+/**
+ * Normalizes an HTTPS URL's scheme and host to lowercase while preserving path,
+ * query, and fragment. Returns empty string for invalid or non-HTTPS URLs.
+ *
+ * @param {*} url
+ * @return {string}
+ */
+function normalizeOpenLinkUrl(url) {
+  if (typeof url !== 'string') return '';
+  var trimmed = url.trim();
+  if (!trimmed || /\s/.test(trimmed)) return '';
+  for (var i = 0; i < trimmed.length; i++) {
+    var code = trimmed.charCodeAt(i);
+    if (code < 32 || code === 127) return '';
+  }
+  var match = /^(https):\/\/([^/?#]+)(.*)$/i.exec(trimmed);
+  if (!match) return '';
+  var authority = match[2].toLowerCase();
+  if (!authority || authority.indexOf('@') !== -1) return '';
+  var rest = match[3] || '';
+  return 'https://' + authority + rest;
+}
+
+/**
+ * Returns true when the given URL matches an allowlisted prefix from
+ * gas/appsscript.json addOns.common.openLinkUrlPrefixes after normalizing
+ * the URL scheme and host to lowercase.
+ *
+ * @param {*} url
+ * @return {boolean}
+ */
+function isAllowlistedOpenLinkUrl(url) {
+  var normalized = normalizeOpenLinkUrl(url);
+  if (!normalized) return false;
+  for (var i = 0; i < OPEN_LINK_URL_PREFIXES.length; i++) {
+    if (normalized.indexOf(OPEN_LINK_URL_PREFIXES[i]) === 0) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Escapes HTML special characters in untrusted text before interpolation into
@@ -12299,9 +12360,13 @@ function buildGasGiftReorderUrl(entry, core) {
         }),
         512
       );
-      if (attributed) return attributed;
+      if (attributed && isAllowlistedOpenLinkUrl(attributed)) {
+        return normalizeOpenLinkUrl(attributed);
+      }
     }
-    return safeStoredReorder;
+    if (isAllowlistedOpenLinkUrl(safeStoredReorder)) {
+      return normalizeOpenLinkUrl(safeStoredReorder);
+    }
   }
 
   var giftCode = entry && entry.giftCode ? String(entry.giftCode).trim() : '';
@@ -12459,6 +12524,10 @@ function buildGiftTrackerCard(options) {
       var nextStatus = getNextGasGiftStatus(statusNorm);
       var nextStatusLabel = formatGasGiftStatusLabel(nextStatus);
       var validTrackingUrl = sanitizeGasHttpsUrl(entry.trackingUrl, 200);
+      var allowlistedTrackingUrl =
+        validTrackingUrl && isAllowlistedOpenLinkUrl(validTrackingUrl)
+          ? normalizeOpenLinkUrl(validTrackingUrl)
+          : '';
       var noteText = String(entry.thankYouNote || '').trim();
       var reorderUrl = buildGasGiftReorderUrl(entry, core);
 
@@ -12471,6 +12540,9 @@ function buildGiftTrackerCard(options) {
         '<b>' + escapeCardHtml(recipientLabel) + '</b> · ' + escapeCardHtml(giftDetail);
       if (noteText) {
         bodyHtml += '<br><i>“' + escapeCardHtml(noteText) + '”</i>';
+      }
+      if (validTrackingUrl && !allowlistedTrackingUrl) {
+        bodyHtml += '<br>Tracking: ' + escapeCardHtml(validTrackingUrl);
       }
 
       listSection.addWidget(
@@ -12520,12 +12592,12 @@ function buildGiftTrackerCard(options) {
               .setParameters(itemParams)
           )
       );
-      if (validTrackingUrl) {
+      if (allowlistedTrackingUrl) {
         secondaryButtons.addButton(
           CardService.newTextButton()
             .setText('Track Order ↗')
             .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
-            .setOpenLink(CardService.newOpenLink().setUrl(validTrackingUrl))
+            .setOpenLink(CardService.newOpenLink().setUrl(allowlistedTrackingUrl))
         );
       }
       secondaryButtons.addButton(
@@ -14670,6 +14742,8 @@ function runWeeklyTriggerNow() {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     escapeCardHtml: escapeCardHtml,
+    OPEN_LINK_URL_PREFIXES: OPEN_LINK_URL_PREFIXES,
+    isAllowlistedOpenLinkUrl: isAllowlistedOpenLinkUrl,
     isAlreadyEnriched: isAlreadyEnriched,
     findCalendarEvent: findCalendarEvent,
     enrichCalendarEvent: enrichCalendarEvent,

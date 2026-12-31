@@ -1,6 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { setupGasGlobals, resetGasGlobals, MockCalendarAdvancedService } from './mocks/GasMocks';
+import {
+  setupGasGlobals,
+  resetGasGlobals,
+  MockCalendarAdvancedService,
+  MockPropertiesService,
+} from './mocks/GasMocks';
 
 setupGasGlobals();
 const AutoGifterCore = require('../CoreEngine');
@@ -13,17 +18,31 @@ export interface GasManifest {
   dependencies?: {
     enabledAdvancedServices?: Array<{ userSymbol: string; serviceId: string; version: string }>;
   };
+  addOns?: {
+    common?: {
+      openLinkUrlPrefixes?: string[];
+    };
+  };
 }
 
 export interface ManifestContractViolation {
   file: string;
-  rule: 'oauthScopes' | 'urlFetchWhitelist' | 'enabledAdvancedServices';
+  rule: 'oauthScopes' | 'urlFetchWhitelist' | 'enabledAdvancedServices' | 'openLinkUrlPrefixes';
   detail: string;
 }
 
+function normalizeUrlSchemeAndHost(url: string): string {
+  const match = /^(https?):\/\/([^/?#]+)(.*)$/i.exec(url.trim());
+  if (!match) {
+    return url.trim();
+  }
+  return `${match[1].toLowerCase()}://${match[2].toLowerCase()}${match[3] || ''}`;
+}
+
 /**
- * Validates that every GAS source file's service calls and UrlFetchApp targets
- * are declared in gas/appsscript.json (oauthScopes, urlFetchWhitelist, enabledAdvancedServices).
+ * Validates that every GAS source file's service calls, UrlFetchApp targets,
+ * and literal CardService.newOpenLink().setUrl(...) calls are declared in
+ * gas/appsscript.json (oauthScopes, urlFetchWhitelist, enabledAdvancedServices, openLinkUrlPrefixes).
  */
 export function validateGasManifestContracts(
   manifest: GasManifest,
@@ -32,6 +51,7 @@ export function validateGasManifestContracts(
   const violations: ManifestContractViolation[] = [];
   const scopes = new Set(manifest.oauthScopes || []);
   const whitelist = manifest.urlFetchWhitelist || [];
+  const openLinkPrefixes = manifest.addOns?.common?.openLinkUrlPrefixes || [];
   const advancedServices = (manifest.dependencies?.enabledAdvancedServices || []).map(
     (s) => s.userSymbol
   );
@@ -179,6 +199,23 @@ export function validateGasManifestContracts(
             });
           }
         }
+      }
+    }
+
+    // Check literal URLs passed to CardService.newOpenLink().setUrl(...)
+    const literalOpenLinkRe =
+      /\bCardService\.newOpenLink\s*\(\s*\)\s*\.setUrl\s*\(\s*(['"`])([^'"`]+)\1/g;
+    let openLinkMatch: RegExpExecArray | null;
+    while ((openLinkMatch = literalOpenLinkRe.exec(codeOnly)) !== null) {
+      const targetUrl = openLinkMatch[2];
+      const normalizedTarget = normalizeUrlSchemeAndHost(targetUrl);
+      const allowed = openLinkPrefixes.some((prefix) => normalizedTarget.startsWith(prefix));
+      if (!allowed) {
+        violations.push({
+          file: name,
+          rule: 'openLinkUrlPrefixes',
+          detail: `CardService.newOpenLink().setUrl("${targetUrl}") is not covered by openLinkUrlPrefixes`,
+        });
       }
     }
   }
@@ -626,5 +663,254 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
       .flatMap((bs: any) => bs.buttons)
       .find((b: any) => String(b.text || '').includes('Switch to'));
     expect(fallbackBtn).toBeUndefined();
+  });
+
+  it('fails contract validation when a gas/ module passes an unallowlisted literal URL to CardService.newOpenLink().setUrl(...)', () => {
+    const violations = validateGasManifestContracts(shippedManifest, [
+      {
+        name: 'SimulatedOpenLink.js',
+        content:
+          "function buildBtn() { return CardService.newOpenLink().setUrl('https://unallowlisted.example.com/path'); }",
+      },
+    ]);
+
+    expect(violations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          file: 'SimulatedOpenLink.js',
+          rule: 'openLinkUrlPrefixes',
+          detail: expect.stringContaining('https://unallowlisted.example.com/path'),
+        }),
+      ])
+    );
+  });
+
+  it('keeps AddOn.OPEN_LINK_URL_PREFIXES in exact parity with gas/appsscript.json and normalizes scheme/host in isAllowlistedOpenLinkUrl', () => {
+    const manifestPrefixes = shippedManifest.addOns?.common?.openLinkUrlPrefixes || [];
+    expect(AddOn.OPEN_LINK_URL_PREFIXES).toEqual(manifestPrefixes);
+
+    expect(manifestPrefixes).toContain('https://contacts.google.com/');
+    expect(manifestPrefixes).toContain('https://www.ups.com/');
+    expect(manifestPrefixes).toContain('https://www.fedex.com/');
+    expect(manifestPrefixes).toContain('https://tools.usps.com/');
+    expect(manifestPrefixes).toContain('https://www.dhl.com/');
+
+    expect(
+      AddOn.isAllowlistedOpenLinkUrl('HTTPS://WWW.UPS.COM/track?tracknum=1Z999AA10123456784')
+    ).toBe(true);
+    expect(
+      AddOn.isAllowlistedOpenLinkUrl('https://tools.usps.com/go/TrackConfirmAction?tLabels=9400')
+    ).toBe(true);
+    expect(AddOn.isAllowlistedOpenLinkUrl('https://contacts.google.com/')).toBe(true);
+    expect(AddOn.isAllowlistedOpenLinkUrl('https://www.ups.com.evil.com/track')).toBe(false);
+    expect(AddOn.isAllowlistedOpenLinkUrl('https://www.ups.com@evil.com/track')).toBe(false);
+    expect(AddOn.isAllowlistedOpenLinkUrl('http://www.ups.com/track')).toBe(false);
+    expect(AddOn.isAllowlistedOpenLinkUrl('https://custom-carrier.example/track/123')).toBe(false);
+  });
+
+  it('ensures read-only celebration cards emit allowlisted Open Google Contacts and all openLink URLs comply with openLinkUrlPrefixes', () => {
+    const allowedPrefixes = shippedManifest.addOns?.common?.openLinkUrlPrefixes || [];
+
+    const collectOpenLinkUrls = (node: unknown, urls: string[] = []): string[] => {
+      if (!node || typeof node !== 'object') return urls;
+      if (Array.isArray(node)) {
+        for (const item of node) collectOpenLinkUrls(item, urls);
+        return urls;
+      }
+      const record = node as Record<string, unknown>;
+      if (
+        record.openLink &&
+        typeof record.openLink === 'object' &&
+        typeof (record.openLink as Record<string, unknown>).url === 'string'
+      ) {
+        urls.push((record.openLink as Record<string, unknown>).url as string);
+      }
+      for (const value of Object.values(record)) {
+        collectOpenLinkUrls(value, urls);
+      }
+      return urls;
+    };
+
+    MockCalendarAdvancedService.addCalendar({
+      id: 'addressbook#contacts@group.v.calendar.google.com',
+      summary: 'Birthdays',
+      primary: false,
+      accessRole: 'reader',
+      timeZone: 'America/Los_Angeles',
+    });
+
+    const card = AddOn.buildCelebrationCard(
+      {
+        id: 'evt_readonly_contacts',
+        summary: "Maya's Birthday",
+        start: { date: '2026-12-31' },
+        end: { date: '2027-01-01' },
+      },
+      {
+        isCelebration: true,
+        type: 'Birthday',
+        category: 'birthday',
+        recipientName: 'Maya',
+      },
+      AutoGifterCore,
+      'addressbook#contacts@group.v.calendar.google.com',
+      'evt_readonly_contacts',
+      'en-US'
+    );
+
+    const openLinkUrls = collectOpenLinkUrls(card);
+    expect(openLinkUrls).toContain('https://contacts.google.com/');
+    const unallowlisted = openLinkUrls.filter(
+      (url) => !allowedPrefixes.some((prefix) => normalizeUrlSchemeAndHost(url).startsWith(prefix))
+    );
+    expect(unallowlisted).toEqual([]);
+  });
+
+  it('renders Track Order OpenLink for allowlisted carriers and falls back to escaped plain text for unallowlisted tracking and reorder URLs in Gift Tracker', () => {
+    const allowedPrefixes = shippedManifest.addOns?.common?.openLinkUrlPrefixes || [];
+
+    const collectOpenLinkUrls = (node: unknown, urls: string[] = []): string[] => {
+      if (!node || typeof node !== 'object') return urls;
+      if (Array.isArray(node)) {
+        for (const item of node) collectOpenLinkUrls(item, urls);
+        return urls;
+      }
+      const record = node as Record<string, unknown>;
+      if (
+        record.openLink &&
+        typeof record.openLink === 'object' &&
+        typeof (record.openLink as Record<string, unknown>).url === 'string'
+      ) {
+        urls.push((record.openLink as Record<string, unknown>).url as string);
+      }
+      for (const value of Object.values(record)) {
+        collectOpenLinkUrls(value, urls);
+      }
+      return urls;
+    };
+
+    const seeded = [
+      {
+        timestamp: '2026-12-28T10:00:00.000Z',
+        eventId: 'evt_ups',
+        calendarId: 'primary',
+        recipientName: 'UPS Recipient',
+        celebrationType: 'birthday',
+        eventDate: '2026-12-31',
+        year: 2026,
+        giftName: 'Roses',
+        brand: 'FloristOne',
+        status: 'shipped',
+        trackingUrl: 'HTTPS://WWW.UPS.COM/track?tracknum=1Z999AA10123456784',
+      },
+      {
+        timestamp: '2026-12-27T10:00:00.000Z',
+        eventId: 'evt_fedex',
+        calendarId: 'primary',
+        recipientName: 'FedEx Recipient',
+        celebrationType: 'birthday',
+        eventDate: '2026-12-31',
+        year: 2026,
+        giftName: 'Tulips',
+        brand: 'FloristOne',
+        status: 'shipped',
+        trackingUrl: 'https://www.fedex.com/fedextrack/?trknbr=123456789012',
+      },
+      {
+        timestamp: '2026-12-26T10:00:00.000Z',
+        eventId: 'evt_usps',
+        calendarId: 'primary',
+        recipientName: 'USPS Recipient',
+        celebrationType: 'birthday',
+        eventDate: '2026-12-31',
+        year: 2026,
+        giftName: 'Orchids',
+        brand: 'FloristOne',
+        status: 'shipped',
+        trackingUrl: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223',
+      },
+      {
+        timestamp: '2026-12-25T10:00:00.000Z',
+        eventId: 'evt_dhl',
+        calendarId: 'primary',
+        recipientName: 'DHL Recipient',
+        celebrationType: 'birthday',
+        eventDate: '2026-12-31',
+        year: 2026,
+        giftName: 'Lilies',
+        brand: 'FloristOne',
+        status: 'shipped',
+        trackingUrl: 'https://www.dhl.com/us-en/home/tracking.html?tracking-id=999999',
+      },
+      {
+        timestamp: '2026-12-24T10:00:00.000Z',
+        eventId: 'evt_custom',
+        calendarId: 'primary',
+        recipientName: 'Custom Carrier Recipient',
+        celebrationType: 'anniversary',
+        eventDate: '2026-12-30',
+        year: 2026,
+        giftName: 'Local Box',
+        brand: 'Local Shop',
+        status: 'delivered',
+        trackingUrl: 'https://local-courier.example/track?id=42&tag=<b>vip</b>',
+        reorderUrl: 'https://local-shop.example/reorder/42',
+      },
+    ];
+
+    MockPropertiesService.getUserProperties().setProperty(
+      'AUTOGIFTER_GIFT_HISTORY',
+      JSON.stringify(seeded)
+    );
+
+    const card = AddOn.buildGiftTrackerCard({});
+    const openLinkUrls = collectOpenLinkUrls(card);
+    const unallowlisted = openLinkUrls.filter(
+      (url) => !allowedPrefixes.some((prefix) => normalizeUrlSchemeAndHost(url).startsWith(prefix))
+    );
+    expect(unallowlisted).toEqual([]);
+
+    const listSection = card.sections.find((s: any) =>
+      String(s.header || '').includes('Tracked Gifts (5 of 5)')
+    );
+    expect(listSection).toBeDefined();
+
+    const allButtons = listSection.widgets
+      .filter((w: any) => w.type === 'ButtonSet')
+      .flatMap((bs: any) => bs.buttons);
+    const trackOrderBtns = allButtons.filter((b: any) => b.text === 'Track Order ↗');
+    expect(trackOrderBtns).toHaveLength(4);
+    expect(trackOrderBtns.map((b: any) => b.openLink.url)).toEqual(
+      expect.arrayContaining([
+        'https://www.ups.com/track?tracknum=1Z999AA10123456784',
+        'https://www.fedex.com/fedextrack/?trknbr=123456789012',
+        'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223',
+        'https://www.dhl.com/us-en/home/tracking.html?tracking-id=999999',
+      ])
+    );
+
+    const customWidget = listSection.widgets.find(
+      (w: any) => w.type === 'DecoratedText' && String(w.text).includes('Custom Carrier Recipient')
+    );
+    expect(customWidget).toBeDefined();
+    expect(customWidget.text).toContain(
+      'Tracking: https://local-courier.example/track?id=42&amp;tag=&lt;b&gt;vip&lt;/b&gt;'
+    );
+    expect(customWidget.text).not.toContain('<a ');
+
+    const sendAgainBtns = allButtons.filter((b: any) => b.text === 'Send Again');
+    expect(sendAgainBtns).toHaveLength(5);
+    expect(
+      sendAgainBtns.some((b: any) => String(b.openLink?.url || '').includes('local-shop.example'))
+    ).toBe(false);
+    expect(
+      AddOn.buildGasGiftReorderUrl(
+        {
+          celebrationType: 'anniversary',
+          reorderUrl: 'https://local-shop.example/reorder/42',
+        },
+        AutoGifterCore
+      )
+    ).toMatch(/^https:\/\/www\.floristone\.com\//);
   });
 });

@@ -6553,6 +6553,20 @@ textarea:focus-visible,
   background: var(--yearly-danger-button-hover, #fef2f2);
 }
 
+.btn-delete-event-inline[aria-expanded='true'] {
+  background: var(--yearly-danger-button-hover, #fee2e2);
+  border-color: var(--yearly-danger-border, #fca5a5);
+  color: var(--yearly-danger-text, #b91c1c);
+}
+
+.footer-delete-confirm-host {
+  width: 100%;
+}
+
+.footer-delete-confirm-host .inline-delete-confirm {
+  margin-top: 2px;
+}
+
 .card-readonly-badge {
   display: inline-flex;
   align-items: center;
