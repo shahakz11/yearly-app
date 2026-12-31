@@ -64,6 +64,20 @@
       }
     }
 
+    function getA11yHelpers() {
+      if (typeof AutoGifterA11yHelpers !== 'undefined') return AutoGifterA11yHelpers;
+      if (root && root.AutoGifterA11yHelpers) return root.AutoGifterA11yHelpers;
+      if (typeof window !== 'undefined' && window.AutoGifterA11yHelpers)
+        return window.AutoGifterA11yHelpers;
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterA11yHelpers)
+        return globalThis.AutoGifterA11yHelpers;
+      try {
+        return require('../shared/a11yHelpers.js');
+      } catch (_e) {
+        return null;
+      }
+    }
+
     var currentObserver = null;
     var mainContainerObserver = null;
     var debounceTimer = null;
@@ -2552,6 +2566,7 @@
         '.autogifter-tag-chip--accent { background: var(--ag-brand-pill-bg); color: var(--ag-brand-pill-text); }',
         '.autogifter-tag-remove { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ag-target-min, 24px); min-height: var(--ag-target-min, 24px); width: var(--ag-target-min, 24px); height: var(--ag-target-min, 24px); padding: 0; border: none; border-radius: 9999px; background: transparent; color: inherit; font-size: 12px; line-height: 1; cursor: pointer; opacity: 0.75; }',
         '.autogifter-tag-remove:hover { opacity: 1; background: rgba(15, 23, 42, 0.1); }',
+        '.autogifter-sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; clip-path: inset(50%) !important; white-space: nowrap !important; border: 0 !important; }',
         '.autogifter-add-tag-btn { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: var(--ag-target-min, 24px); min-height: var(--ag-target-min, 24px); padding: 3px 10px; border-radius: 9999px; border: 1px dashed var(--ag-border-strong); background: transparent; color: var(--ag-text-muted); font-family: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; }',
         '.autogifter-add-tag-btn:hover { border-color: var(--ag-accent); color: var(--ag-accent-text); }',
         '.autogifter-add-tag-btn.hidden { display: none; }',
@@ -3449,6 +3464,14 @@
               }
               copyBtn.textContent = '✓ Copied!';
               copyBtn.classList.add('copied');
+              var a11yCopy = getA11yHelpers();
+              if (a11yCopy && typeof a11yCopy.announcePolite === 'function') {
+                a11yCopy.announcePolite('Greeting copied to clipboard', {
+                  container: dialog,
+                  id: 'autogifter-modal-a11y-live-region',
+                  className: 'autogifter-sr-only',
+                });
+              }
               copyResetTimer = setTimeout(function () {
                 copyBtn.textContent = '📋 Copy';
                 copyBtn.classList.remove('copied');
@@ -3560,7 +3583,7 @@
         });
       }
 
-      function renderModalTagChips() {
+      function renderModalTagChips(focusOptions) {
         modalTagsRow.innerHTML = '';
         for (var ti = 0; ti < activeTags.length; ti++) {
           (function (tagVal, tagIdx) {
@@ -3579,7 +3602,7 @@
               activeTags = activeTags.filter(function (_, idx) {
                 return idx !== tagIdx;
               });
-              renderModalTagChips();
+              renderModalTagChips({ action: 'remove', removedIndex: tagIdx });
               saveModalProfileNow({ tags: activeTags });
             });
             chip.appendChild(labelSpan);
@@ -3594,9 +3617,23 @@
         }
         modalTagsRow.appendChild(modalAddTagBtn);
         modalTagsRow.appendChild(modalTagInput);
+
+        if (focusOptions && focusOptions.action) {
+          var a11y = getA11yHelpers();
+          if (a11y && typeof a11y.restoreTagFocus === 'function') {
+            a11y.restoreTagFocus({
+              action: focusOptions.action,
+              container: modalTagsRow,
+              removeButtonSelector: '.autogifter-tag-remove',
+              removedIndex: focusOptions.removedIndex,
+              addButton: modalAddTagBtn,
+            });
+          }
+        }
       }
 
-      function commitModalTagInput() {
+      function commitModalTagInput(options) {
+        var shouldRestoreFocus = Boolean(options && options.restoreFocus);
         var raw = String(modalTagInput.value || '')
           .replace(/\s+/g, ' ')
           .trim()
@@ -3604,15 +3641,31 @@
           .trim();
         modalTagInput.value = '';
         modalTagInput.classList.add('hidden');
-        if (!raw || activeTags.length >= MAX_MODAL_PROFILE_TAGS) return;
-        var lower = raw.toLowerCase();
-        var exists = activeTags.some(function (t) {
-          return String(t).toLowerCase() === lower;
-        });
-        if (exists) return;
-        activeTags = activeTags.concat([raw]);
-        renderModalTagChips();
-        saveModalProfileNow({ tags: activeTags });
+        var didAdd = false;
+        if (raw && activeTags.length < MAX_MODAL_PROFILE_TAGS) {
+          var lower = raw.toLowerCase();
+          var exists = activeTags.some(function (t) {
+            return String(t).toLowerCase() === lower;
+          });
+          if (!exists) {
+            activeTags = activeTags.concat([raw]);
+            renderModalTagChips();
+            saveModalProfileNow({ tags: activeTags });
+            didAdd = true;
+          }
+        }
+        if (shouldRestoreFocus) {
+          var a11y = getA11yHelpers();
+          if (a11y && typeof a11y.restoreTagFocus === 'function') {
+            a11y.restoreTagFocus({
+              action: 'dismiss',
+              container: modalTagsRow,
+              removeButtonSelector: '.autogifter-tag-remove',
+              addButton: modalAddTagBtn,
+            });
+          }
+        }
+        return didAdd;
       }
 
       modalAddTagBtn.addEventListener('click', function (e) {
@@ -3627,11 +3680,21 @@
         if (e.key === 'Enter') {
           e.preventDefault();
           e.stopPropagation();
-          commitModalTagInput();
+          commitModalTagInput({ restoreFocus: true });
         } else if (e.key === 'Escape') {
+          e.preventDefault();
           e.stopPropagation();
           modalTagInput.value = '';
           modalTagInput.classList.add('hidden');
+          var a11yEsc = getA11yHelpers();
+          if (a11yEsc && typeof a11yEsc.restoreTagFocus === 'function') {
+            a11yEsc.restoreTagFocus({
+              action: 'dismiss',
+              container: modalTagsRow,
+              removeButtonSelector: '.autogifter-tag-remove',
+              addButton: modalAddTagBtn,
+            });
+          }
         }
       });
 
@@ -3689,8 +3752,16 @@
           activeNotes = nextNotes;
           modalGiftNotesInput.value = nextNotes;
         }
-        activeTags = nextTags;
-        renderModalTagChips();
+        var isModalTagInputOpen = !modalTagInput.classList.contains('hidden');
+        var tagsChanged =
+          nextTags.length !== activeTags.length ||
+          nextTags.some(function (t, idx) {
+            return t !== activeTags[idx];
+          });
+        if (!isModalTagInputOpen && tagsChanged) {
+          activeTags = nextTags;
+          renderModalTagChips();
+        }
         if (profile) {
           showModalSavedBadge();
         } else {

@@ -78,9 +78,13 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     const script = manifest.content_scripts[0];
     expect(script.matches).toContain('https://calendar.google.com/*');
     expect(script.js).toContain('core/CoreEngine.js');
+    expect(script.js).toContain('shared/a11yHelpers.js');
     expect(script.js).toContain('content/dialogController.js');
     expect(script.js).toContain('content/calendarDomAdapter.js');
     expect(script.js).toContain('content/content.js');
+    expect(script.js.indexOf('shared/a11yHelpers.js')).toBeLessThan(
+      script.js.indexOf('content/content.js')
+    );
     expect(script.js.indexOf('content/dialogController.js')).toBeLessThan(
       script.js.indexOf('content/content.js')
     );
@@ -88,6 +92,16 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
       script.js.indexOf('content/content.js')
     );
     expect(script.css).toContain('content/content.css');
+  });
+
+  it('loads shared/a11yHelpers.js before popup.js in extension/popup/popup.html', () => {
+    const popupHtmlPath = path.resolve(__dirname, '../../extension/popup/popup.html');
+    const popupHtml = fs.readFileSync(popupHtmlPath, 'utf-8');
+    const a11yScriptIdx = popupHtml.indexOf('<script src="../shared/a11yHelpers.js"></script>');
+    const popupScriptIdx = popupHtml.indexOf('<script src="popup.js"></script>');
+    expect(a11yScriptIdx).toBeGreaterThan(-1);
+    expect(popupScriptIdx).toBeGreaterThan(-1);
+    expect(a11yScriptIdx).toBeLessThan(popupScriptIdx);
   });
 
   it('configures the action default_popup to popup/popup.html', () => {
