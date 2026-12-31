@@ -108,25 +108,30 @@ function runNode(scriptPath: string, args: string[] = []) {
   });
 }
 
-function createTempHygieneFixture(): string {
+function createTempHygieneFixture(options: { includeSyncedCopies?: boolean } = {}): string {
+  const { includeSyncedCopies = true } = options;
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-token-hygiene-'));
   const filesToCopy = [
     '.clasp.json.example',
+    '.github/workflows/deploy.yml',
+    'README.md',
+    'internal-docs/qa/MANUAL_QA_EXTENSION.md',
+    'internal-docs/qa/MANUAL_QA_ADDON.md',
     'shared/tokens.json',
     'shared/tokens/contrast-tokens.css',
     'shared/CoreEngine.js',
     'shared/piiRedactor.js',
     'gas/appsscript.json',
-    'gas/CoreEngine.js',
-    'gas/PiiRedactor.js',
     'gas/AddOn.js',
     'extension/manifest.json',
     'extension/background.js',
     'extension/storage.js',
-    'extension/core/CoreEngine.js',
     'extension/core/contrast-tokens.css',
-    'extension/core/piiRedactor.js',
+    'extension/core/partnerConfig.js',
     'extension/core/telemetry.js',
+    'extension/shared/a11yHelpers.js',
+    'extension/shared/ariaCompositeController.js',
+    'extension/shared/greetingShareProfileUI.js',
     'extension/content/dialogController.js',
     'extension/content/calendarDomAdapter.js',
     'extension/content/content.js',
@@ -140,6 +145,15 @@ function createTempHygieneFixture(): string {
     'extension/icons/icon48.png',
     'extension/icons/icon128.png',
   ];
+
+  if (includeSyncedCopies) {
+    filesToCopy.push(
+      'gas/CoreEngine.js',
+      'gas/PiiRedactor.js',
+      'extension/core/CoreEngine.js',
+      'extension/core/piiRedactor.js'
+    );
+  }
 
   for (const rel of filesToCopy) {
     const src = path.join(ROOT_DIR, rel);
@@ -504,5 +518,96 @@ describe('Shared Yearly Design Tokens & Automated Parity Checks', () => {
     expect(
       contrastRatio(tokens.colors.semantic.errorText, tokens.colors.slate.white)
     ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('keeps package.json lint:hygiene strictly read-only without calling build:core', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+    expect(pkg.scripts['lint:hygiene']).toBe('node scripts/verify-repo-hygiene.mjs');
+    expect(pkg.scripts['lint:hygiene']).not.toContain('build:core');
+  });
+
+  it('passes scripts/verify-repo-hygiene.mjs on a clean checkout fixture without gitignored synced copies and does not create them', () => {
+    const tempRoot = createTempHygieneFixture({ includeSyncedCopies: false });
+    try {
+      const gitignoredCopies = [
+        'gas/CoreEngine.js',
+        'gas/PiiRedactor.js',
+        'extension/core/CoreEngine.js',
+        'extension/core/piiRedactor.js',
+      ];
+      for (const rel of gitignoredCopies) {
+        expect(fs.existsSync(path.join(tempRoot, rel))).toBe(false);
+      }
+
+      const res = runNode(HYGIENE_SCRIPT, ['--root', tempRoot]);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('CoreEngine.js canonical source present (shared/CoreEngine.js)');
+      expect(res.stdout).toContain(
+        'piiRedactor.js canonical source present (shared/piiRedactor.js)'
+      );
+
+      for (const rel of gitignoredCopies) {
+        expect(fs.existsSync(path.join(tempRoot, rel))).toBe(false);
+      }
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    {
+      targetRel: 'gas/CoreEngine.js',
+      canonicalRel: 'shared/CoreEngine.js',
+      bundleName: 'CoreEngine.js',
+    },
+    {
+      targetRel: 'extension/core/CoreEngine.js',
+      canonicalRel: 'shared/CoreEngine.js',
+      bundleName: 'CoreEngine.js',
+    },
+    {
+      targetRel: 'gas/PiiRedactor.js',
+      canonicalRel: 'shared/piiRedactor.js',
+      bundleName: 'piiRedactor.js',
+    },
+    {
+      targetRel: 'extension/core/piiRedactor.js',
+      canonicalRel: 'shared/piiRedactor.js',
+      bundleName: 'piiRedactor.js',
+    },
+  ])(
+    'fails scripts/verify-repo-hygiene.mjs when present $targetRel drifts from $canonicalRel without overwriting it',
+    ({ targetRel, canonicalRel, bundleName }) => {
+      const tempRoot = createTempHygieneFixture({ includeSyncedCopies: false });
+      try {
+        const canonicalPath = path.join(tempRoot, canonicalRel);
+        const targetPath = path.join(tempRoot, targetRel);
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        const driftedContent = `${fs.readFileSync(canonicalPath, 'utf8')}\n// intentional drift\n`;
+        fs.writeFileSync(targetPath, driftedContent, 'utf8');
+
+        const res = runNode(HYGIENE_SCRIPT, ['--root', tempRoot]);
+        expect(res.status).toBe(1);
+        expect(res.stderr).toContain(`${bundleName} drift detected`);
+        expect(res.stderr).toContain(targetRel);
+        expect(res.stderr).toContain('npm run build:core');
+        // Verify read-only: the drifted file is not overwritten
+        expect(fs.readFileSync(targetPath, 'utf8')).toBe(driftedContent);
+      } finally {
+        fs.rmSync(tempRoot, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('fails scripts/verify-repo-hygiene.mjs when canonical shared/CoreEngine.js or shared/piiRedactor.js is missing', () => {
+    const tempRoot = createTempHygieneFixture({ includeSyncedCopies: false });
+    try {
+      fs.rmSync(path.join(tempRoot, 'shared', 'CoreEngine.js'));
+      const res = runNode(HYGIENE_SCRIPT, ['--root', tempRoot]);
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('Missing canonical CoreEngine.js bundle: shared/CoreEngine.js');
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 });

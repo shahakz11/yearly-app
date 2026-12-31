@@ -1066,5 +1066,36 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       );
       expect(pkgGasBlock).not.toContain("github.event_name != 'pull_request'");
     });
+
+    it('guards existing GAS copies with conditional diff -u checks before npm run build:core in deploy-gas and package-gas-bundle', () => {
+      const deployYml = fs.readFileSync(deployYmlPath, 'utf8');
+      const deployGasIdx = deployYml.indexOf('  deploy-gas:');
+      const pkgGasIdx = deployYml.indexOf('  package-gas-bundle:');
+      expect(deployGasIdx).toBeGreaterThan(-1);
+      expect(pkgGasIdx).toBeGreaterThan(deployGasIdx);
+
+      const coreGuard =
+        'if [[ -f gas/CoreEngine.js ]]; then diff -u shared/CoreEngine.js gas/CoreEngine.js; fi';
+      const piiGuard =
+        'if [[ -f gas/PiiRedactor.js ]]; then diff -u shared/piiRedactor.js gas/PiiRedactor.js; fi';
+      const syncCmd = 'npm run build:core';
+      const postCoreDiff = 'diff -u shared/CoreEngine.js gas/CoreEngine.js';
+      const postPiiDiff = 'diff -u shared/piiRedactor.js gas/PiiRedactor.js';
+
+      for (const block of [deployYml.slice(deployGasIdx, pkgGasIdx), deployYml.slice(pkgGasIdx)]) {
+        const coreGuardIdx = block.indexOf(coreGuard);
+        const piiGuardIdx = block.indexOf(piiGuard);
+        const syncIdx = block.indexOf(syncCmd);
+        const postCoreIdx = block.indexOf(postCoreDiff, syncIdx);
+        const postPiiIdx = block.indexOf(postPiiDiff, syncIdx);
+
+        expect(coreGuardIdx).toBeGreaterThan(-1);
+        expect(piiGuardIdx).toBeGreaterThan(-1);
+        expect(syncIdx).toBeGreaterThan(coreGuardIdx);
+        expect(syncIdx).toBeGreaterThan(piiGuardIdx);
+        expect(postCoreIdx).toBeGreaterThan(syncIdx);
+        expect(postPiiIdx).toBeGreaterThan(syncIdx);
+      }
+    });
   });
 });
