@@ -3307,6 +3307,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const insertSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'insert');
       const userProps = MockPropertiesService.getUserProperties();
       const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const getPropsSpy = jest.spyOn(userProps, 'getProperties');
 
       try {
         const card = AddOn.onCalendarEventOpen({
@@ -3320,9 +3321,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(patchSpy).not.toHaveBeenCalled();
         expect(insertSpy).not.toHaveBeenCalled();
 
-        // autogifter_reminders must be read exactly once (reused by createReminderSettingsSection)
+        // UserProperties must be bulk-read once with zero per-key autogifter_reminders RPCs
+        expect(getPropsSpy).toHaveBeenCalledTimes(1);
         const reminderReads = getPropSpy.mock.calls.filter((c) => c[0] === 'autogifter_reminders');
-        expect(reminderReads).toHaveLength(1);
+        expect(reminderReads).toHaveLength(0);
 
         // Card renders configured reminders accurately in both status and settings sections
         const statusDecor = card.sections[0].widgets.find((w: any) => w.type === 'DecoratedText');
@@ -3346,6 +3348,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         patchSpy.mockRestore();
         insertSpy.mockRestore();
         getPropSpy.mockRestore();
+        getPropsSpy.mockRestore();
       }
     });
 
@@ -3444,18 +3447,24 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(patchSpy).not.toHaveBeenCalled();
         expect(insertSpy).not.toHaveBeenCalled();
 
-        // 2. onEnrichCalendarEvent on same event -> 0 patches and exactly 1 autogifter_reminders read across enrich + card rebuild
+        // 2. onEnrichCalendarEvent on same event -> 0 patches and 0 per-key autogifter_reminders reads (bulk UserProperties read reused across enrich + card rebuild)
         getPropSpy.mockClear();
-        const resp = AddOn.onEnrichCalendarEvent({
-          parameters: { calendarId: 'primary', eventId: 'evt_liam_20261115' },
-        });
-        expect(resp.type).toBe('ActionResponse');
-        expect(resp.navigation.updateCard).not.toBeNull();
-        expect(patchSpy).not.toHaveBeenCalled();
-        expect(insertSpy).not.toHaveBeenCalled();
-        expect(getPropSpy.mock.calls.filter((c) => c[0] === 'autogifter_reminders')).toHaveLength(
-          1
-        );
+        const getPropsSpy = jest.spyOn(userProps, 'getProperties');
+        try {
+          const resp = AddOn.onEnrichCalendarEvent({
+            parameters: { calendarId: 'primary', eventId: 'evt_liam_20261115' },
+          });
+          expect(resp.type).toBe('ActionResponse');
+          expect(resp.navigation.updateCard).not.toBeNull();
+          expect(patchSpy).not.toHaveBeenCalled();
+          expect(insertSpy).not.toHaveBeenCalled();
+          expect(getPropsSpy).toHaveBeenCalledTimes(1);
+          expect(getPropSpy.mock.calls.filter((c) => c[0] === 'autogifter_reminders')).toHaveLength(
+            0
+          );
+        } finally {
+          getPropsSpy.mockRestore();
+        }
 
         // 3. Changing reminder settings updates only reminders on both instance and recurring master without rewriting description
         const remOk = AddOn.enrichCalendarEvent(
@@ -3504,10 +3513,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
 
-    it('buildCelebrationCard falls back to getUserReminderSettings when userReminders is omitted and reads autogifter_reminders only once', () => {
+    it('buildCelebrationCard falls back to bulk UserProperties when userReminders is omitted and avoids per-key autogifter_reminders reads', () => {
       MockPropertiesService.getUserProperties().setProperty('autogifter_reminders', '[14]');
       const userProps = MockPropertiesService.getUserProperties();
       const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const getPropsSpy = jest.spyOn(userProps, 'getProperties');
 
       try {
         const card = AddOn.buildCelebrationCard(
@@ -3518,8 +3528,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           'evt_fallback_rem'
         );
         expect(card.type).toBe('Card');
+        expect(getPropsSpy).toHaveBeenCalledTimes(1);
         expect(getPropSpy.mock.calls.filter((c) => c[0] === 'autogifter_reminders')).toHaveLength(
-          1
+          0
         );
         const settingsSection = card.sections.find(
           (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
@@ -3533,6 +3544,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(selectedValues).toEqual(['14']);
       } finally {
         getPropSpy.mockRestore();
+        getPropsSpy.mockRestore();
       }
     });
 

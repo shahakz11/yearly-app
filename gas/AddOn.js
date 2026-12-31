@@ -922,10 +922,17 @@ function extractPrimaryTimeZone(cals) {
 }
 
 /**
- * Helper to get user-configured reminder days from persistent PropertiesService.
+ * Helper to get user-configured reminder days from persistent PropertiesService,
+ * or from an optional preloaded UserProperties map.
  * Preserves an explicitly saved empty array ([]) to represent reminders turned off.
+ *
+ * @param {Object<string, string>|null} [preloadedUserProps]
+ * @return {number[]}
  */
-function getUserReminderSettings() {
+function getUserReminderSettings(preloadedUserProps) {
+  if (preloadedUserProps && typeof preloadedUserProps === 'object') {
+    return parseUserReminderSettingsFromMap(preloadedUserProps);
+  }
   try {
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
       var val = PropertiesService.getUserProperties().getProperty('autogifter_reminders');
@@ -961,9 +968,13 @@ function saveUserReminderSettings(reminders) {
  * seamlessly migrating legacy users who only have `autogifter_reminders`.
  *
  * @param {number[]} [existingReminders] Optional pre-read reminders array to avoid duplicate property reads
+ * @param {Object<string, string>|null} [preloadedUserProps] Optional pre-read UserProperties map
  * @return {{ reminders: number[], remindersMuted: boolean, alertHour: number, reminderChannel: string }}
  */
-function getUserReminderPreferences(existingReminders) {
+function getUserReminderPreferences(existingReminders, preloadedUserProps) {
+  if (preloadedUserProps && typeof preloadedUserProps === 'object') {
+    return parseUserReminderPreferencesFromMap(preloadedUserProps, existingReminders);
+  }
   var reminders = Array.isArray(existingReminders) ? existingReminders : getUserReminderSettings();
   var remindersMuted = false;
   var alertHour = 11;
@@ -1228,21 +1239,28 @@ function readSnapshotIndex(userProps) {
 }
 
 /**
- * Retrieves a saved pre-enrichment snapshot for a calendar event from PropertiesService.
+ * Retrieves a saved pre-enrichment snapshot for a calendar event from PropertiesService,
+ * or from an optional preloaded UserProperties map.
  *
  * @param {string} calendarId
  * @param {string} eventId
+ * @param {Object<string, string>|null} [preloadedUserProps]
  * @return {Object|null}
  */
-function getEnrichmentSnapshot(calendarId, eventId) {
+function getEnrichmentSnapshot(calendarId, eventId, preloadedUserProps) {
   if (!eventId) return null;
   try {
-    if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
-      return null;
-    }
-    var userProps = PropertiesService.getUserProperties();
     var key = buildSnapshotKey(calendarId, eventId);
-    var raw = userProps.getProperty(SNAPSHOT_PROP_PREFIX + key);
+    var raw = null;
+    if (preloadedUserProps && typeof preloadedUserProps === 'object') {
+      raw = preloadedUserProps[SNAPSHOT_PROP_PREFIX + key];
+    } else {
+      if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
+        return null;
+      }
+      var userProps = PropertiesService.getUserProperties();
+      raw = userProps.getProperty(SNAPSHOT_PROP_PREFIX + key);
+    }
     if (!raw) return null;
     return JSON.parse(raw);
   } catch (_) {
@@ -2959,7 +2977,9 @@ function onCalendarEventOpen(e) {
         }
       );
     }
-    hydratePartnerCredentialsFromScriptProperties(core);
+    var scriptProps = readScriptPropertiesBulk();
+    hydratePartnerCredentialsFromScriptProperties(core, scriptProps);
+    var userProps = readUserPropertiesBulk();
 
     var classification = core.classifyEvent(
       title,
@@ -2982,7 +3002,8 @@ function onCalendarEventOpen(e) {
 
     var card;
     var resolvedEventId = event.id || eventId;
-    if (isEventIgnored(resolvedEventId, title)) {
+    var preloadedIgnoredEvents = userProps ? parseIgnoredEventsFromMap(userProps) : undefined;
+    if (isEventIgnored(resolvedEventId, title, preloadedIgnoredEvents)) {
       card = buildNonCelebrationCard(event, {
         dismissed: true,
         calendarId: resolvedCalId,
@@ -2993,7 +3014,7 @@ function onCalendarEventOpen(e) {
       // Strictly read-only on event open: never mutate calendar events or properties until the user clicks an action button
       var alreadyEnriched = isAlreadyEnriched(notes);
       var hydratedProfile = classification.recipientName
-        ? getGasRecipientProfile(classification.recipientName)
+        ? getGasRecipientProfile(classification.recipientName, userProps)
         : null;
       var initialGreetingOptions = hydratedProfile
         ? {
@@ -3010,7 +3031,9 @@ function onCalendarEventOpen(e) {
         resolvedEventId,
         userLocale,
         initialGreetingOptions,
-        alreadyEnriched
+        alreadyEnriched,
+        undefined,
+        { userProps: userProps, scriptProps: scriptProps }
       );
     } else {
       card = buildNonCelebrationCard(event, resolvedCalId, event.id || eventId, core);
@@ -3645,6 +3668,8 @@ function configureCollapsibleSection(section, numUncollapsibleWidgets) {
 function createReminderSettingsSection(currentReminders, options) {
   try {
     var opts = options && typeof options === 'object' ? options : {};
+    var preloadedUserProps =
+      opts.userProps && typeof opts.userProps === 'object' ? opts.userProps : null;
     var includeSyncWindow = opts.includeSyncWindow !== false;
     var includeSyncButton = opts.includeSyncButton !== false;
     var hasExplicitPrefs =
@@ -3654,7 +3679,14 @@ function createReminderSettingsSection(currentReminders, options) {
       typeof opts.reminderChannel === 'string';
     var prefs = hasExplicitPrefs
       ? opts
-      : getUserReminderPreferences(Array.isArray(currentReminders) ? currentReminders : undefined);
+      : preloadedUserProps
+        ? parseUserReminderPreferencesFromMap(
+            preloadedUserProps,
+            Array.isArray(currentReminders) ? currentReminders : undefined
+          )
+        : getUserReminderPreferences(
+            Array.isArray(currentReminders) ? currentReminders : undefined
+          );
     var reminders = Array.isArray(prefs.reminders) ? prefs.reminders : [];
     var isMuted = prefs.remindersMuted === true || reminders.length === 0;
     var alertHour = normalizeAlertHour(prefs.alertHour);
@@ -3662,7 +3694,9 @@ function createReminderSettingsSection(currentReminders, options) {
     var weeklyAutoSyncEnabled =
       typeof opts.weeklyAutoSyncEnabled === 'boolean'
         ? opts.weeklyAutoSyncEnabled
-        : getWeeklyAutoSyncEnabled();
+        : preloadedUserProps
+          ? parseWeeklyAutoSyncEnabledFromMap(preloadedUserProps)
+          : getWeeklyAutoSyncEnabled();
 
     var settingsSection = CardService.newCardSection().setHeader('⚙️ Reminder & Sync Settings');
 
@@ -3683,7 +3717,9 @@ function createReminderSettingsSection(currentReminders, options) {
         !isNaN(opts.syncWindowDays) &&
         opts.syncWindowDays > 0
           ? opts.syncWindowDays
-          : getUserSyncWindowDays();
+          : preloadedUserProps
+            ? parseUserSyncWindowDaysFromMap(preloadedUserProps)
+            : getUserSyncWindowDays();
       var windowInput = CardService.newSelectionInput().setFieldName('syncWindowDays');
       if (dropdownType && typeof windowInput.setType === 'function') {
         windowInput.setType(dropdownType);
@@ -3703,7 +3739,7 @@ function createReminderSettingsSection(currentReminders, options) {
 
     var resolvedSettingsRegion =
       normalizeGasRecipientRegion(opts.recipientRegion) ||
-      (opts.recipientRegion ? '' : getUserRecipientRegion()) ||
+      (opts.recipientRegion ? '' : getUserRecipientRegion(preloadedUserProps)) ||
       'US';
     var regionInput = CardService.newSelectionInput().setFieldName('recipientRegion');
     if (dropdownType && typeof regionInput.setType === 'function') {
@@ -3821,7 +3857,9 @@ function createReminderSettingsSection(currentReminders, options) {
     var autoEnrichOnSyncEnabled =
       typeof opts.autoEnrichOnSyncEnabled === 'boolean'
         ? opts.autoEnrichOnSyncEnabled
-        : getAutoEnrichOnSyncEnabled();
+        : preloadedUserProps
+          ? parseAutoEnrichOnSyncEnabledFromMap(preloadedUserProps)
+          : getAutoEnrichOnSyncEnabled();
     var autoEnrichSwitch = CardService.newSelectionInput().setFieldName('autoEnrichOnSync');
     if (switchType && typeof autoEnrichSwitch.setType === 'function') {
       autoEnrichSwitch.setType(switchType);
@@ -4744,9 +4782,19 @@ function buildCelebrationCard(
   userLocale,
   greetingOptions,
   isEnriched,
-  userReminders
+  userReminders,
+  propertyContext
 ) {
-  hydratePartnerCredentialsFromScriptProperties(core);
+  var propCtx = propertyContext && typeof propertyContext === 'object' ? propertyContext : {};
+  var hasPreloadedUserProps =
+    Object.prototype.hasOwnProperty.call(propCtx, 'userProps') && propCtx.userProps !== undefined;
+  var hasPreloadedScriptProps =
+    Object.prototype.hasOwnProperty.call(propCtx, 'scriptProps') &&
+    propCtx.scriptProps !== undefined;
+  var userProps = hasPreloadedUserProps ? propCtx.userProps : readUserPropertiesBulk();
+  var scriptProps = hasPreloadedScriptProps ? propCtx.scriptProps : readScriptPropertiesBulk();
+
+  hydratePartnerCredentialsFromScriptProperties(core, scriptProps);
   var recipientName = classification.recipientName || 'Friend';
   var celebrationType = classification.celebrationType || 'birthday';
   var occasionCategory = classification.occasionCategory || celebrationType;
@@ -4786,12 +4834,13 @@ function buildCelebrationCard(
       : isAlreadyEnriched((event && event.description) || '');
   var resolvedUserReminders = Array.isArray(userReminders)
     ? userReminders
-    : getUserReminderSettings();
+    : getUserReminderSettings(userProps);
 
   var resolvedRegion = resolveEffectiveGasRegion(
     core,
     userLocale,
-    greetingOptions && greetingOptions.recipientRegion
+    greetingOptions && greetingOptions.recipientRegion,
+    userProps
   );
   var isGlobalManualMode = resolvedRegion === 'GLOBAL';
 
@@ -4837,7 +4886,7 @@ function buildCelebrationCard(
   // Fetch unified catalog (flowers + budget-friendly gift cards) filtered by budget tier
   var activeBudgetFilter =
     greetingOptions && greetingOptions.budgetFilter ? String(greetingOptions.budgetFilter) : 'all';
-  var affiliateId = getConfiguredFloristAffiliateId(core);
+  var affiliateId = getConfiguredFloristAffiliateId(core, userProps, scriptProps);
   var bestsellers = isGlobalManualMode
     ? []
     : activeBudgetFilter === 'all' && core.getBestsellers
@@ -4913,7 +4962,14 @@ function buildCelebrationCard(
   var targetCalId = calendarId || (event && event._calendarId) || 'primary';
   var targetEvtId = eventId || (event && event.id) || '';
   var eventIsReadOnly = isCalendarReadOnly(event && event._calendar, targetCalId);
-  var sentRecord = getEventGiftSentRecord(event, classification);
+  var obsForHistory = getObservability();
+  var preloadedGiftHistory =
+    userProps && typeof userProps === 'object'
+      ? obsForHistory && typeof obsForHistory.getGiftHistory === 'function'
+        ? obsForHistory.getGiftHistory(undefined, userProps)
+        : parseGiftHistoryFromMap(userProps)
+      : undefined;
+  var sentRecord = getEventGiftSentRecord(event, classification, preloadedGiftHistory);
   var eventActionParams = {
     calendarId: String(targetCalId),
     eventId: String(targetEvtId),
@@ -4927,7 +4983,9 @@ function buildCelebrationCard(
     userLocale: String(userLocale || ''),
   };
 
-  var eventSnapshot = targetEvtId ? getEnrichmentSnapshot(targetCalId, targetEvtId) : null;
+  var eventSnapshot = targetEvtId
+    ? getEnrichmentSnapshot(targetCalId, targetEvtId, userProps)
+    : null;
   var hasCompanionSnapshot = Boolean(eventSnapshot && eventSnapshot.companionEventId);
 
   var statusSection = CardService.newCardSection().setHeader('📅 Calendar Reminders & Gift Links');
@@ -5086,7 +5144,7 @@ function buildCelebrationCard(
   // --- SECTION 1: SUGGESTED GREETING + ONE-TAP SHARE (100% LOCAL) ---
   var digitalPartners = surfaceInfo.digitalGiftCards || [];
   var fallbackSavedProfile =
-    !greetingOptions && recipientName ? getGasRecipientProfile(recipientName) : null;
+    !greetingOptions && recipientName ? getGasRecipientProfile(recipientName, userProps) : null;
   var selectedTone =
     (greetingOptions && greetingOptions.tone) ||
     (fallbackSavedProfile && fallbackSavedProfile.tone) ||
@@ -5734,9 +5792,9 @@ function buildCelebrationCard(
     card.addSection(moreOptionsSection);
   }
 
-  var obsForHistory = getObservability();
-  var recentSentGifts =
-    obsForHistory && typeof obsForHistory.getCelebrationHistory === 'function'
+  var recentSentGifts = Array.isArray(preloadedGiftHistory)
+    ? preloadedGiftHistory.slice(0, 5)
+    : obsForHistory && typeof obsForHistory.getCelebrationHistory === 'function'
       ? obsForHistory.getCelebrationHistory(5)
       : obsForHistory && typeof obsForHistory.getGiftHistory === 'function'
         ? obsForHistory.getGiftHistory(5)
@@ -5770,6 +5828,7 @@ function buildCelebrationCard(
     numUncollapsibleWidgets: 0,
     recipientRegion: resolvedRegion,
     regionActionParams: eventActionParams,
+    userProps: userProps,
   });
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
@@ -5822,7 +5881,9 @@ function resolveCalendarActionContext(e) {
         .build(),
     };
   }
-  hydratePartnerCredentialsFromScriptProperties(core);
+  var scriptProps = readScriptPropertiesBulk();
+  hydratePartnerCredentialsFromScriptProperties(core, scriptProps);
+  var userProps = readUserPropertiesBulk();
 
   return {
     params: params,
@@ -5831,6 +5892,8 @@ function resolveCalendarActionContext(e) {
     userLocale: userLocale,
     event: event,
     core: core,
+    userProps: userProps,
+    scriptProps: scriptProps,
   };
 }
 
@@ -5958,7 +6021,18 @@ function buildCalendarCardActionResponse(options) {
     } else if (opts.event && opts.core) {
       var resolvedCalId = opts.calendarId || opts.event._calendarId || 'primary';
       var resolvedEventId = opts.eventId || opts.event.id || '';
-      if (opts.checkIgnored && isEventIgnored(resolvedEventId, opts.event.summary || '')) {
+      var resolvedPropertyContext = opts.propertyContext || null;
+      var preloadedUserProps =
+        resolvedPropertyContext && resolvedPropertyContext.userProps
+          ? resolvedPropertyContext.userProps
+          : null;
+      var ignoredEventsMap = preloadedUserProps
+        ? parseIgnoredEventsFromMap(preloadedUserProps)
+        : undefined;
+      if (
+        opts.checkIgnored &&
+        isEventIgnored(resolvedEventId, opts.event.summary || '', ignoredEventsMap)
+      ) {
         nextCard = buildNonCelebrationCard(opts.event, {
           dismissed: true,
           calendarId: resolvedCalId,
@@ -5979,7 +6053,7 @@ function buildCalendarCardActionResponse(options) {
         } else {
           var resolvedReminders =
             typeof opts.getUserReminders === 'function'
-              ? opts.getUserReminders()
+              ? opts.getUserReminders(preloadedUserProps)
               : opts.userReminders;
           nextCard = buildCelebrationCard(
             opts.event,
@@ -5990,7 +6064,8 @@ function buildCalendarCardActionResponse(options) {
             opts.userLocale,
             null,
             opts.isEnriched,
-            resolvedReminders
+            resolvedReminders,
+            resolvedPropertyContext
           );
         }
       }
@@ -6046,7 +6121,12 @@ function onEnrichCalendarEvent(e) {
   var resolvedCalId = event._calendarId || calendarId;
   var resolvedCal = event._calendar || null;
   var existingNotes = event.description || '';
-  var userReminders = getUserReminderSettings();
+  var userReminders = getUserReminderSettings(ctx.userProps);
+  var enrichReminderPrefs = ctx.userProps
+    ? parseUserReminderPreferencesFromMap(ctx.userProps, userReminders)
+    : undefined;
+  var enrichGiftHistory = ctx.userProps ? parseGiftHistoryFromMap(ctx.userProps) : undefined;
+  var enrichAffiliateId = getConfiguredFloristAffiliateId(core, ctx.userProps, ctx.scriptProps);
   var ok = enrichCalendarEvent(
     event,
     resolvedCal,
@@ -6057,7 +6137,12 @@ function onEnrichCalendarEvent(e) {
     core,
     userReminders,
     userLocale,
-    { allowReadOnlyBridge: false }
+    {
+      allowReadOnlyBridge: false,
+      affiliateId: enrichAffiliateId,
+      giftHistory: enrichGiftHistory,
+      reminderPrefs: enrichReminderPrefs,
+    }
   );
 
   if (!ok) {
@@ -6086,6 +6171,7 @@ function onEnrichCalendarEvent(e) {
     userLocale: userLocale,
     isEnriched: true,
     userReminders: userReminders,
+    propertyContext: { userProps: ctx.userProps, scriptProps: ctx.scriptProps },
   });
 }
 
@@ -6126,9 +6212,11 @@ function onUndoEnrichCalendarEvent(e) {
   var resolvedCalId = event._calendarId || calendarId;
   var resolvedCal = event._calendar || null;
   var targetEventId = event.id || eventId;
+  var undoScriptProps = readScriptPropertiesBulk();
+  var undoUserProps = readUserPropertiesBulk();
   var snapshot =
-    getEnrichmentSnapshot(resolvedCalId, targetEventId) ||
-    getEnrichmentSnapshot(calendarId, eventId);
+    getEnrichmentSnapshot(resolvedCalId, targetEventId, undoUserProps) ||
+    getEnrichmentSnapshot(calendarId, eventId, undoUserProps);
 
   if (typeof Calendar === 'undefined' || !Calendar.Events) {
     return CardService.newActionResponseBuilder()
@@ -6153,6 +6241,15 @@ function onUndoEnrichCalendarEvent(e) {
         snapshot.calendarId || resolvedCalId,
         snapshot.eventId || targetEventId
       );
+      if (undoUserProps && typeof undoUserProps === 'object') {
+        delete undoUserProps[
+          SNAPSHOT_PROP_PREFIX +
+            buildSnapshotKey(
+              snapshot.calendarId || resolvedCalId,
+              snapshot.eventId || targetEventId
+            )
+        ];
+      }
       notificationText =
         '✓ Undid enrichment: removed Yearly reminder copy for ' + recipientName + '.';
     } catch (compErr) {
@@ -6248,6 +6345,15 @@ function onUndoEnrichCalendarEvent(e) {
           snapshot.calendarId || resolvedCalId,
           snapshot.eventId || targetEventId
         );
+        if (undoUserProps && typeof undoUserProps === 'object') {
+          delete undoUserProps[
+            SNAPSHOT_PROP_PREFIX +
+              buildSnapshotKey(
+                snapshot.calendarId || resolvedCalId,
+                snapshot.eventId || targetEventId
+              )
+          ];
+        }
       }
       notificationText = snapshot
         ? '✓ Undid enrichment for ' + recipientName + ' and restored original notes & reminders.'
@@ -6284,6 +6390,7 @@ function onUndoEnrichCalendarEvent(e) {
     },
     isEnriched: false,
     getUserReminders: getUserReminderSettings,
+    propertyContext: { userProps: undoUserProps, scriptProps: undoScriptProps },
   });
 }
 
@@ -6311,7 +6418,12 @@ function onCreateEditableReminderCopy(e) {
   var resolvedCalId = event._calendarId || calendarId;
   var resolvedCal = event._calendar || null;
   var existingNotes = event.description || '';
-  var userReminders = getUserReminderSettings();
+  var userReminders = getUserReminderSettings(ctx.userProps);
+  var copyReminderPrefs = ctx.userProps
+    ? parseUserReminderPreferencesFromMap(ctx.userProps, userReminders)
+    : undefined;
+  var copyGiftHistory = ctx.userProps ? parseGiftHistoryFromMap(ctx.userProps) : undefined;
+  var copyAffiliateId = getConfiguredFloristAffiliateId(core, ctx.userProps, ctx.scriptProps);
   var ok = enrichCalendarEvent(
     event,
     resolvedCal,
@@ -6322,7 +6434,12 @@ function onCreateEditableReminderCopy(e) {
     core,
     userReminders,
     userLocale,
-    { allowReadOnlyBridge: true }
+    {
+      allowReadOnlyBridge: true,
+      affiliateId: copyAffiliateId,
+      giftHistory: copyGiftHistory,
+      reminderPrefs: copyReminderPrefs,
+    }
   );
 
   return buildCalendarCardActionResponse({
@@ -6339,6 +6456,9 @@ function onCreateEditableReminderCopy(e) {
     userLocale: userLocale,
     isEnriched: false,
     userReminders: userReminders,
+    propertyContext: ok
+      ? { userProps: readUserPropertiesBulk(), scriptProps: ctx.scriptProps }
+      : undefined,
   });
 }
 
@@ -6670,7 +6790,9 @@ function onTreatAsCelebration(e) {
         noCoreMsg
       );
     }
-    hydratePartnerCredentialsFromScriptProperties(core);
+    var treatScriptProps = readScriptPropertiesBulk();
+    hydratePartnerCredentialsFromScriptProperties(core, treatScriptProps);
+    var treatUserProps = readUserPropertiesBulk();
 
     var resolvedCalId = event._calendarId || calendarId;
     var resolvedCal = event._calendar || null;
@@ -6687,7 +6809,12 @@ function onTreatAsCelebration(e) {
     });
     var recipientName = classification.recipientName;
 
-    var userReminders = getUserReminderSettings();
+    var userReminders = getUserReminderSettings(treatUserProps);
+    var treatReminderPrefs = treatUserProps
+      ? parseUserReminderPreferencesFromMap(treatUserProps, userReminders)
+      : undefined;
+    var treatGiftHistory = treatUserProps ? parseGiftHistoryFromMap(treatUserProps) : undefined;
+    var treatAffiliateId = getConfiguredFloristAffiliateId(core, treatUserProps, treatScriptProps);
     var enriched = enrichCalendarEvent(
       event,
       resolvedCal,
@@ -6698,7 +6825,12 @@ function onTreatAsCelebration(e) {
       core,
       userReminders,
       userLocale,
-      { allowReadOnlyBridge: false }
+      {
+        allowReadOnlyBridge: false,
+        affiliateId: treatAffiliateId,
+        giftHistory: treatGiftHistory,
+        reminderPrefs: treatReminderPrefs,
+      }
     );
 
     var alreadyEnriched =
@@ -6717,6 +6849,7 @@ function onTreatAsCelebration(e) {
       userLocale: userLocale,
       isEnriched: alreadyEnriched,
       userReminders: userReminders,
+      propertyContext: { userProps: treatUserProps, scriptProps: treatScriptProps },
     });
   } catch (err) {
     logAddOnError('AddOn:onTreatAsCelebration', (err && err.message) || String(err), {}, err);
@@ -6885,14 +7018,23 @@ function sanitizeGasRecipientProfile(raw) {
 }
 
 /**
- * Strictly read-only helper to load the bounded recipient profiles map from UserProperties.
+ * Strictly read-only helper to load the bounded recipient profiles map from UserProperties,
+ * or from an optional preloaded UserProperties map.
+ *
+ * @param {Object<string, string>|null} [preloadedUserProps]
+ * @return {Object}
  */
-function getGasRecipientProfilesMap() {
+function getGasRecipientProfilesMap(preloadedUserProps) {
   try {
-    if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
-      return {};
+    var raw = null;
+    if (preloadedUserProps && typeof preloadedUserProps === 'object') {
+      raw = preloadedUserProps[RECIPIENT_PROFILES_PROP_KEY];
+    } else {
+      if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
+        return {};
+      }
+      raw = PropertiesService.getUserProperties().getProperty(RECIPIENT_PROFILES_PROP_KEY);
     }
-    var raw = PropertiesService.getUserProperties().getProperty(RECIPIENT_PROFILES_PROP_KEY);
     if (!raw) return {};
     var parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
@@ -6903,12 +7045,17 @@ function getGasRecipientProfilesMap() {
 }
 
 /**
- * Strictly read-only helper to fetch a saved recipient profile from UserProperties.
+ * Strictly read-only helper to fetch a saved recipient profile from UserProperties,
+ * or from an optional preloaded UserProperties map.
+ *
+ * @param {string} recipientName
+ * @param {Object<string, string>|null} [preloadedUserProps]
+ * @return {Object|null}
  */
-function getGasRecipientProfile(recipientName) {
+function getGasRecipientProfile(recipientName, preloadedUserProps) {
   var key = normalizeGasRecipientKey(recipientName);
   if (!key) return null;
-  var map = getGasRecipientProfilesMap();
+  var map = getGasRecipientProfilesMap(preloadedUserProps);
   if (!Object.prototype.hasOwnProperty.call(map, key)) return null;
   return sanitizeGasRecipientProfile(map[key]);
 }
@@ -6916,11 +7063,16 @@ function getGasRecipientProfile(recipientName) {
 /**
  * Persists a recipient profile to UserProperties, evicting oldest entries so the JSON
  * stays safely below the 9 KB Apps Script property limit.
+ *
+ * @param {string} recipientName
+ * @param {Object} patch
+ * @param {Object<string, string>|null} [preloadedUserProps]
+ * @return {Object|null}
  */
-function saveGasRecipientProfile(recipientName, patch) {
+function saveGasRecipientProfile(recipientName, patch, preloadedUserProps) {
   var key = normalizeGasRecipientKey(recipientName);
   if (!key) return null;
-  var map = getGasRecipientProfilesMap();
+  var map = getGasRecipientProfilesMap(preloadedUserProps);
   var existing = Object.prototype.hasOwnProperty.call(map, key)
     ? sanitizeGasRecipientProfile(map[key])
     : null;
@@ -6968,6 +7120,9 @@ function saveGasRecipientProfile(recipientName, patch) {
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
       PropertiesService.getUserProperties().setProperty(RECIPIENT_PROFILES_PROP_KEY, serialized);
     }
+    if (preloadedUserProps && typeof preloadedUserProps === 'object') {
+      preloadedUserProps[RECIPIENT_PROFILES_PROP_KEY] = serialized;
+    }
   } catch (err) {
     logAddOnWarn(
       'AddOn:saveGasRecipientProfile',
@@ -6999,7 +7154,7 @@ function resolveActiveRelationship(e, params) {
   return GAS_PROFILE_RELATIONSHIPS.indexOf(rawRel) !== -1 ? rawRel : 'friend';
 }
 
-function resolveLiveGiftNotes(e, recipientName) {
+function resolveLiveGiftNotes(e, recipientName, preloadedUserProps) {
   var fromForm = extractCardFormStringInput(e, 'giftNotes');
   if (
     e &&
@@ -7010,7 +7165,7 @@ function resolveLiveGiftNotes(e, recipientName) {
   ) {
     return fromForm.trim().slice(0, MAX_GAS_RECIPIENT_NOTE_LENGTH);
   }
-  var saved = getGasRecipientProfile(recipientName);
+  var saved = getGasRecipientProfile(recipientName, preloadedUserProps);
   return saved && typeof saved.notes === 'string' ? saved.notes : '';
 }
 
@@ -7021,9 +7176,10 @@ function onRegenerateGreeting(e) {
   var params = (e && e.parameters) || {};
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
+  var userProps = readUserPropertiesBulk();
   var relationship = resolveActiveRelationship(e, params);
   var activeTone = resolveActiveGreetingTone(e, params);
-  var giftNotes = resolveLiveGiftNotes(e, recipientName);
+  var giftNotes = resolveLiveGiftNotes(e, recipientName, userProps);
   var parsedVariant = parseInt(params.variantIndex || '0', 10);
   var nextVariantIndex = (isNaN(parsedVariant) || parsedVariant < 0 ? 0 : parsedVariant) + 1;
   var parsedMilestone = params.milestoneNumber ? parseInt(params.milestoneNumber, 10) : NaN;
@@ -7049,7 +7205,8 @@ function onRegenerateGreeting(e) {
     'Generated another ' + activeTone + ' greeting!',
     nextVariantIndex,
     undefined,
-    giftNotes
+    giftNotes,
+    { userProps: userProps }
   );
 }
 
@@ -7085,8 +7242,18 @@ function buildUpdatedGreetingResponse(
   notificationText,
   variantIndex,
   includeGiftLinkOverride,
-  giftNotesOverride
+  giftNotesOverride,
+  propertyContext
 ) {
+  var propCtx = propertyContext && typeof propertyContext === 'object' ? propertyContext : {};
+  var hasPreloadedUserProps =
+    Object.prototype.hasOwnProperty.call(propCtx, 'userProps') && propCtx.userProps !== undefined;
+  var hasPreloadedScriptProps =
+    Object.prototype.hasOwnProperty.call(propCtx, 'scriptProps') &&
+    propCtx.scriptProps !== undefined;
+  var userProps = hasPreloadedUserProps ? propCtx.userProps : readUserPropertiesBulk();
+  var scriptProps = hasPreloadedScriptProps ? propCtx.scriptProps : readScriptPropertiesBulk();
+
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
   var occasionCategory = params.occasionCategory || celebrationType;
@@ -7103,7 +7270,7 @@ function buildUpdatedGreetingResponse(
     typeof giftNotesOverride === 'string'
       ? giftNotesOverride
       : (function () {
-          var saved = getGasRecipientProfile(recipientName);
+          var saved = getGasRecipientProfile(recipientName, userProps);
           return saved && typeof saved.notes === 'string' ? saved.notes : '';
         })();
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
@@ -7143,7 +7310,10 @@ function buildUpdatedGreetingResponse(
         recipientRegion: params.recipientRegion || undefined,
         variantIndex: safeVariantIndex,
         includeGiftLink: includeGiftLink,
-      }
+      },
+      undefined,
+      undefined,
+      { userProps: userProps, scriptProps: scriptProps }
     );
     if (typeof responseBuilder.setNavigation === 'function') {
       responseBuilder.setNavigation(CardService.newNavigation().updateCard(updatedCard));
@@ -7160,15 +7330,20 @@ function onSelectGreetingTone(e) {
   var params = (e && e.parameters) || {};
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
+  var userProps = readUserPropertiesBulk();
   var relationship = resolveActiveRelationship(e, params);
   var selectedTone = resolveActiveGreetingTone(e, params);
-  var giftNotes = resolveLiveGiftNotes(e, recipientName);
+  var giftNotes = resolveLiveGiftNotes(e, recipientName, userProps);
 
-  saveGasRecipientProfile(recipientName, {
-    tone: selectedTone,
-    relationship: relationship,
-    notes: giftNotes,
-  });
+  saveGasRecipientProfile(
+    recipientName,
+    {
+      tone: selectedTone,
+      relationship: relationship,
+      notes: giftNotes,
+    },
+    userProps
+  );
 
   var parsedMilestone = params.milestoneNumber ? parseInt(params.milestoneNumber, 10) : NaN;
   var milestoneNumber = !isNaN(parsedMilestone) ? parsedMilestone : undefined;
@@ -7193,7 +7368,8 @@ function onSelectGreetingTone(e) {
     'Updated greeting tone to ' + selectedTone + '!',
     0,
     undefined,
-    giftNotes
+    giftNotes,
+    { userProps: userProps }
   );
 }
 
@@ -7204,15 +7380,20 @@ function onSelectRelationship(e) {
   var params = (e && e.parameters) || {};
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
+  var userProps = readUserPropertiesBulk();
   var selectedRelationship = resolveActiveRelationship(e, params);
   var selectedTone = resolveActiveGreetingTone(e, params);
-  var giftNotes = resolveLiveGiftNotes(e, recipientName);
+  var giftNotes = resolveLiveGiftNotes(e, recipientName, userProps);
 
-  saveGasRecipientProfile(recipientName, {
-    tone: selectedTone,
-    relationship: selectedRelationship,
-    notes: giftNotes,
-  });
+  saveGasRecipientProfile(
+    recipientName,
+    {
+      tone: selectedTone,
+      relationship: selectedRelationship,
+      notes: giftNotes,
+    },
+    userProps
+  );
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var greeting = core
@@ -7233,7 +7414,8 @@ function onSelectRelationship(e) {
     'Saved relationship (' + selectedRelationship + ')!',
     0,
     undefined,
-    giftNotes
+    giftNotes,
+    { userProps: userProps }
   );
 }
 
@@ -7243,15 +7425,20 @@ function onSelectRelationship(e) {
 function onSaveRecipientProfile(e) {
   var params = (e && e.parameters) || {};
   var recipientName = params.recipientName || 'Friend';
+  var userProps = readUserPropertiesBulk();
   var selectedTone = resolveActiveGreetingTone(e, params);
   var selectedRelationship = resolveActiveRelationship(e, params);
-  var giftNotes = resolveLiveGiftNotes(e, recipientName);
+  var giftNotes = resolveLiveGiftNotes(e, recipientName, userProps);
 
-  var saved = saveGasRecipientProfile(recipientName, {
-    tone: selectedTone,
-    relationship: selectedRelationship,
-    notes: giftNotes,
-  });
+  var saved = saveGasRecipientProfile(
+    recipientName,
+    {
+      tone: selectedTone,
+      relationship: selectedRelationship,
+      notes: giftNotes,
+    },
+    userProps
+  );
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   var liveGreeting = resolveLiveGreetingForShare(e, params, core);
@@ -7264,7 +7451,8 @@ function onSaveRecipientProfile(e) {
     'Saved gift notes for ' + recipientName + '!',
     parseInt(params.variantIndex || '0', 10) || 0,
     undefined,
-    saved ? saved.notes : giftNotes
+    saved ? saved.notes : giftNotes,
+    { userProps: userProps }
   );
 }
 
@@ -7516,8 +7704,10 @@ function onUndoMarkSent(e) {
   }
 
   var resolvedCalId = (event && event._calendarId) || calendarId;
+  var undoSentUserProps = readUserPropertiesBulk();
+  var undoSentScriptProps = readScriptPropertiesBulk();
   if (event && !isCalendarReadOnly(event._calendar, resolvedCalId)) {
-    applyPopupReminders(event, getUserReminderSettings(), resolvedCalId);
+    applyPopupReminders(event, getUserReminderSettings(undoSentUserProps), resolvedCalId);
   }
 
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
@@ -7536,6 +7726,7 @@ function onUndoMarkSent(e) {
       fallbackRecipient: recipientName,
       fallbackCelebrationType: celebrationType,
     },
+    propertyContext: { userProps: undoSentUserProps, scriptProps: undoSentScriptProps },
   });
 }
 
@@ -7717,6 +7908,8 @@ function onOpenCelebrationFromSync(e) {
 
   var resolvedCalId = event._calendarId || calendarId;
   var resolvedEventId = event.id || eventId;
+  var syncDetailScriptProps = readScriptPropertiesBulk();
+  var syncDetailUserProps = readUserPropertiesBulk();
   return buildCalendarCardActionResponse({
     params: params,
     event: event,
@@ -7728,6 +7921,7 @@ function onOpenCelebrationFromSync(e) {
     checkIgnored: true,
     allowNonCelebrationCard: true,
     navigationMode: 'pushCard',
+    propertyContext: { userProps: syncDetailUserProps, scriptProps: syncDetailScriptProps },
   });
 }
 

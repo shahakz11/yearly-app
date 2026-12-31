@@ -127,22 +127,29 @@ function utf8ByteLength(str) {
 }
 
 /**
- * Reads a JSON array ring buffer from PropertiesService.getUserProperties().
+ * Reads a JSON array ring buffer from PropertiesService.getUserProperties(),
+ * or from an optional preloaded UserProperties map to avoid redundant RPCs.
  * Logs storage or parse errors explicitly to Google Cloud Logging via console.error.
  *
  * @param {string} propKey
+ * @param {Object<string, string>|null} [preloadedUserProps]
  * @return {Array<Object>}
  */
-function readBoundedUserRingBuffer(propKey) {
-  if (
-    typeof PropertiesService === 'undefined' ||
-    !PropertiesService ||
-    !PropertiesService.getUserProperties
-  ) {
-    return [];
-  }
+function readBoundedUserRingBuffer(propKey, preloadedUserProps) {
   try {
-    var raw = PropertiesService.getUserProperties().getProperty(propKey);
+    var raw = null;
+    if (preloadedUserProps && typeof preloadedUserProps === 'object') {
+      raw = preloadedUserProps[propKey];
+    } else {
+      if (
+        typeof PropertiesService === 'undefined' ||
+        !PropertiesService ||
+        !PropertiesService.getUserProperties
+      ) {
+        return [];
+      }
+      raw = PropertiesService.getUserProperties().getProperty(propKey);
+    }
     if (!raw) return [];
     var parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -479,10 +486,11 @@ function removeGiftHistory(query) {
  * Retrieves recent gift history records from UserProperties ring buffer (newest first).
  *
  * @param {number} [limit=30]
+ * @param {Object<string, string>|null} [preloadedUserProps]
  * @return {Array<Object>}
  */
-function getGiftHistory(limit) {
-  var items = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY);
+function getGiftHistory(limit, preloadedUserProps) {
+  var items = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, preloadedUserProps);
   var reversed = items.slice().reverse();
   if (typeof limit === 'number' && limit > 0) {
     return reversed.slice(0, limit);
@@ -494,21 +502,25 @@ function getGiftHistory(limit) {
  * Alias for getGiftHistory for parity across surfaces.
  *
  * @param {number} [limit=30]
+ * @param {Object<string, string>|null} [preloadedUserProps]
  * @return {Array<Object>}
  */
-function getCelebrationHistory(limit) {
-  return getGiftHistory(limit);
+function getCelebrationHistory(limit, preloadedUserProps) {
+  return getGiftHistory(limit, preloadedUserProps);
 }
 
 /**
  * Finds the matching sent gift record for an event/celebration in the given year.
  *
  * @param {Object} query
+ * @param {Object<string, string>|Array<Object>|null} [preloadedUserProps]
  * @return {Object|null}
  */
-function findGiftHistoryRecord(query) {
+function findGiftHistoryRecord(query, preloadedUserProps) {
   if (!query) return null;
-  var items = getGiftHistory();
+  var items = Array.isArray(preloadedUserProps)
+    ? preloadedUserProps
+    : getGiftHistory(undefined, preloadedUserProps);
   for (var i = 0; i < items.length; i++) {
     if (matchesGiftHistoryEntry(items[i], query)) {
       return items[i];
