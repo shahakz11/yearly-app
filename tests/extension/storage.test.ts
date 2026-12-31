@@ -4182,4 +4182,451 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(cleared.reminderDays).toBeUndefined();
     });
   });
+
+  describe('Per-sync lookup indexes & hoisted partner query (fetchCalendarEventsViaOAuth)', () => {
+    it('maintains exact parity between indexed ignore lookups and legacy linear helpers (exact IDs, recurring prefixes, normalized titles)', () => {
+      const ignoredList: any[] = [
+        {
+          id: 'evt-exact-1',
+          title: 'Exact Match Event',
+          normalizedTitle: 'exact match event',
+          dismissedAt: 1000,
+        },
+        {
+          id: 'base',
+          title: 'Recurring Base Event',
+          normalizedTitle: 'recurring base event',
+          dismissedAt: 2000,
+        },
+        {
+          id: 'base_sub',
+          title: 'Nested Recurring Base',
+          normalizedTitle: 'nested recurring base',
+          dismissedAt: 3000,
+        },
+        {
+          id: 'base_20260501',
+          title: 'Single Instance Only',
+          normalizedTitle: 'single instance only',
+          dismissedAt: 4000,
+        },
+        {
+          id: '',
+          title: '  Weekly   Team   Birthday  ',
+          normalizedTitle: 'weekly team birthday',
+          dismissedAt: 5000,
+        },
+        'raw-string-id',
+      ];
+
+      const index = storage.buildIgnoredEventsIndex(ignoredList);
+
+      const testCases = [
+        { id: 'evt-exact-1', title: 'Unrelated Title', expected: true },
+        { id: 'base_20260501', title: 'Some Birthday 🎂', expected: true },
+        { id: 'base_20260915T000000Z', title: 'Another Instance 🎂', expected: true },
+        { id: 'base_sub_20260501', title: 'Nested Instance 🎂', expected: true },
+        { id: 'base2_20260501', title: 'Non-Matching Prefix 🎂', expected: false },
+        { id: 'other_20260502', title: 'Unrelated Event 🎂', expected: false },
+        { id: 'fresh-id-1', title: '  WEEKLY   team   Birthday  ', expected: true },
+        { id: 'fresh-id-2', title: 'Weekly\u200B Team Birthday', expected: true },
+        { id: 'raw-string-id', title: 'Raw String Match', expected: true },
+        { id: 'raw-string-id_20260501', title: 'Raw String Recurring', expected: true },
+        { id: 'keep-me-1', title: "Alice's Birthday 🎂", expected: false },
+      ];
+
+      for (const tc of testCases) {
+        const indexedResult = storage.isEventIgnoredInIndex(index, tc.id, tc.title);
+        const linearStorageIgnored = storage.isEventIgnored(tc.id, tc.title, ignoredList);
+        const linearCoreClassified = core.classifyEvent(tc.title, '', {
+          ignoreList: ignoredList,
+          eventId: tc.id,
+        });
+        const coreIgnored =
+          !linearCoreClassified.isCelebration &&
+          core.classifyEvent(tc.title, '', { eventId: tc.id }).isCelebration;
+
+        expect(indexedResult).toBe(tc.expected);
+        if (linearStorageIgnored || coreIgnored) {
+          expect(indexedResult).toBe(true);
+        }
+      }
+
+      // Sibling recurring instance of a single-instance-only entry must not be ignored
+      const singleInstanceOnlyList = [
+        {
+          id: 'single_20260501',
+          title: 'Only May 1',
+          normalizedTitle: 'only may 1',
+        },
+      ];
+      const singleIndex = storage.buildIgnoredEventsIndex(singleInstanceOnlyList);
+      expect(storage.isEventIgnoredInIndex(singleIndex, 'single_20260501', 'Birthday')).toBe(true);
+      expect(storage.isEventIgnoredInIndex(singleIndex, 'single_20260502', 'Birthday')).toBe(false);
+    });
+
+    it('maintains exact parity between indexed gift-history lookups and legacy getGiftSentRecord (undone, years, accents, missing dates, earliest-order)', () => {
+      const history: any[] = [
+        {
+          id: 'rec-undone',
+          eventId: 'evt-undone',
+          recipientName: 'Undone Person',
+          eventDate: '2026-05-10',
+          year: 2026,
+          status: 'undone',
+        },
+        {
+          id: 'rec-2025',
+          eventId: 'evt-year-boundary',
+          recipientName: 'Year Boundary',
+          eventDate: '2025-05-10',
+          year: 2025,
+          status: 'sent',
+        },
+        {
+          id: 'rec-accent',
+          eventId: 'other-evt-accent',
+          recipientName: 'José García',
+          eventDate: '2026-06-15',
+          year: 2026,
+          status: 'sent',
+        },
+        {
+          id: 'rec-blank-date',
+          eventId: 'other-evt-blank',
+          recipientName: 'Zoë Müller',
+          eventDate: '',
+          year: 2026,
+          status: 'sent',
+        },
+        {
+          id: 'rec-dated-for-blank-target',
+          eventId: 'other-evt-dated',
+          recipientName: 'Blank Target Friend',
+          eventDate: '2026-07-20',
+          year: 2026,
+          status: 'sent',
+        },
+        {
+          id: 'rec-earliest-by-name',
+          eventId: 'evt-first-name',
+          recipientName: 'Tie Breaker',
+          eventDate: '2026-08-01',
+          year: 2026,
+          status: 'sent',
+        },
+        {
+          id: 'rec-later-by-id',
+          eventId: 'evt-tie-target',
+          recipientName: 'Different Person',
+          eventDate: '2026-09-01',
+          year: 2026,
+          status: 'sent',
+        },
+        {
+          id: 'rec-dup-id-first',
+          eventId: 'evt-dup',
+          recipientName: 'Dup First',
+          eventDate: '2026-10-01',
+          year: 2026,
+          status: 'sent',
+        },
+        {
+          id: 'rec-dup-id-second',
+          eventId: 'evt-dup',
+          recipientName: 'Dup Second',
+          eventDate: '2026-10-01',
+          year: 2026,
+          status: 'sent',
+        },
+      ];
+
+      const index = storage.buildGiftHistoryIndex(history);
+
+      const queries = [
+        // Undone record must not match
+        { eventId: 'evt-undone', recipientName: 'Undone Person', eventDate: '2026-05-10' },
+        // Year boundary: 2026 query must not match 2025 record; 2025 query must match
+        { eventId: 'evt-year-boundary', recipientName: 'Year Boundary', eventDate: '2026-05-10' },
+        { eventId: 'evt-year-boundary', recipientName: 'Year Boundary', eventDate: '2025-05-10' },
+        // Accented + possessive recipient name match
+        { eventId: 'unmatched-evt', recipientName: "Jose Garcia's", eventDate: '2026-06-15' },
+        // Blank-date wildcard on stored record matches dated target in same year
+        { eventId: 'unmatched-evt', recipientName: 'Zoe Muller', eventDate: '2026-11-12' },
+        // Blank-date wildcard on target matches dated stored record in same year
+        {
+          eventId: 'unmatched-evt',
+          recipientName: 'Blank Target Friend',
+          eventDate: '',
+          year: 2026,
+        },
+        // Earlier linear match (by name+date at idx 5) wins over later eventId match (at idx 6)
+        { eventId: 'evt-tie-target', recipientName: 'Tie Breaker', eventDate: '2026-08-01' },
+        // Direct eventId match when name does not match earlier records
+        { eventId: 'evt-tie-target', recipientName: 'Unrelated', eventDate: '2026-09-01' },
+        // Duplicate eventId preserves earliest record order
+        { eventId: 'evt-dup', recipientName: 'Anyone', eventDate: '2026-10-01' },
+        // Non-matching date in same year with non-blank record date
+        { eventId: 'unmatched-evt', recipientName: 'José García', eventDate: '2026-06-16' },
+      ];
+
+      for (const q of queries) {
+        const expected = storage.getGiftSentRecord(q, history);
+        const actual = storage.lookupGiftSentRecordInIndex(index, q);
+        expect(actual).toBe(expected);
+      }
+
+      // Explicit spot-checks for clarity
+      expect(
+        storage.lookupGiftSentRecordInIndex(index, {
+          eventId: 'evt-undone',
+          recipientName: 'Undone Person',
+          eventDate: '2026-05-10',
+        })
+      ).toBeNull();
+      expect(
+        storage.lookupGiftSentRecordInIndex(index, {
+          eventId: 'unmatched-evt',
+          recipientName: "Jose Garcia's",
+          eventDate: '2026-06-15',
+        })?.id
+      ).toBe('rec-accent');
+      expect(
+        storage.lookupGiftSentRecordInIndex(index, {
+          eventId: 'evt-dup',
+          recipientName: 'Anyone',
+          eventDate: '2026-10-01',
+        })?.id
+      ).toBe('rec-dup-id-first');
+    });
+
+    it('omits ignoreList from core.classifyEvent options and calls core.getActivePartners once per sync', async () => {
+      const futureDate = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
+
+      localStore[storage.IGNORED_EVENTS_KEY] = [
+        {
+          id: 'ignored-rec-base',
+          title: 'Dismissed Recurring Birthday',
+          normalizedTitle: 'dismissed recurring birthday',
+          dismissedAt: Date.now(),
+        },
+        {
+          id: 'ignored-title-id',
+          title: 'Office Cake Day',
+          normalizedTitle: 'office cake day',
+          dismissedAt: Date.now(),
+        },
+      ];
+
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('token-regression-1')
+      );
+
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/calendarList')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [{ id: 'primary', primary: true, accessRole: 'owner' }],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [
+              {
+                id: 'ignored-rec-base_20260501',
+                summary: "Ignored Recurring Friend's Birthday 🎂",
+                start: { date: futureDate },
+              },
+              {
+                id: 'evt-title-ignored',
+                summary: '  OFFICE   Cake   Day  ',
+                start: { date: futureDate },
+              },
+              {
+                id: 'evt-keep-1',
+                summary: "Alice's Birthday 🎂",
+                start: { date: futureDate },
+              },
+              {
+                id: 'evt-keep-2',
+                summary: "Bob's Birthday 🎂",
+                start: { date: futureDate },
+              },
+              {
+                id: 'evt-keep-3',
+                summary: "Carol's Anniversary 💍",
+                start: { date: futureDate },
+              },
+            ],
+          }),
+        };
+      });
+
+      const classifySpy = jest.spyOn(core, 'classifyEvent');
+      const partnersSpy = jest.spyOn(core, 'getActivePartners');
+
+      const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+
+      expect(res.ok).toBe(true);
+      expect(res.data.sync.events).toHaveLength(3);
+      expect(res.data.sync.events.map((e: any) => e.id)).toEqual([
+        'evt-keep-1',
+        'evt-keep-2',
+        'evt-keep-3',
+      ]);
+
+      // Regression guard: getActivePartners must be hoisted and called once, not C times
+      expect(partnersSpy).toHaveBeenCalledTimes(1);
+      expect(partnersSpy).toHaveBeenCalledWith({ category: 'digital_gift_card' });
+
+      // Regression guard: classifyEvent must only run on non-ignored events and never receive ignoreList
+      expect(classifySpy).toHaveBeenCalledTimes(3);
+      for (const call of classifySpy.mock.calls) {
+        const optsArg = call[2];
+        expect(optsArg).toBeDefined();
+        expect(optsArg).not.toHaveProperty('ignoreList');
+        expect(optsArg).not.toHaveProperty('ignoredEvents');
+      }
+    });
+
+    it('benchmarks fetchCalendarEventsViaOAuth with E=1500, C=150, I=100, H=100 and verifies single getActivePartners call and speedup over linear scan', async () => {
+      const { performance } = require('perf_hooks');
+      const futureDate = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
+      const eventYear = new Date(`${futureDate}T00:00:00`).getFullYear();
+
+      // I = 100 ignored entries
+      const ignoredList: any[] = [];
+      for (let i = 0; i < 100; i++) {
+        ignoredList.push({
+          id: `ignored-base-${i}`,
+          title: `Ignored Standing Meeting ${i}`,
+          normalizedTitle: `ignored standing meeting ${i}`,
+          dismissedAt: Date.now() - i * 1000,
+        });
+      }
+      localStore[storage.IGNORED_EVENTS_KEY] = ignoredList;
+
+      // H = 100 gift-history entries (10 undone, 90 active; first 50 match celebrations by accented name)
+      const giftHistory: any[] = [];
+      for (let i = 0; i < 100; i++) {
+        giftHistory.push({
+          id: `gift-hist-${i}`,
+          eventId: `other-hist-evt-${i}`,
+          recipientName: i < 50 ? `José García ${i}` : `Zoë Müller ${i}`,
+          eventDate: futureDate,
+          year: eventYear,
+          status: i % 10 === 0 ? 'undone' : 'sent',
+          timestamp: new Date().toISOString(),
+        });
+      }
+      localStore[storage.GIFT_HISTORY_KEY] = giftHistory;
+
+      // E = 1,500 events (C = 150 celebrations + 10 ignored recurring instances + 1,340 regular events)
+      const items: any[] = [];
+      for (let i = 0; i < 1500; i++) {
+        if (i < 150) {
+          items.push({
+            id: `celeb-evt-${i}`,
+            summary: i < 50 ? `José García ${i}'s Birthday 🎂` : `Friend${i}'s Birthday 🎂`,
+            description: '',
+            start: { date: futureDate },
+          });
+        } else if (i < 160) {
+          items.push({
+            id: `ignored-base-${i - 150}_20260501`,
+            summary: `Dismissed Recurring ${i}'s Birthday 🎂`,
+            description: '',
+            start: { date: futureDate },
+          });
+        } else {
+          items.push({
+            id: `work-evt-${i}`,
+            summary: `Weekly Sync Meeting #${i}`,
+            description: 'Project status discussion',
+            start: { dateTime: `${futureDate}T10:00:00Z` },
+          });
+        }
+      }
+
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('token-bench-1')
+      );
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/calendarList')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [{ id: 'primary', primary: true, accessRole: 'owner' }],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ items }),
+        };
+      });
+
+      // Measure baseline linear-scan cost on the exact same dataset
+      const linearStart = performance.now();
+      const linearSentIds: string[] = [];
+      let linearCelebrations = 0;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const title = (it.summary || '').trim();
+        if (!title) continue;
+        if (storage.isEventIgnored(it.id, title, ignoredList)) continue;
+        const startDate = it.start.date || String(it.start.dateTime).split('T')[0];
+        const classified = core.classifyEvent(title, it.description || '', {
+          ignoreList: ignoredList,
+          eventId: it.id,
+          eventDate: startDate,
+        });
+        if (classified && classified.isCelebration) {
+          linearCelebrations += 1;
+          core.getActivePartners({ category: 'digital_gift_card' });
+          const sent = storage.getGiftSentRecord(
+            {
+              eventId: it.id,
+              recipientName: classified.recipientName || 'Friend',
+              eventDate: startDate,
+            },
+            giftHistory
+          );
+          if (sent) linearSentIds.push(it.id);
+        }
+      }
+      const baselineLinearMs = performance.now() - linearStart;
+
+      // Measure post-fix indexed fetchCalendarEventsViaOAuth
+      const partnersSpy = jest.spyOn(core, 'getActivePartners');
+      const indexedStart = performance.now();
+      const syncRes = await storage.fetchCalendarEventsViaOAuth(30, false);
+      const postFixIndexedMs = performance.now() - indexedStart;
+
+      expect(syncRes.ok).toBe(true);
+      expect(syncRes.data.sync.events).toHaveLength(150);
+      expect(linearCelebrations).toBe(150);
+
+      // Exact output parity for giftSent flags
+      const indexedSentIds = syncRes.data.sync.events
+        .filter((e: any) => e.giftSent)
+        .map((e: any) => e.id);
+      expect(indexedSentIds).toEqual(linearSentIds);
+      expect(indexedSentIds).toHaveLength(45);
+
+      // Partner query hoisted: called once instead of 150 times
+      expect(partnersSpy).toHaveBeenCalledTimes(1);
+
+      // Post-fix indexed sync must be substantially faster than legacy linear scan
+      expect(baselineLinearMs).toBeGreaterThan(0);
+      expect(postFixIndexedMs).toBeLessThan(baselineLinearMs);
+    });
+  });
 });
