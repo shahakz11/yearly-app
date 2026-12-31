@@ -555,4 +555,36 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
       await homePage.close();
     }
   });
+
+  test('Full-tab upload mode (?view=import-csv and ?view=restore-backup) passes WCAG 2.2 AA in light and dark themes', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      for (const view of ['import-csv', 'restore-backup'] as const) {
+        const page = await context.newPage();
+        try {
+          await page.emulateMedia({ colorScheme: theme });
+          await page.setViewportSize({ width: 1280, height: 800 });
+          await page.addInitScript(() => {
+            const extGlobal = globalThis as unknown as ChromeExtensionGlobal;
+            if (extGlobal.chrome && extGlobal.chrome.identity) {
+              Object.defineProperty(extGlobal.chrome.identity, 'getAuthToken', {
+                configurable: true,
+                writable: true,
+                value: (_opts: Record<string, unknown>, cb?: (token: string) => void) => {
+                  if (typeof cb === 'function') cb('fake-a11y-token');
+                  return Promise.resolve({ token: 'fake-a11y-token' });
+                },
+              });
+            }
+          });
+          await page.goto(`chrome-extension://${extensionId}/popup/popup.html?view=${view}`, {
+            waitUntil: 'networkidle',
+          });
+          await expect(page.locator('#fullTabNoticeBar')).toBeVisible();
+          await expectZeroWcagViolations(page, `Full-tab upload mode ?view=${view} (${theme})`);
+        } finally {
+          await page.close();
+        }
+      }
+    }
+  });
 });

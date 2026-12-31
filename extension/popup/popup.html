@@ -9,6 +9,18 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
+  <div id="fullTabNoticeBar" class="full-tab-notice-bar hidden" role="region" aria-label="Full-tab upload mode">
+    <div class="full-tab-notice-inner">
+      <div class="full-tab-notice-spacer" aria-hidden="true"></div>
+      <p id="fullTabNoticeText" class="full-tab-notice-text">
+        Full-tab upload mode — safe to browse files without closing Yearly
+      </p>
+      <button id="fullTabBackBtn" type="button" class="full-tab-back-btn">
+        <svg class="full-tab-back-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+        <span>Back to Celebrations</span>
+      </button>
+    </div>
+  </div>
   <div class="popup-wrapper">
     <!-- Header -->
     <header class="popup-header">
@@ -250,6 +262,7 @@
               <svg class="backup-btn-icon backup-btn-icon-primary" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
               <span>Restore Backup (.json)</span>
             </button>
+            <p id="restoreBackupTabHint" class="upload-tab-hint hidden">Opens in a new tab so file selection stays active.</p>
             <p class="data-backup-caption">Merges celebrations, profiles, and gift history safely.</p>
           </div>
           <div id="restoreBackupPreview" class="restore-backup-preview hidden" role="region" aria-label="Backup restore preview">
@@ -524,10 +537,11 @@
             <div id="importDropZone" class="import-dropzone" role="button" tabindex="0">
               <span class="import-dropzone-icon" aria-hidden="true">📄</span>
               <span class="import-dropzone-title">Drop .csv or .ics file here</span>
-              <span class="import-dropzone-sub">or click to browse from your computer</span>
+              <span id="importDropZoneSub" class="import-dropzone-sub">or click to browse from your computer</span>
             </div>
 
             <button type="button" id="importSelectFileBtn" class="btn btn-creator-secondary">Select File</button>
+            <p id="importTabHandoffHint" class="upload-tab-hint hidden">Opens in a new tab so file selection stays active.</p>
 
             <div id="importPreviewPanel" class="import-preview-panel hidden">
               <div id="importPreviewSummary" class="import-preview-summary"></div>
