@@ -707,14 +707,26 @@ function runCli() {
       for (const cssFile of cs.css || []) referencedPaths.push(cssFile);
     }
 
-    const missingRefs = [...new Set(referencedPaths)].filter(
-      (p) => !fs.existsSync(path.join(ROOT_DIR, 'extension', p))
-    );
+    const syncedExtensionSources = new Map([
+      ['core/CoreEngine.js', 'shared/CoreEngine.js'],
+      ['core/piiRedactor.js', 'shared/piiRedactor.js'],
+    ]);
+
+    const missingRefs = [...new Set(referencedPaths)].filter((p) => {
+      if (fs.existsSync(path.join(ROOT_DIR, 'extension', p))) {
+        return false;
+      }
+      const canonicalRel = syncedExtensionSources.get(p);
+      if (canonicalRel && fs.existsSync(path.join(ROOT_DIR, canonicalRel))) {
+        return false;
+      }
+      return true;
+    });
     if (missingRefs.length > 0) {
       fail(`extension/manifest.json references missing files: ${missingRefs.join(', ')}`);
     } else {
       pass(
-        `All ${new Set(referencedPaths).size} files referenced in extension/manifest.json exist`
+        `All ${new Set(referencedPaths).size} files referenced in extension/manifest.json exist (or have canonical shared/ sources)`
       );
     }
   }
@@ -755,34 +767,56 @@ function runCli() {
   }
 
   // 4. Shared bundle byte-identical parity across shared/, gas/, extension/core/
+  // Read-only: canonical shared/ sources are required; any present gitignored copies in
+  // gas/ or extension/core/ must match byte-for-byte, while absent copies on a fresh
+  // checkout pass until `npm run build:core` generates them.
   const syncedBundles = [
     {
       name: 'CoreEngine.js',
-      paths: ['shared/CoreEngine.js', 'gas/CoreEngine.js', 'extension/core/CoreEngine.js'],
+      canonical: 'shared/CoreEngine.js',
+      targets: ['gas/CoreEngine.js', 'extension/core/CoreEngine.js'],
     },
     {
       name: 'piiRedactor.js',
-      paths: ['shared/piiRedactor.js', 'gas/PiiRedactor.js', 'extension/core/piiRedactor.js'],
+      canonical: 'shared/piiRedactor.js',
+      targets: ['gas/PiiRedactor.js', 'extension/core/piiRedactor.js'],
     },
   ];
   for (const bundle of syncedBundles) {
-    const buffers = bundle.paths.map((rel) => {
+    const canonicalAbs = path.join(ROOT_DIR, bundle.canonical);
+    if (!fs.existsSync(canonicalAbs)) {
+      fail(`Missing canonical ${bundle.name} bundle: ${bundle.canonical}`);
+      continue;
+    }
+
+    const base = fs.readFileSync(canonicalAbs);
+    const presentTargets = [];
+    const mismatchedTargets = [];
+
+    for (const rel of bundle.targets) {
       const abs = path.join(ROOT_DIR, rel);
       if (!fs.existsSync(abs)) {
-        fail(`Missing ${bundle.name} bundle: ${rel}`);
-        return null;
+        continue;
       }
-      return fs.readFileSync(abs);
-    });
-    if (buffers.every(Boolean)) {
-      const [base, gasBuf, extBuf] = buffers;
-      if (base.equals(gasBuf) && base.equals(extBuf)) {
-        pass(`${bundle.name} is byte-identical across shared/, gas/, and extension/core/`);
-      } else {
-        fail(
-          `${bundle.name} mismatch across shared/, gas/, and extension/core/ — run npm run build:core`
-        );
+      presentTargets.push(rel);
+      const targetBuf = fs.readFileSync(abs);
+      if (!base.equals(targetBuf)) {
+        mismatchedTargets.push(rel);
       }
+    }
+
+    if (mismatchedTargets.length > 0) {
+      fail(
+        `${bundle.name} drift detected (${mismatchedTargets.join(', ')} differs from ${bundle.canonical}) — run npm run build:core`
+      );
+    } else if (presentTargets.length > 0) {
+      pass(
+        `${bundle.name} is byte-identical across ${[bundle.canonical, ...presentTargets].join(', ')}`
+      );
+    } else {
+      pass(
+        `${bundle.name} canonical source present (${bundle.canonical}); gitignored synced copies not generated yet`
+      );
     }
   }
 

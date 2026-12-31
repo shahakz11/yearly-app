@@ -768,6 +768,8 @@ jobs:
           fi
 
           npm ci --no-audit --no-fund
+          if [[ -f gas/CoreEngine.js ]]; then diff -u shared/CoreEngine.js gas/CoreEngine.js; fi
+          if [[ -f gas/PiiRedactor.js ]]; then diff -u shared/piiRedactor.js gas/PiiRedactor.js; fi
           npm run build:core
           diff -u shared/CoreEngine.js gas/CoreEngine.js
           diff -u shared/piiRedactor.js gas/PiiRedactor.js
@@ -870,6 +872,8 @@ jobs:
       - name: Sync shared bundles and verify parity
         run: |
           set -euo pipefail
+          if [[ -f gas/CoreEngine.js ]]; then diff -u shared/CoreEngine.js gas/CoreEngine.js; fi
+          if [[ -f gas/PiiRedactor.js ]]; then diff -u shared/piiRedactor.js gas/PiiRedactor.js; fi
           npm run build:core
           diff -u shared/CoreEngine.js gas/CoreEngine.js
           diff -u shared/piiRedactor.js gas/PiiRedactor.js
